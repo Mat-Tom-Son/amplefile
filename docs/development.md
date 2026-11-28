@@ -149,6 +149,8 @@ for capture stages, coverage and bounds.
 | `site/` | The amplefile.com page and its build ([Website](website.md)) |
 | `docs/`, `.agents/skills/` | Product contracts and task-specific contributor workflows |
 
+Code that builds Pi session services and then chooses a model calls `createPiSessionServices` in `src/local/agent/pi-runtime-config.ts`, never Pi's `createAgentSessionServices` directly. Pi records which providers are connected in a snapshot that background availability checks overwrite, and a provider an Extension registers while resources load can be missing from it when Pi's call returns; the wrapper rechecks each provider first, so the session never starts without a model.
+
 ### Local API modules
 
 `src/local/server.ts` is the entry. `startLocalApi` builds one

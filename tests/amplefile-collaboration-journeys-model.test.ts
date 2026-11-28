@@ -51,8 +51,8 @@ interface ScriptedProvider {
   /** Every provider request body, in order, exactly as the model received it. */
   bodies: string[];
   baseUrl: string;
-  /** Resolves once at least `count` requests are being held open. */
-  waitForHolds(count: number): Promise<void>;
+  /** How many requests are being held open now. */
+  held(): number;
   /** Finish every held request with one plain answer. */
   release(text: string): void;
   close(): Promise<void>;
@@ -66,7 +66,6 @@ interface ProviderBody {
 async function startScriptedProvider(script: (body: string, index: number) => ScriptedReply): Promise<ScriptedProvider> {
   const bodies: string[] = [];
   const holds: ServerResponse[] = [];
-  const watchers: Array<{ count: number; resolve: () => void }> = [];
   const finish = (res: ServerResponse, reply: Exclude<ScriptedReply, { kind: "hold" }>, id: number): void => {
     const chunk = (delta: unknown, finishReason: string | null = null): void => {
       res.write(`data: ${JSON.stringify({
@@ -103,20 +102,13 @@ async function startScriptedProvider(script: (body: string, index: number) => Sc
       }
       res.write(": waiting\n\n");
       holds.push(res);
-      for (const watcher of watchers.splice(0).filter((entry) => {
-        if (holds.length < entry.count) return true;
-        entry.resolve();
-        return false;
-      })) watchers.push(watcher);
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   return {
     bodies,
     baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
-    waitForHolds: (count) => holds.length >= count
-      ? Promise.resolve()
-      : new Promise<void>((resolve) => { watchers.push({ count, resolve }); }),
+    held: () => holds.length,
     release: (text) => {
       for (const [offset, res] of holds.splice(0).entries()) finish(res, { kind: "text", text }, 1_000 + offset);
     },
@@ -216,6 +208,18 @@ async function waitFor(predicate: () => boolean | Promise<boolean>, label: strin
   }
 }
 
+/** Waits for the provider to hear from a Connected Folder turn, ending at once with the turn's own error if it failed first. */
+async function waitForTurnToReachModel(j: ModelJourney, connectedFolderId: string, taskId: string, bodies: number, label: string): Promise<void> {
+  await waitFor(async () => {
+    if (j.provider.bodies.length >= bodies) return true;
+    const { task } = await j.api.actFacade.turnStatus({ connectedFolder: connectedFolderId, taskId });
+    if (task.state === "failed" || task.state === "aborted") {
+      assert.fail(`${label} ended ${task.state} before reaching the model: ${task.error ?? "no error recorded"}`);
+    }
+    return false;
+  }, label);
+}
+
 interface ResultEnvelope {
   summary: string;
   data?: unknown;
@@ -290,7 +294,7 @@ test("journey: a fresh Connected Folder turn receives the operations guide, its 
     const sent = await j.ok<{ conversationId: string; taskId: string }>([
       "chat", "send", "--connected-folder", workshop.id, "--new", "--message", "What can you do here?", "--json",
     ]);
-    await waitFor(() => j.provider.bodies.length > 0, "the Connected Folder turn to reach the model");
+    await waitForTurnToReachModel(j, workshop.id, sent.taskId, 1, "the Connected Folder turn");
     const raw = j.provider.bodies[0]!;
     const requestId = j.api.requests.byTaskId(sent.taskId)!.requestId;
 
@@ -349,7 +353,14 @@ test("journey: a delegated Connected Folder turn sees an opaque handle and its a
     const root = await j.ok<{ conversationId: string; taskId: string }>([
       "agent", "send", "--new", "--message", "Have Quotes compare the vendor quotes.", "--json",
     ]);
-    await j.provider.waitForHolds(1);
+    await waitFor(async () => {
+      if (j.provider.held() >= 1) return true;
+      const { task } = await j.api.actFacade.agentTurnStatus({ taskId: root.taskId });
+      if (task.state === "failed" || task.state === "aborted") {
+        assert.fail(`the AmpleFile Agent's turn ended ${task.state} before reaching the model: ${task.error ?? "no error recorded"}`);
+      }
+      return false;
+    }, "the AmpleFile Agent's turn to reach the model");
     const ampleFileAgentBody = j.provider.bodies[0]!;
     assert.ok(ampleFileAgentBody.includes("Current AmpleFile profile snapshot"), "the AmpleFile Agent's own turn is the one that sees the registry");
 
@@ -357,7 +368,7 @@ test("journey: a delegated Connected Folder turn sees an opaque handle and its a
     const child = await j.ok<{ conversationId: string; taskId: string }>([
       "chat", "send", "--connected-folder", quotes.id, "--new", "--message", assignment, "--parent-task", root.taskId, "--json",
     ]);
-    await waitFor(() => j.provider.bodies.length > 1, "the delegated turn to reach the model");
+    await waitForTurnToReachModel(j, quotes.id, child.taskId, 2, "the delegated turn");
     const raw = j.provider.bodies[1]!;
     const context = turnContextOf(raw);
     assert.ok(context.includes(child.taskId));

@@ -15,7 +15,6 @@ import {
   VERSION as PI_SDK_VERSION,
   createAgentSessionFromServices,
   createAgentSessionRuntime,
-  createAgentSessionServices,
   createWriteToolDefinition,
   estimateTokens,
   type AgentSession,
@@ -45,6 +44,7 @@ import { configurePiHttpTransport } from "./pi-http.js";
 import {
   applyPiRuntimeDefaults,
   appendWorkerInstructions,
+  createPiSessionServices,
   resolvePiRuntime,
   piAuthInteraction,
   type PiRuntimeProvider,
@@ -853,7 +853,14 @@ export class PiConversationClient extends EventEmitter {
       sessionManager: SessionManager;
       sessionStartEvent?: { type: "session_start"; reason: "startup" | "reload" | "new" | "resume" | "fork"; previousSessionFile?: string };
     }) => {
-      const runtime = await resolvePiRuntime(options.cwd, this.runtimeProvider);
+      // This Connected Folder's own Role, read when the session is built like the
+      // Worker instructions are; a change rebuilds the Chat's session. Never
+      // for the AmpleFile Agent, whose folder is not a Connected Folder. Read
+      // alongside the runtime so nothing waits on it between there and the services.
+      const [runtime, ownRole] = await Promise.all([
+        resolvePiRuntime(options.cwd, this.runtimeProvider),
+        (this.options.role ?? "worker") === "worker" ? readConnectedFolderRole(options.cwd).catch(() => null) : null,
+      ]);
       this.assertSessionGeneration(generation);
       this.resolvedRuntime = runtime;
       const recovery = new ProgressRecovery(options.cwd, options.sessionManager, () => {
@@ -866,13 +873,8 @@ export class PiConversationClient extends EventEmitter {
       // Same provider transport as the Pi CLI: proxy settings, idle timeouts,
       // and the guarded dispatcher are installed before the first request.
       configurePiHttpTransport(runtime.settingsManager);
-      // This Connected Folder's own Role, read when the session is built like the
-      // Worker instructions are; a change rebuilds the Chat's session. Never
-      // for the AmpleFile Agent, whose folder is not a Connected Folder.
-      const ownRole = (this.options.role ?? "worker") === "worker"
-        ? await readConnectedFolderRole(options.cwd).catch(() => null)
-        : null;
-      const services = await createAgentSessionServices({
+      // Settled services: the model is chosen from the connected-provider snapshot below.
+      const services = await createPiSessionServices({
         cwd: options.cwd,
         agentDir: runtime.agentDir,
         settingsManager: runtime.settingsManager,
