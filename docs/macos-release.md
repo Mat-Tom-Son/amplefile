@@ -340,6 +340,37 @@ Apple submission.
   feed offers it; an installed update from `0.2.6` to `0.2.7` is not
   recorded here. `npm audit --audit-level=high` reported the same two
   `image-size` findings as 0.2.5.
+- **0.2.8** was published to `Mat-Tom-Son/amplefile` on November 28, 2026,
+  from the annotated source tag `v0.2.8` (commit `650fd11`, PR 71). It
+  carries PR 69:
+  - an index of each Connected Folder's files and Chats, kept on this
+    computer, with **Best Matches** in Search, `amplefile search --ranked`,
+    and the index's status and **Related** files in Info;
+  - Roles (`.amplefile/role.json`), the `connected-folders role` verbs, the
+    Role in Info and the `@` menu, and Roles in turn context;
+  - the `recall` tool for Workers, with tree scope over nested Connected
+    Folders' files, and `amplefile search --everywhere --ranked`;
+  - the `@` menu in the window's Chat composer;
+  - a session's model chosen only after Pi has settled which providers are
+    connected.
+
+  PR 69 had five independent reviews recorded on the PR, each followed by
+  fixes, the last saying merge and release. PR 70 is the release commit.
+  The first release check failed on one test,
+  `tests/turn-live-presentation.test.ts`, which waited 10 ms and then
+  asserted a duration of at least 10 ms; PR 71 lengthened the wait, and the
+  check on its merge commit passed. The signed build, app and DMG
+  notarization, and strict verification passed on their first run. Before
+  tagging, a copy of the signed candidate launched on its own profile at
+  0.2.8, and its packaged `amplefile` command registered a folder, set a
+  Role, found a note about an unsigned contract from the words "agreement
+  awaiting signature" with `search --ranked` (a match by meaning alone), and
+  returned the same hit grouped under the folder's Role with
+  `search --everywhere --ranked`.
+  `npm run desktop:verify:feed:mac -- --version 0.2.8` reported that the
+  feed offers it; an installed update from `0.2.7` to `0.2.8` is not
+  recorded here. `npm audit --audit-level=high` reported the same two
+  `image-size` findings as 0.2.5.
 
 ## Release procedure
 
