@@ -116,8 +116,11 @@ force quit, or power loss) is known at the next pass. Such a file is read at
 most five times in all: three times, then once more on a later launch, and a
 last time on a launch after that, never on two launches in a row after the
 third and never on a timer. Then it is `unreadable` (reason
-`stopped-the-app`) until its bytes change, so a file that stops the app can
-cost at most five launches. Coverage counts these files in `stoppedTheApp`,
+`stopped-the-app`) until its size or modification time changes, so a file
+that stops the app can cost at most five launches at one path. The count
+belongs to the path in this index: a renamed, moved, or copied file, or an
+index that is rebuilt, starts a new count of five. Coverage counts these
+files in `stoppedTheApp`,
 and Info's Details and the `recall` tool say they were skipped because
 reading them stopped AmpleFile. A read that was only stopped (a reservation,
 a quit through AmpleFile) counts for nothing. A PDF that PDFKit itself cannot
