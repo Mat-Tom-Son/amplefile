@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "../../lib/api";
 import type { TreeEntry, ConnectedFolderSummary } from "../../types";
 import type { RecallCoverage, RecallResult } from "../../../../src/local/index/recall";
-import type { FileManagerPlace } from "./file-manager-places";
 import type { BestMatch } from "./ConnectedFolderIndex";
+import type { FileManagerPlace } from "./file-manager-places";
+import { searchResultsPerRun, type SearchPause } from "./file-manager-search-progress";
 
 export type FileManagerSearchScope = "here" | "all";
 
@@ -30,9 +31,13 @@ const bestMatchLimit = 8;
 interface SearchPage {
   names: TreeEntry[];
   files: Array<{ path: string; line: number; preview: string }>;
-  /** The index's ranked hits, when the Connected Folder could answer. */
+  /** Set until the search reaches its end: the next page goes on from it. */
+  nextCursor?: string | null;
+  /** `complete` is false when something could not be read, or changed while being read. */
+  coverage?: { complete?: boolean };
+  /** The index's ranked hits, on the first page only, when the Connected Folder could answer. */
   ranked?: RecallResult;
-  /** The ranked half missed the search's deadline; ask for it alone with `rankedOnly=1`. */
+  /** The ranked half missed the first page's deadline; ask for it alone with `rankedOnly=1`. */
   rankedPending?: boolean;
 }
 
@@ -43,10 +48,65 @@ interface SearchPage {
  */
 export interface BestMatches { matches: BestMatch[]; coverages: RecallCoverage[]; pending: boolean }
 
+/** What one Connected Folder's search has found so far, and where its next page starts. */
+export interface ConnectedFolderSearchPages {
+  connectedFolderId: string;
+  path: string;
+  names: FileManagerSearchResult[];
+  texts: FileManagerSearchResult[];
+  /** Where the next page starts; null once this Connected Folder's search reached its end. */
+  cursor: string | null;
+  /** Something in it could not be searched. */
+  incomplete: boolean;
+}
+
+/** Folds one page into a Connected Folder's results: name matches, then text matches for files not already listed. A page that could not be read ends that search, incomplete. */
+export function mergeConnectedFolderSearchPage(pages: ConnectedFolderSearchPages, page: SearchPage | null, needle: string): ConnectedFolderSearchPages {
+  const names = [...pages.names];
+  const texts = [...pages.texts];
+  const seen = new Set([...names, ...texts].map((result) => result.path));
+  for (const entry of page?.names ?? []) {
+    if (seen.has(entry.path)) continue;
+    seen.add(entry.path);
+    names.push(resultFor(pages.connectedFolderId, entry, { kind: "name" }));
+  }
+  for (const match of page?.files ?? []) {
+    if (seen.has(match.path)) continue;
+    seen.add(match.path);
+    const entry = { name: match.path.split("/").pop() ?? match.path, path: match.path, kind: "file" as const };
+    texts.push(resultFor(pages.connectedFolderId, entry, { kind: "content", ...snippet(match.preview, needle) }));
+  }
+  const cursor = page?.nextCursor ?? null;
+  return { ...pages, names, texts, cursor, incomplete: pages.incomplete || !page || (cursor === null && page.coverage?.complete === false) };
+}
+
+export interface FileManagerSearchState {
+  results: FileManagerSearchResult[];
+  status: "idle" | "searching" | "done";
+  /** Set when the search stopped short of its end: Keep Searching goes on from there. */
+  paused: SearchPause | null;
+  /** Something could not be searched: unreadable, or changed while being read. */
+  incomplete: boolean;
+  /** Stops a running search where it is; the results so far stay. */
+  stop: () => void;
+  /** Goes on from where the search stopped; only while `paused`. */
+  continueSearch: () => void;
+  /**
+   * The index's ranked hits for the query. They belong to the query, not to a
+   * page: asked for once with each Connected Folder's first page, kept while
+   * later pages arrive, after Stop, and through Keep Searching, and cleared
+   * when the query or the folders searched change.
+   */
+  best: BestMatches | null;
+}
+
 /**
  * Search names and contents, as the design does: in the folder shown, or in
  * every Connected Folder. The host supplies both kinds of match through the
- * same search the CLI uses.
+ * same search the CLI uses, a bounded page at a time, and the window asks
+ * each Connected Folder for its next page itself until every search reaches
+ * its end, so it finds everything, unless the person presses Stop or a run
+ * gathers `searchResultsPerRun` results (file-manager-search-progress.ts).
  */
 export function useFileManagerSearch(input: {
   query: string;
@@ -56,84 +116,154 @@ export function useFileManagerSearch(input: {
   enabled: boolean;
   /** The browser preview's sample trees and file text, searched in place of the host. */
   fixture?: { trees: Record<string, TreeEntry[]>; fileContents: Record<string, Record<string, string>>; recall?: { rankedFor: (id: string, needle: string) => RecallResult } } | null;
-}) {
+}): FileManagerSearchState {
   const { query, scope, here, connectedFolders, enabled, fixture } = input;
-  const [results, setResults] = useState<FileManagerSearchResult[]>([]);
-  const [best, setBest] = useState<BestMatches | null>(null);
-  const [status, setStatus] = useState<"idle" | "searching" | "done">("idle");
-  // This window's chain of searches: its new query stops only its own older ranked work on the host.
-  const searchSession = useRef(`w${Math.random().toString(36).slice(2, 12)}`).current;
+  const idle: Omit<FileManagerSearchState, "stop" | "continueSearch" | "best"> = { results: [], status: "idle", paused: null, incomplete: false };
+  const [state, setState] = useState(idle);
   const needle = query.trim();
   const targets = scope === "here" && here ? [here] : connectedFolders.map((connectedFolder) => ({ connectedFolder, path: "" }));
   const targetKey = targets.map((target) => `${target.connectedFolder.id}\0${target.path}`).join("|");
+  const searchKey = `${needle}\0${targetKey}`;
+  const keyRef = useRef(searchKey);
+  keyRef.current = searchKey;
+  /** Each Connected Folder's results and next page; null before the first pages arrive. */
+  const pagesRef = useRef<ConnectedFolderSearchPages[] | null>(null);
+  const controllerRef = useRef<AbortController | null>(null);
+  /** The first page waits for typing to pause; Stop in that moment cancels it. */
+  const startTimerRef = useRef<number | null>(null);
+  const fixtureRef = useRef(fixture);
+  fixtureRef.current = fixture;
+  const [best, setBest] = useState<BestMatches | null>(null);
+  /** The query's ranked follow-ups; apart from the page runs, so Keep Searching never cancels them, and Stop does. */
+  const rankedControllerRef = useRef<AbortController | null>(null);
+  // This window's chain of searches: its new query stops only its own older ranked work on the host.
+  const searchSession = useRef(`w${Math.random().toString(36).slice(2, 12)}`).current;
+
+  /**
+   * Best Matches from the first pages: the folders that answered now, and,
+   * for each whose ranked half missed the deadline, one `rankedOnly` request
+   * (asked again while the host still says pending, a few times at most).
+   */
+  const showRanked = useCallback((key: string, firstPages: ReadonlyArray<{ connectedFolderId: string; url: string | null; page: SearchPage | null }>) => {
+    rankedControllerRef.current?.abort();
+    const controller = new AbortController();
+    rankedControllerRef.current = controller;
+    const answered = firstPages.flatMap(({ connectedFolderId, page }) => page?.ranked ? [{ connectedFolderId, ranked: page.ranked }] : []);
+    const waiting = firstPages.flatMap(({ connectedFolderId, url, page }) => page?.rankedPending && url ? [{ connectedFolderId, url: `${url}&rankedOnly=1` }] : []);
+    let outstanding = waiting.length;
+    const show = () => {
+      if (keyRef.current !== key) return;
+      setBest(answered.length || outstanding ? {
+        // Scores are rank-based and comparable across folders asked the same way.
+        matches: answered.flatMap(({ connectedFolderId, ranked }) => ranked.hits.map((hit) => ({ connectedFolderId, hit })))
+          .sort((left, right) => right.hit.score - left.hit.score).slice(0, bestMatchLimit),
+        coverages: answered.map(({ ranked }) => ranked.coverage),
+        pending: outstanding > 0,
+      } : null);
+    };
+    show();
+    const follow = async (url: string, tries: number): Promise<RecallResult | null> => {
+      const answer = await api<{ ranked?: RecallResult; rankedPending?: boolean }>(url, { signal: controller.signal });
+      if (answer.ranked) return answer.ranked;
+      return answer.rankedPending && tries > 1 && !controller.signal.aborted ? follow(url, tries - 1) : null;
+    };
+    for (const { connectedFolderId, url } of waiting) {
+      void follow(url, 3).then(
+        (ranked) => { if (ranked) answered.push({ connectedFolderId, ranked }); },
+        () => undefined,
+      ).finally(() => {
+        if (controller.signal.aborted) return;
+        outstanding -= 1;
+        show();
+      });
+    }
+  }, []);
+
+  /** Asks every Connected Folder whose search has more for its next page, round after round, until all end, the person stops, or a run's worth is gathered. */
+  const run = useCallback(async (key: string, start: ConnectedFolderSearchPages[]) => {
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    const count = (pages: readonly ConnectedFolderSearchPages[]) => pages.reduce((sum, item) => sum + item.names.length + item.texts.length, 0);
+    const until = (pagesRef.current ? count(pagesRef.current) : 0) + searchResultsPerRun;
+    let pages = pagesRef.current ?? start;
+    let first = pagesRef.current === null;
+    setState((current) => ({ ...current, status: "searching", paused: null }));
+    for (;;) {
+      const asked = pages;
+      // The ranked half rides on each Connected Folder's first page only: never a cursor page or Keep Searching.
+      const rankedRound = first;
+      const firstPages: Array<{ connectedFolderId: string; url: string | null; page: SearchPage | null }> = [];
+      pages = await Promise.all(asked.map(async (item) => {
+        if (!first && item.cursor === null) return item;
+        const sample = fixtureRef.current;
+        if (sample) {
+          if (rankedRound && sample.recall) firstPages.push({ connectedFolderId: item.connectedFolderId, url: null, page: { names: [], files: [], ranked: sample.recall.rankedFor(item.connectedFolderId, needle) } });
+          return mergeConnectedFolderSearchPage(item, searchFixture(sample, item.connectedFolderId, item.path, needle), needle);
+        }
+        const params = new URLSearchParams({ q: needle, scope: "files" });
+        if (item.path) params.set("path", item.path);
+        if (item.cursor) params.set("cursor", item.cursor);
+        else if (rankedRound) {
+          // The ranked part also covers Chats at a folder's top (Chats are not under a path, so inside a subfolder it asks for files alone).
+          for (const [name, value] of Object.entries({ ranked: "1", rankedScope: item.path ? "files" : "all", rankedLimit: String(bestMatchLimit), searchSession })) params.set(name, value);
+        }
+        const url = `/api/connected-folders/${encodeURIComponent(item.connectedFolderId)}/search?${params}`;
+        const page = await api<SearchPage>(url, { signal: controller.signal }).catch(() => null);
+        if (rankedRound && !item.cursor) firstPages.push({ connectedFolderId: item.connectedFolderId, url, page });
+        return mergeConnectedFolderSearchPage(item, page, needle);
+      }));
+      if (controller.signal.aborted || keyRef.current !== key) return;
+      if (rankedRound) showRanked(key, firstPages);
+      first = false;
+      pagesRef.current = pages;
+      const more = pages.some((item) => item.cursor !== null);
+      const limited = more && count(pages) >= until;
+      // Every name match first, then every text match, as the design lists them.
+      setState({
+        results: [...pages.flatMap((item) => item.names), ...pages.flatMap((item) => item.texts)],
+        status: more && !limited ? "searching" : "done",
+        paused: limited ? "limit" : null,
+        incomplete: pages.some((item) => item.incomplete),
+      });
+      if (!more || limited) return;
+    }
+  }, [needle]);
 
   useEffect(() => {
-    if (!enabled || !needle) { setResults([]); setBest(null); setStatus("idle"); return; }
-    const controller = new AbortController();
-    setStatus("searching");
-    const timer = window.setTimeout(() => {
-      void Promise.all(targets.map(async ({ connectedFolder, path }) => {
-        const base = `/api/connected-folders/${encodeURIComponent(connectedFolder.id)}`;
-        // The ranked search rides on the same request. The live search stays on files; the ranked part also covers
-        // Chats at a folder's top (Chats are not under a path, so inside a subfolder it asks for files alone).
-        const query = new URLSearchParams({ q: needle, scope: "files", ranked: "1", rankedScope: path ? "files" : "all", rankedLimit: String(bestMatchLimit), searchSession });
-        if (path) query.set("path", path);
-        const page = fixture
-          ? { ...searchFixture(fixture, connectedFolder.id, path, needle), ...(fixture.recall ? { ranked: fixture.recall.rankedFor(connectedFolder.id, needle) } : {}) }
-          : await api<SearchPage>(`${base}/search?${query}`, { signal: controller.signal }).catch(() => null);
-        if (controller.signal.aborted) return null;
-        const names = (page?.names ?? []).map((entry) => resultFor(connectedFolder.id, entry, { kind: "name" }));
-        const named = new Set(names.map((result) => result.path));
-        const seen = new Set<string>();
-        const texts: FileManagerSearchResult[] = [];
-        for (const match of page?.files ?? []) {
-          if (named.has(match.path) || seen.has(match.path)) continue;
-          seen.add(match.path);
-          const entry = { name: match.path.split("/").pop() ?? match.path, path: match.path, kind: "file" as const };
-          texts.push(resultFor(connectedFolder.id, entry, { kind: "content", ...snippet(match.preview, needle) }));
-        }
-        // A ranked half that missed the deadline is asked for alone, once.
-        const pending = page?.rankedPending ? `${base}/search?${new URLSearchParams([...query, ["rankedOnly", "1"]])}` : null;
-        return { names, texts, ranked: page?.ranked ? { connectedFolderId: connectedFolder.id, ranked: page.ranked } : null, pending: pending ? { connectedFolderId: connectedFolder.id, url: pending } : null };
-      })).then((perConnectedFolder) => {
-        if (controller.signal.aborted) return;
-        // Every name match first, then every text match, as the design lists them.
-        setResults([...perConnectedFolder.flatMap((item) => item?.names ?? []), ...perConnectedFolder.flatMap((item) => item?.texts ?? [])]);
-        const answered = perConnectedFolder.flatMap((item) => item?.ranked ? [item.ranked] : []);
-        const waiting = perConnectedFolder.flatMap((item) => item?.pending ? [item.pending] : []);
-        let outstanding = waiting.length;
-        const show = () => setBest(answered.length || outstanding ? {
-          // Scores are rank-based and comparable across folders asked the same way.
-          matches: answered.flatMap(({ connectedFolderId, ranked }) => ranked.hits.map((hit) => ({ connectedFolderId, hit })))
-            .sort((left, right) => right.hit.score - left.hit.score).slice(0, bestMatchLimit),
-          coverages: answered.map(({ ranked }) => ranked.coverage),
-          pending: outstanding > 0,
-        } : null);
-        show();
-        setStatus("done");
-        // Asked again while the host says the ranked half is still pending (another
-        // caller may have stopped it), a few times at most.
-        const follow = async (url: string, tries: number): Promise<RecallResult | null> => {
-          const answer = await api<{ ranked?: RecallResult; rankedPending?: boolean }>(url, { signal: controller.signal });
-          if (answer.ranked) return answer.ranked;
-          return answer.rankedPending && tries > 1 && !controller.signal.aborted ? follow(url, tries - 1) : null;
-        };
-        for (const { connectedFolderId, url } of waiting) {
-          void follow(url, 3).then(
-            (ranked) => { if (ranked) answered.push({ connectedFolderId, ranked }); },
-            () => undefined,
-          ).finally(() => {
-            if (controller.signal.aborted) return;
-            outstanding -= 1;
-            show();
-          });
-        }
-      });
-    }, debounceMs);
-    return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [enabled, needle, targetKey]); // eslint-disable-line react-hooks/exhaustive-deps
+    controllerRef.current?.abort();
+    // Best Matches belong to the query: a new query or new folders clear them and stop their follow-ups.
+    rankedControllerRef.current?.abort();
+    setBest(null);
+    pagesRef.current = null;
+    if (!enabled || !needle) { setState(idle); return; }
+    // A new search shows only its own results: a Stop before its first page must not leave another query's behind.
+    setState({ ...idle, status: "searching" });
+    const key = searchKey;
+    const start = targets.map(({ connectedFolder, path }) => ({ connectedFolderId: connectedFolder.id, path, names: [], texts: [], cursor: null, incomplete: false }));
+    const timer = startTimerRef.current = window.setTimeout(() => void run(key, start), debounceMs);
+    return () => { window.clearTimeout(timer); controllerRef.current?.abort(); rankedControllerRef.current?.abort(); };
+  }, [enabled, searchKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { results, status, best };
+  const stop = useCallback(() => {
+    if (startTimerRef.current !== null) window.clearTimeout(startTimerRef.current);
+    startTimerRef.current = null;
+    controllerRef.current?.abort();
+    // Stop also stops a ranked follow-up still on its way; the Best Matches already shown stay.
+    rankedControllerRef.current?.abort();
+    setBest((current) => current?.pending ? (current.matches.length || current.coverages.length ? { ...current, pending: false } : null) : current);
+    setState((current) => current.status === "searching" ? { ...current, status: "done", paused: "stopped" } : current);
+  }, []);
+
+  const continueSearch = useCallback(() => {
+    if (!enabled) return;
+    const pages = pagesRef.current;
+    if (pages && !pages.some((item) => item.cursor !== null)) return;
+    const start = targets.map(({ connectedFolder, path }) => ({ connectedFolderId: connectedFolder.id, path, names: [], texts: [], cursor: null, incomplete: false }));
+    void run(keyRef.current, start);
+  }, [enabled, run, targetKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return { ...state, best, stop, continueSearch };
 }
 
 function resultFor(connectedFolderId: string, entry: TreeEntry, match: FileManagerSearchResult["match"]): FileManagerSearchResult {

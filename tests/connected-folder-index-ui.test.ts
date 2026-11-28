@@ -93,8 +93,8 @@ function answerFor(state: Backend): ApiAnswer {
   };
 }
 
-async function mountWindow(t: Parameters<typeof createFileManagerHarness>[0], state: Backend, folders: ConnectedFolderSummary[] = [lab]) {
-  const harness = await createFileManagerHarness(t, answerFor(state));
+async function mountWindow(t: Parameters<typeof createFileManagerHarness>[0], state: Backend, folders: ConnectedFolderSummary[] = [lab], answer: ApiAnswer = answerFor(state)) {
+  const harness = await createFileManagerHarness(t, answer);
   const opened: unknown[][] = [];
   const scope = window as unknown as { ampleFileDesktop?: unknown };
   scope.ampleFileDesktop = { connectedFolder: { openPath: async (...args: unknown[]) => { opened.push(args); } } };
@@ -225,7 +225,9 @@ test("lexical-only ranking is not announced, and a host that cannot rank leaves 
 
   state.noRanked = true;
   await view.searchFor("tax notes");
-  await view.dom.waitFor(() => !view.best());
+  // Best Matches are cleared with the old query; the new one's names and text arrive with no Best Matches of their own.
+  await view.dom.waitFor(() => [...view.container.querySelectorAll("[data-fm-result] .fm-row-name")].length === 2);
+  assert.equal(view.best(), null);
   assert.deepEqual([...view.container.querySelectorAll("[data-fm-result] .fm-row-name")].map((item) => item.textContent), ["tax-notes.md", "a.md"]);
 });
 
@@ -351,4 +353,59 @@ test("a ranked half that misses the deadline shows Ranking… and then its Best 
   release();
   await view.dom.waitFor(() => hitsOf(view.container).length === 1);
   assert.equal(view.container.querySelector(".fm-best-note"), null, "the note goes once the hits arrive");
+});
+
+test("Best Matches belong to the query: asked for once, kept through later pages, Stop, and Keep Searching; Stop cancels a pending follow-up", async (t) => {
+  const state = backend({ hits: [fileHit("Notes.md", { lines: { start: 1, end: 1 } })] });
+  const base = answerFor(state);
+  const pageRequests: string[] = [];
+  let release: (() => void) | null = null;
+  let followUpSignal: AbortSignal | undefined;
+  const page = (name: string, next: string | null) => ({ names: [entry(name)], files: [], truncated: next !== null, nextCursor: next, coverage: { complete: true } });
+  const answer: ApiAnswer = (path, options) => {
+    const url = new URL(path, "http://local");
+    if (url.pathname !== "/api/connected-folders/lab/search") return base(path, options);
+    pageRequests.push(path);
+    if (url.searchParams.get("rankedOnly") === "1") {
+      followUpSignal = options.signal;
+      return new Promise((_, reject) => options.signal?.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }))));
+    }
+    const cursor = url.searchParams.get("cursor");
+    const pending = url.searchParams.get("q") === "pending";
+    if (!cursor) {
+      const ranked: RecallResult = { query: url.searchParams.get("q")!, hits: state.hits, coverage: state.coverage };
+      return { ...page(`${url.searchParams.get("q")}-1.md`, "page-2"), ...(pending ? { rankedPending: true } : { ranked }) };
+    }
+    // The second page waits until the test lets it go, so the search is still running.
+    if (cursor === "page-2") return new Promise((resolve) => { release = () => resolve(page(`${url.searchParams.get("q")}-2.md`, "page-3")); });
+    return page(`${url.searchParams.get("q")}-3.md`, null);
+  };
+  const view = await mountWindow(t, state, [lab], answer);
+  const button = (label: string) => [...view.container.querySelectorAll<HTMLButtonElement>(".fm-search-note button")].find((item) => item.textContent === label);
+  const names = () => [...view.container.querySelectorAll("[data-fm-result] .fm-row-name")].map((item) => item.textContent);
+
+  await view.searchFor("tax");
+  await view.dom.waitFor(() => hitsOf(view.container).length === 1 && release !== null && Boolean(button("Stop")));
+  await view.dom.act(() => { button("Stop")!.click(); });
+  assert.equal(hitsOf(view.container).length, 1, "Best Matches stay after Stop");
+  await view.dom.waitFor(() => Boolean(button("Keep Searching")));
+  release = null;
+  await view.dom.act(() => { button("Keep Searching")!.click(); });
+  await view.dom.waitFor(() => release !== null);
+  await view.dom.act(() => { release!(); });
+  await view.dom.waitFor(() => names().includes("tax-3.md"));
+  assert.equal(hitsOf(view.container).length, 1, "and through Keep Searching and later pages");
+  const asked = pageRequests.map((path) => new URL(path, "http://local").searchParams);
+  assert.equal(asked.filter((params) => params.get("ranked") === "1").length, 1, "the ranked half was asked for once, with the first page");
+  assert.ok(asked.filter((params) => params.has("cursor")).every((params) => !params.has("ranked")), "never on a cursor page");
+
+  // A pending ranked half shows Ranking…; Stop cancels its follow-up, and the note goes.
+  release = null;
+  await view.searchFor("pending");
+  await view.dom.waitFor(() => view.container.querySelector(".fm-best-note")?.textContent === "Ranking…" && Boolean(followUpSignal) && Boolean(button("Stop")));
+  assert.equal(hitsOf(view.container).length, 0, "the previous query's Best Matches are cleared");
+  const signal = followUpSignal!;
+  await view.dom.act(() => { button("Stop")!.click(); });
+  assert.equal(signal.aborted, true, "Stop cancels the ranked follow-up");
+  assert.equal(view.container.querySelector(".fm-best-note"), null);
 });

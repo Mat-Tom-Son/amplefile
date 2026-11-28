@@ -143,7 +143,7 @@ other surface.
   bar, the toolbar's title, and the item count work as anywhere else.
   Nothing is registered and nothing is kept about it: the panel offers
   **Connect This Folder** for the folder shown (never for the
-  disk itself), at the panel's foot. The path policy is the same as everywhere: no path through
+  disk itself), in a card under Info. The path policy is the same as everywhere: no path through
   a symbolic link (a link can be the item an action acts on, never a folder
   a path goes through), and `.amplefile/` and `.pi/` stay hidden. The
   window never goes into `/System/Volumes/Data`, where macOS gives every
@@ -585,24 +585,34 @@ other surface.
 - **Search** reads names and contents. A scope bar offers **All Connected
   Folders** (while any exist) or the folder shown; results list name
   matches, then text matches with the words around them, in Name, Match, and
-  Connected Folder columns. Connected Folder search checks up to 20,000
-  entries for names, including links, and stops at 500 name matches. It reads
-  a separate bounded page of file text. The window shows the matches it found.
-  The CLI's `coverage` reports what the search left out.
+  Connected Folder columns. In a Standard Folder or any other folder the
+  host's folder search reads names and file text below the folder shown,
+  and that list has a Where column; hidden items there are searched only
+  while Show Hidden Files is on. Search finds everything: the host answers a
+  bounded page at a time (a Connected Folder's names, links included, up to
+  20,000 entries or 500 matches a page, its file text up to 200 matches a
+  page), and the window asks for the next page itself until the search
+  reaches its end, adding matches as they arrive, names first. While it
+  runs, a note at the foot of the results says so with **Stop**, and the
+  path bar counts what it has found ("Searching… 240 found"). Stopped, or
+  paused after 10,000 matches so a runaway search never fills memory, it
+  says so with **Keep Searching**, and the path bar counts with a plus
+  ("240+ items"). The note stays in view however far down the results go,
+  and the list draws only the rows in view, so thousands of results scroll
+  quickly. Search says when something was skipped because it could not be
+  read or changed during the search.
   In a Connected Folder, Search also shows **Best Matches** above those
   results: the index's ranked hits, each with the file's name and folder (or
   the Chat's title), where in it ("Page 3", "Lines 12–18", a heading or
   sheet), and an excerpt; opening one does what opening that file or Chat
   does elsewhere, a hit that changed since it was indexed is marked, and one
-  quiet line says when the index is still catching up
-  ([the index and ranked search](index-and-recall.md#the-window)).
-  In a Standard Folder or any other folder the host's folder search reads
-  names and file text below the folder shown. That list has a Where column.
-  Hidden items are searched only while
-  Show Hidden Files is on. It reads a bounded amount at a time: when it
-  stops early it says so ("Search stopped after a few seconds, having read
-  20,000 files.") with **Keep Searching**, and it says when some folders
-  could not be read. Connected Folders inside are left to their own search,
+  quiet line says when the index is still catching up (or "Ranking…" while
+  the ranked half is still on its way)
+  ([the index and ranked search](index-and-recall.md#the-window)). Best
+  Matches belong to the query: they are asked for once, with the first
+  page, and stay while later pages arrive, after **Stop**, and through
+  **Keep Searching**. Connected Folders inside a plain
+  folder are left to their own search,
   which applies their rules, and the results say so with **Search All
   Connected Folders**. Selection is accent-colored while the contents have
   focus. Where a Worker exists (in a Connected Folder, or searching all of
@@ -652,8 +662,8 @@ other surface.
   **Set Up AI** when no AI is connected. It is AmpleFile's ordinary Chat, so
   Stop, questions, and the Worker's steps work the same way, and a Chat left
   running keeps going while Info is shown. There are no automatic AI file
-  summaries. Outside a Connected Folder there is no Worker to message: the
-  panel's foot says so and offers **Connect This Folder** for the folder
+  summaries. Outside a Connected Folder there is no Worker to message and no
+  message box: a card under Info says so and offers **Connect This Folder** for the folder
   shown (never the disk itself, or the Trash) and, with no AI connected,
   **Set Up AI…**.
 - **Suggested messages:** push buttons above the message box, on Info only,
@@ -672,7 +682,7 @@ other surface.
   files, each only while it is still as the turn left it; a file changed
   again since stays as it is, and the notice says how many were kept. Undo
   takes its own restore point first, so ⇧⌘Z redoes it.
-- **Set Up for Me:** right after a folder is connected, Info opens with a
+- **Set Up for Me:** right after a folder is first connected, Info opens with a
   card at its top, **Set Up This Folder**, with **Set Up for Me** and **No
   Thanks**. Either answer closes the card for good; the card is the only
   place the window offers it ([Set Up for Me](#set-up-for-me)). With no AI
@@ -715,7 +725,10 @@ Window** (⌘N) opens another window at the folder the front
 window shows, or at the home folder, a step down and to the right of it, so
 two windows never sit exactly on top of each other. **Open in New Window**,
 beside **Open in New Tab** in a folder's menu and the sidebar's menus, opens
-that folder in a window of its own. **New Connected Folder** is ⌥⌘N.
+that folder in a window of its own. A window opened at a folder, or handed
+one as it starts, shows that folder from its first frame, never another
+Connected Folder first, so its message box reaches that folder's Worker
+from the start. **New Connected Folder** is ⌥⌘N.
 
 - **Each window is its own:** its folder tabs (each with its folder,
   selection, and Chat), panel, Browser pane tabs, and size and place on the
@@ -743,7 +756,10 @@ that folder in a window of its own. **New Connected Folder** is ⌥⌘N.
   again and again to show a folder never piles windows up. When one request
   names several folders (several opened from Finder at once), the first opens
   in the front window and each further one in a new window, as Finder does,
-  up to eight; files in one folder share that folder's window.
+  up to eight; files in one folder share that folder's window. A window
+  that comes back while such a folder is still being found waits for it,
+  never showing another Connected Folder first; a folder that takes longer
+  than 30 seconds to find does not open, and AmpleFile says so.
 - **Browser pages** belong to the window that opened them; a page a Worker
   opens appears in the window whose tab in front shows that Worker's Connected
   Folder, else the front window ([Pages and windows](built-in-browser.md#pages-and-windows)).
@@ -772,8 +788,8 @@ first run or not.
 With no Connected Folder the window is still a whole file manager: the
 sidebar's Recents, Trash, Standard Folders, and Drives, every other folder,
 Search, Info, Thumbnails, and folder sizes work as anywhere else; the
-Connected Folders heading keeps its **+**, and the panel's foot offers
-**Connect This Folder** and **Set Up AI…** where the message box would be.
+Connected Folders heading keeps its **+**, and a card under Info offers
+**Connect This Folder** and **Set Up AI…**.
 Skills & Extensions, which belongs to a Connected Folder, says to connect
 one first. Disconnecting the last Connected Folder leaves the window open,
 at the home folder.
@@ -796,10 +812,12 @@ The included tools' setup works with or without a Connected Folder.
 
 ### Set Up for Me
 
-**Set Up for Me** is offered once for each Connected Folder, on the card
-Info shows right after the folder is connected, whichever way it was
-connected: New Connected Folder, Connect Folder, Connect This Folder, or
-first run. It starts a new Chat in the panel with one message, and the
+**Set Up for Me** is offered once for each Connected Folder identity, on the
+card Info shows right after the folder is first connected, whichever way it
+was connected: New Connected Folder, Connect Folder, Connect This Folder, or
+first run. A folder that already carries its identity is not offered it
+again: one moved and connected at its new path, or disconnected and
+connected again, had its offer when the identity was made. It starts a new Chat in the panel with one message, and the
 included `set-up-connected-folder` Skill does the rest: it looks the folder
 over, organizes it when that helps (moves and renames only, never deletes,
 each through a restore-pointed `amplefile files` verb that refuses to
