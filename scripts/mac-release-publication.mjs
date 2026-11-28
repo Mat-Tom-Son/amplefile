@@ -546,6 +546,21 @@ export function releaseNotes({ feed, target, productName, version, arch, teamId 
       "- **Service Connections.** Check says whether a connection is signed in, needs no sign-in, or needs you to sign in, and its details keep saying so when you reopen them.",
     );
   }
+  if (version === "0.2.8") {
+    lines.push(
+      "",
+      "## What’s new",
+      "",
+      "- **Search by meaning.** Each Connected Folder keeps an index of its files and Chats on this computer. Search shows **Best Matches** above the usual results: the passages closest to what you typed, with where each is (a page, lines, a heading, a sheet), even when the words differ. Text files, Markdown, PDF, Word, PowerPoint, and spreadsheets are read; code and data files are matched by their words.",
+      "- **Roles.** A Connected Folder can say what it is for: a purpose, what to ask it for, what it produces, and what it accepts. Info shows the Role first and edits it in place, Set Up for Me writes one, and the `@` menu shows each Worker’s purpose. A Worker is told its own folder’s Role, and a parent’s Worker sees the Roles of the Connected Folders inside it.",
+      "- **Recall for Workers.** A Worker can ask the index where to look before it reads, and across the files of Connected Folders nested inside its own. The AmpleFile Agent finds which Worker knows about something with `amplefile search --everywhere --ranked`.",
+      "- **Info.** A Connected Folder’s Info says how much of it is indexed and why the rest was left out, and a selected file lists **Related** files.",
+      "- **@ in a Chat.** The window’s Chat composer offers Workers after `@` again.",
+      "- **A Worker’s first turn.** A Worker whose model comes from an Extension’s provider no longer sometimes fails its first turn with “No API key found” when another Chat starts at the same moment.",
+      "",
+      "The index is built and kept on this computer, using macOS’s own language model; nothing is sent anywhere to build it. Indexing starts when a Connected Folder is first shown and can take a minute or two for a large folder; Search works meanwhile and says when Best Matches are still catching up.",
+    );
+  }
   if (feed.stage === "bridge" && sameRepository(target, feed.separate)) {
     lines.push(
       "",
