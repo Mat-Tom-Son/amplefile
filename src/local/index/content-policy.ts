@@ -22,12 +22,13 @@
  * downloaded and is never opened.
  */
 
+import { execFile } from "node:child_process";
 import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
 
 import { isAlwaysHiddenConnectedFolderEntry, isConnectedFolderIgnored, readConnectedFolderIgnoreState } from "../connected-folder-ignore.js";
 import { comparableRelative, nestedRegisteredConnectedFolderPaths } from "../connected-folder.js";
-import { createFullHistoryCapturePolicy } from "../history-capture-policy.js";
+import { createFullHistoryCapturePolicy, isHistoryAlwaysSkippedSegment } from "../history-capture-policy.js";
 import { isOfficeLockFileName } from "../office-lock-files.js";
 
 export const connectedFolderIndexWalkBounds = Object.freeze({
@@ -134,10 +135,58 @@ export async function listIndexableFiles(connectedFolderRoot: string, options: I
     // Depth-first in name order: push in reverse so the first name is walked first.
     for (const path of subdirectories.reverse()) stack.push({ path, depth: depth + 1 });
   }
+  // No blocks with a size is only a hint (a sparse or compressed file looks
+  // the same); the file system's dataless flag says which are placeholders.
+  const candidates = files.filter((file) => file.notDownloaded);
+  if (candidates.length) {
+    const dataless = await datalessPaths(connectedFolderRoot, candidates.map((file) => file.path), options.signal);
+    for (const file of candidates) file.notDownloaded = dataless === null || dataless.has(file.path);
+  }
   return { files, excluded, stoppedBy, complete: stoppedBy === null && excluded.unreadable === 0 };
 }
 
-/** macOS reports a cloud placeholder as a non-empty file holding no blocks on disk. */
+/**
+ * A cheap first check for a file-change event: false when the changed path
+ * cannot matter to the index (hidden support folders other than Chat
+ * records, Office lock files, version-control internals, installed
+ * dependencies and caches by name, ignored paths). An event with no path may
+ * matter. The sync itself applies the full policy.
+ */
+export function mayAffectConnectedFolderIndex(relativePath: string | null, ignorePatterns: readonly string[] = []): boolean {
+  if (!relativePath) return true;
+  const segments = relativePath.split("/").filter(Boolean);
+  if (segments[0] === ".amplefile") return segments[1] === "conversations";
+  if (segments.some((segment) => isAlwaysHiddenConnectedFolderEntry(segment) || isOfficeLockFileName(segment) || isHistoryAlwaysSkippedSegment(segment))) return false;
+  return !isConnectedFolderIgnored(relativePath, [...ignorePatterns]);
+}
+
+/** `SF_DATALESS` in `st_flags`: the file's contents live with a sync service, not on this disk. */
+const sfDataless = 0x40000000;
+
+/**
+ * Which of these paths macOS marks dataless (a cloud placeholder), read with
+ * the system's `stat -f %f` a batch at a time, since Node does not expose
+ * `st_flags`. Null when that cannot be read; callers then treat every
+ * candidate as not downloaded, which never opens a placeholder.
+ */
+async function datalessPaths(root: string, paths: string[], signal?: AbortSignal): Promise<Set<string> | null> {
+  const dataless = new Set<string>();
+  for (let start = 0; start < paths.length; start += 200) {
+    const batch = paths.slice(start, start + 200);
+    const output = await new Promise<string | null>((resolve) => {
+      execFile("/usr/bin/stat", ["-f", "%f", "--", ...batch.map((path) => join(root, path))], { timeout: 10_000, maxBuffer: 1024 * 1024, ...(signal ? { signal } : {}) }, (error, stdout) => {
+        resolve(error ? null : stdout);
+      });
+    });
+    if (output === null) return null;
+    const flags = output.trim().split("\n");
+    if (flags.length !== batch.length) return null;
+    batch.forEach((path, index) => { if (Number(flags[index]) & sfDataless) dataless.add(path); });
+  }
+  return dataless;
+}
+
+/** The hint for a cloud placeholder on macOS: a non-empty file holding no blocks on disk. A sparse or compressed file can look the same, so the walk confirms each with the dataless flag. */
 export function isCloudPlaceholder(info: { size: number | bigint; blocks: number | bigint }): boolean {
   return process.platform === "darwin" && Number(info.blocks) === 0 && Number(info.size) > 0;
 }

@@ -39,7 +39,8 @@ export function recallLocationText(hit: Pick<RecallHit, "location">): string {
 
 /** The coverage of every folder a search asked, as the one quiet line under Best Matches; null when nothing needs saying. */
 export function rankedNoteText(coverages: readonly RecallCoverage[]): string | null {
-  if (!coverages.length || coverages.every((coverage) => coverage.complete && !coverage.running)) return null;
+  // A folder ranked by words only, with nothing left to read, needs no note.
+  if (!coverages.length || coverages.every((coverage) => (coverage.complete || coverage.state === "words-only") && !coverage.running)) return null;
   const known = coverages.every((coverage) => coverage.files);
   const total = known ? coverages.reduce((sum, coverage) => sum + filesTotal(coverage.files!), 0) : 0;
   const indexed = known ? coverages.reduce((sum, coverage) => sum + coverage.files!.indexed, 0) : 0;
@@ -147,8 +148,8 @@ export function IndexStatusRow({ connectedFolderId, fixtureMode, fixtureStatus =
         .then(({ index }) => {
           if (cancelled) return;
           setLoaded({ id: connectedFolderId, status: index });
-          // While a sync runs the counts move; read again until it stops.
-          if (index.running) timer = window.setTimeout(read, pollMs);
+          // While a sync runs or is due the counts move; read again until it stops.
+          if (index.running || index.scheduled) timer = window.setTimeout(read, pollMs);
         })
         .catch(() => undefined);
     };

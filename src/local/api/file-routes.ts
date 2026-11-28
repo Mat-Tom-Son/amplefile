@@ -93,11 +93,14 @@ export async function handleSearchRoutes({ state, req, res, url, method }: Local
     res.once("close", abort);
     try {
       const cursor = url.searchParams.get("cursor") ?? undefined;
+      const startedAt = Date.now();
       const rankedSearch = ranked && !cursor
         ? requireConnectedFolderIndex(state).recall({ id: connectedFolder.id, connectedFolderRoot: connectedFolder.connectedFolderRoot }, url.searchParams.get("q") ?? "", {
           kinds: rankedScope === "all" ? ["files", "chats"] : [rankedScope],
-          // The window searches as the person types; it shows what the index has now and says when it is catching up.
-          waitMs: 400,
+          // The window searches as the person types: it answers from the index as it
+          // is, asks for a sync in the background, and says when it is catching up.
+          // A keystroke never queues a walk of its own.
+          refresh: "background",
           ...(url.searchParams.get("path") ? { path: url.searchParams.get("path")! } : {}),
           ...(similarTo ? { similarTo } : {}),
           ...(rankedLimit !== undefined ? { limit: rankedLimit } : {}),
@@ -119,8 +122,20 @@ export async function handleSearchRoutes({ state, req, res, url, method }: Local
         cursor,
         maxMatches: optionalBoundedInteger(url.searchParams.get("limit"), "limit"),
       });
-      const rankedResult = rankedSearch ? await rankedSearch.catch(() => null) : null;
-      if (!controller.signal.aborted && !res.destroyed) sendJson(res, rankedResult ? { ...result, ranked: rankedResult } : result);
+      // The ranked half has its own short deadline: names and text never wait
+      // on it. Past the deadline the live result goes alone, with
+      // `rankedPending: true` so the window can ask again.
+      let deadline: NodeJS.Timeout | undefined;
+      const rankedResult = rankedSearch
+        ? await Promise.race([
+          rankedSearch.catch(() => null),
+          new Promise<"late">((resolve) => { deadline = setTimeout(() => resolve("late"), Math.max(0, startedAt + rankedSearchDeadlineMs - Date.now())); }),
+        ])
+        : null;
+      clearTimeout(deadline);
+      if (!controller.signal.aborted && !res.destroyed) {
+        sendJson(res, rankedResult === "late" ? { ...result, rankedPending: true } : rankedResult ? { ...result, ranked: rankedResult } : result);
+      }
     } catch (error) {
       if (!controller.signal.aborted) throw error;
     } finally {
@@ -162,6 +177,9 @@ export async function handleSearchRoutes({ state, req, res, url, method }: Local
   }
   return false;
 }
+
+/** How long a search waits for its ranked half before answering without it. */
+const rankedSearchDeadlineMs = 300;
 
 function requireConnectedFolderIndex(state: LocalApiState): ConnectedFolderIndexService {
   if (!state.connectedFolderIndex) throw httpError(503, "Ranked search is not available.");

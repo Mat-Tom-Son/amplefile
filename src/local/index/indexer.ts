@@ -18,7 +18,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { stat } from "node:fs/promises";
+import { lstat, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import { conversationsDir, listConversations, readConversation } from "../agent/chat-store.js";
@@ -47,6 +47,12 @@ export interface ConnectedFolderIndexServiceOptions {
 
 export interface ConnectedFolderIndexStatus extends RecallCoverage {
   connectedFolderId: string;
+  /**
+   * A sync is due (waiting out a debounce or a retry pause) but has not
+   * started; `running` covers one running or queued. A window that follows
+   * the index keeps reading while either is true.
+   */
+  scheduled?: boolean;
   /** Set when the last sync stopped for a reservation and will try again. */
   stoppedFor?: "reserved";
 }
@@ -57,6 +63,12 @@ const chatMessageKindsLeftOut = new Set(["conversation_lifecycle", "conversation
 const maxConversations = 2_000;
 const maxMessagesPerConversation = 5_000;
 const embedBatch = 16;
+/** Rows compared or dropped per transaction. */
+const compareSlice = 2_000;
+/** Unseen rows checked against the disk after an incomplete walk, per pass. */
+const maxGoneChecks = 5_000;
+/** Passes a file is retried after its extraction helper failed, before it is recorded unreadable. */
+const maxExtractionAttempts = 3;
 const maxEmbedCharacters = 2_000;
 const defaultMaxPassages = 6;
 const defaultPassageWords = 12;
@@ -154,6 +166,7 @@ export class ConnectedFolderIndexService {
     return {
       connectedFolderId: folder.id,
       ...readConnectedFolderIndexCoverage(folder.connectedFolderRoot, this.embedder, this.#isRunning(folder.id)),
+      scheduled: this.#timers.has(folder.id),
       ...(stoppedFor ? { stoppedFor } : {}),
     };
   }
@@ -173,6 +186,24 @@ export class ConnectedFolderIndexService {
     }
     this.#release(folder.id);
     await deleteConnectedFolderIndex(folder.connectedFolderRoot);
+  }
+
+  /**
+   * Stops work on these folders now and waits until nothing of the indexer
+   * touches them: a queued sync is dropped and a running one is aborted and
+   * awaited, its bounded read included. Unlike `forget`, the index is kept.
+   * Called with the folders reserved, so no new sync starts meanwhile.
+   */
+  async quiesce(connectedFolderIds: readonly string[]): Promise<void> {
+    const ids = new Set(connectedFolderIds);
+    const running = this.#running;
+    for (const id of ids) {
+      if (this.#queue.delete(id) && running?.folder.id !== id) this.#release(id);
+    }
+    if (running && ids.has(running.folder.id)) {
+      running.controller.abort();
+      await running.done.catch(() => undefined);
+    }
   }
 
   async close(): Promise<void> {
@@ -274,27 +305,48 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
     // Compare metadata and queue what changed.
     const known = new Map(store.listFiles().map((row) => [row.path, row]));
     const work: Array<{ path: string; size: number; mtimeMs: number; previous?: IndexedFileRow }> = [];
-    store.transaction(() => {
-      const seen = new Set<string>();
-      for (const file of walk.files) {
-        seen.add(file.path);
-        const previous = known.get(file.path);
-        if (file.notDownloaded) {
-          if (previous?.status !== "not-downloaded" || previous.size !== file.size || previous.mtimeMs !== file.mtimeMs) {
-            store.putFile({ path: file.path, size: file.size, mtimeMs: file.mtimeMs, sha256: null, status: "not-downloaded", indexedAt: null });
+    const seen = new Set<string>();
+    // In slices of rows, each its own transaction, so a large folder's first
+    // pass never holds the event loop for long.
+    for (let start = 0; start < walk.files.length; start += compareSlice) {
+      if (stop()) return "reserved";
+      store.transaction(() => {
+        for (const file of walk.files.slice(start, start + compareSlice)) {
+          seen.add(file.path);
+          const previous = known.get(file.path);
+          if (file.notDownloaded) {
+            if (previous?.status !== "not-downloaded" || previous.size !== file.size || previous.mtimeMs !== file.mtimeMs) {
+              store.putFile({ path: file.path, size: file.size, mtimeMs: file.mtimeMs, sha256: null, status: "not-downloaded", indexedAt: null });
+            }
+            continue;
           }
-          continue;
+          if (previous && previous.status !== "pending" && previous.size === file.size && previous.mtimeMs === file.mtimeMs) continue;
+          // A file waiting to be retried keeps its count of failed attempts.
+          const sameVersion = previous?.status === "pending" && previous.size === file.size && previous.mtimeMs === file.mtimeMs;
+          store.putFile({ path: file.path, size: file.size, mtimeMs: file.mtimeMs, sha256: previous?.sha256 ?? null, status: "pending", indexedAt: previous?.indexedAt ?? null, attempts: sameVersion ? previous.attempts : 0 });
+          work.push({ path: file.path, size: file.size, mtimeMs: file.mtimeMs, ...(previous ? { previous } : {}) });
         }
-        if (previous && previous.status !== "pending" && previous.size === file.size && previous.mtimeMs === file.mtimeMs) continue;
-        store.putFile({ path: file.path, size: file.size, mtimeMs: file.mtimeMs, sha256: previous?.sha256 ?? null, status: "pending", indexedAt: previous?.indexedAt ?? null });
-        work.push({ path: file.path, size: file.size, mtimeMs: file.mtimeMs, ...(previous ? { previous } : {}) });
+      });
+      await yieldTurn();
+    }
+    // A complete walk drops every row it did not see. An incomplete one (a
+    // bound, an unreadable directory) proves nothing about what it did not
+    // see, so each of those rows is dropped only once its path is gone.
+    const unseen = [...known.keys()].filter((path) => !seen.has(path));
+    const gone: string[] = [];
+    if (walk.complete) gone.push(...unseen);
+    else {
+      for (const path of unseen.slice(0, maxGoneChecks)) {
+        if (stop()) return "reserved";
+        const missing = await lstat(join(root, path)).then(() => false, (error: NodeJS.ErrnoException) => error.code === "ENOENT");
+        if (missing) gone.push(path);
       }
-      // An incomplete walk (a bound, an unreadable directory, a file that
-      // vanished mid-walk) proves nothing about what it did not see; those
-      // rows stay until a complete walk, and a hit on one is checked at return.
-      if (walk.complete) for (const path of known.keys()) if (!seen.has(path)) store.deleteFile(path);
-      store.setMeta("walk", JSON.stringify({ complete: walk.complete, stoppedBy: walk.stoppedBy, excluded: walk.excluded }));
-    });
+    }
+    for (let start = 0; start < gone.length; start += compareSlice) {
+      store.transaction(() => { for (const path of gone.slice(start, start + compareSlice)) store.deleteFile(path); });
+      await yieldTurn();
+    }
+    store.setMeta("walk", JSON.stringify({ complete: walk.complete, stoppedBy: walk.stoppedBy, excluded: walk.excluded }));
     // Extract what changed, one bounded read at a time.
     for (const item of work) {
       if (stop()) return "reserved";
@@ -303,6 +355,12 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
       store.transaction(() => {
         const indexedAt = new Date().toISOString();
         if (extraction.status === "changed") return;
+        if (extraction.status === "retry") {
+          // The helper failed, not the file: try again on a later pass, a few times.
+          const attempts = (store.getFile(item.path)?.attempts ?? 0) + 1;
+          store.putFile({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: extraction.sha256, status: attempts >= maxExtractionAttempts ? "unreadable" : "pending", indexedAt, attempts });
+          return;
+        }
         if (extraction.status === "indexed") {
           store.putContent(extraction.sha256, extraction.kind, extraction.chunks, extraction.truncated);
           store.putFile({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: extraction.sha256, status: "indexed", indexedAt });
@@ -327,9 +385,11 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
         if (!batch.length) break;
         const passages = batch.map((chunk) => embeddingPassages(chunk.text));
         // One language detection per chunk, not per passage.
-        const vectors = await context.embedder.embed(passages.flatMap((texts, group) => texts.map((text) => ({ text, group }))), context.signal);
-        // A helper that failed mid-batch is not a "no vector" answer for these chunks.
-        if (!context.embedder.available()) break;
+        const inputs = passages.flatMap((texts, group) => texts.map((text) => ({ text, group })));
+        const vectors = await context.embedder.embed(inputs, context.signal);
+        // A helper that failed mid-batch is not a "no vector" answer for these
+        // chunks, and an answer of the wrong length is never sliced into place.
+        if (!context.embedder.available() || vectors.length !== inputs.length) break;
         if (stop()) return "reserved";
         store.transaction(() => {
           let at = 0;

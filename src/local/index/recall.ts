@@ -76,10 +76,19 @@ export interface RecallChatHit extends RecallHitBase {
 export type RecallHit = RecallFileHit | RecallChatHit;
 
 export interface RecallCoverage {
-  /** `not-indexed`: nothing is known yet; every count is then null, never zero. */
-  state: "not-indexed" | "partial" | "complete";
-  /** True when every indexable file and Chat was indexed and embedded and no bound left anything out. */
+  /**
+   * `not-indexed`: nothing is known yet; every count is then null, never
+   * zero. `words-only`: every file and Chat is in the index for words, but
+   * this computer has no embedder (or it is paused after a failure), so
+   * nothing is ranked by meaning. `complete`: words and meaning both.
+   */
+  state: "not-indexed" | "partial" | "words-only" | "complete";
+  /** True when every indexable file and Chat was indexed, its prose embedded, and no bound left anything out. */
   complete: boolean;
+  /** Every indexable file and Chat is in the index for words, and no bound left anything out. Absent before the first walk. */
+  wordsComplete?: boolean;
+  /** Prose vectors: all made, some still to make, or none because no embedder is available. Absent before the first walk. */
+  vectors?: "complete" | "partial" | "none";
   /** Files by status; null when the folder has never been indexed. */
   files: Record<IndexedFileStatus, number> | null;
   chatMessages: number | null;
@@ -120,6 +129,8 @@ const semanticFloor = 0.3;
 /** The longest the vector scan runs before yielding to the event loop. */
 const scanSliceMs = 12;
 const maxExcerptCharacters = 320;
+/** Paths of one content checked for freshness per hit. */
+const maxCheckedDuplicates = 8;
 
 export async function recallConnectedFolder(connectedFolderRoot: string, rawQuery: string, options: RecallOptions = {}): Promise<RecallResult> {
   const query = rawQuery.trim();
@@ -158,7 +169,7 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
     if (embedder.available() && languages.length) {
       const queryVectors = similarTo
         ? similarVectors
-        : (await embedder.embed(languages.map((language) => ({ text: query, language })), options.signal))
+        : (await embedder.embed(languages.map((language) => ({ text: query, language })), options.signal, { priority: "query" }))
           .filter((vector): vector is NonNullable<typeof vector> => vector !== null);
       aborted(options.signal);
       if (queryVectors.length) {
@@ -199,7 +210,7 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
     add(semantic, "semantic");
     // Resolve chunks to their sources, keeping each source's best chunk.
     const now = Date.now();
-    const best = new Map<string, { hit: RecallHit; mtimeMs?: number; createdAt?: string; row?: IndexedFileRow }>();
+    const best = new Map<string, { hit: RecallHit; mtimeMs?: number; createdAt?: string; rows?: IndexedFileRow[] }>();
     for (const [chunkId, entry] of [...fused.entries()].sort((a, b) => b[1].score - a[1].score)) {
       aborted(options.signal);
       const chunk = store.chunk(chunkId);
@@ -219,7 +230,7 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
           if (!best.has(key) || best.get(key)!.hit.score < score) {
             best.set(key, {
               hit: { source: "file", path: first!.path, ...(Number.isFinite(first!.mtimeMs) ? { modifiedAt: new Date(first!.mtimeMs).toISOString() } : {}), ...(rest.length ? { duplicates: rest.map((file) => file.path) } : {}), ...base, score, indexedAt: first!.indexedAt, fresh: true },
-              row: first!,
+              rows: files,
             });
           }
         }
@@ -241,10 +252,26 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
     const ranked = [...best.values()].sort((a, b) => b.hit.score - a.hit.score).slice(0, limit);
     // Freshness at return.
     for (const item of ranked) {
-      if (item.hit.source === "file" && item.row) {
-        const info = await lstat(join(connectedFolderRoot, item.hit.path)).catch(() => null);
-        item.hit.fresh = Boolean(info?.isFile() && info.size === item.row.size && info.mtimeMs === item.row.mtimeMs);
-        if (!item.hit.fresh) { coverage.staleHits++; options.onStale?.(item.hit.path); }
+      if (item.hit.source === "file" && item.rows) {
+        // Every path holding these bytes is checked: the hit names a fresh
+        // one when there is one, and lists only the fresh others.
+        const fresh: IndexedFileRow[] = [];
+        for (const row of item.rows.slice(0, maxCheckedDuplicates)) {
+          const info = await lstat(join(connectedFolderRoot, row.path)).catch(() => null);
+          if (info?.isFile() && info.size === row.size && info.mtimeMs === row.mtimeMs) fresh.push(row);
+          else options.onStale?.(row.path);
+        }
+        const shown = fresh[0] ?? item.rows[0]!;
+        const others = fresh.slice(1).map((row) => row.path);
+        item.hit = {
+          ...item.hit,
+          path: shown.path,
+          ...(Number.isFinite(shown.mtimeMs) ? { modifiedAt: new Date(shown.mtimeMs).toISOString() } : {}),
+          indexedAt: shown.indexedAt,
+          fresh: fresh.length > 0,
+        } as RecallFileHit;
+        if (others.length) (item.hit as RecallFileHit).duplicates = others; else delete (item.hit as RecallFileHit).duplicates;
+        if (!item.hit.fresh) coverage.staleHits++;
       } else if (item.hit.source === "chat") {
         const info = await stat(join(conversationsDir(connectedFolderRoot), `${item.hit.conversationId}.jsonl`)).catch(() => null);
         item.hit.fresh = Boolean(info?.isFile());
@@ -286,10 +313,14 @@ function readCoverage(store: ConnectedFolderIndexStore, embedder: ConnectedFolde
   let walk: RecallCoverage["walk"] = null;
   try { walk = JSON.parse(store.getMeta("walk") ?? "null") as RecallCoverage["walk"]; } catch { walk = null; }
   const chatsComplete = store.getMeta("chatsComplete") === "true";
-  const complete = Boolean(walk?.complete) && files.pending === 0 && chatsComplete && (!available || embedded >= embeddable);
+  const wordsComplete = Boolean(walk?.complete) && files.pending === 0 && chatsComplete;
+  const vectorState: NonNullable<RecallCoverage["vectors"]> = !available ? "none" : embedded >= embeddable ? "complete" : "partial";
+  const complete = wordsComplete && vectorState === "complete";
   return {
-    state: complete ? "complete" : "partial",
+    state: complete ? "complete" : wordsComplete && vectorState === "none" ? "words-only" : "partial",
     complete,
+    wordsComplete,
+    vectors: vectorState,
     files,
     chatMessages: store.countChatMessages(),
     chunks: { total, embedded, embeddable },

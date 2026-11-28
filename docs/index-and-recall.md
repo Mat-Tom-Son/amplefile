@@ -32,8 +32,12 @@ The walk is bounded like the Automation file observer: 50,000 files, 200,000
 visited entries, and 64 levels. Coverage says which bound stopped it.
 
 On macOS, a cloud placeholder (a file a sync service has not downloaded)
-reports no blocks on disk with a non-zero size. The index never opens such a
-file and records it as `not-downloaded`.
+reports no blocks on disk with a non-zero size. A sparse or compressed file
+can look the same, so the walk confirms each such file with the file system's
+dataless flag (read with the system's `stat` command, since Node does not
+expose it). The index never opens a placeholder and records it as
+`not-downloaded`; when the flag cannot be read, every candidate is treated as
+a placeholder.
 
 Each file has one status: `indexed`, `pending`, `not-downloaded`, `binary`,
 `too-large`, `unsupported`, or `unreadable`.
@@ -48,7 +52,11 @@ Each file has one status: `indexed`, `pending`, `not-downloaded`, `binary`,
 | Chat messages | the Connected Folder's Chat records | conversation, message, and part |
 
 Office documents are read with a bounded ZIP reader inside AmpleFile; neither
-LibreOffice nor the included Documents tool's libraries are involved. On a
+LibreOffice nor the included Documents tool's libraries are involved. Their
+XML is untrusted, so it is read with linear scans (an opening tag, then its
+close; with no close the scan stops), and members are inflated one at a time
+on the thread pool. A spreadsheet's sheet names come from the workbook's
+relationships. On a
 system without PDFKit, a PDF is `unsupported`. Older Office formats, Pages,
 Numbers, Keynote, pictures, audio, video, and archives are `unsupported`.
 Text is chunked by paragraph into pieces of roughly 200 to 400 words, starting
@@ -63,9 +71,21 @@ sentence embedding adds little there and would cost most of the indexing
 time. Coverage counts them apart (`chunks.embeddable` is the prose part).
 
 Bounds: 4 MiB for a text file, 32 MiB for an Office document or PDF, 16 MiB
-for one member of an Office document, 500 PDF pages, and 400 chunks per file.
-A larger file is `too-large`; a file cut at a bound is indexed and marked
-truncated.
+for one member of an Office document and 32 MiB for all its members together,
+1,000 members and 200,000 paragraphs, rows, or shared strings per document,
+500 PDF pages, 400 chunks per file, and 8,000 characters per chunk. A larger
+file is `too-large`; a file cut at a bound is indexed and marked truncated. A
+document scan yields to the event loop every 8 ms and gives up after 5
+seconds of its own work, recording the file `too-large`; measured, a 16 MiB
+`document.xml` of unclosed tags reads in about 35 ms and one of 370,000
+paragraphs in about 50 ms, without holding the event loop more than 18 ms.
+Two ZIP entries that share one local header make a document unreadable.
+
+A file is recorded once and not read again until it changes, with one
+exception: when the PDF helper fails for reasons of its own (it timed out,
+could not start, or gave no answer), the file stays `pending` and is tried
+again on the next two passes before it is recorded `unreadable`. A PDF that
+PDFKit itself cannot read is `unreadable` at once.
 
 ## Storage
 
@@ -76,7 +96,7 @@ and unicode61), and their vectors belong to that hash. Renaming, moving, or
 duplicating a file costs nothing. Each chunk's text is stored once,
 deflated; the full-text index is contentless and keeps no copy. Vectors are
 stored under the embedder's id, so another embedder re-embeds lazily. A
-database of another schema version (the current one is 2), or one SQLite
+database of another schema version (the current one is 3), or one SQLite
 cannot read, is deleted and rebuilt, so vectors of an older scheme are never
 mixed with new ones.
 
@@ -111,8 +131,20 @@ as sixteen 8-bit passages on a set of 18 paraphrased questions over those
 documents (mean reciprocal rank 0.40 against 0.38; four passages fell to
 0.27). A set that small measures direction, not a precise rate.
 
-When the helper is missing or fails (another system, an error), the embedder
-is `none`: ranked search ranks by words only and says so in its coverage.
+Requests to the helper carry at most 16 texts and 8 KiB of JSON, with every
+character past ASCII escaped, so the helper never reads half a character from
+its pipe. One request is answered at a time, and a query's request goes ahead
+of indexing requests waiting for the helper, so a search waits at most for
+one small indexing request. An answer must hold one entry per text; anything
+else, a timeout, or a helper that stops is a failure: nothing from that
+request is stored, the helper is stopped, and it is not used for a pause that
+starts at 5 seconds and doubles with each failure in a row, up to 5 minutes.
+After the pause it is started again.
+
+When the helper is missing (another system), paused after a failure, or
+turned off with `AMPLEFILE_INDEX_EMBEDDER=none` (the test runner sets it), the
+embedder is `none`: ranked search ranks by words only and says so in its
+coverage.
 
 ## When the index updates
 
@@ -124,21 +156,29 @@ in place, and a hit on it is checked against the disk when returned.
 Embedding comes last, so words are searchable first (half a second for the
 842-file folder above). A sync runs:
 
-- when the folder is first searched with ranked results (the search waits
-  briefly, then answers with what is there and says the index is catching up);
+- when the folder is searched with ranked results: the window's search
+  answers from the index as it is and asks for a sync in the background, so
+  a keystroke never queues a walk of its own; the CLI's `--ranked` waits up
+  to three seconds for a sync first;
 - a moment after the folder is shown in a window;
 - a few seconds after file changes reported by the window's existing folder
-  watcher;
+  watcher, leaving out changes the index never reads (AmpleFile's own support
+  files other than Chat records, version-control internals, installed
+  dependencies, Office lock files, and ignored paths);
 - after a Worker turn settles;
 - when a ranked search returns a stale hit.
 
 The indexer works on one Connected Folder at a time, in small steps that can
 stop at any wait, and never holds a file open beyond one bounded read. While a
 deletion, restore, Eject, or any other reservation is held on a Connected
-Folder, it stops at its next step and tries again later. It reserves nothing,
-so it never makes another act refuse as busy. The vector scan of a ranked
-search yields to the event loop every 12 ms, so neither indexing nor a query
-holds the app's main thread for long.
+Folder, it stops at its next step and tries again later. Eject also waits for
+it to let go: with the folders reserved, it stops the indexer's work on them
+and waits for a read in flight to finish before the drive is unmounted. It
+reserves nothing, so it never makes another act refuse as busy. Metadata is
+compared 2,000 rows to a transaction, and the vector scan of a ranked search
+yields to the event loop every 12 ms, so neither indexing nor a query holds
+the app's main thread for long. After an incomplete walk, a row it did not
+see is dropped once its path is gone (up to 5,000 checked per pass).
 
 ## Ranked results
 
@@ -153,9 +193,11 @@ Each hit has its path (or conversation id, message id, title, and role), a
 location, a bounded excerpt, a score, its reasons (`lexical`, `semantic`), the
 content's SHA-256, when it was indexed (and for a file `modifiedAt`, its
 modification time as indexed), and `fresh`. `fresh` is checked when
-the hit is returned: a file whose size or modification time no longer matches
-is `fresh: false` and queued for re-indexing, never returned as current. A
-hit's other paths with exactly the same bytes are listed in `duplicates`.
+the hit is returned, for every path holding the same bytes (up to eight): the
+hit names a path that still matches when there is one, `duplicates` lists the
+other paths that still match, and a path whose size or modification time no
+longer matches is queued for re-indexing. A hit with no matching path is
+`fresh: false`, never returned as current.
 Read the original before relying on or quoting an excerpt.
 
 `coverage` reports counts by status, Chat messages, chunks with how many are
@@ -164,18 +206,26 @@ prose (`embeddable`) and how many of those are embedded, which embedder ranked
 with no query reports what a query would use now), the last sync, whether one is running, and what the
 walk left out and which bound stopped it. A folder never indexed reports
 `state: "not-indexed"` with null counts; unknown is never reported as zero.
-`complete` is true only when every indexable file and Chat was indexed, its
-prose embedded when an embedder is available, and no bound left anything out.
+`wordsComplete` is true when every indexable file and Chat is in the index
+for words and no bound left anything out; `vectors` is `complete`, `partial`,
+or `none` (no embedder available). `complete` needs both: words complete and
+vectors complete. A folder with every word indexed and no embedder is
+`state: "words-only"`, never `complete`.
 
 ## Surfaces
 
 - `GET /api/connected-folders/:id/search?ranked=1` adds `ranked` (`query`,
   `hits`, `coverage`) to the first page; every existing field keeps its
   meaning. `rankedLimit` (1–50) bounds the hits, and `rankedScope` (`all`, `files`, or `chats`; `scope` when absent) sets what the ranked part covers apart from the live search. `similarTo=<path>` returns
-  only `{ similarTo, ranked }` with that file's neighbours.
+  only `{ similarTo, ranked }` with that file's neighbours. The ranked part
+  has its own deadline of 300 ms from the request: past it, the live result
+  is sent alone with `rankedPending: true`, so names and text never wait on
+  the embedder.
 - `GET /api/connected-folders/:id/index` returns `{ index }`: the same
-  coverage with `connectedFolderId`, and `stoppedFor: "reserved"` when the
-  last sync stopped for a reservation.
+  coverage with `connectedFolderId`, `scheduled: true` while a sync is due
+  but waiting out a debounce or retry pause (`running` covers one running or
+  queued; a window following the index keeps reading while either is true),
+  and `stoppedFor: "reserved"` when the last sync stopped for a reservation.
 - `amplefile search --connected-folder <id> --query <text> --ranked [--json]`
   adds `ranked` the same way; `--limit` also caps the ranked hits (default
   10, at most 50). The words output lists **Best matches** first.

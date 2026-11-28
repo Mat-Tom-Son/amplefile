@@ -19,7 +19,10 @@ import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
-import { inflateRawSync } from "node:zlib";
+import { inflateRaw } from "node:zlib";
+import { promisify } from "node:util";
+
+const inflateRawAsync = promisify(inflateRaw);
 
 import { looksBinary } from "../search.js";
 import type { ChunkLocation, IndexedChunk, IndexedFileStatus } from "./store.js";
@@ -31,6 +34,16 @@ export const indexExtractionBounds = Object.freeze({
   maxDocumentBytes: 32 * 1024 * 1024,
   /** One ZIP member (such as `word/document.xml`) is inflated to at most this. */
   maxArchiveMemberBytes: 16 * 1024 * 1024,
+  /** All the members one document reads, together, are inflated to at most this. */
+  maxArchiveTotalBytes: 32 * 1024 * 1024,
+  /** At most this many members of one document are read (slides, sheets). */
+  maxArchiveMembers: 1_000,
+  /** At most this many paragraphs, rows, or shared strings are read from one document. */
+  maxXmlElements: 200_000,
+  /** A document scan yields to the event loop after this long. */
+  sliceMs: 8,
+  /** A document whose scan needs more than this much of its own time is recorded `too-large`. */
+  workBudgetMs: 5_000,
   maxChunksPerFile: 400,
   maxPdfPages: 500,
   targetWords: 300,
@@ -56,7 +69,9 @@ export type FileExtraction =
   | { status: "indexed"; kind: IndexedContentKind; sha256: string; chunks: IndexedChunk[]; truncated: boolean }
   | { status: Exclude<IndexedFileStatus, "indexed" | "pending" | "not-downloaded">; sha256: string | null }
   /** The file changed while it was read; it stays pending for the next pass. */
-  | { status: "changed"; sha256: null };
+  | { status: "changed"; sha256: null }
+  /** A helper process failed (not the file); the indexer tries again a few times before recording it unreadable. */
+  | { status: "retry"; sha256: string };
 
 const markdownExtensions = new Set([".md", ".markdown", ".mdown", ".mkd", ".mdx"]);
 const wordExtensions = new Set([".docx", ".docm", ".dotx", ".dotm"]);
@@ -143,9 +158,9 @@ export async function extractIndexableFile(
         const textKind: IndexedContentKind = kind === "markdown" ? "markdown" : proseTextExtensions.has(extname(path).toLowerCase()) && !basename(path).startsWith(".") ? "text" : "code";
         return { status: "indexed", kind: textKind, sha256, ...chunked };
       }
-      case "docx": return documentResult("docx", sha256, chunkWordDocument(bytes));
-      case "xlsx": return documentResult("xlsx", sha256, chunkWorkbook(bytes));
-      case "pptx": return documentResult("pptx", sha256, chunkPresentation(bytes));
+      case "docx": return documentResult("docx", sha256, await chunkWordDocument(bytes, options));
+      case "xlsx": return documentResult("xlsx", sha256, await chunkWorkbook(bytes, options));
+      case "pptx": return documentResult("pptx", sha256, await chunkPresentation(bytes, options));
       case "pdf": {
         const pages = await (options.pdfPages ?? macPdfPages)(bytes, options.signal);
         if (!pages) return { status: "unreadable", sha256 };
@@ -155,6 +170,10 @@ export async function extractIndexableFile(
     }
   } catch (error) {
     if ((error as Error).name === "AbortError") throw error;
+    // Too much work for the bound is a lasting fact about these bytes, not a failure to retry.
+    if (error instanceof ExtractionBudgetExceeded) return { status: "too-large", sha256 };
+    // A helper that failed for its own reasons (timeout, could not start) is tried again later.
+    if (error instanceof ExtractionHelperFailure) return { status: "retry", sha256 };
     return { status: "unreadable", sha256 };
   }
 }
@@ -268,6 +287,7 @@ function packBlocks(
   let words = 0;
   let truncated = false;
   let fresh = 0;
+  let cut = false;
   const flush = (carry: boolean) => {
     if (!current.length) return;
     fresh = 0;
@@ -275,7 +295,8 @@ function packBlocks(
     const first = current[0]!;
     const last = current.at(-1)!;
     let text = current.map((block) => block.text).join("\n\n").trim();
-    if (text.length > maxChunkCharacters) text = text.slice(0, maxChunkCharacters);
+    // A chunk cut at the character bound marks the file truncated; later chunks still follow.
+    if (text.length > maxChunkCharacters) { text = text.slice(0, maxChunkCharacters); cut = true; }
     if (text) chunks.push({ ordinal: ordinalStart + chunks.length, location: locate(first.start, last.end, first.headings), text });
     const overlap = carry && current.length > 1 && !last.heading && last.words <= overlapWords ? last : null;
     current = overlap ? [overlap] : [];
@@ -292,7 +313,7 @@ function packBlocks(
   }
   // An overlap block left behind on its own adds nothing new.
   if (fresh) flush(false);
-  return { chunks, truncated };
+  return { chunks, truncated: truncated || cut };
 }
 
 export function chunkPlainText(text: string, options: { markdown: boolean }): { chunks: IndexedChunk[]; truncated: boolean } {
@@ -322,111 +343,288 @@ function chunkPages(pages: string[]): { chunks: IndexedChunk[]; truncated: boole
 
 // ---------------------------------------------------------------------------
 // Office documents
+//
+// Office XML is untrusted input, so it is read with linear scans (indexOf for
+// an opening tag, then for its close; when there is no close the scan stops)
+// rather than backtracking expressions, and with a work budget: the scan gives
+// the event loop back every few milliseconds and gives up, recording the file
+// `too-large`, after a few seconds of its own work. Members are inflated one
+// at a time on the thread pool, within a per-member and a per-archive budget.
 
-function chunkWordDocument(bytes: Buffer): { chunks: IndexedChunk[]; truncated: boolean } | null {
-  const members = readZipMembers(bytes, (name) => name === "word/document.xml");
-  const xml = members?.get("word/document.xml");
-  if (!xml) return null;
-  const blocks: Block[] = [];
+/** Paces a long synchronous scan: yields every few milliseconds and enforces a work budget. */
+class WorkPacer {
+  #sliceStart = performance.now();
+  #work = 0;
+  #count = 0;
+  constructor(private readonly signal: AbortSignal | undefined, private readonly budgetMs: number) {}
+  async tick(): Promise<void> {
+    if (++this.#count % 256 !== 0) return;
+    const now = performance.now();
+    if (now - this.#sliceStart < indexExtractionBounds.sliceMs) return;
+    this.#work += now - this.#sliceStart;
+    if (this.#work > this.budgetMs) throw new ExtractionBudgetExceeded();
+    await new Promise((resolve) => setImmediate(resolve));
+    aborted(this.signal);
+    this.#sliceStart = performance.now();
+  }
+}
+
+class ExtractionBudgetExceeded extends Error {
+  constructor() { super("The document took too long to read."); this.name = "ExtractionBudgetExceeded"; }
+}
+
+/** A helper process (PDFKit) failed for reasons of its own; the file is tried again on a later pass. */
+export class ExtractionHelperFailure extends Error {
+  constructor(message: string) { super(message); this.name = "ExtractionHelperFailure"; }
+}
+
+interface XmlElement { attributes: string; body: string }
+
+/**
+ * The `tag` elements of `xml` in order, found with indexOf: linear in the
+ * length of `xml`. A self-closing element has an empty body. Scanning stops
+ * at the first element that is never closed.
+ */
+function* xmlElements(xml: string, tag: string, from = 0, to = xml.length): Generator<XmlElement> {
+  const open = `<${tag}`;
+  const close = `</${tag}>`;
+  let at = from;
+  while (at < to) {
+    const start = xml.indexOf(open, at);
+    if (start < 0 || start >= to) return;
+    const next = xml[start + open.length];
+    if (next !== ">" && next !== "/" && next !== " " && next !== "\t" && next !== "\n" && next !== "\r") { at = start + open.length; continue; }
+    const tagEnd = xml.indexOf(">", start + open.length);
+    if (tagEnd < 0 || tagEnd >= to) return;
+    const attributes = xml.slice(start + open.length, tagEnd);
+    if (xml[tagEnd - 1] === "/") { yield { attributes, body: "" }; at = tagEnd + 1; continue; }
+    const end = xml.indexOf(close, tagEnd + 1);
+    if (end < 0 || end >= to) return;
+    yield { attributes, body: xml.slice(tagEnd + 1, end) };
+    at = end + close.length;
+  }
+}
+
+/** One attribute's value, found with indexOf. */
+function xmlAttribute(attributes: string, name: string): string | undefined {
+  const needle = `${name}="`;
+  let at = 0;
+  for (;;) {
+    const found = attributes.indexOf(needle, at);
+    if (found < 0) return undefined;
+    const before = found === 0 ? " " : attributes[found - 1]!;
+    if (before === " " || before === "\t" || before === "\n" || before === "\r") {
+      const end = attributes.indexOf("\"", found + needle.length);
+      return end < 0 ? undefined : decodeXml(attributes.slice(found + needle.length, end));
+    }
+    at = found + needle.length;
+  }
+}
+
+/** The text of the `textTag` runs in `xml`, with breaks for the named empty tags, in one linear pass. */
+function xmlRunText(xml: string, textTag: string, breaks: Readonly<Record<string, string>>): string {
+  let text = "";
+  let at = 0;
+  for (;;) {
+    const lt = xml.indexOf("<", at);
+    if (lt < 0) break;
+    const gt = xml.indexOf(">", lt + 1);
+    if (gt < 0) break;
+    let nameEnd = lt + 1;
+    while (nameEnd < gt && xml[nameEnd] !== " " && xml[nameEnd] !== "/" && xml[nameEnd] !== "\t" && xml[nameEnd] !== "\n") nameEnd++;
+    const name = xml.slice(lt + 1, nameEnd);
+    if (name === textTag && xml[gt - 1] !== "/") {
+      const next = xml.indexOf("<", gt + 1);
+      if (next < 0) break;
+      text += decodeXml(xml.slice(gt + 1, next));
+      at = next;
+      continue;
+    }
+    const replacement = breaks[name];
+    if (replacement !== undefined) text += replacement;
+    at = gt + 1;
+  }
+  return text;
+}
+
+type Extracted = { chunks: IndexedChunk[]; truncated: boolean };
+
+/** Collects blocks until the file can make no more chunks, so a huge document costs bounded work. */
+class BlockCollector {
+  readonly blocks: Block[] = [];
+  #words = 0;
+  truncated = false;
+  readonly #limit = indexExtractionBounds.maxChunksPerFile * indexExtractionBounds.maxWords;
+  add(block: Block): boolean {
+    if (this.#words >= this.#limit || this.blocks.length >= indexExtractionBounds.maxXmlElements) { this.truncated = true; return false; }
+    this.blocks.push(block);
+    this.#words += block.words;
+    return true;
+  }
+}
+
+async function chunkWordDocument(bytes: Buffer, options: ExtractOptions): Promise<Extracted | null> {
+  const archive = listZipEntries(bytes, (name) => name === "word/document.xml");
+  const entry = archive?.entries[0];
+  if (!archive || !entry) return null;
+  const budget = { remaining: indexExtractionBounds.maxArchiveTotalBytes };
+  const data = await inflateZipEntry(bytes, entry, budget);
+  if (!data) return null;
+  const xml = data.toString("utf8");
+  const pacer = new WorkPacer(options.signal, indexExtractionBounds.workBudgetMs);
+  const collector = new BlockCollector();
   const headings: string[] = [];
   let number = 0;
-  for (const paragraph of xml.toString("utf8").matchAll(/<w:p[\s>][\s\S]*?<\/w:p>/gu)) {
+  for (const paragraph of xmlElements(xml, "w:p")) {
+    await pacer.tick();
     number++;
-    const body = paragraph[0];
-    const text = xmlRunText(body, /<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<w:tab\/>|<w:br\/>/gu).trim();
+    const text = xmlRunText(paragraph.body, "w:t", { "w:tab": "\t", "w:br": "\n", "w:cr": "\n" }).trim();
     if (!text) continue;
-    const style = /<w:pStyle\s+w:val="([^"]+)"/u.exec(body)?.[1] ?? "";
+    const styleAt = paragraph.body.indexOf("<w:pStyle");
+    const styleEnd = styleAt < 0 ? -1 : paragraph.body.indexOf(">", styleAt);
+    const style = styleEnd < 0 ? "" : xmlAttribute(paragraph.body.slice(styleAt + 9, styleEnd), "w:val") ?? "";
     const level = /^heading\s?(\d)$/iu.exec(style)?.[1] ?? (/^title$/iu.test(style) ? "1" : null);
     if (level) {
       const depth = Number(level);
       headings.splice(depth - 1);
       while (headings.length < depth - 1) headings.push("");
       headings.push(text);
-      blocks.push({ start: number, end: number, text, words: wordCount(text), headings: headings.filter(Boolean), heading: true });
-    } else {
-      blocks.push({ start: number, end: number, text, words: wordCount(text), headings: headings.filter(Boolean), heading: false });
     }
+    if (!collector.add({ start: number, end: number, text, words: wordCount(text), headings: headings.filter(Boolean), heading: Boolean(level) })) break;
   }
-  return packBlocks(blocks, (start, end, path) => ({ paragraphs: { start, end }, ...(path.length ? { headings: path } : {}) }));
+  const packed = packBlocks(collector.blocks, (start, end, path) => ({ paragraphs: { start, end }, ...(path.length ? { headings: path } : {}) }));
+  return { chunks: packed.chunks, truncated: packed.truncated || collector.truncated || archive.truncated };
 }
 
-function chunkPresentation(bytes: Buffer): { chunks: IndexedChunk[]; truncated: boolean } | null {
-  const members = readZipMembers(bytes, (name) => /^ppt\/slides\/slide\d+\.xml$/u.test(name));
-  if (!members) return null;
-  const slides = [...members.entries()]
-    .map(([name, xml]) => ({ number: Number(/slide(\d+)\.xml$/u.exec(name)![1]), xml: xml.toString("utf8") }))
-    .sort((a, b) => a.number - b.number);
-  const chunks: IndexedChunk[] = [];
-  let truncated = false;
-  for (const slide of slides) {
-    if (chunks.length >= indexExtractionBounds.maxChunksPerFile) { truncated = true; break; }
+async function chunkPresentation(bytes: Buffer, options: ExtractOptions): Promise<Extracted | null> {
+  const archive = listZipEntries(bytes, (name) => /^ppt\/slides\/slide\d+\.xml$/u.test(name));
+  if (!archive) return null;
+  const budget = { remaining: indexExtractionBounds.maxArchiveTotalBytes };
+  const pacer = new WorkPacer(options.signal, indexExtractionBounds.workBudgetMs);
+  let truncated = archive.truncated;
+  // Only each slide's text is kept while the next slide is read.
+  const slides: Array<{ number: number; blocks: Block[] }> = [];
+  let words = 0;
+  for (const entry of archive.entries) {
+    if (words >= indexExtractionBounds.maxChunksPerFile * indexExtractionBounds.maxWords) { truncated = true; break; }
+    const data = await inflateZipEntry(bytes, entry, budget);
+    if (!data) { truncated = true; if (budget.remaining <= 0) break; continue; }
+    const xml = data.toString("utf8");
     const blocks: Block[] = [];
     let line = 0;
-    for (const paragraph of slide.xml.matchAll(/<a:p[\s>][\s\S]*?<\/a:p>/gu)) {
+    for (const paragraph of xmlElements(xml, "a:p")) {
+      await pacer.tick();
       line++;
-      const text = xmlRunText(paragraph[0], /<a:t(?:\s[^>]*)?>([^<]*)<\/a:t>|<a:br\/>/gu).trim();
-      if (text) blocks.push({ start: line, end: line, text, words: wordCount(text), headings: [], heading: false });
+      const text = xmlRunText(paragraph.body, "a:t", { "a:br": "\n" }).trim();
+      if (!text) continue;
+      blocks.push({ start: line, end: line, text, words: wordCount(text), headings: [], heading: false });
+      words += wordCount(text);
+      if (blocks.length >= indexExtractionBounds.maxXmlElements) { truncated = true; break; }
     }
-    const packed = packBlocks(blocks, () => ({ slide: slide.number }), chunks.length, indexExtractionBounds.maxChunksPerFile - chunks.length);
+    slides.push({ number: Number(/slide(\d+)\.xml$/u.exec(entry.name)![1]), blocks });
+  }
+  slides.sort((a, b) => a.number - b.number);
+  const chunks: IndexedChunk[] = [];
+  for (const slide of slides) {
+    if (chunks.length >= indexExtractionBounds.maxChunksPerFile) { truncated = true; break; }
+    const packed = packBlocks(slide.blocks, () => ({ slide: slide.number }), chunks.length, indexExtractionBounds.maxChunksPerFile - chunks.length);
     chunks.push(...packed.chunks);
     truncated ||= packed.truncated;
   }
   return { chunks, truncated };
 }
 
-function chunkWorkbook(bytes: Buffer): { chunks: IndexedChunk[]; truncated: boolean } | null {
-  const members = readZipMembers(bytes, (name) => name === "xl/sharedStrings.xml" || name === "xl/workbook.xml" || /^xl\/worksheets\/sheet\d+\.xml$/u.test(name));
-  if (!members) return null;
-  const shared = [...(members.get("xl/sharedStrings.xml")?.toString("utf8") ?? "").matchAll(/<si>([\s\S]*?)<\/si>/gu)]
-    .map((item) => xmlRunText(item[1]!, /<t(?:\s[^>]*)?>([^<]*)<\/t>/gu));
-  const sheetNames = [...(members.get("xl/workbook.xml")?.toString("utf8") ?? "").matchAll(/<sheet\s[^>]*name="([^"]*)"/gu)].map((item) => decodeXml(item[1]!));
-  const sheets = [...members.entries()]
-    .filter(([name]) => name.startsWith("xl/worksheets/"))
-    .map(([name, xml]) => ({ number: Number(/sheet(\d+)\.xml$/u.exec(name)![1]), xml: xml.toString("utf8") }))
-    .sort((a, b) => a.number - b.number);
+/** Resolves a relationship target against the workbook's folder (`xl/`). */
+function workbookTarget(target: string): string {
+  const path = target.startsWith("/") ? target.slice(1) : `xl/${target}`;
+  const parts: string[] = [];
+  for (const part of path.split("/")) {
+    if (part === "..") parts.pop();
+    else if (part && part !== ".") parts.push(part);
+  }
+  return parts.join("/");
+}
+
+async function chunkWorkbook(bytes: Buffer, options: ExtractOptions): Promise<Extracted | null> {
+  const isSheet = (name: string) => /^xl\/worksheets\/[^/]+\.xml$/u.test(name);
+  const archive = listZipEntries(bytes, (name) => name === "xl/sharedStrings.xml" || name === "xl/workbook.xml" || name === "xl/_rels/workbook.xml.rels" || isSheet(name));
+  if (!archive) return null;
+  const budget = { remaining: indexExtractionBounds.maxArchiveTotalBytes };
+  const pacer = new WorkPacer(options.signal, indexExtractionBounds.workBudgetMs);
+  let truncated = archive.truncated;
+  const member = async (name: string) => {
+    const entry = archive.entries.find((item) => item.name === name);
+    return entry ? (await inflateZipEntry(bytes, entry, budget))?.toString("utf8") ?? "" : "";
+  };
+  const shared: string[] = [];
+  for (const item of xmlElements(await member("xl/sharedStrings.xml"), "si")) {
+    await pacer.tick();
+    shared.push(xmlRunText(item.body, "t", {}));
+    if (shared.length >= indexExtractionBounds.maxXmlElements) { truncated = true; break; }
+  }
+  // Sheet names come from the workbook, matched to sheet files through its relationships.
+  const targets = new Map<string, string>();
+  for (const relationship of xmlElements(await member("xl/_rels/workbook.xml.rels"), "Relationship")) {
+    const id = xmlAttribute(relationship.attributes, "Id");
+    const target = xmlAttribute(relationship.attributes, "Target");
+    if (id && target) targets.set(id, workbookTarget(target));
+  }
+  const ordered: Array<{ path: string; name: string }> = [];
+  for (const sheet of xmlElements(await member("xl/workbook.xml"), "sheet")) {
+    const name = xmlAttribute(sheet.attributes, "name");
+    const id = xmlAttribute(sheet.attributes, "r:id");
+    const path = id ? targets.get(id) : undefined;
+    if (name !== undefined && path) ordered.push({ path, name });
+  }
+  // A workbook without relationships names its sheets in the order of their files.
+  if (!targets.size) {
+    const files = archive.entries.filter((item) => isSheet(item.name)).map((item) => item.name).sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+    let position = 0;
+    for (const sheet of xmlElements(await member("xl/workbook.xml"), "sheet")) {
+      const name = xmlAttribute(sheet.attributes, "name");
+      const path = files[position++];
+      if (name !== undefined && path) ordered.push({ path, name });
+    }
+  }
+  // Sheets the workbook does not name follow in file order.
+  for (const entry of archive.entries.filter((item) => isSheet(item.name)).sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }))) {
+    if (!ordered.some((sheet) => sheet.path === entry.name)) ordered.push({ path: entry.name, name: `Sheet ${/([^/]+)\.xml$/u.exec(entry.name)![1]}` });
+  }
   const chunks: IndexedChunk[] = [];
-  let truncated = false;
-  for (const sheet of sheets) {
+  for (const sheet of ordered) {
     if (chunks.length >= indexExtractionBounds.maxChunksPerFile) { truncated = true; break; }
-    const name = sheetNames[sheet.number - 1] ?? `Sheet ${sheet.number}`;
-    const blocks: Block[] = [];
-    for (const row of sheet.xml.matchAll(/<row\s([^>]*)>([\s\S]*?)<\/row>/gu)) {
-      const rowNumber = Number(/\br="(\d+)"/u.exec(row[1]!)?.[1] ?? blocks.length + 1);
+    const xml = await member(sheet.path);
+    const collector = new BlockCollector();
+    for (const row of xmlElements(xml, "row")) {
+      await pacer.tick();
+      const rowNumber = Number(xmlAttribute(row.attributes, "r") ?? collector.blocks.length + 1);
       const cells: string[] = [];
-      for (const cell of row[2]!.matchAll(/<c\s([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/gu)) {
-        const attributes = cell[1]!;
-        const body = cell[2] ?? "";
-        const type = /\bt="([^"]+)"/u.exec(attributes)?.[1];
-        const value = /<v>([^<]*)<\/v>/u.exec(body)?.[1];
+      for (const cell of xmlElements(row.body, "c")) {
+        const type = xmlAttribute(cell.attributes, "t");
+        const valueStart = cell.body.indexOf("<v>");
+        const valueEnd = valueStart < 0 ? -1 : cell.body.indexOf("</v>", valueStart);
+        const value = valueEnd < 0 ? undefined : cell.body.slice(valueStart + 3, valueEnd);
         let text = "";
         if (type === "s" && value !== undefined) text = shared[Number(value)] ?? "";
-        else if (type === "inlineStr") text = xmlRunText(body, /<t(?:\s[^>]*)?>([^<]*)<\/t>/gu);
+        else if (type === "inlineStr") text = xmlRunText(cell.body, "t", {});
         else if (value !== undefined) text = decodeXml(value);
         if (text.trim()) cells.push(text.trim());
       }
-      if (cells.length) {
-        const text = cells.join(" | ");
-        blocks.push({ start: rowNumber, end: rowNumber, text, words: wordCount(text), headings: [], heading: false });
-      }
+      if (!cells.length) continue;
+      const text = cells.join(" | ");
+      if (!collector.add({ start: rowNumber, end: rowNumber, text, words: wordCount(text), headings: [], heading: false })) break;
     }
-    const packed = packBlocks(blocks, (start, end) => ({ sheet: name, rows: { start, end } }), chunks.length, indexExtractionBounds.maxChunksPerFile - chunks.length);
+    truncated ||= collector.truncated;
+    const packed = packBlocks(collector.blocks, (start, end) => ({ sheet: sheet.name, rows: { start, end } }), chunks.length, indexExtractionBounds.maxChunksPerFile - chunks.length);
     chunks.push(...packed.chunks);
     truncated ||= packed.truncated;
   }
   return { chunks, truncated };
 }
 
-function xmlRunText(xml: string, pattern: RegExp): string {
-  let text = "";
-  for (const match of xml.matchAll(pattern)) {
-    if (match[1] !== undefined) text += decodeXml(match[1]);
-    else text += match[0].includes("tab") ? "\t" : "\n";
-  }
-  return text;
-}
-
 function decodeXml(value: string): string {
-  return value.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/giu, (whole, entity: string) => {
+  if (!value.includes("&")) return value;
+  return value.replace(/&(#x[0-9a-f]{1,8}|#\d{1,9}|amp|lt|gt|quot|apos);/giu, (whole, entity: string) => {
     const lower = entity.toLowerCase();
     if (lower === "amp") return "&";
     if (lower === "lt") return "<";
@@ -438,43 +636,93 @@ function decodeXml(value: string): string {
   });
 }
 
+export interface ZipEntry {
+  name: string;
+  method: 0 | 8;
+  dataStart: number;
+  compressedSize: number;
+}
+
 /**
- * A bounded reader for the members of an in-memory ZIP archive. It reads the
- * central directory, never trusts a member's declared size past the bound,
- * and refuses ZIP64 and encrypted members. Returns null for a damaged archive.
+ * The wanted members of an in-memory ZIP archive, from its central
+ * directory. Encrypted members, other compression methods, and stored
+ * members past the member bound are left out (and the archive marked
+ * truncated); so are wanted members past the count bound. Two entries that
+ * share one local header make the archive unreadable: that is how one small
+ * file claims many large members. Returns null for a damaged archive.
  */
-export function readZipMembers(bytes: Buffer, wanted: (name: string) => boolean): Map<string, Buffer> | null {
+export function listZipEntries(bytes: Buffer, wanted: (name: string) => boolean): { entries: ZipEntry[]; truncated: boolean } | null {
+  if (bytes.length < 22) return null;
   const minimumEnd = Math.max(0, bytes.length - 0xffff - 22);
   let end = -1;
   for (let offset = bytes.length - 22; offset >= minimumEnd; offset--) {
     if (bytes.readUInt32LE(offset) === 0x06054b50) { end = offset; break; }
   }
   if (end < 0) return null;
-  const entries = bytes.readUInt16LE(end + 10);
+  const count = bytes.readUInt16LE(end + 10);
   let offset = bytes.readUInt32LE(end + 16);
   if (offset === 0xffffffff) return null;
-  const members = new Map<string, Buffer>();
-  for (let index = 0; index < entries; index++) {
+  const entries: ZipEntry[] = [];
+  const localOffsets = new Set<number>();
+  let truncated = false;
+  for (let index = 0; index < count; index++) {
     if (offset + 46 > bytes.length || bytes.readUInt32LE(offset) !== 0x02014b50) return null;
     const flags = bytes.readUInt16LE(offset + 8);
     const method = bytes.readUInt16LE(offset + 10);
     const compressedSize = bytes.readUInt32LE(offset + 20);
-    const size = bytes.readUInt32LE(offset + 24);
     const nameLength = bytes.readUInt16LE(offset + 28);
     const extraLength = bytes.readUInt16LE(offset + 30);
     const commentLength = bytes.readUInt16LE(offset + 32);
     const localOffset = bytes.readUInt32LE(offset + 42);
     const name = bytes.subarray(offset + 46, offset + 46 + nameLength).toString("utf8");
     offset += 46 + nameLength + extraLength + commentLength;
-    if (!wanted(name) || flags & 1 || size > indexExtractionBounds.maxArchiveMemberBytes) continue;
+    if (!wanted(name)) continue;
+    if (localOffsets.has(localOffset)) return null;
+    localOffsets.add(localOffset);
+    if (flags & 1 || (method !== 0 && method !== 8)) { truncated = true; continue; }
+    if (method === 0 && compressedSize > indexExtractionBounds.maxArchiveMemberBytes) { truncated = true; continue; }
+    if (entries.length >= indexExtractionBounds.maxArchiveMembers) { truncated = true; continue; }
     if (localOffset + 30 > bytes.length || bytes.readUInt32LE(localOffset) !== 0x04034b50) return null;
     const dataStart = localOffset + 30 + bytes.readUInt16LE(localOffset + 26) + bytes.readUInt16LE(localOffset + 28);
-    const data = bytes.subarray(dataStart, dataStart + compressedSize);
-    if (data.length !== compressedSize) return null;
-    if (method === 0) members.set(name, data);
-    else if (method === 8) {
-      try { members.set(name, inflateRawSync(data, { maxOutputLength: indexExtractionBounds.maxArchiveMemberBytes })); } catch { continue; }
-    }
+    if (dataStart + compressedSize > bytes.length) return null;
+    entries.push({ name, method: method as 0 | 8, dataStart, compressedSize });
+  }
+  return { entries, truncated };
+}
+
+/**
+ * One member's bytes, inflated on the thread pool to at most the member
+ * bound and what is left of the archive's total budget, which it spends.
+ * Null when it would exceed either or does not inflate.
+ */
+export async function inflateZipEntry(bytes: Buffer, entry: ZipEntry, budget: { remaining: number }): Promise<Buffer | null> {
+  const data = bytes.subarray(entry.dataStart, entry.dataStart + entry.compressedSize);
+  const limit = Math.min(indexExtractionBounds.maxArchiveMemberBytes, budget.remaining);
+  if (limit <= 0) return null;
+  let out: Buffer;
+  if (entry.method === 0) {
+    if (data.length > limit) return null;
+    out = data;
+  } else {
+    try { out = await inflateRawAsync(data, { maxOutputLength: limit }); } catch { return null; }
+  }
+  budget.remaining -= out.length;
+  return out;
+}
+
+/**
+ * Every wanted member at once, within the same bounds as extraction (a total
+ * inflated budget, a member count, no shared local headers). Extraction
+ * itself reads one member at a time; this is for callers that want a map.
+ */
+export async function readZipMembers(bytes: Buffer, wanted: (name: string) => boolean): Promise<Map<string, Buffer> | null> {
+  const archive = listZipEntries(bytes, wanted);
+  if (!archive) return null;
+  const budget = { remaining: indexExtractionBounds.maxArchiveTotalBytes };
+  const members = new Map<string, Buffer>();
+  for (const entry of archive.entries) {
+    const data = await inflateZipEntry(bytes, entry, budget);
+    if (data) members.set(entry.name, data);
   }
   return members;
 }
@@ -498,6 +746,7 @@ function run(argv) {
 export async function macPdfPages(bytes: Buffer, signal?: AbortSignal): Promise<string[] | null> {
   if (process.platform !== "darwin") return null;
   aborted(signal);
+  let resultFailure: () => string | null = () => null;
   return await new Promise<string[] | null>((resolve) => {
     const child = spawn("/usr/bin/osascript", ["-l", "JavaScript", "-e", pdfScript, String(indexExtractionBounds.maxPdfPages)], { stdio: ["pipe", "pipe", "ignore"] });
     let output = "";
@@ -510,10 +759,11 @@ export async function macPdfPages(bytes: Buffer, signal?: AbortSignal): Promise<
       try { child.kill(); } catch { /* Already gone. */ }
       resolve(value);
     };
+    let failure: string | null = null;
     const stop = () => finish(null);
-    const timer = setTimeout(stop, 30_000);
+    const timer = setTimeout(() => { failure = "PDF text helper timed out."; finish(null); }, 30_000);
     signal?.addEventListener("abort", stop, { once: true });
-    child.on("error", () => finish(null));
+    child.on("error", (error) => { failure = `PDF text helper could not start: ${error.message}`; finish(null); });
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => {
       output += chunk;
@@ -521,13 +771,24 @@ export async function macPdfPages(bytes: Buffer, signal?: AbortSignal): Promise<
     });
     child.on("close", () => {
       try {
+        // PDFKit's own answer that it cannot read the document is about the file.
         const parsed = JSON.parse(output) as { pages?: unknown };
         finish(Array.isArray(parsed.pages) ? parsed.pages.map((page) => typeof page === "string" ? page : "") : null);
-      } catch { finish(null); }
+      } catch {
+        // No answer at all is about the helper.
+        failure ??= "PDF text helper gave no answer.";
+        finish(null);
+      }
     });
     child.stdin.on("error", () => undefined);
     child.stdin.end(bytes);
-  }).then((pages) => { aborted(signal); return pages; });
+    resultFailure = () => failure;
+  }).then((pages) => {
+    aborted(signal);
+    const helperFailure = resultFailure();
+    if (helperFailure) throw new ExtractionHelperFailure(helperFailure);
+    return pages;
+  });
 }
 
 function aborted(signal?: AbortSignal): void {

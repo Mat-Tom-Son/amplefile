@@ -24,8 +24,10 @@ import { connectedFolderStateDir } from "../state-paths.js";
  * embedded as at most six passages, stored one row per chunk as sign bits;
  * chunk text is stored once, deflated, under a contentless full-text index.
  * A version-1 index is deleted and rebuilt, never mixed.
+ * 3: files keep a count of extraction attempts, so a file whose helper failed
+ * is retried a few times instead of never.
  */
-export const connectedFolderIndexSchemaVersion = 2;
+export const connectedFolderIndexSchemaVersion = 3;
 
 /** Content kinds whose chunks are embedded (kept in step with `embeddedContentKinds` in extract.ts). */
 const embeddedKindsSql = "('text', 'markdown', 'docx', 'pptx', 'pdf', 'chat')";
@@ -65,6 +67,8 @@ export interface IndexedFileRow {
   sha256: string | null;
   status: IndexedFileStatus;
   indexedAt: string | null;
+  /** Failed extraction attempts of this version (a helper that failed, not the file). */
+  attempts?: number;
 }
 
 export interface IndexedChatRow {
@@ -105,7 +109,8 @@ CREATE TABLE files (
   mtime_ms REAL NOT NULL,
   sha256 TEXT,
   status TEXT NOT NULL,
-  indexed_at TEXT
+  indexed_at TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX files_sha256 ON files(sha256);
 CREATE TABLE conversations (
@@ -233,22 +238,22 @@ export class ConnectedFolderIndexStore {
   }
 
   listFiles(): IndexedFileRow[] {
-    return (this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at FROM files").all() as Array<Record<string, unknown>>).map(fileRow);
+    return (this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts FROM files").all() as Array<Record<string, unknown>>).map(fileRow);
   }
 
   getFile(path: string): IndexedFileRow | null {
-    const row = this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at FROM files WHERE path = ?").get(path) as Record<string, unknown> | undefined;
+    const row = this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts FROM files WHERE path = ?").get(path) as Record<string, unknown> | undefined;
     return row ? fileRow(row) : null;
   }
 
   filesWithSha(sha256: string): IndexedFileRow[] {
-    return (this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at FROM files WHERE sha256 = ? AND status = 'indexed' ORDER BY path").all(sha256) as Array<Record<string, unknown>>).map(fileRow);
+    return (this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts FROM files WHERE sha256 = ? AND status = 'indexed' ORDER BY path").all(sha256) as Array<Record<string, unknown>>).map(fileRow);
   }
 
   putFile(row: IndexedFileRow): void {
-    this.#prepare(`INSERT INTO files (path, size, mtime_ms, sha256, status, indexed_at) VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT(path) DO UPDATE SET size = excluded.size, mtime_ms = excluded.mtime_ms, sha256 = excluded.sha256, status = excluded.status, indexed_at = excluded.indexed_at`)
-      .run(row.path, row.size, row.mtimeMs, row.sha256, row.status, row.indexedAt);
+    this.#prepare(`INSERT INTO files (path, size, mtime_ms, sha256, status, indexed_at, attempts) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(path) DO UPDATE SET size = excluded.size, mtime_ms = excluded.mtime_ms, sha256 = excluded.sha256, status = excluded.status, indexed_at = excluded.indexed_at, attempts = excluded.attempts`)
+      .run(row.path, row.size, row.mtimeMs, row.sha256, row.status, row.indexedAt, row.attempts ?? 0);
   }
 
   markPending(path: string): void {
@@ -417,6 +422,7 @@ function fileRow(row: Record<string, unknown>): IndexedFileRow {
     sha256: row.sha256 === null || row.sha256 === undefined ? null : String(row.sha256),
     status: String(row.status) as IndexedFileStatus,
     indexedAt: row.indexed_at === null || row.indexed_at === undefined ? null : String(row.indexed_at),
+    attempts: Number(row.attempts ?? 0),
   };
 }
 

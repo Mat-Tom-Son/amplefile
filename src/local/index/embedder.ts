@@ -39,9 +39,10 @@ export interface ConnectedFolderIndexEmbedder {
   readonly id: string;
   /** Vector length, or 0 while unknown or for `none`. */
   readonly dimension: number;
-  /** False once the embedder has failed for this run; callers then rank lexically. */
+  /** False while the embedder cannot be used (another system, or a pause after a failure); callers then rank lexically. */
   available(): boolean;
-  embed(inputs: EmbedderInput[], signal?: AbortSignal): Promise<Array<EmbeddedVector | null>>;
+  /** `priority: "query"` goes ahead of indexing work waiting for the same helper. */
+  embed(inputs: EmbedderInput[], signal?: AbortSignal, options?: { priority?: "query" | "background" }): Promise<Array<EmbeddedVector | null>>;
   close(): Promise<void>;
 }
 
@@ -124,65 +125,107 @@ function run() {
   }
 }`;
 
-interface PendingRequest {
-  resolve: (vectors: Array<EmbeddedVector | null>) => void;
+type RawVector = { language: string; vector: Float32Array } | null;
+
+interface QueuedRequest {
+  items: EmbedderInput[];
+  priority: EmbedPriority;
+  resolve: (vectors: RawVector[]) => void;
   reject: (error: Error) => void;
-  timer: NodeJS.Timeout;
+  signal?: AbortSignal;
+  onAbort?: () => void;
 }
+
+/** `query` requests (a person waiting on a search) go ahead of `background` indexing requests. */
+export type EmbedPriority = "query" | "background";
 
 export interface MacNaturalLanguageEmbedderOptions {
   /** Stop the helper after this long without a request. */
   idleMs?: number;
-  /** One request's deadline; a helper that misses it is stopped and marked failed. */
+  /** One request's deadline; a helper that misses it is stopped and retried after a pause. */
   requestTimeoutMs?: number;
   /** Test seam: the executable to run. */
   executable?: string;
+  /** Pause after the first failure; it doubles with each failure in a row, up to `maxBackoffMs`. */
+  backoffMs?: number;
+  maxBackoffMs?: number;
 }
+
+/** One request to the helper carries at most this many texts and this many bytes of JSON. */
+const maxRequestItems = 16;
+const maxRequestBytes = 8 * 1024;
+
+/**
+ * JSON with every character past ASCII escaped, so the helper (which decodes
+ * each chunk it reads from its pipe on its own) never sees half a character.
+ */
+function asciiJson(value: unknown): string {
+  return JSON.stringify(value).replace(/[\u007f-￿]/gu, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+
+class EmbedderFailure extends Error {}
 
 /** macOS sentence embeddings through one long-lived JXA helper. */
 export class MacNaturalLanguageEmbedder implements ConnectedFolderIndexEmbedder {
   readonly id = "mac-natural-language";
   #dimension = 0;
-  #failed = false;
+  /** While set, the helper failed recently and is not used until this time. */
+  #pausedUntil = 0;
+  #failures = 0;
   #child: ChildProcessWithoutNullStreams | null = null;
   #ready: Promise<void> | null = null;
   #buffer = "";
   #nextId = 1;
-  readonly #pending = new Map<number, PendingRequest>();
+  /** The one request the helper is answering; requests are sent one at a time. */
+  #inFlight: { id: number; request: QueuedRequest; timer: NodeJS.Timeout } | null = null;
+  readonly #queue: QueuedRequest[] = [];
   #idleTimer: NodeJS.Timeout | null = null;
   readonly #idleMs: number;
   readonly #requestTimeoutMs: number;
   readonly #executable: string;
+  readonly #backoffMs: number;
+  readonly #maxBackoffMs: number;
 
   constructor(options: MacNaturalLanguageEmbedderOptions = {}) {
     this.#idleMs = options.idleMs ?? 60_000;
     this.#requestTimeoutMs = options.requestTimeoutMs ?? 30_000;
     this.#executable = options.executable ?? "/usr/bin/osascript";
+    this.#backoffMs = options.backoffMs ?? 5_000;
+    this.#maxBackoffMs = options.maxBackoffMs ?? 5 * 60_000;
   }
 
   get dimension(): number { return this.#dimension; }
 
+  /** False on another system, or for a short while after the helper failed; it is then started again. */
   available(): boolean {
-    return !this.#failed && process.platform === "darwin" && existsSync(this.#executable);
+    return Date.now() >= this.#pausedUntil && process.platform === "darwin" && existsSync(this.#executable);
   }
 
-  async embed(inputs: EmbedderInput[], signal?: AbortSignal): Promise<Array<EmbeddedVector | null>> {
+  /**
+   * Embeds the inputs in requests of bounded size. Each answer must hold one
+   * entry per input; anything else is a failure. On a failure every input
+   * gets null and `available()` turns false until the pause ends, so a caller
+   * can tell "no vector" from "the helper failed" and never stores the latter.
+   */
+  async embed(inputs: EmbedderInput[], signal?: AbortSignal, options: { priority?: EmbedPriority } = {}): Promise<Array<EmbeddedVector | null>> {
     if (!inputs.length) return [];
     if (!this.available()) return inputs.map(() => null);
     if (signal?.aborted) throw abortError();
+    const results: Array<EmbeddedVector | null> = [];
     try {
-      await this.#start();
-      const raw = await this.#request(inputs, signal);
-      return raw.map((item) => {
-        if (!item) return null;
-        const vector = normalizeVector(item.vector);
-        if (!vector) return null;
-        if (!this.#dimension) this.#dimension = vector.length;
-        return { language: item.language, vector };
-      });
+      for (const items of splitRequests(inputs)) {
+        // Enqueued one at a time, so a query can go between two parts of a long batch.
+        const raw = await this.#enqueue(items, options.priority ?? "background", signal);
+        for (const item of raw) {
+          const vector = item ? normalizeVector(item.vector) : null;
+          if (vector && !this.#dimension) this.#dimension = vector.length;
+          results.push(vector && item ? { language: item.language, vector } : null);
+        }
+      }
+      this.#failures = 0;
+      return results;
     } catch (error) {
       if ((error as Error).name === "AbortError") throw error;
-      this.#fail();
       return inputs.map(() => null);
     } finally {
       this.#armIdle();
@@ -190,7 +233,69 @@ export class MacNaturalLanguageEmbedder implements ConnectedFolderIndexEmbedder 
   }
 
   async close(): Promise<void> {
-    this.#stop();
+    const error = new EmbedderFailure("The embedding helper was closed.");
+    for (const request of this.#queue.splice(0)) this.#settle(request, error);
+    this.#stop(error);
+  }
+
+  #enqueue(items: EmbedderInput[], priority: EmbedPriority, signal?: AbortSignal): Promise<RawVector[]> {
+    return new Promise((resolve, reject) => {
+      const request: QueuedRequest = { items, priority, resolve, reject, ...(signal ? { signal } : {}) };
+      if (signal) {
+        request.onAbort = () => {
+          const at = this.#queue.indexOf(request);
+          if (at >= 0) this.#queue.splice(at, 1);
+          // A request already sent is still answered, and its answer is dropped.
+          this.#settle(request, abortError());
+        };
+        signal.addEventListener("abort", request.onAbort, { once: true });
+      }
+      this.#queue.push(request);
+      this.#pump();
+    });
+  }
+
+  #settle(request: QueuedRequest, outcome: Error | RawVector[]): void {
+    if (request.signal && request.onAbort) request.signal.removeEventListener("abort", request.onAbort);
+    const { resolve, reject } = request;
+    request.resolve = () => undefined;
+    request.reject = () => undefined;
+    if (outcome instanceof Error) reject(outcome); else resolve(outcome);
+  }
+
+  #pump(): void {
+    if (this.#inFlight || !this.#queue.length) return;
+    const index = Math.max(0, this.#queue.findIndex((request) => request.priority === "query"));
+    const request = this.#queue.splice(index, 1)[0]!;
+    if (!this.available()) { this.#settle(request, new EmbedderFailure("The embedding helper is paused.")); this.#pump(); return; }
+    const id = this.#nextId++;
+    const timer = setTimeout(() => this.#fail(new EmbedderFailure("The embedding helper did not answer in time.")), this.#requestTimeoutMs);
+    this.#inFlight = { id, request, timer };
+    this.#start().then(() => {
+      if (this.#inFlight?.id !== id || !this.#child) return;
+      this.#child.stdin.write(`${asciiJson({ id, items: request.items.map((item) => ({ text: item.text, ...(item.language ? { language: item.language } : {}), ...(item.group !== undefined ? { group: item.group } : {}) })) })}\n`);
+    }, (error: Error) => this.#fail(new EmbedderFailure(error.message)));
+  }
+
+  #answer(message: { id?: number; vectors?: Array<{ language: string; vector: number[] } | null>; error?: string }): void {
+    const inFlight = this.#inFlight;
+    if (!inFlight || message.id !== inFlight.id) return;
+    if (message.error || !Array.isArray(message.vectors) || message.vectors.length !== inFlight.request.items.length) {
+      this.#fail(new EmbedderFailure(message.error ?? "The embedding helper answered with the wrong number of vectors."));
+      return;
+    }
+    clearTimeout(inFlight.timer);
+    this.#inFlight = null;
+    this.#settle(inFlight.request, message.vectors.map((item) => item && Array.isArray(item.vector) ? { language: String(item.language), vector: Float32Array.from(item.vector) } : null));
+    this.#pump();
+  }
+
+  /** Stops the helper, pauses before the next start, and fails what was waiting. */
+  #fail(error: Error): void {
+    this.#failures++;
+    this.#pausedUntil = Date.now() + Math.min(this.#maxBackoffMs, this.#backoffMs * 2 ** (this.#failures - 1));
+    this.#stop(error);
+    for (const request of this.#queue.splice(0)) this.#settle(request, error);
   }
 
   #start(): Promise<void> {
@@ -203,31 +308,26 @@ export class MacNaturalLanguageEmbedder implements ConnectedFolderIndexEmbedder 
     child.stdin.on("error", () => undefined);
     this.#ready = new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("The embedding helper did not start.")), this.#requestTimeoutMs);
-      const onLine = (line: string) => {
-        let message: { ready?: boolean; id?: number; vectors?: Array<{ language: string; vector: number[] } | null>; error?: string };
-        try { message = JSON.parse(line) as typeof message; } catch { return; }
-        if (message.ready) { clearTimeout(timer); resolve(); return; }
-        const pending = message.id === undefined ? undefined : this.#pending.get(message.id);
-        if (!pending) return;
-        this.#pending.delete(message.id!);
-        clearTimeout(pending.timer);
-        if (message.error || !Array.isArray(message.vectors)) pending.reject(new Error(message.error ?? "The embedding helper failed."));
-        else pending.resolve(message.vectors.map((item) => item && Array.isArray(item.vector) ? { language: String(item.language), vector: Float32Array.from(item.vector) } : null));
-      };
       child.stdout.on("data", (chunk: string) => {
         this.#buffer += chunk;
         let newline: number;
         while ((newline = this.#buffer.indexOf("\n")) >= 0) {
           const line = this.#buffer.slice(0, newline);
           this.#buffer = this.#buffer.slice(newline + 1);
-          if (line.trim()) onLine(line);
+          if (!line.trim()) continue;
+          let message: { ready?: boolean; id?: number; vectors?: Array<{ language: string; vector: number[] } | null>; error?: string };
+          try { message = JSON.parse(line) as typeof message; } catch { continue; }
+          if (message.ready) { clearTimeout(timer); resolve(); continue; }
+          this.#answer(message);
         }
       });
       const gone = (error: Error) => {
         clearTimeout(timer);
         reject(error);
-        if (this.#child === child) { this.#child = null; this.#ready = null; }
-        for (const [id, pending] of this.#pending) { clearTimeout(pending.timer); pending.reject(error); this.#pending.delete(id); }
+        if (this.#child !== child) return;
+        // A helper that stops while answering is a failure; one stopped while idle is not.
+        if (this.#inFlight) this.#fail(new EmbedderFailure(error.message));
+        else { this.#child = null; this.#ready = null; }
       };
       child.once("error", gone);
       child.once("exit", () => gone(new Error("The embedding helper stopped.")));
@@ -237,47 +337,18 @@ export class MacNaturalLanguageEmbedder implements ConnectedFolderIndexEmbedder 
     return this.#ready;
   }
 
-  #request(items: EmbedderInput[], signal?: AbortSignal): Promise<Array<EmbeddedVector | null>> {
-    const child = this.#child;
-    if (!child) return Promise.reject(new Error("The embedding helper is not running."));
-    const id = this.#nextId++;
-    return new Promise((resolve, reject) => {
-      const onAbort = () => {
-        const pending = this.#pending.get(id);
-        if (!pending) return;
-        this.#pending.delete(id);
-        clearTimeout(pending.timer);
-        reject(abortError());
-      };
-      const timer = setTimeout(() => {
-        this.#pending.delete(id);
-        signal?.removeEventListener("abort", onAbort);
-        reject(new Error("The embedding helper did not answer in time."));
-      }, this.#requestTimeoutMs);
-      this.#pending.set(id, {
-        resolve: (value) => { signal?.removeEventListener("abort", onAbort); resolve(value); },
-        reject: (error) => { signal?.removeEventListener("abort", onAbort); reject(error); },
-        timer,
-      });
-      signal?.addEventListener("abort", onAbort, { once: true });
-      child.stdin.write(`${JSON.stringify({ id, items: items.map((item) => ({ text: item.text, ...(item.language ? { language: item.language } : {}), ...(item.group !== undefined ? { group: item.group } : {}) })) })}\n`);
-    });
-  }
-
   #armIdle(): void {
     if (this.#idleTimer) clearTimeout(this.#idleTimer);
     if (!this.#child) return;
-    this.#idleTimer = setTimeout(() => { if (!this.#pending.size) this.#stop(); }, this.#idleMs);
+    this.#idleTimer = setTimeout(() => { if (!this.#inFlight && !this.#queue.length) this.#stop(); }, this.#idleMs);
     this.#idleTimer.unref();
   }
 
-  #fail(): void {
-    this.#failed = true;
-    this.#stop();
-  }
-
-  #stop(): void {
+  #stop(error?: Error): void {
     if (this.#idleTimer) { clearTimeout(this.#idleTimer); this.#idleTimer = null; }
+    const inFlight = this.#inFlight;
+    this.#inFlight = null;
+    if (inFlight) { clearTimeout(inFlight.timer); this.#settle(inFlight.request, error ?? new EmbedderFailure("The embedding helper stopped.")); }
     const child = this.#child;
     this.#child = null;
     this.#ready = null;
@@ -288,8 +359,29 @@ export class MacNaturalLanguageEmbedder implements ConnectedFolderIndexEmbedder 
   }
 }
 
-/** The embedder this computer can run: macOS sentence embeddings, or none. */
+/** Splits inputs into helper requests of at most `maxRequestItems` texts and `maxRequestBytes` of escaped JSON. */
+function splitRequests(inputs: EmbedderInput[]): EmbedderInput[][] {
+  const requests: EmbedderInput[][] = [];
+  let current: EmbedderInput[] = [];
+  let bytes = 0;
+  for (const input of inputs) {
+    const size = asciiJson(input).length + 1;
+    if (current.length && (current.length >= maxRequestItems || bytes + size > maxRequestBytes)) {
+      requests.push(current);
+      current = []; bytes = 0;
+    }
+    current.push(input); bytes += size;
+  }
+  if (current.length) requests.push(current);
+  return requests;
+}
+
+/**
+ * The embedder this computer can run: macOS sentence embeddings, or none.
+ * `AMPLEFILE_INDEX_EMBEDDER=none` chooses none (the test runner sets it).
+ */
 export function createDefaultConnectedFolderIndexEmbedder(): ConnectedFolderIndexEmbedder {
+  if (process.env.AMPLEFILE_INDEX_EMBEDDER?.trim() === "none") return noEmbedder;
   return process.platform === "darwin" ? new MacNaturalLanguageEmbedder() : noEmbedder;
 }
 
