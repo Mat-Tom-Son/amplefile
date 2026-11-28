@@ -735,6 +735,22 @@ test("a failed extraction helper is retried a few times; a file it cannot parse 
   makeRetriesDue(root);
   await index.sync(folder);
   assert.equal(flakyCalls, 4, "and is read again when the slow retry falls due");
+  store = ConnectedFolderIndexStore.open(root)!;
+  const again = store.getFile("flaky.pdf")!;
+  store.close();
+  assert.equal(again.reason, "failed");
+  assert.equal(again.slowRetries, 2);
+  assert.ok((again.retryAfter ?? 0) > Date.now() + 20 * 60 * 60_000, "a slow retry that fails again waits longer: a day");
+  // A new launch respects the slow schedule rather than firing it.
+  const relaunched = new ConnectedFolderIndexService({
+    embedder: noEmbedder,
+    resolve: async (id) => id === folder.id ? folder : null,
+    delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 },
+    extract: { pdfPages: async () => { flakyCalls++; throw new ExtractionHelperFailure("The helper timed out."); } },
+  });
+  t.after(() => relaunched.close());
+  await relaunched.sync(folder);
+  assert.equal(flakyCalls, 4);
 });
 
 /** Brings every waiting retry's time forward to now. */
@@ -894,16 +910,16 @@ test("an extraction attempt is recorded before it starts", async (t) => {
   const { root } = await sandbox(t);
   const folder = { id: "space-0000000000000010", connectedFolderRoot: root };
   await writeFile(join(root, "a.pdf"), "%PDF-1.4");
-  let seen: number | undefined;
+  let seen: boolean | undefined;
   const index = new ConnectedFolderIndexService({
     embedder: noEmbedder,
     resolve: async (id) => id === folder.id ? folder : null,
     delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 },
     extract: {
       pdfPages: async () => {
-        // While reading: a crash here would leave this count behind, so the file is given up on after three.
+        // While reading: a crash here would leave this mark behind, and the next pass counts it.
         const store = ConnectedFolderIndexStore.open(root)!;
-        seen = store.getFile("a.pdf")?.attempts;
+        seen = store.getFile("a.pdf")?.inProgress;
         store.close();
         return ["Page one."];
       },
@@ -911,19 +927,22 @@ test("an extraction attempt is recorded before it starts", async (t) => {
   });
   t.after(() => index.close());
   await index.sync(folder);
-  assert.equal(seen, 1);
+  assert.equal(seen, true);
   const store = ConnectedFolderIndexStore.open(root)!;
   assert.equal(store.getFile("a.pdf")?.status, "indexed");
-  assert.equal(store.getFile("a.pdf")?.attempts, 0, "a finished extraction clears the count");
-  // A file whose attempts ran out is not read again.
-  store.putFile({ ...store.getFile("a.pdf")!, status: "pending", attempts: 3 });
+  assert.equal(store.getFile("a.pdf")?.inProgress, false, "a finished read is settled");
+  // A file whose reading stopped the app five times is not read again until it changes.
+  store.putFile({ ...store.getFile("a.pdf")!, status: "pending", crashes: 4, inProgress: true });
   store.close();
   seen = undefined;
   await index.sync(folder);
   assert.equal(seen, undefined);
   const after = ConnectedFolderIndexStore.open(root)!;
   assert.equal(after.getFile("a.pdf")?.status, "unreadable");
+  assert.equal(after.getFile("a.pdf")?.reason, "stopped-the-app");
+  assert.equal(after.getFile("a.pdf")?.retryAfter, null, "for good, until its bytes change");
   after.close();
+  assert.equal(index.status(folder).stoppedTheApp, 1, "and coverage says so");
 });
 
 test("members whose bytes overlap are refused, and failed inflates spend the budget", async () => {
@@ -1087,12 +1106,12 @@ test("nothing is unreadable for good without its bytes changing: crashes, the cl
   const { root } = await sandbox(t);
   const folder = { id: "space-0000000000000013", connectedFolderRoot: root };
   await writeFile(join(root, "slow.pdf"), "%PDF-1.4");
-  // Three attempts that never finished (the app was force quit mid-read each time).
+  // Given up on after reads that failed for reasons that can pass, its slow retry falls due.
   let index = service(folder, noEmbedder);
   await index.sync(folder);
   await index.close();
   let store = ConnectedFolderIndexStore.open(root)!;
-  store.putFile({ ...store.getFile("slow.pdf")!, status: "pending", attempts: 3, retryAfter: null });
+  store.putFile({ ...store.getFile("slow.pdf")!, status: "unreadable", reason: "failed", attempts: 3, slowRetries: 1, retryAfter: Date.now() - 1 });
   store.close();
   let reads = 0;
   const withPdf = () => new ConnectedFolderIndexService({
@@ -1101,15 +1120,7 @@ test("nothing is unreadable for good without its bytes changing: crashes, the cl
     delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 },
     extract: { pdfPages: async () => { reads++; return ["Slow but fine."]; } },
   });
-  index = withPdf();
-  await index.sync(folder);
-  store = ConnectedFolderIndexStore.open(root)!;
-  assert.equal(store.getFile("slow.pdf")?.status, "unreadable", "given up on after three unfinished attempts");
-  assert.ok((store.getFile("slow.pdf")?.retryAfter ?? 0) > Date.now(), "with a slow retry");
-  store.close();
-  assert.equal(reads, 0);
-  await index.close();
-  // The next launch tries again what was waiting, and the healthy file is read.
+  // A launch tries it, and the healthy file is read.
   index = withPdf();
   t.after(() => index.close());
   await index.sync(folder);
@@ -1246,4 +1257,75 @@ test("two windows searching one folder each keep their own ranked work", async (
   await utimes(join(root, "henderson.md"), new Date(), new Date(Date.now() + 5_000));
   const again = await (await fetch(url("henderson", "windowC"))).json() as { ranked?: { hits: Array<{ fresh: boolean }> } };
   assert.equal(again.ranked?.hits[0]?.fresh, false, "the second search checked freshness again");
+});
+
+
+test("a file whose reading stops the app costs at most five launches, never two in a row after the third", { skip: process.platform === "win32" ? "uses a shell-less child" : false }, async (t) => {
+  const { root, state } = await sandbox(t);
+  await writeFile(join(root, "killer.pdf"), "%PDF-1.4 killer");
+  await writeFile(join(root, "notes.md"), "ordinary notes\n");
+  const script = join(root, "..", "launch.mts");
+  const repo = process.cwd();
+  await writeFile(script, `
+const { syncConnectedFolderIndex } = await import(${JSON.stringify(join(repo, "src/local/index/indexer.ts"))});
+const { noEmbedder } = await import(${JSON.stringify(join(repo, "src/local/index/embedder.ts"))});
+const root = ${JSON.stringify(root)};
+await syncConnectedFolderIndex({ id: "space-0000000000000099", connectedFolderRoot: root }, {
+  signal: new AbortController().signal, shouldStop: () => false, resolve: async (id) => ({ id, connectedFolderRoot: root }), embedder: noEmbedder,
+  extract: { pdfPages: async () => { process.exit(42); } }, retryDueNow: true,
+});
+`);
+  const { spawnSync } = await import("node:child_process");
+  const outcomes: string[] = [];
+  for (let launch = 0; launch < 10; launch++) {
+    const run = spawnSync(process.execPath, [join(repo, "node_modules/tsx/dist/cli.mjs"), script], { env: { ...process.env, AMPLEFILE_STATE_DIR: state }, encoding: "utf8" });
+    outcomes.push(run.status === 42 ? "died" : run.status === 0 ? "ok" : `exit ${run.status}: ${run.stderr.slice(0, 200)}`);
+  }
+  assert.deepEqual(outcomes, ["died", "died", "died", "ok", "died", "ok", "died", "ok", "ok", "ok"]);
+  const store = ConnectedFolderIndexStore.open(root)!;
+  const row = store.getFile("killer.pdf")!;
+  assert.equal(row.status, "unreadable");
+  assert.equal(row.reason, "stopped-the-app");
+  assert.equal(row.crashes, 5);
+  assert.equal(store.getFile("notes.md")?.status, "indexed", "the rest of the folder is indexed");
+  store.close();
+});
+
+test("a long text's chunks are written in slices, and coverage counts prose ranked by meaning only in part", async (t) => {
+  const { root } = await sandbox(t);
+  const folder = { id: "space-0000000000000015", connectedFolderRoot: root };
+  const prose = "The committee reviewed the annual budget and approved it unanimously last summer.\n\n".repeat(30_000);
+  await writeFile(join(root, "book.md"), prose);
+  await writeFile(join(root, "short.md"), "A short note.\n");
+  const index = service(folder, conceptEmbedder());
+  t.after(() => index.close());
+  const { monitorEventLoopDelay } = await import("node:perf_hooks");
+  const delay = monitorEventLoopDelay({ resolution: 1 });
+  delay.enable();
+  await index.sync(folder);
+  delay.disable();
+  const status = index.status(folder);
+  assert.equal(status.files?.indexed, 2);
+  assert.ok((status.chunks?.total ?? 0) > 400);
+  assert.equal(status.partlyEmbedded, 1, "the long file is ranked by meaning only in its first part");
+  assert.equal(status.chunks?.embeddable, 401, "400 of the long file's chunks and the short file's one are embedded");
+  const store = ConnectedFolderIndexStore.open(root)!;
+  // A write cut short leaves chunks with no content row; they are cleared, never shown.
+  store.transaction(() => store.putChunks("unfinished", [{ ordinal: 0, location: {}, text: "budget leftovers" }]));
+  store.close();
+  await writeFile(join(root, "short.md"), "A short note, edited.\n");
+  await index.sync(folder);
+  const after = ConnectedFolderIndexStore.open(root)!;
+  assert.equal(after.lexical('"leftovers"', 10).length, 0);
+  after.close();
+});
+
+test("the recall tool's line names files skipped because reading them stopped the app, and prose ranked by meaning only in part", () => {
+  const files = { indexed: 40, pending: 0, "not-downloaded": 0, binary: 0, "too-large": 0, unsupported: 0, unreadable: 3 };
+  const across = {
+    query: "q", groups: [], notIndexed: [], searched: 1, withoutHits: 1, failed: [], leftOut: { workingCopies: 0, beyondLimit: 0 },
+    coverage: { complete: true, folders: { complete: 1, wordsOnly: 0, partial: 0, notIndexed: 0, failed: 0 }, files, partlyIndexed: 0, partlyEmbedded: 2, stoppedTheApp: 1, ranking: "hybrid", staleHits: 0, running: false },
+  };
+  const line = coverageLine("folder", across as never);
+  assert.match(line, /^Index up to date: 40 files indexed \(2 ranked by meaning only in their first part\); left out: 2 unreadable, 1 skipped because reading it stopped AmpleFile\./);
 });

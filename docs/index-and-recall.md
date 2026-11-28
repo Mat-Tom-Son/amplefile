@@ -104,15 +104,25 @@ failed was not its bytes: the PDF helper failed for reasons of its own (it
 timed out, could not start, or gave no answer), opening or reading the file
 failed in a way that can pass (a permission or disk error), or the document
 ran past its wall-clock limit. Such a file stays `pending` and is tried again
-a minute later, then five minutes after that, before it is recorded
-`unreadable`. Each attempt is counted before it starts, so a file whose
-reading took the app down is given up on after three tries rather than read
-again on every launch; an attempt that was only stopped is not counted. A
-file given up on this way is tried again six hours later, and on the first
-pass after the app next starts, so nothing is unreadable for good unless its
-bytes cannot be parsed (a PDF that PDFKit itself cannot read is `unreadable`
-at once, until it changes). A pass schedules itself for the earliest retry it
-left waiting.
+a minute later, then five minutes after that (the first pass after the app
+starts tries a waiting one at once), before it is recorded `unreadable`
+(reason `failed`). A file given up on this way is tried again on a slow
+schedule that backs off with each failure: six hours, a day, then once a
+week. Launches respect that schedule; they do not bring a slow retry forward.
+
+A read is marked in progress before it starts and settled when it ends, so a
+read that never finished (the app stopped while reading the file: a crash, a
+force quit, or power loss) is known at the next pass. Such a file is read at
+most five times in all: three times, then once more on a later launch, and a
+last time on a launch after that, never on two launches in a row after the
+third and never on a timer. Then it is `unreadable` (reason
+`stopped-the-app`) until its bytes change, so a file that stops the app can
+cost at most five launches. Coverage counts these files in `stoppedTheApp`,
+and Info's Details and the `recall` tool say they were skipped because
+reading them stopped AmpleFile. A read that was only stopped (a reservation,
+a quit through AmpleFile) counts for nothing. A PDF that PDFKit itself cannot
+read is `unreadable` at once, until it changes. A pass schedules itself for
+the earliest retry it left waiting.
 
 ## Storage
 
@@ -123,7 +133,7 @@ and unicode61), and their vectors belong to that hash. Renaming, moving, or
 duplicating a file costs nothing. Each chunk's text is stored once,
 deflated; the full-text index is contentless and keeps no copy. Vectors are
 stored under the embedder's id, so another embedder re-embeds lazily. A
-database of another schema version (the current one is 3), or one SQLite
+database of another schema version (the current one is 5), or one SQLite
 cannot read, is deleted and rebuilt, so vectors of an older scheme are never
 mixed with new ones.
 
@@ -210,7 +220,10 @@ as it refuses when it cannot reach a folder's drive. Removing a Connected
 Folder waits the same three seconds and then deletes the index anyway; the
 stopped sync, if it ever wakes, sees that it was stopped and writes nothing.
 The indexer reserves nothing, so it never makes another act refuse as busy.
-Metadata is compared 2,000 rows to a transaction, the text of removed files
+Metadata is compared 2,000 rows to a transaction, a file's chunks are
+written 250 to a transaction (its content row and its indexed mark go in only
+with the last, so no reader sees part of a file; 40 files of 4 MiB held the
+event loop at most 40 ms, against 138 ms in one transaction), the text of removed files
 is dropped 100 contents to a transaction, and the vector scan of a ranked
 search yields to the event loop every 12 ms, so neither indexing nor a query
 holds the app's main thread for long (dropping 30,000 files' text at once
@@ -261,7 +274,10 @@ folder; `vectors` is `complete`, `partial`, or `none` (no embedder
 available). `complete` needs both. Neither means every file was read in
 full: `partlyIndexed` counts the indexed files cut at a per-file bound, and
 the `recall` tool ("Index up to date: … only in part"), the CLI's words, and
-Info's Details say so. A folder with every word indexed and no embedder is
+Info's Details say so. Nor does `vectors: "complete"` mean every chunk is
+ranked by meaning: only a file's first 400 chunks are embedded, and
+`partlyEmbedded` counts the prose files longer than that (the `recall` tool
+says how many are ranked by meaning only in their first part). A folder with every word indexed and no embedder is
 `state: "words-only"`, never `complete`.
 
 ## Surfaces

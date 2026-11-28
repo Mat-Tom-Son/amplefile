@@ -95,6 +95,10 @@ export interface RecallCoverage {
   wordsComplete?: boolean;
   /** Indexed files whose text was cut at a per-file bound and so is indexed only in part. Absent before the first walk. */
   partlyIndexed?: number;
+  /** Indexed prose files longer than the part that is embedded (a file's first 400 chunks): ranked by meaning only in that part. */
+  partlyEmbedded?: number;
+  /** Unreadable files given up on because reading them stopped the app (counted within `files.unreadable`). */
+  stoppedTheApp?: number;
   /** Prose vectors: all made, some still to make, or none because no embedder is available. Absent before the first walk. */
   vectors?: "complete" | "partial" | "none";
   /** Files by status; null when the folder has never been indexed. */
@@ -305,12 +309,14 @@ function memoized<T>(store: ConnectedFolderIndexStore, key: string, compute: () 
   return value;
 }
 
-function vectorCounts(store: ConnectedFolderIndexStore, embedder: string, available: boolean): { embedded: number; embeddable: number; vectors: number; partlyIndexed: number } {
+function vectorCounts(store: ConnectedFolderIndexStore, embedder: string, available: boolean): { embedded: number; embeddable: number; vectors: number; partlyIndexed: number; partlyEmbedded: number; stoppedTheApp: number } {
   return memoized(store, `counts\0${embedder}\0${available}`, () => ({
     embedded: available ? store.countEmbedded(embedder) : 0,
     embeddable: store.countEmbeddableChunks(),
     vectors: available ? store.countVectors(embedder) : 0,
     partlyIndexed: store.countPartlyIndexed(),
+    partlyEmbedded: store.countPartlyEmbedded(),
+    stoppedTheApp: store.countStoppedTheApp(),
   }));
 }
 
@@ -330,7 +336,7 @@ function readCoverage(store: ConnectedFolderIndexStore, embedder: ConnectedFolde
   const files = store.countFilesByStatus();
   const total = store.countChunks();
   const available = embedder.available();
-  const { embedded, embeddable, vectors, partlyIndexed } = vectorCounts(store, embedder.id, available);
+  const { embedded, embeddable, vectors, partlyIndexed, partlyEmbedded, stoppedTheApp } = vectorCounts(store, embedder.id, available);
   let walk: RecallCoverage["walk"] = null;
   try { walk = JSON.parse(store.getMeta("walk") ?? "null") as RecallCoverage["walk"]; } catch { walk = null; }
   const chatsComplete = store.getMeta("chatsComplete") === "true";
@@ -346,6 +352,8 @@ function readCoverage(store: ConnectedFolderIndexStore, embedder: ConnectedFolde
     chatMessages: store.countChatMessages(),
     chunks: { total, embedded, embeddable },
     partlyIndexed,
+    partlyEmbedded,
+    stoppedTheApp,
     embedder: available ? embedder.id : "none",
     // What a query would do now: the same rule `recallConnectedFolder` follows.
     ...(available && vectors > 0

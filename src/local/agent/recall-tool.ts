@@ -232,9 +232,15 @@ export function coverageLine(scope: RecallToolScope, result: RecallAcrossResult)
     const unread = (files.unsupported ?? 0) + (files.binary ?? 0);
     if (unread) leftOut.push(`${unread} of a kind the index does not read`);
     if (files["too-large"]) leftOut.push(`${files["too-large"]} too large`);
-    if (files.unreadable) leftOut.push(`${files.unreadable} unreadable`);
+    const stopped = coverage.stoppedTheApp ?? 0;
+    if (files.unreadable && files.unreadable > stopped) leftOut.push(`${files.unreadable - stopped} unreadable`);
+    if (stopped) leftOut.push(`${stopped} skipped because reading ${stopped === 1 ? "it" : "them"} stopped AmpleFile`);
     // A file cut at a bound is indexed only in part: hits past the cut cannot be found here.
-    const partly = coverage.partlyIndexed ? ` (${coverage.partlyIndexed} of them only in part: too long to read in full, so grep them for anything past the start)` : "";
+    const partlyParts = [
+      ...(coverage.partlyIndexed ? [`${coverage.partlyIndexed} of them only in part: too long to read in full, so grep them for anything past the start`] : []),
+      ...(coverage.partlyEmbedded && coverage.ranking !== "lexical" ? [`${coverage.partlyEmbedded} ranked by meaning only in their first part`] : []),
+    ];
+    const partly = partlyParts.length ? ` (${partlyParts.join("; ")})` : "";
     if (coverage.folders.partial === 0 && !files.pending) {
       sentences.push(`Index up to date: ${count(files.indexed ?? 0, "file")} indexed${partly}${leftOut.length ? `; left out: ${leftOut.join(", ")}` : ""}.`);
     } else {

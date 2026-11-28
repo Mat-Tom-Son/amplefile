@@ -29,8 +29,12 @@ import { connectedFolderStateDir } from "../state-paths.js";
  * is retried a few times instead of never.
  * 4: files keep when a retry is due, so retries are spaced by time and a file
  * given up on is tried again on a slow schedule.
+ * 5: files record a read in progress, reads that never finished (the app
+ * stopped), the launch of the last try, why a file was given up on, and how
+ * many slow retries it has had, so a file that stops the app is tried a
+ * bounded number of times and slow retries back off.
  */
-export const connectedFolderIndexSchemaVersion = 4;
+export const connectedFolderIndexSchemaVersion = 5;
 
 /** Content kinds whose chunks are embedded (kept in step with `embeddedContentKinds` in extract.ts). */
 const embeddedKindsSql = "('text', 'markdown', 'docx', 'pptx', 'pdf', 'chat')";
@@ -76,6 +80,16 @@ export interface IndexedFileRow {
   attempts?: number;
   /** Epoch milliseconds before which a retry is not made; null when the file waits on nothing. */
   retryAfter?: number | null;
+  /** A read of this version has started and not settled; still set at the next pass, it never finished (the app stopped). */
+  inProgress?: boolean;
+  /** Reads of this version that never finished. */
+  crashes?: number;
+  /** The launch (see `nextLaunch`) of the last read begun. */
+  attemptLaunch?: number;
+  /** Why an unreadable file was given up on: `stopped-the-app` (its reading stopped the app) or `failed` (the reads failed for reasons that can pass). */
+  reason?: "stopped-the-app" | "failed" | null;
+  /** Slow retries made so far; each failure waits longer. */
+  slowRetries?: number;
 }
 
 export interface IndexedChatRow {
@@ -118,7 +132,12 @@ CREATE TABLE files (
   status TEXT NOT NULL,
   indexed_at TEXT,
   attempts INTEGER NOT NULL DEFAULT 0,
-  retry_after REAL
+  retry_after REAL,
+  in_progress INTEGER NOT NULL DEFAULT 0,
+  crashes INTEGER NOT NULL DEFAULT 0,
+  attempt_launch INTEGER NOT NULL DEFAULT 0,
+  reason TEXT,
+  slow_retries INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX files_sha256 ON files(sha256);
 CREATE TABLE conversations (
@@ -255,22 +274,23 @@ export class ConnectedFolderIndexStore {
   }
 
   listFiles(): IndexedFileRow[] {
-    return (this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after FROM files").all() as Array<Record<string, unknown>>).map(fileRow);
+    return (this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after, in_progress, crashes, attempt_launch, reason, slow_retries FROM files").all() as Array<Record<string, unknown>>).map(fileRow);
   }
 
   getFile(path: string): IndexedFileRow | null {
-    const row = this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after FROM files WHERE path = ?").get(path) as Record<string, unknown> | undefined;
+    const row = this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after, in_progress, crashes, attempt_launch, reason, slow_retries FROM files WHERE path = ?").get(path) as Record<string, unknown> | undefined;
     return row ? fileRow(row) : null;
   }
 
   filesWithSha(sha256: string): IndexedFileRow[] {
-    return (this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after FROM files WHERE sha256 = ? AND status = 'indexed' ORDER BY path").all(sha256) as Array<Record<string, unknown>>).map(fileRow);
+    return (this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after, in_progress, crashes, attempt_launch, reason, slow_retries FROM files WHERE sha256 = ? AND status = 'indexed' ORDER BY path").all(sha256) as Array<Record<string, unknown>>).map(fileRow);
   }
 
   putFile(row: IndexedFileRow): void {
-    this.#prepare(`INSERT INTO files (path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(path) DO UPDATE SET size = excluded.size, mtime_ms = excluded.mtime_ms, sha256 = excluded.sha256, status = excluded.status, indexed_at = excluded.indexed_at, attempts = excluded.attempts, retry_after = excluded.retry_after`)
-      .run(row.path, row.size, row.mtimeMs, row.sha256, row.status, row.indexedAt, row.attempts ?? 0, row.retryAfter ?? null);
+    this.#prepare(`INSERT INTO files (path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after, in_progress, crashes, attempt_launch, reason, slow_retries) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(path) DO UPDATE SET size = excluded.size, mtime_ms = excluded.mtime_ms, sha256 = excluded.sha256, status = excluded.status, indexed_at = excluded.indexed_at, attempts = excluded.attempts, retry_after = excluded.retry_after,
+        in_progress = excluded.in_progress, crashes = excluded.crashes, attempt_launch = excluded.attempt_launch, reason = excluded.reason, slow_retries = excluded.slow_retries`)
+      .run(row.path, row.size, row.mtimeMs, row.sha256, row.status, row.indexedAt, row.attempts ?? 0, row.retryAfter ?? null, row.inProgress ? 1 : 0, row.crashes ?? 0, row.attemptLaunch ?? 0, row.reason ?? null, row.slowRetries ?? 0);
   }
 
   markPending(path: string): void {
@@ -294,6 +314,46 @@ export class ConnectedFolderIndexStore {
   }
 
   /** Writes one content's chunks and their full-text rows. An existing content is left as it is. */
+  /**
+   * Starts writing a content in slices (`putChunks`, then `finishContent`):
+   * clears chunks a write that never finished left behind. Until
+   * `finishContent` records the content, no reader reaches its chunks: hits
+   * resolve through files marked indexed, which is written in the same
+   * transaction as the content row, and embedding joins on the content row.
+   */
+  beginContent(sha256: string): void {
+    const ids = (this.#prepare("SELECT id FROM chunks WHERE sha256 = ?").all(sha256) as Array<{ id: number }>).map((row) => Number(row.id));
+    for (const id of ids) {
+      this.#prepare("DELETE FROM chunk_text WHERE rowid = ?").run(id);
+      this.#prepare("DELETE FROM vectors WHERE chunk_id = ?").run(id);
+    }
+    this.#prepare("DELETE FROM chunks WHERE sha256 = ?").run(sha256);
+  }
+
+  /** Removes chunks of a content whose write never finished (no content row). Run only between writes. */
+  dropUnfinishedChunks(): void {
+    const ids = (this.#prepare("SELECT id FROM chunks WHERE sha256 NOT IN (SELECT sha256 FROM contents)").all() as Array<{ id: number }>).map((row) => Number(row.id));
+    for (const id of ids) {
+      this.#prepare("DELETE FROM chunk_text WHERE rowid = ?").run(id);
+      this.#prepare("DELETE FROM vectors WHERE chunk_id = ?").run(id);
+      this.#prepare("DELETE FROM chunks WHERE id = ?").run(id);
+    }
+  }
+
+  putChunks(sha256: string, chunks: readonly IndexedChunk[]): void {
+    const insertChunk = this.#prepare("INSERT INTO chunks (sha256, ordinal, location, body) VALUES (?, ?, ?, ?)");
+    const insertText = this.#prepare("INSERT INTO chunk_text (rowid, text) VALUES (?, ?)");
+    for (const chunk of chunks) {
+      const { lastInsertRowid } = insertChunk.run(sha256, chunk.ordinal, JSON.stringify(chunk.location), deflateRawSync(Buffer.from(chunk.text, "utf8")));
+      insertText.run(lastInsertRowid, chunk.text);
+    }
+  }
+
+  finishContent(sha256: string, kind: string, chunkCount: number, truncated: boolean): void {
+    this.#prepare("INSERT OR REPLACE INTO contents (sha256, kind, chunk_count, truncated, extracted_at) VALUES (?, ?, ?, ?, ?)")
+      .run(sha256, kind, chunkCount, truncated ? 1 : 0, new Date().toISOString());
+  }
+
   putContent(sha256: string, kind: string, chunks: IndexedChunk[], truncated: boolean): void {
     if (this.hasContent(sha256)) return;
     this.#prepare("INSERT INTO contents (sha256, kind, chunk_count, truncated, extracted_at) VALUES (?, ?, ?, ?, ?)")
@@ -344,6 +404,16 @@ export class ConnectedFolderIndexStore {
       WHERE t.kind IN ${embeddedKindsSql} AND c.ordinal < ${maxEmbeddedOrdinal}
       AND NOT EXISTS (SELECT 1 FROM vectors v WHERE v.chunk_id = c.id AND v.embedder = ?) ORDER BY c.id LIMIT ?`).all(embedder, limit) as Array<{ chunk_id: number; body: Uint8Array }>)
       .map((row) => ({ chunkId: Number(row.chunk_id), text: inflateText(row.body) }));
+  }
+
+  /** Files given up on because reading them stopped the app. */
+  countStoppedTheApp(): number {
+    return Number((this.#prepare("SELECT count(*) AS n FROM files WHERE status = 'unreadable' AND reason = 'stopped-the-app'").get() as { n: number }).n);
+  }
+
+  /** Indexed prose files longer than the chunks that are embedded: ranked by meaning only in their first part. */
+  countPartlyEmbedded(): number {
+    return Number((this.#prepare(`SELECT count(*) AS n FROM files f JOIN contents c ON c.sha256 = f.sha256 WHERE f.status = 'indexed' AND c.kind IN ${embeddedKindsSql} AND c.chunk_count > ${maxEmbeddedOrdinal}`).get() as { n: number }).n);
   }
 
   /** Indexed files whose text was cut at a bound (read only in part). */
@@ -494,6 +564,11 @@ function fileRow(row: Record<string, unknown>): IndexedFileRow {
     indexedAt: row.indexed_at === null || row.indexed_at === undefined ? null : String(row.indexed_at),
     attempts: Number(row.attempts ?? 0),
     retryAfter: row.retry_after === null || row.retry_after === undefined ? null : Number(row.retry_after),
+    inProgress: Number(row.in_progress ?? 0) === 1,
+    crashes: Number(row.crashes ?? 0),
+    attemptLaunch: Number(row.attempt_launch ?? 0),
+    reason: row.reason === "stopped-the-app" || row.reason === "failed" ? row.reason : null,
+    slowRetries: Number(row.slow_retries ?? 0),
   };
 }
 

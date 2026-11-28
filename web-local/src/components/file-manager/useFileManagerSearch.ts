@@ -144,40 +144,61 @@ export function useFileManagerSearch(input: {
    * for each whose ranked half missed the deadline, one `rankedOnly` request
    * (asked again while the host still says pending, a few times at most).
    */
-  const showRanked = useCallback((key: string, firstPages: ReadonlyArray<{ connectedFolderId: string; url: string | null; page: SearchPage | null }>) => {
+  /**
+   * The query's ranked halves: those answered, and those still owed (a
+   * `rankedOnly` follow-up on its way, or one Stop cancelled, which Keep
+   * Searching asks for again).
+   */
+  const rankedRef = useRef<{ key: string; answered: Array<{ connectedFolderId: string; ranked: RecallResult }>; owed: Map<string, string> } | null>(null);
+
+  const showBest = useCallback((key: string, pending: boolean) => {
+    const ranked = rankedRef.current;
+    if (keyRef.current !== key || ranked?.key !== key) return;
+    const { answered } = ranked;
+    setBest(answered.length || pending ? {
+      // Scores are rank-based and comparable across folders asked the same way.
+      matches: answered.flatMap(({ connectedFolderId, ranked: result }) => result.hits.map((hit) => ({ connectedFolderId, hit })))
+        .sort((left, right) => right.hit.score - left.hit.score).slice(0, bestMatchLimit),
+      coverages: answered.map(({ ranked: result }) => result.coverage),
+      pending,
+    } : null);
+  }, []);
+
+  /** Asks for each owed ranked half alone (asked again while the host still says pending, a few times at most). */
+  const followRanked = useCallback((key: string) => {
+    const ranked = rankedRef.current;
+    if (!ranked || ranked.key !== key) return;
     rankedControllerRef.current?.abort();
     const controller = new AbortController();
     rankedControllerRef.current = controller;
-    const answered = firstPages.flatMap(({ connectedFolderId, page }) => page?.ranked ? [{ connectedFolderId, ranked: page.ranked }] : []);
-    const waiting = firstPages.flatMap(({ connectedFolderId, url, page }) => page?.rankedPending && url ? [{ connectedFolderId, url: `${url}&rankedOnly=1` }] : []);
-    let outstanding = waiting.length;
-    const show = () => {
-      if (keyRef.current !== key) return;
-      setBest(answered.length || outstanding ? {
-        // Scores are rank-based and comparable across folders asked the same way.
-        matches: answered.flatMap(({ connectedFolderId, ranked }) => ranked.hits.map((hit) => ({ connectedFolderId, hit })))
-          .sort((left, right) => right.hit.score - left.hit.score).slice(0, bestMatchLimit),
-        coverages: answered.map(({ ranked }) => ranked.coverage),
-        pending: outstanding > 0,
-      } : null);
-    };
-    show();
+    showBest(key, ranked.owed.size > 0);
     const follow = async (url: string, tries: number): Promise<RecallResult | null> => {
       const answer = await api<{ ranked?: RecallResult; rankedPending?: boolean }>(url, { signal: controller.signal });
       if (answer.ranked) return answer.ranked;
       return answer.rankedPending && tries > 1 && !controller.signal.aborted ? follow(url, tries - 1) : null;
     };
-    for (const { connectedFolderId, url } of waiting) {
+    for (const [connectedFolderId, url] of ranked.owed) {
       void follow(url, 3).then(
-        (ranked) => { if (ranked) answered.push({ connectedFolderId, ranked }); },
+        (result) => { if (result) ranked.answered.push({ connectedFolderId, ranked: result }); },
         () => undefined,
       ).finally(() => {
+        // Stopped: it stays owed, for Keep Searching.
         if (controller.signal.aborted) return;
-        outstanding -= 1;
-        show();
+        ranked.owed.delete(connectedFolderId);
+        showBest(key, ranked.owed.size > 0);
       });
     }
-  }, []);
+  }, [showBest]);
+
+  /** Best Matches from the first pages: the folders that answered now, and a follow-up for each whose ranked half missed the deadline. */
+  const showRanked = useCallback((key: string, firstPages: ReadonlyArray<{ connectedFolderId: string; url: string | null; page: SearchPage | null }>) => {
+    rankedRef.current = {
+      key,
+      answered: firstPages.flatMap(({ connectedFolderId, page }) => page?.ranked ? [{ connectedFolderId, ranked: page.ranked }] : []),
+      owed: new Map(firstPages.flatMap(({ connectedFolderId, url, page }) => page?.rankedPending && url ? [[connectedFolderId, `${url}&rankedOnly=1`] as const] : [])),
+    };
+    followRanked(key);
+  }, [followRanked]);
 
   /** Asks every Connected Folder whose search has more for its next page, round after round, until all end, the person stops, or a run's worth is gathered. */
   const run = useCallback(async (key: string, start: ConnectedFolderSearchPages[]) => {
@@ -234,6 +255,7 @@ export function useFileManagerSearch(input: {
     controllerRef.current?.abort();
     // Best Matches belong to the query: a new query or new folders clear them and stop their follow-ups.
     rankedControllerRef.current?.abort();
+    rankedRef.current = null;
     setBest(null);
     pagesRef.current = null;
     if (!enabled || !needle) { setState(idle); return; }
@@ -260,8 +282,10 @@ export function useFileManagerSearch(input: {
     const pages = pagesRef.current;
     if (pages && !pages.some((item) => item.cursor !== null)) return;
     const start = targets.map(({ connectedFolder, path }) => ({ connectedFolderId: connectedFolder.id, path, names: [], texts: [], cursor: null, incomplete: false }));
+    // Ranked halves Stop cancelled are asked for again, alone; the pages go on from where they stopped.
+    if (rankedRef.current?.key === keyRef.current && rankedRef.current.owed.size) followRanked(keyRef.current);
     void run(keyRef.current, start);
-  }, [enabled, run, targetKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [enabled, run, followRanked, targetKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return { ...state, best, stop, continueSearch };
 }

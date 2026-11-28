@@ -75,8 +75,17 @@ const compareSlice = 2_000;
 const maxGoneChecks = 5_000;
 /** Passes a file is retried after its extraction helper failed, before it is recorded unreadable. */
 const maxExtractionAttempts = 3;
-/** A file given up on (unreadable after repeated attempts that were not about its bytes) is tried again this long after. */
-const slowRetryMs = 6 * 60 * 60_000;
+/**
+ * A file given up on after reads that failed for reasons that can pass is
+ * tried again later, backing off each time: six hours, a day, then weekly.
+ */
+function slowRetryDelayMs(slowRetries: number): number {
+  return [6 * 60 * 60_000, 24 * 60 * 60_000][slowRetries] ?? 7 * 24 * 60 * 60_000;
+}
+/** Reads in all of a file whose reading never finished (it stopped the app), before it is given up on until its bytes change. */
+const maxStoppedTheAppReads = 5;
+/** Chunks written per transaction when a file's content is stored. */
+const contentSlice = 250;
 /** The wait before retry `attempt`: a minute, then five. */
 function retryDelayMs(attempt: number): number {
   return attempt <= 1 ? 60_000 : 5 * 60_000;
@@ -287,8 +296,9 @@ export class ConnectedFolderIndexService {
         const firstThisRun = !this.#syncedThisRun.has(id);
         this.#syncedThisRun.add(id);
         const outcome = await syncConnectedFolderIndex(folder, {
-          // The first pass after the app starts tries again what was waiting,
-          // a file given up on included (access may have been granted since).
+          // The first pass after the app starts is a new launch: it tries again
+          // a pending retry at once, and gives a file whose reading stopped the
+          // app its next try if it has one. Slow retries keep their own schedule.
           retryDueNow: firstThisRun,
           onNextRetry: (at) => this.schedule(folder, "retry", Math.max(1_000, at - Date.now())),
           signal: controller.signal,
@@ -358,6 +368,9 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
     const seen = new Set<string>();
     const now = Date.now();
     let nextRetryAt = Number.POSITIVE_INFINITY;
+    // Launches are counted per index: the first pass of each app run is a new launch.
+    const launch = context.retryDueNow ? Number(store.getMeta("launch") ?? 0) + 1 : Number(store.getMeta("launch") ?? 0);
+    if (context.retryDueNow) store.setMeta("launch", String(launch));
     // In slices of rows, each its own transaction, so a large folder's first
     // pass never holds the event loop for long.
     for (let start = 0; start < walk.files.length; start += compareSlice) {
@@ -376,15 +389,19 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
           // A retry waits for its time: a pending file not due yet, or a file
           // given up on whose slow retry is not due, is left as it is.
           const retryDue = previous?.retryAfter == null || previous.retryAfter <= now || context.retryDueNow === true;
-          if (previous && sameVersion && previous.status === "unreadable" && previous.retryAfter != null && retryDue) {
+          // A slow retry keeps its own schedule, launches included; a file
+          // whose reading stopped the app, with tries left, waits for a later launch.
+          const slowDue = previous?.retryAfter != null && previous.retryAfter <= now;
+          const crashTryLeft = previous?.reason === "stopped-the-app" && (previous.crashes ?? 0) < maxStoppedTheAppReads && context.retryDueNow === true;
+          if (previous && sameVersion && previous.status === "unreadable" && ((previous.reason === "failed" && slowDue) || crashTryLeft)) {
             work.push({ path: file.path, size: file.size, mtimeMs: file.mtimeMs, previous });
             continue;
           }
-          if (previous && sameVersion && previous.status === "unreadable" && previous.retryAfter != null) nextRetryAt = Math.min(nextRetryAt, previous.retryAfter);
+          if (previous && sameVersion && previous.status === "unreadable" && previous.reason === "failed" && previous.retryAfter != null) nextRetryAt = Math.min(nextRetryAt, previous.retryAfter);
           if (previous && sameVersion && previous.status !== "pending") continue;
           if (previous && sameVersion && previous.status === "pending" && !retryDue) { nextRetryAt = Math.min(nextRetryAt, previous.retryAfter!); continue; }
           // A file waiting to be retried keeps its count of failed attempts.
-          store.putFile({ path: file.path, size: file.size, mtimeMs: file.mtimeMs, sha256: previous?.sha256 ?? null, status: "pending", indexedAt: previous?.indexedAt ?? null, attempts: sameVersion ? previous!.attempts : 0, retryAfter: sameVersion ? previous!.retryAfter ?? null : null });
+          store.putFile(sameVersion ? { ...previous!, status: "pending" } : { path: file.path, size: file.size, mtimeMs: file.mtimeMs, sha256: previous?.sha256 ?? null, status: "pending", indexedAt: previous?.indexedAt ?? null });
           work.push({ path: file.path, size: file.size, mtimeMs: file.mtimeMs, ...(previous ? { previous } : {}) });
         }
       });
@@ -411,25 +428,27 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
     // Extract what changed, one bounded read at a time.
     for (const item of work) {
       if (stop()) return "reserved";
-      // The attempt is recorded before it starts, so a file whose reading
-      // takes the host down (out of memory, a crash) is given up on after a
-      // few tries instead of being read again on every pass and launch.
+      // A read is marked in progress before it starts and settled after. One
+      // still marked at a later pass never finished: the app stopped while
+      // reading it (a crash, a force quit, power loss). Such a file is read at
+      // most `maxStoppedTheAppReads` times in all: three, then one more on a
+      // later launch, never two launches in a row, then not again until its
+      // bytes change.
       const before = store.getFile(item.path);
-      const priorAttempts = before?.attempts ?? 0;
-      // A slow retry of a file given up on is one more attempt; anything else
-      // past the limit (attempts that never finished: a crash, a force quit)
-      // is given up on for now, and tried again on the slow schedule.
-      const slowRetry = before?.status === "unreadable";
-      if (!slowRetry && priorAttempts >= maxExtractionAttempts) {
-        store.transaction(() => store.putFile({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: before?.sha256 ?? null, status: "unreadable", indexedAt: new Date().toISOString(), attempts: priorAttempts, retryAfter: Date.now() + slowRetryMs }));
-        continue;
-      }
-      store.transaction(() => store.putFile({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: before?.sha256 ?? null, status: "pending", indexedAt: before?.indexedAt ?? null, attempts: priorAttempts + 1, retryAfter: null }));
-      // An attempt that was only stopped (a reservation, a quit) does not count.
+      const crashes = (before?.crashes ?? 0) + (before?.inProgress ? 1 : 0);
+      const kept = {
+        path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: before?.sha256 ?? null, indexedAt: before?.indexedAt ?? null,
+        attempts: before?.attempts ?? 0, slowRetries: before?.slowRetries ?? 0, crashes, attemptLaunch: before?.attemptLaunch ?? 0,
+      };
+      const stoppedTheApp = () => store.transaction(() => store.putFile({ ...kept, status: "unreadable", reason: "stopped-the-app", retryAfter: null, inProgress: false }));
+      if (crashes >= maxStoppedTheAppReads) { stoppedTheApp(); continue; }
+      if (crashes >= maxExtractionAttempts && !(context.retryDueNow && launch >= kept.attemptLaunch + 2)) { stoppedTheApp(); continue; }
+      store.transaction(() => store.putFile({ ...kept, status: "pending", reason: before?.reason ?? null, retryAfter: null, inProgress: true, attemptLaunch: launch }));
+      // A read that was only stopped (a reservation, a quit) is put back as it was.
       // A forgotten folder's index is gone: nothing is written to it.
       const unstarted = () => {
         if (!existsSync(store.file)) return;
-        try { store.transaction(() => { const row = store.getFile(item.path); if (row?.status === "pending") store.putFile({ ...row, attempts: priorAttempts, status: before?.status === "unreadable" ? "unreadable" : "pending", retryAfter: before?.retryAfter ?? null }); }); } catch { /* The index may be gone. */ }
+        try { store.transaction(() => { if (before) store.putFile({ ...before, crashes, inProgress: false }); else store.putFile({ ...kept, status: "pending", inProgress: false }); }); } catch { /* The index may be gone. */ }
       };
       let extraction: Awaited<ReturnType<typeof extractIndexableFile>>;
       try {
@@ -440,21 +459,34 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
       }
       if (context.signal.aborted) { unstarted(); throw Object.assign(new Error("Indexing stopped."), { name: "AbortError" }); }
       if (stop()) { unstarted(); return "reserved"; }
+      // A long text's chunks are written a few hundred at a time with yields;
+      // the file is marked indexed, with its content row, only after the last.
+      if (extraction.status === "indexed" && !store.hasContent(extraction.sha256)) {
+        store.transaction(() => store.beginContent(extraction.sha256));
+        for (let start = 0; start < extraction.chunks.length; start += contentSlice) {
+          if (stop()) { unstarted(); return "reserved"; }
+          const sha256 = extraction.sha256;
+          const slice = extraction.chunks.slice(start, start + contentSlice);
+          store.transaction(() => store.putChunks(sha256, slice));
+          await yieldTurn();
+        }
+      }
       store.transaction(() => {
         const indexedAt = new Date().toISOString();
-        if (extraction.status === "changed") { store.putFile({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: before?.sha256 ?? null, status: "pending", indexedAt: before?.indexedAt ?? null, attempts: priorAttempts }); return; }
+        if (extraction.status === "changed") { store.putFile({ ...kept, status: "pending", reason: before?.reason ?? null, retryAfter: null, inProgress: false }); return; }
         if (extraction.status === "retry") {
           // The helper, the disk, or the clock failed, not the file: try again
-          // later, spaced by time; past the limit, on a slow schedule.
-          const attempts = priorAttempts + 1;
+          // later, spaced by time; past the limit, on a slow schedule that
+          // backs off each time (six hours, a day, then weekly).
+          const attempts = kept.attempts + 1;
           const givenUp = attempts >= maxExtractionAttempts;
-          const retryAfter = Date.now() + (givenUp ? slowRetryMs : retryDelayMs(attempts));
-          store.putFile({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: extraction.sha256, status: givenUp ? "unreadable" : "pending", indexedAt, attempts, retryAfter });
+          const retryAfter = Date.now() + (givenUp ? slowRetryDelayMs(kept.slowRetries) : retryDelayMs(attempts));
+          store.putFile({ ...kept, sha256: extraction.sha256, status: givenUp ? "unreadable" : "pending", reason: givenUp ? "failed" : null, indexedAt, attempts, retryAfter, inProgress: false, slowRetries: givenUp ? kept.slowRetries + 1 : kept.slowRetries });
           if (!givenUp) nextRetryAt = Math.min(nextRetryAt, retryAfter);
           return;
         }
         if (extraction.status === "indexed") {
-          store.putContent(extraction.sha256, extraction.kind, extraction.chunks, extraction.truncated);
+          if (!store.hasContent(extraction.sha256)) store.finishContent(extraction.sha256, extraction.kind, extraction.chunks.length, extraction.truncated);
           store.putFile({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: extraction.sha256, status: "indexed", indexedAt });
         } else {
           store.putFile({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: extraction.sha256, status: extraction.status, indexedAt });
@@ -468,6 +500,7 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
     if (chatsComplete === "reserved") return "reserved";
     store.setMeta("chatsComplete", chatsComplete ? "true" : "false");
     // In small transactions with yields: dropping a large folder's text at once would hold the event loop.
+    store.transaction(() => store.dropUnfinishedChunks());
     const orphaned = store.orphanedContents();
     for (let start = 0; start < orphaned.length; start += garbageSlice) {
       if (stop()) return "reserved";

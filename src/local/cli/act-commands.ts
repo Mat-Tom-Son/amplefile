@@ -3434,7 +3434,7 @@ function everywhereSearchText(query: unknown, scope: unknown, ranked: unknown): 
  */
 function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
   if (!ranked || typeof ranked !== "object") return { hits: 0, lines: [] };
-  const value = ranked as { hits?: unknown; coverage?: { complete?: unknown; state?: unknown; ranking?: unknown; files?: Record<string, unknown> | null; partlyIndexed?: unknown } };
+  const value = ranked as { hits?: unknown; coverage?: { complete?: unknown; state?: unknown; ranking?: unknown; files?: Record<string, unknown> | null; partlyIndexed?: unknown; stoppedTheApp?: unknown } };
   const hits = (Array.isArray(value.hits) ? value.hits : []) as Array<{ source?: unknown; path?: unknown; title?: unknown; conversationId?: unknown; location?: Record<string, unknown>; excerpt?: unknown; fresh?: unknown }>;
   const lines: string[] = [];
   if (hits.length) {
@@ -3459,6 +3459,9 @@ function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
   }
   if (typeof coverage?.partlyIndexed === "number" && coverage.partlyIndexed > 0) {
     lines.push(`${coverage.partlyIndexed} file${coverage.partlyIndexed === 1 ? " is" : "s are"} indexed only in part (too long to read in full); search them directly for anything past the start.`);
+  }
+  if (typeof coverage?.stoppedTheApp === "number" && coverage.stoppedTheApp > 0) {
+    lines.push(`${coverage.stoppedTheApp} file${coverage.stoppedTheApp === 1 ? " was" : "s were"} skipped because reading ${coverage.stoppedTheApp === 1 ? "it" : "them"} stopped AmpleFile.`);
   }
   const lexicalOnly = (coverage as { lexicalOnlyReason?: unknown } | undefined)?.lexicalOnlyReason;
   if (coverage?.ranking === "lexical" && hits.length) {

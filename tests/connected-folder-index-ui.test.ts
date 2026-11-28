@@ -361,12 +361,16 @@ test("Best Matches belong to the query: asked for once, kept through later pages
   const pageRequests: string[] = [];
   let release: (() => void) | null = null;
   let followUpSignal: AbortSignal | undefined;
+  let followUps = 0;
   const page = (name: string, next: string | null) => ({ names: [entry(name)], files: [], truncated: next !== null, nextCursor: next, coverage: { complete: true } });
   const answer: ApiAnswer = (path, options) => {
     const url = new URL(path, "http://local");
     if (url.pathname !== "/api/connected-folders/lab/search") return base(path, options);
     pageRequests.push(path);
     if (url.searchParams.get("rankedOnly") === "1") {
+      followUps++;
+      // The first follow-up waits (Stop cancels it); a later one answers.
+      if (followUps > 1) return { ranked: { query: url.searchParams.get("q")!, hits: state.hits, coverage: state.coverage } };
       followUpSignal = options.signal;
       return new Promise((_, reject) => options.signal?.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }))));
     }
@@ -408,4 +412,11 @@ test("Best Matches belong to the query: asked for once, kept through later pages
   await view.dom.act(() => { button("Stop")!.click(); });
   assert.equal(signal.aborted, true, "Stop cancels the ranked follow-up");
   assert.equal(view.container.querySelector(".fm-best-note"), null);
+  // Keep Searching asks again, alone, for the ranked half Stop cancelled, and its Best Matches arrive.
+  await view.dom.waitFor(() => Boolean(button("Keep Searching")));
+  release = null;
+  await view.dom.act(() => { button("Keep Searching")!.click(); });
+  await view.dom.waitFor(() => hitsOf(view.container).length === 1);
+  assert.equal(followUps, 2, "one more rankedOnly request");
+  assert.equal(pageRequests.filter((path) => new URL(path, "http://local").searchParams.get("q") === "pending" && new URL(path, "http://local").searchParams.get("ranked") === "1" && !new URL(path, "http://local").searchParams.has("rankedOnly")).length, 1, "the first page with its ranked half is not asked for again");
 });
