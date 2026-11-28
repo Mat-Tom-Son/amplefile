@@ -32,10 +32,16 @@ interface SearchPage {
   files: Array<{ path: string; line: number; preview: string }>;
   /** The index's ranked hits, when the Connected Folder could answer. */
   ranked?: RecallResult;
+  /** The ranked half missed the search's deadline; ask for it alone with `rankedOnly=1`. */
+  rankedPending?: boolean;
 }
 
-/** Ranked hits for the search, merged by score across folders, with the coverage of each folder that answered. */
-export interface BestMatches { matches: BestMatch[]; coverages: RecallCoverage[] }
+/**
+ * Ranked hits for the search, merged by score across folders, with the
+ * coverage of each folder that answered; `pending` while a folder's ranked
+ * half is still on its way.
+ */
+export interface BestMatches { matches: BestMatch[]; coverages: RecallCoverage[]; pending: boolean }
 
 /**
  * Search names and contents, as the design does: in the folder shown, or in
@@ -84,19 +90,35 @@ export function useFileManagerSearch(input: {
           const entry = { name: match.path.split("/").pop() ?? match.path, path: match.path, kind: "file" as const };
           texts.push(resultFor(connectedFolder.id, entry, { kind: "content", ...snippet(match.preview, needle) }));
         }
-        return { names, texts, ranked: page?.ranked ? { connectedFolderId: connectedFolder.id, ranked: page.ranked } : null };
+        // A ranked half that missed the deadline is asked for alone, once.
+        const pending = page?.rankedPending ? `${base}/search?${new URLSearchParams([...query, ["rankedOnly", "1"]])}` : null;
+        return { names, texts, ranked: page?.ranked ? { connectedFolderId: connectedFolder.id, ranked: page.ranked } : null, pending: pending ? { connectedFolderId: connectedFolder.id, url: pending } : null };
       })).then((perConnectedFolder) => {
         if (controller.signal.aborted) return;
         // Every name match first, then every text match, as the design lists them.
         setResults([...perConnectedFolder.flatMap((item) => item?.names ?? []), ...perConnectedFolder.flatMap((item) => item?.texts ?? [])]);
         const answered = perConnectedFolder.flatMap((item) => item?.ranked ? [item.ranked] : []);
-        setBest(answered.length ? {
+        const waiting = perConnectedFolder.flatMap((item) => item?.pending ? [item.pending] : []);
+        let outstanding = waiting.length;
+        const show = () => setBest(answered.length || outstanding ? {
           // Scores are rank-based and comparable across folders asked the same way.
           matches: answered.flatMap(({ connectedFolderId, ranked }) => ranked.hits.map((hit) => ({ connectedFolderId, hit })))
             .sort((left, right) => right.hit.score - left.hit.score).slice(0, bestMatchLimit),
           coverages: answered.map(({ ranked }) => ranked.coverage),
+          pending: outstanding > 0,
         } : null);
+        show();
         setStatus("done");
+        for (const { connectedFolderId, url } of waiting) {
+          void api<{ ranked: RecallResult }>(url, { signal: controller.signal }).then(
+            ({ ranked }) => { answered.push({ connectedFolderId, ranked }); },
+            () => undefined,
+          ).finally(() => {
+            if (controller.signal.aborted) return;
+            outstanding -= 1;
+            show();
+          });
+        }
       });
     }, debounceMs);
     return () => { controller.abort(); window.clearTimeout(timer); };

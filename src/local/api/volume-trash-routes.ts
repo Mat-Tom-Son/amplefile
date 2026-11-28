@@ -192,7 +192,13 @@ async function ejectListedVolume(state: LocalApiState, volumeId: string): Promis
       await runWithSettledConnectedFolders(state, settled, async () => {
         // The reservations stop the indexer at its next step; this also waits
         // out a read it has in flight, so the drive never leaves with a file open.
-        await state.connectedFolderIndex?.quiesce(settled.map(({ id }) => id));
+        const stuck = await state.connectedFolderIndex?.quiesce(settled.map(({ id }) => id)) ?? [];
+        // A read the drive never answers is a drive that stopped answering:
+        // refused, as this route refuses when it cannot reach a folder's drive.
+        if (stuck.length) {
+          const names = held.filter(({ connectedFolder }) => stuck.includes(connectedFolder.id)).map(({ connectedFolder }) => `“${connectedFolder.name}”`).join(", ");
+          throw httpError(409, `AmpleFile is still reading ${names} on “${volume.name}”. Try again once its drive answers.`);
+        }
         toolRan = true;
         await ejectVolume(volume, process.platform, leaving.slice(1).map((drive) => ({ name: drive.volume.name, certain: drive.certain })));
       });

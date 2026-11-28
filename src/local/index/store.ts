@@ -11,6 +11,7 @@
  * keyed by embedder id, so a different embedder later re-embeds lazily.
  */
 
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -167,8 +168,12 @@ export class ConnectedFolderIndexStore {
   readonly #db: DatabaseSync;
   readonly #statements = new Map<string, StatementSync>();
 
-  private constructor(db: DatabaseSync) {
+  /** The database file this handle reads. */
+  readonly file: string;
+
+  private constructor(db: DatabaseSync, file: string) {
     this.#db = db;
+    this.file = file;
   }
 
   /** Opens (creating or rebuilding as needed). `create: false` returns null when no index exists yet. */
@@ -181,6 +186,8 @@ export class ConnectedFolderIndexStore {
         mkdirSync(connectedFolderIndexDir(connectedFolderRoot), { recursive: true });
         db = new DatabaseSync(file);
         db.exec("PRAGMA busy_timeout = 2000");
+        // Smaller, more frequent checkpoints: one commit never copies megabytes of log back at once.
+        db.exec("PRAGMA wal_autocheckpoint = 128");
         const version = Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
         if (version === 0) {
           const tables = db.prepare("SELECT count(*) AS n FROM sqlite_master").get() as { n: number };
@@ -195,7 +202,7 @@ export class ConnectedFolderIndexStore {
         } else {
           db.prepare("SELECT 1 FROM chunks LIMIT 1").get();
         }
-        return new ConnectedFolderIndexStore(db);
+        return new ConnectedFolderIndexStore(db, file);
       } catch (error) {
         try { db?.close(); } catch { /* Already unusable. */ }
         // Rebuildable data: a newer, older, or unreadable database is deleted and made again.
@@ -219,6 +226,9 @@ export class ConnectedFolderIndexStore {
   transaction<T>(operation: () => T): T {
     this.#db.exec("BEGIN IMMEDIATE");
     try {
+      // Any change to files, chunks, or vectors happens in a transaction, so
+      // this token says when counts derived from them may have moved.
+      this.setMeta("changeToken", randomUUID());
       const result = operation();
       this.#db.exec("COMMIT");
       return result;
@@ -356,8 +366,28 @@ export class ConnectedFolderIndexStore {
   putVectors(chunkId: number, embedder: string, vectors: ReadonlyArray<{ language: string; vector: Float32Array } | null>): void {
     const present = vectors.filter((vector): vector is { language: string; vector: Float32Array } => vector !== null);
     const encoded = present.map((vector) => encodeVector(vector.vector));
+    this.#vectorsChanged();
     this.#prepare("INSERT OR REPLACE INTO vectors (chunk_id, embedder, language, passages, encoded) VALUES (?, ?, ?, ?, ?)")
       .run(chunkId, embedder, present[0]?.language ?? "", encoded.length, Buffer.concat(encoded));
+  }
+
+  /**
+   * A token that changes whenever the vectors do, so a reader can keep them
+   * in memory between queries and know when its copy is out of date.
+   */
+  /** Changes with every transaction; see `transaction`. */
+  changeToken(): string {
+    return this.getMeta("changeToken") ?? "";
+  }
+
+  vectorsToken(): string {
+    let token = this.getMeta("vectorsToken");
+    if (!token) { token = randomUUID(); this.setMeta("vectorsToken", token); }
+    return token;
+  }
+
+  #vectorsChanged(): void {
+    this.setMeta("vectorsToken", randomUUID());
   }
 
   vectorLanguages(embedder: string): string[] {
@@ -370,6 +400,20 @@ export class ConnectedFolderIndexStore {
     for (const row of statement.iterate(embedder, language) as Iterable<{ chunk_id: number; encoded: Uint8Array }>) {
       yield { chunkId: Number(row.chunk_id), encoded: row.encoded };
     }
+  }
+
+  /** Every embedded chunk of one embedder with its passages still encoded, for loading into memory. */
+  *iterateAllEncodedVectors(embedder: string): Generator<{ chunkId: number; language: string; passages: number; encoded: Uint8Array }> {
+    const statement = this.#db.prepare("SELECT chunk_id, language, passages, encoded FROM vectors WHERE embedder = ? AND passages > 0");
+    for (const row of statement.iterate(embedder) as Iterable<{ chunk_id: number; language: string; passages: number; encoded: Uint8Array }>) {
+      yield { chunkId: Number(row.chunk_id), language: row.language, passages: Number(row.passages), encoded: row.encoded };
+    }
+  }
+
+  /** Passages per language for one embedder. */
+  passageCounts(embedder: string): Map<string, number> {
+    const rows = this.#prepare("SELECT language, sum(passages) AS n FROM vectors WHERE embedder = ? AND passages > 0 GROUP BY language").all(embedder) as Array<{ language: string; n: number }>;
+    return new Map(rows.map((row) => [row.language, Number(row.n)]));
   }
 
   /** Vectors of one content's chunks, for "similar to this file". */
@@ -398,18 +442,32 @@ export class ConnectedFolderIndexStore {
   }
 
   /** Drops contents no file or Chat message points at any more, with their chunks, text, and vectors. */
-  collectGarbage(): number {
-    const orphaned = this.#prepare(`SELECT sha256 FROM contents WHERE sha256 NOT IN (SELECT sha256 FROM files WHERE sha256 IS NOT NULL)
-      AND sha256 NOT IN (SELECT sha256 FROM chat_messages)`).all() as Array<{ sha256: string }>;
-    for (const { sha256 } of orphaned) {
-      const ids = (this.#prepare("SELECT id FROM chunks WHERE sha256 = ?").all(sha256) as Array<{ id: number }>).map((row) => Number(row.id));
-      for (const id of ids) {
-        this.#prepare("DELETE FROM chunk_text WHERE rowid = ?").run(id);
-        this.#prepare("DELETE FROM vectors WHERE chunk_id = ?").run(id);
+  /** Contents no file or Chat message points at any more. */
+  orphanedContents(): string[] {
+    return (this.#prepare(`SELECT sha256 FROM contents WHERE sha256 NOT IN (SELECT sha256 FROM files WHERE sha256 IS NOT NULL)
+      AND sha256 NOT IN (SELECT sha256 FROM chat_messages)`).all() as Array<{ sha256: string }>).map((row) => row.sha256);
+  }
+
+  /** Drops these contents with their chunks, text, and vectors, in one transaction. */
+  dropContents(sha256s: readonly string[]): void {
+    this.transaction(() => {
+      for (const sha256 of sha256s) {
+        const ids = (this.#prepare("SELECT id FROM chunks WHERE sha256 = ?").all(sha256) as Array<{ id: number }>).map((row) => Number(row.id));
+        if (ids.length) this.#vectorsChanged();
+        for (const id of ids) {
+          this.#prepare("DELETE FROM chunk_text WHERE rowid = ?").run(id);
+          this.#prepare("DELETE FROM vectors WHERE chunk_id = ?").run(id);
+        }
+        this.#prepare("DELETE FROM chunks WHERE sha256 = ?").run(sha256);
+        this.#prepare("DELETE FROM contents WHERE sha256 = ?").run(sha256);
       }
-      this.#prepare("DELETE FROM chunks WHERE sha256 = ?").run(sha256);
-      this.#prepare("DELETE FROM contents WHERE sha256 = ?").run(sha256);
-    }
+    });
+  }
+
+  /** Drops contents no file or Chat message points at any more, with their chunks, text, and vectors. */
+  collectGarbage(): number {
+    const orphaned = this.orphanedContents();
+    this.dropContents(orphaned);
     return orphaned.length;
   }
 }
@@ -461,7 +519,27 @@ export function decodeVector(bytes: Uint8Array): Float32Array {
  * byte of sign bits, the query's contribution for all 256 patterns is
  * computed once, so a stored vector costs one lookup per eight dimensions.
  */
-const signCosineCorrection = Math.PI / 2;
+export const signCosineCorrection = Math.PI / 2;
+
+/**
+ * The lookup table `encodedVectorScorer` uses: for each byte of sign bits,
+ * the query's contribution for all 256 patterns.
+ */
+export function signLookupTable(query: Float32Array): Float32Array {
+  const groups = Math.ceil(query.length / 8);
+  const table = new Float32Array(groups * 256);
+  for (let group = 0; group < groups; group++) {
+    for (let pattern = 0; pattern < 256; pattern++) {
+      let sum = 0;
+      for (let bit = 0; bit < 8; bit++) {
+        const value = query[group * 8 + bit];
+        if (value !== undefined) sum += pattern & (1 << bit) ? value : -value;
+      }
+      table[group * 256 + pattern] = sum;
+    }
+  }
+  return table;
+}
 
 export function encodedVectorScorer(query: Float32Array): (bytes: Uint8Array) => number {
   const one = encodedPassageScorer(query);

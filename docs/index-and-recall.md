@@ -36,8 +36,9 @@ reports no blocks on disk with a non-zero size. A sparse or compressed file
 can look the same, so the walk confirms each such file with the file system's
 dataless flag (read with the system's `stat` command, since Node does not
 expose it). The index never opens a placeholder and records it as
-`not-downloaded`; when the flag cannot be read, every candidate is treated as
-a placeholder.
+`not-downloaded`. Files are asked about in batches; when a batch fails (one
+of them vanished), each is asked alone, and one whose flag still cannot be
+read is treated as a placeholder for that pass.
 
 Each file has one status: `indexed`, `pending`, `not-downloaded`, `binary`,
 `too-large`, `unsupported`, or `unreadable`.
@@ -73,19 +74,32 @@ time. Coverage counts them apart (`chunks.embeddable` is the prose part).
 Bounds: 4 MiB for a text file, 32 MiB for an Office document or PDF, 16 MiB
 for one member of an Office document and 32 MiB for all its members together,
 1,000 members and 200,000 paragraphs, rows, or shared strings per document,
-500 PDF pages, 400 chunks per file, and 8,000 characters per chunk. A larger
-file is `too-large`; a file cut at a bound is indexed and marked truncated. A
-document scan yields to the event loop every 8 ms and gives up after 5
-seconds of its own work, recording the file `too-large`; measured, a 16 MiB
+500 PDF pages, 400 chunks per file, and 8,000 characters per chunk. Text is
+bounded by characters as well as words, wherever a small input could be
+multiplied: 64 KiB per paragraph, 8,000 characters per shared string, per
+spreadsheet cell, and per row, and no more text per file than its 400 chunks
+can hold. A 1 KB spreadsheet whose cells repeat one long shared string
+therefore reads in a few milliseconds. A larger file is `too-large`; a file
+cut at a bound is indexed and marked truncated. A document scan yields to the
+event loop every 8 ms and gives up after 5 seconds of its own work; one
+document's whole reading, inflating included, gives up after 10 seconds;
+either way the file is recorded `too-large`. Measured, a 16 MiB
 `document.xml` of unclosed tags reads in about 35 ms and one of 370,000
 paragraphs in about 50 ms, without holding the event loop more than 18 ms.
-Two ZIP entries that share one local header make a document unreadable.
+Wanted ZIP members whose bytes overlap (one header, or one deflate stream,
+behind several entries) make a document unreadable, and a member that
+inflates past its bound is charged to the document's budget, so a run of
+them ends at once.
 
-A file is recorded once and not read again until it changes, with one
-exception: when the PDF helper fails for reasons of its own (it timed out,
-could not start, or gave no answer), the file stays `pending` and is tried
-again on the next two passes before it is recorded `unreadable`. A PDF that
-PDFKit itself cannot read is `unreadable` at once.
+A file is recorded once and not read again until it changes, with these
+exceptions: when the PDF helper fails for reasons of its own (it timed out,
+could not start, or gave no answer), or opening or reading the file fails in
+a way that can pass (a permission or disk error), the file stays `pending`
+and is tried again on the next two passes before it is recorded
+`unreadable`. Each attempt is counted before it starts, so a file whose
+reading took the app down is given up on after three tries rather than read
+again on every launch; an attempt that was only stopped is not counted. A
+PDF that PDFKit itself cannot read is `unreadable` at once.
 
 ## Storage
 
@@ -166,21 +180,40 @@ Embedding comes last, so words are searchable first (half a second for the
   files other than Chat records, version-control internals, installed
   dependencies, Office lock files, and ignored paths);
 - after a Worker turn settles;
-- when a ranked search returns a stale hit.
+- a few seconds after a ranked search returns a stale hit (debounced like a
+  file change, so a stale hit seen on every keystroke asks for one pass);
+- a few seconds after the folder's ignore rules change (that raises no file
+  event of its own).
 
 The indexer works on one Connected Folder at a time, in small steps that can
 stop at any wait, and never holds a file open beyond one bounded read. While a
 deletion, restore, Eject, or any other reservation is held on a Connected
 Folder, it stops at its next step and tries again later. Eject also waits for
 it to let go: with the folders reserved, it stops the indexer's work on them
-and waits for a read in flight to finish before the drive is unmounted. It
-reserves nothing, so it never makes another act refuse as busy. Metadata is
-compared 2,000 rows to a transaction, and the vector scan of a ranked search
-yields to the event loop every 12 ms, so neither indexing nor a query holds
-the app's main thread for long. After an incomplete walk, a row it did not
+and waits up to three seconds for a read in flight to finish before the drive
+is unmounted. A read the drive never answers cannot be aborted, so after that
+wait Eject refuses (409, "still reading … Try again once its drive answers"),
+as it refuses when it cannot reach a folder's drive. Removing a Connected
+Folder waits the same three seconds and then deletes the index anyway; the
+stopped sync, if it ever wakes, sees that it was stopped and writes nothing.
+The indexer reserves nothing, so it never makes another act refuse as busy.
+Metadata is compared 2,000 rows to a transaction, the text of removed files
+is dropped 100 contents to a transaction, and the vector scan of a ranked
+search yields to the event loop every 12 ms, so neither indexing nor a query
+holds the app's main thread for long (dropping 30,000 files' text at once
+measured 1.8 s in all, with a rare full-text segment merge holding a slice
+for up to 100 ms). After an incomplete walk, a row it did not
 see is dropped once its path is gone (up to 5,000 checked per pass).
 
 ## Ranked results
+
+A folder's prose vectors are kept in memory between ranked searches as flat
+arrays (sign bits, a scale, and the chunk of each passage), reloaded only
+when its vectors change, within 160 MiB for every folder together. Counts
+over the whole index are kept until the index changes. On synthetic indexes
+a ranked search took about 40 ms at 40,000 chunks and 120 ms at 120,000
+(three common words matching every chunk), and six 40,000-chunk folders
+searched at once answered in about 240 ms.
 
 `recallConnectedFolder(root, query, options)` takes a limit (at most 50), a
 path prefix, kinds (`files`, `chats`), and `similarTo` (a file path, for that
@@ -220,7 +253,14 @@ vectors complete. A folder with every word indexed and no embedder is
   only `{ similarTo, ranked }` with that file's neighbours. The ranked part
   has its own deadline of 300 ms from the request: past it, the live result
   is sent alone with `rankedPending: true`, so names and text never wait on
-  the embedder.
+  the embedder. The ranked work keeps going and is kept for ten seconds;
+  `rankedOnly=1` (with the same parameters) asks for the ranked half alone,
+  joins that work rather than doing it again, and answers `{ ranked }` when
+  it is done. The window does this once per folder and shows "Ranking…" in
+  the Best Matches place meanwhile. Each Connected Folder has one ranked
+  search (and one Related lookup) at a time: a request for a different query
+  stops the previous one, and so does a request given up on before it was
+  answered.
 - `GET /api/connected-folders/:id/index` returns `{ index }`: the same
   coverage with `connectedFolderId`, `scheduled: true` while a sync is due
   but waiting out a debounce or retry pause (`running` covers one running or

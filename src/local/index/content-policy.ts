@@ -170,18 +170,25 @@ const sfDataless = 0x40000000;
  * candidate as not downloaded, which never opens a placeholder.
  */
 async function datalessPaths(root: string, paths: string[], signal?: AbortSignal): Promise<Set<string> | null> {
+  const flagsOf = (batch: string[]) => new Promise<string[] | null>((resolve) => {
+    execFile("/usr/bin/stat", ["-f", "%f", "--", ...batch.map((path) => join(root, path))], { timeout: 10_000, maxBuffer: 1024 * 1024, ...(signal ? { signal } : {}) }, (error, stdout) => {
+      const lines = stdout.trim() ? stdout.trim().split("\n") : [];
+      resolve(!error && lines.length === batch.length ? lines : null);
+    });
+  });
   const dataless = new Set<string>();
   for (let start = 0; start < paths.length; start += 200) {
     const batch = paths.slice(start, start + 200);
-    const output = await new Promise<string | null>((resolve) => {
-      execFile("/usr/bin/stat", ["-f", "%f", "--", ...batch.map((path) => join(root, path))], { timeout: 10_000, maxBuffer: 1024 * 1024, ...(signal ? { signal } : {}) }, (error, stdout) => {
-        resolve(error ? null : stdout);
-      });
-    });
-    if (output === null) return null;
-    const flags = output.trim().split("\n");
-    if (flags.length !== batch.length) return null;
-    batch.forEach((path, index) => { if (Number(flags[index]) & sfDataless) dataless.add(path); });
+    const flags = await flagsOf(batch);
+    if (flags) { batch.forEach((path, index) => { if (Number(flags[index]) & sfDataless) dataless.add(path); }); continue; }
+    // One file that vanished or could not be read fails the whole batch:
+    // each is asked alone, and one that still cannot be read is treated as a
+    // placeholder (never opened) for this pass.
+    for (const path of batch) {
+      if (signal?.aborted) return null;
+      const single = await flagsOf([path]);
+      if (!single || Number(single[0]) & sfDataless) dataless.add(path);
+    }
   }
   return dataless;
 }

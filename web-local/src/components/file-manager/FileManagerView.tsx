@@ -1751,7 +1751,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
         </> : searchMode ? <>
           {bestMatches ? <BestMatches
             matches={bestMatches.matches}
-            note={rankedNoteText(bestMatches.coverages)}
+            note={bestMatches.pending ? "Ranking…" : rankedNoteText(bestMatches.coverages)}
             folderName={searchScope === "all" ? (id) => connectedFolders.find((item) => item.id === id)?.name ?? "" : undefined}
             onOpen={openBestMatch}
           /> : null}

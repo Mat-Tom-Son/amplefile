@@ -18,7 +18,8 @@ import { join } from "node:path";
 
 import { conversationsDir } from "../agent/chat-store.js";
 import { noEmbedder, normalizeVector, type ConnectedFolderIndexEmbedder } from "./embedder.js";
-import { ConnectedFolderIndexStore, encodedVectorScorer, indexedFileStatuses, type ChunkLocation, type IndexedFileRow, type IndexedFileStatus } from "./store.js";
+import { cachedVectors, scanVectors } from "./vector-cache.js";
+import { ConnectedFolderIndexStore, connectedFolderIndexFile, indexedFileStatuses, type ChunkLocation, type IndexedFileRow, type IndexedFileStatus } from "./store.js";
 
 export type RecallKind = "files" | "chats";
 export type RecallReason = "lexical" | "semantic";
@@ -126,8 +127,6 @@ const candidateCount = 200;
 const rrfConstant = 60;
 /** Cosine similarity below this is not a semantic match for NLEmbedding sentence vectors. */
 const semanticFloor = 0.3;
-/** The longest the vector scan runs before yielding to the event loop. */
-const scanSliceMs = 12;
 const maxExcerptCharacters = 320;
 /** Paths of one content checked for freshness per hit. */
 const maxCheckedDuplicates = 8;
@@ -165,7 +164,7 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
       : [];
     // Semantic candidates.
     let semantic: Array<{ chunkId: number; score: number }> = [];
-    const languages = store.vectorLanguages(embedder.id);
+    const languages = memoized(store, `languages\0${embedder.id}`, () => store.vectorLanguages(embedder.id));
     if (embedder.available() && languages.length) {
       const queryVectors = similarTo
         ? similarVectors
@@ -176,19 +175,10 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
         // A chunk matches by its best passage. The scan gives the event loop
         // back every few milliseconds, so a large folder never blocks the host.
         const bestByChunk = new Map<number, number>();
-        let sliceStart = performance.now();
+        // The folder's vectors are kept in memory between searches (vector-cache.ts).
+        const vectors = await cachedVectors(store, connectedFolderIndexFile(connectedFolderRoot), embedder.id, options.signal);
         for (const { language, vector } of queryVectors) {
-          const score = encodedVectorScorer(vector);
-          let rows = 0;
-          for (const candidate of store.iterateEncodedVectors(embedder.id, language)) {
-            const value = score(candidate.encoded);
-            if (value >= semanticFloor && value > (bestByChunk.get(candidate.chunkId) ?? -1)) bestByChunk.set(candidate.chunkId, value);
-            if (++rows % 1024 === 0 && performance.now() - sliceStart > scanSliceMs) {
-              await new Promise((resolve) => setImmediate(resolve));
-              aborted(options.signal);
-              sliceStart = performance.now();
-            }
-          }
+          await scanVectors(vectors, language, vector, semanticFloor, bestByChunk, options.signal);
         }
         semantic = [...bestByChunk.entries()].map(([chunkId, score]) => ({ chunkId, score })).sort((a, b) => b.score - a.score).slice(0, candidateCount);
         coverage.ranking = "hybrid";
@@ -291,6 +281,31 @@ export function readConnectedFolderIndexCoverage(connectedFolderRoot: string, em
   try { return readCoverage(store, embedder, running); } finally { store.close(); }
 }
 
+/**
+ * Counts over every chunk cost tens of milliseconds on a large index and
+ * change only when the index does, so they are kept per index file until its
+ * change token moves.
+ */
+const memo = new Map<string, { token: string; value: unknown }>();
+function memoized<T>(store: ConnectedFolderIndexStore, key: string, compute: () => T): T {
+  const token = store.changeToken();
+  const fullKey = `${store.file}\0${key}`;
+  const known = memo.get(fullKey);
+  if (known && known.token === token && token) return known.value as T;
+  const value = compute();
+  if (memo.size > 512) memo.clear();
+  memo.set(fullKey, { token, value });
+  return value;
+}
+
+function vectorCounts(store: ConnectedFolderIndexStore, embedder: string, available: boolean): { embedded: number; embeddable: number; vectors: number } {
+  return memoized(store, `counts\0${embedder}\0${available}`, () => ({
+    embedded: available ? store.countEmbedded(embedder) : 0,
+    embeddable: store.countEmbeddableChunks(),
+    vectors: available ? store.countVectors(embedder) : 0,
+  }));
+}
+
 function emptyCoverage(embedder: ConnectedFolderIndexEmbedder, running: boolean): RecallCoverage {
   return {
     state: "not-indexed", complete: false, files: null, chatMessages: null, chunks: null,
@@ -307,9 +322,7 @@ function readCoverage(store: ConnectedFolderIndexStore, embedder: ConnectedFolde
   const files = store.countFilesByStatus();
   const total = store.countChunks();
   const available = embedder.available();
-  const embedded = available ? store.countEmbedded(embedder.id) : 0;
-  const embeddable = store.countEmbeddableChunks();
-  const vectors = available ? store.countVectors(embedder.id) : 0;
+  const { embedded, embeddable, vectors } = vectorCounts(store, embedder.id, available);
   let walk: RecallCoverage["walk"] = null;
   try { walk = JSON.parse(store.getMeta("walk") ?? "null") as RecallCoverage["walk"]; } catch { walk = null; }
   const chatsComplete = store.getMeta("chatsComplete") === "true";

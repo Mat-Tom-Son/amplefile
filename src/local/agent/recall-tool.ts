@@ -224,17 +224,19 @@ export function coverageLine(scope: RecallToolScope, result: RecallAcrossResult)
   if (result.leftOut.workingCopies) sentences.push(`${count(result.leftOut.workingCopies, "managed working copy")} left out.`);
   if (result.leftOut.beyondLimit) sentences.push(`${count(result.leftOut.beyondLimit, "folder")} left out by the bound on folders per search.`);
   const files = coverage.files;
-  const answered = coverage.folders.complete + coverage.folders.partial;
+  // A folder indexed for words with no embedder (words-only) has read everything it can.
+  const answered = coverage.folders.complete + (coverage.folders.wordsOnly ?? 0) + coverage.folders.partial;
   if (answered) {
-    if (coverage.complete) sentences.push(`Index complete: ${count(files.indexed ?? 0, "file")} indexed.`);
-    else {
-      const gaps: string[] = [];
-      if (files.pending) gaps.push(`${files.pending} still being read`);
-      if (files["not-downloaded"]) gaps.push(`${files["not-downloaded"]} not downloaded from a sync service (never read)`);
-      const unread = (files.unsupported ?? 0) + (files.binary ?? 0);
-      if (unread) gaps.push(`${unread} of a kind the index does not read`);
-      if (files["too-large"]) gaps.push(`${files["too-large"]} too large`);
-      if (files.unreadable) gaps.push(`${files.unreadable} unreadable`);
+    const leftOut: string[] = [];
+    if (files["not-downloaded"]) leftOut.push(`${files["not-downloaded"]} not downloaded from a sync service (never read)`);
+    const unread = (files.unsupported ?? 0) + (files.binary ?? 0);
+    if (unread) leftOut.push(`${unread} of a kind the index does not read`);
+    if (files["too-large"]) leftOut.push(`${files["too-large"]} too large`);
+    if (files.unreadable) leftOut.push(`${files.unreadable} unreadable`);
+    if (coverage.folders.partial === 0 && !files.pending) {
+      sentences.push(`Index complete: ${count(files.indexed ?? 0, "file")} indexed${leftOut.length ? `; left out: ${leftOut.join(", ")}` : ""}.`);
+    } else {
+      const gaps = [...(files.pending ? [`${files.pending} still being read`] : []), ...leftOut];
       sentences.push(`Index partial: ${count(files.indexed ?? 0, "file")} indexed${gaps.length ? `; ${gaps.join(", ")}` : ""}${coverage.running ? "; catching up now" : ""}.`);
     }
     sentences.push(coverage.ranking === "hybrid" ? "Ranked by words and meaning."

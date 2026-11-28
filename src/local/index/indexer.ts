@@ -18,6 +18,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { lstat, stat } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -26,7 +27,8 @@ import { listIndexableFiles, type IndexWalkOptions } from "./content-policy.js";
 import { createDefaultConnectedFolderIndexEmbedder, type ConnectedFolderIndexEmbedder } from "./embedder.js";
 import { chunkChatMessage, extractIndexableFile, type ExtractOptions } from "./extract.js";
 import { recallConnectedFolder, readConnectedFolderIndexCoverage, type RecallCoverage, type RecallOptions, type RecallResult } from "./recall.js";
-import { ConnectedFolderIndexStore, deleteConnectedFolderIndex, type IndexedFileRow } from "./store.js";
+import { ConnectedFolderIndexStore, connectedFolderIndexFile, deleteConnectedFolderIndex, type IndexedFileRow } from "./store.js";
+import { forgetCachedVectors } from "./vector-cache.js";
 
 export interface IndexedConnectedFolder {
   id: string;
@@ -43,6 +45,8 @@ export interface ConnectedFolderIndexServiceOptions {
   walkBounds?: IndexWalkOptions["bounds"];
   /** Debounces for the background triggers. */
   delays?: Partial<{ shownMs: number; changedMs: number; turnMs: number; retryMs: number }>;
+  /** How long `forget` and `quiesce` wait for a stopped sync before letting it go. */
+  stopWaitMs?: number;
 }
 
 export interface ConnectedFolderIndexStatus extends RecallCoverage {
@@ -63,6 +67,8 @@ const chatMessageKindsLeftOut = new Set(["conversation_lifecycle", "conversation
 const maxConversations = 2_000;
 const maxMessagesPerConversation = 5_000;
 const embedBatch = 16;
+/** Contents dropped per transaction when their files are gone. */
+const garbageSlice = 100;
 /** Rows compared or dropped per transaction. */
 const compareSlice = 2_000;
 /** Unseen rows checked against the disk after an incomplete walk, per pass. */
@@ -80,6 +86,7 @@ export class ConnectedFolderIndexService {
   readonly #extract: ExtractOptions;
   readonly #walkBounds: IndexWalkOptions["bounds"];
   readonly #delays: { shownMs: number; changedMs: number; turnMs: number; retryMs: number };
+  readonly #stopWaitMs: number;
   readonly #queue = new Map<string, IndexedConnectedFolder>();
   readonly #timers = new Map<string, NodeJS.Timeout>();
   readonly #due = new Map<string, number>();
@@ -95,6 +102,7 @@ export class ConnectedFolderIndexService {
     this.#extract = options.extract ?? {};
     this.#walkBounds = options.walkBounds;
     this.#delays = { shownMs: 2_000, changedMs: 5_000, turnMs: 3_000, retryMs: 15_000, ...options.delays };
+    this.#stopWaitMs = options.stopWaitMs ?? 3_000;
   }
 
   /** Asks for a sync after the trigger's debounce; a later request for the same folder replaces an earlier one. */
@@ -157,7 +165,8 @@ export class ConnectedFolderIndexService {
       running: this.#isRunning(folder.id),
       onStale: () => { stale = true; },
     });
-    if (stale) this.schedule(folder, "stale");
+    // Debounced like a file change: a stale top hit seen on every keystroke asks for one walk, not one per keystroke.
+    if (stale) this.schedule(folder, "changed");
     return result;
   }
 
@@ -180,30 +189,52 @@ export class ConnectedFolderIndexService {
     this.#queue.delete(folder.id);
     this.#stoppedFor.delete(folder.id);
     const running = this.#running;
-    if (running?.folder.id === folder.id) {
-      running.controller.abort();
-      await running.done.catch(() => undefined);
-    }
+    // A read stuck on a drive that stopped answering cannot be aborted: the
+    // index is deleted after a short wait either way. The stopped sync sees
+    // its signal when it wakes and writes nothing more.
+    if (running?.folder.id === folder.id) await this.#stopRunning(running);
     this.#release(folder.id);
+    forgetCachedVectors(connectedFolderIndexFile(folder.connectedFolderRoot));
     await deleteConnectedFolderIndex(folder.connectedFolderRoot);
   }
 
   /**
    * Stops work on these folders now and waits until nothing of the indexer
    * touches them: a queued sync is dropped and a running one is aborted and
-   * awaited, its bounded read included. Unlike `forget`, the index is kept.
-   * Called with the folders reserved, so no new sync starts meanwhile.
+   * awaited, its bounded read included, for a few seconds at most. Returns
+   * the folders it could not let go of in that time (a read stuck on a drive
+   * that stopped answering). Unlike `forget`, the index is kept. Called with
+   * the folders reserved, so no new sync starts meanwhile.
    */
-  async quiesce(connectedFolderIds: readonly string[]): Promise<void> {
+  async quiesce(connectedFolderIds: readonly string[]): Promise<string[]> {
     const ids = new Set(connectedFolderIds);
     const running = this.#running;
     for (const id of ids) {
       if (this.#queue.delete(id) && running?.folder.id !== id) this.#release(id);
     }
-    if (running && ids.has(running.folder.id)) {
-      running.controller.abort();
-      await running.done.catch(() => undefined);
+    if (running && ids.has(running.folder.id) && !await this.#stopRunning(running)) return [running.folder.id];
+    return [];
+  }
+
+  /**
+   * Aborts a running sync and waits a short while for it to end. True when it
+   * ended; false when it is stuck (a read on a drive that stopped answering),
+   * in which case it is let go: the indexer moves on, and the stopped sync,
+   * when it wakes, sees its signal and writes nothing more.
+   */
+  async #stopRunning(running: { folder: IndexedConnectedFolder; controller: AbortController; done: Promise<void> }): Promise<boolean> {
+    running.controller.abort();
+    let timer: NodeJS.Timeout | undefined;
+    const ended = await Promise.race([
+      running.done.then(() => true, () => true),
+      new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), this.#stopWaitMs); timer.unref(); }),
+    ]);
+    clearTimeout(timer);
+    if (!ended && this.#running === running) {
+      this.#running = null;
+      this.#pump();
     }
+    return ended;
   }
 
   async close(): Promise<void> {
@@ -350,14 +381,37 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
     // Extract what changed, one bounded read at a time.
     for (const item of work) {
       if (stop()) return "reserved";
-      const extraction = await extractIndexableFile(root, item.path, item, { ...context.extract, signal: context.signal });
-      if (stop()) return "reserved";
+      // The attempt is recorded before it starts, so a file whose reading
+      // takes the host down (out of memory, a crash) is given up on after a
+      // few tries instead of being read again on every pass and launch.
+      const before = store.getFile(item.path);
+      const priorAttempts = before?.attempts ?? 0;
+      if (priorAttempts >= maxExtractionAttempts) {
+        store.transaction(() => store.putFile({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: before?.sha256 ?? null, status: "unreadable", indexedAt: new Date().toISOString(), attempts: priorAttempts }));
+        continue;
+      }
+      store.transaction(() => store.putFile({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: before?.sha256 ?? null, status: "pending", indexedAt: before?.indexedAt ?? null, attempts: priorAttempts + 1 }));
+      // An attempt that was only stopped (a reservation, a quit) does not count.
+      // A forgotten folder's index is gone: nothing is written to it.
+      const unstarted = () => {
+        if (!existsSync(store.file)) return;
+        try { store.transaction(() => { const row = store.getFile(item.path); if (row?.status === "pending") store.putFile({ ...row, attempts: priorAttempts }); }); } catch { /* The index may be gone. */ }
+      };
+      let extraction: Awaited<ReturnType<typeof extractIndexableFile>>;
+      try {
+        extraction = await extractIndexableFile(root, item.path, item, { ...context.extract, signal: context.signal });
+      } catch (error) {
+        if ((error as Error).name === "AbortError") unstarted();
+        throw error;
+      }
+      if (context.signal.aborted) { unstarted(); throw Object.assign(new Error("Indexing stopped."), { name: "AbortError" }); }
+      if (stop()) { unstarted(); return "reserved"; }
       store.transaction(() => {
         const indexedAt = new Date().toISOString();
-        if (extraction.status === "changed") return;
+        if (extraction.status === "changed") { store.putFile({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: before?.sha256 ?? null, status: "pending", indexedAt: before?.indexedAt ?? null, attempts: priorAttempts }); return; }
         if (extraction.status === "retry") {
-          // The helper failed, not the file: try again on a later pass, a few times.
-          const attempts = (store.getFile(item.path)?.attempts ?? 0) + 1;
+          // The helper or the disk failed, not the file: try again on a later pass, a few times.
+          const attempts = priorAttempts + 1;
           store.putFile({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: extraction.sha256, status: attempts >= maxExtractionAttempts ? "unreadable" : "pending", indexedAt, attempts });
           return;
         }
@@ -375,7 +429,13 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
     const chatsComplete = await syncChats(root, store, stop);
     if (chatsComplete === "reserved") return "reserved";
     store.setMeta("chatsComplete", chatsComplete ? "true" : "false");
-    store.collectGarbage();
+    // In small transactions with yields: dropping a large folder's text at once would hold the event loop.
+    const orphaned = store.orphanedContents();
+    for (let start = 0; start < orphaned.length; start += garbageSlice) {
+      if (stop()) return "reserved";
+      store.dropContents(orphaned.slice(start, start + garbageSlice));
+      await yieldTurn();
+    }
     store.setMeta("lastSyncAt", new Date().toISOString());
     // Embeddings last: lexical search is useful as soon as text is in.
     if (context.embedder.available()) {

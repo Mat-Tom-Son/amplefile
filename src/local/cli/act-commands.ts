@@ -3380,7 +3380,7 @@ function everywhereSearchText(query: unknown, scope: unknown, ranked: unknown): 
     searched?: unknown; withoutHits?: unknown;
     failed?: Array<{ name?: unknown }>;
     leftOut?: { workingCopies?: unknown; beyondLimit?: unknown };
-    coverage?: { complete?: unknown; ranking?: unknown; lexicalOnlyReason?: unknown };
+    coverage?: { complete?: unknown; ranking?: unknown; lexicalOnlyReason?: unknown; folders?: { partial?: unknown } };
   };
   const groups = Array.isArray(value.groups) ? value.groups : [];
   const lines: string[] = [];
@@ -3409,7 +3409,9 @@ function everywhereSearchText(query: unknown, scope: unknown, ranked: unknown): 
   if (workingCopies) lines.push(`Left out ${count(workingCopies, "managed working copy")}.`);
   const beyond = typeof value.leftOut?.beyondLimit === "number" ? value.leftOut.beyondLimit : 0;
   if (beyond) lines.push(`Left out ${count(beyond, "Connected Folder")} past the bound on folders per search.`);
-  if (value.coverage && value.coverage.complete !== true && !notIndexed.length) lines.push("Some indexes are still catching up; see ranked.coverage in --json.");
+  // A folder indexed for words with no embedder (words-only) is not catching up: only partial folders are.
+  const partial = typeof value.coverage?.folders?.partial === "number" ? value.coverage.folders.partial : value.coverage && value.coverage.complete !== true ? 1 : 0;
+  if (partial > 0 && !notIndexed.length) lines.push("Some indexes are still catching up; see ranked.coverage in --json.");
   if (groups.length && value.coverage?.ranking === "lexical") {
     lines.push(value.coverage.lexicalOnlyReason === "embedder-unavailable"
       ? "Ranked by words only; ranking by meaning is unavailable on this computer."
@@ -3443,7 +3445,8 @@ function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
   }
   const coverage = value.coverage;
   if (coverage?.state === "not-indexed") lines.push("The index has not read this Connected Folder yet; ranked matches will follow.");
-  else if (coverage && coverage.complete !== true) {
+  // A finished words-only index (no embedder on this computer) is not catching up.
+  else if (coverage && coverage.complete !== true && coverage.state !== "words-only") {
     const pending = typeof coverage.files?.pending === "number" ? coverage.files.pending : null;
     lines.push(`The index is still catching up${pending ? ` (${pending} file${pending === 1 ? "" : "s"} waiting)` : ""}; see ranked.coverage in --json.`);
   }

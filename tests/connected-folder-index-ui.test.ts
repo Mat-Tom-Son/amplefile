@@ -39,6 +39,8 @@ interface Backend {
   searches: string[];
   similar: string[];
   indexReads: number;
+  /** The first search answers `rankedPending`; the `rankedOnly` follow-up waits for `release`. */
+  pending?: { gate: Promise<void>; followUps: string[] };
 }
 
 const backend = (extra: Partial<Backend> = {}): Backend => ({ hits: [], coverage: coverage(), noRanked: false, status: null, related: [], searches: [], similar: [], indexReads: 0, ...extra });
@@ -52,12 +54,16 @@ function answerFor(state: Backend): ApiAnswer {
         if (state.related === "refuse") throw new Error("That file is not indexed yet.");
         return { similarTo: url.searchParams.get("similarTo"), ranked: { query: "", hits: state.related, coverage: coverage() } };
       }
-      state.searches.push(path);
       const ranked: RecallResult = { query: url.searchParams.get("q")!, hits: state.hits, coverage: state.coverage };
+      if (state.pending && url.searchParams.get("rankedOnly") === "1") {
+        state.pending.followUps.push(path);
+        return state.pending.gate.then(() => ({ ranked }));
+      }
+      state.searches.push(path);
       return {
         names: [entry("tax-notes.md")], files: [{ path: "a.md", line: 1, preview: "tax report" }], truncated: false,
         coverage: { names: { visitedEntries: 2, complete: true }, textComplete: true, complete: true },
-        ...(state.noRanked ? {} : { ranked }),
+        ...(state.noRanked ? {} : state.pending ? { rankedPending: true } : { ranked }),
       };
     }
     if (url.pathname === "/api/connected-folders/lab/index") {
@@ -327,4 +333,22 @@ test("typing @ in the window's Chat offers Workers, nested ones first, each with
   assert.deepEqual(options.map((item) => item.querySelector(".composer-mention-name")?.textContent), ["Inner", "Garden"], "the folder inside first, then the others; never the folder itself");
   assert.equal(options[0]!.querySelector(".composer-mention-purpose")?.textContent, "Inner experiments.");
   assert.equal(options[1]!.querySelector(".composer-mention-purpose"), null);
+});
+
+test("a ranked half that misses the deadline shows Ranking… and then its Best Matches", async (t) => {
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const state = backend({ hits: [fileHit("Notes.md", { lines: { start: 1, end: 1 } })], pending: { gate, followUps: [] } });
+  const view = await mountWindow(t, state);
+  await view.searchFor("tax");
+  await view.dom.waitFor(() => view.container.querySelector(".fm-best-note")?.textContent === "Ranking…");
+  assert.equal(hitsOf(view.container).length, 0, "no Best Matches yet");
+  assert.ok(view.container.querySelector("[data-fm-result]"), "names and text are already listed");
+  assert.equal(state.pending!.followUps.length, 1, "the ranked half is asked for once, alone");
+  const followUp = new URL(state.pending!.followUps[0]!, "http://local");
+  assert.equal(followUp.searchParams.get("rankedOnly"), "1");
+  assert.equal(followUp.searchParams.get("q"), "tax");
+  release();
+  await view.dom.waitFor(() => hitsOf(view.container).length === 1);
+  assert.equal(view.container.querySelector(".fm-best-note"), null, "the note goes once the hits arrive");
 });
