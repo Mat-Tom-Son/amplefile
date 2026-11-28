@@ -27,11 +27,15 @@ import { connectedFolderStateDir } from "../state-paths.js";
  * A version-1 index is deleted and rebuilt, never mixed.
  * 3: files keep a count of extraction attempts, so a file whose helper failed
  * is retried a few times instead of never.
+ * 4: files keep when a retry is due, so retries are spaced by time and a file
+ * given up on is tried again on a slow schedule.
  */
-export const connectedFolderIndexSchemaVersion = 3;
+export const connectedFolderIndexSchemaVersion = 4;
 
 /** Content kinds whose chunks are embedded (kept in step with `embeddedContentKinds` in extract.ts). */
 const embeddedKindsSql = "('text', 'markdown', 'docx', 'pptx', 'pdf', 'chat')";
+/** Only a file's first chunks are embedded (`maxEmbeddedChunksPerFile` in extract.ts); the rest are found by words. */
+const maxEmbeddedOrdinal = 400;
 
 export type IndexedFileStatus = "indexed" | "pending" | "not-downloaded" | "binary" | "too-large" | "unsupported" | "unreadable";
 export const indexedFileStatuses: readonly IndexedFileStatus[] = ["indexed", "pending", "not-downloaded", "binary", "too-large", "unsupported", "unreadable"];
@@ -70,6 +74,8 @@ export interface IndexedFileRow {
   indexedAt: string | null;
   /** Failed extraction attempts of this version (a helper that failed, not the file). */
   attempts?: number;
+  /** Epoch milliseconds before which a retry is not made; null when the file waits on nothing. */
+  retryAfter?: number | null;
 }
 
 export interface IndexedChatRow {
@@ -111,7 +117,8 @@ CREATE TABLE files (
   sha256 TEXT,
   status TEXT NOT NULL,
   indexed_at TEXT,
-  attempts INTEGER NOT NULL DEFAULT 0
+  attempts INTEGER NOT NULL DEFAULT 0,
+  retry_after REAL
 );
 CREATE INDEX files_sha256 ON files(sha256);
 CREATE TABLE conversations (
@@ -248,22 +255,22 @@ export class ConnectedFolderIndexStore {
   }
 
   listFiles(): IndexedFileRow[] {
-    return (this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts FROM files").all() as Array<Record<string, unknown>>).map(fileRow);
+    return (this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after FROM files").all() as Array<Record<string, unknown>>).map(fileRow);
   }
 
   getFile(path: string): IndexedFileRow | null {
-    const row = this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts FROM files WHERE path = ?").get(path) as Record<string, unknown> | undefined;
+    const row = this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after FROM files WHERE path = ?").get(path) as Record<string, unknown> | undefined;
     return row ? fileRow(row) : null;
   }
 
   filesWithSha(sha256: string): IndexedFileRow[] {
-    return (this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts FROM files WHERE sha256 = ? AND status = 'indexed' ORDER BY path").all(sha256) as Array<Record<string, unknown>>).map(fileRow);
+    return (this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after FROM files WHERE sha256 = ? AND status = 'indexed' ORDER BY path").all(sha256) as Array<Record<string, unknown>>).map(fileRow);
   }
 
   putFile(row: IndexedFileRow): void {
-    this.#prepare(`INSERT INTO files (path, size, mtime_ms, sha256, status, indexed_at, attempts) VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(path) DO UPDATE SET size = excluded.size, mtime_ms = excluded.mtime_ms, sha256 = excluded.sha256, status = excluded.status, indexed_at = excluded.indexed_at, attempts = excluded.attempts`)
-      .run(row.path, row.size, row.mtimeMs, row.sha256, row.status, row.indexedAt, row.attempts ?? 0);
+    this.#prepare(`INSERT INTO files (path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(path) DO UPDATE SET size = excluded.size, mtime_ms = excluded.mtime_ms, sha256 = excluded.sha256, status = excluded.status, indexed_at = excluded.indexed_at, attempts = excluded.attempts, retry_after = excluded.retry_after`)
+      .run(row.path, row.size, row.mtimeMs, row.sha256, row.status, row.indexedAt, row.attempts ?? 0, row.retryAfter ?? null);
   }
 
   markPending(path: string): void {
@@ -334,9 +341,14 @@ export class ConnectedFolderIndexStore {
   /** Prose chunks this embedder has not seen yet, oldest first. Code and data chunks are never embedded. */
   chunksToEmbed(embedder: string, limit: number): Array<{ chunkId: number; text: string }> {
     return (this.#prepare(`SELECT c.id AS chunk_id, c.body FROM chunks c JOIN contents t ON t.sha256 = c.sha256
-      WHERE t.kind IN ${embeddedKindsSql}
+      WHERE t.kind IN ${embeddedKindsSql} AND c.ordinal < ${maxEmbeddedOrdinal}
       AND NOT EXISTS (SELECT 1 FROM vectors v WHERE v.chunk_id = c.id AND v.embedder = ?) ORDER BY c.id LIMIT ?`).all(embedder, limit) as Array<{ chunk_id: number; body: Uint8Array }>)
       .map((row) => ({ chunkId: Number(row.chunk_id), text: inflateText(row.body) }));
+  }
+
+  /** Indexed files whose text was cut at a bound (read only in part). */
+  countPartlyIndexed(): number {
+    return Number((this.#prepare("SELECT count(*) AS n FROM files f JOIN contents c ON c.sha256 = f.sha256 WHERE f.status = 'indexed' AND c.truncated = 1").get() as { n: number }).n);
   }
 
   countChunks(): number {
@@ -345,7 +357,7 @@ export class ConnectedFolderIndexStore {
 
   /** Chunks of the kinds that are embedded (prose); the rest are searched by words only. */
   countEmbeddableChunks(): number {
-    return Number((this.#prepare(`SELECT count(*) AS n FROM chunks c JOIN contents t ON t.sha256 = c.sha256 WHERE t.kind IN ${embeddedKindsSql}`).get() as { n: number }).n);
+    return Number((this.#prepare(`SELECT count(*) AS n FROM chunks c JOIN contents t ON t.sha256 = c.sha256 WHERE t.kind IN ${embeddedKindsSql} AND c.ordinal < ${maxEmbeddedOrdinal}`).get() as { n: number }).n);
   }
 
   countEmbedded(embedder: string): number {
@@ -481,6 +493,7 @@ function fileRow(row: Record<string, unknown>): IndexedFileRow {
     status: String(row.status) as IndexedFileStatus,
     indexedAt: row.indexed_at === null || row.indexed_at === undefined ? null : String(row.indexed_at),
     attempts: Number(row.attempts ?? 0),
+    retryAfter: row.retry_after === null || row.retry_after === undefined ? null : Number(row.retry_after),
   };
 }
 

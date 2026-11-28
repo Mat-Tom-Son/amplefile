@@ -140,7 +140,7 @@ test("a Worker's recall tool searches its folder, and with tree scope its nested
   assert.equal(budget.hits[0].fresh, true);
   assert.match(budget.hits[0].modified, /^\d{4}-\d{2}-\d{2}, (just now|\d+ minutes? ago)$/);
   assert.match(budget.hits[0].matched, /words/);
-  assert.match(budget.coverage, /Index complete: 1 file indexed\. Ranked by words and meaning\./);
+  assert.match(budget.coverage, /Index up to date: 1 file indexed\. Ranked by words and meaning\./);
 
   // Tree scope: nested folders at any depth, grouped by owner with id, name, path, and Role.
   const tree = await call({ query: "agreement awaiting signature", scope: "tree" });

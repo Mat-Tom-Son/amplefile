@@ -74,16 +74,24 @@ time. Coverage counts them apart (`chunks.embeddable` is the prose part).
 Bounds: 4 MiB for a text file, 32 MiB for an Office document or PDF, 16 MiB
 for one member of an Office document and 32 MiB for all its members together,
 1,000 members and 200,000 paragraphs, rows, or shared strings per document,
-500 PDF pages, 400 chunks per file, and 8,000 characters per chunk. Text is
+500 PDF pages, 2,000 chunks per file, and 8,000 characters per chunk. 2,000
+chunks hold about 4 MiB of ordinary prose (measured: 4,146,000 of a 4 MiB
+file's 4,194,239 characters), so the text bound decides, not the chunk bound;
+only a file's first 400 chunks are embedded, which keeps embedding time and
+index size where they were, and the rest is found by words. Text is
 bounded by characters as well as words, wherever a small input could be
 multiplied: 64 KiB per paragraph, 8,000 characters per shared string, per
-spreadsheet cell, and per row, and no more text per file than its 400 chunks
-can hold. A 1 KB spreadsheet whose cells repeat one long shared string
-therefore reads in a few milliseconds. A larger file is `too-large`; a file
-cut at a bound is indexed and marked truncated. A document scan yields to the
-event loop every 8 ms and gives up after 5 seconds of its own work; one
-document's whole reading, inflating included, gives up after 10 seconds;
-either way the file is recorded `too-large`. Measured, a 16 MiB
+spreadsheet cell, and per row, and no more text per file than its 2,000
+chunks can hold. Plain text is chunked in steps that give the event loop
+back every 8 ms (pathological 4 MiB files held it at most 22 ms). A 1 KB spreadsheet whose cells repeat one long shared string
+therefore reads in a few milliseconds. A larger file is `too-large`. A file
+cut at a bound, or one with a member, sheet, shared string, cell, or row cut
+or skipped, is indexed and marked truncated, and coverage counts it in
+`partlyIndexed`. A document scan yields to the event loop every 8 ms and
+gives up after 5 seconds of its own work, recording the file `too-large`. One
+document's whole reading, inflating included, stops after 10 seconds of wall
+clock; that can be the machine (a starved event loop, sleep) rather than the
+bytes, so it is a retry, not `too-large`. Measured, a 16 MiB
 `document.xml` of unclosed tags reads in about 35 ms and one of 370,000
 paragraphs in about 50 ms, without holding the event loop more than 18 ms.
 Wanted ZIP members whose bytes overlap (one header, or one deflate stream,
@@ -91,15 +99,20 @@ behind several entries) make a document unreadable, and a member that
 inflates past its bound is charged to the document's budget, so a run of
 them ends at once.
 
-A file is recorded once and not read again until it changes, with these
-exceptions: when the PDF helper fails for reasons of its own (it timed out,
-could not start, or gave no answer), or opening or reading the file fails in
-a way that can pass (a permission or disk error), the file stays `pending`
-and is tried again on the next two passes before it is recorded
+A file is recorded once and not read again until it changes, unless what
+failed was not its bytes: the PDF helper failed for reasons of its own (it
+timed out, could not start, or gave no answer), opening or reading the file
+failed in a way that can pass (a permission or disk error), or the document
+ran past its wall-clock limit. Such a file stays `pending` and is tried again
+a minute later, then five minutes after that, before it is recorded
 `unreadable`. Each attempt is counted before it starts, so a file whose
 reading took the app down is given up on after three tries rather than read
 again on every launch; an attempt that was only stopped is not counted. A
-PDF that PDFKit itself cannot read is `unreadable` at once.
+file given up on this way is tried again six hours later, and on the first
+pass after the app next starts, so nothing is unreadable for good unless its
+bytes cannot be parsed (a PDF that PDFKit itself cannot read is `unreadable`
+at once, until it changes). A pass schedules itself for the earliest retry it
+left waiting.
 
 ## Storage
 
@@ -209,7 +222,10 @@ see is dropped once its path is gone (up to 5,000 checked per pass).
 
 A folder's prose vectors are kept in memory between ranked searches as flat
 arrays (sign bits, a scale, and the chunk of each passage), reloaded only
-when its vectors change, within 160 MiB for every folder together. Counts
+when its vectors change, within 160 MiB for every folder together. Callers
+asking at once share one load, which reads through its own handle and belongs
+to none of them: a caller that gives up (a keystroke) stops only its own wait,
+never the load a Worker's `recall` or another window is waiting on. Counts
 over the whole index are kept until the index changes. On synthetic indexes
 a ranked search took about 40 ms at 40,000 chunks and 120 ms at 120,000
 (three common words matching every chunk), and six 40,000-chunk folders
@@ -239,10 +255,13 @@ prose (`embeddable`) and how many of those are embedded, which embedder ranked
 with no query reports what a query would use now), the last sync, whether one is running, and what the
 walk left out and which bound stopped it. A folder never indexed reports
 `state: "not-indexed"` with null counts; unknown is never reported as zero.
-`wordsComplete` is true when every indexable file and Chat is in the index
-for words and no bound left anything out; `vectors` is `complete`, `partial`,
-or `none` (no embedder available). `complete` needs both: words complete and
-vectors complete. A folder with every word indexed and no embedder is
+`wordsComplete` is true when every indexable file and Chat has been read for
+words, each as far as the per-file bounds allow, and the walk saw the whole
+folder; `vectors` is `complete`, `partial`, or `none` (no embedder
+available). `complete` needs both. Neither means every file was read in
+full: `partlyIndexed` counts the indexed files cut at a per-file bound, and
+the `recall` tool ("Index up to date: … only in part"), the CLI's words, and
+Info's Details say so. A folder with every word indexed and no embedder is
 `state: "words-only"`, never `complete`.
 
 ## Surfaces
@@ -257,10 +276,17 @@ vectors complete. A folder with every word indexed and no embedder is
   `rankedOnly=1` (with the same parameters) asks for the ranked half alone,
   joins that work rather than doing it again, and answers `{ ranked }` when
   it is done. The window does this once per folder and shows "Ranking…" in
-  the Best Matches place meanwhile. Each Connected Folder has one ranked
-  search (and one Related lookup) at a time: a request for a different query
-  stops the previous one, and so does a request given up on before it was
-  answered.
+  the Best Matches place meanwhile. `searchSession` (up to 64 letters,
+  digits, `-` or `_`) names one caller's chain of searches: each window sends
+  its own, and a request for a different query stops only that chain's
+  previous ranked work, so two windows never stop each other's. Without it a
+  folder has one shared chain, as before. At most eight chains are kept per
+  folder, the oldest stopped first. A request given up on before it was
+  answered stops its own work. Ranked work stopped by anything else is
+  answered `rankedPending: true` (in a `rankedOnly` answer too), and the
+  window asks again, up to three times. A finished result is kept only for
+  its follow-up: a fresh identical search is ranked again, with freshness
+  checked again.
 - `GET /api/connected-folders/:id/index` returns `{ index }`: the same
   coverage with `connectedFolderId`, `scheduled: true` while a sync is due
   but waiting out a debounce or retry pause (`running` covers one running or

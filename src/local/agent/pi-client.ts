@@ -45,6 +45,7 @@ import {
   applyPiRuntimeDefaults,
   appendWorkerInstructions,
   createPiSessionServices,
+  piModelProviderConnected,
   resolvePiRuntime,
   piAuthInteraction,
   type PiRuntimeProvider,
@@ -897,7 +898,7 @@ export class PiConversationClient extends EventEmitter {
       });
       applyPiRuntimeDefaults(runtime.settingsManager);
       const preferred = options.sessionManager.buildSessionContext().messages.length === 0
-        ? findPreferredModel(runtime)
+        ? await findPreferredModel(runtime)
         : undefined;
       const customTools = [
         recovery.tool(),
@@ -1792,10 +1793,11 @@ export function isPiTurnNotRunningError(error: unknown): boolean {
   return error instanceof Error && error.name === "PiTurnNotRunningError";
 }
 
-function findPreferredModel(runtime: ResolvedPiRuntime) {
+async function findPreferredModel(runtime: ResolvedPiRuntime) {
   if (!runtime.preferredModel) return undefined;
   const model = runtime.modelRuntime.getModel(runtime.preferredModel.provider, runtime.preferredModel.id);
-  return model && runtime.modelRuntime.hasConfiguredAuth(model.provider) ? model : undefined;
+  // When the snapshot could not be settled, the provider is asked directly.
+  return model && await piModelProviderConnected(runtime.modelRuntime, model.provider) ? model : undefined;
 }
 
 /** Included resources for a Chat session, plus the hooks that restate a turn's ids after compaction and keep interrupted tool calls honest. */

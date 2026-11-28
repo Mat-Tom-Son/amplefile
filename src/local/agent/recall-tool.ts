@@ -233,11 +233,13 @@ export function coverageLine(scope: RecallToolScope, result: RecallAcrossResult)
     if (unread) leftOut.push(`${unread} of a kind the index does not read`);
     if (files["too-large"]) leftOut.push(`${files["too-large"]} too large`);
     if (files.unreadable) leftOut.push(`${files.unreadable} unreadable`);
+    // A file cut at a bound is indexed only in part: hits past the cut cannot be found here.
+    const partly = coverage.partlyIndexed ? ` (${coverage.partlyIndexed} of them only in part: too long to read in full, so grep them for anything past the start)` : "";
     if (coverage.folders.partial === 0 && !files.pending) {
-      sentences.push(`Index complete: ${count(files.indexed ?? 0, "file")} indexed${leftOut.length ? `; left out: ${leftOut.join(", ")}` : ""}.`);
+      sentences.push(`Index up to date: ${count(files.indexed ?? 0, "file")} indexed${partly}${leftOut.length ? `; left out: ${leftOut.join(", ")}` : ""}.`);
     } else {
       const gaps = [...(files.pending ? [`${files.pending} still being read`] : []), ...leftOut];
-      sentences.push(`Index partial: ${count(files.indexed ?? 0, "file")} indexed${gaps.length ? `; ${gaps.join(", ")}` : ""}${coverage.running ? "; catching up now" : ""}.`);
+      sentences.push(`Index partial: ${count(files.indexed ?? 0, "file")} indexed${partly}${gaps.length ? `; ${gaps.join(", ")}` : ""}${coverage.running ? "; catching up now" : ""}.`);
     }
     sentences.push(coverage.ranking === "hybrid" ? "Ranked by words and meaning."
       : coverage.lexicalOnlyReason === "embedder-unavailable" ? "Ranked by words only: ranking by meaning is unavailable on this computer."

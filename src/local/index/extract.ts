@@ -46,7 +46,13 @@ export const indexExtractionBounds = Object.freeze({
   workBudgetMs: 5_000,
   /** A document whose reading, inflating included, takes longer than this is recorded `too-large`. */
   documentMs: 10_000,
-  maxChunksPerFile: 400,
+  /**
+   * Chunks kept per file for words: enough for 4 MiB of ordinary prose (about
+   * 2,000 characters a chunk). Only the first `maxEmbeddedChunksPerFile` of
+   * them are embedded, which bounds the slow part.
+   */
+  maxChunksPerFile: 2_000,
+  maxEmbeddedChunksPerFile: 400,
   maxPdfPages: 500,
   targetWords: 300,
   maxWords: 400,
@@ -109,7 +115,7 @@ const transientReadErrors = new Set(["EPERM", "EACCES", "EIO", "EBUSY", "EAGAIN"
 
 export interface ExtractOptions {
   signal?: AbortSignal;
-  /** Set by extraction itself: `performance.now()` past which a document is given up on. */
+  /** `performance.now()` past which a document is given up on this time (a retry); extraction sets it, a test may too. */
   deadline?: number;
   /** Test seam and platform switch for PDF text; null means PDFs are unsupported here. */
   pdfPages?: ((bytes: Buffer, signal?: AbortSignal) => Promise<string[] | null>) | null;
@@ -170,14 +176,14 @@ export async function extractIndexableFile(
         if (looksBinary(bytes.subarray(0, 8192))) return { status: "binary", sha256 };
         let text: string;
         try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes); } catch { return { status: "binary", sha256 }; }
-        const chunked = chunkPlainText(text, { markdown: kind === "markdown" });
+        const chunked = await chunkPlainTextPaced(text, { markdown: kind === "markdown", ...(options.signal ? { signal: options.signal } : {}) });
         const textKind: IndexedContentKind = kind === "markdown" ? "markdown" : proseTextExtensions.has(extname(path).toLowerCase()) && !basename(path).startsWith(".") ? "text" : "code";
         return { status: "indexed", kind: textKind, sha256, ...chunked };
       }
       // One document's whole reading, inflating included, has a wall-clock limit.
-      case "docx": return documentResult("docx", sha256, await chunkWordDocument(bytes, { ...options, deadline: performance.now() + indexExtractionBounds.documentMs }));
-      case "xlsx": return documentResult("xlsx", sha256, await chunkWorkbook(bytes, { ...options, deadline: performance.now() + indexExtractionBounds.documentMs }));
-      case "pptx": return documentResult("pptx", sha256, await chunkPresentation(bytes, { ...options, deadline: performance.now() + indexExtractionBounds.documentMs }));
+      case "docx": return documentResult("docx", sha256, await chunkWordDocument(bytes, { ...options, deadline: options.deadline ?? performance.now() + indexExtractionBounds.documentMs }));
+      case "xlsx": return documentResult("xlsx", sha256, await chunkWorkbook(bytes, { ...options, deadline: options.deadline ?? performance.now() + indexExtractionBounds.documentMs }));
+      case "pptx": return documentResult("pptx", sha256, await chunkPresentation(bytes, { ...options, deadline: options.deadline ?? performance.now() + indexExtractionBounds.documentMs }));
       case "pdf": {
         const pages = await (options.pdfPages ?? macPdfPages)(bytes, options.signal);
         if (!pages) return { status: "unreadable", sha256 };
@@ -189,6 +195,7 @@ export async function extractIndexableFile(
     if ((error as Error).name === "AbortError") throw error;
     // Too much work for the bound is a lasting fact about these bytes, not a failure to retry.
     if (error instanceof ExtractionBudgetExceeded) return { status: "too-large", sha256 };
+    if (error instanceof ExtractionDeadlineExceeded) return { status: "retry", sha256 };
     // A helper that failed for its own reasons (timeout, could not start) is tried again later.
     if (error instanceof ExtractionHelperFailure) return { status: "retry", sha256 };
     return { status: "unreadable", sha256 };
@@ -220,8 +227,17 @@ function wordCount(text: string): number {
 
 /** Splits text into blocks at blank lines; Markdown headings are blocks of their own and set the heading path. */
 function textBlocks(text: string, markdown: boolean): Block[] {
-  const lines = text.split(/\r?\n/u);
   const blocks: Block[] = [];
+  for (const _ of textBlockSteps(text, markdown, blocks)) { /* Run to the end. */ }
+  return blocks;
+}
+
+/**
+ * The work of `textBlocks`, a step at a time: it pauses every few thousand
+ * lines, so a caller can give the event loop back between steps. Lines are
+ * found with indexOf rather than a split of the whole text.
+ */
+function* textBlockSteps(text: string, markdown: boolean, blocks: Block[]): Generator<void> {
   const headings: string[] = [];
   let fence: string | null = null;
   let current: { start: number; lines: string[] } | null = null;
@@ -231,8 +247,17 @@ function textBlocks(text: string, markdown: boolean): Block[] {
     if (body.trim()) blocks.push({ start: current.start, end, text: body, words: wordCount(body), headings: [...headings], heading: false });
     current = null;
   };
-  lines.forEach((line, index) => {
-    const number = index + 1;
+  let at = 0;
+  let number = 0;
+  for (;;) {
+    let end = text.indexOf("\n", at);
+    const last = end < 0;
+    if (last) end = text.length;
+    let line = text.slice(at, end);
+    if (line.endsWith("\r")) line = line.slice(0, -1);
+    number++;
+    at = end + 1;
+    if ((number & 2047) === 0) yield;
     if (markdown) {
       const fenceMatch = /^ {0,3}(`{3,}|~{3,})/u.exec(line);
       if (fenceMatch) fence = fence === null ? fenceMatch[1]![0]! : (fenceMatch[1]![0] === fence ? null : fence);
@@ -244,15 +269,30 @@ function textBlocks(text: string, markdown: boolean): Block[] {
         while (headings.length < level - 1) headings.push("");
         headings.push(heading[2]!.trim());
         blocks.push({ start: number, end: number, text: line.trim(), words: wordCount(heading[2]!), headings: headings.filter(Boolean), heading: true });
-        return;
+        if (last) break;
+        continue;
       }
     }
-    if (!line.trim() && fence === null) { flush(number - 1); return; }
-    current ??= { start: number, lines: [] };
-    current.lines.push(line);
-  });
-  flush(lines.length);
-  return blocks;
+    if (!line.trim() && fence === null) flush(number - 1);
+    else {
+      current ??= { start: number, lines: [] };
+      current.lines.push(line);
+    }
+    if (last) break;
+  }
+  flush(number);
+}
+
+/** Runs a step generator to its end, giving the event loop back every few milliseconds. */
+async function runPaced(steps: Generator<void>, signal?: AbortSignal): Promise<void> {
+  let sliceStart = performance.now();
+  for (const _ of steps) {
+    if (performance.now() - sliceStart > indexExtractionBounds.sliceMs) {
+      await new Promise((resolve) => setImmediate(resolve));
+      aborted(signal);
+      sliceStart = performance.now();
+    }
+  }
 }
 
 /** Splits a block longer than the chunk maximum: by line when it has several, else by words. */
@@ -297,14 +337,28 @@ function packBlocks(
   ordinalStart = 0,
   budget: number = indexExtractionBounds.maxChunksPerFile,
 ): { chunks: IndexedChunk[]; truncated: boolean } {
+  const out = { chunks: [] as IndexedChunk[], truncated: false };
+  for (const _ of packBlockSteps(input, locate, ordinalStart, budget, out)) { /* Run to the end. */ }
+  return out;
+}
+
+/** The work of `packBlocks`, a step at a time (see `textBlockSteps`). */
+function* packBlockSteps(
+  input: Block[],
+  locate: (start: number, end: number, headings: string[]) => ChunkLocation,
+  ordinalStart: number,
+  budget: number,
+  out: { chunks: IndexedChunk[]; truncated: boolean },
+): Generator<void> {
   const { targetWords, maxWords, overlapWords, maxChunkCharacters } = indexExtractionBounds;
   const blocks = input.flatMap((block) => splitLongBlock(block, maxWords));
-  const chunks: IndexedChunk[] = [];
+  const chunks = out.chunks;
   let current: Block[] = [];
   let words = 0;
   let truncated = false;
   let fresh = 0;
   let cut = false;
+  let steps = 0;
   const flush = (carry: boolean) => {
     if (!current.length) return;
     fresh = 0;
@@ -323,6 +377,7 @@ function packBlocks(
   let characters = 0;
   for (const block of blocks) {
     if (truncated) break;
+    if ((++steps & 2047) === 0) yield;
     if (block.heading && words >= 50) { flush(false); characters = current.reduce((sum, item) => sum + item.text.length, 0); }
     if (current.length && (words + block.words > maxWords || characters + block.text.length > maxChunkCharacters)) { flush(true); characters = current.reduce((sum, item) => sum + item.text.length, 0); }
     current.push(block);
@@ -333,7 +388,19 @@ function packBlocks(
   }
   // An overlap block left behind on its own adds nothing new.
   if (fresh) flush(false);
-  return { chunks, truncated: truncated || cut };
+  out.truncated = truncated || cut;
+}
+
+/** `chunkPlainText` for a file: the same chunks, giving the event loop back every few milliseconds. */
+export async function chunkPlainTextPaced(text: string, options: { markdown: boolean; signal?: AbortSignal }): Promise<{ chunks: IndexedChunk[]; truncated: boolean }> {
+  const blocks: Block[] = [];
+  await runPaced(textBlockSteps(text, options.markdown, blocks), options.signal);
+  const out = { chunks: [] as IndexedChunk[], truncated: false };
+  await runPaced(packBlockSteps(blocks, (start, end, headings) => ({
+    lines: { start, end },
+    ...(options.markdown && headings.length ? { headings } : {}),
+  }), 0, indexExtractionBounds.maxChunksPerFile, out), options.signal);
+  return out;
 }
 
 export function chunkPlainText(text: string, options: { markdown: boolean }): { chunks: IndexedChunk[]; truncated: boolean } {
@@ -345,7 +412,9 @@ export function chunkPlainText(text: string, options: { markdown: boolean }): { 
 
 /** One Chat message: one chunk, or several numbered parts when it is long. */
 export function chunkChatMessage(text: string): IndexedChunk[] {
-  const { chunks } = packBlocks(textBlocks(text, false), () => ({}), 0, 20);
+  // At most 20 parts are kept, so no more text than they can hold is chunked.
+  const bounded = text.length > 20 * indexExtractionBounds.maxChunkCharacters * 2 ? text.slice(0, 20 * indexExtractionBounds.maxChunkCharacters * 2) : text;
+  const { chunks } = packBlocks(textBlocks(bounded, false), () => ({}), 0, 20);
   return chunks.map((chunk, index) => ({ ...chunk, location: chunks.length > 1 ? { part: index + 1 } : {} }));
 }
 
@@ -380,7 +449,7 @@ class WorkPacer {
   async tick(): Promise<void> {
     if (++this.#count % 256 !== 0) return;
     const now = performance.now();
-    if (this.deadline !== undefined && now > this.deadline) throw new ExtractionBudgetExceeded();
+    if (this.deadline !== undefined && now > this.deadline) throw new ExtractionDeadlineExceeded();
     if (now - this.#sliceStart < indexExtractionBounds.sliceMs) return;
     this.#work += now - this.#sliceStart;
     if (this.#work > this.budgetMs) throw new ExtractionBudgetExceeded();
@@ -392,6 +461,15 @@ class WorkPacer {
 
 class ExtractionBudgetExceeded extends Error {
   constructor() { super("The document took too long to read."); this.name = "ExtractionBudgetExceeded"; }
+}
+
+/**
+ * The document's wall-clock limit passed. That can be the machine (a starved
+ * event loop, sleep) rather than the bytes, so it is retried, not recorded
+ * `too-large` for good; the own-work budget above is the lasting verdict.
+ */
+class ExtractionDeadlineExceeded extends Error {
+  constructor() { super("Reading the document ran past its time limit."); this.name = "ExtractionDeadlineExceeded"; }
 }
 
 /** A helper process (PDFKit) failed for reasons of its own; the file is tried again on a later pass. */
@@ -499,7 +577,8 @@ async function chunkWordDocument(bytes: Buffer, options: ExtractOptions): Promis
   if (!archive || !entry) return null;
   const budget = zipBudget(options);
   const data = await inflateZipEntry(bytes, entry, budget);
-  if (!data) return null;
+  // The document's one member is past its bound: the file is too large to read.
+  if (!data) throw new ExtractionBudgetExceeded();
   const xml = data.toString("utf8");
   const pacer = new WorkPacer(options.signal, indexExtractionBounds.workBudgetMs, options.deadline);
   const collector = new BlockCollector();
@@ -591,13 +670,19 @@ async function chunkWorkbook(bytes: Buffer, options: ExtractOptions): Promise<Ex
   let truncated = archive.truncated;
   const member = async (name: string) => {
     const entry = archive.entries.find((item) => item.name === name);
-    return entry ? (await inflateZipEntry(bytes, entry, budget))?.toString("utf8") ?? "" : "";
+    if (!entry) return "";
+    const data = await inflateZipEntry(bytes, entry, budget);
+    // A member past its bound (a large sheet) is skipped, and the file says it was read only in part.
+    if (!data) { truncated = true; return ""; }
+    return data.toString("utf8");
   };
   const shared: string[] = [];
   for (const item of xmlElements(await member("xl/sharedStrings.xml"), "si")) {
     await pacer.tick();
     // Each shared string can be repeated in any number of cells, so it is bounded like one cell.
-    shared.push(xmlRunText(item.body, "t", {}, indexExtractionBounds.maxCellCharacters));
+    const text = xmlRunText(item.body, "t", {}, indexExtractionBounds.maxCellCharacters);
+    if (text.length >= indexExtractionBounds.maxCellCharacters) truncated = true;
+    shared.push(text);
     if (shared.length >= indexExtractionBounds.maxXmlElements) { truncated = true; break; }
   }
   // Sheet names come from the workbook, matched to sheet files through its relationships.
@@ -648,7 +733,9 @@ async function chunkWorkbook(bytes: Buffer, options: ExtractOptions): Promise<Ex
         if (type === "s" && value !== undefined) text = shared[Number(value)] ?? "";
         else if (type === "inlineStr") text = xmlRunText(cell.body, "t", {}, indexExtractionBounds.maxCellCharacters);
         else if (value !== undefined) text = decodeXml(value.length > indexExtractionBounds.maxCellCharacters ? value.slice(0, indexExtractionBounds.maxCellCharacters) : value);
-        text = text.trim().slice(0, indexExtractionBounds.maxCellCharacters - rowCharacters);
+        text = text.trim();
+        const room = indexExtractionBounds.maxCellCharacters - rowCharacters;
+        if (text.length >= indexExtractionBounds.maxCellCharacters || text.length > room) { truncated = true; text = text.slice(0, room); }
         if (text) { cells.push(text); rowCharacters += text.length + 3; }
       }
       if (!cells.length) continue;
@@ -755,7 +842,7 @@ export function zipBudget(options: { signal?: AbortSignal; deadline?: number } =
 
 export async function inflateZipEntry(bytes: Buffer, entry: ZipEntry, budget: ZipBudget): Promise<Buffer | null> {
   aborted(budget.signal);
-  if (budget.deadline !== undefined && performance.now() > budget.deadline) throw new ExtractionBudgetExceeded();
+  if (budget.deadline !== undefined && performance.now() > budget.deadline) throw new ExtractionDeadlineExceeded();
   const data = bytes.subarray(entry.dataStart, entry.dataStart + entry.compressedSize);
   const limit = Math.min(indexExtractionBounds.maxArchiveMemberBytes, budget.remaining);
   if (limit <= 0) return null;

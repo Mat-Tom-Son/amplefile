@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { api } from "../../lib/api";
 import type { TreeEntry, ConnectedFolderSummary } from "../../types";
@@ -61,6 +61,8 @@ export function useFileManagerSearch(input: {
   const [results, setResults] = useState<FileManagerSearchResult[]>([]);
   const [best, setBest] = useState<BestMatches | null>(null);
   const [status, setStatus] = useState<"idle" | "searching" | "done">("idle");
+  // This window's chain of searches: its new query stops only its own older ranked work on the host.
+  const searchSession = useRef(`w${Math.random().toString(36).slice(2, 12)}`).current;
   const needle = query.trim();
   const targets = scope === "here" && here ? [here] : connectedFolders.map((connectedFolder) => ({ connectedFolder, path: "" }));
   const targetKey = targets.map((target) => `${target.connectedFolder.id}\0${target.path}`).join("|");
@@ -74,7 +76,7 @@ export function useFileManagerSearch(input: {
         const base = `/api/connected-folders/${encodeURIComponent(connectedFolder.id)}`;
         // The ranked search rides on the same request. The live search stays on files; the ranked part also covers
         // Chats at a folder's top (Chats are not under a path, so inside a subfolder it asks for files alone).
-        const query = new URLSearchParams({ q: needle, scope: "files", ranked: "1", rankedScope: path ? "files" : "all", rankedLimit: String(bestMatchLimit) });
+        const query = new URLSearchParams({ q: needle, scope: "files", ranked: "1", rankedScope: path ? "files" : "all", rankedLimit: String(bestMatchLimit), searchSession });
         if (path) query.set("path", path);
         const page = fixture
           ? { ...searchFixture(fixture, connectedFolder.id, path, needle), ...(fixture.recall ? { ranked: fixture.recall.rankedFor(connectedFolder.id, needle) } : {}) }
@@ -109,9 +111,16 @@ export function useFileManagerSearch(input: {
         } : null);
         show();
         setStatus("done");
+        // Asked again while the host says the ranked half is still pending (another
+        // caller may have stopped it), a few times at most.
+        const follow = async (url: string, tries: number): Promise<RecallResult | null> => {
+          const answer = await api<{ ranked?: RecallResult; rankedPending?: boolean }>(url, { signal: controller.signal });
+          if (answer.ranked) return answer.ranked;
+          return answer.rankedPending && tries > 1 && !controller.signal.aborted ? follow(url, tries - 1) : null;
+        };
         for (const { connectedFolderId, url } of waiting) {
-          void api<{ ranked: RecallResult }>(url, { signal: controller.signal }).then(
-            ({ ranked }) => { answered.push({ connectedFolderId, ranked }); },
+          void follow(url, 3).then(
+            (ranked) => { if (ranked) answered.push({ connectedFolderId, ranked }); },
             () => undefined,
           ).finally(() => {
             if (controller.signal.aborted) return;

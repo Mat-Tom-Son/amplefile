@@ -75,6 +75,12 @@ const compareSlice = 2_000;
 const maxGoneChecks = 5_000;
 /** Passes a file is retried after its extraction helper failed, before it is recorded unreadable. */
 const maxExtractionAttempts = 3;
+/** A file given up on (unreadable after repeated attempts that were not about its bytes) is tried again this long after. */
+const slowRetryMs = 6 * 60 * 60_000;
+/** The wait before retry `attempt`: a minute, then five. */
+function retryDelayMs(attempt: number): number {
+  return attempt <= 1 ? 60_000 : 5 * 60_000;
+}
 const maxEmbedCharacters = 2_000;
 const defaultMaxPassages = 6;
 const defaultPassageWords = 12;
@@ -92,6 +98,7 @@ export class ConnectedFolderIndexService {
   readonly #due = new Map<string, number>();
   readonly #waiters = new Map<string, Array<() => void>>();
   readonly #stoppedFor = new Map<string, "reserved">();
+  readonly #syncedThisRun = new Set<string>();
   #running: { folder: IndexedConnectedFolder; controller: AbortController; done: Promise<void> } | null = null;
   #closed = false;
 
@@ -106,9 +113,11 @@ export class ConnectedFolderIndexService {
   }
 
   /** Asks for a sync after the trigger's debounce; a later request for the same folder replaces an earlier one. */
-  schedule(folder: IndexedConnectedFolder, trigger: ConnectedFolderIndexTrigger): void {
+  schedule(folder: IndexedConnectedFolder, trigger: ConnectedFolderIndexTrigger, delayMs?: number): void {
     if (this.#closed) return;
-    const delay = trigger === "shown" ? this.#delays.shownMs
+    // A timer past Node's 32-bit limit would fire at once; anything that far off waits for another trigger.
+    if (delayMs !== undefined && delayMs > 2 ** 31 - 1) return;
+    const delay = delayMs !== undefined ? delayMs : trigger === "shown" ? this.#delays.shownMs
       : trigger === "changed" ? this.#delays.changedMs
       : trigger === "turn" ? this.#delays.turnMs
       : trigger === "retry" ? this.#delays.retryMs
@@ -275,7 +284,13 @@ export class ConnectedFolderIndexService {
     const controller = new AbortController();
     const done = (async () => {
       try {
+        const firstThisRun = !this.#syncedThisRun.has(id);
+        this.#syncedThisRun.add(id);
         const outcome = await syncConnectedFolderIndex(folder, {
+          // The first pass after the app starts tries again what was waiting,
+          // a file given up on included (access may have been granted since).
+          retryDueNow: firstThisRun,
+          onNextRetry: (at) => this.schedule(folder, "retry", Math.max(1_000, at - Date.now())),
           signal: controller.signal,
           shouldStop: () => this.#closed || this.#isReserved(id),
           resolve: this.#resolve,
@@ -309,6 +324,10 @@ interface SyncContext {
   embedder: ConnectedFolderIndexEmbedder;
   extract: ExtractOptions;
   walkBounds?: IndexWalkOptions["bounds"];
+  /** Treat every waiting retry as due (the first pass after the app starts). */
+  retryDueNow?: boolean;
+  /** Told when the earliest retry this pass left waiting falls due. */
+  onNextRetry?: (at: number) => void;
 }
 
 /**
@@ -337,6 +356,8 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
     const known = new Map(store.listFiles().map((row) => [row.path, row]));
     const work: Array<{ path: string; size: number; mtimeMs: number; previous?: IndexedFileRow }> = [];
     const seen = new Set<string>();
+    const now = Date.now();
+    let nextRetryAt = Number.POSITIVE_INFINITY;
     // In slices of rows, each its own transaction, so a large folder's first
     // pass never holds the event loop for long.
     for (let start = 0; start < walk.files.length; start += compareSlice) {
@@ -351,10 +372,19 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
             }
             continue;
           }
-          if (previous && previous.status !== "pending" && previous.size === file.size && previous.mtimeMs === file.mtimeMs) continue;
+          const sameVersion = Boolean(previous && previous.size === file.size && previous.mtimeMs === file.mtimeMs);
+          // A retry waits for its time: a pending file not due yet, or a file
+          // given up on whose slow retry is not due, is left as it is.
+          const retryDue = previous?.retryAfter == null || previous.retryAfter <= now || context.retryDueNow === true;
+          if (previous && sameVersion && previous.status === "unreadable" && previous.retryAfter != null && retryDue) {
+            work.push({ path: file.path, size: file.size, mtimeMs: file.mtimeMs, previous });
+            continue;
+          }
+          if (previous && sameVersion && previous.status === "unreadable" && previous.retryAfter != null) nextRetryAt = Math.min(nextRetryAt, previous.retryAfter);
+          if (previous && sameVersion && previous.status !== "pending") continue;
+          if (previous && sameVersion && previous.status === "pending" && !retryDue) { nextRetryAt = Math.min(nextRetryAt, previous.retryAfter!); continue; }
           // A file waiting to be retried keeps its count of failed attempts.
-          const sameVersion = previous?.status === "pending" && previous.size === file.size && previous.mtimeMs === file.mtimeMs;
-          store.putFile({ path: file.path, size: file.size, mtimeMs: file.mtimeMs, sha256: previous?.sha256 ?? null, status: "pending", indexedAt: previous?.indexedAt ?? null, attempts: sameVersion ? previous.attempts : 0 });
+          store.putFile({ path: file.path, size: file.size, mtimeMs: file.mtimeMs, sha256: previous?.sha256 ?? null, status: "pending", indexedAt: previous?.indexedAt ?? null, attempts: sameVersion ? previous!.attempts : 0, retryAfter: sameVersion ? previous!.retryAfter ?? null : null });
           work.push({ path: file.path, size: file.size, mtimeMs: file.mtimeMs, ...(previous ? { previous } : {}) });
         }
       });
@@ -386,16 +416,20 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
       // few tries instead of being read again on every pass and launch.
       const before = store.getFile(item.path);
       const priorAttempts = before?.attempts ?? 0;
-      if (priorAttempts >= maxExtractionAttempts) {
-        store.transaction(() => store.putFile({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: before?.sha256 ?? null, status: "unreadable", indexedAt: new Date().toISOString(), attempts: priorAttempts }));
+      // A slow retry of a file given up on is one more attempt; anything else
+      // past the limit (attempts that never finished: a crash, a force quit)
+      // is given up on for now, and tried again on the slow schedule.
+      const slowRetry = before?.status === "unreadable";
+      if (!slowRetry && priorAttempts >= maxExtractionAttempts) {
+        store.transaction(() => store.putFile({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: before?.sha256 ?? null, status: "unreadable", indexedAt: new Date().toISOString(), attempts: priorAttempts, retryAfter: Date.now() + slowRetryMs }));
         continue;
       }
-      store.transaction(() => store.putFile({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: before?.sha256 ?? null, status: "pending", indexedAt: before?.indexedAt ?? null, attempts: priorAttempts + 1 }));
+      store.transaction(() => store.putFile({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: before?.sha256 ?? null, status: "pending", indexedAt: before?.indexedAt ?? null, attempts: priorAttempts + 1, retryAfter: null }));
       // An attempt that was only stopped (a reservation, a quit) does not count.
       // A forgotten folder's index is gone: nothing is written to it.
       const unstarted = () => {
         if (!existsSync(store.file)) return;
-        try { store.transaction(() => { const row = store.getFile(item.path); if (row?.status === "pending") store.putFile({ ...row, attempts: priorAttempts }); }); } catch { /* The index may be gone. */ }
+        try { store.transaction(() => { const row = store.getFile(item.path); if (row?.status === "pending") store.putFile({ ...row, attempts: priorAttempts, status: before?.status === "unreadable" ? "unreadable" : "pending", retryAfter: before?.retryAfter ?? null }); }); } catch { /* The index may be gone. */ }
       };
       let extraction: Awaited<ReturnType<typeof extractIndexableFile>>;
       try {
@@ -410,9 +444,13 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
         const indexedAt = new Date().toISOString();
         if (extraction.status === "changed") { store.putFile({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: before?.sha256 ?? null, status: "pending", indexedAt: before?.indexedAt ?? null, attempts: priorAttempts }); return; }
         if (extraction.status === "retry") {
-          // The helper or the disk failed, not the file: try again on a later pass, a few times.
+          // The helper, the disk, or the clock failed, not the file: try again
+          // later, spaced by time; past the limit, on a slow schedule.
           const attempts = priorAttempts + 1;
-          store.putFile({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: extraction.sha256, status: attempts >= maxExtractionAttempts ? "unreadable" : "pending", indexedAt, attempts });
+          const givenUp = attempts >= maxExtractionAttempts;
+          const retryAfter = Date.now() + (givenUp ? slowRetryMs : retryDelayMs(attempts));
+          store.putFile({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: extraction.sha256, status: givenUp ? "unreadable" : "pending", indexedAt, attempts, retryAfter });
+          if (!givenUp) nextRetryAt = Math.min(nextRetryAt, retryAfter);
           return;
         }
         if (extraction.status === "indexed") {
@@ -463,6 +501,7 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
       }
     }
     store.setMeta("lastSyncAt", new Date().toISOString());
+    if (Number.isFinite(nextRetryAt)) context.onNextRetry?.(nextRetryAt);
     return "done";
   } finally {
     store.close();

@@ -74,6 +74,8 @@ export interface RecallAcrossCoverage {
   folders: { complete: number; wordsOnly: number; partial: number; notIndexed: number; failed: number };
   /** Files by status, summed over the folders that answered. */
   files: Record<string, number>;
+  /** Indexed files read only in part (cut at a per-file bound), summed over the folders that answered. */
+  partlyIndexed?: number;
   /** `hybrid` when every answering folder ranked by meaning too, `lexical` when none did, `mixed` otherwise. */
   ranking: "hybrid" | "lexical" | "mixed";
   lexicalOnlyReason?: RecallCoverage["lexicalOnlyReason"];
@@ -198,9 +200,11 @@ export async function recallAcrossConnectedFolders(
   const failed = answers.filter((answer) => "state" in answer && answer.state === "failed").map((answer) => answer.ref);
   const files: Record<string, number> = {};
   let hybrid = 0;
+  let partlyIndexed = 0;
   let lexicalOnlyReason: RecallCoverage["lexicalOnlyReason"];
   for (const { coverage } of answered) {
     for (const [status, count] of Object.entries(coverage.files ?? {})) files[status] = (files[status] ?? 0) + count;
+    partlyIndexed += coverage.partlyIndexed ?? 0;
     if (coverage.ranking === "hybrid") hybrid++;
     else lexicalOnlyReason ??= coverage.lexicalOnlyReason;
   }
@@ -218,6 +222,7 @@ export async function recallAcrossConnectedFolders(
       complete: completeFolders === answers.length && beyondLimit === 0,
       folders: { complete: completeFolders, wordsOnly: wordsOnlyFolders, partial: answered.length - completeFolders - wordsOnlyFolders, notIndexed: notIndexed.length, failed: failed.length },
       files,
+      partlyIndexed,
       ranking: !answered.length || hybrid === 0 ? "lexical" : hybrid === answered.length ? "hybrid" : "mixed",
       ...(lexicalOnlyReason && hybrid < answered.length ? { lexicalOnlyReason } : {}),
       staleHits: answered.reduce((sum, { coverage }) => sum + coverage.staleHits, 0),

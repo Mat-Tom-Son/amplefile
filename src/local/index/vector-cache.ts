@@ -9,8 +9,7 @@
  * the cache as a whole is bounded (least recently used first out).
  */
 
-import type { ConnectedFolderIndexStore } from "./store.js";
-import { signCosineCorrection, signLookupTable } from "./store.js";
+import { ConnectedFolderIndexStore, connectedFolderIndexFile, signCosineCorrection, signLookupTable } from "./store.js";
 
 interface LanguageVectors {
   /** Bytes of sign bits per passage. */
@@ -53,9 +52,12 @@ export function forgetCachedVectors(indexFile: string): void {
 
 /**
  * The folder's vectors for one embedder, from memory when the copy is
- * current. The store must stay open until the promise settles.
+ * current. Callers asking at once share one load, which reads through a
+ * handle of its own and belongs to no caller: a caller's signal stops only
+ * that caller's wait, never the load another caller is waiting on.
  */
-export async function cachedVectors(store: ConnectedFolderIndexStore, indexFile: string, embedder: string, signal?: AbortSignal): Promise<FolderVectors> {
+export async function cachedVectors(store: ConnectedFolderIndexStore, connectedFolderRoot: string, embedder: string, signal?: AbortSignal): Promise<FolderVectors> {
+  const indexFile = connectedFolderIndexFile(connectedFolderRoot);
   const key = `${indexFile}\0${embedder}`;
   const token = store.vectorsToken();
   const current = cache.get(key);
@@ -67,10 +69,11 @@ export async function cachedVectors(store: ConnectedFolderIndexStore, indexFile:
   const loadKey = `${key}\0${token}`;
   let pending = loading.get(loadKey);
   if (!pending) {
-    pending = load(store, embedder, token, signal).finally(() => loading.delete(loadKey));
+    pending = loadOwn(connectedFolderRoot, embedder, token).finally(() => loading.delete(loadKey));
+    pending.catch(() => undefined);
     loading.set(loadKey, pending);
   }
-  const loaded = await pending;
+  const loaded = await waitFor(pending, signal);
   if (cache.get(key) !== loaded) {
     const previous = cache.get(key);
     if (previous) { cachedBytes -= previous.bytes; cache.delete(key); }
@@ -84,6 +87,31 @@ export async function cachedVectors(store: ConnectedFolderIndexStore, indexFile:
     }
   }
   return loaded;
+}
+
+/** Waits for a shared load, giving up (for this caller alone) when its signal aborts. */
+function waitFor<T>(pending: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return pending;
+  aborted(signal);
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(Object.assign(new Error("Search cancelled."), { name: "AbortError" }));
+    signal.addEventListener("abort", onAbort, { once: true });
+    pending.then(
+      (value) => { signal.removeEventListener("abort", onAbort); resolve(value); },
+      (error: unknown) => { signal.removeEventListener("abort", onAbort); reject(error); },
+    );
+  });
+}
+
+/** Loads through a handle opened for the load and closed when it ends, whoever is still waiting. */
+async function loadOwn(connectedFolderRoot: string, embedder: string, token: string): Promise<FolderVectors> {
+  const own = ConnectedFolderIndexStore.open(connectedFolderRoot, { create: false });
+  if (!own) return { token, byLanguage: new Map(), bytes: 0 };
+  try {
+    return await load(own, embedder, own.vectorsToken());
+  } finally {
+    own.close();
+  }
 }
 
 async function load(store: ConnectedFolderIndexStore, embedder: string, token: string, signal?: AbortSignal): Promise<FolderVectors> {

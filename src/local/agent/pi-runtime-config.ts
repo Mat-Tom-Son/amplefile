@@ -346,15 +346,34 @@ export async function createPiSessionServices(
  * returns, so check the providers it still calls unconnected and go again, a
  * bounded number of times.
  */
-export async function settlePiModelAvailability(modelRuntime: ModelRuntime, attempts = 3): Promise<void> {
+export async function settlePiModelAvailability(modelRuntime: ModelRuntime, attempts = 3): Promise<boolean> {
   for (let attempt = 0; attempt < attempts; attempt++) {
     const providers = modelRuntime.getProviders().map((provider) => provider.id);
     await modelRuntime.refresh({ allowNetwork: false, providers }).catch(() => undefined);
     const missed = await Promise.all(providers
       .filter((id) => !modelRuntime.hasConfiguredAuth(id))
       .map((id) => modelRuntime.checkAuth(id).then((auth) => auth !== undefined && !modelRuntime.hasConfiguredAuth(id), () => false)));
-    if (!missed.includes(true)) return;
+    if (!missed.includes(true)) { unsettledModelRuntimes.delete(modelRuntime); return true; }
   }
+  // A later full pass overwrote the snapshot in every round. The model is then
+  // chosen with a direct check of its provider (piModelProviderConnected), not
+  // from the snapshot.
+  unsettledModelRuntimes.add(modelRuntime);
+  console.warn(`AmpleFile could not settle which model providers are connected after ${attempts} rounds; a model's provider is checked directly instead.`);
+  return false;
+}
+
+/** Model runtimes whose connected-provider snapshot could not be settled (see settlePiModelAvailability). */
+const unsettledModelRuntimes = new WeakSet<ModelRuntime>();
+
+/**
+ * Whether a provider is connected, for choosing a model: the snapshot when it
+ * was settled or already says so, otherwise the provider's own check.
+ */
+export async function piModelProviderConnected(modelRuntime: ModelRuntime, providerId: string): Promise<boolean> {
+  if (modelRuntime.hasConfiguredAuth(providerId)) return true;
+  if (!unsettledModelRuntimes.has(modelRuntime)) return false;
+  return modelRuntime.checkAuth(providerId).then((auth) => auth !== undefined, () => false);
 }
 
 /** Apply after resource loading too: Pi reloads SettingsManager while resolving resources. */

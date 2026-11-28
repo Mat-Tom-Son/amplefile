@@ -3380,7 +3380,7 @@ function everywhereSearchText(query: unknown, scope: unknown, ranked: unknown): 
     searched?: unknown; withoutHits?: unknown;
     failed?: Array<{ name?: unknown }>;
     leftOut?: { workingCopies?: unknown; beyondLimit?: unknown };
-    coverage?: { complete?: unknown; ranking?: unknown; lexicalOnlyReason?: unknown; folders?: { partial?: unknown } };
+    coverage?: { complete?: unknown; ranking?: unknown; lexicalOnlyReason?: unknown; folders?: { partial?: unknown }; partlyIndexed?: unknown };
   };
   const groups = Array.isArray(value.groups) ? value.groups : [];
   const lines: string[] = [];
@@ -3412,6 +3412,8 @@ function everywhereSearchText(query: unknown, scope: unknown, ranked: unknown): 
   // A folder indexed for words with no embedder (words-only) is not catching up: only partial folders are.
   const partial = typeof value.coverage?.folders?.partial === "number" ? value.coverage.folders.partial : value.coverage && value.coverage.complete !== true ? 1 : 0;
   if (partial > 0 && !notIndexed.length) lines.push("Some indexes are still catching up; see ranked.coverage in --json.");
+  const partly = typeof value.coverage?.partlyIndexed === "number" ? value.coverage.partlyIndexed : 0;
+  if (partly > 0) lines.push(`${partly} file${partly === 1 ? " is" : "s are"} indexed only in part (too long to read in full).`);
   if (groups.length && value.coverage?.ranking === "lexical") {
     lines.push(value.coverage.lexicalOnlyReason === "embedder-unavailable"
       ? "Ranked by words only; ranking by meaning is unavailable on this computer."
@@ -3427,7 +3429,7 @@ function everywhereSearchText(query: unknown, scope: unknown, ranked: unknown): 
  */
 function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
   if (!ranked || typeof ranked !== "object") return { hits: 0, lines: [] };
-  const value = ranked as { hits?: unknown; coverage?: { complete?: unknown; state?: unknown; ranking?: unknown; files?: Record<string, unknown> | null } };
+  const value = ranked as { hits?: unknown; coverage?: { complete?: unknown; state?: unknown; ranking?: unknown; files?: Record<string, unknown> | null; partlyIndexed?: unknown } };
   const hits = (Array.isArray(value.hits) ? value.hits : []) as Array<{ source?: unknown; path?: unknown; title?: unknown; conversationId?: unknown; location?: Record<string, unknown>; excerpt?: unknown; fresh?: unknown }>;
   const lines: string[] = [];
   if (hits.length) {
@@ -3449,6 +3451,9 @@ function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
   else if (coverage && coverage.complete !== true && coverage.state !== "words-only") {
     const pending = typeof coverage.files?.pending === "number" ? coverage.files.pending : null;
     lines.push(`The index is still catching up${pending ? ` (${pending} file${pending === 1 ? "" : "s"} waiting)` : ""}; see ranked.coverage in --json.`);
+  }
+  if (typeof coverage?.partlyIndexed === "number" && coverage.partlyIndexed > 0) {
+    lines.push(`${coverage.partlyIndexed} file${coverage.partlyIndexed === 1 ? " is" : "s are"} indexed only in part (too long to read in full); search them directly for anything past the start.`);
   }
   const lexicalOnly = (coverage as { lexicalOnlyReason?: unknown } | undefined)?.lexicalOnlyReason;
   if (coverage?.ranking === "lexical" && hits.length) {

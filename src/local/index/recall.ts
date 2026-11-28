@@ -84,10 +84,17 @@ export interface RecallCoverage {
    * nothing is ranked by meaning. `complete`: words and meaning both.
    */
   state: "not-indexed" | "partial" | "words-only" | "complete";
-  /** True when every indexable file and Chat was indexed, its prose embedded, and no bound left anything out. */
+  /**
+   * True when every indexable file and Chat has been read, its prose
+   * embedded, and the walk saw the whole folder. A file is read as far as
+   * the per-file bounds allow; `partlyIndexed` counts those cut short, so
+   * complete never means every file was read in full.
+   */
   complete: boolean;
-  /** Every indexable file and Chat is in the index for words, and no bound left anything out. Absent before the first walk. */
+  /** Every indexable file and Chat has been read for words (each to its per-file bounds), and the walk saw the whole folder. Absent before the first walk. */
   wordsComplete?: boolean;
+  /** Indexed files whose text was cut at a per-file bound and so is indexed only in part. Absent before the first walk. */
+  partlyIndexed?: number;
   /** Prose vectors: all made, some still to make, or none because no embedder is available. Absent before the first walk. */
   vectors?: "complete" | "partial" | "none";
   /** Files by status; null when the folder has never been indexed. */
@@ -176,7 +183,7 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
         // back every few milliseconds, so a large folder never blocks the host.
         const bestByChunk = new Map<number, number>();
         // The folder's vectors are kept in memory between searches (vector-cache.ts).
-        const vectors = await cachedVectors(store, connectedFolderIndexFile(connectedFolderRoot), embedder.id, options.signal);
+        const vectors = await cachedVectors(store, connectedFolderRoot, embedder.id, options.signal);
         for (const { language, vector } of queryVectors) {
           await scanVectors(vectors, language, vector, semanticFloor, bestByChunk, options.signal);
         }
@@ -298,11 +305,12 @@ function memoized<T>(store: ConnectedFolderIndexStore, key: string, compute: () 
   return value;
 }
 
-function vectorCounts(store: ConnectedFolderIndexStore, embedder: string, available: boolean): { embedded: number; embeddable: number; vectors: number } {
+function vectorCounts(store: ConnectedFolderIndexStore, embedder: string, available: boolean): { embedded: number; embeddable: number; vectors: number; partlyIndexed: number } {
   return memoized(store, `counts\0${embedder}\0${available}`, () => ({
     embedded: available ? store.countEmbedded(embedder) : 0,
     embeddable: store.countEmbeddableChunks(),
     vectors: available ? store.countVectors(embedder) : 0,
+    partlyIndexed: store.countPartlyIndexed(),
   }));
 }
 
@@ -322,7 +330,7 @@ function readCoverage(store: ConnectedFolderIndexStore, embedder: ConnectedFolde
   const files = store.countFilesByStatus();
   const total = store.countChunks();
   const available = embedder.available();
-  const { embedded, embeddable, vectors } = vectorCounts(store, embedder.id, available);
+  const { embedded, embeddable, vectors, partlyIndexed } = vectorCounts(store, embedder.id, available);
   let walk: RecallCoverage["walk"] = null;
   try { walk = JSON.parse(store.getMeta("walk") ?? "null") as RecallCoverage["walk"]; } catch { walk = null; }
   const chatsComplete = store.getMeta("chatsComplete") === "true";
@@ -337,6 +345,7 @@ function readCoverage(store: ConnectedFolderIndexStore, embedder: ConnectedFolde
     files,
     chatMessages: store.countChatMessages(),
     chunks: { total, embedded, embeddable },
+    partlyIndexed,
     embedder: available ? embedder.id : "none",
     // What a query would do now: the same rule `recallConnectedFolder` follows.
     ...(available && vectors > 0

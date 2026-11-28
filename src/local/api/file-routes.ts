@@ -95,6 +95,11 @@ export async function handleSearchRoutes({ state, req, res, url, method }: Local
     if (rankedOnlyParameter !== null && rankedOnlyParameter !== "0" && rankedOnlyParameter !== "1") throw badRequest("rankedOnly must be 0 or 1.");
     const rankedOnly = rankedOnlyParameter === "1";
     if (rankedOnly && !ranked) throw badRequest("rankedOnly needs ranked=1.");
+    // `searchSession` names one caller's chain of searches (a window's search
+    // field): its new query stops only its own older one. Without it, every
+    // caller shares the folder's one chain.
+    const searchSession = url.searchParams.get("searchSession") ?? "";
+    if (!/^[A-Za-z0-9_-]{0,64}$/u.test(searchSession)) throw badRequest("searchSession must be up to 64 letters, digits, '-' or '_'.");
     const controller = new AbortController();
     let sent = false;
     let rankedWork: RankedWork | null = null;
@@ -114,7 +119,7 @@ export async function handleSearchRoutes({ state, req, res, url, method }: Local
       if (ranked && !cursor) {
         const folder = { id: connectedFolder.id, connectedFolderRoot: connectedFolder.connectedFolderRoot };
         const index = requireConnectedFolderIndex(state);
-        rankedWork = rankedWorkFor(state, `${connectedFolder.id}\0${similarTo ? "similar" : "search"}`, JSON.stringify([query, kinds, path ?? "", similarTo ?? "", rankedLimit ?? null]), (signal) => index.recall(folder, query, {
+        rankedWork = rankedWorkFor(state, connectedFolder.id, `${similarTo ? "similar" : "search"}\0${searchSession}`, JSON.stringify([query, kinds, path ?? "", similarTo ?? "", rankedLimit ?? null]), rankedOnly, (signal) => index.recall(folder, query, {
           kinds,
           // The window searches as the person types: it answers from the index as it
           // is, asks for a sync in the background, and says when it is catching up.
@@ -129,7 +134,14 @@ export async function handleSearchRoutes({ state, req, res, url, method }: Local
       const rankedSearch = rankedWork?.promise ?? null;
       if (similarTo || rankedOnly) {
         if (!rankedSearch) throw badRequest("The ranked half is not on a continuation page.");
-        const rankedResult = await rankedSearch;
+        let rankedResult: RecallResult;
+        try {
+          rankedResult = await rankedSearch;
+        } catch (error) {
+          // Stopped by another caller's newer search, not by this request: ask again.
+          if (rankedOnly && (error as Error).name === "AbortError" && !controller.signal.aborted) { send({ rankedPending: true }); return true; }
+          throw error;
+        }
         send(similarTo ? { similarTo: rankedResult.similarTo, ranked: rankedResult } : { ranked: rankedResult });
         return true;
       }
@@ -148,7 +160,8 @@ export async function handleSearchRoutes({ state, req, res, url, method }: Local
       let deadline: NodeJS.Timeout | undefined;
       const rankedResult = rankedSearch
         ? await Promise.race([
-          rankedSearch.catch(() => null),
+          // Ranked work stopped by anything but this request is answered as pending, so the window asks again.
+          rankedSearch.catch((error: Error) => error.name === "AbortError" ? "late" as const : null),
           new Promise<"late">((resolve) => { deadline = setTimeout(() => resolve("late"), Math.max(0, startedAt + rankedSearchDeadlineMs - Date.now())); }),
         ])
         : null;
@@ -201,31 +214,46 @@ const rankedSearchDeadlineMs = 300;
 /** How long finished ranked work is kept for the window's follow-up. */
 const rankedWorkKeepMs = 10_000;
 
+/** Callers' chains with ranked work kept at once, per Connected Folder; past it the oldest is stopped. */
+const maxRankedWorkPerFolder = 8;
+
 interface RankedWork {
   key: string;
   controller: AbortController;
   promise: Promise<RecallResult>;
+  /** Finished work is served only to the follow-up it was kept for, so no fresh search gets old freshness flags. */
+  settled: boolean;
 }
 
-/** Ranked work per Connected Folder and kind (search or Related), one at a time. */
+/** Ranked work per Connected Folder, per kind (search or Related) and caller chain, one at a time each. */
 const rankedWorkByState = new WeakMap<LocalApiState, Map<string, RankedWork>>();
 
 /**
- * The ranked work for this slot: the same work when the same search asks
- * again (the follow-up), otherwise new work, and the slot's previous work is
- * stopped because a newer search superseded it.
+ * The ranked work for this caller's slot: the same work when the same search
+ * asks again while it runs, or after it finished when it is the follow-up;
+ * otherwise new work, and the slot's previous work is stopped because this
+ * caller's newer search superseded it. Other callers' slots are untouched.
  */
-function rankedWorkFor(state: LocalApiState, slot: string, key: string, run: (signal: AbortSignal) => Promise<RecallResult>): RankedWork {
+function rankedWorkFor(state: LocalApiState, connectedFolderId: string, chain: string, key: string, followUp: boolean, run: (signal: AbortSignal) => Promise<RecallResult>): RankedWork {
   let works = rankedWorkByState.get(state);
   if (!works) { works = new Map(); rankedWorkByState.set(state, works); }
+  const slot = `${connectedFolderId}\0${chain}`;
   const existing = works.get(slot);
-  if (existing && existing.key === key && !existing.controller.signal.aborted) return existing;
+  if (existing && existing.key === key && !existing.controller.signal.aborted && (followUp || !existing.settled)) return existing;
   existing?.controller.abort();
+  works.delete(slot);
+  // A bound on how many callers' work one folder keeps; the oldest goes first.
+  const ofFolder = [...works.keys()].filter((other) => other.startsWith(`${connectedFolderId}\0`));
+  for (const other of ofFolder.slice(0, Math.max(0, ofFolder.length - (maxRankedWorkPerFolder - 1)))) {
+    works.get(other)?.controller.abort();
+    works.delete(other);
+  }
   const controller = new AbortController();
-  const work: RankedWork = { key, controller, promise: run(controller.signal) };
+  const work: RankedWork = { key, controller, promise: run(controller.signal), settled: false };
   work.promise.catch(() => undefined);
   works.set(slot, work);
   void work.promise.catch(() => undefined).finally(() => {
+    work.settled = true;
     const timer = setTimeout(() => { if (works!.get(slot) === work) works!.delete(slot); }, rankedWorkKeepMs);
     timer.unref();
   });
