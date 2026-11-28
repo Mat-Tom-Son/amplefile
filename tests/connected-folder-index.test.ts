@@ -1,0 +1,1331 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { chmod, mkdir, mkdtemp, rm, stat, symlink, truncate, utimes, writeFile, rename } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { deflateRawSync } from "node:zlib";
+
+import { appendMessage, createConversation } from "../src/local/agent/chat-store.js";
+import { executeAmpleFileCliActRequest, parseAmpleFileCliActArgv } from "../src/local/cli/act-commands.js";
+import { createAmpleFileCliActRequest } from "../src/local/cli/act-protocol.js";
+import { setConnectedFolderIgnoreState } from "../src/local/connected-folder-ignore.js";
+import { listIndexableFiles, mayAffectConnectedFolderIndex } from "../src/local/index/content-policy.js";
+import { MacNaturalLanguageEmbedder, noEmbedder, normalizeVector, type ConnectedFolderIndexEmbedder, type EmbedderInput } from "../src/local/index/embedder.js";
+import { ExtractionHelperFailure, chunkPlainText, extractIndexableFile, indexExtractionBounds, listZipEntries, macPdfPages, readZipMembers } from "../src/local/index/extract.js";
+import { ConnectedFolderIndexService, embeddingPassages, type IndexedConnectedFolder } from "../src/local/index/indexer.js";
+import { ConnectedFolderIndexStore, connectedFolderIndexDir, connectedFolderIndexFile, decodeVector, encodeVector, encodedVectorScorer, splitEncoded } from "../src/local/index/store.js";
+import { startLocalApi } from "../src/local/server.js";
+import { coverageLine } from "../src/local/agent/recall-tool.js";
+import type { AmpleFileActFacade } from "../src/local/cli/act-facade.js";
+import { configureAmpleFileStateRoot } from "../src/local/state-paths.js";
+
+/**
+ * A deterministic stand-in for sentence embeddings: words map to a few
+ * shared concepts, so "agreement awaiting signature" lands near "renewal
+ * contract still unsigned" without sharing a word with it. Each concept and
+ * each other word is a dense pseudo-random direction, as real sentence
+ * vectors are dense (the index stores their signs).
+ */
+function conceptEmbedder(): ConnectedFolderIndexEmbedder & { calls: number } {
+  const concepts: Record<string, number> = {
+    contract: 0, agreement: 0, renewal: 0, lease: 0,
+    unsigned: 1, signature: 1, sign: 1, signed: 1, awaiting: 1, pending: 1,
+    banana: 2, bread: 2, bake: 2, oven: 2, recipe: 2, flour: 2,
+    invoice: 3, budget: 3, quarterly: 3, payment: 3,
+  };
+  const dimension = 256;
+  const direction = (seed: number) => Array.from({ length: dimension }, (_, index) => {
+    const value = Math.sin((seed + 1) * 12.9898 + index * 78.233) * 43758.5453;
+    return (value - Math.floor(value)) * 2 - 1;
+  });
+  const embedder = {
+    id: "test-concepts",
+    dimension,
+    calls: 0,
+    available: () => true,
+    async embed(inputs: EmbedderInput[]) {
+      embedder.calls++;
+      return inputs.map(({ text }) => {
+        const values = new Array<number>(dimension).fill(0);
+        for (const word of text.toLowerCase().match(/[a-z]+/g) ?? []) {
+          const concept = concepts[word];
+          const basis = direction(concept !== undefined ? concept : 100 + (hash(word) % 10_000));
+          const weight = concept !== undefined ? 3 : 0.2;
+          basis.forEach((value, index) => { values[index]! += value * weight; });
+        }
+        const vector = normalizeVector(values);
+        return vector ? { language: "en", vector } : null;
+      });
+    },
+    async close() {},
+  };
+  return embedder;
+}
+
+function hash(value: string): number {
+  let result = 7;
+  for (const character of value) result = (result * 31 + character.charCodeAt(0)) >>> 0;
+  return result;
+}
+
+/** A minimal ZIP (deflated members) for Office fixtures. */
+function zip(members: Record<string, string>): Buffer {
+  const locals: Buffer[] = [];
+  const centrals: Buffer[] = [];
+  let offset = 0;
+  for (const [name, text] of Object.entries(members)) {
+    const nameBytes = Buffer.from(name, "utf8");
+    const raw = Buffer.from(text, "utf8");
+    const data = deflateRawSync(raw);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(8, 8);
+    local.writeUInt32LE(data.length, 18); local.writeUInt32LE(raw.length, 22); local.writeUInt16LE(nameBytes.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6); central.writeUInt16LE(8, 10);
+    central.writeUInt32LE(data.length, 20); central.writeUInt32LE(raw.length, 24); central.writeUInt16LE(nameBytes.length, 28);
+    central.writeUInt32LE(offset, 42);
+    locals.push(local, nameBytes, data);
+    centrals.push(central, nameBytes);
+    offset += 30 + nameBytes.length + data.length;
+  }
+  const centralBytes = Buffer.concat(centrals);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(Object.keys(members).length, 8); end.writeUInt16LE(Object.keys(members).length, 10);
+  end.writeUInt32LE(centralBytes.length, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, centralBytes, end]);
+}
+
+/** A one-font PDF with one line of text per page. */
+function pdf(pages: string[]): Buffer {
+  const objects: string[] = [];
+  const add = (value: string) => { objects.push(value); return objects.length; };
+  const catalog = add(""); const pagesObject = add(""); const font = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+  const kids: number[] = [];
+  for (const text of pages) {
+    const stream = `BT /F1 12 Tf 72 720 Td (${text}) Tj ET`;
+    const content = add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+    kids.push(add(`<< /Type /Page /Parent ${pagesObject} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${content} 0 R >>`));
+  }
+  objects[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObject} 0 R >>`;
+  objects[pagesObject - 1] = `<< /Type /Pages /Kids [${kids.map((kid) => `${kid} 0 R`).join(" ")}] /Count ${kids.length} >>`;
+  let out = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  objects.forEach((object, index) => { offsets.push(out.length); out += `${index + 1} 0 obj\n${object}\nendobj\n`; });
+  const xref = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((value) => `${String(value).padStart(10, "0")} 00000 n \n`).join("")}`;
+  out += `trailer\n<< /Size ${objects.length + 1} /Root ${catalog} 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, "latin1");
+}
+
+async function sandbox(t: { after: (fn: () => Promise<void>) => void }): Promise<{ root: string; state: string; base: string }> {
+  const base = await mkdtemp(join(tmpdir(), "amplefile-index-test-"));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const root = join(base, "folder");
+  const state = join(base, "state");
+  await mkdir(root, { recursive: true });
+  configureAmpleFileStateRoot(state);
+  return { root, state, base };
+}
+
+function service(folder: IndexedConnectedFolder, embedder: ConnectedFolderIndexEmbedder, extra: { isReserved?: () => boolean } = {}): ConnectedFolderIndexService {
+  return new ConnectedFolderIndexService({
+    embedder,
+    resolve: async (id) => id === folder.id ? folder : null,
+    ...(extra.isReserved ? { isReserved: extra.isReserved } : {}),
+    delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 },
+    extract: { pdfPages: null },
+  });
+}
+
+test("the content policy follows Search's and History's rules and reports its bounds", async (t) => {
+  const { root } = await sandbox(t);
+  await writeFile(join(root, "notes.txt"), "kept\n");
+  await mkdir(join(root, ".amplefile"), { recursive: true });
+  await writeFile(join(root, ".amplefile", "connected-folder.json"), "{}");
+  await mkdir(join(root, ".pi"), { recursive: true });
+  await writeFile(join(root, ".pi", "settings.json"), "{}");
+  await mkdir(join(root, "node_modules", "pkg"), { recursive: true });
+  await writeFile(join(root, "node_modules", "pkg", "index.js"), "x");
+  await writeFile(join(root, ".gitignore"), "build/\n");
+  await mkdir(join(root, "build"), { recursive: true });
+  await writeFile(join(root, "build", "out.txt"), "generated");
+  await mkdir(join(root, "cache"), { recursive: true });
+  await writeFile(join(root, "cache", "CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55");
+  await writeFile(join(root, "cache", "blob.txt"), "cached");
+  await writeFile(join(root, "~$report.docx"), "lock");
+  await writeFile(join(root, "secret.txt"), "hidden from Files");
+  await symlink(join(root, "notes.txt"), join(root, "link.txt"));
+  await setConnectedFolderIgnoreState(root, ["secret.txt"], true);
+
+  const walk = await listIndexableFiles(root);
+  assert.ok(walk.files.some((file) => file.path === "notes.txt"));
+  for (const left of ["node_modules/pkg/index.js", "build/out.txt", "cache/blob.txt", "~$report.docx", "secret.txt", "link.txt", ".pi/settings.json", ".amplefile/connected-folder.json"]) {
+    assert.ok(!walk.files.some((file) => file.path === left), `${left} is not indexable`);
+  }
+  assert.equal(walk.excluded.symbolicLink, 1);
+  assert.equal(walk.excluded.lockFile + walk.excluded.hidden >= 3, true, "the lock file and the hidden support folders");
+  assert.ok(walk.excluded.ignored >= 1);
+  assert.ok(walk.excluded.gitignored >= 1);
+  assert.ok(walk.excluded.generated >= 2, "node_modules and the CACHEDIR.TAG cache");
+  assert.equal(walk.complete, true);
+  assert.equal(walk.stoppedBy, null);
+
+  const bounded = await listIndexableFiles(root, { bounds: { maxFiles: 1 } });
+  assert.equal(bounded.files.length, 1);
+  assert.equal(bounded.stoppedBy, "files");
+  assert.equal(bounded.complete, false);
+});
+
+test("text and Markdown are chunked by paragraph with headings, line ranges, and bounds", () => {
+  const paragraph = (seed: string, words: number) => Array.from({ length: words }, (_, index) => `${seed}${index}`).join(" ");
+  const markdown = [
+    "# Plan",
+    "",
+    paragraph("intro", 120),
+    "",
+    "## Budget",
+    "",
+    paragraph("budget", 180),
+    "",
+    paragraph("more", 180),
+    "",
+    "```",
+    "# not a heading",
+    "```",
+  ].join("\n");
+  const { chunks, truncated } = chunkPlainText(markdown, { markdown: true });
+  assert.equal(truncated, false);
+  assert.ok(chunks.length >= 2);
+  for (const chunk of chunks) {
+    assert.ok(chunk.text.split(/\s+/).length <= indexExtractionBounds.maxWords + 60, "a chunk stays near the maximum");
+    assert.ok(chunk.location.lines && chunk.location.lines.start <= chunk.location.lines.end);
+  }
+  const budget = chunks.find((chunk) => chunk.text.includes("budget0"));
+  assert.deepEqual(budget?.location.headings, ["Plan", "Budget"]);
+  assert.ok(!chunks.some((chunk) => chunk.location.headings?.includes("not a heading")), "a fenced line is not a heading");
+
+  const long = chunkPlainText(Array.from({ length: 300 }, (_, index) => `line ${index} ${paragraph("w", 20)}`).join("\n\n"), { markdown: false });
+  assert.equal(long.truncated, false);
+  assert.ok(long.chunks[1]!.location.lines!.start <= long.chunks[0]!.location.lines!.end, "consecutive chunks overlap by a short paragraph");
+  const huge = chunkPlainText(Array.from({ length: 60_000 }, (_, index) => `line ${index} ${paragraph("w", 20)}`).join("\n\n"), { markdown: false });
+  assert.equal(huge.truncated, true);
+  assert.equal(huge.chunks.length, indexExtractionBounds.maxChunksPerFile);
+});
+
+test("Word, Excel, and PowerPoint text is read from their XML with locations", async (t) => {
+  const { root } = await sandbox(t);
+  await writeFile(join(root, "memo.docx"), zip({
+    "[Content_Types].xml": "<Types/>",
+    "word/document.xml": `<w:document><w:body>
+      <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Henderson</w:t></w:r></w:p>
+      <w:p><w:r><w:t xml:space="preserve">Renewal is &amp; remains </w:t></w:r><w:r><w:t>unsigned.</w:t></w:r></w:p>
+    </w:body></w:document>`,
+  }));
+  await writeFile(join(root, "plan.xlsx"), zip({
+    "xl/workbook.xml": `<workbook><sheets><sheet name="Budget" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    "xl/sharedStrings.xml": `<sst><si><t>Quarterly</t></si><si><r><t>travel</t></r></si></sst>`,
+    "xl/worksheets/sheet1.xml": `<worksheet><sheetData><row r="3"><c r="A3" t="s"><v>0</v></c><c r="B3" t="s"><v>1</v></c><c r="C3"><v>1200</v></c></row></sheetData></worksheet>`,
+  }));
+  await writeFile(join(root, "deck.pptx"), zip({
+    "ppt/slides/slide2.xml": `<p:sld><a:p><a:r><a:t>Second slide</a:t></a:r></a:p></p:sld>`,
+    "ppt/slides/slide1.xml": `<p:sld><a:p><a:r><a:t>Launch timeline</a:t></a:r></a:p></p:sld>`,
+  }));
+  const extract = async (path: string) => {
+    const info = await stat(join(root, path));
+    return extractIndexableFile(root, path, { size: info.size, mtimeMs: info.mtimeMs }, { pdfPages: null });
+  };
+  const word = await extract("memo.docx");
+  assert.equal(word.status, "indexed");
+  if (word.status !== "indexed") return;
+  assert.equal(word.kind, "docx");
+  assert.match(word.chunks[0]!.text, /Renewal is & remains unsigned\./);
+  assert.deepEqual(word.chunks[0]!.location.headings, ["Henderson"]);
+  assert.ok(word.chunks[0]!.location.paragraphs);
+
+  const sheet = await extract("plan.xlsx");
+  assert.equal(sheet.status, "indexed");
+  if (sheet.status !== "indexed") return;
+  assert.equal(sheet.chunks[0]!.text, "Quarterly | travel | 1200");
+  assert.deepEqual(sheet.chunks[0]!.location, { sheet: "Budget", rows: { start: 3, end: 3 } });
+
+  const slides = await extract("deck.pptx");
+  assert.equal(slides.status, "indexed");
+  if (slides.status !== "indexed") return;
+  assert.deepEqual(slides.chunks.map((chunk) => [chunk.location.slide, chunk.text]), [[1, "Launch timeline"], [2, "Second slide"]]);
+
+  await writeFile(join(root, "scan.pdf"), pdf(["text"]));
+  assert.equal((await extract("scan.pdf")).status, "unsupported", "PDFs are unsupported without a PDF reader");
+  await writeFile(join(root, "photo.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0]));
+  assert.equal((await extract("photo.png")).status, "unsupported");
+  await writeFile(join(root, "blob.bin"), Buffer.from([1, 2, 0, 3, 4]));
+  assert.equal((await extract("blob.bin")).status, "binary");
+  await writeFile(join(root, "broken.docx"), "not a zip");
+  assert.equal((await extract("broken.docx")).status, "unreadable");
+});
+
+test("chunks are embedded a sentence or two at a time and stored compactly", () => {
+  assert.deepEqual(embeddingPassages("# Henderson\n\n## Status\n\nThe Henderson renewal contract is still unsigned. Legal sent it back on Monday."), [
+    "Henderson. Status. The Henderson renewal contract is still unsigned.",
+    "Legal sent it back on Monday.",
+  ]);
+  assert.deepEqual(embeddingPassages("   \n\n"), []);
+  const long = embeddingPassages(Array.from({ length: 200 }, (_, index) => `Sentence number ${index} is here.`).join(" "));
+  assert.ok(long.length <= 6, "at most six passages per chunk");
+  assert.match(long.at(-1)!, /Sentence number 199/, "the last passage keeps the end of the chunk");
+  const vector = normalizeVector(Array.from({ length: 512 }, (_, index) => Math.sin(index * 1.7) + Math.cos(index * 0.3)))!;
+  const encoded = encodeVector(vector);
+  assert.equal(encoded.byteLength, 70, "sign bits and one scale: 70 bytes for 512 dimensions");
+  const decoded = decodeVector(encoded);
+  assert.equal(decoded.length, 512);
+  const norm = Math.sqrt(decoded.reduce((sum, value) => sum + value * value, 0));
+  const direction = vector.reduce((sum, value, index) => sum + value * decoded[index]!, 0) / norm;
+  assert.ok(direction > 0.75, "sign bits keep the direction");
+  // The scorer reads a passage as an approximate cosine, and a chunk as its best passage.
+  const other = normalizeVector(Array.from({ length: 512 }, (_, index) => Math.sin(index * 2.9 + 1)))!;
+  const score = encodedVectorScorer(vector);
+  assert.ok(Math.abs(score(encoded) - 1) < 0.15, "a vector scores near 1 against itself");
+  assert.ok(score(Buffer.concat([encodeVector(other), encoded])) > 0.85, "a chunk scores as its best passage");
+  assert.deepEqual(splitEncoded(Buffer.concat([encodeVector(other), encoded])).length, 2);
+});
+
+test("a damaged or other-version index is deleted and rebuilt", async (t) => {
+  const { root } = await sandbox(t);
+  assert.equal(ConnectedFolderIndexStore.open(root, { create: false }), null, "no index is not an index");
+  await mkdir(connectedFolderIndexDir(root), { recursive: true });
+  await writeFile(connectedFolderIndexFile(root), "this is not a database");
+  const rebuilt = ConnectedFolderIndexStore.open(root);
+  assert.ok(rebuilt);
+  rebuilt.setMeta("probe", "1");
+  rebuilt.close();
+  const { DatabaseSync } = await import("node:sqlite");
+  const raw = new DatabaseSync(connectedFolderIndexFile(root));
+  raw.exec("PRAGMA user_version = 99");
+  raw.close();
+  const fresh = ConnectedFolderIndexStore.open(root)!;
+  assert.equal(fresh.getMeta("probe"), null, "a newer schema is not read");
+  fresh.close();
+});
+
+test("ranked search fuses lexical and semantic matches, keys content by hash, and checks freshness", async (t) => {
+  const { root } = await sandbox(t);
+  const folder = { id: "space-0000000000000001", connectedFolderRoot: root };
+  await writeFile(join(root, "henderson.md"), "# Henderson\n\nThe renewal contract is still unsigned.\n");
+  await writeFile(join(root, "baking.txt"), "Banana bread recipe: bake in the oven with flour.\n");
+  await mkdir(join(root, "copies"), { recursive: true });
+  await writeFile(join(root, "copies", "henderson-copy.md"), "# Henderson\n\nThe renewal contract is still unsigned.\n");
+  const embedder = conceptEmbedder();
+  const index = service(folder, embedder);
+  t.after(() => index.close());
+
+  const before = index.status(folder);
+  assert.equal(before.state, "not-indexed");
+  assert.equal(before.files, null, "unknown is never reported as zero");
+
+  await index.sync(folder);
+  const status = index.status(folder);
+  assert.equal(status.files?.indexed, 3);
+  assert.equal(status.files?.pending, 0);
+  assert.equal(status.complete, true);
+  assert.equal(status.embedder, "test-concepts");
+
+  const semantic = await index.recall(folder, "agreement awaiting signature");
+  assert.equal(semantic.coverage.ranking, "hybrid");
+  const top = semantic.hits[0]!;
+  assert.equal(top.source, "file");
+  assert.ok(top.source === "file" && top.path.endsWith("henderson.md") || top.source === "file" && top.path.endsWith("henderson-copy.md"));
+  assert.deepEqual(top.reasons, ["semantic"]);
+  assert.ok(top.source === "file" && top.duplicates?.length === 1, "identical bytes are one hit with their other path");
+  assert.equal(top.fresh, true);
+  assert.equal(top.sha256.length, 64);
+  assert.ok(top.indexedAt);
+  assert.deepEqual(top.location, { lines: { start: 1, end: 3 }, headings: ["Henderson"] });
+  assert.match(top.excerpt, /renewal contract/);
+
+  const lexical = await index.recall(folder, "banana");
+  assert.equal(lexical.hits[0]?.source === "file" && lexical.hits[0].path, "baking.txt");
+  assert.ok(lexical.hits[0]!.reasons.includes("lexical"));
+
+  const narrowed = await index.recall(folder, "renewal", { path: "copies" });
+  assert.deepEqual(narrowed.hits.map((hit) => hit.source === "file" ? hit.path : null), ["copies/henderson-copy.md"]);
+
+  // A rename costs no extraction: the content is already known by its hash.
+  const chunksBefore = ConnectedFolderIndexStore.open(root)!;
+  const chunkCount = chunksBefore.countChunks();
+  chunksBefore.close();
+  const callsBefore = embedder.calls;
+  await rename(join(root, "baking.txt"), join(root, "banana-bread.txt"));
+  await index.sync(folder);
+  const afterRename = ConnectedFolderIndexStore.open(root)!;
+  assert.equal(afterRename.countChunks(), chunkCount);
+  assert.equal(afterRename.getFile("baking.txt"), null);
+  assert.equal(afterRename.getFile("banana-bread.txt")?.status, "indexed");
+  afterRename.close();
+  assert.equal(embedder.calls, callsBefore, "nothing new to embed after a rename");
+
+  // A file changed after indexing is flagged, never returned as current.
+  await writeFile(join(root, "banana-bread.txt"), "Banana bread recipe: now with walnuts and more flour.\n");
+  await utimes(join(root, "banana-bread.txt"), new Date(), new Date(Date.now() + 5_000));
+  const stale = await recallWithoutSync(index, folder, "banana");
+  assert.equal(stale.hits[0]?.fresh, false);
+  assert.equal(stale.coverage.staleHits, 1);
+  await index.sync(folder);
+  const refreshed = await index.recall(folder, "walnuts", { waitMs: 0 });
+  assert.equal(refreshed.hits[0]?.fresh, true);
+
+  // A deleted file leaves the index.
+  await rm(join(root, "copies"), { recursive: true });
+  await index.sync(folder);
+  const afterDelete = await index.recall(folder, "renewal", { waitMs: 0 });
+  assert.equal(afterDelete.hits.length, 1);
+  assert.ok(!(afterDelete.hits[0]!.source === "file" && afterDelete.hits[0]!.duplicates));
+
+  // Related: neighbours of a file, never the file itself.
+  await writeFile(join(root, "lease.txt"), "The lease agreement is pending a signature.\n");
+  await index.sync(folder);
+  const related = await index.recall(folder, "", { similarTo: "henderson.md", waitMs: 0 });
+  assert.equal(related.hits[0]?.source === "file" && related.hits[0].path, "lease.txt");
+  assert.ok(!related.hits.some((hit) => hit.source === "file" && hit.path === "henderson.md"));
+});
+
+async function recallWithoutSync(index: ConnectedFolderIndexService, folder: IndexedConnectedFolder, query: string) {
+  const { recallConnectedFolder } = await import("../src/local/index/recall.js");
+  return recallConnectedFolder(folder.connectedFolderRoot, query, { embedder: index.embedder });
+}
+
+test("without an embedder search ranks by words and says so", async (t) => {
+  const { root } = await sandbox(t);
+  const folder = { id: "space-0000000000000002", connectedFolderRoot: root };
+  await writeFile(join(root, "a.txt"), "The quarterly budget is due Friday.\n");
+  const index = service(folder, noEmbedder);
+  t.after(() => index.close());
+  const result = await index.recall(folder, "budget", { waitMs: 10_000 });
+  assert.equal(result.hits.length, 1);
+  assert.deepEqual(result.hits[0]!.reasons, ["lexical"]);
+  assert.equal(result.coverage.ranking, "lexical");
+  assert.equal(result.coverage.embedder, "none");
+  assert.equal(result.coverage.lexicalOnlyReason, "embedder-unavailable");
+  // Every file is in the index for words, and nothing is ranked by meaning: the state says both.
+  assert.equal(result.coverage.state, "words-only");
+  assert.equal(result.coverage.complete, false);
+  assert.equal(result.coverage.wordsComplete, true);
+  assert.equal(result.coverage.vectors, "none");
+  const nothing = await index.recall(folder, "agreement", { waitMs: 0 });
+  assert.equal(nothing.hits.length, 0);
+});
+
+test("code is indexed by words only, and status coverage agrees with what a query does", async (t) => {
+  const { root } = await sandbox(t);
+  const folder = { id: "space-0000000000000005", connectedFolderRoot: root };
+  await writeFile(join(root, "notes.md"), "# Lease\n\nThe lease agreement is pending a signature.\n");
+  await writeFile(join(root, "lease.ts"), "// The contract signature is checked here.\nexport const contract = { signature: null };\n");
+  await writeFile(join(root, "README"), "The renewal contract is unsigned.\n");
+  await writeFile(join(root, ".editorconfig"), "root = true\n");
+  const index = service(folder, conceptEmbedder());
+  t.after(() => index.close());
+  const empty = index.status(folder);
+  assert.equal(empty.ranking, "lexical");
+  assert.equal(empty.lexicalOnlyReason, "not-embedded-yet");
+  await index.sync(folder);
+  const status = index.status(folder);
+  assert.deepEqual(status.chunks, { total: 4, embedded: 2, embeddable: 2 }, "only prose chunks are embedded");
+  assert.equal(status.complete, true, "code waiting for no embedding is still complete");
+  assert.equal(status.ranking, "hybrid", "status says what a query would do once vectors exist");
+  assert.equal(status.lexicalOnlyReason, undefined);
+  const result = await index.recall(folder, "contract signature", { waitMs: 0 });
+  assert.equal(result.coverage.ranking, status.ranking);
+  const code = result.hits.find((hit) => hit.source === "file" && hit.path === "lease.ts");
+  assert.ok(code, "code is found by its words");
+  assert.deepEqual(code.reasons, ["lexical"]);
+  assert.ok(result.hits.some((hit) => hit.source === "file" && hit.path === "notes.md" && hit.reasons.includes("semantic")));
+});
+
+test("Chat messages are indexed with their conversation, message, and role", async (t) => {
+  const { root } = await sandbox(t);
+  const folder = { id: "space-0000000000000003", connectedFolderRoot: root };
+  const conversation = await createConversation(root, "Vendor follow-up");
+  await appendMessage(root, conversation.id, { id: "m-user", role: "user", content: "Remind me which vendor sent the invoice.", createdAt: new Date().toISOString() });
+  await appendMessage(root, conversation.id, { id: "m-assistant", role: "assistant", content: "Acme sent the invoice on Tuesday.", createdAt: new Date().toISOString() });
+  const index = service(folder, conceptEmbedder());
+  t.after(() => index.close());
+  await index.sync(folder);
+  const result = await index.recall(folder, "Acme invoice", { kinds: ["chats"], waitMs: 0 });
+  const hit = result.hits.find((item) => item.source === "chat" && item.messageId === "m-assistant");
+  assert.ok(hit && hit.source === "chat");
+  assert.equal(hit.conversationId, conversation.id);
+  assert.equal(hit.role, "assistant");
+  assert.equal(hit.title, "Vendor follow-up");
+  assert.equal(hit.fresh, true);
+  assert.equal(result.coverage.chatMessages, 2);
+  const filesOnly = await index.recall(folder, "Acme invoice", { kinds: ["files"], waitMs: 0 });
+  assert.equal(filesOnly.hits.length, 0);
+});
+
+test("the indexer stops for a reservation, never reads a cloud placeholder, and resumes", async (t) => {
+  const { root } = await sandbox(t);
+  const folder = { id: "space-0000000000000004", connectedFolderRoot: root };
+  for (let index = 0; index < 6; index++) await writeFile(join(root, `note-${index}.txt`), `Note ${index} about the quarterly budget.\n`);
+  if (process.platform === "darwin") {
+    // A sparse file reports no blocks, as a cloud placeholder does.
+    await writeFile(join(root, "cloud.txt"), "");
+    await truncate(join(root, "cloud.txt"), 64 * 1024);
+  }
+  let checks = 0;
+  let reserved = true;
+  const index = service(folder, conceptEmbedder(), { isReserved: () => reserved && ++checks > 5 });
+  t.after(() => index.close());
+  await index.sync(folder);
+  const stopped = index.status(folder);
+  assert.equal(stopped.stoppedFor, "reserved");
+  assert.equal(stopped.complete, false);
+  assert.ok((stopped.files?.pending ?? 0) > 0, "work left is reported as pending");
+  reserved = false;
+  await index.sync(folder);
+  const resumed = index.status(folder);
+  assert.equal(resumed.stoppedFor, undefined);
+  assert.equal(resumed.files?.pending, 0);
+  if (process.platform === "darwin") {
+    // A sparse file has no blocks either, but no dataless flag: it is read, not taken for a placeholder.
+    assert.equal(resumed.files?.["not-downloaded"], 0);
+    assert.equal(resumed.files?.indexed, 6);
+    assert.equal(resumed.files?.binary, 1, "the sparse file is all zero bytes");
+  } else {
+    assert.equal(resumed.files?.indexed, 6);
+  }
+  await index.forget(folder);
+  assert.equal(existsSync(connectedFolderIndexDir(root)), false, "forgetting a folder deletes its index");
+});
+
+test("ranked search through the act lane, the index route, and the CLI flag", async (t) => {
+  const base = await mkdtemp(join(tmpdir(), "amplefile-index-api-test-"));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const api = await startLocalApi({
+    port: 0,
+    stateBase: join(base, "state"),
+    connectedFolderBase: join(base, "content"),
+    loadEnv: false,
+    connectedFolderIndex: { embedder: conceptEmbedder(), extract: { pdfPages: null }, delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 } },
+  });
+  t.after(() => api.close());
+  const root = join(base, "Clients");
+  await mkdir(join(root, "nested"), { recursive: true });
+  await writeFile(join(root, "henderson.md"), "# Henderson\n\nThe renewal contract is still unsigned.\n");
+  await writeFile(join(root, "nested", "inside.md"), "The nested renewal contract belongs to the nested folder.\n");
+  const facade = api.actFacade;
+  const { connectedFolder } = await facade.registerConnectedFolder({ connectedFolderRoot: root });
+  await facade.registerConnectedFolder({ connectedFolderRoot: join(root, "nested") });
+
+  const plain = await facade.search({ connectedFolder: connectedFolder.id, query: "renewal" });
+  assert.equal("ranked" in plain, false, "without --ranked the result is unchanged");
+
+  const result = await facade.search({ connectedFolder: connectedFolder.id, query: "agreement awaiting signature", ranked: true });
+  assert.ok(Array.isArray(result.files), "the live search fields are still there");
+  const ranked = result.ranked!;
+  assert.equal(ranked.hits.length, 1, "a nested Connected Folder keeps its own index");
+  const hit = ranked.hits[0]!;
+  assert.equal(hit.source === "file" && hit.path, "henderson.md");
+  assert.deepEqual(hit.location, { lines: { start: 1, end: 3 }, headings: ["Henderson"] });
+  assert.match(hit.excerpt, /still unsigned/);
+  assert.equal(hit.fresh, true);
+  assert.equal(ranked.coverage.ranking, "hybrid");
+  assert.equal(ranked.coverage.files?.indexed, 1);
+  assert.ok(ranked.coverage.walk && ranked.coverage.walk.excluded.nested >= 1);
+
+  const statusResponse = await fetch(`${api.origin}/api/connected-folders/${connectedFolder.id}/index`);
+  assert.equal(statusResponse.status, 200);
+  const { index: status } = await statusResponse.json() as { index: { connectedFolderId: string; files: { indexed: number }; embedder: string; lastSyncAt: string | null; running: boolean } };
+  assert.equal(status.connectedFolderId, connectedFolder.id);
+  assert.equal(status.files.indexed, 1);
+  assert.equal(status.embedder, "test-concepts");
+  assert.ok(status.lastSyncAt);
+  assert.equal(typeof status.running, "boolean");
+
+  const route = await fetch(`${api.origin}/api/connected-folders/${connectedFolder.id}/search?q=renewal&ranked=1&rankedLimit=5`);
+  const routeBody = await route.json() as { files: unknown[]; ranked: { hits: Array<{ path?: string }> } };
+  assert.ok(Array.isArray(routeBody.files));
+  assert.equal(routeBody.ranked.hits[0]?.path, "henderson.md");
+  const related = await fetch(`${api.origin}/api/connected-folders/${connectedFolder.id}/search?similarTo=henderson.md`);
+  assert.equal(related.status, 200);
+  assert.ok("ranked" in (await related.json() as object));
+  assert.equal((await fetch(`${api.origin}/api/connected-folders/${connectedFolder.id}/search?q=x&ranked=yes`)).status, 400);
+
+  const parsed = parseAmpleFileCliActArgv(["search", "--connected-folder", connectedFolder.id, "--query", "renewal", "--ranked", "--json"]);
+  assert.equal(parsed.ranked, true);
+  assert.throws(() => parseAmpleFileCliActArgv(["files", "list", "--connected-folder", connectedFolder.id, "--ranked"]), /--ranked|cannot be used|Unknown/);
+  const token = "act-token-for-index-tests-0123456789";
+  const receipts = {
+    append: () => Promise.resolve(true),
+    hasAccepted: () => Promise.resolve(false),
+    lookup: () => Promise.resolve({ accepted: null, settled: null, rejected: null, journalSince: null }),
+  };
+  const human = await executeAmpleFileCliActRequest(
+    createAmpleFileCliActRequest({ id: "33333333-3333-4333-8333-333333333333", argv: ["search", "--connected-folder", connectedFolder.id, "--query", "agreement awaiting signature", "--ranked"], cwd: base, actToken: token }),
+    { version: "0.0.0", getActFacade: () => ({ facade, token }), receipts },
+  );
+  assert.equal(human.exitCode, 0, human.stderr);
+  assert.match(human.stdout, /^No exact matches for "agreement awaiting signature" in .*; ranked matches follow:\nBest matches \(1\):\n- henderson\.md:1 — /);
+
+  // Unregistering a Connected Folder deletes its index.
+  assert.equal(existsSync(connectedFolderIndexDir(root)), true);
+  await facade.connectedFoldersUnregister({ connectedFolder: connectedFolder.id });
+  assert.equal(existsSync(connectedFolderIndexDir(root)), false);
+});
+
+test("macOS sentence embeddings and PDF text work through their helpers", { skip: process.platform !== "darwin" ? "macOS only" : false }, async () => {
+  const embedder = new MacNaturalLanguageEmbedder({ idleMs: 1_000 });
+  try {
+    if (!embedder.available()) return;
+    const [contract, agreement, bread, empty] = await embedder.embed([
+      { text: "Henderson renewal contract is still unsigned" },
+      { text: "Agreement with Henderson awaiting signature" },
+      { text: "Banana bread recipe with walnuts" },
+      { text: "   " },
+    ]);
+    assert.equal(empty, null, "a text with no vector gets none");
+    if (!contract || !agreement || !bread) {
+      // The helper exists but this Mac has no English sentence model; the index falls back to words.
+      assert.equal(embedder.available(), true);
+      return;
+    }
+    assert.equal(contract.vector.length, embedder.dimension);
+    const dotProduct = (a: Float32Array, b: Float32Array) => a.reduce((sum, value, index) => sum + value * b[index]!, 0);
+    assert.ok(Math.abs(dotProduct(contract.vector, contract.vector) - 1) < 1e-3, "vectors are normalized");
+    assert.ok(dotProduct(contract.vector, agreement.vector) > dotProduct(contract.vector, bread.vector));
+    const [english] = await embedder.embed([{ text: "contract", language: "en" }]);
+    assert.equal(english?.language, "en");
+  } finally {
+    await embedder.close();
+  }
+  const pages = await macPdfPages(pdf(["Henderson renewal contract", "Banana bread"]));
+  assert.ok(pages);
+  assert.equal(pages.length, 2);
+  assert.match(pages[0]!, /Henderson renewal contract/);
+});
+
+/** A ZIP whose entries may share one local header, as a hostile archive does. */
+function rawZip(entries: Array<{ name: string; data: Buffer; size: number; method?: number; shareWith?: number }>): Buffer {
+  const locals: Buffer[] = []; const offsets: number[] = []; let at = 0;
+  entries.forEach((entry, index) => {
+    if (entry.shareWith !== undefined) { offsets[index] = offsets[entry.shareWith]!; return; }
+    const name = Buffer.from(entry.name); const header = Buffer.alloc(30);
+    header.writeUInt32LE(0x04034b50, 0); header.writeUInt16LE(entry.method ?? 8, 8); header.writeUInt32LE(entry.data.length, 18); header.writeUInt32LE(entry.size, 22); header.writeUInt16LE(name.length, 26);
+    offsets[index] = at; locals.push(header, name, entry.data); at += 30 + name.length + entry.data.length;
+  });
+  const central: Buffer[] = []; let centralSize = 0;
+  entries.forEach((entry, index) => {
+    const name = Buffer.from(entry.name); const header = Buffer.alloc(46);
+    header.writeUInt32LE(0x02014b50, 0); header.writeUInt16LE(entry.method ?? 8, 10); header.writeUInt32LE(entry.data.length, 20); header.writeUInt32LE(entry.size, 24); header.writeUInt16LE(name.length, 28); header.writeUInt32LE(offsets[index]!, 42);
+    central.push(header, name); centralSize += 46 + name.length;
+  });
+  const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10); end.writeUInt32LE(centralSize, 12); end.writeUInt32LE(at, 16);
+  return Buffer.concat([...locals, ...central, end]);
+}
+
+test("hostile Office XML is read in linear time", async (t) => {
+  const { root } = await sandbox(t);
+  // An opening tag that is never closed, repeated: a backtracking scan is quadratic in it.
+  for (const [name, xml] of [
+    ["unclosed-paragraphs.docx", "<w:p>".repeat((2 * 1024 * 1024) / 5)],
+    ["unclosed-runs.docx", "<w:p><w:t a=".repeat(2 * 1024 * 1024 / 12)],
+    ["closed-paragraphs.docx", "<w:p><w:r><w:t>hello world</w:t></w:r></w:p>".repeat(50_000)],
+  ] as const) {
+    const raw = Buffer.from(xml);
+    await writeFile(join(root, name), rawZip([{ name: "word/document.xml", data: deflateRawSync(raw), size: raw.length }]));
+    const info = await stat(join(root, name));
+    const started = performance.now();
+    const result = await extractIndexableFile(root, name, { size: info.size, mtimeMs: info.mtimeMs });
+    const elapsed = performance.now() - started;
+    assert.equal(result.status, "indexed", name);
+    assert.ok(elapsed < 1_000, `${name} took ${Math.round(elapsed)} ms`);
+  }
+  const unclosedSheet = Buffer.from(`<worksheet><sheetData>${"<row r=\"1\"><c t=\"s\">".repeat(100_000)}`);
+  await writeFile(join(root, "rows.xlsx"), rawZip([{ name: "xl/worksheets/sheet1.xml", data: deflateRawSync(unclosedSheet), size: unclosedSheet.length }]));
+  const sheetInfo = await stat(join(root, "rows.xlsx"));
+  const started = performance.now();
+  assert.equal((await extractIndexableFile(root, "rows.xlsx", { size: sheetInfo.size, mtimeMs: sheetInfo.mtimeMs })).status, "indexed");
+  assert.ok(performance.now() - started < 1_000);
+});
+
+test("the ZIP reader bounds members, totals, counts, and shared headers", async () => {
+  const big = Buffer.alloc(indexExtractionBounds.maxArchiveMemberBytes - 1, 0x20);
+  const deflated = deflateRawSync(big);
+  // Many central entries pointing at one small local stream claim many large members: refused.
+  const shared = rawZip(Array.from({ length: 40 }, (_, index) => ({ name: `ppt/slides/slide${index + 1}.xml`, data: deflated, size: big.length, ...(index ? { shareWith: 0 } : {}) })));
+  assert.ok(shared.length < 64 * 1024);
+  assert.equal(listZipEntries(shared, () => true), null);
+  assert.equal(await readZipMembers(shared, () => true), null);
+  // Distinct members within the member bound still stop at the archive's total budget.
+  const many = rawZip(Array.from({ length: 6 }, (_, index) => ({ name: `ppt/slides/slide${index + 1}.xml`, data: deflated, size: big.length })));
+  const members = await readZipMembers(many, () => true);
+  const total = [...members!.values()].reduce((sum, value) => sum + value.length, 0);
+  assert.ok(total <= indexExtractionBounds.maxArchiveTotalBytes, `inflated ${total} bytes`);
+  assert.ok(members!.size < 6);
+  // A stored member past the member bound is left out, whatever its central entry says.
+  const stored = rawZip([{ name: "word/document.xml", data: Buffer.alloc(indexExtractionBounds.maxArchiveMemberBytes + 1, 0x20), size: 10, method: 0 }]);
+  const storedList = listZipEntries(stored, () => true);
+  assert.deepEqual(storedList, { entries: [], truncated: true });
+  // Past the count bound, members are left out and the archive is marked truncated.
+  const tiny = deflateRawSync(Buffer.from("<p:sld/>"));
+  const crowded = rawZip(Array.from({ length: indexExtractionBounds.maxArchiveMembers + 5 }, (_, index) => ({ name: `ppt/slides/slide${index + 1}.xml`, data: tiny, size: 8 })));
+  const crowdedList = listZipEntries(crowded, () => true)!;
+  assert.equal(crowdedList.entries.length, indexExtractionBounds.maxArchiveMembers);
+  assert.equal(crowdedList.truncated, true);
+});
+
+test("a spreadsheet's sheet names come from its relationships", async (t) => {
+  const { root } = await sandbox(t);
+  const member = (text: string) => ({ data: deflateRawSync(Buffer.from(text)), size: Buffer.byteLength(text) });
+  await writeFile(join(root, "book.xlsx"), rawZip([
+    { name: "xl/workbook.xml", ...member(`<workbook><sheets><sheet name="Summary" sheetId="1" r:id="rId7"/><sheet name="Raw" sheetId="2" r:id="rId3"/></sheets></workbook>`) },
+    { name: "xl/_rels/workbook.xml.rels", ...member(`<Relationships><Relationship Id="rId3" Target="worksheets/sheet1.xml"/><Relationship Id="rId7" Target="/xl/worksheets/sheet2.xml"/></Relationships>`) },
+    { name: "xl/worksheets/sheet1.xml", ...member(`<worksheet><sheetData><row r="1"><c t="inlineStr"><is><t>raw row</t></is></c></row></sheetData></worksheet>`) },
+    { name: "xl/worksheets/sheet2.xml", ...member(`<worksheet><sheetData><row r="2"><c t="inlineStr"><is><t>summary row</t></is></c></row></sheetData></worksheet>`) },
+  ]));
+  const info = await stat(join(root, "book.xlsx"));
+  const result = await extractIndexableFile(root, "book.xlsx", { size: info.size, mtimeMs: info.mtimeMs });
+  assert.equal(result.status, "indexed");
+  if (result.status !== "indexed") return;
+  assert.deepEqual(result.chunks.map((chunk) => [chunk.location.sheet, chunk.text]), [["Summary", "summary row"], ["Raw", "raw row"]]);
+});
+
+test("a chunk cut at the character bound is marked truncated", () => {
+  const { chunks, truncated } = chunkPlainText("x".repeat(indexExtractionBounds.maxChunkCharacters + 10), { markdown: false });
+  assert.equal(chunks[0]!.text.length, indexExtractionBounds.maxChunkCharacters);
+  assert.equal(truncated, true);
+});
+
+test("a failed extraction helper is retried a few times; a file it cannot parse is not", async (t) => {
+  const { root } = await sandbox(t);
+  const folder = { id: "space-0000000000000006", connectedFolderRoot: root };
+  await writeFile(join(root, "flaky.pdf"), "%PDF-1.4 flaky");
+  await writeFile(join(root, "broken.pdf"), "%PDF-1.4 broken");
+  let flakyCalls = 0;
+  const index = new ConnectedFolderIndexService({
+    embedder: noEmbedder,
+    resolve: async (id) => id === folder.id ? folder : null,
+    delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 },
+    extract: {
+      pdfPages: async (bytes) => {
+        if (bytes.toString().includes("broken")) return null;
+        flakyCalls++;
+        throw new ExtractionHelperFailure("The helper timed out.");
+      },
+    },
+  });
+  t.after(() => index.close());
+  await index.sync(folder);
+  let store = ConnectedFolderIndexStore.open(root)!;
+  assert.equal(store.getFile("broken.pdf")?.status, "unreadable", "a file PDFKit cannot read is recorded at once");
+  assert.equal(store.getFile("flaky.pdf")?.status, "pending");
+  assert.equal(store.getFile("flaky.pdf")?.attempts, 1);
+  store.close();
+  await index.sync(folder);
+  assert.equal(flakyCalls, 1, "a retry waits for its time");
+  makeRetriesDue(root);
+  await index.sync(folder);
+  makeRetriesDue(root);
+  await index.sync(folder);
+  store = ConnectedFolderIndexStore.open(root)!;
+  assert.equal(store.getFile("flaky.pdf")?.status, "unreadable", "after three failed attempts the file is recorded unreadable");
+  assert.ok((store.getFile("flaky.pdf")?.retryAfter ?? 0) > Date.now() + 60 * 60_000, "and given a slow retry, not given up on for good");
+  store.close();
+  await index.sync(folder);
+  assert.equal(flakyCalls, 3, "it is not read again before that");
+  makeRetriesDue(root);
+  await index.sync(folder);
+  assert.equal(flakyCalls, 4, "and is read again when the slow retry falls due");
+  store = ConnectedFolderIndexStore.open(root)!;
+  const again = store.getFile("flaky.pdf")!;
+  store.close();
+  assert.equal(again.reason, "failed");
+  assert.equal(again.slowRetries, 2);
+  assert.ok((again.retryAfter ?? 0) > Date.now() + 20 * 60 * 60_000, "a slow retry that fails again waits longer: a day");
+  // A new launch respects the slow schedule rather than firing it.
+  const relaunched = new ConnectedFolderIndexService({
+    embedder: noEmbedder,
+    resolve: async (id) => id === folder.id ? folder : null,
+    delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 },
+    extract: { pdfPages: async () => { flakyCalls++; throw new ExtractionHelperFailure("The helper timed out."); } },
+  });
+  t.after(() => relaunched.close());
+  await relaunched.sync(folder);
+  assert.equal(flakyCalls, 4);
+});
+
+/** Brings every waiting retry's time forward to now. */
+function makeRetriesDue(root: string): void {
+  const store = ConnectedFolderIndexStore.open(root)!;
+  store.transaction(() => { for (const row of store.listFiles()) if (row.retryAfter != null) store.putFile({ ...row, retryAfter: Date.now() - 1 }); });
+  store.close();
+}
+
+test("a scheduled sync is reported, and quiesce waits out a running one", async (t) => {
+  const { root } = await sandbox(t);
+  const folder = { id: "space-0000000000000007", connectedFolderRoot: root };
+  for (let index = 0; index < 20; index++) await writeFile(join(root, `n${index}.txt`), `note ${index}\n`);
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const index = new ConnectedFolderIndexService({
+    embedder: noEmbedder,
+    resolve: async (id) => { await gate; return id === folder.id ? folder : null; },
+    delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 },
+  });
+  t.after(() => index.close());
+  index.schedule(folder, "shown");
+  const waiting = index.status(folder);
+  assert.equal(waiting.state, "not-indexed");
+  assert.equal(waiting.running, false);
+  assert.equal(waiting.scheduled, true, "a sync waiting out its debounce is reported");
+  const syncing = index.sync(folder);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(index.status(folder).running, true);
+  let quiet = false;
+  const quiescing = index.quiesce([folder.id]).then(() => { quiet = true; });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(quiet, false, "quiesce waits for the sync in flight");
+  release();
+  await quiescing;
+  await syncing;
+  assert.equal(index.status(folder).running, false);
+});
+
+test("file events the index never reads ask for no sync", () => {
+  assert.equal(mayAffectConnectedFolderIndex("notes/plan.md"), true);
+  assert.equal(mayAffectConnectedFolderIndex(null), true);
+  assert.equal(mayAffectConnectedFolderIndex(".amplefile/conversations/chat-1.jsonl"), true, "Chat records are indexed");
+  for (const path of [".amplefile/connected-folder.json", ".git/index", "src/node_modules/pkg/a.js", "docs/~$memo.docx", ".pi/settings.json"]) {
+    assert.equal(mayAffectConnectedFolderIndex(path), false, path);
+  }
+  assert.equal(mayAffectConnectedFolderIndex("build/out.txt", ["build/"]), false);
+});
+
+test("the embedder survives a wrong answer and recovers after a pause", { skip: process.platform !== "darwin" ? "macOS only" : false }, async (t) => {
+  const base = await mkdtemp(join(tmpdir(), "amplefile-fake-helper-"));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  // A stand-in helper: answers with one vector too few until a flag file appears.
+  const flag = join(base, "healthy");
+  const helper = join(base, "helper.mjs");
+  await writeFile(helper, `#!${process.execPath}
+import { existsSync } from "node:fs";
+import { createInterface } from "node:readline";
+process.stdout.write(JSON.stringify({ ready: true }) + "\\n");
+for await (const line of createInterface({ input: process.stdin })) {
+  const request = JSON.parse(line);
+  const count = existsSync(${JSON.stringify(flag)}) ? request.items.length : request.items.length - 1;
+  process.stdout.write(JSON.stringify({ id: request.id, vectors: Array.from({ length: count }, () => ({ language: "en", vector: [1, 0, 0] })) }) + "\\n");
+}
+`);
+  await chmod(helper, 0o755);
+  const embedder = new MacNaturalLanguageEmbedder({ executable: helper, backoffMs: 50 });
+  t.after(() => embedder.close());
+  const wrong = await embedder.embed([{ text: "a" }, { text: "b" }]);
+  assert.deepEqual(wrong, [null, null], "a short answer is a failure, never sliced into place");
+  assert.equal(embedder.available(), false, "paused after a failure");
+  await writeFile(flag, "");
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.equal(embedder.available(), true, "the pause ends");
+  const right = await embedder.embed([{ text: "a" }, { text: "b" }]);
+  assert.equal(right.filter(Boolean).length, 2, "and the helper is started again");
+});
+
+test("the real helper embeds non-ASCII batches larger than a pipe chunk", { skip: process.platform !== "darwin" ? "macOS only" : false }, async (t) => {
+  const embedder = new MacNaturalLanguageEmbedder({ requestTimeoutMs: 60_000 });
+  t.after(() => embedder.close());
+  if (!(await embedder.embed([{ text: "warm up" }]))[0]) return;
+  const unit = "Комитет рассмотрел годовой бюджет и утвердил его единогласно прошлым летом. ";
+  const inputs = Array.from({ length: 128 }, (_, index) => ({ text: `${index} ${unit.repeat(4)}`.slice(0, 300), group: Math.floor(index / 6) }));
+  assert.ok(Buffer.byteLength(JSON.stringify(inputs)) > 64 * 1024);
+  const vectors = await embedder.embed(inputs);
+  assert.equal(vectors.length, 128);
+  assert.equal(vectors.filter(Boolean).length, 128);
+  assert.equal(embedder.available(), true);
+});
+
+test("a slow ranked half never holds the live search", async (t) => {
+  const base = await mkdtemp(join(tmpdir(), "amplefile-index-deadline-test-"));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const inner = conceptEmbedder();
+  let slow = false;
+  const embedder: ConnectedFolderIndexEmbedder = {
+    id: inner.id, dimension: inner.dimension, available: () => true, close: async () => undefined,
+    embed: async (inputs, signal, options) => {
+      if (slow) await new Promise((resolve) => setTimeout(resolve, 3_000));
+      return inner.embed(inputs, signal, options);
+    },
+  };
+  const api = await startLocalApi({
+    port: 0, stateBase: join(base, "state"), connectedFolderBase: join(base, "content"), loadEnv: false,
+    connectedFolderIndex: { embedder, extract: { pdfPages: null }, delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 } },
+  });
+  t.after(() => api.close());
+  const root = join(base, "Clients");
+  await mkdir(root, { recursive: true });
+  await writeFile(join(root, "henderson.md"), "# Henderson\n\nThe renewal contract is still unsigned.\n");
+  const { connectedFolder } = await api.actFacade.registerConnectedFolder({ connectedFolderRoot: root });
+  await api.actFacade.search({ connectedFolder: connectedFolder.id, query: "renewal", ranked: true });
+  slow = true;
+  const started = Date.now();
+  const response = await fetch(`${api.origin}/api/connected-folders/${connectedFolder.id}/search?q=renewal&ranked=1`);
+  const body = await response.json() as { files: unknown[]; ranked?: unknown; rankedPending?: boolean };
+  assert.ok(Date.now() - started < 2_000, `answered in ${Date.now() - started} ms`);
+  assert.ok(body.files.length >= 1, "names and text are answered");
+  assert.equal(body.ranked, undefined);
+  assert.equal(body.rankedPending, true);
+});
+
+test("a long line cut at the character bound does not end the file's chunks", () => {
+  const filler = Array.from({ length: 350 }, (_, index) => `word${index}`).join(" ");
+  const text = `${"x".repeat(indexExtractionBounds.maxChunkCharacters + 10)}\n\n${filler}\n\nThe paragraph after the long line.`;
+  const { chunks, truncated } = chunkPlainText(text, { markdown: false });
+  assert.equal(truncated, true);
+  assert.ok(chunks.some((chunk) => chunk.text.includes("The paragraph after the long line.")));
+});
+
+
+test("a small spreadsheet that repeats a long shared string stays bounded", async (t) => {
+  const { root } = await sandbox(t);
+  const member = (text: string) => ({ data: deflateRawSync(Buffer.from(text)), size: Buffer.byteLength(text) });
+  // 256 KiB with no spaces, referenced by 100 cells in each of 40 rows: under a kilobyte on disk.
+  const sharedStrings = `<sst><si><t>${"a".repeat(256 * 1024)}</t></si></sst>`;
+  const sheet = `<worksheet><sheetData>${`<row r="1">${"<c t=\"s\"><v>0</v></c>".repeat(100)}</row>`.repeat(40)}</sheetData></worksheet>`;
+  await writeFile(join(root, "small.xlsx"), rawZip([
+    { name: "xl/sharedStrings.xml", ...member(sharedStrings) },
+    { name: "xl/worksheets/sheet1.xml", ...member(sheet) },
+  ]));
+  const info = await stat(join(root, "small.xlsx"));
+  assert.ok(info.size < 2048);
+  const before = process.memoryUsage().rss;
+  const result = await extractIndexableFile(root, "small.xlsx", { size: info.size, mtimeMs: info.mtimeMs });
+  assert.equal(result.status, "indexed");
+  if (result.status !== "indexed") return;
+  assert.equal(result.truncated, true);
+  const characters = result.chunks.reduce((sum, chunk) => sum + chunk.text.length, 0);
+  assert.ok(result.chunks.every((chunk) => chunk.text.length <= indexExtractionBounds.maxChunkCharacters));
+  assert.ok(characters <= indexExtractionBounds.maxChunksPerFile * indexExtractionBounds.maxChunkCharacters, `${characters} characters`);
+  assert.ok(process.memoryUsage().rss - before < 300 * 1024 * 1024, "no multiplied text is ever built");
+});
+
+test("an extraction attempt is recorded before it starts", async (t) => {
+  const { root } = await sandbox(t);
+  const folder = { id: "space-0000000000000010", connectedFolderRoot: root };
+  await writeFile(join(root, "a.pdf"), "%PDF-1.4");
+  let seen: boolean | undefined;
+  const index = new ConnectedFolderIndexService({
+    embedder: noEmbedder,
+    resolve: async (id) => id === folder.id ? folder : null,
+    delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 },
+    extract: {
+      pdfPages: async () => {
+        // While reading: a crash here would leave this mark behind, and the next pass counts it.
+        const store = ConnectedFolderIndexStore.open(root)!;
+        seen = store.getFile("a.pdf")?.inProgress;
+        store.close();
+        return ["Page one."];
+      },
+    },
+  });
+  t.after(() => index.close());
+  await index.sync(folder);
+  assert.equal(seen, true);
+  const store = ConnectedFolderIndexStore.open(root)!;
+  assert.equal(store.getFile("a.pdf")?.status, "indexed");
+  assert.equal(store.getFile("a.pdf")?.inProgress, false, "a finished read is settled");
+  // A file whose reading stopped the app five times is not read again until it changes.
+  store.putFile({ ...store.getFile("a.pdf")!, status: "pending", crashes: 4, inProgress: true });
+  store.close();
+  seen = undefined;
+  await index.sync(folder);
+  assert.equal(seen, undefined);
+  const after = ConnectedFolderIndexStore.open(root)!;
+  assert.equal(after.getFile("a.pdf")?.status, "unreadable");
+  assert.equal(after.getFile("a.pdf")?.reason, "stopped-the-app");
+  assert.equal(after.getFile("a.pdf")?.retryAfter, null, "for good, until its bytes change");
+  after.close();
+  assert.equal(index.status(folder).stoppedTheApp, 1, "and coverage says so");
+});
+
+test("members whose bytes overlap are refused, and failed inflates spend the budget", async () => {
+  // Distinct 30-byte headers whose extra field points every member at one deflate stream.
+  const big = Buffer.alloc(indexExtractionBounds.maxArchiveMemberBytes + 4096, 0x20);
+  const stream = deflateRawSync(big);
+  const count = 200;
+  const headers = Buffer.alloc(30 * count);
+  for (let index = 0; index < count; index++) {
+    const at = 30 * index;
+    headers.writeUInt32LE(0x04034b50, at); headers.writeUInt16LE(8, at + 8); headers.writeUInt16LE(30 * count - (at + 30), at + 28);
+  }
+  const central: Buffer[] = [];
+  let centralSize = 0;
+  for (let index = 0; index < count; index++) {
+    const name = Buffer.from(`ppt/slides/slide${index + 1}.xml`); const header = Buffer.alloc(46);
+    header.writeUInt32LE(0x02014b50, 0); header.writeUInt16LE(8, 10); header.writeUInt32LE(stream.length, 20); header.writeUInt32LE(big.length, 24); header.writeUInt16LE(name.length, 28); header.writeUInt32LE(30 * index, 42);
+    central.push(header, name); centralSize += 46 + name.length;
+  }
+  const body = Buffer.concat([headers, stream]);
+  const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(count, 8); end.writeUInt16LE(count, 10); end.writeUInt32LE(centralSize, 12); end.writeUInt32LE(body.length, 16);
+  assert.equal(listZipEntries(Buffer.concat([body, ...central, end]), () => true), null);
+  // Separate members that each inflate past the member bound: the budget is charged for each, so the run ends early.
+  const separate = rawZip(Array.from({ length: 300 }, (_, index) => ({ name: `ppt/slides/slide${index + 1}.xml`, data: stream, size: big.length })));
+  const started = performance.now();
+  const members = await readZipMembers(separate, () => true);
+  assert.equal(members!.size, 0);
+  assert.ok(performance.now() - started < 2_000, `took ${Math.round(performance.now() - started)} ms`);
+});
+
+test("a sync stuck on a read that never returns does not hold forget or quiesce", async (t) => {
+  const { root } = await sandbox(t);
+  const folder = { id: "space-0000000000000011", connectedFolderRoot: root };
+  await writeFile(join(root, "stuck.pdf"), "%PDF-1.4");
+  let wake: () => void = () => undefined;
+  let entered: () => void = () => undefined;
+  const inRead = new Promise<void>((resolve) => { entered = resolve; });
+  const index = new ConnectedFolderIndexService({
+    embedder: noEmbedder,
+    resolve: async (id) => id === folder.id ? folder : null,
+    delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 },
+    stopWaitMs: 100,
+    // A read on a drive that stopped answering: it ignores its signal.
+    extract: { pdfPages: () => { entered(); return new Promise((resolve) => { wake = () => resolve(["late text"]); }); } },
+  });
+  t.after(() => index.close());
+  void index.sync(folder);
+  await inRead;
+  const started = performance.now();
+  assert.deepEqual(await index.quiesce([folder.id]), [folder.id], "quiesce says which folder it could not let go of");
+  assert.ok(performance.now() - started < 1_000);
+  void index.sync(folder);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const forgetting = performance.now();
+  await index.forget(folder);
+  assert.ok(performance.now() - forgetting < 1_000, "forget does not wait on the stuck read");
+  assert.equal(existsSync(connectedFolderIndexDir(root)), false);
+  wake();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(existsSync(connectedFolderIndexDir(root)), false, "the woken sync writes nothing and recreates nothing");
+});
+
+test("a words-only index is reported as finished, with what it left out", async () => {
+  const files = { indexed: 40, pending: 0, "not-downloaded": 7, binary: 0, "too-large": 2, unsupported: 3, unreadable: 0 };
+  const words = { state: "words-only", complete: false, wordsComplete: true, vectors: "none", files, chatMessages: 0, chunks: { total: 9, embedded: 0, embeddable: 9 }, embedder: "none", ranking: "lexical", lexicalOnlyReason: "embedder-unavailable", lastSyncAt: "x", running: false, walk: null, staleHits: 0 };
+  const across = {
+    query: "q", groups: [{ connectedFolder: { id: "a", name: "A", path: "" }, hits: [] }], notIndexed: [], searched: 1, withoutHits: 0, failed: [], leftOut: { workingCopies: 0, beyondLimit: 0 },
+    coverage: { complete: false, folders: { complete: 0, wordsOnly: 1, partial: 0, notIndexed: 0, failed: 0 }, files, ranking: "lexical", lexicalOnlyReason: "embedder-unavailable", staleHits: 0, running: false },
+  };
+  const line = coverageLine("folder", across as never);
+  assert.match(line, /^Index up to date: 40 files indexed; left out: 7 not downloaded/);
+  assert.match(line, /3 of a kind the index does not read, 2 too large/);
+  assert.match(line, /Ranked by words only: ranking by meaning is unavailable on this computer\./);
+  // The CLI's words say the same: finished, not catching up.
+  const token = "act-token-for-words-only-0123456789";
+  const facade = { search: async () => ({ connectedFolder: { id: "a", name: "A", connectedFolderRoot: "/x" }, scope: "all", query: "q", names: [], files: [], chats: [], truncated: false, scannedFiles: 0, ranked: { query: "q", hits: [{ source: "file", path: "a.md", location: {}, excerpt: "x", score: 1, reasons: ["lexical"], sha256: "s", indexedAt: null, fresh: true }], coverage: words } }) } as unknown as AmpleFileActFacade;
+  const receipts = { append: () => Promise.resolve(true), hasAccepted: () => Promise.resolve(false), lookup: () => Promise.resolve({ accepted: null, settled: null, rejected: null, journalSince: null }) };
+  const response = await executeAmpleFileCliActRequest(
+    createAmpleFileCliActRequest({ id: "44444444-4444-4444-8444-444444444444", argv: ["search", "--connected-folder", "a", "--query", "q", "--ranked"], cwd: process.cwd(), actToken: token }),
+    { version: "0.0.0", getActFacade: () => ({ facade, token }), receipts },
+  );
+  assert.equal(response.exitCode, 0, response.stderr);
+  assert.doesNotMatch(response.stdout, /catching up/);
+  assert.match(response.stdout, /Ranked by words only; ranking by meaning is unavailable on this computer\./);
+});
+
+test("a permission or disk error on read is retried like a helper failure", async (t) => {
+  const { root } = await sandbox(t);
+  const folder = { id: "space-0000000000000012", connectedFolderRoot: root };
+  await writeFile(join(root, "locked.txt"), "locked text\n");
+  await chmod(join(root, "locked.txt"), 0o000);
+  t.after(() => chmod(join(root, "locked.txt"), 0o644).catch(() => undefined));
+  const index = service(folder, noEmbedder);
+  t.after(() => index.close());
+  await index.sync(folder);
+  let store = ConnectedFolderIndexStore.open(root)!;
+  if (process.getuid?.() === 0) { store.close(); return; }
+  assert.equal(store.getFile("locked.txt")?.status, "pending", "tried again on a later pass");
+  assert.equal(store.getFile("locked.txt")?.attempts, 1);
+  assert.ok((store.getFile("locked.txt")?.retryAfter ?? 0) >= Date.now() + 30_000, "the retry is spaced by time, not by passes");
+  store.close();
+  await chmod(join(root, "locked.txt"), 0o644);
+  await index.sync(folder);
+  store = ConnectedFolderIndexStore.open(root)!;
+  assert.equal(store.getFile("locked.txt")?.status, "pending", "a pass before the retry is due leaves it waiting");
+  store.close();
+  makeRetriesDue(root);
+  await index.sync(folder);
+  store = ConnectedFolderIndexStore.open(root)!;
+  assert.equal(store.getFile("locked.txt")?.status, "indexed", "and read once access returns");
+  store.close();
+});
+
+test("the ranked follow-up joins the work already running, and a newer search stops the older one", async (t) => {
+  const base = await mkdtemp(join(tmpdir(), "amplefile-index-follow-up-test-"));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const inner = conceptEmbedder();
+  let slow = false;
+  const queries: string[] = [];
+  const stopped: string[] = [];
+  const embedder: ConnectedFolderIndexEmbedder = {
+    id: inner.id, dimension: inner.dimension, available: () => true, close: async () => undefined,
+    embed: async (inputs, signal, options) => {
+      if (slow && options?.priority === "query") {
+        queries.push(inputs[0]!.text);
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(resolve, 700);
+          signal?.addEventListener("abort", () => { clearTimeout(timer); stopped.push(inputs[0]!.text); reject(Object.assign(new Error("stopped"), { name: "AbortError" })); }, { once: true });
+        });
+      }
+      return inner.embed(inputs, signal, options);
+    },
+  };
+  const api = await startLocalApi({
+    port: 0, stateBase: join(base, "state"), connectedFolderBase: join(base, "content"), loadEnv: false,
+    connectedFolderIndex: { embedder, extract: { pdfPages: null }, delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 } },
+  });
+  t.after(() => api.close());
+  const root = join(base, "Clients");
+  await mkdir(root, { recursive: true });
+  await writeFile(join(root, "henderson.md"), "# Henderson\n\nThe renewal contract is still unsigned.\n");
+  const { connectedFolder } = await api.actFacade.registerConnectedFolder({ connectedFolderRoot: root });
+  await api.actFacade.search({ connectedFolder: connectedFolder.id, query: "renewal", ranked: true });
+  slow = true;
+  const url = (q: string, extra = "") => `${api.origin}/api/connected-folders/${connectedFolder.id}/search?q=${encodeURIComponent(q)}&ranked=1${extra}`;
+  const first = await (await fetch(url("renewal contract"))).json() as { rankedPending?: boolean };
+  assert.equal(first.rankedPending, true);
+  const followUp = await (await fetch(url("renewal contract", "&rankedOnly=1"))).json() as { ranked?: { hits: unknown[] }; files?: unknown };
+  assert.ok(followUp.ranked && followUp.ranked.hits.length >= 1, "the follow-up carries the ranked half");
+  assert.equal(followUp.files, undefined, "and skips the live search");
+  assert.deepEqual(queries, ["renewal contract"], "the query was embedded once, not again for the follow-up");
+  // A newer search for the same folder stops the older ranked work.
+  const older = await (await fetch(url("renewal agreement"))).json() as { rankedPending?: boolean };
+  assert.equal(older.rankedPending, true);
+  await (await fetch(url("unsigned agreement"))).json();
+  assert.ok(stopped.includes("renewal agreement"), "the superseded query's embedding was stopped");
+});
+
+
+test("nothing is unreadable for good without its bytes changing: crashes, the clock, and a new launch", async (t) => {
+  const { root } = await sandbox(t);
+  const folder = { id: "space-0000000000000013", connectedFolderRoot: root };
+  await writeFile(join(root, "slow.pdf"), "%PDF-1.4");
+  // Given up on after reads that failed for reasons that can pass, its slow retry falls due.
+  let index = service(folder, noEmbedder);
+  await index.sync(folder);
+  await index.close();
+  let store = ConnectedFolderIndexStore.open(root)!;
+  store.putFile({ ...store.getFile("slow.pdf")!, status: "unreadable", reason: "failed", attempts: 3, slowRetries: 1, retryAfter: Date.now() - 1 });
+  store.close();
+  let reads = 0;
+  const withPdf = () => new ConnectedFolderIndexService({
+    embedder: noEmbedder,
+    resolve: async (id) => id === folder.id ? folder : null,
+    delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 },
+    extract: { pdfPages: async () => { reads++; return ["Slow but fine."]; } },
+  });
+  // A launch tries it, and the healthy file is read.
+  index = withPdf();
+  t.after(() => index.close());
+  await index.sync(folder);
+  assert.equal(reads, 1);
+  store = ConnectedFolderIndexStore.open(root)!;
+  assert.equal(store.getFile("slow.pdf")?.status, "indexed");
+  store.close();
+  // A document read past its wall-clock limit (a starved loop, sleep) is a retry, not too-large.
+  const member = Buffer.from("<w:document><w:body><w:p><w:r><w:t>hello</w:t></w:r></w:p></w:body></w:document>");
+  await writeFile(join(root, "memo.docx"), rawZip([{ name: "word/document.xml", data: deflateRawSync(member), size: member.length }]));
+  const info = await stat(join(root, "memo.docx"));
+  const late = await extractIndexableFile(root, "memo.docx", { size: info.size, mtimeMs: info.mtimeMs }, { deadline: performance.now() - 1 });
+  assert.equal(late.status, "retry");
+});
+
+test("truncation is reported: a cut sheet, a cut shared string, and the count in coverage and words", async (t) => {
+  const { root } = await sandbox(t);
+  const folder = { id: "space-0000000000000014", connectedFolderRoot: root };
+  const member = (text: string) => ({ data: deflateRawSync(Buffer.from(text)), size: Buffer.byteLength(text) });
+  // A sheet past the member bound is skipped, and the file says so.
+  const big = `<worksheet><sheetData>${"<row r=\"1\"><c t=\"inlineStr\"><is><t>x</t></is></c></row>".repeat(Math.ceil(indexExtractionBounds.maxArchiveMemberBytes / 50) + 10)}</sheetData></worksheet>`;
+  await writeFile(join(root, "export.xlsx"), rawZip([
+    { name: "xl/worksheets/sheet1.xml", ...member("<worksheet><sheetData><row r=\"1\"><c t=\"inlineStr\"><is><t>kept</t></is></c></row></sheetData></worksheet>") },
+    { name: "xl/worksheets/sheet2.xml", ...member(big) },
+  ]));
+  let info = await stat(join(root, "export.xlsx"));
+  const sheet = await extractIndexableFile(root, "export.xlsx", { size: info.size, mtimeMs: info.mtimeMs });
+  assert.equal(sheet.status, "indexed");
+  assert.equal(sheet.status === "indexed" && sheet.truncated, true, "a skipped sheet marks the file truncated");
+  // A shared string cut at its bound marks the file truncated too.
+  await writeFile(join(root, "strings.xlsx"), rawZip([
+    { name: "xl/sharedStrings.xml", ...member(`<sst><si><t>${"b".repeat(indexExtractionBounds.maxCellCharacters + 100)}</t></si></sst>`) },
+    { name: "xl/worksheets/sheet1.xml", ...member("<worksheet><sheetData><row r=\"1\"><c t=\"s\"><v>0</v></c></row></sheetData></worksheet>") },
+  ]));
+  info = await stat(join(root, "strings.xlsx"));
+  const strings = await extractIndexableFile(root, "strings.xlsx", { size: info.size, mtimeMs: info.mtimeMs });
+  assert.equal(strings.status === "indexed" && strings.truncated, true);
+  // Coverage counts files indexed only in part, and the words say so.
+  await writeFile(join(root, "short.md"), "A short note.\n");
+  const index = service(folder, noEmbedder);
+  t.after(() => index.close());
+  await index.sync(folder);
+  const status = index.status(folder);
+  assert.equal(status.partlyIndexed, 2);
+  assert.equal(status.files?.indexed, 3);
+  const across = {
+    query: "q", groups: [], notIndexed: [], searched: 1, withoutHits: 1, failed: [], leftOut: { workingCopies: 0, beyondLimit: 0 },
+    coverage: { complete: false, folders: { complete: 0, wordsOnly: 1, partial: 0, notIndexed: 0, failed: 0 }, files: status.files, partlyIndexed: status.partlyIndexed, ranking: "lexical", lexicalOnlyReason: "embedder-unavailable", staleHits: 0, running: false },
+  };
+  assert.match(coverageLine("folder", across as never), /^Index up to date: 3 files indexed \(2 of them only in part: too long to read in full/);
+  // Ordinary long prose is kept far past the old 400-chunk cut.
+  const prose = "The committee reviewed the annual budget and approved it unanimously last summer.\n\n".repeat(Math.floor((4 * 1024 * 1024 - 16) / 83));
+  const kept = chunkPlainText(prose, { markdown: true });
+  const characters = kept.chunks.reduce((sum, chunk) => sum + chunk.text.length, 0);
+  assert.ok(characters > 0.9 * prose.length, `${characters} of ${prose.length} characters kept`);
+});
+
+test("a cancelled caller does not cancel another caller sharing the same vector load", async (t) => {
+  const { root } = await sandbox(t);
+  const store = ConnectedFolderIndexStore.open(root)!;
+  const vector = () => normalizeVector(Array.from({ length: 64 }, () => Math.random() - 0.5))!;
+  for (let file = 0; file < 3000; file += 500) store.transaction(() => {
+    for (let index = file; index < file + 500; index++) {
+      store.putContent(`sha${index}`, "markdown", [{ ordinal: 0, location: {}, text: `budget note ${index}` }], false);
+      store.putFile({ path: `f${index}.md`, size: 1, mtimeMs: 1, sha256: `sha${index}`, status: "indexed", indexedAt: "x" });
+    }
+  });
+  for (;;) { const batch = store.chunksToEmbed("fake", 1000); if (!batch.length) break; store.transaction(() => { for (const chunk of batch) store.putVectors(chunk.chunkId, "fake", [{ language: "en", vector: vector() }, { language: "en", vector: vector() }]); }); }
+  store.setMeta("walk", JSON.stringify({ complete: true })); store.setMeta("lastSyncAt", "x");
+  store.close();
+  const query = vector();
+  const embedder = { id: "fake", dimension: 64, available: () => true, embed: async (inputs: EmbedderInput[]) => inputs.map(() => ({ language: "en", vector: query })), close: async () => undefined } as ConnectedFolderIndexEmbedder;
+  const { recallConnectedFolder } = await import("../src/local/index/recall.js");
+  const controller = new AbortController();
+  const first = recallConnectedFolder(root, "budget", { embedder, signal: controller.signal }).then(() => "ok", (error: Error) => error.name);
+  const second = recallConnectedFolder(root, "budget note", { embedder }).then((result) => `ok ${result.coverage.ranking}`, (error: Error) => `${error.name}: ${error.message}`);
+  controller.abort();
+  assert.equal(await first, "AbortError", "the cancelled caller stops");
+  assert.equal(await second, "ok hybrid", "the other caller still gets its answer");
+});
+
+test("two windows searching one folder each keep their own ranked work", async (t) => {
+  const base = await mkdtemp(join(tmpdir(), "amplefile-index-windows-test-"));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const inner = conceptEmbedder();
+  let slow = false;
+  const stopped: string[] = [];
+  const embedder: ConnectedFolderIndexEmbedder = {
+    id: inner.id, dimension: inner.dimension, available: () => true, close: async () => undefined,
+    embed: async (inputs, signal, options) => {
+      if (slow && options?.priority === "query") {
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(resolve, 600);
+          signal?.addEventListener("abort", () => { clearTimeout(timer); stopped.push(inputs[0]!.text); reject(Object.assign(new Error("stopped"), { name: "AbortError" })); }, { once: true });
+        });
+      }
+      return inner.embed(inputs, signal, options);
+    },
+  };
+  const api = await startLocalApi({
+    port: 0, stateBase: join(base, "state"), connectedFolderBase: join(base, "content"), loadEnv: false,
+    connectedFolderIndex: { embedder, extract: { pdfPages: null }, delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 } },
+  });
+  t.after(() => api.close());
+  const root = join(base, "Clients");
+  await mkdir(root, { recursive: true });
+  await writeFile(join(root, "henderson.md"), "# Henderson\n\nThe renewal contract is still unsigned.\n");
+  const { connectedFolder } = await api.actFacade.registerConnectedFolder({ connectedFolderRoot: root });
+  await api.actFacade.search({ connectedFolder: connectedFolder.id, query: "renewal", ranked: true });
+  slow = true;
+  const url = (q: string, session: string, extra = "") => `${api.origin}/api/connected-folders/${connectedFolder.id}/search?q=${encodeURIComponent(q)}&ranked=1&searchSession=${session}${extra}`;
+  const [one, two] = await Promise.all([
+    fetch(url("renewal contract", "windowA")).then((response) => response.json() as Promise<{ rankedPending?: boolean }>),
+    fetch(url("unsigned agreement", "windowB")).then((response) => response.json() as Promise<{ rankedPending?: boolean }>),
+  ]);
+  assert.equal(one.rankedPending, true);
+  assert.equal(two.rankedPending, true);
+  const [followA, followB] = await Promise.all([
+    fetch(url("renewal contract", "windowA", "&rankedOnly=1")).then((response) => response.json() as Promise<{ ranked?: unknown }>),
+    fetch(url("unsigned agreement", "windowB", "&rankedOnly=1")).then((response) => response.json() as Promise<{ ranked?: unknown }>),
+  ]);
+  assert.ok(followA.ranked && followB.ranked, "each window gets its own ranked half");
+  assert.deepEqual(stopped, [], "neither window's search stopped the other's");
+  // Without a session, a newer query stops the older one, and the stopped follow-up asks the window to try again.
+  const older = fetch(url("renewal agreement", "")).then((response) => response.json() as Promise<{ rankedPending?: boolean }>);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  await fetch(url("contract unsigned", "")).then((response) => response.json());
+  assert.equal((await older).rankedPending, true, "a ranked half stopped by another caller is answered as pending");
+  // A fresh identical search never gets a kept result with old freshness flags.
+  slow = false;
+  const first = await (await fetch(url("henderson", "windowC"))).json() as { ranked?: { hits: Array<{ fresh: boolean }> } };
+  assert.ok(first.ranked);
+  await writeFile(join(root, "henderson.md"), "# Henderson\n\nThe renewal contract is still unsigned, and now signed.\n");
+  await utimes(join(root, "henderson.md"), new Date(), new Date(Date.now() + 5_000));
+  const again = await (await fetch(url("henderson", "windowC"))).json() as { ranked?: { hits: Array<{ fresh: boolean }> } };
+  assert.equal(again.ranked?.hits[0]?.fresh, false, "the second search checked freshness again");
+});
+
+
+test("a file whose reading stops the app costs at most five launches, never two in a row after the third", { skip: process.platform === "win32" ? "uses a shell-less child" : false }, async (t) => {
+  const { root, state } = await sandbox(t);
+  await writeFile(join(root, "killer.pdf"), "%PDF-1.4 killer");
+  await writeFile(join(root, "notes.md"), "ordinary notes\n");
+  const script = join(root, "..", "launch.mts");
+  const repo = process.cwd();
+  await writeFile(script, `
+const { syncConnectedFolderIndex } = await import(${JSON.stringify(join(repo, "src/local/index/indexer.ts"))});
+const { noEmbedder } = await import(${JSON.stringify(join(repo, "src/local/index/embedder.ts"))});
+const root = ${JSON.stringify(root)};
+await syncConnectedFolderIndex({ id: "space-0000000000000099", connectedFolderRoot: root }, {
+  signal: new AbortController().signal, shouldStop: () => false, resolve: async (id) => ({ id, connectedFolderRoot: root }), embedder: noEmbedder,
+  extract: { pdfPages: async () => { process.exit(42); } }, retryDueNow: true,
+});
+`);
+  const { spawnSync } = await import("node:child_process");
+  const outcomes: string[] = [];
+  for (let launch = 0; launch < 10; launch++) {
+    const run = spawnSync(process.execPath, [join(repo, "node_modules/tsx/dist/cli.mjs"), script], { env: { ...process.env, AMPLEFILE_STATE_DIR: state }, encoding: "utf8" });
+    outcomes.push(run.status === 42 ? "died" : run.status === 0 ? "ok" : `exit ${run.status}: ${run.stderr.slice(0, 200)}`);
+  }
+  assert.deepEqual(outcomes, ["died", "died", "died", "ok", "died", "ok", "died", "ok", "ok", "ok"]);
+  const store = ConnectedFolderIndexStore.open(root)!;
+  const row = store.getFile("killer.pdf")!;
+  assert.equal(row.status, "unreadable");
+  assert.equal(row.reason, "stopped-the-app");
+  assert.equal(row.crashes, 5);
+  assert.equal(store.getFile("notes.md")?.status, "indexed", "the rest of the folder is indexed");
+  store.close();
+});
+
+test("a long text's chunks are written in slices, and coverage counts prose ranked by meaning only in part", async (t) => {
+  const { root } = await sandbox(t);
+  const folder = { id: "space-0000000000000015", connectedFolderRoot: root };
+  const prose = "The committee reviewed the annual budget and approved it unanimously last summer.\n\n".repeat(30_000);
+  await writeFile(join(root, "book.md"), prose);
+  await writeFile(join(root, "short.md"), "A short note.\n");
+  const index = service(folder, conceptEmbedder());
+  t.after(() => index.close());
+  const { monitorEventLoopDelay } = await import("node:perf_hooks");
+  const delay = monitorEventLoopDelay({ resolution: 1 });
+  delay.enable();
+  await index.sync(folder);
+  delay.disable();
+  const status = index.status(folder);
+  assert.equal(status.files?.indexed, 2);
+  assert.ok((status.chunks?.total ?? 0) > 400);
+  assert.equal(status.partlyEmbedded, 1, "the long file is ranked by meaning only in its first part");
+  assert.equal(status.chunks?.embeddable, 401, "400 of the long file's chunks and the short file's one are embedded");
+  const store = ConnectedFolderIndexStore.open(root)!;
+  // A write cut short leaves chunks with no content row; they are cleared, never shown.
+  store.transaction(() => store.putChunks("unfinished", [{ ordinal: 0, location: {}, text: "budget leftovers" }]));
+  store.close();
+  await writeFile(join(root, "short.md"), "A short note, edited.\n");
+  await index.sync(folder);
+  const after = ConnectedFolderIndexStore.open(root)!;
+  assert.equal(after.lexical('"leftovers"', 10).length, 0);
+  after.close();
+});
+
+test("the recall tool's line names files skipped because reading them stopped the app, and prose ranked by meaning only in part", () => {
+  const files = { indexed: 40, pending: 0, "not-downloaded": 0, binary: 0, "too-large": 0, unsupported: 0, unreadable: 3 };
+  const across = {
+    query: "q", groups: [], notIndexed: [], searched: 1, withoutHits: 1, failed: [], leftOut: { workingCopies: 0, beyondLimit: 0 },
+    coverage: { complete: true, folders: { complete: 1, wordsOnly: 0, partial: 0, notIndexed: 0, failed: 0 }, files, partlyIndexed: 0, partlyEmbedded: 2, stoppedTheApp: 1, ranking: "hybrid", staleHits: 0, running: false },
+  };
+  const line = coverageLine("folder", across as never);
+  assert.match(line, /^Index up to date: 40 files indexed \(2 ranked by meaning only in their first part\); left out: 2 unreadable, 1 skipped because reading it stopped AmpleFile\./);
+});

@@ -315,6 +315,67 @@ export async function resolvePiRuntime(
   };
 }
 
+/**
+ * Pi's createAgentSessionServices, returning only once the model runtime's
+ * picture of which providers are connected is current.
+ *
+ * Pi keeps that picture as a snapshot written by availability passes. Every
+ * registerProvider (Foundry and catalog providers in resolvePiRuntime, then each
+ * Extension's provider while resources load) fires a background refresh, and
+ * only the newest pass may write. That leaves two orderings Pi does not close:
+ * a pass begun before an Extension registered its provider can land after the
+ * registration and drop the provider's provisional "connected" mark, and the
+ * refresh createAgentSessionServices awaits can be overtaken by the background
+ * one the registration fired, so it returns while the snapshot is still the
+ * stale one. A new session then chooses its model from that snapshot and gets
+ * none ("No API key found for the selected model"). Use this, never the Pi
+ * call directly, wherever a model is chosen from the services.
+ */
+export async function createPiSessionServices(
+  options: Parameters<typeof createAgentSessionServices>[0],
+): Promise<Awaited<ReturnType<typeof createAgentSessionServices>>> {
+  const services = await createAgentSessionServices(options);
+  await settlePiModelAvailability(services.modelRuntime);
+  return services;
+}
+
+/**
+ * Brings the connected-provider snapshot up to date with each provider's own
+ * check. A per-provider refresh supersedes every full pass already queued; a full
+ * pass queued later sees every registered provider but may land after this
+ * returns, so check the providers it still calls unconnected and go again, a
+ * bounded number of times.
+ */
+export async function settlePiModelAvailability(modelRuntime: ModelRuntime, attempts = 3): Promise<boolean> {
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const providers = modelRuntime.getProviders().map((provider) => provider.id);
+    await modelRuntime.refresh({ allowNetwork: false, providers }).catch(() => undefined);
+    const missed = await Promise.all(providers
+      .filter((id) => !modelRuntime.hasConfiguredAuth(id))
+      .map((id) => modelRuntime.checkAuth(id).then((auth) => auth !== undefined && !modelRuntime.hasConfiguredAuth(id), () => false)));
+    if (!missed.includes(true)) { unsettledModelRuntimes.delete(modelRuntime); return true; }
+  }
+  // A later full pass overwrote the snapshot in every round. The model is then
+  // chosen with a direct check of its provider (piModelProviderConnected), not
+  // from the snapshot.
+  unsettledModelRuntimes.add(modelRuntime);
+  console.warn(`AmpleFile could not settle which model providers are connected after ${attempts} rounds; a model's provider is checked directly instead.`);
+  return false;
+}
+
+/** Model runtimes whose connected-provider snapshot could not be settled (see settlePiModelAvailability). */
+const unsettledModelRuntimes = new WeakSet<ModelRuntime>();
+
+/**
+ * Whether a provider is connected, for choosing a model: the snapshot when it
+ * was settled or already says so, otherwise the provider's own check.
+ */
+export async function piModelProviderConnected(modelRuntime: ModelRuntime, providerId: string): Promise<boolean> {
+  if (modelRuntime.hasConfiguredAuth(providerId)) return true;
+  if (!unsettledModelRuntimes.has(modelRuntime)) return false;
+  return modelRuntime.checkAuth(providerId).then((auth) => auth !== undefined, () => false);
+}
+
 /** Apply after resource loading too: Pi reloads SettingsManager while resolving resources. */
 const constrainedWarmingSettings = new WeakSet<SettingsManager>();
 export function applyPiRuntimeDefaults(settings: SettingsManager): void {
@@ -783,7 +844,7 @@ async function loadRuntimeProviders(
   runtime: ResolvedPiRuntime,
 ): Promise<Array<{ type: "info" | "warning" | "error"; message: string }>> {
   await runtime.modelRuntime.refresh({ allowNetwork: false });
-  const services = await createAgentSessionServices({
+  const services = await createPiSessionServices({
     cwd: connectedFolderRoot,
     agentDir: runtime.agentDir,
     settingsManager: runtime.settingsManager,

@@ -32,7 +32,7 @@ manager's tokens and follows Appearance, including Text Size.
 amplefile capabilities list --connected-folder "Everywhere connected-folder" --json
 ```
 
-The CLI projection is intentionally compact and content-free. Capability writes continue through Pi's package/import operations and AmpleFile's trust and concurrency policies. See [AmpleFile Agent and CLI](amplefile-agent-and-cli.md) for the snapshot and protocol boundary.
+The CLI projection is intentionally compact and carries no file contents. Capability writes continue through Pi's package/import operations and AmpleFile's trust and concurrency policies. See [AmpleFile Agent and CLI](amplefile-agent-and-cli.md) for the snapshot and protocol boundary.
 
 ## Ordinary files are not Pi resources
 

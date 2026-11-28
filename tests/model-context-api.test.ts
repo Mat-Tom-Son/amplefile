@@ -98,8 +98,12 @@ test("context diagnostics are authenticated, read-only to Pi, exactly scoped and
     api.actFacade.agentSend({ content: "Handle a fold request.", newConversation: true }),
     api.actFacade.sendMessage({ connectedFolder: connectedFolder.id, conversationId: chat.id, content: "Handle a Connected Folder request." }),
   ]);
-  await until(async () => (await api.actFacade.agentTurnStatus({ taskId: fold.taskId })).task.state === "succeeded"
-    && (await api.actFacade.turnStatus({ connectedFolder: connectedFolder.id, taskId: connectedFolderTurn.taskId })).task.state === "succeeded");
+  await until(async () => {
+    // Both are checked on every poll, so either turn failing ends the wait.
+    const ampleFileAgentDone = settled((await api.actFacade.agentTurnStatus({ taskId: fold.taskId })).task);
+    const connectedFolderDone = settled((await api.actFacade.turnStatus({ connectedFolder: connectedFolder.id, taskId: connectedFolderTurn.taskId })).task);
+    return ampleFileAgentDone && connectedFolderDone;
+  });
   const ampleFileAgentQuery = `?connectedFolderId=${ampleFileAgentScopeId}&conversationId=${fold.conversationId}`;
   const connectedFolderQuery = `?connectedFolderId=${connectedFolder.id}&conversationId=${chat.id}`;
   const ampleFileAgentRecords = (await inspect(ampleFileAgentQuery)).records;
@@ -181,20 +185,20 @@ test("context diagnostics are authenticated, read-only to Pi, exactly scoped and
   assert.equal(cleared.enabled, true); assert.deepEqual(cleared.records, []);
   assert.equal((await request(`/api/model-context/${connectedFolderRecord.id}${connectedFolderQuery}`)).status, 404);
   const afterClear = await api.actFacade.agentSend({ conversationId: fold.conversationId, content: "Create a fresh capture after clearing." });
-  await until(async () => (await api.actFacade.agentTurnStatus({ taskId: afterClear.taskId })).task.state === "succeeded");
+  await until(async () => settled((await api.actFacade.agentTurnStatus({ taskId: afterClear.taskId })).task));
   const beforeDisable = (await inspect()).records;
   assert.ok(beforeDisable.length > 0, "clear retains recording for subsequent requests");
   const disabled = await json<ModelContextInspectionState>("/api/model-context", "POST", { enabled: false });
   assert.equal(disabled.enabled, false); assert.deepEqual(disabled.records, []);
   assert.equal((await request(`/api/model-context/${beforeDisable[0]!.id}`)).status, 404, "disabling discards retained captures");
   const next = await api.actFacade.sendMessage({ connectedFolder: connectedFolder.id, conversationId: chat.id, content: "Another ordinary request while diagnostics are off." });
-  await until(async () => (await api.actFacade.turnStatus({ connectedFolder: connectedFolder.id, taskId: next.taskId })).task.state === "succeeded");
+  await until(async () => settled((await api.actFacade.turnStatus({ connectedFolder: connectedFolder.id, taskId: next.taskId })).task));
   assert.deepEqual((await inspect()).records, [], "disabled recording stays empty during real model work");
   assertPrivateProjection(await json(`/api/connected-folders/${connectedFolder.id}/conversations/${chat.id}`));
 
   await json("/api/model-context", "POST", { enabled: true });
   const last = await api.actFacade.sendMessage({ connectedFolder: connectedFolder.id, conversationId: chat.id, content: "Create a capture before restart." });
-  await until(async () => (await api.actFacade.turnStatus({ connectedFolder: connectedFolder.id, taskId: last.taskId })).task.state === "succeeded");
+  await until(async () => settled((await api.actFacade.turnStatus({ connectedFolder: connectedFolder.id, taskId: last.taskId })).task));
   assert.ok((await inspect()).records.length > 0);
   const beforeRestartRequests = providerRequests.length;
   await api.close();
@@ -203,6 +207,14 @@ test("context diagnostics are authenticated, read-only to Pi, exactly scoped and
   assert.equal(restarted.enabled, false); assert.deepEqual(restarted.records, []);
   assert.equal(providerRequests.length, beforeRestartRequests, "restart never replays captured requests");
 });
+
+/** True once the owned turn succeeded; a turn that failed or was stopped ends the wait at once with its recorded error. */
+function settled(task: { taskId: string; state: string; error: string | null }): boolean {
+  if (task.state === "failed" || task.state === "aborted") {
+    assert.fail(`The owned turn ${task.taskId} ended ${task.state}: ${task.error ?? "no error recorded"}`);
+  }
+  return task.state === "succeeded";
+}
 
 async function until(predicate: () => Promise<boolean>, timeoutMs = 10_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;

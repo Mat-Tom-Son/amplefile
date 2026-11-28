@@ -132,6 +132,7 @@ for capture stages, coverage and bounds.
 | `src/local/server-dev.ts` | The browser development host's entry (`npm run local:api`, started by `local:dev`) |
 | `src/local/agent/` | Pi integration, Chat turns, and agent services |
 | `src/local/connected-folder*.ts` | Connected Folder registration, path policy, ignore rules, watching, and appearance |
+| `src/local/index/` | Each Connected Folder's index and ranked search: content policy, store, extraction, embedder, indexer, and query ([index and ranked search](index-and-recall.md)) |
 | `src/local/automations/`, `src/local/requests/`, `src/local/jobs/` | Automations (including their folder target resolver), durable request records, and background jobs |
 | `src/local/history*.ts`, `src/local/recently-deleted-store.ts`, `src/local/prepared-acts.ts` | History capture and review, Recently Deleted, and prepared acts ([act ledger](act-ledger.md)) |
 | `src/local/overview.ts`, `src/local/amplefile-agent-*.ts` | The AmpleFile Agent's overview, attachments, and instructions |
@@ -147,6 +148,8 @@ for capture stages, coverage and bounds.
 | `scripts/` | Shared development, validation, and release commands |
 | `site/` | The amplefile.com page and its build ([Website](website.md)) |
 | `docs/`, `.agents/skills/` | Product contracts and task-specific contributor workflows |
+
+Code that builds Pi session services and then chooses a model calls `createPiSessionServices` in `src/local/agent/pi-runtime-config.ts`, never Pi's `createAgentSessionServices` directly. Pi records which providers are connected in a snapshot that background availability checks overwrite, and a provider an Extension registers while resources load can be missing from it when Pi's call returns; the wrapper rechecks each provider first, so the session never starts without a model. If background passes keep overwriting the snapshot for all three rounds, it logs one warning and the model choice asks the preferred model's provider directly (`piModelProviderConnected`) instead of trusting the snapshot.
 
 ### Local API modules
 

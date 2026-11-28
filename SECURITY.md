@@ -240,7 +240,7 @@ Child-file links derive from full History differences recorded in terminal turn
 metadata, never filenames inferred from model prose. Projection rechecks current
 Connected Folder registration, path visibility, reserved metadata, symlinks and nested
 Connected Folder boundaries; opening performs the complete bounded file-read checks again.
-These links do not widen the content-free CLI read lane.
+These links do not widen the CLI read lane, which carries no file contents.
 
 The [collaboration contract](docs/collaboration-contract.md#completion-delivery-and-recovery)
 tracks work across model turns: durable questions and answer delivery, bounded
@@ -255,7 +255,7 @@ The popover’s saved-chat list and explicitly selected summary use the authenti
 Authenticated `history read`/`history diff` and the corresponding local API routes
 resolve an explicit registered Connected Folder, checkpoint and relative path before reading
 saved content. They do not accept arbitrary object hashes or expose file bytes in
-content-free protocol v1. They reject reserved paths, symlinks and nested registered
+protocol v1, which carries no file contents. They reject reserved paths, symlinks and nested registered
 Connected Folder traversal, verify saved bytes, and disclose unavailable or incomplete
 evidence. Reads create no capture or restoration. Large saved-text ranges stream-verify the complete checkpoint-owned object before releasing a bounded UTF-8 range. List and Search continuation cursors bind scope and source identities and expire on host restart; cursors grant no additional authority. Search streams ordinary files, honors ignore/internal/nested-connected-folder exclusions, and discloses unreadable or changed coverage. See [the History review contract](docs/amplefile-agent-and-cli.md#bounded-history-review-and-durable-turn-evidence).
 

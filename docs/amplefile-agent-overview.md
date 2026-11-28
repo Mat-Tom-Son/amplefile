@@ -173,7 +173,7 @@ seen.
 5. **The overview is not a store.** No durable activity feed, no event log of
    its own, no retention policy. The one persisted record is the seen-marker
    file, and it is disposable preference.
-6. **The overview is not protocol v1.** The read lane stays content-free. The
+6. **The overview is not protocol v1.** The read lane stays read-only and carries no file contents, Chat text, or results. The
    snapshot is experimental version 0; promoting it into the stable kernel and
    installed-CLI contracts would be a deliberate version decision.
 7. **The overview does not notify.** No OS notifications, no badge counts, no

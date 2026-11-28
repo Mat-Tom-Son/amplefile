@@ -35,6 +35,7 @@ import {
   readConnectedFolderIgnoreState,
 } from "../connected-folder-ignore.js";
 import { canonicalConnectedFolderWatchRoot } from "../connected-folder-watch.js";
+import { mayAffectConnectedFolderIndex } from "../index/content-policy.js";
 import { getConnectedFolder, resolveConnectedFolderPath } from "../connected-folder.js";
 import { assertAmpleFileAgentReadyForRoutes } from "./amplefile-agent-routes.js";
 import { extensionSnapshot } from "./extension-ui.js";
@@ -215,16 +216,25 @@ export async function openConnectedFolderFileStream(
     }
     return ignoreRead.state;
   };
+  // The index reuses this watcher (docs/index-and-recall.md): a change the
+  // index could care about asks for a debounced sync, which applies the
+  // index's full content policy.
+  const indexedFolder = { id: connectedFolderId, connectedFolderRoot };
   const onChange = (eventType: string, fileName: string | Buffer | null) => {
     const rawName = Buffer.isBuffer(fileName) ? fileName.toString("utf8") : fileName ?? "";
     if (!rawName) {
+      state.connectedFolderIndex?.schedule(indexedFolder, "changed");
       sendEvent({ type: "file_event", eventType, path: null });
       return;
     }
     const path = rawName.replace(/\\/g, "/").replace(/^\/+/, "");
+    // Churn the index never reads (.git, node_modules, AmpleFile's own
+    // support files) asks for no sync; ignore rules are checked below.
+    const indexMayCare = mayAffectConnectedFolderIndex(path);
     if (!path || isAlwaysHiddenConnectedFolderEntry(basename(path))) return;
     void currentIgnoreState().then((ignoreState) => {
       if (res.closed) return;
+      if (indexMayCare && mayAffectConnectedFolderIndex(path, ignoreState.patterns)) state.connectedFolderIndex?.schedule(indexedFolder, "changed");
       if (isConnectedFolderIgnored(path, ignoreState.patterns)) return;
       try { resolveConnectedFolderPath(connectedFolderRoot, path); } catch { return; }
       sendEvent({ type: "file_event", eventType, path });
@@ -242,6 +252,8 @@ export async function openConnectedFolderFileStream(
     watcher = watch(watchRoot, onChange);
   }
   sendEvent({ type: "ready", recursive });
+  // A Connected Folder shown in a window is brought up to date in the background.
+  state.connectedFolderIndex?.schedule(indexedFolder, "shown");
   const heartbeat = setInterval(() => {
     res.heartbeat();
   }, 15_000);

@@ -83,6 +83,9 @@ const env = {
   AMPLEFILE_DESKTOP_STATE_DIR: join(testPiRoot, "amplefile-desktop-state"),
   AMPLEFILE_TEST_REAL_PI_DIRS: realPiDirs.join(delimiter),
   AMPLEFILE_TEST_REAL_PI_WRITE_LOG: realPiWriteLog,
+  // A test server's index ranks by words only unless the test supplies an
+  // embedder, so no suite starts the macOS embedding helper by accident.
+  AMPLEFILE_INDEX_EMBEDDER: "none",
 };
 delete env.AMPLEFILE_AGENT_DIR;
 delete env.AMPLEFILE_CONTENT_DIR;

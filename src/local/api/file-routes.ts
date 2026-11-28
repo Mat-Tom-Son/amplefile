@@ -16,6 +16,8 @@ import { isGeneratedImageId } from "../agent/generated-image-store.js";
 import { createConnectedFolderMutationCheckpoint } from "../history.js";
 import { searchConnectedFolder } from "../search.js";
 import { searchStandardFolder } from "../folder-search.js";
+import type { ConnectedFolderIndexService } from "../index/indexer.js";
+import type { RecallResult } from "../index/recall.js";
 import { isStandardFolderId } from "../standard-folders.js";
 import { readConnectedFolderIgnoreState, setConnectedFolderIgnoreState } from "../connected-folder-ignore.js";
 import {
@@ -45,6 +47,7 @@ import {
 } from "./file-changes.js";
 import {
   badRequest,
+  httpError,
   match,
   notFound,
   optionalBoundedInteger,
@@ -57,27 +60,113 @@ import { runDesktopSettingsAct } from "./prepared-act-adapters.js";
 import { checkpointAdditiveWritesOrUndo, runWithHistorySafety } from "./reservations.js";
 import type { LocalApiRequest, LocalApiState } from "./state.js";
 
-/** Search inside one Connected Folder. */
-export async function handleSearchRoutes({ req, res, url, method }: LocalApiRequest): Promise<boolean> {
+/** Search inside one Connected Folder, and its index's status. */
+export async function handleSearchRoutes({ state, req, res, url, method }: LocalApiRequest): Promise<boolean> {
+  // The index behind ranked search (docs/index-and-recall.md): counts by
+  // status, the embedder, the last sync, and whether one is running.
+  const indexMatch = match(url.pathname, /^\/api\/connected-folders\/([^/]+)\/index$/);
+  if (method === "GET" && indexMatch) {
+    const connectedFolder = await getConnectedFolder(indexMatch[1]);
+    const index = requireConnectedFolderIndex(state);
+    sendJson(res, { index: index.status({ id: connectedFolder.id, connectedFolderRoot: connectedFolder.connectedFolderRoot }) });
+    return true;
+  }
   const searchMatch = match(url.pathname, /^\/api\/connected-folders\/([^/]+)\/search$/);
   if (method === "GET" && searchMatch) {
     const connectedFolder = await getConnectedFolder(searchMatch[1]);
     const scope = url.searchParams.get("scope") ?? "all";
     if (scope !== "all" && scope !== "files" && scope !== "chats") throw badRequest("Search scope is unsupported.");
+    // Ranked mode is additive: `ranked=1` adds a `ranked` field to the first
+    // page and every existing field keeps its meaning. `similarTo` (a file
+    // path) asks for that file's neighbours and returns only `ranked`.
+    const rankedParameter = url.searchParams.get("ranked");
+    if (rankedParameter !== null && rankedParameter !== "0" && rankedParameter !== "1") throw badRequest("ranked must be 0 or 1.");
+    const similarTo = url.searchParams.get("similarTo") || undefined;
+    const ranked = rankedParameter === "1" || similarTo !== undefined;
+    // `rankedScope` lets the ranked part cover Chats while the live search stays on files; it defaults to `scope`.
+    const rankedScope = url.searchParams.get("rankedScope") ?? scope;
+    if (rankedScope !== "all" && rankedScope !== "files" && rankedScope !== "chats") throw badRequest("Ranked search scope is unsupported.");
+    const rankedLimit = searchBudget(url.searchParams, "rankedLimit");
+    if (rankedLimit !== undefined && rankedLimit > 50) throw badRequest("rankedLimit must be between 1 and 50.");
+    // `rankedOnly=1` asks for the ranked half alone, with no deadline: the
+    // window's follow-up after `rankedPending`. It joins the ranked work the
+    // first request started rather than doing it again.
+    const rankedOnlyParameter = url.searchParams.get("rankedOnly");
+    if (rankedOnlyParameter !== null && rankedOnlyParameter !== "0" && rankedOnlyParameter !== "1") throw badRequest("rankedOnly must be 0 or 1.");
+    const rankedOnly = rankedOnlyParameter === "1";
+    if (rankedOnly && !ranked) throw badRequest("rankedOnly needs ranked=1.");
+    // `searchSession` names one caller's chain of searches (a window's search
+    // field): its new query stops only its own older one. Without it, every
+    // caller shares the folder's one chain.
+    const searchSession = url.searchParams.get("searchSession") ?? "";
+    if (!/^[A-Za-z0-9_-]{0,64}$/u.test(searchSession)) throw badRequest("searchSession must be up to 64 letters, digits, '-' or '_'.");
     const controller = new AbortController();
-    const abort = () => controller.abort();
+    let sent = false;
+    let rankedWork: RankedWork | null = null;
+    // A request closed before it was answered was given up on (a new keystroke
+    // superseded it): its ranked work stops too. Closing after the answer is
+    // the ordinary end of a response and stops nothing.
+    const abort = () => { controller.abort(); if (!sent) rankedWork?.controller.abort(); };
     req.once("aborted", abort);
     res.once("close", abort);
+    const send = (body: unknown) => { if (!controller.signal.aborted && !res.destroyed) { sent = true; sendJson(res, body); } };
     try {
-      const result = await searchConnectedFolder(connectedFolder.connectedFolderRoot, url.searchParams.get("q") ?? "", {
+      const cursor = url.searchParams.get("cursor") ?? undefined;
+      const startedAt = Date.now();
+      const query = url.searchParams.get("q") ?? "";
+      const kinds: Array<"files" | "chats"> = rankedScope === "all" ? ["files", "chats"] : [rankedScope];
+      const path = url.searchParams.get("path") || undefined;
+      if (ranked && !cursor) {
+        const folder = { id: connectedFolder.id, connectedFolderRoot: connectedFolder.connectedFolderRoot };
+        const index = requireConnectedFolderIndex(state);
+        rankedWork = rankedWorkFor(state, connectedFolder.id, `${similarTo ? "similar" : "search"}\0${searchSession}`, JSON.stringify([query, kinds, path ?? "", similarTo ?? "", rankedLimit ?? null]), rankedOnly, (signal) => index.recall(folder, query, {
+          kinds,
+          // The window searches as the person types: it answers from the index as it
+          // is, asks for a sync in the background, and says when it is catching up.
+          // A keystroke never queues a walk of its own.
+          refresh: "background",
+          ...(path ? { path } : {}),
+          ...(similarTo ? { similarTo } : {}),
+          ...(rankedLimit !== undefined ? { limit: rankedLimit } : {}),
+          signal,
+        }));
+      }
+      const rankedSearch = rankedWork?.promise ?? null;
+      if (similarTo || rankedOnly) {
+        if (!rankedSearch) throw badRequest("The ranked half is not on a continuation page.");
+        let rankedResult: RecallResult;
+        try {
+          rankedResult = await rankedSearch;
+        } catch (error) {
+          // Stopped by another caller's newer search, not by this request: ask again.
+          if (rankedOnly && (error as Error).name === "AbortError" && !controller.signal.aborted) { send({ rankedPending: true }); return true; }
+          throw error;
+        }
+        send(similarTo ? { similarTo: rankedResult.similarTo, ranked: rankedResult } : { ranked: rankedResult });
+        return true;
+      }
+      const result = await searchConnectedFolder(connectedFolder.connectedFolderRoot, query, {
         includeFiles: scope !== "chats",
         includeChats: scope !== "files",
         signal: controller.signal,
-        path: url.searchParams.get("path") ?? undefined,
-        cursor: url.searchParams.get("cursor") ?? undefined,
+        path,
+        cursor,
         maxMatches: optionalBoundedInteger(url.searchParams.get("limit"), "limit"),
       });
-      if (!controller.signal.aborted && !res.destroyed) sendJson(res, result);
+      // The ranked half has its own short deadline: names and text never wait
+      // on it. Past the deadline the live result goes alone, with
+      // `rankedPending: true`; the ranked work keeps going and is kept a
+      // moment for the window's `rankedOnly=1` follow-up.
+      let deadline: NodeJS.Timeout | undefined;
+      const rankedResult = rankedSearch
+        ? await Promise.race([
+          // Ranked work stopped by anything but this request is answered as pending, so the window asks again.
+          rankedSearch.catch((error: Error) => error.name === "AbortError" ? "late" as const : null),
+          new Promise<"late">((resolve) => { deadline = setTimeout(() => resolve("late"), Math.max(0, startedAt + rankedSearchDeadlineMs - Date.now())); }),
+        ])
+        : null;
+      clearTimeout(deadline);
+      send(rankedResult === "late" ? { ...result, rankedPending: true } : rankedResult ? { ...result, ranked: rankedResult } : result);
     } catch (error) {
       if (!controller.signal.aborted) throw error;
     } finally {
@@ -118,6 +207,62 @@ export async function handleSearchRoutes({ req, res, url, method }: LocalApiRequ
     return true;
   }
   return false;
+}
+
+/** How long a search waits for its ranked half before answering without it. */
+const rankedSearchDeadlineMs = 300;
+/** How long finished ranked work is kept for the window's follow-up. */
+const rankedWorkKeepMs = 10_000;
+
+/** Callers' chains with ranked work kept at once, per Connected Folder; past it the oldest is stopped. */
+const maxRankedWorkPerFolder = 8;
+
+interface RankedWork {
+  key: string;
+  controller: AbortController;
+  promise: Promise<RecallResult>;
+  /** Finished work is served only to the follow-up it was kept for, so no fresh search gets old freshness flags. */
+  settled: boolean;
+}
+
+/** Ranked work per Connected Folder, per kind (search or Related) and caller chain, one at a time each. */
+const rankedWorkByState = new WeakMap<LocalApiState, Map<string, RankedWork>>();
+
+/**
+ * The ranked work for this caller's slot: the same work when the same search
+ * asks again while it runs, or after it finished when it is the follow-up;
+ * otherwise new work, and the slot's previous work is stopped because this
+ * caller's newer search superseded it. Other callers' slots are untouched.
+ */
+function rankedWorkFor(state: LocalApiState, connectedFolderId: string, chain: string, key: string, followUp: boolean, run: (signal: AbortSignal) => Promise<RecallResult>): RankedWork {
+  let works = rankedWorkByState.get(state);
+  if (!works) { works = new Map(); rankedWorkByState.set(state, works); }
+  const slot = `${connectedFolderId}\0${chain}`;
+  const existing = works.get(slot);
+  if (existing && existing.key === key && !existing.controller.signal.aborted && (followUp || !existing.settled)) return existing;
+  existing?.controller.abort();
+  works.delete(slot);
+  // A bound on how many callers' work one folder keeps; the oldest goes first.
+  const ofFolder = [...works.keys()].filter((other) => other.startsWith(`${connectedFolderId}\0`));
+  for (const other of ofFolder.slice(0, Math.max(0, ofFolder.length - (maxRankedWorkPerFolder - 1)))) {
+    works.get(other)?.controller.abort();
+    works.delete(other);
+  }
+  const controller = new AbortController();
+  const work: RankedWork = { key, controller, promise: run(controller.signal), settled: false };
+  work.promise.catch(() => undefined);
+  works.set(slot, work);
+  void work.promise.catch(() => undefined).finally(() => {
+    work.settled = true;
+    const timer = setTimeout(() => { if (works!.get(slot) === work) works!.delete(slot); }, rankedWorkKeepMs);
+    timer.unref();
+  });
+  return work;
+}
+
+function requireConnectedFolderIndex(state: LocalApiState): ConnectedFolderIndexService {
+  if (!state.connectedFolderIndex) throw httpError(503, "Ranked search is not available.");
+  return state.connectedFolderIndex;
 }
 
 function searchBudget(params: URLSearchParams, name: string): number | undefined {
@@ -407,7 +552,11 @@ export async function handleFileRoutes({ state, req, res, url, method }: LocalAp
     if (!Array.isArray(body.paths) || body.paths.some((path) => typeof path !== "string") || typeof body.ignored !== "boolean") {
       throw badRequest("Connected Folder paths and an ignore decision are required.");
     }
-    sendJson(res, await setConnectedFolderIgnoreState(connectedFolder.connectedFolderRoot, body.paths, body.ignored));
+    const ignoreState = await setConnectedFolderIgnoreState(connectedFolder.connectedFolderRoot, body.paths, body.ignored);
+    // Changing ignore rules raises no file event; the index is told directly, so
+    // newly ignored files leave ranked results (and newly shown ones join).
+    state.connectedFolderIndex?.schedule({ id: connectedFolder.id, connectedFolderRoot: connectedFolder.connectedFolderRoot }, "changed");
+    sendJson(res, ignoreState);
     return true;
   }
 
