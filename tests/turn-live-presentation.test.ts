@@ -28,7 +28,8 @@ test("live native-event projection keeps stable identities, chronology, silent t
   assert.equal(silent.workTrail[0]?.id, "thinking:1");
   assert.equal(silent.workTrail[0]?.order, 0); assert.equal(silent.workTrail[0]?.text, "");
   assert.equal(silent.workTrail[0]?.phase, "streaming"); assert.ok(silent.workTrail[0]?.startedAt);
-  await delay(10);
+  // Wait well past the 10 ms asserted below: a 10 ms timer can fire a fraction early against the millisecond clock the duration is read from.
+  await delay(30);
   assert.equal(client.getTurnLivePresentation()!.workTrail[0]?.startedAt, silent.workTrail[0]?.startedAt);
   native({ type: "message_update", assistantMessageEvent: { type: "thinking_end" } });
   native({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "  I will check.  " } });
