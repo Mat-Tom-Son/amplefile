@@ -28,7 +28,9 @@ import type { LocalApiRequest, LocalApiState } from "./state.js";
  * now, and a Chat that is mid-turn or compacting (including the Worker that
  * changed its own Role) rebuilds as soon as that work ends, exactly as for
  * Worker instructions. A Connected Folder whose deletion, restore, or Eject
- * holds its reservation is refused, never raced.
+ * already holds its reservation is refused at the check; the write itself
+ * holds no reservation, so a deletion that starts after the check can race it,
+ * as with Worker instructions.
  */
 export async function changeConnectedFolderRole(
   state: LocalApiState,

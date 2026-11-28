@@ -300,10 +300,10 @@ ambiguous; use the stable id in scripts. `--json` emits the stable protocol
 projection and is the preferred interface for scripts and shell-capable
 agents.
 
-Read commands stay content-free: Connected Folder names, paths, and Role
-purposes, task metadata, and capability metadata; no file contents,
-conversation text,
-credentials, or provider tokens. The capability projection does not emit
+Read commands are read-only and carry no file contents, Chat text, or
+results: Connected Folder names, paths, and Role purposes (the one
+person-written line they carry), task metadata, and capability metadata; no
+credentials or provider tokens. The capability projection does not emit
 Extension surface block contents.
 
 ### The act lane
@@ -487,7 +487,7 @@ is one whose name is longer than 240 characters, which a copy never shortens.
 and `connected-folders register` grant the same runtime authorization as the
 window's actions. Content-bearing Chat and agent-preference reads
 (`chat status|result`, `chats list`, `connected-folders worker show`) belong
-to the act lane, so the read lane stays content-free. When the interactive
+to the act lane, so the read lane carries no Chat text or results. When the interactive
 app is not running, act commands fail fast with "Open AmpleFile…" and exit
 code 6. On macOS, local CLI errors with `--json` also use stderr for a single
 `{"ok":false,"error":{"code":"…","message":"…"}}` document. A usage error

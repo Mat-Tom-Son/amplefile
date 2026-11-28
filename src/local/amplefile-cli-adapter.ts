@@ -22,7 +22,7 @@ interface AmpleFileCliOptions {
 
 /**
  * Thin CLI projection over the shared AmpleFileKernel. The adapter owns CLI
- * selection rules and deliberately emits only compact, content-free summaries.
+ * selection rules and deliberately emits only compact summaries without file contents.
  */
 export class AmpleFileCliKernelAdapter implements AmpleFileCliKernel {
   constructor(readonly kernel: AmpleFileKernel) {}

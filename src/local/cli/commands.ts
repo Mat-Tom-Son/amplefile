@@ -446,7 +446,7 @@ export function ampleFileCliHelp(productName = "AmpleFile", topic?: string): str
       `       ${executable} connected-folders worker model --connected-folder <id-or-name> --provider <id> --model <id> [--json]`,
       `       ${executable} connected-folders worker instructions --connected-folder <id-or-name> (--instructions <text> | --instructions-file <path> | --append <line> | --clear) [--json]`,
       "",
-      "connected-folders list is a content-free read; every other Connected Folders",
+      "connected-folders list is a read that carries no file contents; every other Connected Folders",
       "command needs the AmpleFile app running. register never moves, copies,",
       "or renames the folder's files, and unregister removes only the",
       "registration while the folder stays in place. connected-folders delete moves",

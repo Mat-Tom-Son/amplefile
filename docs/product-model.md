@@ -1233,7 +1233,7 @@ catalog without creating another registry.
 The installed `amplefile` command is an adapter over that layer. Its read
 lane reports context, Connected Folders, active agent turns and compactions,
 and available Skills, Extensions, tools, packages, prompts, themes, and
-commands in human or stable JSON form, and stays content-free. A separately
+commands in human or stable JSON form, and carries no file contents, Chat text, or results; its one person-written text is each Connected Folder's Role purpose. A separately
 versioned act lane, authenticated per app launch and recorded with durable
 receipts, gives a shell-capable agent the product's verbs while the app is
 running: Connected Folder lifecycle and appearance, per–Connected Folder
