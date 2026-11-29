@@ -274,6 +274,10 @@ test("a query goes ahead of indexing work waiting for the worker", async (t) => 
   const query = embedder.embed([{ text: "the query" }], undefined, { priority: "query" }).then((results) => { assert.ok(has(results[0])); order.push("query"); });
   await Promise.all([background, query]);
   assert.deepEqual(order, ["query", "background"], "the query waited for at most one small request of indexing work");
+  // A query of many texts goes in requests of the usual size, never one the worker would cut short.
+  const many = await embedder.embed(Array.from({ length: 21 }, (_, index) => ({ text: `query ${index}` })), undefined, { priority: "query" });
+  assert.equal(many.filter(has).length, 21);
+  assert.equal(embedder.available(), true);
 });
 
 test("the worker never outlives a host that died", { skip: process.platform === "win32" ? "uses signals" : false }, async (t) => {

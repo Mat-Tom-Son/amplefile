@@ -379,14 +379,19 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
     const wrap = (vectors: Array<Float32Array | null>): EmbedResult[] => vectors.map((vector) => vector ? { vector } : null);
     try {
       if (priority === "query") {
+        // One budget for the whole call, spent in requests of the usual size.
         const deadline = Date.now() + (this.#worker?.started ? this.#queryBudgetMs : this.#queryStartBudgetMs);
-        try {
-          return wrap(await this.#enqueue(texts, priority, signal, deadline));
-        } catch (error) {
-          if (error instanceof NotReady) return texts.map(() => ({ miss: "not-ready" }));
-          if (error instanceof EmbedderFailure && error.suspect) return texts.map(() => ({ miss: "ended-worker" }));
-          throw error;
+        for (let start = 0; start < texts.length; start += maxRequestTexts) {
+          const part = texts.slice(start, start + maxRequestTexts);
+          try {
+            results.push(...wrap(await this.#enqueue(part, priority, signal, deadline)));
+          } catch (error) {
+            if (error instanceof NotReady) results.push(...part.map((): EmbedResult => ({ miss: "not-ready" })));
+            else if (error instanceof EmbedderFailure && error.suspect) results.push(...part.map((): EmbedResult => ({ miss: "ended-worker" })));
+            else throw error;
+          }
         }
+        return results;
       }
       for (let start = 0; start < texts.length; start += maxRequestTexts) {
         const part = texts.slice(start, start + maxRequestTexts);
