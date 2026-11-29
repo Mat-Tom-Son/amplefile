@@ -69,6 +69,15 @@ export function writeConnectedFolderIndexSettings(connectedFolderId: string, set
   writeFileSettings({ ...current, connectedFolders });
 }
 
+/** Forgets a Connected Folder's own setting: it is disconnected or deleted. */
+export function removeConnectedFolderIndexSettings(connectedFolderId: string): void {
+  const current = readFileSettings();
+  if (!current.connectedFolders || !(connectedFolderId in current.connectedFolders)) return;
+  const connectedFolders = { ...current.connectedFolders };
+  delete connectedFolders[connectedFolderId];
+  writeFileSettings({ ...current, connectedFolders });
+}
+
 /** Whether a Connected Folder's pictures and scans are read: on for this computer and for the folder. */
 export function readsPicturesAndScans(connectedFolderId: string): boolean {
   return readIndexSettings().readPicturesAndScans && readConnectedFolderIndexSettings(connectedFolderId).readPicturesAndScans;

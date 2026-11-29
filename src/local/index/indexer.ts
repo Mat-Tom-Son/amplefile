@@ -28,12 +28,13 @@ import { conversationsDir, listConversations, readConversation } from "../agent/
 import { listIndexableFiles, type IndexWalkOptions, type IndexWalkResult } from "./content-policy.js";
 import { createDefaultConnectedFolderIndexEmbedder, embeddedVector, isEmbedMiss, type ConnectedFolderIndexEmbedder } from "./embedder.js";
 import { chunkChatMessage, extractIndexableFile, recognizeIndexedPdfPages, type ExtractOptions } from "./extract.js";
-import { readConnectedFolderIndexSettings, readIndexSettings, readsPicturesAndScans, writeConnectedFolderIndexSettings, writeIndexSettings } from "./index-settings.js";
-import { recognizedImageExtensions } from "./reader-bounds.js";
+import { readConnectedFolderIndexSettings, readIndexSettings, readsPicturesAndScans, removeConnectedFolderIndexSettings, writeConnectedFolderIndexSettings, writeIndexSettings } from "./index-settings.js";
+import { releaseReaderCopiesOf, sweepReaderCopiesNow } from "./reader-copies.js";
+import { indexReaderBounds, recognizedImageExtensions } from "./reader-bounds.js";
 import { createDefaultIndexReader, type IndexDocumentReader } from "./reader.js";
 import { recallConnectedFolder, readConnectedFolderIndexCoverage, type RecallCoverage, type RecallOptions, type RecallResult } from "./recall.js";
 import { ampleFileAgentScopeId } from "../state-paths.js";
-import { ConnectedFolderIndexStore, connectedFolderIndexFile, deleteConnectedFolderIndex, type IndexedFileRow, type RecognitionQueueItem } from "./store.js";
+import { ConnectedFolderIndexStore, connectedFolderIndexFile, deleteConnectedFolderIndex, type ContentRecognition, type IndexedChunk, type IndexedFileRow, type RecognitionQueueItem } from "./store.js";
 import { forgetCachedVectors } from "./vector-cache.js";
 
 export interface IndexedConnectedFolder {
@@ -163,6 +164,8 @@ export class ConnectedFolderIndexService {
     this.#delays = { shownMs: 2_000, changedMs: 5_000, turnMs: 3_000, retryMs: 15_000, ...options.delays };
     this.#stopWaitMs = options.stopWaitMs ?? 3_000;
     this.#recognitionSliceMs = options.recognitionSliceMs ?? recognitionSliceMs;
+    // Copies left from an earlier run are no one's now.
+    sweepReaderCopiesNow();
   }
 
   /** Asks for a sync after the trigger's debounce; a later request for the same folder replaces an earlier one. */
@@ -294,6 +297,10 @@ export class ConnectedFolderIndexService {
     // its signal when it wakes and writes nothing more.
     if (running?.folder.id === folder.id) await this.#stopRunning(running);
     this.#release(folder.id);
+    // Its private copies for the reader, and its own setting, go with it. A managed folder
+    // restored from Recently Deleted starts with the default (on) again.
+    await releaseReaderCopiesOf(folder.connectedFolderRoot);
+    removeConnectedFolderIndexSettings(folder.id);
     forgetCachedVectors(connectedFolderIndexFile(folder.connectedFolderRoot));
     await deleteConnectedFolderIndex(folder.connectedFolderRoot);
   }
@@ -632,6 +639,8 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
      * marked in progress, and its attempts and slow retries are counted on its
      * row, as for any other read.
      */
+    /** When this pass's recognition slice ends (set when recognition starts). */
+    let sliceEndsAt = Number.POSITIVE_INFINITY;
     const recognizePdf = async (item: RecognitionQueueItem): Promise<"reserved" | "ended-reader" | "deferred" | null> => {
       const row = item.file;
       const sha256 = row.sha256!;
@@ -652,14 +661,27 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
         try { store.transaction(() => store.markRecognitionAttempt(row.path, fields)); } catch { /* The index may be gone. */ }
       };
       let outcome: Awaited<ReturnType<typeof recognizeIndexedPdfPages>>;
+      // Within the folder's slice, but always a page's own time: a page cut short waits for the next pass.
+      const timeMs = Number.isFinite(sliceEndsAt) ? Math.max(indexReaderBounds.pageMs, sliceEndsAt - performance.now()) : undefined;
       try {
-        outcome = await recognizeIndexedPdfPages(root, row.path, row, sha256, item.pages, 0, { ...extract, signal: context.signal });
+        outcome = await recognizeIndexedPdfPages(root, row.path, row, sha256, item.pages, 0, { ...extract, signal: context.signal, ...(timeMs !== undefined ? { timeMs } : {}) });
       } catch (error) {
-        if ((error as Error).name === "AbortError") restore();
+        if ((error as Error).name === "AbortError") {
+          // Stopped: what was read is kept, the rest waits, and nothing counts against the file.
+          const read = (error as { recognized?: { chunks: IndexedChunk[]; recognition: ContentRecognition; truncated: boolean; unread: number[] } }).recognized;
+          if (read && existsSync(store.file)) {
+            try { store.transaction(() => store.addRecognized(sha256, read.chunks, read.recognition, read.truncated, read.unread)); } catch { /* The index may be gone. */ }
+          }
+          restore();
+        }
         throw error;
       }
-      if (context.signal.aborted) { restore(); throw Object.assign(new Error("Indexing stopped."), { name: "AbortError" }); }
-      if (stop()) { restore(); return "reserved"; }
+      // Stopped after the reader answered: what it read is kept all the same.
+      const keepRead = () => {
+        if (outcome.status === "recognized") store.transaction(() => store.addRecognized(sha256, outcome.chunks, outcome.recognition, outcome.truncated, outcome.unread));
+      };
+      if (context.signal.aborted) { keepRead(); restore(); throw Object.assign(new Error("Indexing stopped."), { name: "AbortError" }); }
+      if (stop()) { keepRead(); restore(); return "reserved"; }
       switch (outcome.status) {
         case "recognized":
           // Pages its time did not reach wait for the next pass; it is settled once every page has been tried.
@@ -797,6 +819,7 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
     if (recognizes && Date.now() < readerHoldUntil) nextRetryAt = Math.min(nextRetryAt, readerHoldUntil);
     if (recognizes && Date.now() >= readerHoldUntil && deferredUntil === null) {
       const sliceEnds = performance.now() + (context.recognitionSliceMs ?? recognitionSliceMs);
+      sliceEndsAt = sliceEnds;
       let readerEnds = 0;
       let recognized = false;
       for (const item of store.recognitionQueue()) {

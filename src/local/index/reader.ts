@@ -38,11 +38,21 @@ import type { ReaderResult } from "./reader-process.js";
 
 export type { ReaderPage, ReaderResult } from "./reader-process.js";
 
+/**
+ * A PDF is given as the path of the host's private copy of it (reader-copies.ts:
+ * never a file in a Connected Folder), or as its bytes (tests and tools).
+ */
+type PdfSource = { bytes: Uint8Array; path?: undefined } | { path: string; bytes?: undefined };
+
 export type IndexReaderRequest =
   /** A PDF's text layer: every page's text, and the pages with a short one (candidates for recognition). */
-  | { kind: "pdf"; mode: "text"; bytes: Uint8Array }
-  /** Recognize these pages of a PDF; only what is read from them comes back. */
-  | { kind: "pdf"; mode: "pages"; pages: readonly number[]; bytes: Uint8Array }
+  | ({ kind: "pdf"; mode: "text" } & PdfSource)
+  /**
+   * Recognize these pages of a PDF; only what is read from them comes back.
+   * `timeMs` bounds this call below the file's own time (the folder's slice):
+   * pages it does not reach come back as `unread`.
+   */
+  | ({ kind: "pdf"; mode: "pages"; pages: readonly number[]; timeMs?: number } & PdfSource)
   /** Recognize a picture. */
   | { kind: "image"; bytes: Uint8Array };
 
@@ -113,10 +123,20 @@ export function defaultRecognitionWorkers(cores = availableParallelism()): numbe
   return cores >= 8 ? 2 : 1;
 }
 
+/**
+ * Pages of one file lost for their size or memory (a fresh reader could not
+ * hold them, or a picture past the bound) after which the rest of the file is
+ * counted as not read for its size: a file alternating ordinary pages and
+ * bombs would otherwise cost a reader per page.
+ */
+const maxPagesLostForSize = 3;
+
 /** The reader process's JavaScript heap bound: a PDF that needs more ends the reader, not the app. */
 const readerHeapMb = 1_024;
 
+/** A stop from outside. For a PDF's pages, `partial` holds what was read before it; the pages not tried are its `unread`. */
 class ReaderAbort extends Error {
+  partial?: ReaderResult;
   constructor() { super("Indexing stopped."); this.name = "AbortError"; }
 }
 
@@ -228,8 +248,11 @@ export class IndexReader implements IndexDocumentReader {
       total.unread = remaining;
       return total;
     };
+    // A file that has lost this many pages for their size or memory is hostile, or hopeless: the rest are not read.
+    const lostForSize = () => total.skipped >= maxPagesLostForSize;
     while (remaining.length) {
-      const left = this.#recognitionFileMs - (Date.now() - startedAt);
+      if (lostForSize()) { total.skipped += remaining.length; remaining = []; break; }
+      const left = Math.min(this.#recognitionFileMs, request.timeMs ?? Infinity) - (Date.now() - startedAt);
       if (left <= 0) break;
       const asked = new Set(remaining);
       const doneHere = new Set<number>();
@@ -253,7 +276,15 @@ export class IndexReader implements IndexDocumentReader {
           default: return;
         }
       };
-      const outcome = await this.#attempt({ ...request, pages: remaining }, signal, { workers, recognitionFileMs: left, onPage });
+      let outcome: IndexReaderOutcome | { status: "memory"; detail: string };
+      try {
+        outcome = await this.#attempt({ ...request, pages: remaining }, signal, { workers, recognitionFileMs: left, onPage });
+      } catch (error) {
+        // Stopped: what was read so far goes with the stop; the rest is not tried.
+        remaining = remaining.filter((page) => !doneHere.has(page));
+        if (error instanceof ReaderAbort) error.partial = finished();
+        throw error;
+      }
       remaining = remaining.filter((page) => !doneHere.has(page));
       if (doneHere.size) progressed = true;
       if (outcome.status === "read") {
@@ -390,7 +421,8 @@ export class IndexReader implements IndexDocumentReader {
         reader.process.send({
           type: "read", id, kind: request.kind, mode: request.kind === "pdf" ? request.mode : "picture",
           ...(request.kind === "pdf" && request.mode === "pages" ? { pages: request.pages.slice(0, indexReaderBounds.maxRecognizedPages) } : {}),
-          bytes: request.bytes, paced: recognizing && this.#paced(), workers: extra.workers,
+          ...(request.kind === "pdf" && request.path !== undefined ? { path: request.path } : { bytes: request.bytes }),
+          paced: recognizing && this.#paced(), workers: extra.workers,
           ...(this.#limits || extra.recognitionFileMs !== undefined ? { limits: { ...this.#limits, ...(extra.recognitionFileMs !== undefined ? { recognitionFileMs: Math.max(1, Math.min(fileMs, this.#limits?.recognitionFileMs ?? Infinity)) } : {}) } } : {}),
         });
       });

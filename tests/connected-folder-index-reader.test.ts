@@ -16,7 +16,7 @@ import { recognitionSentence } from "../src/local/index/embedder-words.js";
 import { noEmbedder } from "../src/local/index/embedder.js";
 import { extractIndexableFile, recognizeIndexedPdfPages } from "../src/local/index/extract.js";
 import { ConnectedFolderIndexService, syncConnectedFolderIndex, type IndexedConnectedFolder } from "../src/local/index/indexer.js";
-import { indexReaderBounds, keptReading, wrongScriptShare } from "../src/local/index/reader-bounds.js";
+import { indexReaderBounds, keptReading, looksGerman, wrongScriptShare } from "../src/local/index/reader-bounds.js";
 import { IndexReader, indexReaderEntry, type IndexDocumentReader, type IndexReaderOutcome, type IndexReaderRequest } from "../src/local/index/reader.js";
 import { ConnectedFolderIndexStore } from "../src/local/index/store.js";
 import { configureAmpleFileStateRoot } from "../src/local/state-paths.js";
@@ -965,4 +965,117 @@ test("the setting follows the Connected Folder by its id, and this computer's se
   status = index.status(folder);
   assert.equal(status.recognition?.turnedOff, undefined);
   assert.equal(status.recognition?.files, 1);
+});
+
+test("a file alternating ordinary pages and bombs costs a handful of readers: after three pages lost for size the rest are settled", async (t) => {
+  const { base } = await sandbox(t);
+  const pids = join(base, "pids");
+  process.env.AMPLEFILE_TEST_FAKE_READER_PIDS = pids;
+  t.after(() => { delete process.env.AMPLEFILE_TEST_FAKE_READER_PIDS; });
+  const reader = new IndexReader({ entry: fakeReader, recognition: true, workers: () => 1, graceMs: 200, exitWaitMs: 300, memoryBytes: 300 * 1024 ** 2, memoryPollMs: 50 });
+  t.after(() => reader.close());
+  const pages = Array.from({ length: 20 }, (_, index) => index + 1);
+  const outcome = await reader.read({ kind: "pdf", mode: "pages", pages, bytes: Buffer.from("MANY20 GROWEVEN") });
+  assert.equal(outcome.status, "read");
+  if (outcome.status === "read") {
+    assert.deepEqual(outcome.result.pages.map((page) => page.page), [1, 3, 5]);
+    assert.equal(outcome.result.skipped, 17, "three bombs lost, then the rest of the file");
+    assert.deepEqual(outcome.result.unread, []);
+  }
+  const started = readFileSync(pids, "utf8").trim().split("\n").length;
+  assert.ok(started <= 8, `${started} readers`);
+});
+
+test("a stop hands back what was read of a PDF; the indexer keeps it, the rest waits, and nothing counts against the file", async (t) => {
+  const { root, folder } = await sandbox(t);
+  const reader = new IndexReader({ entry: fakeReader, recognition: true, exitWaitMs: 300 });
+  t.after(() => reader.close());
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), 700);
+  await assert.rejects(reader.read({ kind: "pdf", mode: "pages", pages: [1, 2, 3, 4, 5, 6, 7, 8], bytes: Buffer.from("MANY8 SLOWPAGE") }, controller.signal), (error: Error & { partial?: { pages: Array<{ page: number }>; unread: number[] } }) => {
+    assert.equal(error.name, "AbortError");
+    assert.ok(error.partial && error.partial.pages.length >= 2 && error.partial.pages.length < 8, JSON.stringify(error.partial));
+    assert.equal(error.partial!.pages.length + error.partial!.unread.length, 8);
+    return true;
+  });
+  // Through the indexer: a stop mid-file keeps the pages read and charges nothing.
+  await writeFile(join(root, "long.pdf"), "MANY8 SLOWPAGE");
+  const stop = new AbortController();
+  const pass = syncConnectedFolderIndex(folder, { signal: stop.signal, shouldStop: () => false, resolve: async () => folder, embedder: noEmbedder, reader, extract: {} });
+  await new Promise((resolve) => setTimeout(resolve, 900));
+  stop.abort();
+  await assert.rejects(pass, { name: "AbortError" });
+  const store = ConnectedFolderIndexStore.open(root)!;
+  try {
+    const row = store.getFile("long.pdf")!;
+    const waiting = store.pendingPages(row.sha256!);
+    assert.ok(waiting.length >= 1 && waiting.length < 8, JSON.stringify(waiting));
+    assert.equal(store.recognitionCounts().pages, 8 - waiting.length);
+    assert.equal(row.attempts, 0);
+    assert.equal(row.inProgress, false);
+  } finally { store.close(); }
+});
+
+test("a PDF is copied for the reader, never sent whole: the copy is private, kept while pages wait, and gone once they are read", async (t) => {
+  const { root, folder } = await sandbox(t);
+  const { readerCopiesDir } = await import("../src/local/index/reader-copies.js");
+  const seen: IndexReaderRequest[] = [];
+  const inner = new IndexReader({ entry: fakeReader, recognition: true });
+  const reader: IndexDocumentReader = { recognizes: () => true, read: (request, signal) => { seen.push(request); return inner.read(request, signal); }, close: () => inner.close() };
+  const index = new ConnectedFolderIndexService({ embedder: noEmbedder, reader, resolve: async () => folder, delays: quiet, recognitionSliceMs: 1 });
+  t.after(() => index.close());
+  await writeFile(join(root, "a.pdf"), "MANY3 ledger");
+  await writeFile(join(root, "b.pdf"), "MANY2 ledger");
+  await writeFile(join(root, "plain.pdf"), "hello, a text layer");
+  // The first pass reads text layers, and the 1 ms slice lets one PDF's pages be read.
+  await index.sync(folder);
+  for (const request of seen) {
+    assert.equal(request.kind, "pdf");
+    assert.equal("bytes" in request ? request.bytes : undefined, undefined, "no PDF bytes go by message");
+    assert.ok(request.kind === "pdf" && request.path?.startsWith(readerCopiesDir()));
+  }
+  const { readdirSync, statSync } = await import("node:fs");
+  const copies = readdirSync(readerCopiesDir());
+  assert.equal(copies.length, 1, "one PDF still has pages waiting; the others' copies are gone");
+  assert.equal(statSync(readerCopiesDir()).mode & 0o777, 0o700);
+  assert.equal(statSync(join(readerCopiesDir(), copies[0]!)).mode & 0o777, 0o600);
+  await index.sync(folder);
+  assert.deepEqual(readdirSync(readerCopiesDir()), [], "settled: no copy is left");
+  assert.equal(index.status(folder).recognition?.pages, 5);
+});
+
+test("the German re-read: German with or without function words is read German first; French, Spanish, and English are not", () => {
+  const cases: Array<[string, boolean]> = [
+    ["Der Hafenausschuss tagte am Dienstag, um den Baggerplan zu prufen.", true],
+    ["Liegeplatzgebühr Oktober 186,00 Stromzähler Ablesung", true],
+    ["Rechnung Liegeplatzgebuhr Stromzáhler Múllgebúhr Gesamtbetrag", true],
+    ["Le comité des usagers a examiné des devis pour la réfection des quais.", false],
+    ["El puerto es pequeño y la entrada es estrecha, pero el muelle es nuevo.", false],
+    ["I am sure the die is cast, and I am told the den is closed at ten am.", false],
+    ["A comissão do porto reuniu-se das dez às onze para rever o calendário.", false],
+  ];
+  for (const [text, german] of cases) assert.equal(looksGerman(text), german, text);
+});
+
+test("a line of long capital runs in a reading in small letters is another script read as Latin, and is dropped", () => {
+  const kept = keptReading("The harbour committee met on Tuesday to review the dredging schedule.\nBERERRNERICERHEZ RET LOHICEXDI UT,\nThree berths on the north quay will close for repairs.\nHARBOUR FESTIVAL TODAY");
+  assert.equal(kept, "The harbour committee met on Tuesday to review the dredging schedule.\nThree berths on the north quay will close for repairs.\nHARBOUR FESTIVAL TODAY");
+});
+
+test("a page the file's time cuts off mid-reading waits for the next pass rather than counting as no text", async (t) => {
+  const { root, folder } = await sandbox(t);
+  const reader = new IndexReader({ recognition: true, workers: () => 1, limits: { recognitionFileMs: 1_200 } });
+  t.after(() => reader.close());
+  const pages = [0, 1, 2, 3].map((index) => scannedPage([`Ledger page ${index + 1} of the north quay accounts`, "Berth fees and mooring charges for the winter months."]));
+  await writeFile(join(root, "scan.pdf"), pdfDocument(pages.map((page) => ({ picture: { jpeg: page.jpeg, width: page.width, height: page.height } }))));
+  for (let pass = 0; pass < 12; pass++) {
+    assert.equal(await syncConnectedFolderIndex(folder, { signal: new AbortController().signal, shouldStop: () => false, resolve: async () => folder, embedder: noEmbedder, reader, extract: {} }), "done");
+    const store = ConnectedFolderIndexStore.open(root)!;
+    const counts = store.recognitionCounts();
+    store.close();
+    assert.equal(counts.withoutText, 0, `pass ${pass}: no page was counted as without text`);
+    if (!counts.waitingPages) break;
+  }
+  const store = ConnectedFolderIndexStore.open(root)!;
+  try { assert.deepEqual({ pages: store.recognitionCounts().pages, waiting: store.recognitionCounts().waitingPages }, { pages: 4, waiting: 0 }); } finally { store.close(); }
 });

@@ -20,7 +20,8 @@
  * language models (reader-recognition-thread.ts).
  *
  * Messages, host to reader:
- *   { type: "read", id, kind: "pdf" | "image", mode: "text" | "pages", pages?, bytes, paced, workers, limits? }
+ *   { type: "read", id, kind: "pdf" | "image", mode: "text" | "pages", pages?, bytes | path, paced, workers, limits? }
+ *     `path` is the host's private copy of a PDF (reader-copies.ts), read here.
  *     kind "pdf", mode "text": every page's text layer, and the pages whose
  *       text layer is short or a stamp's worth (candidates for recognition);
  *     kind "pdf", mode "pages": recognize the pages listed (only those);
@@ -35,6 +36,7 @@
  *     waits for that before it reads the next file.
  */
 
+import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { setPriority } from "node:os";
 import { dirname, join } from "node:path";
@@ -229,12 +231,13 @@ type Turn = 0 | 90 | 180 | 270;
  * begin with); a reading that looks German is read again German first, which
  * keeps umlauts; when nothing is usable but it looks like text turned on its
  * side or upside down, the three right-angle turns; when it has many words but
- * is not usable, Japanese. Null when nothing is usable, or the time ran out.
+ * is not usable, Japanese. Null when nothing is usable, "late" when the time
+ * ran out first.
  */
-async function recognizeGray(gray: GrayPixels, lane: number, hint: { script: Script }, until: number, options: { turns: boolean }): Promise<{ text: string; language: string } | null> {
+async function recognizeGray(gray: GrayPixels, lane: number, hint: { script: Script }, until: number, options: { turns: boolean }): Promise<{ text: string; language: string } | null | "late"> {
   const found = (text: string, script: Script) => ({ text: joinCjk(text).slice(0, bounds.maxPageCharacters), language: languagesOf(script).join("+") });
   const first = await recognizeOnce(hint.script, lane, gray, until - performance.now());
-  if (first === "late") return null;
+  if (first === "late") return "late";
   const kept = usable(first);
   if (hint.script === "latin" && looksGerman(kept ?? first.text)) {
     const again = await recognizeOnce("german", lane, gray, until - performance.now());
@@ -247,7 +250,7 @@ async function recognizeGray(gray: GrayPixels, lane: number, hint: { script: Scr
   if (options.turns && hint.script !== "other" && first.confidence >= 30 && firstWords >= 5) {
     for (const turn of [90, 270, 180] as const) {
       const reading = await recognizeOnce(hint.script, lane, turnGray(gray, turn), until - performance.now());
-      if (reading === "late") return null;
+      if (reading === "late") return "late";
       const turned = usable(reading);
       if (turned) return found(turned, hint.script);
     }
@@ -256,7 +259,7 @@ async function recognizeGray(gray: GrayPixels, lane: number, hint: { script: Scr
   if (firstWords >= 10) {
     const other: Script = hint.script === "other" ? "latin" : "other";
     const reading = await recognizeOnce(other, lane, gray, until - performance.now());
-    if (reading === "late") return null;
+    if (reading === "late") return "late";
     const text = usable(reading);
     if (text) { hint.script = other; return found(text, other); }
   }
@@ -287,6 +290,9 @@ function inkShare(gray: GrayPixels): number {
   for (const value of gray.data) if (value < 200) ink++;
   return ink / Math.max(1, gray.data.length);
 }
+
+/** Pixels of the copy in which very large letters are looked for, when none were found in the first look's. */
+const largeLetterPixels = 100_000;
 
 /** Pixels of the small drawing whose ink is measured. */
 const inkPixels = 200_000;
@@ -340,13 +346,23 @@ async function loadPdfJs(): Promise<PdfJs> {
 /**
  * Pages whose drawing left out a picture past `maxPdfImagePixels`. PDF.js
  * says so only as a warning (and draws nothing in its place), so the reader
- * hears its warnings and marks every page being drawn at that moment.
+ * hears its warnings and marks the page whose drawing operators are being
+ * read at that moment (one page at a time, `oneAtATime`).
  */
 const drawing = new Set<number>();
 const leftOut = new Set<number>();
 console.warn = (...args: unknown[]) => {
   if (String(args[0] ?? "").includes("Image exceeded maximum allowed size")) for (const page of drawing) leftOut.add(page);
 };
+
+let operatorTurn: Promise<unknown> = Promise.resolve();
+
+/** Runs `work` after any earlier one has finished: the reader's lanes take turns at it. */
+function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
+  const run = operatorTurn.then(work, work);
+  operatorTurn = run.catch(() => undefined);
+  return run;
+}
 
 async function openPdf(bytes: Uint8Array) {
   const library = await loadPdfJs();
@@ -510,6 +526,8 @@ async function recognizePdfPages(id: unknown, bytes: Uint8Array, listed: readonl
     const languages = new Set<string>();
     let characters = 0;
     let next = 0;
+    /** Pages whose reading the file's time cut short. */
+    const cut: number[] = [];
     const done = (number: number, outcome: PageOutcome, reading?: { text: string; language: string }) => {
       if (outcome === "recognized") result.recognized++;
       else if (outcome === "withoutText") result.withoutText++;
@@ -524,7 +542,6 @@ async function recognizePdfPages(id: unknown, bytes: Uint8Array, listed: readonl
         checkMemory();
         const startedAt = performance.now();
         const page = await document.getPage(number);
-        drawing.add(number);
         try {
           let letters = 0;
           try {
@@ -532,7 +549,11 @@ async function recognizePdfPages(id: unknown, bytes: Uint8Array, listed: readonl
             letters = telling(content.items.map((item) => ("str" in item ? item.str : "")).join(""));
           } catch { letters = 0; }
           const unit = page.getViewport({ scale: 1 });
-          const operators = await page.getOperatorList().catch(() => null);
+          // One page's drawing operators at a time, so a picture left out is heard as this page's, not a neighbour's.
+          const operators = await oneAtATime(async () => {
+            drawing.add(number);
+            try { return await page.getOperatorList().catch(() => null); } finally { drawing.delete(number); }
+          });
           const { cover, drawsPicture, only } = operators ? pictureCover(library, operators, Math.abs(unit.width * unit.height)) : { cover: 0, drawsPicture: false, only: null };
           checkMemory();
           // A page that is one picture (a scan): its decoded pixels, scaled down here, rather than
@@ -554,14 +575,17 @@ async function recognizePdfPages(id: unknown, bytes: Uint8Array, listed: readonl
           };
           const drawable = unit.width * unit.height > 0 && Number.isFinite(unit.width * unit.height);
           const recognize = async () => {
-            const reading = await recognizeGray(scan ?? await render(limits.maxRecognitionPixels), laneNumber, hint, Math.min(deadline, performance.now() + limits.pageMs), { turns: true });
-            if (reading && characters + reading.text.length <= bounds.maxFileCharacters) {
+            const pageEnds = performance.now() + limits.pageMs;
+            const reading = await recognizeGray(scan ?? await render(limits.maxRecognitionPixels), laneNumber, hint, Math.min(deadline, pageEnds), { turns: true });
+            // Cut off by the file's time, not its own: not tried, so it waits for the next time.
+            if (reading === "late" && deadline < pageEnds) { cut.push(number); return; }
+            if (reading && reading !== "late" && characters + reading.text.length <= bounds.maxFileCharacters) {
               characters += reading.text.length;
               result.pages.push({ page: number, text: reading.text, recognized: true });
               languages.add(reading.language);
               done(number, "recognized", reading);
             } else {
-              if (reading) result.truncated = true;
+              if (reading && reading !== "late") result.truncated = true;
               done(number, "withoutText");
             }
           };
@@ -580,7 +604,6 @@ async function recognizePdfPages(id: unknown, bytes: Uint8Array, listed: readonl
             else await recognize();
           }
         } finally {
-          drawing.delete(number);
           leftOut.delete(number);
           page.cleanup();
         }
@@ -591,7 +614,7 @@ async function recognizePdfPages(id: unknown, bytes: Uint8Array, listed: readonl
     const lanes = Math.max(1, Math.min(2, Math.trunc(options.workers) || 1, chosen.length));
     await Promise.all(Array.from({ length: lanes }, (_, index) => lane(index)));
     // Pages the deadline left: they wait for the next time.
-    result.unread = chosen.slice(next);
+    result.unread = [...cut, ...chosen.slice(next)].sort((a, b) => a - b);
     result.pages.sort((a, b) => a.page - b.page);
     result.languages = [...languages];
     return result;
@@ -672,7 +695,9 @@ async function readImage(id: unknown, bytes: Uint8Array, options: { paced: boole
   // A page on its side is read turned one way or the other: the same rows, either way up.
   const up = down.rows >= bounds.minTextRows ? { ...textRows(turnGray(look, 270)), turn: 270 as Turn } : { ...down, rows: 0 };
   // Many rows among far more letter-sized clutter (foliage, gravel, noise) are chance, not text.
-  const ways = (down.rows > 2 * across.rows ? [down, up, across] : [across, down, up])
+  // Letters too large for the one-megapixel copy (a headline across a page) are looked for in a smaller one.
+  const large = across.rows || down.rows ? null : { ...textRows(draw(largeLetterPixels)), turn: 0 as Turn };
+  const ways = (large ? [large] : down.rows > 2 * across.rows ? [down, up, across] : [across, down, up])
     .filter((way) => way.rows >= bounds.minTextRows && !(way.rows >= bounds.plainTextRows && way.share < bounds.minRowShare));
   if (!ways.length) return finish(null);
   let chosen = ways[0]!;
@@ -694,16 +719,32 @@ async function readImage(id: unknown, bytes: Uint8Array, options: { paced: boole
   // Cluttered (most of its letter-sized marks outside rows, on no plain paper): its full reading keeps only
   // the rows the small copy showed, as the first look did. A page, a slide, or a screenshot is read whole.
   const cluttered = !plain && chosen.share < bounds.clutteredRowShare && paper < bounds.plainPaperShare;
+  const unmasked = full;
   if (cluttered) full = keepRows(full, chosen.boxes, full.width / chosen.letters.width, chosen.paper);
   checkMemory();
   // In uneven light, ink is told from paper around each pixel rather than over the whole picture.
   binarization = uneven ? "local" : "whole";
   try {
     // A cluttered picture's text is short (a sign, a label): its full reading has less time.
-    return finish(await recognizeGray(full, 0, { script: "latin" }, cluttered ? Math.min(until, performance.now() + bounds.clutteredMs) : until, { turns: true }));
+    const ends = cluttered ? Math.min(until, performance.now() + bounds.clutteredMs) : until;
+    let reading = await recognizeGray(full, 0, { script: "latin" }, ends, { turns: true });
+    // Read as fragments (fewer than three words a row found, or none) with its rows alone or with ink told
+    // around each pixel: read it again whole, with one threshold, in the same time, and keep the reading
+    // with more words (a slide over a picture, an open book on a desk).
+    if ((cluttered || uneven) && (reading === null || (reading !== "late" && readingWords(reading.text) < 3 * chosen.rows)) && performance.now() < ends) {
+      binarization = "whole";
+      const again = await recognizeGray(unmasked, 0, { script: "latin" }, ends, { turns: false });
+      if (again && again !== "late" && (!reading || readingWords(again.text) > readingWords(reading.text))) reading = again;
+    }
+    return finish(reading === "late" ? null : reading);
   } finally {
     binarization = "whole";
   }
+}
+
+/** Words of three or more letters in a reading. */
+function readingWords(text: string): number {
+  return words(text);
 }
 
 function emptyResult(pageCount: number): ReaderResult {
@@ -738,7 +779,10 @@ function handle(raw: unknown): void {
     const id = value.id;
     limits = requestLimits(value.limits);
     // A plain view: PDF.js refuses a Buffer.
-    const bytes = value.bytes instanceof Uint8Array ? new Uint8Array(value.bytes.buffer, value.bytes.byteOffset, value.bytes.byteLength) : null;
+    // The bytes, or the path of the host's private copy (never a file in a Connected Folder), read here.
+    let given: Uint8Array | null = value.bytes instanceof Uint8Array ? value.bytes : null;
+    if (!given && typeof value.path === "string") given = await readFile(value.path).catch(() => null);
+    const bytes = given ? new Uint8Array(given.buffer, given.byteOffset, given.byteLength) : null;
     if (!bytes) { send({ type: "failed", id, reason: "unreadable", detail: "No bytes were given." }); return; }
     const options = { paced: value.paced === true, workers: Number(value.workers) || 1 };
     const listed = Array.isArray(value.pages) ? value.pages.filter((page): page is number => Number.isInteger(page)).slice(0, bounds.maxRecognizedPages) : [];

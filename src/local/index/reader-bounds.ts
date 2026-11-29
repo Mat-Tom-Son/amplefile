@@ -136,13 +136,28 @@ export const recognitionLanguages = Object.freeze({
   other: ["jpn"] as const,
 });
 
-const germanWords = new Set(["der", "die", "das", "und", "ist", "nicht", "mit", "auf", "den", "dem", "des", "ein", "eine", "einen", "zu", "von", "fur", "für", "uber", "über", "ueber", "sich", "wird", "werden", "bei", "im", "am", "nach", "wegen", "bis", "auch", "oder", "sind", "wir", "sie", "es", "zum", "zur", "vom", "aus", "dass", "daß", "noch"]);
+/**
+ * Common German words that are not also words of French, Spanish, Portuguese,
+ * or English ("des", "die", "den", "es", "am", "im", "sie", "das", and "bis"
+ * are, and are left out).
+ */
+const germanWords = new Set(["der", "und", "ist", "nicht", "mit", "auf", "dem", "ein", "eine", "einen", "einer", "zu", "von", "fur", "für", "uber", "über", "ueber", "sich", "wird", "werden", "wurde", "bei", "nach", "wegen", "auch", "oder", "sind", "wir", "zum", "zur", "vom", "aus", "dass", "daß", "noch", "ich", "nur", "kein", "keine", "bitte", "gegen", "unter", "zwischen"]);
 
-/** Whether a reading looks German: one word in ten or more is a common German word. */
+/** Letter groups of German words: where an umlaut misread as an accent sits beside them, the word is German. */
+const germanLetters = /sch|tz|ck|pf|chen|lich|keit|heit|ung|zahl|geb|uhr|ühr|äh|öh|üh|stra|platz|gebuhr/iu;
+
+/**
+ * Whether a reading looks German, and so is read again German first (which
+ * keeps umlauts): one word in twelve or more is a common German word, or a
+ * German letter (ä, ö, ü, ß) was read, or a word with German letter groups
+ * carries an acute accent where an umlaut was ("Stromzáhler", "Múllgebúhr").
+ */
 export function looksGerman(text: string): boolean {
+  if (/[äöüßÄÖÜ]/u.test(text)) return true;
   const all = text.toLowerCase().split(/[^\p{L}]+/u).filter(Boolean);
+  if (all.some((word) => /[áóú]/u.test(word) && germanLetters.test(word))) return true;
   if (all.length < 5) return false;
-  return all.filter((word) => germanWords.has(word)).length / all.length >= 0.1;
+  return all.filter((word) => germanWords.has(word)).length / all.length >= 1 / 12;
 }
 
 /** Picture files read by recognition, by name; the format itself comes from the bytes. */
@@ -178,8 +193,14 @@ export function wrongScriptShare(text: string): number {
  * whole. Null when nothing is kept.
  */
 export function keptReading(text: string): string | null {
+  // In a reading mostly in small letters, a line of long capital runs is another script (Chinese
+  // or Japanese among English) read as Latin: "BERERRNERICERHEZ RET LOHICEXDI". A headline is short words.
+  const letters = text.match(/\p{L}/gu) ?? [];
+  const mostlySmall = letters.length > 0 && letters.filter((letter) => letter !== letter.toUpperCase()).length / letters.length >= 0.6;
+  const capitalRuns = (all: string[]) => all.filter((word) => word.length >= 9 && /^\p{Lu}+$/u.test(word)).length;
   const lines = text.split("\n").filter((line) => {
     const all = words(line);
+    if (mostlySmall && all.length >= 2 && capitalRuns(all) * 2 >= all.length) return false;
     return all.length < 2 || all.filter(wrongScriptWord).length / all.length < indexReaderBounds.wrongScriptLineShare;
   });
   const kept = lines.join("\n");

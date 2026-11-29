@@ -15,11 +15,12 @@
 //                at a time and handed over as it is read; with "GROWAT<p>" page p takes more and
 //                more memory in any reader, with "GROWAFTER<k>" a reader takes more and more memory
 //                after reading k pages, with "CRASHAFTER<k>" it ends after reading k pages, and with
-//                "SLOWPAGE" each page takes 150 ms (the file's time is the request's own limit)
+//                "SLOWPAGE" each page takes 150 ms (the file's time is the request's own limit); with
+//                "GROWEVEN" every even page takes more and more memory
 //   anything else: one page holding the bytes as text, recognized when it is a picture
 //
 // Each start appends its pid to the file named by AMPLEFILE_TEST_FAKE_READER_PIDS.
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 
 const send = (message) => { if (process.connected) process.send(message); };
 if (process.env.AMPLEFILE_TEST_FAKE_READER_PIDS) appendFileSync(process.env.AMPLEFILE_TEST_FAKE_READER_PIDS, `${process.pid}\n`);
@@ -46,7 +47,7 @@ async function many(message, text) {
   for (let index = 0; index < pages.length; index++) {
     if (Date.now() > until) { send({ type: "read", id: message.id, result: { ...empty, pageCount: total, unread: pages.slice(index) } }); return; }
     const page = pages[index];
-    if (page === growAt) { grow(); return; }
+    if (page === growAt || (text.includes("GROWEVEN") && page % 2 === 0)) { grow(); return; }
     await new Promise((resolve) => setTimeout(resolve, slow ? 150 : 5));
     send({ type: "page", id: message.id, page, outcome: "recognized", text: `page ${page} of the north quay ledger`, language: "eng+spa+deu" });
     readThisLifetime++;
@@ -58,7 +59,8 @@ async function many(message, text) {
 
 process.on("message", (message) => {
   if (message.type !== "read") return;
-  const text = Buffer.from(message.bytes).toString("utf8");
+  // A PDF comes as the path of the host's private copy, a picture as its bytes.
+  const text = (typeof message.path === "string" ? readFileSync(message.path) : Buffer.from(message.bytes)).toString("utf8");
   const picture = message.kind === "image";
   const answer = () => {
     if (text.startsWith("SCAN")) {

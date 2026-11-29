@@ -19,7 +19,7 @@
 
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { open } from "node:fs/promises";
+import { open, stat } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import { inflateRaw } from "node:zlib";
 import { promisify } from "node:util";
@@ -29,6 +29,7 @@ const inflateRawAsync = promisify(inflateRaw);
 import { looksBinary } from "../search.js";
 import { indexReaderBounds, recognizedImageExtensions } from "./reader-bounds.js";
 import type { IndexDocumentReader, IndexReaderOutcome, ReaderPage, ReaderResult } from "./reader.js";
+import { copyForReader, heldReaderCopy, holdReaderCopy, releaseReaderCopy, removeReaderCopy } from "./reader-copies.js";
 import type { ChunkLocation, ContentRecognition, IndexedChunk, IndexedFileStatus } from "./store.js";
 
 export const indexExtractionBounds = Object.freeze({
@@ -217,19 +218,39 @@ export type PdfRecognition =
  * the content's own text-layer chunks are never replaced.
  */
 export async function recognizeIndexedPdfPages(
-  connectedFolderRoot: string, path: string, expected: { size: number; mtimeMs: number }, sha256: string, pages: readonly number[], ordinalStart: number, options: ExtractOptions = {},
+  connectedFolderRoot: string, path: string, expected: { size: number; mtimeMs: number }, sha256: string, pages: readonly number[], ordinalStart: number, options: ExtractOptions & { timeMs?: number } = {},
 ): Promise<PdfRecognition> {
   if (!recognizes(options)) return { status: "deferred", resumesAt: Number.POSITIVE_INFINITY };
-  const bytes = await readFileBounded(connectedFolderRoot, path, expected, indexExtractionBounds.maxPdfBytes);
-  if (!Buffer.isBuffer(bytes)) return bytes.status === "retry" ? { status: "retry" } : bytes.status === "too-large" ? { status: "too-large" } : bytes.status === "unreadable" ? { status: "unreadable" } : { status: "changed" };
-  // Other bytes than the content's: the file changed, and the next pass reads it again.
-  if (createHash("sha256").update(bytes).digest("hex") !== sha256) return { status: "changed" };
-  aborted(options.signal);
-  const outcome = await options.reader!.read({ kind: "pdf", mode: "pages", pages, bytes }, options.signal);
+  // The copy the text pass made, while the file is still the version the walk saw; otherwise a new one.
+  let copy = await heldReaderCopy(sha256);
+  if (copy) {
+    const info = await stat(join(connectedFolderRoot, path)).catch(() => null);
+    if (!info || info.size !== expected.size || info.mtimeMs !== expected.mtimeMs) { await releaseReaderCopy(sha256); return { status: "changed" }; }
+  } else {
+    const copied = await copyForReader(join(connectedFolderRoot, path), expected, indexExtractionBounds.maxPdfBytes, options.signal);
+    if (copied.status !== "copied") return copied.status === "retry" ? { status: "retry" } : copied.status === "too-large" ? { status: "too-large" } : copied.status === "unreadable" ? { status: "unreadable" } : { status: "changed" };
+    // Other bytes than the content's: the file changed, and the next pass reads it again.
+    if (copied.sha256 !== sha256) { await removeReaderCopy(copied.path); return { status: "changed" }; }
+    holdReaderCopy(sha256, copied, connectedFolderRoot);
+    copy = copied;
+  }
   const added = async (result: ReaderResult) => {
-    const chunked = await chunkPagesPaced(result.pages.filter((page) => page.recognized), "pdf", options.signal, ordinalStart);
+    const chunked = await chunkPagesPaced(result.pages.filter((page) => page.recognized), "pdf", undefined, ordinalStart);
     return { chunks: chunked.chunks, truncated: chunked.truncated || result.truncated, recognition: { recognized: result.recognized, withoutText: result.withoutText, skipped: 0, tooLarge: result.skipped }, unread: result.unread };
   };
+  let outcome: IndexReaderOutcome;
+  try {
+    aborted(options.signal);
+    outcome = await options.reader!.read({ kind: "pdf", mode: "pages", pages, path: copy.path, ...(options.timeMs !== undefined ? { timeMs: options.timeMs } : {}) }, options.signal);
+  } catch (error) {
+    // Stopped: what was read is handed on with the stop, and the copy goes.
+    await releaseReaderCopy(sha256);
+    const partial = (error as { partial?: ReaderResult }).partial;
+    if (partial && (partial.pages.length || partial.withoutText || partial.blank || partial.skipped)) Object.assign(error as object, { recognized: await added(partial) });
+    throw error;
+  }
+  // The copy is kept only while pages wait for another pass.
+  if (outcome.status !== "read" || !outcome.result.unread.length) await releaseReaderCopy(sha256);
   switch (outcome.status) {
     case "unreadable": return { status: "unreadable" };
     case "too-large": return { status: "too-large" };
@@ -257,9 +278,10 @@ export async function extractIndexableFile(
   if (kind === "pdf" && (options.pdfPages === null || (!options.pdfPages && !options.reader))) return { status: "unsupported", sha256: null };
   // A picture is only read for recognition; with it turned off, it is a kind the index does not read.
   if (kind === "image" && !recognizes(options)) return { status: "unsupported", sha256: null };
+  // A PDF for the reader is copied, not read into the host (reader-copies.ts).
+  if (kind === "pdf" && !options.pdfPages) return extractPdfThroughReader(connectedFolderRoot, path, expected, options);
   const limit = kind === "text" || kind === "markdown" || kind === "sniff" ? indexExtractionBounds.maxTextBytes
     : kind === "image" ? indexExtractionBounds.maxImageBytes
-    : kind === "pdf" && !options.pdfPages ? indexExtractionBounds.maxPdfBytes
     : indexExtractionBounds.maxDocumentBytes;
   const read = await readFileBounded(connectedFolderRoot, path, expected, limit);
   if (!Buffer.isBuffer(read)) return read;
@@ -287,9 +309,7 @@ export async function extractIndexableFile(
           if (!pages) return { status: "unreadable", sha256 };
           return documentResult("pdf", sha256, await chunkPagesPaced(pages.map((text, index) => ({ page: index + 1, text })), "pdf", options.signal));
         }
-        // The text layer now; pages with little or none are recognized later, as an addition.
-        const outcome = await options.reader!.read({ kind: "pdf", mode: "text", bytes }, options.signal);
-        return readerExtraction("pdf", sha256, outcome, recognizes(options), options.signal);
+        return { status: "unsupported", sha256 };
       }
       case "image": {
         // Recognized after the folder's other files; here only its bytes are known.
@@ -307,6 +327,30 @@ export async function extractIndexableFile(
     // A helper that failed for its own reasons (timeout, could not start) is tried again later.
     if (error instanceof ExtractionHelperFailure) return { status: "retry", sha256 };
     return { status: "unreadable", sha256 };
+  }
+}
+
+/**
+ * A PDF's text layer through the reader: the file is copied once, hashed as it
+ * is copied, and the reader reads the copy. The copy is kept while pages wait
+ * for recognition, and removed otherwise.
+ */
+async function extractPdfThroughReader(connectedFolderRoot: string, path: string, expected: { size: number; mtimeMs: number }, options: ExtractOptions): Promise<FileExtraction> {
+  const copied = await copyForReader(join(connectedFolderRoot, path), expected, indexExtractionBounds.maxPdfBytes, options.signal);
+  if (copied.status !== "copied") return { status: copied.status, sha256: null };
+  let kept = false;
+  try {
+    aborted(options.signal);
+    // The text layer now; pages with little or none are recognized later, as an addition.
+    const outcome = await options.reader!.read({ kind: "pdf", mode: "text", path: copied.path }, options.signal);
+    const extraction = await readerExtraction("pdf", copied.sha256, outcome, recognizes(options), options.signal);
+    if (extraction.status === "indexed" && extraction.recognitionPending?.length) {
+      holdReaderCopy(copied.sha256, copied, connectedFolderRoot);
+      kept = true;
+    }
+    return extraction;
+  } finally {
+    if (!kept) await removeReaderCopy(copied.path);
   }
 }
 

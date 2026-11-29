@@ -338,11 +338,27 @@ a hostile PDF that ends the reader costs a restart of a small process, while
 the worker keeps its loaded model, and the reader holds memory only while it
 reads.
 
-**What it is given.** The host reads the file (one bounded read, closed at
-once, as for every file) and hands the reader its bytes, so the reader opens
-no file of the person's and nothing it does can keep a drive from ejecting. A
-stop (a reservation such as Eject, a deletion, the app quitting) ends the
-reader at once. It runs at the lowest scheduling priority.
+**What it is given.** A picture: its bytes, from one bounded read the host
+closes at once, as for every file. A PDF, which can be hundreds of megabytes:
+a private copy. The host copies the file once, a megabyte at a time with a
+turn of its event loop after each and hashing as it goes, into a file of its
+own under the app's state folder (`index-reader-copies/`, a folder only the
+person can open, the copy readable only by them), closes its handle on the
+person's file, and hands the reader the copy's path; the reader reads the copy.
+So the host never holds a PDF in its memory or sends it by message, a reader
+started partway through a file is given the path again rather than the bytes,
+and the reader never opens a file in a Connected Folder: Eject, a deletion, or
+a disconnect never waits on it. A copy is kept while its PDF has pages waiting
+for recognition, so a file is copied and hashed once per version, and removed
+when the PDF is settled, when a read is stopped or ends the reader, when its
+Connected Folder is disconnected or deleted, and whenever the app starts. A
+stop (a reservation such as Eject, a deletion, the app quitting, a setting
+changing) ends the reader at once. It runs at the lowest scheduling priority.
+Measured on a 246 MB, 66-page scan, through the index's own functions: the
+host grew by 5 MB at most (it had grown to 593 MB reading the text layer and
+845 MB recognizing, when it read the whole file), the longest pause of its
+event loop was 4 ms (74 to 84 ms before), and a reader replaced partway
+through the file cost the host nothing more.
 
 **Its memory is bounded from outside it, a page at a time.** The bound is on
 resident memory, all of it as the system counts it: the host reads the
@@ -372,9 +388,14 @@ and 66 with one (0.63 GB); a 100-page one (156 MB) in 138 seconds with two
 would decode to 3 to 15 GB (40 to 300 pictures on one page, constant or one
 random row repeated) are stopped at 1.55 to 2.2 GB within 1.4 to 3.2 seconds:
 the page is tried once more in a fresh reader, then counted as not read for
-its size. A flate stream inflating to gigabytes is stopped at up to 2.55 GB
-(one allocation outruns both checks) and recorded `too-large`. Reading a PDF's
-text takes about 135 MB.
+its size. After three pages of one file lost for their size, the rest of that
+file is counted the same and the file settled, so a file alternating ordinary
+pages and bombs costs a handful of readers, not one a page. A flate stream
+inflating to gigabytes is recorded `too-large`; its reader reaches up to 2.9
+GB first (measured 2.79 to 2.93 GB): the ceiling is the 2 GB backstop plus one
+doubling of a buffer, which one allocation makes faster than either check can
+see.
+Reading a PDF's text takes about 135 MB.
 
 **Offline.** tesseract.js fetches language data from a CDN by default; here
 nothing reaches the network. The reader and each recognition thread make
@@ -470,10 +491,11 @@ smaller files before larger. Recognition uses one thread on a computer with
 fewer than eight cores and two otherwise; pages of one file are shared between
 them. On battery (the app asks at each file) it uses one thread and rests after
 each page as long as the page took, so it keeps a core at most half busy.
-Recognition has one minute per pass over a folder (a file under way finishes
-its own time first): past it, the folder's next pass is asked for a second
-later and comes behind any other folder waiting. Recognition is never on the
-query path.
+Recognition has one minute per pass over a folder, checked between pages: a
+long scan stops at the end of the slice (a page under way has its own time,
+at least a page's time in all) and its other pages wait, and the folder's next
+pass is asked for a second later and comes behind any other folder waiting.
+Recognition is never on the query path.
 
 **Bounds.** Per file: PDFs up to 256 MiB (a scan holds a picture a page; a
 100-page A4 scan at 600 dpi is 100 to 160 MB), the first 500 PDF pages read for
@@ -482,10 +504,12 @@ megapixels. Text is bounded at 256 KiB characters a page and 16 MiB a file.
 Time: 60 seconds to read a PDF's text layer (past it, a retry), 60 seconds for
 one page's recognition and 20 for a picture's (past it, no text from that page
 or picture), and 10 minutes of one file's recognition at a time: past it, the
-pages read are kept and the pages not yet tried wait for the folder's next
-pass; a PDF is settled only once every page has been tried. When a reader ends
-partway (a crash, a hang), what it read is kept, the rest waits, and the
-ending counts against the file. The host ends a reader that reports no
+pages read are kept and the pages not yet tried, and a page the time cut off
+mid-reading, wait for the folder's next pass; a PDF is settled only once every
+page has been tried. When a reader ends partway (a crash, a hang), what it
+read is kept, the rest waits, and the ending counts against the file. When
+reading is stopped (a reservation, Eject, quitting, a setting changing), what
+was read is kept, the rest waits, and nothing counts against the file. The host ends a reader that reports no
 progress for twice a page's time and 30 seconds.
 
 **Measured cost** (Apple M5 Max, one recognition thread, the reader compiled
@@ -511,23 +535,32 @@ Japanese (`eng`, `spa`, `deu`, `jpn`), the `4.0.0_best_int` file of each
 smallest variant, 1.3 to 3.0 MB, 8.4 MB together; the packages' `4.0.0` files
 also carry the legacy engine, which is not used). A page is read first with the
 three Latin-script models together, English first. A reading that looks German
-(one word in ten or more a common German word, "der", "und", "für") is read
-again German first and kept when usable: with English first, umlauts come back
-as accents ("Gebühren" as "Gebúhren"), while German first costs every page
-about a third more time (measured on a dense English page: 2.95
-seconds English first, 4.0 German first), and French lost its accents
-("comite", "reuni"). A file's later pages start with what read the last one. When the
+is read again German first and kept when usable: one word in twelve or more is
+a common German word that is not also French, Spanish, Portuguese, or English
+("der", "und", "für"; not "des", "die", "den", "es", "am", "im", "sie", "das"),
+or an umlaut or ß was read, or a word with German letter groups carries an
+acute accent where an umlaut was ("Stromzáhler", "Múllgebúhr"), as on an
+invoice with no function words. With English first, umlauts come back as
+accents ("Gebühren" as "Gebúhren"), while German first for every page costs
+about a third more time (measured on a dense English page: 2.95 seconds English
+first, 4.0 German first) and French lost its accents ("comite", "reuni"). A file's later pages start with what read the last one. When the
 reading is not usable (below) but has at least five words at a mean
 confidence of 30 or more, the page is read again turned a quarter, three
 quarters, and half a turn, and the first usable reading is kept. When it has at
 least ten words, the page is read again with Japanese, and a usable reading is
 kept. Pages in other scripts give no text (measured: Russian, Ukrainian,
-Bulgarian, Greek, Arabic, Hebrew, Hindi, Chinese, Korean). French, Italian,
-Dutch, Portuguese, and Turkish are read by the Latin models with most accents
-("Le comité du port s'est réuni"); Polish and Vietnamese are read too, but
-heavily misread ("zebrata sie", "omówié"; "thir Ba dé xem xét"): their marks
-read as other letters with stray accents, which the wrong-script check below
-cannot tell from French or Spanish, so they are kept. That is a known limit.
+Bulgarian, Greek, Arabic, Hebrew, Hindi, Chinese, Korean). A Latin-script
+language with no model of its own is read by the three bundled ones, and its
+letters those do not have come back as the nearest they do: French, Italian,
+and Dutch are read with most accents ("Le comité du port s'est réuni");
+Portuguese and Turkish lose some ("comissáo", "gúnú"); Polish and Vietnamese
+are read but heavily misread ("zebrata sie", "omówié"; "thir Ba dé xem xét"),
+and the wrong-script check below cannot tell them from French or Spanish, so
+they are kept. These are known limits, as are a headline of very large letters
+(the row finder looks for letters 4 to 80 pixels tall on its copy, and a
+second, smaller copy did not find the review's 620-pixel ones) and a business
+card turned 7 degrees (its rows do not stand on one line; only right-angle
+turns are tried).
 
 **What is kept.** A reading is kept when its mean confidence is 70 (of 100) or
 more and it holds at least two words of three or more letters. Lines in which
@@ -584,7 +617,8 @@ in a folder. **Settings → Search → Read Text in Pictures and Scans** turns i
 off on this computer for every Connected Folder; a Connected Folder's Info
 Details have the same checkbox for that folder alone, kept by its portable
 Connected Folder id (as its model choice is), so it follows the folder when it
-moves. Off in Settings, every folder's checkbox shows off and cannot be
+moves; it is forgotten when the folder is disconnected or deleted, and a
+managed folder restored from Recently Deleted starts on again. Off in Settings, every folder's checkbox shows off and cannot be
 changed, with a line saying why. Either takes effect at once: a pass running is
 stopped and a new one started, which reads no picture or scanned page; pictures
 become a kind not read, and scanned pages are counted as not read; text already
