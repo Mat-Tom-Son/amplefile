@@ -730,7 +730,12 @@ the restore (the removal re-reads which text is orphaned for each slice, with no
 touches no index: it left the index when it was deleted, and the startup sync
 catches a Chat that left any other way.
 
-Recall verifies each Chat excerpt against the live message id and digest. A query reuses its transcript read while the Chat list's file identity matches. Missing or changed messages are dropped and their folder is asked to sync again. Worker recall and Best Matches use the same check.
+No search returns a Chat whose transcript is gone, whatever the index still
+holds: a Chat hit is checked against the transcript at return, a missing one
+is dropped (not marked stale) and its folder is asked to sync again. This holds
+for a Worker's recall and the window's Best Matches too, so a busy indexer or a
+skipped sync never lets a deleted Chat's text out.
+Recall also verifies the live message id and digest before releasing an excerpt. A query reuses its transcript read while the Chat list's file identity matches. Changed messages are dropped and queue a sync.
 
 The AmpleFile Agent's instructions teach the tool as its own way to the
 everywhere search and to its memory: use it first to find which Worker knows
@@ -801,12 +806,13 @@ none in a Standard Folder or other folder (a plain folder has no index):
 - **The index row in Info.** At a Connected Folder's top level, below its
   Role, a quiet row reads **1,204 of 1,260 files indexed**, **Indexing…**
   (with the counts) while a sync runs, **Not indexed yet** before the first
-  sync, or **No files to index** after an empty, complete walk. An incomplete walk with no indexed files says **0 files indexed**. **Details** (and hovering the row) list why
+  sync, or **No files to index**. **Details** (and hovering the row) list why
   files are not in the index: waiting, not downloaded, too large, of a kind
   that can't be read, not text, couldn't be read, a walk bound that left some
   unseen, and the indexed Chat messages. While a sync runs the row re-reads
   every few seconds; it shows nothing when the host does not answer, and an
-  unknown count is never shown as zero. [See the Info row when indexing rules are unreadable](images/recall-unreadable-rules.png).
+  unknown count is never shown as zero.
+  When unreadable rules leave a walk incomplete, Info shows how many files it indexed and explains the omission. [See the Info row](images/recall-unreadable-rules.png).
 - **Related in Info.** With one file of a Connected Folder selected, Info
   lists up to five **Related** files from `similarTo`, never the file
   itself, each showing the file in the list when clicked. The window asks
