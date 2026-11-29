@@ -6,6 +6,9 @@ import { showToast } from "../../ui/feedback";
 import {
   connectedFolderRoleLimits,
   connectedFolderRoleListFields,
+  normalizeConnectedFolderRoleList,
+  normalizeConnectedFolderRolePurpose,
+  type ConnectedFolderRoleInput,
   type ConnectedFolderRole,
   type ConnectedFolderRoleListField,
 } from "../../../../src/shared/connected-folder-role";
@@ -40,58 +43,57 @@ export function rolePath(connectedFolderId: string): string {
  * host's words and keeps the draft, and nothing says Saved before the Save
  * returns. The preview shows `fixtureRole` and saves nothing.
  */
-export function ConnectedFolderRoleCard({ connectedFolderId, fixtureMode, fixtureRole = null }: {
+interface RoleCardProps {
   connectedFolderId: string;
   fixtureMode: boolean;
   fixtureRole?: ConnectedFolderRole | null;
-}) {
-  // undefined: not read yet, so the card shows nothing rather than a flash of "No Role yet".
-  const [loaded, setLoaded] = useState<{ id: string; role: ConnectedFolderRole | null } | null>(
-    fixtureMode ? { id: connectedFolderId, role: fixtureRole } : null,
-  );
-  const [draft, setDraft] = useState<Draft | null>(null);
+}
+
+export function ConnectedFolderRoleCard(props: RoleCardProps) {
+  return <RoleCard key={props.connectedFolderId} {...props} />;
+}
+
+type RoleRead = { role: ConnectedFolderRole | null; refusal?: string };
+
+function RoleCard({ connectedFolderId, fixtureMode, fixtureRole = null }: RoleCardProps) {
+  const [loaded, setLoaded] = useState<RoleRead | null>(fixtureMode ? { role: fixtureRole } : null);
+  const [draft, setDraft] = useState<(Draft & { original: Draft }) | null>(null);
   const [saving, setSaving] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
-  const editingRef = useRef(false);
   const savingRef = useRef(false);
   const purposeRef = useRef<HTMLTextAreaElement>(null);
   const startRef = useRef<HTMLButtonElement>(null);
   const refocusStart = useRef(false);
   const headingId = useId();
   const editing = draft !== null;
-  editingRef.current = editing;
-
-  // Another folder's card starts over; the draft belongs to the folder it was begun in.
-  useEffect(() => {
-    setDraft(null);
-    setRefusal(null);
-    setSaving(false);
-    savingRef.current = false;
-  }, [connectedFolderId]);
 
   useEffect(() => {
-    if (fixtureMode) { setLoaded({ id: connectedFolderId, role: fixtureRole }); return; }
+    if (editing) return;
+    if (fixtureMode) { setLoaded({ role: fixtureRole }); return; }
     let cancelled = false;
     const read = () => {
-      void api<{ role: ConnectedFolderRole | null }>(rolePath(connectedFolderId))
-        // A Worker or a verb may change the Role at any time; an edit in progress is never overwritten.
-        .then(({ role }) => { if (!cancelled && !editingRef.current && !savingRef.current) setLoaded({ id: connectedFolderId, role }); })
+      void api<RoleRead>(rolePath(connectedFolderId))
+        .then((result) => { if (!cancelled) setLoaded(result); })
         .catch(() => undefined);
     };
     read();
     const unsubscribe = subscribeControlEvents((hint) => { if (hint === "connected-folders" || hint === "reset") read(); });
     return () => { cancelled = true; unsubscribe(); };
-  }, [connectedFolderId, fixtureMode, fixtureRole]);
+  }, [connectedFolderId, editing, fixtureMode, fixtureRole]);
 
   useEffect(() => {
     if (editing) purposeRef.current?.focus();
     else if (refocusStart.current) { refocusStart.current = false; startRef.current?.focus(); }
   }, [editing]);
 
-  if (!loaded || loaded.id !== connectedFolderId) return null;
+  if (!loaded) return null;
   const role = loaded.role;
 
-  function begin() { setRefusal(null); setDraft(draftOf(role)); }
+  function begin() {
+    const original = draftOf(role);
+    setRefusal(null);
+    setDraft({ ...original, original });
+  }
   function cancel() { if (savingRef.current) return; refocusStart.current = true; setRefusal(null); setDraft(null); }
   function setList(field: ConnectedFolderRoleListField, next: string[]) { setDraft((current) => current && { ...current, [field]: next }); }
 
@@ -101,16 +103,23 @@ export function ConnectedFolderRoleCard({ connectedFolderId, fixtureMode, fixtur
     savingRef.current = true;
     setSaving(true);
     setRefusal(null);
-    const body = {
-      purpose: draft.purpose,
-      askFor: draft.askFor.filter((entry) => entry.trim()),
-      produces: draft.produces.filter((entry) => entry.trim()),
-      accepts: draft.accepts.filter((entry) => entry.trim()),
-    };
     try {
-      const saved = await api<{ role: ConnectedFolderRole | null }>(rolePath(connectedFolderId), { method: "PUT", body });
+      const changes: ConnectedFolderRoleInput = {};
+      const original: ConnectedFolderRoleInput = {};
+      const purpose = normalizeConnectedFolderRolePurpose(draft.purpose);
+      if (purpose !== draft.original.purpose) {
+        changes.purpose = purpose;
+        original.purpose = draft.original.purpose;
+      }
+      for (const field of connectedFolderRoleListFields) {
+        const entries = normalizeConnectedFolderRoleList(field, draft[field]);
+        if (JSON.stringify(entries) === JSON.stringify(draft.original[field])) continue;
+        changes[field] = entries;
+        original[field] = draft.original[field];
+      }
+      const saved = await api<RoleRead>(rolePath(connectedFolderId), { method: "PUT", body: { ...changes, original } });
       refocusStart.current = true;
-      setLoaded({ id: connectedFolderId, role: saved.role });
+      setLoaded(saved);
       setDraft(null);
     } catch (caught) {
       setRefusal(errorText(caught).replace(/^Error invoking remote method '[^']*': (?:Error: )?/, ""));
@@ -176,7 +185,7 @@ export function ConnectedFolderRoleCard({ connectedFolderId, fixtureMode, fixtur
         <button type="button" className="fm-btn" disabled={saving} onClick={cancel}>Cancel</button>
         <button type="submit" className="fm-btn is-primary" disabled={saving}>{saving ? "Saving…" : "Save"}</button>
       </div>
-    </form> : role ? <div className="fm-card fm-role-view">
+    </form> : loaded.refusal ? <p className="fm-role-refusal" role="alert">{loaded.refusal}</p> : role ? <div className="fm-card fm-role-view">
       {role.purpose ? <p className="fm-role-purpose">{role.purpose}</p> : null}
       {lists.map((field) => <div className="fm-role-group" key={field}>
         <h3 className="fm-role-label">{roleListLabels[field]}</h3>

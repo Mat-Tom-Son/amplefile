@@ -4,13 +4,13 @@
  * go through the same change path, so both surfaces refresh Chats the same way.
  *
  *   GET    /api/connected-folders/:id/role   the Role, or null
- *   PUT    /api/connected-folders/:id/role   { purpose?, askFor?, produces?, accepts? }
+ *   PUT    /api/connected-folders/:id/role   edited fields and their original values
  *   DELETE /api/connected-folders/:id/role   remove the Role
  */
 import {
   ConnectedFolderRoleError,
   clearConnectedFolderRole,
-  readConnectedFolderRole,
+  readConnectedFolderRoleForEdit,
   writeConnectedFolderRole,
   type ConnectedFolderRoleChange,
   type ConnectedFolderRoleInput,
@@ -18,7 +18,7 @@ import {
 import { getConnectedFolder } from "../connected-folder.js";
 import { detachCachedClient } from "./conversation-clients.js";
 import { publishControlHint } from "./event-streams.js";
-import { badRequest, busyRefusal, errorMessage, httpError, match, readJsonBody, sendJson } from "./http.js";
+import { badRequest, busyRefusal, httpError, match, readJsonBody, sendJson } from "./http.js";
 import { globalCapabilityMutationKey } from "./reservations.js";
 import type { LocalApiRequest, LocalApiState } from "./state.js";
 
@@ -66,8 +66,9 @@ export async function saveConnectedFolderRole(
   state: LocalApiState,
   connectedFolder: { id: string; connectedFolderRoot: string },
   input: ConnectedFolderRoleInput,
+  original?: ConnectedFolderRoleInput,
 ): Promise<ConnectedFolderRoleChange> {
-  return changeConnectedFolderRole(state, connectedFolder, () => writeConnectedFolderRole(connectedFolder.connectedFolderRoot, input));
+  return changeConnectedFolderRole(state, connectedFolder, () => writeConnectedFolderRole(connectedFolder.connectedFolderRoot, input, { original }));
 }
 
 export async function removeConnectedFolderRole(
@@ -104,18 +105,15 @@ export async function handleConnectedFolderRoleRoutes({ state, req, res, url, me
   const connectedFolder = await getConnectedFolder(roleMatch[1]);
   if (method === "GET") {
     res.setHeader("Cache-Control", "no-store");
-    sendJson(res, { role: await readConnectedFolderRole(connectedFolder.connectedFolderRoot) });
+    sendJson(res, await readConnectedFolderRoleForEdit(connectedFolder.connectedFolderRoot));
     return true;
   }
   if (method === "PUT") {
     const body = await readJsonBody<unknown>(state, req);
-    let input: ConnectedFolderRoleInput;
-    try {
-      input = connectedFolderRoleInputFromBody(body);
-    } catch (error) {
-      throw badRequest(errorMessage(error));
-    }
-    const change = await saveConnectedFolderRole(state, connectedFolder, input);
+    if (!body || typeof body !== "object" || !("original" in body)) throw badRequest("Include the original value of each edited Role field.");
+    const { original, ...fields } = body;
+    const input = connectedFolderRoleInputFromBody(fields);
+    const change = await saveConnectedFolderRole(state, connectedFolder, input, connectedFolderRoleInputFromBody(original));
     sendJson(res, { role: change.role, previousRole: change.previousRole, changed: change.changed });
     return true;
   }

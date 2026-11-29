@@ -48,7 +48,7 @@ export interface ConnectedFolderRoleInput {
 export class ConnectedFolderRoleError extends Error {
   constructor(
     message: string,
-    readonly code: "invalid" | "newer-version" | "unavailable",
+    readonly code: "invalid" | "conflict" | "newer-version" | "unavailable",
   ) {
     super(message);
     this.name = "ConnectedFolderRoleError";
@@ -102,7 +102,20 @@ export function applyConnectedFolderRoleInput(
   current: ConnectedFolderRole | null,
   input: ConnectedFolderRoleInput,
   updatedAt: string,
+  original?: ConnectedFolderRoleInput,
 ): ConnectedFolderRole | null {
+  if (original) {
+    for (const field of ["purpose", ...connectedFolderRoleListFields] as const) {
+      if ((input[field] === undefined) !== (original[field] === undefined)) {
+        throw new ConnectedFolderRoleError("Include the original value of each edited Role field.", "invalid");
+      }
+      if (input[field] === undefined) continue;
+      const currentValue = current?.[field] ?? (field === "purpose" ? "" : []);
+      if (JSON.stringify(original[field]) !== JSON.stringify(currentValue)) {
+        throw new ConnectedFolderRoleError(`${fieldLabels[field]} changed since you began editing. Copy any edits you want to keep, then cancel and reopen the Role to see the current value.`, "conflict");
+      }
+    }
+  }
   const purpose = input.purpose !== undefined ? normalizeConnectedFolderRolePurpose(input.purpose) : current?.purpose ?? "";
   const lists: Record<ConnectedFolderRoleListField, string[]> = {
     askFor: input.askFor !== undefined ? normalizeConnectedFolderRoleList("askFor", input.askFor) : current?.askFor ?? [],
