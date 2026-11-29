@@ -174,7 +174,10 @@ relying on any of it. `scope: "tree"` also searches the files of the
 Connected Folders nested inside this one, grouped by owning folder with its
 id, name, path, and Role purpose; changing their files still goes through
 `chat_handoff`. [The index and ranked search](index-and-recall.md#recall-for-workers)
-has the details.
+has the details. The AmpleFile Agent has a `recall` of its own with different
+scopes (every Connected Folder, one by id or name, or its own earlier Chats);
+this Worker tool is the same either way
+([recall for the AmpleFile Agent](index-and-recall.md#recall-for-the-amplefile-agent)).
 
 ## Read-only helpers
 

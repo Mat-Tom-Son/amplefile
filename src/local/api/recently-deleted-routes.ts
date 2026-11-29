@@ -35,6 +35,7 @@ import { publishControlHint } from "./event-streams.js";
 import { normalizeConnectedFolderRelativePath, pathContainsPath } from "./file-changes.js";
 import { badRequest, errorMessage, match, notFound, readJsonBody, sendJson } from "./http.js";
 import { runDesktopSettingsAct } from "./prepared-act-adapters.js";
+import { scheduleAmpleFileAgentChatIndex } from "./recall.js";
 import { runCapabilityMutation } from "./reservations.js";
 import type { LocalApiRequest, LocalApiState } from "./state.js";
 
@@ -350,6 +351,8 @@ async function restoreAmpleFileAgentConversationRecentlyDeletedEntry(
   const restored = await state.recentlyDeleted.restoreTree(entry.id, { absolutePath: destination, onConflict: "error" }).catch((error: unknown) => {
     throw recentlyDeletedCliError(error);
   });
+  // A restored Chat is searched again.
+  scheduleAmpleFileAgentChatIndex(state, "now");
   return {
     kind: "file",
     entryId: entry.id,

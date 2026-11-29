@@ -37,6 +37,8 @@ export interface RecallOptions {
   signal?: AbortSignal;
   /** Told about each stale hit's path so the caller can queue it for re-indexing. */
   onStale?: (path: string) => void;
+  /** Chat messages for which this is true are never candidates, so the limit applies to the rest. */
+  excludeChatMessage?: (message: { conversationId: string; messageId: string; createdAt: string }) => boolean;
   /** The caller's knowledge of a sync in progress, reported in coverage. */
   running?: boolean;
 }
@@ -238,6 +240,7 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
       }
       if (kinds.has("chats") && !prefix) {
         for (const message of store.chatMessagesWithSha(chunk.sha256)) {
+          if (options.excludeChatMessage?.(message)) continue;
           const key = `chat:${message.conversationId}:${message.messageId}`;
           const created = Date.parse(message.createdAt);
           const score = entry.score * recencyFactor(Number.isFinite(created) ? now - created : Number.POSITIVE_INFINITY);
@@ -252,6 +255,7 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
     }
     const ranked = [...best.values()].sort((a, b) => b.hit.score - a.hit.score).slice(0, limit);
     // Freshness at return.
+    const goneChats = new Set<(typeof ranked)[number]>();
     for (const item of ranked) {
       if (item.hit.source === "file" && item.rows) {
         // Every path holding these bytes is checked: the hit names a fresh
@@ -275,11 +279,13 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
         if (!item.hit.fresh) coverage.staleHits++;
       } else if (item.hit.source === "chat") {
         const info = await stat(join(conversationsDir(connectedFolderRoot), `${item.hit.conversationId}.jsonl`)).catch(() => null);
-        item.hit.fresh = Boolean(info?.isFile());
-        if (!item.hit.fresh) coverage.staleHits++;
+        // A Chat whose transcript is gone (deleted, or in Recently Deleted) is never returned, however
+        // the index stands: its text is dropped here, and its folder is asked to sync again.
+        if (!info?.isFile()) { goneChats.add(item); options.onStale?.(`${item.hit.conversationId}.jsonl`); continue; }
+        item.hit.fresh = true;
       }
     }
-    return { query, ...(similarTo ? { similarTo } : {}), hits: ranked.map((item) => ({ ...item.hit, score: round(item.hit.score) })), coverage };
+    return { query, ...(similarTo ? { similarTo } : {}), hits: ranked.filter((item) => !goneChats.has(item)).map((item) => ({ ...item.hit, score: round(item.hit.score) })), coverage };
   } finally {
     store.close();
   }
