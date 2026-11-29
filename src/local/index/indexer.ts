@@ -270,6 +270,8 @@ export class ConnectedFolderIndexService {
   /** Includes state left by folders that are no longer registered. */
   async forgetAll(): Promise<void> {
     await this.close();
+    // A previously quiesced drive read may still own its SQLite handle.
+    await Promise.allSettled(this.#openWork);
     await drainVectorCache();
     clearRecallMemo();
     const parent = join(ampleFileStateRoot(), "state", "connected-folders");
@@ -332,7 +334,7 @@ export class ConnectedFolderIndexService {
     const readerClosed = this.#extract.pdf?.close();
     running?.controller.abort();
     for (const id of [...this.#waiters.keys()]) this.#release(id);
-    await Promise.all([Promise.allSettled(this.#openWork), readerClosed, this.embedder.close()]);
+    await Promise.all([running?.done, readerClosed, this.embedder.close()]);
   }
 
   #isRunning(connectedFolderId: string): boolean {
