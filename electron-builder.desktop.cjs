@@ -14,6 +14,7 @@ const macUpdateFeed = resolveMacReleaseFeed(identity).packaged;
 const outputDirectory = process.env.AMPLEFILE_DESKTOP_OUTPUT_DIR?.trim() || "out/builder";
 const indexEmbeddingModel = require("./src/shared/index-embedding-model.json");
 const { nodeLlamaCppBuildKit, nodeLlamaCppUnusedPackages } = require("./scripts/index-runtime-files.cjs");
+const { indexReaderUnusedPaths } = require("./scripts/index-reader-files.cjs");
 
 module.exports = {
   appId: unsignedMacBuild ? identity.macSmokeAppId : identity.productionAppId,
@@ -59,6 +60,9 @@ module.exports = {
     // prebuilt binary only (`build: "never"`) and never compiles or clones.
     ...nodeLlamaCppBuildKit.map((entry) => `!node_modules/node-llama-cpp/${entry}{,/**/*}`),
     ...nodeLlamaCppUnusedPackages.map((name) => `!node_modules/${name}{,/**/*}`),
+    // Text recognition ships only what its LSTM engine loads: one WebAssembly
+    // core per kind of CPU, one model per language (scripts/index-reader-files.cjs).
+    ...indexReaderUnusedPaths.map((path) => `!node_modules/${path}{,/**/*}`),
   ],
   extraFiles: [
     {
@@ -94,6 +98,8 @@ module.exports = {
   // ggml loads by path) are unpacked: native code cannot read the archive.
   // node-llama-cpp finds them beside the archive itself. The index worker's
   // entry stays inside the archive; Electron starts it as a utility process.
+  // So do the index reader's, and tesseract.js's WebAssembly cores and
+  // language models, which it reads from the archive.
   asarUnpack: ["resources/included-tools/documents/worker.mjs", "node_modules/@napi-rs/**/*.node", "node_modules/@node-llama-cpp/**/*"],
   compression: "normal",
   npmRebuild: false,

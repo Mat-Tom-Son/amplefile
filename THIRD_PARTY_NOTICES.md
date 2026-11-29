@@ -111,3 +111,25 @@ into the public domain). Their licence texts ship in
 `Contents/Resources/index-model/licenses/`, taken from the llama.cpp source
 that node-llama-cpp 3.22.4 bundles; node-llama-cpp's own licence also ships
 with its package in the app.
+
+## PDF text and text recognition
+
+The search index reads PDF text with [PDF.js](https://github.com/mozilla/pdf.js)
+(`pdfjs-dist` 6.3.289, **Apache License, Version 2.0**, Copyright Mozilla
+Foundation and contributors), which the app also uses for PDF thumbnails.
+
+It reads the text of pictures and of scanned PDF pages with
+[tesseract.js](https://github.com/naptha/tesseract.js) 7.0.0 (**Apache License,
+Version 2.0**) and [tesseract.js-core](https://github.com/naptha/tesseract.js-core)
+7.0.0 (**Apache License, Version 2.0**), a WebAssembly build of the
+[Tesseract](https://github.com/tesseract-ocr/tesseract) OCR engine (**Apache
+License, Version 2.0**) and the [Leptonica](http://www.leptonica.org/) image
+library it is built with (the **Leptonica licence**, a BSD 2-clause-style
+licence). Their licence files ship with their packages inside the app.
+
+The language models are Tesseract's trained LSTM models from
+[tesseract-ocr/tessdata_best](https://github.com/tesseract-ocr/tessdata_best)
+(**Apache License, Version 2.0**), in the 8-bit integer form the tesseract.js
+project publishes as `@tesseract.js-data/eng`, `spa`, `deu`, and `jpn` 1.0.0
+(packages licensed **MIT**; the `4.0.0_best_int` file of each ships,
+unmodified). Nothing is downloaded at run time.

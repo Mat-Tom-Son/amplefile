@@ -7,8 +7,10 @@ import electronFuses from "@electron/fuses";
 import { verifyAsarFileIntegrity } from "./asar-integrity.mjs";
 import { verifyPackagedRenderer } from "./verify-packaged-renderer.mjs";
 import indexRuntimeFiles from "./index-runtime-files.cjs";
+import indexReaderFiles from "./index-reader-files.cjs";
 
 const { nodeLlamaCppBuildKit, nodeLlamaCppPlatformPackage, nodeLlamaCppUnusedPackages, verifyMinimumSystemVersion } = indexRuntimeFiles;
+const { indexReaderLanguages, tesseractCoreFiles, indexReaderUnusedPaths, indexReaderEntries } = indexReaderFiles;
 
 const { FuseV1Options, getCurrentFuseWire } = electronFuses;
 
@@ -195,6 +197,34 @@ if (existsSync(asarPath)) {
   for (const name of nodeLlamaCppUnusedPackages) {
     if (entries.has(`/node_modules/${name}`) || existsSync(join(resourcesDir, "app.asar.unpacked", "node_modules", name))) {
       failures.push(`The app ships ${name}, which the index never loads.`);
+    }
+  }
+  // The index reader (docs/index-and-recall.md): its entries, PDF.js, and
+  // tesseract.js run from the archive; the WebAssembly cores and the language
+  // models are exactly what recognition loads, byte for byte, and nothing
+  // recognition never loads ships.
+  for (const entry of indexReaderEntries) {
+    if (!entries.has(`/${entry}`)) failures.push(`app.asar is missing the index reader's ${entry}.`);
+    if (existsSync(join(resourcesDir, "app.asar.unpacked", entry))) failures.push(`The index reader's ${entry} must stay inside app.asar, not unpacked.`);
+  }
+  for (const name of ["tesseract.js/package.json", "tesseract.js/src/worker-script/index.js", "tesseract.js/src/worker-script/node/getCore.js", "tesseract.js-core/package.json"]) {
+    if (!entries.has(`/node_modules/${name}`)) failures.push(`app.asar is missing node_modules/${name}.`);
+  }
+  for (const name of tesseractCoreFiles) {
+    if (!entries.has(`/node_modules/tesseract.js-core/${name}`)) failures.push(`app.asar is missing tesseract.js's core ${name}.`);
+  }
+  for (const language of indexReaderLanguages) {
+    const path = `node_modules/${language.path}`;
+    if (!entries.has(`/${path}`)) { failures.push(`app.asar is missing the ${language.language} recognition model (${path}).`); continue; }
+    const unpacked = join(resourcesDir, "app.asar.unpacked", path);
+    const bytes = existsSync(unpacked) ? readFileSync(unpacked) : extractFile(asarPath, path);
+    if (bytes.length !== language.bytes || createHash("sha256").update(bytes).digest("hex") !== language.sha256) {
+      failures.push(`The ${language.language} recognition model does not match its pinned SHA-256 (${path}).`);
+    }
+  }
+  for (const path of indexReaderUnusedPaths) {
+    if (entries.has(`/node_modules/${path}`) || existsSync(join(resourcesDir, "app.asar.unpacked", "node_modules", path))) {
+      failures.push(`The app ships node_modules/${path}, which text recognition never loads.`);
     }
   }
   for (const externalOnly of [

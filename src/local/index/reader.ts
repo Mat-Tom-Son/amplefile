@@ -71,10 +71,11 @@ export interface IndexReaderOptions {
   backoffMs?: number;
   maxBackoffMs?: number;
   exitWaitMs?: number;
-  /** Test seams for the reader's limits. */
-  textFileMs?: number;
-  recognitionFileMs?: number;
-  pageMs?: number;
+  /**
+   * Lower limits for the reader (a test's seam; the reader never goes above
+   * its own bounds in reader-bounds.ts). The host's deadlines follow them.
+   */
+  limits?: Partial<Record<"maxRecognizedPages" | "maxRecognitionPixels" | "pageMs" | "recognitionFileMs" | "textFileMs", number>>;
 }
 
 /** The reader's entry beside this module: `.ts` in a checkout run through tsx, `.js` when compiled. */
@@ -123,6 +124,7 @@ export class IndexReader implements IndexDocumentReader {
   readonly #textFileMs: number;
   readonly #recognitionFileMs: number;
   readonly #pageMs: number;
+  readonly #limits: IndexReaderOptions["limits"];
   #reader: RunningReader | null = null;
   #stopping = new Set<Promise<void>>();
   #busy: Promise<unknown> = Promise.resolve();
@@ -144,9 +146,10 @@ export class IndexReader implements IndexDocumentReader {
     this.#backoffMs = options.backoffMs ?? 5_000;
     this.#maxBackoffMs = options.maxBackoffMs ?? 5 * 60_000;
     this.#exitWaitMs = options.exitWaitMs ?? 2_000;
-    this.#textFileMs = options.textFileMs ?? indexReaderBounds.textFileMs;
-    this.#recognitionFileMs = options.recognitionFileMs ?? indexReaderBounds.recognitionFileMs;
-    this.#pageMs = options.pageMs ?? indexReaderBounds.pageMs;
+    this.#limits = options.limits;
+    this.#textFileMs = Math.min(indexReaderBounds.textFileMs, options.limits?.textFileMs ?? Infinity);
+    this.#recognitionFileMs = Math.min(indexReaderBounds.recognitionFileMs, options.limits?.recognitionFileMs ?? Infinity);
+    this.#pageMs = Math.min(indexReaderBounds.pageMs, options.limits?.pageMs ?? Infinity);
   }
 
   recognizes(): boolean {
@@ -236,7 +239,7 @@ export class IndexReader implements IndexDocumentReader {
           }
         };
         reader.process.setActive?.(true);
-        reader.process.send({ type: "read", id, kind: request.kind, bytes: request.bytes, recognize, paced: recognize && this.#paced(), workers: this.#workers() });
+        reader.process.send({ type: "read", id, kind: request.kind, bytes: request.bytes, recognize, paced: recognize && this.#paced(), workers: this.#workers(), ...(this.#limits ? { limits: this.#limits } : {}) });
       });
     } finally {
       this.#armIdle();

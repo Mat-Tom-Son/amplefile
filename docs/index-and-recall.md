@@ -3,8 +3,9 @@
 Each Connected Folder has an index: a machine-local record of the text in its
 files and Chats that answers a ranked search by words and by meaning. The
 index lives in the folder's machine-local state, never in the folder, and is
-rebuilt whenever it is missing or unreadable. Indexing and embedding happen
-on this computer; nothing about the index is sent anywhere.
+rebuilt whenever it is missing or unreadable. Indexing, text recognition, and
+embedding happen on this computer; nothing about the index is sent anywhere,
+and nothing is fetched to make it.
 
 The live search ([the CLI guide](amplefile-agent-and-cli.md)) is unchanged and
 still answers every search. Ranked search is additive: a ranked request gets
@@ -12,7 +13,9 @@ the live result and, beside it, the index's best matches.
 
 Source: `src/local/index/` (`content-policy.ts`, `store.ts`, `extract.ts`,
 `embedder.ts`, `index-worker.ts`, `index-worker-process.ts`,
-`embedder-self-test.ts`, `indexer.ts`, `recall.ts`, `vector-cache.ts`).
+`embedder-self-test.ts`, `reader.ts`, `reader-process.ts`,
+`reader-recognition-thread.ts`, `reader-bounds.ts`, `indexer.ts`, `recall.ts`,
+`vector-cache.ts`).
 
 ## What is indexed
 
@@ -50,7 +53,8 @@ Each file has one status: `indexed`, `pending`, `not-downloaded`, `binary`,
 | Word (`.docx`, `.docm`, `.dotx`, `.dotm`) | the document's XML, read in-process | paragraph range and headings |
 | Excel (`.xlsx`, `.xlsm`, `.xltx`, `.xltm`) | shared strings and sheet XML | sheet name and row range |
 | PowerPoint (`.pptx`, `.pptm`, `.potx`, `.potm`) | each slide's XML | slide |
-| PDF | macOS PDFKit in a short-lived `osascript` child that is handed the bytes AmpleFile read | page |
+| PDF | its text layer with PDF.js in the index reader process, handed the bytes AmpleFile read; a page without one by text recognition | page; recognized text is marked as read from an image |
+| Pictures (`.png`, `.jpg`, `.jpeg`, `.jpe`, `.jfif`, `.gif`, `.webp`, `.bmp`, `.avif`) | text recognition in the index reader process | none; marked as read from an image |
 | Chat messages | the Connected Folder's Chat records | conversation, message, and part |
 
 Office documents are read with a bounded ZIP reader inside AmpleFile; neither
@@ -58,21 +62,24 @@ LibreOffice nor the included Documents tool's libraries are involved. Their
 XML is untrusted, so it is read with linear scans (an opening tag, then its
 close; with no close the scan stops), and members are inflated one at a time
 on the thread pool. A spreadsheet's sheet names come from the workbook's
-relationships. On a
-system without PDFKit, a PDF is `unsupported`. Older Office formats, Pages,
-Numbers, Keynote, pictures, audio, video, and archives are `unsupported`.
+relationships. PDFs and pictures are read the same way on every platform
+([Text in pictures and scans](#text-in-pictures-and-scans)). Older Office
+formats, Pages, Numbers, Keynote, HEIC, TIFF, camera RAW, SVG, audio, video,
+and archives are `unsupported`, and so are pictures when text recognition is
+turned off.
 Text is chunked by paragraph into pieces of roughly 200 to 400 words, starting
 a new piece at a Markdown heading and repeating a short closing paragraph at
 the start of the next piece.
 
 Only prose is ranked by meaning: Markdown, plain text (`.txt`, `.rst`, `.org`,
-`.tex`, a file with no extension, and the like), Word, PowerPoint, PDF, and
-Chat messages. Source code, configuration, structured data, any other text
+`.tex`, a file with no extension, and the like), Word, PowerPoint, PDF,
+text recognized in pictures, and Chat messages. Source code, configuration, structured data, any other text
 file, and spreadsheets are indexed as `code` and ranked by words only; a
 sentence embedding adds little there and would cost most of the indexing
 time. Coverage counts them apart (`chunks.embeddable` is the prose part).
 
-Bounds: 4 MiB for a text file, 32 MiB for an Office document or PDF, 16 MiB
+Bounds: 4 MiB for a text file, 32 MiB for an Office document or PDF, 64 MiB
+for a picture, 16 MiB
 for one member of an Office document and 32 MiB for all its members together,
 1,000 members and 200,000 paragraphs, rows, or shared strings per document,
 500 PDF pages, 2,000 chunks per file, and 8,000 characters per chunk. 2,000
@@ -101,15 +108,22 @@ inflates past its bound is charged to the document's budget, so a run of
 them ends at once.
 
 A file is recorded once and not read again until it changes, unless what
-failed was not its bytes: the PDF helper failed for reasons of its own (it
-timed out, could not start, or gave no answer), opening or reading the file
+failed was not its bytes: the index reader failed for reasons of its own (it
+timed out, could not start, or could not start recognition), the reader
+process ended or stopped answering while it read the file, opening or reading the file
 failed in a way that can pass (a permission or disk error), or the document
 ran past its wall-clock limit. Such a file stays `pending` and is tried again
 a minute later, then five minutes after that (the first pass after the app
 starts tries a waiting one at once), before it is recorded `unreadable`
-(reason `failed`). A file given up on this way is tried again on a slow
+(reason `failed`, or `stopped-the-reader` when each try ended the reader
+process). A file given up on this way is tried again on a slow
 schedule that backs off with each failure: six hours, a day, then once a
 week. Launches respect that schedule; they do not bring a slow retry forward.
+A file whose reading ends the reader process costs a restart of that small
+process, never the app or the embedder's loaded model, and is never tried
+again at once; coverage counts the files given up on in `stoppedTheReader`,
+and Info's Details, the `recall` tools, and the CLI say that reading them
+stopped the index reader.
 
 A read is marked in progress before it starts and settled when it ends, so a
 read that never finished (the app stopped while reading the file: a crash, a
@@ -124,9 +138,10 @@ index that is rebuilt, starts a new count of five. Coverage counts these
 files in `stoppedTheApp`,
 and Info's Details and the `recall` tool say they were skipped because
 reading them stopped AmpleFile. A read that was only stopped (a reservation,
-a quit through AmpleFile) counts for nothing. A PDF that PDFKit itself cannot
-read is `unreadable` at once, until it changes. A pass schedules itself for
-the earliest retry it left waiting.
+a quit through AmpleFile) counts for nothing. A PDF that PDF.js cannot read,
+or a picture that does not decode, is `unreadable` at once, until it changes;
+a picture claiming more pixels than the reader decodes is `too-large`. A pass
+schedules itself for the earliest retry it left waiting.
 
 ## Storage
 
@@ -140,9 +155,12 @@ chunk has one vector, stored under the embedder's id (so another embedder
 re-embeds lazily) as 8-bit integers with one scale: 390 bytes for the model's
 384 dimensions. A chunk the embedder saw but gave no vector is recorded with
 none, so it is not offered again. A database of another schema version (the
-current one is 7), or one SQLite cannot read, is deleted and rebuilt, so
+current one is 8), or one SQLite cannot read, is deleted and rebuilt, so
 vectors of an older scheme (the macOS embedder's sign bits) are never mixed
-with new ones.
+with new ones, and PDFs read by the earlier macOS helper and pictures recorded
+as unsupported are read again. Files keep how many pages wait for
+recognition; contents keep how many pages were read from an image, gave no
+text, or were skipped.
 
 Measured on this repository's 28 Markdown documents (0.67 MB of text), the
 index is 1.14 MB; on 842 files of its docs, source, and tests (12.5 MB, most
@@ -295,6 +313,142 @@ Apple-silicon GPU and 18 ms on four CPU threads; a warm query about 1 ms;
 starting the worker about a second (ten the first time a new install compiles
 its GPU shaders).
 
+## Text in pictures and scans
+
+Pictures, and PDF pages without a text layer, are read by text recognition
+with [tesseract.js](https://github.com/naptha/tesseract.js) 7.0.0 (Tesseract's
+LSTM engine in WebAssembly), and PDF text with PDF.js, the same on every
+platform. Both run in the **index reader**, a process of its own
+(`reader-process.ts`), never in the host: PDF parsing, page rendering, picture
+decoding, and recognition are untrusted input and heavy work. The host starts
+the reader on first use with the same launcher as the index worker (an
+Electron utility process in the app, whose entry is inside `app.asar`; a
+forked Node child in tests and the development API), ends it after 30 seconds
+idle and when the app quits, and the reader ends itself if the host goes
+away. It is a separate process from the index worker: a hostile PDF that ends
+the reader costs a restart of a small process, while the worker keeps its
+loaded model, and the reader holds memory only while it reads.
+
+**What it is given.** The host reads the file (one bounded read, closed at
+once, as for every file) and hands the reader its bytes, so the reader opens
+no file of the person's and nothing it does can keep a drive from ejecting. A
+stop (a reservation such as Eject, a deletion, the app quitting) ends the
+reader at once. It runs at the lowest scheduling priority, with its
+JavaScript heap bounded to 1 GB (PDF.js's working memory; pictures and the
+recognition model live outside the heap and are bounded by the pixel budget
+below), and stops a read when the whole process passes 3 GB.
+
+**Offline.** tesseract.js fetches language data from a CDN by default; here
+nothing can reach the network. The reader and each recognition thread make
+`fetch`, `http`, `https`, sockets, and name lookups throw, tesseract.js's own
+thread script is replaced by one with the same message handling
+(`reader-recognition-thread.ts`) whose fetch always fails, and its language
+reader serves only the bundled models, chosen by language name; nothing is
+written to disk (no cache). The language models and the WebAssembly cores
+ship inside the app ([macOS build](macos-build.md#the-index-reader-pdf-text-and-text-recognition)).
+
+**Which pages.** A PDF page whose text layer holds fewer than 16 letters and
+digits (a scan, perhaps with a page number) is recognized; its thin text
+layer is kept when it is not. A PDF whose pages all have text is indexed in
+the ordinary pass. One with pages to recognize, and every picture, is only
+hashed then and waits as `pending` for the **recognition step**, which comes
+after the folder's other files and Chats are read and embedded, so a folder's
+text and Office files are always searchable first; recognized text is then
+embedded. Identical bytes elsewhere in the folder cost nothing more. Pictures
+are decoded with the bundled canvas library (PNG, JPEG, GIF's first frame,
+WebP, BMP, AVIF): the format comes from the bytes, and the pixel count from
+the header, before anything decodes. HEIC, TIFF, camera RAW, and SVG are not
+read: they need decoders the app does not ship, or can hold many pages or
+scripts.
+
+**Bounds.** Per file: the first 500 PDF pages are read for text, and the
+first 100 pages that need recognition are recognized; the rest are counted
+as skipped. A picture claiming more than 64 megapixels, or a side over 30,000
+pixels, is `too-large` without being decoded. A page is rendered at 200 dpi,
+and a page or picture is scaled to at most 12 megapixels for recognition.
+Embedded PDF pictures above 50 megapixels are left out of a rendering. Text is
+bounded at 256 KiB characters a page and 16 MiB a file. Time: 60 seconds to
+read a PDF's text layer, 60 seconds for one page's recognition, 10 minutes for
+one file's; past any of them the read is the reader's failure, tried again
+later like any other (a slow machine or sleep is not the file's fault), and
+the reader is replaced. The host gives up on a read 30 seconds past those
+limits, or when the reader has reported no page for two page-times, ends the
+reader, and counts the read against the file.
+
+**Polite.** Recognition uses one thread on a computer with fewer than eight
+cores and two otherwise; pages of one file are shared between them. On
+battery (the app asks at each file) it uses one thread and rests after each
+page as long as the page took, so it keeps a core at most half busy.
+Recognition has one minute per pass over a folder: past it, the folder's next
+pass is asked for a second later and comes behind any other folder waiting,
+so a folder of thousands of scans never holds up another folder's indexing or
+any search. Recognition is never on the query path. Measured through the
+reader on an Apple M5 Max: a letter page scanned at 150 to 300 dpi takes 0.65
+to 0.8 seconds as a picture; a ten-page scanned PDF 0.96 seconds a page with
+one thread and 0.55 with two, rendering included; a receipt or a screenshot
+0.4 to 0.5 seconds; a Japanese page 1.6 seconds (read as Latin first).
+
+**Languages.** Four models ship, one file each: English, Spanish, German, and
+Japanese (`eng`, `spa`, `deu`, `jpn`), the `4.0.0_best_int` file of each
+`@tesseract.js-data` package (the LSTM model with 8-bit integer weights, the
+smallest variant, 1.3 to 3.0 MB, 8.4 MB together; the packages' `4.0.0` files
+also carry the legacy engine, which is not used). A page is read first with
+the three Latin-script models together; when that reading's mean confidence is
+below 60 (of 100) it is read again with Japanese, and the more confident
+reading is kept. A file's later pages start with the script that read the
+last one. Measured on the spike's pages, reading with all three Latin models
+read the Spanish page exactly and the German one at 1.2% character error
+(English alone: 2.2% and 2.0%, losing every accented word), cost English
+pages 1 to 30%, and gave a Japanese page a mean confidence of 15 to 19,
+against 91 read as Japanese. A page in a language that is not bundled is read
+with the script it shares with one: French and Italian with the Latin models,
+which found 78% and 80% of their words (accented letters come back plain: ç
+as c, è as e); a script none of the models has is not indexed (measured:
+Russian, Greek, Arabic, Chinese, and Korean pages all gave no text), and is
+counted in `recognition.withoutText`.
+
+**Confidence.** A reading is kept only when its mean confidence is 70 (of 100)
+or more, it holds a letter or a digit, and no more than a fifth of its words
+look like no word (a digit inside letters, a capital after a small letter:
+"Co6paHue" is Russian read as Latin). Otherwise the page (or picture) gives
+no text: nothing of it is indexed, and coverage counts it in
+`recognition.withoutText`. Measured: pages read in their own script scored 87
+to 96 with at most 5.4% such words; a page scanned at only 75 dpi 71, read
+with two thirds of its words; Russian read as Latin 63, with 65% such words;
+Greek 67; Arabic 28; a photograph with no text 29.
+
+**Embedded, not words only.** Recognized text above the confidence floor is
+ranked by meaning like other prose. Measured with the real model on the
+spike's recognized pages against their exact text: cosine 1.000 for clean
+pages, 0.999 for a phone photo, 0.97 for a receipt, 0.94 for a screenshot read
+out of its visual order, 0.92 for a two-column page and for Japanese; an
+unrelated page scored at most 0.69. Below the floor nothing is indexed, so
+nothing noisy is embedded either.
+
+**In results.** A hit on recognized text carries `location.recognized: true`
+(additive in `--json`), with `page` for a PDF. The `recall` tools add "read
+from an image" to the place, the CLI writes "(read from an image)", and the
+window's Best Matches show **Page 2 · read from an image** or **Read from an
+image**. Recognized text can be misread: read the original before quoting it.
+
+**Coverage.** `recognition` counts the indexed files holding text read from
+images (`files`) and their pages (`pages`), pages recognized that gave no
+text (`withoutText`), pages that needed recognition and were not read
+(`skipped`: past the per-file budget, or recognition is off), and the files
+and pages waiting for it (`waitingFiles`, `waitingPages`, counted within
+`files.pending`, so a folder is not complete while any wait); `turnedOff` when
+this computer does not recognize text. Info's row reads **Reading scanned
+pages… 12 of 40** while only recognition is left, and its Details list the
+pictures and scans waiting, the files read from images, pages skipped, and
+pages that gave no clear text; the `recall` tools and the CLI say the same in
+one sentence. `stoppedTheReader` counts files given up on because reading
+them ended the reader.
+
+`AMPLEFILE_INDEX_RECOGNITION=off` turns recognition off (the test runner sets
+it); PDFs' text layers are still read. Tests that read through the real
+reader draw their own pictures and PDFs, so what they hold is known exactly
+(`tests/connected-folder-index-reader.test.ts`).
+
 ## When the index updates
 
 A sync walks metadata, compares size and modification time with the index,
@@ -302,8 +456,9 @@ hashes, extracts, and embeds what changed, and drops what is gone; then it
 does the same for the folder's Chats. Only a complete walk drops anything: a
 walk a bound or an unreadable directory cut short leaves what it did not see
 in place, and a hit on it is checked against the disk when returned.
-Embedding comes last, so words are searchable first (half a second for the
-842-file folder above). A sync runs:
+Embedding comes next, so words are searchable first (half a second for the
+842-file folder above), and recognition last, followed by embedding what it
+read. A sync runs:
 
 - when the folder is searched with ranked results: the window's search
   answers from the index as it is and asks for a sync in the background, so
@@ -715,7 +870,8 @@ none in a Standard Folder or other folder (a plain folder has no index):
   the file's name and the folders above it (or the Chat's title, marked
   **Chat**), its place in plain words (**Page 3**, **Lines 12–18**,
   **Slide 4**, **Sheet “Budget”, rows 2–40**, a Markdown or document heading,
-  **Part 2** of a long Chat message), and the excerpt with its Markdown marks
+  **Part 2** of a long Chat message, and **read from an image** for text
+  recognized in a picture or a scanned page), and the excerpt with its Markdown marks
   left out. Opening a hit does what opening the same file does from the
   name and text results, or what opening the Chat does from History. Searching all
   Connected Folders merges the hits strong first, then by score, and names
@@ -733,10 +889,14 @@ none in a Standard Folder or other folder (a plain folder has no index):
 - **The index row in Info.** At a Connected Folder's top level, below its
   Role, a quiet row reads **1,204 of 1,260 files indexed**, **Indexing…**
   (with the counts) while a sync runs, **Not indexed yet** before the first
-  sync, or **No files to index**. **Details** (and hovering the row) list why
-  files are not in the index: waiting, not downloaded, too large, of a kind
-  that can't be read, not text, couldn't be read, a walk bound that left some
-  unseen, and the indexed Chat messages. While a sync runs the row re-reads
+  sync, **Reading scanned pages… 12 of 40** while only text recognition is
+  left, or **No files to index**. **Details** (and hovering the row) list why
+  files are not in the index: waiting, pictures and scans waiting for their
+  text to be read, not downloaded, too large, of a kind that can't be read,
+  not text, couldn't be read, skipped because reading them stopped AmpleFile
+  or the index reader, a walk bound that left some unseen, files read from
+  images, scanned pages not read, pages that gave no clear text, and the
+  indexed Chat messages. While a sync runs the row re-reads
   every few seconds; it shows nothing when the host does not answer, and an
   unknown count is never shown as zero.
 - **Related in Info.** With one file of a Connected Folder selected, Info

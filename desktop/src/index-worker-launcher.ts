@@ -17,7 +17,8 @@ export const electronIndexWorkerLauncher: IndexWorkerLauncher = (entry, options 
   const child = utilityProcess.fork(entry, [], {
     serviceName: options.serviceName ?? "AmpleFile Index",
     stdio: "ignore",
-    ...(options.heapMb ? { execArgv: [`--max-old-space-size=${Math.trunc(options.heapMb)}`] } : {}),
+    // A utility process takes V8's flags as a Chromium switch, not as Node's own option.
+    ...(options.heapMb ? { execArgv: [`--js-flags=--max-old-space-size=${Math.trunc(options.heapMb)}`] } : {}),
   });
   let exited = false;
   const exitListeners: Array<(code: number | null) => void> = [];

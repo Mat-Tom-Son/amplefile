@@ -1,0 +1,105 @@
+// The index reader under Electron (docs/index-and-recall.md): started as a
+// utility process the way the app starts it, it reads a PDF's text with
+// PDF.js and recognizes a picture and a scanned page with tesseract.js, with
+// its heap bound in place. `--asar <app.asar>` runs the reader from a packaged
+// app's archive (its entries, tesseract.js, the WebAssembly cores, and the
+// language models all read from inside it); by default it runs the build in
+// dist/. Run with Electron: `electron scripts/index-reader-electron-smoke.mjs`.
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { app } from "electron";
+
+const rootDir = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const asarIndex = process.argv.indexOf("--asar");
+const appRoot = asarIndex >= 0 ? resolve(process.argv[asarIndex + 1]) : rootDir;
+const indexDir = join(appRoot, "dist", "desktop", "src", "local", "index");
+
+app.on("window-all-closed", () => {});
+let failed = false;
+void app.whenReady()
+  .then(runSmoke)
+  .then(() => console.log(`Index reader Electron smoke passed (${asarIndex >= 0 ? appRoot : "dist"}).`))
+  .catch((error) => { failed = true; console.error(error); })
+  .finally(() => app.exit(failed ? 1 : 0));
+
+async function runSmoke() {
+  const { IndexReader } = await import(pathToFileURL(join(indexDir, "reader.js")).href);
+  // The app's own launcher: a utility process, as the app starts it.
+  const { electronIndexWorkerLauncher: launcher } = await import(pathToFileURL(join(appRoot, "dist", "desktop", "desktop", "src", "index-worker-launcher.js")).href);
+  // The heap bound reaches a utility process.
+  const heapLimit = await new Promise((resolveLimit, reject) => {
+    const child = launcher(join(indexDir, "reader-process.js"), { heapMb: 1024 });
+    const timer = setTimeout(() => { child.kill(true); reject(new Error("The reader did not start.")); }, 30_000);
+    child.onMessage((message) => { if (message?.type === "ready") { clearTimeout(timer); child.kill(); resolveLimit(message.heapLimit); } });
+  });
+  assert.ok(heapLimit > 900 * 1024 ** 2 && heapLimit < 1300 * 1024 ** 2, `heap limit ${heapLimit}`);
+
+  const canvas = createRequire(join(appRoot, "package.json"))("@napi-rs/canvas");
+  const picture = (lines) => {
+    const surface = canvas.createCanvas(1200, 80 + lines.length * 60);
+    const context = surface.getContext("2d");
+    context.fillStyle = "#ffffff"; context.fillRect(0, 0, surface.width, surface.height);
+    context.fillStyle = "#111111"; context.font = "38px sans-serif";
+    lines.forEach((line, index) => context.fillText(line, 40, 60 * (index + 1)));
+    return { surface, png: surface.toBuffer("image/png"), jpeg: surface.toBuffer("image/jpeg", 90) };
+  };
+  const scanned = picture(["Lighthouse keeper rota", "Lamp checks every evening at dusk."]);
+  const textPdf = pdf([{ text: "Tide tables for the northern harbour." }, { image: scanned }]);
+
+  const reader = new IndexReader({ launcher, workers: () => 2 });
+  try {
+    const started = performance.now();
+    const image = await reader.read({ kind: "image", bytes: picture(["Offline text recognition in Electron"]).png, recognize: true });
+    assert.equal(image.status, "read", JSON.stringify(image));
+    assert.match(image.result.pages[0].text, /Offline text recognition in Electron/);
+    const document = await reader.read({ kind: "pdf", bytes: textPdf, recognize: true });
+    assert.equal(document.status, "read", JSON.stringify(document));
+    assert.match(document.result.pages.find((page) => page.page === 1)?.text ?? "", /Tide tables for the northern harbour/);
+    const page2 = document.result.pages.find((page) => page.page === 2);
+    assert.equal(page2?.recognized, true);
+    assert.match(page2?.text ?? "", /Lighthouse keeper rota/);
+    console.log(`Read a picture and a two-page PDF (one page recognized) in ${Math.round(performance.now() - started)} ms.`);
+  } finally {
+    await reader.close();
+  }
+}
+
+/** A PDF of text pages and full-page pictures. */
+function pdf(pages) {
+  const objects = [];
+  const add = (value) => { objects.push(value); return objects.length; };
+  const catalog = add(""); const pagesObject = add(""); const font = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+  const kids = [];
+  for (const page of pages) {
+    let resources = `/Font << /F1 ${font} 0 R >>`;
+    let content = "";
+    if (page.image) {
+      const { width, height } = page.image.surface;
+      const jpeg = page.image.jpeg;
+      const image = add({ dict: `<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>`, data: jpeg });
+      resources += ` /XObject << /Im1 ${image} 0 R >>`;
+      content = `q 612 0 0 ${Math.round(612 * height / width)} 0 ${792 - Math.round(612 * height / width)} cm /Im1 Do Q`;
+    } else {
+      content = `BT /F1 14 Tf 54 720 Td (${page.text}) Tj ET`;
+    }
+    const stream = add({ dict: `<< /Length ${Buffer.byteLength(content, "latin1")} >>`, data: Buffer.from(content, "latin1") });
+    kids.push(add(`<< /Type /Page /Parent ${pagesObject} 0 R /MediaBox [0 0 612 792] /Resources << ${resources} >> /Contents ${stream} 0 R >>`));
+  }
+  objects[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObject} 0 R >>`;
+  objects[pagesObject - 1] = `<< /Type /Pages /Kids [${kids.map((kid) => `${kid} 0 R`).join(" ")}] /Count ${kids.length} >>`;
+  const parts = [Buffer.from("%PDF-1.4\n", "latin1")];
+  let length = parts[0].length;
+  const offsets = [];
+  objects.forEach((object, index) => {
+    offsets.push(length);
+    const bytes = typeof object === "string"
+      ? Buffer.from(`${index + 1} 0 obj\n${object}\nendobj\n`, "latin1")
+      : Buffer.concat([Buffer.from(`${index + 1} 0 obj\n${object.dict}\nstream\n`, "latin1"), object.data, Buffer.from("\nendstream\nendobj\n", "latin1")]);
+    parts.push(bytes);
+    length += bytes.length;
+  });
+  parts.push(Buffer.from(`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${objects.length + 1} /Root ${catalog} 0 R >>\nstartxref\n${length}\n%%EOF\n`, "latin1"));
+  return Buffer.concat(parts);
+}

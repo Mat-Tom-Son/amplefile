@@ -136,6 +136,36 @@ node-llama-cpp's install script is off (`allowScripts` in `package.json`):
 it would try to download or build llama.cpp. The app loads the prebuilt
 binary with `build: "never"`, so nothing is compiled or fetched at run time.
 
+## The index reader: PDF text and text recognition
+
+The index reads PDF text with PDF.js and the text of pictures and scanned
+pages with tesseract.js 7.0.0 in a reader process of its own
+([text in pictures and scans](index-and-recall.md#text-in-pictures-and-scans)).
+Nothing of it is native or downloaded: tesseract.js, its WebAssembly cores,
+and the four language models (`@tesseract.js-data/eng`, `spa`, `deu`, and
+`jpn` 1.0.0, the `4.0.0_best_int` file of each, 8.4 MB together) are ordinary
+npm packages, installed by `npm ci` from the lockfile, and ship inside
+`app.asar`, where the reader reads them with the file system, so ASAR
+integrity covers them and none needs signing. tesseract.js's install script
+only prints a funding message and is off (`allowScripts`).
+`scripts/index-reader-files.cjs` names what ships and what does not for the
+builder and the verifier: the three LSTM WebAssembly cores (relaxed SIMD,
+SIMD, and plain, chosen at run time by what the CPU supports) ship, and the
+legacy-engine cores, the base64 copies of every core for browsers, each
+language's larger `4.0.0` model, tesseract.js's browser bundles, and the
+browser-only `zlibjs` and `idb-keyval` and its copy of `node-fetch` do not.
+Packaged-asset verification checks that the reader's entries are in the
+archive and not unpacked, that the three cores are there, that each language
+model matches the size and SHA-256 pinned in that file, and that none of the
+left-out paths shipped.
+
+`npm run desktop:index-reader:smoke` (part of `desktop:prepare`) starts the
+reader in development Electron as the app does, as a utility process with its
+heap bound, and reads a picture and a PDF with a text page and a scanned
+page. `electron scripts/index-reader-electron-smoke.mjs --asar <path to
+app.asar>` runs the same check from a built candidate's archive (development
+Electron reading the archive; it does not launch the app).
+
 Before signing or contacting Apple, the macOS packager also runs a bounded
 native-tool smoke against an isolated clone of the complete built archive.
 Development Electron loads that archive's compiled Chat runtime and its own Pi

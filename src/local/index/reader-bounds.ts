@@ -33,11 +33,20 @@ export const indexReaderBounds = Object.freeze({
   textFileMs: 60_000,
   /**
    * Mean confidence (0–100) below which recognized text is not indexed: the
-   * page is counted as producing no text. Measured on the spike's pages: text
-   * the model can read scores 69 to 96; a page in a script it was not given
-   * (Japanese read as Latin) 15 to 19.
+   * page is counted as producing no text. Measured: pages read in their own
+   * script scored 87 to 96 (a page scanned at 75 dpi, read with 66% of its
+   * words, 71); pages in a script no bundled model has scored 63 (Russian), 67
+   * (Greek), and 28 (Arabic) read as Latin; Japanese read as Latin 15 to 19; a
+   * photograph with no text 29.
    */
-  minConfidence: 60,
+  minConfidence: 70,
+  /**
+   * A reading in which more than this share of words look like no word (a
+   * digit inside letters, a capital after a small letter: "Co6paHue") is
+   * another script read as this one, however confident: Russian read as Latin
+   * had 65% such words, the pages read in their own script at most 5.4%.
+   */
+  maxOddWordShare: 0.2,
 });
 
 /**
@@ -53,3 +62,12 @@ export const recognitionLanguages = Object.freeze({
 
 /** Picture files read by recognition, by name; the format itself comes from the bytes. */
 export const recognizedImageExtensions: ReadonlySet<string> = new Set([".png", ".jpg", ".jpeg", ".jpe", ".jfif", ".gif", ".webp", ".bmp", ".avif"]);
+
+/** The share of words of three or more characters that look like no word: a digit inside letters, or a capital after a small letter. */
+export function oddWordShare(text: string): number {
+  const words = text.split(/\s+/u).map((word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")).filter((word) => word.length >= 3 && /\p{L}/u.test(word));
+  if (!words.length) return 0;
+  // "1gal", "2nd", "10kg" are ordinary; "Co6paHue" and "XnnbLoB" are another script read as Latin.
+  const odd = words.filter((word) => (/\p{L}\d|\d\p{L}/u.test(word) && !/^\d+\p{L}{1,3}$/u.test(word)) || /\p{Ll}\p{Lu}/u.test(word));
+  return odd.length / words.length;
+}

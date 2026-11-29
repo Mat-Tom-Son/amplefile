@@ -33,7 +33,7 @@ import { fileURLToPath } from "node:url";
 import { getHeapStatistics } from "node:v8";
 
 import { readImageHeader } from "../image-header.js";
-import { indexReaderBounds as bounds, recognitionLanguages } from "./reader-bounds.js";
+import { indexReaderBounds as bounds, oddWordShare, recognitionLanguages } from "./reader-bounds.js";
 
 blockNetwork();
 
@@ -103,12 +103,24 @@ function startWorker(languages: readonly string[]): Promise<TesseractWorker> {
   const tesseract = require("tesseract.js") as { createWorker: (languages: string[], oem: number, options: Record<string, unknown>) => Promise<TesseractWorker>; OEM: { LSTM_ONLY: number } };
   // `langPath` is only a name here: the recognition thread reads the bundled
   // model of each language and nothing else. No cache is written.
-  const worker = tesseract.createWorker([...languages], tesseract.OEM.LSTM_ONLY, {
-    workerPath: recognitionThread, langPath: "bundled", cacheMethod: "none", gzip: true, logger: () => undefined, errorHandler: () => undefined,
+  // tesseract.js reports a failed start (a language that would not load) to
+  // its error handler and leaves the worker's promise waiting for ever: the
+  // handler fails the start here, and a start has a time limit.
+  let failed!: (error: Error) => void;
+  const failure = new Promise<never>((_, reject) => { failed = reject; });
+  const created = tesseract.createWorker([...languages], tesseract.OEM.LSTM_ONLY, {
+    workerPath: recognitionThread, langPath: "bundled", cacheMethod: "none", gzip: true, logger: () => undefined,
+    errorHandler: (error: unknown) => failed(new Error(String(error).slice(0, 300))),
   });
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("Text recognition did not start in time.")), workerStartMs); });
+  const worker = Promise.race([created, failure, late]).finally(() => clearTimeout(timer));
   worker.catch(() => undefined);
   return worker;
 }
+
+/** A recognition thread has this long to load its languages. */
+const workerStartMs = 30_000;
 
 function latinWorker(lane: number): Promise<TesseractWorker> {
   return latinWorkers[lane] ??= startWorker(recognitionLanguages.latin);
@@ -132,30 +144,37 @@ async function recognizeOnce(worker: Promise<TesseractWorker>, image: Buffer): P
   try {
     const { data } = await Promise.race([
       ready.recognize(image, {}, { text: true }),
-      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new ReadFailure("timed-out", "Recognizing one page took too long.")), bounds.pageMs); }),
-    ]);
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new ReadFailure("timed-out", "Recognizing one page took too long.")), limits.pageMs); }),
+    ]).catch((error: unknown) => {
+      // The pixels are this process's own picture: a failure is recognition's, not the file's.
+      throw error instanceof ReadFailure ? error : new ReadFailure("no-recognition", `Text recognition failed: ${message(error)}`);
+    });
     return { text: String(data.text ?? ""), confidence: Number(data.confidence) || 0 };
   } finally {
     clearTimeout(timer);
   }
 }
 
+/** A reading the index keeps: confident, holding text, and not another script read as this one. */
+function usable(reading: { text: string; confidence: number }): boolean {
+  return reading.confidence >= bounds.minConfidence && telling(reading.text) > 0 && oddWordShare(reading.text) <= bounds.maxOddWordShare;
+}
+
 /**
  * Reads one page's pixels: first in the script that read this file's last
- * page (Latin to begin with), then, when that scores below the confidence
- * floor, in the other. Null when neither reading is confident.
+ * page (Latin to begin with), then, when that reading is not usable (below
+ * the confidence floor, or full of words that are no words), in the other.
+ * Null when neither is usable: nothing of the page is indexed.
  */
 async function recognizePixels(image: Buffer, lane: number, hint: { script: Script }): Promise<{ text: string; language: string } | null> {
   const order: Script[] = hint.script === "latin" ? ["latin", "other"] : ["other", "latin"];
-  let best: { text: string; confidence: number; script: Script } | null = null;
   for (const script of order) {
     const reading = await recognizeOnce(script === "latin" ? latinWorker(lane) : otherScriptWorker(), image);
-    if (!best || reading.confidence > best.confidence) best = { ...reading, script };
-    if (reading.confidence >= bounds.minConfidence && telling(reading.text) > 0) break;
+    if (!usable(reading)) continue;
+    hint.script = script;
+    return { text: joinCjk(reading.text).slice(0, bounds.maxPageCharacters), language: (script === "latin" ? recognitionLanguages.latin : recognitionLanguages.other).join("+") };
   }
-  if (!best || best.confidence < bounds.minConfidence || telling(best.text) === 0) return null;
-  hint.script = best.script;
-  return { text: joinCjk(best.text).slice(0, bounds.maxPageCharacters), language: (best.script === "latin" ? recognitionLanguages.latin : recognitionLanguages.other).join("+") };
+  return null;
 }
 
 const cjk = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}ー、。「」・";
@@ -194,6 +213,15 @@ async function pace(startedAt: number, paced: boolean): Promise<void> {
 // PDF
 
 async function loadPdfJs(): Promise<PdfJs> {
+  // PDF.js takes an Electron process other than the main one for a browser
+  // page, and then wants a web worker, `fetch`, and a DOM canvas. This utility
+  // process is Node: its fonts, character maps, and canvases come from the
+  // file system and the bundled canvas library, as in Node itself and in the
+  // main process. Nothing else here reads `process.type`.
+  const versions = process.versions as Record<string, string | undefined>;
+  if (versions.electron && (process as unknown as { type?: string }).type !== "browser") {
+    Object.defineProperty(process, "type", { value: "browser", configurable: true, enumerable: true, writable: true });
+  }
   return pdfjs ??= await import("pdfjs-dist/legacy/build/pdf.mjs");
 }
 
@@ -221,7 +249,7 @@ async function readPdf(id: unknown, bytes: Uint8Array, options: { recognize: boo
     throw new ReadFailure("unreadable", (error as { name?: string }).name === "PasswordException" ? "The PDF needs a password." : `PDF.js could not read the file: ${message(error)}`);
   }
   try {
-    const textDeadline = performance.now() + bounds.textFileMs;
+    const textDeadline = performance.now() + limits.textFileMs;
     const pageCount = document.numPages;
     const readable = Math.min(pageCount, bounds.maxPdfPages);
     let truncated = pageCount > readable;
@@ -263,11 +291,11 @@ async function readPdf(id: unknown, bytes: Uint8Array, options: { recognize: boo
       return result;
     }
     // Recognition: the first pages without text, within the per-file budget.
-    const chosen = needsRecognition.slice(0, bounds.maxRecognizedPages);
+    const chosen = needsRecognition.slice(0, limits.maxRecognizedPages);
     result.skipped = needsRecognition.length - chosen.length;
     for (const number of needsRecognition.slice(chosen.length)) keepThin(number);
     result.needsRecognition = [];
-    const recognitionDeadline = performance.now() + bounds.recognitionFileMs;
+    const recognitionDeadline = performance.now() + limits.recognitionFileMs;
     const hint = { script: "latin" as Script };
     const languages = new Set<string>();
     let next = 0;
@@ -282,7 +310,7 @@ async function readPdf(id: unknown, bytes: Uint8Array, options: { recognize: boo
         const unit = page.getViewport({ scale: 1 });
         let scale = bounds.renderDpi / 72;
         const pixels = unit.width * unit.height * scale * scale;
-        if (pixels > bounds.maxRecognitionPixels) scale *= Math.sqrt(bounds.maxRecognitionPixels / pixels);
+        if (pixels > limits.maxRecognitionPixels) scale *= Math.sqrt(limits.maxRecognitionPixels / pixels);
         const viewport = page.getViewport({ scale });
         const width = Math.floor(viewport.width);
         const height = Math.floor(viewport.height);
@@ -342,7 +370,7 @@ async function readImage(id: unknown, bytes: Uint8Array, options: { paced: boole
         image.onerror = () => reject(new ReadFailure("unreadable", "The picture could not be decoded."));
         image.src = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
       }),
-      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new ReadFailure("timed-out", "Decoding the picture took too long.")), bounds.pageMs); }),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new ReadFailure("timed-out", "Decoding the picture took too long.")), limits.pageMs); }),
     ]);
   } finally {
     clearTimeout(timer);
@@ -351,7 +379,7 @@ async function readImage(id: unknown, bytes: Uint8Array, options: { paced: boole
   const width = image.width;
   const height = image.height;
   if (!(width > 0 && height > 0) || width * height > bounds.maxImagePixels) throw new ReadFailure("unreadable", "The picture decoded to an unexpected size.");
-  const scale = Math.min(1, Math.sqrt(bounds.maxRecognitionPixels / (width * height)));
+  const scale = Math.min(1, Math.sqrt(limits.maxRecognitionPixels / (width * height)));
   const targetWidth = Math.max(1, Math.floor(width * scale));
   const targetHeight = Math.max(1, Math.floor(height * scale));
   const surface = canvas.createCanvas(targetWidth, targetHeight);
@@ -383,12 +411,26 @@ async function readImage(id: unknown, bytes: Uint8Array, options: { paced: boole
 
 let busy: Promise<void> = Promise.resolve();
 
+/** The adjustable bounds of the request in hand: the defaults, or lower ones the host asks for (a test). */
+type Limits = Record<"maxRecognizedPages" | "maxRecognitionPixels" | "pageMs" | "recognitionFileMs" | "textFileMs", number>;
+let limits: Limits = { ...bounds };
+
+function requestLimits(raw: unknown): Limits {
+  const asked = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+  const lower = (key: keyof Limits) => {
+    const value = Number(asked[key]);
+    return Number.isFinite(value) && value > 0 ? Math.min(bounds[key], value) : bounds[key];
+  };
+  return { maxRecognizedPages: lower("maxRecognizedPages"), maxRecognitionPixels: lower("maxRecognitionPixels"), pageMs: lower("pageMs"), recognitionFileMs: lower("recognitionFileMs"), textFileMs: lower("textFileMs") };
+}
+
 function handle(raw: unknown): void {
   if (!raw || typeof raw !== "object") return;
   const value = raw as Message;
   if (value.type !== "read") return;
   busy = busy.then(async () => {
     const id = value.id;
+    limits = requestLimits(value.limits);
     // A plain view: PDF.js refuses a Buffer.
     const bytes = value.bytes instanceof Uint8Array ? new Uint8Array(value.bytes.buffer, value.bytes.byteOffset, value.bytes.byteLength) : null;
     if (!bytes) { send({ type: "failed", id, reason: "unreadable", detail: "No bytes were given." }); return; }

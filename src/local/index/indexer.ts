@@ -62,6 +62,8 @@ export interface ConnectedFolderIndexServiceOptions {
   delays?: Partial<{ shownMs: number; changedMs: number; turnMs: number; retryMs: number }>;
   /** How long `forget` and `quiesce` wait for a stopped sync before letting it go. */
   stopWaitMs?: number;
+  /** Recognition's time in one pass over a folder (a test's seam; default a minute). */
+  recognitionSliceMs?: number;
 }
 
 export interface ConnectedFolderIndexStatus extends RecallCoverage {
@@ -132,6 +134,7 @@ export class ConnectedFolderIndexService {
   readonly #walkBounds: IndexWalkOptions["bounds"];
   readonly #delays: { shownMs: number; changedMs: number; turnMs: number; retryMs: number };
   readonly #stopWaitMs: number;
+  readonly #recognitionSliceMs: number;
   readonly #queue = new Map<string, IndexedConnectedFolder>();
   readonly #timers = new Map<string, NodeJS.Timeout>();
   readonly #due = new Map<string, number>();
@@ -150,6 +153,7 @@ export class ConnectedFolderIndexService {
     this.#walkBounds = options.walkBounds;
     this.#delays = { shownMs: 2_000, changedMs: 5_000, turnMs: 3_000, retryMs: 15_000, ...options.delays };
     this.#stopWaitMs = options.stopWaitMs ?? 3_000;
+    this.#recognitionSliceMs = options.recognitionSliceMs ?? recognitionSliceMs;
   }
 
   /** Asks for a sync after the trigger's debounce; a later request for the same folder replaces an earlier one. */
@@ -342,6 +346,7 @@ export class ConnectedFolderIndexService {
           resolve: this.#resolve,
           embedder: this.embedder,
           reader: this.reader,
+          recognitionSliceMs: this.#recognitionSliceMs,
           extract: this.#extract,
           walkBounds: this.#walkBounds,
         });
@@ -371,6 +376,7 @@ interface SyncContext {
   embedder: ConnectedFolderIndexEmbedder;
   /** The reader of PDFs and pictures; `extract.reader` takes its place when given. */
   reader?: IndexDocumentReader;
+  recognitionSliceMs?: number;
   extract: ExtractOptions;
   walkBounds?: IndexWalkOptions["bounds"];
   /** Treat every waiting retry as due (the first pass after the app starts). */
@@ -642,7 +648,7 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
     // by words and by meaning. A slice of time per pass; the rest waits for
     // the folder's next pass, which then comes behind any other folder waiting.
     if (recognizes) {
-      const sliceEnds = performance.now() + recognitionSliceMs;
+      const sliceEnds = performance.now() + (context.recognitionSliceMs ?? recognitionSliceMs);
       let readerEnds = 0;
       let recognized = false;
       for (const row of store.filesAwaitingRecognition()) {
