@@ -103,10 +103,10 @@ a failed fetch fails the build. On a machine without a network connection,
 `npm run desktop:index-model -- --source <file>` (or
 `AMPLEFILE_INDEX_MODEL_SOURCE`) copies a known copy and checks it the same
 way. The model is fetched from its converter's Hugging Face repository at
-`resolve/main`; the checksum, not the URL, decides what ships, so a re-upload
-there fails the build rather than changing the model. Pinning the URL to a
-repository commit, and any mirror of the file, are the owner's to set up;
-`--source` is the way to build from a mirror today. `desktop:preflight` fails without the verified model,
+an exact commit (`revision` in the JSON file, recorded with the URL), so a
+later upload there cannot change what a fresh build fetches; the checksum
+still decides what ships. A mirror of the file is the owner's to set up;
+`--source` is the way to build from one today. `desktop:preflight` fails without the verified model,
 with any `node-llama-cpp` other than the version pinned in
 `src/shared/index-runtime.json` (3.22.4) and its matching prebuilt package,
 or when the oldest macOS the prebuilt binaries declare (each Mach-O file's

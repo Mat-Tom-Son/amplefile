@@ -63,6 +63,10 @@ function readOption(name) {
 }
 
 async function main() {
+  // The URL names the repository's exact commit, so a later upload there cannot change what a build fetches.
+  if (!/^[0-9a-f]{40}$/.test(model.revision ?? "") || !model.url.includes(`/${model.repository}/resolve/${model.revision}/${model.file}`)) {
+    throw new Error("src/shared/index-embedding-model.json must name the model's URL at its pinned repository revision.");
+  }
   if (await matches(target)) {
     console.log(`Index model verified: ${model.file} (${model.sha256.slice(0, 12)}…).`);
     return;
