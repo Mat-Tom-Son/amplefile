@@ -19,7 +19,7 @@
 export type RecallStrength = "strong" | "weak";
 
 /** The most weak, meaning-only hits a result keeps. */
-export const maxWeakMeaningOnly = 3;
+export const maxWeakMeaningOnly = 4;
 
 interface OrderedHit {
   score: number;

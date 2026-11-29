@@ -5,17 +5,24 @@
  * With this model even unrelated texts score a cosine of about 0.5, and where
  * that baseline sits moves with the query (a question full of common words
  * sits higher than a rare name). So a hit's cosine is read against the same
- * query's cosines to these texts: a fixed set of short, hand-written
- * sentences on everyday subjects in several languages that no folder is
- * likely to be about. How many standard deviations a hit stands above them is
- * a function of the query and the hit alone, so it means the same thing in
- * every Connected Folder, large or small, and hits from several folders can be
- * merged by it.
+ * query's cosines to fixed texts that no folder is likely to be about. How
+ * many standard deviations a hit stands above them is a function of the query
+ * and the hit alone, so it means the same thing in every Connected Folder,
+ * large or small, and hits from several folders can be merged by it.
  *
- * The embedder embeds them once per run of the app, after its first
- * self-test passes.
+ * Two sets, embedded together once per run of the app, after the first
+ * self-test passes (`embedderReferenceTexts`, ranking set first):
+ *
+ * - `embedderRankingReferenceTexts`, short sentences on everyday subjects in
+ *   several languages, weigh each semantic rank.
+ * - All of them, with `embedderStrengthReferenceTexts` (text that is not
+ *   prose, and prose in further languages), decide whether a hit is strong. A
+ *   query that is not prose (a hash, an emoji, a year) sits far from prose
+ *   references alone, so an ordinary chunk stood out against them and was
+ *   called strong; against these it does not. They are kept out of the
+ *   weighting, where they moved the ranking of prose queries.
  */
-export const embedderCalibrationTexts: readonly string[] = [
+export const embedderRankingReferenceTexts: readonly string[] = [
   "The bus to the airport leaves every twenty minutes from the main square.",
   "Our neighbour's apple tree dropped half its fruit in the storm last night.",
   "Remember to defrost the freezer before the new shelves are delivered.",
@@ -49,3 +56,36 @@ export const embedderCalibrationTexts: readonly string[] = [
   "يذهب الصيادون إلى البحر قبل شروق الشمس.",
   "गाँव के मेले में हर साल हाथी की सवारी होती है।",
 ];
+
+/** Text that is not prose, and prose in further languages, on subjects no folder is likely to be about. */
+export const embedderStrengthReferenceTexts: readonly string[] = [
+  "for (let i = 0; i < pixels.length; i += 4) pixels[i + 3] = 255;",
+  "sha256 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+  "3.14159 2.71828 1.41421 1.73205 0.57721 1.61803",
+  "XK_KP_Enter VK_NUMPAD7 KEY_F13 BTN_TRIGGER_HAPPY4",
+  "- glue stick\n- crepe paper\n- pipe cleaners\n- googly eyes",
+  "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
+  "🌵🦔🎈🧁🚲🪁",
+  "https://tiles.example.net/z/14/8192/5461.png",
+  "[2019-03-07 04:12:55] WARN fan2 rpm below threshold (812)",
+  "lat,lon,depth_m 51.4772,-0.0015,12.5 51.4801,-0.0102,9.0",
+  "colour=teal; shape=hexagon; size=XL; qty=0",
+  "C8H10N4O2 194.19 g/mol, mp 235 °C",
+  "1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6",
+  "Am F C G | Am F C E7 | Dm G C",
+  "U29tZSBiYXNlNjQgdGV4dCBoZXJl",
+  "zqv jkx wpf ghl mbt",
+  "Kış aylarında köyün yolu karla kapanır.",
+  "Fyren på udden tänds varje kväll vid skymningen.",
+  "Ο φούρνος του χωριού ψήνει ψωμί κάθε πρωί.",
+  "בשוק של יום שישי מוכרים פרחים ופירות.",
+  "ตลาดน้ำเปิดทุกเช้าวันเสาร์และอาทิตย์",
+  "Người bán hoa đạp xe qua cầu mỗi sáng.",
+  "Nelayan pulang dari laut sebelum matahari terbenam.",
+  "Na podzim padá listí z kaštanů v parku.",
+];
+
+/** Every reference text, the ranking set first: what the embedder embeds and `calibration()` returns, in this order. */
+export const embedderReferenceTexts: readonly string[] = [...embedderRankingReferenceTexts, ...embedderStrengthReferenceTexts];
+/** How many of `calibration()`'s vectors, from the first, weigh semantic ranks. */
+export const embedderRankingReferenceCount = embedderRankingReferenceTexts.length;

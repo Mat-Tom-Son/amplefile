@@ -27,7 +27,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import indexEmbeddingModel from "../../shared/index-embedding-model.json" with { type: "json" };
-import { embedderCalibrationTexts } from "./embedder-calibration.js";
+import { embedderReferenceTexts } from "./embedder-calibration.js";
 import { embedderSelfTest, embedderSelfTestMinimumCosine } from "./embedder-self-test.js";
 import { llamaEmbedderId, type EmbedderUnavailableReason } from "./embedder-words.js";
 import { indexRuntimeSupport, type IndexRuntimeSupport } from "./index-runtime.js";
@@ -334,7 +334,7 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
     this.#support = options.runtimeSupport ?? indexRuntimeSupport();
     this.#sha256 = options.sha256 ?? indexEmbeddingModel.sha256;
     this.#selfTest = options.selfTest ?? embedderSelfTest;
-    this.#calibrationTexts = options.calibrationTexts ?? embedderCalibrationTexts;
+    this.#calibrationTexts = options.calibrationTexts ?? embedderReferenceTexts;
   }
 
   calibration(): Float32Array[] | null {

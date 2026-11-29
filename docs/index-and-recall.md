@@ -373,8 +373,8 @@ fusion weighs each rank by its evidence:
 - A semantic rank by how far the cosine stands above what unrelated text
   scores for the same query: the query's cosines to 32 fixed reference
   sentences on everyday subjects in fourteen languages
-  (`embedder-calibration.ts`, embedded once per run after the first
-  self-test), in standard deviations. Where that baseline sits moves with the
+  (`embedderRankingReferenceTexts` in `embedder-calibration.ts`), in standard
+  deviations. Where that baseline sits moves with the
   query (0.45 to 0.54 for most), so it is measured per query, not per folder:
   a hit's weight depends on the query and the hit alone, and a tiny folder's
   best noise no longer counts as much as another folder's answer. It counts
@@ -391,62 +391,81 @@ fusion weighs each rank by its evidence:
 
 **Strong and weak.** Every hit carries `strength` and, when it matched by
 meaning, its `cosine` (both additive in `--json` and the routes). A hit is
-`strong` when its words hold half or more of the query's weighted words, or
-its cosine stands 3.5 deviations or more above the query's baseline; `weak`
-otherwise. `strong` is a ranking aid, not a verdict: on the relevance sets,
-84% of best relevant matches by meaning stand at 3.5 or more, but a strong hit
-can still be unrelated and a weak one can be the answer (see the known limits
-below). Strong hits come first. Every weak hit is labelled "possibly related"
-by the `recall` tools (`matched` ends in "possibly related"), the CLI, and the
-window, and a result whose hits are all weak says that nothing clearly
-matches: the tools and the CLI in their coverage line or header, the window
-under the Best Matches heading. At most three weak hits found by meaning
-alone are kept in any result, merged ones included: nothing in them shows why
-they came up. Weak word matches are not capped, everywhere alike: their
-excerpt shows the words they hold, and a folder ranked by words alone has
-nothing else to show. A relevant one-sentence passage in a long note can be
-weak, and is then shown only as possibly related, or not at all when three
-weak meaning-only hits rank above it.
+`strong` when:
 
-Known limits of `strong`, measured with the real model on mixed folders (this
-repository's docs with passages in five languages, a personal folder, folders
-in four languages):
+- by meaning, its cosine stands 3.5 deviations or more above what unrelated
+  text scores for the same query, measured against all 56 reference texts:
+  the 32 ranking sentences and 24 more (`embedderStrengthReferenceTexts`):
+  text that is not prose (a code line, a hash, numbers, identifiers, a list,
+  a path, an emoji run, a URL, a log line) and prose in eight further
+  languages. A query that is not prose sits far from prose alone, so against
+  the ranking sentences an ordinary chunk stood out for it; against all of
+  them it does not. They decide strength only and are kept out of the ranking
+  weights, where they moved the order of ordinary queries;
+- or by words, its text holds half or more of the query's weighted words and
+  at least one rare one: a word of three characters or more (any length in a
+  script other than plain letters and digits) found in no more than 2% of
+  the folder's chunks, and at least in three. So `a`, `ok`, or `N/A` matched
+  in a large folder is weak.
 
-- A query that is not prose can come back with strong hits by meaning: a hash
-  (`0x7f3a9c`), an emoji, a year, a row of one letter or of keyboard keys.
-  The reference sentences are prose, so such a query sits far from all of
-  them and an ordinary chunk stands out against that baseline. In a folder of
-  long documents all 13 such queries tried had a strong hit, by meaning or by
-  words; in the relevance set, 6 of the same 13 (3 by meaning).
-- A one-word query matched by words is strong on every chunk that holds the
-  word, however common: `a`, `ok`, and `N/A` are strong in any folder holding
-  them. A query of common words can likewise be strong on a chunk that holds
-  half of them without being about the same thing ("insurance for the car" in
-  a folder of notes about a dog).
-- A no-answer query in another language can have a strong hit by meaning
-  (two of ten in four language folders).
-- A query close in meaning to one of the reference sentences ("bus to the
-  airport", "choir rehearsal") raises its own baseline, so its real answer is
-  often weak: one such query of seven had a strong answer, against three of
-  seven for similar queries on other subjects.
+All 56 are embedded once per run, after the first self-test and before the
+first answer: about 0.08 seconds on the GPU and 0.07 on the CPU of an M-series
+Mac, against a 5-second budget for a query while the worker starts.
 
-Adding non-prose and further-language reference texts, trimming the closest
-references, a lower strong threshold for the larger set, and requiring a rare
-word for a strong word match were each measured; none removed these cases
-without making real answers weak (three of seven similar queries at most)
-or moving cross-language ranking by 0.04 to 0.06, so the rules above stand.
+`strong` is a ranking aid, not a verdict. Strong hits come first. Every weak
+hit is labelled "possibly related" by the `recall` tools (`matched` ends in
+"possibly related"), the CLI, and the window, and a result whose hits are all
+weak says that nothing clearly matches: the tools and the CLI in their
+coverage line or header, the window under the Best Matches heading. At most
+four weak hits found by meaning alone are kept in any result, merged ones
+included: nothing in them shows why they came up. Weak word matches are not
+capped, everywhere alike: their excerpt shows the words they hold, and a
+folder ranked by words alone has nothing else to show.
+
+**A right answer can be marked possibly related.** The rules favour saying
+too little over calling noise a clear match. Measured with the real model on
+mixed folders (this repository's docs with passages in five languages, a
+personal folder, folders in four languages), these kinds of query often get
+their right answer, near the top, as a weak hit:
+
+- A paraphrase that shares no word with its answer ("tooth doctor visit" for
+  a dentist's appointment, "power bill" for the energy supplier's rate): one
+  of seven such queries had a strong answer.
+- A paraphrase close in meaning to one of the reference sentences ("bus to
+  the airport", "choir rehearsal"): it raises its own baseline; one of seven.
+- A one-word query on a word common in that folder ("lease" in a folder of
+  leases), and other short queries on long notes ("cake", "heating repair").
+- A relevant one-sentence passage in a long note, against a query that shares
+  no word with it. When four weak meaning-only hits rank above it, it is not
+  returned at all.
+
+**What can still come back strong with no answer.** Measured on the same
+folders:
+
+- A word match on a rare word, without being about the same thing:
+  "insurance for the car" in a folder of notes about a dog that mention
+  insurance once, "Okonkwo wedding" where only the client Okonkwo appears,
+  "passport photos for the lease" on a passport note.
+- A query that is not prose but has rare words in a folder of technical
+  text, such as a URL (one of the 13 such queries tried).
+
+None of 18 prose and other-language queries with no answer had a strong hit,
+nor did the no-answer searches merged across all of these folders.
 
 `tests/fixtures/index-eval/relevance.json` is a small hand-written set for
-this: 18 documents, including three long notes that hide one relevant
-sentence, 55 queries (one-word, keywords, questions, other languages, and 26
-with no answer, among them 13 that are not prose and 8 in other languages),
-and a second folder with three searches across both.
+this: 25 documents, including three long notes that hide one relevant
+sentence, 62 queries (one-word, keywords, questions, other languages, seven
+paraphrases that share no word with their answer, and 26 with no answer,
+among them 13 that are not prose and 8 in other languages), and a second
+folder with three searches across both.
 `tests/connected-folder-relevance.test.ts` requires, with the real model, the
 best relevant document in the top three for every query, every relevant
 document returned except those marked as too faint to tell from unrelated
-text (`mayBeWeak`), no strong hit for a query with no answer except the ones
-marked `knownStrong` (the known limits above, kept as expected failures, so a
-change either way fails the test), and, across folders, the owner's answer
+text (`mayBeWeak`), the paraphrases' answers in the top three with their
+strength not asserted (`weakAnswer`), no strong hit for a query with no answer
+except the ones marked `knownStrong` (expected failures, none now, kept as an
+exact list so a change either way fails the test), and, across folders, the
+owner's answer
 first with the other folder's hits weak; and, with a stand-in embedder of
 chosen cosines, the strength rules, the cap, and the merge order.
 `npx tsx scripts/index-relevance-eval.ts` prints the numbers.

@@ -1,5 +1,5 @@
 {
-  "about": "A small, hand-written relevance set for the index's ranking by meaning (docs/index-and-recall.md). Every text was written for this set. Documents are files of a test folder; each query lists the documents that answer it. Long notes hide one relevant sentence in about three hundred words of other business, as real notes do. `none` queries have no answer here. `mayBeWeak` names relevant documents whose evidence is too faint to tell from unrelated text (one sentence of a long note, against a query sharing no word with it): they may come back as weak hits or not at all. `otherFolder` is a second, small folder for searches across folders: `across` gives each such query's expected first hit (folder/file prefix) and which folder's hits must all be weak. `knownStrong` marks a no-answer query that still returns a strong hit: a known limit of `strong` (docs/index-and-recall.md, \"Strong and weak\"), kept in the set as an expected failure so a change either way shows.",
+  "about": "A small, hand-written relevance set for the index's ranking by meaning (docs/index-and-recall.md). Every text was written for this set. Documents are files of a test folder; each query lists the documents that answer it. Long notes hide one relevant sentence in about three hundred words of other business, as real notes do. `none` queries have no answer here. `mayBeWeak` names relevant documents whose evidence is too faint to tell from unrelated text (one sentence of a long note, against a query sharing no word with it): they may come back as weak hits or not at all. `otherFolder` is a second, small folder for searches across folders: `across` gives each such query's expected first hit (folder/file prefix) and which folder's hits must all be weak. `weakAnswer` marks a query whose answer shares no word with it and is often only possibly related (weak): it must still rank in the top three, and its strength is not asserted. `knownStrong` would mark a no-answer query that still returns a strong hit, a known limit of `strong` (docs/index-and-recall.md, \"Strong and weak\"), kept as an expected failure; none is marked now.",
   "documents": {
     "household-notes.md": "# Household notes, March\n\nThe boiler engineer came on Tuesday and replaced the pressure valve; the invoice is in the blue folder and the warranty now runs until next spring. We agreed to repaint the hallway after Easter, probably in the same pale grey, and Sam will collect colour samples from the shop on Mill Lane. The neighbours asked whether we could share the cost of trimming the hedge between the gardens, and I said yes if they find the gardener. Council tax went up again this year, so the monthly transfer needs to change from April. The bathroom extractor fan is rattling and should be looked at before it fails completely. We still have not decided what to do with the old bicycle in the shed; it could go to the charity shop or to Lucy's cousin. Rex is due for his yearly rabies shot at the clinic on Elm Street on the 14th, so someone has to take the morning off. The library books are overdue by a week and the fine is small, but they should go back on Saturday. Internet has been dropping in the evenings; the provider suggested restarting the router and, if that fails, booking a technician. The window cleaner now comes every six weeks instead of every four. Grandma's birthday dinner is booked for the last Sunday of the month at the Italian place near the station, table for eight. We need new batteries for the smoke alarms and a spare key cut for the back door. Finally, the recycling collection moves to Thursdays from next month, so the bins have to be out on Wednesday night.",
     "garden-diary.md": "# Garden diary\n\nThe compost bin is finally full and needs turning every couple of weeks. I moved the rhubarb to the shady corner by the fence and it seems to have survived the move. The lawn has moss in the wet patch near the drain, and the man at the garden centre recommended raking it out in autumn rather than now. Birds have been eating every last cherry before they ripen, so next year the tree needs a net. The water butt overflowed twice in the storms; the downpipe connector should be checked. The tomato seedlings on the kitchen windowsill should only go out into the beds after the last frost, which here is usually the middle of May. The roses along the path need dead-heading every week in summer and a feed in early spring. We bought two new trays of herbs: basil does badly outside, mint spreads everywhere and must stay in its pot. The shed roof felt is lifting at one corner and lets rain in onto the seed packets. Next door's cat keeps digging in the onion bed, and the chicken wire only helped for a week. The hose reel is cracked and leaks at the tap. In the autumn we want to plant bulbs under the apple tree: crocus, snowdrops and a few daffodils. The pond pump needs cleaning, and the frogs came back this year, which is a good sign. Leaves from the oak block the gutter every November.",
@@ -18,7 +18,14 @@
     "trip-chat.txt": "ok so I spoke to Maria and the flight moved to Thursday at 6 am, which means we have to rebook the first night of the hotel in Lisbon",
     "football-de.md": "Die Saison beginnt im August mit dem Heimspiel gegen Bremen; Dauerkarten gibt es ab Juni an der Geschäftsstelle.",
     "tax-reminder.txt": "The self-assessment tax return is due by the end of January and the payment on account by the end of July.",
-    "book-club.md": "Next month the book club reads a long novel about a lighthouse keeper; we meet at Anna's on the second Thursday."
+    "book-club.md": "Next month the book club reads a long novel about a lighthouse keeper; we meet at Anna's on the second Thursday.",
+    "pool-term.md": "Mia's beginners' course at the leisure centre is on Saturdays at ten with coach Daniel; pack goggles and a towel. Term ends in July.",
+    "terminal-shuttle.md": "Our flight boards at 7:15 from gate B, so take the 5:40 coach from the central station to the terminal.",
+    "grandad-singing.md": "Grandad's singing group practises on Thursdays at seven in the community centre; the spring performance is on the 12th.",
+    "trek-footwear.md": "Anna needs new waterproof footwear for the Lake District trek; break it in on a few short outings first.",
+    "dentist-checkup.md": "Sam's check-up with Dr Patel is on the 9th at 3pm; ask about the chipped molar and the retainer.",
+    "energy-supplier.md": "The energy supplier raised the unit rate in January; the direct debit is now 142 a month.",
+    "router-sticker.md": "The router password is on the sticker under the hall shelf; the guest network resets every month."
   },
   "queries": [
     {
@@ -277,20 +284,17 @@
     {
       "query": "1987",
       "kind": "none, not prose",
-      "relevant": [],
-      "knownStrong": true
+      "relevant": []
     },
     {
       "query": "a",
       "kind": "none, not prose",
-      "relevant": [],
-      "knownStrong": true
+      "relevant": []
     },
     {
       "query": "ok",
       "kind": "none, not prose",
-      "relevant": [],
-      "knownStrong": true
+      "relevant": []
     },
     {
       "query": "fooBarBaz_qux",
@@ -300,14 +304,12 @@
     {
       "query": "0x7f3a9c",
       "kind": "none, not prose",
-      "relevant": [],
-      "knownStrong": true
+      "relevant": []
     },
     {
       "query": "🙂",
       "kind": "none, not prose",
-      "relevant": [],
-      "knownStrong": true
+      "relevant": []
     },
     {
       "query": "aaaaaaaa",
@@ -332,8 +334,7 @@
     {
       "query": "N/A",
       "kind": "none, not prose",
-      "relevant": [],
-      "knownStrong": true
+      "relevant": []
     },
     {
       "query": "http://example.org/x?y=1",
@@ -393,6 +394,62 @@
       "query": "Quantenphysik Vorlesung",
       "kind": "none, other language",
       "relevant": []
+    },
+    {
+      "query": "when are the swimming lessons",
+      "kind": "paraphrase near a reference sentence",
+      "relevant": [
+        "pool-term.md"
+      ],
+      "weakAnswer": true
+    },
+    {
+      "query": "bus to the airport",
+      "kind": "paraphrase near a reference sentence",
+      "relevant": [
+        "terminal-shuttle.md"
+      ],
+      "weakAnswer": true
+    },
+    {
+      "query": "choir rehearsal",
+      "kind": "paraphrase near a reference sentence",
+      "relevant": [
+        "grandad-singing.md"
+      ],
+      "weakAnswer": true
+    },
+    {
+      "query": "hiking shoes",
+      "kind": "paraphrase near a reference sentence",
+      "relevant": [
+        "trek-footwear.md"
+      ],
+      "weakAnswer": true
+    },
+    {
+      "query": "tooth doctor visit",
+      "kind": "paraphrase",
+      "relevant": [
+        "dentist-checkup.md"
+      ],
+      "weakAnswer": true
+    },
+    {
+      "query": "power bill",
+      "kind": "paraphrase",
+      "relevant": [
+        "energy-supplier.md"
+      ],
+      "weakAnswer": true
+    },
+    {
+      "query": "internet login",
+      "kind": "paraphrase",
+      "relevant": [
+        "router-sticker.md"
+      ],
+      "weakAnswer": true
     }
   ],
   "otherFolder": {

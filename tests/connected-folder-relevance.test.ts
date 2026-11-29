@@ -13,7 +13,7 @@ import { configureAmpleFileStateRoot } from "../src/local/state-paths.js";
 
 interface RelevanceSet {
   documents: Record<string, string>;
-  queries: Array<{ query: string; kind: string; relevant: string[]; mayBeWeak?: string[]; knownStrong?: boolean }>;
+  queries: Array<{ query: string; kind: string; relevant: string[]; mayBeWeak?: string[]; knownStrong?: boolean; weakAnswer?: boolean }>;
   otherFolder: Record<string, string>;
   across: Array<{ query: string; first: string; weakFrom: string }>;
 }
@@ -119,6 +119,17 @@ test("a match on all of the query's words outranks one on a single word, and a p
   const plural = await index.recall(refs.one!, "dogs walker", { refresh: "background" });
   assert.equal(paths(plural.hits)[0], "dog.md");
   assert.equal(plural.hits[0]!.strength, "strong", "\"dogs\" counts for \"dog\"");
+});
+
+test("a word match is strong only when it holds a rare word: not a short or common one", async (t) => {
+  const documents: Record<string, string> = Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`filler-${index}.md`, `Meeting note number ${index} about gardening and bread.`]));
+  documents["client.md"] = "The Okonkwo account renews in May; ok from legal.";
+  const { index, refs } = await indexedFolders(t, { one: documents }, noEmbedder);
+  const strength = async (query: string) => (await index.recall(refs.one!, query, { refresh: "background" })).hits.map((hit) => hit.strength);
+  assert.deepEqual(await strength("okonkwo"), ["strong"], "a word in one chunk of thirteen is rare");
+  assert.deepEqual(await strength("ok"), ["weak"], "a word of two letters is never rare");
+  assert.ok((await strength("meeting")).every((value) => value === "weak"), "a word in most chunks is not rare");
+  assert.deepEqual((await strength("okonkwo meeting")).slice(0, 1), ["strong"], "half the weighted words with a rare one is strong");
 });
 
 // Opt-in: needs the model (npm run desktop:index-model); skipped in a fresh checkout.
