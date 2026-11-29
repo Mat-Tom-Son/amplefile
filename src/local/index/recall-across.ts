@@ -13,6 +13,7 @@
  */
 
 import type { ConnectedFolderIndexService } from "./indexer.js";
+import { orderRecallHits } from "./hit-order.js";
 import type { RecallCoverage, RecallHit, RecallKind } from "./recall.js";
 import { isManagedWorkingCopyRoot } from "../managed-worktrees.js";
 
@@ -83,6 +84,14 @@ export interface RecallAcrossCoverage {
   /** `hybrid` when every answering folder ranked by meaning too, `lexical` when none did, `mixed` otherwise. */
   ranking: "hybrid" | "lexical" | "mixed";
   lexicalOnlyReason?: RecallCoverage["lexicalOnlyReason"];
+  /** The embedder whose vectors ranked, when any folder ranked by meaning. */
+  embedder?: string;
+  /** Prose chunks the embedder saw but gave no vector, summed: found by words only. */
+  withoutVector?: number;
+  /** With `lexicalOnlyReason: "embedder-unavailable"`: why. */
+  embedderUnavailableReason?: RecallCoverage["embedderUnavailableReason"];
+  /** With `embedderUnavailableReason: "system-too-old"`: what ranking by meaning needs. */
+  embedderRequirement?: string;
   /** Hits that no longer match the disk; they were queued for indexing again. */
   staleHits: number;
   /** True while a sync of any folder asked is running or queued. */
@@ -184,11 +193,11 @@ export async function recallAcrossConnectedFolders(
   };
   await Promise.all(Array.from({ length: Math.min(concurrency, queued.length) }, worker));
 
-  // Merge by score, keep the best `limit`, then group by owning folder.
+  // Merge, keep the best `limit`, then group by owning folder.
   const merged: Array<{ hit: RecallHit; folderId: string }> = [];
   for (const answer of answers) if ("hits" in answer) for (const hit of answer.hits) merged.push({ hit, folderId: answer.ref.id });
-  merged.sort((left, right) => right.hit.score - left.hit.score);
-  const kept = merged.slice(0, limit);
+  // Strong before weak, then by score; few weak hits found by meaning alone (hit-order.ts).
+  const kept = orderRecallHits(merged.map((item) => ({ ...item, score: item.hit.score, strength: item.hit.strength, reasons: item.hit.reasons })), limit);
   const groups: RecallAcrossGroup[] = [];
   for (const { hit, folderId } of kept) {
     let group = groups.find((item) => item.connectedFolder.id === folderId);
@@ -208,13 +217,22 @@ export async function recallAcrossConnectedFolders(
   let partlyEmbedded = 0;
   let stoppedTheApp = 0;
   let lexicalOnlyReason: RecallCoverage["lexicalOnlyReason"];
+  let embedderUnavailable: RecallCoverage["embedderUnavailableReason"];
+  let requirement: string | undefined;
+  let rankedBy: string | undefined;
+  let withoutVector = 0;
   for (const { coverage } of answered) {
     for (const [status, count] of Object.entries(coverage.files ?? {})) files[status] = (files[status] ?? 0) + count;
     partlyIndexed += coverage.partlyIndexed ?? 0;
     partlyEmbedded += coverage.partlyEmbedded ?? 0;
     stoppedTheApp += coverage.stoppedTheApp ?? 0;
-    if (coverage.ranking === "hybrid") hybrid++;
-    else lexicalOnlyReason ??= coverage.lexicalOnlyReason;
+    withoutVector += coverage.chunks?.withoutVector ?? 0;
+    if (coverage.ranking === "hybrid") { hybrid++; rankedBy ??= coverage.embedder; }
+    else {
+      lexicalOnlyReason ??= coverage.lexicalOnlyReason;
+      embedderUnavailable ??= coverage.embedderUnavailableReason;
+      requirement ??= coverage.embedderRequirement;
+    }
   }
   const completeFolders = answered.filter(({ coverage }) => coverage.complete).length;
   const wordsOnlyFolders = answered.filter(({ coverage }) => coverage.state === "words-only").length;
@@ -234,7 +252,10 @@ export async function recallAcrossConnectedFolders(
       partlyEmbedded,
       stoppedTheApp,
       ranking: !answered.length || hybrid === 0 ? "lexical" : hybrid === answered.length ? "hybrid" : "mixed",
+      ...(rankedBy ? { embedder: rankedBy } : {}),
+      ...(withoutVector ? { withoutVector } : {}),
       ...(lexicalOnlyReason && hybrid < answered.length ? { lexicalOnlyReason } : {}),
+      ...(lexicalOnlyReason === "embedder-unavailable" && embedderUnavailable && hybrid < answered.length ? { embedderUnavailableReason: embedderUnavailable, ...(requirement ? { embedderRequirement: requirement } : {}) } : {}),
       staleHits: answered.reduce((sum, { coverage }) => sum + coverage.staleHits, 0),
       running: answered.some(({ coverage }) => coverage.running) || notIndexed.length > 0,
     },

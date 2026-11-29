@@ -15,6 +15,8 @@
  */
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 
+import { describeEmbedder, lexicalOnlyWords } from "../index/embedder-words.js";
+import { isWeakHit } from "../index/hit-order.js";
 import type { RecallAcrossFolderRef, RecallAcrossResult } from "../index/recall-across.js";
 import type { RecallHit, RecallKind } from "../index/recall.js";
 import type { ChunkLocation } from "../index/store.js";
@@ -45,6 +47,7 @@ export const recallToolDescription = [
   "Find where something is in this Connected Folder's files and Chats, by words and by meaning, from the index AmpleFile keeps on this computer.",
   "It returns pointers, not content: a path relative to this Connected Folder (or a Chat), where inside it, why it matched, how old it is, whether it is still fresh, and a short excerpt, plus a coverage line.",
   "Read the original before relying on or quoting anything; an excerpt is only a pointer.",
+  "A hit whose matched ends in \"possibly related\" is weak evidence. Hits come strongest first, but that is a ranking aid, not a verdict: an unmarked hit can still be unrelated, and a marked one can be the answer.",
   "A hit with fresh:false changed since it was indexed: read it again. A missing hit is not proof of absence: coverage says what is not indexed yet (still catching up, not downloaded, a kind the index does not read), so look again with grep or search when it matters.",
   "scope \"tree\" also searches the files of the Connected Folders nested inside this one, at any depth, and groups hits by the nested folder that owns them with its id, name, path and Role purpose: use it to find which nested Worker holds something. You may read a nested folder's file a hit names; changing it goes to that folder's Worker with chat_handoff. Nested Workers' Chats are never searched.",
 ].join(" ");
@@ -156,7 +159,9 @@ function folderFields(folder: RecallAcrossFolderRef): { connectedFolder: string;
 
 export function pointer(hit: RecallHit, folderPath: string, now: number): RecallPointer {
   const at = describeLocation(hit.location);
-  const matched = hit.reasons.length === 2 ? "words and meaning" : hit.reasons[0] === "semantic" ? "meaning" : "words";
+  // A weak hit, by words or meaning, is only possibly related (hit-order.ts).
+  const how = hit.reasons.length === 2 ? "words and meaning" : hit.reasons[0] === "semantic" ? "meaning" : "words";
+  const matched = isWeakHit(hit) ? `${how}, possibly related` : how;
   const excerpt = bounded(hit.excerpt, maxExcerptCharacters);
   if (hit.source === "chat") {
     return {
@@ -258,14 +263,37 @@ export function coverageTail(result: RecallAcrossResult, sentences: string[], op
       const gaps = [...(files.pending ? [`${files.pending} still being read`] : []), ...leftOut];
       sentences.push(`Index partial: ${count(files.indexed ?? 0, "file")} indexed${partly}${gaps.length ? `; ${gaps.join(", ")}` : ""}${coverage.running ? "; catching up now" : ""}.`);
     }
-    sentences.push(coverage.ranking === "hybrid" ? "Ranked by words and meaning."
-      : coverage.lexicalOnlyReason === "embedder-unavailable" ? "Ranked by words only: ranking by meaning is unavailable on this computer."
-      : coverage.ranking === "mixed" ? "Ranked by words and meaning where meaning is ready, by words elsewhere."
-      : "Ranked by words only for now; meaning is still being prepared.");
+    sentences.push(rankingSentence(coverage));
   }
   if (coverage.staleHits) sentences.push(`${count(coverage.staleHits, "hit")} changed since indexed (fresh:false): read ${coverage.staleHits === 1 ? "it" : "them"} again.`);
+  const weak = weakHitsSentence(result.groups.flatMap((group) => group.hits));
+  if (weak) sentences.push(weak);
   if (!countHits(result)) sentences.push(options.noHits);
   return sentences.join(" ");
+}
+
+/**
+ * How the hits were ranked, in one sentence: which model ranked by meaning
+ * and how many passages it could not rank, or why ranking was by words only.
+ * The Worker's and the AmpleFile Agent's tools say it the same way.
+ */
+export function rankingSentence(coverage: { ranking?: unknown; embedder?: unknown; withoutVector?: unknown; chunks?: { withoutVector?: unknown } | null; lexicalOnlyReason?: unknown; embedderUnavailableReason?: unknown; embedderRequirement?: unknown }): string {
+  const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? "" : "s"}`;
+  const model = describeEmbedder(coverage.embedder);
+  const withoutVector = Number(coverage.withoutVector ?? coverage.chunks?.withoutVector ?? 0) || 0;
+  return coverage.ranking === "hybrid" ? `Ranked by words and meaning${model ? ` (${model})` : ""}.${withoutVector ? ` ${count(withoutVector, "passage")} could not be ranked by meaning, only by words.` : ""}`
+    : coverage.lexicalOnlyReason === "embedder-unavailable" || coverage.lexicalOnlyReason === "embedder-not-ready" ? lexicalOnlyWords(coverage)
+    : coverage.ranking === "mixed" ? "Ranked by words and meaning where meaning is ready, by words elsewhere."
+    : "Ranked by words only for now; meaning is still being prepared.";
+}
+
+/**
+ * Said when no hit is strong: nothing clearly matches, and what came back is
+ * only possibly related. Null when a hit is strong, or there are none.
+ */
+export function weakHitsSentence(hits: ReadonlyArray<{ strength?: string }>): string | null {
+  if (!hits.length || hits.some((hit) => hit.strength !== "weak")) return null;
+  return "Nothing clearly matches; the hits are possibly related only: read before relying on any.";
 }
 
 export function countHits(result: RecallAcrossResult): number {

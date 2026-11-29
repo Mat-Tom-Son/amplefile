@@ -472,7 +472,7 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
     close: async () => {
       state.acceptingTurns = false;
       forgetOpenLocalApi(state);
-      // The indexer stops at its next step and its embedding helper quits.
+      // The indexer stops at its next step and its index worker process ends.
       await state.connectedFolderIndex?.close().catch(() => undefined);
       // Withdraw the cadence before any await; already-admitted filesystem
       // cleanup remains owned until the close promise settles below.

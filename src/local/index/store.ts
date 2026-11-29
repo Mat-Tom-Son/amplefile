@@ -33,8 +33,14 @@ import { connectedFolderStateDir } from "../state-paths.js";
  * stopped), the launch of the last try, why a file was given up on, and how
  * many slow retries it has had, so a file that stops the app is tried a
  * bounded number of times and slow retries back off.
+ * 6: one vector per prose chunk from the llama.cpp embedder, stored as 8-bit
+ * integers with one scale; the sign-bit, per-passage, per-language vectors
+ * of the macOS embedder are gone.
+ * 7: chunks keep strikes against them: passes in which a chunk ended the
+ * embedding worker on its own. Only a chunk struck in two passes is recorded
+ * without a vector, and it is tried again on a slow schedule.
  */
-export const connectedFolderIndexSchemaVersion = 5;
+export const connectedFolderIndexSchemaVersion = 7;
 
 /** Content kinds whose chunks are embedded (kept in step with `embeddedContentKinds` in extract.ts). */
 const embeddedKindsSql = "('text', 'markdown', 'docx', 'pptx', 'pdf', 'chat')";
@@ -173,14 +179,24 @@ CREATE TABLE chunks (
 );
 -- Contentless: the full-text index keeps only its index, never a copy of the text.
 CREATE VIRTUAL TABLE chunk_text USING fts5(text, content = '', contentless_delete = 1, tokenize = 'porter unicode61');
--- One row per embedded chunk: its passages' encoded vectors back to back
--- (none when the embedder had no vector for it).
+-- One row per chunk the embedder has seen: its encoded vector, or an empty
+-- blob when the embedder gave none for it.
 CREATE TABLE vectors (
   chunk_id INTEGER NOT NULL,
   embedder TEXT NOT NULL,
-  language TEXT NOT NULL,
-  passages INTEGER NOT NULL,
   encoded BLOB NOT NULL,
+  PRIMARY KEY (chunk_id, embedder)
+) WITHOUT ROWID;
+-- Passes in which a chunk ended the embedding worker on its own, the pass of
+-- the last strike (a struck chunk waits for the next pass), and when a chunk
+-- recorded without a vector after two strikes is tried again.
+CREATE TABLE embed_strikes (
+  chunk_id INTEGER NOT NULL,
+  embedder TEXT NOT NULL,
+  strikes INTEGER NOT NULL,
+  pass INTEGER NOT NULL,
+  retry_after REAL,
+  slow_retries INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (chunk_id, embedder)
 ) WITHOUT ROWID;
 `;
@@ -326,6 +342,7 @@ export class ConnectedFolderIndexStore {
     for (const id of ids) {
       this.#prepare("DELETE FROM chunk_text WHERE rowid = ?").run(id);
       this.#prepare("DELETE FROM vectors WHERE chunk_id = ?").run(id);
+      this.#prepare("DELETE FROM embed_strikes WHERE chunk_id = ?").run(id);
     }
     this.#prepare("DELETE FROM chunks WHERE sha256 = ?").run(sha256);
   }
@@ -336,6 +353,7 @@ export class ConnectedFolderIndexStore {
     for (const id of ids) {
       this.#prepare("DELETE FROM chunk_text WHERE rowid = ?").run(id);
       this.#prepare("DELETE FROM vectors WHERE chunk_id = ?").run(id);
+      this.#prepare("DELETE FROM embed_strikes WHERE chunk_id = ?").run(id);
       this.#prepare("DELETE FROM chunks WHERE id = ?").run(id);
     }
   }
@@ -398,12 +416,55 @@ export class ConnectedFolderIndexStore {
     return Number((this.#prepare("SELECT count(*) AS n FROM chat_messages").get() as { n: number }).n);
   }
 
-  /** Prose chunks this embedder has not seen yet, oldest first. Code and data chunks are never embedded. */
-  chunksToEmbed(embedder: string, limit: number): Array<{ chunkId: number; text: string }> {
+  /**
+   * Prose chunks to offer the embedder in this pass, oldest first and struck
+   * chunks last: chunks it has not seen, and chunks recorded without a vector
+   * after strikes whose slow retry is due. A chunk struck in this pass waits
+   * for the next one, so the chunks behind it are not held up.
+   */
+  chunksToEmbed(embedder: string, limit: number, pass = 0, now = Date.now(), fromEnd = false): Array<{ chunkId: number; text: string }> {
     return (this.#prepare(`SELECT c.id AS chunk_id, c.body FROM chunks c JOIN contents t ON t.sha256 = c.sha256
+      LEFT JOIN vectors v ON v.chunk_id = c.id AND v.embedder = ?
+      LEFT JOIN embed_strikes s ON s.chunk_id = c.id AND s.embedder = ?
       WHERE t.kind IN ${embeddedKindsSql} AND c.ordinal < ${maxEmbeddedOrdinal}
-      AND NOT EXISTS (SELECT 1 FROM vectors v WHERE v.chunk_id = c.id AND v.embedder = ?) ORDER BY c.id LIMIT ?`).all(embedder, limit) as Array<{ chunk_id: number; body: Uint8Array }>)
+      AND (s.pass IS NULL OR s.pass <> ?)
+      AND (v.chunk_id IS NULL OR (length(v.encoded) = 0 AND s.retry_after IS NOT NULL AND s.retry_after <= ?))
+      ORDER BY s.chunk_id IS NOT NULL, c.id ${fromEnd ? "DESC" : "ASC"} LIMIT ?`).all(embedder, embedder, pass, now, limit) as Array<{ chunk_id: number; body: Uint8Array }>)
       .map((row) => ({ chunkId: Number(row.chunk_id), text: inflateText(row.body) }));
+  }
+
+  /**
+   * Counts a pass in which this chunk ended the worker on its own. The first
+   * strike only holds the chunk back until the next pass. A second, in another
+   * pass, records it without a vector and sets a slow retry (six hours, a day,
+   * then a week), so nothing is final while the text is the same.
+   */
+  strikeChunk(chunkId: number, embedder: string, pass: number, now = Date.now()): "held" | "without-vector" {
+    const row = this.#prepare("SELECT strikes, slow_retries FROM embed_strikes WHERE chunk_id = ? AND embedder = ?").get(chunkId, embedder) as { strikes: number; slow_retries: number } | undefined;
+    const strikes = Number(row?.strikes ?? 0) + 1;
+    const slowRetries = Number(row?.slow_retries ?? 0);
+    if (strikes < 2) {
+      this.#prepare(`INSERT INTO embed_strikes (chunk_id, embedder, strikes, pass, retry_after, slow_retries) VALUES (?, ?, ?, ?, NULL, ?)
+        ON CONFLICT(chunk_id, embedder) DO UPDATE SET strikes = excluded.strikes, pass = excluded.pass`).run(chunkId, embedder, strikes, pass, slowRetries);
+      return "held";
+    }
+    const retryAfter = now + ([6 * 60 * 60_000, 24 * 60 * 60_000][slowRetries] ?? 7 * 24 * 60 * 60_000);
+    this.#prepare(`INSERT INTO embed_strikes (chunk_id, embedder, strikes, pass, retry_after, slow_retries) VALUES (?, ?, 0, ?, ?, ?)
+      ON CONFLICT(chunk_id, embedder) DO UPDATE SET strikes = 0, pass = excluded.pass, retry_after = excluded.retry_after, slow_retries = excluded.slow_retries`)
+      .run(chunkId, embedder, pass, retryAfter, slowRetries + 1);
+    this.putVector(chunkId, embedder, null);
+    return "without-vector";
+  }
+
+  /** The chunk was embedded: its strikes are forgotten. */
+  clearStrikes(chunkId: number, embedder: string): void {
+    this.#prepare("DELETE FROM embed_strikes WHERE chunk_id = ? AND embedder = ?").run(chunkId, embedder);
+  }
+
+  /** The earliest time a struck chunk is due again (a slow retry), or null. Chunks held for the next pass count as due now. */
+  nextEmbedRetryAt(embedder: string): number | null {
+    const row = this.#prepare("SELECT min(CASE WHEN retry_after IS NULL THEN 0 ELSE retry_after END) AS at FROM embed_strikes WHERE embedder = ?").get(embedder) as { at: number | null } | undefined;
+    return row?.at === null || row?.at === undefined ? null : Number(row.at);
   }
 
   /** Files given up on because reading them stopped the app. */
@@ -430,38 +491,36 @@ export class ConnectedFolderIndexStore {
     return Number((this.#prepare(`SELECT count(*) AS n FROM chunks c JOIN contents t ON t.sha256 = c.sha256 WHERE t.kind IN ${embeddedKindsSql} AND c.ordinal < ${maxEmbeddedOrdinal}`).get() as { n: number }).n);
   }
 
+  /** Chunks this embedder has seen, with a vector or without. */
   countEmbedded(embedder: string): number {
     return Number((this.#prepare("SELECT count(*) AS n FROM vectors WHERE embedder = ?").get(embedder) as { n: number }).n);
   }
 
+  /** Chunks this embedder gave a vector. */
   countVectors(embedder: string): number {
-    return Number((this.#prepare("SELECT coalesce(sum(passages), 0) AS n FROM vectors WHERE embedder = ?").get(embedder) as { n: number }).n);
+    return Number((this.#prepare("SELECT count(*) AS n FROM vectors WHERE embedder = ? AND length(encoded) > 0").get(embedder) as { n: number }).n);
   }
 
   /**
-   * Records a chunk as embedded with one vector per passage of it (sentence
-   * embeddings blur over a long chunk, so a chunk is embedded a sentence or
-   * two at a time and matches by its best passage). Passages with no vector are
-   * left out; a chunk with none is still recorded, with no passages. The
-   * passages of one chunk share one language.
+   * Records a chunk as seen by the embedder, with its vector, or with none
+   * (an empty blob) when the embedder gave none: the chunk is then not
+   * offered again, and coverage counts it apart (`withoutVector`).
    */
-  putVectors(chunkId: number, embedder: string, vectors: ReadonlyArray<{ language: string; vector: Float32Array } | null>): void {
-    const present = vectors.filter((vector): vector is { language: string; vector: Float32Array } => vector !== null);
-    const encoded = present.map((vector) => encodeVector(vector.vector));
+  putVector(chunkId: number, embedder: string, vector: Float32Array | null): void {
     this.#vectorsChanged();
-    this.#prepare("INSERT OR REPLACE INTO vectors (chunk_id, embedder, language, passages, encoded) VALUES (?, ?, ?, ?, ?)")
-      .run(chunkId, embedder, present[0]?.language ?? "", encoded.length, Buffer.concat(encoded));
+    this.#prepare("INSERT OR REPLACE INTO vectors (chunk_id, embedder, encoded) VALUES (?, ?, ?)")
+      .run(chunkId, embedder, vector ? encodeVector(vector) : new Uint8Array(0));
+  }
+
+  /** Changes with every transaction; see `transaction`. */
+  changeToken(): string {
+    return this.getMeta("changeToken") ?? "";
   }
 
   /**
    * A token that changes whenever the vectors do, so a reader can keep them
    * in memory between queries and know when its copy is out of date.
    */
-  /** Changes with every transaction; see `transaction`. */
-  changeToken(): string {
-    return this.getMeta("changeToken") ?? "";
-  }
-
   vectorsToken(): string {
     let token = this.getMeta("vectorsToken");
     if (!token) { token = randomUUID(); this.setMeta("vectorsToken", token); }
@@ -472,41 +531,28 @@ export class ConnectedFolderIndexStore {
     this.setMeta("vectorsToken", randomUUID());
   }
 
-  vectorLanguages(embedder: string): string[] {
-    return (this.#prepare("SELECT DISTINCT language FROM vectors WHERE embedder = ? AND passages > 0").all(embedder) as Array<{ language: string }>).map((row) => row.language);
-  }
-
-  /** Each embedded chunk of one embedder and language with its passages still encoded, for a brute-force scan (see `encodedVectorScorer`). */
-  *iterateEncodedVectors(embedder: string, language: string): Generator<{ chunkId: number; encoded: Uint8Array }> {
-    const statement = this.#db.prepare("SELECT chunk_id, encoded FROM vectors WHERE embedder = ? AND language = ? AND passages > 0");
-    for (const row of statement.iterate(embedder, language) as Iterable<{ chunk_id: number; encoded: Uint8Array }>) {
+  /** Every vector of one embedder, still encoded, for loading into memory. */
+  *iterateEncodedVectors(embedder: string): Generator<{ chunkId: number; encoded: Uint8Array }> {
+    const statement = this.#db.prepare("SELECT chunk_id, encoded FROM vectors WHERE embedder = ? AND length(encoded) > 0");
+    for (const row of statement.iterate(embedder) as Iterable<{ chunk_id: number; encoded: Uint8Array }>) {
       yield { chunkId: Number(row.chunk_id), encoded: row.encoded };
     }
   }
 
-  /** Every embedded chunk of one embedder with its passages still encoded, for loading into memory. */
-  *iterateAllEncodedVectors(embedder: string): Generator<{ chunkId: number; language: string; passages: number; encoded: Uint8Array }> {
-    const statement = this.#db.prepare("SELECT chunk_id, language, passages, encoded FROM vectors WHERE embedder = ? AND passages > 0");
-    for (const row of statement.iterate(embedder) as Iterable<{ chunk_id: number; language: string; passages: number; encoded: Uint8Array }>) {
-      yield { chunkId: Number(row.chunk_id), language: row.language, passages: Number(row.passages), encoded: row.encoded };
-    }
-  }
-
-  /** Passages per language for one embedder. */
-  passageCounts(embedder: string): Map<string, number> {
-    const rows = this.#prepare("SELECT language, sum(passages) AS n FROM vectors WHERE embedder = ? AND passages > 0 GROUP BY language").all(embedder) as Array<{ language: string; n: number }>;
-    return new Map(rows.map((row) => [row.language, Number(row.n)]));
-  }
-
   /** Vectors of one content's chunks, for "similar to this file". */
-  vectorsForSha(sha256: string, embedder: string): Array<{ chunkId: number; language: string; vector: Float32Array }> {
-    return (this.#prepare(`SELECT v.chunk_id, v.language, v.encoded FROM vectors v JOIN chunks c ON c.id = v.chunk_id
-      WHERE c.sha256 = ? AND v.embedder = ? AND v.passages > 0 ORDER BY c.ordinal`).all(sha256, embedder) as Array<{ chunk_id: number; language: string; encoded: Uint8Array }>)
-      .flatMap((row) => splitEncoded(row.encoded).map((part) => ({ chunkId: Number(row.chunk_id), language: row.language, vector: decodeVector(part) })));
+  vectorsForSha(sha256: string, embedder: string): Float32Array[] {
+    return (this.#prepare(`SELECT v.encoded FROM vectors v JOIN chunks c ON c.id = v.chunk_id
+      WHERE c.sha256 = ? AND v.embedder = ? AND length(v.encoded) > 0 ORDER BY c.ordinal`).all(sha256, embedder) as Array<{ encoded: Uint8Array }>)
+      .map((row) => decodeVector(row.encoded));
   }
 
   chunkTextsForSha(sha256: string, limit: number): string[] {
     return (this.#prepare("SELECT body FROM chunks WHERE sha256 = ? ORDER BY ordinal LIMIT ?").all(sha256, limit) as Array<{ body: Uint8Array }>).map((row) => inflateText(row.body));
+  }
+
+  /** Chunks matching an FTS5 query, counted up to `cap` (so a very common word costs no more than the cap). */
+  countMatches(match: string, cap: number): number {
+    return Number((this.#prepare("SELECT count(*) AS n FROM (SELECT rowid FROM chunk_text WHERE chunk_text MATCH ? LIMIT ?)").get(match, cap) as { n: number }).n);
   }
 
   /** Lexical candidates by bm25 (best first). `match` is an FTS5 query this module's caller built. */
@@ -539,6 +585,7 @@ export class ConnectedFolderIndexStore {
         for (const id of ids) {
           this.#prepare("DELETE FROM chunk_text WHERE rowid = ?").run(id);
           this.#prepare("DELETE FROM vectors WHERE chunk_id = ?").run(id);
+          this.#prepare("DELETE FROM embed_strikes WHERE chunk_id = ?").run(id);
         }
         this.#prepare("DELETE FROM chunks WHERE sha256 = ?").run(sha256);
         this.#prepare("DELETE FROM contents WHERE sha256 = ?").run(sha256);
@@ -573,116 +620,53 @@ function fileRow(row: Record<string, unknown>): IndexedFileRow {
 }
 
 /**
- * A vector is stored as one bit per dimension (its sign) with one float
- * scale, the mean magnitude, so a stored vector reads back as ±scale: 70
- * bytes for a 512-dimension vector instead of 2 KiB. Layout: float32 scale,
- * uint16 dimension, then the sign bits. Measured on this repository's docs,
- * ranking with a float query against these vectors matched 8-bit storage
- * (docs/index-and-recall.md).
+ * A vector is stored as 8-bit integers with one float scale (its largest
+ * magnitude over 127): 390 bytes for a 384-dimension vector instead of
+ * 1,536. Layout: float32 scale, uint16 dimension, then one int8 per
+ * dimension. Measured on the spike's test sets, ranking with a float query
+ * against these vectors matched float storage (docs/index-and-recall.md).
  */
+export const encodedVectorHeaderBytes = 6;
+
 export function encodeVector(vector: Float32Array): Uint8Array {
-  const bytes = new Uint8Array(6 + Math.ceil(vector.length / 8));
-  let magnitude = 0;
-  for (const value of vector) magnitude += Math.abs(value);
+  const bytes = new Uint8Array(encodedVectorHeaderBytes + vector.length);
+  let largest = 0;
+  for (const value of vector) largest = Math.max(largest, Math.abs(value));
+  const scale = largest > 0 && Number.isFinite(largest) ? largest / 127 : 0;
   const view = new DataView(bytes.buffer);
-  view.setFloat32(0, vector.length ? magnitude / vector.length : 0, true);
+  view.setFloat32(0, scale, true);
   view.setUint16(4, vector.length, true);
+  const values = new Int8Array(bytes.buffer, encodedVectorHeaderBytes, vector.length);
   for (let index = 0; index < vector.length; index++) {
-    if (vector[index]! >= 0) bytes[6 + (index >> 3)]! |= 1 << (index & 7);
+    values[index] = scale ? Math.max(-127, Math.min(127, Math.round(vector[index]! / scale))) : 0;
   }
   return bytes;
 }
 
-export function decodeVector(bytes: Uint8Array): Float32Array {
-  if (bytes.byteLength < 6) return new Float32Array(0);
+/** The encoded vector's scale and its 8-bit values; null when the bytes are not one whole encoded vector. */
+export function readEncodedVector(bytes: Uint8Array): { scale: number; values: Int8Array } | null {
+  if (bytes.byteLength < encodedVectorHeaderBytes) return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const dimension = view.getUint16(4, true);
+  if (bytes.byteLength !== encodedVectorHeaderBytes + dimension) return null;
   const scale = view.getFloat32(0, true);
-  const vector = new Float32Array(Math.min(view.getUint16(4, true), (bytes.byteLength - 6) * 8));
-  for (let index = 0; index < vector.length; index++) vector[index] = bytes[6 + (index >> 3)]! & (1 << (index & 7)) ? scale : -scale;
-  return vector;
+  if (!Number.isFinite(scale)) return null;
+  return { scale, values: new Int8Array(bytes.buffer, bytes.byteOffset + encodedVectorHeaderBytes, dimension) };
 }
 
-/**
- * Scores encoded vectors against one float query by table lookup: for each
- * byte of sign bits, the query's contribution for all 256 patterns is
- * computed once, so a stored vector costs one lookup per eight dimensions.
- */
-export const signCosineCorrection = Math.PI / 2;
-
-/**
- * The lookup table `encodedVectorScorer` uses: for each byte of sign bits,
- * the query's contribution for all 256 patterns.
- */
-export function signLookupTable(query: Float32Array): Float32Array {
-  const groups = Math.ceil(query.length / 8);
-  const table = new Float32Array(groups * 256);
-  for (let group = 0; group < groups; group++) {
-    for (let pattern = 0; pattern < 256; pattern++) {
-      let sum = 0;
-      for (let bit = 0; bit < 8; bit++) {
-        const value = query[group * 8 + bit];
-        if (value !== undefined) sum += pattern & (1 << bit) ? value : -value;
-      }
-      table[group * 256 + pattern] = sum;
-    }
-  }
-  return table;
+export function decodeVector(bytes: Uint8Array): Float32Array {
+  const encoded = readEncodedVector(bytes);
+  if (!encoded) return new Float32Array(0);
+  return Float32Array.from(encoded.values, (value) => value * encoded.scale);
 }
 
-export function encodedVectorScorer(query: Float32Array): (bytes: Uint8Array) => number {
-  const one = encodedPassageScorer(query);
-  // A chunk's row holds its passages back to back; it scores as its best passage.
-  return (bytes) => {
-    let best = Number.NEGATIVE_INFINITY;
-    for (let offset = 0; offset + 6 <= bytes.byteLength;) {
-      const size = encodedSize(bytes, offset);
-      best = Math.max(best, one(bytes.subarray(offset, offset + size)));
-      offset += size;
-    }
-    return best;
-  };
-}
-
-function encodedPassageScorer(query: Float32Array): (bytes: Uint8Array) => number {
-  const groups = Math.ceil(query.length / 8);
-  const table = new Float32Array(groups * 256);
-  for (let group = 0; group < groups; group++) {
-    for (let pattern = 0; pattern < 256; pattern++) {
-      let sum = 0;
-      for (let bit = 0; bit < 8; bit++) {
-        const value = query[group * 8 + bit];
-        if (value !== undefined) sum += pattern & (1 << bit) ? value : -value;
-      }
-      table[group * 256 + pattern] = sum;
-    }
-  }
-  return (bytes) => {
-    if (bytes.byteLength < 6) return 0;
-    const scale = new DataView(bytes.buffer, bytes.byteOffset, 4).getFloat32(0, true);
-    const length = Math.min(groups, bytes.byteLength - 6);
-    let sum = 0;
-    for (let group = 0; group < length; group++) sum += table[group * 256 + bytes[6 + group]!]!;
-    // Against a sign-and-mean-magnitude vector a dot product comes out about
-    // 2/π of the true cosine (measured 0.64–0.66 on this repository's docs),
-    // so it is scaled back to read as a cosine.
-    return sum * scale * signCosineCorrection;
-  };
-}
-
-function encodedSize(bytes: Uint8Array, offset: number): number {
-  const dimension = new DataView(bytes.buffer, bytes.byteOffset + offset + 4, 2).getUint16(0, true);
-  return 6 + Math.ceil(dimension / 8);
-}
-
-/** The passages of one chunk's row, each still encoded. */
-export function splitEncoded(bytes: Uint8Array): Uint8Array[] {
-  const parts: Uint8Array[] = [];
-  for (let offset = 0; offset + 6 <= bytes.byteLength;) {
-    const size = encodedSize(bytes, offset);
-    parts.push(bytes.subarray(offset, offset + size));
-    offset += size;
-  }
-  return parts;
+/** A float query's dot product with one encoded vector: its cosine, as both are normalized. */
+export function encodedVectorScore(query: Float32Array, bytes: Uint8Array): number {
+  const encoded = readEncodedVector(bytes);
+  if (!encoded || encoded.values.length !== query.length) return 0;
+  let sum = 0;
+  for (let index = 0; index < query.length; index++) sum += query[index]! * encoded.values[index]!;
+  return sum * encoded.scale;
 }
 
 function inflateText(body: Uint8Array): string {

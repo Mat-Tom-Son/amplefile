@@ -142,6 +142,9 @@ export async function handleSearchRoutes({ state, req, res, url, method }: Local
           if (rankedOnly && (error as Error).name === "AbortError" && !controller.signal.aborted) { send({ rankedPending: true }); return true; }
           throw error;
         }
+        // Answered by words because ranking by meaning was not ready in time:
+        // the result is not kept, so the window's next follow-up ranks again.
+        if (rankedResult.coverage.lexicalOnlyReason === "embedder-not-ready" && rankedWork) forgetRankedWork(state, connectedFolder.id, rankedWork);
         send(similarTo ? { similarTo: rankedResult.similarTo, ranked: rankedResult } : { ranked: rankedResult });
         return true;
       }
@@ -258,6 +261,13 @@ function rankedWorkFor(state: LocalApiState, connectedFolderId: string, chain: s
     timer.unref();
   });
   return work;
+}
+
+/** Drops one finished piece of ranked work, so the next request for the same search runs it again. */
+function forgetRankedWork(state: LocalApiState, connectedFolderId: string, work: RankedWork): void {
+  const works = rankedWorkByState.get(state);
+  if (!works) return;
+  for (const [slot, kept] of works) if (kept === work && slot.startsWith(`${connectedFolderId}\0`)) works.delete(slot);
 }
 
 function requireConnectedFolderIndex(state: LocalApiState): ConnectedFolderIndexService {

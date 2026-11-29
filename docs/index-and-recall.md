@@ -11,7 +11,8 @@ still answers every search. Ranked search is additive: a ranked request gets
 the live result and, beside it, the index's best matches.
 
 Source: `src/local/index/` (`content-policy.ts`, `store.ts`, `extract.ts`,
-`embedder.ts`, `indexer.ts`, `recall.ts`).
+`embedder.ts`, `index-worker.ts`, `index-worker-process.ts`,
+`embedder-self-test.ts`, `indexer.ts`, `recall.ts`, `vector-cache.ts`).
 
 ## What is indexed
 
@@ -134,11 +135,14 @@ machine-local state directory. Text is keyed by content hash: files and Chat
 messages point at a SHA-256, and chunks, their full-text rows (FTS5, porter
 and unicode61), and their vectors belong to that hash. Renaming, moving, or
 duplicating a file costs nothing. Each chunk's text is stored once,
-deflated; the full-text index is contentless and keeps no copy. Vectors are
-stored under the embedder's id, so another embedder re-embeds lazily. A
-database of another schema version (the current one is 5), or one SQLite
-cannot read, is deleted and rebuilt, so vectors of an older scheme are never
-mixed with new ones.
+deflated; the full-text index is contentless and keeps no copy. Each embedded
+chunk has one vector, stored under the embedder's id (so another embedder
+re-embeds lazily) as 8-bit integers with one scale: 390 bytes for the model's
+384 dimensions. A chunk the embedder saw but gave no vector is recorded with
+none, so it is not offered again. A database of another schema version (the
+current one is 7), or one SQLite cannot read, is deleted and rebuilt, so
+vectors of an older scheme (the macOS embedder's sign bits) are never mixed
+with new ones.
 
 Measured on this repository's 28 Markdown documents (0.67 MB of text), the
 index is 1.14 MB; on 842 files of its docs, source, and tests (12.5 MB, most
@@ -149,42 +153,147 @@ index first, so it is neither left behind nor carried into Recently Deleted.
 
 ## The embedder
 
-`mac-natural-language` uses macOS's own sentence embeddings
-(NaturalLanguage's `NLEmbedding`) through one long-lived
-`osascript -l JavaScript` child that speaks line-delimited JSON. It starts on
-first use, stops after a minute idle and when AmpleFile quits, detects each
-text's language, falls back to English, and gives no vector to a text it
-cannot embed. Language is detected once per chunk. A chunk is embedded a
-sentence or two at a time (at most six passages) and matches by its best
-passage. Vectors are L2-normalized and stored as their signs, one bit per
-dimension, with one scale: 70 bytes for a 512-dimension vector. A query
-stays a full vector, and its score against stored signs is scaled by π/2 to
-read as a cosine.
+The index embeds with **IBM Granite Embedding 107M Multilingual**
+(`granite-embedding-107m-multilingual`, Apache-2.0; the Q8_0 GGUF conversion
+by bartowski; 384 dimensions, 512 tokens, no prefixes), run with llama.cpp
+through `node-llama-cpp` 3.22.4, pinned exactly: on 3.22.2 and 3.22.3 this
+model loads and returns vectors that are silently wrong. Its embedder id is
+`llama-granite-embedding-107m-multilingual-q8_0`. The model and the index's
+code are the same on every platform; the prebuilt binaries are not, and each
+platform's can need a minimum system (below).
 
-The cost of an embedding is the model's own and grows with the length of the
-text, about a quarter of a millisecond per word; moving the vector out of the
-helper adds well under a tenth of a millisecond. A folder's first index is
-therefore bounded by its prose: this repository's 100,000 words of Markdown
-take about 33 seconds, and its 1.1 million words of code are not embedded.
-Six passages per chunk was the smallest number that kept retrieval as good
-as sixteen 8-bit passages on a set of 18 paraphrased questions over those
-documents (mean reciprocal rank 0.40 against 0.38; four passages fell to
-0.27). A set that small measures direction, not a precise rate.
+**The model ships with the app.** `npm run desktop:index-model` (part of
+`desktop:prepare`) fetches it once from its pinned URL into the ignored
+`out/index-model/`, checks it against the SHA-256 and size pinned in
+`src/shared/index-embedding-model.json`, and fails the build on a mismatch or
+a failed fetch; `--source <file>` copies a local copy instead and checks it the
+same way. The packaged app carries it in `Contents/Resources/index-model/`,
+outside `app.asar`, with its licence and attribution and the licences of the
+code in llama.cpp's binaries (`licenses/`). Development and tests read it from
+`out/index-model/` (or `AMPLEFILE_INDEX_MODEL`) and work without it: the test
+runner turns embedding off, and the tests use a fake worker; the few that use
+the real model run only when it is there ([Development](development.md#verification)).
 
-Requests to the helper carry at most 16 texts and 8 KiB of JSON, with every
-character past ASCII escaped, so the helper never reads half a character from
-its pipe. One request is answered at a time, and a query's request goes ahead
-of indexing requests waiting for the helper, so a search waits at most for
-one small indexing request. An answer must hold one entry per text; anything
-else, a timeout, or a helper that stops is a failure: nothing from that
-request is stored, the helper is stopped, and it is not used for a pause that
-starts at 5 seconds and doubles with each failure in a row, up to 5 minutes.
-After the pause it is started again.
+**The system it needs.** `src/shared/index-runtime.json` records, beside the
+pinned node-llama-cpp version, the oldest system each platform's prebuilt
+binaries declare; the build checks the record against the binaries it ships.
+The Apple-silicon binaries need macOS 14.0. On an older system (AmpleFile
+itself runs from macOS 12) the index never loads them: the embedder is
+unavailable with the reason `system-too-old`, the index ranks by words, and
+coverage carries `embedderRequirement` ("macOS 14.0 or later"), which the
+`recall` tool, the CLI, and Info's Details say.
 
-When the helper is missing (another system), paused after a failure, or
-turned off with `AMPLEFILE_INDEX_EMBEDDER=none` (the test runner sets it), the
-embedder is `none`: ranked search ranks by words only and says so in its
-coverage.
+**It runs in a process of its own.** llama.cpp does not truncate input and
+aborts the whole process past its context, so embedding never runs in the
+host. The host starts an index worker on first use: an Electron utility
+process in the app, whose entry is inside `app.asar` and runs under the app's
+fuses, or a forked Node child in tests and the development API
+(`index-worker-process.ts`). The worker checks the model against its
+checksum (once per run of the app; later starts of the same file skip the
+hash), loads the prebuilt llama.cpp binary only (it never compiles or
+downloads anything), and lowers its own priority. Each text is tokenized as
+plain text (a document that spells a special token is read as words) and cut
+to the context less four tokens. It exits when the host's end of the channel
+closes or its parent changes, so it never outlives the app; the host ends it
+after a minute idle, which unloads the model, and when the app quits. A worker
+told to stop has two seconds to exit before it is killed outright, and no new
+worker starts until it has gone.
+
+**GPU or CPU.** The worker holds about 0.9 GB on the CPU and 1.15 to 1.5 GB on
+the GPU, where it embeds about three times faster. It uses the GPU only on a
+computer with 16 GB of memory or more that is not running on battery (the
+app asks at each worker start), and the CPU otherwise.
+`AMPLEFILE_INDEX_EMBEDDER=cpu` keeps it on the CPU and `=gpu` on the GPU.
+Threads are a small share of the computer, never all of it: one for up to
+seven cores, two for eight, three for twelve, at most four.
+
+**Every start is self-tested.** Before the host uses anything a new worker
+makes, the worker embeds five fixed texts (short ones in English, German, and
+Russian, a hand-written paragraph of 358 tokens, and one of 505 tokens, the
+whole context but for the worker's margin) and the host compares them with
+reference vectors stored in `embedder-self-test.ts`; each must exceed cosine
+0.999. The GPU and the CPU agree with the references at 0.99992 or better;
+3.22.3 gave the short texts 0.74 to 0.81.
+`npx tsx scripts/index-self-test-reference.ts [--reference <file.json>]`
+checks the references against the runtime on both and, given vectors computed
+elsewhere from IBM's release, against those. Wrong vectors on the GPU are
+tried once more on the CPU, which then serves the rest of the run if it
+passes (the status says so). Wrong vectors on the CPU are refused: no vector is
+stored, and the index ranks by words and says why. A self-test that throws (a
+GPU allocation, memory) is a failed start with a pause, not a verdict.
+
+**Bounds and failures.** Requests to the worker carry at most four texts of at
+most 8,000 characters, one request at a time, and a query's request goes ahead
+of indexing requests waiting for the worker. An answer must hold, per text,
+either the worker's explicit "no vector" (an empty text) or a finite, nonzero
+vector of 384 values; anything else, a NaN from a GPU fault included, is a
+malformed answer: nothing from it is stored and the worker is paused. A start
+has two minutes (the first load of a new install compiles GPU shaders, about
+10 seconds) and an indexing request 30 seconds.
+
+A query never waits long: two seconds once the worker is up, five while it
+starts. Past that, the search answers by words with `lexicalOnlyReason:
+"embedder-not-ready"` and says that ranking by meaning was not ready in time;
+the window's 300 ms deadline and follow-up work as before. A query is never
+retried in a new worker.
+
+When an indexing request ends the worker (a native abort, a crash), hangs past
+its deadline, or throws, its texts are tried one at a time in a new worker. A
+text that ends it alone is struck: it waits for the next pass, and the chunks
+behind it go on. Struck in a second, separate pass, it is recorded without a
+vector (counted in coverage as `chunks.withoutVector`) and tried again on a
+slow schedule (six hours, a day, then weekly), so nothing is final while the
+text is the same; a chunk whose worker died for other reasons simply embeds
+next time. Strikes are kept in the index (`embed_strikes`). One embedding
+call stops after three texts that ended the worker and leaves the rest for
+later; the indexer then takes its next batch from the other end of the
+folder's queue, since bad text tends to sit together, so healthy text is
+embedded in the same pass; after nine strikes with no vector between them
+the folder waits for its next pass. A pass that ends with strikes and no
+vector at all makes that folder wait before its next one: a minute, doubling
+with each such pass to an hour, until any vector is made (`embedHoldPasses`
+and `embedHoldUntil` in the index). The wait is the folder's own: nothing is
+paused for it, no other folder's indexing and no query (a worker that fails on
+every text fails its self-test when it starts again). A worker that fails to start or answers wrongly is
+paused for 5 seconds, doubling to 5 minutes, for everyone. A stopped worker
+has two seconds to exit before it is killed, and the wait for its exit is
+itself bounded, so a lost exit never stops embedding. Three failed starts in a row, a missing runtime, a damaged model, or
+a refused self-test hold embedding back for an hour, then six, then a day,
+and it is then tried again within the same run. The last failure the worker
+reported (bounded, never file content) is written to the app log and kept in
+the index status as `embedderDetail`, beside `embedderMode` (`gpu` or `cpu`:
+the worker's now, or the last one's), which Info's Details also say.
+
+When embedding is unavailable, coverage reports `embedder: "none"`,
+`lexicalOnlyReason: "embedder-unavailable"`, and `embedderUnavailableReason`:
+`turned-off` (`AMPLEFILE_INDEX_EMBEDDER=none`, which the test runner sets),
+`platform-unsupported` (node-llama-cpp has no prebuilt binary for this
+platform at all, so nothing is tried), `system-too-old`, `model-missing`, `model-damaged` (it fails its checksum),
+`no-runtime` (no prebuilt llama.cpp for this computer, or it would not load),
+`self-test-failed`, or `paused`.
+
+**Other platforms (open).** On Linux and Windows, node-llama-cpp tests a
+prebuilt binary before loading it, in a child process (on Linux every
+prebuilt binary, on Windows the GPU ones). In Electron it asks for
+`utilityProcess`, which only the main process has; inside the index worker it
+would fall back to forking `process.execPath`, the app's own helper, which
+with `RunAsNode` off does not run Node. The test would fail and the binary be
+refused (`no-runtime`). Those lanes need the test run from the main process
+before the worker loads the binary, or a supported way to skip it (3.22.4 has
+none) with the index worker's crash handling as the safety net. Their
+minimum-system records are empty until those lanes read their binary formats.
+
+**Quality and cost.** One vector per chunk, of the whole chunk up to 512
+tokens. Measured through the real worker and the 8-bit storage on the test
+sets the model was chosen with (`npx tsx scripts/index-quality-eval.ts --data
+<folder>`; the sets are not checked in), mean reciprocal rank is 0.69 to 0.72
+on 43 paraphrased questions over this repository's documentation, 0.92 on 60
+questions in six languages (1.00 for English questions over other languages'
+passages), and 0.97 on 40 personal-document questions; 8-bit storage matches
+float storage there. Embedding takes about 5 ms per 300-word chunk on an
+Apple-silicon GPU and 18 ms on four CPU threads; a warm query about 1 ms;
+starting the worker about a second (ten the first time a new install compiles
+its GPU shaders).
 
 ## When the index updates
 
@@ -237,22 +346,140 @@ see is dropped once its path is gone (up to 5,000 checked per pass).
 ## Ranked results
 
 A folder's prose vectors are kept in memory between ranked searches as flat
-arrays (sign bits, a scale, and the chunk of each passage), reloaded only
-when its vectors change, within 160 MiB for every folder together. Callers
+arrays (8-bit values, a scale, and the chunk of each vector), reloaded only
+when its vectors change, within 160 MiB for every folder together (about
+420,000 vectors). Callers
 asking at once share one load, which reads through its own handle and belongs
 to none of them: a caller that gives up (a keystroke) stops only its own wait,
 never the load a Worker's `recall` or another window is waiting on. Counts
-over the whole index are kept until the index changes. On synthetic indexes
-a ranked search took about 40 ms at 40,000 chunks and 120 ms at 120,000
-(three common words matching every chunk), and six 40,000-chunk folders
-searched at once answered in about 240 ms.
+over the whole index are kept until the index changes.
 
 `recallConnectedFolder(root, query, options)` takes a limit (at most 50), a
 path prefix, kinds (`files`, `chats`), and `similarTo` (a file path, for that
 file's neighbours). It merges the best FTS5 (bm25) matches and the best
 semantic matches by reciprocal rank fusion, with a small boost for recent
-files and messages. Scores are rank-based, so a caller can run it for several
-Connected Folders and merge the hits by score.
+files and messages. Each rank is weighted by the strength of its evidence,
+measured the same way in every folder, so a caller can run it for several
+Connected Folders and merge the hits: strong before weak, then by score
+(`src/local/index/hit-order.ts`, which the search across folders, the
+Workers' and the AmpleFile Agent's `recall`, and the window all use).
+
+No cosine threshold separates relevant from unrelated text with this model:
+unrelated pairs score 0.50 at the median and up to 0.74, while a two-word
+query against a 300-word note holding one relevant sentence scores 0.48. So
+meaning contributes its best 200 chunks above a sanity floor of 0.4, and the
+fusion weighs each rank by its evidence:
+
+- A semantic rank by how far the cosine stands above what unrelated text
+  scores for the same query: the query's cosines to 32 fixed reference
+  sentences on everyday subjects in fourteen languages
+  (`embedderRankingReferenceTexts` in `embedder-calibration.ts`), in standard
+  deviations. Where that baseline sits moves with the
+  query (0.45 to 0.54 for most), so it is measured per query, not per folder:
+  a hit's weight depends on the query and the hit alone, and a tiny folder's
+  best noise no longer counts as much as another folder's answer. It counts
+  nothing at one deviation and in full at four and a half; without reference
+  vectors a prior stands in (0.50, spread 0.05).
+- A lexical rank by the share of the query's words the chunk holds, each word
+  weighted by how rare it is among the folder's chunks, matched by their first
+  letters or less one final letter ("dogs" holds "dog", "Hunde" holds
+  "Hund"). Words found in half the folder's chunks or more (at least three,
+  in folders of eight chunks or more) are left out of the lexical query when
+  it has other words: measured on the index itself, so "the", "für", or "の"
+  drop out in any language without a word list.
+- Each rank keeps a tenth of its weight however weak.
+
+**Strong and weak.** Every hit carries `strength` and, when it matched by
+meaning, its `cosine` (both additive in `--json` and the routes). A hit is
+`strong` when:
+
+- by meaning, its cosine stands 3.5 deviations or more above what unrelated
+  text scores for the same query, measured against all 56 reference texts:
+  the 32 ranking sentences and 24 more (`embedderStrengthReferenceTexts`):
+  text that is not prose (a code line, a hash, numbers, identifiers, a list,
+  a path, an emoji run, a URL, a log line) and prose in eight further
+  languages. A query that is not prose sits far from prose alone, so against
+  the ranking sentences an ordinary chunk stood out for it; against all of
+  them it does not. They decide strength only and are kept out of the ranking
+  weights, where they moved the order of ordinary queries;
+- or by words, its text holds half or more of the query's weighted words and
+  either at least one rare one, or all of them. A rare word has three
+  characters or more (any length in a script other than plain letters and
+  digits) and is found in no more than 2% of the folder's chunks, and at least
+  in three. All of them means every query word of that length left after the
+  common-word filter (all of the query's words when every one is common), each
+  as a whole word give or take one final letter, close together: within a run
+  of the query's length and three more words. So "lease" is strong on every
+  lease in a folder of leases, and "the lease" too; `a`, `ok`, or `N/A`
+  matched in a large folder is weak, and so is "select users" where a long
+  note says "select" in one sentence and "users" in another.
+
+All 56 are embedded once per run, after the first self-test and before the
+first answer: about 0.08 seconds on the GPU and 0.07 on the CPU of an M-series
+Mac, against a 5-second budget for a query while the worker starts.
+
+`strong` is a ranking aid, not a verdict. Strong hits come first. Every weak
+hit is labelled "possibly related" by the `recall` tools (`matched` ends in
+"possibly related"), the CLI, and the window, and a result whose hits are all
+weak says that nothing clearly matches: the tools and the CLI in their
+coverage line or header, the window under the Best Matches heading. At most
+four weak hits found by meaning alone are kept in any result, merged ones
+included: nothing in them shows why they came up. Weak word matches are not
+capped, everywhere alike: their excerpt shows the words they hold, and a
+folder ranked by words alone has nothing else to show.
+
+**A right answer can be marked possibly related.** The rules favour saying
+too little over calling noise a clear match. Measured with the real model on
+mixed folders (this repository's docs with passages in five languages, a
+personal folder, folders in four languages), these kinds of query often get
+their right answer, near the top, as a weak hit:
+
+- A paraphrase that shares no word with its answer ("tooth doctor visit" for
+  a dentist's appointment, "power bill" for the energy supplier's rate): one
+  of seven such queries had a strong answer.
+- A paraphrase close in meaning to one of the reference sentences ("bus to
+  the airport", "choir rehearsal"): it raises its own baseline; one of seven.
+- Short queries answered by meaning in long notes ("cake", "heating
+  repair").
+- A relevant one-sentence passage in a long note, against a query that shares
+  no word with it. When four weak meaning-only hits rank above it, it is not
+  returned at all.
+
+**What can still come back strong with no answer.** Measured on the same
+folders:
+
+- A word match on a rare word, without being about the same thing:
+  "insurance for the car" in a folder of notes about a dog that mention
+  insurance once, "Okonkwo wedding" where only the client Okonkwo appears,
+  "passport photos for the lease" on a passport note.
+- A query that is not prose but has rare words in a folder of technical
+  text, such as a URL (one of the 13 such queries tried).
+- Any note that holds a query's every word together, however ordinary the
+  words: that is a word match, not a judgement that the note is about the
+  query.
+
+None of 18 prose and other-language queries with no answer had a strong hit,
+nor did the no-answer searches merged across all of these folders.
+
+`tests/fixtures/index-eval/relevance.json` is a small hand-written set for
+this: 30 documents, including three long notes that hide one relevant
+sentence, 64 queries (one-word, keywords, questions, other languages, seven
+paraphrases that share no word with their answer, a word found in five notes
+alone and with "the", and 26 with no answer,
+among them 13 that are not prose and 8 in other languages), and a second
+folder with three searches across both.
+`tests/connected-folder-relevance.test.ts` requires, with the real model, the
+best relevant document in the top three for every query, every relevant
+document returned except those marked as too faint to tell from unrelated
+text (`mayBeWeak`), the paraphrases' answers in the top three with their
+strength not asserted (`weakAnswer`), every note holding the common word
+strong (`strongAnswer`), no strong hit for a query with no answer
+except the ones marked `knownStrong` (expected failures, none now, kept as an
+exact list so a change either way fails the test), and, across folders, the
+owner's answer
+first with the other folder's hits weak; and, with a stand-in embedder of
+chosen cosines, the strength rules, the cap, and the merge order.
+`npx tsx scripts/index-relevance-eval.ts` prints the numbers.
 
 Each hit has its path (or conversation id, message id, title, and role), a
 location, a bounded excerpt, a score, its reasons (`lexical`, `semantic`), the
@@ -266,9 +493,14 @@ longer matches is queued for re-indexing. A hit with no matching path is
 Read the original before relying on or quoting an excerpt.
 
 `coverage` reports counts by status, Chat messages, chunks with how many are
-prose (`embeddable`) and how many of those are embedded, which embedder ranked
-(`ranking` is `hybrid` or `lexical`, with `lexicalOnlyReason`; a status read
-with no query reports what a query would use now), the last sync, whether one is running, and what the
+prose (`embeddable`), how many of those the embedder has seen (`embedded`),
+and how many of those it gave no vector (`withoutVector`, found by words
+only), which embedder ranked (`ranking` is `hybrid` or `lexical`, with
+`lexicalOnlyReason`: `embedder-unavailable` with `embedderUnavailableReason`
+(and `embedderRequirement` for `system-too-old`), `not-embedded-yet`,
+`no-query-vector`, or `embedder-not-ready` when a query's vector took longer
+than a search waits; a status read with no query reports what a query would
+use now), the last sync, whether one is running, and what the
 walk left out and which bound stopped it. A folder never indexed reports
 `state: "not-indexed"` with null counts; unknown is never reported as zero.
 `wordsComplete` is true when every indexable file and Chat has been read for
@@ -303,9 +535,12 @@ says how many are ranked by meaning only in their first part). A folder with eve
   folder, the oldest stopped first. A request given up on before it was
   answered stops its own work. Ranked work stopped by anything else is
   answered `rankedPending: true` (in a `rankedOnly` answer too), and the
-  window asks again, up to three times. A finished result is kept only for
-  its follow-up: a fresh identical search is ranked again, with freshness
-  checked again.
+  window asks again, up to four times. A ranked half answered by words
+  because ranking by meaning was not ready in time (`embedder-not-ready`, the
+  search model still starting) is not kept: the window keeps **Ranking…**
+  and asks again after a second and a half, within the same tries, cancelled
+  by a new query or Stop. A finished result is kept only for its follow-up: a
+  fresh identical search is ranked again, with freshness checked again.
 - `GET /api/connected-folders/:id/index` returns `{ index }`: the same
   coverage with `connectedFolderId`, `scheduled: true` while a sync is due
   but waiting out a debounce or retry pause (`running` covers one running or
@@ -349,7 +584,7 @@ search. A step in the Chat records the query as its detail.
 
 **Tree scope.** `scope: "tree"` also asks the index of every Connected Folder
 registered anywhere inside the Worker's own folder, at any depth. The hits of
-every folder are merged by score, the best `limit` kept, and then grouped by
+every folder are merged (strong first, then by score), the best `limit` kept, and then grouped by
 the folder that owns them, best group first, each with its id, name, path
 relative to the Worker's folder, and Role purpose. A `path` narrows the search
 to the folders that hold it or sit under it. A nested folder whose index was
@@ -483,7 +718,10 @@ none in a Standard Folder or other folder (a plain folder has no index):
   **Part 2** of a long Chat message), and the excerpt with its Markdown marks
   left out. Opening a hit does what opening the same file does from the
   name and text results, or what opening the Chat does from History. Searching all
-  Connected Folders merges the hits by score and names each hit's folder.
+  Connected Folders merges the hits strong first, then by score, and names
+  each hit's folder. A weak hit, by words or by meaning, is shown marked
+  **Possibly related**; when every Best Match is weak, a line under the
+  heading says **Nothing clearly matches. These are only possibly related.**
   A hit whose `fresh` is false is still shown, marked **Changed since
   indexed**. When coverage says a sync is running, files are waiting, or the
   folder was never indexed, one quiet line says so (**Still indexing

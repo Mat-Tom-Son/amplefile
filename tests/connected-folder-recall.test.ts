@@ -54,7 +54,7 @@ function conceptEmbedder(): ConnectedFolderIndexEmbedder {
           basis.forEach((value, index) => { values[index]! += value * weight; });
         }
         const vector = normalizeVector(values);
-        return vector ? { language: "en", vector } : null;
+        return vector ? { vector } : null;
       });
     },
     async close() {},

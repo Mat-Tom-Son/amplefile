@@ -114,6 +114,26 @@ test("a Worker's recall and Best Matches never return a Chat whose transcript is
   assert.equal(index.status(folder).scheduled, true, "the folder is asked to sync again");
 });
 
+test("gone Chats ranked first take no place: the search gathers past them to the live answer", async (t) => {
+  const base = await mkdtemp(join(tmpdir(), "amplefile-recall-gone-topup-"));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  configureAmpleFileStateRoot(join(base, "state"));
+  const folderRoot = join(base, "Studio");
+  await mkdir(folderRoot, { recursive: true });
+  const gone: string[] = [];
+  for (let index = 0; index < 5; index++) gone.push(await chat(folderRoot, `Contracts ${index}`, ["user", `The renewal contract number ${index} is still unsigned.`]));
+  const live = await chat(folderRoot, "Later", ["user", "The renewal came through at last."]);
+  const folder: IndexedConnectedFolder = { id: "studio", connectedFolderRoot: folderRoot };
+  const index = new ConnectedFolderIndexService({ embedder: slowEmbedder(0), resolve: async () => folder, delays: { changedMs: 60_000, shownMs: 60_000 } });
+  t.after(() => index.close());
+  await index.sync(folder);
+  const before = await index.recall(folder, "renewal contract", { refresh: "background", limit: 1 });
+  assert.notEqual(before.hits[0]?.source === "chat" ? before.hits[0].conversationId : null, live, "the live Chat ranks below the others");
+  for (const id of gone) await rm(join(conversationsDir(folderRoot), `${id}.jsonl`));
+  const after = await index.recall(folder, "renewal contract", { refresh: "background", limit: 1 });
+  assert.deepEqual(after.hits.map((hit) => hit.source === "chat" ? hit.conversationId : hit.path), [live]);
+});
+
 test("indexing is best-effort: a failing index never fails a delete or a restore", async () => {
   const failing = { connectedFolderIndex: { status() { throw new Error("The index database is unreadable."); }, schedule() { throw new Error("no"); } } } as unknown as LocalApiState;
   scheduleAmpleFileAgentChatIndex(failing, "now");

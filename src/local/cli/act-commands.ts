@@ -12,6 +12,7 @@ import type {
   AmpleFileActFileVersionRef,
 } from "./act-facade.js";
 import type { AmpleFileCliActRequest } from "./act-protocol.js";
+import { describeEmbedder, lexicalOnlyWords } from "../index/embedder-words.js";
 import type { AmpleFileCliActReceipt, AmpleFileCliActReceipts, AmpleFileCliActUndoRef } from "./act-receipts.js";
 import { maximumWorkerInstructionsLength } from "../agent/model-preferences.js";
 import { connectedFolderRoleLimits } from "../../shared/connected-folder-role.js";
@@ -3385,7 +3386,7 @@ function everywhereSearchText(query: unknown, scope: unknown, ranked: unknown): 
     searched?: unknown; withoutHits?: unknown;
     failed?: Array<{ name?: unknown }>;
     leftOut?: { workingCopies?: unknown; beyondLimit?: unknown };
-    coverage?: { complete?: unknown; ranking?: unknown; lexicalOnlyReason?: unknown; folders?: { partial?: unknown }; partlyIndexed?: unknown };
+    coverage?: { complete?: unknown; ranking?: unknown; lexicalOnlyReason?: unknown; embedderUnavailableReason?: unknown; embedderRequirement?: unknown; folders?: { partial?: unknown }; partlyIndexed?: unknown };
   };
   const groups = Array.isArray(value.groups) ? value.groups : [];
   const lines: string[] = [];
@@ -3393,7 +3394,10 @@ function everywhereSearchText(query: unknown, scope: unknown, ranked: unknown): 
   const count = (amount: number, noun: string) => `${amount} ${noun}${amount === 1 ? "" : "s"}`;
   const searched = typeof value.searched === "number" ? value.searched : 0;
   if (groups.length) {
-    lines.push(`Best matches for "${terminalText(query)}" across ${count(searched, "Connected Folder")} (${scopeLabel}):`);
+    const allWeak = groups.every((group) => (group.hits ?? []).every((hit) => (hit as { strength?: unknown }).strength === "weak"));
+    lines.push(allWeak
+      ? `Nothing clearly matches "${terminalText(query)}" across ${count(searched, "Connected Folder")} (${scopeLabel}); possibly related:`
+      : `Best matches for "${terminalText(query)}" across ${count(searched, "Connected Folder")} (${scopeLabel}):`);
     for (const group of groups) {
       const folder = group.connectedFolder ?? {};
       lines.push(`${terminalText(folder.name)} [${terminalText(folder.id)}]${typeof folder.rolePurpose === "string" && folder.rolePurpose ? ` — ${terminalText(folder.rolePurpose)}` : ""}`);
@@ -3420,9 +3424,7 @@ function everywhereSearchText(query: unknown, scope: unknown, ranked: unknown): 
   const partly = typeof value.coverage?.partlyIndexed === "number" ? value.coverage.partlyIndexed : 0;
   if (partly > 0) lines.push(`${partly} file${partly === 1 ? " is" : "s are"} indexed only in part (too long to read in full).`);
   if (groups.length && value.coverage?.ranking === "lexical") {
-    lines.push(value.coverage.lexicalOnlyReason === "embedder-unavailable"
-      ? "Ranked by words only; ranking by meaning is unavailable on this computer."
-      : "Ranked by words only for now; ranking by meaning is still being prepared.");
+    lines.push(lexicalOnlyWords(value.coverage));
   }
   if (groups.length) lines.push("Read the original before relying on a match; hand work to the Worker that holds it.");
   return `${lines.join("\n")}\n`;
@@ -3435,10 +3437,11 @@ function everywhereSearchText(query: unknown, scope: unknown, ranked: unknown): 
 function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
   if (!ranked || typeof ranked !== "object") return { hits: 0, lines: [] };
   const value = ranked as { hits?: unknown; coverage?: { complete?: unknown; state?: unknown; ranking?: unknown; files?: Record<string, unknown> | null; partlyIndexed?: unknown; stoppedTheApp?: unknown } };
-  const hits = (Array.isArray(value.hits) ? value.hits : []) as Array<{ source?: unknown; path?: unknown; title?: unknown; conversationId?: unknown; location?: Record<string, unknown>; excerpt?: unknown; fresh?: unknown }>;
+  const hits = (Array.isArray(value.hits) ? value.hits : []) as Array<{ source?: unknown; path?: unknown; title?: unknown; conversationId?: unknown; location?: Record<string, unknown>; excerpt?: unknown; fresh?: unknown; strength?: unknown; reasons?: unknown }>;
   const lines: string[] = [];
   if (hits.length) {
-    lines.push(`Best matches (${hits.length}):`);
+    // Only weak hits: nothing clearly matches, and they are said to be possibly related.
+    lines.push(hits.every((hit) => hit.strength === "weak") ? "Nothing clearly matches; possibly related:" : `Best matches (${hits.length}):`);
     for (const hit of hits.slice(0, 10)) {
       const where = hit.source === "chat" ? `Chat ${terminalText(hit.title)} [${terminalText(hit.conversationId)}]` : terminalText(hit.path);
       const location = hit.location ?? {};
@@ -3447,7 +3450,9 @@ function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
         : location.slide !== undefined ? ` slide ${terminalText(location.slide)}`
         : location.sheet !== undefined ? ` sheet ${terminalText(location.sheet)}`
         : "";
-      lines.push(`- ${where}${at}${hit.fresh === false ? " (changed since indexed)" : ""} — ${terminalText(hit.excerpt)}`);
+      // Any weak hit, by words or meaning, is only possibly related (hit-order.ts).
+      const weak = hit.strength === "weak";
+      lines.push(`- ${where}${at}${hit.fresh === false ? " (changed since indexed)" : ""}${weak ? " (possibly related)" : ""} — ${terminalText(hit.excerpt)}`);
     }
   }
   const coverage = value.coverage;
@@ -3463,11 +3468,11 @@ function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
   if (typeof coverage?.stoppedTheApp === "number" && coverage.stoppedTheApp > 0) {
     lines.push(`${coverage.stoppedTheApp} file${coverage.stoppedTheApp === 1 ? " was" : "s were"} skipped because reading ${coverage.stoppedTheApp === 1 ? "it" : "them"} stopped AmpleFile.`);
   }
-  const lexicalOnly = (coverage as { lexicalOnlyReason?: unknown } | undefined)?.lexicalOnlyReason;
+  const { embedder } = (coverage ?? {}) as { embedder?: unknown };
   if (coverage?.ranking === "lexical" && hits.length) {
-    lines.push(lexicalOnly === "embedder-unavailable"
-      ? "Ranked by words only; ranking by meaning is unavailable on this computer."
-      : "Ranked by words only for now; ranking by meaning is still being prepared.");
+    lines.push(lexicalOnlyWords(coverage as Record<string, unknown>));
+  } else if (coverage?.ranking === "hybrid" && hits.length && describeEmbedder(embedder)) {
+    lines.push(`Ranked by words and meaning (${describeEmbedder(embedder)}).`);
   }
   return { hits: hits.length, lines };
 }

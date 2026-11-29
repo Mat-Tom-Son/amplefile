@@ -3,6 +3,8 @@ import { Chat16Regular } from "@fluentui/react-icons";
 
 import { api } from "../../lib/api";
 import type { ConnectedFolderIndexStatus } from "../../../../src/local/index/indexer";
+import { describeEmbedder, describeEmbedderUnavailable } from "../../../../src/local/index/embedder-words";
+import { isWeakHit, onlyWeakHits } from "../../../../src/local/index/hit-order";
 import type { RecallCoverage, RecallFileHit, RecallHit, RecallResult } from "../../../../src/local/index/recall";
 import { EntryIcon } from "./FileEntries";
 import { parentPath } from "./file-manager-model";
@@ -69,6 +71,7 @@ export function BestMatches({ matches, note, folderName, onOpen }: {
   if (!matches.length && !note) return null;
   return <section className="fm-best" aria-labelledby={headingId}>
     {matches.length ? <h2 className="fm-best-h" id={headingId}>Best Matches</h2> : null}
+    {onlyWeakHits(matches.map((match) => match.hit)) ? <p className="fm-best-none" role="status">Nothing clearly matches. These are only possibly related.</p> : null}
     {matches.length ? <ul className="fm-best-list">
       {matches.map((match, index) => {
         const { hit } = match;
@@ -85,9 +88,10 @@ export function BestMatches({ matches, note, folderName, onOpen }: {
                 <span className="fm-best-name">{hitName(hit)}</span>
                 {place ? <span className="fm-best-where">{place}</span> : null}
               </span>
-              {location || !hit.fresh ? <span className="fm-best-meta">
+              {location || !hit.fresh || isWeakHit(hit) ? <span className="fm-best-meta">
                 {location ? <span>{location}</span> : null}
                 {!hit.fresh ? <span className="fm-best-stale" title="This file has changed since it was indexed. Open it to see what it says now.">Changed since indexed</span> : null}
+                {isWeakHit(hit) ? <span className="fm-best-weak" title={hit.reasons.includes("lexical") ? "Holds only some of the words, or ones common here: not clearly a match." : "Close in meaning, but not clearly a match."}>Possibly related</span> : null}
               </span> : null}
               {excerpt ? <span className="fm-best-excerpt">{excerpt}</span> : null}
             </span>
@@ -110,7 +114,7 @@ const skippedReasons: ReadonlyArray<[keyof NonNullable<RecallCoverage["files"]>,
 ];
 
 /** The text of Info's index row, and the reasons behind it; null while nothing is known. */
-export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" | "running" | "walk" | "chatMessages" | "partlyIndexed" | "stoppedTheApp">): { summary: string; reasons: string[] } | null {
+export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" | "running" | "walk" | "chatMessages" | "partlyIndexed" | "stoppedTheApp"> & Partial<Pick<RecallCoverage, "ranking" | "embedder" | "lexicalOnlyReason" | "embedderUnavailableReason" | "embedderRequirement" | "chunks">> & { embedderMode?: "gpu" | "cpu" }): { summary: string; reasons: string[] } | null {
   const reasons: string[] = [];
   if (status.files) {
     const stopped = status.stoppedTheApp ?? 0;
@@ -124,6 +128,16 @@ export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" |
     if (status.walk && !status.walk.complete) reasons.push("The folder is larger than the index reads, so some files were not seen");
   }
   if (status.chatMessages) reasons.push(`${count(status.chatMessages)} Chat ${status.chatMessages === 1 ? "message" : "messages"} indexed`);
+  // Which model ranks by meaning, or why nothing does.
+  const model = describeEmbedder(status.embedder);
+  if (status.lexicalOnlyReason === "embedder-unavailable") {
+    const why = describeEmbedderUnavailable(status.embedderUnavailableReason, status.embedderRequirement);
+    reasons.push(`Ranked by words only: ${why}`);
+  } else if (model && status.ranking === "hybrid") {
+    reasons.push(`Ranked by words and meaning with the ${model}${status.embedderMode === "gpu" ? ", on the graphics processor" : status.embedderMode === "cpu" ? ", on the processor" : ""}`);
+    const withoutVector = status.chunks?.withoutVector ?? 0;
+    if (withoutVector > 0) reasons.push(`${count(withoutVector)} ${withoutVector === 1 ? "passage" : "passages"} ranked by words only`);
+  }
   if (status.state === "not-indexed" || !status.files) return { summary: status.running ? "Indexing…" : "Not indexed yet", reasons: [] };
   const total = filesTotal(status.files);
   const indexed = status.files.indexed;

@@ -40,7 +40,7 @@
     "site:build": "node site/build.mjs",
     "desktop:check": "tsc --noEmit -p tsconfig.desktop.json",
     "desktop:compile": "node scripts/clean-desktop-dist.mjs && tsc -p tsconfig.desktop.json",
-    "desktop:prepare": "npm run desktop:computer-helper && npm run desktop:icons && npm run local:build && npm run desktop:compile && npm run desktop:preload:smoke && npm run desktop:browser:smoke && npm run desktop:preflight",
+    "desktop:prepare": "npm run desktop:computer-helper && npm run desktop:index-model && npm run desktop:icons && npm run local:build && npm run desktop:compile && npm run desktop:preload:smoke && npm run desktop:browser:smoke && npm run desktop:preflight",
     "desktop:make:mac": "node scripts/build-mac-desktop.mjs --unsigned-smoke",
     "desktop:rc:mac": "node scripts/build-mac-release-candidate.mjs",
     "desktop:make:mac:release": "node scripts/build-mac-desktop.mjs --release",
@@ -62,7 +62,8 @@
     "desktop:browser:smoke": "electron scripts/browser-electron-smoke.mjs",
     "desktop:verify:packaged-assets": "node scripts/verify-packaged-app-assets.mjs",
     "desktop:verify:release:mac": "node scripts/verify-mac-release.mjs",
-    "desktop:computer-helper": "node scripts/build-computer-helper.mjs"
+    "desktop:computer-helper": "node scripts/build-computer-helper.mjs",
+    "desktop:index-model": "node scripts/prepare-index-model.mjs"
   },
   "dependencies": {
     "@earendil-works/pi-ai": "1.6.0",
@@ -76,6 +77,7 @@
     "exceljs": "4.4.0",
     "jiti": "2.7.0",
     "jszip": "^3.10.1",
+    "node-llama-cpp": "3.22.4",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "6.3.289",
     "pi-web-access": "0.29.0",
@@ -142,7 +144,8 @@
     }
   },
   "allowScripts": {
-    "@injaneity/pi-computer-use": false
+    "@injaneity/pi-computer-use": false,
+    "node-llama-cpp": false
   },
   "devEngines": {
     "packageManager": {

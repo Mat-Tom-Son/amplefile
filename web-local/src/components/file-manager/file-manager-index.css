@@ -100,6 +100,11 @@
   font-style: italic;
 }
 
+/* A weak hit found by meaning alone: said quietly, never hidden. */
+.fm-best-weak {
+  font-style: italic;
+}
+
 .fm-best-excerpt {
   display: -webkit-box;
   overflow: hidden;
@@ -108,6 +113,12 @@
   line-height: 1.35;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+}
+
+.fm-best-none {
+  margin: 0 4px 4px;
+  color: var(--fm-text2);
+  font-size: calc(12px * var(--fm-scale));
 }
 
 .fm-best-note {

@@ -17,7 +17,9 @@ import { lstat, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import { conversationsDir } from "../agent/chat-store.js";
-import { noEmbedder, normalizeVector, type ConnectedFolderIndexEmbedder } from "./embedder.js";
+import { embedderRankingReferenceCount } from "./embedder-calibration.js";
+import { embeddedVector, embedderUnavailableReason, isEmbedMiss, noEmbedder, normalizeVector, type ConnectedFolderIndexEmbedder, type EmbedderUnavailableReason } from "./embedder.js";
+import { orderRecallHits, type RecallStrength } from "./hit-order.js";
 import { cachedVectors, scanVectors } from "./vector-cache.js";
 import { ConnectedFolderIndexStore, connectedFolderIndexFile, indexedFileStatuses, type ChunkLocation, type IndexedFileRow, type IndexedFileStatus } from "./store.js";
 
@@ -48,9 +50,22 @@ interface RecallHitBase {
   location: ChunkLocation;
   /** A bounded excerpt of the matching chunk; read the original before relying on it. */
   excerpt: string;
-  /** Fused rank score: comparable between hits of one result and across folders queried the same way. */
+  /**
+   * Fused rank score: each rank weighted by the strength of its evidence, which
+   * is measured the same way in every folder, so hits of several folders
+   * queried the same way merge by it (after `strength`; see hit-order.ts).
+   */
   score: number;
   reasons: RecallReason[];
+  /**
+   * `strong`: a lexical match on enough of the query's distinctive words, or a
+   * cosine well clear of what unrelated text scores for this query. `weak`:
+   * neither; every weak hit is said to be "possibly related". A ranking aid,
+   * not a verdict: a strong hit can be unrelated and a weak one the answer.
+   */
+  strength?: RecallStrength;
+  /** The cosine between the query and the matching chunk, when it matched by meaning. */
+  cosine?: number;
   /** The content hash the excerpt was read from. */
   sha256: string;
   indexedAt: string | null;
@@ -111,7 +126,7 @@ export interface RecallCoverage {
    * are ranked by words only), and how many of those the current embedder
    * has seen; null before the first sync.
    */
-  chunks: { total: number; embedded: number; embeddable?: number } | null;
+  chunks: { total: number; embedded: number; embeddable?: number; withoutVector?: number } | null;
   /** The embedder whose vectors ranked this result, or `none`. */
   embedder: string;
   /**
@@ -120,7 +135,11 @@ export interface RecallCoverage {
    */
   ranking: "hybrid" | "lexical";
   /** Why ranking was lexical only, when it was. */
-  lexicalOnlyReason?: "embedder-unavailable" | "not-embedded-yet" | "no-query-vector";
+  lexicalOnlyReason?: "embedder-unavailable" | "not-embedded-yet" | "no-query-vector" | "embedder-not-ready";
+  /** With `lexicalOnlyReason: "embedder-unavailable"`: why (`describeEmbedderUnavailable` puts it in words). */
+  embedderUnavailableReason?: EmbedderUnavailableReason;
+  /** With `embedderUnavailableReason: "system-too-old"`: the system ranking by meaning needs, in words ("macOS 14.0 or later"). */
+  embedderRequirement?: string;
   lastSyncAt: string | null;
   running: boolean;
   /** What the last walk left out and whether a bound stopped it; null before the first sync. */
@@ -138,8 +157,29 @@ export interface RecallResult {
 
 const candidateCount = 200;
 const rrfConstant = 60;
-/** Cosine similarity below this is not a semantic match for NLEmbedding sentence vectors. */
-const semanticFloor = 0.3;
+/**
+ * A sanity floor, not a relevance cut: with this model unrelated texts score
+ * 0.50 at the median and up to 0.74, while a short query against a long chunk
+ * holding one relevant sentence can score 0.48. No absolute or per-query
+ * threshold separates them (tests/fixtures/index-eval/relevance.json), so
+ * meaning contributes its best `candidateCount` chunks above this floor and
+ * rank fusion with the words orders them (docs/index-and-recall.md).
+ */
+const semanticFloor = 0.4;
+/**
+ * A query word found in at least this share of the folder's chunks (and in
+ * at least `commonWordMinimum` of them) is too common to rank by: like "the"
+ * or "für", it matches nearly everything. It is left out of the lexical half
+ * when the query has other words; words below it still weigh less the more
+ * chunks hold them (see `rankingWords`). Measured on the index itself, so no
+ * language's word list is assumed. A quarter left out words a technical
+ * folder's questions need ("folder" in this repository's docs); half keeps
+ * them, and the weighting does the rest.
+ */
+const commonWordShare = 0.5;
+const commonWordMinimum = 3;
+/** Folders with fewer chunks than this rank by every word: shares mean little there. */
+const commonWordMinimumChunks = 8;
 const maxExcerptCharacters = 320;
 /** Paths of one content checked for freshness per hit. */
 const maxCheckedDuplicates = 8;
@@ -162,7 +202,7 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
     // Lexical candidates.
     let lexicalTerms = query ? queryTerms(query) : [];
     let similarSha: string | null = null;
-    let similarVectors: Array<{ language: string; vector: Float32Array }> = [];
+    let similarVector: Float32Array | null = null;
     if (similarTo) {
       const row = store.getFile(similarTo);
       if (!row?.sha256 || row.status !== "indexed") {
@@ -170,50 +210,83 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
       }
       similarSha = row.sha256;
       if (!lexicalTerms.length) lexicalTerms = salientTerms(store.chunkTextsForSha(row.sha256, 3).join(" "));
-      similarVectors = meanVectorsByLanguage(store.vectorsForSha(row.sha256, embedder.id));
+      similarVector = meanVector(store.vectorsForSha(row.sha256, embedder.id));
     }
-    const lexical = lexicalTerms.length
-      ? store.lexical(lexicalTerms.map((term) => `"${term.replace(/"/g, "\"\"")}"`).join(" OR "), candidateCount)
+    const ranking = query ? await rankingWords(store, lexicalTerms, options.signal) : { terms: lexicalTerms, weights: new Map<string, number>(), rare: new Set<string>(lexicalTerms) };
+    const rankingTerms = ranking.terms;
+    const lexical = rankingTerms.length
+      ? store.lexical(rankingTerms.map(ftsTerm).join(" OR "), candidateCount)
       : [];
     // Semantic candidates.
     let semantic: Array<{ chunkId: number; score: number }> = [];
-    const languages = memoized(store, `languages\0${embedder.id}`, () => store.vectorLanguages(embedder.id));
-    if (embedder.available() && languages.length) {
-      const queryVectors = similarTo
-        ? similarVectors
-        : (await embedder.embed(languages.map((language) => ({ text: query, language })), options.signal, { priority: "query" }))
-          .filter((vector): vector is NonNullable<typeof vector> => vector !== null);
+    let semanticWeights: number[] = [];
+    let semanticZ: number[] = [];
+    const vectorCount = memoized(store, `vectors\0${embedder.id}`, () => store.countVectors(embedder.id));
+    if (embedder.available() && vectorCount > 0) {
+      const answer = similarTo ? null : (await embedder.embed([{ text: query }], options.signal, { priority: "query" }))[0];
+      const queryVector = similarTo ? similarVector : embeddedVector(answer);
       aborted(options.signal);
-      if (queryVectors.length) {
-        // A chunk matches by its best passage. The scan gives the event loop
-        // back every few milliseconds, so a large folder never blocks the host.
+      if (queryVector) {
+        // The scan gives the event loop back every few milliseconds, so a
+        // large folder never blocks the host. The folder's vectors are kept
+        // in memory between searches (vector-cache.ts).
         const bestByChunk = new Map<number, number>();
-        // The folder's vectors are kept in memory between searches (vector-cache.ts).
-        const vectors = await cachedVectors(store, connectedFolderRoot, embedder.id, options.signal);
-        for (const { language, vector } of queryVectors) {
-          await scanVectors(vectors, language, vector, semanticFloor, bestByChunk, options.signal);
-        }
+        const vectors = await cachedVectors(store, connectedFolderRoot, embedder.id, embedder.dimension || queryVector.length, options.signal);
+        await scanVectors(vectors, queryVector, semanticFloor, bestByChunk, options.signal);
         semantic = [...bestByChunk.entries()].map(([chunkId, score]) => ({ chunkId, score })).sort((a, b) => b.score - a.score).slice(0, candidateCount);
+        // Against unrelated text for this query, the same in every folder:
+        // the prose references weigh the rank, and all of them, text that is
+        // not prose included, decide whether it is strong (embedder-calibration.ts).
+        const references = embedder.calibration?.()?.filter((reference) => reference.length === queryVector.length) ?? [];
+        const ranking = queryBaseline(queryVector, references.slice(0, embedderRankingReferenceCount));
+        const strength = queryBaseline(queryVector, references);
+        semanticZ = semantic.map((item) => (item.score - strength.mean) / strength.deviation);
+        semanticWeights = semantic.map((item) => evidenceWeight(((item.score - ranking.mean) / ranking.deviation - semanticNoiseZ) / (semanticFullZ - semanticNoiseZ)));
         coverage.ranking = "hybrid";
         delete coverage.lexicalOnlyReason;
+        delete coverage.embedderUnavailableReason;
       } else {
         coverage.ranking = "lexical";
-        coverage.lexicalOnlyReason = "no-query-vector";
+        // The query's vector took too long (the search answers by words now),
+        // the worker failed on it, or it has no vector.
+        const reason = embedderUnavailableReason(embedder);
+        if (isEmbedMiss(answer) && answer.miss === "not-ready" && !reason) coverage.lexicalOnlyReason = "embedder-not-ready";
+        else if (reason) { coverage.lexicalOnlyReason = "embedder-unavailable"; coverage.embedderUnavailableReason = reason; coverage.embedder = "none"; }
+        else coverage.lexicalOnlyReason = "no-query-vector";
       }
     }
-    // Fusion.
-    const fused = new Map<number, { score: number; reasons: Set<RecallReason> }>();
-    const add = (list: Array<{ chunkId: number }>, reason: RecallReason) => list.forEach((item, rank) => {
-      const entry = fused.get(item.chunkId) ?? { score: 0, reasons: new Set<RecallReason>() };
-      entry.score += 1 / (rrfConstant + rank + 1);
+    // Fusion: reciprocal ranks, each weighted by how strong its evidence is
+    // (see `evidenceWeight`), so a chunk matching one of three words, or one
+    // that is only as close as the folder's bulk, does not outrank one that
+    // stands out on the other list.
+    const fused = new Map<number, { score: number; reasons: Set<RecallReason>; strong: boolean; cosine?: number }>();
+    const add = (list: Array<{ chunkId: number }>, reason: RecallReason, weight: (index: number) => number, strong: (index: number) => boolean, cosine?: (index: number) => number) => list.forEach((item, rank) => {
+      const entry = fused.get(item.chunkId) ?? { score: 0, reasons: new Set<RecallReason>(), strong: false };
+      entry.score += weight(rank) / (rrfConstant + rank + 1);
       entry.reasons.add(reason);
+      if (strong(rank)) entry.strong = true;
+      if (cosine) entry.cosine = cosine(rank);
       fused.set(item.chunkId, entry);
     });
-    add(lexical, "lexical");
-    add(semantic, "semantic");
+    const shares = lexicalShares(store, lexical, rankingTerms, ranking.weights, ranking.rare);
+    add(lexical, "lexical", (index) => evidenceWeight(shares[index]?.share ?? 0), (index) => (shares[index]?.share ?? 0) >= strongWordShare && shares[index]!.telling);
+    add(semantic, "semantic", (index) => semanticWeights[index] ?? evidenceFloor, (index) => (semanticZ[index] ?? 0) >= semanticStrongZ, (index) => semantic[index]!.score);
     // Resolve chunks to their sources, keeping each source's best chunk.
     const now = Date.now();
     const best = new Map<string, { hit: RecallHit; mtimeMs?: number; createdAt?: string; rows?: IndexedFileRow[] }>();
+    // A Chat whose transcript is gone (deleted, or in Recently Deleted) is never
+    // returned, however the index stands: it is passed over while the sources
+    // are gathered, so it takes no place (nor a weak hit's) from another and
+    // the gathering goes on past it, and its folder is asked to sync again.
+    const transcripts = new Map<string, boolean>();
+    const transcriptKept = async (id: string) => {
+      if (!transcripts.has(id)) {
+        const info = await stat(join(conversationsDir(connectedFolderRoot), `${id}.jsonl`)).catch(() => null);
+        transcripts.set(id, Boolean(info?.isFile()));
+        if (!info?.isFile()) options.onStale?.(`${id}.jsonl`);
+      }
+      return transcripts.get(id)!;
+    };
     for (const [chunkId, entry] of [...fused.entries()].sort((a, b) => b[1].score - a[1].score)) {
       aborted(options.signal);
       const chunk = store.chunk(chunkId);
@@ -222,15 +295,21 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
         location: chunk.location,
         excerpt: excerpt(chunk.text, lexicalTerms),
         reasons: [...entry.reasons].sort() as RecallReason[],
+        strength: (entry.strong ? "strong" : "weak") as RecallStrength,
+        ...(entry.cosine !== undefined ? { cosine: round3(entry.cosine) } : {}),
         sha256: chunk.sha256,
       };
+      // A source keeps its best chunk: strong before weak, then by score.
+      const better = (current: RecallHit | undefined, score: number) => !current
+        || (current.strength === "weak" && base.strength === "strong")
+        || (current.strength === base.strength && current.score < score);
       if (kinds.has("files")) {
         const files = store.filesWithSha(chunk.sha256).filter((file) => !prefix || file.path === prefix || file.path.startsWith(`${prefix}/`));
         if (files.length) {
           const [first, ...rest] = files;
           const key = `file:${chunk.sha256}`;
           const score = entry.score * recencyFactor(now - first!.mtimeMs);
-          if (!best.has(key) || best.get(key)!.hit.score < score) {
+          if (better(best.get(key)?.hit, score)) {
             best.set(key, {
               hit: { source: "file", path: first!.path, ...(Number.isFinite(first!.mtimeMs) ? { modifiedAt: new Date(first!.mtimeMs).toISOString() } : {}), ...(rest.length ? { duplicates: rest.map((file) => file.path) } : {}), ...base, score, indexedAt: first!.indexedAt, fresh: true },
               rows: files,
@@ -241,10 +320,11 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
       if (kinds.has("chats") && !prefix) {
         for (const message of store.chatMessagesWithSha(chunk.sha256)) {
           if (options.excludeChatMessage?.(message)) continue;
+          if (!await transcriptKept(message.conversationId)) continue;
           const key = `chat:${message.conversationId}:${message.messageId}`;
           const created = Date.parse(message.createdAt);
           const score = entry.score * recencyFactor(Number.isFinite(created) ? now - created : Number.POSITIVE_INFINITY);
-          if (!best.has(key) || best.get(key)!.hit.score < score) {
+          if (better(best.get(key)?.hit, score)) {
             best.set(key, {
               hit: { source: "chat", conversationId: message.conversationId, messageId: message.messageId, title: message.title, role: message.role, createdAt: message.createdAt, ...base, score, indexedAt: null, fresh: true },
             });
@@ -253,9 +333,10 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
       }
       if (best.size >= limit * 3) break;
     }
-    const ranked = [...best.values()].sort((a, b) => b.hit.score - a.hit.score).slice(0, limit);
+    // Strong hits first; weak ones found by meaning alone are few (hit-order.ts).
+    const order = orderRecallHits([...best.values()].map((item) => ({ ...item, score: item.hit.score, strength: item.hit.strength, reasons: item.hit.reasons })), limit);
+    const ranked = order.map(({ hit, rows }) => ({ hit, ...(rows ? { rows } : {}) }));
     // Freshness at return.
-    const goneChats = new Set<(typeof ranked)[number]>();
     for (const item of ranked) {
       if (item.hit.source === "file" && item.rows) {
         // Every path holding these bytes is checked: the hit names a fresh
@@ -278,14 +359,10 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
         if (others.length) (item.hit as RecallFileHit).duplicates = others; else delete (item.hit as RecallFileHit).duplicates;
         if (!item.hit.fresh) coverage.staleHits++;
       } else if (item.hit.source === "chat") {
-        const info = await stat(join(conversationsDir(connectedFolderRoot), `${item.hit.conversationId}.jsonl`)).catch(() => null);
-        // A Chat whose transcript is gone (deleted, or in Recently Deleted) is never returned, however
-        // the index stands: its text is dropped here, and its folder is asked to sync again.
-        if (!info?.isFile()) { goneChats.add(item); options.onStale?.(`${item.hit.conversationId}.jsonl`); continue; }
         item.hit.fresh = true;
       }
     }
-    return { query, ...(similarTo ? { similarTo } : {}), hits: ranked.filter((item) => !goneChats.has(item)).map((item) => ({ ...item.hit, score: round(item.hit.score) })), coverage };
+    return { query, ...(similarTo ? { similarTo } : {}), hits: ranked.map((item) => ({ ...item.hit, score: round(item.hit.score) })), coverage };
   } finally {
     store.close();
   }
@@ -327,10 +404,11 @@ function vectorCounts(store: ConnectedFolderIndexStore, embedder: string, availa
 }
 
 function emptyCoverage(embedder: ConnectedFolderIndexEmbedder, running: boolean): RecallCoverage {
+  const reason = embedderUnavailableReason(embedder);
   return {
     state: "not-indexed", complete: false, files: null, chatMessages: null, chunks: null,
-    embedder: embedder.available() ? embedder.id : "none", ranking: "lexical",
-    lexicalOnlyReason: embedder.available() ? "not-embedded-yet" : "embedder-unavailable",
+    embedder: reason ? "none" : embedder.id, ranking: "lexical",
+    ...(reason ? { lexicalOnlyReason: "embedder-unavailable" as const, embedderUnavailableReason: reason, ...requirementOf(embedder, reason) } : { lexicalOnlyReason: "not-embedded-yet" as const }),
     lastSyncAt: null, running, walk: null, staleHits: 0,
   };
 }
@@ -341,7 +419,8 @@ function readCoverage(store: ConnectedFolderIndexStore, embedder: ConnectedFolde
   if (!lastSyncAt && !store.getMeta("walk")) return emptyCoverage(embedder, running);
   const files = store.countFilesByStatus();
   const total = store.countChunks();
-  const available = embedder.available();
+  const reason = embedderUnavailableReason(embedder);
+  const available = reason === null;
   const { embedded, embeddable, vectors, partlyIndexed, partlyEmbedded, stoppedTheApp } = vectorCounts(store, embedder.id, available);
   let walk: RecallCoverage["walk"] = null;
   try { walk = JSON.parse(store.getMeta("walk") ?? "null") as RecallCoverage["walk"]; } catch { walk = null; }
@@ -356,7 +435,9 @@ function readCoverage(store: ConnectedFolderIndexStore, embedder: ConnectedFolde
     vectors: vectorState,
     files,
     chatMessages: store.countChatMessages(),
-    chunks: { total, embedded, embeddable },
+    // Chunks the embedder saw but gave no vector are counted as seen (they are
+    // never offered again) and apart, so meaning is never claimed for them.
+    chunks: { total, embedded, embeddable, ...(available ? { withoutVector: Math.max(0, embedded - vectors) } : {}) },
     partlyIndexed,
     partlyEmbedded,
     stoppedTheApp,
@@ -364,12 +445,168 @@ function readCoverage(store: ConnectedFolderIndexStore, embedder: ConnectedFolde
     // What a query would do now: the same rule `recallConnectedFolder` follows.
     ...(available && vectors > 0
       ? { ranking: "hybrid" as const }
-      : { ranking: "lexical" as const, lexicalOnlyReason: available ? "not-embedded-yet" as const : "embedder-unavailable" as const }),
+      : reason
+        ? { ranking: "lexical" as const, lexicalOnlyReason: "embedder-unavailable" as const, embedderUnavailableReason: reason, ...requirementOf(embedder, reason) }
+        : { ranking: "lexical" as const, lexicalOnlyReason: "not-embedded-yet" as const }),
     lastSyncAt,
     running,
     walk,
     staleHits: 0,
   };
+}
+
+/** The least weight a candidate's rank keeps however weak its evidence. */
+const evidenceFloor = 0.1;
+/**
+ * A semantic candidate's weight grows from `semanticNoiseZ` standard
+ * deviations above the query's unrelated baseline to full at `semanticFullZ`;
+ * at `semanticStrongZ` it is a strong match. Measured with the reference texts
+ * on the relevance sets: the best relevant document sits at 2.0 to 12 (84% at
+ * 3.5 or more), the best match of a query with no answer at 1.2 to 3.4.
+ */
+const semanticNoiseZ = 1;
+const semanticFullZ = 4.5;
+const semanticStrongZ = 3.5;
+/**
+ * A lexical match on at least this share of the query's ranking words is
+ * strong when it holds a telling word: a rare one, a word of three characters
+ * or more (any length outside plain letters and digits, such as 量子) found in
+ * at most `rareWordShare` of the folder's chunks, and at least in
+ * `rareWordMinimum`; or every ranking word of that length as whole words close
+ * together (`holdsEveryWord`), however common, so
+ * "lease" in a folder of leases is strong on each lease. So "a", "ok", or
+ * "N/A" matched in a large folder is weak, and so is a chunk holding only
+ * half of a query's ordinary words.
+ */
+const strongWordShare = 0.5;
+const rareWordShare = 0.02;
+const rareWordMinimum = 3;
+/** A word long enough to tell anything: three characters, or any length outside plain letters and digits. */
+function tellingLength(term: string): boolean {
+  return !/^[a-z0-9]+$/.test(term) || term.length >= 3;
+}
+/** The unrelated baseline when the embedder has no reference texts. */
+const priorMean = 0.5;
+const priorDeviation = 0.05;
+const minimumDeviation = 0.02;
+/** Lexical candidates whose share of the query's words is checked (the rest keep `evidenceFloor`). */
+const coverageChecked = 60;
+
+/** `evidenceFloor` at none, 1 at full: how strong one candidate's evidence is, from 0 to 1. */
+function evidenceWeight(strength: number): number {
+  return evidenceFloor + (1 - evidenceFloor) * Math.max(0, Math.min(1, strength));
+}
+
+/**
+ * Where unrelated text sits for this query: the mean and spread of its
+ * cosines to the embedder's reference texts (embedder-calibration.ts). It
+ * depends on the query alone, so a hit's distance from it means the same in
+ * every folder. Without reference vectors (an embedder that has none) a fixed
+ * prior stands in: with this model unrelated pairs average 0.50 with a spread
+ * of 0.05.
+ */
+function queryBaseline(query: Float32Array, anchors: readonly Float32Array[]): { mean: number; deviation: number } {
+  if (anchors.length < 8) return { mean: priorMean, deviation: priorDeviation };
+  const scores = anchors.map((anchor) => { let sum = 0; for (let index = 0; index < query.length; index++) sum += query[index]! * anchor[index]!; return sum; });
+  const mean = scores.reduce((sum, score) => sum + score, 0) / scores.length;
+  const deviation = Math.sqrt(scores.reduce((sum, score) => sum + (score - mean) ** 2, 0) / scores.length);
+  return { mean, deviation: Math.max(minimumDeviation, deviation) };
+}
+
+/**
+ * For the best lexical candidates, the share of the query's ranking words
+ * their text holds, each word weighted by how rare it is in the folder, so a
+ * chunk holding the telling words of a query outweighs one holding only its
+ * everyday ones. A query word counts when a word of the text starts with its
+ * first letters (all of a word of up to four letters; three fifths of a
+ * longer one, at least four), or is the query word less its last letter,
+ * which folds a one-letter plural or ending ("dogs" onto "dog", "Hunde" onto
+ * "Hund") without a language's rules. One-word queries count every match in
+ * full; candidates past `coverageChecked` count as none. `telling` says
+ * whether the candidate holds a rare query word, or every ranking word of
+ * telling length together (see `strongWordShare` and `holdsEveryWord`).
+ */
+function lexicalShares(store: ConnectedFolderIndexStore, lexical: Array<{ chunkId: number }>, terms: string[], weights: Map<string, number>, rare: ReadonlySet<string>): Array<{ share: number; telling: boolean }> {
+  // One word: the index matched it, so every candidate holds it.
+  if (terms.length < 2) return lexical.map(() => ({ share: 1, telling: terms.some((term) => rare.has(term) || tellingLength(term)) }));
+  const stems = terms.map((term) => {
+    const letters = [...term];
+    const stem = letters.length <= 4 ? term : letters.slice(0, Math.max(4, Math.ceil(letters.length * 0.6))).join("");
+    return { term, stem, shorter: letters.length >= 4 ? letters.slice(0, -1).join("") : null, weight: weights.get(term) ?? 1, rare: rare.has(term), telling: tellingLength(term) };
+  });
+  const whole = stems.reduce((sum, item) => sum + item.weight, 0) || 1;
+  return lexical.map((item, index) => {
+    if (index >= coverageChecked) return { share: 0, telling: false };
+    const sequence = store.chunk(item.chunkId)?.text.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+    const words = new Set(sequence);
+    const found = stems.filter(({ stem, shorter }) => {
+      if (shorter !== null && words.has(shorter)) return true;
+      for (const word of words) if (word.startsWith(stem)) return true;
+      return false;
+    });
+    return { share: found.reduce((sum, item) => sum + item.weight, 0) / whole, telling: found.some((item) => item.rare) || holdsEveryWord(sequence, stems) };
+  });
+}
+
+/**
+ * Whether a chunk's words hold every telling query word as a whole word (give
+ * or take one final letter: "lease", "leases"), together: within a run no
+ * longer than the query's words and three more. The first letters alone would
+ * let "selected" stand for "select", and words far apart in a long note
+ * ("select" in one sentence, "users" in another) are not the query.
+ */
+function holdsEveryWord(sequence: readonly string[], stems: ReadonlyArray<{ term: string; shorter: string | null; telling: boolean }>): boolean {
+  const telling = stems.filter((item) => item.telling);
+  if (!telling.length) return false;
+  const matches = (word: string, item: { term: string; shorter: string | null }) =>
+    word === item.term || word === item.shorter || (word.length === item.term.length + 1 && word.startsWith(item.term));
+  if (telling.length === 1) return sequence.some((word) => matches(word, telling[0]!));
+  const span = stems.length + 3;
+  for (let start = 0; start < sequence.length; start++) {
+    if (!telling.some((item) => matches(sequence[start]!, item))) continue;
+    const window = sequence.slice(start, start + span);
+    if (telling.every((item) => window.some((word) => matches(word, item)))) return true;
+  }
+  return false;
+}
+
+function requirementOf(embedder: ConnectedFolderIndexEmbedder, reason: EmbedderUnavailableReason): { embedderRequirement?: string } {
+  const requirement = reason === "system-too-old" ? embedder.requirement?.() : null;
+  return requirement ? { embedderRequirement: requirement } : {};
+}
+
+function ftsTerm(term: string): string {
+  return `"${term.replace(/"/g, "\"\"")}"`;
+}
+
+/**
+ * The query's words without the ones too common in this folder to rank by
+ * (see `commonWordShare`; all of them when every word is common), and each
+ * word's weight: how rare it is among the folder's chunks (an inverse
+ * document frequency, the count capped at the threshold). Each count stops at
+ * the threshold, is kept until the index changes, and the event loop is given
+ * back between words. `rare` holds the words rare enough for a word match to
+ * be strong (see `strongWordShare`), one-word queries included.
+ */
+async function rankingWords(store: ConnectedFolderIndexStore, terms: string[], signal?: AbortSignal): Promise<{ terms: string[]; weights: Map<string, number>; rare: Set<string> }> {
+  const weights = new Map<string, number>();
+  const rare = new Set<string>();
+  const total = memoized(store, "chunkCount", () => store.countChunks());
+  const threshold = Math.max(commonWordMinimum, Math.ceil(total * commonWordShare));
+  const rareLimit = Math.max(rareWordMinimum, Math.ceil(total * rareWordShare));
+  const kept: string[] = [];
+  for (const term of terms) {
+    const count = memoized(store, `df\0${term}`, () => store.countMatches(ftsTerm(term), threshold));
+    // How telling the word is in this folder: rarer words weigh more.
+    weights.set(term, Math.log((total + 1) / (count + 0.5)));
+    if (total < commonWordMinimumChunks || count < threshold) kept.push(term);
+    if (count <= rareLimit && tellingLength(term)) rare.add(term);
+    await new Promise((resolve) => setImmediate(resolve));
+    aborted(signal);
+  }
+  // One word ranks by itself: no weights, and it is never left out.
+  if (terms.length < 2) return { terms, weights: new Map(), rare };
+  return { terms: kept.length ? kept : terms, weights, rare };
 }
 
 /** Words of the query as FTS5 terms, each quoted so no query text is read as FTS syntax. */
@@ -392,17 +629,16 @@ function salientTerms(text: string): string[] {
   return [...counts.entries()].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length).slice(0, 12).map(([word]) => word);
 }
 
-function meanVectorsByLanguage(vectors: Array<{ language: string; vector: Float32Array }>): Array<{ language: string; vector: Float32Array }> {
-  const sums = new Map<string, Float32Array>();
-  for (const { language, vector } of vectors) {
-    const sum = sums.get(language) ?? new Float32Array(vector.length);
+/** The normalized mean of a file's chunk vectors: what "similar to this file" searches with. */
+function meanVector(vectors: Float32Array[]): Float32Array | null {
+  const first = vectors[0];
+  if (!first) return null;
+  const sum = new Float32Array(first.length);
+  for (const vector of vectors) {
+    if (vector.length !== sum.length) continue;
     for (let index = 0; index < vector.length; index++) sum[index]! += vector[index]!;
-    sums.set(language, sum);
   }
-  return [...sums.entries()].flatMap(([language, sum]) => {
-    const vector = normalizeVector(sum);
-    return vector ? [{ language, vector }] : [];
-  });
+  return normalizeVector(sum);
 }
 
 /** Up to 10% more for something changed today, fading over a few months. */
@@ -430,6 +666,10 @@ function normalizeConnectedFolderPath(value: string): string {
   const segments = value.replace(/\\/g, "/").split("/").filter((segment) => segment && segment !== ".");
   if (segments.includes("..")) throw Object.assign(new Error("A search path must stay inside the Connected Folder."), { statusCode: 400 });
   return segments.join("/");
+}
+
+function round3(value: number): number {
+  return Math.round(value * 1e3) / 1e3;
 }
 
 function round(value: number): number {

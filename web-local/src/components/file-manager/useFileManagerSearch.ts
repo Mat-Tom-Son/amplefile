@@ -2,10 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "../../lib/api";
 import type { TreeEntry, ConnectedFolderSummary } from "../../types";
+import { orderRecallHits } from "../../../../src/local/index/hit-order";
 import type { RecallCoverage, RecallResult } from "../../../../src/local/index/recall";
 import type { BestMatch } from "./ConnectedFolderIndex";
 import type { FileManagerPlace } from "./file-manager-places";
 import { searchResultsPerRun, type SearchPause } from "./file-manager-search-progress";
+
+/** The wait before asking again for a ranked half that came back by words because ranking by meaning was not ready. */
+const notReadyRetryMs = 1_500;
 
 export type FileManagerSearchScope = "here" | "all";
 
@@ -156,9 +160,9 @@ export function useFileManagerSearch(input: {
     if (keyRef.current !== key || ranked?.key !== key) return;
     const { answered } = ranked;
     setBest(answered.length || pending ? {
-      // Scores are rank-based and comparable across folders asked the same way.
-      matches: answered.flatMap(({ connectedFolderId, ranked: result }) => result.hits.map((hit) => ({ connectedFolderId, hit })))
-        .sort((left, right) => right.hit.score - left.hit.score).slice(0, bestMatchLimit),
+      // Strong before weak, then by score, which means the same in every folder (hit-order.ts).
+      matches: orderRecallHits(answered.flatMap(({ connectedFolderId, ranked: result }) => result.hits.map((hit) => ({ connectedFolderId, hit, score: hit.score, strength: hit.strength, reasons: hit.reasons }))), bestMatchLimit)
+        .map(({ connectedFolderId, hit }) => ({ connectedFolderId, hit })),
       coverages: answered.map(({ ranked: result }) => result.coverage),
       pending,
     } : null);
@@ -174,11 +178,24 @@ export function useFileManagerSearch(input: {
     showBest(key, ranked.owed.size > 0);
     const follow = async (url: string, tries: number): Promise<RecallResult | null> => {
       const answer = await api<{ ranked?: RecallResult; rankedPending?: boolean }>(url, { signal: controller.signal });
+      // Ranked by words only because ranking by meaning was not ready in time
+      // (the search model still starting): keep "Ranking…" and ask again a
+      // moment later, a few times at most; a new query or Stop ends it.
+      if (answer.ranked?.coverage.lexicalOnlyReason === "embedder-not-ready" && tries > 1 && !controller.signal.aborted) {
+        await new Promise<void>((resolve) => {
+          // Each wait removes its own abort listener when it ends, so retries do not pile them up.
+          const stop = () => { window.clearTimeout(timer); resolve(); };
+          const timer = window.setTimeout(() => { controller.signal.removeEventListener("abort", stop); resolve(); }, notReadyRetryMs);
+          controller.signal.addEventListener("abort", stop, { once: true });
+        });
+        if (controller.signal.aborted) return null;
+        return follow(url, tries - 1);
+      }
       if (answer.ranked) return answer.ranked;
       return answer.rankedPending && tries > 1 && !controller.signal.aborted ? follow(url, tries - 1) : null;
     };
     for (const [connectedFolderId, url] of ranked.owed) {
-      void follow(url, 3).then(
+      void follow(url, 4).then(
         (result) => { if (result) ranked.answered.push({ connectedFolderId, ranked: result }); },
         () => undefined,
       ).finally(() => {

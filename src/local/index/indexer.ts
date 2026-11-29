@@ -24,7 +24,7 @@ import { join } from "node:path";
 
 import { conversationsDir, listConversations, readConversation } from "../agent/chat-store.js";
 import { listIndexableFiles, type IndexWalkOptions, type IndexWalkResult } from "./content-policy.js";
-import { createDefaultConnectedFolderIndexEmbedder, type ConnectedFolderIndexEmbedder } from "./embedder.js";
+import { createDefaultConnectedFolderIndexEmbedder, embeddedVector, isEmbedMiss, type ConnectedFolderIndexEmbedder } from "./embedder.js";
 import { chunkChatMessage, extractIndexableFile, type ExtractOptions } from "./extract.js";
 import { recallConnectedFolder, readConnectedFolderIndexCoverage, type RecallCoverage, type RecallOptions, type RecallResult } from "./recall.js";
 import { ampleFileAgentScopeId } from "../state-paths.js";
@@ -69,6 +69,10 @@ export interface ConnectedFolderIndexStatus extends RecallCoverage {
   scheduled?: boolean;
   /** Set when the last sync stopped for a reservation and will try again. */
   stoppedFor?: "reserved";
+  /** The last failure the index worker reported (bounded, no file content), for diagnosing words-only ranking. */
+  embedderDetail?: string;
+  /** Whether the index worker embeds on the GPU or the CPU (now, or last time it ran). */
+  embedderMode?: "gpu" | "cpu";
 }
 
 export type ConnectedFolderIndexTrigger = "query" | "shown" | "changed" | "turn" | "stale" | "retry";
@@ -77,6 +81,11 @@ const chatMessageKindsLeftOut = new Set(["conversation_lifecycle", "conversation
 const maxConversations = 2_000;
 const maxMessagesPerConversation = 5_000;
 const embedBatch = 16;
+/** A folder's wait after a pass that only ended the worker: a minute, doubling with each such pass, at most an hour. */
+const firstEmbedHoldMs = 60_000;
+const maxEmbedHoldMs = 60 * 60_000;
+/** Chunks that ended the worker, with no vector made between them, before a folder's pass leaves the rest for its next one. */
+const maxStrikesPerPass = 9;
 /** Contents dropped per transaction when their files are gone. */
 const garbageSlice = 100;
 /** Rows compared or dropped per transaction. */
@@ -100,9 +109,6 @@ const contentSlice = 250;
 function retryDelayMs(attempt: number): number {
   return attempt <= 1 ? 60_000 : 5 * 60_000;
 }
-const maxEmbedCharacters = 2_000;
-const defaultMaxPassages = 6;
-const defaultPassageWords = 12;
 
 export class ConnectedFolderIndexService {
   readonly embedder: ConnectedFolderIndexEmbedder;
@@ -200,11 +206,15 @@ export class ConnectedFolderIndexService {
 
   status(folder: IndexedConnectedFolder): ConnectedFolderIndexStatus {
     const stoppedFor = this.#stoppedFor.get(folder.id);
+    const detail = this.embedder.lastFailure?.() ?? null;
+    const mode = this.embedder.mode?.() ?? null;
     return {
       connectedFolderId: folder.id,
       ...readConnectedFolderIndexCoverage(folder.connectedFolderRoot, this.embedder, this.#isRunning(folder.id)),
       scheduled: this.#timers.has(folder.id),
       ...(stoppedFor ? { stoppedFor } : {}),
+      ...(detail ? { embedderDetail: detail } : {}),
+      ...(mode ? { embedderMode: mode } : {}),
     };
   }
 
@@ -519,30 +529,75 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
     }
     store.setMeta("lastSyncAt", new Date().toISOString());
     // Embeddings last: lexical search is useful as soon as text is in.
-    if (context.embedder.available()) {
+    const embedder = context.embedder;
+    const acceptsWork = () => embedder.available() && embedder.acceptsBackgroundWork?.() !== false;
+    // A folder whose last passes ended with text ending the worker and no
+    // vector made waits before it embeds again, longer each time (a minute,
+    // doubling to an hour), until a vector is made. Kept in this folder's
+    // index, so it holds back nothing of another folder's and no query.
+    const holdUntil = Number(store.getMeta("embedHoldUntil") ?? 0);
+    const held = Date.now() < holdUntil;
+    if (held) nextRetryAt = Math.min(nextRetryAt, holdUntil);
+    let strikesThisPass = 0;
+    let vectorsThisPass = 0;
+    if (!held && acceptsWork()) {
+      // Passes are counted so a chunk that ended the worker waits for the next one.
+      const pass = Number(store.getMeta("embedPass") ?? 0) + 1;
+      store.setMeta("embedPass", String(pass));
+      // After text ends the worker, the next batch comes from the other end of
+      // the queue: bad text tends to sit together (one file, one export), so
+      // healthy text elsewhere is embedded in the same pass. Past a few strikes
+      // with no vector between them, this folder waits for its next pass.
+      let fromEnd = false;
+      let strikesSinceVector = 0;
       for (;;) {
         if (stop()) return "reserved";
-        const batch = store.chunksToEmbed(context.embedder.id, embedBatch);
+        if (strikesSinceVector >= maxStrikesPerPass) break;
+        const batch = store.chunksToEmbed(embedder.id, embedBatch, pass, Date.now(), fromEnd);
         if (!batch.length) break;
-        const passages = batch.map((chunk) => embeddingPassages(chunk.text));
-        // One language detection per chunk, not per passage.
-        const inputs = passages.flatMap((texts, group) => texts.map((text) => ({ text, group })));
-        const vectors = await context.embedder.embed(inputs, context.signal);
-        // A helper that failed mid-batch is not a "no vector" answer for these
-        // chunks, and an answer of the wrong length is never sliced into place.
-        if (!context.embedder.available() || vectors.length !== inputs.length) break;
+        // One vector per chunk: the model reads up to 512 tokens of it.
+        const results = await embedder.embed(batch.map((chunk) => ({ text: chunk.text })), context.signal);
         if (stop()) return "reserved";
+        // An answer of the wrong length is never put in place.
+        if (results.length !== batch.length) break;
+        // A "none" from an embedder that has just failed is not an answer about the text.
+        const trustNone = embedder.available();
+        let progressed = false;
+        let struck = false;
         store.transaction(() => {
-          let at = 0;
           batch.forEach((chunk, index) => {
-            const count = passages[index]!.length;
-            store.putVectors(chunk.chunkId, context.embedder.id, vectors.slice(at, at + count));
-            at += count;
+            const result = results[index];
+            if (isEmbedMiss(result)) {
+              // Only a text that ended the worker on its own counts against it; the rest wait.
+              if (result.miss === "ended-worker") { store.strikeChunk(chunk.chunkId, embedder.id, pass); progressed = true; struck = true; strikesSinceVector++; strikesThisPass++; }
+              return;
+            }
+            const vector = embeddedVector(result);
+            if (!vector && !trustNone) return;
+            store.putVector(chunk.chunkId, embedder.id, vector);
+            store.clearStrikes(chunk.chunkId, embedder.id);
+            progressed = true;
+            if (vector) { strikesSinceVector = 0; vectorsThisPass++; }
           });
         });
+        if (struck) fromEnd = !fromEnd;
         await yieldTurn();
+        if (!progressed || !acceptsWork()) break;
+      }
+      if (strikesThisPass && !vectorsThisPass) {
+        const holds = Number(store.getMeta("embedHoldPasses") ?? 0) + 1;
+        const until = Date.now() + Math.min(maxEmbedHoldMs, firstEmbedHoldMs * 2 ** (holds - 1));
+        store.transaction(() => { store.setMeta("embedHoldPasses", String(holds)); store.setMeta("embedHoldUntil", String(until)); });
+        nextRetryAt = Math.min(nextRetryAt, until);
+      } else if (vectorsThisPass && store.getMeta("embedHoldPasses")) {
+        store.transaction(() => { store.setMeta("embedHoldPasses", "0"); store.setMeta("embedHoldUntil", "0"); });
       }
     }
+    // Embedding has more to do later: after a pause, or for chunks held back by strikes.
+    const resumesAt = embedder.backgroundResumesAt?.() ?? null;
+    if (resumesAt !== null) nextRetryAt = Math.min(nextRetryAt, resumesAt);
+    const strikeAt = store.nextEmbedRetryAt(embedder.id);
+    if (strikeAt !== null) nextRetryAt = Math.min(nextRetryAt, Math.max(strikeAt === 0 ? Date.now() + retryDelayMs(1) : strikeAt, Number(store.getMeta("embedHoldUntil") ?? 0)));
     store.setMeta("lastSyncAt", new Date().toISOString());
     if (Number.isFinite(nextRetryAt)) context.onNextRetry?.(nextRetryAt);
     return "done";
@@ -585,38 +640,6 @@ async function syncChats(root: string, store: ConnectedFolderIndexStore, stop: (
   }
   for (const id of known.keys()) if (!listed.has(id)) store.transaction(() => store.deleteConversation(id));
   return complete;
-}
-
-/**
- * A chunk as at most six passages of whole sentences for the sentence
- * embedder, with Markdown and table punctuation removed. Each passage stays
- * short enough for a sentence embedding to keep its meaning.
- */
-export function embeddingPassages(text: string, options: { maxPassages?: number; passageWords?: number } = {}): string[] {
-  const maxPassages = options.maxPassages ?? defaultMaxPassages;
-  const passageWords = options.passageWords ?? defaultPassageWords;
-  const plain = text
-    .replace(/```[^\n]*\n?/gu, " ")
-    .replace(/^\s{0,3}#{1,6}\s+(.*)$/gmu, "$1.")
-    .replace(/[*_`|>#]+/gu, " ")
-    .slice(0, maxEmbedCharacters * maxPassages);
-  const sentences = plain.split(/(?<=[.!?])\s+|\n+/u).map((sentence) => sentence.replace(/\s+/gu, " ").trim()).filter(Boolean);
-  const words = sentences.reduce((sum, sentence) => sum + sentence.split(" ").length, 0);
-  if (!words) return [];
-  const perPassage = Math.max(passageWords, Math.ceil(words / maxPassages));
-  const passages: string[] = [];
-  let current: string[] = [];
-  let count = 0;
-  for (const sentence of sentences) {
-    const length = sentence.split(" ").length;
-    if (current.length && count + length > perPassage && passages.length < maxPassages - 1) {
-      passages.push(current.join(" "));
-      current = []; count = 0;
-    }
-    current.push(sentence); count += length;
-  }
-  if (current.length) passages.push(current.join(" "));
-  return passages.map((passage) => passage.slice(0, maxEmbedCharacters));
 }
 
 function yieldTurn(): Promise<void> {

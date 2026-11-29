@@ -23,7 +23,7 @@ const chatHit: RecallHit = { source: "chat", conversationId: "chat-9", messageId
 
 function coverage(extra: Partial<RecallCoverage> = {}): RecallCoverage {
   return {
-    state: "complete", complete: true, chatMessages: 12, chunks: { total: 10, embedded: 10 }, embedder: "mac-natural-language", ranking: "hybrid", lastSyncAt: at, running: false, walk: { complete: true, stoppedBy: null, excluded: {} }, staleHits: 0,
+    state: "complete", complete: true, chatMessages: 12, chunks: { total: 10, embedded: 10 }, embedder: "llama-granite-embedding-107m-multilingual-q8_0", ranking: "hybrid", lastSyncAt: at, running: false, walk: { complete: true, stoppedBy: null, excluded: {} }, staleHits: 0,
     files: { indexed: 3, pending: 0, "not-downloaded": 0, binary: 0, "too-large": 0, unsupported: 0, unreadable: 0 },
     ...extra,
   };
@@ -265,10 +265,18 @@ test("Info's index row gives the reasons for the files left out on expansion and
   assert.equal(toggle.getAttribute("aria-expanded"), "false");
   await view.click(toggle);
   assert.equal(toggle.getAttribute("aria-expanded"), "true");
-  assert.deepEqual([...view.container.querySelectorAll(".fm-index-reasons li")].map((item) => item.textContent), ["12 not downloaded", "20 too large", "24 of a kind that can’t be read", "12 Chat messages indexed"]);
+  assert.deepEqual([...view.container.querySelectorAll(".fm-index-reasons li")].map((item) => item.textContent), ["12 not downloaded", "20 too large", "24 of a kind that can’t be read", "12 Chat messages indexed", "Ranked by words and meaning with the Granite Embedding multilingual model"]);
   // It is Info's top level only: a selected file shows Related or nothing, not the index row.
   await view.click(view.row("a.md"));
   assert.equal(view.container.querySelector(".fm-index"), null);
+});
+
+test("Info's details say why ranking is by words only", async (t) => {
+  const state = backend({ status: { connectedFolderId: "lab", ...coverage({ state: "words-only", complete: false, embedder: "none", ranking: "lexical", lexicalOnlyReason: "embedder-unavailable", embedderUnavailableReason: "model-damaged" }) } });
+  const view = await mountWindow(t, state);
+  await view.dom.waitFor(() => Boolean(view.container.querySelector(".fm-index button")));
+  await view.click(view.container.querySelector<HTMLButtonElement>(".fm-index button")!);
+  assert.ok([...view.container.querySelectorAll(".fm-index-reasons li")].some((item) => item.textContent === "Ranked by words only: the search model is damaged (it does not match its checksum)"));
 });
 
 test("with no answer from the host Info shows no index row at all", async (t) => {
@@ -353,6 +361,54 @@ test("a ranked half that misses the deadline shows Ranking… and then its Best 
   release();
   await view.dom.waitFor(() => hitsOf(view.container).length === 1);
   assert.equal(view.container.querySelector(".fm-best-note"), null, "the note goes once the hits arrive");
+});
+
+test("a ranked half that came back by words because meaning was not ready keeps Ranking… and is asked for again", async (t) => {
+  const state = backend({ hits: [fileHit("Notes.md", { lines: { start: 1, end: 1 } })], pending: { gate: Promise.resolve(), followUps: [] } });
+  // The first follow-up answers by words (the search model still starting); the next ranks by meaning.
+  const answer: ApiAnswer = (path) => {
+    const url = new URL(path, "http://local");
+    if (url.pathname === "/api/connected-folders/lab/search" && url.searchParams.get("rankedOnly") === "1") {
+      state.pending!.followUps.push(path);
+      const ready = state.pending!.followUps.length > 1;
+      return { ranked: { query: "tax", hits: ready ? state.hits : [], coverage: ready ? coverage() : coverage({ ranking: "lexical", lexicalOnlyReason: "embedder-not-ready" }) } };
+    }
+    return answerFor(state)(path);
+  };
+  const view = await mountWindow(t, state, [lab], answer);
+  await view.searchFor("tax");
+  await view.dom.waitFor(() => view.container.querySelector(".fm-best-note")?.textContent === "Ranking…");
+  await view.dom.waitFor(() => hitsOf(view.container).length === 1, 6_000);
+  assert.equal(state.pending!.followUps.length, 2, "asked once more after a short wait");
+  assert.equal(view.container.querySelector(".fm-best-note"), null);
+});
+
+test("every weak hit, by meaning or by words, is shown labelled Possibly related", async (t) => {
+  const state = backend({ hits: [
+    fileHit("Clear.md", { lines: { start: 1, end: 2 } }, { strength: "strong", reasons: ["lexical", "semantic"] }),
+    fileHit("Faint.md", { lines: { start: 1, end: 2 } }, { strength: "weak", reasons: ["semantic"], cosine: 0.52 }),
+    fileHit("Partial.md", { lines: { start: 1, end: 2 } }, { strength: "weak", reasons: ["lexical"] }),
+  ] });
+  const view = await mountWindow(t, state);
+  await view.searchFor("tax");
+  await view.dom.waitFor(() => hitsOf(view.container).length === 3);
+  const [clear, faint, partial] = hitsOf(view.container);
+  assert.equal(clear!.querySelector(".fm-best-weak"), null);
+  assert.equal(faint!.querySelector(".fm-best-weak")?.textContent, "Possibly related");
+  assert.equal(partial!.querySelector(".fm-best-weak")?.textContent, "Possibly related");
+  assert.equal(view.container.querySelector(".fm-best-none"), null, "a strong hit means something clearly matches");
+});
+
+test("when every Best Match is weak, the window says nothing clearly matches", async (t) => {
+  const state = backend({ hits: [
+    fileHit("Faint.md", { lines: { start: 1, end: 2 } }, { strength: "weak", reasons: ["semantic"], cosine: 0.52 }),
+    fileHit("Partial.md", { lines: { start: 1, end: 2 } }, { strength: "weak", reasons: ["lexical"] }),
+  ] });
+  const view = await mountWindow(t, state);
+  await view.searchFor("tax");
+  await view.dom.waitFor(() => hitsOf(view.container).length === 2);
+  assert.equal(view.container.querySelector(".fm-best-none")?.textContent, "Nothing clearly matches. These are only possibly related.");
+  assert.equal(view.container.querySelectorAll(".fm-best-weak").length, 2);
 });
 
 test("Best Matches belong to the query: asked for once, kept through later pages, Stop, and Keep Searching; Stop cancels a pending follow-up", async (t) => {
