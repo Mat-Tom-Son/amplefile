@@ -115,6 +115,12 @@
   -webkit-line-clamp: 2;
 }
 
+.fm-best-none {
+  margin: 0 4px 4px;
+  color: var(--fm-text2);
+  font-size: calc(12px * var(--fm-scale));
+}
+
 .fm-best-note {
   margin: 4px 4px 2px;
   color: var(--fm-text3);

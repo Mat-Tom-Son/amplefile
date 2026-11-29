@@ -183,8 +183,10 @@ export function useFileManagerSearch(input: {
       // moment later, a few times at most; a new query or Stop ends it.
       if (answer.ranked?.coverage.lexicalOnlyReason === "embedder-not-ready" && tries > 1 && !controller.signal.aborted) {
         await new Promise<void>((resolve) => {
-          const timer = window.setTimeout(resolve, notReadyRetryMs);
-          controller.signal.addEventListener("abort", () => { window.clearTimeout(timer); resolve(); }, { once: true });
+          // Each wait removes its own abort listener when it ends, so retries do not pile them up.
+          const stop = () => { window.clearTimeout(timer); resolve(); };
+          const timer = window.setTimeout(() => { controller.signal.removeEventListener("abort", stop); resolve(); }, notReadyRetryMs);
+          controller.signal.addEventListener("abort", stop, { once: true });
         });
         if (controller.signal.aborted) return null;
         return follow(url, tries - 1);

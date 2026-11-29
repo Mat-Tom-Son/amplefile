@@ -4,7 +4,7 @@ import { Chat16Regular } from "@fluentui/react-icons";
 import { api } from "../../lib/api";
 import type { ConnectedFolderIndexStatus } from "../../../../src/local/index/indexer";
 import { describeEmbedder, describeEmbedderUnavailable } from "../../../../src/local/index/embedder-words";
-import { isWeakMeaningOnly } from "../../../../src/local/index/hit-order";
+import { isWeakHit, onlyWeakHits } from "../../../../src/local/index/hit-order";
 import type { RecallCoverage, RecallFileHit, RecallHit, RecallResult } from "../../../../src/local/index/recall";
 import { EntryIcon } from "./FileEntries";
 import { parentPath } from "./file-manager-model";
@@ -71,6 +71,7 @@ export function BestMatches({ matches, note, folderName, onOpen }: {
   if (!matches.length && !note) return null;
   return <section className="fm-best" aria-labelledby={headingId}>
     {matches.length ? <h2 className="fm-best-h" id={headingId}>Best Matches</h2> : null}
+    {onlyWeakHits(matches.map((match) => match.hit)) ? <p className="fm-best-none" role="status">Nothing clearly matches. These are only possibly related.</p> : null}
     {matches.length ? <ul className="fm-best-list">
       {matches.map((match, index) => {
         const { hit } = match;
@@ -87,10 +88,10 @@ export function BestMatches({ matches, note, folderName, onOpen }: {
                 <span className="fm-best-name">{hitName(hit)}</span>
                 {place ? <span className="fm-best-where">{place}</span> : null}
               </span>
-              {location || !hit.fresh || isWeakMeaningOnly(hit) ? <span className="fm-best-meta">
+              {location || !hit.fresh || isWeakHit(hit) ? <span className="fm-best-meta">
                 {location ? <span>{location}</span> : null}
                 {!hit.fresh ? <span className="fm-best-stale" title="This file has changed since it was indexed. Open it to see what it says now.">Changed since indexed</span> : null}
-                {isWeakMeaningOnly(hit) ? <span className="fm-best-weak" title="Close in meaning, but not clearly a match.">Possibly related</span> : null}
+                {isWeakHit(hit) ? <span className="fm-best-weak" title={hit.reasons.includes("lexical") ? "Holds only some of the words, or ones common here: not clearly a match." : "Close in meaning, but not clearly a match."}>Possibly related</span> : null}
               </span> : null}
               {excerpt ? <span className="fm-best-excerpt">{excerpt}</span> : null}
             </span>

@@ -13,7 +13,6 @@ import type {
 } from "./act-facade.js";
 import type { AmpleFileCliActRequest } from "./act-protocol.js";
 import { describeEmbedder, lexicalOnlyWords } from "../index/embedder-words.js";
-import { isWeakMeaningOnly } from "../index/hit-order.js";
 import type { AmpleFileCliActReceipt, AmpleFileCliActReceipts, AmpleFileCliActUndoRef } from "./act-receipts.js";
 import { maximumWorkerInstructionsLength } from "../agent/model-preferences.js";
 import { connectedFolderRoleLimits } from "../../shared/connected-folder-role.js";
@@ -3451,7 +3450,8 @@ function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
         : location.slide !== undefined ? ` slide ${terminalText(location.slide)}`
         : location.sheet !== undefined ? ` sheet ${terminalText(location.sheet)}`
         : "";
-      const weak = isWeakMeaningOnly({ score: 0, strength: hit.strength === "weak" ? "weak" : "strong", reasons: Array.isArray(hit.reasons) ? hit.reasons.map(String) : [] });
+      // Any weak hit, by words or meaning, is only possibly related (hit-order.ts).
+      const weak = hit.strength === "weak";
       lines.push(`- ${where}${at}${hit.fresh === false ? " (changed since indexed)" : ""}${weak ? " (possibly related)" : ""} — ${terminalText(hit.excerpt)}`);
     }
   }

@@ -59,7 +59,8 @@ interface RecallHitBase {
   /**
    * `strong`: a lexical match on enough of the query's distinctive words, or a
    * cosine well clear of what unrelated text scores for this query. `weak`:
-   * neither; a weak hit found by meaning alone is only "possibly related".
+   * neither; every weak hit is said to be "possibly related". A ranking aid,
+   * not a verdict: a strong hit can be unrelated and a weak one the answer.
    */
   strength?: RecallStrength;
   /** The cosine between the query and the matching chunk, when it matched by meaning. */
@@ -268,6 +269,19 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
     // Resolve chunks to their sources, keeping each source's best chunk.
     const now = Date.now();
     const best = new Map<string, { hit: RecallHit; mtimeMs?: number; createdAt?: string; rows?: IndexedFileRow[] }>();
+    // A Chat whose transcript is gone (deleted, or in Recently Deleted) is never
+    // returned, however the index stands: it is passed over while the sources
+    // are gathered, so it takes no place (nor a weak hit's) from another and
+    // the gathering goes on past it, and its folder is asked to sync again.
+    const transcripts = new Map<string, boolean>();
+    const transcriptKept = async (id: string) => {
+      if (!transcripts.has(id)) {
+        const info = await stat(join(conversationsDir(connectedFolderRoot), `${id}.jsonl`)).catch(() => null);
+        transcripts.set(id, Boolean(info?.isFile()));
+        if (!info?.isFile()) options.onStale?.(`${id}.jsonl`);
+      }
+      return transcripts.get(id)!;
+    };
     for (const [chunkId, entry] of [...fused.entries()].sort((a, b) => b[1].score - a[1].score)) {
       aborted(options.signal);
       const chunk = store.chunk(chunkId);
@@ -301,6 +315,7 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
       if (kinds.has("chats") && !prefix) {
         for (const message of store.chatMessagesWithSha(chunk.sha256)) {
           if (options.excludeChatMessage?.(message)) continue;
+          if (!await transcriptKept(message.conversationId)) continue;
           const key = `chat:${message.conversationId}:${message.messageId}`;
           const created = Date.parse(message.createdAt);
           const score = entry.score * recencyFactor(Number.isFinite(created) ? now - created : Number.POSITIVE_INFINITY);
@@ -312,21 +327,6 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
         }
       }
       if (best.size >= limit * 3) break;
-    }
-    // A Chat whose transcript is gone (deleted, or in Recently Deleted) is never
-    // returned, however the index stands: it is dropped before the hits are
-    // ordered, so it takes no place (nor a weak hit's) from another, and its
-    // folder is asked to sync again.
-    const transcripts = new Map<string, boolean>();
-    for (const [key, item] of [...best]) {
-      if (item.hit.source !== "chat") continue;
-      const id = item.hit.conversationId;
-      if (!transcripts.has(id)) {
-        const info = await stat(join(conversationsDir(connectedFolderRoot), `${id}.jsonl`)).catch(() => null);
-        transcripts.set(id, Boolean(info?.isFile()));
-        if (!info?.isFile()) options.onStale?.(`${id}.jsonl`);
-      }
-      if (!transcripts.get(id)) best.delete(key);
     }
     // Strong hits first; weak ones found by meaning alone are few (hit-order.ts).
     const order = orderRecallHits([...best.values()].map((item) => ({ ...item, score: item.hit.score, strength: item.hit.strength, reasons: item.hit.reasons })), limit);

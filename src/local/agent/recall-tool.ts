@@ -16,7 +16,7 @@
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 
 import { describeEmbedder, lexicalOnlyWords } from "../index/embedder-words.js";
-import { isWeakMeaningOnly } from "../index/hit-order.js";
+import { isWeakHit } from "../index/hit-order.js";
 import type { RecallAcrossFolderRef, RecallAcrossResult } from "../index/recall-across.js";
 import type { RecallHit, RecallKind } from "../index/recall.js";
 import type { ChunkLocation } from "../index/store.js";
@@ -47,6 +47,7 @@ export const recallToolDescription = [
   "Find where something is in this Connected Folder's files and Chats, by words and by meaning, from the index AmpleFile keeps on this computer.",
   "It returns pointers, not content: a path relative to this Connected Folder (or a Chat), where inside it, why it matched, how old it is, whether it is still fresh, and a short excerpt, plus a coverage line.",
   "Read the original before relying on or quoting anything; an excerpt is only a pointer.",
+  "A hit whose matched ends in \"possibly related\" is weak evidence. Hits come strongest first, but that is a ranking aid, not a verdict: an unmarked hit can still be unrelated, and a marked one can be the answer.",
   "A hit with fresh:false changed since it was indexed: read it again. A missing hit is not proof of absence: coverage says what is not indexed yet (still catching up, not downloaded, a kind the index does not read), so look again with grep or search when it matters.",
   "scope \"tree\" also searches the files of the Connected Folders nested inside this one, at any depth, and groups hits by the nested folder that owns them with its id, name, path and Role purpose: use it to find which nested Worker holds something. You may read a nested folder's file a hit names; changing it goes to that folder's Worker with chat_handoff. Nested Workers' Chats are never searched.",
 ].join(" ");
@@ -158,8 +159,9 @@ function folderFields(folder: RecallAcrossFolderRef): { connectedFolder: string;
 
 export function pointer(hit: RecallHit, folderPath: string, now: number): RecallPointer {
   const at = describeLocation(hit.location);
-  // A weak hit found by meaning alone is only possibly related (hit-order.ts).
-  const matched = isWeakMeaningOnly(hit) ? "meaning, possibly related" : hit.reasons.length === 2 ? "words and meaning" : hit.reasons[0] === "semantic" ? "meaning" : "words";
+  // A weak hit, by words or meaning, is only possibly related (hit-order.ts).
+  const how = hit.reasons.length === 2 ? "words and meaning" : hit.reasons[0] === "semantic" ? "meaning" : "words";
+  const matched = isWeakHit(hit) ? `${how}, possibly related` : how;
   const excerpt = bounded(hit.excerpt, maxExcerptCharacters);
   if (hit.source === "chat") {
     return {

@@ -383,17 +383,32 @@ test("a ranked half that came back by words because meaning was not ready keeps 
   assert.equal(view.container.querySelector(".fm-best-note"), null);
 });
 
-test("a weak hit found by meaning alone is shown, labelled Possibly related", async (t) => {
+test("every weak hit, by meaning or by words, is shown labelled Possibly related", async (t) => {
   const state = backend({ hits: [
     fileHit("Clear.md", { lines: { start: 1, end: 2 } }, { strength: "strong", reasons: ["lexical", "semantic"] }),
     fileHit("Faint.md", { lines: { start: 1, end: 2 } }, { strength: "weak", reasons: ["semantic"], cosine: 0.52 }),
+    fileHit("Partial.md", { lines: { start: 1, end: 2 } }, { strength: "weak", reasons: ["lexical"] }),
+  ] });
+  const view = await mountWindow(t, state);
+  await view.searchFor("tax");
+  await view.dom.waitFor(() => hitsOf(view.container).length === 3);
+  const [clear, faint, partial] = hitsOf(view.container);
+  assert.equal(clear!.querySelector(".fm-best-weak"), null);
+  assert.equal(faint!.querySelector(".fm-best-weak")?.textContent, "Possibly related");
+  assert.equal(partial!.querySelector(".fm-best-weak")?.textContent, "Possibly related");
+  assert.equal(view.container.querySelector(".fm-best-none"), null, "a strong hit means something clearly matches");
+});
+
+test("when every Best Match is weak, the window says nothing clearly matches", async (t) => {
+  const state = backend({ hits: [
+    fileHit("Faint.md", { lines: { start: 1, end: 2 } }, { strength: "weak", reasons: ["semantic"], cosine: 0.52 }),
+    fileHit("Partial.md", { lines: { start: 1, end: 2 } }, { strength: "weak", reasons: ["lexical"] }),
   ] });
   const view = await mountWindow(t, state);
   await view.searchFor("tax");
   await view.dom.waitFor(() => hitsOf(view.container).length === 2);
-  const [clear, faint] = hitsOf(view.container);
-  assert.equal(clear!.querySelector(".fm-best-weak"), null);
-  assert.equal(faint!.querySelector(".fm-best-weak")?.textContent, "Possibly related");
+  assert.equal(view.container.querySelector(".fm-best-none")?.textContent, "Nothing clearly matches. These are only possibly related.");
+  assert.equal(view.container.querySelectorAll(".fm-best-weak").length, 2);
 });
 
 test("Best Matches belong to the query: asked for once, kept through later pages, Stop, and Keep Searching; Stop cancels a pending follow-up", async (t) => {
