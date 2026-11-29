@@ -10,72 +10,102 @@ export const indexReaderBounds = Object.freeze({
   maxPageCharacters: 256 * 1024,
   /** Characters kept from one file; past it the rest is left out. */
   maxFileCharacters: 16 * 1024 * 1024,
-  /** A page whose text layer holds fewer letters and digits than this may be read from its picture too. */
+  /** A page whose text layer holds fewer letters and digits than this is read from its picture when it draws one (a title page, "Appendix B"), or when it draws anything at all and has no text layer. */
   minTextLayerCharacters: 16,
   /**
+   * A page whose text layer holds fewer letters and digits than this (a Bates
+   * number, a fax header, "Page 2 of 9") is read from its picture too when a
+   * picture covers at least `minPictureCover` of it: a scan with a stamp. Its
+   * text layer is kept either way.
+   */
+  maxStampCharacters: 200,
+  minPictureCover: 0.5,
+  /**
    * A rendered page with less ink than this share of its pixels is blank and
-   * is not recognized. (A page with a short text layer, such as a title page
-   * or "Appendix B", is recognized only when it also draws a picture.)
+   * is not recognized; so is a picture with fewer marks than this (a sky, a
+   * wall).
    */
   minInkShare: 0.0005,
-  /** Pages recognized per file; pages past it are counted as skipped for the budget. */
+  /** Pages recognized per file; pages past it are counted as not read. */
   maxRecognizedPages: 100,
   /** The most pixels recognized for one page or picture: a picture is scaled down to it, a page rendered at most this large. */
   maxRecognitionPixels: 12_000_000,
   /**
-   * A picture is first looked at this small (a fast reading of a scaled-down
-   * copy): only when that finds text is it read in full. Most photographs
-   * cost the first look alone.
+   * A picture is first looked at this small: its rows of text are counted
+   * (`textRows`), and when it is not plainly a page it is read briefly this
+   * small. Only then is it read in full.
    */
   firstLookPixels: 1_000_000,
-  /** A first look that takes longer than this is a picture full of detail, not a document: it gives no text. */
+  /** A first reading that takes longer than this is a picture full of detail, not a document: it gives no text. */
   firstLookMs: 3_000,
   /**
-   * A picture less than this share of which is near its most common gray
-   * level (its paper) is a photograph, not a document: recognition is not
-   * tried. Measured on a 0.1-megapixel copy: documents, receipts, and
-   * screenshots 0.64 (a phone photo of a page) to 1.0, median 0.91;
-   * photographs median 0.39 to 0.42.
+   * A picture in which no row of text is found is not recognized: most
+   * photographs, skies, fabrics, drawings, and barcodes. One row is enough (a
+   * caption, a label): the first look reads only the rows found, so a
+   * photograph with a few chance rows costs little.
    */
-  minPaperShare: 0.5,
+  minTextRows: 1,
   /**
-   * A picture at least this share of which is its paper, with at least
-   * `plainInkShare` of marks far from it, is read in full at once, without a
-   * first look: a page or a screenshot (measured on 200 synthetic ones: paper
-   * 0.91, marks 5.7 to 6.5%). A picture with fewer marks than `minInkShare` (a sky, a wall)
-   * holds no text and is not recognized.
+   * A picture with `plainTextRows` rows or more in which fewer than this
+   * share of its letter-sized marks stand in rows is clutter (foliage,
+   * gravel, noise) whose rows are chance: it is not recognized. Measured:
+   * pictures with text and that many rows 0.06 or more (a page in low light;
+   * pages and screenshots 0.3 to 0.98); dense textures 0.03 or less.
    */
-  plainPaperShare: 0.8,
-  plainInkShare: 0.005,
+  minRowShare: 0.045,
+  /**
+   * A picture with less than this share of its letter-sized marks in rows,
+   * and less than `plainPaperShare` of it paper, is cluttered (a sign in a
+   * street, a label on a box, a page on a desk): its
+   * full reading keeps only its rows. Any other is read whole, so a slightly
+   * tilted page or small type loses nothing.
+   */
+  clutteredRowShare: 0.3,
+  /** A cluttered picture's full reading has this long (its text is short: a sign, a label). */
+  clutteredMs: 8_000,
+  /**
+   * A picture with this many rows or more, at least `plainPaperShare` of it
+   * its tiles' paper, is plainly a page or a screenshot: it is read in full at
+   * once, without the brief first reading.
+   */
+  plainTextRows: 20,
+  plainPaperShare: 0.85,
   /** A page is rendered at this resolution, or less when that would pass the pixel bound. */
   renderDpi: 200,
-  /** A picture file claiming more pixels than this, or a side longer than `maxImageSide`, is not decoded (`too-large`). */
-  maxImagePixels: 64_000_000,
+  /**
+   * A picture file claiming more pixels than this, or a side longer than
+   * `maxImageSide`, is not decoded (`too-large`). Decoding holds every pixel
+   * at once, four bytes each: 120 megapixels (an A2 page at 600 dpi; A3 at 600
+   * dpi is 70) is 480 MB, which with recognition stays inside the reader's
+   * memory bound. Past it, decoding itself is what is unsafe.
+   */
+  maxImagePixels: 120_000_000,
   maxImageSide: 30_000,
   /**
-   * The largest picture embedded in a PDF that PDF.js decodes; bigger ones are
-   * left out of the drawing (a page drawing nothing else is counted as
-   * skipped). 36 megapixels holds an A4 or letter page scanned at 600 dpi, a
-   * scanner's usual top setting; how many pictures a page may draw is bounded
-   * by the reader's memory (`memoryBytes`), not by a count.
+   * The largest picture embedded in a PDF that PDF.js decodes; a bigger one is
+   * left out of the drawing, and a page that then draws nothing is counted as
+   * not read for its size (never blank). 72 megapixels holds an A3 page scanned
+   * at 600 dpi (70); how many pictures a page may draw is bounded by the
+   * reader's memory (`memoryBytes`), not by a count.
    */
-  maxPdfImagePixels: 36_000_000,
+  maxPdfImagePixels: 72_000_000,
   /** Picture files larger than this are `too-large`. */
   maxImageBytes: 64 * 1024 * 1024,
-  /** A picture's full reading gives no text past this long; it is not tried again until it changes. */
+  /** A picture's reading gives no text past this long; it is not tried again until it changes. */
   pictureMs: 20_000,
   /** One PDF page's recognition gives no text past this long. */
   pageMs: 60_000,
-  /** One file's recognition stops after this long: the pages read are kept, the rest counted as skipped. */
+  /** One file's recognition stops after this long, and the pages not read wait for the folder's next pass. */
   recognitionFileMs: 10 * 60_000,
   /** Reading one PDF's text layer stops after this long, and the file is tried again later. */
   textFileMs: 60_000,
   /**
-   * The reader's whole memory (resident size), checked by the host four times a
-   * second while it reads: past it the reader is ended and the file recorded
-   * `too-large` until it changes. Measured, a ten-page 300-dpi scan peaks
-   * at 0.8 to 0.9 GB with two recognition threads; PDFs whose pictures or
-   * streams would expand to gigabytes are stopped here.
+   * The reader's resident memory (all of it, as the system counts it), read by
+   * the host four times a second while it reads. Past it the reader is ended:
+   * a PDF's recognition goes on from the next page in a fresh reader with one
+   * thread, a page that cannot be read in a fresh reader on its own is counted
+   * as not read for its size, and any other file is recorded `too-large`
+   * until it changes.
    */
   memoryBytes: 1_536 * 1024 * 1024,
   /** The reader ends itself past this, should the host not have (a host that stopped answering). */
@@ -94,15 +124,26 @@ export const indexReaderBounds = Object.freeze({
 });
 
 /**
- * The languages recognition reads, in the order tried: the Latin models
- * together, German first (with English or Spanish first, umlauts came back
- * as accents: "Gebühren" as "Gebuhren" or "Gebúhren"), then Japanese. One
- * model file each, the `4.0.0_best_int` variant (LSTM only, 8-bit).
+ * The languages recognition reads: the Latin models together, English first;
+ * the same with German first, for a reading that looks German (with English
+ * first, umlauts came back as accents: "Gebühren" as "Gebuhren" or
+ * "Gebúhren"); and Japanese. One model file each, the `4.0.0_best_int`
+ * variant (LSTM only, 8-bit).
  */
 export const recognitionLanguages = Object.freeze({
-  latin: ["deu", "spa", "eng"] as const,
+  latin: ["eng", "spa", "deu"] as const,
+  german: ["deu", "spa", "eng"] as const,
   other: ["jpn"] as const,
 });
+
+const germanWords = new Set(["der", "die", "das", "und", "ist", "nicht", "mit", "auf", "den", "dem", "des", "ein", "eine", "einen", "zu", "von", "fur", "für", "uber", "über", "ueber", "sich", "wird", "werden", "bei", "im", "am", "nach", "wegen", "bis", "auch", "oder", "sind", "wir", "sie", "es", "zum", "zur", "vom", "aus", "dass", "daß", "noch"]);
+
+/** Whether a reading looks German: one word in ten or more is a common German word. */
+export function looksGerman(text: string): boolean {
+  const all = text.toLowerCase().split(/[^\p{L}]+/u).filter(Boolean);
+  if (all.length < 5) return false;
+  return all.filter((word) => germanWords.has(word)).length / all.length >= 0.1;
+}
 
 /** Picture files read by recognition, by name; the format itself comes from the bytes. */
 export const recognizedImageExtensions: ReadonlySet<string> = new Set([".png", ".jpg", ".jpeg", ".jpe", ".jfif", ".gif", ".webp", ".bmp", ".avif"]);
@@ -147,8 +188,12 @@ export function keptReading(text: string): string | null {
   return kept;
 }
 
-/** Whether a first look found something worth reading in full: confident words, or many words (another script). */
+/**
+ * Whether a first look found something worth reading in full: confident
+ * words, or many words read with some confidence (another script, or a page
+ * turned). Many words at a confidence below 30 are clutter read as letters.
+ */
 export function firstLookFindsText(reading: { text: string; confidence: number }): boolean {
   const count = words(reading.text).length;
-  return (reading.confidence >= 60 && count >= 3) || count >= 15;
+  return (reading.confidence >= 60 && count >= 3) || (reading.confidence >= 30 && count >= 15);
 }

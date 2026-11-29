@@ -299,6 +299,21 @@ test("Info's details carry the folder's setting for pictures and scans, and foll
   await view.dom.waitFor(() => !view.container.querySelector<HTMLInputElement>(".fm-index-option input")!.checked);
 });
 
+test("off on this computer, the folder's setting shows off and cannot be changed, and says why; pages too large to read are said", async (t) => {
+  const files = { indexed: 4, pending: 0, "not-downloaded": 0, binary: 0, "too-large": 0, unsupported: 0, unreadable: 0 };
+  const recognition = { files: 1, pages: 3, withoutText: 0, skipped: 0, tooLarge: 2, waitingFiles: 0, waitingPages: 0, retryLater: 0 };
+  const state = backend({ status: { connectedFolderId: "lab", readPicturesAndScans: true, readPicturesAndScansEverywhere: false, ...coverage({ state: "complete", complete: true, files, recognition }) } });
+  const view = await mountWindow(t, state);
+  await view.dom.waitFor(() => Boolean(view.container.querySelector(".fm-index button")));
+  await view.click(view.container.querySelector<HTMLButtonElement>(".fm-index button")!);
+  const option = view.container.querySelector<HTMLInputElement>(".fm-index-option input")!;
+  assert.equal(option.checked, false);
+  assert.equal(option.disabled, true);
+  assert.equal(view.container.querySelector(".fm-index-option-note")?.textContent, "Off for every folder in Settings → Search.");
+  const reasons = [...view.container.querySelectorAll(".fm-index-reasons li")].map((item) => item.textContent);
+  assert.ok(reasons.includes("2 scanned pages not read (a picture too large to read)"), reasons.join("\n"));
+});
+
 test("Info's details say why ranking is by words only", async (t) => {
   const state = backend({ status: { connectedFolderId: "lab", ...coverage({ state: "words-only", complete: false, embedder: "none", ranking: "lexical", lexicalOnlyReason: "embedder-unavailable", embedderUnavailableReason: "model-damaged" }) } });
   const view = await mountWindow(t, state);

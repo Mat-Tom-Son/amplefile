@@ -78,8 +78,8 @@ file, and spreadsheets are indexed as `code` and ranked by words only; a
 sentence embedding adds little there and would cost most of the indexing
 time. Coverage counts them apart (`chunks.embeddable` is the prose part).
 
-Bounds: 4 MiB for a text file, 32 MiB for an Office document or PDF, 64 MiB
-for a picture, 16 MiB
+Bounds: 4 MiB for a text file, 32 MiB for an Office document, 256 MiB for a
+PDF, 64 MiB for a picture, 16 MiB
 for one member of an Office document and 32 MiB for all its members together,
 1,000 members and 200,000 paragraphs, rows, or shared strings per document,
 500 PDF pages, 2,000 chunks per file, and 8,000 characters per chunk. 2,000
@@ -148,8 +148,9 @@ a quit through AmpleFile) counts for nothing. A PDF that PDF.js cannot read,
 or a picture that does not decode, is `unreadable` at once, until it changes;
 a picture claiming more pixels than the reader decodes, and a file that needs
 more memory than the reader may use, are `too-large` until they change (a
-PDF's scanned pages that do so are counted as not read, its text layer
-staying). A pass schedules itself for the earliest retry it left waiting.
+PDF's scanned pages are read one at a time, across readers if need be, and
+only a page that a fresh reader cannot hold is counted as not read for its
+size, its text layer staying). A pass schedules itself for the earliest retry it left waiting.
 
 ## Storage
 
@@ -343,21 +344,37 @@ no file of the person's and nothing it does can keep a drive from ejecting. A
 stop (a reservation such as Eject, a deletion, the app quitting) ends the
 reader at once. It runs at the lowest scheduling priority.
 
-**Its memory is bounded from outside it.** The host reads the reader's
-resident memory four times a second while it reads (the process's own figure
-in Electron, `ps` for a Node child) and ends it past 1.5 GB, recording the file
-`too-large` until it changes: a fact about the file, not a failure to retry. A
-reader that kept memory from earlier files is replaced before the next one, so
-a file is judged only for what it needs. Inside, PDF.js's JavaScript heap is
-bounded to 1 GB, each embedded picture past 36 megapixels (an A4 or letter
-page scanned at 600 dpi) is left out of a rendering, and a watchdog thread of
-the reader's own ends it past 2 GB, should the host not, and whenever its
-parent goes away, even while its main thread is stuck in a PDF. (The index
-worker has the same parent watch.) Measured against the review's fixtures: PDFs
-whose pictures or streams would decode to 3 to 15 GB (40 to 300 pictures on one
-page, constant or one random row repeated; a flate stream of 2 GB) were stopped
-at 1.4 to 1.6 GB within 0.5 to 3.6 seconds; a ten-page 300-dpi scan peaks at
-0.8 to 1.3 GB, reading a PDF's text at about 135 MB.
+**Its memory is bounded from outside it, a page at a time.** The bound is on
+resident memory, all of it as the system counts it: the host reads the
+reader's four times a second while it reads (the process's own figure in
+Electron, `ps` for a Node child) and ends it past 1.5 GB. A PDF's pages come
+back to the host one by one as they are read, so ending a reader loses
+nothing read: past the bound partway through a file, a fresh reader goes on
+from the next page with one thread, and a long scan is read in as many
+readers' lifetimes as it takes. Only a page that a fresh reader with one
+thread cannot hold on its own is counted as not read, for its size
+(`recognition.tooLarge`); a picture file, or a PDF's text layer, past the
+bound is recorded `too-large` until it changes, a fact about its bytes. A
+reader that kept memory from earlier files is replaced before the next one.
+Between pages the reader lets its event loop turn and collects garbage, so a
+page's pixels are freed before the next is drawn. Inside, PDF.js's JavaScript
+heap is bounded to 1 GB, an embedded picture past 72 megapixels is left out of
+a rendering, and a watchdog thread of the reader's own ends it past 2 GB,
+should the host not, and whenever its parent goes away, even while its main
+thread is stuck in a PDF. (The index worker has the same parent watch.)
+Measured, as a forked Node child with the host reading `ps` (Apple M5 Max):
+a 24-page A4
+scan at 600 dpi (34.8-megapixel JPEG pages), which a reader that kept every
+page's pixels took past the bound after 20 pages (1.54 GB, 312 seconds,
+settled as too large), is read in 34 seconds with two threads (peak 0.92 GB)
+and 66 with one (0.63 GB); a 100-page one (156 MB) in 138 seconds with two
+(1.41 GB, its bytes included) and 270 with one (1.14 GB). PDFs whose pictures
+would decode to 3 to 15 GB (40 to 300 pictures on one page, constant or one
+random row repeated) are stopped at 1.55 to 2.2 GB within 1.4 to 3.2 seconds:
+the page is tried once more in a fresh reader, then counted as not read for
+its size. A flate stream inflating to gigabytes is stopped at up to 2.55 GB
+(one allocation outruns both checks) and recorded `too-large`. Reading a PDF's
+text takes about 135 MB.
 
 **Offline.** tesseract.js fetches language data from a CDN by default; here
 nothing reaches the network. The reader and each recognition thread make
@@ -373,43 +390,77 @@ reaches the network, not native code. The language models and the WebAssembly
 cores ship inside the app ([macOS build](macos-build.md#the-index-reader-pdf-text-and-text-recognition)).
 
 **PDFs: the text layer at once, recognition as an addition.** A PDF is read for
-its text layer in the ordinary pass and indexed at once, every page of it. Its
-pages whose text layer holds fewer than 16 letters and digits wait on its
-content for recognition (the first 100; the rest are counted as not read). In
-the recognition step each is rendered small first: a page with almost no ink
-(less than 0.05% of its pixels) is blank and not recognized; a page with a
-short text layer of its own (a title page, "Appendix B") is recognized only
-when it also draws a picture. What recognition reads is added after the
-content's own chunks, marked as read from an image: a page's own text layer is
-never replaced. A blank-looking page that draws a picture past the 36-megapixel
-bound is counted as not read.
+its text layer in the ordinary pass and indexed at once, every page of it.
+Pages that may need recognition wait on its content: those whose text layer
+holds fewer than 16 letters and digits, and those with a stamp's worth of
+text (fewer than 200: a Bates number, a fax header, "Page 2 of 9"); the first
+100 of them, and the scanned ones past that are counted as not read. In the
+recognition step, a page with a stamp's worth of text is recognized only when
+pictures cover at least half of it (a scan with a stamp), and a page with a
+shorter text layer (a title page, "Appendix B") only when it draws a picture.
+A page with no text layer is rendered small first: with almost no ink (less
+than 0.05% of its pixels) it is blank and not recognized. A page that is one
+picture (a scan) is read from the picture PDF.js decoded, scaled down in the
+reader to the rendering resolution, rather than drawn: PDF.js scales a large
+picture slowly, through canvases of its size (a Legal page at 600 dpi took 23
+seconds and 1.25 GB drawn, 4 seconds and 0.7 GB so). A page whose picture is
+past the 72-megapixel bound, and that therefore draws nothing, is counted as
+not read for its size, never as blank: PDF.js says so only as a warning, which
+the reader hears. What recognition reads is added after the content's own
+chunks, marked as read from an image: a page's own text layer is never
+replaced.
 
-**Pictures: a first look, then a full reading.** Pictures are decoded with the
-bundled canvas library (PNG, JPEG, GIF's first frame, WebP, BMP, AVIF): the
-format comes from the bytes, and the size from the header before anything
-decodes: past 64 megapixels, or a side of 30,000 pixels, a picture is
-`too-large`. A GIF's size is the largest of its screen and every frame's far
-edge, and a WebP's the largest of its canvas and every image chunk, so a small
-header cannot hide a huge frame. A document, a receipt, or a screenshot is
-mostly one background tone with marks on it; a photograph seldom is. So a
-0.1-megapixel copy is measured first. A picture less than half of which lies
-within 16 gray levels of its most common tone, or with almost no marks (less
-than 0.05% of it more than 64 levels from that tone: a sky, a wall), is not
-recognized at all (measured: documents, receipts, and screenshots 0.64 to 1.0
-of one tone, median 0.91, the lowest a phone photo of a page; 200 synthetic
-pages and screenshots 5.7 to 6.5% marks; photographs median 0.39 to 0.42 of
-one tone). A photo of a page in uneven light, or
-a sign in a street scene, can fall below it and is not read. A picture that is
-plainly a page or a screenshot (0.8 of one tone or more, with 0.5% marks or
-more), or is no larger than 1.5 megapixels, is read in full at once. Any other
-is first looked at as a one-megapixel copy, for at most three seconds; only
-when that finds text (three confident words, or many words) is it read in
-full. A full reading is at up to 12 megapixels. A picture with no text found
-within its time (20 seconds in all) gives no text, settled until it changes:
-it is never tried again. HEIC, TIFF,
+**Pictures: rows of text first, then a reading.** Pictures are decoded with
+the bundled canvas library (PNG, JPEG, GIF's first frame, WebP, BMP, AVIF):
+the format comes from the bytes, and the size from the header before anything
+decodes. Past 120 megapixels, or a side of 30,000 pixels, a picture is
+`too-large`: decoding holds every pixel at once, four bytes each, and 120
+megapixels (an A2 page at 600 dpi) is 480 MB, which with recognition stays
+within the reader's bound; past it, decoding itself is what is unsafe. A
+picture within it is decoded and scaled down (an A3 page scanned at 600 dpi,
+70 megapixels, is read). A GIF's size is the largest of its screen and every
+frame's far edge, and a WebP's the largest of its canvas and every image
+chunk, so a small header cannot hide a huge frame. Then a one-megapixel gray
+copy is looked at without recognition, in 10 to 40 milliseconds: its paper
+and marks are measured in tiles, so uneven light does not count against a
+page, and marks are anything that stands out from the paper by more than the
+paper's own spread (at least 6 gray levels), so faint print and pencil count.
+With almost no marks (less than 0.05%: a sky, a wall), it holds no text. Then
+its rows of text are counted, across and down: marks gathered into
+letter-sized shapes, five or more of a like height standing on one line make
+a row. With no row it holds no text this reader could read (a sky, a fabric, a
+barcode, most photographs); with 20 rows or more among letter-sized clutter of
+which less than one part in twenty-two stands in rows (foliage, gravel,
+noise), its rows are chance. Measured on the review's 41 photographed
+pictures: every one with text had a row (the 17 whose text Tesseract can read
+7 or more, a sticky note the fewest), and every one with 20 rows or more had at
+least 0.06 of its letter-sized marks in rows (a page in low light; pages and
+screenshots 0.3 to 0.98); photographs had 0 to 9 rows (horizon and vineyard
+crops), a pencil sketch 13, and dense synthetic textures 0.03 of their marks in
+rows or less. A picture with 20 rows or more on paper covering 85% of it (a
+page, a screenshot) is read in full at once. Any other is first read briefly
+with only its rows left, the rest filled with their paper's tone, so clutter
+around them (a desk, foliage, a pattern) costs recognition little: at most
+three seconds, across and then down; only when that finds text (three words at
+a confidence of 60 or more, or fifteen at 30 or more: clutter read as letters
+comes back as many words below 30) is it read in full, at up to 12 megapixels:
+with the same rows only, and in eight seconds at most, when fewer than three in
+ten of its letter-sized marks stand in rows and it is not mostly paper (a sign
+in a street, a label on a box), otherwise whole, so a slightly tilted page or
+small type loses nothing. A picture whose paper is 40
+gray levels lighter in one place than another (a shadow, a vignette) has its
+ink told from its paper around each pixel (Sauvola) rather than with one
+threshold for the whole picture, which lost the shaded side of a page. A
+picture with no text found within its time (20 seconds in all)
+gives no text, settled until it changes: it is never tried again. HEIC, TIFF,
 camera RAW, and SVG are not read: they need decoders the app does not ship, or
-can hold many pages or scripts. Recognition is handed only a JPEG the reader
-draws itself, so its decoder never sees a file's own bytes.
+can hold many pages or scripts.
+
+**Gray pixels, not files.** Recognition is handed only gray pixels the reader
+drew itself (a PGM: no encoding, and its decoder never sees a file's own
+bytes). The canvas library's pixel read-back is freed by a collection after
+the work that read it has returned; the reader lets its event loop turn and
+collects between pages, and its memory stays flat over a long scan.
 
 **Order and pacing.** Pictures and PDFs waiting for recognition are read after
 the folder's other files and Chats are read and embedded, so a folder's text,
@@ -419,48 +470,64 @@ smaller files before larger. Recognition uses one thread on a computer with
 fewer than eight cores and two otherwise; pages of one file are shared between
 them. On battery (the app asks at each file) it uses one thread and rests after
 each page as long as the page took, so it keeps a core at most half busy.
-Recognition has one minute per pass over a folder: past it, the folder's next
-pass is asked for a second later and comes behind any other folder waiting.
-Recognition is never on the query path.
+Recognition has one minute per pass over a folder (a file under way finishes
+its own time first): past it, the folder's next pass is asked for a second
+later and comes behind any other folder waiting. Recognition is never on the
+query path.
 
-**Bounds.** Per file: the first 500 PDF pages are read for text, and 100 pages
-recognized. A page is rendered at 200 dpi, at most 12 megapixels. Text is
-bounded at 256 KiB characters a page and 16 MiB a file. Time: 60 seconds to
-read a PDF's text layer (past it, a retry), 60 seconds for one page's
-recognition and 20 for a picture's (past it, no text from that page or
-picture), 10 minutes for one file's recognition (past it, the pages read are
-kept and the rest counted as not read). The host ends a reader that reports no
-progress for twice a page's time and 30 seconds, and counts that against the
-file.
+**Bounds.** Per file: PDFs up to 256 MiB (a scan holds a picture a page; a
+100-page A4 scan at 600 dpi is 100 to 160 MB), the first 500 PDF pages read for
+text, and 100 pages recognized. A page is rendered at 200 dpi, at most 12
+megapixels. Text is bounded at 256 KiB characters a page and 16 MiB a file.
+Time: 60 seconds to read a PDF's text layer (past it, a retry), 60 seconds for
+one page's recognition and 20 for a picture's (past it, no text from that page
+or picture), and 10 minutes of one file's recognition at a time: past it, the
+pages read are kept and the pages not yet tried wait for the folder's next
+pass; a PDF is settled only once every page has been tried. When a reader ends
+partway (a crash, a hang), what it read is kept, the rest waits, and the
+ending counts against the file. The host ends a reader that reports no
+progress for twice a page's time and 30 seconds.
 
 **Measured cost** (Apple M5 Max, one recognition thread, the reader compiled
-as in the app): a folder of 200 photographs (4000 by 3000 JPEGs, none with
-text) 0.13 seconds a picture, 26 seconds in all; of 200 screenshots and scans
-(2880 by 1800 PNGs and 1700 by 2200 JPEGs, all with text) 2.8 seconds a picture,
-9.4 minutes in all. A letter page as a picture: 0.7 to 1.2 seconds
-(read with the German model first, 10 to 50% slower than with English first);
-a ten-page PDF scanned at 300 dpi 2.5 seconds a page with one thread and 2.0
-with two, a small rendering included; a Japanese page 1.2 seconds (read as
-Latin first); a page on its side or upside down 4 to 5.3 seconds (the turns are
-tried).
+as in the app, every file of each folder): 200 photographs (4000 by
+3000 JPEGs, synthetic, none with text) 0.15 seconds a picture, 29 seconds in
+all (the reader before the review's fixes: 31 seconds a picture, 58 of them
+ending the reader or failing, two given text that was not there); 200
+screenshots and scans (2880 by 1800 PNGs and 1700 by 2200 JPEGs, all with
+text) 1.73 seconds a picture, 5.8 minutes in all (1.69 before). Of the
+review's 41 photographed pictures, all 17 whose text Tesseract can read are
+kept, and a label in a photo and a product's packaging besides, and none of
+the 18 without text; those with no rows cost 30 to 90 milliseconds, most of
+the rest 0.2 to 1.6 seconds, and a cluttered picture whose text cannot be read
+(a street sign, white text on a photo) at most 8.7. A dense letter
+page as a picture: 1.1 to 1.6 seconds; a German page two to three times an
+English one's (it is read twice); a page on its side or upside down 4.4 seconds (the
+turns are tried). A page of a 600-dpi A4 scan in a PDF: 1.4 seconds with two
+threads, 2.7 with one; a Legal page at 600 dpi 2.4 seconds, an A3 page 5.5.
 
-**Languages.** Four models ship, one file each: German, Spanish, English, and
-Japanese (`deu`, `spa`, `eng`, `jpn`), the `4.0.0_best_int` file of each
+**Languages.** Four models ship, one file each: English, Spanish, German, and
+Japanese (`eng`, `spa`, `deu`, `jpn`), the `4.0.0_best_int` file of each
 `@tesseract.js-data` package (the LSTM model with 8-bit integer weights, the
 smallest variant, 1.3 to 3.0 MB, 8.4 MB together; the packages' `4.0.0` files
 also carry the legacy engine, which is not used). A page is read first with the
-three Latin-script models together, German first: with English or Spanish
-first, German pages lost their umlauts ("Gebühren" as "Gebuhren" or
-"Gebúhren"); German first read the German pages without error and English ones
-to within 0.3%. When that reading is not usable (below) but has at least five
-words at a mean confidence of 30 or more, the page is read again turned a
-quarter, three quarters, and half a turn, and the first usable reading is kept.
-When it has at least ten words, the page is read again with Japanese, and a
-usable reading is kept; a file's later pages start with the script that read
-the last one. Pages in other scripts give no text (measured: Russian,
-Ukrainian, Bulgarian, Greek, Arabic, Hebrew, Hindi, Chinese, Korean); French,
-Italian, Dutch, Polish, Portuguese, Turkish, and Vietnamese are read by the
-Latin models, with some accents lost.
+three Latin-script models together, English first. A reading that looks German
+(one word in ten or more a common German word, "der", "und", "für") is read
+again German first and kept when usable: with English first, umlauts come back
+as accents ("Gebühren" as "Gebúhren"), while German first costs every page
+about a third more time (measured on a dense English page: 2.95
+seconds English first, 4.0 German first), and French lost its accents
+("comite", "reuni"). A file's later pages start with what read the last one. When the
+reading is not usable (below) but has at least five words at a mean
+confidence of 30 or more, the page is read again turned a quarter, three
+quarters, and half a turn, and the first usable reading is kept. When it has at
+least ten words, the page is read again with Japanese, and a usable reading is
+kept. Pages in other scripts give no text (measured: Russian, Ukrainian,
+Bulgarian, Greek, Arabic, Hebrew, Hindi, Chinese, Korean). French, Italian,
+Dutch, Portuguese, and Turkish are read by the Latin models with most accents
+("Le comité du port s'est réuni"); Polish and Vietnamese are read too, but
+heavily misread ("zebrata sie", "omówié"; "thir Ba dé xem xét"): their marks
+read as other letters with stray accents, which the wrong-script check below
+cannot tell from French or Spanish, so they are kept. That is a known limit.
 
 **What is kept.** A reading is kept when its mean confidence is 70 (of 100) or
 more and it holds at least two words of three or more letters. Lines in which
@@ -495,28 +562,37 @@ image**. Recognized text can be misread: read the original before quoting it.
 
 **Coverage.** `recognition` counts the indexed files holding text read from
 images (`files`) and their pages (`pages`), pictures and pages looked at that
-gave no text (`withoutText`), pages not read (`skipped`: past the per-file
-limits, a picture past the bound, or reading is off), the pictures and PDFs
-still waiting (`waitingFiles`; waiting pictures are within `files.pending`,
-PDFs are already indexed by their text layer) and their pages
-(`waitingPages`), and PDFs whose scanned pages failed and are tried again later
-(`retryLater`); `turnedOff` when the folder's pictures and scans are not read.
-While only recognition is left, Info's row reads **Looking for text in
-pictures and scans… 42 of 45, 12 with text**: every picture and page looked at
-counts, whether or not it held text, so the total does not shrink. Its Details
-list the pictures and scans waiting, the files read from images, those looked
-at with no clear text, pages not read, and PDFs tried again later; the
-`recall` tools and the CLI say the same in one sentence.
+gave no text (`withoutText`), scanned pages not read (`skipped`: past the
+per-file bound, or reading is off), pages not read for their size (`tooLarge`,
+present when there are any: a picture past the bound PDF.js decodes, or a
+page a fresh reader could not hold), the pictures and PDFs still waiting
+(`waitingFiles`; waiting pictures are within `files.pending`, PDFs are already
+indexed by their text layer) and their pages (`waitingPages`, which shrink as a
+long scan's pages are read pass by pass), and PDFs whose scanned pages failed
+and are tried again later (`retryLater`); `turnedOff` when the folder's
+pictures and scans are not read. While only recognition is left, Info's row
+reads **Looking for text in pictures and scans… 42 of 45, 12 with text**:
+every picture and page looked at counts, whether or not it held text, so the
+total does not shrink. Its Details list the pictures and scans waiting, the
+files read from images, those looked at with no clear text, pages not read and
+why, and PDFs tried again later; the `recall` tools and the CLI say the same in
+one sentence.
 
-**Turning it off.** Info's Details for a Connected Folder have **Read Text in
-Pictures and Scans** (on by default), saved machine-local beside the folder's
-index, never in the folder. Turning it off takes effect at once: a pass running
-on the folder is stopped and a new one started, which reads no picture or
-scanned page; pictures become a kind not read, and scanned pages are counted
-as not read; text already read stays until a file changes. Turning it on reads
-them again. `PUT /api/connected-folders/:id/index/settings` with
-`{ "readPicturesAndScans": false }` does the same, and the index status
-carries `readPicturesAndScans`. `AMPLEFILE_INDEX_RECOGNITION=off` turns
+**Turning it off.** It is on by default, and turned off in two places, both
+machine-local in one file under the state root (`index-settings.json`), never
+in a folder. **Settings → Search → Read Text in Pictures and Scans** turns it
+off on this computer for every Connected Folder; a Connected Folder's Info
+Details have the same checkbox for that folder alone, kept by its portable
+Connected Folder id (as its model choice is), so it follows the folder when it
+moves. Off in Settings, every folder's checkbox shows off and cannot be
+changed, with a line saying why. Either takes effect at once: a pass running is
+stopped and a new one started, which reads no picture or scanned page; pictures
+become a kind not read, and scanned pages are counted as not read; text already
+read stays until a file changes. Turning it on reads them again.
+`PUT /api/index/settings` and `PUT /api/connected-folders/:id/index/settings`,
+each with `{ "readPicturesAndScans": false }`, do the same; the index status
+carries the folder's `readPicturesAndScans` and this computer's
+`readPicturesAndScansEverywhere`. `AMPLEFILE_INDEX_RECOGNITION=off` turns
 recognition off for the whole app (the test runner sets it); PDFs' text layers
 are still read. Tests that read through the real reader draw their own
 pictures and PDFs, so what they hold is known exactly

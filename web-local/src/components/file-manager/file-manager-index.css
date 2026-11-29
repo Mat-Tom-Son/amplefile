@@ -189,3 +189,10 @@
   width: 18px;
   color: var(--fm-text2);
 }
+
+.fm-index-option-note {
+  margin: 0;
+  padding: 0 12px 8px 30px;
+  color: var(--fm-text3, var(--fm-text2));
+  font-size: calc(11px * var(--fm-scale));
+}

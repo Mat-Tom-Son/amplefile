@@ -22,12 +22,13 @@
  * Messages, host to reader:
  *   { type: "read", id, kind: "pdf" | "image", mode: "text" | "pages", pages?, bytes, paced, workers, limits? }
  *     kind "pdf", mode "text": every page's text layer, and the pages whose
- *       text layer is short (candidates for recognition);
+ *       text layer is short or a stamp's worth (candidates for recognition);
  *     kind "pdf", mode "pages": recognize the pages listed (only those);
  *     kind "image": recognize the picture.
  * Reader to host:
  *   { type: "ready", heapLimit, processType }
  *   { type: "progress", id, done, total }
+ *   { type: "page", id, page, outcome, text?, language? }   (mode "pages": each page as it is done)
  *   { type: "read", id, result }
  *   { type: "failed", id, reason: "unreadable" | "too-large" | "timed-out" | "no-recognition" | "out-of-memory", detail }
  *     After "no-recognition" or "out-of-memory" the process ends; the host
@@ -42,8 +43,9 @@ import { getHeapStatistics } from "node:v8";
 import { Worker } from "node:worker_threads";
 
 import { readImageHeader } from "../image-header.js";
-import { firstLookFindsText, indexReaderBounds as bounds, keptReading, recognitionLanguages } from "./reader-bounds.js";
+import { firstLookFindsText, indexReaderBounds as bounds, keptReading, looksGerman, recognitionLanguages } from "./reader-bounds.js";
 import { blockNetwork } from "./reader-network.js";
+import { grayFromPdfImage, grayFromRgba, keepRows, paperAndMarks, pgm, textRows, turnGray, type DecodedPdfImage, type GrayPixels } from "./reader-pictures.js";
 
 type Message = Record<string, unknown>;
 
@@ -84,17 +86,21 @@ export interface ReaderResult {
   pages: ReaderPage[];
   /** Mode "text": pages whose text layer is short, candidates for recognition (their text layer is in `pages` too). */
   needsRecognition: number[];
+  /** Mode "text": pages with a stamp's worth of text, recognized only if a picture covers them (decided when they are recognized). */
+  mayNeedRecognition: number[];
   /** Pages (or a picture) whose recognized text was kept. */
   recognized: number;
   /** Pages (or a picture) looked at that gave no text the model was confident of, within their time. */
   withoutText: number;
-  /** Pages that were to be recognized and were not: the file's time ran out. */
+  /** Pages not read for their size: a picture past the bound PDF.js decodes, or a page a fresh reader could not hold in memory. */
   skipped: number;
   /** Pages too nearly blank to recognize (their text layer, if any, stands). */
   blank: number;
+  /** Mode "pages": pages listed and not tried, as the file's time ran out; they wait for the next time. */
+  unread: number[];
   /** Pages past the page bound, or text past the character bounds, were left out. */
   truncated: boolean;
-  /** Languages that read the kept pages (`deu+spa+eng`, `jpn`). */
+  /** Languages that read the kept pages (`eng+spa+deu`, `deu+spa+eng`, `jpn`). */
   languages: string[];
 }
 
@@ -110,7 +116,7 @@ function startWatchdog(): void {
 const { workerData } = require("node:worker_threads");
 setInterval(() => {
   if (process.ppid !== workerData.parent || process.memoryUsage.rss() > workerData.limit) process.kill(process.pid, "SIGKILL");
-}, 250);`;
+}, 100);`;
   try {
     const watchdog = new Worker(source, { eval: true, workerData: { parent: process.ppid, limit: bounds.memoryBackstopBytes }, resourceLimits: { maxOldGenerationSizeMb: 16, maxYoungGenerationSizeMb: 4 } });
     watchdog.unref();
@@ -123,13 +129,24 @@ setInterval(() => {
 
 interface TesseractWorker {
   recognize(image: Buffer, options?: Record<string, unknown>, output?: Record<string, boolean>): Promise<{ data: { text: string; confidence: number } }>;
+  setParameters(parameters: Record<string, string>): Promise<unknown>;
   terminate(): Promise<unknown>;
 }
 
-/** Recognition threads by lane and script; a thread stopped mid-page is replaced by a fresh one. */
+/**
+ * How recognition separates ink from paper: over the whole picture (Otsu,
+ * Tesseract's default), or around each pixel (Sauvola), for a picture in
+ * uneven light, where one threshold for the whole loses the shaded side
+ * (measured: a page shaded from 110 to 245 gray lost three fifths of each
+ * line with the first, and read whole with the second at the same speed).
+ */
+type Binarization = "whole" | "local";
+let binarization: Binarization = "whole";
+
+/** Recognition threads by lane and languages; a thread stopped mid-page is replaced by a fresh one. */
 const threads = new Map<string, Promise<TesseractWorker>>();
 
-function startWorker(languages: readonly string[]): Promise<TesseractWorker> {
+function startWorker(languages: readonly string[], local: boolean): Promise<TesseractWorker> {
   const tesseract = require("tesseract.js") as { createWorker: (languages: string[], oem: number, options: Record<string, unknown>) => Promise<TesseractWorker>; OEM: { LSTM_ONLY: number } };
   // `langPath` is only a name here: the recognition thread reads the bundled
   // model of each language and nothing else. No cache is written.
@@ -144,7 +161,8 @@ function startWorker(languages: readonly string[]): Promise<TesseractWorker> {
   });
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("Text recognition did not start in time.")), workerStartMs); });
-  const worker = Promise.race([created, failure, late]).finally(() => clearTimeout(timer));
+  const started = Promise.race([created, failure, late]).finally(() => clearTimeout(timer));
+  const worker = local ? started.then(async (ready) => { await ready.setParameters({ thresholding_method: "2" }); return ready; }) : started;
   worker.catch(() => undefined);
   return worker;
 }
@@ -152,12 +170,17 @@ function startWorker(languages: readonly string[]): Promise<TesseractWorker> {
 /** A recognition thread has this long to load its languages. */
 const workerStartMs = 30_000;
 
-type Script = "latin" | "other";
+/** The Latin models English first, the same German first, or Japanese. */
+type Script = "latin" | "german" | "other";
+
+function languagesOf(script: Script): readonly string[] {
+  return script === "latin" ? recognitionLanguages.latin : script === "german" ? recognitionLanguages.german : recognitionLanguages.other;
+}
 
 function thread(script: Script, lane: number): { key: string; worker: Promise<TesseractWorker> } {
-  const key = script === "latin" ? `latin:${lane}` : "other";
+  const key = `${script === "other" ? "other" : `${script}:${lane}`}:${binarization}`;
   let worker = threads.get(key);
-  if (!worker) { worker = startWorker(script === "latin" ? recognitionLanguages.latin : recognitionLanguages.other); threads.set(key, worker); }
+  if (!worker) { worker = startWorker(languagesOf(script), binarization === "local"); threads.set(key, worker); }
   return { key, worker };
 }
 
@@ -168,8 +191,8 @@ function stopThread(key: string): void {
   void worker?.then((ready) => ready.terminate()).catch(() => undefined);
 }
 
-/** One reading, or "late" when it ran past `ms` (the thread is then ended). */
-async function recognizeOnce(script: Script, lane: number, image: Buffer, ms: number): Promise<{ text: string; confidence: number } | "late"> {
+/** One reading of gray pixels, or "late" when it ran past `ms` (the thread is then ended). */
+async function recognizeOnce(script: Script, lane: number, gray: GrayPixels, ms: number): Promise<{ text: string; confidence: number } | "late"> {
   if (ms <= 0) return "late";
   const { key, worker } = thread(script, lane);
   let ready: TesseractWorker;
@@ -177,7 +200,7 @@ async function recognizeOnce(script: Script, lane: number, image: Buffer, ms: nu
   let timer: NodeJS.Timeout | undefined;
   try {
     const answer = await Promise.race([
-      ready.recognize(image, {}, { text: true }),
+      ready.recognize(pgm(gray), {}, { text: true }),
       new Promise<"late">((resolve) => { timer = setTimeout(() => resolve("late"), ms); }),
     ]).catch((error: unknown) => {
       // The pixels are this process's own picture: a failure is recognition's, not the file's.
@@ -198,38 +221,44 @@ function usable(reading: { text: string; confidence: number }): string | null {
 }
 
 type Canvas = import("@napi-rs/canvas").Canvas;
+type Turn = 0 | 90 | 180 | 270;
 
 /**
- * Reads one drawing's text, within `until` (a `performance.now()` time):
- * first in the script that read this file's last page (Latin to begin with);
- * when that is not usable but looks like text turned on its side or upside
- * down, the three right-angle turns; when it has many words but is not usable,
- * the other script. Null when nothing is usable, or the time ran out.
+ * Reads gray pixels' text, within `until` (a `performance.now()` time): first
+ * in the script that read this file's last page (Latin, English first, to
+ * begin with); a reading that looks German is read again German first, which
+ * keeps umlauts; when nothing is usable but it looks like text turned on its
+ * side or upside down, the three right-angle turns; when it has many words but
+ * is not usable, Japanese. Null when nothing is usable, or the time ran out.
  */
-async function recognizeDrawing(draw: (turn: Turn) => Promise<Canvas> | Canvas, lane: number, hint: { script: Script }, until: number, options: { turns: boolean }): Promise<{ text: string; language: string } | null> {
-  const language = (script: Script) => (script === "latin" ? recognitionLanguages.latin : recognitionLanguages.other).join("+");
-  const picture = await encoded(await draw(0));
-  const first = await recognizeOnce(hint.script, lane, picture, until - performance.now());
+async function recognizeGray(gray: GrayPixels, lane: number, hint: { script: Script }, until: number, options: { turns: boolean }): Promise<{ text: string; language: string } | null> {
+  const found = (text: string, script: Script) => ({ text: joinCjk(text).slice(0, bounds.maxPageCharacters), language: languagesOf(script).join("+") });
+  const first = await recognizeOnce(hint.script, lane, gray, until - performance.now());
   if (first === "late") return null;
   const kept = usable(first);
-  if (kept) return { text: joinCjk(kept).slice(0, bounds.maxPageCharacters), language: language(hint.script) };
+  if (hint.script === "latin" && looksGerman(kept ?? first.text)) {
+    const again = await recognizeOnce("german", lane, gray, until - performance.now());
+    const german = again === "late" ? null : usable(again);
+    if (german) { hint.script = "german"; return found(german, "german"); }
+  }
+  if (kept) return found(kept, hint.script);
   const firstWords = words(first.text);
   // A page turned on its side or upside down reads as a few shaky words.
-  if (options.turns && hint.script === "latin" && first.confidence >= 30 && firstWords >= 5) {
+  if (options.turns && hint.script !== "other" && first.confidence >= 30 && firstWords >= 5) {
     for (const turn of [90, 270, 180] as const) {
-      const reading = await recognizeOnce("latin", lane, await encoded(await draw(turn)), until - performance.now());
+      const reading = await recognizeOnce(hint.script, lane, turnGray(gray, turn), until - performance.now());
       if (reading === "late") return null;
       const turned = usable(reading);
-      if (turned) return { text: turned.slice(0, bounds.maxPageCharacters), language: language("latin") };
+      if (turned) return found(turned, hint.script);
     }
   }
   // Another script read as this one comes back as many low-confidence words; a photograph as a few.
   if (firstWords >= 10) {
-    const other: Script = hint.script === "latin" ? "other" : "latin";
-    const reading = await recognizeOnce(other, lane, picture, until - performance.now());
+    const other: Script = hint.script === "other" ? "latin" : "other";
+    const reading = await recognizeOnce(other, lane, gray, until - performance.now());
     if (reading === "late") return null;
     const text = usable(reading);
-    if (text) { hint.script = other; return { text: joinCjk(text).slice(0, bounds.maxPageCharacters), language: language(other) }; }
+    if (text) { hint.script = other; return found(text, other); }
   }
   return null;
 }
@@ -243,67 +272,34 @@ function joinCjk(text: string): string {
 }
 
 /**
- * A JPEG (quality 92) the reader encodes from its own drawing, off the main
- * thread: the one kind of picture handed to recognition, so its decoder never
- * sees a file's own bytes. Measured against PNG: the same character error
- * rate on the spike's pages, encoded in 10 to 20 ms instead of 75 to 415.
- * (The canvas library's pixel read-back, getImageData, keeps its memory for
- * good, so a drawing's full pixels are never read back here.)
+ * A drawing's gray pixels. Read back once and the drawing dropped: the
+ * canvas library's read-back is freed by a collection, which the reader runs
+ * after a turn of its event loop between pages (`settle`).
  */
-function encoded(surface: Canvas): Promise<Buffer> {
-  return surface.encode("jpeg", 92);
+function grayOf(surface: Canvas): GrayPixels {
+  const rgba = surface.getContext("2d").getImageData(0, 0, surface.width, surface.height).data;
+  return grayFromRgba(rgba, surface.width, surface.height);
 }
 
-type Turn = 0 | 90 | 180 | 270;
-
-/**
- * The share of a small drawing that is ink. Only small drawings are read back
- * (the canvas library keeps what it reads back), and a drawing is never drawn
- * into another canvas (that too keeps memory): a page is rendered again, small,
- * and a picture drawn again from its decoded image.
- */
-function inkShare(small: Canvas): number {
-  const rgba = small.getContext("2d").getImageData(0, 0, small.width, small.height).data;
+/** The share of a small drawing that is ink: any darkening counts, as a thin stroke drawn small is gray, not black. */
+function inkShare(gray: GrayPixels): number {
   let ink = 0;
-  // Any darkening counts: a thin stroke drawn small is gray, not black.
-  for (let index = 0; index < rgba.length; index += 4) if ((rgba[index]! * 77 + rgba[index + 1]! * 150 + rgba[index + 2]! * 29) >> 8 < 200) ink++;
-  return ink / Math.max(1, small.width * small.height);
+  for (const value of gray.data) if (value < 200) ink++;
+  return ink / Math.max(1, gray.data.length);
 }
 
 /** Pixels of the small drawing whose ink is measured. */
 const inkPixels = 200_000;
 
-/** Pixels of the small copy of a picture whose paper is measured. */
-const paperPixels = 100_000;
-
 /**
- * A small drawing's paper and marks: the share within 16 gray levels of its
- * most common one (its paper), and the share more than 64 levels from it (its
- * ink, dark on light or light on dark).
+ * A turn of the event loop and a full collection, between pages and
+ * pictures: a page's pixels are held by buffers the collector does not weigh,
+ * and are freed only by a collection after the work that read them has
+ * returned. Without both, a long scan's pages pile up (measured: flat over 40
+ * pages with them, 15 MB more a page without).
  */
-function paperAndInk(small: Canvas): { paper: number; ink: number } {
-  const rgba = small.getContext("2d").getImageData(0, 0, small.width, small.height).data;
-  const histogram = new Uint32Array(256);
-  for (let index = 0; index < rgba.length; index += 4) histogram[(rgba[index]! * 77 + rgba[index + 1]! * 150 + rgba[index + 2]! * 29) >> 8]!++;
-  let mode = 0;
-  for (let value = 1; value < 256; value++) if (histogram[value]! > histogram[mode]!) mode = value;
-  let near = 0;
-  let far = 0;
-  for (let value = 0; value < 256; value++) {
-    const distance = Math.abs(value - mode);
-    if (distance <= 16) near += histogram[value]!;
-    else if (distance > 64) far += histogram[value]!;
-  }
-  const pixels = Math.max(1, small.width * small.height);
-  return { paper: near / pixels, ink: far / pixels };
-}
-
-/**
- * A full collection, between pages and pictures: a page's pixels are held by
- * buffers whose size the collector does not weigh, so without it a hundred
- * pages' pixels pile up until a collection the heap alone would not ask for.
- */
-function collect(): void {
+async function settle(): Promise<void> {
+  await new Promise((resolve) => setImmediate(resolve));
   (globalThis as { gc?: () => void }).gc?.();
 }
 
@@ -341,6 +337,17 @@ async function loadPdfJs(): Promise<PdfJs> {
   return pdfjs ??= await import("pdfjs-dist/legacy/build/pdf.mjs");
 }
 
+/**
+ * Pages whose drawing left out a picture past `maxPdfImagePixels`. PDF.js
+ * says so only as a warning (and draws nothing in its place), so the reader
+ * hears its warnings and marks every page being drawn at that moment.
+ */
+const drawing = new Set<number>();
+const leftOut = new Set<number>();
+console.warn = (...args: unknown[]) => {
+  if (String(args[0] ?? "").includes("Image exceeded maximum allowed size")) for (const page of drawing) leftOut.add(page);
+};
+
 async function openPdf(bytes: Uint8Array) {
   const library = await loadPdfJs();
   const loading = library.getDocument({
@@ -355,7 +362,8 @@ async function openPdf(bytes: Uint8Array) {
     isOffscreenCanvasSupported: false,
     maxImageSize: bounds.maxPdfImagePixels,
     stopAtErrors: false,
-    verbosity: 0,
+    // Warnings, so a picture left out for its size is heard (above); nothing else is reported.
+    verbosity: 1,
   });
   try {
     return { loading, document: await loading.promise };
@@ -365,14 +373,53 @@ async function openPdf(bytes: Uint8Array) {
   }
 }
 
-/** PDF.js's drawing operators that paint a picture. */
-function pictureOperators(library: PdfJs): Set<number> {
+/**
+ * How much of a page its pictures cover (0 to 1), and whether it draws one at
+ * all, from its drawing operators: each picture is the unit square under the
+ * transform in force where it is painted.
+ */
+function pictureCover(library: PdfJs, operators: { fnArray: number[]; argsArray: unknown[] }, pageArea: number): { cover: number; drawsPicture: boolean; only: { id: string; matrix: number[] } | null } {
   const ops = library.OPS as unknown as Record<string, number>;
-  return new Set(["paintImageXObject", "paintInlineImageXObject", "paintImageMaskXObject", "paintImageXObjectRepeat", "paintInlineImageXObjectGroup", "paintImageMaskXObjectGroup", "paintImageMaskXObjectRepeat", "paintSolidColorImageMask"]
+  const pictures = new Set(["paintImageXObject", "paintInlineImageXObject", "paintImageMaskXObject", "paintImageXObjectRepeat", "paintInlineImageXObjectGroup", "paintImageMaskXObjectGroup", "paintImageMaskXObjectRepeat", "paintSolidColorImageMask"]
     .map((name) => ops[name]).filter((value): value is number => typeof value === "number"));
+  type Matrix = [number, number, number, number, number, number];
+  const multiply = (m: Matrix, n: readonly number[]): Matrix => [
+    m[0] * n[0]! + m[2] * n[1]!, m[1] * n[0]! + m[3] * n[1]!,
+    m[0] * n[2]! + m[2] * n[3]!, m[1] * n[2]! + m[3] * n[3]!,
+    m[0] * n[4]! + m[2] * n[5]! + m[4], m[1] * n[4]! + m[3] * n[5]! + m[5],
+  ];
+  const stack: Matrix[] = [];
+  let ctm: Matrix = [1, 0, 0, 1, 0, 0];
+  let covered = 0;
+  let drawsPicture = false;
+  let count = 0;
+  let only: { id: string; matrix: number[] } | null = null;
+  const isMatrix = (value: unknown): value is number[] => Array.isArray(value) && value.length === 6 && value.every((item) => typeof item === "number" && Number.isFinite(item));
+  operators.fnArray.forEach((operator, index) => {
+    const args = operators.argsArray[index] as unknown[] | null;
+    if (operator === ops.save) stack.push(ctm);
+    else if (operator === ops.restore) ctm = stack.pop() ?? ctm;
+    else if (operator === ops.transform && args && args.length === 6 && args.every((item) => typeof item === "number")) ctm = multiply(ctm, args as number[]);
+    else if (operator === ops.paintFormXObjectBegin) { stack.push(ctm); if (args && isMatrix(args[0])) ctm = multiply(ctm, args[0]); }
+    else if (operator === ops.paintFormXObjectEnd) ctm = stack.pop() ?? ctm;
+    else if (pictures.has(operator)) {
+      drawsPicture = true;
+      count++;
+      only = operator === ops.paintImageXObject && args && typeof args[0] === "string" ? { id: args[0], matrix: [...ctm] } : null;
+      const xs = [ctm[4], ctm[0] + ctm[4], ctm[2] + ctm[4], ctm[0] + ctm[2] + ctm[4]];
+      const ys = [ctm[5], ctm[1] + ctm[5], ctm[3] + ctm[5], ctm[1] + ctm[3] + ctm[5]];
+      covered += (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys));
+    }
+  });
+  return { cover: pageArea > 0 ? Math.min(1, covered / pageArea) : 0, drawsPicture, only: count === 1 ? only : null };
 }
 
-/** Every page's text layer, and the pages whose text layer is short. */
+/**
+ * Every page's text layer; the pages whose text layer is short (candidates
+ * for recognition: little or none, `needsRecognition`), and those with a
+ * stamp's worth of text (`mayNeedRecognition`: read only if a picture covers
+ * them, which is decided when they are recognized).
+ */
 async function readPdfText(bytes: Uint8Array): Promise<ReaderResult> {
   const { loading, document } = await openPdf(bytes);
   try {
@@ -383,6 +430,7 @@ async function readPdfText(bytes: Uint8Array): Promise<ReaderResult> {
     let characters = 0;
     const pages: ReaderPage[] = [];
     const needsRecognition: number[] = [];
+    const mayNeedRecognition: number[] = [];
     for (let number = 1; number <= readable; number++) {
       if (performance.now() > textDeadline) throw new ReadFailure("timed-out", "Reading the PDF's text took too long.");
       checkMemory();
@@ -400,23 +448,55 @@ async function readPdfText(bytes: Uint8Array): Promise<ReaderResult> {
         page.cleanup();
       }
       checkMemory();
-      if (telling(text) < bounds.minTextLayerCharacters) needsRecognition.push(number);
+      const letters = telling(text);
+      if (letters < bounds.minTextLayerCharacters) needsRecognition.push(number);
+      else if (letters < bounds.maxStampCharacters) mayNeedRecognition.push(number);
       if (!text.trim()) continue;
       if (characters + text.length > bounds.maxFileCharacters) { truncated = true; break; }
       characters += text.length;
       pages.push({ page: number, text });
     }
-    return { pageCount, pages, needsRecognition, recognized: 0, withoutText: 0, skipped: 0, blank: 0, truncated, languages: [] };
+    return { ...emptyResult(pageCount), pages, needsRecognition, mayNeedRecognition, truncated };
   } finally {
     await loading.destroy().catch(() => undefined);
-    collect();
+    await settle();
   }
 }
 
 /**
- * Recognizes the listed pages and returns only what it read from them. A
- * page too nearly blank is not recognized. At the file's deadline the pages
- * read are returned and the rest counted as skipped.
+ * The gray pixels of a page that is one picture, from the picture PDF.js
+ * decoded: at the page's rendering resolution (or the recognition bound), as
+ * the page shows it (flipped, and turned by the page's rotation). Null when the
+ * picture is drawn turned, or is not to be had as pixels: the page is then
+ * drawn as any other.
+ */
+async function scanGray(page: { rotate: number; objs: { get(id: string, callback: (value: unknown) => void): unknown }; commonObjs: { get(id: string, callback: (value: unknown) => void): unknown } }, only: { id: string; matrix: number[] }, unit: { width: number; height: number }): Promise<GrayPixels | null> {
+  const [a, b, c, d] = only.matrix as [number, number, number, number];
+  if (Math.abs(b) > 1e-6 * Math.abs(a) || Math.abs(c) > 1e-6 * Math.abs(d)) return null;
+  const store = only.id.startsWith("g_") ? page.commonObjs : page.objs;
+  let timer: NodeJS.Timeout | undefined;
+  const image = await Promise.race([
+    new Promise<unknown>((resolve) => { try { store.get(only.id, resolve); } catch { resolve(null); } }),
+    new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), 5_000); }),
+  ]).finally(() => clearTimeout(timer));
+  const decoded = image as Partial<DecodedPdfImage> | null;
+  if (!decoded || typeof decoded.width !== "number" || typeof decoded.height !== "number" || typeof decoded.kind !== "number" || !(decoded.data instanceof Uint8Array || decoded.data instanceof Uint8ClampedArray)) return null;
+  const atDpi = Math.abs(unit.width * unit.height) * (bounds.renderDpi / 72) ** 2;
+  const gray = grayFromPdfImage(decoded as DecodedPdfImage, Math.min(limits.maxRecognitionPixels, atDpi), { horizontal: a < 0, vertical: d < 0 });
+  if (!gray) return null;
+  const rotation = ((page.rotate % 360) + 360) % 360;
+  return rotation === 90 || rotation === 180 || rotation === 270 ? turnGray(gray, rotation) : gray;
+}
+
+/** What became of one page in recognition, sent to the host as it is done. */
+type PageOutcome = "recognized" | "withoutText" | "blank" | "tooLarge" | "notNeeded";
+
+/**
+ * Recognizes the listed pages, one at a time per lane, and sends each page's
+ * outcome to the host as soon as it is done (so a reader that ends partway
+ * loses nothing read). A page too nearly blank is not recognized; nor is a
+ * page with a text layer of its own unless a picture covers it. At the file's
+ * deadline the pages not yet tried are returned as `unread`.
  */
 async function recognizePdfPages(id: unknown, bytes: Uint8Array, listed: readonly number[], options: { paced: boolean; workers: number }): Promise<ReaderResult> {
   const { loading, document } = await openPdf(bytes);
@@ -424,13 +504,19 @@ async function recognizePdfPages(id: unknown, bytes: Uint8Array, listed: readonl
   try {
     const pageCount = document.numPages;
     const chosen = listed.filter((number) => number >= 1 && number <= Math.min(pageCount, bounds.maxPdfPages)).slice(0, limits.maxRecognizedPages);
-    const result: ReaderResult = { pageCount, pages: [], needsRecognition: [], recognized: 0, withoutText: 0, skipped: 0, blank: 0, truncated: false, languages: [] };
+    const result: ReaderResult = emptyResult(pageCount);
     const deadline = performance.now() + limits.recognitionFileMs;
     const hint = { script: "latin" as Script };
     const languages = new Set<string>();
     let characters = 0;
     let next = 0;
-    let done = 0;
+    const done = (number: number, outcome: PageOutcome, reading?: { text: string; language: string }) => {
+      if (outcome === "recognized") result.recognized++;
+      else if (outcome === "withoutText") result.withoutText++;
+      else if (outcome === "blank") result.blank++;
+      else if (outcome === "tooLarge") result.skipped++;
+      send({ type: "page", id, page: number, outcome, ...(reading ? { text: reading.text, language: reading.language } : {}) });
+    };
     const lane = async (laneNumber: number) => {
       while (next < chosen.length) {
         if (performance.now() > deadline) return;
@@ -438,81 +524,80 @@ async function recognizePdfPages(id: unknown, bytes: Uint8Array, listed: readonl
         checkMemory();
         const startedAt = performance.now();
         const page = await document.getPage(number);
+        drawing.add(number);
         try {
-          // A page with a short text layer of its own (a title, "Appendix B") is
-          // recognized only when it also draws a picture; its text layer stands.
-          let thinText = false;
-          let drawsPicture = false;
-          const picturesDrawn = async () => {
-            const operators = await page.getOperatorList().catch(() => null);
-            const pictures = pictureOperators(library);
-            return Boolean(operators?.fnArray.some((operator) => pictures.has(operator)));
-          };
+          let letters = 0;
           try {
             const content = await page.getTextContent();
-            thinText = content.items.some((item) => "str" in item && telling(item.str) > 0);
-          } catch { thinText = false; }
-          if (thinText) drawsPicture = await picturesDrawn();
+            letters = telling(content.items.map((item) => ("str" in item ? item.str : "")).join(""));
+          } catch { letters = 0; }
+          const unit = page.getViewport({ scale: 1 });
+          const operators = await page.getOperatorList().catch(() => null);
+          const { cover, drawsPicture, only } = operators ? pictureCover(library, operators, Math.abs(unit.width * unit.height)) : { cover: 0, drawsPicture: false, only: null };
           checkMemory();
-          if (thinText && !drawsPicture) {
-            result.blank++;
-          } else {
-            const unit = page.getViewport({ scale: 1 });
-            const render = async (pixels: number, turn: Turn) => {
-              let scale = bounds.renderDpi / 72;
-              const area = unit.width * unit.height * scale * scale;
-              if (area > pixels) scale *= Math.sqrt(pixels / area);
-              const viewport = page.getViewport({ scale, rotation: (unit.rotation + turn) % 360 });
-              const surface = canvas.createCanvas(Math.max(1, Math.floor(viewport.width)), Math.max(1, Math.floor(viewport.height)));
-              const context = surface.getContext("2d");
-              context.fillStyle = "#ffffff";
-              context.fillRect(0, 0, surface.width, surface.height);
-              checkMemory();
-              await page.render({ canvas: null, canvasContext: context as unknown as CanvasRenderingContext2D, viewport }).promise;
-              checkMemory();
-              return surface;
-            };
-            const drawable = unit.width * unit.height > 0 && Number.isFinite(unit.width * unit.height);
-            // Its ink first, from a small rendering: a blank page costs no full rendering and no recognition.
-            const ink = drawable ? inkShare(await render(inkPixels, 0)) : 0;
-            if (ink < bounds.minInkShare) {
-              // Nothing drawn: blank, or a picture past the bound PDF.js decodes (not read, and said so).
-              if (!thinText) drawsPicture = await picturesDrawn();
-              if (drawsPicture) result.skipped++;
-              else result.blank++;
+          // A page that is one picture (a scan): its decoded pixels, scaled down here, rather than
+          // a drawing of them (PDF.js scales a large picture slowly, through canvases of its size).
+          const scan = only && cover >= 0.9 ? await scanGray(page, only, unit) : null;
+          const render = async (pixels: number) => {
+            let scale = bounds.renderDpi / 72;
+            const area = unit.width * unit.height * scale * scale;
+            if (area > pixels) scale *= Math.sqrt(pixels / area);
+            const viewport = page.getViewport({ scale });
+            const surface = canvas.createCanvas(Math.max(1, Math.floor(viewport.width)), Math.max(1, Math.floor(viewport.height)));
+            const context = surface.getContext("2d");
+            context.fillStyle = "#ffffff";
+            context.fillRect(0, 0, surface.width, surface.height);
+            checkMemory();
+            await page.render({ canvas: null, canvasContext: context as unknown as CanvasRenderingContext2D, viewport }).promise;
+            checkMemory();
+            return grayOf(surface);
+          };
+          const drawable = unit.width * unit.height > 0 && Number.isFinite(unit.width * unit.height);
+          const recognize = async () => {
+            const reading = await recognizeGray(scan ?? await render(limits.maxRecognitionPixels), laneNumber, hint, Math.min(deadline, performance.now() + limits.pageMs), { turns: true });
+            if (reading && characters + reading.text.length <= bounds.maxFileCharacters) {
+              characters += reading.text.length;
+              result.pages.push({ page: number, text: reading.text, recognized: true });
+              languages.add(reading.language);
+              done(number, "recognized", reading);
             } else {
-              const reading = await recognizeDrawing((turn) => render(limits.maxRecognitionPixels, turn), laneNumber, hint, Math.min(deadline, performance.now() + limits.pageMs), { turns: true });
-              if (reading && characters + reading.text.length <= bounds.maxFileCharacters) {
-                characters += reading.text.length;
-                result.pages.push({ page: number, text: reading.text, recognized: true });
-                languages.add(reading.language);
-                result.recognized++;
-              } else if (reading) {
-                result.truncated = true;
-              } else if (performance.now() > deadline) {
-                result.skipped++;
-              } else {
-                result.withoutText++;
-              }
+              if (reading) result.truncated = true;
+              done(number, "withoutText");
             }
+          };
+          if (letters >= bounds.minTextLayerCharacters) {
+            // A page with text of its own (a stamp, a header) over a scan: read when a picture covers it.
+            if (cover >= bounds.minPictureCover) await recognize();
+            else done(number, leftOut.has(number) ? "tooLarge" : "notNeeded");
+          } else if (letters > 0 && !drawsPicture) {
+            // A short text layer and no picture: a title page, "Appendix B". Its text layer stands.
+            done(number, leftOut.has(number) ? "tooLarge" : "blank");
+          } else {
+            // Its ink first, from a small rendering: a blank page costs no full rendering and no recognition.
+            const ink = scan ? inkShare(scan) : drawable ? inkShare(await render(inkPixels)) : 0;
+            // Nothing drawn: blank, or a picture past the bound PDF.js decodes (not read for its size).
+            if (ink < bounds.minInkShare) done(number, leftOut.has(number) ? "tooLarge" : "blank");
+            else await recognize();
           }
         } finally {
+          drawing.delete(number);
+          leftOut.delete(number);
           page.cleanup();
-          collect();
         }
-        send({ type: "progress", id, done: ++done, total: chosen.length });
+        await settle();
         await pace(startedAt, options.paced);
       }
     };
     const lanes = Math.max(1, Math.min(2, Math.trunc(options.workers) || 1, chosen.length));
     await Promise.all(Array.from({ length: lanes }, (_, index) => lane(index)));
-    // Pages the deadline left unread.
-    result.skipped += chosen.length - next;
+    // Pages the deadline left: they wait for the next time.
+    result.unread = chosen.slice(next);
     result.pages.sort((a, b) => a.page - b.page);
     result.languages = [...languages];
     return result;
   } finally {
     await loading.destroy().catch(() => undefined);
+    await settle();
   }
 }
 
@@ -520,9 +605,12 @@ async function recognizePdfPages(id: unknown, bytes: Uint8Array, listed: readonl
 // Pictures
 
 /**
- * A picture: a first look at a small copy, and only when that finds text a
- * full reading, both within the picture's time. A picture that gives no text
- * in its time gives none for good (until it changes): most photographs.
+ * A picture: its rows of text counted on a one-megapixel copy (a few
+ * milliseconds); with too few, it holds no text this reader could read (most
+ * photographs). Plainly a page or a screenshot, it is read in full at once;
+ * otherwise the small copy is read briefly first, and only when that finds
+ * text is it read in full. A picture that gives no text in its time gives
+ * none for good (until it changes).
  */
 async function readImage(id: unknown, bytes: Uint8Array, options: { paced: boolean }): Promise<ReaderResult> {
   // The format and the pixel count come from the header, before anything decodes.
@@ -533,7 +621,7 @@ async function readImage(id: unknown, bytes: Uint8Array, options: { paced: boole
   }
   const startedAt = performance.now();
   const until = startedAt + limits.pictureMs;
-  const nothing: ReaderResult = { pageCount: 1, pages: [], needsRecognition: [], recognized: 0, withoutText: 1, skipped: 0, blank: 0, truncated: false, languages: [] };
+  const nothing: ReaderResult = { ...emptyResult(1), withoutText: 1 };
   const image = new canvas.Image();
   let timer: NodeJS.Timeout | undefined;
   try {
@@ -554,52 +642,72 @@ async function readImage(id: unknown, bytes: Uint8Array, options: { paced: boole
   const width = image.width;
   const height = image.height;
   if (!(width > 0 && height > 0) || width * height > bounds.maxImagePixels) throw new ReadFailure("unreadable", "The picture decoded to an unexpected size.");
-  const draw = (pixels: number, turn: Turn = 0) => {
+  const draw = (pixels: number): GrayPixels => {
     const scale = Math.min(1, Math.sqrt(pixels / (width * height)));
-    const targetWidth = Math.max(1, Math.floor(width * scale));
-    const targetHeight = Math.max(1, Math.floor(height * scale));
-    const quarter = turn === 90 || turn === 270;
-    const surface = canvas.createCanvas(quarter ? targetHeight : targetWidth, quarter ? targetWidth : targetHeight);
+    const surface = canvas.createCanvas(Math.max(1, Math.floor(width * scale)), Math.max(1, Math.floor(height * scale)));
     const context = surface.getContext("2d");
     // A transparent picture's marks are read against white, like paper.
     context.fillStyle = "#ffffff";
     context.fillRect(0, 0, surface.width, surface.height);
     context.imageSmoothingEnabled = true;
     context.imageSmoothingQuality = "high";
-    context.translate(surface.width / 2, surface.height / 2);
-    context.rotate((turn * Math.PI) / 180);
-    context.drawImage(image, -targetWidth / 2, -targetHeight / 2, targetWidth, targetHeight);
-    return surface;
+    context.drawImage(image, 0, 0, surface.width, surface.height);
+    return grayOf(surface);
   };
-  // Paper first: a page, a receipt, or a screenshot is mostly one background
-  // tone; a photograph seldom is. Without it, recognition is not tried at all.
-  // Paper with no marks on it (a plain wall, a sky) holds no text either.
-  const { paper, ink } = paperAndInk(draw(paperPixels));
-  if (paper < bounds.minPaperShare || ink < bounds.minInkShare) { await pace(startedAt, options.paced); return { ...nothing }; }
-  // Plainly a page or a screenshot is read in full at once; a picture in between is looked at first.
-  const plain = paper >= bounds.plainPaperShare && ink >= bounds.plainInkShare;
-  const small = width * height <= bounds.firstLookPixels * 1.5 || plain;
-  const finish = (reading: { text: string; language: string } | null): ReaderResult => {
-    collect();
+  const finish = async (reading: { text: string; language: string } | null): Promise<ReaderResult> => {
+    await settle();
+    await pace(startedAt, options.paced);
     send({ type: "progress", id, done: 1, total: 1 });
     return reading
       ? { ...nothing, pages: [{ page: 1, text: reading.text, recognized: true }], recognized: 1, withoutText: 0, languages: [reading.language] }
       : nothing;
   };
-  let reading: { text: string; language: string } | null;
-  if (small) {
-    reading = await recognizeDrawing((turn) => draw(limits.maxRecognitionPixels, turn), 0, { script: "latin" }, until, { turns: true });
-  } else {
-    // The first look: a small copy, briefly. Nothing like text there, and the picture gives none.
-    const look = draw(bounds.firstLookPixels);
-    const glance = await recognizeOnce("latin", 0, await encoded(look), Math.min(bounds.firstLookMs, until - performance.now()));
-    if (glance === "late" || !firstLookFindsText(glance)) { await pace(startedAt, options.paced); return finish(null); }
-    checkMemory();
-    reading = await recognizeDrawing((turn) => draw(limits.maxRecognitionPixels, turn), 0, { script: "latin" }, until, { turns: true });
+  const look = draw(bounds.firstLookPixels);
+  const { paper, marks, uneven } = paperAndMarks(look);
+  // No marks on its paper (a sky, a wall), or no rows of text: nothing to read.
+  if (marks < bounds.minInkShare) return finish(null);
+  // Rows across, or down (a page on its side): the way with more first, and the others when that finds nothing.
+  const across = { ...textRows(look), turn: 0 as Turn };
+  const down = { ...textRows(turnGray(look, 90)), turn: 90 as Turn };
+  // A page on its side is read turned one way or the other: the same rows, either way up.
+  const up = down.rows >= bounds.minTextRows ? { ...textRows(turnGray(look, 270)), turn: 270 as Turn } : { ...down, rows: 0 };
+  // Many rows among far more letter-sized clutter (foliage, gravel, noise) are chance, not text.
+  const ways = (down.rows > 2 * across.rows ? [down, up, across] : [across, down, up])
+    .filter((way) => way.rows >= bounds.minTextRows && !(way.rows >= bounds.plainTextRows && way.share < bounds.minRowShare));
+  if (!ways.length) return finish(null);
+  let chosen = ways[0]!;
+  const whole = width * height <= bounds.firstLookPixels * 1.5;
+  const plain = chosen.rows >= bounds.plainTextRows && paper >= bounds.plainPaperShare;
+  if (!plain) {
+    // The first look: only those rows, briefly, so clutter around them costs little.
+    // Nothing like text there either way, and the picture gives none.
+    let found = false;
+    for (const way of ways) {
+      const glance = await recognizeOnce("latin", 0, way.letters, Math.min(bounds.firstLookMs, until - performance.now()));
+      if (glance !== "late" && firstLookFindsText(glance)) { chosen = way; found = true; break; }
+    }
+    if (!found) return finish(null);
   }
   checkMemory();
-  await pace(startedAt, options.paced);
-  return finish(reading);
+  let full = whole ? look : draw(limits.maxRecognitionPixels);
+  if (chosen.turn) full = turnGray(full, chosen.turn);
+  // Cluttered (most of its letter-sized marks outside rows, on no plain paper): its full reading keeps only
+  // the rows the small copy showed, as the first look did. A page, a slide, or a screenshot is read whole.
+  const cluttered = !plain && chosen.share < bounds.clutteredRowShare && paper < bounds.plainPaperShare;
+  if (cluttered) full = keepRows(full, chosen.boxes, full.width / chosen.letters.width, chosen.paper);
+  checkMemory();
+  // In uneven light, ink is told from paper around each pixel rather than over the whole picture.
+  binarization = uneven ? "local" : "whole";
+  try {
+    // A cluttered picture's text is short (a sign, a label): its full reading has less time.
+    return finish(await recognizeGray(full, 0, { script: "latin" }, cluttered ? Math.min(until, performance.now() + bounds.clutteredMs) : until, { turns: true }));
+  } finally {
+    binarization = "whole";
+  }
+}
+
+function emptyResult(pageCount: number): ReaderResult {
+  return { pageCount, pages: [], needsRecognition: [], mayNeedRecognition: [], recognized: 0, withoutText: 0, skipped: 0, blank: 0, unread: [], truncated: false, languages: [] };
 }
 
 // ---------------------------------------------------------------------------

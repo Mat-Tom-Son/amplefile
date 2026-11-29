@@ -47,8 +47,10 @@ import { connectedFolderStateDir } from "../state-paths.js";
  * skipped, and a file can be given up on because reading it stopped the reader
  * process. PDF text comes from PDF.js on every platform, so PDFs read by the
  * macOS helper are read again.
+ * 9: contents count pages not read for their size (`large_pages`): a picture
+ * past the bound PDF.js decodes, or a page a fresh reader could not hold.
  */
-export const connectedFolderIndexSchemaVersion = 8;
+export const connectedFolderIndexSchemaVersion = 9;
 
 /** Content kinds whose chunks are embedded (kept in step with `embeddedContentKinds` in extract.ts). */
 const embeddedKindsSql = "('text', 'markdown', 'docx', 'pptx', 'pdf', 'image', 'chat')";
@@ -85,8 +87,10 @@ export interface ContentRecognition {
   recognized: number;
   /** Pages recognized that gave no text the model was confident of. */
   withoutText: number;
-  /** Pages without a text layer that were not read: past the per-file budget or time, or recognition is turned off. */
+  /** Pages without a text layer that were not read: past the per-file bound, or recognition is turned off. */
   skipped: number;
+  /** Pages not read for their size: a picture past the bound PDF.js decodes, or a page a fresh reader could not hold. */
+  tooLarge?: number;
 }
 
 /** A file waiting for recognition: a picture (pending), or an indexed PDF whose content has pages to recognize. */
@@ -206,6 +210,7 @@ CREATE TABLE contents (
   recognized_pages INTEGER NOT NULL DEFAULT 0,
   empty_pages INTEGER NOT NULL DEFAULT 0,
   skipped_pages INTEGER NOT NULL DEFAULT 0,
+  large_pages INTEGER NOT NULL DEFAULT 0,
   -- Pages of a PDF waiting for recognition, comma-separated; empty when none.
   pending_pages TEXT NOT NULL DEFAULT ''
 );
@@ -434,8 +439,8 @@ export class ConnectedFolderIndexStore {
   }
 
   finishContent(sha256: string, kind: string, chunkCount: number, truncated: boolean, recognition?: ContentRecognition, pendingPages: readonly number[] = []): void {
-    this.#prepare("INSERT OR REPLACE INTO contents (sha256, kind, chunk_count, truncated, extracted_at, recognized_pages, empty_pages, skipped_pages, pending_pages) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(sha256, kind, chunkCount, truncated ? 1 : 0, new Date().toISOString(), recognition?.recognized ?? 0, recognition?.withoutText ?? 0, recognition?.skipped ?? 0, pendingPages.join(","));
+    this.#prepare("INSERT OR REPLACE INTO contents (sha256, kind, chunk_count, truncated, extracted_at, recognized_pages, empty_pages, skipped_pages, large_pages, pending_pages) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(sha256, kind, chunkCount, truncated ? 1 : 0, new Date().toISOString(), recognition?.recognized ?? 0, recognition?.withoutText ?? 0, recognition?.skipped ?? 0, recognition?.tooLarge ?? 0, pendingPages.join(","));
   }
 
   /** A content's pages waiting for recognition. */
@@ -446,16 +451,18 @@ export class ConnectedFolderIndexStore {
 
   /**
    * Adds what recognition read from a content's pages after its own chunks
-   * (never replacing a page's text layer), counts its pages, and clears the
-   * pages it waited for. Chunks are numbered on from the content's last.
+   * (never replacing a page's text layer), counts its pages, and leaves
+   * waiting only the pages not tried yet (`stillWaiting`: the file's time ran
+   * out, or the reader ended partway). Chunks are numbered on from the
+   * content's last.
    */
-  addRecognized(sha256: string, chunks: readonly IndexedChunk[], recognition: ContentRecognition, truncated: boolean): void {
+  addRecognized(sha256: string, chunks: readonly IndexedChunk[], recognition: ContentRecognition, truncated: boolean, stillWaiting: readonly number[] = []): void {
     const row = this.#prepare("SELECT chunk_count FROM contents WHERE sha256 = ?").get(sha256) as { chunk_count: number } | undefined;
     if (!row) return;
     const start = Number(row.chunk_count);
     this.putChunks(sha256, chunks.map((chunk, index) => ({ ...chunk, ordinal: start + index })));
     this.#prepare(`UPDATE contents SET chunk_count = chunk_count + ?, recognized_pages = recognized_pages + ?, empty_pages = empty_pages + ?, skipped_pages = skipped_pages + ?,
-      truncated = MAX(truncated, ?), pending_pages = '' WHERE sha256 = ?`).run(chunks.length, recognition.recognized, recognition.withoutText, recognition.skipped, truncated ? 1 : 0, sha256);
+      large_pages = large_pages + ?, truncated = MAX(truncated, ?), pending_pages = ? WHERE sha256 = ?`).run(chunks.length, recognition.recognized, recognition.withoutText, recognition.skipped, recognition.tooLarge ?? 0, truncated ? 1 : 0, stillWaiting.join(","), sha256);
   }
 
   /**
@@ -586,9 +593,9 @@ export class ConnectedFolderIndexStore {
    * an image and their pages, pages that gave no text, pages skipped, and the
    * files and pages waiting for it.
    */
-  recognitionCounts(): { files: number; pages: number; withoutText: number; skipped: number; waitingFiles: number; waitingPages: number; retryLater: number } {
+  recognitionCounts(): { files: number; pages: number; withoutText: number; skipped: number; tooLarge: number; waitingFiles: number; waitingPages: number; retryLater: number } {
     const read = this.#prepare(`SELECT count(CASE WHEN c.recognized_pages > 0 THEN 1 END) AS files, coalesce(sum(c.recognized_pages), 0) AS pages,
-      coalesce(sum(c.empty_pages), 0) AS without_text, coalesce(sum(c.skipped_pages), 0) AS skipped
+      coalesce(sum(c.empty_pages), 0) AS without_text, coalesce(sum(c.skipped_pages), 0) AS skipped, coalesce(sum(c.large_pages), 0) AS too_large
       FROM files f JOIN contents c ON c.sha256 = f.sha256 WHERE f.status = 'indexed'`).get() as Record<string, number>;
     const pictures = this.#prepare("SELECT count(*) AS files, coalesce(sum(recognize_pages), 0) AS pages FROM files WHERE status = 'pending' AND recognize_pages > 0").get() as Record<string, number>;
     // Indexed PDFs whose scanned pages wait; those given up on for now (a slow retry) are counted apart.
@@ -602,7 +609,7 @@ export class ConnectedFolderIndexStore {
     }
     return {
       files: Number(read.files ?? 0), pages: Number(read.pages ?? 0), withoutText: Number(read.without_text ?? 0), skipped: Number(read.skipped ?? 0),
-      waitingFiles, waitingPages, retryLater,
+      tooLarge: Number(read.too_large ?? 0), waitingFiles, waitingPages, retryLater,
     };
   }
 

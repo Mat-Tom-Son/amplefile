@@ -11,6 +11,11 @@
 //   "GROW…"      takes more and more memory and never answers
 //   "SCAN…"      a PDF: no text layer on page 1; recognizing page 1 reads the rest of the bytes,
 //                and "SCAN CRASHPAGES" ends the process when its pages are recognized
+//   "MANY<n> …"  a PDF of n scanned pages, each read as "page <p> of the north quay ledger", one
+//                at a time and handed over as it is read; with "GROWAT<p>" page p takes more and
+//                more memory in any reader, with "GROWAFTER<k>" a reader takes more and more memory
+//                after reading k pages, with "CRASHAFTER<k>" it ends after reading k pages, and with
+//                "SLOWPAGE" each page takes 150 ms (the file's time is the request's own limit)
 //   anything else: one page holding the bytes as text, recognized when it is a picture
 //
 // Each start appends its pid to the file named by AMPLEFILE_TEST_FAKE_READER_PIDS.
@@ -18,8 +23,38 @@ import { appendFileSync } from "node:fs";
 
 const send = (message) => { if (process.connected) process.send(message); };
 if (process.env.AMPLEFILE_TEST_FAKE_READER_PIDS) appendFileSync(process.env.AMPLEFILE_TEST_FAKE_READER_PIDS, `${process.pid}\n`);
-const empty = { pageCount: 1, pages: [], needsRecognition: [], recognized: 0, withoutText: 0, skipped: 0, blank: 0, truncated: false, languages: [] };
+const empty = { pageCount: 1, pages: [], needsRecognition: [], mayNeedRecognition: [], recognized: 0, withoutText: 0, skipped: 0, blank: 0, unread: [], truncated: false, languages: [] };
 const held = [];
+const grow = () => setInterval(() => held.push(Buffer.alloc(32 * 1024 * 1024, 1)), 20);
+let readThisLifetime = 0;
+
+async function many(message, text) {
+  const total = Number(/^MANY(\d+)/.exec(text)[1]);
+  if (message.mode !== "pages") {
+    send({ type: "read", id: message.id, result: { ...empty, pageCount: total, needsRecognition: Array.from({ length: total }, (_, index) => index + 1) } });
+    return;
+  }
+  const option = (name) => { const found = new RegExp(`${name}(\\d+)`).exec(text); return found ? Number(found[1]) : null; };
+  const growAt = option("GROWAT");
+  const growAfter = option("GROWAFTER");
+  const crashAfter = option("CRASHAFTER");
+  const slow = text.includes("SLOWPAGE");
+  // Pages read by this reader for this file.
+  readThisLifetime = 0;
+  const until = Date.now() + (message.limits?.recognitionFileMs ?? 600_000);
+  const pages = message.pages;
+  for (let index = 0; index < pages.length; index++) {
+    if (Date.now() > until) { send({ type: "read", id: message.id, result: { ...empty, pageCount: total, unread: pages.slice(index) } }); return; }
+    const page = pages[index];
+    if (page === growAt) { grow(); return; }
+    await new Promise((resolve) => setTimeout(resolve, slow ? 150 : 5));
+    send({ type: "page", id: message.id, page, outcome: "recognized", text: `page ${page} of the north quay ledger`, language: "eng+spa+deu" });
+    readThisLifetime++;
+    if (crashAfter !== null && readThisLifetime === crashAfter) process.exit(1);
+    if (growAfter !== null && readThisLifetime === growAfter) { grow(); return; }
+  }
+  send({ type: "read", id: message.id, result: { ...empty, pageCount: total } });
+}
 
 process.on("message", (message) => {
   if (message.type !== "read") return;
@@ -29,17 +64,19 @@ process.on("message", (message) => {
     if (text.startsWith("SCAN")) {
       if (message.mode === "pages") {
         if (text.includes("CRASHPAGES")) process.exit(1);
-        send({ type: "read", id: message.id, result: { ...empty, pages: [{ page: 1, text: text.slice(4).trim(), recognized: true }], recognized: 1, languages: ["deu+spa+eng"] } });
+        send({ type: "page", id: message.id, page: 1, outcome: "recognized", text: text.slice(4).trim(), language: "eng+spa+deu" });
+        send({ type: "read", id: message.id, result: { ...empty, pages: [{ page: 1, text: text.slice(4).trim(), recognized: true }], recognized: 1, languages: ["eng+spa+deu"] } });
       } else {
         send({ type: "read", id: message.id, result: { ...empty, needsRecognition: [1] } });
       }
       return;
     }
-    send({ type: "read", id: message.id, result: { ...empty, pages: [{ page: 1, text, ...(picture ? { recognized: true } : {}) }], recognized: picture ? 1 : 0, languages: picture ? ["deu+spa+eng"] : [] } });
+    send({ type: "read", id: message.id, result: { ...empty, pages: [{ page: 1, text, ...(picture ? { recognized: true } : {}) }], recognized: picture ? 1 : 0, languages: picture ? ["eng+spa+deu"] : [] } });
   };
+  if (text.startsWith("MANY")) { void many(message, text); return; }
   if (text.startsWith("CRASH")) process.exit(1);
   if (text.startsWith("HANG")) return;
-  if (text.startsWith("GROW")) { setInterval(() => held.push(Buffer.alloc(32 * 1024 * 1024, 1)), 20); return; }
+  if (text.startsWith("GROW")) { grow(); return; }
   if (text.startsWith("TOOBIG")) { send({ type: "failed", id: message.id, reason: "too-large", detail: "too many pixels" }); return; }
   if (text.startsWith("BROKEN")) { send({ type: "failed", id: message.id, reason: "unreadable", detail: "damaged" }); return; }
   if (text.startsWith("TIMEOUT")) { send({ type: "failed", id: message.id, reason: "timed-out", detail: "slow" }); return; }

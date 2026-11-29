@@ -293,7 +293,7 @@ test("recognition waits until the folder's other files are read, and takes a sli
       store?.close();
       calls.push({ kind: request.kind, textIndexed });
       await new Promise((resolve) => setTimeout(resolve, 40));
-      return { status: "read", result: { pageCount: 1, pages: [{ page: 1, text: `Picture text ${Buffer.from(request.bytes).toString("utf8")}`, recognized: true }], needsRecognition: [], recognized: 1, withoutText: 0, skipped: 0, blank: 0, truncated: false, languages: ["deu+spa+eng"] } };
+      return { status: "read", result: { pageCount: 1, pages: [{ page: 1, text: `Picture text ${Buffer.from(request.bytes).toString("utf8")}`, recognized: true }], needsRecognition: [], mayNeedRecognition: [], recognized: 1, withoutText: 0, skipped: 0, blank: 0, unread: [], truncated: false, languages: ["eng+spa+deu"] } };
     },
     close: async () => undefined,
   };
@@ -328,15 +328,16 @@ test("budgets hold: pages past the per-file budget are skipped and counted, and 
   const info = await stat(join(root, "many.pdf"));
   const pages = await recognizeIndexedPdfPages(root, "many.pdf", { size: info.size, mtimeMs: info.mtimeMs }, many.sha256, many.recognitionPending!, 0, { reader });
   assert.equal(pages.status, "recognized");
-  assert.deepEqual(pages.status === "recognized" ? pages.recognition : null, { recognized: 2, withoutText: 0, skipped: 0 });
-  // At the file's time limit the pages read are kept and the rest counted as not read: settled, not a retry.
+  assert.deepEqual(pages.status === "recognized" ? pages.recognition : null, { recognized: 2, withoutText: 0, skipped: 0, tooLarge: 0 });
+  assert.deepEqual(pages.status === "recognized" ? pages.unread : null, []);
+  // At the file's time limit the pages read are kept and the rest wait for the next time: not a retry, and not counted as not read.
   const hurried = new IndexReader({ recognition: true, workers: () => 1, limits: { recognitionFileMs: 700 } });
   t.after(() => hurried.close());
   const timed = await recognizeIndexedPdfPages(root, "many.pdf", { size: info.size, mtimeMs: info.mtimeMs }, many.sha256, [1, 2, 3, 4, 5], 0, { reader: hurried });
   assert.equal(timed.status, "recognized");
   if (timed.status === "recognized") {
-    assert.ok(timed.recognition.skipped >= 1, JSON.stringify(timed.recognition));
-    assert.equal(timed.recognition.recognized + timed.recognition.withoutText + timed.recognition.skipped, 5);
+    assert.equal(timed.recognition.skipped, 0);
+    assert.equal(timed.recognition.recognized + timed.recognition.withoutText + timed.unread.length, 5);
   }
 
   // A picture claiming 40,000 × 40,000 pixels is refused from its header, never decoded.
@@ -355,6 +356,8 @@ test("budgets hold: pages past the per-file budget are skipped and counted, and 
   const decoded = await extract(root, "bomb.png", { reader, recognize: true });
   assert.equal(decoded.status, "indexed");
   assert.deepEqual(decoded.status === "indexed" ? decoded.recognition : null, { recognized: 0, withoutText: 1, skipped: 0 });
+  // A picture of an A3 page scanned at 600 dpi (70 megapixels) is scaled down and read, not refused.
+  assert.ok(70_000_000 < indexReaderBounds.maxImagePixels);
   assert.ok(process.memoryUsage().rss - hostBefore < 150 * 1024 ** 2, "the host never decodes the picture");
   t.diagnostic(`a 49-megapixel bomb took ${Math.round(performance.now() - started)} ms in the reader`);
 
@@ -378,8 +381,8 @@ test("budgets hold: pages past the per-file budget are skipped and counted, and 
   assert.ok(performance.now() - started < 60_000);
 });
 
-test("the reader's memory is bounded from outside it: a page of many pictures is stopped and recorded too large", async (t) => {
-  const { root } = await sandbox(t);
+test("the reader's memory is bounded from outside it: a page of many pictures that a fresh reader cannot hold is not read, for its size", async (t) => {
+  void (await sandbox(t));
   // A tighter bound than the app's, so the test needs few pixels: 24 pictures of 9 megapixels.
   const reader = new IndexReader({ recognition: true, workers: () => 1, memoryBytes: 900 * 1024 ** 2 });
   t.after(() => reader.close());
@@ -387,8 +390,14 @@ test("the reader's memory is bounded from outside it: a page of many pictures is
   assert.ok(bytes.length < 4 * 1024 * 1024);
   const started = performance.now();
   const outcome = await reader.read({ kind: "pdf", mode: "pages", pages: [1], bytes });
-  assert.deepEqual(outcome, { status: "too-large", detail: "The file needed more memory than the reader may use." });
-  assert.ok(performance.now() - started < 30_000);
+  // Tried once more in a fresh reader with one thread, then counted as not read for its size: never blank, never a retry.
+  assert.equal(outcome.status, "read");
+  if (outcome.status === "read") {
+    assert.equal(outcome.result.skipped, 1);
+    assert.equal(outcome.result.blank, 0);
+    assert.deepEqual(outcome.result.unread, []);
+  }
+  assert.ok(performance.now() - started < 60_000);
   t.diagnostic(`stopped after ${Math.round(performance.now() - started)} ms`);
   // The reader was ended for it; the next file gets a new one and is read.
   const next = await reader.read({ kind: "image", bytes: textPicture(["After the bomb"]).png });
@@ -740,4 +749,220 @@ test("with recognition turned off on this computer, pictures are not read and sc
   assert.equal(status.files?.unsupported, 1);
   assert.equal(status.files?.indexed, 1);
   assert.deepEqual(status.recognition, { files: 0, pages: 0, withoutText: 0, skipped: 1, waitingFiles: 0, waitingPages: 0, retryLater: 0, turnedOff: true });
+});
+
+test("a long scan is read page by page across readers: past the memory bound it goes on from the next page, and a page no fresh reader can hold is not read, for its size", async (t) => {
+  void (await sandbox(t));
+  const reader = new IndexReader({ entry: fakeReader, recognition: true, workers: () => 2, graceMs: 200, exitWaitMs: 300, memoryBytes: 300 * 1024 ** 2, memoryPollMs: 50 });
+  t.after(() => reader.close());
+  // Each reader creeps past the bound after two pages: three readers read all six, none is lost.
+  const creeping = await reader.read({ kind: "pdf", mode: "pages", pages: [1, 2, 3, 4, 5, 6], bytes: Buffer.from("MANY6 GROWAFTER2") });
+  assert.equal(creeping.status, "read");
+  if (creeping.status === "read") {
+    assert.deepEqual(creeping.result.pages.map((page) => page.page), [1, 2, 3, 4, 5, 6]);
+    assert.equal(creeping.result.recognized, 6);
+    assert.equal(creeping.result.skipped, 0);
+    assert.deepEqual(creeping.result.unread, []);
+  }
+  // Page 3 needs more than any reader may have: tried again in a fresh reader, then not read for its size; the rest are read.
+  const heavy = await reader.read({ kind: "pdf", mode: "pages", pages: [1, 2, 3, 4, 5], bytes: Buffer.from("MANY5 GROWAT3") });
+  assert.equal(heavy.status, "read");
+  if (heavy.status === "read") {
+    assert.deepEqual(heavy.result.pages.map((page) => page.page), [1, 2, 4, 5]);
+    assert.equal(heavy.result.skipped, 1);
+    assert.equal(heavy.result.blank, 0);
+  }
+  // A whole file past the bound (a picture) is still too large: a fact about its bytes.
+  assert.deepEqual(await reader.read({ kind: "image", bytes: Buffer.from("GROW") }), { status: "too-large", detail: "The file needed more memory than the reader may use." });
+});
+
+test("pages a file's time did not reach wait for the next pass, and what a reader read before it ended is kept", async (t) => {
+  const { root, folder } = await sandbox(t);
+  const reader = new IndexReader({ entry: fakeReader, recognition: true, exitWaitMs: 300, limits: { recognitionFileMs: 400 } });
+  const index = new ConnectedFolderIndexService({ embedder: noEmbedder, reader, resolve: async () => folder, delays: quiet });
+  t.after(() => index.close());
+  await writeFile(join(root, "long.pdf"), "MANY8 SLOWPAGE");
+  await index.sync(folder);
+  let recognition = index.status(folder).recognition!;
+  assert.ok(recognition.pages >= 1 && recognition.pages < 8, JSON.stringify(recognition));
+  assert.equal(recognition.waitingPages, 8 - recognition.pages, "the rest wait; none is counted as not read");
+  assert.equal(recognition.skipped, 0);
+  for (let pass = 0; pass < 12 && index.status(folder).recognition!.waitingPages > 0; pass++) await index.sync(folder);
+  recognition = index.status(folder).recognition!;
+  assert.deepEqual({ pages: recognition.pages, waitingPages: recognition.waitingPages, skipped: recognition.skipped }, { pages: 8, waitingPages: 0, skipped: 0 });
+  const last = await index.recall(folder, "page 8 north quay ledger", { refresh: "background" });
+  assert.ok(last.hits.some((hit) => hit.location?.page === 8 && hit.location.recognized === true));
+
+  // A reader that ends after two pages: those two are kept, and the rest wait.
+  await writeFile(join(root, "ends.pdf"), "MANY6 CRASHAFTER2");
+  await index.sync(folder);
+  const store = ConnectedFolderIndexStore.open(root)!;
+  try {
+    const row = store.getFile("ends.pdf")!;
+    assert.equal(row.status, "indexed");
+    assert.deepEqual(store.pendingPages(row.sha256!), [3, 4, 5, 6]);
+    assert.equal(row.attempts, 1, "the reader's ending counts against the file once");
+  } finally { store.close(); }
+});
+
+/** A page as a scanner makes it: letter-sized at 150 dpi, `ink` on `paper`. */
+function scannedPage(lines: readonly string[], options: { ink?: string; paper?: string; size?: number } = {}): { png: Buffer; jpeg: Buffer; width: number; height: number } {
+  const width = 1275;
+  const height = 1650;
+  const size = options.size ?? 34;
+  const canvas = createCanvas(width, height);
+  const context = canvas.getContext("2d");
+  context.fillStyle = options.paper ?? "#ffffff";
+  context.fillRect(0, 0, width, height);
+  context.fillStyle = options.ink ?? "#111111";
+  context.font = `${size}px sans-serif`;
+  lines.forEach((line, index) => context.fillText(line, 90, 160 + index * size * 1.6));
+  return { png: canvas.toBuffer("image/png"), jpeg: canvas.toBuffer("image/jpeg", 90), width, height };
+}
+
+/** A one-page PDF drawing a gray picture of `side` × `side` pixels, all white, in a few kilobytes. */
+function hugePicturePdf(side: number): Buffer {
+  const data = deflateSync(Buffer.alloc(side * side, 0xff), { level: 9 });
+  const content = Buffer.from("q 612 0 0 792 0 0 cm /I0 Do Q\n", "latin1");
+  return pdfFromObjects([
+    "<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /I0 4 0 R >> >> /Contents 5 0 R >>",
+    { dict: `<< /Length ${data.length} /Filter /FlateDecode /Type /XObject /Subtype /Image /Width ${side} /Height ${side} /ColorSpace /DeviceGray /BitsPerComponent 8 >>`, data },
+    { dict: `<< /Length ${content.length} >>`, data: content },
+  ]);
+}
+
+test("a page whose picture is past the bound PDF.js decodes is not read for its size, never blank; a stamped scan is read and keeps its stamp", async (t) => {
+  void (await sandbox(t));
+  const reader = new IndexReader({ recognition: true, workers: () => 1 });
+  t.after(() => reader.close());
+  const side = Math.ceil(Math.sqrt(indexReaderBounds.maxPdfImagePixels)) + 100;
+  const huge = await reader.read({ kind: "pdf", mode: "pages", pages: [1], bytes: hugePicturePdf(side) });
+  assert.equal(huge.status, "read");
+  if (huge.status === "read") assert.deepEqual({ skipped: huge.result.skipped, blank: huge.result.blank, recognized: huge.result.recognized }, { skipped: 1, blank: 0, recognized: 0 });
+  // A full-page scan with a Bates number in its text layer: a candidate, and recognized because the picture covers the page.
+  const scan = scannedPage(["Harbour lease agreement for berth twelve", "The tenant keeps the slipway clear at all times."]);
+  const stamped = pdfDocument([{ text: ["Exhibit 12 Bates AMP-000123 Confidential"], picture: { jpeg: scan.jpeg, width: scan.width, height: scan.height } }]);
+  const text = await reader.read({ kind: "pdf", mode: "text", bytes: stamped });
+  assert.equal(text.status, "read");
+  if (text.status !== "read") return;
+  assert.deepEqual(text.result.needsRecognition, []);
+  assert.deepEqual(text.result.mayNeedRecognition, [1]);
+  const read = await reader.read({ kind: "pdf", mode: "pages", pages: [1], bytes: stamped });
+  assert.equal(read.status, "read");
+  if (read.status === "read") assert.match(read.result.pages[0]?.text ?? "", /slipway clear/);
+  // A page with as much text of its own and no picture is left alone.
+  const plain = pdfDocument([{ text: ["Exhibit 12 Bates AMP-000123 Confidential"] }]);
+  const alone = await reader.read({ kind: "pdf", mode: "pages", pages: [1], bytes: plain });
+  assert.equal(alone.status, "read");
+  if (alone.status === "read") assert.deepEqual({ recognized: alone.result.recognized, withoutText: alone.result.withoutText, pages: alone.result.pages.length }, { recognized: 0, withoutText: 0, pages: 0 });
+});
+
+test("pictures: faint print, a page in uneven light, and a page on its side are read; a sky gives nothing at once; German keeps its umlauts", async (t) => {
+  void (await sandbox(t));
+  const reader = new IndexReader({ recognition: true, workers: () => 1 });
+  t.after(() => reader.close());
+  const lines = ["The harbour committee met on Tuesday to review", "the dredging schedule for the coming season."];
+  const read = async (bytes: Buffer) => {
+    const outcome = await reader.read({ kind: "image", bytes });
+    return outcome.status === "read" ? outcome.result.pages[0]?.text ?? "" : `(${outcome.status})`;
+  };
+  // Gray 180 on 208: a faded receipt or pencil.
+  assert.match(await read(scannedPage(lines, { ink: "rgb(180,180,180)", paper: "rgb(208,208,208)" }).png), /dredging schedule/);
+  // A shadow across the page: one side of it in deep shade.
+  const shaded = createCanvas(1275, 1650);
+  const context = shaded.getContext("2d");
+  const light = context.createLinearGradient(0, 0, 1275, 0);
+  light.addColorStop(0, "rgb(110,110,110)");
+  light.addColorStop(1, "rgb(245,245,245)");
+  context.fillStyle = light;
+  context.fillRect(0, 0, 1275, 1650);
+  context.fillStyle = "#000000";
+  context.font = "34px sans-serif";
+  lines.forEach((line, index) => context.fillText(line, 90, 160 + index * 54));
+  assert.match(await read(shaded.toBuffer("image/jpeg", 90)), /dredging schedule/);
+  // On its side.
+  const side = createCanvas(1650, 1275);
+  const turned = side.getContext("2d");
+  turned.fillStyle = "#ffffff";
+  turned.fillRect(0, 0, 1650, 1275);
+  turned.translate(1650, 0);
+  turned.rotate(Math.PI / 2);
+  turned.fillStyle = "#111111";
+  turned.font = "34px sans-serif";
+  lines.forEach((line, index) => turned.fillText(line, 90, 160 + index * 54));
+  assert.match(await read(side.toBuffer("image/png")), /dredging schedule/);
+  // A sky: nothing to read, decided without recognition.
+  const sky = createCanvas(4000, 3000);
+  const skyContext = sky.getContext("2d");
+  const blue = skyContext.createLinearGradient(0, 0, 0, 3000);
+  blue.addColorStop(0, "rgb(70,120,200)");
+  blue.addColorStop(1, "rgb(190,210,240)");
+  skyContext.fillStyle = blue;
+  skyContext.fillRect(0, 0, 4000, 3000);
+  const started = performance.now();
+  assert.equal(await read(sky.toBuffer("image/jpeg", 85)), "");
+  assert.ok(performance.now() - started < 3_000, `${Math.round(performance.now() - started)} ms`);
+  // German: umlauts kept, read German first once the reading looks German.
+  const german = await read(scannedPage(["Die Gebühren für Liegeplätze steigen über den Winter.", "Der Hafenausschuss prüft die Gebühren für Boote."]).png);
+  assert.match(german, /Gebühren für Liegeplätze/);
+});
+
+test("the row finder: rows of letters in a page, chance rows among noise, and none in a gradient; quarter turns keep every pixel", async () => {
+  const { grayFromRgba, textRows, turnGray, paperAndMarks } = await import("../src/local/index/reader-pictures.js");
+  const toGray = (canvas: import("@napi-rs/canvas").Canvas) => grayFromRgba(canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
+  const page = createCanvas(900, 600);
+  const context = page.getContext("2d");
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, 900, 600);
+  context.fillStyle = "#000000";
+  context.font = "22px sans-serif";
+  for (let row = 0; row < 12; row++) context.fillText("The tenant keeps the slipway clear at all times.", 30, 40 + row * 40);
+  assert.ok(textRows(toGray(page)).rows >= 10);
+  assert.ok(textRows(toGray(page)).share > 0.5);
+  const noise = createCanvas(900, 600);
+  const noisy = noise.getContext("2d").createImageData(900, 600);
+  let seed = 7;
+  for (let index = 0; index < noisy.data.length; index += 4) { seed = (seed * 1103515245 + 12345) & 0x7fffffff; const value = seed % 256; noisy.data[index] = value; noisy.data[index + 1] = value; noisy.data[index + 2] = value; noisy.data[index + 3] = 255; }
+  noise.getContext("2d").putImageData(noisy, 0, 0);
+  // Noise makes chance rows, but few of its letter-sized marks stand in them.
+  assert.ok(textRows(toGray(noise)).share < indexReaderBounds.minRowShare, String(textRows(toGray(noise)).share));
+  const gradient = createCanvas(900, 600);
+  const fill = gradient.getContext("2d").createLinearGradient(0, 0, 900, 600);
+  fill.addColorStop(0, "#202060");
+  fill.addColorStop(1, "#c0d0f0");
+  gradient.getContext("2d").fillStyle = fill;
+  gradient.getContext("2d").fillRect(0, 0, 900, 600);
+  assert.equal(textRows(toGray(gradient)).rows, 0);
+  assert.ok(paperAndMarks(toGray(gradient)).marks < indexReaderBounds.minInkShare);
+  const small = { width: 3, height: 2, data: Uint8Array.from([1, 2, 3, 4, 5, 6]) };
+  assert.deepEqual(turnGray(small, 90), { width: 2, height: 3, data: Uint8Array.from([4, 1, 5, 2, 6, 3]) });
+  assert.deepEqual(turnGray(turnGray(small, 90), 270), small);
+  assert.deepEqual(turnGray(small, 180).data, Uint8Array.from([6, 5, 4, 3, 2, 1]));
+});
+
+test("the setting follows the Connected Folder by its id, and this computer's setting overrides every folder's", async (t) => {
+  const { root, base, folder } = await sandbox(t);
+  const reader = new IndexReader({ entry: fakeReader, recognition: true });
+  const index = new ConnectedFolderIndexService({ embedder: noEmbedder, reader, resolve: async () => folder, delays: quiet });
+  t.after(() => index.close());
+  await writeFile(join(root, "scan.pdf"), "SCAN ledger of the north quay");
+  await index.setReadPicturesAndScans(folder, false);
+  // Moved: the same Connected Folder at another path keeps its setting.
+  const moved = { id: folder.id, connectedFolderRoot: join(base, "moved") };
+  await mkdir(moved.connectedFolderRoot, { recursive: true });
+  assert.equal(index.status(moved).readPicturesAndScans, false);
+  await index.setReadPicturesAndScans(folder, true);
+  // Off on this computer: off for the folder too, whatever its own setting says, and on again with it.
+  await index.setReadPicturesAndScansEverywhere(false, [folder]);
+  await index.sync(folder);
+  let status = index.status(folder);
+  assert.equal(status.readPicturesAndScans, true);
+  assert.equal(status.readPicturesAndScansEverywhere, false);
+  assert.equal(status.recognition?.turnedOff, true);
+  await index.setReadPicturesAndScansEverywhere(true, [folder]);
+  await index.sync(folder);
+  status = index.status(folder);
+  assert.equal(status.recognition?.turnedOff, undefined);
+  assert.equal(status.recognition?.files, 1);
 });

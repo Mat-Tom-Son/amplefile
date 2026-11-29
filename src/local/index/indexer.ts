@@ -28,7 +28,7 @@ import { conversationsDir, listConversations, readConversation } from "../agent/
 import { listIndexableFiles, type IndexWalkOptions, type IndexWalkResult } from "./content-policy.js";
 import { createDefaultConnectedFolderIndexEmbedder, embeddedVector, isEmbedMiss, type ConnectedFolderIndexEmbedder } from "./embedder.js";
 import { chunkChatMessage, extractIndexableFile, recognizeIndexedPdfPages, type ExtractOptions } from "./extract.js";
-import { readConnectedFolderIndexSettings, writeConnectedFolderIndexSettings } from "./index-settings.js";
+import { readConnectedFolderIndexSettings, readIndexSettings, readsPicturesAndScans, writeConnectedFolderIndexSettings, writeIndexSettings } from "./index-settings.js";
 import { recognizedImageExtensions } from "./reader-bounds.js";
 import { createDefaultIndexReader, type IndexDocumentReader } from "./reader.js";
 import { recallConnectedFolder, readConnectedFolderIndexCoverage, type RecallCoverage, type RecallOptions, type RecallResult } from "./recall.js";
@@ -82,8 +82,10 @@ export interface ConnectedFolderIndexStatus extends RecallCoverage {
   embedderDetail?: string;
   /** Whether the index worker embeds on the GPU or the CPU (now, or last time it ran). */
   embedderMode?: "gpu" | "cpu";
-  /** This folder's setting: whether its pictures and scans are read (text recognition). */
+  /** This folder's own setting (its Info Details). */
   readPicturesAndScans?: boolean;
+  /** This computer's setting (Settings → Search): off overrides the folder's. */
+  readPicturesAndScansEverywhere?: boolean;
 }
 
 export type ConnectedFolderIndexTrigger = "query" | "shown" | "changed" | "turn" | "stale" | "retry";
@@ -242,7 +244,8 @@ export class ConnectedFolderIndexService {
       ...(stoppedFor ? { stoppedFor } : {}),
       ...(detail ? { embedderDetail: detail } : {}),
       ...(mode ? { embedderMode: mode } : {}),
-      readPicturesAndScans: readConnectedFolderIndexSettings(folder.connectedFolderRoot).readPicturesAndScans,
+      readPicturesAndScans: readConnectedFolderIndexSettings(folder.id).readPicturesAndScans,
+      readPicturesAndScansEverywhere: readIndexSettings().readPicturesAndScans,
     };
   }
 
@@ -253,14 +256,28 @@ export class ConnectedFolderIndexService {
    * already read from them stays until the file changes).
    */
   async setReadPicturesAndScans(folder: IndexedConnectedFolder, on: boolean): Promise<void> {
-    writeConnectedFolderIndexSettings(folder.connectedFolderRoot, { readPicturesAndScans: on });
+    writeConnectedFolderIndexSettings(folder.id, { readPicturesAndScans: on });
     const running = this.#running;
     if (running?.folder.id === folder.id) await this.#stopRunning(running);
     this.schedule(folder, "query");
   }
 
+  /**
+   * Turns reading of pictures and scans on or off on this whole computer
+   * (Settings → Search); off overrides every folder's own setting. It takes
+   * effect at once: a pass running is stopped, and every folder given is
+   * asked for a new one.
+   */
+  async setReadPicturesAndScansEverywhere(on: boolean, folders: readonly IndexedConnectedFolder[]): Promise<void> {
+    writeIndexSettings({ readPicturesAndScans: on });
+    const running = this.#running;
+    if (running) await this.#stopRunning(running);
+    for (const folder of folders) this.schedule(folder, "query");
+    if (running && !folders.some((folder) => folder.id === running.folder.id)) this.schedule(running.folder, "query");
+  }
+
   #recognizes(folder: IndexedConnectedFolder): boolean {
-    return this.reader.recognizes() && readConnectedFolderIndexSettings(folder.connectedFolderRoot).readPicturesAndScans;
+    return this.reader.recognizes() && readsPicturesAndScans(folder.id);
   }
 
   /** Stops any work on the folder and deletes its index; used when the folder is removed or disconnected. */
@@ -434,7 +451,7 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
   try {
     // Compare metadata and queue what changed.
     // Pictures recorded while recognition was off are read once it is on again.
-    const readsPictures = (context.extract.reader !== undefined ? context.extract.reader : context.reader)?.recognizes() === true && readConnectedFolderIndexSettings(root).readPicturesAndScans;
+    const readsPictures = (context.extract.reader !== undefined ? context.extract.reader : context.reader)?.recognizes() === true && readsPicturesAndScans(folder.id);
     if (store.getMeta("readsPictures") !== String(readsPictures)) {
       if (readsPictures && store.getMeta("readsPictures") === "false") {
         store.transaction(() => store.reopenPictures(recognizedImageExtensions));
@@ -453,7 +470,7 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
     // This folder's setting, read at each pass: turning it off takes effect at the next one (the service starts it at once).
     const extract: ExtractOptions = {
       ...context.extract, reader: context.extract.reader !== undefined ? context.extract.reader : context.reader ?? null,
-      recognition: readConnectedFolderIndexSettings(root).readPicturesAndScans,
+      recognition: readsPicturesAndScans(folder.id),
     };
     const recognizes = extract.reader?.recognizes() === true && extract.recognition !== false;
     /** What the walk saw of each file this pass: recognition reads only a file still at that version. */
@@ -645,10 +662,12 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
       if (stop()) { restore(); return "reserved"; }
       switch (outcome.status) {
         case "recognized":
+          // Pages its time did not reach wait for the next pass; it is settled once every page has been tried.
           store.transaction(() => {
-            store.addRecognized(sha256, outcome.chunks, outcome.recognition, outcome.truncated);
+            store.addRecognized(sha256, outcome.chunks, outcome.recognition, outcome.truncated, outcome.unread);
             store.markRecognitionAttempt(row.path, { ...fields, attempts: 0, retryAfter: null, reason: null, crashes: 0 });
           });
+          if (outcome.unread.length) nextRetryAt = Math.min(nextRetryAt, Date.now() + 1_000);
           break;
         // A fact about the bytes (pictures or streams past the memory bound, PDF.js cannot read them): settled, the pages counted as not read.
         case "too-large":
@@ -667,10 +686,15 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
           const attempts = fields.attempts + 1;
           const givenUp = attempts >= maxExtractionAttempts;
           const retryAfter = Date.now() + (givenUp ? slowRetryDelayMs(fields.slowRetries) : retryDelayMs(attempts));
-          store.transaction(() => store.markRecognitionAttempt(row.path, {
-            ...fields, attempts, retryAfter, crashes: 0, slowRetries: givenUp ? fields.slowRetries + 1 : fields.slowRetries,
-            reason: givenUp ? (outcome.endedReader ? "stopped-the-reader" : "failed") : null,
-          }));
+          const partial = outcome.partial;
+          store.transaction(() => {
+            // What was read before the reader ended is kept; the pages not tried wait.
+            if (partial) store.addRecognized(sha256, partial.chunks, partial.recognition, partial.truncated, partial.unread);
+            store.markRecognitionAttempt(row.path, {
+              ...fields, attempts, retryAfter, crashes: 0, slowRetries: givenUp ? fields.slowRetries + 1 : fields.slowRetries,
+              reason: givenUp ? (outcome.endedReader ? "stopped-the-reader" : "failed") : null,
+            });
+          });
           nextRetryAt = Math.min(nextRetryAt, retryAfter);
           await yieldTurn();
           return outcome.endedReader ? "ended-reader" : null;

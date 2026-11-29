@@ -135,6 +135,7 @@ export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" |
     if (recognition?.files) reasons.push(`${count(recognition.files)} ${recognition.files === 1 ? "file" : "files"} read from images (${count(recognition.pages)} ${recognition.pages === 1 ? "page" : "pages"})`);
     if (recognition?.withoutText) reasons.push(`${count(recognition.withoutText)} ${recognition.withoutText === 1 ? "picture or page" : "pictures and pages"} looked at with no clear text`);
     if (recognition?.skipped) reasons.push(`${count(recognition.skipped)} scanned ${recognition.skipped === 1 ? "page" : "pages"} not read${recognition.turnedOff ? " (reading pictures and scans is off)" : " (past the limit per file)"}`);
+    if (recognition?.tooLarge) reasons.push(`${count(recognition.tooLarge)} scanned ${recognition.tooLarge === 1 ? "page" : "pages"} not read (a picture too large to read)`);
     if (recognition?.retryLater) reasons.push(`${count(recognition.retryLater)} ${recognition.retryLater === 1 ? "PDF" : "PDFs"} whose scanned pages failed, tried again later`);
     if (status.partlyIndexed) reasons.push(`${count(status.partlyIndexed)} indexed only in part (too long to read in full)`);
     if (status.walk && !status.walk.complete) reasons.push("The folder is larger than the index reads, so some files were not seen");
@@ -202,7 +203,9 @@ export function IndexStatusRow({ connectedFolderId, fixtureMode, fixtureStatus =
   const text = indexStatusText(status);
   if (!text) return null;
   const title = text.reasons.length ? text.reasons.join("\n") : undefined;
-  const readsPictures = pictures?.id === connectedFolderId ? pictures.on : status.readPicturesAndScans !== false;
+  // Off for the whole computer (Settings → Search), the folder's own setting shows off and cannot be changed here.
+  const everywhere = status.readPicturesAndScansEverywhere !== false;
+  const readsPictures = everywhere && (pictures?.id === connectedFolderId ? pictures.on : status.readPicturesAndScans !== false);
   // The folder's setting, taken at once; the row reads its status again.
   const setReadsPictures = (on: boolean) => {
     setPictures({ id: connectedFolderId, on });
@@ -221,9 +224,10 @@ export function IndexStatusRow({ connectedFolderId, fixtureMode, fixtureStatus =
       {open && (text.reasons.length || status.files) ? <div id={listId}>
         {text.reasons.length ? <ul className="fm-index-reasons">{text.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul> : null}
         <label className="fm-index-option" title="Reads the text in pictures and in scanned PDF pages, on this computer, so search finds it. Off, they are skipped; text already read stays until a file changes.">
-          <input type="checkbox" checked={readsPictures} onChange={(event) => setReadsPictures(event.currentTarget.checked)} />
+          <input type="checkbox" checked={readsPictures} disabled={!everywhere} onChange={(event) => setReadsPictures(event.currentTarget.checked)} />
           <span>Read Text in Pictures and Scans</span>
         </label>
+        {everywhere ? null : <p className="fm-index-option-note">Off for every folder in Settings → Search.</p>}
       </div> : null}
     </div>
   </section>;

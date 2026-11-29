@@ -17,6 +17,7 @@ import { createConnectedFolderMutationCheckpoint } from "../history.js";
 import { searchConnectedFolder } from "../search.js";
 import { searchStandardFolder } from "../folder-search.js";
 import type { ConnectedFolderIndexService } from "../index/indexer.js";
+import { readIndexSettings } from "../index/index-settings.js";
 import type { RecallResult } from "../index/recall.js";
 import { isStandardFolderId } from "../standard-folders.js";
 import { readConnectedFolderIgnoreState, setConnectedFolderIgnoreState } from "../connected-folder-ignore.js";
@@ -25,6 +26,7 @@ import {
   getConnectedFolder,
   getConnectedFolderEntryInfo,
   getConnectedFolderFilePreview,
+  listConnectedFolders,
   readConnectedFolderTextFile,
   resolveConnectedFolderPath,
   scanConnectedFolderTree,
@@ -81,6 +83,20 @@ export async function handleSearchRoutes({ state, req, res, url, method }: Local
     const folder = { id: connectedFolder.id, connectedFolderRoot: connectedFolder.connectedFolderRoot };
     await index.setReadPicturesAndScans(folder, body.readPicturesAndScans);
     sendJson(res, { index: index.status(folder) });
+    return true;
+  }
+  // This computer's index settings (Settings → Search): whether pictures and scans are read anywhere. Off overrides every folder's.
+  if (url.pathname === "/api/index/settings" && method === "GET") {
+    sendJson(res, { settings: readIndexSettings() });
+    return true;
+  }
+  if (url.pathname === "/api/index/settings" && method === "PUT") {
+    const index = requireConnectedFolderIndex(state);
+    const body = await readJsonBody<{ readPicturesAndScans?: unknown }>(state, req);
+    if (typeof body.readPicturesAndScans !== "boolean") throw badRequest("readPicturesAndScans must be true or false.");
+    const folders = (await listConnectedFolders()).map((folder) => ({ id: folder.id, connectedFolderRoot: folder.connectedFolderRoot }));
+    await index.setReadPicturesAndScansEverywhere(body.readPicturesAndScans, folders);
+    sendJson(res, { settings: readIndexSettings() });
     return true;
   }
   const searchMatch = match(url.pathname, /^\/api\/connected-folders\/([^/]+)\/search$/);

@@ -125,7 +125,9 @@ export interface RecallCoverage {
    * layer): indexed files holding some (`files`) and their pages (`pages`),
    * pages and pictures looked at that gave no text the model was confident of
    * (`withoutText`, not indexed), pages not read (`skipped`: past the per-file
-   * budget or time, or recognition is off), the pictures and PDFs still
+   * bound, or recognition is off; `tooLarge`, present when there are any: a
+   * picture too large to decode, or a page a fresh reader could not hold), the
+   * pictures and PDFs still
    * waiting (`waitingFiles`; waiting pictures are counted within
    * `files.pending`, PDFs are already indexed by their text layer) and their
    * pages (`waitingPages`), and PDFs whose scanned pages are tried again later
@@ -133,7 +135,7 @@ export interface RecallCoverage {
    * scans are not read (its setting, or this computer). Absent before the
    * first walk.
    */
-  recognition?: { files: number; pages: number; withoutText: number; skipped: number; waitingFiles: number; waitingPages: number; retryLater?: number; turnedOff?: true };
+  recognition?: { files: number; pages: number; withoutText: number; skipped: number; tooLarge?: number; waitingFiles: number; waitingPages: number; retryLater?: number; turnedOff?: true };
   /** Prose vectors: all made, some still to make, or none because no embedder is available. Absent before the first walk. */
   vectors?: "complete" | "partial" | "none";
   /** Files by status; null when the folder has never been indexed. */
@@ -410,6 +412,11 @@ function memoized<T>(store: ConnectedFolderIndexStore, key: string, compute: () 
   return value;
 }
 
+function withoutZeroTooLarge<T extends { tooLarge: number }>(recognition: T): Omit<T, "tooLarge"> & { tooLarge?: number } {
+  const { tooLarge, ...rest } = recognition;
+  return tooLarge ? { ...rest, tooLarge } : rest;
+}
+
 function vectorCounts(store: ConnectedFolderIndexStore, embedder: string, available: boolean): { embedded: number; embeddable: number; vectors: number; partlyIndexed: number; partlyEmbedded: number; stoppedTheApp: number; stoppedTheReader: number; recognition: ReturnType<ConnectedFolderIndexStore["recognitionCounts"]> } {
   return memoized(store, `counts\0${embedder}\0${available}`, () => ({
     embedded: available ? store.countEmbedded(embedder) : 0,
@@ -462,10 +469,10 @@ function readCoverage(store: ConnectedFolderIndexStore, embedder: ConnectedFolde
     partlyEmbedded,
     stoppedTheApp,
     stoppedTheReader,
-    // Turned off, nothing waits: what waited is not read.
+    // Turned off, nothing waits: what waited is not read. Pages too large to read are counted only when there are any.
     recognition: recognizes === false
-      ? { ...recognition, skipped: recognition.skipped + recognition.waitingPages, waitingFiles: 0, waitingPages: 0, turnedOff: true as const }
-      : recognition,
+      ? { ...withoutZeroTooLarge(recognition), skipped: recognition.skipped + recognition.waitingPages, waitingFiles: 0, waitingPages: 0, turnedOff: true as const }
+      : withoutZeroTooLarge(recognition),
     embedder: available ? embedder.id : "none",
     // What a query would do now: the same rule `recallConnectedFolder` follows.
     ...(available && vectors > 0

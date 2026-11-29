@@ -1,38 +1,75 @@
 /**
- * A Connected Folder's index settings (docs/index-and-recall.md): whether
- * the index reads text in its pictures and scans. Machine-local, beside the
- * folder's index (never in the folder), and kept when the index database is
- * rebuilt; removed with the index when the folder is disconnected.
+ * The index's settings (docs/index-and-recall.md): whether it reads text in
+ * pictures and scans, on this computer as a whole (Settings → Search) and for
+ * each Connected Folder (its Info Details). Machine-local, in one file under
+ * the state root, never in a folder; a folder's setting is keyed by its
+ * portable Connected Folder id, so it follows the folder when it moves, as
+ * its model choice does. The whole-computer setting overrides the folder's.
  */
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
-import { connectedFolderIndexDir } from "./store.js";
+import { ampleFileStateRoot } from "../state-paths.js";
 
-export interface ConnectedFolderIndexSettings {
-  /** Read text in pictures and in PDF pages without a text layer (text recognition). On unless turned off. */
+export interface IndexSettings {
+  /** Read text in pictures and scanned pages anywhere on this computer. On unless turned off. */
   readPicturesAndScans: boolean;
 }
 
-const defaults: ConnectedFolderIndexSettings = Object.freeze({ readPicturesAndScans: true });
-
-function settingsFile(connectedFolderRoot: string): string {
-  return join(connectedFolderIndexDir(connectedFolderRoot), "settings.json");
+export interface ConnectedFolderIndexSettings {
+  /** This folder's own choice. On unless turned off. */
+  readPicturesAndScans: boolean;
 }
 
-export function readConnectedFolderIndexSettings(connectedFolderRoot: string): ConnectedFolderIndexSettings {
+interface SettingsFile {
+  readPicturesAndScans?: unknown;
+  connectedFolders?: Record<string, { readPicturesAndScans?: unknown }>;
+}
+
+function settingsFile(): string {
+  return join(ampleFileStateRoot(), "index-settings.json");
+}
+
+function readFileSettings(): SettingsFile {
   try {
-    const raw = JSON.parse(readFileSync(settingsFile(connectedFolderRoot), "utf8")) as Partial<ConnectedFolderIndexSettings>;
-    return { readPicturesAndScans: raw.readPicturesAndScans !== false };
+    const raw = JSON.parse(readFileSync(settingsFile(), "utf8")) as unknown;
+    return raw && typeof raw === "object" && !Array.isArray(raw) ? raw as SettingsFile : {};
   } catch {
-    return { ...defaults };
+    return {};
   }
 }
 
-export function writeConnectedFolderIndexSettings(connectedFolderRoot: string, settings: ConnectedFolderIndexSettings): void {
-  const file = settingsFile(connectedFolderRoot);
-  mkdirSync(connectedFolderIndexDir(connectedFolderRoot), { recursive: true });
-  writeFileSync(`${file}.tmp`, `${JSON.stringify({ readPicturesAndScans: settings.readPicturesAndScans === true })}\n`);
+function writeFileSettings(settings: SettingsFile): void {
+  const file = settingsFile();
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(`${file}.tmp`, `${JSON.stringify(settings, null, 2)}\n`);
   renameSync(`${file}.tmp`, file);
+}
+
+/** The whole computer's setting. */
+export function readIndexSettings(): IndexSettings {
+  return { readPicturesAndScans: readFileSettings().readPicturesAndScans !== false };
+}
+
+export function writeIndexSettings(settings: IndexSettings): void {
+  writeFileSettings({ ...readFileSettings(), readPicturesAndScans: settings.readPicturesAndScans === true });
+}
+
+/** A Connected Folder's own setting, by its portable id. */
+export function readConnectedFolderIndexSettings(connectedFolderId: string): ConnectedFolderIndexSettings {
+  const entry = readFileSettings().connectedFolders?.[connectedFolderId];
+  return { readPicturesAndScans: entry?.readPicturesAndScans !== false };
+}
+
+export function writeConnectedFolderIndexSettings(connectedFolderId: string, settings: ConnectedFolderIndexSettings): void {
+  const current = readFileSettings();
+  const connectedFolders = { ...(current.connectedFolders && typeof current.connectedFolders === "object" ? current.connectedFolders : {}) };
+  connectedFolders[connectedFolderId] = { readPicturesAndScans: settings.readPicturesAndScans === true };
+  writeFileSettings({ ...current, connectedFolders });
+}
+
+/** Whether a Connected Folder's pictures and scans are read: on for this computer and for the folder. */
+export function readsPicturesAndScans(connectedFolderId: string): boolean {
+  return readIndexSettings().readPicturesAndScans && readConnectedFolderIndexSettings(connectedFolderId).readPicturesAndScans;
 }

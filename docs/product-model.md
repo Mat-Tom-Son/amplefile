@@ -1020,8 +1020,11 @@ not the same as direct Google Drive API integration.
 ## Settings
 
 Settings has **Appearance**, **AI Models**, **Automations**, **Command
-Line**, **Recently Deleted**, **Shortcut
-Keys**, and **About**. Automations
+Line**, **Search**, **Recently Deleted**, **Shortcut
+Keys**, and **About**. **Search** holds **Read Text in Pictures and Scans**
+(on by default), which turns text recognition off for every Connected Folder
+on this computer and overrides each folder's own checkbox in its Info Details
+([text in pictures and scans](index-and-recall.md#text-in-pictures-and-scans)). Automations
 carries **Limits**, collapsed by default under a disclosure; **Closing the
 window** lives in Appearance → Interface; updates live in About. **Command
 Line** adds the `amplefile` command to Terminal and writes the Skill for
