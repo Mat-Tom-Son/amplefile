@@ -186,7 +186,7 @@ test("the AmpleFile Agent's recall tool searches every Connected Folder grouped 
   assert.match(mine.hits[0].written, /^\d{4}-\d{2}-\d{2}, /);
   assert.match(mine.hits[0].matched, /words/);
   assert.equal(mine.hits[0].path, undefined, "an Agent Chat hit has no file path");
-  assert.match(mine.coverage, /Searched your own earlier Chats on this computer: 3 messages indexed, up to date\. The Chat you are in is left out\. Ranked by words and meaning\. Deleted Chats are not searched\./);
+  assert.match(mine.coverage, /Searched your own earlier Chats on this computer: 3 messages indexed, up to date\. The Chat you are in is left out \(includeThisChat true searches it\)\. Ranked by words and meaning\. Deleted Chats are not searched\./);
   const meaning = await call({ query: "unsigned lease", scope: "my-chats" });
   assert.equal(meaning.hits[0].chat, "Henderson renewal planning");
   assert.match(meaning.hits[0].matched, /meaning/);

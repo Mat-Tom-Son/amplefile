@@ -37,6 +37,8 @@ export interface RecallOptions {
   signal?: AbortSignal;
   /** Told about each stale hit's path so the caller can queue it for re-indexing. */
   onStale?: (path: string) => void;
+  /** Chat messages for which this is true are never candidates, so the limit applies to the rest. */
+  excludeChatMessage?: (message: { conversationId: string; messageId: string; createdAt: string }) => boolean;
   /** The caller's knowledge of a sync in progress, reported in coverage. */
   running?: boolean;
 }
@@ -238,6 +240,7 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
       }
       if (kinds.has("chats") && !prefix) {
         for (const message of store.chatMessagesWithSha(chunk.sha256)) {
+          if (options.excludeChatMessage?.(message)) continue;
           const key = `chat:${message.conversationId}:${message.messageId}`;
           const created = Date.parse(message.createdAt);
           const score = entry.score * recencyFactor(Number.isFinite(created) ? now - created : Number.POSITIVE_INFINITY);

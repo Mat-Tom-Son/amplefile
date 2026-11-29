@@ -26,6 +26,8 @@ export interface AgentRecallToolInput {
   /** A Connected Folder's id or name; with scope connected-folder. */
   connectedFolder?: string;
   kinds?: RecallKind[];
+  /** my-chats: also search the Chat in progress (but never the request in progress). */
+  includeThisChat?: true;
 }
 
 export interface AgentRecallToolResult {
@@ -39,6 +41,8 @@ export interface AgentRecallToolResult {
     catchingUp?: boolean;
     /** The Chat in progress was left out of the hits. */
     currentChatLeftOut?: boolean;
+    /** The Chat in progress was searched, but not the request in progress. */
+    currentRequestLeftOut?: boolean;
   };
 }
 
@@ -48,7 +52,7 @@ export interface AgentRecallToolHost {
 
 export const agentRecallToolDescription = [
   "Find which Worker knows about something, or what was said in your own earlier Chats, by words and by meaning, from the indexes AmpleFile keeps on this computer.",
-  "scope \"everywhere\" (default) asks every Connected Folder's index at once and groups hits by Connected Folder with its id, name, root and Role purpose; managed working copies are left out. scope \"connected-folder\" with connectedFolder (an id or a name) asks one. scope \"my-chats\" searches your own earlier Chats (not the one you are in), never a Worker's.",
+  "scope \"everywhere\" (default) asks every Connected Folder's index at once and groups hits by Connected Folder with its id, name, root and Role purpose; managed working copies are left out. scope \"connected-folder\" with connectedFolder (an id or a name) asks one. scope \"my-chats\" searches your own earlier Chats (not the one you are in), never a Worker's; with includeThisChat true it also searches this Chat, never the request you are answering now: use it to find something from earlier in this Chat that is no longer in view (for example after the conversation was compacted).",
   "It returns pointers, not content: a path (relative to that folder's root) or a Chat, where inside it, why it matched, how old it is, whether it is still fresh, and a short excerpt, plus a coverage line.",
   "Read the original, or ask that Worker, before relying on or quoting anything; an excerpt is only a pointer. Hand the work to the Worker that holds it.",
   "A hit with fresh:false changed since it was indexed: read it again. notIndexed names folders never indexed: indexing has started, and that is not the same as empty. A missing hit is not proof of absence: coverage says what is not indexed yet.",
@@ -61,6 +65,7 @@ export const agentRecallToolParameters = {
     scope: { type: "string", enum: ["everywhere", "connected-folder", "my-chats"], description: "everywhere (default): every Connected Folder, grouped by folder. connected-folder: one folder, named by connectedFolder. my-chats: your own earlier Chats." },
     connectedFolder: { type: "string", description: "A Connected Folder's id or name, for scope connected-folder." },
     kinds: { type: "array", items: { type: "string", enum: ["files", "chats"] }, uniqueItems: true, description: "For everywhere and connected-folder: search files, a folder's Chats, or both (default). Not used with my-chats." },
+    includeThisChat: { type: "boolean", description: "For my-chats: also search this Chat (not the request in progress); default false." },
     limit: { type: "integer", minimum: 1, maximum: recallToolMaxLimit, description: `How many hits; default ${recallToolDefaultLimit}, at most ${recallToolMaxLimit}.` },
   },
   required: ["query"],
@@ -77,7 +82,9 @@ export function parseAgentRecallToolInput(params: unknown): AgentRecallToolInput
   if (scope === "connected-folder" && !connectedFolder) throw new Error("scope connected-folder needs connectedFolder: a Connected Folder's id or name.");
   if (scope !== "connected-folder" && connectedFolder) throw new Error("connectedFolder goes with scope connected-folder.");
   if (scope === "my-chats" && shared.kinds) throw new Error("kinds does not apply to my-chats.");
-  return { query: shared.query, limit: shared.limit, scope, ...(connectedFolder ? { connectedFolder } : {}), ...(shared.kinds ? { kinds: shared.kinds } : {}) };
+  if (value.includeThisChat !== undefined && value.includeThisChat !== null && typeof value.includeThisChat !== "boolean") throw new Error("includeThisChat must be true or false.");
+  if (value.includeThisChat === true && scope !== "my-chats") throw new Error("includeThisChat goes with scope my-chats.");
+  return { query: shared.query, limit: shared.limit, scope, ...(value.includeThisChat === true ? { includeThisChat: true as const } : {}), ...(connectedFolder ? { connectedFolder } : {}), ...(shared.kinds ? { kinds: shared.kinds } : {}) };
 }
 
 export interface AgentRecallPresentation {
@@ -95,7 +102,7 @@ export interface AgentRecallPresentation {
 export function presentAgentRecallResult(input: Pick<AgentRecallToolInput, "scope" | "query" | "connectedFolder">, result: AgentRecallToolResult, now = Date.now()): AgentRecallPresentation {
   if (input.scope === "my-chats") {
     const hits = result.chats?.hits ?? [];
-    return { query: input.query, scope: "my-chats", hits: hits.map((hit) => pointer(hit, "", now)), coverage: chatsCoverageLine(hits.length, result.chats?.coverage, { catchingUp: result.chats?.catchingUp === true, currentChatLeftOut: result.chats?.currentChatLeftOut === true }) };
+    return { query: input.query, scope: "my-chats", hits: hits.map((hit) => pointer(hit, "", now)), coverage: chatsCoverageLine(hits.length, result.chats?.coverage, { catchingUp: result.chats?.catchingUp === true, currentChatLeftOut: result.chats?.currentChatLeftOut === true, currentRequestLeftOut: result.chats?.currentRequestLeftOut === true }) };
   }
   const across = result.across;
   if (!across) throw new Error("Recall returned nothing for this scope.");
@@ -141,7 +148,7 @@ export function agentCoverageLine(scope: "everywhere" | "connected-folder", resu
 }
 
 /** One line on what a search of the Agent's own Chats can be trusted to cover. */
-export function chatsCoverageLine(hitCount: number, coverage?: RecallCoverage, flags: { catchingUp?: boolean; currentChatLeftOut?: boolean } = {}): string {
+export function chatsCoverageLine(hitCount: number, coverage?: RecallCoverage, flags: { catchingUp?: boolean; currentChatLeftOut?: boolean; currentRequestLeftOut?: boolean } = {}): string {
   const sentences: string[] = [];
   const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? "" : "s"}`;
   if (!coverage || coverage.state === "not-indexed") {
@@ -155,7 +162,8 @@ export function chatsCoverageLine(hitCount: number, coverage?: RecallCoverage, f
       : coverage.wordsComplete
         ? `Searched your own earlier Chats on this computer: ${count(messages, "message")} indexed; the index is catching up now, so a very recent change may be missing.`
         : `Searched your own earlier Chats on this computer: ${count(messages, "message")} indexed so far; the index is partial${catchingUp ? " and catching up now" : ""}.`);
-    if (flags.currentChatLeftOut) sentences.push("The Chat you are in is left out.");
+    if (flags.currentChatLeftOut) sentences.push("The Chat you are in is left out (includeThisChat true searches it).");
+    if (flags.currentRequestLeftOut) sentences.push("This Chat is searched, except the request you are answering now.");
     sentences.push(coverage.ranking === "hybrid" ? "Ranked by words and meaning."
       : coverage.lexicalOnlyReason === "embedder-unavailable" ? "Ranked by words only: ranking by meaning is unavailable on this computer."
       : "Ranked by words only for now; meaning is still being prepared.");

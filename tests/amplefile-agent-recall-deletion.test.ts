@@ -72,7 +72,7 @@ test("a deleted Agent Chat's text is never returned while the indexer is busy, a
   await index.sync(scope);
   const before = await ask();
   assert.deepEqual(before.hits?.map((hit) => hit.chat), ["Secret plan"], "the Chat in progress is left out by default");
-  assert.match(before.coverage, /The Chat you are in is left out\./);
+  assert.match(before.coverage, /The Chat you are in is left out/);
   assert.match(before.coverage, /3 messages indexed, up to date\./);
 
   // Delete as the route does: the transcript moves away. The indexer is busy with another folder.

@@ -387,7 +387,7 @@ implies that scope), `kinds` (`files`, `chats`; not with `my-chats`), and
   with its files, as in the command.
 - **`connected-folder`** asks one folder by id or name, with the same shape and
   the same rules (a working copy named this way is still left out).
-- **`my-chats`** searches the Agent's own earlier Chats and nothing else, leaving out the Chat in progress (the coverage line says so). Hits
+- **`my-chats`** searches the Agent's own earlier Chats and nothing else, leaving out the Chat in progress before the limit applies, so a long current Chat never hides an older one (the coverage line says so). `includeThisChat: true` also searches this Chat, for something from earlier in it that is no longer in view (after compaction), but never the request in progress: messages from the person's latest non-steering message on are left out. Hits
   name the Chat's title, conversation id, message id, role, and when it was
   written; the excerpt is a pointer, and the Chat can be read further with
   `amplefile agent result --conversation <id> --messages <n>`, which returns that Chat's last n messages (default 10) with a `total`; raise n to reach further back. A hit in a Worker's Chat from `everywhere` is read with `amplefile chat result --connected-folder <folder-id> --conversation <id> --messages <n>`, the same.
@@ -404,7 +404,7 @@ files: the same store, the same Chat sync, the same recall and coverage code as
 a Connected Folder's index, in one fixed machine-local folder under the state
 root (`state/amplefile-agent/index/index.sqlite`, beside the transcript cache,
 not keyed by a hash of the state path, so a moved profile leaves nothing
-orphaned), with the same schema-version
+orphaned; the old hashed folder of an earlier build is removed at startup when it holds only the transcript cache and the index, and left alone, with one log line, when it holds anything else), with the same schema-version
 rule: another version, or an unreadable database, is deleted and rebuilt.
 `IndexedConnectedFolder.chatsOnly` (always true for the Agent's scope id) skips
 the file walk, so the Agent's working folder is never walked as if it were a
@@ -420,7 +420,7 @@ from the index as part of the delete (a direct delete of that conversation's
 rows, in small steps), then asks for an immediate sync as a backstop;
 restoring a Chat from Recently Deleted asks for an immediate sync, so a
 restored Chat comes back. Both are best-effort and never fail the delete or
-the restore. Purging a Chat from Recently Deleted at the end of its retention
+the restore (the removal re-reads which text is orphaned for each slice, with no await between that check and the drop). The check for "is there an index to sync" after an Agent turn is a file-existence test, not a database open. Purging a Chat from Recently Deleted at the end of its retention
 touches no index: it left the index when it was deleted, and the startup sync
 catches a Chat that left any other way.
 
