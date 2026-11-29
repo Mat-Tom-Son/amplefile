@@ -17,20 +17,19 @@
  *   removed.
  */
 
-import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { lstat, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import { conversationsDir, listConversations, readConversation } from "../agent/chat-store.js";
-import { listIndexableFiles, type IndexWalkOptions, type IndexWalkResult } from "./content-policy.js";
+import { indexFilePolicy, listIndexableFiles, type IndexWalkOptions, type IndexWalkResult } from "./content-policy.js";
 import { createDefaultConnectedFolderIndexEmbedder, embeddedVector, isEmbedMiss, type ConnectedFolderIndexEmbedder } from "./embedder.js";
 import { chunkChatMessage, extractIndexableFile, indexedContentKindForPath, type ExtractOptions } from "./extract.js";
 import { IndexReader } from "./reader.js";
 import { indexReaderVersion, isPdfNotReadReason } from "./reader-contract.js";
 import { recallConnectedFolder, readConnectedFolderIndexCoverage, type RecallCoverage, type RecallOptions, type RecallResult } from "./recall.js";
 import { ampleFileAgentScopeId } from "../state-paths.js";
-import { ConnectedFolderIndexStore, connectedFolderIndexFile, deleteConnectedFolderIndex, type IndexedFileRow } from "./store.js";
+import { chatMessageDigest, ConnectedFolderIndexStore, connectedFolderIndexFile, deleteConnectedFolderIndex, type IndexedFileRow } from "./store.js";
 import { forgetCachedVectors } from "./vector-cache.js";
 
 export interface IndexedConnectedFolder {
@@ -445,17 +444,16 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
       });
       await yieldTurn();
     }
-    // A complete walk drops every row it did not see. An incomplete one (a
-    // bound, an unreadable directory) proves nothing about what it did not
-    // see, so each of those rows is dropped only once its path is gone.
+    // Even a partial walk can establish exclusions. Keep rows when policy is unknown.
     const unseen = [...known.keys()].filter((path) => !seen.has(path));
     const gone: string[] = [];
     if (walk.complete) gone.push(...unseen);
     else {
-      for (const path of unseen.slice(0, maxGoneChecks)) {
+      const policy = await indexFilePolicy(root).catch(() => null);
+      for (const [position, path] of unseen.entries()) {
         if (stop()) return "reserved";
-        const missing = await lstat(join(root, path)).then(() => false, (error: NodeJS.ErrnoException) => error.code === "ENOENT");
-        if (missing) gone.push(path);
+        if (policy && !await policy.allows(path).catch(() => true)) { gone.push(path); continue; }
+        if (position < maxGoneChecks && await lstat(join(root, path)).then((info) => !info.isFile(), (error: NodeJS.ErrnoException) => error.code === "ENOENT")) gone.push(path);
       }
     }
     for (let start = 0; start < gone.length; start += compareSlice) {
@@ -669,7 +667,7 @@ async function syncChats(root: string, store: ConnectedFolderIndexStore, stop: (
       const rows: Array<{ messageId: string; role: string; createdAt: string; sha256: string }> = [];
       for (const message of messages.slice(0, maxMessagesPerConversation)) {
         if (chatMessageKindsLeftOut.has(message.kind ?? "") || !message.content?.trim()) continue;
-        const sha256 = createHash("sha256").update(`chat\0${message.content}`).digest("hex");
+        const sha256 = chatMessageDigest(message.content);
         if (!store.hasContent(sha256)) store.putContent(sha256, "chat", chunkChatMessage(message.content), false);
         rows.push({ messageId: message.id, role: message.role, createdAt: message.createdAt, sha256 });
       }

@@ -52,7 +52,8 @@ function answerFor(state: Backend): ApiAnswer {
       if (url.searchParams.get("similarTo")) {
         state.similar.push(url.searchParams.get("similarTo")!);
         if (state.related === "refuse") throw new Error("That file is not indexed yet.");
-        return { similarTo: url.searchParams.get("similarTo"), ranked: { query: "", hits: state.related, coverage: coverage() } };
+        const candidates = url.searchParams.get("rankedScope") === "files" ? state.related : [...Array(9).fill(chatHit), ...state.related];
+        return { similarTo: url.searchParams.get("similarTo"), ranked: { query: "", hits: candidates.slice(0, Number(url.searchParams.get("rankedLimit"))), coverage: coverage() } };
       }
       const ranked: RecallResult = { query: url.searchParams.get("q")!, hits: state.hits, coverage: state.coverage };
       if (state.pending && url.searchParams.get("rankedOnly") === "1") {

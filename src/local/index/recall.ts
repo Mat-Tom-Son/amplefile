@@ -13,16 +13,17 @@
  * Connected Folders, tag each hit with its folder, and merge by score.
  */
 
-import { lstat, stat } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 
-import { conversationsDir } from "../agent/chat-store.js";
+import { conversationFileIdentity, conversationIndexMatches, conversationsDir, readConversation } from "../agent/chat-store.js";
+import { indexFilePolicy } from "./content-policy.js";
 import { embedderRankingReferenceCount } from "./embedder-calibration.js";
 import { embeddedVector, embedderUnavailableReason, isEmbedMiss, noEmbedder, normalizeVector, type ConnectedFolderIndexEmbedder, type EmbedderUnavailableReason } from "./embedder.js";
 import { orderRecallHits, type RecallStrength } from "./hit-order.js";
 import type { PdfNotReadReason } from "./reader-contract.js";
 import { cachedVectors, scanVectors } from "./vector-cache.js";
-import { ConnectedFolderIndexStore, connectedFolderIndexFile, indexedFileStatuses, type ChunkLocation, type IndexedFileRow, type IndexedFileStatus } from "./store.js";
+import { chatMessageDigest, recallChunkScope, ConnectedFolderIndexStore, connectedFolderIndexFile, indexedFileStatuses, type ChunkLocation, type IndexedFileRow, type IndexedFileStatus } from "./store.js";
 
 export type RecallKind = "files" | "chats";
 export type RecallReason = "lexical" | "semantic";
@@ -40,8 +41,8 @@ export interface RecallOptions {
   signal?: AbortSignal;
   /** Told about each stale hit's path so the caller can queue it for re-indexing. */
   onStale?: (path: string) => void;
-  /** Chat messages for which this is true are never candidates, so the limit applies to the rest. */
-  excludeChatMessage?: (message: { conversationId: string; messageId: string; createdAt: string }) => boolean;
+  /** Exclude this Chat, or its messages from the start of the current request onward. */
+  excludeChat?: { id: string; from?: string };
   /** The caller's knowledge of a sync in progress, reported in coverage. */
   running?: boolean;
 }
@@ -210,7 +211,8 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
     let similarVector: Float32Array | null = null;
     if (similarTo) {
       const row = store.getFile(similarTo);
-      if (!row?.sha256 || row.status !== "indexed") {
+      const policy = await indexFilePolicy(connectedFolderRoot).catch(() => null);
+      if (!row?.sha256 || row.status !== "indexed" || !await policy?.fileInfo(similarTo, options.signal)) {
         throw Object.assign(new Error("That file is not indexed yet."), { statusCode: 409 });
       }
       similarSha = row.sha256;
@@ -219,8 +221,9 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
     }
     const ranking = query ? await rankingWords(store, lexicalTerms, options.signal) : { terms: lexicalTerms, weights: new Map<string, number>(), rare: new Set<string>(lexicalTerms) };
     const rankingTerms = ranking.terms;
+    const scope = recallChunkScope(kinds.has("files"), kinds.has("chats"), prefix, options.excludeChat);
     const lexical = rankingTerms.length
-      ? store.lexical(rankingTerms.map(ftsTerm).join(" OR "), candidateCount)
+      ? store.lexical(rankingTerms.map(ftsTerm).join(" OR "), candidateCount, scope)
       : [];
     // Semantic candidates.
     let semantic: Array<{ chunkId: number; score: number }> = [];
@@ -238,7 +241,9 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
         const bestByChunk = new Map<number, number>();
         const vectors = await cachedVectors(store, connectedFolderRoot, embedder.id, embedder.dimension || queryVector.length, options.signal);
         await scanVectors(vectors, queryVector, semanticFloor, bestByChunk, options.signal);
-        semantic = [...bestByChunk.entries()].map(([chunkId, score]) => ({ chunkId, score })).sort((a, b) => b.score - a.score).slice(0, candidateCount);
+        const eligible = scope && store.scopedChunkIds(scope);
+        semantic = [...bestByChunk].filter(([id]) => !eligible || eligible.has(id))
+          .map(([chunkId, score]) => ({ chunkId, score })).sort((a, b) => b.score - a.score).slice(0, candidateCount);
         // Against unrelated text for this query, the same in every folder:
         // the prose references weigh the rank, and all of them, text that is
         // not prose included, decide whether it is strong (embedder-calibration.ts).
@@ -279,19 +284,25 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
     // Resolve chunks to their sources, keeping each source's best chunk.
     const now = Date.now();
     const best = new Map<string, { hit: RecallHit; mtimeMs?: number; createdAt?: string; rows?: IndexedFileRow[] }>();
-    // A Chat whose transcript is gone (deleted, or in Recently Deleted) is never
-    // returned, however the index stands: it is passed over while the sources
-    // are gathered, so it takes no place (nor a weak hit's) from another and
-    // the gathering goes on past it, and its folder is asked to sync again.
-    const transcripts = new Map<string, boolean>();
-    const transcriptKept = async (id: string) => {
-      if (!transcripts.has(id)) {
-        const info = await stat(join(conversationsDir(connectedFolderRoot), `${id}.jsonl`)).catch(() => null);
-        transcripts.set(id, Boolean(info?.isFile()));
-        if (!info?.isFile()) options.onStale?.(`${id}.jsonl`);
+    // The index has no saved inode/ctime for a transcript. Verify the messages against
+    // their indexed digests, sharing one transcript read among this query's candidates.
+    const transcripts = new Map<string, { identity: ReturnType<typeof conversationFileIdentity>; messages: Map<string, string> }>();
+    async function verifiedMessage(id: string, messageId: string, digest: string) {
+      const path = join(conversationsDir(connectedFolderRoot), id + ".jsonl");
+      const info = await lstat(path).catch(() => null);
+      let cached = transcripts.get(id);
+      if (info?.isFile()) {
+        if (!cached || !conversationIndexMatches(cached.identity, info)) {
+          const live = await readConversation(connectedFolderRoot, id).catch(() => []);
+          cached = { identity: conversationFileIdentity(info), messages: new Map(live.filter(message => !message.kind).map(message => [message.id, message.content])) };
+          transcripts.set(id, cached);
+        }
+        const content = cached.messages.get(messageId);
+        if (content !== undefined && chatMessageDigest(content) === digest) return true;
       }
-      return transcripts.get(id)!;
-    };
+      options.onStale?.(id + ".jsonl");
+      return false;
+    }
     for (const [chunkId, entry] of [...fused.entries()].sort((a, b) => b[1].score - a[1].score)) {
       aborted(options.signal);
       const chunk = store.chunk(chunkId);
@@ -324,8 +335,9 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
       }
       if (kinds.has("chats") && !prefix) {
         for (const message of store.chatMessagesWithSha(chunk.sha256)) {
-          if (options.excludeChatMessage?.(message)) continue;
-          if (!await transcriptKept(message.conversationId)) continue;
+          const exclude = options.excludeChat;
+          if (exclude?.id === message.conversationId && (!exclude.from || message.createdAt >= exclude.from)) continue;
+          if (!await verifiedMessage(message.conversationId, message.messageId, chunk.sha256)) continue;
           const key = `chat:${message.conversationId}:${message.messageId}`;
           const created = Date.parse(message.createdAt);
           const score = entry.score * recencyFactor(Number.isFinite(created) ? now - created : Number.POSITIVE_INFINITY);
@@ -338,21 +350,23 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
       }
       if (best.size >= limit * 3) break;
     }
-    // Strong hits first; weak ones found by meaning alone are few (hit-order.ts).
-    const order = orderRecallHits([...best.values()].map((item) => ({ ...item, score: item.hit.score, strength: item.hit.strength, reasons: item.hit.reasons })), limit);
-    const ranked = order.map(({ hit, rows }) => ({ hit, ...(rows ? { rows } : {}) }));
-    // Freshness at return.
-    for (const item of ranked) {
+    // Read current folder ownership and rules after ranking, which can await a cold helper.
+    const policy = kinds.has("files") ? await indexFilePolicy(connectedFolderRoot).catch(() => null) : null;
+    for (const [key, item] of best) {
       if (item.hit.source === "file" && item.rows) {
         // Every path holding these bytes is checked: the hit names a fresh
         // one when there is one, and lists only the fresh others.
         const fresh: IndexedFileRow[] = [];
+        let eligible: IndexedFileRow | undefined;
         for (const row of item.rows.slice(0, maxCheckedDuplicates)) {
-          const info = await lstat(join(connectedFolderRoot, row.path)).catch(() => null);
-          if (info?.isFile() && info.size === row.size && info.mtimeMs === row.mtimeMs) fresh.push(row);
+          const info = await policy?.fileInfo(row.path, options.signal);
+          if (!info) { options.onStale?.(row.path); continue; }
+          eligible ??= row;
+          if (info.size === row.size && info.mtimeMs === row.mtimeMs) fresh.push(row);
           else options.onStale?.(row.path);
         }
-        const shown = fresh[0] ?? item.rows[0]!;
+        if (!eligible) { best.delete(key); continue; }
+        const shown = fresh[0] ?? eligible;
         const others = fresh.slice(1).map((row) => row.path);
         item.hit = {
           ...item.hit,
@@ -362,11 +376,13 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
           fresh: fresh.length > 0,
         } as RecallFileHit;
         if (others.length) (item.hit as RecallFileHit).duplicates = others; else delete (item.hit as RecallFileHit).duplicates;
-        if (!item.hit.fresh) coverage.staleHits++;
-      } else if (item.hit.source === "chat") {
-        item.hit.fresh = true;
+      } else if (item.hit.source === "chat" && !await verifiedMessage(item.hit.conversationId, item.hit.messageId, item.hit.sha256)) {
+        best.delete(key);
       }
     }
+    // Strong hits first; weak ones found by meaning alone are few (hit-order.ts).
+    const ranked = orderRecallHits([...best.values()].map((item) => ({ ...item, score: item.hit.score, strength: item.hit.strength, reasons: item.hit.reasons })), limit);
+    coverage.staleHits = ranked.filter(item => !item.hit.fresh).length;
     return { query, ...(similarTo ? { similarTo } : {}), hits: ranked.map((item) => ({ ...item.hit, score: round(item.hit.score) })), coverage };
   } finally {
     store.close();

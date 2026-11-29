@@ -79,7 +79,7 @@ paths, locations, and excerpts of at most 240 characters from those nested
 folders' files (never their Chats), enter the parent's Chat and the model
 provider that Chat uses. The parent's Chat travels with the parent's folder,
 so those excerpts stay in it even if a nested folder is later moved out or
-disconnected. The AmpleFile Agent's `recall` tool puts
+disconnected. Before recall releases a file excerpt or duplicate path, its index checks current folder ownership and ignore and content rules. Unreadable rules withhold affected files. Chat excerpts must match the message in the live transcript. The AmpleFile Agent's `recall` tool puts
 excerpts and Role purposes from every Connected Folder's index into the
 AmpleFile Agent's transcript, which stays on this computer and travels with
 no Connected Folder, and to the model provider the Agent uses. That includes

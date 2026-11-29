@@ -9,6 +9,8 @@ import { deflateRawSync } from "node:zlib";
 import { appendMessage, createConversation } from "../src/local/agent/chat-store.js";
 import { executeAmpleFileCliActRequest, parseAmpleFileCliActArgv } from "../src/local/cli/act-commands.js";
 import { createAmpleFileCliActRequest } from "../src/local/cli/act-protocol.js";
+import { registerLinkedConnectedFolder } from "../src/local/connected-folder.js";
+import { recallConnectedFolder } from "../src/local/index/recall.js";
 import { setConnectedFolderIgnoreState } from "../src/local/connected-folder-ignore.js";
 import { listIndexableFiles, mayAffectConnectedFolderIndex } from "../src/local/index/content-policy.js";
 import { noEmbedder, normalizeVector, type ConnectedFolderIndexEmbedder, type EmbedderInput } from "../src/local/index/embedder.js";
@@ -18,7 +20,7 @@ import { ConnectedFolderIndexStore, connectedFolderIndexDir, connectedFolderInde
 import { startLocalApi } from "../src/local/server.js";
 import { coverageLine } from "../src/local/agent/recall-tool.js";
 import type { AmpleFileActFacade } from "../src/local/cli/act-facade.js";
-import { configureAmpleFileStateRoot } from "../src/local/state-paths.js";
+import { connectedFolderStateDir, configureAmpleFileStateRoot } from "../src/local/state-paths.js";
 
 /**
  * A deterministic stand-in for sentence embeddings: words map to a few
@@ -1251,4 +1253,95 @@ test("the recall tool's line names files skipped because reading them stopped th
   };
   const line = coverageLine("folder", across as never);
   assert.match(line, /^Index up to date: 40 files indexed \(2 ranked by meaning only in their first part\); left out: 2 unreadable, 1 skipped because reading it stopped AmpleFile\./);
+});
+
+async function indexedPolicyFixture(t: Parameters<typeof sandbox>[0]) {
+  const { root } = await sandbox(t);
+  const folder = await registerLinkedConnectedFolder(root);
+  const index = service(folder, noEmbedder);
+  for (const name of ["nested", "generated", "build"]) await mkdir(join(root, name));
+  for (const path of ["keep.txt", "hidden.txt", "nested/n.txt", "build/b.txt", "generated/g.txt"]) {
+    await writeFile(join(root, path), "amber duplicate");
+  }
+  await writeFile(join(root, "nested/only.txt"), "private topaz");
+  await index.sync(folder);
+  await setConnectedFolderIgnoreState(root, ["hidden.txt"], true);
+  await registerLinkedConnectedFolder(join(root, "nested"));
+  await writeFile(join(root, ".gitignore"), "build/\n");
+  await writeFile(join(root, "generated/CACHEDIR.TAG"), "cache");
+  return { root, folder, index };
+}
+
+test("recall releases only eligible excerpts and duplicate paths before a refresh", async (t) => {
+  const { root, index } = await indexedPolicyFixture(t);
+  t.after(() => index.close());
+  const { hits } = await recallConnectedFolder(root, "amber");
+  assert.deepEqual(hits.map(hit => hit.source === "file" && [hit.path, ...(hit.duplicates ?? [])]), [["keep.txt"]]);
+  assert.deepEqual((await recallConnectedFolder(root, "topaz")).hits, []);
+});
+
+test("a partial walk evicts known exclusions and preserves unseen eligible rows", async (t) => {
+  const { root, folder, index } = await indexedPolicyFixture(t);
+  await index.close();
+  const bounded = new ConnectedFolderIndexService({ embedder: noEmbedder, resolve: async () => folder, walkBounds: { maxFiles: 1 } });
+  t.after(() => bounded.close());
+  await bounded.sync(folder);
+  assert.equal(bounded.status(folder).walk?.complete, false);
+  const store = ConnectedFolderIndexStore.open(root)!;
+  try { assert.deepEqual(store.listFiles().map(row => row.path).sort(), [".gitignore", "keep.txt"]); }
+  finally { store.close(); }
+});
+
+for (const file of ["ignore.json", ".gitignore"]) {
+  test("unreadable " + file + " leaves the walk incomplete and withholds affected files", async (t) => {
+    const { root } = await sandbox(t);
+    await writeFile(join(root, "before.txt"), "amber");
+    const folder = { id: "lab", connectedFolderRoot: root };
+    const index = service(folder, noEmbedder);
+    t.after(() => index.close());
+    await index.sync(folder);
+    // A directory in place of the policy file makes readFile fail even as root.
+    await mkdir(join(file === "ignore.json" ? connectedFolderStateDir(root) : root, file));
+    await writeFile(join(root, "after.txt"), "topaz");
+    await index.sync(folder);
+    assert.equal(index.status(folder).walk?.complete, false);
+    assert.ok(index.status(folder).walk!.excluded.unreadable);
+    assert.deepEqual((await recallConnectedFolder(root, "amber")).hits, []);
+    const store = ConnectedFolderIndexStore.open(root)!;
+    try { assert.equal(store.getFile("after.txt"), null); } finally { store.close(); }
+  });
+}
+
+test("recall verifies a rewritten transcript even when size and mtime are preserved", async (t) => {
+  const { root } = await sandbox(t);
+  const chat = await createConversation(root, "Notes");
+  const file = join(root, ".amplefile", "conversations", chat.id + ".jsonl");
+  for (const content of ["original topaz", "keep amber"]) await appendMessage(root, chat.id, { id: content, role: "user", content, createdAt: new Date().toISOString() });
+  const date = new Date("2025-01-01");
+  await utimes(file, date, date);
+  const folder = { id: "lab", connectedFolderRoot: root };
+  const index = service(folder, noEmbedder);
+  t.after(() => index.close());
+  await index.sync(folder);
+  assert.equal((await recallConnectedFolder(root, "topaz")).hits.length, 1);
+  await writeFile(file, (await readFile(file, "utf8")).replace('"content":"original topaz"', '"content":"changed onyx!!"'));
+  await utimes(file, date, date);
+  await index.sync(folder);
+  assert.deepEqual((await recallConnectedFolder(root, "topaz")).hits, []);
+  assert.equal((await recallConnectedFolder(root, "amber")).hits.length, 1);
+});
+
+test("path scope keeps lexical and semantic candidates past 200 stronger matches", async (t) => {
+  const { root } = await sandbox(t);
+  const folder = { id: "lab", connectedFolderRoot: root };
+  const embedder: ConnectedFolderIndexEmbedder = { ...noEmbedder, id: "scope-test", dimension: 2, available: () => true,
+    async embed(inputs) { return inputs.map(({ text }) => ({ vector: normalizeVector(text.includes("eligible") ? [1, 0.1] : [1, 0])! })); } };
+  const index = service(folder, embedder);
+  t.after(() => index.close());
+  await mkdir(join(root, "inside"));
+  await writeFile(join(root, "inside/target.txt"), "eligible invoice plus some additional words");
+  for (let n = 0; n < 205; n++) await writeFile(join(root, n + ".txt"), "invoice invoice invoice " + n);
+  await index.sync(folder);
+  const result = await recallConnectedFolder(root, "invoice", { path: "inside", embedder });
+  assert.deepEqual(result.hits.map(hit => [hit.source === "file" && hit.path, hit.reasons]), [["inside/target.txt", ["lexical", "semantic"]]]);
 });

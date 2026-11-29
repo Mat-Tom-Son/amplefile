@@ -1,5 +1,5 @@
-import { existsSync } from "node:fs";
-import { mkdir, readFile, stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { mkdir, open, readFile, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { writeFileAtomic } from "./agent/turn-store.js";
@@ -20,19 +20,29 @@ export interface ConnectedFolderIgnoreUpdate {
 
 const builtInPatterns = [".amplefile", ".work-fold", ".pi", ".DS_Store", "Thumbs.db", "~$*", ".~lock.*#"];
 
-export async function readConnectedFolderIgnoreState(connectedFolderRoot: string): Promise<ConnectedFolderIgnoreState> {
+/** A missing rule file is handled by the caller. Other failures leave index eligibility unknown. */
+export async function readIndexPolicyText(path: string): Promise<string> {
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    if (!(await file.stat()).isFile()) throw new Error("Index rules require a regular file.");
+    return await file.readFile("utf8");
+  } finally { await file.close(); }
+}
+
+export async function readConnectedFolderIgnoreState(connectedFolderRoot: string, strict = false): Promise<ConnectedFolderIgnoreState> {
   const root = ensureSafeConnectedFolderRoot(connectedFolderRoot);
   const file = ignoreStateFile(root);
-  if (!existsSync(file)) return { version: 1, patterns: [] };
   try {
-    const parsed = JSON.parse(await readFile(file, "utf8")) as Partial<ConnectedFolderIgnoreState>;
+    const parsed = JSON.parse(strict ? await readIndexPolicyText(file) : await readFile(file, "utf8")) as Partial<ConnectedFolderIgnoreState>;
+    if (strict && (!Array.isArray(parsed.patterns) || parsed.patterns.some((item) => typeof item !== "string"))) throw new Error("Invalid Connected Folder ignore rules.");
     return {
       version: 1,
       patterns: Array.isArray(parsed.patterns)
         ? parsed.patterns.filter((item): item is string => typeof item === "string").map(normalizePattern).filter(Boolean).slice(0, 500)
         : [],
     };
-  } catch {
+  } catch (error) {
+    if (strict && (error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     return { version: 1, patterns: [] };
   }
 }

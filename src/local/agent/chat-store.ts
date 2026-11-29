@@ -140,7 +140,7 @@ export async function listConversations(connectedFolderRoot: string): Promise<Co
     }
     recomputed += 1;
     const summary = conversationSummary(conversationId, messages);
-    if (info) nextIndex.set(conversationId, conversationIndexEntry(info, summary));
+    if (info) nextIndex.set(conversationId, { ...conversationFileIdentity(info), summary });
     summaries.push(summary);
   }
   // Rebuilding the map from scratch drops entries for transcripts that no
@@ -406,8 +406,8 @@ function parseConversationIndexEntry(conversationId: string, value: unknown): Co
   };
 }
 
-function conversationIndexMatches(
-  entry: ConversationIndexEntry,
+export function conversationIndexMatches(
+  entry: ReturnType<typeof conversationFileIdentity>,
   info: Stats,
 ): boolean {
   return entry.sizeBytes === info.size
@@ -417,17 +417,13 @@ function conversationIndexMatches(
     && entry.inode === String(info.ino);
 }
 
-function conversationIndexEntry(
-  info: Stats,
-  summary: ConversationSummary,
-): ConversationIndexEntry {
+export function conversationFileIdentity(info: Stats) {
   return {
     sizeBytes: info.size,
     modifiedAt: info.mtime.toISOString(),
     changedAt: info.ctime.toISOString(),
     device: String(info.dev),
     inode: String(info.ino),
-    summary,
   };
 }
 

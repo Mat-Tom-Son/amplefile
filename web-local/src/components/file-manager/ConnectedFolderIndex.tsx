@@ -134,7 +134,8 @@ export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" |
     for (const reason of pdfs) reasons.push(pdfNotReadText(reason, status.pdfsNotRead![reason]!));
     if (status.pdfReader === "unavailable") reasons.push(pdfReaderUnavailableText);
     if (status.partlyIndexed) reasons.push(`${count(status.partlyIndexed)} indexed only in part (too long, or with pages that could not be read)`);
-    if (status.walk && !status.walk.complete) reasons.push("The folder is larger than the index reads, so some files were not seen");
+    if (status.walk?.excluded.unreadable) reasons.push("Some items or their indexing rules couldn’t be read");
+    if (status.walk?.stoppedBy) reasons.push("The folder is larger than the index reads, so some files were not seen");
   }
   if (status.chatMessages) reasons.push(`${count(status.chatMessages)} Chat ${status.chatMessages === 1 ? "message" : "messages"} indexed`);
   // Which model ranks by meaning, or why nothing does.
@@ -150,7 +151,7 @@ export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" |
   if (status.state === "not-indexed" || !status.files) return { summary: status.running ? "Indexing…" : "Not indexed yet", reasons: [] };
   const total = filesTotal(status.files);
   const indexed = status.files.indexed;
-  if (!total) return { summary: status.running ? "Indexing…" : "No files to index", reasons };
+  if (!total) return { summary: status.running ? "Indexing…" : status.walk?.complete === false ? "0 files indexed" : "No files to index", reasons };
   const counts = `${count(indexed)} of ${count(total)} ${total === 1 ? "file" : "files"} indexed`;
   return { summary: status.running ? `Indexing… ${counts}` : counts, reasons };
 }
@@ -226,7 +227,7 @@ export function RelatedFiles({ connectedFolderId, path, fixtureMode, fixtureRela
         setLoaded({ key, hits: files.slice(0, relatedLimit) });
       };
       if (fixtureMode) { done(fixtureRelated?.[path] ?? []); return; }
-      void api<{ ranked?: RecallResult }>(`/api/connected-folders/${encodeURIComponent(connectedFolderId)}/search?similarTo=${encodeURIComponent(path)}&rankedLimit=${relatedLimit + 3}`, { signal: controller.signal })
+      void api<{ ranked?: RecallResult }>(`/api/connected-folders/${encodeURIComponent(connectedFolderId)}/search?similarTo=${encodeURIComponent(path)}&rankedScope=files&rankedLimit=${relatedLimit + 3}`, { signal: controller.signal })
         .then((result) => done(result.ranked?.hits ?? []))
         .catch(() => { if (!controller.signal.aborted) setLoaded({ key, hits: [] }); });
     }, settleMs);

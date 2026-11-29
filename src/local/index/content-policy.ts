@@ -75,26 +75,65 @@ export interface IndexWalkOptions {
   shouldStop?: () => boolean;
 }
 
+/** One policy snapshot per walk or recall. Directory decisions are shared by sibling hits. */
+export async function indexFilePolicy(root: string) {
+  const { patterns } = await readConnectedFolderIgnoreState(root, true);
+  const nested = new Set((await nestedRegisteredConnectedFolderPaths(root)).map(comparableRelative));
+  const history = await createFullHistoryCapturePolicy(root, patterns);
+  function exclusion(path: string, name: string): keyof IndexWalkExclusions | null {
+    if (isAlwaysHiddenConnectedFolderEntry(name)) return "hidden";
+    if (isOfficeLockFileName(name)) return "lockFile";
+    if (nested.has(comparableRelative(path))) return "nested";
+    if (isConnectedFolderIgnored(path, patterns)) return "ignored";
+    return null;
+  }
+  // Load the ancestor rules in walk order, without following a replaced directory symlink.
+  const directories = new Map<string, Promise<boolean>>();
+  function enter(path: string): Promise<boolean> {
+    const cached = directories.get(path);
+    if (cached) return cached;
+    const result = (async () => {
+      const absolute = join(root, path);
+      if (path) {
+        const slash = path.lastIndexOf("/");
+        if (!await enter(slash < 0 ? "" : path.slice(0, slash))) return false;
+        if (exclusion(path, path.slice(slash + 1)) || !(await lstat(absolute)).isDirectory() || await history.excludeDirectory(path, absolute)) return false;
+      }
+      await history.enterDirectory(path, absolute);
+      return true;
+    })();
+    directories.set(path, result);
+    return result;
+  }
+  async function allows(path: string) {
+    const slash = path.lastIndexOf("/");
+    return !exclusion(path, path.slice(slash + 1)) && !history.excludeFile(path) && await enter(slash < 0 ? "" : path.slice(0, slash));
+  }
+  async function fileInfo(path: string, signal?: AbortSignal) {
+    if (!await allows(path).catch(() => false)) return null;
+    const info = await lstat(join(root, path)).catch(() => null);
+    if (!info?.isFile()) return null;
+    if (isCloudPlaceholder(info) && (await datalessPaths(root, [path], signal))?.has(path) !== false) return null;
+    return info;
+  }
+  return { exclusion, history, allows, fileInfo };
+}
+
 export async function listIndexableFiles(connectedFolderRoot: string, options: IndexWalkOptions = {}): Promise<IndexWalkResult> {
   const bounds = { ...connectedFolderIndexWalkBounds, ...options.bounds };
-  const ignore = (await readConnectedFolderIgnoreState(connectedFolderRoot).catch(() => ({ patterns: [] as string[] }))).patterns;
-  const nested = (await nestedRegisteredConnectedFolderPaths(connectedFolderRoot)).map(comparableRelative);
-  const policy = await createFullHistoryCapturePolicy(connectedFolderRoot);
   const excluded: IndexWalkExclusions = { hidden: 0, lockFile: 0, ignored: 0, nested: 0, generated: 0, gitignored: 0, symbolicLink: 0, nonRegular: 0, unreadable: 0 };
   const files: IndexableFile[] = [];
   let visited = 0;
   let stoppedBy: IndexWalkResult["stoppedBy"] = null;
   const stack: Array<{ path: string; depth: number }> = [{ path: "", depth: 0 }];
-  const isNested = (path: string) => {
-    if (!nested.length) return false;
-    const key = comparableRelative(path);
-    return nested.some((child) => key === child || key.startsWith(`${child}/`));
-  };
+  const policy = await indexFilePolicy(connectedFolderRoot).catch(() => null);
+  if (!policy) { excluded.unreadable++; return { files, excluded, stoppedBy, complete: false }; }
   walk: while (stack.length) {
     stopIfAsked(options);
     const { path: directory, depth } = stack.pop()!;
     const absoluteDirectory = join(connectedFolderRoot, directory);
-    await policy.enterDirectory(directory, absoluteDirectory).catch(() => undefined);
+    try { await policy.history.enterDirectory(directory, absoluteDirectory); }
+    catch { excluded.unreadable++; continue; }
     const entries = await readdir(absoluteDirectory, { withFileTypes: true }).catch(() => null);
     if (!entries) { excluded.unreadable++; continue; }
     entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
@@ -103,13 +142,12 @@ export async function listIndexableFiles(connectedFolderRoot: string, options: I
       if (visited >= bounds.maxVisitedEntries) { stoppedBy = "entries"; break walk; }
       visited++;
       const path = directory ? `${directory}/${entry.name}` : entry.name;
-      if (isAlwaysHiddenConnectedFolderEntry(entry.name)) { excluded.hidden++; continue; }
-      if (isOfficeLockFileName(entry.name)) { excluded.lockFile++; continue; }
-      if (isNested(path)) { excluded.nested++; continue; }
-      if (isConnectedFolderIgnored(path, ignore)) { excluded.ignored++; continue; }
+      const excludedBy = policy.exclusion(path, entry.name);
+      if (excludedBy) { excluded[excludedBy]++; continue; }
       if (entry.isSymbolicLink()) { excluded.symbolicLink++; continue; }
       if (entry.isDirectory()) {
-        const reason = await policy.excludeDirectory(path, join(connectedFolderRoot, path)).catch(() => null);
+        const reason = await policy.history.excludeDirectory(path, join(connectedFolderRoot, path)).catch(() => "unreadable");
+        if (reason === "unreadable") { excluded.unreadable++; continue; }
         if (reason === "builtin") { excluded.generated++; continue; }
         if (reason === "gitignore") { excluded.gitignored++; continue; }
         if (reason === "connected-folder_ignore") { excluded.ignored++; continue; }
@@ -118,7 +156,7 @@ export async function listIndexableFiles(connectedFolderRoot: string, options: I
         continue;
       }
       if (!entry.isFile()) { excluded.nonRegular++; continue; }
-      if (policy.excludeFile(path)) { excluded.generated++; continue; }
+      if (policy.history.excludeFile(path)) { excluded.generated++; continue; }
       const info = await lstat(join(connectedFolderRoot, path)).catch((error: NodeJS.ErrnoException) => error.code === "ENOENT" ? "gone" as const : null);
       // A file removed or renamed since the listing is simply not there.
       if (info === "gone") continue;
