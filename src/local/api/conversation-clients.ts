@@ -19,7 +19,7 @@ import { getConnectedFolder, listConnectedFolders } from "../connected-folder.js
 import { createAmpleFileActFacade } from "./act-lane.js";
 import { assertAmpleFileAgentInstructionsReady } from "./amplefile-agent-routes.js";
 import { createBackgroundJobToolHost } from "./background-jobs.js";
-import { createRecallToolHost } from "./recall.js";
+import { createAmpleFileAgentRecallToolHost, createRecallToolHost } from "./recall.js";
 import { broadcast, publishControlHint } from "./event-streams.js";
 import { assertCallerHandedWorkTo, assertOwnTask } from "./request-records.js";
 import { clientKey, type LocalApiState, rememberConnectedFolderRoot, streamKey } from "./state.js";
@@ -129,8 +129,11 @@ export async function getClient(
     ...(state.browser ? { browser: state.browser, browserOwner: `${connectedFolderId}/${conversationId}` } : {}),
     ...(connectedFolderId === ampleFileAgentScopeId ? {} : { collaboration: createCollaborationToolHost(state, connectedFolderId, conversationId) }),
     helperTool: connectedFolderId !== ampleFileAgentScopeId,
-    // The AmpleFile Agent finds which Worker knows something with `search --everywhere --ranked`.
-    ...(connectedFolderId === ampleFileAgentScopeId || !state.connectedFolderIndex ? {} : { recall: createRecallToolHost(state, connectedFolderId) }),
+    // A Worker recalls from its own folder (and nested ones); the AmpleFile Agent from every
+    // Connected Folder and from its own earlier Chats (the same search `search --everywhere --ranked` runs).
+    ...(!state.connectedFolderIndex ? {}
+      : connectedFolderId === ampleFileAgentScopeId ? { agentRecall: createAmpleFileAgentRecallToolHost(state) }
+      : { recall: createRecallToolHost(state, connectedFolderId) }),
     recoveryScope: taskId => {
       const request = state.requests.byTaskId(taskId);
       if (!request || request.owner.conversationId !== conversationId

@@ -7,8 +7,12 @@
  * neither reads a Connected Folder's Chats for another Worker, and both leave
  * managed Git working copies out.
  */
+import type { AgentRecallToolHost } from "../agent/amplefile-agent-recall-tool.js";
 import type { RecallToolHost } from "../agent/recall-tool.js";
+import { resolveAmpleFileCliConnectedFolderSelector } from "../amplefile-cli-adapter.js";
 import { getConnectedFolder, listConnectedFolders } from "../connected-folder.js";
+import type { IndexedConnectedFolder } from "../index/indexer.js";
+import { ampleFileAgentRoot, ampleFileAgentScopeId } from "../state-paths.js";
 import { readConnectedFolderRolePurpose } from "../connected-folder-role.js";
 import { recallAcrossConnectedFolders, type RecallAcrossFolder, type RecallAcrossResult } from "../index/recall-across.js";
 import type { RecallKind } from "../index/recall.js";
@@ -64,6 +68,54 @@ export function createRecallToolHost(state: LocalApiState, connectedFolderId: st
         chats: "own",
         ...(signal ? { signal } : {}),
       });
+    },
+  };
+}
+
+/**
+ * The AmpleFile Agent's own Chats as an index scope: its machine-local
+ * transcripts under `ampleFileAgentRoot()`, with Chats and no files to walk.
+ * The index sits in machine-local state beside the transcript cache, never in
+ * a Connected Folder.
+ */
+export function ampleFileAgentIndexScope(): IndexedConnectedFolder {
+  return { id: ampleFileAgentScopeId, connectedFolderRoot: ampleFileAgentRoot(), chatsOnly: true };
+}
+
+/**
+ * Asks for a sync of the Agent's Chat index after a Chat is deleted or
+ * restored. An index never built is left alone: the Agent's first `recall`
+ * of its own Chats builds it from the Chats that exist then.
+ */
+export function scheduleAmpleFileAgentChatIndex(state: LocalApiState): void {
+  const index = state.connectedFolderIndex;
+  const scope = ampleFileAgentIndexScope();
+  if (index && index.status(scope).state !== "not-indexed") index.schedule(scope, "changed");
+}
+
+/**
+ * The AmpleFile Agent's `recall` host. Everywhere (the default) asks every
+ * Connected Folder's index, one folder narrows it, and `my-chats` asks the
+ * Agent's own Chat index, synced first like a Worker's own folder.
+ */
+export function createAmpleFileAgentRecallToolHost(state: LocalApiState): AgentRecallToolHost {
+  return {
+    async recall(input, signal) {
+      const index = requireIndex(state);
+      if (input.scope === "my-chats") {
+        const result = await index.recall(ampleFileAgentIndexScope(), input.query, { limit: input.limit, kinds: ["chats"], waitMs: 1_500, ...(signal ? { signal } : {}) });
+        return { chats: { hits: result.hits, coverage: result.coverage } };
+      }
+      if (input.scope === "connected-folder") {
+        const folder = resolveAmpleFileCliConnectedFolderSelector(await listConnectedFolders(), input.connectedFolder);
+        if (!folder) throw new Error("scope connected-folder needs connectedFolder: a Connected Folder's id or name.");
+        const purpose = await rolePurpose(folder.connectedFolderRoot);
+        const across = await recallAcrossConnectedFolders(index, [{ id: folder.id, name: folder.name, connectedFolderRoot: folder.connectedFolderRoot, ...(purpose ? { rolePurpose: purpose } : {}) }], input.query, {
+          limit: input.limit, ...(input.kinds ? { kinds: input.kinds } : {}), ...(signal ? { signal } : {}),
+        });
+        return { across };
+      }
+      return { across: await recallEverywhere(state, input.query, { limit: input.limit, ...(input.kinds ? { kinds: input.kinds } : {}), ...(signal ? { signal } : {}) }) };
     },
   };
 }

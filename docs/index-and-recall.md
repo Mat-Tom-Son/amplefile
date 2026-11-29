@@ -324,7 +324,9 @@ collaboration tools (source: `src/local/agent/recall-tool.ts`, hosted by
 `src/local/api/recall.ts`). Its parameters are `query`, and optionally `path`
 (relative to the Worker's Connected Folder), `kinds` (`files`, `chats`),
 `limit` (default 8, at most 20), and `scope` (`folder`, the default, or
-`tree`). The AmpleFile Agent has no `recall` tool; it uses everywhere search.
+`tree`). The AmpleFile Agent has its own `recall`, described under
+[Recall for the AmpleFile Agent](#recall-for-the-amplefile-agent); the
+Worker's tool is unchanged.
 
 It returns pointers, not content. Each hit gives a path relative to the
 Worker's own Connected Folder (or a Chat's title, conversation id, message id,
@@ -363,13 +365,75 @@ names; changing it still goes to that folder's Worker with a handoff
 read, grep, find, and ls, and its prompt says to read the original before
 citing anything it points at.
 
+## Recall for the AmpleFile Agent
+
+The AmpleFile Agent's session has a Pi tool named `recall` too (source:
+`src/local/agent/amplefile-agent-recall-tool.ts`, hosted by
+`src/local/api/recall.ts`). It has no folder of its own and no tree, so its
+scopes read differently from a Worker's. Parameters: `query`, and optionally
+`scope` (`everywhere`, the default; `connected-folder`; or `my-chats`),
+`connectedFolder` (an id or a name, for `connected-folder`; given alone it
+implies that scope), `kinds` (`files`, `chats`; not with `my-chats`), and
+`limit` (default 8, at most 20).
+
+- **`everywhere`** asks every registered Connected Folder's index, the same
+  search as [everywhere search](#everywhere-search) below. Hits are grouped by
+  Connected Folder, best group first, each with its `connectedFolder` id,
+  `name`, `root` (the folder's absolute path), and `role` (its Role purpose,
+  when it has one); a hit's path is relative to that folder's `root`. A folder
+  never indexed is listed under `notIndexed` (at most 20 named), asked to
+  index, and described as not indexed yet, never empty. Managed Git working
+  copies are left out and counted. Each folder's Worker Chats are searched
+  with its files, as in the command.
+- **`connected-folder`** asks one folder by id or name, with the same shape and
+  the same rules (a working copy named this way is still left out).
+- **`my-chats`** searches the Agent's own earlier Chats and nothing else. Hits
+  name the Chat's title, conversation id, message id, role, and when it was
+  written; the excerpt is a pointer, and the Chat can be read further with
+  `amplefile agent result --conversation <id> --messages <n>`.
+
+The result keeps the Worker tool's bounds (at most 20 hits, excerpts of at most
+240 characters, at most 20 named folders) and its pointer shape. The coverage
+line adds how many folders were asked; for `my-chats` it says how many
+messages are indexed, whether the index is up to date or still catching up,
+how hits were ranked, and that deleted Chats are not searched.
+
+**The Agent's Chat index.** Its transcripts are machine-local, under the
+application-data `management/` root. Their index is a scope with Chats and no
+files: the same store, the same Chat sync, the same recall and coverage code as
+a Connected Folder's index, in the machine-local state folder that holds the
+Agent's transcript cache (`index/index.sqlite`), with the same schema-version
+rule: another version, or an unreadable database, is deleted and rebuilt.
+`IndexedConnectedFolder.chatsOnly` (always true for the Agent's scope id) skips
+the file walk, so the Agent's working folder is never walked as if it were a
+Connected Folder, nothing is read from it as a file, and nothing of the index is
+written into any Connected Folder. Its coverage reports no files and a walk
+that is complete, so `my-chats` is "complete" when every Chat is read.
+
+The index is built on the first `my-chats` search (which brings it up to date,
+waiting a moment, like a Worker's own folder) and kept current by the next
+search. Deleting an Agent Chat, and restoring one from Recently Deleted, ask
+for a sync of an index that exists; a sync drops a Chat whose transcript is
+gone, so a deleted Chat leaves the index and a Chat in Recently Deleted is not
+searched, and a restored one comes back.
+
+The AmpleFile Agent's instructions teach the tool as its own way to the
+everywhere search and to its memory: use it first to find which Worker knows
+about something, then hand the work there or read the original; use `my-chats`
+to find what was said or decided earlier; a hit is a pointer, read before
+relying on it; not indexed yet is not empty. The `amplefile search --everywhere
+--ranked` command below is the same search for shell agents outside AmpleFile.
+A step in the Agent's Chat reads "Recalled" and records the query as its
+detail, as a Worker's does.
+
 ## Everywhere search
 
 `amplefile search --everywhere --ranked --query <text> [--scope files|chats|all] [--limit <n>] [--json]`
 asks every registered Connected Folder's index at once. It takes no
-`--connected-folder`: it is the one search that names no Connected Folder. The
-AmpleFile Agent uses it to find which Worker knows about something, then hands
-the work there. The result is `{ everywhere: true, scope, query, ranked }`,
+`--connected-folder`: it is the one search that names no Connected Folder. It
+is the command form of the AmpleFile Agent's `recall` with scope `everywhere`,
+for shell agents outside AmpleFile; the Agent itself uses the tool to find
+which Worker knows about something, then hands the work there. The result is `{ everywhere: true, scope, query, ranked }`,
 where `ranked` holds:
 
 - `groups`: the Connected Folders holding the merged best hits (at most

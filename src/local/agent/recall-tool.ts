@@ -37,9 +37,9 @@ export interface RecallToolHost {
 export const recallToolName = "recall";
 export const recallToolMaxLimit = 20;
 export const recallToolDefaultLimit = 8;
-const maxQueryCharacters = 1_000;
+export const maxQueryCharacters = 1_000;
 const maxExcerptCharacters = 240;
-const maxNamedFolders = 20;
+export const maxNamedFolders = 20;
 
 export const recallToolDescription = [
   "Find where something is in this Connected Folder's files and Chats, by words and by meaning, from the index AmpleFile keeps on this computer.",
@@ -154,7 +154,7 @@ function folderFields(folder: RecallAcrossFolderRef): { connectedFolder: string;
   return { connectedFolder: folder.id, name: folder.name, path: folder.path ? folder.path : ".", ...(folder.rolePurpose ? { role: folder.rolePurpose } : {}) };
 }
 
-function pointer(hit: RecallHit, folderPath: string, now: number): RecallPointer {
+export function pointer(hit: RecallHit, folderPath: string, now: number): RecallPointer {
   const at = describeLocation(hit.location);
   const matched = hit.reasons.length === 2 ? "words and meaning" : hit.reasons[0] === "semantic" ? "meaning" : "words";
   const excerpt = bounded(hit.excerpt, maxExcerptCharacters);
@@ -206,13 +206,17 @@ export function age(iso: string, now: number): string {
 }
 
 /** One line on what the hits can and cannot be trusted to cover. */
-export function coverageLine(scope: RecallToolScope, result: RecallAcrossResult): string {
+export function coverageLine(scope: RecallToolScope | "everywhere" | "connected-folder", result: RecallAcrossResult): string {
   const sentences: string[] = [];
   const { coverage } = result;
   const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? "" : "s"}`;
-  if (scope === "tree") {
-    const nested = Math.max(0, result.searched - 1);
-    sentences.push(`Searched this Connected Folder and ${count(nested, "nested Connected Folder")}; nested Workers' Chats are not searched.`);
+  if (scope === "tree" || scope === "everywhere") {
+    if (scope === "tree") {
+      const nested = Math.max(0, result.searched - 1);
+      sentences.push(`Searched this Connected Folder and ${count(nested, "nested Connected Folder")}; nested Workers' Chats are not searched.`);
+    } else {
+      sentences.push(`Asked the indexes of ${count(result.searched, "Connected Folder")}: their files and their Workers' Chats.`);
+    }
     if (result.notIndexed.length) {
       const names = result.notIndexed.slice(0, 5).map((folder) => folder.name).join(", ");
       sentences.push(`${count(result.notIndexed.length, "folder")} not indexed yet (${names}${result.notIndexed.length > 5 ? ", …" : ""}): indexing has started; this is not the same as empty, so search again shortly or grep there.`);
@@ -257,7 +261,7 @@ export function coverageLine(scope: RecallToolScope, result: RecallAcrossResult)
   return sentences.join(" ");
 }
 
-function countHits(result: RecallAcrossResult): number {
+export function countHits(result: RecallAcrossResult): number {
   return result.groups.reduce((sum, group) => sum + group.hits.length, 0);
 }
 

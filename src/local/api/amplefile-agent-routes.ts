@@ -34,6 +34,7 @@ import { detachCachedClient, getClient } from "./conversation-clients.js";
 import { openChatStream } from "./event-streams.js";
 import { extensionSnapshot } from "./extension-ui.js";
 import { badRequest, boundedOptionalId, errorMessage, httpError, match, notFound, readJsonBody, sendJson } from "./http.js";
+import { scheduleAmpleFileAgentChatIndex } from "./recall.js";
 import { turnStatusFor } from "./request-records.js";
 import { requestLimitStopMessage, requestPresentation, stopAmpleFileAgentRequest } from "./request-routes.js";
 import { requestHasUnsettledWork } from "./reservations.js";
@@ -350,6 +351,8 @@ async function deleteAmpleFileAgentConversation(
       );
     }
     cancelQueuedMessage(state, ampleFileAgentScopeId, conversationId);
+    // A deleted Chat leaves the Agent's Chat index (its Chats are searched by its own `recall`).
+    scheduleAmpleFileAgentChatIndex(state);
     return { conversationId, recentlyDeleted: { entryId: entry.id, restoreBy: entry.restoreBy } };
   } finally {
     state.compactingConversations.delete(key);

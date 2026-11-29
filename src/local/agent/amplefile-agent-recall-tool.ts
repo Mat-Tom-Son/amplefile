@@ -1,0 +1,149 @@
+/**
+ * The AmpleFile Agent's `recall` (docs/index-and-recall.md). The Agent has no
+ * folder of its own and no "tree": by default it asks every Connected Folder's
+ * index, grouped by folder with each Role purpose, to find which Worker knows
+ * something. It can narrow to one Connected Folder, or search its own earlier
+ * Chats, which are indexed on this computer beside its transcripts.
+ *
+ * The Worker's tool (recall-tool.ts) is unchanged; this one shares its pointer
+ * shape, its bounds, and its coverage wording.
+ */
+import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+
+import type { RecallAcrossFolderRef, RecallAcrossResult } from "../index/recall-across.js";
+import type { RecallCoverage, RecallHit, RecallKind } from "../index/recall.js";
+import {
+  countHits, coverageLine, maxNamedFolders, maxQueryCharacters, parseRecallToolInput, pointer,
+  recallToolDefaultLimit, recallToolMaxLimit, recallToolName, type RecallPointer,
+} from "./recall-tool.js";
+
+export type AgentRecallScope = "everywhere" | "connected-folder" | "my-chats";
+
+export interface AgentRecallToolInput {
+  query: string;
+  limit: number;
+  scope: AgentRecallScope;
+  /** A Connected Folder's id or name; with scope connected-folder. */
+  connectedFolder?: string;
+  kinds?: RecallKind[];
+}
+
+export interface AgentRecallToolResult {
+  /** everywhere and connected-folder: the folders' answers. */
+  across?: RecallAcrossResult;
+  /** my-chats: the Agent's own Chats' answer. */
+  chats?: { hits: RecallHit[]; coverage: RecallCoverage };
+}
+
+export interface AgentRecallToolHost {
+  recall(input: AgentRecallToolInput, signal?: AbortSignal): Promise<AgentRecallToolResult>;
+}
+
+export const agentRecallToolDescription = [
+  "Find which Worker knows about something, or what was said in your own earlier Chats, by words and by meaning, from the indexes AmpleFile keeps on this computer.",
+  "scope \"everywhere\" (default) asks every Connected Folder's index at once and groups hits by Connected Folder with its id, name, root and Role purpose; managed working copies are left out. scope \"connected-folder\" with connectedFolder (an id or a name) asks one. scope \"my-chats\" searches your own earlier Chats, never a Worker's.",
+  "It returns pointers, not content: a path (relative to that folder's root) or a Chat, where inside it, why it matched, how old it is, whether it is still fresh, and a short excerpt, plus a coverage line.",
+  "Read the original, or ask that Worker, before relying on or quoting anything; an excerpt is only a pointer. Hand the work to the Worker that holds it.",
+  "A hit with fresh:false changed since it was indexed: read it again. notIndexed names folders never indexed: indexing has started, and that is not the same as empty. A missing hit is not proof of absence: coverage says what is not indexed yet.",
+].join(" ");
+
+export const agentRecallToolParameters = {
+  type: "object",
+  properties: {
+    query: { type: "string", minLength: 1, maxLength: maxQueryCharacters, description: "What to look for, in words or as a description of the meaning." },
+    scope: { type: "string", enum: ["everywhere", "connected-folder", "my-chats"], description: "everywhere (default): every Connected Folder, grouped by folder. connected-folder: one folder, named by connectedFolder. my-chats: your own earlier Chats." },
+    connectedFolder: { type: "string", description: "A Connected Folder's id or name, for scope connected-folder." },
+    kinds: { type: "array", items: { type: "string", enum: ["files", "chats"] }, uniqueItems: true, description: "For everywhere and connected-folder: search files, a folder's Chats, or both (default). Not used with my-chats." },
+    limit: { type: "integer", minimum: 1, maximum: recallToolMaxLimit, description: `How many hits; default ${recallToolDefaultLimit}, at most ${recallToolMaxLimit}.` },
+  },
+  required: ["query"],
+  additionalProperties: false,
+} as const;
+
+/** Validates the model's arguments into a bounded input; throws a plain message for the model to correct. */
+export function parseAgentRecallToolInput(params: unknown): AgentRecallToolInput {
+  const value = (params && typeof params === "object" ? params : {}) as Record<string, unknown>;
+  const shared = parseRecallToolInput({ query: value.query, limit: value.limit, kinds: value.kinds }, ["folder"]);
+  const connectedFolder = typeof value.connectedFolder === "string" && value.connectedFolder.trim() ? value.connectedFolder.trim() : undefined;
+  const scope = value.scope === undefined || value.scope === null ? (connectedFolder ? "connected-folder" : "everywhere") : value.scope;
+  if (scope !== "everywhere" && scope !== "connected-folder" && scope !== "my-chats") throw new Error("scope must be everywhere, connected-folder or my-chats.");
+  if (scope === "connected-folder" && !connectedFolder) throw new Error("scope connected-folder needs connectedFolder: a Connected Folder's id or name.");
+  if (scope !== "connected-folder" && connectedFolder) throw new Error("connectedFolder goes with scope connected-folder.");
+  if (scope === "my-chats" && shared.kinds) throw new Error("kinds does not apply to my-chats.");
+  return { query: shared.query, limit: shared.limit, scope, ...(connectedFolder ? { connectedFolder } : {}), ...(shared.kinds ? { kinds: shared.kinds } : {}) };
+}
+
+export interface AgentRecallPresentation {
+  query: string;
+  scope: AgentRecallScope;
+  /** Connected Folder scopes: hits grouped by owner; paths are relative to each folder's `root`. */
+  folders?: Array<{ connectedFolder: string; name: string; root: string; role?: string; hits: RecallPointer[] }>;
+  notIndexed?: Array<{ connectedFolder: string; name: string; root: string; role?: string }>;
+  /** my-chats: the Chats' hits. */
+  hits?: RecallPointer[];
+  coverage: string;
+}
+
+/** The bounded, model-facing shape of the Agent's recall result. */
+export function presentAgentRecallResult(input: Pick<AgentRecallToolInput, "scope" | "query">, result: AgentRecallToolResult, now = Date.now()): AgentRecallPresentation {
+  if (input.scope === "my-chats") {
+    const hits = result.chats?.hits ?? [];
+    return { query: input.query, scope: "my-chats", hits: hits.map((hit) => pointer(hit, "", now)), coverage: chatsCoverageLine(hits.length, result.chats?.coverage) };
+  }
+  const across = result.across;
+  if (!across) throw new Error("Recall returned nothing for this scope.");
+  const fields = (folder: RecallAcrossFolderRef) => ({
+    connectedFolder: folder.id, name: folder.name, root: folder.connectedFolderRoot, ...(folder.rolePurpose ? { role: folder.rolePurpose } : {}),
+  });
+  const named = across.notIndexed.slice(0, maxNamedFolders).map(fields);
+  return {
+    query: across.query,
+    scope: input.scope,
+    folders: across.groups.map((group) => ({ ...fields(group.connectedFolder), hits: group.hits.map((hit) => pointer(hit, "", now)) })),
+    ...(named.length ? { notIndexed: named } : {}),
+    coverage: coverageLine(input.scope, across),
+  };
+}
+
+/** One line on what a search of the Agent's own Chats can be trusted to cover. */
+export function chatsCoverageLine(hitCount: number, coverage?: RecallCoverage): string {
+  const sentences: string[] = [];
+  const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? "" : "s"}`;
+  if (!coverage || coverage.state === "not-indexed") {
+    sentences.push("Your own earlier Chats have not been indexed yet; indexing has started, so nothing here means unknown, not absent. Search again shortly.");
+  } else {
+    const messages = coverage.chatMessages ?? 0;
+    sentences.push(coverage.wordsComplete
+      ? `Searched your own earlier Chats on this computer: ${count(messages, "message")} indexed, up to date.`
+      : `Searched your own earlier Chats on this computer: ${count(messages, "message")} indexed so far; the index is partial${coverage.running ? " and catching up now" : ""}.`);
+    sentences.push(coverage.ranking === "hybrid" ? "Ranked by words and meaning."
+      : coverage.lexicalOnlyReason === "embedder-unavailable" ? "Ranked by words only: ranking by meaning is unavailable on this computer."
+      : "Ranked by words only for now; meaning is still being prepared.");
+    sentences.push("Deleted Chats are not searched.");
+    if (coverage.staleHits) sentences.push(`${count(coverage.staleHits, "hit")} no longer matches its Chat (fresh:false).`);
+  }
+  if (!hitCount) sentences.push("No hits: that does not prove it was never said. Try other words.");
+  return sentences.join(" ");
+}
+
+export function createAgentRecallTool(host: AgentRecallToolHost): ToolDefinition<any> {
+  return {
+    name: recallToolName,
+    label: "Recall",
+    description: agentRecallToolDescription,
+    promptSnippet: "Find which Worker knows something, or what was said in your own earlier Chats, by words and meaning",
+    promptGuidelines: [
+      "Use recall first to find which Worker (Connected Folder) knows about something, then hand the work there or read the original; use scope my-chats to find what was said or decided in your own earlier Chats.",
+      "A recall hit is a pointer: read the original, or ask that Worker, before relying on or quoting it. notIndexed and coverage gaps are unknown, not empty.",
+    ],
+    parameters: agentRecallToolParameters as any,
+    executionMode: "parallel",
+    async execute(_toolCallId: string, params: unknown, signal?: AbortSignal) {
+      const input = parseAgentRecallToolInput(params);
+      const result = await host.recall(input, signal);
+      const presented = presentAgentRecallResult(input, result);
+      const hits = result.across ? countHits(result.across) : result.chats?.hits.length ?? 0;
+      return { content: [{ type: "text" as const, text: JSON.stringify(presented, null, 1) }], details: { scope: input.scope, hits, folders: result.across?.searched ?? 0 } };
+    },
+  } as ToolDefinition<any>;
+}

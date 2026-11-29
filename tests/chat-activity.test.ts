@@ -84,6 +84,8 @@ test("the summary names tool kinds in first-use order and counts what they touch
   assert.equal(workStepsSummary([read("r1", "a.md"), read("r2", "a.md"), read("r3", "b.md"), edit]), "Read 2 files, edited a file");
   const grep = (id: string, detail: string): RuntimePreviewEntry => ({ id, kind: "tool", toolName: "grep", text: "Grep finished", detail, phase: "complete" });
   assert.equal(workStepsSummary([grep("g1", "total"), grep("g2", "budget"), read("r1", "a.md")]), "Searched files, read a file");
+  // A recall step reads "Recalled" for a Worker and for the AmpleFile Agent alike (one tool name).
+  assert.equal(workStepsSummary([{ id: "rc1", kind: "tool", toolName: "recall", text: "Recall finished", detail: "renewal contract", phase: "complete" }, read("r1", "a.md")]), "Recalled, read a file");
   assert.equal(workStepsSummary([read("r1", "a.md"), thought("t1", "Thinking text.")]), "Read a.md");
   assert.equal(workStepsSummary([thought("t1", "Only reasoning.")]), "Thought it through");
   assert.equal(workStepsSummary([thought("t1", "", { durationMs: 2_400 }), thought("t2", "", { durationMs: 1_100 })]), "Thought for 4s");
