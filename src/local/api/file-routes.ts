@@ -71,6 +71,18 @@ export async function handleSearchRoutes({ state, req, res, url, method }: Local
     sendJson(res, { index: index.status({ id: connectedFolder.id, connectedFolderRoot: connectedFolder.connectedFolderRoot }) });
     return true;
   }
+  // The folder's index settings: whether its pictures and scans are read. Taken at once.
+  const settingsMatch = match(url.pathname, /^\/api\/connected-folders\/([^/]+)\/index\/settings$/);
+  if (method === "PUT" && settingsMatch) {
+    const connectedFolder = await getConnectedFolder(settingsMatch[1]);
+    const index = requireConnectedFolderIndex(state);
+    const body = await readJsonBody<{ readPicturesAndScans?: unknown }>(state, req);
+    if (typeof body.readPicturesAndScans !== "boolean") throw badRequest("readPicturesAndScans must be true or false.");
+    const folder = { id: connectedFolder.id, connectedFolderRoot: connectedFolder.connectedFolderRoot };
+    await index.setReadPicturesAndScans(folder, body.readPicturesAndScans);
+    sendJson(res, { index: index.status(folder) });
+    return true;
+  }
   const searchMatch = match(url.pathname, /^\/api\/connected-folders\/([^/]+)\/search$/);
   if (method === "GET" && searchMatch) {
     const connectedFolder = await getConnectedFolder(searchMatch[1]);

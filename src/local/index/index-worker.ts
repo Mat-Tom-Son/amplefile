@@ -31,6 +31,7 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { setPriority } from "node:os";
 import { pipeline } from "node:stream/promises";
+import { Worker } from "node:worker_threads";
 
 type Message = Record<string, unknown>;
 
@@ -157,8 +158,18 @@ if (parentPort) {
 
 // Belt and braces for a host that died without closing the channel (or a
 // utility process whose parent went away): a changed parent means it is gone.
-const parent = process.ppid;
-setInterval(() => { if (process.ppid !== parent) process.exit(0); }, 2_000).unref();
+// Watched from a thread of its own, so a call into llama.cpp that never
+// returns cannot keep this process alive after its parent.
+try {
+  const watchdog = new Worker(`
+const { workerData } = require("node:worker_threads");
+setInterval(() => { if (process.ppid !== workerData.parent) process.kill(process.pid, "SIGKILL"); }, 1000);`, { eval: true, workerData: { parent: process.ppid }, resourceLimits: { maxOldGenerationSizeMb: 16, maxYoungGenerationSizeMb: 4 } });
+  watchdog.unref();
+  watchdog.on("error", () => undefined);
+} catch {
+  const parent = process.ppid;
+  setInterval(() => { if (process.ppid !== parent) process.exit(0); }, 2_000).unref();
+}
 
 // Indexing is background work: below the app and the person's other work.
 try { setPriority(0, 10); } catch { /* Not permitted here; run at normal priority. */ }

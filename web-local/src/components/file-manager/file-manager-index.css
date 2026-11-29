@@ -147,6 +147,16 @@
   line-height: 1.5;
 }
 
+/* The folder's setting for pictures and scans, under the details. */
+.fm-index-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 12px 8px 12px;
+  color: var(--fm-text2);
+  font-size: calc(11px * var(--fm-scale));
+}
+
 /* Related: each row opens the file in the list. */
 .fm-related-row {
   width: 100%;

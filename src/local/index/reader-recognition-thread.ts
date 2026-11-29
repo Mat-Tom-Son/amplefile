@@ -62,20 +62,33 @@ parentPort!.on("message", (packet: unknown) => {
   core.dispatchHandlers(packet, (message) => parentPort!.postMessage(message));
 });
 
+/** The same refusals as reader-network.ts, and this thread starts no thread or program at all. */
 function blockNetwork(): void {
   const refuse = () => { throw new Error(networkRefusal); };
   globalThis.fetch = refuse as unknown as typeof fetch;
+  for (const name of ["WebSocket", "EventSource"]) {
+    // A class to refuse as `new WebSocket(…)` does: an arrow function cannot be constructed.
+    if (name in globalThis) Object.defineProperty(globalThis, name, { value: class { constructor() { refuse(); } }, configurable: true, writable: true });
+  }
   const require = createRequire(import.meta.url);
   for (const name of ["node:http", "node:https"]) {
     const module = require(name) as Record<string, unknown>;
     module.request = refuse;
     module.get = refuse;
   }
+  (require("node:http2") as Record<string, unknown>).connect = refuse;
   const net = require("node:net") as Record<string, unknown> & { Socket: { prototype: Record<string, unknown> } };
   net.connect = refuse;
   net.createConnection = refuse;
   net.Socket.prototype.connect = refuse;
   (require("node:tls") as Record<string, unknown>).connect = refuse;
-  (require("node:dns") as Record<string, unknown>).lookup = refuse;
+  (require("node:dgram") as Record<string, unknown>).createSocket = refuse;
+  const dns = require("node:dns") as Record<string, unknown> & { Resolver: { prototype: Record<string, unknown> }; promises: Record<string, unknown> & { Resolver: { prototype: Record<string, unknown> } } };
+  for (const target of [dns, dns.Resolver.prototype, dns.promises, dns.promises.Resolver.prototype]) {
+    for (const key of ["lookup", "lookupService", "resolve", "resolve4", "resolve6", "resolveAny", "resolveCname", "resolveCaa", "resolveMx", "resolveNaptr", "resolveNs", "resolvePtr", "resolveSoa", "resolveSrv", "resolveTxt", "reverse"]) target[key] = refuse;
+  }
+  const childProcess = require("node:child_process") as Record<string, unknown>;
+  for (const key of ["spawn", "spawnSync", "exec", "execSync", "execFile", "execFileSync", "fork"]) childProcess[key] = refuse;
+  (require("node:worker_threads") as Record<string, unknown>).Worker = refuse;
   syncBuiltinESMExports();
 }

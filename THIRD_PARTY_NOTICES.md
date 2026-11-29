@@ -125,7 +125,33 @@ Version 2.0**) and [tesseract.js-core](https://github.com/naptha/tesseract.js-co
 [Tesseract](https://github.com/tesseract-ocr/tesseract) OCR engine (**Apache
 License, Version 2.0**) and the [Leptonica](http://www.leptonica.org/) image
 library it is built with (the **Leptonica licence**, a BSD 2-clause-style
-licence). Their licence files ship with their packages inside the app.
+licence, Copyright (C) 2001-2024 Leptonica). The licence files of tesseract.js
+and tesseract.js-core ship with their packages inside the app.
+
+The WebAssembly build also contains these image and compression libraries,
+which Leptonica uses to read pictures; the app hands it only grayscale pictures
+it draws itself:
+
+- **libpng** 1.6.38, under the PNG Reference Library License version 2:
+  Copyright (c) 1995-2022 The PNG Reference Library Authors; Copyright (c)
+  2018-2022 Cosmin Truta; Copyright (c) 2000-2002, 2004, 2006-2018 Glenn
+  Randers-Pehrson; Copyright (c) 1996-1997 Andreas Dilger; Copyright (c)
+  1995-1996 Guy Eric Schalnat, Group 42, Inc.
+- **The Independent JPEG Group's JPEG software**: this software is based in
+  part on the work of the Independent JPEG Group. Copyright (C) 1991-2014,
+  Thomas G. Lane, Guido Vollbeding.
+- **LibTIFF**: Copyright (c) 1988-1997 Sam Leffler; Copyright (c) 1991-1997
+  Silicon Graphics, Inc. Permission to use, copy, modify, distribute, and sell
+  this software and its documentation for any purpose is granted without fee,
+  provided that the above copyright notices and this permission notice appear
+  in all copies of the software and related documentation. THE SOFTWARE IS
+  PROVIDED "AS-IS" AND WITHOUT WARRANTY OF ANY KIND.
+- **zlib** 1.2.12, under the zlib licence: Copyright (C) 1995-2022 Jean-loup
+  Gailly and Mark Adler.
+- **libwebp**, under the BSD 3-Clause licence: Copyright (c) 2010, Google Inc.
+  All rights reserved.
+
+These libraries are provided without warranty under their licences.
 
 The language models are Tesseract's trained LSTM models from
 [tesseract-ocr/tessdata_best](https://github.com/tesseract-ocr/tessdata_best)

@@ -84,7 +84,7 @@ export interface RecallAcrossCoverage {
   /** Files given up on because reading them ended the index reader each time, summed. */
   stoppedTheReader?: number;
   /** Text read from images, summed over the folders that answered (see `RecallCoverage.recognition`). */
-  recognition?: { files: number; pages: number; withoutText: number; skipped: number; waitingFiles: number; waitingPages: number };
+  recognition?: { files: number; pages: number; withoutText: number; skipped: number; waitingFiles: number; waitingPages: number; retryLater: number };
   /** `hybrid` when every answering folder ranked by meaning too, `lexical` when none did, `mixed` otherwise. */
   ranking: "hybrid" | "lexical" | "mixed";
   lexicalOnlyReason?: RecallCoverage["lexicalOnlyReason"];
@@ -221,7 +221,7 @@ export async function recallAcrossConnectedFolders(
   let partlyEmbedded = 0;
   let stoppedTheApp = 0;
   let stoppedTheReader = 0;
-  const recognition = { files: 0, pages: 0, withoutText: 0, skipped: 0, waitingFiles: 0, waitingPages: 0 };
+  const recognition = { files: 0, pages: 0, withoutText: 0, skipped: 0, waitingFiles: 0, waitingPages: 0, retryLater: 0 };
   let lexicalOnlyReason: RecallCoverage["lexicalOnlyReason"];
   let embedderUnavailable: RecallCoverage["embedderUnavailableReason"];
   let requirement: string | undefined;

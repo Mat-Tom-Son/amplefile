@@ -39,11 +39,14 @@ import { connectedFolderStateDir } from "../state-paths.js";
  * 7: chunks keep strikes against them: passes in which a chunk ended the
  * embedding worker on its own. Only a chunk struck in two passes is recorded
  * without a vector, and it is tried again on a slow schedule.
- * 8: pictures and scanned PDF pages are read by recognition: files keep how
- * many pages wait for it, contents how many pages were read from an image,
- * gave no text, or were skipped, and a file can be given up on because reading
- * it stopped the reader process. PDF text comes from PDF.js on every platform,
- * so PDFs read by the macOS helper are read again.
+ * 8: pictures and scanned PDF pages are read by recognition: a picture waits
+ * for it as a pending file (`recognize_pages`); a PDF is indexed by its text
+ * layer at once and its pages to recognize wait on its content
+ * (`pending_pages`), whose recognized chunks are added after its own.
+ * Contents keep how many pages were read from an image, gave no text, or were
+ * skipped, and a file can be given up on because reading it stopped the reader
+ * process. PDF text comes from PDF.js on every platform, so PDFs read by the
+ * macOS helper are read again.
  */
 export const connectedFolderIndexSchemaVersion = 8;
 
@@ -82,8 +85,16 @@ export interface ContentRecognition {
   recognized: number;
   /** Pages recognized that gave no text the model was confident of. */
   withoutText: number;
-  /** Pages without a text layer that were not read: past the per-file budget, or recognition is turned off. */
+  /** Pages without a text layer that were not read: past the per-file budget or time, or recognition is turned off. */
   skipped: number;
+}
+
+/** A file waiting for recognition: a picture (pending), or an indexed PDF whose content has pages to recognize. */
+export interface RecognitionQueueItem {
+  file: IndexedFileRow;
+  kind: "pdf" | "image";
+  /** For a PDF: the pages its content waits to have recognized. */
+  pages: number[];
 }
 
 export interface IndexedChunk {
@@ -194,7 +205,9 @@ CREATE TABLE contents (
   extracted_at TEXT NOT NULL,
   recognized_pages INTEGER NOT NULL DEFAULT 0,
   empty_pages INTEGER NOT NULL DEFAULT 0,
-  skipped_pages INTEGER NOT NULL DEFAULT 0
+  skipped_pages INTEGER NOT NULL DEFAULT 0,
+  -- Pages of a PDF waiting for recognition, comma-separated; empty when none.
+  pending_pages TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE chunks (
   id INTEGER PRIMARY KEY,
@@ -338,6 +351,30 @@ export class ConnectedFolderIndexStore {
         row.status === "pending" ? Math.max(0, Math.trunc(row.recognizePages ?? 0)) : 0);
   }
 
+  /** Records a recognition attempt on an indexed file (its text stays searchable): attempts, retry time, why given up, a read in progress. */
+  markRecognitionAttempt(path: string, fields: { attempts: number; retryAfter: number | null; reason: IndexedFileRow["reason"]; slowRetries: number; inProgress: boolean; crashes: number; attemptLaunch: number }): void {
+    this.#prepare("UPDATE files SET attempts = ?, retry_after = ?, reason = ?, slow_retries = ?, in_progress = ?, crashes = ?, attempt_launch = ? WHERE path = ?")
+      .run(fields.attempts, fields.retryAfter, fields.reason ?? null, fields.slowRetries, fields.inProgress ? 1 : 0, fields.crashes, fields.attemptLaunch, path);
+  }
+
+  /** Pictures recorded as a kind not read (recognition was off) are read again: their rows become pending. */
+  reopenPictures(extensions: Iterable<string>): void {
+    const statement = this.#prepare("UPDATE files SET status = 'pending', attempts = 0, retry_after = NULL, reason = NULL WHERE status = 'unsupported' AND lower(path) LIKE ?");
+    for (const extension of extensions) statement.run(`%${extension}`);
+  }
+
+  /**
+   * PDFs with scanned pages left unread (recognition was off) are read again:
+   * their files become pending and their contents are dropped, so their text
+   * layer is read anew and their pages wait for recognition.
+   */
+  reopenSkippedPdfs(): void {
+    const contents = (this.#prepare("SELECT sha256 FROM contents WHERE kind = 'pdf' AND skipped_pages > 0").all() as Array<{ sha256: string }>).map((row) => row.sha256);
+    if (!contents.length) return;
+    this.transaction(() => { for (const sha256 of contents) this.#prepare("UPDATE files SET status = 'pending', attempts = 0, retry_after = NULL, reason = NULL WHERE sha256 = ?").run(sha256); });
+    this.dropContents(contents);
+  }
+
   markPending(path: string): void {
     this.#prepare("UPDATE files SET status = 'pending' WHERE path = ?").run(path);
   }
@@ -396,9 +433,46 @@ export class ConnectedFolderIndexStore {
     }
   }
 
-  finishContent(sha256: string, kind: string, chunkCount: number, truncated: boolean, recognition?: ContentRecognition): void {
-    this.#prepare("INSERT OR REPLACE INTO contents (sha256, kind, chunk_count, truncated, extracted_at, recognized_pages, empty_pages, skipped_pages) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(sha256, kind, chunkCount, truncated ? 1 : 0, new Date().toISOString(), recognition?.recognized ?? 0, recognition?.withoutText ?? 0, recognition?.skipped ?? 0);
+  finishContent(sha256: string, kind: string, chunkCount: number, truncated: boolean, recognition?: ContentRecognition, pendingPages: readonly number[] = []): void {
+    this.#prepare("INSERT OR REPLACE INTO contents (sha256, kind, chunk_count, truncated, extracted_at, recognized_pages, empty_pages, skipped_pages, pending_pages) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(sha256, kind, chunkCount, truncated ? 1 : 0, new Date().toISOString(), recognition?.recognized ?? 0, recognition?.withoutText ?? 0, recognition?.skipped ?? 0, pendingPages.join(","));
+  }
+
+  /** A content's pages waiting for recognition. */
+  pendingPages(sha256: string): number[] {
+    const row = this.#prepare("SELECT pending_pages FROM contents WHERE sha256 = ?").get(sha256) as { pending_pages: string } | undefined;
+    return parsePages(row?.pending_pages ?? "");
+  }
+
+  /**
+   * Adds what recognition read from a content's pages after its own chunks
+   * (never replacing a page's text layer), counts its pages, and clears the
+   * pages it waited for. Chunks are numbered on from the content's last.
+   */
+  addRecognized(sha256: string, chunks: readonly IndexedChunk[], recognition: ContentRecognition, truncated: boolean): void {
+    const row = this.#prepare("SELECT chunk_count FROM contents WHERE sha256 = ?").get(sha256) as { chunk_count: number } | undefined;
+    if (!row) return;
+    const start = Number(row.chunk_count);
+    this.putChunks(sha256, chunks.map((chunk, index) => ({ ...chunk, ordinal: start + index })));
+    this.#prepare(`UPDATE contents SET chunk_count = chunk_count + ?, recognized_pages = recognized_pages + ?, empty_pages = empty_pages + ?, skipped_pages = skipped_pages + ?,
+      truncated = MAX(truncated, ?), pending_pages = '' WHERE sha256 = ?`).run(chunks.length, recognition.recognized, recognition.withoutText, recognition.skipped, truncated ? 1 : 0, sha256);
+  }
+
+  /**
+   * Files waiting for recognition, in the order they are read: PDFs with
+   * scanned pages first (their text is already searchable, and a page is
+   * cheaper than a photograph), then pictures; smaller files first. One file
+   * per PDF content (copies share it).
+   */
+  recognitionQueue(): RecognitionQueueItem[] {
+    const columns = "f.path, f.size, f.mtime_ms, f.sha256, f.status, f.indexed_at, f.attempts, f.retry_after, f.in_progress, f.crashes, f.attempt_launch, f.reason, f.slow_retries, f.recognize_pages";
+    const pdfs = (this.#prepare(`SELECT ${columns}, c.pending_pages FROM files f JOIN contents c ON c.sha256 = f.sha256
+      WHERE f.status = 'indexed' AND c.pending_pages <> '' AND f.path = (SELECT min(g.path) FROM files g WHERE g.sha256 = f.sha256 AND g.status = 'indexed')
+      ORDER BY f.size, f.path`).all() as Array<Record<string, unknown>>)
+      .map((row): RecognitionQueueItem => ({ file: fileRow(row), kind: "pdf", pages: parsePages(String(row.pending_pages ?? "")) }));
+    const pictures = (this.#prepare(`SELECT ${columns} FROM files f WHERE f.status = 'pending' AND f.recognize_pages > 0 ORDER BY f.size, f.path`).all() as Array<Record<string, unknown>>)
+      .map((row): RecognitionQueueItem => ({ file: fileRow(row), kind: "image", pages: [] }));
+    return [...pdfs, ...pictures];
   }
 
   putContent(sha256: string, kind: string, chunks: IndexedChunk[], truncated: boolean): void {
@@ -501,29 +575,34 @@ export class ConnectedFolderIndexStore {
     return Number((this.#prepare("SELECT count(*) AS n FROM files WHERE status = 'unreadable' AND reason = 'stopped-the-app'").get() as { n: number }).n);
   }
 
-  /** Files given up on because reading them ended the reader process each time. */
+  /** Files given up on, whole or for their scanned pages, because reading them ended the reader process each time. */
   countStoppedTheReader(): number {
-    return Number((this.#prepare("SELECT count(*) AS n FROM files WHERE status = 'unreadable' AND reason = 'stopped-the-reader'").get() as { n: number }).n);
+    return Number((this.#prepare("SELECT count(*) AS n FROM files WHERE status IN ('unreadable', 'indexed') AND reason = 'stopped-the-reader'").get() as { n: number }).n);
   }
 
-  /** Pending files waiting for recognition, oldest path first. */
-  filesAwaitingRecognition(): IndexedFileRow[] {
-    return (this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after, in_progress, crashes, attempt_launch, reason, slow_retries, recognize_pages FROM files WHERE status = 'pending' AND recognize_pages > 0 ORDER BY path").all() as Array<Record<string, unknown>>).map(fileRow);
-  }
 
   /**
    * What recognition has read and has left: indexed files with text read from
    * an image and their pages, pages that gave no text, pages skipped, and the
    * files and pages waiting for it.
    */
-  recognitionCounts(): { files: number; pages: number; withoutText: number; skipped: number; waitingFiles: number; waitingPages: number } {
+  recognitionCounts(): { files: number; pages: number; withoutText: number; skipped: number; waitingFiles: number; waitingPages: number; retryLater: number } {
     const read = this.#prepare(`SELECT count(CASE WHEN c.recognized_pages > 0 THEN 1 END) AS files, coalesce(sum(c.recognized_pages), 0) AS pages,
       coalesce(sum(c.empty_pages), 0) AS without_text, coalesce(sum(c.skipped_pages), 0) AS skipped
       FROM files f JOIN contents c ON c.sha256 = f.sha256 WHERE f.status = 'indexed'`).get() as Record<string, number>;
-    const waiting = this.#prepare("SELECT count(*) AS files, coalesce(sum(recognize_pages), 0) AS pages FROM files WHERE status = 'pending' AND recognize_pages > 0").get() as Record<string, number>;
+    const pictures = this.#prepare("SELECT count(*) AS files, coalesce(sum(recognize_pages), 0) AS pages FROM files WHERE status = 'pending' AND recognize_pages > 0").get() as Record<string, number>;
+    // Indexed PDFs whose scanned pages wait; those given up on for now (a slow retry) are counted apart.
+    let waitingFiles = Number(pictures.files ?? 0);
+    let waitingPages = Number(pictures.pages ?? 0);
+    let retryLater = 0;
+    for (const row of this.#prepare(`SELECT f.reason, c.pending_pages FROM files f JOIN contents c ON c.sha256 = f.sha256 WHERE f.status = 'indexed' AND c.pending_pages <> ''`).all() as Array<{ reason: string | null; pending_pages: string }>) {
+      if (row.reason) { retryLater++; continue; }
+      waitingFiles++;
+      waitingPages += parsePages(row.pending_pages).length;
+    }
     return {
       files: Number(read.files ?? 0), pages: Number(read.pages ?? 0), withoutText: Number(read.without_text ?? 0), skipped: Number(read.skipped ?? 0),
-      waitingFiles: Number(waiting.files ?? 0), waitingPages: Number(waiting.pages ?? 0),
+      waitingFiles, waitingPages, retryLater,
     };
   }
 
@@ -654,6 +733,10 @@ export class ConnectedFolderIndexStore {
     this.dropContents(orphaned);
     return orphaned.length;
   }
+}
+
+function parsePages(value: string): number[] {
+  return value ? value.split(",").map(Number).filter((page) => Number.isInteger(page) && page >= 1) : [];
 }
 
 function fileRow(row: Record<string, unknown>): IndexedFileRow {

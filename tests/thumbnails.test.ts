@@ -72,6 +72,13 @@ function withOrientation(jpeg: Buffer, orientation: number): Buffer {
 }
 
 /** A PNG whose header claims a picture far larger than its bytes (a decompression bomb's shape). */
+/** A GIF whose logical screen is small and whose one frame is large: only its header and an empty frame, no pixels. */
+function gifWithFrame(screenWidth: number, screenHeight: number, frameWidth: number, frameHeight: number): Buffer {
+  const header = Buffer.alloc(13); header.write("GIF89a", 0, "latin1"); header.writeUInt16LE(screenWidth, 6); header.writeUInt16LE(screenHeight, 8);
+  const descriptor = Buffer.alloc(10); descriptor[0] = 0x2c; descriptor.writeUInt16LE(frameWidth, 5); descriptor.writeUInt16LE(frameHeight, 7);
+  return Buffer.concat([header, descriptor, Buffer.from([0x08, 0x00, 0x3b])]);
+}
+
 function bombPng(width: number, height: number): Buffer {
   const bytes = Buffer.alloc(33);
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(bytes, 0);
@@ -290,6 +297,17 @@ test("hostile or unsuitable files are refused quickly and plainly, before any de
   assert.equal(await refusal(service.thumbnail({ path: join(place, "broken.pdf"), size: 128 })), "damaged");
   assert.equal(service.stats.imagesDrawn, 1, "only the cut-off PNG, whose header is whole, reached the picture decoder");
   await assert.rejects(service.thumbnail({ path: join(place, "missing.png"), size: 128 }), { statusCode: 404 });
+
+  // A small logical screen does not hide a huge frame, nor a small WebP canvas a huge image chunk.
+  await writeFile(join(place, "frame.gif"), gifWithFrame(10, 10, 20_000, 20_000));
+  assert.deepEqual(readImageHeader(await readFile(join(place, "frame.gif"))), { format: "gif", width: 20_000, height: 20_000 });
+  assert.equal(await refusal(service.thumbnail({ path: join(place, "frame.gif"), size: 128 })), "too-many-pixels");
+  const lossy = Buffer.alloc(30); lossy.write("VP8 ", 0, "latin1"); lossy.writeUInt32LE(22, 4); lossy[11] = 0x9d; lossy[12] = 0x01; lossy[13] = 0x2a; lossy.writeUInt16LE(16_000, 14); lossy.writeUInt16LE(16_000, 16);
+  const canvas = Buffer.alloc(18); canvas.write("VP8X", 0, "latin1"); canvas.writeUInt32LE(10, 4);
+  const webp = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WEBP"), canvas, lossy]);
+  webp.writeUInt32LE(webp.length - 8, 4);
+  assert.deepEqual(readImageHeader(webp), { format: "webp", width: 16_000, height: 16_000 });
+  assert.equal(service.stats.imagesDrawn, 1, "neither reached the decoder");
 
   // A refusal is remembered, so asking again is cheap until the file changes.
   const started = performance.now();

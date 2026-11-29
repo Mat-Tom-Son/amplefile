@@ -28,13 +28,24 @@ async function runSmoke() {
   const { IndexReader } = await import(pathToFileURL(join(indexDir, "reader.js")).href);
   // The app's own launcher: a utility process, as the app starts it.
   const { electronIndexWorkerLauncher: launcher } = await import(pathToFileURL(join(appRoot, "dist", "desktop", "desktop", "src", "index-worker-launcher.js")).href);
-  // The heap bound reaches a utility process.
-  const heapLimit = await new Promise((resolveLimit, reject) => {
+  // The heap bound reaches a utility process, the host can read its memory,
+  // and the reader starts as the utility process it is: PDF.js's process.type
+  // setting is made only inside it, when it first reads a PDF.
+  const ready = await new Promise((resolveReady, reject) => {
     const child = launcher(join(indexDir, "reader-process.js"), { heapMb: 1024 });
     const timer = setTimeout(() => { child.kill(true); reject(new Error("The reader did not start.")); }, 30_000);
-    child.onMessage((message) => { if (message?.type === "ready") { clearTimeout(timer); child.kill(); resolveLimit(message.heapLimit); } });
+    child.onMessage(async (message) => {
+      if (message?.type !== "ready") return;
+      clearTimeout(timer);
+      const memory = await child.memoryBytes();
+      child.kill();
+      resolveReady({ ...message, memory });
+    });
   });
-  assert.ok(heapLimit > 900 * 1024 ** 2 && heapLimit < 1300 * 1024 ** 2, `heap limit ${heapLimit}`);
+  assert.ok(ready.heapLimit > 900 * 1024 ** 2 && ready.heapLimit < 1300 * 1024 ** 2, `heap limit ${ready.heapLimit}`);
+  assert.equal(ready.processType, "utility");
+  assert.ok(ready.memory > 10 * 1024 ** 2 && ready.memory < 1024 ** 3, `memory ${ready.memory}`);
+  assert.equal(process.type, "browser", "the main process is untouched");
 
   const canvas = createRequire(join(appRoot, "package.json"))("@napi-rs/canvas");
   const picture = (lines) => {
@@ -51,15 +62,20 @@ async function runSmoke() {
   const reader = new IndexReader({ launcher, workers: () => 2 });
   try {
     const started = performance.now();
-    const image = await reader.read({ kind: "image", bytes: picture(["Offline text recognition in Electron"]).png, recognize: true });
+    const image = await reader.read({ kind: "image", bytes: picture(["Offline text recognition in Electron"]).png });
     assert.equal(image.status, "read", JSON.stringify(image));
     assert.match(image.result.pages[0].text, /Offline text recognition in Electron/);
-    const document = await reader.read({ kind: "pdf", bytes: textPdf, recognize: true });
+    const document = await reader.read({ kind: "pdf", mode: "text", bytes: textPdf });
     assert.equal(document.status, "read", JSON.stringify(document));
     assert.match(document.result.pages.find((page) => page.page === 1)?.text ?? "", /Tide tables for the northern harbour/);
-    const page2 = document.result.pages.find((page) => page.page === 2);
+    assert.deepEqual(document.result.needsRecognition, [2]);
+    const scan = await reader.read({ kind: "pdf", mode: "pages", pages: [2], bytes: textPdf });
+    assert.equal(scan.status, "read", JSON.stringify(scan));
+    const page2 = scan.result.pages.find((page) => page.page === 2);
     assert.equal(page2?.recognized, true);
     assert.match(page2?.text ?? "", /Lighthouse keeper rota/);
+    // After PDF.js ran in it, the same reader still recognizes a picture.
+    assert.equal((await reader.read({ kind: "image", bytes: picture(["Still reading after a PDF"]).png })).status, "read");
     console.log(`Read a picture and a two-page PDF (one page recognized) in ${Math.round(performance.now() - started)} ms.`);
   } finally {
     await reader.close();

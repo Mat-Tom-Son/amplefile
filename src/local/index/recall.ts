@@ -121,16 +121,19 @@ export interface RecallCoverage {
   /** Unreadable files given up on because reading them ended the index reader process each time (counted within `files.unreadable`). */
   stoppedTheReader?: number;
   /**
-   * Text read from images (pictures, and PDF pages without a text layer):
-   * indexed files holding some (`files`) and their pages (`pages`), pages
-   * recognized that gave no text the model was confident of (`withoutText`,
-   * not indexed), pages without a text layer not read (`skipped`: past the
-   * per-file budget, or recognition is turned off), and the files and pages
-   * still waiting for recognition (counted within `files.pending`).
-   * `turnedOff` when this computer does not recognize text. Absent before the
+   * Text read from images (pictures, and PDF pages with little or no text
+   * layer): indexed files holding some (`files`) and their pages (`pages`),
+   * pages and pictures looked at that gave no text the model was confident of
+   * (`withoutText`, not indexed), pages not read (`skipped`: past the per-file
+   * budget or time, or recognition is off), the pictures and PDFs still
+   * waiting (`waitingFiles`; waiting pictures are counted within
+   * `files.pending`, PDFs are already indexed by their text layer) and their
+   * pages (`waitingPages`), and PDFs whose scanned pages are tried again later
+   * after failing (`retryLater`). `turnedOff` when this folder's pictures and
+   * scans are not read (its setting, or this computer). Absent before the
    * first walk.
    */
-  recognition?: { files: number; pages: number; withoutText: number; skipped: number; waitingFiles: number; waitingPages: number; turnedOff?: true };
+  recognition?: { files: number; pages: number; withoutText: number; skipped: number; waitingFiles: number; waitingPages: number; retryLater?: number; turnedOff?: true };
   /** Prose vectors: all made, some still to make, or none because no embedder is available. Absent before the first walk. */
   vectors?: "complete" | "partial" | "none";
   /** Files by status; null when the folder has never been indexed. */
@@ -459,7 +462,10 @@ function readCoverage(store: ConnectedFolderIndexStore, embedder: ConnectedFolde
     partlyEmbedded,
     stoppedTheApp,
     stoppedTheReader,
-    recognition: { ...recognition, ...(recognizes === false ? { turnedOff: true as const } : {}) },
+    // Turned off, nothing waits: what waited is not read.
+    recognition: recognizes === false
+      ? { ...recognition, skipped: recognition.skipped + recognition.waitingPages, waitingFiles: 0, waitingPages: 0, turnedOff: true as const }
+      : recognition,
     embedder: available ? embedder.id : "none",
     // What a query would do now: the same rule `recallConnectedFolder` follows.
     ...(available && vectors > 0

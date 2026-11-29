@@ -46,8 +46,18 @@ const indexReaderUnusedPaths = [
   ...indexReaderLanguages.map((entry) => `@tesseract.js-data/${entry.language}/4.0.0`),
   "tesseract.js/dist", "tesseract.js/docs", "tesseract.js/examples", "tesseract.js/scripts", "tesseract.js/karma.conf.js",
   "tesseract.js/node_modules/node-fetch",
-  "zlibjs", "idb-keyval",
+  // tesseract.js's own thread script and its disk cache: the reader's
+  // recognition thread replaces both (reader-recognition-thread.ts).
+  "tesseract.js/src/worker-script/node/index.js", "tesseract.js/src/worker-script/node/cache.js",
+  "zlibjs", "idb-keyval", "opencollective-postinstall",
 ];
+
+/**
+ * Notices THIRD_PARTY_NOTICES.md must carry for what the reader ships: PDF.js,
+ * tesseract.js and its core, Tesseract, Leptonica, the image and compression
+ * libraries built into the WebAssembly core, and the language models.
+ */
+const indexReaderNotices = ["PDF.js", "tesseract.js", "tesseract.js-core", "Tesseract", "Leptonica", "libpng", "Independent JPEG Group", "LibTIFF", "zlib", "libwebp", "tessdata_best"];
 
 /** The reader's own entries, which run from the archive: the process and its recognition thread. */
 const indexReaderEntries = [
@@ -55,4 +65,4 @@ const indexReaderEntries = [
   "dist/desktop/src/local/index/reader-recognition-thread.js",
 ];
 
-module.exports = { indexReaderLanguages, tesseractCoreFiles, indexReaderUnusedPaths, indexReaderEntries };
+module.exports = { indexReaderLanguages, tesseractCoreFiles, indexReaderUnusedPaths, indexReaderEntries, indexReaderNotices };

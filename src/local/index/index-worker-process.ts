@@ -15,7 +15,7 @@
  * channel (Node), so the entry is the same file either way.
  */
 
-import { fork } from "node:child_process";
+import { execFile, fork } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 export interface IndexWorkerProcess {
@@ -27,6 +27,8 @@ export interface IndexWorkerProcess {
   kill(force?: boolean): void;
   /** Lets the host exit while the worker is idle (a Node child only). */
   setActive?(active: boolean): void;
+  /** The process's resident memory in bytes, or null when it cannot be read (or it has ended). */
+  memoryBytes?(): Promise<number | null>;
 }
 
 export interface IndexWorkerLaunchOptions {
@@ -34,6 +36,8 @@ export interface IndexWorkerLaunchOptions {
   serviceName?: string;
   /** A bound on the process's JavaScript heap, in megabytes. */
   heapMb?: number;
+  /** Let the process ask V8 for a full collection (`gc()`), to return pixels promptly between pages. */
+  exposeGc?: boolean;
 }
 
 export type IndexWorkerLauncher = (entry: string, options?: IndexWorkerLaunchOptions) => IndexWorkerProcess;
@@ -53,6 +57,7 @@ export function indexWorkerEntry(): string {
 export const nodeIndexWorkerLauncher: IndexWorkerLauncher = (entry, options = {}) => {
   const execArgv = process.execArgv.filter((argument) => !argument.startsWith("--max-old-space-size"));
   if (options.heapMb) execArgv.push(`--max-old-space-size=${Math.trunc(options.heapMb)}`);
+  if (options.exposeGc && !execArgv.includes("--expose-gc")) execArgv.push("--expose-gc");
   if (entry.endsWith(".ts") && !execArgv.some((argument) => argument.includes("tsx"))) execArgv.push("--import", "tsx");
   const child = fork(entry, [], { execArgv, stdio: ["ignore", "ignore", "ignore", "ipc"], serialization: "advanced" });
   let exited = false;
@@ -72,5 +77,13 @@ export const nodeIndexWorkerLauncher: IndexWorkerLauncher = (entry, options = {}
     setActive: (active) => {
       if (active) { child.ref(); child.channel?.ref(); } else { child.unref(); child.channel?.unref(); }
     },
+    // Read from outside the child, so a child stuck in a computation is still measured.
+    memoryBytes: () => new Promise((resolve) => {
+      if (exited || !child.pid || process.platform === "win32") { resolve(null); return; }
+      execFile("/bin/ps", ["-o", "rss=", "-p", String(child.pid)], { timeout: 2_000 }, (error, stdout) => {
+        const kilobytes = Number(String(stdout).trim());
+        resolve(error || !Number.isFinite(kilobytes) || kilobytes <= 0 ? null : kilobytes * 1024);
+      });
+    }),
   };
 };

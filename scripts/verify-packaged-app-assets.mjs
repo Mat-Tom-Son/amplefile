@@ -10,7 +10,7 @@ import indexRuntimeFiles from "./index-runtime-files.cjs";
 import indexReaderFiles from "./index-reader-files.cjs";
 
 const { nodeLlamaCppBuildKit, nodeLlamaCppPlatformPackage, nodeLlamaCppUnusedPackages, verifyMinimumSystemVersion } = indexRuntimeFiles;
-const { indexReaderLanguages, tesseractCoreFiles, indexReaderUnusedPaths, indexReaderEntries } = indexReaderFiles;
+const { indexReaderLanguages, tesseractCoreFiles, indexReaderUnusedPaths, indexReaderEntries, indexReaderNotices } = indexReaderFiles;
 
 const { FuseV1Options, getCurrentFuseWire } = electronFuses;
 
@@ -222,6 +222,10 @@ if (existsSync(asarPath)) {
       failures.push(`The ${language.language} recognition model does not match its pinned SHA-256 (${path}).`);
     }
   }
+  try {
+    const notices = extractFile(asarPath, "THIRD_PARTY_NOTICES.md").toString("utf8");
+    for (const name of indexReaderNotices) if (!notices.includes(name)) failures.push(`THIRD_PARTY_NOTICES.md in app.asar does not name ${name}, which the index reader ships.`);
+  } catch (error) { failures.push(`Could not read the packaged third-party notices: ${formatError(error)}`); }
   for (const path of indexReaderUnusedPaths) {
     if (entries.has(`/node_modules/${path}`) || existsSync(join(resourcesDir, "app.asar.unpacked", "node_modules", path))) {
       failures.push(`The app ships node_modules/${path}, which text recognition never loads.`);

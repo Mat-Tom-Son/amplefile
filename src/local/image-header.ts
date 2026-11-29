@@ -40,31 +40,69 @@ function pngHeader(data: Buffer): ImageHeader | null {
 function jpegHeader(data: Buffer): ImageHeader | null {
   if (data.length < 4 || data[0] !== 0xff || data[1] !== 0xd8) return null;
   let offset = 2;
+  // Every frame header before the first scan counts: a decoder that takes a later one is bounded too.
+  let found: ImageHeader | null = null;
   while (offset + 4 <= data.length) {
-    if (data[offset] !== 0xff) return null;
+    if (data[offset] !== 0xff) return found;
     const marker = data[offset + 1]!;
     // Fill bytes before a marker.
     if (marker === 0xff) { offset += 1; continue; }
     // Markers without a length.
     if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) { offset += 2; continue; }
-    if (marker === 0xd9 || marker === 0xda) return null; // end of image or scan data before any frame header
+    if (marker === 0xd9 || marker === 0xda) return found; // end of image or scan data
     const length = data.readUInt16BE(offset + 2);
-    if (length < 2) return null;
+    if (length < 2) return found;
     // Start of frame: every SOFn except DHT (C4), JPG (C8), and DAC (CC).
     if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
-      if (offset + 9 > data.length) return null;
-      return { format: "jpeg", height: data.readUInt16BE(offset + 5), width: data.readUInt16BE(offset + 7) };
+      if (offset + 9 > data.length) return found;
+      const height = data.readUInt16BE(offset + 5);
+      const width = data.readUInt16BE(offset + 7);
+      if (!found || width * height > found.width * found.height) found = { format: "jpeg", width, height };
     }
     offset += 2 + length;
   }
-  return null;
+  return found;
 }
 
+/**
+ * A GIF's logical screen is not what a decoder allocates: it sizes its buffer
+ * to the frames too, and a 10 × 10 screen can hold a 20,000 × 20,000 frame.
+ * So every image descriptor is walked (a bounded walk over the blocks), and
+ * the size is the largest of the screen and each frame's far edge. A file
+ * whose blocks cannot be walked to a frame is not a picture here.
+ */
 function gifHeader(data: Buffer): ImageHeader | null {
-  if (data.length < 10) return null;
+  if (data.length < 13) return null;
   const signature = data.toString("latin1", 0, 6);
   if (signature !== "GIF87a" && signature !== "GIF89a") return null;
-  return { format: "gif", width: data.readUInt16LE(6), height: data.readUInt16LE(8) };
+  let width = data.readUInt16LE(6);
+  let height = data.readUInt16LE(8);
+  const flags = data[10]!;
+  let offset = 13 + (flags & 0x80 ? 3 * 2 ** ((flags & 0x07) + 1) : 0);
+  const skipSubBlocks = () => {
+    for (let blocks = 0; offset < data.length && blocks < 1_000_000; blocks++) {
+      const size = data[offset]!;
+      offset += 1 + size;
+      if (size === 0) return true;
+    }
+    return false;
+  };
+  let frames = 0;
+  for (let steps = 0; offset < data.length && steps < 100_000; steps++) {
+    const block = data[offset]!;
+    if (block === 0x3b) break; // trailer
+    if (block === 0x21) { offset += 2; if (!skipSubBlocks()) break; continue; } // extension
+    if (block !== 0x2c || offset + 10 > data.length) return frames ? { format: "gif", width, height } : null;
+    const left = data.readUInt16LE(offset + 1);
+    const top = data.readUInt16LE(offset + 3);
+    width = Math.max(width, left + data.readUInt16LE(offset + 5));
+    height = Math.max(height, top + data.readUInt16LE(offset + 7));
+    frames += 1;
+    const local = data[offset + 9]!;
+    offset += 10 + (local & 0x80 ? 3 * 2 ** ((local & 0x07) + 1) : 0) + 1; // descriptor, local colours, LZW code size
+    if (!skipSubBlocks()) break;
+  }
+  return frames ? { format: "gif", width, height } : null;
 }
 
 function webpHeader(data: Buffer): ImageHeader | null {
@@ -81,7 +119,33 @@ function webpHeader(data: Buffer): ImageHeader | null {
     return { format: "webp", width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 };
   }
   if (chunk === "VP8X") {
-    return { format: "webp", width: data.readUIntLE(24, 3) + 1, height: data.readUIntLE(27, 3) + 1 };
+    // The canvas, and every frame and image chunk inside it (a bounded walk):
+    // the largest bounds what a decoder allocates, whatever the canvas says.
+    let width = data.readUIntLE(24, 3) + 1;
+    let height = data.readUIntLE(27, 3) + 1;
+    let offset = 12;
+    for (let chunks = 0; offset + 8 <= data.length && chunks < 100_000; chunks++) {
+      const type = data.toString("latin1", offset, offset + 4);
+      const size = data.readUInt32LE(offset + 4);
+      const body = offset + 8;
+      if (type === "ANMF" && body + 16 <= data.length) {
+        width = Math.max(width, data.readUIntLE(body, 3) * 2 + data.readUIntLE(body + 6, 3) + 1);
+        height = Math.max(height, data.readUIntLE(body + 3, 3) * 2 + data.readUIntLE(body + 9, 3) + 1);
+        offset = body + 16; // frame data are chunks of their own
+        continue;
+      }
+      if (type === "VP8 " && body + 10 <= data.length && data[body + 3] === 0x9d && data[body + 4] === 0x01 && data[body + 5] === 0x2a) {
+        width = Math.max(width, data.readUInt16LE(body + 6) & 0x3fff);
+        height = Math.max(height, data.readUInt16LE(body + 8) & 0x3fff);
+      }
+      if (type === "VP8L" && body + 5 <= data.length && data[body] === 0x2f) {
+        const bits = data.readUInt32LE(body + 1);
+        width = Math.max(width, (bits & 0x3fff) + 1);
+        height = Math.max(height, ((bits >>> 14) & 0x3fff) + 1);
+      }
+      offset = body + size + (size & 1);
+    }
+    return { format: "webp", width, height };
   }
   return null;
 }

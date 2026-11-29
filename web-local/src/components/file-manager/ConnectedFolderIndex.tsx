@@ -124,17 +124,18 @@ export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" |
     const stoppedReader = status.stoppedTheReader ?? 0;
     const waitingFiles = recognition?.waitingFiles ?? 0;
     for (const [key, say] of skippedReasons) {
-      // Unreadable files that stopped the app or the reader, and pictures and
-      // scans waiting for recognition, are said apart, below.
-      const value = key === "unreadable" ? status.files[key] - stopped - stoppedReader : key === "pending" ? status.files[key] - waitingFiles : status.files[key];
+      // Unreadable files that stopped the app or the reader, and pictures
+      // waiting for recognition, are said apart, below.
+      const value = key === "unreadable" ? status.files[key] - stopped - stoppedReader : key === "pending" ? Math.max(0, status.files[key] - waitingFiles) : status.files[key];
       if (value > 0) reasons.push(say(value));
     }
-    if (waitingFiles > 0) reasons.push(`${count(waitingFiles)} ${waitingFiles === 1 ? "picture or scan" : "pictures and scans"} waiting for their text to be read (${count(recognition?.waitingPages ?? waitingFiles)} ${(recognition?.waitingPages ?? waitingFiles) === 1 ? "page" : "pages"})`);
+    if (waitingFiles > 0) reasons.push(`${count(waitingFiles)} ${waitingFiles === 1 ? "picture or scan" : "pictures and scans"} waiting to be looked at for text (${count(recognition?.waitingPages ?? waitingFiles)} ${(recognition?.waitingPages ?? waitingFiles) === 1 ? "page" : "pages"})`);
     if (stopped > 0) reasons.push(`${count(stopped)} skipped because reading ${stopped === 1 ? "it" : "them"} stopped AmpleFile`);
     if (stoppedReader > 0) reasons.push(`${count(stoppedReader)} skipped because reading ${stoppedReader === 1 ? "it" : "them"} stopped the index reader`);
     if (recognition?.files) reasons.push(`${count(recognition.files)} ${recognition.files === 1 ? "file" : "files"} read from images (${count(recognition.pages)} ${recognition.pages === 1 ? "page" : "pages"})`);
-    if (recognition?.skipped) reasons.push(`${count(recognition.skipped)} scanned ${recognition.skipped === 1 ? "page" : "pages"} not read${recognition.turnedOff ? " (text recognition is off)" : " (past the 100-page limit per file)"}`);
-    if (recognition?.withoutText) reasons.push(`${count(recognition.withoutText)} ${recognition.withoutText === 1 ? "page" : "pages"} read from images gave no clear text`);
+    if (recognition?.withoutText) reasons.push(`${count(recognition.withoutText)} ${recognition.withoutText === 1 ? "picture or page" : "pictures and pages"} looked at with no clear text`);
+    if (recognition?.skipped) reasons.push(`${count(recognition.skipped)} scanned ${recognition.skipped === 1 ? "page" : "pages"} not read${recognition.turnedOff ? " (reading pictures and scans is off)" : " (past the limit per file)"}`);
+    if (recognition?.retryLater) reasons.push(`${count(recognition.retryLater)} ${recognition.retryLater === 1 ? "PDF" : "PDFs"} whose scanned pages failed, tried again later`);
     if (status.partlyIndexed) reasons.push(`${count(status.partlyIndexed)} indexed only in part (too long to read in full)`);
     if (status.walk && !status.walk.complete) reasons.push("The folder is larger than the index reads, so some files were not seen");
   }
@@ -154,11 +155,12 @@ export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" |
   const indexed = status.files.indexed;
   if (!total) return { summary: status.running ? "Indexing…" : "No files to index", reasons };
   const counts = `${count(indexed)} of ${count(total)} ${total === 1 ? "file" : "files"} indexed`;
-  // While only recognition is left, the row follows it page by page.
+  // While only recognition is left, the row follows it: pictures and pages
+  // looked at (each counts whether or not it held text), and how many held text.
   const waitingPages = recognition?.waitingPages ?? 0;
-  if (status.running && waitingPages > 0 && status.files.pending === (recognition?.waitingFiles ?? 0)) {
-    const read = recognition?.pages ?? 0;
-    return { summary: `Reading scanned pages… ${count(read)} of ${count(read + waitingPages)}`, reasons };
+  if (status.running && waitingPages > 0 && status.files.pending <= (recognition?.waitingFiles ?? 0)) {
+    const looked = (recognition?.pages ?? 0) + (recognition?.withoutText ?? 0);
+    return { summary: `Looking for text in pictures and scans… ${count(looked)} of ${count(looked + waitingPages)}, ${count(recognition?.pages ?? 0)} with text`, reasons };
   }
   return { summary: status.running ? `Indexing… ${counts}` : counts, reasons };
 }
@@ -173,6 +175,7 @@ export function IndexStatusRow({ connectedFolderId, fixtureMode, fixtureStatus =
 }) {
   const [loaded, setLoaded] = useState<{ id: string; status: ConnectedFolderIndexStatus } | null>(null);
   const [open, setOpen] = useState(false);
+  const [pictures, setPictures] = useState<{ id: string; on: boolean } | null>(null);
   const listId = useId();
   const status = fixtureMode ? fixtureStatus : loaded?.id === connectedFolderId ? loaded.status : null;
 
@@ -199,13 +202,29 @@ export function IndexStatusRow({ connectedFolderId, fixtureMode, fixtureStatus =
   const text = indexStatusText(status);
   if (!text) return null;
   const title = text.reasons.length ? text.reasons.join("\n") : undefined;
+  const readsPictures = pictures?.id === connectedFolderId ? pictures.on : status.readPicturesAndScans !== false;
+  // The folder's setting, taken at once; the row reads its status again.
+  const setReadsPictures = (on: boolean) => {
+    setPictures({ id: connectedFolderId, on });
+    if (fixtureMode) return;
+    void api<{ index: ConnectedFolderIndexStatus }>(`/api/connected-folders/${encodeURIComponent(connectedFolderId)}/index/settings`, { method: "PUT", body: { readPicturesAndScans: on } })
+      .then(({ index }) => setLoaded({ id: connectedFolderId, status: index }))
+      .catch(() => undefined);
+  };
   return <section className="fm-sec fm-index" aria-label="Index">
     <div className="fm-card">
       <div className="fm-crow fm-index-row" title={title}>
         <span className="fm-crow-n fm-index-text" aria-live="polite">{text.summary}</span>
-        {text.reasons.length ? <button type="button" className="fm-text-button" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>{open ? "Hide Details" : "Details"}</button> : null}
+        {/* Details: the reasons, and the folder's setting for pictures and scans once it has been indexed. */}
+        {text.reasons.length || status.files ? <button type="button" className="fm-text-button" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>{open ? "Hide Details" : "Details"}</button> : null}
       </div>
-      {open && text.reasons.length ? <ul className="fm-index-reasons" id={listId}>{text.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul> : null}
+      {open && (text.reasons.length || status.files) ? <div id={listId}>
+        {text.reasons.length ? <ul className="fm-index-reasons">{text.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul> : null}
+        <label className="fm-index-option" title="Reads the text in pictures and in scanned PDF pages, on this computer, so search finds it. Off, they are skipped; text already read stays until a file changes.">
+          <input type="checkbox" checked={readsPictures} onChange={(event) => setReadsPictures(event.currentTarget.checked)} />
+          <span>Read Text in Pictures and Scans</span>
+        </label>
+      </div> : null}
     </div>
   </section>;
 }

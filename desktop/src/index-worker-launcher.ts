@@ -18,7 +18,7 @@ export const electronIndexWorkerLauncher: IndexWorkerLauncher = (entry, options 
     serviceName: options.serviceName ?? "AmpleFile Index",
     stdio: "ignore",
     // A utility process takes V8's flags as a Chromium switch, not as Node's own option.
-    ...(options.heapMb ? { execArgv: [`--js-flags=--max-old-space-size=${Math.trunc(options.heapMb)}`] } : {}),
+    ...(options.heapMb || options.exposeGc ? { execArgv: [`--js-flags=${[...(options.heapMb ? [`--max-old-space-size=${Math.trunc(options.heapMb)}`] : []), ...(options.exposeGc ? ["--expose-gc"] : [])].join(" ")}`] } : {}),
   });
   let exited = false;
   const exitListeners: Array<(code: number | null) => void> = [];
@@ -33,6 +33,12 @@ export const electronIndexWorkerLauncher: IndexWorkerLauncher = (entry, options 
     kill: (force) => {
       if (exited) return;
       if (force && child.pid) { try { process.kill(child.pid, "SIGKILL"); } catch { /* Already gone. */ } } else child.kill();
+    },
+    // Electron's own process metrics: the utility process's working set, in kilobytes.
+    memoryBytes: async () => {
+      if (exited || !child.pid) return null;
+      const metric = app.getAppMetrics().find((item) => item.pid === child.pid);
+      return metric ? metric.memory.workingSetSize * 1024 : null;
     },
   };
 };

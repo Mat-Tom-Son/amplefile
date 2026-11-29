@@ -8,9 +8,10 @@
  * read from their own XML with a bounded in-process ZIP reader, so nothing
  * runs LibreOffice or loads the Documents tool's libraries into the host.
  * PDFs and pictures are read by the index reader, a process of its own
- * (reader.ts): a PDF's text layer with PDF.js, and the text of pictures and
- * of pages without a text layer by recognition, which waits until a
- * folder's other files are read (`awaiting-recognition`).
+ * (reader.ts): a PDF's text layer with PDF.js, indexed at once, and the text
+ * of pictures (`awaiting-recognition`) and of PDF pages with little or no text
+ * layer (`recognitionPending`) by recognition, which comes after a folder's
+ * other files are read and only adds (`recognizeIndexedPdfPages`).
  *
  * Every read is one bounded read of an already-open file that is closed
  * before anything else is awaited.
@@ -83,13 +84,15 @@ export const embeddedContentKinds: readonly IndexedContentKind[] = ["text", "mar
 const proseTextExtensions = new Set(["", ".txt", ".text", ".rst", ".adoc", ".asciidoc", ".org", ".tex", ".rtf", ".eml", ".textile", ".wiki"]);
 
 export type FileExtraction =
-  | { status: "indexed"; kind: IndexedContentKind; sha256: string; chunks: IndexedChunk[]; truncated: boolean; recognition?: ContentRecognition }
   /**
-   * A picture, or a PDF with pages that have no text layer: its text is
-   * recognized after the folder's other files are read. `pages` is how many
-   * pages (or 1, a picture) recognition will read, within the per-file budget.
+   * `recognitionPending`: a PDF's pages with little or no text layer, to be
+   * recognized after the folder's other files (their text layer is indexed now).
    */
+  | { status: "indexed"; kind: IndexedContentKind; sha256: string; chunks: IndexedChunk[]; truncated: boolean; recognition?: ContentRecognition; recognitionPending?: number[] }
+  /** A picture: its text is recognized after the folder's other files are read. */
   | { status: "awaiting-recognition"; sha256: string; pages: number }
+  /** The reader is paused (it failed to start): nothing was attempted, and nothing counts against the file. */
+  | { status: "deferred"; sha256: string | null; resumesAt: number }
   | { status: Exclude<IndexedFileStatus, "indexed" | "pending" | "not-downloaded">; sha256: string | null }
   /** The file changed while it was read; it stays pending for the next pass. */
   | { status: "changed"; sha256: null }
@@ -141,11 +144,89 @@ export interface ExtractOptions {
   /** The index reader (PDF.js and recognition, out of process); without one, PDFs and pictures are unsupported. */
   reader?: IndexDocumentReader | null;
   /**
-   * Recognize now: the step after a folder's other files are read. Without it
-   * a picture, or a PDF with pages that need recognition, is reported
-   * `awaiting-recognition` when the reader recognizes text.
+   * Recognize now: the step after a folder's other files are read. Without
+   * it a picture is reported `awaiting-recognition` when the reader
+   * recognizes text.
    */
   recognize?: boolean;
+  /** Whether this folder's pictures and scans are read (its setting); the reader's own switch applies too. */
+  recognition?: boolean;
+}
+
+/** Whether pictures and scans are recognized for this read: the reader can, and the folder has not turned it off. */
+function recognizes(options: ExtractOptions): boolean {
+  return options.reader?.recognizes() === true && options.recognition !== false;
+}
+
+/**
+ * One bounded read of a file the walk listed, closed before anything else
+ * waits: its bytes, or why there are none.
+ */
+async function readFileBounded(connectedFolderRoot: string, path: string, expected: { size: number; mtimeMs: number }, limit: number): Promise<Buffer | FileExtraction> {
+  if (expected.size > limit) return { status: "too-large", sha256: null };
+  let handle: Awaited<ReturnType<typeof open>> | undefined;
+  try {
+    handle = await open(join(connectedFolderRoot, path), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const before = await handle.stat();
+    if (!before.isFile()) return { status: "unreadable", sha256: null };
+    if (before.size !== expected.size || before.mtimeMs !== expected.mtimeMs) return { status: "changed", sha256: null };
+    if (before.size > limit) return { status: "too-large", sha256: null };
+    const bytes = Buffer.alloc(before.size);
+    let offset = 0;
+    while (offset < bytes.length) {
+      const { bytesRead } = await handle.read(bytes, offset, bytes.length - offset, offset);
+      if (!bytesRead) break;
+      offset += bytesRead;
+    }
+    const after = await handle.stat();
+    if (offset !== before.size || after.size !== before.size || after.mtimeMs !== before.mtimeMs) return { status: "changed", sha256: null };
+    return bytes;
+  } catch (error) {
+    if ((error as Error).name === "AbortError") throw error;
+    const code = (error as NodeJS.ErrnoException).code ?? "";
+    // Gone since the walk: left for the next pass. A permission or disk error
+    // can pass (a drive waking, access granted later): tried again a few times.
+    if (code === "ENOENT" || code === "ENOTDIR") return { status: "changed", sha256: null };
+    if (transientReadErrors.has(code)) return { status: "retry", sha256: null };
+    return { status: "unreadable", sha256: null };
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
+}
+
+/** What recognition added to an indexed PDF's content. */
+export type PdfRecognition =
+  | { status: "recognized"; chunks: IndexedChunk[]; recognition: ContentRecognition; truncated: boolean }
+  | { status: "changed" | "unreadable" | "too-large" }
+  | { status: "retry"; endedReader?: boolean }
+  | { status: "deferred"; resumesAt: number };
+
+/**
+ * Recognizes the waiting pages of an indexed PDF whose content is `sha256`.
+ * Only what recognition reads comes back, numbered on from `ordinalStart`;
+ * the content's own text-layer chunks are never replaced.
+ */
+export async function recognizeIndexedPdfPages(
+  connectedFolderRoot: string, path: string, expected: { size: number; mtimeMs: number }, sha256: string, pages: readonly number[], ordinalStart: number, options: ExtractOptions = {},
+): Promise<PdfRecognition> {
+  if (!recognizes(options)) return { status: "deferred", resumesAt: Number.POSITIVE_INFINITY };
+  const bytes = await readFileBounded(connectedFolderRoot, path, expected, indexExtractionBounds.maxDocumentBytes);
+  if (!Buffer.isBuffer(bytes)) return bytes.status === "retry" ? { status: "retry" } : bytes.status === "too-large" ? { status: "too-large" } : bytes.status === "unreadable" ? { status: "unreadable" } : { status: "changed" };
+  // Other bytes than the content's: the file changed, and the next pass reads it again.
+  if (createHash("sha256").update(bytes).digest("hex") !== sha256) return { status: "changed" };
+  aborted(options.signal);
+  const outcome = await options.reader!.read({ kind: "pdf", mode: "pages", pages, bytes }, options.signal);
+  switch (outcome.status) {
+    case "unreadable": return { status: "unreadable" };
+    case "too-large": return { status: "too-large" };
+    case "retry": return { status: "retry" };
+    case "ended-reader": return { status: "retry", endedReader: true };
+    case "unavailable": return { status: "deferred", resumesAt: outcome.resumesAt };
+    case "read": break;
+  }
+  const result = outcome.result;
+  const chunked = await chunkPagesPaced(result.pages.filter((page) => page.recognized), "pdf", options.signal, ordinalStart);
+  return { status: "recognized", chunks: chunked.chunks, truncated: chunked.truncated || result.truncated, recognition: { recognized: result.recognized, withoutText: result.withoutText, skipped: result.skipped } };
 }
 
 /**
@@ -163,39 +244,13 @@ export async function extractIndexableFile(
   if (kind === "unsupported") return { status: "unsupported", sha256: null };
   if (kind === "pdf" && (options.pdfPages === null || (!options.pdfPages && !options.reader))) return { status: "unsupported", sha256: null };
   // A picture is only read for recognition; with it turned off, it is a kind the index does not read.
-  if (kind === "image" && !options.reader?.recognizes()) return { status: "unsupported", sha256: null };
+  if (kind === "image" && !recognizes(options)) return { status: "unsupported", sha256: null };
   const limit = kind === "text" || kind === "markdown" || kind === "sniff" ? indexExtractionBounds.maxTextBytes
     : kind === "image" ? indexExtractionBounds.maxImageBytes
     : indexExtractionBounds.maxDocumentBytes;
-  if (expected.size > limit) return { status: "too-large", sha256: null };
-  let bytes: Buffer;
-  let handle: Awaited<ReturnType<typeof open>> | undefined;
-  try {
-    handle = await open(join(connectedFolderRoot, path), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    const before = await handle.stat();
-    if (!before.isFile()) return { status: "unreadable", sha256: null };
-    if (before.size !== expected.size || before.mtimeMs !== expected.mtimeMs) return { status: "changed", sha256: null };
-    if (before.size > limit) return { status: "too-large", sha256: null };
-    bytes = Buffer.alloc(before.size);
-    let offset = 0;
-    while (offset < bytes.length) {
-      const { bytesRead } = await handle.read(bytes, offset, bytes.length - offset, offset);
-      if (!bytesRead) break;
-      offset += bytesRead;
-    }
-    const after = await handle.stat();
-    if (offset !== before.size || after.size !== before.size || after.mtimeMs !== before.mtimeMs) return { status: "changed", sha256: null };
-  } catch (error) {
-    if ((error as Error).name === "AbortError") throw error;
-    const code = (error as NodeJS.ErrnoException).code ?? "";
-    // Gone since the walk: left for the next pass. A permission or disk error
-    // can pass (a drive waking, access granted later): tried again a few times.
-    if (code === "ENOENT" || code === "ENOTDIR") return { status: "changed", sha256: null };
-    if (transientReadErrors.has(code)) return { status: "retry", sha256: null };
-    return { status: "unreadable", sha256: null };
-  } finally {
-    await handle?.close().catch(() => undefined);
-  }
+  const read = await readFileBounded(connectedFolderRoot, path, expected, limit);
+  if (!Buffer.isBuffer(read)) return read;
+  const bytes = read;
   aborted(options.signal);
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   try {
@@ -219,14 +274,14 @@ export async function extractIndexableFile(
           if (!pages) return { status: "unreadable", sha256 };
           return documentResult("pdf", sha256, await chunkPagesPaced(pages.map((text, index) => ({ page: index + 1, text })), "pdf", options.signal));
         }
-        const recognizes = options.reader!.recognizes();
-        const outcome = await options.reader!.read({ kind: "pdf", bytes, recognize: recognizes && options.recognize === true }, options.signal);
-        return readerExtraction("pdf", sha256, outcome, recognizes, options.signal);
+        // The text layer now; pages with little or none are recognized later, as an addition.
+        const outcome = await options.reader!.read({ kind: "pdf", mode: "text", bytes }, options.signal);
+        return readerExtraction("pdf", sha256, outcome, recognizes(options), options.signal);
       }
       case "image": {
         // Recognized after the folder's other files; here only its bytes are known.
         if (options.recognize !== true) return { status: "awaiting-recognition", sha256, pages: 1 };
-        const outcome = await options.reader!.read({ kind: "image", bytes, recognize: true }, options.signal);
+        const outcome = await options.reader!.read({ kind: "image", bytes }, options.signal);
         return readerExtraction("image", sha256, outcome, true, options.signal);
       }
       default: return { status: "unsupported", sha256 };
@@ -248,27 +303,28 @@ function documentResult(kind: IndexedContentKind, sha256: string, chunked: { chu
 }
 
 /**
- * What the index makes of the reader's answer. A PDF with pages that need
- * recognition waits for it while the reader recognizes text; without
- * recognition its text layer is indexed and those pages are counted as not
- * read. Recognized text is chunked by page and marked as read from an image.
+ * What the index makes of the reader's answer. A PDF's text layer is indexed
+ * now, every page of it; its pages with little or no text layer wait for
+ * recognition (the first `maxRecognizedPages`; the rest, and all of them when
+ * recognition is off, are counted as not read). A picture's recognized text
+ * is marked as read from an image.
  */
-async function readerExtraction(kind: "pdf" | "image", sha256: string, outcome: IndexReaderOutcome, recognizes: boolean, signal?: AbortSignal): Promise<FileExtraction> {
+async function readerExtraction(kind: "pdf" | "image", sha256: string, outcome: IndexReaderOutcome, recognizing: boolean, signal?: AbortSignal): Promise<FileExtraction> {
   switch (outcome.status) {
     case "unreadable": return { status: "unreadable", sha256 };
     case "too-large": return { status: "too-large", sha256 };
     case "retry": return { status: "retry", sha256 };
     case "ended-reader": return { status: "retry", sha256, endedReader: true };
+    case "unavailable": return { status: "deferred", sha256, resumesAt: outcome.resumesAt };
     case "read": break;
   }
   const result = outcome.result;
-  if (result.needsRecognition.length && recognizes) {
-    return { status: "awaiting-recognition", sha256, pages: Math.min(result.needsRecognition.length, indexReaderBounds.maxRecognizedPages) };
-  }
+  const pending = recognizing ? result.needsRecognition.slice(0, indexReaderBounds.maxRecognizedPages) : [];
   const chunked = await chunkPagesPaced(result.pages, kind, signal);
   return {
     status: "indexed", kind, sha256, chunks: chunked.chunks, truncated: chunked.truncated || result.truncated,
-    recognition: { recognized: result.recognized, withoutText: result.withoutText, skipped: result.skipped + result.needsRecognition.length },
+    recognition: { recognized: result.recognized, withoutText: result.withoutText, skipped: result.skipped + result.needsRecognition.length - pending.length },
+    ...(pending.length ? { recognitionPending: pending } : {}),
   };
 }
 
@@ -488,15 +544,16 @@ export function chunkChatMessage(text: string): IndexedChunk[] {
  * few milliseconds. A PDF's chunks carry their page; text recognized from a
  * picture is marked as such.
  */
-async function chunkPagesPaced(pages: readonly ReaderPage[], kind: "pdf" | "image", signal?: AbortSignal): Promise<{ chunks: IndexedChunk[]; truncated: boolean }> {
+async function chunkPagesPaced(pages: readonly ReaderPage[], kind: "pdf" | "image", signal?: AbortSignal, ordinalStart = 0): Promise<{ chunks: IndexedChunk[]; truncated: boolean }> {
   const out = { chunks: [] as IndexedChunk[], truncated: false };
+  const budget = Math.max(0, indexExtractionBounds.maxChunksPerFile - ordinalStart);
   for (const page of pages) {
-    if (out.chunks.length >= indexExtractionBounds.maxChunksPerFile) { out.truncated = true; break; }
+    if (out.chunks.length >= budget) { out.truncated = true; break; }
     const blocks: Block[] = [];
     await runPaced(textBlockSteps(page.text, false, blocks), signal);
     const packed = { chunks: [] as IndexedChunk[], truncated: false };
     const location: ChunkLocation = { ...(kind === "pdf" ? { page: page.page } : {}), ...(page.recognized ? { recognized: true } : {}) };
-    await runPaced(packBlockSteps(blocks, () => location, out.chunks.length, indexExtractionBounds.maxChunksPerFile - out.chunks.length, packed), signal);
+    await runPaced(packBlockSteps(blocks, () => location, ordinalStart + out.chunks.length, budget - out.chunks.length, packed), signal);
     out.chunks.push(...packed.chunks);
     out.truncated ||= packed.truncated;
     await new Promise((resolve) => setImmediate(resolve));

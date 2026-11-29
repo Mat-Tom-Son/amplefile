@@ -39,14 +39,16 @@ interface Backend {
   searches: string[];
   similar: string[];
   indexReads: number;
+  /** What the window asked the folder's setting for pictures and scans to be. */
+  settings: Array<boolean | null>;
   /** The first search answers `rankedPending`; the `rankedOnly` follow-up waits for `release`. */
   pending?: { gate: Promise<void>; followUps: string[] };
 }
 
-const backend = (extra: Partial<Backend> = {}): Backend => ({ hits: [], coverage: coverage(), noRanked: false, status: null, related: [], searches: [], similar: [], indexReads: 0, ...extra });
+const backend = (extra: Partial<Backend> = {}): Backend => ({ hits: [], coverage: coverage(), noRanked: false, status: null, related: [], searches: [], similar: [], indexReads: 0, settings: [], ...extra });
 
 function answerFor(state: Backend): ApiAnswer {
-  return (path) => {
+  return (path, options) => {
     const url = new URL(path, "http://local");
     if (url.pathname === "/api/connected-folders/lab/search") {
       if (url.searchParams.get("similarTo")) {
@@ -65,6 +67,12 @@ function answerFor(state: Backend): ApiAnswer {
         coverage: { names: { visitedEntries: 2, complete: true }, textComplete: true, complete: true },
         ...(state.noRanked ? {} : state.pending ? { rankedPending: true } : { ranked }),
       };
+    }
+    if (url.pathname === "/api/connected-folders/lab/index/settings") {
+      const body = options?.body as { readPicturesAndScans?: boolean } | undefined;
+      state.settings.push(body?.readPicturesAndScans ?? null);
+      state.status = { ...state.status!, readPicturesAndScans: body?.readPicturesAndScans === true };
+      return { index: state.status };
     }
     if (url.pathname === "/api/connected-folders/lab/index") {
       state.indexReads += 1;
@@ -269,6 +277,26 @@ test("Info's index row gives the reasons for the files left out on expansion and
   // It is Info's top level only: a selected file shows Related or nothing, not the index row.
   await view.click(view.row("a.md"));
   assert.equal(view.container.querySelector(".fm-index"), null);
+});
+
+test("Info's details carry the folder's setting for pictures and scans, and follow recognition by pictures and pages looked at", async (t) => {
+  const files = { indexed: 40, pending: 3, "not-downloaded": 0, binary: 0, "too-large": 0, unsupported: 0, unreadable: 0 };
+  const recognition = { files: 9, pages: 12, withoutText: 30, skipped: 0, waitingFiles: 3, waitingPages: 3, retryLater: 0 };
+  const state = backend({ status: { connectedFolderId: "lab", readPicturesAndScans: true, ...coverage({ state: "partial", complete: false, running: true, files, recognition }) } });
+  const view = await mountWindow(t, state);
+  // Each picture or page looked at counts, whether or not it held text, so the total never shrinks.
+  await view.dom.waitFor(() => view.container.querySelector(".fm-index-text")?.textContent === "Looking for text in pictures and scans… 42 of 45, 12 with text");
+  await view.click(view.container.querySelector<HTMLButtonElement>(".fm-index button")!);
+  const reasons = [...view.container.querySelectorAll(".fm-index-reasons li")].map((item) => item.textContent);
+  assert.ok(reasons.includes("3 pictures and scans waiting to be looked at for text (3 pages)"), reasons.join("\n"));
+  assert.ok(reasons.includes("30 pictures and pages looked at with no clear text"));
+  const option = view.container.querySelector<HTMLInputElement>(".fm-index-option input")!;
+  assert.equal(option.checked, true);
+  assert.equal(view.container.querySelector(".fm-index-option span")?.textContent, "Read Text in Pictures and Scans");
+  await view.click(option);
+  await view.dom.waitFor(() => state.settings.length === 1);
+  assert.deepEqual(state.settings, [false]);
+  await view.dom.waitFor(() => !view.container.querySelector<HTMLInputElement>(".fm-index-option input")!.checked);
 });
 
 test("Info's details say why ranking is by words only", async (t) => {

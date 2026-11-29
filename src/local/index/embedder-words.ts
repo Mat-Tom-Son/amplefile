@@ -71,13 +71,15 @@ export function describeEmbedder(id: unknown): string | null {
  * can be wrong, pictures and scanned pages still waiting, pages skipped for
  * the budget, and pages that gave no clear text. Null when there is nothing.
  */
-export function recognitionSentence(recognition: { files?: number; pages?: number; withoutText?: number; skipped?: number; waitingFiles?: number; waitingPages?: number } | undefined): string | null {
+export function recognitionSentence(recognition: { files?: number; pages?: number; withoutText?: number; skipped?: number; waitingFiles?: number; waitingPages?: number; retryLater?: number; turnedOff?: boolean } | undefined): string | null {
   if (!recognition) return null;
   const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? "" : "s"}`;
   const parts: string[] = [];
   if (recognition.files) parts.push(`${count(recognition.files, "file")} read from images (${count(recognition.pages ?? 0, "page")}; such text can be misread, so check the original)`);
-  if (recognition.waitingFiles) parts.push(`${count(recognition.waitingPages ?? recognition.waitingFiles, "scanned page")} still to read`);
-  if (recognition.skipped) parts.push(`${count(recognition.skipped, "scanned page")} not read (past the per-file budget, or text recognition is off)`);
-  if (recognition.withoutText) parts.push(`${count(recognition.withoutText, "page")} gave no clear text`);
+  if (recognition.waitingFiles) parts.push(`${count(recognition.waitingPages ?? recognition.waitingFiles, "page")} of pictures and scans still to look at`);
+  if (recognition.withoutText) parts.push(`${count(recognition.withoutText, "picture or page")} looked at with no clear text`);
+  if (recognition.skipped) parts.push(`${count(recognition.skipped, "scanned page")} not read (${recognition.turnedOff ? "reading pictures and scans is off" : "past the per-file limit"})`);
+  if (recognition.retryLater) parts.push(`${count(recognition.retryLater, "PDF")} whose scanned pages failed, tried again later`);
+  if (recognition.turnedOff && !parts.length) return "Pictures and scans are not read here.";
   return parts.length ? `Text in pictures and scans: ${parts.join("; ")}.` : null;
 }
