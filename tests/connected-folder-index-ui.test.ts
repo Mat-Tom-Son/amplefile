@@ -363,6 +363,39 @@ test("a ranked half that misses the deadline shows Ranking… and then its Best 
   assert.equal(view.container.querySelector(".fm-best-note"), null, "the note goes once the hits arrive");
 });
 
+test("a ranked half that came back by words because meaning was not ready keeps Ranking… and is asked for again", async (t) => {
+  const state = backend({ hits: [fileHit("Notes.md", { lines: { start: 1, end: 1 } })], pending: { gate: Promise.resolve(), followUps: [] } });
+  // The first follow-up answers by words (the search model still starting); the next ranks by meaning.
+  const answer: ApiAnswer = (path) => {
+    const url = new URL(path, "http://local");
+    if (url.pathname === "/api/connected-folders/lab/search" && url.searchParams.get("rankedOnly") === "1") {
+      state.pending!.followUps.push(path);
+      const ready = state.pending!.followUps.length > 1;
+      return { ranked: { query: "tax", hits: ready ? state.hits : [], coverage: ready ? coverage() : coverage({ ranking: "lexical", lexicalOnlyReason: "embedder-not-ready" }) } };
+    }
+    return answerFor(state)(path);
+  };
+  const view = await mountWindow(t, state, [lab], answer);
+  await view.searchFor("tax");
+  await view.dom.waitFor(() => view.container.querySelector(".fm-best-note")?.textContent === "Ranking…");
+  await view.dom.waitFor(() => hitsOf(view.container).length === 1, 6_000);
+  assert.equal(state.pending!.followUps.length, 2, "asked once more after a short wait");
+  assert.equal(view.container.querySelector(".fm-best-note"), null);
+});
+
+test("a weak hit found by meaning alone is shown, labelled Possibly related", async (t) => {
+  const state = backend({ hits: [
+    fileHit("Clear.md", { lines: { start: 1, end: 2 } }, { strength: "strong", reasons: ["lexical", "semantic"] }),
+    fileHit("Faint.md", { lines: { start: 1, end: 2 } }, { strength: "weak", reasons: ["semantic"], cosine: 0.52 }),
+  ] });
+  const view = await mountWindow(t, state);
+  await view.searchFor("tax");
+  await view.dom.waitFor(() => hitsOf(view.container).length === 2);
+  const [clear, faint] = hitsOf(view.container);
+  assert.equal(clear!.querySelector(".fm-best-weak"), null);
+  assert.equal(faint!.querySelector(".fm-best-weak")?.textContent, "Possibly related");
+});
+
 test("Best Matches belong to the query: asked for once, kept through later pages, Stop, and Keep Searching; Stop cancels a pending follow-up", async (t) => {
   const state = backend({ hits: [fileHit("Notes.md", { lines: { start: 1, end: 1 } })] });
   const base = answerFor(state);

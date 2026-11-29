@@ -8,6 +8,9 @@ import type { BestMatch } from "./ConnectedFolderIndex";
 import type { FileManagerPlace } from "./file-manager-places";
 import { searchResultsPerRun, type SearchPause } from "./file-manager-search-progress";
 
+/** The wait before asking again for a ranked half that came back by words because ranking by meaning was not ready. */
+const notReadyRetryMs = 1_500;
+
 export type FileManagerSearchScope = "here" | "all";
 
 /** One search result row: a name match first, then a line of text that matched. */
@@ -175,11 +178,22 @@ export function useFileManagerSearch(input: {
     showBest(key, ranked.owed.size > 0);
     const follow = async (url: string, tries: number): Promise<RecallResult | null> => {
       const answer = await api<{ ranked?: RecallResult; rankedPending?: boolean }>(url, { signal: controller.signal });
+      // Ranked by words only because ranking by meaning was not ready in time
+      // (the search model still starting): keep "Ranking…" and ask again a
+      // moment later, a few times at most; a new query or Stop ends it.
+      if (answer.ranked?.coverage.lexicalOnlyReason === "embedder-not-ready" && tries > 1 && !controller.signal.aborted) {
+        await new Promise<void>((resolve) => {
+          const timer = window.setTimeout(resolve, notReadyRetryMs);
+          controller.signal.addEventListener("abort", () => { window.clearTimeout(timer); resolve(); }, { once: true });
+        });
+        if (controller.signal.aborted) return null;
+        return follow(url, tries - 1);
+      }
       if (answer.ranked) return answer.ranked;
       return answer.rankedPending && tries > 1 && !controller.signal.aborted ? follow(url, tries - 1) : null;
     };
     for (const [connectedFolderId, url] of ranked.owed) {
-      void follow(url, 3).then(
+      void follow(url, 4).then(
         (result) => { if (result) ranked.answered.push({ connectedFolderId, ranked: result }); },
         () => undefined,
       ).finally(() => {

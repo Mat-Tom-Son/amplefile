@@ -35,12 +35,13 @@ process.on("message", async (message) => {
   }
   if (message.type !== "embed" || !loaded) return;
   const selfTest = message.id === "self-test";
+  const startUp = selfTest || message.id === "calibration";
   if (selfTest && config.selfTest === "throw") { send({ type: "failed", id: message.id, detail: "fake allocation failure" }); return; }
   const wrong = selfTest && (config.selfTest === "wrong" || (config.selfTest === "wrong-on-gpu" && gpu));
   const vectors = [];
   for (const text of message.texts) {
     if (config.slowMs) await new Promise((resolve) => setTimeout(resolve, config.slowMs));
-    if (!selfTest && (config.crashAll || text.includes("CRASH"))) process.kill(process.pid, "SIGKILL");
+    if (!startUp && (config.crashAll || text.includes("CRASH"))) process.kill(process.pid, "SIGKILL");
     if (!selfTest && text.includes("HANG")) { for (;;) { /* Never answers. */ } }
     if (!selfTest && text.includes("THROW")) { send({ type: "failed", id: message.id, detail: "fake failure" }); return; }
     if (text.includes("EMPTY")) { vectors.push(null); continue; }
