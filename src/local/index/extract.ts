@@ -125,6 +125,8 @@ export interface ExtractOptions {
   pdf?: IndexPdfReader | null;
   /** A PDF recorded as not read: the same bytes are not handed to the reader again. */
   recordedPdf?: { sha256: string; reason: PdfNotReadReason };
+  /** A PDF whose bytes await their confirming try: when these are the bytes, they are read in a fresh reader. */
+  confirmingPdf?: string;
 }
 
 /**
@@ -192,7 +194,7 @@ export async function extractIndexableFile(
       case "pptx": return documentResult("pptx", sha256, await chunkPresentation(bytes, { ...options, deadline: options.deadline ?? performance.now() + indexExtractionBounds.documentMs }));
       case "pdf": {
         if (options.recordedPdf?.sha256 === sha256) return { status: "not-read", reason: options.recordedPdf.reason, sha256 };
-        const read = await options.pdf!.read(bytes, options.signal);
+        const read = await options.pdf!.read(bytes, options.signal, { fresh: options.confirmingPdf === sha256 });
         if (read.outcome === "stopped") throw Object.assign(new Error("Indexing stopped."), { name: "AbortError" });
         if (read.outcome === "unavailable") return { status: "unavailable", sha256: null };
         if (read.outcome === "not-read") return { status: "not-read", reason: read.reason, sha256 };

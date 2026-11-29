@@ -265,7 +265,8 @@ export function coverageTail(result: RecallAcrossResult, sentences: string[], op
     if (coverage.folders.partial === 0 && !files.pending) {
       sentences.push(`Index up to date: ${count(files.indexed ?? 0, "file")} indexed${partly}${leftOut.length ? `; left out: ${leftOut.join(", ")}` : ""}.`);
     } else {
-      const gaps = [...(files.pending ? [`${files.pending} still being read`] : []), ...leftOut];
+      // While the PDF reader would not start, pending files include PDFs that wait for the next launch.
+      const gaps = [...(files.pending ? [`${files.pending} ${coverage.pdfReader === "unavailable" ? "waiting" : "still being read"}`] : []), ...leftOut];
       sentences.push(`Index partial: ${count(files.indexed ?? 0, "file")} indexed${partly}${gaps.length ? `; ${gaps.join(", ")}` : ""}${coverage.running ? "; catching up now" : ""}.`);
     }
     sentences.push(rankingSentence(coverage));

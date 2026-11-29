@@ -104,6 +104,29 @@ test("the reader's outcomes: an answer keeps the process, and anything abnormal 
   reader.close();
 });
 
+test("a fresh read ends the running reader first; a send that throws is the reader ending", async () => {
+  const requests: Array<(process: FakeProcess) => void> = [];
+  const { launcher, launched } = fakeLauncher((process) => process.answer({ type: "ready" }), requests);
+  const reader = new IndexReader({ launcher, requestMs: 200, idleMs: 60_000 });
+  const page = (process: FakeProcess) => process.answer({ type: "read", pageCount: 1, pages: ["one"], truncated: false });
+  requests.push(page, page);
+  await reader.read(bytes);
+  await reader.read(bytes);
+  assert.equal(launched.length, 1);
+  requests.push(page);
+  assert.equal((await reader.read(bytes, undefined, { fresh: true })).outcome, "read");
+  assert.equal(launched.length, 2, "a confirming try is read by a new reader");
+  assert.equal(launched[0]!.killed, true, "the one that read other files is ended");
+  // The process went just before the message: its send throws.
+  requests.push(() => { throw new Error("process is not running"); });
+  assert.deepEqual(await reader.read(bytes), { outcome: "not-read", reason: "reader-ended" });
+  assert.equal(launched[1]!.killed, true);
+  requests.push(page);
+  assert.equal((await reader.read(bytes)).outcome, "read", "and the next request gets a new process");
+  assert.equal(launched.length, 3);
+  reader.close();
+});
+
 test("two starts that fail in a row make the reader unavailable until the next launch; a good start resets the count", async () => {
   const starts = ["exit", "ready", "exit", "silent"];
   const requests: Array<(process: FakeProcess) => void> = [(process) => process.kill()];
@@ -190,14 +213,19 @@ async function sandbox(t: { after: (fn: () => Promise<void>) => void }) {
 }
 
 /** A PDF reader that answers from a list, and counts its reads. */
-function scripted(outcomes: PdfReadOutcome[], options: { available?: () => boolean } = {}): IndexPdfReader & { reads: number } {
+function scripted(outcomes: PdfReadOutcome[], options: { available?: () => boolean } = {}): IndexPdfReader & { reads: number; fresh: boolean[] } {
   const reader = {
     reads: 0,
+    fresh: [] as boolean[],
     available: options.available ?? (() => true),
     close: () => undefined,
-    read: async () => { reader.reads++; return outcomes.shift() ?? { outcome: "read", pages: ["Fine now."], truncated: false }; },
+    read: async (_bytes: Uint8Array, _signal?: AbortSignal, read: { fresh?: boolean } = {}) => {
+      reader.reads++;
+      reader.fresh.push(read.fresh === true);
+      return outcomes.shift() ?? { outcome: "read", pages: ["Fine now."], truncated: false };
+    },
   };
-  return reader as IndexPdfReader & { reads: number };
+  return reader as IndexPdfReader & { reads: number; fresh: boolean[] };
 }
 
 function indexWith(folder: { id: string; connectedFolderRoot: string }, pdfReader: IndexPdfReader | null) {
@@ -224,6 +252,7 @@ test("a possibly collateral failure gets one confirming try; a recorded one wait
   assert.deepEqual([row(root, "slow.pdf").status, row(root, "slow.pdf").readerTries], ["pending", 1], "the first time it is not recorded");
   await index.sync(folder);
   assert.equal(reader.reads, 2, "a later pass tries once more");
+  assert.deepEqual(reader.fresh, [false, true], "and the confirming try asks for a fresh reader");
   assert.deepEqual([row(root, "slow.pdf").status, row(root, "slow.pdf").reason, row(root, "slow.pdf").readerTries], ["unreadable", "reader-ended", 2]);
   assert.deepEqual(index.status(folder).pdfsNotRead, { "reader-ended": 1 });
   await index.sync(folder);
@@ -329,4 +358,60 @@ test("a version-7 index is migrated in place: PDFs not indexed are read again, a
   const version = new DatabaseSync(connectedFolderIndexFile(root));
   assert.equal((version.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 8);
   version.close();
+});
+
+test("PDFs left pending schedule nothing, and the words never say indexing is under way", async (t) => {
+  const { root, folder } = await sandbox(t);
+  await writeFile(join(root, "notes.md"), "Plain notes.\n");
+  await writeFile(join(root, "slow.pdf"), "%PDF-1.4 slow");
+  // A PDF awaiting its confirming try.
+  const confirming = indexWith(folder, scripted([{ outcome: "not-read", reason: "timed-out" }]));
+  t.after(() => confirming.close());
+  await confirming.sync(folder);
+  let status = confirming.status(folder);
+  assert.deepEqual([status.files?.pending, status.running, status.scheduled], [1, false, false], "nothing is scheduled for it: the next pass, from any trigger, reads it");
+  assert.equal(status.pdfReader, undefined);
+  // Info's words, loaded as the window's tests load them: no styles, icons as stand-ins.
+  const { createRequire, registerHooks } = await import("node:module");
+  const icons = Object.keys(createRequire(import.meta.url)("@fluentui/react-icons")).filter((name) => /^[A-Za-z_$][\w$]*$/u.test(name));
+  const hook = registerHooks({
+    resolve: (specifier, context, next) => /\.css$/u.test(specifier) ? { url: "test:reader-css", shortCircuit: true }
+      : specifier === "@fluentui/react-icons" ? { url: "test:reader-icons", shortCircuit: true } : next(specifier, context),
+    load: (url, context, next) => url === "test:reader-css" ? { format: "module", source: "export default '';", shortCircuit: true }
+      : url === "test:reader-icons" ? { format: "module", source: icons.map((name) => `export const ${name}=()=>null;`).join("\n"), shortCircuit: true } : next(url, context),
+  });
+  t.after(() => hook.deregister());
+  const { indexStatusText } = await import("../web-local/src/components/file-manager/ConnectedFolderIndex.tsx");
+  assert.deepEqual(indexStatusText(status), { summary: "1 of 2 files indexed", reasons: ["1 waiting to be indexed", "Ranked by words only: ranking by meaning is turned off"] });
+  await confirming.close();
+
+  // Any PDF while the reader is unavailable.
+  const unavailable = indexWith(folder, scripted([], { available: () => false }));
+  t.after(() => unavailable.close());
+  await unavailable.sync(folder);
+  status = unavailable.status(folder);
+  assert.deepEqual([status.files?.pending, status.running, status.scheduled, status.pdfReader], [1, false, false, "unavailable"]);
+  assert.deepEqual(indexStatusText(status)?.summary, "1 of 2 files indexed", "Info's summary is the count, not Indexing…");
+  assert.ok(indexStatusText(status)?.reasons.includes("PDFs are not read: the PDF reader could not start, and is tried again when AmpleFile next opens"));
+  const ranked = await unavailable.recall(folder, "notes", { refresh: "background" });
+  const across = {
+    query: "notes", groups: [], notIndexed: [], searched: 1, withoutHits: 1, failed: [], leftOut: { workingCopies: 0, beyondLimit: 0 },
+    coverage: { complete: false, folders: { complete: 0, wordsOnly: 0, partial: 1, notIndexed: 0, failed: 0 }, files: ranked.coverage.files!, pdfReader: "unavailable", ranking: "lexical", staleHits: 0, running: false },
+  };
+  assert.match(coverageLine("folder", across as never), /Index partial: 1 file indexed; 1 waiting, PDFs are not read: the PDF reader could not start/);
+  const { executeAmpleFileCliActRequest } = await import("../src/local/cli/act-commands.js");
+  const { createAmpleFileCliActRequest } = await import("../src/local/cli/act-protocol.js");
+  const token = "act-token-for-reader-words-0123456789";
+  const facade = { search: async () => ({ connectedFolder: { id: folder.id, name: "F", connectedFolderRoot: root }, scope: "all", query: "notes", names: [], files: [], chats: [], truncated: false, scannedFiles: 0, ranked }) };
+  const receipts = { append: () => Promise.resolve(true), hasAccepted: () => Promise.resolve(false), lookup: () => Promise.resolve({ accepted: null, settled: null, rejected: null, journalSince: null }) };
+  const response = await executeAmpleFileCliActRequest(
+    createAmpleFileCliActRequest({ id: "55555555-5555-4555-8555-555555555555", argv: ["search", "--connected-folder", folder.id, "--query", "notes", "--ranked"], cwd: root, actToken: token }),
+    { version: "0.0.0", getActFacade: () => ({ facade: facade as never, token }), receipts },
+  );
+  assert.equal(response.exitCode, 0, response.stderr);
+  assert.doesNotMatch(response.stdout, /catching up/);
+  assert.match(response.stdout, /1 file waiting: PDFs are not read: the PDF reader could not start, and is tried again when AmpleFile next opens\./);
+  // A search asks for one pass, as for any folder; that pass leaves nothing scheduled behind it.
+  await unavailable.sync(folder);
+  assert.deepEqual([unavailable.status(folder).scheduled, unavailable.status(folder).running], [false, false], "no pass is scheduled in a loop for them");
 });

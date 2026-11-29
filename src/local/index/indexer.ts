@@ -489,7 +489,9 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
       }
       // The reader's recorded outcome for these bytes and this reader version stands until either changes.
       const recorded = pdf && before?.sha256 && isPdfNotReadReason(before.reason) && before.readerVersion === indexReaderVersion
-        && (before.reason === "damaged" || before.reason === "locked" || (before.readerTries ?? 0) >= 2) ? { recordedPdf: { sha256: before.sha256, reason: before.reason } } : {};
+        && (before.reason === "damaged" || before.reason === "locked" || (before.readerTries ?? 0) >= 2) ? { recordedPdf: { sha256: before.sha256, reason: before.reason } }
+        // Bytes awaiting their confirming try are read in a fresh reader.
+        : pdf && before?.sha256 && before.readerTries === 1 && before.readerVersion === indexReaderVersion ? { confirmingPdf: before.sha256 } : {};
       // A read that was only stopped (a reservation, a quit) is put back as it was.
       // A forgotten folder's index is gone: nothing is written to it.
       const unstarted = () => {

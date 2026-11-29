@@ -3461,7 +3461,9 @@ function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
   // A finished words-only index (no embedder on this computer) is not catching up.
   else if (coverage && coverage.complete !== true && coverage.state !== "words-only") {
     const pending = typeof coverage.files?.pending === "number" ? coverage.files.pending : null;
-    lines.push(`The index is still catching up${pending ? ` (${pending} file${pending === 1 ? "" : "s"} waiting)` : ""}; see ranked.coverage in --json.`);
+    // While the PDF reader would not start, PDFs wait until AmpleFile opens again: not catching up.
+    if (coverage.pdfReader === "unavailable") lines.push(`${pending ? `${pending} file${pending === 1 ? "" : "s"} waiting: ` : ""}${pdfReaderUnavailableText}.`);
+    else lines.push(`The index is still catching up${pending ? ` (${pending} file${pending === 1 ? "" : "s"} waiting)` : ""}; see ranked.coverage in --json.`);
   }
   if (typeof coverage?.partlyIndexed === "number" && coverage.partlyIndexed > 0) {
     lines.push(`${coverage.partlyIndexed} file${coverage.partlyIndexed === 1 ? " is" : "s are"} indexed only in part (too long to read in full); search them directly for anything past the start.`);
@@ -3473,7 +3475,7 @@ function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
     const value = coverage?.pdfsNotRead?.[reason];
     if (typeof value === "number" && value > 0) lines.push(`${pdfNotReadText(reason, value)}.`);
   }
-  if (coverage?.pdfReader === "unavailable") lines.push(`${pdfReaderUnavailableText}.`);
+  if (coverage?.pdfReader === "unavailable" && (coverage.complete === true || coverage.state === "words-only" || coverage.state === "not-indexed")) lines.push(`${pdfReaderUnavailableText}.`);
   const { embedder } = (coverage ?? {}) as { embedder?: unknown };
   if (coverage?.ranking === "lexical" && hits.length) {
     lines.push(lexicalOnlyWords(coverage as Record<string, unknown>));

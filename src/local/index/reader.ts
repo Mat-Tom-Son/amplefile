@@ -35,7 +35,8 @@ export type PdfReadOutcome =
 export interface IndexPdfReader {
   /** False once the reader is unavailable until the app is launched again. */
   available(): boolean;
-  read(bytes: Uint8Array, signal?: AbortSignal): Promise<PdfReadOutcome>;
+  /** `fresh`: any running reader is ended first, so these bytes are read by a new one. */
+  read(bytes: Uint8Array, signal?: AbortSignal, options?: { fresh?: boolean }): Promise<PdfReadOutcome>;
   close(): void;
 }
 
@@ -85,12 +86,12 @@ export class IndexReader implements IndexPdfReader {
     return !this.#unavailable;
   }
 
-  async read(bytes: Uint8Array, signal?: AbortSignal): Promise<PdfReadOutcome> {
+  async read(bytes: Uint8Array, signal?: AbortSignal, options: { fresh?: boolean } = {}): Promise<PdfReadOutcome> {
     if (this.#unavailable) return { outcome: "unavailable" };
     if (signal?.aborted) return { outcome: "stopped" };
     this.#clearIdle();
-    // A request a caller let go of is ended, never shared with this one.
-    if (this.#running?.waiting) this.#end(this.#running);
+    // A request a caller let go of is ended, never shared with this one; a confirming try gets a new reader.
+    if (this.#running && (this.#running.waiting || options.fresh)) this.#end(this.#running);
     const request: { running: Running | null; passed: Event | null } = { running: this.#running, passed: null };
     const fire = (event: Event) => {
       request.passed ??= event;
@@ -113,7 +114,8 @@ export class IndexReader implements IndexPdfReader {
       }
       const running = request.running!;
       running.process.setActive?.(true);
-      running.process.send({ type: "read", bytes });
+      // A process that has just gone can refuse the message: that is the process ending, like any other.
+      try { running.process.send({ type: "read", bytes }); } catch { this.#end(running); return { outcome: "not-read", reason: "reader-ended" }; }
       const event = await next(running, request);
       const outcome = event.kind === "message" ? answer(event.message) : null;
       if (outcome) {
