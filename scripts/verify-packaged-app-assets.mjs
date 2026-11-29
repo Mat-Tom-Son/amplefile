@@ -8,7 +8,7 @@ import { verifyAsarFileIntegrity } from "./asar-integrity.mjs";
 import { verifyPackagedRenderer } from "./verify-packaged-renderer.mjs";
 import indexRuntimeFiles from "./index-runtime-files.cjs";
 
-const { nodeLlamaCppBuildKit, nodeLlamaCppPlatformPackage, nodeLlamaCppUnusedPackages } = indexRuntimeFiles;
+const { nodeLlamaCppBuildKit, nodeLlamaCppPlatformPackage, nodeLlamaCppUnusedPackages, verifyMinimumSystemVersion } = indexRuntimeFiles;
 
 const { FuseV1Options, getCurrentFuseWire } = electronFuses;
 
@@ -103,6 +103,10 @@ if (packagedPlatform === "darwin") {
   const modelPath = join(resourcesDir, "index-model", model.file);
   assertPath(join(resourcesDir, "index-model", "LICENSE"), "index model licence");
   assertPath(join(resourcesDir, "index-model", "NOTICE.md"), "index model attribution");
+  // The licences of llama.cpp, ggml, and the code vendored into the shipped binaries.
+  for (const name of ["llama.cpp-and-ggml.txt", "nlohmann-json.txt", "cpp-httplib.txt", "sheredom-subprocess.txt", "node-llama-cpp.txt"]) {
+    assertPath(join(resourcesDir, "index-model", "licenses", name), `index runtime licence ${name}`);
+  }
   if (!existsSync(modelPath)) failures.push(`Missing index model: ${modelPath}.`);
   else if (statSync(modelPath).size !== model.bytes || createHash("sha256").update(readFileSync(modelPath)).digest("hex") !== model.sha256) {
     failures.push(`The packaged index model does not match its pinned SHA-256: ${modelPath}.`);
@@ -113,6 +117,8 @@ if (packagedPlatform === "darwin") {
     const bins = join(resourcesDir, "app.asar.unpacked", "node_modules", ...platformPackage.split("/"), "bins");
     const addons = existsSync(bins) ? readdirSync(bins, { recursive: true }).map(String).filter((path) => path.endsWith("llama-addon.node")) : [];
     if (!addons.length) failures.push(`llama.cpp's prebuilt addon is not unpacked under ${bins}.`);
+    // The shipped binaries need exactly the system recorded for them (src/shared/index-runtime.json).
+    failures.push(...verifyMinimumSystemVersion(bins, packagedPlatform, process.env.AMPLEFILE_DESKTOP_RELEASE_ARCH?.trim() || process.arch));
   }
 }
 

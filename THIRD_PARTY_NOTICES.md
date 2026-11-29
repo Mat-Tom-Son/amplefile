@@ -98,7 +98,16 @@ file `granite-embedding-107m-multilingual-Q8_0.gguf`, unmodified, in
 `Contents/Resources/index-model/` with the full licence text (`LICENSE`) and
 this attribution (`NOTICE.md`).
 
-It runs with [llama.cpp](https://github.com/ggml-org/llama.cpp) through
-[node-llama-cpp](https://github.com/withcatai/node-llama-cpp) and its prebuilt
-binaries, both under the **MIT License**; their license files ship with them
-in the app.
+It runs with [llama.cpp](https://github.com/ggml-org/llama.cpp) and ggml
+(**MIT License**, Copyright (c) 2023-2026 The ggml authors) through
+[node-llama-cpp](https://github.com/withcatai/node-llama-cpp) (**MIT
+License**, Copyright (c) 2023 Gilad S.) and its prebuilt binaries. Those
+binaries also contain code vendored into llama.cpp:
+[nlohmann/json](https://github.com/nlohmann/json) (**MIT License**, Copyright
+(c) 2013-2025 Niels Lohmann), [cpp-httplib](https://github.com/yhirose/cpp-httplib)
+(**MIT License**, Copyright (c) 2017 yhirose), and
+[sheredom/subprocess.h](https://github.com/sheredom/subprocess.h) (released
+into the public domain). Their licence texts ship in
+`Contents/Resources/index-model/licenses/`, taken from the llama.cpp source
+that node-llama-cpp 3.22.4 bundles; node-llama-cpp's own licence also ships
+with its package in the app.

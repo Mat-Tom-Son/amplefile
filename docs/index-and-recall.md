@@ -140,7 +140,7 @@ chunk has one vector, stored under the embedder's id (so another embedder
 re-embeds lazily) as 8-bit integers with one scale: 390 bytes for the model's
 384 dimensions. A chunk the embedder saw but gave no vector is recorded with
 none, so it is not offered again. A database of another schema version (the
-current one is 6), or one SQLite cannot read, is deleted and rebuilt, so
+current one is 7), or one SQLite cannot read, is deleted and rebuilt, so
 vectors of an older scheme (the macOS embedder's sign bits) are never mixed
 with new ones.
 
@@ -158,8 +158,9 @@ The index embeds with **IBM Granite Embedding 107M Multilingual**
 by bartowski; 384 dimensions, 512 tokens, no prefixes), run with llama.cpp
 through `node-llama-cpp` 3.22.4, pinned exactly: on 3.22.2 and 3.22.3 this
 model loads and returns vectors that are silently wrong. Its embedder id is
-`llama-granite-embedding-107m-multilingual-q8_0`. The same model and runtime
-serve every platform; nothing in the index depends on macOS.
+`llama-granite-embedding-107m-multilingual-q8_0`. The model and the index's
+code are the same on every platform; the prebuilt binaries are not, and each
+platform's can need a minimum system (below).
 
 **The model ships with the app.** `npm run desktop:index-model` (part of
 `desktop:prepare`) fetches it once from its pinned URL into the ignored
@@ -167,9 +168,20 @@ serve every platform; nothing in the index depends on macOS.
 `src/shared/index-embedding-model.json`, and fails the build on a mismatch or
 a failed fetch; `--source <file>` copies a local copy instead and checks it the
 same way. The packaged app carries it in `Contents/Resources/index-model/`,
-outside `app.asar`, with its licence and attribution. Development and tests
-read it from `out/index-model/` (or `AMPLEFILE_INDEX_MODEL`) and work without
-it: the test runner turns embedding off, and the tests use a fake embedder.
+outside `app.asar`, with its licence and attribution and the licences of the
+code in llama.cpp's binaries (`licenses/`). Development and tests read it from
+`out/index-model/` (or `AMPLEFILE_INDEX_MODEL`) and work without it: the test
+runner turns embedding off, and the tests use a fake worker; the few that use
+the real model run only when it is there ([Development](development.md#verification)).
+
+**The system it needs.** `src/shared/index-runtime.json` records, beside the
+pinned node-llama-cpp version, the oldest system each platform's prebuilt
+binaries declare; the build checks the record against the binaries it ships.
+The Apple-silicon binaries need macOS 14.0. On an older system (AmpleFile
+itself runs from macOS 12) the index never loads them: the embedder is
+unavailable with the reason `system-too-old`, the index ranks by words, and
+coverage carries `embedderRequirement` ("macOS 14.0 or later"), which the
+`recall` tool, the CLI, and Info's Details say.
 
 **It runs in a process of its own.** llama.cpp does not truncate input and
 aborts the whole process past its context, so embedding never runs in the
@@ -179,49 +191,85 @@ fuses, or a forked Node child in tests and the development API
 (`index-worker-process.ts`). The worker checks the model against its
 checksum (once per run of the app; later starts of the same file skip the
 hash), loads the prebuilt llama.cpp binary only (it never compiles or
-downloads anything; with no prebuilt binary for the platform it says so),
-offloads to the GPU where the binary can and falls back to the CPU when that
-load fails, and lowers its own priority. Each text is tokenized as plain text
-(a document that spells a special token is read as words) and cut to the
-context less four tokens. It exits when the host's end of the channel closes
-or its parent changes, so it never outlives the app; the host ends it after a
-minute idle, which unloads the model (the worker holds about 0.6 GB on the
-CPU, and 1 to 1.5 GB with the GPU while it indexes), and when the app quits.
+downloads anything), and lowers its own priority. Each text is tokenized as
+plain text (a document that spells a special token is read as words) and cut
+to the context less four tokens. It exits when the host's end of the channel
+closes or its parent changes, so it never outlives the app; the host ends it
+after a minute idle, which unloads the model, and when the app quits. A worker
+told to stop has two seconds to exit before it is killed outright, and no new
+worker starts until it has gone.
 
+**GPU or CPU.** The worker holds about 0.9 GB on the CPU and 1.15 to 1.5 GB on
+the GPU, where it embeds about three times faster. It uses the GPU only on a
+computer with 16 GB of memory or more that is not running on battery (the
+app asks at each worker start), and the CPU otherwise.
+`AMPLEFILE_INDEX_EMBEDDER=cpu` keeps it on the CPU and `=gpu` on the GPU.
 Threads are a small share of the computer, never all of it: one for up to
 seven cores, two for eight, three for twelve, at most four.
 
 **Every start is self-tested.** Before the host uses anything a new worker
-makes, the worker embeds three fixed texts (English, German, Russian) and the
-host compares them with reference vectors stored in
-`embedder-self-test.ts`; each must reach cosine 0.99. A runtime that gives
-wrong vectors (3.22.3 gave these texts 0.74 to 0.81) is refused for the rest
-of the run: no vector is stored, and the index ranks by words only and says
-why.
+makes, the worker embeds four fixed texts (short ones in English, German, and
+Russian, and a hand-written paragraph of 358 tokens) and the host compares them
+with reference vectors stored in `embedder-self-test.ts`; each must exceed
+cosine 0.999. The GPU and the CPU agree with the references at 0.99993 or
+better; 3.22.3 gave the short texts 0.74 to 0.81.
+`npx tsx scripts/index-self-test-reference.ts [--reference <file.json>]`
+checks the references against the runtime on both and, given vectors computed
+elsewhere from IBM's release, against those. Wrong vectors on the GPU are
+tried once more on the CPU, which then serves the rest of the run if it
+passes (the status says so). Wrong vectors on the CPU are refused: no vector is
+stored, and the index ranks by words and says why. A self-test that throws (a
+GPU allocation, memory) is a failed start with a pause, not a verdict.
 
 **Bounds and failures.** Requests to the worker carry at most four texts of at
 most 8,000 characters, one request at a time, and a query's request goes ahead
-of indexing requests waiting for the worker, so a search waits at most for
-four chunks (about 20 ms on the GPU, 70 ms on the CPU). An answer must hold
-one finite vector of 384 values, or none, per text; anything else is a
-failure. A start has two minutes (the first load of a new install compiles
-GPU shaders, about 10 seconds) and a request 30 seconds. When a request ends
-the worker (a native abort, a crash), hangs past its deadline, or throws, its
-texts are tried one at a time in a new worker; a text that ends it alone is
-stored with no vector, counted in coverage as `chunks.withoutVector`, and not
-offered again. Three such texts in a row are taken as the worker failing, not
-the texts. A worker that fails to start, answers wrongly, or keeps stopping
-is paused for 5 seconds, doubling with each failure in a row up to 5 minutes,
-and nothing from it is stored; one that stops while loading three times in a
-row is taken as unable to run here.
+of indexing requests waiting for the worker. An answer must hold, per text,
+either the worker's explicit "no vector" (an empty text) or a finite, nonzero
+vector of 384 values; anything else, a NaN from a GPU fault included, is a
+malformed answer: nothing from it is stored and the worker is paused. A start
+has two minutes (the first load of a new install compiles GPU shaders, about
+10 seconds) and an indexing request 30 seconds.
+
+A query never waits long: two seconds once the worker is up, five while it
+starts. Past that, the search answers by words with `lexicalOnlyReason:
+"embedder-not-ready"` and says that ranking by meaning was not ready in time;
+the window's 300 ms deadline and follow-up work as before. A query is never
+retried in a new worker.
+
+When an indexing request ends the worker (a native abort, a crash), hangs past
+its deadline, or throws, its texts are tried one at a time in a new worker. A
+text that ends it alone is struck: it waits for the next pass, and the chunks
+behind it go on. Struck in a second, separate pass, it is recorded without a
+vector (counted in coverage as `chunks.withoutVector`) and tried again on a
+slow schedule (six hours, a day, then weekly), so nothing is final while the
+text is the same; a chunk whose worker died for other reasons simply embeds
+next time. Strikes are kept in the index (`embed_strikes`). Three texts in a
+row ending the worker pause indexing for a while (5 seconds, doubling to 5
+minutes) without pausing queries, which may start a worker of their own. A
+worker that fails to start or answers wrongly is paused the same way, for
+everyone. Three failed starts in a row, a missing runtime, a damaged model, or
+a refused self-test hold embedding back for an hour, then six, then a day,
+and it is then tried again within the same run. The last failure the worker
+reported (bounded, never file content) is written to the app log and kept in
+the index status as `embedderDetail`.
 
 When embedding is unavailable, coverage reports `embedder: "none"`,
 `lexicalOnlyReason: "embedder-unavailable"`, and `embedderUnavailableReason`:
 `turned-off` (`AMPLEFILE_INDEX_EMBEDDER=none`, which the test runner sets),
-`model-missing`, `model-damaged` (it fails its checksum), `no-runtime` (no
-prebuilt llama.cpp for this computer, or it would not load),
-`self-test-failed`, or `paused`. `AMPLEFILE_INDEX_EMBEDDER=cpu` keeps the model
-off the GPU.
+`system-too-old`, `model-missing`, `model-damaged` (it fails its checksum),
+`no-runtime` (no prebuilt llama.cpp for this computer, or it would not load),
+`self-test-failed`, or `paused`.
+
+**Other platforms (open).** On Linux and Windows, node-llama-cpp tests a
+prebuilt binary before loading it, in a child process (on Linux every
+prebuilt binary, on Windows the GPU ones). In Electron it asks for
+`utilityProcess`, which only the main process has; inside the index worker it
+would fall back to forking `process.execPath`, the app's own helper, which
+with `RunAsNode` off does not run Node. The test would fail and the binary be
+refused (`no-runtime`). Those lanes need the test run from the main process
+before the worker loads the binary, or a supported way to skip it (3.22.4 has
+none) with the index worker's crash handling as the safety net. Their
+minimum-system records are empty until those lanes read their binary formats.
 
 **Quality and cost.** One vector per chunk, of the whole chunk up to 512
 tokens. Measured through the real worker and the 8-bit storage on the test
@@ -292,8 +340,7 @@ when its vectors change, within 160 MiB for every folder together (about
 asking at once share one load, which reads through its own handle and belongs
 to none of them: a caller that gives up (a keystroke) stops only its own wait,
 never the load a Worker's `recall` or another window is waiting on. Counts
-over the whole index are kept until the index changes. A semantic candidate needs a cosine of at least 0.6: on the test sets above,
-every best relevant match scored above it and 78% of unrelated pairs below.
+over the whole index are kept until the index changes.
 
 `recallConnectedFolder(root, query, options)` takes a limit (at most 50), a
 path prefix, kinds (`files`, `chats`), and `similarTo` (a file path, for that
@@ -301,6 +348,32 @@ file's neighbours). It merges the best FTS5 (bm25) matches and the best
 semantic matches by reciprocal rank fusion, with a small boost for recent
 files and messages. Scores are rank-based, so a caller can run it for several
 Connected Folders and merge the hits by score.
+
+No cosine threshold separates relevant from unrelated text with this model:
+unrelated pairs score 0.50 at the median and up to 0.74, while a two-word
+query against a 300-word note holding one relevant sentence scores 0.48. So
+meaning contributes its best 200 chunks above a sanity floor of 0.4, and the
+fusion weighs each rank by its evidence. A semantic rank counts in full for
+the best candidate and less the closer a candidate's score is to the bulk of
+the folder (by its distance from the mean of the query's scores over every
+vector, in standard deviations; in a folder of fewer than ten vectors, all
+count in full). A lexical rank counts by the share of the query's words the
+chunk holds (by their first letters, much as the index's stemming folds
+them). Each rank keeps a tenth of its weight however weak. And the lexical
+query leaves out words found in a quarter or more of the folder's chunks
+(at least three, in folders of eight chunks or more) when it has other
+words: measured on the index itself, so "the", "für", or "の" drop out in any
+language without a word list.
+
+`tests/fixtures/index-eval/relevance.json` is a small hand-written set for
+this: 18 documents, including three long notes that hide one relevant
+sentence, and 30 queries (one-word, keywords, questions, other languages, and
+three with no answer). `tests/connected-folder-relevance.test.ts` requires,
+with the real model, every relevant document in the top ten and the best one
+in the top three; `npx tsx scripts/index-relevance-eval.ts` prints the numbers.
+With the 0.6 floor and plain fusion, 40 of its 43 relevant pairs were returned
+and 33 found by meaning; now all 43 are returned, 41 by meaning, and the best
+answer is in the top three for all 27 answerable queries.
 
 Each hit has its path (or conversation id, message id, title, and role), a
 location, a bounded excerpt, a score, its reasons (`lexical`, `semantic`), the
@@ -317,9 +390,11 @@ Read the original before relying on or quoting an excerpt.
 prose (`embeddable`), how many of those the embedder has seen (`embedded`),
 and how many of those it gave no vector (`withoutVector`, found by words
 only), which embedder ranked (`ranking` is `hybrid` or `lexical`, with
-`lexicalOnlyReason` and, when the embedder is unavailable,
-`embedderUnavailableReason`; a status read with no query reports what a query
-would use now), the last sync, whether one is running, and what the
+`lexicalOnlyReason`: `embedder-unavailable` with `embedderUnavailableReason`
+(and `embedderRequirement` for `system-too-old`), `not-embedded-yet`,
+`no-query-vector`, or `embedder-not-ready` when a query's vector took longer
+than a search waits; a status read with no query reports what a query would
+use now), the last sync, whether one is running, and what the
 walk left out and which bound stopped it. A folder never indexed reports
 `state: "not-indexed"` with null counts; unknown is never reported as zero.
 `wordsComplete` is true when every indexable file and Chat has been read for

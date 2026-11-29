@@ -12,5 +12,14 @@ one).
 - SHA-256: `15691dfe830257f569a1e3521977351d16eac18e48e414908dc98ed9b8455e07`
 
 AmpleFile does not modify the model file. It runs it on this computer with
-llama.cpp through node-llama-cpp (both MIT-licensed); nothing is sent
-anywhere.
+llama.cpp and ggml through node-llama-cpp; nothing is sent anywhere. The
+licences of the code in those binaries are in `licenses/`:
+
+- `llama.cpp-and-ggml.txt`: llama.cpp and ggml, MIT, the ggml authors (ggml's
+  Metal kernels also credit Jeffrey Quesnelle and Bowen Peng, MIT, for YaRN);
+- `nlohmann-json.txt`: nlohmann/json, MIT, Niels Lohmann;
+- `cpp-httplib.txt`: cpp-httplib, MIT, yhirose;
+- `sheredom-subprocess.txt`: subprocess.h, public domain (Unlicense);
+- `node-llama-cpp.txt`: node-llama-cpp and its prebuilt binaries, MIT, Gilad S.
+
+They come from the llama.cpp source that node-llama-cpp 3.22.4 bundles.

@@ -258,6 +258,13 @@ extra repository instruction source.
   any folder that file made with `mkdtemp` and left there. Cleanup hooks run
   in the order they were added, so add the hook that removes a folder after
   the hook that closes whatever writes into it.
+- Two index tests use the real search model and run only when it is in the
+  build cache (`out/index-model/`, made by `npm run desktop:index-model` or
+  `desktop:prepare`); their names say so, and in a fresh checkout they are
+  skipped. So `npm test` checks a little more after a desktop build than
+  before one. The release check runs `npm test` before `desktop:prepare` on a
+  fresh install that keeps `out/`, so it runs them only when an earlier build
+  in that checkout left the model there.
 - `npm run desktop:prepare` verifies desktop resources, compiled code, native
   preloads, and the built-in browser. After a compiled native change,
   `npm run desktop:browser:smoke` drives real browser pages served from a

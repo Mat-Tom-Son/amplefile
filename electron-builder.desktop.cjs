@@ -81,7 +81,7 @@ module.exports = {
     // covered by the bundle's signature, and checked against its pinned
     // SHA-256 by the index worker before first use.
     { from: "out/index-model", to: "index-model", filter: [indexEmbeddingModel.file] },
-    { from: "resources/index-model", to: "index-model", filter: ["LICENSE", "NOTICE.md"] },
+    { from: "resources/index-model", to: "index-model", filter: ["LICENSE", "NOTICE.md", "licenses/*.txt"] },
   ],
   afterPack: require("./scripts/sign-computer-helper.cjs"),
   asar: true,

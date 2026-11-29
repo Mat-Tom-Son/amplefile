@@ -71,8 +71,8 @@ What stays outside the archive is not window code, but some of it is code.
 `app.asar.unpacked` holds the document worker entrypoint and, because
 Electron Builder unpacks any package that contains a binary or an executable
 as a whole, these packages with all their JavaScript: `@earendil-works/pi-tui`,
-`@injaneity/pi-computer-use`, `jszip`, `esbuild` with `@esbuild/darwin-arm64`,
-`quickjs-wasi`, the `@napi-rs/canvas` native binding, and llama.cpp's
+`@injaneity/pi-computer-use`, `jszip`, `quickjs-wasi`, the `@napi-rs/canvas`
+native binding, and llama.cpp's
 prebuilt binaries for the search index (`@node-llama-cpp/mac-arm64-metal`,
 listed explicitly in `asarUnpack`: `llama-addon.node`, `libllama*.dylib`,
 `libggml*.dylib`, and the `libggml-*.so` backends). Electron reads
@@ -100,19 +100,37 @@ into the ignored `out/index-model/` and checks it against the SHA-256 and
 size in `src/shared/index-embedding-model.json`. A cached copy that still
 matches is kept, so only the first build downloads it (121 MB); a mismatch or
 a failed fetch fails the build. On a machine without a network connection,
-`npm run desktop:index-model -- --source <file>` copies a known copy and
-checks it the same way. `desktop:preflight` fails without the verified model
-or with any `node-llama-cpp` other than 3.22.4 and its matching prebuilt
-package. The builder copies the model, with its licence and attribution from
-`resources/index-model/`, to `Contents/Resources/index-model/`, outside the
-archive, and leaves node-llama-cpp's source build kit (llama.cpp's sources as
+`npm run desktop:index-model -- --source <file>` (or
+`AMPLEFILE_INDEX_MODEL_SOURCE`) copies a known copy and checks it the same
+way. The model is fetched from its converter's Hugging Face repository at
+`resolve/main`; the checksum, not the URL, decides what ships, so a re-upload
+there fails the build rather than changing the model. Pinning the URL to a
+repository commit, and any mirror of the file, are the owner's to set up;
+`--source` is the way to build from a mirror today. `desktop:preflight` fails without the verified model,
+with any `node-llama-cpp` other than the version pinned in
+`src/shared/index-runtime.json` (3.22.4) and its matching prebuilt package,
+or when the oldest macOS the prebuilt binaries declare (each Mach-O file's
+`LC_BUILD_VERSION`, read by `scripts/index-runtime-files.cjs`) differs from
+the one recorded there (14.0). The app itself keeps its 12.0 minimum: on
+macOS 12 and 13 the index never loads llama.cpp and ranks by words, saying
+that ranking by meaning needs macOS 14.0 or later. Other platforms' records
+are empty until their lanes add a reader for their binary format. The builder copies the model, with its licence and attribution and the
+licences of the code in llama.cpp's binaries (`resources/index-model/licenses/`:
+llama.cpp and ggml, nlohmann/json, cpp-httplib, sheredom's subprocess.h, and
+node-llama-cpp, taken from the llama.cpp source node-llama-cpp 3.22.4 bundles),
+to `Contents/Resources/index-model/`, outside the archive, and leaves node-llama-cpp's source build kit (llama.cpp's sources as
 a Git bundle, CMake files, the addon's C++, project templates) out of the
 app; `scripts/index-runtime-files.cjs` names those paths for the builder and
-the verifiers, along with `@reflink`, a native binding node-llama-cpp's
-model downloader would load only to copy a download (the app downloads
-nothing at run time), which is left out too. Packaged-asset verification
-checks the model's SHA-256, the licence, the unpacked addon, the worker entry
-inside the archive, and that neither the build kit nor `@reflink` shipped.
+the verifiers, along with packages of node-llama-cpp's that the worker's
+path never loads (traced, and the worker tests pass without them): the
+source-build tools (`cmake-js` and its dependencies, `node-addon-api`,
+`node-api-headers`), `validate-npm-package-name`, and the model downloader's
+state and copy helpers (`lowdb`, `steno`, the native `@reflink`). `ipull` and
+`simple-git` ship because node-llama-cpp's own index imports them whatever it
+is asked to do. Packaged-asset verification checks the model's SHA-256, the
+licences, the unpacked addon and its recorded minimum macOS, the worker entry
+inside the archive, and that neither the build kit nor those packages
+shipped.
 
 node-llama-cpp's install script is off (`allowScripts` in `package.json`):
 it would try to download or build llama.cpp. The app loads the prebuilt

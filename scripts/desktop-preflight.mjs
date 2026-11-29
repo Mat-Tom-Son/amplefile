@@ -98,13 +98,17 @@ async function verifyIndexRuntime() {
   if (!await indexModelMatches(indexModelCachePath)) {
     failures.push(`The index model ${indexEmbeddingModel.file} is missing from out/index-model or does not match its pinned SHA-256; run npm run desktop:index-model.`);
   }
-  const { nodeLlamaCppPlatformPackage } = createRequire(import.meta.url)("./index-runtime-files.cjs");
+  const { nodeLlamaCppPlatformPackage, verifyMinimumSystemVersion } = createRequire(import.meta.url)("./index-runtime-files.cjs");
+  const indexRuntime = JSON.parse(readFileSync(join(rootDir, "src", "shared", "index-runtime.json"), "utf8"));
   const packageVersion = (name) => JSON.parse(readFileSync(join(rootDir, "node_modules", name, "package.json"), "utf8")).version;
   try {
     const version = packageVersion("node-llama-cpp");
-    if (version !== "3.22.4") failures.push(`node-llama-cpp is ${version}; the index needs exactly 3.22.4 (3.22.2 and 3.22.3 compute this model wrongly).`);
-    const platformPackage = nodeLlamaCppPlatformPackage(desktopReleasePlatform(), process.env.AMPLEFILE_DESKTOP_RELEASE_ARCH?.trim() || process.arch);
+    if (version !== indexRuntime.nodeLlamaCpp) failures.push(`node-llama-cpp is ${version}; the index needs exactly ${indexRuntime.nodeLlamaCpp} (3.22.2 and 3.22.3 compute this model wrongly).`);
+    const arch = process.env.AMPLEFILE_DESKTOP_RELEASE_ARCH?.trim() || process.arch;
+    const platformPackage = nodeLlamaCppPlatformPackage(desktopReleasePlatform(), arch);
     if (platformPackage && packageVersion(platformPackage) !== version) failures.push(`${platformPackage} is ${packageVersion(platformPackage)}, not ${version}.`);
+    // The system the binaries need is recorded beside the pinned version, and must be what they declare.
+    if (platformPackage) failures.push(...verifyMinimumSystemVersion(join(rootDir, "node_modules", ...platformPackage.split("/"), "bins"), desktopReleasePlatform(), arch));
   } catch (error) {
     failures.push(`node-llama-cpp or its prebuilt binary package is missing: ${formatError(error)}`);
   }
