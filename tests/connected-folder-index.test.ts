@@ -121,7 +121,9 @@ function pdf(pages: string[]): Buffer {
 
 async function sandbox(t: { after: (fn: () => Promise<void>) => void }): Promise<{ root: string; state: string; base: string }> {
   const base = await mkdtemp(join(tmpdir(), "amplefile-index-test-"));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  // This hook runs before the test's own (it is added first), so a sync a test
+  // left running may still be writing the index: retry while it settles.
+  t.after(() => rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
   const root = join(base, "folder");
   const state = join(base, "state");
   await mkdir(root, { recursive: true });
