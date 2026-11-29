@@ -1020,7 +1020,7 @@ not the same as direct Google Drive API integration.
 
 ## Settings
 
-Settings has **Appearance**, **AI Models**, **Automations**, **Command
+Settings has **Appearance**, **AI Models**, **Search**, **Automations**, **Command
 Line**, **Recently Deleted**, **Shortcut
 Keys**, and **About**. Automations
 carries **Limits**, collapsed by default under a disclosure; **Closing the
@@ -1028,6 +1028,8 @@ window** lives in Appearance → Interface; updates live in About. **Command
 Line** adds the `amplefile` command to Terminal and writes the Skill for
 Claude Code or Codex, so other AI agents can use AmpleFile
 ([details](amplefile-agent-and-cli.md#other-ai-agents-settings--command-line)).
+
+**Search** holds **Search by Meaning and Recall**, on by default. Turning it off removes this computer’s search indexes. Ordinary name and file-text search stays available.
 
 **AI Models** groups per-scope model and Worker instructions separately from
 shared provider connections. Its scope is chosen with two distinct cards,

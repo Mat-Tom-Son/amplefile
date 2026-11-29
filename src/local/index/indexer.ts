@@ -18,7 +18,7 @@
  */
 
 import { existsSync } from "node:fs";
-import { lstat, stat } from "node:fs/promises";
+import { lstat, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import { conversationsDir, listConversations, readConversation } from "../agent/chat-store.js";
@@ -27,10 +27,10 @@ import { createDefaultConnectedFolderIndexEmbedder, embeddedVector, isEmbedMiss,
 import { chunkChatMessage, extractIndexableFile, indexedContentKindForPath, type ExtractOptions } from "./extract.js";
 import { IndexReader } from "./reader.js";
 import { indexReaderVersion, isPdfNotReadReason } from "./reader-contract.js";
-import { recallConnectedFolder, readConnectedFolderIndexCoverage, type RecallCoverage, type RecallOptions, type RecallResult } from "./recall.js";
-import { ampleFileAgentScopeId } from "../state-paths.js";
-import { chatMessageDigest, ConnectedFolderIndexStore, connectedFolderIndexFile, deleteConnectedFolderIndex, type IndexedFileRow } from "./store.js";
-import { forgetCachedVectors } from "./vector-cache.js";
+import { clearRecallMemo, disabledRecall, recallConnectedFolder, readConnectedFolderIndexCoverage, type RecallCoverage, type RecallOptions, type RecallResult } from "./recall.js";
+import { ampleFileAgentRoot, ampleFileAgentScopeId, ampleFileStateRoot } from "../state-paths.js";
+import { chatMessageDigest, ConnectedFolderIndexStore, connectedFolderIndexDir, deleteIndexDirectory, type IndexedFileRow } from "./store.js";
+import { drainVectorCache, forgetCachedVectors } from "./vector-cache.js";
 
 export interface IndexedConnectedFolder {
   id: string;
@@ -48,6 +48,7 @@ const noFiles: IndexWalkResult = { files: [], excluded: { hidden: 0, lockFile: 0
 
 export interface ConnectedFolderIndexServiceOptions {
   embedder?: ConnectedFolderIndexEmbedder;
+  onStart?: (connectedFolderId: string) => void;
   /** True while any reservation is held on the folder; the indexer stops and waits. */
   isReserved?: (connectedFolderId: string) => boolean;
   /** The folder as registered now, or null when it is no longer registered. */
@@ -65,9 +66,10 @@ export interface ConnectedFolderIndexStatus extends RecallCoverage {
   /**
    * A sync is due (waiting out a debounce or a retry pause) but has not
    * started; `running` covers one running or queued. A window that follows
-   * the index keeps reading while either is true.
+   * the index is notified when its pass starts.
    */
   scheduled?: boolean;
+  queued?: true;
   /** Set when the last sync stopped for a reservation and will try again. */
   stoppedFor?: "reserved";
   /** The last failure the index worker reported (bounded, no file content), for diagnosing words-only ranking. */
@@ -126,9 +128,22 @@ export class ConnectedFolderIndexService {
   readonly #stoppedFor = new Map<string, "reserved">();
   readonly #syncedThisRun = new Set<string>();
   #running: { folder: IndexedConnectedFolder; controller: AbortController; done: Promise<void> } | null = null;
-  #closed = false;
+  readonly #lifetime = new AbortController();
+  readonly #openWork = new Set<Promise<unknown>>();
+  readonly #onStart?: (id: string) => void;
+
+  get enabled(): boolean { return !this.#lifetime.signal.aborted; }
+
+  /** Shutdown waits for every open search or Chat-index handle. */
+  async whileEnabled<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T | undefined> {
+    if (!this.enabled) return;
+    const work = run(this.#lifetime.signal);
+    this.#openWork.add(work);
+    try { return await work; } finally { this.#openWork.delete(work); }
+  }
 
   constructor(options: ConnectedFolderIndexServiceOptions = {}) {
+    this.#onStart = options.onStart;
     this.embedder = options.embedder ?? createDefaultConnectedFolderIndexEmbedder();
     this.#isReserved = options.isReserved ?? (() => false);
     this.#resolve = options.resolve ?? (async () => null);
@@ -141,7 +156,7 @@ export class ConnectedFolderIndexService {
 
   /** Asks for a sync after the trigger's debounce; a later request for the same folder replaces an earlier one. */
   schedule(folder: IndexedConnectedFolder, trigger: ConnectedFolderIndexTrigger, delayMs?: number): void {
-    if (this.#closed) return;
+    if (!this.enabled) return;
     // A timer past Node's 32-bit limit would fire at once; anything that far off waits for another trigger.
     if (delayMs !== undefined && delayMs > 2 ** 31 - 1) return;
     const delay = delayMs !== undefined ? delayMs : trigger === "shown" ? this.#delays.shownMs
@@ -165,7 +180,7 @@ export class ConnectedFolderIndexService {
 
   /** Syncs now (queued behind the folder being synced, if any) and resolves when that sync ends, or after `waitMs`. */
   async sync(folder: IndexedConnectedFolder, options: { waitMs?: number } = {}): Promise<void> {
-    if (this.#closed) return;
+    if (!this.enabled) return;
     const done = new Promise<void>((resolve) => {
       const list = this.#waiters.get(folder.id) ?? [];
       list.push(resolve);
@@ -195,18 +210,21 @@ export class ConnectedFolderIndexService {
     if (refresh === "background") this.schedule(folder, "shown");
     else if (!this.#isReserved(folder.id)) await this.sync(folder, { waitMs });
     let stale = false;
-    const result = await recallConnectedFolder(folder.connectedFolderRoot, query, {
+    const result = await this.whileEnabled((lifetime) => recallConnectedFolder(folder.connectedFolderRoot, query, {
       ...recallOptions,
+      signal: options.signal ? AbortSignal.any([options.signal, lifetime]) : lifetime,
       embedder: this.embedder,
       running: this.#isRunning(folder.id),
       onStale: () => { stale = true; },
-    });
+    })).catch((error) => { if (this.enabled) throw error; });
+    if (!result || !this.enabled) return disabledRecall(query, options.similarTo);
     // Debounced like a file change: a stale top hit seen on every keystroke asks for one walk, not one per keystroke.
     if (stale) this.schedule(folder, "changed");
     return { ...result, coverage: { ...result.coverage, ...this.#pdfReaderCoverage() } };
   }
 
   status(folder: IndexedConnectedFolder): ConnectedFolderIndexStatus {
+    if (!this.enabled) return { connectedFolderId: folder.id, ...disabledRecall("").coverage };
     const stoppedFor = this.#stoppedFor.get(folder.id);
     const detail = this.embedder.lastFailure?.() ?? null;
     const mode = this.embedder.mode?.() ?? null;
@@ -214,6 +232,7 @@ export class ConnectedFolderIndexService {
       connectedFolderId: folder.id,
       ...readConnectedFolderIndexCoverage(folder.connectedFolderRoot, this.embedder, this.#isRunning(folder.id)),
       scheduled: this.#timers.has(folder.id),
+      ...(this.#queue.has(folder.id) && this.#running?.folder.id !== folder.id ? { queued: true } : {}),
       ...(stoppedFor ? { stoppedFor } : {}),
       ...(detail ? { embedderDetail: detail } : {}),
       ...(mode ? { embedderMode: mode } : {}),
@@ -240,8 +259,28 @@ export class ConnectedFolderIndexService {
     // its signal when it wakes and writes nothing more.
     if (running?.folder.id === folder.id) await this.#stopRunning(running);
     this.#release(folder.id);
-    forgetCachedVectors(connectedFolderIndexFile(folder.connectedFolderRoot));
-    await deleteConnectedFolderIndex(folder.connectedFolderRoot);
+    await this.#forgetDirectory(connectedFolderIndexDir(folder.connectedFolderRoot));
+  }
+
+  async #forgetDirectory(dir: string): Promise<void> {
+    forgetCachedVectors(join(dir, "index.sqlite"));
+    await deleteIndexDirectory(dir);
+  }
+
+  /** Includes state left by folders that are no longer registered. */
+  async forgetAll(): Promise<void> {
+    await this.close();
+    // A previously quiesced drive read may still own its SQLite handle.
+    await Promise.allSettled(this.#openWork);
+    await drainVectorCache();
+    clearRecallMemo();
+    const parent = join(ampleFileStateRoot(), "state", "connected-folders");
+    const entries = await readdir(parent, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    });
+    for (const entry of entries) if (entry.isDirectory()) await this.#forgetDirectory(join(parent, entry.name, "index"));
+    await this.#forgetDirectory(connectedFolderIndexDir(ampleFileAgentRoot()));
   }
 
   /**
@@ -284,16 +323,18 @@ export class ConnectedFolderIndexService {
   }
 
   async close(): Promise<void> {
-    this.#closed = true;
+    this.#lifetime.abort();
     for (const timer of this.#timers.values()) clearTimeout(timer);
     this.#timers.clear();
     this.#queue.clear();
+    this.#due.clear();
+    this.#stoppedFor.clear();
+    this.#syncedThisRun.clear();
     const running = this.#running;
+    const readerClosed = this.#extract.pdf?.close();
     running?.controller.abort();
-    await running?.done.catch(() => undefined);
     for (const id of [...this.#waiters.keys()]) this.#release(id);
-    this.#extract.pdf?.close();
-    await this.embedder.close();
+    await Promise.all([running?.done, readerClosed, this.embedder.close()]);
   }
 
   #isRunning(connectedFolderId: string): boolean {
@@ -301,7 +342,7 @@ export class ConnectedFolderIndexService {
   }
 
   #enqueue(folder: IndexedConnectedFolder): void {
-    if (this.#closed) return;
+    if (!this.enabled) return;
     // A sync already running picks up later changes on its next pass.
     this.#queue.set(folder.id, folder);
     this.#pump();
@@ -314,7 +355,7 @@ export class ConnectedFolderIndexService {
   }
 
   #pump(): void {
-    if (this.#running || this.#closed) return;
+    if (this.#running || !this.enabled) return;
     const next = this.#queue.entries().next();
     if (next.done) return;
     const [id, folder] = next.value;
@@ -331,7 +372,7 @@ export class ConnectedFolderIndexService {
           retryDueNow: firstThisRun,
           onNextRetry: (at) => this.schedule(folder, "retry", Math.max(1_000, at - Date.now())),
           signal: controller.signal,
-          shouldStop: () => this.#closed || this.#isReserved(id),
+          shouldStop: () => !this.enabled || this.#isReserved(id),
           resolve: this.#resolve,
           embedder: this.embedder,
           extract: this.#extract,
@@ -347,8 +388,11 @@ export class ConnectedFolderIndexService {
         if ((error as Error).name !== "AbortError") console.warn(`AmpleFile could not update a Connected Folder's index: ${(error as Error).message}`);
       }
     })();
+    this.#openWork.add(done);
     this.#running = { folder, controller, done };
+    this.#onStart?.(id);
     void done.finally(() => {
+      this.#openWork.delete(done);
       if (this.#running?.done === done) this.#running = null;
       if (!this.#queue.has(id)) this.#release(id);
       this.#pump();
@@ -574,7 +618,6 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
     // index, so it holds back nothing of another folder's and no query.
     const holdUntil = Number(store.getMeta("embedHoldUntil") ?? 0);
     const held = Date.now() < holdUntil;
-    if (held) nextRetryAt = Math.min(nextRetryAt, holdUntil);
     let strikesThisPass = 0;
     let vectorsThisPass = 0;
     if (!held && acceptsWork()) {
@@ -625,16 +668,19 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
         const holds = Number(store.getMeta("embedHoldPasses") ?? 0) + 1;
         const until = Date.now() + Math.min(maxEmbedHoldMs, firstEmbedHoldMs * 2 ** (holds - 1));
         store.transaction(() => { store.setMeta("embedHoldPasses", String(holds)); store.setMeta("embedHoldUntil", String(until)); });
-        nextRetryAt = Math.min(nextRetryAt, until);
       } else if (vectorsThisPass && store.getMeta("embedHoldPasses")) {
         store.transaction(() => { store.setMeta("embedHoldPasses", "0"); store.setMeta("embedHoldUntil", "0"); });
       }
     }
     // Embedding has more to do later: after a pause, or for chunks held back by strikes.
-    const resumesAt = embedder.backgroundResumesAt?.() ?? null;
-    if (resumesAt !== null) nextRetryAt = Math.min(nextRetryAt, resumesAt);
-    const strikeAt = store.nextEmbedRetryAt(embedder.id);
-    if (strikeAt !== null) nextRetryAt = Math.min(nextRetryAt, Math.max(strikeAt === 0 ? Date.now() + retryDelayMs(1) : strikeAt, Number(store.getMeta("embedHoldUntil") ?? 0)));
+    if (embedder.available()) {
+      const until = Number(store.getMeta("embedHoldUntil") ?? 0);
+      if (until > Date.now()) nextRetryAt = Math.min(nextRetryAt, until);
+      const resumesAt = embedder.backgroundResumesAt?.() ?? null;
+      if (resumesAt !== null) nextRetryAt = Math.min(nextRetryAt, resumesAt);
+      const strikeAt = store.nextEmbedRetryAt(embedder.id);
+      if (strikeAt !== null) nextRetryAt = Math.min(nextRetryAt, Math.max(strikeAt === 0 ? Date.now() + retryDelayMs(1) : strikeAt, until));
+    }
     store.setMeta("lastSyncAt", new Date().toISOString());
     if (Number.isFinite(nextRetryAt)) context.onNextRetry?.(nextRetryAt);
     return "done";

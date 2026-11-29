@@ -79,6 +79,7 @@ import { useFileManagerSearch, type FileManagerSearchResult, type FileManagerSea
 import { useStandardFolders } from "./useFileManagerPlaces";
 import { useFileManagerActivity } from "./useFileManagerActivity";
 import { chatActivityKey } from "../../lib/chat-lifecycle";
+import { useIndexSetting } from "../../hooks/useIndexSetting";
 import { FileManagerPanel } from "./FileManagerPanel";
 import { ChatPanel, WorkerModelRow } from "../chat/ChatPanel";
 import { PaneResizer, panelWidthSpec, sidebarWidthSpec, usePaneWidth } from "./PaneResizer";
@@ -186,6 +187,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   onError: (message: string | null) => void;
 }) {
   const fixtureMode = Boolean(fixture);
+  const indexEnabled = useIndexSetting(fixtureMode) !== false;
   const mac = isMacOS();
   // Space asks Quick Look on the Mac; on another desktop (and in its sample
   // window) the window draws its own Preview. The plain browser has neither.
@@ -1517,9 +1519,9 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   // Nothing left to show (the selection was cleared, a search or Recents took the list): the Preview is put away.
   useEffect(() => { if (previewOpen && !previewShown) setPreviewOpen(false); }, [previewOpen, previewShown]);
   const closePreview = () => { setPreviewOpen(false); contentRef.current?.focus({ preventScroll: true }); };
-  const connectedFolderSearch = useFileManagerSearch({ query, scope: searchScope, here: connectedFolder ? { connectedFolder, path: location.path } : null, connectedFolders, enabled: searchMode && !plainSearch, fixture: fixture ? { trees: fixture.trees, fileContents: fixture.fileContents, ...(fixture.recall ? { recall: fixture.recall } : {}) } : null });
+  const connectedFolderSearch = useFileManagerSearch({ indexEnabled, query, scope: searchScope, here: connectedFolder ? { connectedFolder, path: location.path } : null, connectedFolders, enabled: searchMode && !plainSearch, fixture: fixture ? { trees: fixture.trees, fileContents: fixture.fileContents, ...(fixture.recall ? { recall: fixture.recall } : {}) } : null });
   const plainFolderSearch = usePlainFolderSearch({ query, place, path: location.path, includeHidden: showHidden, enabled: searchMode && plainSearch, fixtureTree: fixture && place.kind === "standard" ? standard.fixtureTrees?.[place.id] ?? [] : null });
-  const bestMatches = !plainSearch ? connectedFolderSearch.best : null;
+  const bestMatches = indexEnabled && !plainSearch ? connectedFolderSearch.best : null;
   // Either search asks for page after page until it finds everything; `paused` is set only when the person stopped it
   // or a run gathered its share, and Keep Searching goes on (file-manager-search-progress.ts).
   const search = plainSearch
@@ -1914,7 +1916,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     </section>
 
     {panelOpen ? <PaneResizer spec={panelWidthSpec} side="right" width={panelWidth} label="Resize the panel" shellRef={shellRef} otherPaneWidth={sidebarWidth} onCommit={setPanelWidth} /> : null}
-    {panelOpen ? <FileManagerPanel
+    {panelOpen ? <FileManagerPanel indexEnabled={indexEnabled}
       arriving={panelArriving}
       infoRequest={infoRequest}
       place={place}

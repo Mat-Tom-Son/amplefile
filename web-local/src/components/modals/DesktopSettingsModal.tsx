@@ -11,10 +11,12 @@ import {
   Keyboard20Regular,
   PaintBrush20Regular,
   Power20Regular,
+  Search20Regular,
   Sparkle20Regular,
   Subtract20Regular,
   WindowConsole20Regular,
 } from "@fluentui/react-icons";
+import { useIndexSetting, saveIndexSetting } from "../../hooks/useIndexSetting";
 import { useModalDialog } from "../../hooks/useModalDialog";
 import { errorText } from "../../lib/api";
 import { nextMenuItemIndex, type MenuNavigationKey } from "../../lib/menu-navigation";
@@ -34,9 +36,9 @@ import { AutomationsPane } from "./AutomationsPane";
 import { RecentlyDeletedPane } from "./RecentlyDeletedPane";
 import { CommandLinePane } from "./CommandLinePane";
 
-export type SettingsPage = "appearance" | "ai-models" | "automations" | "command-line" | "recently-deleted" | "general" | "desktop" | "shortcuts" | "about";
+export type SettingsPage = "appearance" | "search" | "ai-models" | "automations" | "command-line" | "recently-deleted" | "general" | "desktop" | "shortcuts" | "about";
 export type SettingsSection = "automations" | "deleted" | "limits";
-type SettingsTabId = "appearance" | "ai-models" | "automations" | "command-line" | "recently-deleted" | "shortcuts" | "about";
+type SettingsTabId = "appearance" | "search" | "ai-models" | "automations" | "command-line" | "recently-deleted" | "shortcuts" | "about";
 // AI Models edits nobody saved yet: closing Settings and opening it again finds them as left.
 const unsavedAiModelsEdits = new Map<string, AiModelsDraft>();
 
@@ -128,6 +130,7 @@ export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, c
   const tabs: Array<{ id: SettingsTabId; label: string; icon: React.ReactNode }> = [
     { id: "appearance", label: "Appearance", icon: <PaintBrush20Regular /> },
     { id: "ai-models", label: "AI Models", icon: <Sparkle20Regular /> },
+    { id: "search", label: "Search", icon: <Search20Regular /> },
     { id: "automations", label: "Automations", icon: <Flash20Regular /> },
     { id: "command-line", label: "Command Line", icon: <WindowConsole20Regular /> },
     { id: "recently-deleted", label: "Recently Deleted", icon: <Delete20Regular /> },
@@ -185,6 +188,7 @@ export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, c
           <div className="settings-content" ref={contentRef}>
             {/* Every Settings page opens with its name, so the page in view is never in doubt. */}
             <h2 className="settings-page-title" aria-hidden="true">{tabs.find((tab) => tab.id === page)?.label}</h2>
+            {page === "search" && <div className="settings-tab-panel" id="settings-panel-search" role="tabpanel" aria-labelledby="settings-tab-search"><SearchSettings fixture={fixtureMode} /></div>}
             {page === "appearance" ? (
               <div className="settings-tab-panel" id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance">
                 <AppearanceSettingsPane appearance={appearance} connectedFolder={connectedFolder} onCustomizeConnectedFolder={onCustomizeConnectedFolder} interfaceExtra={closeWindowControl} />
@@ -251,4 +255,25 @@ function settingsRovingKeyDown(event: React.KeyboardEvent<HTMLElement>) {
   event.preventDefault();
   items[next]?.focus();
   items[next]?.click();
+}
+
+function SearchSettings({ fixture }: { fixture: boolean }) {
+  const enabled = useIndexSetting(fixture);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function change(value: boolean) {
+    setBusy(true);
+    setError("");
+    try { await saveIndexSetting(value, fixture); }
+    catch (caught) { setError(errorText(caught)); }
+    finally { setBusy(false); }
+  }
+  return <section className="settings-section">
+    <label className="settings-section-heading">
+      <strong>Search by Meaning and Recall</strong>
+      <input type="checkbox" role="switch" checked={enabled === true} disabled={enabled === undefined || busy} onChange={(event) => void change(event.target.checked)} />
+    </label>
+    <p>Find related files and earlier Chat messages on this computer. Turning this off deletes the search indexes. You can still search by name and file text.</p>
+    {error && <p role="alert">{error}</p>}
+  </section>;
 }

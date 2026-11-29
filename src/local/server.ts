@@ -9,6 +9,7 @@ import { isAmpleFileRequestSettled } from "./requests/request-records.js";
 import { shutdownIncludedToolHost } from "./agent/included-tool-setup.js";
 import { ModelContextInspector } from "./agent/model-context-inspector.js";
 import { observeAmpleFileAutomationFiles } from "./automations/automation-file-observer.js";
+import { lstat, rm, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -78,9 +79,9 @@ import {
   handleConnectedFolderRegistryRoutes,
   recoverPendingConnectedFolderRemovals,
 } from "./api/connected-folder-routes.js";
-import { chatEventLog, flushAllTurnCheckpoints, handleEventStreamRoutes } from "./api/event-streams.js";
+import { chatEventLog, flushAllTurnCheckpoints, handleEventStreamRoutes, publishControlHint } from "./api/event-streams.js";
 import { handleExtensionUiRoutes, publishExtensionSnapshot, routeExtensionEvent, routeExtensionRequest } from "./api/extension-ui.js";
-import { handleFileRoutes, handleSearchRoutes } from "./api/file-routes.js";
+import { clearRankedWork, handleFileRoutes, handleSearchRoutes } from "./api/file-routes.js";
 import { handleHistoryRoutes } from "./api/history-routes.js";
 import { authorize, closeServer, errorMessage, listen, notFound, numberFromEnv, sendError, setCorsHeaders } from "./api/http.js";
 import { createServerOverviewSources, handleOverviewRoutes } from "./api/overview-routes.js";
@@ -342,7 +343,9 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
   }
   // The index behind ranked search (docs/index-and-recall.md). It yields to
   // every Connected Folder reservation and reserves nothing itself.
-  state.connectedFolderIndex = new ConnectedFolderIndexService({
+  const createIndex = () => new ConnectedFolderIndexService({
+    ...options.createIndexHelpers?.(),
+    onStart: (id) => publishControlHint(state, "index-started", id),
     ...options.connectedFolderIndex,
     isReserved: (connectedFolderId) => state.capabilityMutations.has(connectedFolderId)
       || state.capabilityMutations.has(globalCapabilityMutationKey),
@@ -353,6 +356,39 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
       return connectedFolder ? { id: connectedFolder.id, connectedFolderRoot: connectedFolder.connectedFolderRoot } : null;
     },
   });
+  state.connectedFolderIndex = createIndex();
+  // Presence is the one machine-local preference. An interrupted erasure resumes on launch.
+  const offFile = join(ampleFileStateRoot(), "search-index-off");
+  let indexChange = Promise.resolve();
+  state.setIndexEnabled = (enabled) => {
+    indexChange = indexChange.catch(async () => {
+      if (enabled && !state.connectedFolderIndex!.enabled) await state.connectedFolderIndex!.forgetAll();
+    }).then(async () => {
+      const index = state.connectedFolderIndex!;
+      if (enabled) {
+        if (index.enabled) return;
+        await rm(offFile, { force: true });
+        state.connectedFolderIndex = createIndex();
+      } else {
+        await writeFile(offFile, "", { mode: 0o600 });
+        const forgotten = index.forgetAll();
+        clearRankedWork(state);
+        publishControlHint(state, "index-setting");
+        await forgotten;
+        return;
+      }
+      publishControlHint(state, "index-setting");
+    });
+    return indexChange;
+  };
+  const savedOff = await lstat(offFile).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  if (savedOff) {
+    indexChange = state.connectedFolderIndex.forgetAll();
+    await indexChange.catch(() => console.warn("Search by Meaning and Recall is off. Some search indexes could not be removed."));
+  }
   // The AmpleFile Agent's Chat index catches up with the Chats as they are now (a Chat deleted or
   // removed while the app was not running leaves it), when that index exists.
   void removeLegacyAmpleFileAgentIndex().then(() => scheduleAmpleFileAgentChatIndex(state));
@@ -473,6 +509,7 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
       state.acceptingTurns = false;
       forgetOpenLocalApi(state);
       // The indexer stops at its next step and its index worker process ends.
+      await indexChange.catch(() => undefined);
       await state.connectedFolderIndex?.close().catch(() => undefined);
       // Withdraw the cadence before any await; already-admitted filesystem
       // cleanup remains owned until the close promise settles below.

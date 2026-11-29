@@ -94,6 +94,7 @@ export interface LocalApiOptions {
    * reservation check and registry lookup always come from this API.
    */
   connectedFolderIndex?: Pick<ConnectedFolderIndexServiceOptions, "embedder" | "extract" | "delays" | "walkBounds">;
+  createIndexHelpers?: () => Pick<ConnectedFolderIndexServiceOptions, "embedder" | "extract">;
   maxBodyBytes?: number;
   loadEnv?: boolean;
   onAgentTurnActivity?: (activeTurns: number) => void;
@@ -227,6 +228,7 @@ export interface LocalApiState {
    * always constructs one.
    */
   connectedFolderIndex?: ConnectedFolderIndexService;
+  setIndexEnabled?: (enabled: boolean) => Promise<void>;
   /** Turn clients whose Connected Folder changed under them; rebuilt when their turn settles. */
   clientsToRefresh: Set<string>;
   /** Settings → AI Models → Image model: one machine-wide choice, absent for Automatic. */

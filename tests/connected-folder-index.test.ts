@@ -18,7 +18,10 @@ import { chunkPlainText, extractIndexableFile, indexExtractionBounds, listZipEnt
 import { ConnectedFolderIndexService, type IndexedConnectedFolder } from "../src/local/index/indexer.js";
 import { ConnectedFolderIndexStore, connectedFolderIndexDir, connectedFolderIndexFile, connectedFolderIndexSchemaVersion, decodeVector, encodeVector, encodedVectorScore } from "../src/local/index/store.js";
 import { startLocalApi } from "../src/local/server.js";
-import { coverageLine } from "../src/local/agent/recall-tool.js";
+import { createAmpleFileAgentRecallToolHost, createRecallToolHost, ampleFileAgentIndexScope, scheduleAmpleFileAgentChatIndex } from "../src/local/api/recall.js";
+import type { LocalApiState } from "../src/local/api/state.js";
+import { presentAgentRecallResult } from "../src/local/agent/amplefile-agent-recall-tool.js";
+import { coverageLine, presentRecallResult } from "../src/local/agent/recall-tool.js";
 import type { AmpleFileActFacade } from "../src/local/cli/act-facade.js";
 import { connectedFolderStateDir, configureAmpleFileStateRoot } from "../src/local/state-paths.js";
 
@@ -1344,4 +1347,103 @@ test("path scope keeps lexical and semantic candidates past 200 stronger matches
   await index.sync(folder);
   const result = await recallConnectedFolder(root, "invoice", { path: "inside", embedder });
   assert.deepEqual(result.hits.map(hit => [hit.source === "file" && hit.path, hit.reasons]), [["inside/target.txt", ["lexical", "semantic"]]]);
+});
+
+test("the machine switch forgets folder, orphan and Agent indexes and gates ranked search until enabled", async (t) => {
+  const base = await mkdtemp(join(tmpdir(), "index-off-"));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const options = { port: 0, stateBase: join(base, "state"), connectedFolderBase: join(base, "content"), loadEnv: false };
+  let api = await startLocalApi(options);
+  t.after(() => api.close());
+  const setting = async (enabled?: boolean) => {
+    const response = await fetch(api.origin + "/api/settings/search", enabled === undefined ? {} : {
+      method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled }),
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { enabled: enabled ?? true });
+  };
+  await setting();
+  const root = join(base, "Folder");
+  await mkdir(root);
+  await writeFile(join(root, "renewal.md"), "renewal contract");
+  const { connectedFolder } = await api.actFacade.registerConnectedFolder({ connectedFolderRoot: root });
+  const query = { connectedFolder: connectedFolder.id, query: "renewal", ranked: true };
+  assert.ok((await api.actFacade.search(query)).ranked!.hits.length);
+  const dirs = [root, join(base, "disconnected"), join(options.stateBase, "management")].map(connectedFolderIndexDir);
+  for (const dir of dirs) {
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "index.sqlite-wal"), "sidecar");
+    await writeFile(join(dir, "index.sqlite-shm"), "sidecar");
+  }
+  await setting(false);
+  const assertGone = () => assert.ok(dirs.every((dir) => !existsSync(dir)));
+  assertGone();
+  await api.close();
+  api = await startLocalApi(options);
+  const opened = t.mock.method(ConnectedFolderIndexStore, "open");
+  const live = await api.actFacade.search(query);
+  assert.ok(live.names.length && live.files.length);
+  assert.match(live.ranked!.coverage.disabledReason!, /turned off/);
+  assert.match((await api.actFacade.searchEverywhere({ query: "renewal" })).ranked.coverage.disabledReason!, /turned off/);
+  const token = "act-token-for-index-tests-0123456789";
+  const receipts = { append: async () => true, hasAccepted: async () => false, lookup: async () => ({ accepted: null, settled: null, rejected: null, journalSince: null }) };
+  for (const scope of [["--everywhere"], ["--connected-folder", connectedFolder.id]]) {
+    const request = createAmpleFileCliActRequest({ id: crypto.randomUUID(), argv: ["search", ...scope, "--query", "renewal", "--ranked"], cwd: base, actToken: token });
+    const human = await executeAmpleFileCliActRequest(request, { version: "0.0.0", getActFacade: () => ({ facade: api.actFacade, token }), receipts });
+    assert.equal(human.exitCode, 0, human.stderr);
+    assert.match(human.stdout, /turned off/);
+  }
+  const folderUrl = api.origin + "/api/connected-folders/" + connectedFolder.id;
+  for (const suffix of ["/index", "/search?q=renewal&ranked=1", "/search?similarTo=renewal.md", "/search?q=renewal&ranked=1&rankedOnly=1"]) {
+    const response = await fetch(folderUrl + suffix);
+    assert.equal(response.status, 200);
+    assert.match(await response.text(), /turned off/);
+  }
+  assert.equal(opened.mock.callCount(), 0);
+  await setting(true);
+  assertGone();
+  assert.ok((await api.actFacade.search(query)).ranked!.hits.length);
+});
+
+test("turning off drains a running pass and gates shown, changed, turn and recall triggers", async (t) => {
+  const base = await mkdtemp(join(tmpdir(), "index-drain-"));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  configureAmpleFileStateRoot(join(base, "state"));
+  const folder = { id: "folder", connectedFolderRoot: join(base, "Folder") };
+  await mkdir(folder.connectedFolderRoot);
+  await writeFile(join(folder.connectedFolderRoot, "note.md"), "A renewal contract.");
+  const active = Promise.withResolvers<void>();
+  const closeReader = t.mock.fn();
+  const embedder = { ...conceptEmbedder(), close: t.mock.fn(async () => {}), async embed(_inputs: EmbedderInput[], signal?: AbortSignal) {
+    active.resolve();
+    await new Promise<void>((resolve) => signal!.addEventListener("abort", () => resolve(), { once: true }));
+    return [];
+  } };
+  const index = new ConnectedFolderIndexService({ embedder, extract: { pdf: { available: () => true, read: async () => ({ outcome: "stopped" }), close: closeReader } }, resolve: async () => folder });
+  t.after(() => index.close());
+  const state = { connectedFolderIndex: index } as LocalApiState;
+  const running = index.sync(folder);
+  await active.promise;
+  const agent = ampleFileAgentIndexScope();
+  const queued = index.sync(agent);
+  await index.forgetAll();
+  await Promise.all([running, queued]);
+  assert.equal(closeReader.mock.callCount(), 1);
+  assert.equal(embedder.close.mock.callCount(), 1);
+  const opened = t.mock.method(ConnectedFolderIndexStore, "open");
+  for (const trigger of ["shown", "changed", "turn", "stale", "retry", "query"] as const) index.schedule(folder, trigger, 0);
+  scheduleAmpleFileAgentChatIndex(state);
+  const worker = createRecallToolHost(state, folder.id);
+  const tool = createAmpleFileAgentRecallToolHost(state);
+  for (const scope of ["folder", "tree"] as const) {
+    const input = { scope, query: "renewal", limit: 2 };
+    assert.match(presentRecallResult(input, await worker.recall(input)).coverage, /turned off/);
+  }
+  for (const scope of ["my-chats", "connected-folder", "everywhere"] as const) {
+    const input = { scope, query: "renewal", limit: 2, connectedFolder: folder.id };
+    assert.match(presentAgentRecallResult(input, await tool.recall(input)).coverage, /turned off/);
+  }
+  assert.equal(opened.mock.callCount(), 0);
+  assert.equal(index.status(folder).running, false);
+  for (const scope of [folder, agent]) assert.equal(existsSync(connectedFolderIndexDir(scope.connectedFolderRoot)), false);
 });

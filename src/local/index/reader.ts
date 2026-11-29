@@ -37,7 +37,7 @@ export interface IndexPdfReader {
   available(): boolean;
   /** `fresh`: any running reader is ended first, so these bytes are read by a new one. */
   read(bytes: Uint8Array, signal?: AbortSignal, options?: { fresh?: boolean }): Promise<PdfReadOutcome>;
-  close(): void;
+  close(): void | Promise<void>;
 }
 
 export interface IndexReaderOptions {
@@ -131,9 +131,14 @@ export class IndexReader implements IndexPdfReader {
     }
   }
 
-  close(): void {
+  close(): Promise<void> | void {
     this.#clearIdle();
-    if (this.#running) this.#end(this.#running);
+    const running = this.#running;
+    if (running) {
+      const exited = new Promise<void>((resolve) => running.process.onExit(() => resolve()));
+      this.#end(running);
+      return exited;
+    }
   }
 
   #launch(): Running | null {

@@ -236,6 +236,7 @@ export function coverageLine(scope: RecallToolScope, result: RecallAcrossResult)
  */
 export function coverageTail(result: RecallAcrossResult, sentences: string[], options: { workingCopies: boolean; noHits: string }): string {
   const { coverage } = result;
+  if (coverage.disabledReason) return coverage.disabledReason;
   const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? "" : "s"}`;
   if (result.failed.length) sentences.push(`${count(result.failed.length, "index")} could not be read this time (${result.failed.slice(0, 5).map((folder) => folder.name).join(", ")}).`);
   if (options.workingCopies && result.leftOut.workingCopies) sentences.push(`${count(result.leftOut.workingCopies, "managed working copy")} left out.`);

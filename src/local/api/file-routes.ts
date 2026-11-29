@@ -17,7 +17,7 @@ import { createConnectedFolderMutationCheckpoint } from "../history.js";
 import { searchConnectedFolder } from "../search.js";
 import { searchStandardFolder } from "../folder-search.js";
 import type { ConnectedFolderIndexService } from "../index/indexer.js";
-import type { RecallResult } from "../index/recall.js";
+import { disabledRecall, type RecallResult } from "../index/recall.js";
 import { isStandardFolderId } from "../standard-folders.js";
 import { readConnectedFolderIgnoreState, setConnectedFolderIgnoreState } from "../connected-folder-ignore.js";
 import {
@@ -64,6 +64,15 @@ import type { LocalApiRequest, LocalApiState } from "./state.js";
 export async function handleSearchRoutes({ state, req, res, url, method }: LocalApiRequest): Promise<boolean> {
   // The index behind ranked search (docs/index-and-recall.md): counts by
   // status, the embedder, the last sync, and whether one is running.
+  if (url.pathname === "/api/settings/search" && (method === "GET" || method === "PUT")) {
+    if (method === "PUT") {
+      const { enabled } = await readJsonBody<{ enabled?: unknown }>(state, req);
+      if (typeof enabled !== "boolean") throw badRequest("Choose whether Search by Meaning and Recall is on.");
+      await state.setIndexEnabled!(enabled);
+    }
+    sendJson(res, { enabled: requireConnectedFolderIndex(state).enabled });
+    return true;
+  }
   const indexMatch = match(url.pathname, /^\/api\/connected-folders\/([^/]+)\/index$/);
   if (method === "GET" && indexMatch) {
     const connectedFolder = await getConnectedFolder(indexMatch[1]);
@@ -116,9 +125,9 @@ export async function handleSearchRoutes({ state, req, res, url, method }: Local
       const query = url.searchParams.get("q") ?? "";
       const kinds: Array<"files" | "chats"> = rankedScope === "all" ? ["files", "chats"] : [rankedScope];
       const path = url.searchParams.get("path") || undefined;
-      if (ranked && !cursor) {
+      const index = ranked && !cursor ? requireConnectedFolderIndex(state) : null;
+      if (index?.enabled) {
         const folder = { id: connectedFolder.id, connectedFolderRoot: connectedFolder.connectedFolderRoot };
-        const index = requireConnectedFolderIndex(state);
         rankedWork = rankedWorkFor(state, connectedFolder.id, `${similarTo ? "similar" : "search"}\0${searchSession}`, JSON.stringify([query, kinds, path ?? "", similarTo ?? "", rankedLimit ?? null]), rankedOnly, (signal) => index.recall(folder, query, {
           kinds,
           // The window searches as the person types: it answers from the index as it
@@ -131,7 +140,8 @@ export async function handleSearchRoutes({ state, req, res, url, method }: Local
           signal,
         }));
       }
-      const rankedSearch = rankedWork?.promise ?? null;
+      const off = () => disabledRecall(query, similarTo);
+      const rankedSearch = rankedWork?.promise ?? (index ? Promise.resolve(off()) : null);
       if (similarTo || rankedOnly) {
         if (!rankedSearch) throw badRequest("The ranked half is not on a continuation page.");
         let rankedResult: RecallResult;
@@ -145,6 +155,7 @@ export async function handleSearchRoutes({ state, req, res, url, method }: Local
         // Answered by words because ranking by meaning was not ready in time:
         // the result is not kept, so the window's next follow-up ranks again.
         if (rankedResult.coverage.lexicalOnlyReason === "embedder-not-ready" && rankedWork) forgetRankedWork(state, connectedFolder.id, rankedWork);
+        if (index && !index.enabled) rankedResult = off();
         send(similarTo ? { similarTo: rankedResult.similarTo, ranked: rankedResult } : { ranked: rankedResult });
         return true;
       }
@@ -169,7 +180,7 @@ export async function handleSearchRoutes({ state, req, res, url, method }: Local
         ])
         : null;
       clearTimeout(deadline);
-      send(rankedResult === "late" ? { ...result, rankedPending: true } : rankedResult ? { ...result, ranked: rankedResult } : result);
+      send(index && !index.enabled ? { ...result, ranked: off() } : rankedResult === "late" ? { ...result, rankedPending: true } : rankedResult ? { ...result, ranked: rankedResult } : result);
     } catch (error) {
       if (!controller.signal.aborted) throw error;
     } finally {
@@ -226,10 +237,20 @@ interface RankedWork {
   promise: Promise<RecallResult>;
   /** Finished work is served only to the follow-up it was kept for, so no fresh search gets old freshness flags. */
   settled: boolean;
+  expiry?: NodeJS.Timeout;
 }
 
 /** Ranked work per Connected Folder, per kind (search or Related) and caller chain, one at a time each. */
 const rankedWorkByState = new WeakMap<LocalApiState, Map<string, RankedWork>>();
+
+export function clearRankedWork(state: LocalApiState): void {
+  const works = rankedWorkByState.get(state);
+  for (const work of works?.values() ?? []) {
+    clearTimeout(work.expiry);
+    work.controller.abort();
+  }
+  works?.clear();
+}
 
 /**
  * The ranked work for this caller's slot: the same work when the same search
@@ -243,11 +264,13 @@ function rankedWorkFor(state: LocalApiState, connectedFolderId: string, chain: s
   const slot = `${connectedFolderId}\0${chain}`;
   const existing = works.get(slot);
   if (existing && existing.key === key && !existing.controller.signal.aborted && (followUp || !existing.settled)) return existing;
+  clearTimeout(existing?.expiry);
   existing?.controller.abort();
   works.delete(slot);
   // A bound on how many callers' work one folder keeps; the oldest goes first.
   const ofFolder = [...works.keys()].filter((other) => other.startsWith(`${connectedFolderId}\0`));
   for (const other of ofFolder.slice(0, Math.max(0, ofFolder.length - (maxRankedWorkPerFolder - 1)))) {
+    clearTimeout(works.get(other)?.expiry);
     works.get(other)?.controller.abort();
     works.delete(other);
   }
@@ -257,8 +280,9 @@ function rankedWorkFor(state: LocalApiState, connectedFolderId: string, chain: s
   works.set(slot, work);
   void work.promise.catch(() => undefined).finally(() => {
     work.settled = true;
-    const timer = setTimeout(() => { if (works!.get(slot) === work) works!.delete(slot); }, rankedWorkKeepMs);
-    timer.unref();
+    if (works.get(slot) !== work) return;
+    work.expiry = setTimeout(() => works.delete(slot), rankedWorkKeepMs);
+    work.expiry.unref();
   });
   return work;
 }
@@ -267,6 +291,7 @@ function rankedWorkFor(state: LocalApiState, connectedFolderId: string, chain: s
 function forgetRankedWork(state: LocalApiState, connectedFolderId: string, work: RankedWork): void {
   const works = rankedWorkByState.get(state);
   if (!works) return;
+  clearTimeout(work.expiry);
   for (const [slot, kept] of works) if (kept === work && slot.startsWith(`${connectedFolderId}\0`)) works.delete(slot);
 }
 

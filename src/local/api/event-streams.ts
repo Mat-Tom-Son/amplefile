@@ -427,12 +427,12 @@ export function broadcast(state: LocalApiState, key: string, event: unknown): vo
 }
 
 /** Content-free hints only. Reconnect always sends reset; no events are replayed. */
-export function publishControlHint(state: LocalApiState, type: "connected-folders" | "models" | "activity"): void {
+export function publishControlHint(state: LocalApiState, type: "connected-folders" | "models" | "activity" | "index-started" | "index-setting", connectedFolderId?: string): void {
   for (const response of state.controlStreams) {
     if (response.closed) continue;
     // A slow renderer must reconnect and requery instead of accumulating a queue.
     try {
-      if (response.queuedBytes > localEventStreamLimits.queuedBytes || !response.send({ type })) response.close();
+      if (response.queuedBytes > localEventStreamLimits.queuedBytes || !response.send({ type, ...(connectedFolderId ? { connectedFolderId } : {}) })) response.close();
     }
     catch { response.close(); }
   }

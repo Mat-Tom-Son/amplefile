@@ -3,6 +3,7 @@
  * internals the routes use.
  */
 
+import { disabledRecall } from "../index/recall.js";
 import { prepareResourceEnable } from "../agent/resource-enable-act.js";
 import { randomUUID } from "node:crypto";
 import { lstat, readFile, stat } from "node:fs/promises";
@@ -1227,7 +1228,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
         includeChats: scope !== "files",
         path: input.path, cursor: input.cursor, maxMatches: input.limit,
       }));
-      const ranked = rankedSearch ? await rankedSearch : null;
+      const ranked = index && !index.enabled ? disabledRecall(query) : rankedSearch ? await rankedSearch : null;
       return { connectedFolder: toActConnectedFolderRef(connectedFolder), scope, ...result, ...(ranked ? { ranked } : {}) };
     },
     async searchEverywhere(input) {

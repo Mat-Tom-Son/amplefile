@@ -39,6 +39,17 @@ function aborted(signal?: AbortSignal): void {
   if (signal?.aborted) throw Object.assign(new Error("Search cancelled."), { name: "AbortError" });
 }
 
+/** A shared load owns its handle even after its last caller has stopped waiting. */
+export async function drainVectorCache(): Promise<void> {
+  await Promise.allSettled(loading.values());
+  clearCachedVectors();
+}
+
+export function clearCachedVectors(): void {
+  cache.clear();
+  cachedBytes = 0;
+}
+
 /** Drops every copy taken from this index file (its folder was forgotten). */
 export function forgetCachedVectors(indexFile: string): void {
   for (const [key, value] of cache) {
@@ -52,7 +63,7 @@ export function forgetCachedVectors(indexFile: string): void {
  * handle of its own and belongs to no caller: a caller's signal stops only
  * that caller's wait, never the load another caller is waiting on.
  */
-export async function cachedVectors(store: ConnectedFolderIndexStore, connectedFolderRoot: string, embedder: string, dimension: number, signal?: AbortSignal): Promise<FolderVectors> {
+export async function cachedVectors(store: ConnectedFolderIndexStore, connectedFolderRoot: string, embedder: string, dimension: number, signal?: AbortSignal, keepWarm?: () => boolean): Promise<FolderVectors> {
   const indexFile = connectedFolderIndexFile(connectedFolderRoot);
   const key = `${indexFile}\0${embedder}`;
   const token = store.vectorsToken();
@@ -70,6 +81,7 @@ export async function cachedVectors(store: ConnectedFolderIndexStore, connectedF
     loading.set(loadKey, pending);
   }
   const loaded = await waitFor(pending, signal);
+  if (keepWarm?.() === false) return loaded;
   if (cache.get(key) !== loaded) {
     const previous = cache.get(key);
     if (previous) { cachedBytes -= previous.bytes; cache.delete(key); }

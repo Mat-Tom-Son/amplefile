@@ -477,3 +477,36 @@ test("Best Matches belong to the query: asked for once, kept through later pages
   assert.equal(followUps, 2, "one more rankedOnly request");
   assert.equal(pageRequests.filter((path) => new URL(path, "http://local").searchParams.get("q") === "pending" && new URL(path, "http://local").searchParams.get("ranked") === "1" && !new URL(path, "http://local").searchParams.has("rankedOnly")).length, 1, "the first page with its ranked half is not asked for again");
 });
+
+test("Info sleeps through a scheduled pass and reads once when that folder starts", async (t) => {
+  const state = backend({ status: { connectedFolderId: "lab", ...coverage(), scheduled: true } });
+  const view = await mountWindow(t, state);
+  await view.dom.waitFor(() => Boolean(view.container.querySelector(".fm-index")));
+  const reads = state.indexReads;
+  await view.dom.act(() => new Promise((resolve) => setTimeout(resolve, 3_300)));
+  assert.equal(state.indexReads, reads);
+  const started = (id: string) => view.streams.get("/api/amplefile-agent/control-events")?.onmessage?.({ data: JSON.stringify({ type: "index-started", connectedFolderId: id }) });
+  await view.dom.act(() => started("other"));
+  assert.equal(state.indexReads, reads);
+  state.status = { connectedFolderId: "lab", ...coverage({ running: true }) };
+  await view.dom.act(() => started("lab"));
+  await view.dom.waitFor(() => state.indexReads === reads + 1);
+  assert.match(view.container.querySelector(".fm-index-text")!.textContent!, /Indexing/);
+});
+
+test("turning the index off hides ranked results and leaves ordinary window search available", async (t) => {
+  let enabled = true;
+  const state = backend({ status: { connectedFolderId: "lab", ...coverage() }, hits: [chatHit], related: [fileHit("b.md", {})] });
+  const view = await mountWindow(t, state, [lab], (path, options) => path === "/api/settings/search" ? { enabled } : answerFor(state)(path, options));
+  await view.searchFor("tax");
+  await view.dom.waitFor(() => hitsOf(view.container).length === 1);
+  enabled = false;
+  await view.dom.act(() => view.streams.get("/api/amplefile-agent/control-events")!.onmessage!({ data: '{"type":"index-setting"}' }));
+  await view.dom.waitFor(() => !view.best() && state.searches.some((path) => !path.includes("ranked=")));
+  assert.match(view.container.textContent!, /tax-notes.md/);
+  await view.searchFor("");
+  assert.equal(view.container.querySelector(".fm-index"), null);
+  await view.click(view.row("a.md"));
+  assert.equal(view.container.querySelector(".fm-related"), null);
+  assert.equal(state.similar.length, 0);
+});
