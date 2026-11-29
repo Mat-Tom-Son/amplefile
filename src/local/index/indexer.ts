@@ -87,6 +87,10 @@ export interface ConnectedFolderIndexStatus extends RecallCoverage {
   readPicturesAndScans?: boolean;
   /** This computer's setting (Settings → Search): off overrides the folder's. */
   readPicturesAndScansEverywhere?: boolean;
+  /** The index reader's last failure (bounded, no file content), for diagnosing reading of PDFs and pictures. */
+  readerDetail?: string;
+  /** Why reading pictures and scans is not working at all, while it is paused for that (the app's fault, not the files'). */
+  recognitionNotWorking?: string;
 }
 
 export type ConnectedFolderIndexTrigger = "query" | "shown" | "changed" | "turn" | "stale" | "retry";
@@ -249,6 +253,8 @@ export class ConnectedFolderIndexService {
       ...(mode ? { embedderMode: mode } : {}),
       readPicturesAndScans: readConnectedFolderIndexSettings(folder.id).readPicturesAndScans,
       readPicturesAndScansEverywhere: readIndexSettings().readPicturesAndScans,
+      ...(this.reader.lastFailure?.() ? { readerDetail: this.reader.lastFailure!()! } : {}),
+      ...(this.reader.recognitionFault?.() ? { recognitionNotWorking: this.reader.recognitionFault!()! } : {}),
     };
   }
 
@@ -438,7 +444,14 @@ interface SyncContext {
  * a reservation, `gone` when the folder is no longer registered at that root,
  * and `done` otherwise.
  */
+/** `AMPLEFILE_INDEX_DEBUG=1`: each pass's steps in the app's log (names of steps and counts only, no file content). */
+const indexDebug = process.env.AMPLEFILE_INDEX_DEBUG === "1";
+function passStep(folder: IndexedConnectedFolder, step: string): void {
+  if (indexDebug) console.info(`AmpleFile index ${folder.id}: ${step}`);
+}
+
 export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, context: SyncContext): Promise<"done" | "reserved" | "gone"> {
+  passStep(folder, "pass begins");
   const root = folder.connectedFolderRoot;
   const stop = (): "reserved" | null => {
     if (context.signal.aborted) throw Object.assign(new Error("Indexing stopped."), { name: "AbortError" });
@@ -823,7 +836,9 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
       }
       return null;
     };
-    if (await embedPending() === "reserved") return "reserved";
+    passStep(folder, "text read; embedding");
+    if (await embedPending() === "reserved") { passStep(folder, "stopped while embedding"); return "reserved"; }
+    passStep(folder, `embedded; recognition ${!recognizes ? "off" : deferredUntil !== null ? "deferred (the reader is paused)" : Date.now() < Number(store.getMeta("readerHoldUntil") ?? 0) ? "held" : "begins"}`);
     // Recognition last of all: pictures and pages without a text layer, the
     // slowest reading there is, once the folder's other files are searchable
     // by words and by meaning. A slice of time per pass; the rest waits for

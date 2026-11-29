@@ -496,7 +496,13 @@ test("the reader starts on demand, ends when idle, is ended for a hang or a stop
   assert.deepEqual(await reader.read({ kind: "pdf", mode: "text", bytes: bytes("TIMEOUT") }), { status: "retry", detail: "slow" });
   // A reader that says it cannot go on ends itself: the host waits for that, so the next file is not charged with it.
   const before = started().length;
-  assert.deepEqual(await reader.read({ kind: "image", bytes: bytes("NORECOG") }), { status: "retry", detail: "no languages" });
+  // Recognition that will not start is the app's fault: no file is charged, recognition pauses, and the reason is kept.
+  const norecog = await reader.read({ kind: "image", bytes: bytes("NORECOG") });
+  assert.equal(norecog.status, "unavailable");
+  assert.equal(norecog.status === "unavailable" ? norecog.detail : null, "no languages");
+  assert.equal(reader.recognitionFault(), "no languages");
+  assert.equal(reader.lastFailure(), "no languages");
+  assert.equal((await reader.read({ kind: "image", bytes: bytes("fine") })).status, "unavailable", "recognition waits while paused");
   assert.equal((await reader.read({ kind: "pdf", mode: "text", bytes: bytes("after") })).status, "read", "the next file gets a new reader, not the dying one");
   assert.equal(started().length, before + 1);
   // A stop from outside ends the reader at once.

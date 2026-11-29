@@ -19,6 +19,17 @@ import { fileURLToPath } from "node:url";
 export const networkRefusal = "The index reader never uses the network.";
 export const processRefusal = "The index reader starts no other program.";
 
+/** What became of the last thread the reader started (for a failure's detail). */
+let threadState = "none started";
+let threadFailed: ((state: string) => void) | null = null;
+export function lastThreadState(): string {
+  return threadState;
+}
+/** Told when a thread fails as it starts, so a start that would never finish fails at once. */
+export function onThreadFailure(listener: ((state: string) => void) | null): void {
+  threadFailed = listener;
+}
+
 export function blockNetwork(options: { allowedWorkers?: readonly string[] } = {}): void {
   const refuse = () => { throw new Error(networkRefusal); };
   const refuseProcess = () => { throw new Error(processRefusal); };
@@ -61,6 +72,12 @@ export function blockNetwork(options: { allowedWorkers?: readonly string[] } = {
       const path = typeof filename === "string" ? filename : fileURLToPath(filename);
       if (workerOptions?.eval || !allowed.has(resolve(path))) throw new Error(processRefusal);
       super(filename, workerOptions);
+      // What became of the thread, for a recognition that will not start: it never came online, failed, or ended.
+      const thread = this as unknown as { on(event: string, listener: (value: unknown) => void): void };
+      threadState = "started, not yet online";
+      thread.on("online", () => { threadState = "online"; });
+      thread.on("error", (error) => { threadState = `failed: ${String((error as Error)?.stack ?? error).slice(0, 400)}`; threadFailed?.(threadState); });
+      thread.on("exit", (code) => { if (threadState === "online" || threadState.startsWith("started")) threadState = `ended (exit code ${String(code)})`; });
     }
   }
   workers.Worker = Guarded;

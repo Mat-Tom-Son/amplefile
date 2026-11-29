@@ -79,6 +79,13 @@ export interface IndexDocumentReader {
   recognizes(): boolean;
   read(request: IndexReaderRequest, signal?: AbortSignal): Promise<IndexReaderOutcome>;
   close(): Promise<void>;
+  /** The reader's last failure (bounded, no file content), or null when its last read went well. */
+  lastFailure?(): string | null;
+  /**
+   * Why recognition is not working at all (its engine would not start), while
+   * it is paused for that: the app's fault, not any file's. Null otherwise.
+   */
+  recognitionFault?(): string | null;
 }
 
 export interface IndexReaderOptions {
@@ -178,6 +185,11 @@ export class IndexReader implements IndexDocumentReader {
   #idleTimer: NodeJS.Timeout | null = null;
   #failures = 0;
   #pausedUntil = 0;
+  #lastFailure: string | null = null;
+  /** Recognition's engine would not start: recognition is paused, longer each time (five minutes, doubling to an hour). */
+  #recognitionFault: string | null = null;
+  #recognitionPausedUntil = 0;
+  #recognitionFaults = 0;
   #nextId = 1;
   #closed = false;
 
@@ -316,9 +328,40 @@ export class IndexReader implements IndexDocumentReader {
     return { status: "read", result: finished() };
   }
 
+  lastFailure(): string | null {
+    return this.#lastFailure;
+  }
+
+  recognitionFault(): string | null {
+    return this.#recognitionFault;
+  }
+
+  /** A failure of the reader's, recorded once in the app's log and kept for the index status. */
+  #failed(detail: string): void {
+    const bounded = detail.slice(0, 300);
+    if (bounded !== this.#lastFailure) console.warn(`AmpleFile's index reader: ${bounded}`);
+    this.#lastFailure = bounded;
+  }
+
   async #attempt(request: IndexReaderRequest, signal: AbortSignal | undefined, extra: { workers: number; recognitionFileMs?: number; onPage?: (message: Record<string, unknown>) => void }): Promise<IndexReaderOutcome | { status: "memory"; detail: string }> {
+    const outcome = await this.#attemptOnce(request, signal, extra);
+    const recognizing = request.kind === "image" || request.mode === "pages";
+    if (outcome.status === "read") {
+      this.#lastFailure = null;
+      if (recognizing) { this.#recognitionFault = null; this.#recognitionFaults = 0; }
+    } else if (outcome.status === "retry" || outcome.status === "ended-reader") {
+      this.#failed(outcome.detail);
+    }
+    return outcome;
+  }
+
+  async #attemptOnce(request: IndexReaderRequest, signal: AbortSignal | undefined, extra: { workers: number; recognitionFileMs?: number; onPage?: (message: Record<string, unknown>) => void }): Promise<IndexReaderOutcome | { status: "memory"; detail: string }> {
     if (signal?.aborted) throw new ReaderAbort();
     if (this.#closed) return { status: "unavailable", detail: "The index reader is closed.", resumesAt: Number.POSITIVE_INFINITY };
+    // Recognition that would not start is paused for every file alike: nothing is tried, nothing counts.
+    if ((request.kind === "image" || request.mode === "pages") && Date.now() < this.#recognitionPausedUntil) {
+      return { status: "unavailable", detail: this.#recognitionFault ?? "Text recognition is paused.", resumesAt: this.#recognitionPausedUntil };
+    }
     if (Date.now() < this.#pausedUntil) return { status: "unavailable", detail: "The index reader is paused after it failed to start.", resumesAt: this.#pausedUntil };
     if (this.#idleTimer) { clearTimeout(this.#idleTimer); this.#idleTimer = null; }
     // A reader told to stop must be gone before another starts.
@@ -330,6 +373,7 @@ export class IndexReader implements IndexDocumentReader {
       if (error instanceof ReaderAbort) throw error;
       this.#failures++;
       this.#pausedUntil = Date.now() + Math.min(this.#maxBackoffMs, this.#backoffMs * 2 ** (this.#failures - 1));
+      this.#failed((error as Error).message);
       // The reader's failure to start, not the file's: nothing counts against it.
       return { status: "unavailable", detail: (error as Error).message, resumesAt: this.#pausedUntil };
     }
@@ -418,7 +462,16 @@ export class IndexReader implements IndexDocumentReader {
             const reason = message.reason;
             if (reason === "out-of-memory") { endWith({ status: "memory", detail }); return; }
             // The reader ends itself after this: the next file waits for it.
-            if (reason === "no-recognition") { endWith({ status: "retry", detail }); return; }
+            if (reason === "no-recognition") {
+              // Recognition's engine would not start: the app's fault, never a file's. Every file waits
+              // untouched, recognition is paused (five minutes, doubling to an hour; and again at next launch).
+              this.#recognitionFaults++;
+              this.#recognitionPausedUntil = Date.now() + Math.min(60 * 60_000, 5 * 60_000 * 2 ** (this.#recognitionFaults - 1));
+              this.#recognitionFault = detail;
+              this.#failed(detail);
+              endWith({ status: "unavailable", detail, resumesAt: this.#recognitionPausedUntil });
+              return;
+            }
             // The host's copy went missing: not the file's fault, made again later.
             if (reason === "no-copy") { finish({ status: "unavailable", detail, resumesAt: Date.now() + 5_000 }); return; }
             finish(reason === "unreadable" ? { status: "unreadable", detail }

@@ -116,7 +116,7 @@ const skippedReasons: ReadonlyArray<[keyof NonNullable<RecallCoverage["files"]>,
 ];
 
 /** The text of Info's index row, and the reasons behind it; null while nothing is known. */
-type IndexStatusInput = Pick<RecallCoverage, "state" | "files" | "running" | "walk" | "chatMessages" | "partlyIndexed" | "stoppedTheApp"> & Partial<Pick<RecallCoverage, "ranking" | "embedder" | "lexicalOnlyReason" | "embedderUnavailableReason" | "embedderRequirement" | "chunks" | "stoppedTheReader" | "recognition" | "readerCopyProblem">> & { embedderMode?: "gpu" | "cpu" };
+type IndexStatusInput = Pick<RecallCoverage, "state" | "files" | "running" | "walk" | "chatMessages" | "partlyIndexed" | "stoppedTheApp"> & Partial<Pick<RecallCoverage, "ranking" | "embedder" | "lexicalOnlyReason" | "embedderUnavailableReason" | "embedderRequirement" | "chunks" | "stoppedTheReader" | "recognition" | "readerCopyProblem">> & { embedderMode?: "gpu" | "cpu"; recognitionNotWorking?: string };
 
 /**
  * Info's index row, and its Details. Large PDFs read from a copy in
@@ -124,8 +124,13 @@ type IndexStatusInput = Pick<RecallCoverage, "state" | "files" | "running" | "wa
  * the row itself, where a person sees it without opening Details.
  */
 export function indexStatusText(status: IndexStatusInput): { summary: string; reasons: string[] } | null {
-  const text = indexStatusRow(status);
-  if (!text || !status.readerCopyProblem) return text;
+  let text = indexStatusRow(status);
+  if (!text) return text;
+  // Reading pictures and scans is not working at all: said in the row, with why in Details.
+  if (status.recognitionNotWorking) {
+    text = { summary: `${text.summary} · Reading pictures and scans is not working`, reasons: [`Reading pictures and scans is not working: ${status.recognitionNotWorking}. AmpleFile tries again later; nothing is held against the files.`, ...text.reasons] };
+  }
+  if (!status.readerCopyProblem) return text;
   const waiting = status.readerCopyProblem === "disk-full" ? "Large PDFs are waiting for disk space" : "Large PDFs are waiting: AmpleFile's data folder cannot be written";
   return { summary: `${text.summary} · ${waiting}`, reasons: [waiting, ...text.reasons] };
 }

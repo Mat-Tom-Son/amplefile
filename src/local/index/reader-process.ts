@@ -32,7 +32,7 @@
  *   { type: "progress", id, done, total }
  *   { type: "page", id, page, outcome, text?, language? }   (mode "pages": each page as it is done)
  *   { type: "read", id, result }
- *   { type: "failed", id, reason: "unreadable" | "too-large" | "timed-out" | "no-recognition" | "out-of-memory" | "no-copy", detail }
+ *   { type: "failed", id, reason: "unreadable" | "too-large" | "timed-out" | "no-recognition" | "out-of-memory" | "no-copy" | "reader-error", detail }
  *     After "no-recognition" or "out-of-memory" the process ends; the host
  *     waits for that before it reads the next file.
  */
@@ -47,7 +47,7 @@ import { Worker } from "node:worker_threads";
 
 import { readImageHeader } from "../image-header.js";
 import { firstLookFindsText, indexReaderBounds as bounds, keptReading, looksGerman, readerCopyName, recognitionLanguages, shoutedLines } from "./reader-bounds.js";
-import { blockNetwork } from "./reader-network.js";
+import { blockNetwork, lastThreadState, onThreadFailure } from "./reader-network.js";
 import { grayFromPdfImage, grayFromRgba, keepRows, paperAndMarks, pgm, textRows, turnGray, type DecodedPdfImage, type GrayPixels } from "./reader-pictures.js";
 
 type Message = Record<string, unknown>;
@@ -158,12 +158,13 @@ function startWorker(languages: readonly string[], local: boolean): Promise<Tess
   // handler fails the start here, and a start has a time limit.
   let failed!: (error: Error) => void;
   const failure = new Promise<never>((_, reject) => { failed = reject; });
+  onThreadFailure((state) => failed(new Error(`The recognition thread ${state}`)));
   const created = tesseract.createWorker([...languages], tesseract.OEM.LSTM_ONLY, {
     workerPath: recognitionThread, langPath: "bundled", cacheMethod: "none", gzip: true, logger: () => undefined,
     errorHandler: (error: unknown) => failed(new Error(String(error).slice(0, 300))),
   });
   let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("Text recognition did not start in time.")), workerStartMs); });
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`Text recognition did not start in ${workerStartMs / 1000} s (its thread: ${lastThreadState()}).`)), workerStartMs); });
   const started = Promise.race([created, failure, late]).finally(() => clearTimeout(timer));
   const worker = local ? started.then(async (ready) => { await ready.setParameters({ thresholding_method: "2" }); return ready; }) : started;
   worker.catch(() => undefined);
@@ -848,7 +849,8 @@ function handle(raw: unknown): void {
       send({ type: "read", id, result });
     } catch (error) {
       const failure = error instanceof ReadFailure ? error : null;
-      send({ type: "failed", id, reason: failure?.reason ?? "unreadable", detail: message(error) });
+      // An error the reader did not expect is its own, not the file's: reported with its name, and tried again later.
+      send({ type: "failed", id, reason: failure?.reason ?? "reader-error", detail: failure ? message(error) : `${(error as Error)?.name ?? "Error"}: ${message(error)}` });
       // Recognition that would not start, or memory past the bound: this
       // process is not trusted to go on. The host waits for it to end.
       if (failure?.reason === "out-of-memory" || failure?.reason === "no-recognition") setTimeout(() => process.exit(0), 50);
