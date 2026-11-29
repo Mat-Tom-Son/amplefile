@@ -29,7 +29,7 @@ process.on("message", async (message) => {
     if (config.ignoreTerm) process.on("SIGTERM", () => undefined);
     if (config.pids) appendFileSync(config.pids, `${process.pid} ${gpu ? "gpu" : "cpu"}\n`);
     if (config.exitOnLoad) process.exit(3);
-    if (config.unavailable) { send({ type: "unavailable", reason: config.unavailable, detail: "fake detail" }); return; }
+    if (config.unavailable) { send({ type: "unavailable", reason: config.unavailable, detail: "PLANTED-WORKER-TEXT at /Users/someone/model.gguf", facts: { errorName: "FakeRuntimeError", module: "/Users/someone/PLANTED-WORKER-TEXT" } }); return; }
     loaded = true;
     send({ type: "ready", gpu, threads: message.threads, verified: { size: 1, mtimeMs: 1 } });
     return;
@@ -37,14 +37,14 @@ process.on("message", async (message) => {
   if (message.type !== "embed" || !loaded) return;
   const selfTest = message.id === "self-test";
   const startUp = selfTest || message.id === "calibration";
-  if (selfTest && config.selfTest === "throw") { send({ type: "failed", id: message.id, detail: "fake allocation failure" }); return; }
+  if (selfTest && config.selfTest === "throw") { send({ type: "failed", id: message.id, detail: "PLANTED-WORKER-TEXT", facts: { errorName: "FakeAllocationError" } }); return; }
   const wrong = selfTest && (config.selfTest === "wrong" || (config.selfTest === "wrong-on-gpu" && gpu));
   const vectors = [];
   for (const text of message.texts) {
     if (config.slowMs) await new Promise((resolve) => setTimeout(resolve, config.slowMs));
     if (!startUp && (config.crashAll || text.includes("CRASH"))) process.kill(process.pid, "SIGKILL");
     if (!selfTest && text.includes("HANG")) { for (;;) { /* Never answers. */ } }
-    if (!selfTest && text.includes("THROW")) { send({ type: "failed", id: message.id, detail: "fake failure" }); return; }
+    if (!selfTest && text.includes("THROW")) { send({ type: "failed", id: message.id, detail: `PLANTED-WORKER-TEXT ${text}`, facts: { errorName: "PLANTED WORKER TEXT" } }); return; }
     if (text.includes("EMPTY")) { vectors.push(null); continue; }
     if (text.includes("NAN")) { vectors.push(Array.from({ length: 384 }, () => Number.NaN)); continue; }
     const wrongHere = wrong || (selfTest && config.wrongAbove !== undefined && text.length > config.wrongAbove);

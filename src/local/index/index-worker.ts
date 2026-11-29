@@ -21,9 +21,12 @@
  *   { type: "embed", id, texts: string[] }
  * Worker to host:
  *   { type: "ready", gpu, threads, verified: { size, mtimeMs } }
- *   { type: "unavailable", reason, detail }
+ *   { type: "unavailable", reason, detail?, facts? }
  *   { type: "embedded", id, vectors: Array<number[] | null> }
- *   { type: "failed", id, detail }
+ *   { type: "failed", id, detail?, facts? }
+ * A `detail` is one of this file's fixed sentences; `facts` are only safe
+ * facts of an error (failure-facts.ts), never a library's message, which can
+ * quote the text it failed on or a path.
  */
 
 import { createHash } from "node:crypto";
@@ -32,6 +35,8 @@ import { stat } from "node:fs/promises";
 import { setPriority } from "node:os";
 import { pipeline } from "node:stream/promises";
 import { Worker } from "node:worker_threads";
+
+import { errorFacts, type FailureFacts } from "./failure-facts.js";
 
 type Message = Record<string, unknown>;
 
@@ -61,8 +66,9 @@ interface Loaded {
 let loaded: Loaded | null = null;
 let busy: Promise<void> = Promise.resolve();
 
-function detail(error: unknown): string {
-  return (error instanceof Error ? error.message : String(error)).slice(0, 500);
+/** Only safe facts of an error (failure-facts.ts): a library's message can quote the text it failed on, or a path. */
+function facts(error: unknown): FailureFacts {
+  return errorFacts(error);
 }
 
 async function sha256Of(path: string): Promise<string> {
@@ -86,7 +92,7 @@ async function load(message: Message): Promise<void> {
   try {
     llamaModule = await import("node-llama-cpp");
   } catch (error) {
-    send({ type: "unavailable", reason: "no-runtime", detail: detail(error) });
+    send({ type: "unavailable", reason: "no-runtime", facts: facts(error) });
     return;
   }
   let llama: Awaited<ReturnType<typeof llamaModule.getLlama>>;
@@ -99,7 +105,7 @@ async function load(message: Message): Promise<void> {
       progressLogs: false, logLevel: llamaModule.LlamaLogLevel.error, maxThreads: threads,
     });
   } catch (error) {
-    send({ type: "unavailable", reason: "no-runtime", detail: detail(error) });
+    send({ type: "unavailable", reason: "no-runtime", facts: facts(error) });
     return;
   }
   const useGpu = message.gpu !== false && llama.gpu !== false;
@@ -107,9 +113,9 @@ async function load(message: Message): Promise<void> {
   try {
     model = await llama.loadModel({ modelPath, gpuLayers: useGpu ? "auto" : 0 });
   } catch (error) {
-    if (!useGpu) { send({ type: "unavailable", reason: "load-failed", detail: detail(error) }); return; }
+    if (!useGpu) { send({ type: "unavailable", reason: "load-failed", facts: facts(error) }); return; }
     try { model = await llama.loadModel({ modelPath, gpuLayers: 0 }); }
-    catch (cpuError) { send({ type: "unavailable", reason: "load-failed", detail: detail(cpuError) }); return; }
+    catch (cpuError) { send({ type: "unavailable", reason: "load-failed", facts: facts(cpuError) }); return; }
   }
   const contextSize = Math.min(512, model.trainContextSize || 512);
   const context = await model.createEmbeddingContext({ contextSize, threads });
@@ -133,7 +139,7 @@ async function embed(message: Message): Promise<void> {
       vectors.push(vector.length ? Array.from(vector) : null);
     }
   } catch (error) {
-    send({ type: "failed", id, detail: detail(error) });
+    send({ type: "failed", id, facts: facts(error) });
     return;
   }
   send({ type: "embedded", id, vectors });
@@ -143,7 +149,7 @@ function handle(message: unknown): void {
   if (!message || typeof message !== "object") return;
   const value = message as Message;
   busy = busy.then(async () => {
-    if (value.type === "load" && !loaded) await load(value).catch((error: unknown) => send({ type: "unavailable", reason: "load-failed", detail: detail(error) }));
+    if (value.type === "load" && !loaded) await load(value).catch((error: unknown) => send({ type: "unavailable", reason: "load-failed", facts: facts(error) }));
     else if (value.type === "embed") await embed(value);
   });
 }

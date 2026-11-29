@@ -30,6 +30,7 @@ import indexEmbeddingModel from "../../shared/index-embedding-model.json" with {
 import { embedderReferenceTexts } from "./embedder-calibration.js";
 import { embedderSelfTest, embedderSelfTestMinimumCosine } from "./embedder-self-test.js";
 import { llamaEmbedderId, type EmbedderUnavailableReason } from "./embedder-words.js";
+import { checkedFacts, errorFacts, failureText } from "./failure-facts.js";
 import { indexRuntimeSupport, type IndexRuntimeSupport } from "./index-runtime.js";
 import { indexWorkerEntry, nodeIndexWorkerLauncher, type IndexWorkerLauncher, type IndexWorkerProcess } from "./index-worker-process.js";
 
@@ -65,6 +66,14 @@ export function isEmbedMiss(result: EmbedResult | undefined): result is EmbedMis
 export function embeddedVector(result: EmbedResult | undefined): Float32Array | null {
   return result && "vector" in result ? result.vector : null;
 }
+
+/** The host's words for a worker that could not load, by its reason. */
+const unavailableMessages: Record<string, string> = {
+  "model-missing": "The model file is missing.",
+  "model-damaged": "The model file does not match its pinned checksum.",
+  "no-runtime": "The embedding runtime could not load.",
+  "load-failed": "The model could not be loaded.",
+};
 
 export interface ConnectedFolderIndexEmbedder {
   /** Stable id; vectors are stored under it, so a new id re-embeds lazily. */
@@ -545,8 +554,9 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
       worker = this.#ensureWorker();
     } catch (error) {
       this.#inFlight = null;
-      this.#note((error as Error).message);
-      this.#settle(request, new EmbedderFailure((error as Error).message));
+      const detail = failureText("The index worker could not start.", errorFacts(error));
+      this.#note(detail);
+      this.#settle(request, new EmbedderFailure(detail));
       this.#pump();
       return;
     }
@@ -622,7 +632,8 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
       return;
     }
     if (message.type === "unavailable" && !worker.started) {
-      const detail = `${String(message.reason)}: ${String(message.detail ?? "")}`;
+      // The host's own words, chosen by the reason; only safe facts from the worker (failure-facts.ts).
+      const detail = failureText(unavailableMessages[String(message.reason)] ?? "The index worker could not load the model.", checkedFacts((message as { facts?: unknown }).facts));
       if (message.reason === "model-missing") {
         // The file may come back (a build in progress); `available()` checks for it.
         this.#modelSeen = { at: 0, present: false };
@@ -641,7 +652,7 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
     if ((message.type === "embedded" || message.type === "failed") && message.id === selfTestId && !worker.started) {
       if (message.type === "failed") {
         // A throw is not a wrong answer: it may pass (a GPU allocation, memory).
-        this.#loadFailed(`The self-test could not run: ${String(message.detail ?? "")}`);
+        this.#loadFailed(failureText("The self-test could not run.", checkedFacts((message as { facts?: unknown }).facts)));
       } else if (this.#selfTestPasses(message.vectors)) {
         if (this.#cpuRetry) {
           this.#cpuRetry = false;
@@ -677,7 +688,8 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
       // It threw on this request and is still running: the texts are suspect.
       if (inFlight.timer) clearTimeout(inFlight.timer);
       this.#inFlight = null;
-      this.#note(`The index worker could not embed a text: ${String(message.detail ?? "")}`);
+      // Never the worker's message: it can quote the text that failed.
+      this.#note(failureText("The index worker could not embed a text.", checkedFacts((message as { facts?: unknown }).facts)));
       this.#settle(inFlight.request, new EmbedderFailure("The index worker could not embed a text.", true));
       this.#pump();
       return;

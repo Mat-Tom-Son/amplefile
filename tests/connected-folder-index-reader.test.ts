@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createRequire, registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +15,7 @@ import { coverageLine, describeLocation } from "../src/local/agent/recall-tool.j
 import { recognitionSentence } from "../src/local/index/embedder-words.js";
 import { noEmbedder } from "../src/local/index/embedder.js";
 import { extractIndexableFile, recognizeIndexedPdfPages } from "../src/local/index/extract.js";
+import { errorFacts, failureText, readerFailureText } from "../src/local/index/failure-facts.js";
 import { ConnectedFolderIndexService, syncConnectedFolderIndex, type IndexedConnectedFolder } from "../src/local/index/indexer.js";
 import { indexReaderBounds, keptReading, looksGerman, shoutedLines, wrongScriptShare } from "../src/local/index/reader-bounds.js";
 import { IndexReader, indexReaderEntry, type IndexDocumentReader, type IndexReaderOutcome, type IndexReaderRequest } from "../src/local/index/reader.js";
@@ -491,19 +492,24 @@ test("the reader starts on demand, ends when idle, is ended for a hang or a stop
   assert.deepEqual(await reader.read({ kind: "image", bytes: bytes("GROW") }), { status: "too-large", detail: "The file needed more memory than the reader may use." });
   // Progress keeps a slow read alive past its inactivity limit; its own answers count.
   assert.equal((await reader.read({ kind: "image", bytes: bytes("SLOW") })).status, "read");
-  assert.deepEqual(await reader.read({ kind: "image", bytes: bytes("TOOBIG") }), { status: "too-large", detail: "too many pixels" });
-  assert.deepEqual(await reader.read({ kind: "pdf", mode: "text", bytes: bytes("BROKEN") }), { status: "unreadable", detail: "damaged" });
-  assert.deepEqual(await reader.read({ kind: "pdf", mode: "text", bytes: bytes("TIMEOUT") }), { status: "retry", detail: "slow" });
+  assert.deepEqual(await reader.read({ kind: "image", bytes: bytes("TOOBIG") }), { status: "too-large", detail: "The picture has more pixels than the reader decodes." });
+  // Only the host's words for the code and the facts that are safe: never the reader's text, a path, or a made-up fact.
+  assert.deepEqual(await reader.read({ kind: "pdf", mode: "text", bytes: bytes("BROKEN") }), { status: "unreadable", detail: "PDF.js could not read the file (error: InvalidPDFException)." });
+  assert.deepEqual(await reader.read({ kind: "pdf", mode: "text", bytes: bytes("TIMEOUT") }), { status: "retry", detail: "Reading the PDF's text took too long." });
   // A reader that says it cannot go on ends itself: the host waits for that, so the next file is not charged with it.
   const before = started().length;
   // Recognition that will not start is the app's fault: no file is charged, recognition pauses, and the reason is kept.
   const norecog = await reader.read({ kind: "image", bytes: bytes("NORECOG") });
+  const fault = "Text recognition could not start (module: tesseract.js-core/tesseract-core-relaxedsimd; thread: failed).";
   assert.equal(norecog.status, "unavailable");
-  assert.equal(norecog.status === "unavailable" ? norecog.detail : null, "no languages");
-  assert.equal(reader.recognitionFault(), "no languages");
-  assert.equal(reader.lastFailure(), "no languages");
+  assert.equal(norecog.status === "unavailable" ? norecog.detail : null, fault);
+  assert.equal(reader.recognitionFault(), fault);
+  assert.equal(reader.lastFailure(), fault);
+  assert.ok((reader.recognitionResumesAt() ?? 0) > Date.now(), "recognition is paused until a set time");
   assert.equal((await reader.read({ kind: "image", bytes: bytes("fine") })).status, "unavailable", "recognition waits while paused");
   assert.equal((await reader.read({ kind: "pdf", mode: "text", bytes: bytes("after") })).status, "read", "the next file gets a new reader, not the dying one");
+  assert.equal(reader.lastFailure(), fault, "a PDF's text read well does not hide recognition's fault");
+  assert.equal(reader.recognitionFault(), fault);
   assert.equal(started().length, before + 1);
   // A stop from outside ends the reader at once.
   const controller = new AbortController();
@@ -1153,13 +1159,13 @@ test("the reader reads only copies in its own folder: a path elsewhere or a link
   await writeFile(outside, pdfDocument([{ text: ["A secret outside the copies folder."] }]));
   // Refused, and a refusal is the host's mistake: the file is not settled.
   const refused = await reader.read({ kind: "pdf", mode: "text", path: outside });
-  assert.deepEqual(refused.status === "unavailable" ? refused.detail : refused, "Not a copy in the copies folder.");
+  assert.deepEqual(refused.status === "unavailable" ? refused.detail : refused, "The reader may not read that copy.");
   await mkdir(readerCopiesDir(), { recursive: true, mode: 0o700 });
   const { symlinkSync } = await import("node:fs");
   const link = join(readerCopiesDir(), "0b8f9c1e-1111-4222-8333-944455556666.pdf");
   symlinkSync(outside, link);
   const linked = await reader.read({ kind: "pdf", mode: "text", path: link });
-  assert.deepEqual(linked.status === "unavailable" ? linked.detail : linked, "Not a plain file.");
+  assert.deepEqual(linked.status === "unavailable" ? linked.detail : linked, "The reader may not read that copy.");
   // A second name for a file (a hard link) is refused too.
   const { linkSync, rmSync } = await import("node:fs");
   rmSync(link);
@@ -1167,7 +1173,7 @@ test("the reader reads only copies in its own folder: a path elsewhere or a link
   await writeFile(original, pdfDocument([{ text: ["A copy with a second name."] }]));
   linkSync(original, join(base, "second-name.pdf"));
   const twice = await reader.read({ kind: "pdf", mode: "text", path: original });
-  assert.deepEqual(twice.status === "unavailable" ? twice.detail : twice, "Not a plain file.");
+  assert.deepEqual(twice.status === "unavailable" ? twice.detail : twice, "The reader may not read that copy.");
   const gone = await reader.read({ kind: "pdf", mode: "text", path: join(readerCopiesDir(), "0b8f9c1e-1111-4222-8333-944455556667.pdf") });
   assert.equal(gone.status, "unavailable");
 });
@@ -1287,13 +1293,15 @@ test("recognition goes on while searches keep arriving: queries come first for t
   const started = Date.now();
   const progress: number[] = [];
   let recognition = index.status(folder).recognition;
-  // A search every 100 ms, each waiting for the folder's sync as the app's search does.
+  // A search every 100 ms, each waiting for the folder's sync as the app's search does; they overlap.
+  const searches: Array<Promise<unknown>> = [];
   while (Date.now() - started < 30_000 && !(recognition && recognition.pages === 28 && recognition.files === 9 && !recognition.waitingFiles)) {
-    await index.recall(folder, "quay");
+    searches.push(index.recall(folder, "quay"));
     recognition = index.status(folder).recognition;
     progress.push(recognition?.pages ?? 0);
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
+  await Promise.all(searches);
   assert.ok(recognition, "recognition is counted");
   assert.deepEqual({ pages: recognition.pages, files: recognition.files, waitingFiles: recognition.waitingFiles, waitingPages: recognition.waitingPages }, { pages: 28, files: 9, waitingFiles: 0, waitingPages: 0 }, `read meanwhile: ${progress.join(" ")}`);
   assert.ok(new Set(progress).size >= 4, `reading went on between searches: ${progress.join(" ")}`);
@@ -1301,4 +1309,220 @@ test("recognition goes on while searches keep arriving: queries come first for t
   assert.ok(progress.every((pages, index) => !index || pages >= progress[index - 1]), "what was read stays read");
   const found = await index.recall(folder, "page 20 north quay ledger", { refresh: "background" });
   assert.ok(found.hits.some((hit) => hit.location?.page === 20 && hit.location.recognized === true));
+});
+
+test("one recognition held open across searches is never stopped or started again", async (t) => {
+  const { root, folder } = await sandbox(t);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const signals: Array<AbortSignal | undefined> = [];
+  let pictureReads = 0;
+  const reader: IndexDocumentReader = {
+    recognizes: () => true,
+    async read(request, signal) {
+      if (request.kind === "image") {
+        pictureReads++;
+        signals.push(signal);
+        await held;
+      }
+      return { status: "read", result: { pageCount: 1, pages: [{ page: 1, text: "held picture of the quay", recognized: true }], needsRecognition: [], mayNeedRecognition: [], recognized: 1, withoutText: 0, skipped: 0, blank: 0, unread: [], truncated: false, languages: ["eng+spa+deu"] } };
+    },
+    close: async () => undefined,
+  };
+  const index = new ConnectedFolderIndexService({ embedder: noEmbedder, reader, resolve: async () => folder, delays: quiet });
+  t.after(() => index.close());
+  await writeFile(join(root, "notes.md"), "notes about the quay\n");
+  await writeFile(join(root, "held.png"), "a picture");
+  void index.sync(folder);
+  for (let wait = 0; wait < 100 && !pictureReads; wait++) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(pictureReads, 1, "the picture's recognition began");
+  // Searches arrive every 100 ms while it is held: each answers, and none stops or restarts it.
+  const searches = [];
+  for (let search = 0; search < 6; search++) {
+    searches.push(index.recall(folder, "quay", { waitMs: 200 }));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const answers = await Promise.all(searches);
+  assert.ok(answers.every((answer) => answer.hits.some((hit) => hit.path === "notes.md")), "every search was answered meanwhile");
+  assert.equal(pictureReads, 1, "recognition was not started again");
+  assert.equal(signals[0]?.aborted, false, "nor stopped");
+  release();
+  await index.sync(folder);
+  const result = await index.recall(folder, "held picture", { refresh: "background" });
+  assert.ok(result.hits.some((hit) => hit.path === "held.png" && hit.location?.recognized === true));
+  assert.equal(pictureReads, 1, "it was read once in all");
+});
+
+test("the reader's failures carry no words of a file: fixed messages and safe facts only, in the log, the reader, and the status", async (t) => {
+  const { root, folder } = await sandbox(t);
+  const planted = "PLANTED-READER-TEXT";
+  const warnings: string[] = [];
+  const warn = console.warn;
+  console.warn = (...args: unknown[]) => { warnings.push(args.map(String).join(" ")); };
+  t.after(() => { console.warn = warn; });
+  // Facts are made only of safe forms: a path, a message, or a name with spaces is dropped.
+  const facts = errorFacts(Object.assign(new Error(`Cannot find module '/Users/someone/${planted}/x' ${planted}`), { code: "ENOENT" }));
+  assert.deepEqual(facts, { errno: "ENOENT", errorName: "Error" });
+  assert.equal(failureText("Text recognition could not start.", { module: "tesseract.js-core/tesseract-core-simd-lstm", thread: "failed" }), "Text recognition could not start (module: tesseract.js-core/tesseract-core-simd-lstm; thread: failed).");
+  assert.equal(readerFailureText(`unknown ${planted}`, { errorName: `${planted} Error`, module: `../${planted}` }), "The index reader failed.");
+
+  // A stand-in reader whose failures quote the file in their text, code, and facts.
+  const fake = new IndexReader({ entry: fakeReader, recognition: true, exitWaitMs: 300 });
+  t.after(() => fake.close());
+  const leak = await fake.read({ kind: "image", bytes: Buffer.from(`LEAK ${planted}`) });
+  assert.deepEqual(leak, { status: "retry", detail: "The index reader failed." });
+  const recognitionFailed = await fake.read({ kind: "image", bytes: Buffer.from(`RECOGFAIL ${planted}`) });
+  assert.deepEqual(recognitionFailed, { status: "retry", detail: "Text recognition failed on this file." });
+  const broken = await fake.read({ kind: "pdf", mode: "text", bytes: Buffer.from(`BROKEN ${planted}`) });
+  assert.deepEqual(broken, { status: "unreadable", detail: "PDF.js could not read the file (error: InvalidPDFException)." });
+
+  // The real reader, on a malformed PDF and a damaged picture that carry the planted words.
+  const reader = new IndexReader({ recognition: true, workers: () => 1 });
+  const index = new ConnectedFolderIndexService({ embedder: noEmbedder, reader, resolve: async () => folder, delays: quiet });
+  t.after(() => index.close());
+  const malformed = Buffer.from(`%PDF-1.4\n1 0 obj\n<< /Type /${planted} /Kids /${planted} >>\nendobj\ntrailer\n<< /Root 1 0 R /${planted} (${planted}) >>\n%%EOF\n`, "latin1");
+  const pdf = await reader.read({ kind: "pdf", mode: "text", bytes: malformed });
+  assert.equal(pdf.status, "unreadable");
+  assert.match(pdf.status === "unreadable" ? pdf.detail : "", /^PDF\.js could not read the file( \(error: [A-Za-z]+\))?\.$/u);
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(`${planted} not a picture ${planted}`)]);
+  const picture = await reader.read({ kind: "image", bytes: png });
+  assert.ok(picture.status === "unreadable" || picture.status === "too-large", picture.status);
+  await writeFile(join(root, "malformed.pdf"), malformed);
+  await writeFile(join(root, "damaged.png"), png);
+  await index.sync(folder);
+  const status = index.status(folder);
+  const seen = JSON.stringify({ leak, recognitionFailed, broken, pdf, picture, warnings, last: [fake.lastFailure(), reader.lastFailure()], status });
+  assert.equal(seen.includes(planted), false, `a file's words were said: ${seen}`);
+  assert.equal(/\/Users\/|[\u0000-\u0008\u000b-\u001f]/u.test(seen), false, "nor a path or a control character");
+});
+
+test("recognition that fails on one file is that file's: nothing else pauses, and the next picture is read", async (t) => {
+  const { root, folder } = await sandbox(t);
+  const reader = new IndexReader({ entry: fakeReader, recognition: true, exitWaitMs: 300 });
+  const index = new ConnectedFolderIndexService({ embedder: noEmbedder, reader, resolve: async () => folder, delays: quiet });
+  t.after(() => index.close());
+  await writeFile(join(root, "a-fails.png"), "RECOGFAIL on this picture");
+  await writeFile(join(root, "b-fine.png"), "a fine picture of the quay");
+  await index.sync(folder);
+  assert.equal(reader.recognitionFault(), null, "recognition is not paused");
+  assert.equal(reader.recognitionResumesAt(), null);
+  const store = ConnectedFolderIndexStore.open(root)!;
+  try {
+    const failed = store.getFile("a-fails.png")!;
+    assert.equal(failed.status, "pending");
+    assert.equal(failed.attempts, 1, "the file's own try is counted, by its own retry rules");
+    assert.equal(store.getFile("b-fine.png")?.status, "indexed", "the next picture was read");
+  } finally { store.close(); }
+  assert.equal(index.status(folder).recognitionNotWorking, undefined);
+});
+
+test("recognition that will not start partway through a PDF keeps the pages read, charges nothing, and waits for its resume time", async (t) => {
+  const { root, folder } = await sandbox(t);
+  const reader = new IndexReader({ entry: fakeReader, recognition: true, exitWaitMs: 300 });
+  const index = new ConnectedFolderIndexService({ embedder: noEmbedder, reader, resolve: async () => folder, delays: quiet });
+  t.after(() => index.close());
+  await writeFile(join(root, "long.pdf"), "MANY6 STARTFAILAFTER2");
+  await index.sync(folder);
+  const store = ConnectedFolderIndexStore.open(root)!;
+  try {
+    const row = store.getFile("long.pdf")!;
+    assert.equal(row.status, "indexed", "its text layer stays searchable");
+    assert.deepEqual(store.pendingPages(row.sha256!), [3, 4, 5, 6], "the two pages read are kept; the rest wait");
+    assert.equal(row.attempts, 0, "nothing is counted against the file");
+    assert.equal(row.reason, null);
+  } finally { store.close(); }
+  assert.ok((reader.recognitionResumesAt() ?? 0) > Date.now(), "recognition waits for its resume time");
+  assert.equal(index.status(folder).recognition?.pages, 2);
+  assert.match(index.status(folder).recognitionNotWorking ?? "", /^Text recognition could not start/u);
+});
+
+test("paused recognition opens no file; only a reading by the engine clears its fault; a folder with pictures off does not show it", async (t) => {
+  const { root, folder } = await sandbox(t);
+  const reader = new IndexReader({ entry: fakeReader, recognition: true, exitWaitMs: 300, recognitionPauseMs: 400 });
+  let recognizing = 0;
+  const counting: IndexDocumentReader = {
+    recognizes: () => reader.recognizes(),
+    read: (request, signal) => { if (request.kind === "image" || request.mode === "pages") recognizing++; return reader.read(request, signal); },
+    close: () => reader.close(),
+    lastFailure: () => reader.lastFailure(),
+    recognitionFault: () => reader.recognitionFault(),
+    recognitionResumesAt: () => reader.recognitionResumesAt(),
+  };
+  const index = new ConnectedFolderIndexService({ embedder: noEmbedder, reader: counting, resolve: async () => folder, delays: quiet });
+  t.after(() => index.close());
+  assert.equal((await reader.read({ kind: "image", bytes: Buffer.from("NORECOG") })).status, "unavailable");
+  const fault = reader.recognitionFault();
+  assert.ok(fault);
+  // While paused, nothing is handed over for recognition.
+  await writeFile(join(root, "locked.png"), "a picture");
+  await writeFile(join(root, "scan.pdf"), "MANY3");
+  await index.sync(folder);
+  assert.equal(recognizing, 0, "nothing was handed to the reader for recognition while paused");
+  // Nor opened: a picture that can no longer be opened is not tried (had it been, its read would have failed and counted).
+  await chmod(join(root, "locked.png"), 0o000);
+  t.after(() => chmod(join(root, "locked.png"), 0o644).catch(() => undefined));
+  await index.sync(folder);
+  assert.equal(recognizing, 0);
+  const locked = await stat(join(root, "locked.png"));
+  const direct = await extractIndexableFile(root, "locked.png", { size: locked.size, mtimeMs: locked.mtimeMs }, { reader: counting, recognize: true });
+  assert.equal(direct.status, "deferred", "the file is not opened while recognition is paused");
+  const store = ConnectedFolderIndexStore.open(root)!;
+  try {
+    assert.equal(store.getFile("locked.png")?.attempts ?? 0, 0, "the picture was not opened");
+    assert.equal(store.getFile("scan.pdf")?.attempts ?? 0, 0);
+  } finally { store.close(); }
+  // A folder with reading pictures and scans off does not show the fault as its own.
+  await index.setReadPicturesAndScans(folder, false);
+  const off = index.status(folder);
+  assert.equal(off.recognitionNotWorking, undefined);
+  assert.equal(off.readerDetail, undefined);
+  await index.setReadPicturesAndScans(folder, true);
+  assert.equal(index.status(folder).recognitionNotWorking, fault);
+  // After the pause, a blank picture is read without the engine: the fault stands.
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.equal((await reader.read({ kind: "image", bytes: Buffer.from("BLANK picture") })).status, "read");
+  assert.equal(reader.recognitionFault(), fault, "a blank picture proves nothing about the engine");
+  // A picture the engine reads clears it.
+  assert.equal((await reader.read({ kind: "image", bytes: Buffer.from("a picture the engine reads") })).status, "read");
+  assert.equal(reader.recognitionFault(), null);
+  assert.equal(reader.lastFailure(), null);
+});
+
+test("tesseract.js's own core selector loads only a core the app ships, on relaxed SIMD, SIMD, and neither", async (t) => {
+  const { base } = await sandbox(t);
+  const require = createRequire(import.meta.url);
+  const { tesseractCoreFiles } = require("../scripts/index-reader-files.cjs") as { tesseractCoreFiles: string[] };
+  const shipped = new Set(tesseractCoreFiles.filter((name) => name.endsWith(".js")).map((name) => name.replace(/\.js$/u, "")));
+  const thread = fileURLToPath(new URL("../src/local/index/reader-recognition-thread.ts", import.meta.url));
+  // The real recognition thread, in a worker thread, with the CPU's features and the cores stood in for: what
+  // its adapter's getCore asks for, as tesseract.js's worker calls it (with its `lstmOnly` boolean).
+  const harness = join(base, "core-harness.mjs");
+  await writeFile(harness, `
+import Module from "node:module";
+import { parentPort, workerData } from "node:worker_threads";
+const requested = [];
+let adapter = null;
+const load = Module._load;
+Module._load = function (request, parent, isMain) {
+  if (request === "wasm-feature-detect") return { simd: async () => workerData.branch !== "none", relaxedSimd: async () => workerData.branch === "relaxed" };
+  if (request.startsWith("tesseract.js-core/")) { requested.push(request.slice("tesseract.js-core/".length)); return {}; }
+  if (/tesseract\\.js[\\\\/]src[\\\\/]worker-script[\\\\/]index\\.js$/.test(request)) return { setAdapter: (value) => { adapter = value; }, dispatchHandlers() {} };
+  return load.apply(this, arguments);
+};
+await import(${JSON.stringify(thread)});
+for (const lstmOnly of [true, false]) await adapter.getCore(lstmOnly, undefined, { progress() {} });
+parentPort.postMessage(requested);
+process.exit(0);
+`);
+  const { Worker } = await import("node:worker_threads");
+  for (const branch of ["relaxed", "simd", "none"]) {
+    const requested = await new Promise<string[]>((resolve, reject) => {
+      const worker = new Worker(harness, { workerData: { branch }, execArgv: ["--import", "tsx"] });
+      worker.once("message", resolve);
+      worker.once("error", reject);
+    });
+    const expected = branch === "relaxed" ? "tesseract-core-relaxedsimd-lstm" : branch === "simd" ? "tesseract-core-simd-lstm" : "tesseract-core-lstm";
+    assert.deepEqual(requested, [expected], `${branch}: the LSTM core, once (getCore keeps it)`);
+    assert.ok(requested.every((name) => shipped.has(name)), `${branch}: ${requested.join(", ")} ships`);
+  }
 });

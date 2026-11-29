@@ -213,7 +213,12 @@ export type PdfRecognition =
   | { status: "recognized"; chunks: IndexedChunk[]; recognition: ContentRecognition; truncated: boolean; unread: number[] }
   | { status: "changed" | "unreadable" | "too-large" }
   | { status: "retry"; endedReader?: boolean; partial?: { chunks: IndexedChunk[]; recognition: ContentRecognition; truncated: boolean; unread: number[] } }
-  | { status: "deferred"; resumesAt: number; copyProblem?: ReaderCopyProblem };
+  | { status: "deferred"; resumesAt: number; copyProblem?: ReaderCopyProblem; partial?: { chunks: IndexedChunk[]; recognition: ContentRecognition; truncated: boolean; unread: number[] } };
+
+/** While recognition is paused (its engine would not start), when it may be tried again; null when it is not. */
+function recognitionPausedUntil(options: ExtractOptions): number | null {
+  return options.reader?.recognitionResumesAt?.() ?? null;
+}
 
 /**
  * Recognizes the waiting pages of an indexed PDF whose content is `sha256`.
@@ -224,6 +229,9 @@ export async function recognizeIndexedPdfPages(
   connectedFolderRoot: string, path: string, expected: { size: number; mtimeMs: number }, sha256: string, pages: readonly number[], ordinalStart: number, options: ExtractOptions & { timeMs?: number } = {},
 ): Promise<PdfRecognition> {
   if (!recognizes(options)) return { status: "deferred", resumesAt: Number.POSITIVE_INFINITY };
+  // Paused: the file is not opened, read, or copied until recognition may be tried again.
+  const paused = recognitionPausedUntil(options);
+  if (paused !== null) return { status: "deferred", resumesAt: paused };
   // Its bytes, or for a large PDF a fresh copy for this turn, removed when it ends, however it ends.
   const copy = await pdfForReader(connectedFolderRoot, path, expected, options.signal, options.pdfBytesByMessage ?? maxPdfBytesByMessage);
   if (copy.status === "not-copied") return { status: "deferred", resumesAt: Number.POSITIVE_INFINITY, copyProblem: copy.problem };
@@ -250,7 +258,8 @@ export async function recognizeIndexedPdfPages(
       case "too-large": return { status: "too-large" };
       case "retry": return { status: "retry" };
       case "ended-reader": return { status: "retry", endedReader: true, ...(outcome.partial ? { partial: await added(outcome.partial) } : {}) };
-      case "unavailable": return { status: "deferred", resumesAt: outcome.resumesAt };
+      // Paused partway: what was read is kept, the rest waits, nothing counts against the file.
+      case "unavailable": return { status: "deferred", resumesAt: outcome.resumesAt, ...(outcome.partial ? { partial: await added(outcome.partial) } : {}) };
       case "read": break;
     }
     return { status: "recognized", ...await added(outcome.result) };
@@ -305,6 +314,11 @@ export async function extractIndexableFile(
   if (kind === "image" && !recognizes(options)) return { status: "unsupported", sha256: null };
   // A PDF for the reader is copied, not read into the host (reader-copies.ts).
   if (kind === "pdf" && !options.pdfPages) return extractPdfThroughReader(connectedFolderRoot, path, expected, options);
+  // A picture to recognize while recognition is paused is not opened or read until it may be tried again.
+  if (kind === "image" && options.recognize === true) {
+    const paused = recognitionPausedUntil(options);
+    if (paused !== null) return { status: "deferred", sha256: null, resumesAt: paused };
+  }
   const limit = kind === "text" || kind === "markdown" || kind === "sniff" ? indexExtractionBounds.maxTextBytes
     : kind === "image" ? indexExtractionBounds.maxImageBytes
     : indexExtractionBounds.maxDocumentBytes;

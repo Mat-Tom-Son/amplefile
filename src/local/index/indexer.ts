@@ -253,8 +253,7 @@ export class ConnectedFolderIndexService {
       ...(mode ? { embedderMode: mode } : {}),
       readPicturesAndScans: readConnectedFolderIndexSettings(folder.id).readPicturesAndScans,
       readPicturesAndScansEverywhere: readIndexSettings().readPicturesAndScans,
-      ...(this.reader.lastFailure?.() ? { readerDetail: this.reader.lastFailure!()! } : {}),
-      ...(this.reader.recognitionFault?.() ? { recognitionNotWorking: this.reader.recognitionFault!()! } : {}),
+      ...this.#readerStatus(folder),
     };
   }
 
@@ -283,6 +282,18 @@ export class ConnectedFolderIndexService {
     if (running) await this.#stopRunning(running);
     for (const folder of folders) this.schedule(folder, "query");
     if (running && !folders.some((folder) => folder.id === running.folder.id)) this.schedule(running.folder, "query");
+  }
+
+  /**
+   * The reader's last failure and recognition's fault, for this folder: a fault
+   * of recognition is not shown where reading pictures and scans is turned off.
+   */
+  #readerStatus(folder: IndexedConnectedFolder): { readerDetail?: string; recognitionNotWorking?: string } {
+    const fault = this.reader.recognitionFault?.() ?? null;
+    const detail = this.reader.lastFailure?.() ?? null;
+    const shownFault = fault !== null && this.#recognizes(folder) ? fault : null;
+    const shownDetail = detail !== null && !(detail === fault && shownFault === null) ? detail : null;
+    return { ...(shownDetail ? { readerDetail: shownDetail } : {}), ...(shownFault ? { recognitionNotWorking: shownFault } : {}) };
   }
 
   #recognizes(folder: IndexedConnectedFolder): boolean {
@@ -725,11 +736,15 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
           store.transaction(() => { store.markRecognitionAttempt(row.path, { ...fields, crashes: 0 }); store.markPending(row.path); });
           nextRetryAt = Math.min(nextRetryAt, Date.now() + 1_000);
           break;
-        case "deferred":
+        case "deferred": {
+          // Recognition paused partway: what was read is kept; the pages not tried wait; nothing counts against the file.
+          const partial = outcome.partial;
+          if (partial) store.transaction(() => store.addRecognized(sha256, partial.chunks, partial.recognition, partial.truncated, partial.unread));
           restore();
           if (outcome.copyProblem) { copyProblem = outcome.copyProblem; return null; }
           deferredUntil = Math.min(deferredUntil ?? Number.POSITIVE_INFINITY, outcome.resumesAt);
           return "deferred";
+        }
         case "retry": {
           const attempts = fields.attempts + 1;
           const givenUp = attempts >= maxExtractionAttempts;
@@ -863,6 +878,9 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
         if (largeWaits(row.size, row.path)) continue;
         if (row.retryAfter != null && row.retryAfter > now && (slow || context.retryDueNow !== true)) { nextRetryAt = Math.min(nextRetryAt, row.retryAfter); continue; }
         if (performance.now() > sliceEnds) { nextRetryAt = Math.min(nextRetryAt, Date.now() + 1_000); break; }
+        // Recognition paused (its engine would not start): nothing more is opened until it may be tried again.
+        const pausedUntil = extract.reader?.recognitionResumesAt?.() ?? null;
+        if (pausedUntil !== null) { deferredUntil = Math.min(deferredUntil ?? Number.POSITIVE_INFINITY, pausedUntil); break; }
         if (readerEnds >= maxReaderEndsPerPass) break;
         const outcome = item.kind === "pdf" ? await recognizePdf(item) : await readOne({ path: row.path, size: row.size, mtimeMs: row.mtimeMs }, "recognize");
         if (outcome === "reserved") return "reserved";

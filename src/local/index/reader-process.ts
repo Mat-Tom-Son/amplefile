@@ -30,9 +30,14 @@
  * Reader to host:
  *   { type: "ready", heapLimit, processType }
  *   { type: "progress", id, done, total }
- *   { type: "page", id, page, outcome, text?, language? }   (mode "pages": each page as it is done)
- *   { type: "read", id, result }
- *   { type: "failed", id, reason: "unreadable" | "too-large" | "timed-out" | "no-recognition" | "out-of-memory" | "no-copy" | "reader-error", detail }
+ *   { type: "page", id, page, outcome, text?, language?, engineRan? }   (mode "pages": each page as it is done)
+ *   { type: "read", id, result, engineRan? }
+ *   { type: "failed", id, reason: "unreadable" | "too-large" | "timed-out" | "no-recognition" | "recognition-failed" | "out-of-memory" | "no-copy" | "reader-error", code, facts?, engineRan? }
+ *     `code` names a fixed message and `facts` holds only safe facts
+ *     (failure-facts.ts): never a library's message, which can quote the file.
+ *     `engineRan`: recognition's engine read pixels in this request.
+ *     "no-recognition" is an engine that would not start (the app's fault);
+ *     "recognition-failed" an engine that started and failed on this file.
  *     After "no-recognition" or "out-of-memory" the process ends; the host
  *     waits for that before it reads the next file.
  */
@@ -47,7 +52,8 @@ import { Worker } from "node:worker_threads";
 
 import { readImageHeader } from "../image-header.js";
 import { firstLookFindsText, indexReaderBounds as bounds, keptReading, looksGerman, readerCopyName, recognitionLanguages, shoutedLines } from "./reader-bounds.js";
-import { blockNetwork, lastThreadState, onThreadFailure } from "./reader-network.js";
+import { errorFacts, readerFailureMessages, type FailureFacts, type ReaderFailureCode } from "./failure-facts.js";
+import { blockNetwork, endThreadWatch, watchNextThread } from "./reader-network.js";
 import { grayFromPdfImage, grayFromRgba, keepRows, paperAndMarks, pgm, textRows, turnGray, type DecodedPdfImage, type GrayPixels } from "./reader-pictures.js";
 
 type Message = Record<string, unknown>;
@@ -107,9 +113,18 @@ export interface ReaderResult {
   languages: string[];
 }
 
+/** A failure the host is told of by code and safe facts only (failure-facts.ts): never a library's own message. */
 class ReadFailure extends Error {
-  constructor(readonly reason: "unreadable" | "too-large" | "timed-out" | "no-recognition" | "out-of-memory", detail: string) { super(detail); }
+  constructor(readonly reason: "unreadable" | "too-large" | "timed-out" | "no-recognition" | "recognition-failed" | "out-of-memory", readonly code: ReaderFailureCode, readonly facts: FailureFacts = {}) { super(readerFailureMessages[code]); }
 }
+
+/** A recognition thread that would not start, by safe facts. */
+class StartFailure extends Error {
+  constructor(readonly facts: FailureFacts) { super(readerFailureMessages["recognition-start"]); }
+}
+
+/** Whether recognition's engine read pixels during this request (proof it works, for the host). */
+let engineRan = false;
 
 // ---------------------------------------------------------------------------
 // The watchdog: a thread of its own, so it runs while the main thread is busy.
@@ -156,17 +171,27 @@ function startWorker(languages: readonly string[], local: boolean): Promise<Tess
   // tesseract.js reports a failed start (a language that would not load) to
   // its error handler and leaves the worker's promise waiting for ever: the
   // handler fails the start here, and a start has a time limit.
-  let failed!: (error: Error) => void;
+  // Each start watches its own thread, so of two starting at once neither is blamed for the other.
+  let failed!: (error: StartFailure) => void;
   const failure = new Promise<never>((_, reject) => { failed = reject; });
-  onThreadFailure((state) => failed(new Error(`The recognition thread ${state}`)));
-  const created = tesseract.createWorker([...languages], tesseract.OEM.LSTM_ONLY, {
-    workerPath: recognitionThread, langPath: "bundled", cacheMethod: "none", gzip: true, logger: () => undefined,
-    errorHandler: (error: unknown) => failed(new Error(String(error).slice(0, 300))),
-  });
+  const watch = watchNextThread((state) => failed(new StartFailure({ ...errorFacts(state.error), thread: "failed" })));
+  let created: Promise<TesseractWorker>;
+  try {
+    created = tesseract.createWorker([...languages], tesseract.OEM.LSTM_ONLY, {
+      workerPath: recognitionThread, langPath: "bundled", cacheMethod: "none", gzip: true, logger: () => undefined,
+      errorHandler: (error: unknown) => failed(new StartFailure({ ...errorFacts(error), thread: watch.state })),
+    });
+  } finally {
+    endThreadWatch();
+  }
   let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`Text recognition did not start in ${workerStartMs / 1000} s (its thread: ${lastThreadState()}).`)), workerStartMs); });
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new StartFailure({ seconds: workerStartMs / 1000, thread: watch.state, ...(watch.exitCode !== undefined ? { exitCode: watch.exitCode } : {}) })), workerStartMs);
+  });
   const started = Promise.race([created, failure, late]).finally(() => clearTimeout(timer));
-  const worker = local ? started.then(async (ready) => { await ready.setParameters({ thresholding_method: "2" }); return ready; }) : started;
+  const worker = (local ? started.then(async (ready) => { await ready.setParameters({ thresholding_method: "2" }); return ready; }) : started)
+    // Whatever kept it from starting is said only as safe facts (docs/index-and-recall.md).
+    .catch((error: unknown) => { throw error instanceof StartFailure ? error : new StartFailure({ ...errorFacts(error), thread: watch.state }); });
   worker.catch(() => undefined);
   return worker;
 }
@@ -200,17 +225,21 @@ async function recognizeOnce(script: Script, lane: number, gray: GrayPixels, ms:
   if (ms <= 0) return "late";
   const { key, worker } = thread(script, lane);
   let ready: TesseractWorker;
-  try { ready = await worker; } catch (error) { threads.delete(key); throw new ReadFailure("no-recognition", `Text recognition could not start: ${message(error)}`); }
+  // A start that failed is the engine's, never the file's: the host pauses recognition and charges no file.
+  try { ready = await worker; } catch (error) { threads.delete(key); throw new ReadFailure("no-recognition", "recognition-start", error instanceof StartFailure ? error.facts : errorFacts(error)); }
   let timer: NodeJS.Timeout | undefined;
   try {
     const answer = await Promise.race([
       ready.recognize(pgm(gray), {}, { text: true }),
       new Promise<"late">((resolve) => { timer = setTimeout(() => resolve("late"), ms); }),
     ]).catch((error: unknown) => {
-      // The pixels are this process's own picture: a failure is recognition's, not the file's.
-      throw new ReadFailure("no-recognition", `Text recognition failed: ${message(error)}`);
+      // An engine that started and then failed on these pixels: this file's failure, tried again by
+      // the file's own rules; it pauses nothing else. The thread is replaced for the next page.
+      stopThread(key);
+      throw new ReadFailure("recognition-failed", "recognition-failed", errorFacts(error));
     });
     if (answer === "late") { stopThread(key); return "late"; }
+    engineRan = true;
     return { text: String(answer.data.text ?? ""), confidence: Number(answer.data.confidence) || 0 };
   } finally {
     clearTimeout(timer);
@@ -325,7 +354,7 @@ async function settle(): Promise<void> {
 
 /** The reader's own check, around each page: the host reads its memory four times a second as well. */
 function checkMemory(): void {
-  if (process.memoryUsage.rss() > bounds.memoryBytes) throw new ReadFailure("out-of-memory", "The file needed more memory than the reader may use.");
+  if (process.memoryUsage.rss() > bounds.memoryBytes) throw new ReadFailure("out-of-memory", "out-of-memory");
 }
 
 async function pace(startedAt: number, paced: boolean): Promise<void> {
@@ -399,7 +428,7 @@ async function openPdf(bytes: Uint8Array) {
     return { loading, document: await loading.promise };
   } catch (error) {
     await loading.destroy().catch(() => undefined);
-    throw new ReadFailure("unreadable", (error as { name?: string }).name === "PasswordException" ? "The PDF needs a password." : `PDF.js could not read the file: ${message(error)}`);
+    throw ((error as { name?: string }).name === "PasswordException" ? new ReadFailure("unreadable", "pdf-password") : new ReadFailure("unreadable", "pdf-unreadable", errorFacts(error)));
   }
 }
 
@@ -462,7 +491,7 @@ async function readPdfText(bytes: Uint8Array): Promise<ReaderResult> {
     const needsRecognition: number[] = [];
     const mayNeedRecognition: number[] = [];
     for (let number = 1; number <= readable; number++) {
-      if (performance.now() > textDeadline) throw new ReadFailure("timed-out", "Reading the PDF's text took too long.");
+      if (performance.now() > textDeadline) throw new ReadFailure("timed-out", "pdf-text-slow");
       checkMemory();
       const page = await document.getPage(number);
       let text = "";
@@ -547,7 +576,7 @@ async function recognizePdfPages(id: unknown, bytes: Uint8Array, listed: readonl
       else if (outcome === "withoutText") result.withoutText++;
       else if (outcome === "blank") result.blank++;
       else if (outcome === "tooLarge") result.skipped++;
-      send({ type: "page", id, page: number, outcome, ...(reading ? { text: reading.text, language: reading.language } : {}) });
+      send({ type: "page", id, page: number, outcome, ...(reading ? { text: reading.text, language: reading.language } : {}), ...(engineRan ? { engineRan: true } : {}) });
     };
     const lane = async (laneNumber: number) => {
       while (next < chosen.length) {
@@ -652,9 +681,9 @@ async function recognizePdfPages(id: unknown, bytes: Uint8Array, listed: readonl
 async function readImage(id: unknown, bytes: Uint8Array, options: { paced: boolean }): Promise<ReaderResult> {
   // The format and the pixel count come from the header, before anything decodes.
   const header = readImageHeader(bytes);
-  if (!header) throw new ReadFailure("unreadable", "Not a picture this reader decodes.");
+  if (!header) throw new ReadFailure("unreadable", "picture-unknown");
   if (header.width > bounds.maxImageSide || header.height > bounds.maxImageSide || header.width * header.height > bounds.maxImagePixels) {
-    throw new ReadFailure("too-large", "The picture has more pixels than the reader decodes.");
+    throw new ReadFailure("too-large", "picture-too-many-pixels");
   }
   const startedAt = performance.now();
   const until = startedAt + limits.pictureMs;
@@ -665,7 +694,7 @@ async function readImage(id: unknown, bytes: Uint8Array, options: { paced: boole
     const decoded = await Promise.race([
       new Promise<boolean>((resolve, reject) => {
         image.onload = () => resolve(true);
-        image.onerror = () => reject(new ReadFailure("unreadable", "The picture could not be decoded."));
+        image.onerror = () => reject(new ReadFailure("unreadable", "picture-undecodable"));
         image.src = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
       }),
       new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), limits.pictureMs); }),
@@ -678,7 +707,7 @@ async function readImage(id: unknown, bytes: Uint8Array, options: { paced: boole
   // Upright by its orientation, which swaps width and height but not their product.
   const width = image.width;
   const height = image.height;
-  if (!(width > 0 && height > 0) || width * height > bounds.maxImagePixels) throw new ReadFailure("unreadable", "The picture decoded to an unexpected size.");
+  if (!(width > 0 && height > 0) || width * height > bounds.maxImagePixels) throw new ReadFailure("unreadable", "picture-bad-size");
   const draw = (pixels: number): GrayPixels => {
     const scale = Math.min(1, Math.sqrt(pixels / (width * height)));
     const surface = canvas.createCanvas(Math.max(1, Math.floor(width * scale)), Math.max(1, Math.floor(height * scale)));
@@ -798,18 +827,18 @@ let copiesResolved: string | null = null;
  * copies folder, a regular file and not a link, whose resolved path is inside
  * the resolved folder. Null (with why) for anything else, or a copy that is gone.
  */
-async function readCopy(path: string): Promise<{ bytes: Uint8Array } | { missing: true } | { refused: string }> {
-  if (!copiesFolder) return { refused: "No copies folder was given." };
-  if (dirname(path) !== copiesFolder || !readerCopyName.test(basename(path))) return { refused: "Not a copy in the copies folder." };
+async function readCopy(path: string): Promise<{ bytes: Uint8Array } | { missing: true } | { refused: true }> {
+  if (!copiesFolder) return { refused: true };
+  if (dirname(path) !== copiesFolder || !readerCopyName.test(basename(path))) return { refused: true };
   try {
     const info = await lstat(path);
-    if (!info.isFile() || info.isSymbolicLink() || info.nlink > 1) return { refused: "Not a plain file." };
+    if (!info.isFile() || info.isSymbolicLink() || info.nlink > 1) return { refused: true };
     copiesResolved ??= await realpath(copiesFolder);
     const resolvedFile = await realpath(path);
-    if (dirname(resolvedFile) !== copiesResolved) return { refused: "Not a copy in the copies folder." };
+    if (dirname(resolvedFile) !== copiesResolved) return { refused: true };
     return { bytes: await readFile(resolvedFile) };
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ENOENT" ? { missing: true } : { refused: "The copy could not be read." };
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? { missing: true } : { refused: true };
   }
 }
 
@@ -833,33 +862,31 @@ function handle(raw: unknown): void {
     if (!given && typeof value.path === "string") {
       const copy = await readCopy(value.path);
       // A copy that is gone is not the file's fault: the host makes another later.
-      if ("missing" in copy) { send({ type: "failed", id, reason: "no-copy", detail: "The copy of the file is gone." }); return; }
+      if ("missing" in copy) { send({ type: "failed", id, reason: "no-copy", code: "copy-gone" }); return; }
       // A path this reader may not read is the host's mistake, not the file's: answered as a missing copy.
-      if ("refused" in copy) { send({ type: "failed", id, reason: "no-copy", detail: copy.refused }); return; }
+      if ("refused" in copy) { send({ type: "failed", id, reason: "no-copy", code: "copy-refused" }); return; }
       given = copy.bytes;
     }
     const bytes = given ? new Uint8Array(given.buffer, given.byteOffset, given.byteLength) : null;
-    if (!bytes) { send({ type: "failed", id, reason: "unreadable", detail: "No bytes were given." }); return; }
+    if (!bytes) { send({ type: "failed", id, reason: "unreadable", code: "no-bytes" }); return; }
     const options = { paced: value.paced === true, workers: Number(value.workers) || 1 };
     const listed = Array.isArray(value.pages) ? value.pages.filter((page): page is number => Number.isInteger(page)).slice(0, bounds.maxRecognizedPages) : [];
+    engineRan = false;
     try {
       const result = value.kind === "image" ? await readImage(id, bytes, options)
         : value.mode === "pages" ? await recognizePdfPages(id, bytes, listed, options)
         : await readPdfText(bytes);
-      send({ type: "read", id, result });
+      send({ type: "read", id, result, ...(engineRan ? { engineRan: true } : {}) });
     } catch (error) {
       const failure = error instanceof ReadFailure ? error : null;
-      // An error the reader did not expect is its own, not the file's: reported with its name, and tried again later.
-      send({ type: "failed", id, reason: failure?.reason ?? "reader-error", detail: failure ? message(error) : `${(error as Error)?.name ?? "Error"}: ${message(error)}` });
+      // By code and safe facts only: a library's own message can quote the file. An error the reader did not
+      // expect is its own, not the file's: reported by its class, and tried again later.
+      send({ type: "failed", id, reason: failure?.reason ?? "reader-error", code: failure?.code ?? "reader-error", facts: failure?.facts ?? errorFacts(error), ...(engineRan ? { engineRan: true } : {}) });
       // Recognition that would not start, or memory past the bound: this
       // process is not trusted to go on. The host waits for it to end.
       if (failure?.reason === "out-of-memory" || failure?.reason === "no-recognition") setTimeout(() => process.exit(0), 50);
     }
   });
-}
-
-function message(error: unknown): string {
-  return (error instanceof Error ? error.message : String(error)).slice(0, 300);
 }
 
 if (parentPort) {

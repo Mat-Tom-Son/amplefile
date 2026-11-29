@@ -528,20 +528,39 @@ folder's next pass behind the running one, and never stops or restarts it.
 Queries come first only for the embedder, so recognized text may be embedded
 a little later while searches keep arriving; pages read stay read.
 
-**When recognition is not working.** When the reader cannot recognize at all
-(its recognition threads do not start, or start without a language), that is
-the app's fault, not the files': no file is charged a try or recorded
-`unreadable` for it. Pictures and scanned pages stay waiting, recognizing is
-paused for five minutes, doubling with each failure to an hour, and the next
-launch tries again at once. The reader's last failure (bounded, never file
-content) is written to the app log and kept in the index status as
-`readerDetail`; while recognition is not working, `recognitionNotWorking`
-holds the reason, and Info's summary adds "Reading pictures and scans is not
-working", with the reason in Details. Recognition uses only the LSTM
-WebAssembly cores, the only ones the app ships: tesseract.js 7 would ask for
-the legacy-engine core, so the reader's thread asks for the LSTM core by its
-engine mode. `AMPLEFILE_INDEX_DEBUG=1` writes each pass's steps (names and
-counts, never file content) to the app log.
+**When recognition is not working.** When recognition's engine cannot start
+(a recognition thread does not come online, fails as it starts, or loads no
+language), that is the app's fault, not the files': no file is charged a try
+or recorded `unreadable` for it. Pictures and scanned pages stay waiting, and
+pages of a PDF read before the failure are kept. Recognition is paused for
+five minutes, doubling with each failure to an hour; while it is paused no
+picture or PDF is opened, read, or copied for recognition, and the pause is
+not kept across launches, so after a relaunch the folder's next pass that
+reaches recognition tries again. Each start watches its own thread, so of two
+starting at once neither is blamed for the other. An engine that started and
+then fails on one file's pixels is that file's failure: the file is tried
+again by its own retry rules, and nothing else pauses. Only a reading by the
+engine clears the fault (a picture too blank to read never starts it, and a
+PDF's text layer read well says nothing about it). Recognition uses only the
+LSTM WebAssembly cores, the only ones the app ships: tesseract.js 7 would ask
+for the legacy-engine core, so the reader's thread asks for the LSTM core by
+its engine mode, and a test runs tesseract.js's own selector through its three
+choices (relaxed SIMD, SIMD, neither) against the cores that ship.
+
+**What failures say.** The reader and the embedder's worker report a failure
+to the app as a code and a few safe facts (a system error code such as
+`ENOENT`, an error's class such as `InvalidPDFException`, a module of the
+app's own packages that would not load, a thread's state and exit code, a
+time limit), never a library's message, which can quote the file it failed
+on, a file's name, or a path; the app checks the facts again and says them
+in its own fixed words. The last failure is written to standard error, which
+the app log keeps, whatever the debug setting, and kept in the index status
+as `readerDetail` (the embedder's as `embedderDetail`); while recognition is
+not working, `recognitionNotWorking` holds the reason, and Info's summary
+adds "Reading pictures and scans is not working", with the reason in
+Details. A folder with reading pictures and scans turned off shows neither.
+`AMPLEFILE_INDEX_DEBUG=1` writes each pass's steps to standard output: the
+folder's opaque id and a step's name, never file content.
 
 **Bounds.** Per file: PDFs up to 256 MiB (a scan holds a picture a page; a
 100-page A4 scan at 600 dpi is 100 to 160 MB), the first 500 PDF pages read for

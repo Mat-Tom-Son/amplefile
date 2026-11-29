@@ -19,15 +19,31 @@ import { fileURLToPath } from "node:url";
 export const networkRefusal = "The index reader never uses the network.";
 export const processRefusal = "The index reader starts no other program.";
 
-/** What became of the last thread the reader started (for a failure's detail). */
-let threadState = "none started";
-let threadFailed: ((state: string) => void) | null = null;
-export function lastThreadState(): string {
-  return threadState;
+/**
+ * What became of one recognition thread, for a start that fails: never came
+ * online, online, failed (with the error, which the reader reduces to safe
+ * facts), or ended with an exit code. Each start watches its own thread.
+ */
+export interface ThreadWatch {
+  state: "not started" | "not yet online" | "online" | "failed" | "ended";
+  exitCode?: number;
+  error?: unknown;
+  /** Told once when the thread fails, so a start that would never finish fails at once. */
+  onFailure: ((watch: ThreadWatch) => void) | null;
 }
-/** Told when a thread fails as it starts, so a start that would never finish fails at once. */
-export function onThreadFailure(listener: ((state: string) => void) | null): void {
-  threadFailed = listener;
+let nextWatch: ThreadWatch | null = null;
+/**
+ * Watches the next worker thread constructed, and only that one: a library
+ * constructs its thread synchronously when asked to start one, so a start
+ * claims it by calling this just before, and `endThreadWatch` just after.
+ */
+export function watchNextThread(onFailure: (watch: ThreadWatch) => void): ThreadWatch {
+  const watch: ThreadWatch = { state: "not started", onFailure };
+  nextWatch = watch;
+  return watch;
+}
+export function endThreadWatch(): void {
+  nextWatch = null;
 }
 
 export function blockNetwork(options: { allowedWorkers?: readonly string[] } = {}): void {
@@ -74,10 +90,20 @@ export function blockNetwork(options: { allowedWorkers?: readonly string[] } = {
       super(filename, workerOptions);
       // What became of the thread, for a recognition that will not start: it never came online, failed, or ended.
       const thread = this as unknown as { on(event: string, listener: (value: unknown) => void): void };
-      threadState = "started, not yet online";
-      thread.on("online", () => { threadState = "online"; });
-      thread.on("error", (error) => { threadState = `failed: ${String((error as Error)?.stack ?? error).slice(0, 400)}`; threadFailed?.(threadState); });
-      thread.on("exit", (code) => { if (threadState === "online" || threadState.startsWith("started")) threadState = `ended (exit code ${String(code)})`; });
+      const watch = nextWatch;
+      nextWatch = null;
+      if (watch) {
+        watch.state = "not yet online";
+        thread.on("online", () => { if (watch.state === "not yet online") watch.state = "online"; });
+        thread.on("error", (error) => {
+          watch.state = "failed";
+          watch.error = error;
+          const notify = watch.onFailure;
+          watch.onFailure = null;
+          notify?.(watch);
+        });
+        thread.on("exit", (code) => { if (watch.state !== "failed") { watch.state = "ended"; watch.exitCode = Number(code); } });
+      }
     }
   }
   workers.Worker = Guarded;

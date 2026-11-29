@@ -193,7 +193,8 @@ test("a self-test that throws is a load failure with a pause, not a verdict", as
   const { embedder } = await fake(t, { selfTest: "throw" });
   assert.deepEqual((await embedder.embed([{ text: "a" }])).map(missOf), ["not-attempted"]);
   assert.equal(embedder.unavailableReason(), "paused");
-  assert.match(embedder.lastFailure() ?? "", /allocation/, "the worker's own detail is kept");
+  assert.match(embedder.lastFailure() ?? "", /self-test could not run \(error: FakeAllocationError\)/, "the error's class is kept");
+  assert.doesNotMatch(embedder.lastFailure() ?? "", /PLANTED/, "never the worker's own text");
 });
 
 test("a missing, damaged, or unloadable model is said plainly and tried again only slowly", async (t) => {
@@ -209,7 +210,7 @@ test("a missing, damaged, or unloadable model is said plainly and tried again on
   const { embedder: noRuntime } = await fake(t, { unavailable: "no-runtime" }, { slowRetryMs: [300] });
   await noRuntime.embed([{ text: "x" }]);
   assert.equal(noRuntime.unavailableReason(), "no-runtime");
-  assert.match(noRuntime.lastFailure() ?? "", /fake detail/);
+  assert.equal(noRuntime.lastFailure(), "The embedding runtime could not load (error: FakeRuntimeError).", "the host's words and safe facts, never the worker's text or a path");
   assert.ok(await until(() => noRuntime.available(), 2_000), "and is tried again later in the run");
 
   const { embedder: crashing, started } = await fake(t, { exitOnLoad: true }, { slowRetryMs: [60_000] });
