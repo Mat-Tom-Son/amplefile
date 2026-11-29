@@ -23,17 +23,27 @@ import { lstat, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import { conversationsDir, listConversations, readConversation } from "../agent/chat-store.js";
-import { listIndexableFiles, type IndexWalkOptions } from "./content-policy.js";
+import { listIndexableFiles, type IndexWalkOptions, type IndexWalkResult } from "./content-policy.js";
 import { createDefaultConnectedFolderIndexEmbedder, embeddedVector, isEmbedMiss, type ConnectedFolderIndexEmbedder } from "./embedder.js";
 import { chunkChatMessage, extractIndexableFile, type ExtractOptions } from "./extract.js";
 import { recallConnectedFolder, readConnectedFolderIndexCoverage, type RecallCoverage, type RecallOptions, type RecallResult } from "./recall.js";
+import { ampleFileAgentScopeId } from "../state-paths.js";
 import { ConnectedFolderIndexStore, connectedFolderIndexFile, deleteConnectedFolderIndex, type IndexedFileRow } from "./store.js";
 import { forgetCachedVectors } from "./vector-cache.js";
 
 export interface IndexedConnectedFolder {
   id: string;
   connectedFolderRoot: string;
+  /**
+   * A scope with Chats and no files to walk: the AmpleFile Agent's own
+   * transcripts. Its root is application state, never walked as a Connected
+   * Folder; only its Chats are synced. The Agent's scope id is always this.
+   */
+  chatsOnly?: boolean;
 }
+
+/** An empty, complete walk: a Chats-only scope has no files to read, and says so. */
+const noFiles: IndexWalkResult = { files: [], excluded: { hidden: 0, lockFile: 0, ignored: 0, nested: 0, generated: 0, gitignored: 0, symbolicLink: 0, nonRegular: 0, unreadable: 0 }, stoppedBy: null, complete: true };
 
 export interface ConnectedFolderIndexServiceOptions {
   embedder?: ConnectedFolderIndexEmbedder;
@@ -353,7 +363,7 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
     return context.shouldStop() ? "reserved" : null;
   };
   if (stop()) return "reserved";
-  const walk = await listIndexableFiles(root, { signal: context.signal, shouldStop: context.shouldStop, bounds: context.walkBounds })
+  const walk = folder.chatsOnly || folder.id === ampleFileAgentScopeId ? noFiles : await listIndexableFiles(root, { signal: context.signal, shouldStop: context.shouldStop, bounds: context.walkBounds })
     .catch((error: Error) => { if (error.name === "AbortError" && !context.signal.aborted) return null; throw error; });
   if (!walk || stop()) return "reserved";
   const registered = await context.resolve(folder.id).catch(() => null);

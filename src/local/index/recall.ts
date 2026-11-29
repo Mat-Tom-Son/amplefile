@@ -38,6 +38,8 @@ export interface RecallOptions {
   signal?: AbortSignal;
   /** Told about each stale hit's path so the caller can queue it for re-indexing. */
   onStale?: (path: string) => void;
+  /** Chat messages for which this is true are never candidates, so the limit applies to the rest. */
+  excludeChatMessage?: (message: { conversationId: string; messageId: string; createdAt: string }) => boolean;
   /** The caller's knowledge of a sync in progress, reported in coverage. */
   running?: boolean;
 }
@@ -298,6 +300,7 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
       }
       if (kinds.has("chats") && !prefix) {
         for (const message of store.chatMessagesWithSha(chunk.sha256)) {
+          if (options.excludeChatMessage?.(message)) continue;
           const key = `chat:${message.conversationId}:${message.messageId}`;
           const created = Date.parse(message.createdAt);
           const score = entry.score * recencyFactor(Number.isFinite(created) ? now - created : Number.POSITIVE_INFINITY);
@@ -309,6 +312,21 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
         }
       }
       if (best.size >= limit * 3) break;
+    }
+    // A Chat whose transcript is gone (deleted, or in Recently Deleted) is never
+    // returned, however the index stands: it is dropped before the hits are
+    // ordered, so it takes no place (nor a weak hit's) from another, and its
+    // folder is asked to sync again.
+    const transcripts = new Map<string, boolean>();
+    for (const [key, item] of [...best]) {
+      if (item.hit.source !== "chat") continue;
+      const id = item.hit.conversationId;
+      if (!transcripts.has(id)) {
+        const info = await stat(join(conversationsDir(connectedFolderRoot), `${id}.jsonl`)).catch(() => null);
+        transcripts.set(id, Boolean(info?.isFile()));
+        if (!info?.isFile()) options.onStale?.(`${id}.jsonl`);
+      }
+      if (!transcripts.get(id)) best.delete(key);
     }
     // Strong hits first; weak ones found by meaning alone are few (hit-order.ts).
     const order = orderRecallHits([...best.values()].map((item) => ({ ...item, score: item.hit.score, strength: item.hit.strength, reasons: item.hit.reasons })), limit);
@@ -336,9 +354,7 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
         if (others.length) (item.hit as RecallFileHit).duplicates = others; else delete (item.hit as RecallFileHit).duplicates;
         if (!item.hit.fresh) coverage.staleHits++;
       } else if (item.hit.source === "chat") {
-        const info = await stat(join(conversationsDir(connectedFolderRoot), `${item.hit.conversationId}.jsonl`)).catch(() => null);
-        item.hit.fresh = Boolean(info?.isFile());
-        if (!item.hit.fresh) coverage.staleHits++;
+        item.hit.fresh = true;
       }
     }
     return { query, ...(similarTo ? { similarTo } : {}), hits: ranked.map((item) => ({ ...item.hit, score: round(item.hit.score) })), coverage };

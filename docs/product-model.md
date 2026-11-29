@@ -1294,6 +1294,16 @@ and every attachment receives a final disposition. The popover can rename
 and delete idle AmpleFile Agent Chats; a deleted one goes to Recently
 Deleted.
 
+The Agent has a `recall` tool: by default it searches every Connected
+Folder's index, grouped by folder with each Role purpose, to find which
+Worker knows about something, and it can narrow to one folder or search its
+own earlier Chats. Excerpts from Connected Folders enter its machine-local
+transcript and reach its model provider. Its own Chats are indexed in
+machine-local state beside the transcripts (Chats only, never a Connected
+Folder's files, never written into a Connected Folder); a deleted Chat leaves
+that index, one in Recently Deleted is not searched, and a restored one is
+searched again ([recall for the AmpleFile Agent](index-and-recall.md#recall-for-the-amplefile-agent)).
+
 A person's ask is a **request**: one durable, machine-local record that owns
 the outcome across however many turns and Connected Folders it takes
 ([the collaboration contract](collaboration-contract.md)). The AmpleFile

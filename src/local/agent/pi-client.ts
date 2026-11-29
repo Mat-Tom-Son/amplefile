@@ -75,6 +75,7 @@ import { createBackgroundJobTools, type BackgroundJobToolHost } from "./job-tool
 import { createBrowserTools } from "./browser-tools.js";
 import type { BrowserToolHost } from "../../shared/browser.js";
 import { createCollaborationTools, type CollaborationToolHost } from "./collaboration-tools.js";
+import { createAgentRecallTool, type AgentRecallToolHost } from "./amplefile-agent-recall-tool.js";
 import { createRecallTool, type RecallToolHost } from "./recall-tool.js";
 import { createWorktreeTool, type WorktreeToolHost } from "./worktree-tool.js";
 import { createHelperTool, type HelperRunRecord, type HelperSession } from "./helper-tool.js";
@@ -239,8 +240,10 @@ export interface PiConversationClientOptions {
   /** Where the `checklist` tool keeps its request's checklist. */
   checklist?: ChecklistToolHost;
   collaboration?: CollaborationToolHost;
-  /** The index behind the `recall` tool (docs/index-and-recall.md); absent for the AmpleFile Agent scope. */
+  /** The index behind the `recall` tool (docs/index-and-recall.md); a Worker's. The AmpleFile Agent has `agentRecall`. */
   recall?: RecallToolHost;
+  /** The AmpleFile Agent's `recall`: every Connected Folder's index and its own Chats'. */
+  agentRecall?: AgentRecallToolHost;
   worktrees?: WorktreeToolHost;
   helperTool?: boolean;
   /** Host-owned membership of this request's own turns, never another Chat. */
@@ -924,6 +927,7 @@ export class PiConversationClient extends EventEmitter {
         ...(this.options.collaboration ? createCollaborationTools(this.options.collaboration, () => this.extensionTurn.getStore()?.taskId ?? this.activeExtensionTurn?.taskId) : []),
         // Ranked pointers into this Connected Folder's index, and with tree scope its nested ones.
         ...(this.options.recall ? [createRecallTool(this.options.recall)] : []),
+        ...(this.options.agentRecall ? [createAgentRecallTool(this.options.agentRecall)] : []),
         // Every session can make pictures with a connected image model, saved in its own folder.
         createImageGenerationTool({
           root: options.cwd,

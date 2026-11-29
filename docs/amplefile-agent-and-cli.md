@@ -946,9 +946,14 @@ ranked }`, where `ranked.groups` holds the merged best hits grouped by
 Connected Folder (each with `id`, `name`, `connectedFolderRoot`, and
 `rolePurpose`), best first, `ranked.notIndexed` lists folders never indexed
 (asked to index now, not empty), and `ranked.leftOut.workingCopies` counts
-managed Git working copies, which are never searched. The AmpleFile Agent
-uses it to find which Worker knows about something, then hands the work
-there. `--everywhere` without `--ranked`, or with `--connected-folder`,
+managed Git working copies, which are never searched. It is the command form
+of the AmpleFile Agent's own `recall` tool (scope `everywhere`), for shell
+agents outside AmpleFile: the Agent itself calls the tool, whose other scopes
+are one Connected Folder by id or name and `my-chats`, its own earlier Chats,
+indexed in machine-local state beside its transcripts and never in a
+Connected Folder ([recall for the AmpleFile Agent](index-and-recall.md#recall-for-the-amplefile-agent)).
+Either way the Agent finds which Worker knows about something, then hands the
+work there. `--everywhere` without `--ranked`, or with `--connected-folder`,
 `--path`, or `--cursor`, is a usage error; every other Connected
 Folder–scoped rule of the act lane is unchanged. Its receipt names no
 Connected Folder, like the `agent`, `requests`, and `receipts` families, and
