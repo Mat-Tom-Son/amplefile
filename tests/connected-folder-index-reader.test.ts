@@ -192,7 +192,7 @@ const alive = (pid: number | string) => { try { process.kill(Number(pid), 0); re
 
 test("pictures and scanned, mixed, and text PDFs are read through the real reader, found by their words, and marked as read from an image", async (t) => {
   const { root, folder } = await sandbox(t);
-  const reader = new IndexReader({ recognition: true, workers: () => 2 });
+  const reader = new IndexReader({ recognition: true });
   const index = new ConnectedFolderIndexService({ embedder: noEmbedder, reader, resolve: async () => folder, delays: quiet });
   t.after(() => index.close());
   await writeFile(join(root, "notes.md"), "# Board\n\nThe quarterly budget memo goes to the board on Monday.\n");
@@ -247,7 +247,7 @@ test("pictures and scanned, mixed, and text PDFs are read through the real reade
 
 test("a PDF's text layer is searchable at once; recognition only adds, and a short page with no picture is never recognized", async (t) => {
   const { root, folder } = await sandbox(t);
-  const reader = new IndexReader({ recognition: true, workers: () => 1 });
+  const reader = new IndexReader({ recognition: true });
   const index = new ConnectedFolderIndexService({ embedder: noEmbedder, reader, resolve: async () => folder, delays: quiet, recognitionSliceMs: 1 });
   t.after(() => index.close());
   const chart = textPicture(["Figure 3: tidal range by month"], { width: 900 });
@@ -317,7 +317,7 @@ test("recognition waits until the folder's other files are read, and takes a sli
 
 test("budgets hold: pages past the per-file budget are skipped and counted, and pixels are bounded", async (t) => {
   const { root } = await sandbox(t);
-  const reader = new IndexReader({ recognition: true, workers: () => 1, limits: { maxRecognizedPages: 2, maxRecognitionPixels: 1_000_000 } });
+  const reader = new IndexReader({ recognition: true, limits: { maxRecognizedPages: 2, maxRecognitionPixels: 1_000_000 } });
   t.after(() => reader.close());
   const page = textPicture(["Ledger page"], { width: 600, size: 30 });
   await writeFile(join(root, "many.pdf"), pdfDocument(Array.from({ length: 5 }, () => ({ picture: { jpeg: page.jpeg, width: page.width, height: page.height } }))));
@@ -332,7 +332,7 @@ test("budgets hold: pages past the per-file budget are skipped and counted, and 
   assert.deepEqual(pages.status === "recognized" ? pages.recognition : null, { recognized: 2, withoutText: 0, skipped: 0, tooLarge: 0 });
   assert.deepEqual(pages.status === "recognized" ? pages.unread : null, []);
   // At the file's time limit the pages read are kept and the rest wait for the next time: not a retry, and not counted as not read.
-  const hurried = new IndexReader({ recognition: true, workers: () => 1, limits: { recognitionFileMs: 700 } });
+  const hurried = new IndexReader({ recognition: true, limits: { recognitionFileMs: 700 } });
   t.after(() => hurried.close());
   const timed = await recognizeIndexedPdfPages(root, "many.pdf", { size: info.size, mtimeMs: info.mtimeMs }, many.sha256, [1, 2, 3, 4, 5], 0, { reader: hurried });
   assert.equal(timed.status, "recognized");
@@ -385,7 +385,7 @@ test("budgets hold: pages past the per-file budget are skipped and counted, and 
 test("the reader's memory is bounded from outside it: a page of many pictures that a fresh reader cannot hold is not read, for its size", async (t) => {
   void (await sandbox(t));
   // A tighter bound than the app's, so the test needs few pixels: 24 pictures of 9 megapixels.
-  const reader = new IndexReader({ recognition: true, workers: () => 1, memoryBytes: 900 * 1024 ** 2 });
+  const reader = new IndexReader({ recognition: true, memoryBytes: 900 * 1024 ** 2 });
   t.after(() => reader.close());
   const bytes = manyPictures(24, 3_000);
   assert.ok(bytes.length < 4 * 1024 * 1024);
@@ -407,7 +407,7 @@ test("the reader's memory is bounded from outside it: a page of many pictures th
 
 test("hostile and damaged files cost a bounded amount and never the host", async (t) => {
   const { root } = await sandbox(t);
-  const reader = new IndexReader({ recognition: true, workers: () => 1 });
+  const reader = new IndexReader({ recognition: true });
   t.after(() => reader.close());
   const good = pdfDocument([{ text: ["A perfectly ordinary paragraph about tide tables and moorings."] }]);
   await writeFile(join(root, "truncated.pdf"), good.subarray(0, Math.floor(good.length / 2)));
@@ -436,7 +436,7 @@ test("a page that keeps PDF.js busy is ended by the host, and a reader whose hos
   const busy = slowPage(400_000);
   await writeFile(join(root, "busy.pdf"), busy);
   // The real reader, its main thread drawing the page: the host's inactivity limit ends it.
-  const reader = new IndexReader({ recognition: true, workers: () => 1, graceMs: 500, limits: { pageMs: 1_000, recognitionFileMs: 2_000 } });
+  const reader = new IndexReader({ recognition: true, graceMs: 500, limits: { pageMs: 1_000, recognitionFileMs: 2_000 } });
   t.after(() => reader.close());
   const started = performance.now();
   const outcome = await reader.read({ kind: "pdf", mode: "pages", pages: [1], bytes: busy });
@@ -447,7 +447,7 @@ test("a page that keeps PDF.js busy is ended by the host, and a reader whose hos
   const source = (path: string) => JSON.stringify(fileURLToPath(new URL(path, import.meta.url)));
   await writeFile(host, `
 const { IndexReader } = await import(${source("../src/local/index/reader.ts")});
-const reader = new IndexReader({ recognition: true, workers: () => 1 });
+const reader = new IndexReader({ recognition: true });
 const bytes = (await import("node:fs")).readFileSync(${JSON.stringify(join(root, "busy.pdf"))});
 void reader.read({ kind: "pdf", mode: "pages", pages: [1], bytes });
 setTimeout(() => process.send("reading"), 3000);
@@ -641,7 +641,7 @@ test("a page in a script no bundled model reads gives no text rather than wrong 
   assert.equal(keptReading("yd"), null, "a stroke read as two letters is not text");
   // A page in English and Russian keeps its English lines.
   assert.equal(keptReading("The harbour office opens at nine.\nCo6paHue XnnbLoB COCTOUTCA B YETBEPT BEYEPOM.\nVisitors sign in at the gate."), "The harbour office opens at nine.\nVisitors sign in at the gate.");
-  const reader = new IndexReader({ recognition: true, workers: () => 1 });
+  const reader = new IndexReader({ recognition: true });
   t.after(() => reader.close());
   const russian = textPicture(["Собрание жильцов состоится в четверг вечером.", "Обсудим ремонт лифта и уборку двора."]);
   const outcome = await reader.read({ kind: "image", bytes: russian.png });
@@ -702,7 +702,7 @@ process.send(results, () => process.exit(0));
   assert.deepEqual(results.refused, ["fetch", "http", "https", "http2", "net", "socket", "dgram", "dnsResolve", "dnsPromises", "WebSocket", "childProcess", "workerThread"]);
   // And the real reader recognizes with all of that refused.
   assert.ok(indexReaderEntry().endsWith("reader-process.ts"));
-  const reader = new IndexReader({ recognition: true, workers: () => 1 });
+  const reader = new IndexReader({ recognition: true });
   t.after(() => reader.close());
   const picture = textPicture(["Offline recognition works"]);
   const outcome = await reader.read({ kind: "image", bytes: picture.png });
@@ -765,7 +765,7 @@ test("with recognition turned off on this computer, pictures are not read and sc
 
 test("a long scan is read page by page across readers: past the memory bound it goes on from the next page, and a page no fresh reader can hold is not read, for its size", async (t) => {
   void (await sandbox(t));
-  const reader = new IndexReader({ entry: fakeReader, recognition: true, workers: () => 2, graceMs: 200, exitWaitMs: 300, memoryBytes: 300 * 1024 ** 2, memoryPollMs: 50 });
+  const reader = new IndexReader({ entry: fakeReader, recognition: true, graceMs: 200, exitWaitMs: 300, memoryBytes: 300 * 1024 ** 2, memoryPollMs: 50 });
   t.after(() => reader.close());
   // Each reader creeps past the bound after two pages: three readers read all six, none is lost.
   const creeping = await reader.read({ kind: "pdf", mode: "pages", pages: [1, 2, 3, 4, 5, 6], bytes: Buffer.from("MANY6 GROWAFTER2") });
@@ -846,7 +846,7 @@ function hugePicturePdf(side: number): Buffer {
 
 test("a page whose picture is past the bound PDF.js decodes is not read for its size, never blank; a stamped scan is read and keeps its stamp", async (t) => {
   void (await sandbox(t));
-  const reader = new IndexReader({ recognition: true, workers: () => 1 });
+  const reader = new IndexReader({ recognition: true });
   t.after(() => reader.close());
   const side = Math.ceil(Math.sqrt(indexReaderBounds.maxPdfImagePixels)) + 100;
   const huge = await reader.read({ kind: "pdf", mode: "pages", pages: [1], bytes: hugePicturePdf(side) });
@@ -872,7 +872,7 @@ test("a page whose picture is past the bound PDF.js decodes is not read for its 
 
 test("pictures: faint print, a page in uneven light, and a page on its side are read; a sky gives nothing at once; German keeps its umlauts", async (t) => {
   void (await sandbox(t));
-  const reader = new IndexReader({ recognition: true, workers: () => 1 });
+  const reader = new IndexReader({ recognition: true });
   t.after(() => reader.close());
   const lines = ["The harbour committee met on Tuesday to review", "the dredging schedule for the coming season."];
   const read = async (bytes: Buffer) => {
@@ -984,7 +984,7 @@ test("a file alternating ordinary pages and bombs costs a handful of readers: af
   const pids = join(base, "pids");
   process.env.AMPLEFILE_TEST_FAKE_READER_PIDS = pids;
   t.after(() => { delete process.env.AMPLEFILE_TEST_FAKE_READER_PIDS; });
-  const reader = new IndexReader({ entry: fakeReader, recognition: true, workers: () => 1, graceMs: 200, exitWaitMs: 300, memoryBytes: 300 * 1024 ** 2, memoryPollMs: 50 });
+  const reader = new IndexReader({ entry: fakeReader, recognition: true, graceMs: 200, exitWaitMs: 300, memoryBytes: 300 * 1024 ** 2, memoryPollMs: 50 });
   t.after(() => reader.close());
   const pages = Array.from({ length: 20 }, (_, index) => index + 1);
   const outcome = await reader.read({ kind: "pdf", mode: "pages", pages, bytes: Buffer.from("MANY20 GROWEVEN") });
@@ -1153,7 +1153,7 @@ test("copies of a process that is gone are swept at start; a live process's are 
 test("the reader reads only copies in its own folder: a path elsewhere or a link is refused, and a missing copy is the host's, not the file's", async (t) => {
   const { base } = await sandbox(t);
   const { readerCopiesDir } = await import("../src/local/index/reader-copies.js");
-  const reader = new IndexReader({ recognition: true, workers: () => 1 });
+  const reader = new IndexReader({ recognition: true });
   t.after(() => reader.close());
   const outside = join(base, "outside.pdf");
   await writeFile(outside, pdfDocument([{ text: ["A secret outside the copies folder."] }]));
@@ -1180,7 +1180,7 @@ test("the reader reads only copies in its own folder: a path elsewhere or a link
 
 test("pictures left out for their size cost nothing: a document with honest oversize pages and a reader replaced is read to the end", async (t) => {
   await sandbox(t);
-  const reader = new IndexReader({ entry: fakeReader, recognition: true, workers: () => 1, graceMs: 200, exitWaitMs: 300, memoryBytes: 300 * 1024 ** 2, memoryPollMs: 50 });
+  const reader = new IndexReader({ entry: fakeReader, recognition: true, graceMs: 200, exitWaitMs: 300, memoryBytes: 300 * 1024 ** 2, memoryPollMs: 50 });
   t.after(() => reader.close());
   const outcome = await reader.read({ kind: "pdf", mode: "pages", pages: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], bytes: Buffer.from("MANY10 LEFTOUT3 GROWAFTER4") });
   assert.equal(outcome.status, "read");
@@ -1212,7 +1212,7 @@ test("lines in capitals in a reading in small letters are found, and headings ar
 
 test("a page the file's time cuts off mid-reading waits for the next pass rather than counting as no text", async (t) => {
   const { root, folder } = await sandbox(t);
-  const reader = new IndexReader({ recognition: true, workers: () => 1, limits: { recognitionFileMs: 1_200 } });
+  const reader = new IndexReader({ recognition: true, limits: { recognitionFileMs: 1_200 } });
   t.after(() => reader.close());
   const pages = [0, 1, 2, 3].map((index) => scannedPage([`Ledger page ${index + 1} of the north quay accounts`, "Berth fees and mooring charges for the winter months."]));
   await writeFile(join(root, "scan.pdf"), pdfDocument(pages.map((page) => ({ picture: { jpeg: page.jpeg, width: page.width, height: page.height } }))));
@@ -1365,6 +1365,9 @@ test("the reader's failures carry no words of a file: fixed messages and safe fa
   assert.deepEqual(facts, { errno: "ENOENT", errorName: "Error" });
   assert.equal(failureText("Text recognition could not start.", { module: "tesseract.js-core/tesseract-core-simd-lstm", thread: "failed" }), "Text recognition could not start (module: tesseract.js-core/tesseract-core-simd-lstm; thread: failed).");
   assert.equal(readerFailureText(`unknown ${planted}`, { errorName: `${planted} Error`, module: `../${planted}` }), "The index reader failed.");
+  // Strings shaped like an allowed fact are not facts: each is one of a closed list, or a whole number in range.
+  assert.equal(readerFailureText("reader-error", { errno: "EPLANTED", errorName: "PlantedTextError", module: "tesseract.js-core/planted", thread: "online ", engine: "latin2", exitCode: 1.5, seconds: 99_999 }), "The index reader failed.");
+  assert.equal(readerFailureText("reader-error", { errno: { toString: () => "ENOENT" }, errorName: ["TypeError"] }), "The index reader failed.");
 
   // A stand-in reader whose failures quote the file in their text, code, and facts.
   const fake = new IndexReader({ entry: fakeReader, recognition: true, exitWaitMs: 300 });
@@ -1377,7 +1380,7 @@ test("the reader's failures carry no words of a file: fixed messages and safe fa
   assert.deepEqual(broken, { status: "unreadable", detail: "PDF.js could not read the file (error: InvalidPDFException)." });
 
   // The real reader, on a malformed PDF and a damaged picture that carry the planted words.
-  const reader = new IndexReader({ recognition: true, workers: () => 1 });
+  const reader = new IndexReader({ recognition: true });
   const index = new ConnectedFolderIndexService({ embedder: noEmbedder, reader, resolve: async () => folder, delays: quiet });
   t.after(() => index.close());
   const malformed = Buffer.from(`%PDF-1.4\n1 0 obj\n<< /Type /${planted} /Kids /${planted} >>\nendobj\ntrailer\n<< /Root 1 0 R /${planted} (${planted}) >>\n%%EOF\n`, "latin1");
@@ -1525,4 +1528,68 @@ process.exit(0);
     assert.deepEqual(requested, [expected], `${branch}: the LSTM core, once (getCore keeps it)`);
     assert.ok(requested.every((name) => shipped.has(name)), `${branch}: ${requested.join(", ")} ships`);
   }
+});
+
+test("a file that fails with the reader running is that file's alone: three such PDFs hold nothing back, and their pages read are kept", async (t) => {
+  const { root, folder } = await sandbox(t);
+  const reader = new IndexReader({ entry: fakeReader, recognition: true, exitWaitMs: 300 });
+  const index = new ConnectedFolderIndexService({ embedder: noEmbedder, reader, resolve: async () => folder, delays: quiet });
+  t.after(() => index.close());
+  for (const name of ["a.pdf", "b.pdf", "c.pdf"]) await writeFile(join(root, name), `MANY4 RECOGFAILAFTER1 ${name}`);
+  await writeFile(join(root, "z-healthy.png"), "a healthy picture of the quay");
+  await index.sync(folder);
+  const store = ConnectedFolderIndexStore.open(root)!;
+  try {
+    for (const name of ["a.pdf", "b.pdf", "c.pdf"]) {
+      const row = store.getFile(name)!;
+      assert.equal(row.attempts, 1, `${name}: one try of its own`);
+      assert.equal(row.reason, null, `${name}: not recorded as having stopped the reader`);
+      assert.deepEqual(store.pendingPages(row.sha256!), [2, 3, 4], `${name}: its first page read is kept`);
+    }
+    assert.equal(store.getFile("z-healthy.png")?.status, "indexed", "the healthy picture was read in the same pass");
+    assert.equal(Number(store.getMeta("readerHoldUntil") ?? 0), 0, "no reader-ends hold: no reader ended");
+  } finally { store.close(); }
+});
+
+test("only the engine that would not start clears its fault by reading; another engine's reading does not", async (t) => {
+  await sandbox(t);
+  const reader = new IndexReader({ entry: fakeReader, recognition: true, exitWaitMs: 300, recognitionPauseMs: 300 });
+  t.after(() => reader.close());
+  const picture = (text: string) => ({ kind: "image" as const, bytes: Buffer.from(text) });
+  assert.equal((await reader.read(picture("NORECOGOTHER"))).status, "unavailable");
+  const fault = reader.recognitionFault();
+  assert.equal(fault, "Text recognition could not start (engine: other; thread: failed).");
+  const firstPause = (reader.recognitionResumesAt() ?? 0) - Date.now();
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  // The Latin engine reads well: the Japanese engine's fault stands, and its backoff is not reset.
+  assert.equal((await reader.read(picture("a Latin picture"))).status, "read");
+  assert.equal(reader.recognitionFault(), fault);
+  assert.equal((await reader.read(picture("NORECOGOTHER again"))).status, "unavailable");
+  const secondPause = (reader.recognitionResumesAt() ?? 0) - Date.now();
+  assert.ok(secondPause > firstPause * 1.5, `the pause doubled (${firstPause} then ${secondPause} ms)`);
+  await new Promise((resolve) => setTimeout(resolve, secondPause + 100));
+  // A reading by the Japanese engine itself clears it.
+  assert.equal((await reader.read(picture("OTHERREAD a picture read in both scripts"))).status, "read");
+  assert.equal(reader.recognitionFault(), null);
+});
+
+test("recognition whose library will not load is an engine that would not start, never a file's retry", async (t) => {
+  const { base } = await sandbox(t);
+  const hidden = join(base, "hidden-tesseract.mts");
+  await writeFile(hidden, `
+import { registerHooks } from "node:module";
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === "tesseract.js") throw Object.assign(new Error("Cannot find module 'tesseract.js'"), { code: "MODULE_NOT_FOUND" });
+    return nextResolve(specifier, context);
+  },
+});
+await import(${JSON.stringify(indexReaderEntry())});
+`);
+  const { nodeIndexWorkerLauncher } = await import("../src/local/index/index-worker-process.js");
+  const reader = new IndexReader({ recognition: true, exitWaitMs: 300, launcher: (_entry, options) => nodeIndexWorkerLauncher(hidden, options) });
+  t.after(() => reader.close());
+  const outcome = await reader.read({ kind: "image", bytes: textPicture(["A page of plain text to recognize", "and a second line of it."]).png });
+  assert.equal(outcome.status, "unavailable", JSON.stringify(outcome));
+  assert.equal(reader.recognitionFault(), "Text recognition could not start (engine: latin; module: tesseract.js; error: MODULE_NOT_FOUND; error: Error; thread: not started).");
 });

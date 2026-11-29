@@ -18,10 +18,13 @@
 //                "SLOWPAGE" each page takes 150 ms (the file's time is the request's own limit); with
 //                "GROWEVEN" every even page takes more and more memory; with "LEFTOUT<k>" its first k
 //                pages draw a picture too large to decode (reported, costing nothing); with
-//                "STARTFAILAFTER<k>" recognition would not start after k pages (the engine's fault)
+//                "STARTFAILAFTER<k>" recognition would not start after k pages (the engine's fault); with
+//                "RECOGFAILAFTER<k>" recognition fails on this file after k pages, the reader running on
 //   "RECOGFAIL…" an engine that started and failed on this file (the file's failure)
 //   "LEAK…"      a failure whose code, text, and facts quote the file (the host must say none of it)
 //   "BLANK…"     a picture too blank to recognize: read, but the engine never ran
+//   "NORECOGOTHER…" the Latin engine read, then the Japanese ("other") engine would not start
+//   "OTHERREAD…" a picture read by the Latin and the Japanese engines
 //   anything else: one page holding the bytes as text, recognized when it is a picture (the engine ran)
 //
 // Each start appends its pid to the file named by AMPLEFILE_TEST_FAKE_READER_PIDS.
@@ -45,6 +48,7 @@ async function many(message, text) {
   const growAfter = option("GROWAFTER");
   const crashAfter = option("CRASHAFTER");
   const startFailAfter = option("STARTFAILAFTER");
+  const recogFailAfter = option("RECOGFAILAFTER");
   const leftOut = option("LEFTOUT");
   const slow = text.includes("SLOWPAGE");
   // Pages read by this reader for this file.
@@ -58,9 +62,13 @@ async function many(message, text) {
     await new Promise((resolve) => setTimeout(resolve, slow ? 150 : 5));
     // A picture PDF.js leaves out for its size costs nothing: the page is reported, not read.
     if (leftOut !== null && page <= leftOut) { send({ type: "page", id: message.id, page, outcome: "tooLarge" }); continue; }
-    send({ type: "page", id: message.id, page, outcome: "recognized", text: `page ${page} of the north quay ledger`, language: "eng+spa+deu", engineRan: true });
+    send({ type: "page", id: message.id, page, outcome: "recognized", text: `page ${page} of the north quay ledger`, language: "eng+spa+deu", engines: ["latin"] });
     readThisLifetime++;
     if (crashAfter !== null && readThisLifetime === crashAfter) process.exit(1);
+    if (recogFailAfter !== null && readThisLifetime === recogFailAfter) {
+      send({ type: "failed", id: message.id, reason: "recognition-failed", code: "recognition-failed", engines: ["latin"] });
+      return;
+    }
     // The next recognition thread would not start: the engine's fault, as the real reader reports it.
     if (startFailAfter !== null && readThisLifetime === startFailAfter) {
       send({ type: "failed", id: message.id, reason: "no-recognition", code: "recognition-start", facts: { thread: "failed" } });
@@ -89,7 +97,7 @@ process.on("message", (message) => {
       return;
     }
     if (picture && text.startsWith("BLANK")) { send({ type: "read", id: message.id, result: { ...empty, blank: 1 } }); return; }
-    send({ type: "read", id: message.id, result: { ...empty, pages: [{ page: 1, text, ...(picture ? { recognized: true } : {}) }], recognized: picture ? 1 : 0, languages: picture ? ["eng+spa+deu"] : [] }, ...(picture ? { engineRan: true } : {}) });
+    send({ type: "read", id: message.id, result: { ...empty, pages: [{ page: 1, text, ...(picture ? { recognized: true } : {}) }], recognized: picture ? 1 : 0, languages: picture ? ["eng+spa+deu"] : [] }, ...(picture ? { engines: text.startsWith("OTHERREAD") ? ["latin", "other"] : ["latin"] } : {}) });
   };
   if (text.startsWith("MANY")) { void many(message, text); return; }
   if (text.startsWith("CRASH")) process.exit(1);
@@ -98,6 +106,7 @@ process.on("message", (message) => {
   if (text.startsWith("TOOBIG")) { send({ type: "failed", id: message.id, reason: "too-large", code: "picture-too-many-pixels" }); return; }
   if (text.startsWith("BROKEN")) { send({ type: "failed", id: message.id, reason: "unreadable", code: "pdf-unreadable", detail: `PLANTED-READER-TEXT ${text}`, facts: { errorName: "InvalidPDFException", module: "/Users/someone/PLANTED", errno: "PLANTED text" } }); return; }
   if (text.startsWith("TIMEOUT")) { send({ type: "failed", id: message.id, reason: "timed-out", code: "pdf-text-slow" }); return; }
+  if (text.startsWith("NORECOGOTHER")) { send({ type: "failed", id: message.id, reason: "no-recognition", code: "recognition-start", facts: { engine: "other", thread: "failed" }, engines: ["latin"] }); setTimeout(() => process.exit(0), 200); return; }
   if (text.startsWith("NORECOG")) { send({ type: "failed", id: message.id, reason: "no-recognition", code: "recognition-start", facts: { module: "tesseract.js-core/tesseract-core-relaxedsimd", thread: "failed" } }); setTimeout(() => process.exit(0), 200); return; }
   // An engine that started and failed on this file: the file's failure, with a planted string the host must drop.
   if (text.startsWith("RECOGFAIL")) { send({ type: "failed", id: message.id, reason: "recognition-failed", code: "recognition-failed", detail: `PLANTED-READER-TEXT ${text}` }); return; }

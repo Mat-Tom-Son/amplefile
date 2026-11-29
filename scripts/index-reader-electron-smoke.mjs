@@ -123,7 +123,7 @@ async function runSmoke() {
   const scanned = picture(["Lighthouse keeper rota", "Lamp checks every evening at dusk."]);
   const textPdf = pdf([{ text: "Tide tables for the northern harbour." }, { image: scanned }]);
 
-  const reader = new IndexReader({ launcher, workers: () => 2 });
+  const reader = new IndexReader({ launcher });
   try {
     const started = performance.now();
     const image = await reader.read({ kind: "image", bytes: picture(["Offline text recognition in Electron"]).png });

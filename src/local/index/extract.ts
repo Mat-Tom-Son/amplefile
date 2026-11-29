@@ -256,7 +256,8 @@ export async function recognizeIndexedPdfPages(
     switch (outcome.status) {
       case "unreadable": return { status: "unreadable" };
       case "too-large": return { status: "too-large" };
-      case "retry": return { status: "retry" };
+      // This file's failure with the reader running: its own retry, with what was read kept; it ended no reader.
+      case "retry": return { status: "retry", ...(outcome.partial ? { partial: await added(outcome.partial) } : {}) };
       case "ended-reader": return { status: "retry", endedReader: true, ...(outcome.partial ? { partial: await added(outcome.partial) } : {}) };
       // Paused partway: what was read is kept, the rest waits, nothing counts against the file.
       case "unavailable": return { status: "deferred", resumesAt: outcome.resumesAt, ...(outcome.partial ? { partial: await added(outcome.partial) } : {}) };

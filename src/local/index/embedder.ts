@@ -633,7 +633,9 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
     }
     if (message.type === "unavailable" && !worker.started) {
       // The host's own words, chosen by the reason; only safe facts from the worker (failure-facts.ts).
-      const detail = failureText(unavailableMessages[String(message.reason)] ?? "The index worker could not load the model.", checkedFacts((message as { facts?: unknown }).facts));
+      // Only a reason of the table's own (never an inherited property), in the host's words.
+      const reason = typeof message.reason === "string" && Object.hasOwn(unavailableMessages, message.reason) ? message.reason : null;
+      const detail = failureText(reason ? unavailableMessages[reason]! : "The index worker could not load the model.", checkedFacts((message as { facts?: unknown }).facts));
       if (message.reason === "model-missing") {
         // The file may come back (a build in progress); `available()` checks for it.
         this.#modelSeen = { at: 0, present: false };

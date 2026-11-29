@@ -21,7 +21,7 @@
  *
  * Messages, host to reader:
  *   { type: "configure", copies }   (once, first: the only folder whose copies `path` may name)
- *   { type: "read", id, kind: "pdf" | "image", mode: "text" | "pages", pages?, bytes | path, paced, workers, limits? }
+ *   { type: "read", id, kind: "pdf" | "image", mode: "text" | "pages", pages?, bytes | path, paced, limits? }
  *     `path` is the host's private copy of a PDF (reader-copies.ts), read here.
  *     kind "pdf", mode "text": every page's text layer, and the pages whose
  *       text layer is short or a stamp's worth (candidates for recognition);
@@ -30,12 +30,13 @@
  * Reader to host:
  *   { type: "ready", heapLimit, processType }
  *   { type: "progress", id, done, total }
- *   { type: "page", id, page, outcome, text?, language?, engineRan? }   (mode "pages": each page as it is done)
- *   { type: "read", id, result, engineRan? }
- *   { type: "failed", id, reason: "unreadable" | "too-large" | "timed-out" | "no-recognition" | "recognition-failed" | "out-of-memory" | "no-copy" | "reader-error", code, facts?, engineRan? }
+ *   { type: "page", id, page, outcome, text?, language?, engines? }   (mode "pages": each page as it is done)
+ *   { type: "read", id, result, engines? }
+ *   { type: "failed", id, reason: "unreadable" | "too-large" | "timed-out" | "no-recognition" | "recognition-failed" | "out-of-memory" | "no-copy" | "reader-error", code, facts?, engines? }
  *     `code` names a fixed message and `facts` holds only safe facts
  *     (failure-facts.ts): never a library's message, which can quote the file.
- *     `engineRan`: recognition's engine read pixels in this request.
+ *     `engines`: the recognition engines that read pixels in this request
+ *     (failure-facts.ts `recognitionEngines`), proof that each works.
  *     "no-recognition" is an engine that would not start (the app's fault);
  *     "recognition-failed" an engine that started and failed on this file.
  *     After "no-recognition" or "out-of-memory" the process ends; the host
@@ -52,7 +53,7 @@ import { Worker } from "node:worker_threads";
 
 import { readImageHeader } from "../image-header.js";
 import { firstLookFindsText, indexReaderBounds as bounds, keptReading, looksGerman, readerCopyName, recognitionLanguages, shoutedLines } from "./reader-bounds.js";
-import { errorFacts, readerFailureMessages, type FailureFacts, type ReaderFailureCode } from "./failure-facts.js";
+import { errorFacts, readerFailureMessages, type FailureFacts, type ReaderFailureCode, type RecognitionEngine } from "./failure-facts.js";
 import { blockNetwork, endThreadWatch, watchNextThread } from "./reader-network.js";
 import { grayFromPdfImage, grayFromRgba, keepRows, paperAndMarks, pgm, textRows, turnGray, type DecodedPdfImage, type GrayPixels } from "./reader-pictures.js";
 
@@ -123,8 +124,13 @@ class StartFailure extends Error {
   constructor(readonly facts: FailureFacts) { super(readerFailureMessages["recognition-start"]); }
 }
 
-/** Whether recognition's engine read pixels during this request (proof it works, for the host). */
-let engineRan = false;
+/**
+ * The request in hand: the recognition engines that read pixels in it (proof
+ * each works, for the host). Requests run one after another, and every reading
+ * belongs to the request that asked for it.
+ */
+let current: { engines: Set<RecognitionEngine> } = { engines: new Set() };
+const enginesOf = (request: { engines: Set<RecognitionEngine> }) => (request.engines.size ? { engines: [...request.engines] } : {});
 
 // ---------------------------------------------------------------------------
 // The watchdog: a thread of its own, so it runs while the main thread is busy.
@@ -161,17 +167,23 @@ interface TesseractWorker {
 type Binarization = "whole" | "local";
 let binarization: Binarization = "whole";
 
-/** Recognition threads by lane and languages; a thread stopped mid-page is replaced by a fresh one. */
-const threads = new Map<string, Promise<TesseractWorker>>();
+/**
+ * Recognition's threads, one per engine (its languages, and how ink is told
+ * from paper), used one at a time: one page is read at a time, in order, and
+ * no two readings ever run at once. A thread stopped mid-page is replaced by a
+ * fresh one.
+ */
+const threads = new Map<RecognitionEngine, Promise<TesseractWorker>>();
 
 function startWorker(languages: readonly string[], local: boolean): Promise<TesseractWorker> {
-  const tesseract = require("tesseract.js") as { createWorker: (languages: string[], oem: number, options: Record<string, unknown>) => Promise<TesseractWorker>; OEM: { LSTM_ONLY: number } };
+  // Its library not loading at all is a start that failed, like any other.
+  let tesseract: { createWorker: (languages: string[], oem: number, options: Record<string, unknown>) => Promise<TesseractWorker>; OEM: { LSTM_ONLY: number } };
+  try { tesseract = require("tesseract.js"); } catch (error) { return Promise.reject(new StartFailure({ ...errorFacts(error), thread: "not started" })); }
   // `langPath` is only a name here: the recognition thread reads the bundled
   // model of each language and nothing else. No cache is written.
   // tesseract.js reports a failed start (a language that would not load) to
   // its error handler and leaves the worker's promise waiting for ever: the
   // handler fails the start here, and a start has a time limit.
-  // Each start watches its own thread, so of two starting at once neither is blamed for the other.
   let failed!: (error: StartFailure) => void;
   const failure = new Promise<never>((_, reject) => { failed = reject; });
   const watch = watchNextThread((state) => failed(new StartFailure({ ...errorFacts(state.error), thread: "failed" })));
@@ -206,27 +218,32 @@ function languagesOf(script: Script): readonly string[] {
   return script === "latin" ? recognitionLanguages.latin : script === "german" ? recognitionLanguages.german : recognitionLanguages.other;
 }
 
-function thread(script: Script, lane: number): { key: string; worker: Promise<TesseractWorker> } {
-  const key = `${script === "other" ? "other" : `${script}:${lane}`}:${binarization}`;
+function thread(script: Script): { key: RecognitionEngine; worker: Promise<TesseractWorker> } {
+  const key: RecognitionEngine = binarization === "local" ? `${script}-local` : script;
   let worker = threads.get(key);
-  if (!worker) { worker = startWorker(languagesOf(script), binarization === "local"); threads.set(key, worker); }
+  if (!worker) {
+    try { worker = startWorker(languagesOf(script), binarization === "local"); } catch (error) { worker = Promise.reject(new StartFailure({ ...errorFacts(error), thread: "not started" })); }
+    worker.catch(() => undefined);
+    threads.set(key, worker);
+  }
   return { key, worker };
 }
 
 /** Ends a thread that ran past its time (wasm stops at once); the next page gets a fresh one. */
-function stopThread(key: string): void {
+function stopThread(key: RecognitionEngine): void {
   const worker = threads.get(key);
   threads.delete(key);
   void worker?.then((ready) => ready.terminate()).catch(() => undefined);
 }
 
 /** One reading of gray pixels, or "late" when it ran past `ms` (the thread is then ended). */
-async function recognizeOnce(script: Script, lane: number, gray: GrayPixels, ms: number): Promise<{ text: string; confidence: number } | "late"> {
+async function recognizeOnce(script: Script, gray: GrayPixels, ms: number): Promise<{ text: string; confidence: number } | "late"> {
   if (ms <= 0) return "late";
-  const { key, worker } = thread(script, lane);
+  const request = current;
+  const { key, worker } = thread(script);
   let ready: TesseractWorker;
   // A start that failed is the engine's, never the file's: the host pauses recognition and charges no file.
-  try { ready = await worker; } catch (error) { threads.delete(key); throw new ReadFailure("no-recognition", "recognition-start", error instanceof StartFailure ? error.facts : errorFacts(error)); }
+  try { ready = await worker; } catch (error) { threads.delete(key); throw new ReadFailure("no-recognition", "recognition-start", { ...(error instanceof StartFailure ? error.facts : errorFacts(error)), engine: key }); }
   let timer: NodeJS.Timeout | undefined;
   try {
     const answer = await Promise.race([
@@ -239,7 +256,7 @@ async function recognizeOnce(script: Script, lane: number, gray: GrayPixels, ms:
       throw new ReadFailure("recognition-failed", "recognition-failed", errorFacts(error));
     });
     if (answer === "late") { stopThread(key); return "late"; }
-    engineRan = true;
+    request.engines.add(key);
     return { text: String(answer.data.text ?? ""), confidence: Number(answer.data.confidence) || 0 };
   } finally {
     clearTimeout(timer);
@@ -265,24 +282,24 @@ type Turn = 0 | 90 | 180 | 270;
  * is not usable, Japanese. Null when nothing is usable, "late" when the time
  * ran out first.
  */
-async function recognizeGray(gray: GrayPixels, lane: number, hint: { script: Script }, until: number, options: { turns: boolean }): Promise<{ text: string; language: string } | null | "late"> {
+async function recognizeGray(gray: GrayPixels, hint: { script: Script }, until: number, options: { turns: boolean }): Promise<{ text: string; language: string } | null | "late"> {
   const found = (text: string, script: Script) => ({ text: joinCjk(text).slice(0, bounds.maxPageCharacters), language: languagesOf(script).join("+") });
   // Lines in capitals in a reading in small letters are headings, or Japanese read as Latin: the page is read
   // in Japanese to tell which. With Japanese text there, those lines go and the Japanese is added.
   const withOtherScript = async (text: string, script: Script): Promise<{ text: string; language: string }> => {
     const shouted = shoutedLines(text);
     if (!shouted.length || script === "other") return found(text, script);
-    const reading = await recognizeOnce("other", lane, gray, until - performance.now());
+    const reading = await recognizeOnce("other", gray, until - performance.now());
     const japanese = reading === "late" ? "" : joinCjk(reading.text).split("\n").filter((line) => (line.match(cjkCharacter) ?? []).length >= 4).join("\n");
     if ((japanese.match(cjkCharacter) ?? []).length < 10) return found(text, script);
     const latin = text.split("\n").filter((_, index) => !shouted.includes(index)).join("\n");
     return { text: `${latin}\n${japanese}`.slice(0, bounds.maxPageCharacters), language: `${languagesOf(script).join("+")}, ${languagesOf("other").join("+")}` };
   };
-  const first = await recognizeOnce(hint.script, lane, gray, until - performance.now());
+  const first = await recognizeOnce(hint.script, gray, until - performance.now());
   if (first === "late") return "late";
   const kept = usable(first);
   if (hint.script === "latin" && looksGerman(kept ?? first.text)) {
-    const again = await recognizeOnce("german", lane, gray, until - performance.now());
+    const again = await recognizeOnce("german", gray, until - performance.now());
     const german = again === "late" ? null : usable(again);
     if (german) { hint.script = "german"; return withOtherScript(german, "german"); }
   }
@@ -291,7 +308,7 @@ async function recognizeGray(gray: GrayPixels, lane: number, hint: { script: Scr
   // A page turned on its side or upside down reads as a few shaky words.
   if (options.turns && hint.script !== "other" && first.confidence >= 30 && firstWords >= 5) {
     for (const turn of [90, 270, 180] as const) {
-      const reading = await recognizeOnce(hint.script, lane, turnGray(gray, turn), until - performance.now());
+      const reading = await recognizeOnce(hint.script, turnGray(gray, turn), until - performance.now());
       if (reading === "late") return "late";
       const turned = usable(reading);
       if (turned) return found(turned, hint.script);
@@ -300,7 +317,7 @@ async function recognizeGray(gray: GrayPixels, lane: number, hint: { script: Scr
   // Another script read as this one comes back as many low-confidence words; a photograph as a few.
   if (firstWords >= 10) {
     const other: Script = hint.script === "other" ? "latin" : "other";
-    const reading = await recognizeOnce(other, lane, gray, until - performance.now());
+    const reading = await recognizeOnce(other, gray, until - performance.now());
     if (reading === "late") return "late";
     const text = usable(reading);
     if (text) { hint.script = other; return found(text, other); }
@@ -390,22 +407,13 @@ async function loadPdfJs(): Promise<PdfJs> {
  * Pages whose drawing left out a picture past `maxPdfImagePixels`. PDF.js
  * says so only as a warning (and draws nothing in its place), so the reader
  * hears its warnings and marks the page whose drawing operators are being
- * read at that moment (one page at a time, `oneAtATime`).
+ * read at that moment (one page at a time).
  */
 const drawing = new Set<number>();
 const leftOut = new Set<number>();
 console.warn = (...args: unknown[]) => {
   if (String(args[0] ?? "").includes("Image exceeded maximum allowed size")) for (const page of drawing) leftOut.add(page);
 };
-
-let operatorTurn: Promise<unknown> = Promise.resolve();
-
-/** Runs `work` after any earlier one has finished: the reader's lanes take turns at it. */
-function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
-  const run = operatorTurn.then(work, work);
-  operatorTurn = run.catch(() => undefined);
-  return run;
-}
 
 async function openPdf(bytes: Uint8Array) {
   const library = await loadPdfJs();
@@ -551,13 +559,13 @@ async function scanGray(page: { rotate: number; objs: { get(id: string, callback
 type PageOutcome = "recognized" | "withoutText" | "blank" | "tooLarge" | "notNeeded";
 
 /**
- * Recognizes the listed pages, one at a time per lane, and sends each page's
+ * Recognizes the listed pages, one at a time, in order, and sends each page's
  * outcome to the host as soon as it is done (so a reader that ends partway
  * loses nothing read). A page too nearly blank is not recognized; nor is a
  * page with a text layer of its own unless a picture covers it. At the file's
  * deadline the pages not yet tried are returned as `unread`.
  */
-async function recognizePdfPages(id: unknown, bytes: Uint8Array, listed: readonly number[], options: { paced: boolean; workers: number }): Promise<ReaderResult> {
+async function recognizePdfPages(id: unknown, bytes: Uint8Array, listed: readonly number[], options: { paced: boolean }): Promise<ReaderResult> {
   const { loading, document } = await openPdf(bytes);
   const library = await loadPdfJs();
   try {
@@ -576,86 +584,80 @@ async function recognizePdfPages(id: unknown, bytes: Uint8Array, listed: readonl
       else if (outcome === "withoutText") result.withoutText++;
       else if (outcome === "blank") result.blank++;
       else if (outcome === "tooLarge") result.skipped++;
-      send({ type: "page", id, page: number, outcome, ...(reading ? { text: reading.text, language: reading.language } : {}), ...(engineRan ? { engineRan: true } : {}) });
+      send({ type: "page", id, page: number, outcome, ...(reading ? { text: reading.text, language: reading.language } : {}), ...enginesOf(current) });
     };
-    const lane = async (laneNumber: number) => {
-      while (next < chosen.length) {
-        if (performance.now() > deadline) return;
-        const number = chosen[next++]!;
-        checkMemory();
-        const startedAt = performance.now();
-        const page = await document.getPage(number);
+    while (next < chosen.length) {
+      if (performance.now() > deadline) break;
+      const number = chosen[next++]!;
+      checkMemory();
+      const startedAt = performance.now();
+      const page = await document.getPage(number);
+      try {
+        let letters = 0;
         try {
-          let letters = 0;
-          try {
-            const content = await page.getTextContent();
-            letters = telling(content.items.map((item) => ("str" in item ? item.str : "")).join(""));
-          } catch { letters = 0; }
-          const unit = page.getViewport({ scale: 1 });
-          // One page's drawing operators at a time, so a picture left out is heard as this page's, not a neighbour's.
-          const operators = await oneAtATime(async () => {
-            drawing.add(number);
-            try { return await page.getOperatorList().catch(() => null); } finally { drawing.delete(number); }
-          });
-          const { cover, drawsPicture, only } = operators ? pictureCover(library, operators, Math.abs(unit.width * unit.height)) : { cover: 0, drawsPicture: false, only: null };
+          const content = await page.getTextContent();
+          letters = telling(content.items.map((item) => ("str" in item ? item.str : "")).join(""));
+        } catch { letters = 0; }
+        const unit = page.getViewport({ scale: 1 });
+        // While this page's drawing operators are read, a picture left out is heard as this page's.
+        drawing.add(number);
+        const operators = await page.getOperatorList().catch(() => null).finally(() => drawing.delete(number));
+        const { cover, drawsPicture, only } = operators ? pictureCover(library, operators, Math.abs(unit.width * unit.height)) : { cover: 0, drawsPicture: false, only: null };
+        checkMemory();
+        // A page that is one picture (a scan): its decoded pixels, scaled down here, rather than
+        // a drawing of them (PDF.js scales a large picture slowly, through canvases of its size).
+        const scan = only && cover >= 0.9 ? await scanGray(page, only, unit) : null;
+        const render = async (pixels: number) => {
+          let scale = bounds.renderDpi / 72;
+          const area = unit.width * unit.height * scale * scale;
+          if (area > pixels) scale *= Math.sqrt(pixels / area);
+          const viewport = page.getViewport({ scale });
+          const surface = canvas.createCanvas(Math.max(1, Math.floor(viewport.width)), Math.max(1, Math.floor(viewport.height)));
+          const context = surface.getContext("2d");
+          context.fillStyle = "#ffffff";
+          context.fillRect(0, 0, surface.width, surface.height);
           checkMemory();
-          // A page that is one picture (a scan): its decoded pixels, scaled down here, rather than
-          // a drawing of them (PDF.js scales a large picture slowly, through canvases of its size).
-          const scan = only && cover >= 0.9 ? await scanGray(page, only, unit) : null;
-          const render = async (pixels: number) => {
-            let scale = bounds.renderDpi / 72;
-            const area = unit.width * unit.height * scale * scale;
-            if (area > pixels) scale *= Math.sqrt(pixels / area);
-            const viewport = page.getViewport({ scale });
-            const surface = canvas.createCanvas(Math.max(1, Math.floor(viewport.width)), Math.max(1, Math.floor(viewport.height)));
-            const context = surface.getContext("2d");
-            context.fillStyle = "#ffffff";
-            context.fillRect(0, 0, surface.width, surface.height);
-            checkMemory();
-            await page.render({ canvas: null, canvasContext: context as unknown as CanvasRenderingContext2D, viewport }).promise;
-            checkMemory();
-            return grayOf(surface);
-          };
-          const drawable = unit.width * unit.height > 0 && Number.isFinite(unit.width * unit.height);
-          const recognize = async () => {
-            const pageEnds = performance.now() + limits.pageMs;
-            const reading = await recognizeGray(scan ?? await render(limits.maxRecognitionPixels), laneNumber, hint, Math.min(deadline, pageEnds), { turns: true });
-            // Cut off by the file's time, not its own: not tried, so it waits for the next time.
-            if (reading === "late" && deadline < pageEnds) { cut.push(number); return; }
-            if (reading && reading !== "late" && characters + reading.text.length <= bounds.maxFileCharacters) {
-              characters += reading.text.length;
-              result.pages.push({ page: number, text: reading.text, recognized: true });
-              languages.add(reading.language);
-              done(number, "recognized", reading);
-            } else {
-              if (reading && reading !== "late") result.truncated = true;
-              done(number, "withoutText");
-            }
-          };
-          if (letters >= bounds.minTextLayerCharacters) {
-            // A page with text of its own (a stamp, a header) over a scan: read when a picture covers it.
-            if (cover >= bounds.minPictureCover) await recognize();
-            else done(number, leftOut.has(number) ? "tooLarge" : "notNeeded");
-          } else if (letters > 0 && !drawsPicture) {
-            // A short text layer and no picture: a title page, "Appendix B". Its text layer stands.
-            done(number, leftOut.has(number) ? "tooLarge" : "blank");
+          await page.render({ canvas: null, canvasContext: context as unknown as CanvasRenderingContext2D, viewport }).promise;
+          checkMemory();
+          return grayOf(surface);
+        };
+        const drawable = unit.width * unit.height > 0 && Number.isFinite(unit.width * unit.height);
+        const recognize = async () => {
+          const pageEnds = performance.now() + limits.pageMs;
+          const reading = await recognizeGray(scan ?? await render(limits.maxRecognitionPixels), hint, Math.min(deadline, pageEnds), { turns: true });
+          // Cut off by the file's time, not its own: not tried, so it waits for the next time.
+          if (reading === "late" && deadline < pageEnds) { cut.push(number); return; }
+          if (reading && reading !== "late" && characters + reading.text.length <= bounds.maxFileCharacters) {
+            characters += reading.text.length;
+            result.pages.push({ page: number, text: reading.text, recognized: true });
+            languages.add(reading.language);
+            done(number, "recognized", reading);
           } else {
-            // Its ink first, from a small rendering: a blank page costs no full rendering and no recognition.
-            const ink = scan ? inkShare(scan) : drawable ? inkShare(await render(inkPixels)) : 0;
-            // Nothing drawn: blank, or a picture past the bound PDF.js decodes (not read for its size).
-            if (ink < bounds.minInkShare) done(number, leftOut.has(number) ? "tooLarge" : "blank");
-            else await recognize();
+            if (reading && reading !== "late") result.truncated = true;
+            done(number, "withoutText");
           }
-        } finally {
-          leftOut.delete(number);
-          page.cleanup();
+        };
+        if (letters >= bounds.minTextLayerCharacters) {
+          // A page with text of its own (a stamp, a header) over a scan: read when a picture covers it.
+          if (cover >= bounds.minPictureCover) await recognize();
+          else done(number, leftOut.has(number) ? "tooLarge" : "notNeeded");
+        } else if (letters > 0 && !drawsPicture) {
+          // A short text layer and no picture: a title page, "Appendix B". Its text layer stands.
+          done(number, leftOut.has(number) ? "tooLarge" : "blank");
+        } else {
+          // Its ink first, from a small rendering: a blank page costs no full rendering and no recognition.
+          const ink = scan ? inkShare(scan) : drawable ? inkShare(await render(inkPixels)) : 0;
+          // Nothing drawn: blank, or a picture past the bound PDF.js decodes (not read for its size).
+          if (ink < bounds.minInkShare) done(number, leftOut.has(number) ? "tooLarge" : "blank");
+          else await recognize();
         }
-        await settle();
-        await pace(startedAt, options.paced);
+      } finally {
+        leftOut.delete(number);
+        page.cleanup();
       }
-    };
-    const lanes = Math.max(1, Math.min(2, Math.trunc(options.workers) || 1, chosen.length));
-    await Promise.all(Array.from({ length: lanes }, (_, index) => lane(index)));
+      await settle();
+      await pace(startedAt, options.paced);
+    }
     // Pages the deadline left: they wait for the next time.
     result.unread = [...cut, ...chosen.slice(next)].sort((a, b) => a - b);
     result.pages.sort((a, b) => a.page - b.page);
@@ -751,7 +753,7 @@ async function readImage(id: unknown, bytes: Uint8Array, options: { paced: boole
     // Nothing like text there either way, and the picture gives none.
     let found = false;
     for (const way of ways) {
-      const glance = await recognizeOnce("latin", 0, way.letters, Math.min(bounds.firstLookMs, until - performance.now()));
+      const glance = await recognizeOnce("latin", way.letters, Math.min(bounds.firstLookMs, until - performance.now()));
       if (glance !== "late" && firstLookFindsText(glance)) { chosen = way; found = true; break; }
     }
     if (!found) return finish(null);
@@ -770,13 +772,13 @@ async function readImage(id: unknown, bytes: Uint8Array, options: { paced: boole
   try {
     // A cluttered picture's text is short (a sign, a label): its full reading has less time.
     const ends = cluttered ? Math.min(until, performance.now() + bounds.clutteredMs) : until;
-    let reading = await recognizeGray(full, 0, { script: "latin" }, ends, { turns: true });
+    let reading = await recognizeGray(full, { script: "latin" }, ends, { turns: true });
     // Read as fragments (fewer than three words a row found, or none) with its rows alone or with ink told
     // around each pixel: read it again whole, with one threshold, in the same time, and keep the reading
     // with more words (a slide over a picture, an open book on a desk).
     if ((cluttered || uneven) && (reading === null || (reading !== "late" && readingWords(reading.text) < 3 * chosen.rows)) && performance.now() < ends) {
       binarization = "whole";
-      const again = await recognizeGray(unmasked, 0, { script: "latin" }, ends, { turns: false });
+      const again = await recognizeGray(unmasked, { script: "latin" }, ends, { turns: false });
       if (again && again !== "late" && (!reading || readingWords(again.text) > readingWords(reading.text))) reading = again;
     }
     return finish(reading === "late" ? null : reading);
@@ -869,19 +871,20 @@ function handle(raw: unknown): void {
     }
     const bytes = given ? new Uint8Array(given.buffer, given.byteOffset, given.byteLength) : null;
     if (!bytes) { send({ type: "failed", id, reason: "unreadable", code: "no-bytes" }); return; }
-    const options = { paced: value.paced === true, workers: Number(value.workers) || 1 };
+    const options = { paced: value.paced === true };
     const listed = Array.isArray(value.pages) ? value.pages.filter((page): page is number => Number.isInteger(page)).slice(0, bounds.maxRecognizedPages) : [];
-    engineRan = false;
+    const request = { engines: new Set<RecognitionEngine>() };
+    current = request;
     try {
       const result = value.kind === "image" ? await readImage(id, bytes, options)
         : value.mode === "pages" ? await recognizePdfPages(id, bytes, listed, options)
         : await readPdfText(bytes);
-      send({ type: "read", id, result, ...(engineRan ? { engineRan: true } : {}) });
+      send({ type: "read", id, result, ...enginesOf(request) });
     } catch (error) {
       const failure = error instanceof ReadFailure ? error : null;
       // By code and safe facts only: a library's own message can quote the file. An error the reader did not
       // expect is its own, not the file's: reported by its class, and tried again later.
-      send({ type: "failed", id, reason: failure?.reason ?? "reader-error", code: failure?.code ?? "reader-error", facts: failure?.facts ?? errorFacts(error), ...(engineRan ? { engineRan: true } : {}) });
+      send({ type: "failed", id, reason: failure?.reason ?? "reader-error", code: failure?.code ?? "reader-error", facts: failure?.facts ?? errorFacts(error), ...enginesOf(request) });
       // Recognition that would not start, or memory past the bound: this
       // process is not trusted to go on. The host waits for it to end.
       if (failure?.reason === "out-of-memory" || failure?.reason === "no-recognition") setTimeout(() => process.exit(0), 50);

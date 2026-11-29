@@ -4,7 +4,7 @@ import { app, powerMonitor, utilityProcess } from "electron";
 
 import { createDefaultConnectedFolderIndexEmbedder, defaultUseGpu, indexEmbeddingModelInfo, type ConnectedFolderIndexEmbedder } from "../../src/local/index/embedder.js";
 import type { IndexWorkerLauncher } from "../../src/local/index/index-worker-process.js";
-import { createDefaultIndexReader, defaultRecognitionWorkers, type IndexDocumentReader } from "../../src/local/index/reader.js";
+import { createDefaultIndexReader, type IndexDocumentReader } from "../../src/local/index/reader.js";
 
 /**
  * The index worker, and the index reader, as Electron utility processes (docs/index-and-recall.md).
@@ -59,13 +59,12 @@ export function createDesktopIndexEmbedder(): ConnectedFolderIndexEmbedder {
 
 /**
  * The index's reader of PDFs, pictures, and scanned pages in the desktop app,
- * as a utility process of its own. On battery, recognition uses one thread
- * and rests between pages as long as it worked (asked at each file).
+ * as a utility process of its own, reading one page at a time. On battery it
+ * rests between pages as long as it worked (asked at each file).
  */
 export function createDesktopIndexReader(): IndexDocumentReader {
   return createDefaultIndexReader({
     launcher: electronIndexWorkerLauncher,
     paced: () => powerMonitor.isOnBatteryPower(),
-    workers: () => powerMonitor.isOnBatteryPower() ? 1 : defaultRecognitionWorkers(),
   });
 }

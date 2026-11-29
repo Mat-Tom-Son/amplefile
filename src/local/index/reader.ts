@@ -12,27 +12,31 @@
  * closed before anything else waits) and hands them over, so the reader holds
  * no file open. Every request has a deadline and an inactivity limit (the
  * reader reports each page it finishes), and the host reads the reader's
- * resident memory four times a second. Past the bound it ends the reader: a
- * PDF's pages, which the reader hands over one by one as it reads them, go on
- * from the next page in a fresh reader with one thread, so a long scan is
- * read in several readers' lifetimes; a page that a fresh reader cannot hold
- * on its own is counted as not read for its size; any other file is reported
- * `too-large` (a fact about its bytes). Past a deadline, or when the
- * process ends while reading a file, the process is ended and the file is
- * reported as having ended the reader: the indexer counts that against the
- * file and tries it again later, never at once. When the reader says it
- * cannot go on (recognition would not start, its own memory check), the host
- * waits for it to end before the next file, so no file is charged with
- * another's ending. A stopped request (a reservation, the app quitting) ends
- * the process at once. While the reader is paused after failed starts a
- * request is answered `unavailable` and costs the file nothing. The process
- * is ended after a short idle time, and with the app.
+ * resident memory four times a second. A PDF's pages come back one by one as
+ * they are read, so a long scan is read in several readers' lifetimes. When the
+ * reader says it cannot go on (recognition would not start, its own memory
+ * check), the host waits for it to end before the next file, so no file is
+ * charged with another's ending. A stopped request (a reservation, the app
+ * quitting) ends the process at once, and what was read goes with the stop.
+ * The process is ended after a short idle time, and with the app.
+ *
+ * What went wrong, and its one consequence (the same table is in
+ * docs/index-and-recall.md); every outcome below is one of these rows:
+ *
+ * | What went wrong | Outcome here | Consequence |
+ * | --- | --- | --- |
+ * | The reader process ended or was ended while reading a file: a crash, its memory bound, its watchdog, a hang, or its deadline | `ended-reader` (with the pages read); past the memory bound, `too-large` for a picture or a text layer, and for a PDF's pages a fresh reader goes on from the next page, a page no fresh reader can hold being not read for its size | That file's: a retry counted against it, given up on as having stopped the reader after three; or settled too large. Pages read are kept. Only these count toward a folder's reader-ends hold |
+ * | Recognition's engine would not start | `unavailable` (with the pages read and the resume time) | Nobody is charged; recognition pauses, five minutes doubling to an hour, and opens no file while paused; pages read are kept; the pause clears only when that same engine has started and read |
+ * | One file or page failed with the reader running: unreadable, too large, recognition failed on it, its text layer's time ran out, an error of the reader's own | `unreadable`, `too-large`, or `retry` (with the pages read) | That file's ordinary retry or settled outcome; pages read are kept; nothing else pauses or waits |
+ * | The file could not be handed over: its copy was not written or is gone, the reader process would not start, the reader is closed, recognition is off | `unavailable` | Nobody is charged; the file's row is untouched |
+ *
+ * A page whose own time runs out is a page without text (it was read); a page
+ * the file's time did not reach waits, unread, for the next time.
  */
 
-import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
 
-import { errorFacts, failureText, readerFailureText } from "./failure-facts.js";
+import { checkedFacts, errorFacts, failureText, readerFailureText, recognitionEngines, type RecognitionEngine } from "./failure-facts.js";
 import { indexReaderBounds } from "./reader-bounds.js";
 import { readerCopiesDir } from "./reader-copies.js";
 import { nodeIndexWorkerLauncher, type IndexWorkerLauncher, type IndexWorkerProcess } from "./index-worker-process.js";
@@ -64,8 +68,12 @@ export type IndexReaderOutcome =
   | { status: "unreadable"; detail: string }
   /** The picture claims more pixels than the reader decodes, or the file needed more memory than the reader may use. */
   | { status: "too-large"; detail: string }
-  /** The reader failed for reasons of its own (it timed out, or recognition could not start). */
-  | { status: "retry"; detail: string }
+  /**
+   * This file failed with the reader running (recognition failed on it, its
+   * text layer took too long, an error of the reader's own): tried again by the
+   * file's own rules. For a PDF's pages, `partial` holds what was read before.
+   */
+  | { status: "retry"; detail: string; partial?: ReaderResult }
   /**
    * The reader process ended, or stopped answering, while reading this file.
    * For a PDF's pages, `partial` holds what was read before it ended; the
@@ -104,8 +112,6 @@ export interface IndexReaderOptions {
   entry?: string;
   /** Recognize text in pictures and scanned pages; default on unless `AMPLEFILE_INDEX_RECOGNITION=off`. */
   recognition?: boolean;
-  /** Recognition threads, asked at each request; default `defaultRecognitionWorkers()`. */
-  workers?: () => number;
   /** Rest between pages (on battery), asked at each request. */
   paced?: () => boolean;
   /** End the reader after this long without a request. */
@@ -133,15 +139,6 @@ export interface IndexReaderOptions {
 export function indexReaderEntry(): string {
   const extension = import.meta.url.endsWith(".ts") ? "ts" : "js";
   return fileURLToPath(new URL(`./reader-process.${extension}`, import.meta.url));
-}
-
-/**
- * Recognition threads: one on a computer with fewer than eight cores, two
- * otherwise. Pages of one file are shared between them; it never takes more
- * of the computer than that.
- */
-export function defaultRecognitionWorkers(cores = availableParallelism()): number {
-  return cores >= 8 ? 2 : 1;
 }
 
 /**
@@ -177,7 +174,6 @@ export class IndexReader implements IndexDocumentReader {
   readonly #launcher: IndexWorkerLauncher;
   readonly #entry: string;
   readonly #recognition: boolean;
-  readonly #workers: () => number;
   readonly #paced: () => boolean;
   readonly #idleMs: number;
   readonly #startTimeoutMs: number;
@@ -199,8 +195,12 @@ export class IndexReader implements IndexDocumentReader {
   #failures = 0;
   #pausedUntil = 0;
   #lastFailure: string | null = null;
-  /** Recognition's engine would not start: recognition is paused, longer each time (five minutes, doubling to an hour). */
-  #recognitionFault: string | null = null;
+  /**
+   * Recognition's engine would not start: which engine, and the words for it.
+   * Recognition is paused, longer each time (five minutes, doubling to an hour),
+   * until that same engine has started and read.
+   */
+  #recognitionFault: { engine: RecognitionEngine | null; text: string } | null = null;
   #recognitionPausedUntil = 0;
   #recognitionFaults = 0;
   readonly #recognitionPauseMs: number;
@@ -211,7 +211,6 @@ export class IndexReader implements IndexDocumentReader {
     this.#launcher = options.launcher ?? nodeIndexWorkerLauncher;
     this.#entry = options.entry ?? indexReaderEntry();
     this.#recognition = options.recognition ?? process.env.AMPLEFILE_INDEX_RECOGNITION?.trim() !== "off";
-    this.#workers = options.workers ?? (() => defaultRecognitionWorkers());
     this.#paced = options.paced ?? (() => false);
     this.#idleMs = options.idleMs ?? 30_000;
     this.#startTimeoutMs = options.startTimeoutMs ?? 30_000;
@@ -249,7 +248,7 @@ export class IndexReader implements IndexDocumentReader {
 
   async #read(request: IndexReaderRequest, signal?: AbortSignal): Promise<IndexReaderOutcome> {
     if (request.kind === "pdf" && request.mode === "pages") return this.#readPages(request, signal);
-    const outcome = await this.#attempt(request, signal, { workers: this.#workers() });
+    const outcome = await this.#attempt(request, signal, {});
     // Past the memory bound with a whole file in hand: a fact about its bytes.
     return outcome.status === "memory" ? { status: "too-large", detail: outcome.detail } : outcome;
   }
@@ -257,9 +256,9 @@ export class IndexReader implements IndexDocumentReader {
   /**
    * A PDF's pages, in as many reader lifetimes as it takes. Each page comes
    * back as it is read. When the reader passes its memory bound partway, a
-   * fresh one goes on from the next page with one thread; when a fresh reader
-   * with one thread passes it before finishing a page, that page is counted as
-   * not read for its size and the rest go on. The file's time runs across
+   * fresh one goes on from the next page; when a fresh reader passes it before
+   * finishing a page, that page is counted as not read for its size and the
+   * rest go on. The file's time runs across
    * lifetimes; pages not tried in it are returned as `unread`.
    */
   async #readPages(request: Extract<IndexReaderRequest, { mode: "pages" }>, signal?: AbortSignal): Promise<IndexReaderOutcome> {
@@ -270,7 +269,6 @@ export class IndexReader implements IndexDocumentReader {
     const total: ReaderResult = { pageCount: 0, pages: [], needsRecognition: [], mayNeedRecognition: [], recognized: 0, withoutText: 0, skipped: 0, blank: 0, unread: [], truncated: false, languages: [] };
     const languages = new Set<string>();
     let characters = 0;
-    let workers = this.#workers();
     let fresh = false;
     let progressed = false;
     const finished = () => {
@@ -311,7 +309,7 @@ export class IndexReader implements IndexDocumentReader {
       };
       let outcome: IndexReaderOutcome | { status: "memory"; detail: string };
       try {
-        outcome = await this.#attempt({ ...request, pages: remaining }, signal, { workers, recognitionFileMs: left, onPage });
+        outcome = await this.#attempt({ ...request, pages: remaining }, signal, { recognitionFileMs: left, onPage });
       } catch (error) {
         // Stopped: what was read so far goes with the stop; the rest is not tried.
         remaining = remaining.filter((page) => !doneHere.has(page));
@@ -327,19 +325,16 @@ export class IndexReader implements IndexDocumentReader {
         break;
       }
       if (outcome.status === "memory") {
-        if (doneHere.size || !fresh || workers > 1) { workers = 1; fresh = true; continue; }
-        // A fresh reader with one thread could not hold this page: not read, for its size.
+        if (doneHere.size || !fresh) { fresh = true; continue; }
+        // A fresh reader could not hold this page: not read, for its size.
         remaining.shift();
         total.skipped++;
         recent.push(true);
         progressed = true;
         continue;
       }
-      // The reader ended or failed otherwise: what was read is kept, the rest waits.
-      if (progressed && outcome.status === "ended-reader") return { ...outcome, partial: finished() };
-      // Recognition paused (its engine would not start): nothing counts against the file, and what was read is kept.
-      if (outcome.status === "unavailable") return progressed ? { ...outcome, partial: finished() } : outcome;
-      if (progressed && outcome.status === "retry") return { status: "ended-reader", detail: outcome.detail, partial: finished() };
+      // Any other end: its own row of the table above, with what was read kept and the rest waiting.
+      if (progressed && (outcome.status === "ended-reader" || outcome.status === "unavailable" || outcome.status === "retry")) return { ...outcome, partial: finished() };
       return outcome;
     }
     return { status: "read", result: finished() };
@@ -350,7 +345,7 @@ export class IndexReader implements IndexDocumentReader {
   }
 
   recognitionFault(): string | null {
-    return this.#recognitionFault;
+    return this.#recognitionFault?.text ?? null;
   }
 
   recognitionResumesAt(): number | null {
@@ -367,31 +362,35 @@ export class IndexReader implements IndexDocumentReader {
     this.#lastFailure = detail;
   }
 
-  /** Recognition's engine read pixels: it works again, whatever paused it. */
-  #engineWorks(): void {
-    if (this.#recognitionFault !== null && this.#lastFailure === this.#recognitionFault) this.#lastFailure = null;
+  /** Engines that read pixels: when the one that would not start is among them, recognition works again. */
+  #enginesRead(raw: unknown): void {
+    const fault = this.#recognitionFault;
+    if (!fault || !Array.isArray(raw)) return;
+    const engines = new Set(raw.filter((item): item is RecognitionEngine => recognitionEngines.some((engine) => engine === item)));
+    if (fault.engine !== null ? !engines.has(fault.engine) : !engines.size) return;
+    if (this.#lastFailure === fault.text) this.#lastFailure = null;
     this.#recognitionFault = null;
     this.#recognitionFaults = 0;
     this.#recognitionPausedUntil = 0;
   }
 
-  async #attempt(request: IndexReaderRequest, signal: AbortSignal | undefined, extra: { workers: number; recognitionFileMs?: number; onPage?: (message: Record<string, unknown>) => void }): Promise<IndexReaderOutcome | { status: "memory"; detail: string }> {
+  async #attempt(request: IndexReaderRequest, signal: AbortSignal | undefined, extra: { recognitionFileMs?: number; onPage?: (message: Record<string, unknown>) => void }): Promise<IndexReaderOutcome | { status: "memory"; detail: string }> {
     const outcome = await this.#attemptOnce(request, signal, extra);
     // A good read clears the last failure, except recognition's fault, which only a reading by its engine clears.
     if (outcome.status === "read") {
-      this.#lastFailure = this.#recognitionFault;
+      this.#lastFailure = this.#recognitionFault?.text ?? null;
     } else if (outcome.status === "retry" || outcome.status === "ended-reader") {
       this.#failed(outcome.detail);
     }
     return outcome;
   }
 
-  async #attemptOnce(request: IndexReaderRequest, signal: AbortSignal | undefined, extra: { workers: number; recognitionFileMs?: number; onPage?: (message: Record<string, unknown>) => void }): Promise<IndexReaderOutcome | { status: "memory"; detail: string }> {
+  async #attemptOnce(request: IndexReaderRequest, signal: AbortSignal | undefined, extra: { recognitionFileMs?: number; onPage?: (message: Record<string, unknown>) => void }): Promise<IndexReaderOutcome | { status: "memory"; detail: string }> {
     if (signal?.aborted) throw new ReaderAbort();
     if (this.#closed) return { status: "unavailable", detail: "The index reader is closed.", resumesAt: Number.POSITIVE_INFINITY };
     // Recognition that would not start is paused for every file alike: nothing is tried, nothing counts.
     if ((request.kind === "image" || request.mode === "pages") && Date.now() < this.#recognitionPausedUntil) {
-      return { status: "unavailable", detail: this.#recognitionFault ?? "Text recognition is paused.", resumesAt: this.#recognitionPausedUntil };
+      return { status: "unavailable", detail: this.#recognitionFault?.text ?? "Text recognition is paused.", resumesAt: this.#recognitionPausedUntil };
     }
     if (Date.now() < this.#pausedUntil) return { status: "unavailable", detail: "The index reader is paused after it failed to start.", resumesAt: this.#pausedUntil };
     if (this.#idleTimer) { clearTimeout(this.#idleTimer); this.#idleTimer = null; }
@@ -483,7 +482,7 @@ export class IndexReader implements IndexDocumentReader {
         reader.onMessage = (message) => {
           if (message.id !== id) return;
           if (message.type === "progress") { armInactivity(); return; }
-          if (message.engineRan === true) this.#engineWorks();
+          this.#enginesRead(message.engines);
           if (message.type === "page") { armInactivity(); extra.onPage?.(message); return; }
           if (message.type === "read") {
             const result = readResult(message.result);
@@ -501,7 +500,7 @@ export class IndexReader implements IndexDocumentReader {
               // untouched, recognition is paused (five minutes, doubling to an hour; the pause is not kept across launches).
               this.#recognitionFaults++;
               this.#recognitionPausedUntil = Date.now() + Math.min(60 * 60_000, this.#recognitionPauseMs * 2 ** (this.#recognitionFaults - 1));
-              this.#recognitionFault = detail;
+              this.#recognitionFault = { engine: checkedFacts(message.facts).engine ?? null, text: detail };
               this.#failed(detail);
               endWith({ status: "unavailable", detail, resumesAt: this.#recognitionPausedUntil });
               return;
@@ -520,7 +519,7 @@ export class IndexReader implements IndexDocumentReader {
           type: "read", id, kind: request.kind, mode: request.kind === "pdf" ? request.mode : "picture",
           ...(request.kind === "pdf" && request.mode === "pages" ? { pages: request.pages.slice(0, indexReaderBounds.maxRecognizedPages) } : {}),
           ...(request.kind === "pdf" && request.path !== undefined ? { path: request.path } : { bytes: request.bytes }),
-          paced: recognizing && this.#paced(), workers: extra.workers,
+          paced: recognizing && this.#paced(),
           ...(this.#limits || extra.recognitionFileMs !== undefined ? { limits: { ...this.#limits, ...(extra.recognitionFileMs !== undefined ? { recognitionFileMs: Math.max(1, Math.min(fileMs, this.#limits?.recognitionFileMs ?? Infinity)) } : {}) } } : {}),
         });
       });
