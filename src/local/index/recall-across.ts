@@ -89,6 +89,8 @@ export interface RecallAcrossCoverage {
   withoutVector?: number;
   /** With `lexicalOnlyReason: "embedder-unavailable"`: why. */
   embedderUnavailableReason?: RecallCoverage["embedderUnavailableReason"];
+  /** With `embedderUnavailableReason: "system-too-old"`: what ranking by meaning needs. */
+  embedderRequirement?: string;
   /** Hits that no longer match the disk; they were queued for indexing again. */
   staleHits: number;
   /** True while a sync of any folder asked is running or queued. */
@@ -215,6 +217,7 @@ export async function recallAcrossConnectedFolders(
   let stoppedTheApp = 0;
   let lexicalOnlyReason: RecallCoverage["lexicalOnlyReason"];
   let embedderUnavailable: RecallCoverage["embedderUnavailableReason"];
+  let requirement: string | undefined;
   let rankedBy: string | undefined;
   let withoutVector = 0;
   for (const { coverage } of answered) {
@@ -227,6 +230,7 @@ export async function recallAcrossConnectedFolders(
     else {
       lexicalOnlyReason ??= coverage.lexicalOnlyReason;
       embedderUnavailable ??= coverage.embedderUnavailableReason;
+      requirement ??= coverage.embedderRequirement;
     }
   }
   const completeFolders = answered.filter(({ coverage }) => coverage.complete).length;
@@ -250,7 +254,7 @@ export async function recallAcrossConnectedFolders(
       ...(rankedBy ? { embedder: rankedBy } : {}),
       ...(withoutVector ? { withoutVector } : {}),
       ...(lexicalOnlyReason && hybrid < answered.length ? { lexicalOnlyReason } : {}),
-      ...(lexicalOnlyReason === "embedder-unavailable" && embedderUnavailable && hybrid < answered.length ? { embedderUnavailableReason: embedderUnavailable } : {}),
+      ...(lexicalOnlyReason === "embedder-unavailable" && embedderUnavailable && hybrid < answered.length ? { embedderUnavailableReason: embedderUnavailable, ...(requirement ? { embedderRequirement: requirement } : {}) } : {}),
       staleHits: answered.reduce((sum, { coverage }) => sum + coverage.staleHits, 0),
       running: answered.some(({ coverage }) => coverage.running) || notIndexed.length > 0,
     },

@@ -15,7 +15,7 @@
  */
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 
-import { describeEmbedder, describeEmbedderUnavailable } from "../index/embedder-words.js";
+import { describeEmbedder, lexicalOnlyWords } from "../index/embedder-words.js";
 import type { RecallAcrossFolderRef, RecallAcrossResult } from "../index/recall-across.js";
 import type { RecallHit, RecallKind } from "../index/recall.js";
 import type { ChunkLocation } from "../index/store.js";
@@ -251,7 +251,7 @@ export function coverageLine(scope: RecallToolScope, result: RecallAcrossResult)
     const model = describeEmbedder(coverage.embedder);
     const withoutVector = coverage.withoutVector ?? 0;
     sentences.push(coverage.ranking === "hybrid" ? `Ranked by words and meaning${model ? ` (${model})` : ""}.${withoutVector ? ` ${count(withoutVector, "passage")} could not be ranked by meaning, only by words.` : ""}`
-      : coverage.lexicalOnlyReason === "embedder-unavailable" ? `Ranked by words only: ${describeEmbedderUnavailable(coverage.embedderUnavailableReason)}.`
+      : coverage.lexicalOnlyReason === "embedder-unavailable" || coverage.lexicalOnlyReason === "embedder-not-ready" ? lexicalOnlyWords(coverage)
       : coverage.ranking === "mixed" ? "Ranked by words and meaning where meaning is ready, by words elsewhere."
       : "Ranked by words only for now; meaning is still being prepared.");
   }

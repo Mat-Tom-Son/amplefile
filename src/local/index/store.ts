@@ -36,8 +36,11 @@ import { connectedFolderStateDir } from "../state-paths.js";
  * 6: one vector per prose chunk from the llama.cpp embedder, stored as 8-bit
  * integers with one scale; the sign-bit, per-passage, per-language vectors
  * of the macOS embedder are gone.
+ * 7: chunks keep strikes against them: passes in which a chunk ended the
+ * embedding worker on its own. Only a chunk struck in two passes is recorded
+ * without a vector, and it is tried again on a slow schedule.
  */
-export const connectedFolderIndexSchemaVersion = 6;
+export const connectedFolderIndexSchemaVersion = 7;
 
 /** Content kinds whose chunks are embedded (kept in step with `embeddedContentKinds` in extract.ts). */
 const embeddedKindsSql = "('text', 'markdown', 'docx', 'pptx', 'pdf', 'chat')";
@@ -184,6 +187,18 @@ CREATE TABLE vectors (
   encoded BLOB NOT NULL,
   PRIMARY KEY (chunk_id, embedder)
 ) WITHOUT ROWID;
+-- Passes in which a chunk ended the embedding worker on its own, the pass of
+-- the last strike (a struck chunk waits for the next pass), and when a chunk
+-- recorded without a vector after two strikes is tried again.
+CREATE TABLE embed_strikes (
+  chunk_id INTEGER NOT NULL,
+  embedder TEXT NOT NULL,
+  strikes INTEGER NOT NULL,
+  pass INTEGER NOT NULL,
+  retry_after REAL,
+  slow_retries INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (chunk_id, embedder)
+) WITHOUT ROWID;
 `;
 
 /**
@@ -327,6 +342,7 @@ export class ConnectedFolderIndexStore {
     for (const id of ids) {
       this.#prepare("DELETE FROM chunk_text WHERE rowid = ?").run(id);
       this.#prepare("DELETE FROM vectors WHERE chunk_id = ?").run(id);
+      this.#prepare("DELETE FROM embed_strikes WHERE chunk_id = ?").run(id);
     }
     this.#prepare("DELETE FROM chunks WHERE sha256 = ?").run(sha256);
   }
@@ -337,6 +353,7 @@ export class ConnectedFolderIndexStore {
     for (const id of ids) {
       this.#prepare("DELETE FROM chunk_text WHERE rowid = ?").run(id);
       this.#prepare("DELETE FROM vectors WHERE chunk_id = ?").run(id);
+      this.#prepare("DELETE FROM embed_strikes WHERE chunk_id = ?").run(id);
       this.#prepare("DELETE FROM chunks WHERE id = ?").run(id);
     }
   }
@@ -399,12 +416,55 @@ export class ConnectedFolderIndexStore {
     return Number((this.#prepare("SELECT count(*) AS n FROM chat_messages").get() as { n: number }).n);
   }
 
-  /** Prose chunks this embedder has not seen yet, oldest first. Code and data chunks are never embedded. */
-  chunksToEmbed(embedder: string, limit: number): Array<{ chunkId: number; text: string }> {
+  /**
+   * Prose chunks to offer the embedder in this pass, oldest first and struck
+   * chunks last: chunks it has not seen, and chunks recorded without a vector
+   * after strikes whose slow retry is due. A chunk struck in this pass waits
+   * for the next one, so the chunks behind it are not held up.
+   */
+  chunksToEmbed(embedder: string, limit: number, pass = 0, now = Date.now()): Array<{ chunkId: number; text: string }> {
     return (this.#prepare(`SELECT c.id AS chunk_id, c.body FROM chunks c JOIN contents t ON t.sha256 = c.sha256
+      LEFT JOIN vectors v ON v.chunk_id = c.id AND v.embedder = ?
+      LEFT JOIN embed_strikes s ON s.chunk_id = c.id AND s.embedder = ?
       WHERE t.kind IN ${embeddedKindsSql} AND c.ordinal < ${maxEmbeddedOrdinal}
-      AND NOT EXISTS (SELECT 1 FROM vectors v WHERE v.chunk_id = c.id AND v.embedder = ?) ORDER BY c.id LIMIT ?`).all(embedder, limit) as Array<{ chunk_id: number; body: Uint8Array }>)
+      AND (s.pass IS NULL OR s.pass <> ?)
+      AND (v.chunk_id IS NULL OR (length(v.encoded) = 0 AND s.retry_after IS NOT NULL AND s.retry_after <= ?))
+      ORDER BY s.chunk_id IS NOT NULL, c.id LIMIT ?`).all(embedder, embedder, pass, now, limit) as Array<{ chunk_id: number; body: Uint8Array }>)
       .map((row) => ({ chunkId: Number(row.chunk_id), text: inflateText(row.body) }));
+  }
+
+  /**
+   * Counts a pass in which this chunk ended the worker on its own. The first
+   * strike only holds the chunk back until the next pass. A second, in another
+   * pass, records it without a vector and sets a slow retry (six hours, a day,
+   * then a week), so nothing is final while the text is the same.
+   */
+  strikeChunk(chunkId: number, embedder: string, pass: number, now = Date.now()): "held" | "without-vector" {
+    const row = this.#prepare("SELECT strikes, slow_retries FROM embed_strikes WHERE chunk_id = ? AND embedder = ?").get(chunkId, embedder) as { strikes: number; slow_retries: number } | undefined;
+    const strikes = Number(row?.strikes ?? 0) + 1;
+    const slowRetries = Number(row?.slow_retries ?? 0);
+    if (strikes < 2) {
+      this.#prepare(`INSERT INTO embed_strikes (chunk_id, embedder, strikes, pass, retry_after, slow_retries) VALUES (?, ?, ?, ?, NULL, ?)
+        ON CONFLICT(chunk_id, embedder) DO UPDATE SET strikes = excluded.strikes, pass = excluded.pass`).run(chunkId, embedder, strikes, pass, slowRetries);
+      return "held";
+    }
+    const retryAfter = now + ([6 * 60 * 60_000, 24 * 60 * 60_000][slowRetries] ?? 7 * 24 * 60 * 60_000);
+    this.#prepare(`INSERT INTO embed_strikes (chunk_id, embedder, strikes, pass, retry_after, slow_retries) VALUES (?, ?, 0, ?, ?, ?)
+      ON CONFLICT(chunk_id, embedder) DO UPDATE SET strikes = 0, pass = excluded.pass, retry_after = excluded.retry_after, slow_retries = excluded.slow_retries`)
+      .run(chunkId, embedder, pass, retryAfter, slowRetries + 1);
+    this.putVector(chunkId, embedder, null);
+    return "without-vector";
+  }
+
+  /** The chunk was embedded: its strikes are forgotten. */
+  clearStrikes(chunkId: number, embedder: string): void {
+    this.#prepare("DELETE FROM embed_strikes WHERE chunk_id = ? AND embedder = ?").run(chunkId, embedder);
+  }
+
+  /** The earliest time a struck chunk is due again (a slow retry), or null. Chunks held for the next pass count as due now. */
+  nextEmbedRetryAt(embedder: string): number | null {
+    const row = this.#prepare("SELECT min(CASE WHEN retry_after IS NULL THEN 0 ELSE retry_after END) AS at FROM embed_strikes WHERE embedder = ?").get(embedder) as { at: number | null } | undefined;
+    return row?.at === null || row?.at === undefined ? null : Number(row.at);
   }
 
   /** Files given up on because reading them stopped the app. */
@@ -490,6 +550,11 @@ export class ConnectedFolderIndexStore {
     return (this.#prepare("SELECT body FROM chunks WHERE sha256 = ? ORDER BY ordinal LIMIT ?").all(sha256, limit) as Array<{ body: Uint8Array }>).map((row) => inflateText(row.body));
   }
 
+  /** Chunks matching an FTS5 query, counted up to `cap` (so a very common word costs no more than the cap). */
+  countMatches(match: string, cap: number): number {
+    return Number((this.#prepare("SELECT count(*) AS n FROM (SELECT rowid FROM chunk_text WHERE chunk_text MATCH ? LIMIT ?)").get(match, cap) as { n: number }).n);
+  }
+
   /** Lexical candidates by bm25 (best first). `match` is an FTS5 query this module's caller built. */
   lexical(match: string, limit: number): Array<{ chunkId: number; score: number }> {
     return (this.#prepare("SELECT rowid AS chunk_id, bm25(chunk_text) AS score FROM chunk_text WHERE chunk_text MATCH ? ORDER BY score LIMIT ?").all(match, limit) as Array<{ chunk_id: number; score: number }>)
@@ -520,6 +585,7 @@ export class ConnectedFolderIndexStore {
         for (const id of ids) {
           this.#prepare("DELETE FROM chunk_text WHERE rowid = ?").run(id);
           this.#prepare("DELETE FROM vectors WHERE chunk_id = ?").run(id);
+          this.#prepare("DELETE FROM embed_strikes WHERE chunk_id = ?").run(id);
         }
         this.#prepare("DELETE FROM chunks WHERE sha256 = ?").run(sha256);
         this.#prepare("DELETE FROM contents WHERE sha256 = ?").run(sha256);

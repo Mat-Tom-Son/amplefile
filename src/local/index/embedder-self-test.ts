@@ -1,15 +1,21 @@
 /**
- * The embedder self-test (docs/index-and-recall.md): three short texts in
- * three scripts and the vectors node-llama-cpp 3.22.4 gives them with the
- * pinned Granite model, which matched IBM's own ONNX model at cosine 0.9998
- * or better. The vectors are L2-normalized and rounded to four decimals.
+ * The embedder self-test (docs/index-and-recall.md): four texts and the
+ * vectors node-llama-cpp 3.22.4 gives them with the pinned Granite model,
+ * L2-normalized and rounded to four decimals. The runtime matched IBM's own
+ * ONNX model at cosine 0.9998 or better on the spike's sets;
+ * scripts/index-self-test-reference.ts checks these vectors against the
+ * runtime on the GPU and the CPU and, given one, an independent reference.
  *
- * They are chosen to fail loudly on a runtime that loads the model but
- * computes it wrongly: node-llama-cpp 3.22.3 gave these texts cosines of
- * 0.74, 0.78, and 0.81 against these vectors (other short texts reached
- * 0.998 there, so one easy sentence would not have caught it).
+ * The three short texts (English, German, Russian) are chosen to fail loudly
+ * on a runtime that loads the model but computes it wrongly: node-llama-cpp
+ * 3.22.3 gave them cosines of 0.74, 0.78, and 0.81 against these vectors
+ * (other short texts reached 0.998 there, so one easy sentence would not have
+ * caught it). The fourth is a hand-written paragraph of 358 tokens, so a
+ * fault that shows only on long inputs (attention over a long context, a
+ * batch split) is caught too. The GPU and the CPU agree on all four at
+ * 0.99993 or better, so the bar is 0.999.
  */
-export const embedderSelfTestMinimumCosine = 0.99;
+export const embedderSelfTestMinimumCosine = 0.999;
 
 export const embedderSelfTest: ReadonlyArray<{ text: string; vector: readonly number[] }> = [
   {
@@ -97,6 +103,35 @@ export const embedderSelfTest: ReadonlyArray<{ text: string; vector: readonly nu
       -0.0337, 0.0572, 0.0371, -0.0032, 0.0201, 0.0017, 0.0171, -0.0207, -0.0429, 0.0023, 0.0429, -0.0055, 0.0368, 0.0273, -0.0074, 0.0761,
       0.0672, -0.1389, 0.0441, 0.0431, 0.0165, 0.0089, 0.0689, 0.0552, -0.1029, 0.0174, -0.0519, 0.0649, -0.117, 0.0495, -0.0095, -0.0173,
       0.0529, 0.0389, -0.0342, -0.0203, 0.0342, 0.0871, 0.0089, 0.0075, 0.0471, -0.0226, 0.0379, 0.0436, -0.0415, -0.0211, -0.0427, 0.008,
+    ],
+  },
+  {
+    text: "The old mill at the edge of the village stopped turning in the winter of the great flood, when the river rose over the weir and carried away the wooden sluice gates. For years afterwards the building stood empty. Children dared each other to climb through the broken windows, and the miller's cottage lost its roof one slate at a time. Then a cooperative of local families bought it for a modest sum, cleared the nettles from the yard, and spent three summers repairing the wheel by hand. They learned to split oak with wedges, to set iron bands while the metal was still hot, and to balance the paddles so the wheel would turn evenly in a slow current. The first flour they ground was coarse and grey, but the bakery on the square sold every loaf by noon. Today the mill opens to visitors on Saturdays. A volunteer explains how the gears step the speed up from the wheel to the millstones, why the stones must never touch while empty, and how a good miller could judge the fineness of the meal by rubbing it between finger and thumb. In the loft there is a small exhibition of photographs from the years before the flood: carts queuing at the door after harvest, a dog asleep on a sack of grain, and the miller himself, white with dust, holding up a prize ribbon from the county show. The cooperative now plans to fit a small turbine beside the wheel, so that on windless, sunny days the mill can still supply power to the school and the community hall across the lane.",
+    vector: [
+      0.0586, -0.0026, 0.0487, 0.0571, 0.0217, 0.0145, 0.0314, -0.007, 0.0546, -0.0287, -0.0898, 0.0309, 0.0151, 0.085, 0.0907, 0.0389,
+      -0.0062, 0.0227, -0.0347, 0.0153, -0.0172, 0.0342, 0.0014, 0.1457, -0.0847, -0.0129, 0.0008, -0.0122, 0.0245, -0.0255, 0.0291, 0.0251,
+      0.0368, -0.0756, 0.0888, 0.0363, 0.0161, -0.0193, 0.0033, 0.0583, -0.0005, -0.0179, 0.0248, -0.074, -0.0249, -0.0665, 0.0025, 0.0278,
+      0.0185, -0.0215, -0.0267, 0.0376, 0.0065, 0.0088, -0.0142, 0.0543, 0.0472, 0.0674, 0.0505, 0.0719, 0.0469, 0.013, 0.0065, 0.0916,
+      -0.0235, -0.0201, -0.0064, 0.0195, 0.0067, 0.0658, 0.0799, 0.0363, 0.0078, 0.0358, 0.0382, 0.0081, 0.0296, 0.0119, -0.0525, 0.019,
+      0.0482, -0.004, 0.0401, 0.079, -0.0061, 0.1374, -0.012, 0.0081, 0.0807, 0.018, -0.0045, 0.038, 0.0366, 0.0055, 0.0377, 0.0864,
+      -0.2284, -0.011, -0.0226, -0.0221, 0.0003, 0.0249, 0.0045, 0.0322, -0.0148, 0.0135, 0.1027, 0.099, 0.0298, 0.002, 0.1051, -0.0235,
+      0.0133, -0.0375, 0.0468, 0.1112, 0.023, 0.0494, 0.0672, -0.015, 0.0289, 0.0171, 0.0466, 0.0162, 0.0114, -0.1057, -0.0467, 0.0675,
+      0.0151, -0.0266, 0.0345, 0.0211, 0.0756, 0.0473, 0.0013, -0.0394, 0.0385, 0.0524, -0.1346, 0.0375, 0.0218, -0.019, 0.0828, 0.0594,
+      -0.0801, 0.0306, 0.0069, -0.0238, 0.0288, -0.0205, 0.0371, 0.0253, 0.0634, 0.007, 0.0166, 0.0558, 0.0698, 0.0124, 0.0205, 0.0131,
+      0.0211, 0.0219, 0.012, 0.0181, 0.0346, 0.0622, 0.0225, 0.0205, 0.0036, -0.004, -0.0497, -0.0635, 0.0841, -0.0011, 0.052, 0.0012,
+      0.0351, -0.0108, 0.0034, 0.0365, -0.0018, 0.0256, 0.0266, 0.041, 0.079, 0.0119, 0.0635, -0.0453, -0.0051, 0.0603, 0.0656, -0.0036,
+      0.065, -0.0016, 0.0158, 0.023, -0.0032, -0.0329, 0.0157, 0.0322, 0.0116, 0.0556, -0.1308, -0.0045, -0.004, 0.0174, 0.0492, 0.0168,
+      0.1441, 0.0237, 0.0335, -0.0154, 0.0235, 0.0339, -0.0094, -0.0616, 0.0363, 0.0733, 0.0223, 0.0407, 0.1342, 0.0234, 0.0344, 0.0379,
+      -0.0089, -0.0092, -0.0266, -0.0332, 0.033, -0.0667, 0.0215, 0.0317, 0.0373, 0.1173, 0.042, -0.1231, 0.0317, 0.011, 0.041, 0.0135,
+      0.0311, -0.0144, 0.0162, 0.0439, 0.0149, 0.0557, 0.0201, -0.0039, -0.0061, 0.0412, 0.011, 0.0071, -0.0027, 0.023, 0.0554, -0.1106,
+      0.0219, 0.0061, 0.06, 0.0614, -0.0521, 0.1239, 0.0522, 0.1515, 0.0503, 0.0069, -0.0061, -0.024, 0.0018, -0.0019, 0.0387, -0.014,
+      -0.1043, 0.0582, -0.0117, -0.0043, -0.0097, 0.0299, 0.0432, 0.0989, 0.0302, -0.0363, 0.0241, 0.095, -0.0619, 0.0101, -0.0127, 0.0507,
+      0.0725, -0.0819, 0.0145, 0.0032, 0.0746, 0.001, 0.0123, 0.0553, 0.0475, -0.0158, 0.044, -0.0163, 0.0327, -0.01, 0.021, 0.1251,
+      0.0439, 0.01, -0.0419, 0.0524, 0.0053, -0.0454, -0.0541, 0.1721, 0.0087, 0.0556, -0.0145, 0.0281, -0.0292, 0.0704, 0.0101, 0.0562,
+      0.0066, 0.0702, 0.2192, 0.0235, 0.0432, 0.0267, 0.0676, 0.0003, 0.0325, 0.0819, -0.0057, 0.0123, -0.057, 0.0078, -0.0099, 0.0641,
+      -0.0213, 0.0521, -0.022, 0.0089, 0.0323, 0.0135, 0.0587, 0.0236, -0.0336, 0.0628, 0.0467, 0.0332, 0.0446, -0.0062, 0.0145, 0.0027,
+      0.0188, -0.0839, 0.0373, 0.0144, 0.0508, -0.0055, 0.0458, -0.0276, -0.1547, 0.0045, 0.0156, -0.0221, 0.0688, 0.0198, 0.0324, -0.0393,
+      0.0197, -0.001, -0.0104, -0.0116, 0.0097, 0.0905, 0.0236, 0.025, -0.0348, 0.0551, 0.0458, 0.0285, 0.0074, -0.1266, -0.0475, 0.0382,
     ],
   },
 ];

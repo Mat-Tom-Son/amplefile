@@ -111,7 +111,7 @@ const skippedReasons: ReadonlyArray<[keyof NonNullable<RecallCoverage["files"]>,
 ];
 
 /** The text of Info's index row, and the reasons behind it; null while nothing is known. */
-export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" | "running" | "walk" | "chatMessages" | "partlyIndexed" | "stoppedTheApp"> & Partial<Pick<RecallCoverage, "ranking" | "embedder" | "lexicalOnlyReason" | "embedderUnavailableReason" | "chunks">>): { summary: string; reasons: string[] } | null {
+export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" | "running" | "walk" | "chatMessages" | "partlyIndexed" | "stoppedTheApp"> & Partial<Pick<RecallCoverage, "ranking" | "embedder" | "lexicalOnlyReason" | "embedderUnavailableReason" | "embedderRequirement" | "chunks">>): { summary: string; reasons: string[] } | null {
   const reasons: string[] = [];
   if (status.files) {
     const stopped = status.stoppedTheApp ?? 0;
@@ -128,7 +128,7 @@ export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" |
   // Which model ranks by meaning, or why nothing does.
   const model = describeEmbedder(status.embedder);
   if (status.lexicalOnlyReason === "embedder-unavailable") {
-    const why = describeEmbedderUnavailable(status.embedderUnavailableReason);
+    const why = describeEmbedderUnavailable(status.embedderUnavailableReason, status.embedderRequirement);
     reasons.push(`Ranked by words only: ${why}`);
   } else if (model && status.ranking === "hybrid") {
     reasons.push(`Ranked by words and meaning with the ${model}`);

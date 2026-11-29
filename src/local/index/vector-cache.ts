@@ -144,10 +144,13 @@ async function load(store: ConnectedFolderIndexStore, embedder: string, dimensio
 /**
  * Each chunk's score against a float query (a cosine: both are normalized),
  * for chunks at or above `floor`; yields to the event loop every few
- * milliseconds.
+ * milliseconds. Returns the mean and spread of every score, so a caller can
+ * tell how far a candidate stands out from the folder as a whole.
  */
-export async function scanVectors(vectors: FolderVectors, query: Float32Array, floor: number, best: Map<number, number>, signal?: AbortSignal): Promise<void> {
-  if (query.length !== vectors.dimension) return;
+export async function scanVectors(vectors: FolderVectors, query: Float32Array, floor: number, best: Map<number, number>, signal?: AbortSignal): Promise<{ count: number; mean: number; deviation: number }> {
+  if (query.length !== vectors.dimension) return { count: 0, mean: 0, deviation: 0 };
+  let total = 0;
+  let squares = 0;
   const { values, scales, chunkIds, count, dimension } = vectors;
   let sliceStart = performance.now();
   for (let row = 0; row < count; row++) {
@@ -155,6 +158,8 @@ export async function scanVectors(vectors: FolderVectors, query: Float32Array, f
     const base = row * dimension;
     for (let index = 0; index < dimension; index++) sum += query[index]! * values[base + index]!;
     const score = sum * scales[row]!;
+    total += score;
+    squares += score * score;
     if (score >= floor) {
       const chunkId = chunkIds[row]!;
       if (score > (best.get(chunkId) ?? -1)) best.set(chunkId, score);
@@ -165,4 +170,6 @@ export async function scanVectors(vectors: FolderVectors, query: Float32Array, f
       sliceStart = performance.now();
     }
   }
+  const mean = count ? total / count : 0;
+  return { count, mean, deviation: count ? Math.sqrt(Math.max(0, squares / count - mean * mean)) : 0 };
 }

@@ -23,8 +23,8 @@ export interface IndexWorkerProcess {
   onMessage(listener: (message: unknown) => void): void;
   /** Called once when the process has ended, for any reason. */
   onExit(listener: (code: number | null) => void): void;
-  /** Ends the process now. Safe to call more than once. */
-  kill(): void;
+  /** Asks the process to end (SIGTERM); `force` ends it outright (SIGKILL). Safe to call more than once. */
+  kill(force?: boolean): void;
   /** Lets the host exit while the worker is idle (a Node child only). */
   setActive?(active: boolean): void;
 }
@@ -60,7 +60,7 @@ export const nodeIndexWorkerLauncher: IndexWorkerLauncher = (entry) => {
     send: (message) => { if (!exited && child.connected) child.send(message as never, (error) => { if (error) child.kill("SIGKILL"); }); },
     onMessage: (listener) => { child.on("message", listener); },
     onExit: (listener) => { if (exited) listener(child.exitCode); else exitListeners.push(listener); },
-    kill: () => { if (!exited) { try { child.kill("SIGKILL"); } catch { /* Already gone. */ } } },
+    kill: (force) => { if (!exited) { try { child.kill(force ? "SIGKILL" : "SIGTERM"); } catch { /* Already gone. */ } } },
     setActive: (active) => {
       if (active) { child.ref(); child.channel?.ref(); } else { child.unref(); child.channel?.unref(); }
     },

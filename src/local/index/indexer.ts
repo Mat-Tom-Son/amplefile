@@ -24,7 +24,7 @@ import { join } from "node:path";
 
 import { conversationsDir, listConversations, readConversation } from "../agent/chat-store.js";
 import { listIndexableFiles, type IndexWalkOptions } from "./content-policy.js";
-import { createDefaultConnectedFolderIndexEmbedder, type ConnectedFolderIndexEmbedder } from "./embedder.js";
+import { createDefaultConnectedFolderIndexEmbedder, embeddedVector, isEmbedMiss, type ConnectedFolderIndexEmbedder } from "./embedder.js";
 import { chunkChatMessage, extractIndexableFile, type ExtractOptions } from "./extract.js";
 import { recallConnectedFolder, readConnectedFolderIndexCoverage, type RecallCoverage, type RecallOptions, type RecallResult } from "./recall.js";
 import { ConnectedFolderIndexStore, connectedFolderIndexFile, deleteConnectedFolderIndex, type IndexedFileRow } from "./store.js";
@@ -59,6 +59,8 @@ export interface ConnectedFolderIndexStatus extends RecallCoverage {
   scheduled?: boolean;
   /** Set when the last sync stopped for a reservation and will try again. */
   stoppedFor?: "reserved";
+  /** The last failure the index worker reported (bounded, no file content), for diagnosing words-only ranking. */
+  embedderDetail?: string;
 }
 
 export type ConnectedFolderIndexTrigger = "query" | "shown" | "changed" | "turn" | "stale" | "retry";
@@ -187,11 +189,13 @@ export class ConnectedFolderIndexService {
 
   status(folder: IndexedConnectedFolder): ConnectedFolderIndexStatus {
     const stoppedFor = this.#stoppedFor.get(folder.id);
+    const detail = this.embedder.lastFailure?.() ?? null;
     return {
       connectedFolderId: folder.id,
       ...readConnectedFolderIndexCoverage(folder.connectedFolderRoot, this.embedder, this.#isRunning(folder.id)),
       scheduled: this.#timers.has(folder.id),
       ...(stoppedFor ? { stoppedFor } : {}),
+      ...(detail ? { embedderDetail: detail } : {}),
     };
   }
 
@@ -506,23 +510,48 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
     }
     store.setMeta("lastSyncAt", new Date().toISOString());
     // Embeddings last: lexical search is useful as soon as text is in.
-    if (context.embedder.available()) {
+    const embedder = context.embedder;
+    const acceptsWork = () => embedder.available() && embedder.acceptsBackgroundWork?.() !== false;
+    if (acceptsWork()) {
+      // Passes are counted so a chunk that ended the worker waits for the next one.
+      const pass = Number(store.getMeta("embedPass") ?? 0) + 1;
+      store.setMeta("embedPass", String(pass));
       for (;;) {
         if (stop()) return "reserved";
-        const batch = store.chunksToEmbed(context.embedder.id, embedBatch);
+        const batch = store.chunksToEmbed(embedder.id, embedBatch, pass);
         if (!batch.length) break;
         // One vector per chunk: the model reads up to 512 tokens of it.
-        const vectors = await context.embedder.embed(batch.map((chunk) => ({ text: chunk.text })), context.signal);
-        // A worker that failed mid-batch is not a "no vector" answer for these
-        // chunks, and an answer of the wrong length is never put in place.
-        if (!context.embedder.available() || vectors.length !== batch.length) break;
+        const results = await embedder.embed(batch.map((chunk) => ({ text: chunk.text })), context.signal);
         if (stop()) return "reserved";
+        // An answer of the wrong length is never put in place.
+        if (results.length !== batch.length) break;
+        // A "none" from an embedder that has just failed is not an answer about the text.
+        const trustNone = embedder.available();
+        let progressed = false;
         store.transaction(() => {
-          batch.forEach((chunk, index) => store.putVector(chunk.chunkId, context.embedder.id, vectors[index]?.vector ?? null));
+          batch.forEach((chunk, index) => {
+            const result = results[index];
+            if (isEmbedMiss(result)) {
+              // Only a text that ended the worker on its own counts against it; the rest wait.
+              if (result.miss === "ended-worker") { store.strikeChunk(chunk.chunkId, embedder.id, pass); progressed = true; }
+              return;
+            }
+            const vector = embeddedVector(result);
+            if (!vector && !trustNone) return;
+            store.putVector(chunk.chunkId, embedder.id, vector);
+            store.clearStrikes(chunk.chunkId, embedder.id);
+            progressed = true;
+          });
         });
         await yieldTurn();
+        if (!progressed || !acceptsWork()) break;
       }
     }
+    // Embedding has more to do later: after a pause, or for chunks held back by strikes.
+    const resumesAt = embedder.backgroundResumesAt?.() ?? null;
+    if (resumesAt !== null) nextRetryAt = Math.min(nextRetryAt, resumesAt);
+    const strikeAt = store.nextEmbedRetryAt(embedder.id);
+    if (strikeAt !== null) nextRetryAt = Math.min(nextRetryAt, strikeAt === 0 ? Date.now() + retryDelayMs(1) : strikeAt);
     store.setMeta("lastSyncAt", new Date().toISOString());
     if (Number.isFinite(nextRetryAt)) context.onNextRetry?.(nextRetryAt);
     return "done";
