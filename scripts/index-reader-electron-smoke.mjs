@@ -6,31 +6,77 @@
 // language models all read from inside it); by default it runs the build in
 // dist/. Run with Electron: `electron scripts/index-reader-electron-smoke.mjs`.
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdtempSync, rmSync } from "node:fs";
-import { createRequire } from "node:module";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import Module, { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { app } from "electron";
 
 const rootDir = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const asarIndex = process.argv.indexOf("--asar");
-// A packaged archive is read from a copy outside this checkout, so nothing it
-// needs can be found in the checkout's own node_modules instead (as a module
-// the archive leaves out once was).
+
+/**
+ * The packages the reader loads (and its thread's), by the module that asks
+ * for them: each must resolve inside the archive or its unpacked sibling.
+ */
+const readerPackages = [
+  ["dist/desktop/src/local/index/reader-process.js", ["@napi-rs/canvas", "pdfjs-dist/package.json", "tesseract.js", "@tesseract.js-data/eng/package.json", "@tesseract.js-data/spa/package.json", "@tesseract.js-data/deu/package.json", "@tesseract.js-data/jpn/package.json"]],
+  ["node_modules/tesseract.js/src/worker-script/node/getCore.js", ["wasm-feature-detect", "tesseract.js-core/tesseract-core-relaxedsimd-lstm", "tesseract.js-core/tesseract-core-simd-lstm", "tesseract.js-core/tesseract-core-lstm"]],
+  ["node_modules/tesseract.js/src/worker-script/index.js", ["regenerator-runtime/runtime", "bmp-js", "is-url"]],
+];
+/** Ancestors of the copied archive hold these, each a module that throws when loaded. */
+const poisoned = ["@napi-rs/canvas", "pdfjs-dist", "tesseract.js", "tesseract.js-core", "@tesseract.js-data/eng", "@tesseract.js-data/spa", "@tesseract.js-data/deu", "@tesseract.js-data/jpn", "wasm-feature-detect", "regenerator-runtime", "bmp-js", "is-url"];
+const coreNames = ["tesseract-core", "tesseract-core-simd", "tesseract-core-relaxedsimd", "tesseract-core-lstm", "tesseract-core-simd-lstm", "tesseract-core-relaxedsimd-lstm"];
+
+// A packaged archive is read from a copy in a temporary folder outside this
+// checkout, with no module search path of the environment's and poisoned
+// packages above it, so nothing it lacks can be found elsewhere instead (as a
+// module the archive leaves out once was); then each package the reader
+// loads must resolve inside the copy.
 const appRoot = asarIndex >= 0 ? copyArchiveAway(resolve(process.argv[asarIndex + 1])) : rootDir;
+if (asarIndex >= 0) assertResolvesInside(appRoot);
 
 function copyArchiveAway(archive) {
-  const away = mkdtempSync(join(tmpdir(), "amplefile-reader-smoke-"));
+  // The temporary folder is never inside the checkout, whatever TMPDIR says.
+  const base = realpathSync(tmpdir());
+  const isolatedBase = base === rootDir || base.startsWith(`${rootDir}${sep}`) ? realpathSync("/tmp") : base;
+  const away = realpathSync(mkdtempSync(join(isolatedBase, "amplefile-reader-smoke-")));
+  process.on("exit", () => { process.noAsar = true; rmSync(away, { recursive: true, force: true }); });
+  // No search path from the environment, here or in the reader this starts; and no global folders.
+  delete process.env.NODE_PATH;
+  process.env.TMPDIR = away;
+  Module.globalPaths.length = 0;
+  for (const name of poisoned) {
+    const directory = join(away, "node_modules", name);
+    mkdirSync(directory, { recursive: true });
+    const thrower = `throw new Error(${JSON.stringify(`The index reader's ${name} escaped the archive.`)});\n`;
+    writeFileSync(join(directory, "package.json"), JSON.stringify({ name, main: "index.js" }));
+    writeFileSync(join(directory, "index.js"), thrower);
+    if (name === "tesseract.js-core") for (const core of coreNames) writeFileSync(join(directory, `${core}.js`), thrower);
+    if (name === "regenerator-runtime") writeFileSync(join(directory, "runtime.js"), thrower);
+  }
   process.noAsar = true;
   try {
-    cpSync(archive, join(away, "app.asar"));
-    if (existsSync(`${archive}.unpacked`)) cpSync(`${archive}.unpacked`, join(away, "app.asar.unpacked"), { recursive: true });
+    mkdirSync(join(away, "application"));
+    cpSync(archive, join(away, "application", "app.asar"));
+    if (existsSync(`${archive}.unpacked`)) cpSync(`${archive}.unpacked`, join(away, "application", "app.asar.unpacked"), { recursive: true });
   } finally {
     process.noAsar = false;
   }
-  process.on("exit", () => { process.noAsar = true; rmSync(away, { recursive: true, force: true }); });
-  return join(away, "app.asar");
+  return join(away, "application", "app.asar");
+}
+
+function assertResolvesInside(archive) {
+  const inside = (path) => path.startsWith(`${archive}${sep}`) || path.startsWith(`${archive}.unpacked${sep}`);
+  for (const [from, names] of readerPackages) {
+    const require = createRequire(join(archive, from));
+    for (const name of names) {
+      const resolved = require.resolve(name);
+      assert.ok(inside(resolved), `${name} (asked for by ${from}) resolves outside the archive: ${resolved}`);
+    }
+  }
+  assert.ok(!inside(dirname(archive)), "the archive's folder is not itself inside it");
 }
 const indexDir = join(appRoot, "dist", "desktop", "src", "local", "index");
 

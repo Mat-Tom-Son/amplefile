@@ -172,24 +172,45 @@ the host can read its memory and that it starts as the utility process it is
 it first reads a PDF, and the main process keeps its own), and reads a
 picture, a PDF's text layer, its scanned page, and a picture again. `electron scripts/index-reader-electron-smoke.mjs --asar <path to
 app.asar>` runs the same check from a copy of a built candidate's archive
-outside the checkout, so nothing the archive lacks is found in the checkout's
-`node_modules` instead (development Electron reading the archive; it does not
-launch the app).
+(development Electron reading the archive; it does not launch the app). The
+copy sits in a temporary folder that is never inside the checkout, whatever
+`TMPDIR` says, with `NODE_PATH` and the global module folders cleared for it
+and the reader it starts, and with poisoned packages above it: each package
+the reader and its thread load (PDF.js, the canvas, tesseract.js and every
+one of its cores, the language models, and their own dependencies) throws if
+it is loaded from there. Before reading, the smoke asserts that each of those
+resolves inside the archive or its unpacked sibling.
 
 Neither runs the reader as it ships, so the signed lanes also run
 `scripts/verify-packaged-index-reader.mjs --app <path to the .app>`: after
 signed-candidate verification in `desktop:rc:mac`, and inside packaged-asset
 verification in `desktop:make:mac:release`. It copies the built app with
 `ditto` (the build output is never run), starts the copy's own executable on a
-scratch profile (both state variables set, only a login session's environment,
-no signing settings), connects a folder holding a page image and a one-page
-scanned PDF through the copy's `amplefile` command, and polls ranked search
-until a word read from each is found as recognized text. The app runs under
-its own fuses (RunAsNode and NODE_OPTIONS off, ASAR integrity on), so no Node
-is run inside it: it is driven as a person's tools drive it. The lane fails
-when nothing is read within five minutes, printing recognition's coverage and
-the reader's last logged failure, when the app does not quit within 30 seconds
-of SIGTERM to its pid, or when a PDF's copy is left in the profile. The ad hoc
+scratch profile, and drives it through the copy's own `amplefile` command. Its
+environment is a login session's and nothing more: no signing or
+notarization settings, `AMPLEFILE_DISABLE_LOGIN_SHELL_ENV=1` so the person's
+shell startup files are not read, both state variables, the app state,
+content, and Pi folders (`AMPLEFILE_AGENT_DIR`, `PI_CODING_AGENT_DIR`) and
+the XDG folders in scratch, and `AMPLEFILE_CLI_APP` bound to the copy. It
+waits until the app writes its act token into the scratch profile (or exits),
+connects a folder holding a page image and a one-page scanned PDF of 68 MiB
+(an unused stream of random bytes makes it larger than the 64 MiB sent by
+message, so it is read from the app's private copy; making the fixtures takes
+about 0.2 seconds, and the whole check about 10 seconds on an M5 Max), and
+searches until each fixture's word is found by its words (a lexical match,
+never by meaning alone), in its own file, read from an image, on the PDF's
+page 1. One deadline of five minutes covers start-up, connecting, and every
+search; an answer after it does not count, and a command that fails counts as
+a failure whatever it printed. The app runs under its own fuses (RunAsNode and
+NODE_OPTIONS off, ASAR integrity on), so no Node is run inside it: it is
+driven as a person's tools drive it. The lane fails when a word is not found
+in time (printing recognition's coverage and the reader's last logged
+failure), when the large PDF was not read from a copy, when the app does not
+quit within 30 seconds of SIGTERM to its pid (it is then killed, and its exit
+awaited before scratch is removed), or when a PDF's copy is left in the
+profile. An interrupt (SIGINT, SIGTERM, SIGHUP) ends the app and any command
+under way before scratch is removed. `--expect-png` and `--expect-pdf` change
+the word looked for, to show the check failing. The ad hoc
 `desktop:make:mac` lane does not run it: that would start the Local Smoke app.
 
 Before signing or contacting Apple, the macOS packager also runs a bounded
