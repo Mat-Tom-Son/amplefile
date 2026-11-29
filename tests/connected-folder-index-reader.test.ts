@@ -329,6 +329,15 @@ test("budgets hold: pages past the per-file budget are skipped and counted, and 
   const pages = await recognizeIndexedPdfPages(root, "many.pdf", { size: info.size, mtimeMs: info.mtimeMs }, many.sha256, many.recognitionPending!, 0, { reader });
   assert.equal(pages.status, "recognized");
   assert.deepEqual(pages.status === "recognized" ? pages.recognition : null, { recognized: 2, withoutText: 0, skipped: 0 });
+  // At the file's time limit the pages read are kept and the rest counted as not read: settled, not a retry.
+  const hurried = new IndexReader({ recognition: true, workers: () => 1, limits: { recognitionFileMs: 700 } });
+  t.after(() => hurried.close());
+  const timed = await recognizeIndexedPdfPages(root, "many.pdf", { size: info.size, mtimeMs: info.mtimeMs }, many.sha256, [1, 2, 3, 4, 5], 0, { reader: hurried });
+  assert.equal(timed.status, "recognized");
+  if (timed.status === "recognized") {
+    assert.ok(timed.recognition.skipped >= 1, JSON.stringify(timed.recognition));
+    assert.equal(timed.recognition.recognized + timed.recognition.withoutText + timed.recognition.skipped, 5);
+  }
 
   // A picture claiming 40,000 × 40,000 pixels is refused from its header, never decoded.
   await writeFile(join(root, "claims.png"), whitePng(40_000, 40_000, { claimOnly: true }));

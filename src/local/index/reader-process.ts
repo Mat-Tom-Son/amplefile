@@ -273,6 +273,31 @@ function inkShare(small: Canvas): number {
 /** Pixels of the small drawing whose ink is measured. */
 const inkPixels = 200_000;
 
+/** Pixels of the small copy of a picture whose paper is measured. */
+const paperPixels = 100_000;
+
+/**
+ * A small drawing's paper and marks: the share within 16 gray levels of its
+ * most common one (its paper), and the share more than 64 levels from it (its
+ * ink, dark on light or light on dark).
+ */
+function paperAndInk(small: Canvas): { paper: number; ink: number } {
+  const rgba = small.getContext("2d").getImageData(0, 0, small.width, small.height).data;
+  const histogram = new Uint32Array(256);
+  for (let index = 0; index < rgba.length; index += 4) histogram[(rgba[index]! * 77 + rgba[index + 1]! * 150 + rgba[index + 2]! * 29) >> 8]!++;
+  let mode = 0;
+  for (let value = 1; value < 256; value++) if (histogram[value]! > histogram[mode]!) mode = value;
+  let near = 0;
+  let far = 0;
+  for (let value = 0; value < 256; value++) {
+    const distance = Math.abs(value - mode);
+    if (distance <= 16) near += histogram[value]!;
+    else if (distance > 64) far += histogram[value]!;
+  }
+  const pixels = Math.max(1, small.width * small.height);
+  return { paper: near / pixels, ink: far / pixels };
+}
+
 /**
  * A full collection, between pages and pictures: a page's pixels are held by
  * buffers whose size the collector does not weigh, so without it a hundred
@@ -546,7 +571,14 @@ async function readImage(id: unknown, bytes: Uint8Array, options: { paced: boole
     context.drawImage(image, -targetWidth / 2, -targetHeight / 2, targetWidth, targetHeight);
     return surface;
   };
-  const small = width * height <= bounds.firstLookPixels * 1.5;
+  // Paper first: a page, a receipt, or a screenshot is mostly one background
+  // tone; a photograph seldom is. Without it, recognition is not tried at all.
+  // Paper with no marks on it (a plain wall, a sky) holds no text either.
+  const { paper, ink } = paperAndInk(draw(paperPixels));
+  if (paper < bounds.minPaperShare || ink < bounds.minInkShare) { await pace(startedAt, options.paced); return { ...nothing }; }
+  // Plainly a page or a screenshot is read in full at once; a picture in between is looked at first.
+  const plain = paper >= bounds.plainPaperShare && ink >= bounds.plainInkShare;
+  const small = width * height <= bounds.firstLookPixels * 1.5 || plain;
   const finish = (reading: { text: string; language: string } | null): ReaderResult => {
     collect();
     send({ type: "progress", id, done: 1, total: 1 });
@@ -556,7 +588,7 @@ async function readImage(id: unknown, bytes: Uint8Array, options: { paced: boole
   };
   let reading: { text: string; language: string } | null;
   if (small) {
-    reading = await recognizeDrawing((turn) => draw(bounds.firstLookPixels * 1.5, turn), 0, { script: "latin" }, until, { turns: true });
+    reading = await recognizeDrawing((turn) => draw(limits.maxRecognitionPixels, turn), 0, { script: "latin" }, until, { turns: true });
   } else {
     // The first look: a small copy, briefly. Nothing like text there, and the picture gives none.
     const look = draw(bounds.firstLookPixels);

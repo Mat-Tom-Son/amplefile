@@ -30,6 +30,23 @@ export const indexReaderBounds = Object.freeze({
   firstLookPixels: 1_000_000,
   /** A first look that takes longer than this is a picture full of detail, not a document: it gives no text. */
   firstLookMs: 3_000,
+  /**
+   * A picture less than this share of which is near its most common gray
+   * level (its paper) is a photograph, not a document: recognition is not
+   * tried. Measured on a 0.1-megapixel copy: documents, receipts, and
+   * screenshots 0.64 (a phone photo of a page) to 1.0, median 0.91;
+   * photographs median 0.39 to 0.42.
+   */
+  minPaperShare: 0.5,
+  /**
+   * A picture at least this share of which is its paper, with at least
+   * `plainInkShare` of marks far from it, is read in full at once, without a
+   * first look: a page or a screenshot (measured on 200 synthetic ones: paper
+   * 0.91, marks 5.7 to 6.5%). A picture with fewer marks than `minInkShare` (a sky, a wall)
+   * holds no text and is not recognized.
+   */
+  plainPaperShare: 0.8,
+  plainInkShare: 0.005,
   /** A page is rendered at this resolution, or less when that would pass the pixel bound. */
   renderDpi: 200,
   /** A picture file claiming more pixels than this, or a side longer than `maxImageSide`, is not decoded (`too-large`). */

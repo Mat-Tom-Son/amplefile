@@ -152,17 +152,25 @@ only prints a funding message and is off (`allowScripts`).
 builder and the verifier: the three LSTM WebAssembly cores (relaxed SIMD,
 SIMD, and plain, chosen at run time by what the CPU supports) ship, and the
 legacy-engine cores, the base64 copies of every core for browsers, each
-language's larger `4.0.0` model, tesseract.js's browser bundles, and the
-browser-only `zlibjs` and `idb-keyval` and its copy of `node-fetch` do not.
-Packaged-asset verification checks that the reader's entries are in the
-archive and not unpacked, that the three cores are there, that each language
-model matches the size and SHA-256 pinned in that file, and that none of the
-left-out paths shipped.
+language's larger `4.0.0` model, tesseract.js's browser bundles, its own
+thread script and disk cache (the reader replaces both), and the browser-only
+`zlibjs` and `idb-keyval`, `opencollective-postinstall`, and tesseract.js's
+copy of `node-fetch` do not. Packaged-asset verification checks that the
+reader's entries are in the archive and not unpacked, that the three cores are
+there, that each language model matches the size and SHA-256 pinned in that
+file, that none of the left-out paths shipped, and that the archived
+`THIRD_PARTY_NOTICES.md` names what the reader ships: PDF.js, tesseract.js and
+its core, Tesseract, Leptonica, and the libraries built into the WebAssembly
+core (libpng, the Independent JPEG Group's software, LibTIFF, zlib, libwebp),
+and the language models' source.
 
 `npm run desktop:index-reader:smoke` (part of `desktop:prepare`) starts the
 reader in development Electron as the app does, as a utility process with its
-heap bound, and reads a picture and a PDF with a text page and a scanned
-page. `electron scripts/index-reader-electron-smoke.mjs --asar <path to
+heap bound (V8's flags reach a utility process as `--js-flags`), checks that
+the host can read its memory and that it starts as the utility process it is
+(the `process.type` setting PDF.js needs is made only inside the reader, when
+it first reads a PDF, and the main process keeps its own), and reads a
+picture, a PDF's text layer, its scanned page, and a picture again. `electron scripts/index-reader-electron-smoke.mjs --asar <path to
 app.asar>` runs the same check from a built candidate's archive (development
 Electron reading the archive; it does not launch the app).
 
