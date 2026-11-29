@@ -27,9 +27,9 @@ import { join } from "node:path";
 import { conversationsDir, listConversations, readConversation } from "../agent/chat-store.js";
 import { listIndexableFiles, type IndexWalkOptions, type IndexWalkResult } from "./content-policy.js";
 import { createDefaultConnectedFolderIndexEmbedder, embeddedVector, isEmbedMiss, type ConnectedFolderIndexEmbedder } from "./embedder.js";
-import { chunkChatMessage, extractIndexableFile, recognizeIndexedPdfPages, type ExtractOptions } from "./extract.js";
+import { chunkChatMessage, extractIndexableFile, indexedContentKindForPath, maxPdfBytesByMessage, recognizeIndexedPdfPages, type ExtractOptions } from "./extract.js";
 import { readConnectedFolderIndexSettings, readIndexSettings, readsPicturesAndScans, removeConnectedFolderIndexSettings, writeConnectedFolderIndexSettings, writeIndexSettings } from "./index-settings.js";
-import { readerCopyProblem, removeOwnReaderCopies, sweepReaderCopies } from "./reader-copies.js";
+import { removeOwnReaderCopies, sweepReaderCopies, type ReaderCopyProblem } from "./reader-copies.js";
 import { indexReaderBounds, recognizedImageExtensions } from "./reader-bounds.js";
 import { createDefaultIndexReader, type IndexDocumentReader } from "./reader.js";
 import { recallConnectedFolder, readConnectedFolderIndexCoverage, type RecallCoverage, type RecallOptions, type RecallResult } from "./recall.js";
@@ -87,8 +87,6 @@ export interface ConnectedFolderIndexStatus extends RecallCoverage {
   readPicturesAndScans?: boolean;
   /** This computer's setting (Settings → Search): off overrides the folder's. */
   readPicturesAndScansEverywhere?: boolean;
-  /** PDFs are waiting because their copy for the reader cannot be written: the disk is full, or the app's data folder cannot be written. */
-  readerCopyProblem?: "disk-full" | "not-writable";
 }
 
 export type ConnectedFolderIndexTrigger = "query" | "shown" | "changed" | "turn" | "stale" | "retry";
@@ -251,7 +249,6 @@ export class ConnectedFolderIndexService {
       ...(mode ? { embedderMode: mode } : {}),
       readPicturesAndScans: readConnectedFolderIndexSettings(folder.id).readPicturesAndScans,
       readPicturesAndScansEverywhere: readIndexSettings().readPicturesAndScans,
-      ...(readerCopyProblem() ? { readerCopyProblem: readerCopyProblem()! } : {}),
     };
   }
 
@@ -547,6 +544,13 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
     // Extract what changed, one bounded read at a time. `recognize`: the
     // recognition step, which reads pictures and scanned pages.
     let deferredUntil: number | null = null;
+    // Large PDFs (read from a copy) wait while this folder's copies could not be written, longer each pass
+    // that fails (a minute, doubling to an hour); pictures and smaller PDFs never wait for it.
+    const copyHoldUntil = Number(store.getMeta("copyHoldUntil") ?? 0);
+    const largeWaits = (size: number, path: string) => Date.now() < copyHoldUntil && size > (context.extract.pdfBytesByMessage ?? maxPdfBytesByMessage) && indexedContentKindForPath(path) === "pdf";
+    if (Date.now() < copyHoldUntil) nextRetryAt = Math.min(nextRetryAt, copyHoldUntil);
+    let copyProblem: ReaderCopyProblem | null = null;
+    let largeRead = false;
     const readOne = async (item: { path: string; size: number; mtimeMs: number }, mode: "text" | "recognize"): Promise<"reserved" | "ended-reader" | "deferred" | null> => {
       // A read is marked in progress before it starts and settled after. One
       // still marked at a later pass never finished: the app stopped while
@@ -583,9 +587,12 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
       // The reader is paused after failed starts: nothing was tried, so nothing counts against the file.
       if (extraction.status === "deferred") {
         unstarted();
+        // A large PDF's copy could not be written: this one waits; nothing else does.
+        if (extraction.copyProblem) { copyProblem = extraction.copyProblem; return null; }
         deferredUntil = Math.min(deferredUntil ?? Number.POSITIVE_INFINITY, extraction.resumesAt);
         return "deferred";
       }
+      if (item.size > (context.extract.pdfBytesByMessage ?? maxPdfBytesByMessage) && indexedContentKindForPath(item.path) === "pdf") largeRead = true;
       // A long text's chunks are written a few hundred at a time with yields;
       // the file is marked indexed, with its content row, only after the last.
       if (extraction.status === "indexed" && !store.hasContent(extraction.sha256)) {
@@ -684,6 +691,7 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
       };
       if (context.signal.aborted) { keepRead(); restore(); throw Object.assign(new Error("Indexing stopped."), { name: "AbortError" }); }
       if (stop()) { keepRead(); restore(); return "reserved"; }
+      if (row.size > (context.extract.pdfBytesByMessage ?? maxPdfBytesByMessage) && !(outcome.status === "deferred" && outcome.copyProblem)) largeRead = true;
       switch (outcome.status) {
         case "recognized":
           // Pages its time did not reach wait for the next pass; it is settled once every page has been tried.
@@ -706,6 +714,7 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
           break;
         case "deferred":
           restore();
+          if (outcome.copyProblem) { copyProblem = outcome.copyProblem; return null; }
           deferredUntil = Math.min(deferredUntil ?? Number.POSITIVE_INFINITY, outcome.resumesAt);
           return "deferred";
         case "retry": {
@@ -731,6 +740,7 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
     };
     for (const item of work) {
       if (stop()) return "reserved";
+      if (largeWaits(item.size, item.path)) continue;
       const outcome = await readOne(item, "text");
       if (outcome === "reserved") return "reserved";
       // The reader is paused: the PDFs and pictures left wait for it, the rest go on.
@@ -835,6 +845,7 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
         // A PDF given up on for now keeps its slow schedule, launches included.
         const slow = item.kind === "pdf" && (row.reason === "failed" || row.reason === "stopped-the-reader");
         if (item.kind === "pdf" && row.reason === "stopped-the-app") continue;
+        if (largeWaits(row.size, row.path)) continue;
         if (row.retryAfter != null && row.retryAfter > now && (slow || context.retryDueNow !== true)) { nextRetryAt = Math.min(nextRetryAt, row.retryAfter); continue; }
         if (performance.now() > sliceEnds) { nextRetryAt = Math.min(nextRetryAt, Date.now() + 1_000); break; }
         if (readerEnds >= maxReaderEndsPerPass) break;
@@ -858,6 +869,16 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
       }
     }
     if (deferredUntil !== null && Number.isFinite(deferredUntil)) nextRetryAt = Math.min(nextRetryAt, deferredUntil);
+    // Counted once a pass, for this folder only.
+    if (copyProblem) {
+      const holds = Number(store.getMeta("copyHoldPasses") ?? 0) + 1;
+      const until = Date.now() + Math.min(60 * 60_000, 60_000 * 2 ** (holds - 1));
+      const problem = copyProblem;
+      store.transaction(() => { store.setMeta("copyHoldPasses", String(holds)); store.setMeta("copyHoldUntil", String(until)); store.setMeta("copyProblem", problem); });
+      nextRetryAt = Math.min(nextRetryAt, until);
+    } else if (largeRead && store.getMeta("copyProblem")) {
+      store.transaction(() => { store.setMeta("copyHoldPasses", "0"); store.setMeta("copyHoldUntil", "0"); store.setMeta("copyProblem", ""); });
+    }
     if (pass) {
       if (strikesThisPass && !vectorsThisPass) {
         const holds = Number(store.getMeta("embedHoldPasses") ?? 0) + 1;

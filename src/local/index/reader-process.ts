@@ -789,6 +789,8 @@ function requestLimits(raw: unknown): Limits {
  * right after it starts (`configure`); without it, no path is read.
  */
 let copiesFolder: string | null = null;
+/** That folder as resolved the first time a copy is read from it: a link put in its place later does not redirect reads. */
+let copiesResolved: string | null = null;
 
 /**
  * The bytes of a copy the host made: a file named `<uuid>.pdf` directly in the
@@ -800,9 +802,10 @@ async function readCopy(path: string): Promise<{ bytes: Uint8Array } | { missing
   if (dirname(path) !== copiesFolder || !readerCopyName.test(basename(path))) return { refused: "Not a copy in the copies folder." };
   try {
     const info = await lstat(path);
-    if (!info.isFile() || info.isSymbolicLink()) return { refused: "Not a plain file." };
-    const [resolvedFile, resolvedFolder] = await Promise.all([realpath(path), realpath(copiesFolder)]);
-    if (dirname(resolvedFile) !== resolvedFolder) return { refused: "Not a copy in the copies folder." };
+    if (!info.isFile() || info.isSymbolicLink() || info.nlink > 1) return { refused: "Not a plain file." };
+    copiesResolved ??= await realpath(copiesFolder);
+    const resolvedFile = await realpath(path);
+    if (dirname(resolvedFile) !== copiesResolved) return { refused: "Not a copy in the copies folder." };
     return { bytes: await readFile(resolvedFile) };
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "ENOENT" ? { missing: true } : { refused: "The copy could not be read." };
@@ -814,7 +817,9 @@ function handle(raw: unknown): void {
   const value = raw as Message;
   // Once, before any read: the folder of the host's copies.
   if (value.type === "configure") {
-    if (copiesFolder === null && typeof value.copies === "string" && isAbsolute(value.copies)) copiesFolder = value.copies;
+    if (copiesFolder === null && typeof value.copies === "string" && isAbsolute(value.copies)) {
+      copiesFolder = value.copies;
+    }
     return;
   }
   if (value.type !== "read") return;
@@ -828,7 +833,8 @@ function handle(raw: unknown): void {
       const copy = await readCopy(value.path);
       // A copy that is gone is not the file's fault: the host makes another later.
       if ("missing" in copy) { send({ type: "failed", id, reason: "no-copy", detail: "The copy of the file is gone." }); return; }
-      if ("refused" in copy) { send({ type: "failed", id, reason: "unreadable", detail: copy.refused }); return; }
+      // A path this reader may not read is the host's mistake, not the file's: answered as a missing copy.
+      if ("refused" in copy) { send({ type: "failed", id, reason: "no-copy", detail: copy.refused }); return; }
       given = copy.bytes;
     }
     const bytes = given ? new Uint8Array(given.buffer, given.byteOffset, given.byteLength) : null;

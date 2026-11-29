@@ -338,39 +338,50 @@ a hostile PDF that ends the reader costs a restart of a small process, while
 the worker keeps its loaded model, and the reader holds memory only while it
 reads.
 
-**What it is given.** A picture: its bytes, from one bounded read the host
-closes at once, as for every file. A PDF, which can be hundreds of megabytes:
-a private copy, made for one read and removed when that read ends. For each
-read of a PDF (its text layer, or one turn of recognition) the host copies the
+**What it is given.** A picture, and a PDF of up to 64 MiB: its bytes, from one
+bounded read the host closes at once, hashed in slices with a turn of its event
+loop between them, so it needs no disk space. A larger PDF (up to 256 MiB): a
+private copy, made for one read and removed when that read ends. For each read
+of such a PDF (its text layer, or one turn of recognition) the host copies the
 file a megabyte at a time, with a turn of its event loop after each and
 hashing as it goes, into a file of its own, closes its handle on the person's
 file, and hands the reader the copy's path; the reader reads the copy. So the
-host never holds a PDF in its memory or sends it by message, a reader started
-partway through a file is given the path again, and the reader never opens a
-file in a Connected Folder: Eject, a deletion, or a disconnect never waits on
-it. The index reads one file at a time with one reader, so at most one copy
-exists. A copy's bytes are checked against the content its text was read
-from; a file that changed in between is read again from its text layer.
-Copies are in a folder of this process's own under `index-reader-copies/` in
-the app's state folder (only the person can open it; each copy is readable
-only by them); the host writes only into real folders it owns, never through
-a link. The reader is told that folder once, when it starts, and reads only a
-plain file named `<uuid>.pdf` directly inside it: a path elsewhere, or a link,
-is refused, and a copy that has gone missing is the host's to make again, not
-the file's fault. The folder is removed when the index closes and when the
-process exits; a crash can leave a copy until the next start, which removes
-the folders of processes that are gone and never a live one's. A copy that
-cannot be written (the disk would keep less than 1 GB free, or is full, or the
-state folder cannot be written) is not the file's fault either: the PDF is not
-read, nothing counts against it, it is tried again later (a minute, doubling
-to an hour), and Info says once why PDFs are waiting. A stop (a reservation
-such as Eject, a deletion, the app quitting, a setting changing) ends the
-reader at once. It runs at the lowest scheduling priority. Measured on a 246
-MB, 66-page scan, through the index's own functions: the host grew by 5 MB at
-most (it had grown to 593 MB reading the text layer and 845 MB recognizing,
-when it read the whole file), the longest pause of its event loop was 4 ms (74
-to 84 ms before), and a reader replaced partway through the file cost the
-host nothing more; a copy of the scan took about 0.35 seconds.
+host never holds a large PDF in its memory or sends it by message, a reader
+started partway through a file is given the path again, and the reader never
+opens a file in a Connected Folder: Eject, a deletion, or a disconnect never
+waits on it. The index reads one file at a time with one reader, so at most one
+copy exists. A large scan is copied again for each turn of its recognition (a
+66-page, 246 MB scan read in five turns wrote 1.23 GB of copies, one at a time,
+each in about 0.35 seconds). A copy's bytes are checked against the content its
+text was read from; a file that changed in between is read again from its text
+layer. Copies are in a folder of this process's own (named for its process and
+the time it started) under `index-reader-copies/` in the app's state folder
+(only the person can open it; each copy is readable only by them); the host
+writes only into real folders it owns, never through a link. The reader is told
+that folder once, when it starts, resolves it the first time it reads from it,
+and reads only a plain, singly linked file named `<uuid>.pdf` directly inside
+it: a path elsewhere, a link, or a file with another name for it is refused,
+and a refusal or a copy gone missing is the host's to make again, not the
+file's fault. The folder is removed when the index closes, when the process
+exits, and when it is ended by SIGTERM, SIGINT, or SIGHUP (the signal then
+does what it did before); a forced kill, a crash, or a power loss leaves it
+until the next start, which removes the folders of processes that are gone
+and never a live one's. A copy that cannot be written (it would leave less
+than 256 MB free, the disk is full, or the state folder cannot be written) is
+not the file's fault either: that PDF is not read and nothing counts against
+it; the folder's large PDFs wait (a minute, doubling to an hour, counted once a
+pass and for that folder only) while its pictures and smaller PDFs are read as
+ever, and Info's index row says **Large PDFs are waiting for disk space**. A
+stop (a reservation such as Eject, a deletion, the app quitting, a setting
+changing) ends the reader at once. It runs at the lowest scheduling priority.
+Measured on a 246 MB, 66-page scan, through the index's own functions: the
+host grew by 5 MB at most (it had grown to 593 MB reading the text layer and
+845 MB recognizing, when it read the whole file), the longest pause of its
+event loop was 4 ms (74 to 84 ms before), and a reader replaced partway
+through the file cost the host nothing more. A 62 MiB, 40-page scan sent by its bytes took the host from 97 MB to
+225 MB reading the text layer and 288 MB recognizing (the bytes, and their
+copy in the message), with pauses of 5 ms at most, a reader replaced partway
+included.
 
 **Its memory is bounded from outside it, a page at a time.** The bound is on
 resident memory, all of it as the system counts it: the host reads the

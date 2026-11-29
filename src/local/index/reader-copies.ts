@@ -24,6 +24,7 @@
  */
 
 import { createHash, randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { constants, lstatSync, readdirSync, rmSync } from "node:fs";
 import { lstat, mkdir, open, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -37,8 +38,13 @@ export function readerCopiesRoot(): string {
   return join(ampleFileStateRoot(), "index-reader-copies");
 }
 
-/** This process's own folder of copies: named for it, so another process can tell when it is gone. */
-const owner = `${process.pid}-${randomUUID().slice(0, 8)}`;
+/**
+ * This process's own folder of copies, named for it (its pid and the second
+ * it started), so another process can tell when it is gone, even when its pid
+ * has been given to a new process since.
+ */
+const startedAt = Math.round((Date.now() - process.uptime() * 1000) / 1000);
+const owner = `${process.pid}-${startedAt}-${randomUUID().slice(0, 8)}`;
 export function readerCopiesDir(): string {
   return join(readerCopiesRoot(), owner);
 }
@@ -47,8 +53,8 @@ export function readerCopiesDir(): string {
 /** Bytes copied and hashed between turns of the event loop. */
 const pieceBytes = 1024 * 1024;
 
-/** Free space a copy always leaves on the state folder's disk. */
-export const readerCopyReserveBytes = 1024 * 1024 * 1024;
+/** Free space a copy always leaves on the state folder's disk, beyond its own size. */
+export const readerCopyReserveBytes = 256 * 1024 * 1024;
 
 /** Why a copy could not be written: not the file's fault. */
 export type ReaderCopyProblem = "disk-full" | "not-writable";
@@ -179,8 +185,11 @@ export function sweepReaderCopies(): void {
   try { names = readdirSync(readerCopiesRoot()); } catch { return; }
   for (const name of names) {
     if (name === owner) continue;
-    const pid = Number(/^(\d+)-/u.exec(name)?.[1]);
-    if (Number.isInteger(pid) && pid > 0 && alive(pid)) continue;
+    const match = /^(\d+)-(\d+)-/u.exec(name);
+    const pid = Number(match?.[1]);
+    const started = Number(match?.[2]);
+    // A live process with that pid that started when the folder's did is its owner: left alone.
+    if (Number.isInteger(pid) && pid > 0 && alive(pid) && sameStart(pid, started)) continue;
     const path = join(readerCopiesRoot(), name);
     try {
       if (lstatSync(path).isSymbolicLink()) { rmSync(path, { force: true }); continue; }
@@ -189,31 +198,35 @@ export function sweepReaderCopies(): void {
   }
 }
 
+/** Whether the process with this pid started at `started` (seconds since 1970), to within a few seconds. */
+function sameStart(pid: number, started: number): boolean {
+  if (pid === process.pid) return Math.abs(started - startedAt) <= 2;
+  try {
+    // Elapsed time since it started: [[dd-]hh:]mm:ss.
+    const elapsed = execFileSync("/bin/ps", ["-o", "etime=", "-p", String(pid)], { encoding: "utf8", timeout: 2_000 }).trim();
+    const match = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/u.exec(elapsed);
+    if (!match) return true;
+    const seconds = Number(match[1] ?? 0) * 86_400 + Number(match[2] ?? 0) * 3_600 + Number(match[3]) * 60 + Number(match[4]);
+    return Math.abs(Date.now() / 1000 - seconds - started) <= 3;
+  } catch {
+    // Cannot tell: keep the folder rather than take a live process's copy.
+    return true;
+  }
+}
+
 function alive(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
 }
 
-// A quit that skips the index's own close still takes this process's copies with it.
+// A quit that skips the index's own close still takes this process's copies with it: an ordinary exit,
+// and the signals that end a process. A signal's own handling is unchanged: when nothing else handles it,
+// it is raised again once the copies are gone, so a quit is never swallowed. A forced kill (SIGKILL), a
+// crash, or a power loss leaves the folder for the next start's sweep.
 process.once("exit", removeOwnReaderCopies);
-
-/** Copies that could not be written in a row, and the last reason: PDFs wait longer each time. */
-let failures = 0;
-let problem: ReaderCopyProblem | null = null;
-
-/** A copy could not be written: when PDFs are tried again (a minute, doubling to an hour). */
-export function readerCopyFailed(reason: ReaderCopyProblem): number {
-  failures++;
-  problem = reason;
-  return Date.now() + Math.min(60 * 60_000, 60_000 * 2 ** (failures - 1));
-}
-
-/** A copy was written: the hold is over. */
-export function readerCopyWritten(): void {
-  failures = 0;
-  problem = null;
-}
-
-/** Why PDFs are waiting, while they are: the disk is full, or the app's data folder cannot be written. */
-export function readerCopyProblem(): ReaderCopyProblem | null {
-  return problem;
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
+  const onSignal = () => {
+    removeOwnReaderCopies();
+    if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
+  };
+  process.once(signal, onSignal);
 }

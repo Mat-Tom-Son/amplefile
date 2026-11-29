@@ -29,7 +29,7 @@ const inflateRawAsync = promisify(inflateRaw);
 import { looksBinary } from "../search.js";
 import { indexReaderBounds, recognizedImageExtensions } from "./reader-bounds.js";
 import type { IndexDocumentReader, IndexReaderOutcome, ReaderPage, ReaderResult } from "./reader.js";
-import { copyForReader, readerCopyFailed, readerCopyWritten, removeReaderCopy } from "./reader-copies.js";
+import { copyForReader, removeReaderCopy, type ReaderCopy, type ReaderCopyProblem } from "./reader-copies.js";
 import type { ChunkLocation, ContentRecognition, IndexedChunk, IndexedFileStatus } from "./store.js";
 
 export const indexExtractionBounds = Object.freeze({
@@ -99,7 +99,8 @@ export type FileExtraction =
   /** A picture: its text is recognized after the folder's other files are read. */
   | { status: "awaiting-recognition"; sha256: string; pages: number }
   /** The reader is paused (it failed to start): nothing was attempted, and nothing counts against the file. */
-  | { status: "deferred"; sha256: string | null; resumesAt: number }
+  /** Not tried: the reader is paused, or (`copyProblem`) a large PDF's copy could not be written. Nothing counts against the file. */
+  | { status: "deferred"; sha256: string | null; resumesAt: number; copyProblem?: ReaderCopyProblem }
   | { status: Exclude<IndexedFileStatus, "indexed" | "pending" | "not-downloaded">; sha256: string | null }
   /** The file changed while it was read; it stays pending for the next pass. */
   | { status: "changed"; sha256: null }
@@ -158,6 +159,8 @@ export interface ExtractOptions {
   recognize?: boolean;
   /** Whether this folder's pictures and scans are read (its setting); the reader's own switch applies too. */
   recognition?: boolean;
+  /** PDFs up to this size go to the reader by message; larger ones by a copy (a test's seam; default `maxPdfBytesByMessage`). */
+  pdfBytesByMessage?: number;
 }
 
 /** Whether pictures and scans are recognized for this read: the reader can, and the folder has not turned it off. */
@@ -210,7 +213,7 @@ export type PdfRecognition =
   | { status: "recognized"; chunks: IndexedChunk[]; recognition: ContentRecognition; truncated: boolean; unread: number[] }
   | { status: "changed" | "unreadable" | "too-large" }
   | { status: "retry"; endedReader?: boolean; partial?: { chunks: IndexedChunk[]; recognition: ContentRecognition; truncated: boolean; unread: number[] } }
-  | { status: "deferred"; resumesAt: number };
+  | { status: "deferred"; resumesAt: number; copyProblem?: ReaderCopyProblem };
 
 /**
  * Recognizes the waiting pages of an indexed PDF whose content is `sha256`.
@@ -221,11 +224,10 @@ export async function recognizeIndexedPdfPages(
   connectedFolderRoot: string, path: string, expected: { size: number; mtimeMs: number }, sha256: string, pages: readonly number[], ordinalStart: number, options: ExtractOptions & { timeMs?: number } = {},
 ): Promise<PdfRecognition> {
   if (!recognizes(options)) return { status: "deferred", resumesAt: Number.POSITIVE_INFINITY };
-  // A fresh copy for this turn, removed when it ends, however it ends.
-  const copy = await copyForReader(join(connectedFolderRoot, path), expected, indexExtractionBounds.maxPdfBytes, options.signal);
-  if (copy.status === "not-copied") return { status: "deferred", resumesAt: readerCopyFailed(copy.problem) };
+  // Its bytes, or for a large PDF a fresh copy for this turn, removed when it ends, however it ends.
+  const copy = await pdfForReader(connectedFolderRoot, path, expected, options.signal, options.pdfBytesByMessage ?? maxPdfBytesByMessage);
+  if (copy.status === "not-copied") return { status: "deferred", resumesAt: Number.POSITIVE_INFINITY, copyProblem: copy.problem };
   if (copy.status !== "copied") return copy.status === "retry" ? { status: "retry" } : copy.status === "too-large" ? { status: "too-large" } : copy.status === "unreadable" ? { status: "unreadable" } : { status: "changed" };
-  readerCopyWritten();
   try {
     // Other bytes than the content's: the file changed since its text was read, and is read again from the start.
     if (copy.sha256 !== sha256) return { status: "changed" };
@@ -236,7 +238,7 @@ export async function recognizeIndexedPdfPages(
     let outcome: IndexReaderOutcome;
     try {
       aborted(options.signal);
-      outcome = await options.reader!.read({ kind: "pdf", mode: "pages", pages, path: copy.path, ...(options.timeMs !== undefined ? { timeMs: options.timeMs } : {}) }, options.signal);
+      outcome = await options.reader!.read({ kind: "pdf", mode: "pages", pages, ...copy.source, ...(options.timeMs !== undefined ? { timeMs: options.timeMs } : {}) }, options.signal);
     } catch (error) {
       // Stopped: what was read is handed on with the stop.
       const partial = (error as { partial?: ReaderResult }).partial;
@@ -255,6 +257,34 @@ export async function recognizeIndexedPdfPages(
   } finally {
     await removeReaderCopy(copy.path);
   }
+}
+
+/** PDFs up to this size go to the reader by message, read and hashed by the host; larger ones by a copy. */
+export const maxPdfBytesByMessage = 64 * 1024 * 1024;
+
+type PdfForReader =
+  | { status: "copied"; source: { bytes: Uint8Array } | { path: string }; path?: string; sha256: string }
+  | Exclude<ReaderCopy, { status: "copied" }>;
+
+/**
+ * A PDF as the reader is given it: up to `maxPdfBytesByMessage`, its bytes
+ * (one bounded read, hashed in slices with a turn of the event loop between
+ * them), needing no disk space; larger, a private copy (reader-copies.ts),
+ * whose `path` the caller removes when the read ends.
+ */
+async function pdfForReader(connectedFolderRoot: string, path: string, expected: { size: number; mtimeMs: number }, signal?: AbortSignal, byMessage = maxPdfBytesByMessage): Promise<PdfForReader> {
+  if (expected.size > byMessage) {
+    const copy = await copyForReader(join(connectedFolderRoot, path), expected, indexExtractionBounds.maxPdfBytes, signal);
+    return copy.status === "copied" ? { status: "copied", source: { path: copy.path }, path: copy.path, sha256: copy.sha256 } : copy;
+  }
+  const bytes = await readFileBounded(connectedFolderRoot, path, expected, byMessage);
+  if (!Buffer.isBuffer(bytes)) return { status: bytes.status === "retry" || bytes.status === "too-large" || bytes.status === "unreadable" ? bytes.status : "changed" };
+  const hash = createHash("sha256");
+  for (let offset = 0; offset < bytes.length; offset += 1024 * 1024) {
+    hash.update(bytes.subarray(offset, offset + 1024 * 1024));
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  return { status: "copied", source: { bytes }, sha256: hash.digest("hex") };
 }
 
 /**
@@ -326,19 +356,18 @@ export async function extractIndexableFile(
 }
 
 /**
- * A PDF's text layer through the reader: the file is copied, hashed as it is
- * copied, and the reader reads the copy, which is removed when the read ends.
+ * A PDF's text layer through the reader: its bytes, or for a large PDF a
+ * copy, hashed as it is copied, which is removed when the read ends.
  */
 async function extractPdfThroughReader(connectedFolderRoot: string, path: string, expected: { size: number; mtimeMs: number }, options: ExtractOptions): Promise<FileExtraction> {
-  const copy = await copyForReader(join(connectedFolderRoot, path), expected, indexExtractionBounds.maxPdfBytes, options.signal);
-  // The copy could not be written (the disk, not the file): not tried, and tried again later.
-  if (copy.status === "not-copied") return { status: "deferred", sha256: null, resumesAt: readerCopyFailed(copy.problem) };
+  const copy = await pdfForReader(connectedFolderRoot, path, expected, options.signal, options.pdfBytesByMessage ?? maxPdfBytesByMessage);
+  // A large PDF's copy could not be written (the disk, not the file): not tried, and tried again later.
+  if (copy.status === "not-copied") return { status: "deferred", sha256: null, resumesAt: Number.POSITIVE_INFINITY, copyProblem: copy.problem };
   if (copy.status !== "copied") return { status: copy.status, sha256: null };
-  readerCopyWritten();
   try {
     aborted(options.signal);
-    // The text layer now; pages with little or none are recognized later, from a copy made then.
-    const outcome = await options.reader!.read({ kind: "pdf", mode: "text", path: copy.path }, options.signal);
+    // The text layer now; pages with little or none are recognized later, from what is read then.
+    const outcome = await options.reader!.read({ kind: "pdf", mode: "text", ...copy.source }, options.signal);
     return await readerExtraction("pdf", copy.sha256, outcome, recognizes(options), options.signal);
   } finally {
     await removeReaderCopy(copy.path);

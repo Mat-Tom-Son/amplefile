@@ -120,6 +120,8 @@ export interface RecallCoverage {
   stoppedTheApp?: number;
   /** Unreadable files given up on because reading them ended the index reader process each time (counted within `files.unreadable`). */
   stoppedTheReader?: number;
+  /** Large PDFs waiting because their copy for the reader cannot be written: the disk is full, or the app's data folder cannot be written. */
+  readerCopyProblem?: "disk-full" | "not-writable";
   /**
    * Text read from images (pictures, and PDF pages with little or no text
    * layer): indexed files holding some (`files`) and their pages (`pages`),
@@ -452,6 +454,7 @@ function readCoverage(store: ConnectedFolderIndexStore, embedder: ConnectedFolde
   let walk: RecallCoverage["walk"] = null;
   try { walk = JSON.parse(store.getMeta("walk") ?? "null") as RecallCoverage["walk"]; } catch { walk = null; }
   const chatsComplete = store.getMeta("chatsComplete") === "true";
+  const copyProblem = store.getMeta("copyProblem");
   const wordsComplete = Boolean(walk?.complete) && files.pending === 0 && chatsComplete;
   const vectorState: NonNullable<RecallCoverage["vectors"]> = !available ? "none" : embedded >= embeddable ? "complete" : "partial";
   const complete = wordsComplete && vectorState === "complete";
@@ -469,6 +472,7 @@ function readCoverage(store: ConnectedFolderIndexStore, embedder: ConnectedFolde
     partlyEmbedded,
     stoppedTheApp,
     stoppedTheReader,
+    ...(copyProblem === "disk-full" || copyProblem === "not-writable" ? { readerCopyProblem: copyProblem } : {}),
     // Turned off, nothing waits: what waited is not read. Pages too large to read are counted only when there are any.
     recognition: recognizes === false
       ? { ...withoutZeroTooLarge(recognition), skipped: recognition.skipped + recognition.waitingPages, waitingFiles: 0, waitingPages: 0, turnedOff: true as const }

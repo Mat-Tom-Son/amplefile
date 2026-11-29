@@ -1016,7 +1016,7 @@ test("a stop hands back what was read of a PDF; the indexer keeps it, the rest w
   } finally { store.close(); }
 });
 
-test("PDFs are copied for the reader one at a time, privately, never sent whole, and every copy goes when its read ends", async (t) => {
+test("small PDFs go to the reader by their bytes and need no disk; large ones by a copy, one at a time, privately, gone when its read ends", async (t) => {
   const { root, folder } = await sandbox(t);
   const { readerCopiesDir } = await import("../src/local/index/reader-copies.js");
   const { readdirSync, statSync, existsSync: exists } = await import("node:fs");
@@ -1036,7 +1036,19 @@ test("PDFs are copied for the reader one at a time, privately, never sent whole,
     },
     close: () => inner.close(),
   };
-  const index = new ConnectedFolderIndexService({ embedder: noEmbedder, reader, resolve: async () => folder, delays: quiet });
+  // By default a small PDF goes by its bytes: no copy, no disk space.
+  {
+    const seen: IndexReaderRequest[] = [];
+    const plain = new ConnectedFolderIndexService({ embedder: noEmbedder, reader: { recognizes: () => true, read: (request, signal) => { seen.push(request); return inner.read(request, signal); }, close: async () => undefined }, resolve: async () => folder, delays: quiet });
+    await writeFile(join(root, "small.pdf"), "MANY2 small ledger");
+    await plain.sync(folder);
+    await plain.close();
+    assert.ok(seen.length >= 2 && seen.every((request) => request.kind === "pdf" && request.bytes !== undefined && request.path === undefined));
+    assert.equal(exists(readerCopiesDir()), false);
+    await rm(join(root, "small.pdf"));
+  }
+  // Every PDF counts as large here (the test's seam), so each is read from a copy.
+  const index = new ConnectedFolderIndexService({ embedder: noEmbedder, reader, resolve: async () => folder, delays: quiet, extract: { pdfBytesByMessage: 0 } });
   t.after(() => index.close());
   for (let file = 1; file <= 6; file++) await writeFile(join(root, `scan-${file}.pdf`), `MANY${file} ledger ${file}`);
   await writeFile(join(root, "plain.pdf"), "hello, a text layer");
@@ -1048,7 +1060,7 @@ test("PDFs are copied for the reader one at a time, privately, never sent whole,
   // A stop mid-read takes its copy too; closing the index takes the folder.
   await writeFile(join(root, "slow.pdf"), "MANY8 SLOWPAGE");
   const stop = new AbortController();
-  const pass = syncConnectedFolderIndex(folder, { signal: stop.signal, shouldStop: () => false, resolve: async () => folder, embedder: noEmbedder, reader, extract: {} });
+  const pass = syncConnectedFolderIndex(folder, { signal: stop.signal, shouldStop: () => false, resolve: async () => folder, embedder: noEmbedder, reader, extract: { pdfBytesByMessage: 0 } });
   await new Promise((resolve) => setTimeout(resolve, 600));
   stop.abort();
   await assert.rejects(pass, { name: "AbortError" });
@@ -1057,14 +1069,18 @@ test("PDFs are copied for the reader one at a time, privately, never sent whole,
   assert.equal(exists(readerCopiesDir()), false);
 });
 
-test("a copy that cannot be written is not the file's fault: the PDF waits, untouched, and Info says why", async (t) => {
+test("a large PDF's copy that cannot be written is not the file's fault: it waits, untouched, pictures and small PDFs do not, and Info's row says why", async (t) => {
   const { root, base, folder } = await sandbox(t);
   const { setDiskSpaceProbeForTests } = await import("../src/local/disk-space.js");
   const { readerCopiesRoot } = await import("../src/local/index/reader-copies.js");
   const reader = new IndexReader({ entry: fakeReader, recognition: true });
-  const index = new ConnectedFolderIndexService({ embedder: noEmbedder, reader, resolve: async () => folder, delays: quiet });
+  // PDFs past 20 bytes count as large here (the test's seam).
+  const index = new ConnectedFolderIndexService({ embedder: noEmbedder, reader, resolve: async () => folder, delays: quiet, extract: { pdfBytesByMessage: 20 } });
   t.after(() => { setDiskSpaceProbeForTests(null); return index.close(); });
+  const releaseHold = () => { const held = ConnectedFolderIndexStore.open(root)!; try { held.setMeta("copyHoldUntil", "0"); } finally { held.close(); } };
   await writeFile(join(root, "scan.pdf"), "SCAN ledger of the north quay");
+  await writeFile(join(root, "tiny.pdf"), "SCAN gate");
+  await writeFile(join(root, "photo.png"), "a picture of the gate");
   // A full disk.
   setDiskSpaceProbeForTests(async () => 4 * 1024 * 1024);
   await index.sync(folder);
@@ -1075,8 +1091,16 @@ test("a copy that cannot be written is not the file's fault: the PDF waits, unto
   } finally { store.close(); }
   const status = index.status(folder);
   assert.equal(status.readerCopyProblem, "disk-full");
-  assert.ok(indexStatusText({ ...status, files: status.files ?? { indexed: 0, pending: 1, "not-downloaded": 0, binary: 0, "too-large": 0, unsupported: 0, unreadable: 0 } })!.reasons.includes("PDFs are waiting: the disk with AmpleFile's data is full"));
+  assert.match(indexStatusText(status)!.summary, / · Large PDFs are waiting for disk space$/);
+  store = ConnectedFolderIndexStore.open(root)!;
+  try {
+    assert.equal(store.getFile("tiny.pdf")!.status, "indexed", "a small PDF needs no copy");
+    assert.equal(store.getFile("photo.png")!.status, "indexed", "a picture needs no copy");
+    assert.equal(store.getMeta("copyHoldPasses"), "1", "counted once for the pass");
+  } finally { store.close(); }
+  assert.equal(index.status(folder).recognition?.pages, 2);
   setDiskSpaceProbeForTests(null);
+  releaseHold();
   // A copies folder that is a link elsewhere is not written through.
   const elsewhere = join(base, "elsewhere");
   await mkdir(elsewhere);
@@ -1090,17 +1114,20 @@ test("a copy that cannot be written is not the file's fault: the PDF waits, unto
   try { assert.equal(store.getFile("scan.pdf")!.attempts, 0); } finally { store.close(); }
   // Room again: read, and the reason is gone.
   await rm(readerCopiesRoot(), { force: true });
+  releaseHold();
   await index.sync(folder);
   assert.equal(index.status(folder).readerCopyProblem, undefined);
-  assert.equal(index.status(folder).recognition?.pages, 1);
+  assert.equal(index.status(folder).recognition?.pages, 3);
 });
 
 test("copies of a process that is gone are swept at start; a live process's are left alone", async (t) => {
   await sandbox(t);
   const { readerCopiesRoot } = await import("../src/local/index/reader-copies.js");
-  const live = join(readerCopiesRoot(), `${process.ppid}-00000000`);
-  const dead = join(readerCopiesRoot(), "999999-00000000");
-  for (const folder of [live, dead]) {
+  const started = Math.round((Date.now() - process.uptime() * 1000) / 1000);
+  const live = join(readerCopiesRoot(), `${process.pid}-${started}-aaaaaaaa`);
+  const dead = join(readerCopiesRoot(), "999999-1700000000-bbbbbbbb");
+  const reused = join(readerCopiesRoot(), `${process.pid}-1700000000-cccccccc`);
+  for (const folder of [live, dead, reused]) {
     await mkdir(folder, { recursive: true });
     await writeFile(join(folder, "0b8f9c1e-1111-4222-8333-944455556666.pdf"), "copy");
   }
@@ -1108,6 +1135,7 @@ test("copies of a process that is gone are swept at start; a live process's are 
   t.after(() => index.close());
   assert.equal(existsSync(live), true, "a live process's copies stay");
   assert.equal(existsSync(dead), false, "a gone process's copies are swept");
+  assert.equal(existsSync(reused), false, "a pid now another process's: the folder's own process is gone");
 });
 
 test("the reader reads only copies in its own folder: a path elsewhere or a link is refused, and a missing copy is the host's, not the file's", async (t) => {
@@ -1117,12 +1145,23 @@ test("the reader reads only copies in its own folder: a path elsewhere or a link
   t.after(() => reader.close());
   const outside = join(base, "outside.pdf");
   await writeFile(outside, pdfDocument([{ text: ["A secret outside the copies folder."] }]));
-  assert.deepEqual(await reader.read({ kind: "pdf", mode: "text", path: outside }), { status: "unreadable", detail: "Not a copy in the copies folder." });
+  // Refused, and a refusal is the host's mistake: the file is not settled.
+  const refused = await reader.read({ kind: "pdf", mode: "text", path: outside });
+  assert.deepEqual(refused.status === "unavailable" ? refused.detail : refused, "Not a copy in the copies folder.");
   await mkdir(readerCopiesDir(), { recursive: true, mode: 0o700 });
   const { symlinkSync } = await import("node:fs");
   const link = join(readerCopiesDir(), "0b8f9c1e-1111-4222-8333-944455556666.pdf");
   symlinkSync(outside, link);
-  assert.deepEqual(await reader.read({ kind: "pdf", mode: "text", path: link }), { status: "unreadable", detail: "Not a plain file." });
+  const linked = await reader.read({ kind: "pdf", mode: "text", path: link });
+  assert.deepEqual(linked.status === "unavailable" ? linked.detail : linked, "Not a plain file.");
+  // A second name for a file (a hard link) is refused too.
+  const { linkSync, rmSync } = await import("node:fs");
+  rmSync(link);
+  const original = join(readerCopiesDir(), "0b8f9c1e-1111-4222-8333-944455556668.pdf");
+  await writeFile(original, pdfDocument([{ text: ["A copy with a second name."] }]));
+  linkSync(original, join(base, "second-name.pdf"));
+  const twice = await reader.read({ kind: "pdf", mode: "text", path: original });
+  assert.deepEqual(twice.status === "unavailable" ? twice.detail : twice, "Not a plain file.");
   const gone = await reader.read({ kind: "pdf", mode: "text", path: join(readerCopiesDir(), "0b8f9c1e-1111-4222-8333-944455556667.pdf") });
   assert.equal(gone.status, "unavailable");
 });
@@ -1175,4 +1214,29 @@ test("a page the file's time cuts off mid-reading waits for the next pass rather
   }
   const store = ConnectedFolderIndexStore.open(root)!;
   try { assert.deepEqual({ pages: store.recognitionCounts().pages, waiting: store.recognitionCounts().waitingPages }, { pages: 4, waiting: 0 }); } finally { store.close(); }
+});
+
+test("a process ended by SIGTERM, SIGINT, or SIGHUP takes its copies with it and still ends by the signal", async (t) => {
+  const { base } = await sandbox(t);
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
+    const script = join(base, `copies-${signal}.mts`);
+    const state = join(base, `state-${signal}`);
+    await writeFile(script, `
+const { configureAmpleFileStateRoot } = await import(${JSON.stringify(fileURLToPath(new URL("../src/local/state-paths.ts", import.meta.url)))});
+configureAmpleFileStateRoot(${JSON.stringify(state)});
+const { readerCopiesDir } = await import(${JSON.stringify(fileURLToPath(new URL("../src/local/index/reader-copies.ts", import.meta.url)))});
+const { mkdirSync, writeFileSync } = await import("node:fs");
+mkdirSync(readerCopiesDir(), { recursive: true });
+writeFileSync(readerCopiesDir() + "/0b8f9c1e-1111-4222-8333-944455556666.pdf", "copy");
+process.send(readerCopiesDir());
+setInterval(() => undefined, 1000);
+`);
+    const child = fork(script, [], { execArgv: ["--import", "tsx"], stdio: ["ignore", "ignore", "inherit", "ipc"] });
+    const folder = await new Promise<string>((resolve) => child.once("message", (message) => resolve(String(message))));
+    assert.equal(existsSync(folder), true);
+    const ended = new Promise<NodeJS.Signals | null>((resolve) => child.once("exit", (_code, how) => resolve(how)));
+    child.kill(signal);
+    assert.equal(await ended, signal, "the signal still ends the process");
+    assert.equal(existsSync(folder), false, `${signal}: the copies went with it`);
+  }
 });

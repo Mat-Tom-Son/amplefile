@@ -170,13 +170,16 @@ const words = (text: string) => text.split(/\s+/u).map((word) => word.replace(/^
 
 /**
  * The look of another script read as Latin, inside one word: a digit between
- * small letters ("Co6paHue", "y6opKy"), a capital, one small letter, and a
+ * small letters ("Co6paHue", "y6opKy") or after a capital ("C6opbi"), "bI"
+ * (Cyrillic ы, "BbIX"), a capital, one small letter, and a
  * capital ("XnnbLoB", "MoHT"), a word ending in a capital after a small letter,
  * or a run of capitals inside small letters ("MopToBbIÄ"). Ordinary words do
  * not: "iPhone", "McDonald", "getElementById", "KMnO4", "M8X40", "10kg".
  */
 export function wrongScriptWord(word: string): boolean {
   if (/\p{Ll}\d+\p{Ll}/u.test(word)) return true;
+  // A capital, a numeral, and a small letter ("C6opbi"); a small b before a capital I ("BbIX", Cyrillic ы).
+  if (/\p{Lu}\d\p{Ll}/u.test(word) || /bI/u.test(word)) return true;
   if (/\p{Lu}\p{Ll}\p{Lu}/u.test(word.slice(1))) return true;
   if (word.length >= 4 && /\p{Ll}\p{Lu}$/u.test(word)) return true;
   if (/\p{Ll}\p{Lu}{2,}\p{Ll}/u.test(word)) return true;
