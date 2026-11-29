@@ -55,6 +55,7 @@ export const agentRecallToolDescription = [
   "scope \"everywhere\" (default) asks every Connected Folder's index at once and groups hits by Connected Folder with its id, name, root and Role purpose; managed working copies are left out. scope \"connected-folder\" with connectedFolder (an id or a name) asks one. scope \"my-chats\" searches your own earlier Chats (not the one you are in), never a Worker's; with includeThisChat true it also searches this Chat, never the request you are answering now: use it to find something from earlier in this Chat that is no longer in view (for example after the conversation was compacted).",
   "It returns pointers, not content: a path (relative to that folder's root) or a Chat, where inside it, why it matched, how old it is, whether it is still fresh, and a short excerpt, plus a coverage line.",
   "Read the original, or ask that Worker, before relying on or quoting anything; an excerpt is only a pointer. Hand the work to the Worker that holds it.",
+  "A hit whose matched ends in \"possibly related\" is weak evidence. Hits come strongest first, but that is a ranking aid, not a verdict: an unmarked hit can still be unrelated, and a marked one can be the answer.",
   "A hit with fresh:false changed since it was indexed: read it again. notIndexed names folders never indexed: indexing has started, and that is not the same as empty. A missing hit is not proof of absence: coverage says what is not indexed yet.",
 ].join(" ");
 

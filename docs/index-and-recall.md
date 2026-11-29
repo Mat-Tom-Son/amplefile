@@ -393,28 +393,63 @@ fusion weighs each rank by its evidence:
 meaning, its `cosine` (both additive in `--json` and the routes). A hit is
 `strong` when its words hold half or more of the query's weighted words, or
 its cosine stands 3.5 deviations or more above the query's baseline; `weak`
-otherwise. On the relevance sets, 84% of best relevant matches by meaning
-stand at 3.5 or more and no query without an answer reached it (their best
-noise stood at 1.2 to 3.4). Strong hits come first; at most three weak hits
-found by meaning alone are kept in any result, merged ones included. The
-`recall` tools, the CLI, and the window say "possibly related" for those, and
-a result with only weak hits reads "Nothing clearly matches; possibly
-related". No threshold makes this exact: a relevant one-sentence passage in a
-long note can be weak, and is then shown only as possibly related, or not at
-all when three weak hits rank above it.
+otherwise. `strong` is a ranking aid, not a verdict: on the relevance sets,
+84% of best relevant matches by meaning stand at 3.5 or more, but a strong hit
+can still be unrelated and a weak one can be the answer (see the known limits
+below). Strong hits come first. Every weak hit is labelled "possibly related"
+by the `recall` tools (`matched` ends in "possibly related"), the CLI, and the
+window, and a result whose hits are all weak says that nothing clearly
+matches: the tools and the CLI in their coverage line or header, the window
+under the Best Matches heading. At most three weak hits found by meaning
+alone are kept in any result, merged ones included: nothing in them shows why
+they came up. Weak word matches are not capped, everywhere alike: their
+excerpt shows the words they hold, and a folder ranked by words alone has
+nothing else to show. A relevant one-sentence passage in a long note can be
+weak, and is then shown only as possibly related, or not at all when three
+weak meaning-only hits rank above it.
+
+Known limits of `strong`, measured with the real model on mixed folders (this
+repository's docs with passages in five languages, a personal folder, folders
+in four languages):
+
+- A query that is not prose can come back with strong hits by meaning: a hash
+  (`0x7f3a9c`), an emoji, a year, a row of one letter or of keyboard keys.
+  The reference sentences are prose, so such a query sits far from all of
+  them and an ordinary chunk stands out against that baseline. In a folder of
+  long documents all 13 such queries tried had a strong hit, by meaning or by
+  words; in the relevance set, 6 of the same 13 (3 by meaning).
+- A one-word query matched by words is strong on every chunk that holds the
+  word, however common: `a`, `ok`, and `N/A` are strong in any folder holding
+  them. A query of common words can likewise be strong on a chunk that holds
+  half of them without being about the same thing ("insurance for the car" in
+  a folder of notes about a dog).
+- A no-answer query in another language can have a strong hit by meaning
+  (two of ten in four language folders).
+- A query close in meaning to one of the reference sentences ("bus to the
+  airport", "choir rehearsal") raises its own baseline, so its real answer is
+  often weak: one such query of seven had a strong answer, against three of
+  seven for similar queries on other subjects.
+
+Adding non-prose and further-language reference texts, trimming the closest
+references, a lower strong threshold for the larger set, and requiring a rare
+word for a strong word match were each measured; none removed these cases
+without making real answers weak (three of seven similar queries at most)
+or moving cross-language ranking by 0.04 to 0.06, so the rules above stand.
 
 `tests/fixtures/index-eval/relevance.json` is a small hand-written set for
 this: 18 documents, including three long notes that hide one relevant
-sentence, 32 queries (one-word, keywords, questions, other languages, and five
-with no answer), and a second folder with three searches across both.
+sentence, 55 queries (one-word, keywords, questions, other languages, and 26
+with no answer, among them 13 that are not prose and 8 in other languages),
+and a second folder with three searches across both.
 `tests/connected-folder-relevance.test.ts` requires, with the real model, the
 best relevant document in the top three for every query, every relevant
 document returned except those marked as too faint to tell from unrelated
-text (`mayBeWeak`), no strong hit for a query with no answer, and, across
-folders, the owner's answer first with the other folder's hits weak; and,
-with a stand-in embedder of chosen cosines, the strength rules, the cap, and
-the merge order. `npx tsx scripts/index-relevance-eval.ts` prints the
-numbers.
+text (`mayBeWeak`), no strong hit for a query with no answer except the ones
+marked `knownStrong` (the known limits above, kept as expected failures, so a
+change either way fails the test), and, across folders, the owner's answer
+first with the other folder's hits weak; and, with a stand-in embedder of
+chosen cosines, the strength rules, the cap, and the merge order.
+`npx tsx scripts/index-relevance-eval.ts` prints the numbers.
 
 Each hit has its path (or conversation id, message id, title, and role), a
 location, a bounded excerpt, a score, its reasons (`lexical`, `semantic`), the
@@ -654,8 +689,9 @@ none in a Standard Folder or other folder (a plain folder has no index):
   left out. Opening a hit does what opening the same file does from the
   name and text results, or what opening the Chat does from History. Searching all
   Connected Folders merges the hits strong first, then by score, and names
-  each hit's folder. A weak hit found by meaning alone is shown, marked
-  **Possibly related**.
+  each hit's folder. A weak hit, by words or by meaning, is shown marked
+  **Possibly related**; when every Best Match is weak, a line under the
+  heading says **Nothing clearly matches. These are only possibly related.**
   A hit whose `fresh` is false is still shown, marked **Changed since
   indexed**. When coverage says a sync is running, files are waiting, or the
   folder was never indexed, one quiet line says so (**Still indexing
