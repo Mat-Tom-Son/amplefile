@@ -336,7 +336,11 @@ stop (a reservation such as Eject, a deletion, the app quitting) ends the
 reader at once. It runs at the lowest scheduling priority, with its
 JavaScript heap bounded to 1 GB (PDF.js's working memory; pictures and the
 recognition model live outside the heap and are bounded by the pixel budget
-below), and stops a read when the whole process passes 3 GB.
+below), and stops a read when the whole process passes 3 GB. Measured as a
+utility process of development Electron: about 135 MB reading a PDF's text,
+400 MB recognizing one 300-dpi page, and 0.8 to 0.9 GB recognizing a ten-page
+300-dpi scan with one or two threads; the index worker, which embeds, holds
+its own 0.9 to 1.5 GB only while it works, and each process ends when idle.
 
 **Offline.** tesseract.js fetches language data from a CDN by default; here
 nothing can reach the network. The reader and each recognition thread make
@@ -384,8 +388,9 @@ pass is asked for a second later and comes behind any other folder waiting,
 so a folder of thousands of scans never holds up another folder's indexing or
 any search. Recognition is never on the query path. Measured through the
 reader on an Apple M5 Max: a letter page scanned at 150 to 300 dpi takes 0.65
-to 0.8 seconds as a picture; a ten-page scanned PDF 0.96 seconds a page with
-one thread and 0.55 with two, rendering included; a receipt or a screenshot
+to 0.8 seconds as a picture; a ten-page PDF scanned at 150 dpi 0.96 seconds a
+page with one thread and 0.55 with two, rendering included (at 300 dpi 1.5 and
+1.0); a receipt or a screenshot
 0.4 to 0.5 seconds; a Japanese page 1.6 seconds (read as Latin first).
 
 **Languages.** Four models ship, one file each: English, Spanish, German, and

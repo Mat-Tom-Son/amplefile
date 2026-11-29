@@ -301,6 +301,10 @@ async function readPdf(id: unknown, bytes: Uint8Array, options: { recognize: boo
     let next = 0;
     let done = 0;
     const lane = async (laneNumber: number) => {
+      // One drawing surface per lane, kept while pages are the same size: a
+      // canvas's pixels live outside the JavaScript heap, where a new one per
+      // page would pile up until a collection.
+      let surface: ReturnType<typeof canvas.createCanvas> | null = null;
       while (next < chosen.length) {
         const number = chosen[next++]!;
         if (performance.now() > recognitionDeadline) throw new ReadFailure("timed-out", "Recognizing the PDF's pages took too long.");
@@ -316,14 +320,21 @@ async function readPdf(id: unknown, bytes: Uint8Array, options: { recognize: boo
         const height = Math.floor(viewport.height);
         let reading: { text: string; language: string } | null = null;
         if (width >= 1 && height >= 1) {
-          const surface = canvas.createCanvas(width, height);
+          if (!surface || surface.width !== width || surface.height !== height) surface = canvas.createCanvas(width, height);
           const context = surface.getContext("2d");
+          context.setTransform(1, 0, 0, 1, 0, 0);
           context.fillStyle = "#ffffff";
           context.fillRect(0, 0, width, height);
-          await page.render({ canvas: null, canvasContext: context as unknown as CanvasRenderingContext2D, viewport }).promise;
-          const image = grayscale(context, width, height);
-          page.cleanup();
+          let image: Buffer;
+          try {
+            await page.render({ canvas: null, canvasContext: context as unknown as CanvasRenderingContext2D, viewport }).promise;
+            image = grayscale(context, width, height);
+          } finally {
+            page.cleanup();
+          }
           reading = await recognizePixels(image, laneNumber, hint);
+        } else {
+          page.cleanup();
         }
         if (reading && characters + reading.text.length <= bounds.maxFileCharacters) {
           characters += reading.text.length;
