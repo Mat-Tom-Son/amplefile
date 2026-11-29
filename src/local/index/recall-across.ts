@@ -14,6 +14,7 @@
 
 import type { ConnectedFolderIndexService } from "./indexer.js";
 import { orderRecallHits } from "./hit-order.js";
+import { pdfNotReadReasons, type PdfNotReadReason } from "./reader-contract.js";
 import type { RecallCoverage, RecallHit, RecallKind } from "./recall.js";
 import { isManagedWorkingCopyRoot } from "../managed-worktrees.js";
 
@@ -81,6 +82,10 @@ export interface RecallAcrossCoverage {
   partlyEmbedded?: number;
   /** Files given up on because reading them stopped the app, summed. */
   stoppedTheApp?: number;
+  /** PDFs the reader did not read, by reason, summed. */
+  pdfsNotRead?: Partial<Record<PdfNotReadReason, number>>;
+  /** Set when the PDF reader would not start. */
+  pdfReader?: "unavailable";
   /** `hybrid` when every answering folder ranked by meaning too, `lexical` when none did, `mixed` otherwise. */
   ranking: "hybrid" | "lexical" | "mixed";
   lexicalOnlyReason?: RecallCoverage["lexicalOnlyReason"];
@@ -216,6 +221,7 @@ export async function recallAcrossConnectedFolders(
   let partlyIndexed = 0;
   let partlyEmbedded = 0;
   let stoppedTheApp = 0;
+  const pdfsNotRead: Partial<Record<PdfNotReadReason, number>> = {};
   let lexicalOnlyReason: RecallCoverage["lexicalOnlyReason"];
   let embedderUnavailable: RecallCoverage["embedderUnavailableReason"];
   let requirement: string | undefined;
@@ -226,6 +232,7 @@ export async function recallAcrossConnectedFolders(
     partlyIndexed += coverage.partlyIndexed ?? 0;
     partlyEmbedded += coverage.partlyEmbedded ?? 0;
     stoppedTheApp += coverage.stoppedTheApp ?? 0;
+    for (const reason of pdfNotReadReasons) if (coverage.pdfsNotRead?.[reason]) pdfsNotRead[reason] = (pdfsNotRead[reason] ?? 0) + coverage.pdfsNotRead[reason];
     withoutVector += coverage.chunks?.withoutVector ?? 0;
     if (coverage.ranking === "hybrid") { hybrid++; rankedBy ??= coverage.embedder; }
     else {
@@ -251,6 +258,8 @@ export async function recallAcrossConnectedFolders(
       partlyIndexed,
       partlyEmbedded,
       stoppedTheApp,
+      ...(Object.keys(pdfsNotRead).length ? { pdfsNotRead } : {}),
+      ...(answered.some(({ coverage }) => coverage.pdfReader === "unavailable") ? { pdfReader: "unavailable" as const } : {}),
       ranking: !answered.length || hybrid === 0 ? "lexical" : hybrid === answered.length ? "hybrid" : "mixed",
       ...(rankedBy ? { embedder: rankedBy } : {}),
       ...(withoutVector ? { withoutVector } : {}),

@@ -178,8 +178,10 @@ if (existsSync(asarPath)) {
     "/resources/included-tools/skills/set-up-connected-folder/SKILL.md",
     ...["@injaneity/pi-computer-use", "pi-web-access", "@earendil-works/pi-mcp", "jiti", "typebox", "docx", "exceljs", "pptxgenjs", "pdf-lib", "pdfjs-dist", "@napi-rs/canvas"].map((name) => `/node_modules/${name}/package.json`),
     "/node_modules/@injaneity/pi-computer-use/src/platform/macos/helper-identity.mjs",
-    // The index worker's entry runs from the archive as a utility process, under the fuses.
+    // The index worker's and the PDF reader's entries run from the archive as utility processes, under the fuses.
     "/dist/desktop/src/local/index/index-worker.js",
+    "/dist/desktop/src/local/index/reader-process.js",
+    "/node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
     "/node_modules/node-llama-cpp/package.json",
     "/node_modules/node-llama-cpp/dist/index.js",
   ]) {

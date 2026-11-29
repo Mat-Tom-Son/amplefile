@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, rm, stat, symlink, truncate, utimes, writeFile, rename } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, truncate, utimes, writeFile, rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -12,7 +12,7 @@ import { createAmpleFileCliActRequest } from "../src/local/cli/act-protocol.js";
 import { setConnectedFolderIgnoreState } from "../src/local/connected-folder-ignore.js";
 import { listIndexableFiles, mayAffectConnectedFolderIndex } from "../src/local/index/content-policy.js";
 import { noEmbedder, normalizeVector, type ConnectedFolderIndexEmbedder, type EmbedderInput } from "../src/local/index/embedder.js";
-import { ExtractionHelperFailure, chunkPlainText, extractIndexableFile, indexExtractionBounds, listZipEntries, macPdfPages, readZipMembers } from "../src/local/index/extract.js";
+import { chunkPlainText, extractIndexableFile, indexExtractionBounds, listZipEntries, readZipMembers } from "../src/local/index/extract.js";
 import { ConnectedFolderIndexService, type IndexedConnectedFolder } from "../src/local/index/indexer.js";
 import { ConnectedFolderIndexStore, connectedFolderIndexDir, connectedFolderIndexFile, connectedFolderIndexSchemaVersion, decodeVector, encodeVector, encodedVectorScore } from "../src/local/index/store.js";
 import { startLocalApi } from "../src/local/server.js";
@@ -137,7 +137,7 @@ function service(folder: IndexedConnectedFolder, embedder: ConnectedFolderIndexE
     resolve: async (id) => id === folder.id ? folder : null,
     ...(extra.isReserved ? { isReserved: extra.isReserved } : {}),
     delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 },
-    extract: { pdfPages: null },
+    extract: { pdf: null },
   });
 }
 
@@ -236,7 +236,7 @@ test("Word, Excel, and PowerPoint text is read from their XML with locations", a
   }));
   const extract = async (path: string) => {
     const info = await stat(join(root, path));
-    return extractIndexableFile(root, path, { size: info.size, mtimeMs: info.mtimeMs }, { pdfPages: null });
+    return extractIndexableFile(root, path, { size: info.size, mtimeMs: info.mtimeMs }, { pdf: null });
   };
   const word = await extract("memo.docx");
   assert.equal(word.status, "indexed");
@@ -292,7 +292,7 @@ test("an index of an older schema (the macOS embedder's) is deleted and rebuilt"
   const old = new DatabaseSync(connectedFolderIndexFile(root));
   old.exec("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO meta VALUES ('lastSyncAt', 'then'); CREATE TABLE vectors (chunk_id INTEGER, embedder TEXT, language TEXT, passages INTEGER, encoded BLOB); PRAGMA user_version = 5");
   old.close();
-  assert.equal(connectedFolderIndexSchemaVersion, 7);
+  assert.equal(connectedFolderIndexSchemaVersion, 8);
   const store = ConnectedFolderIndexStore.open(root)!;
   assert.equal(store.getMeta("lastSyncAt"), null, "nothing of the old index is read");
   assert.equal(store.countVectors("mac-natural-language"), 0);
@@ -308,6 +308,13 @@ test("a damaged or other-version index is deleted and rebuilt", async (t) => {
   assert.ok(rebuilt);
   rebuilt.setMeta("probe", "1");
   rebuilt.close();
+  const damaged = await readFile(connectedFolderIndexFile(root));
+  damaged[100] = 0; // Invalid page type in the schema b-tree, with the SQLite header intact.
+  await writeFile(connectedFolderIndexFile(root), damaged);
+  const recovered = ConnectedFolderIndexStore.open(root)!;
+  assert.equal(recovered.getMeta("probe"), null);
+  recovered.setMeta("probe", "1");
+  recovered.close();
   const { DatabaseSync } = await import("node:sqlite");
   const raw = new DatabaseSync(connectedFolderIndexFile(root));
   raw.exec("PRAGMA user_version = 99");
@@ -514,7 +521,7 @@ test("ranked search through the act lane, the index route, and the CLI flag", as
     stateBase: join(base, "state"),
     connectedFolderBase: join(base, "content"),
     loadEnv: false,
-    connectedFolderIndex: { embedder: conceptEmbedder(), extract: { pdfPages: null }, delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 } },
+    connectedFolderIndex: { embedder: conceptEmbedder(), extract: { pdf: null }, delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 } },
   });
   t.after(() => api.close());
   const root = join(base, "Clients");
@@ -579,13 +586,6 @@ test("ranked search through the act lane, the index route, and the CLI flag", as
   assert.equal(existsSync(connectedFolderIndexDir(root)), true);
   await facade.connectedFoldersUnregister({ connectedFolder: connectedFolder.id });
   assert.equal(existsSync(connectedFolderIndexDir(root)), false);
-});
-
-test("PDF text works through its helper", { skip: process.platform !== "darwin" ? "macOS only" : false }, async () => {
-  const pages = await macPdfPages(pdf(["Henderson renewal contract", "Banana bread"]));
-  assert.ok(pages);
-  assert.equal(pages.length, 2);
-  assert.match(pages[0]!, /Henderson renewal contract/);
 });
 
 /** A ZIP whose entries may share one local header, as a hostile archive does. */
@@ -680,62 +680,50 @@ test("a chunk cut at the character bound is marked truncated", () => {
   assert.equal(truncated, true);
 });
 
-test("a failed extraction helper is retried a few times; a file it cannot parse is not", async (t) => {
+test("a read that keeps failing in a way that can pass is retried a few times, then on a slow schedule", { skip: process.getuid?.() === 0 ? "root reads any file" : false }, async (t) => {
   const { root } = await sandbox(t);
   const folder = { id: "space-0000000000000006", connectedFolderRoot: root };
-  await writeFile(join(root, "flaky.pdf"), "%PDF-1.4 flaky");
-  await writeFile(join(root, "broken.pdf"), "%PDF-1.4 broken");
-  let flakyCalls = 0;
-  const index = new ConnectedFolderIndexService({
-    embedder: noEmbedder,
-    resolve: async (id) => id === folder.id ? folder : null,
-    delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 },
-    extract: {
-      pdfPages: async (bytes) => {
-        if (bytes.toString().includes("broken")) return null;
-        flakyCalls++;
-        throw new ExtractionHelperFailure("The helper timed out.");
-      },
-    },
-  });
+  await writeFile(join(root, "flaky.txt"), "flaky text\n");
+  await chmod(join(root, "flaky.txt"), 0o000);
+  t.after(() => chmod(join(root, "flaky.txt"), 0o644).catch(() => undefined));
+  const index = service(folder, noEmbedder);
   t.after(() => index.close());
   await index.sync(folder);
   let store = ConnectedFolderIndexStore.open(root)!;
-  assert.equal(store.getFile("broken.pdf")?.status, "unreadable", "a file PDFKit cannot read is recorded at once");
-  assert.equal(store.getFile("flaky.pdf")?.status, "pending");
-  assert.equal(store.getFile("flaky.pdf")?.attempts, 1);
+  assert.equal(store.getFile("flaky.txt")?.status, "pending");
+  assert.equal(store.getFile("flaky.txt")?.attempts, 1);
   store.close();
   await index.sync(folder);
-  assert.equal(flakyCalls, 1, "a retry waits for its time");
+  store = ConnectedFolderIndexStore.open(root)!;
+  assert.equal(store.getFile("flaky.txt")?.attempts, 1, "a retry waits for its time");
+  store.close();
   makeRetriesDue(root);
   await index.sync(folder);
   makeRetriesDue(root);
   await index.sync(folder);
   store = ConnectedFolderIndexStore.open(root)!;
-  assert.equal(store.getFile("flaky.pdf")?.status, "unreadable", "after three failed attempts the file is recorded unreadable");
-  assert.ok((store.getFile("flaky.pdf")?.retryAfter ?? 0) > Date.now() + 60 * 60_000, "and given a slow retry, not given up on for good");
+  assert.equal(store.getFile("flaky.txt")?.status, "unreadable", "after three failed attempts the file is recorded unreadable");
+  assert.ok((store.getFile("flaky.txt")?.retryAfter ?? 0) > Date.now() + 60 * 60_000, "and given a slow retry, not given up on for good");
   store.close();
   await index.sync(folder);
-  assert.equal(flakyCalls, 3, "it is not read again before that");
+  store = ConnectedFolderIndexStore.open(root)!;
+  assert.equal(store.getFile("flaky.txt")?.slowRetries, 1, "it is not read again before that");
+  store.close();
   makeRetriesDue(root);
   await index.sync(folder);
-  assert.equal(flakyCalls, 4, "and is read again when the slow retry falls due");
   store = ConnectedFolderIndexStore.open(root)!;
-  const again = store.getFile("flaky.pdf")!;
+  const again = store.getFile("flaky.txt")!;
   store.close();
   assert.equal(again.reason, "failed");
-  assert.equal(again.slowRetries, 2);
+  assert.equal(again.slowRetries, 2, "and is read again when the slow retry falls due");
   assert.ok((again.retryAfter ?? 0) > Date.now() + 20 * 60 * 60_000, "a slow retry that fails again waits longer: a day");
   // A new launch respects the slow schedule rather than firing it.
-  const relaunched = new ConnectedFolderIndexService({
-    embedder: noEmbedder,
-    resolve: async (id) => id === folder.id ? folder : null,
-    delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 },
-    extract: { pdfPages: async () => { flakyCalls++; throw new ExtractionHelperFailure("The helper timed out."); } },
-  });
+  const relaunched = service(folder, noEmbedder);
   t.after(() => relaunched.close());
   await relaunched.sync(folder);
-  assert.equal(flakyCalls, 4);
+  store = ConnectedFolderIndexStore.open(root)!;
+  assert.equal(store.getFile("flaky.txt")?.slowRetries, 2);
+  store.close();
 });
 
 /** Brings every waiting retry's time forward to now. */
@@ -799,7 +787,7 @@ test("a slow ranked half never holds the live search", async (t) => {
   };
   const api = await startLocalApi({
     port: 0, stateBase: join(base, "state"), connectedFolderBase: join(base, "content"), loadEnv: false,
-    connectedFolderIndex: { embedder, extract: { pdfPages: null }, delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 } },
+    connectedFolderIndex: { embedder, extract: { pdf: null }, delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 } },
   });
   t.after(() => api.close());
   const root = join(base, "Clients");
@@ -852,38 +840,32 @@ test("a small spreadsheet that repeats a long shared string stays bounded", asyn
 test("an extraction attempt is recorded before it starts", async (t) => {
   const { root } = await sandbox(t);
   const folder = { id: "space-0000000000000010", connectedFolderRoot: root };
-  await writeFile(join(root, "a.pdf"), "%PDF-1.4");
+  await writeFile(join(root, "a.md"), "Page one.\n");
   let seen: boolean | undefined;
-  const index = new ConnectedFolderIndexService({
-    embedder: noEmbedder,
-    resolve: async (id) => id === folder.id ? folder : null,
-    delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 },
-    extract: {
-      pdfPages: async () => {
-        // While reading: a crash here would leave this mark behind, and the next pass counts it.
-        const store = ConnectedFolderIndexStore.open(root)!;
-        seen = store.getFile("a.pdf")?.inProgress;
-        store.close();
-        return ["Page one."];
-      },
+  const index = service(folder, noEmbedder, {
+    // Asked right after the read: a crash during it would have left this mark behind, and the next pass counts it.
+    isReserved: () => {
+      const store = ConnectedFolderIndexStore.open(root, { create: false });
+      const row = store?.getFile("a.md");
+      if (row?.inProgress) seen = true;
+      store?.close();
+      return false;
     },
   });
   t.after(() => index.close());
   await index.sync(folder);
   assert.equal(seen, true);
   const store = ConnectedFolderIndexStore.open(root)!;
-  assert.equal(store.getFile("a.pdf")?.status, "indexed");
-  assert.equal(store.getFile("a.pdf")?.inProgress, false, "a finished read is settled");
+  assert.equal(store.getFile("a.md")?.status, "indexed");
+  assert.equal(store.getFile("a.md")?.inProgress, false, "a finished read is settled");
   // A file whose reading stopped the app five times is not read again until it changes.
-  store.putFile({ ...store.getFile("a.pdf")!, status: "pending", crashes: 4, inProgress: true });
+  store.putFile({ ...store.getFile("a.md")!, status: "pending", crashes: 4, inProgress: true });
   store.close();
-  seen = undefined;
   await index.sync(folder);
-  assert.equal(seen, undefined);
   const after = ConnectedFolderIndexStore.open(root)!;
-  assert.equal(after.getFile("a.pdf")?.status, "unreadable");
-  assert.equal(after.getFile("a.pdf")?.reason, "stopped-the-app");
-  assert.equal(after.getFile("a.pdf")?.retryAfter, null, "for good, until its bytes change");
+  assert.equal(after.getFile("a.md")?.status, "unreadable");
+  assert.equal(after.getFile("a.md")?.reason, "stopped-the-app");
+  assert.equal(after.getFile("a.md")?.retryAfter, null, "for good, until its bytes change");
   after.close();
   assert.equal(index.status(folder).stoppedTheApp, 1, "and coverage says so");
 });
@@ -929,7 +911,7 @@ test("a sync stuck on a read that never returns does not hold forget or quiesce"
     delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 },
     stopWaitMs: 100,
     // A read on a drive that stopped answering: it ignores its signal.
-    extract: { pdfPages: () => { entered(); return new Promise((resolve) => { wake = () => resolve(["late text"]); }); } },
+    extract: { pdf: { available: () => true, close: () => undefined, read: () => { entered(); return new Promise((resolve) => { wake = () => resolve({ outcome: "read", pages: ["late text"], truncated: false }); }); } } },
   });
   t.after(() => index.close());
   void index.sync(folder);
@@ -1021,7 +1003,7 @@ test("the ranked follow-up joins the work already running, and a newer search st
   };
   const api = await startLocalApi({
     port: 0, stateBase: join(base, "state"), connectedFolderBase: join(base, "content"), loadEnv: false,
-    connectedFolderIndex: { embedder, extract: { pdfPages: null }, delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 } },
+    connectedFolderIndex: { embedder, extract: { pdf: null }, delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 } },
   });
   t.after(() => api.close());
   const root = join(base, "Clients");
@@ -1048,28 +1030,20 @@ test("the ranked follow-up joins the work already running, and a newer search st
 test("nothing is unreadable for good without its bytes changing: crashes, the clock, and a new launch", async (t) => {
   const { root } = await sandbox(t);
   const folder = { id: "space-0000000000000013", connectedFolderRoot: root };
-  await writeFile(join(root, "slow.pdf"), "%PDF-1.4");
+  await writeFile(join(root, "slow.md"), "Slow but fine.\n");
   // Given up on after reads that failed for reasons that can pass, its slow retry falls due.
   let index = service(folder, noEmbedder);
   await index.sync(folder);
   await index.close();
   let store = ConnectedFolderIndexStore.open(root)!;
-  store.putFile({ ...store.getFile("slow.pdf")!, status: "unreadable", reason: "failed", attempts: 3, slowRetries: 1, retryAfter: Date.now() - 1 });
+  store.putFile({ ...store.getFile("slow.md")!, status: "unreadable", reason: "failed", attempts: 3, slowRetries: 1, retryAfter: Date.now() - 1 });
   store.close();
-  let reads = 0;
-  const withPdf = () => new ConnectedFolderIndexService({
-    embedder: noEmbedder,
-    resolve: async (id) => id === folder.id ? folder : null,
-    delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 },
-    extract: { pdfPages: async () => { reads++; return ["Slow but fine."]; } },
-  });
   // A launch tries it, and the healthy file is read.
-  index = withPdf();
+  index = service(folder, noEmbedder);
   t.after(() => index.close());
   await index.sync(folder);
-  assert.equal(reads, 1);
   store = ConnectedFolderIndexStore.open(root)!;
-  assert.equal(store.getFile("slow.pdf")?.status, "indexed");
+  assert.equal(store.getFile("slow.md")?.status, "indexed");
   store.close();
   // A document read past its wall-clock limit (a starved loop, sleep) is a retry, not too-large.
   const member = Buffer.from("<w:document><w:body><w:p><w:r><w:t>hello</w:t></w:r></w:p></w:body></w:document>");
@@ -1113,7 +1087,7 @@ test("truncation is reported: a cut sheet, a cut shared string, and the count in
     query: "q", groups: [], notIndexed: [], searched: 1, withoutHits: 1, failed: [], leftOut: { workingCopies: 0, beyondLimit: 0 },
     coverage: { complete: false, folders: { complete: 0, wordsOnly: 1, partial: 0, notIndexed: 0, failed: 0 }, files: status.files, partlyIndexed: status.partlyIndexed, ranking: "lexical", lexicalOnlyReason: "embedder-unavailable", staleHits: 0, running: false },
   };
-  assert.match(coverageLine("folder", across as never), /^Index up to date: 3 files indexed \(2 of them only in part: too long to read in full/);
+  assert.match(coverageLine("folder", across as never), /^Index up to date: 3 files indexed \(2 of them only in part: too long, or with pages that could not be read/);
   // Ordinary long prose is kept far past the old 400-chunk cut.
   const prose = "The committee reviewed the annual budget and approved it unanimously last summer.\n\n".repeat(Math.floor((4 * 1024 * 1024 - 16) / 83));
   const kept = chunkPlainText(prose, { markdown: true });
@@ -1165,7 +1139,7 @@ test("two windows searching one folder each keep their own ranked work", async (
   };
   const api = await startLocalApi({
     port: 0, stateBase: join(base, "state"), connectedFolderBase: join(base, "content"), loadEnv: false,
-    connectedFolderIndex: { embedder, extract: { pdfPages: null }, delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 } },
+    connectedFolderIndex: { embedder, extract: { pdf: null }, delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 } },
   });
   t.after(() => api.close());
   const root = join(base, "Clients");
@@ -1205,17 +1179,23 @@ test("two windows searching one folder each keep their own ranked work", async (
 
 test("a file whose reading stops the app costs at most five launches, never two in a row after the third", { skip: process.platform === "win32" ? "uses a shell-less child" : false }, async (t) => {
   const { root, state } = await sandbox(t);
-  await writeFile(join(root, "killer.pdf"), "%PDF-1.4 killer");
+  await writeFile(join(root, "killer.md"), "killer\n");
   await writeFile(join(root, "notes.md"), "ordinary notes\n");
   const script = join(root, "..", "launch.mts");
   const repo = process.cwd();
   await writeFile(script, `
+// Opening this one file ends the process, as a crash while reading it would.
+const { createRequire, syncBuiltinESMExports } = await import("node:module");
+const fs = createRequire(import.meta.url)("node:fs/promises");
+const open = fs.open;
+fs.open = (path, ...rest) => String(path).endsWith("killer.md") ? process.exit(42) : open(path, ...rest);
+syncBuiltinESMExports();
 const { syncConnectedFolderIndex } = await import(${JSON.stringify(join(repo, "src/local/index/indexer.ts"))});
 const { noEmbedder } = await import(${JSON.stringify(join(repo, "src/local/index/embedder.ts"))});
 const root = ${JSON.stringify(root)};
 await syncConnectedFolderIndex({ id: "space-0000000000000099", connectedFolderRoot: root }, {
   signal: new AbortController().signal, shouldStop: () => false, resolve: async (id) => ({ id, connectedFolderRoot: root }), embedder: noEmbedder,
-  extract: { pdfPages: async () => { process.exit(42); } }, retryDueNow: true,
+  extract: { pdf: null }, retryDueNow: true,
 });
 `);
   const { spawnSync } = await import("node:child_process");
@@ -1226,7 +1206,7 @@ await syncConnectedFolderIndex({ id: "space-0000000000000099", connectedFolderRo
   }
   assert.deepEqual(outcomes, ["died", "died", "died", "ok", "died", "ok", "died", "ok", "ok", "ok"]);
   const store = ConnectedFolderIndexStore.open(root)!;
-  const row = store.getFile("killer.pdf")!;
+  const row = store.getFile("killer.md")!;
   assert.equal(row.status, "unreadable");
   assert.equal(row.reason, "stopped-the-app");
   assert.equal(row.crashes, 5);

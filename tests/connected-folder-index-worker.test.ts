@@ -54,7 +54,7 @@ async function until(condition: () => boolean | Promise<boolean>, ms = 5_000): P
 
 const has = (result: EmbedResult | undefined) => embeddedVector(result) !== null;
 const missOf = (result: EmbedResult | undefined) => isEmbedMiss(result) ? result.miss : null;
-const quietIndex = (embedder: LlamaIndexEmbedder, folder: { id: string; connectedFolderRoot: string }) => new ConnectedFolderIndexService({ embedder, resolve: async () => folder, delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 }, extract: { pdfPages: null } });
+const quietIndex = (embedder: LlamaIndexEmbedder, folder: { id: string; connectedFolderRoot: string }) => new ConnectedFolderIndexService({ embedder, resolve: async () => folder, delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 }, extract: { pdf: null } });
 
 async function folderWith(base: string, files: Record<string, string>) {
   const root = join(base, "folder");
@@ -321,7 +321,7 @@ test("a folder whose text only ends the worker waits longer each pass, and holds
   await mkdir(goodRoot);
   await writeFile(join(goodRoot, "lease.md"), "A note about the lease renewal.\n");
   const good = { id: "space-00000000000000a2", connectedFolderRoot: goodRoot };
-  const index = new ConnectedFolderIndexService({ embedder, resolve: async (id) => id === good.id ? good : bad, delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 }, extract: { pdfPages: null } });
+  const index = new ConnectedFolderIndexService({ embedder, resolve: async (id) => id === good.id ? good : bad, delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 }, extract: { pdf: null } });
   t.after(() => index.close());
   const meta = (key: string) => {
     const store = ConnectedFolderIndexStore.open(bad.connectedFolderRoot, { create: false })!;

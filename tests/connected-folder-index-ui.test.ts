@@ -198,7 +198,7 @@ test("while the index is still running or incomplete one quiet line says so, wit
   state.coverage = coverage({ state: "not-indexed", complete: false, files: null, chatMessages: null, chunks: null, walk: null });
   state.hits = [];
   await view.searchFor("tax notes");
-  await view.dom.waitFor(() => view.container.querySelector(".fm-best-note")?.textContent === "Still indexing; results may be incomplete.");
+  await view.dom.waitFor(() => view.container.querySelector(".fm-best-note")?.textContent === "Not indexed yet");
   assert.equal(view.container.querySelector(".fm-best-h"), null, "no hits, no Best Matches heading");
   assert.ok(view.container.querySelector("[data-fm-result]"), "the existing results are still listed");
 

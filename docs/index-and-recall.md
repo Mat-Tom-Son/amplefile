@@ -50,7 +50,7 @@ Each file has one status: `indexed`, `pending`, `not-downloaded`, `binary`,
 | Word (`.docx`, `.docm`, `.dotx`, `.dotm`) | the document's XML, read in-process | paragraph range and headings |
 | Excel (`.xlsx`, `.xlsm`, `.xltx`, `.xltm`) | shared strings and sheet XML | sheet name and row range |
 | PowerPoint (`.pptx`, `.pptm`, `.potx`, `.potm`) | each slide's XML | slide |
-| PDF | macOS PDFKit in a short-lived `osascript` child that is handed the bytes AmpleFile read | page |
+| PDF | PDF.js in the index reader, a process of its own that is handed the bytes AmpleFile read ([the PDF reader](#the-pdf-reader)) | page |
 | Chat messages | the Connected Folder's Chat records | conversation, message, and part |
 
 Office documents are read with a bounded ZIP reader inside AmpleFile; neither
@@ -58,8 +58,7 @@ LibreOffice nor the included Documents tool's libraries are involved. Their
 XML is untrusted, so it is read with linear scans (an opening tag, then its
 close; with no close the scan stops), and members are inflated one at a time
 on the thread pool. A spreadsheet's sheet names come from the workbook's
-relationships. On a
-system without PDFKit, a PDF is `unsupported`. Older Office formats, Pages,
+relationships. Older Office formats, Pages,
 Numbers, Keynote, pictures, audio, video, and archives are `unsupported`.
 Text is chunked by paragraph into pieces of roughly 200 to 400 words, starting
 a new piece at a Markdown heading and repeating a short closing paragraph at
@@ -72,10 +71,10 @@ file, and spreadsheets are indexed as `code` and ranked by words only; a
 sentence embedding adds little there and would cost most of the indexing
 time. Coverage counts them apart (`chunks.embeddable` is the prose part).
 
-Bounds: 4 MiB for a text file, 32 MiB for an Office document or PDF, 16 MiB
+Bounds: 4 MiB for a text file, 32 MiB for an Office document, 64 MiB for a PDF, 16 MiB
 for one member of an Office document and 32 MiB for all its members together,
 1,000 members and 200,000 paragraphs, rows, or shared strings per document,
-500 PDF pages, 2,000 chunks per file, and 8,000 characters per chunk. 2,000
+500 PDF pages and 16 Mi characters of a PDF's text, 2,000 chunks per file, and 8,000 characters per chunk. 2,000
 chunks hold about 4 MiB of ordinary prose (measured: 4,146,000 of a 4 MiB
 file's 4,194,239 characters), so the text bound decides, not the chunk bound;
 only a file's first 400 chunks are embedded, which keeps embedding time and
@@ -101,9 +100,8 @@ inflates past its bound is charged to the document's budget, so a run of
 them ends at once.
 
 A file is recorded once and not read again until it changes, unless what
-failed was not its bytes: the PDF helper failed for reasons of its own (it
-timed out, could not start, or gave no answer), opening or reading the file
-failed in a way that can pass (a permission or disk error), or the document
+failed was not its bytes: opening or reading the file failed in a way that
+can pass (a permission or disk error, a PDF included), or an Office document
 ran past its wall-clock limit. Such a file stays `pending` and is tried again
 a minute later, then five minutes after that (the first pass after the app
 starts tries a waiting one at once), before it is recorded `unreadable`
@@ -111,7 +109,7 @@ starts tries a waiting one at once), before it is recorded `unreadable`
 schedule that backs off with each failure: six hours, a day, then once a
 week. Launches respect that schedule; they do not bring a slow retry forward.
 
-A read is marked in progress before it starts and settled when it ends, so a
+An Office document's or a text file's read is marked in progress before it starts and settled when it ends, so a
 read that never finished (the app stopped while reading the file: a crash, a
 force quit, or power loss) is known at the next pass. Such a file is read at
 most five times in all: three times, then once more on a later launch, and a
@@ -124,9 +122,68 @@ index that is rebuilt, starts a new count of five. Coverage counts these
 files in `stoppedTheApp`,
 and Info's Details and the `recall` tool say they were skipped because
 reading them stopped AmpleFile. A read that was only stopped (a reservation,
-a quit through AmpleFile) counts for nothing. A PDF that PDFKit itself cannot
-read is `unreadable` at once, until it changes. A pass schedules itself for
-the earliest retry it left waiting.
+a quit through AmpleFile) counts for nothing. A PDF is read in a process of
+its own, so its reading cannot stop the app and none of this counts it; the
+PDF reader's own rules follow. A pass schedules itself for the earliest retry
+it left waiting.
+
+### The PDF reader
+
+A PDF's text is read by PDF.js in the index reader, a process of its own
+started on demand: an Electron utility process in the app (its entry inside
+`app.asar`, under the app's fuses), a forked Node child in tests and the
+development API. It is apart from the embedding worker. AmpleFile reads the
+PDF's bytes in one bounded read and hands them over; the reader opens no file
+of the person's, draws nothing, and fetches nothing (PDF.js's fonts and
+character maps come from its own package). It reads one PDF at a time, ends
+after 30 seconds idle, and ends with the app, or by itself when the app is
+gone: a thread of its own watches for that, so it ends even while PDF.js
+holds its main thread. Its JavaScript heap is bounded at launch (1 GiB); a PDF that would take
+more ends the reader.
+
+The reader sends back only page text, whole numbers, and values from closed
+lists, never a message, path, or error text; AmpleFile checks each answer
+against the bounds, copies only the validated page strings, and writes every word shown. A request ends in exactly one
+of four ways:
+
+| Outcome | Cause | What is recorded |
+|---|---|---|
+| read | the reader's answer | the text, like any file's; pages PDF.js could not read leave it read in part (`partlyIndexed`) |
+| not read: `too-large` | over 64 MiB (checked before reading) | status `too-large`, at once |
+| not read: `damaged` | PDF.js cannot open it, or attempted every page and could read none | `unreadable`, at once |
+| not read: `locked` | it needs a password | `unreadable`, at once |
+| not read: `timed-out` | the request passed 60 seconds; the reader is ended | nothing the first time; `unreadable` the second time for the same bytes |
+| not read: `reader-ended` | the reader ended mid-request, ran out of heap, or sent a malformed answer (any other shape, key, or value); it is ended | nothing the first time; `unreadable` the second time for the same bytes |
+| stopped | an outside stop (a reservation, the app quitting); the reader is ended | nothing: the PDF stays pending |
+| unavailable | the reader would not start | nothing: the PDF stays pending |
+
+A failure belongs to the file's bytes and the reader's version. A
+`timed-out` or `reader-ended` could be collateral, so the first one leaves
+the PDF pending and its confirming try, in a fresh reader, happens on the
+folder's next pass, whatever starts it; no pass is scheduled on a PDF's
+account. A second records it. A recorded PDF is not handed to the reader again until its
+content hash changes (a new modification time with the same bytes is hashed
+and kept as it is) or the reader's version changes (`indexReaderVersion`,
+bumped whenever the reader or PDF.js changes). There are no timed retries for
+PDFs. The row keeps `reason`, `reader_version`, and `reader_tries` (0, 1, or
+2).
+
+Whether the reader works is learned at its start: it says it is ready once
+PDF.js has loaded and the parent-watch thread is online. A start that fails is never a file's failure. Two starts
+that fail in a row make the reader unavailable until AmpleFile is opened
+again: PDFs stay pending and coverage says `pdfReader: "unavailable"`. After a
+good start, every failure is the file's.
+
+An index from before the reader (schema 7) is migrated in place: the two
+columns are added and PDFs not indexed are read again. Nothing is rebuilt or
+embedded again, and PDFs already indexed keep their text. A migration that
+cannot finish (the database busy) is rolled back and the index left exactly
+as it was; that pass ends, and a later one migrates it.
+
+Known limit: a recorded PDF whose file then fails to open for a reason that
+can pass (a permission or disk error) takes the older retry path, which
+clears the recorded outcome. An unchanged PDF with a confirmed timeout can
+therefore take two more reads, including the confirming try.
 
 ## Storage
 
@@ -139,10 +196,12 @@ deflated; the full-text index is contentless and keeps no copy. Each embedded
 chunk has one vector, stored under the embedder's id (so another embedder
 re-embeds lazily) as 8-bit integers with one scale: 390 bytes for the model's
 384 dimensions. A chunk the embedder saw but gave no vector is recorded with
-none, so it is not offered again. A database of another schema version (the
-current one is 7), or one SQLite cannot read, is deleted and rebuilt, so
+none, so it is not offered again. A database of schema 7 is migrated in place
+([the PDF reader](#the-pdf-reader)); one of another schema version (the
+current one is 8), or a populated database without a schema version, or a file SQLite identifies
+as corrupt or not a database, is deleted and rebuilt, so
 vectors of an older scheme (the macOS embedder's sign bits) are never mixed
-with new ones.
+with new ones. Other open failures leave the index in place.
 
 Measured on this repository's 28 Markdown documents (0.67 MB of text), the
 index is 1.14 MB; on 842 files of its docs, source, and tests (12.5 MB, most
@@ -507,13 +566,18 @@ walk left out and which bound stopped it. A folder never indexed reports
 words, each as far as the per-file bounds allow, and the walk saw the whole
 folder; `vectors` is `complete`, `partial`, or `none` (no embedder
 available). `complete` needs both. Neither means every file was read in
-full: `partlyIndexed` counts the indexed files cut at a per-file bound, and
+full: `partlyIndexed` counts the indexed files cut at a per-file bound or
+with PDF pages that could not be read, and
 the `recall` tool ("Index up to date: … only in part"), the CLI's words, and
 Info's Details say so. Nor does `vectors: "complete"` mean every chunk is
 ranked by meaning: only a file's first 400 chunks are embedded, and
 `partlyEmbedded` counts the prose files longer than that (the `recall` tool
 says how many are ranked by meaning only in their first part). A folder with every word indexed and no embedder is
-`state: "words-only"`, never `complete`.
+`state: "words-only"`, never `complete`. `pdfsNotRead` counts, by reason,
+the PDFs the reader did not read (within `files.unreadable`; only reasons
+with files appear), and `pdfReader: "unavailable"` is set while the reader
+would not start; the `recall` tool, the CLI's words, and Info's Details name
+both.
 
 ## Surfaces
 
@@ -570,8 +634,9 @@ part, headings), why it matched (words, meaning, or both), how old it is (the
 file's modification date or the message's, with a relative age), `fresh`, a
 short excerpt (at most 240 characters), and up to three other paths holding
 the same bytes. One coverage line follows: how much is indexed, what is not
-(still being read, not downloaded, a kind the index does not read, too large,
-unreadable), whether a sync is catching up, how the hits were ranked, how many
+(still being read while a sync runs, otherwise waiting to be indexed; not
+downloaded, a kind the index does not read, too large, unreadable), whether a
+sync is catching up, how the hits were ranked, how many
 hits changed since indexed, and, when there are no hits, that this does not
 prove absence. A folder never indexed is said to be not indexed yet, never
 empty. The whole result stays well under 16 KB.
@@ -723,10 +788,11 @@ none in a Standard Folder or other folder (a plain folder has no index):
   **Possibly related**; when every Best Match is weak, a line under the
   heading says **Nothing clearly matches. These are only possibly related.**
   A hit whose `fresh` is false is still shown, marked **Changed since
-  indexed**. When coverage says a sync is running, files are waiting, or the
-  folder was never indexed, one quiet line says so (**Still indexing
-  (1,204 of 1,260 files); results may be incomplete.**, with the counts only
-  when every folder asked reports them); when a finished sync still left
+  indexed**. When coverage reports a running or scheduled sync, one quiet line says so (**Still indexing (1,204 of 1,260 files);
+  results may be incomplete.**, with the counts only when every folder asked
+  reports them). Before the first index, idle coverage says **Not indexed yet**; files waiting with no sync running are said to be waiting
+  (**3 files are waiting to be indexed, so results may be incomplete.**);
+  when a finished sync still left
   files out, the line says **Not every file is in the index, so results may
   be incomplete.** A complete index and a lexical-only ranking say nothing.
   A host that returns no `ranked` field leaves Search as it was.

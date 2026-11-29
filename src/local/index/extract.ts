@@ -7,14 +7,13 @@
  * presentations (DOCX, XLSX, PPTX and their macro and template variants) are
  * read from their own XML with a bounded in-process ZIP reader, so nothing
  * runs LibreOffice or loads the Documents tool's libraries into the host. A
- * PDF's text comes from macOS PDFKit in a short-lived `osascript` child; on
- * other systems a PDF is `unsupported`.
+ * PDF's text comes from the index reader, a process of its own (reader.ts),
+ * handed the bytes read here.
  *
  * Every read is one bounded read of an already-open file that is closed
  * before anything else is awaited.
  */
 
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
@@ -25,12 +24,14 @@ import { promisify } from "node:util";
 const inflateRawAsync = promisify(inflateRaw);
 
 import { looksBinary } from "../search.js";
+import type { IndexPdfReader } from "./reader.js";
+import { indexReaderBounds, type PdfNotReadReason } from "./reader-contract.js";
 import type { ChunkLocation, IndexedChunk, IndexedFileStatus } from "./store.js";
 
 export const indexExtractionBounds = Object.freeze({
   /** Plain text and Markdown larger than this are recorded `too-large`. */
   maxTextBytes: 4 * 1024 * 1024,
-  /** Office documents and PDFs larger than this are recorded `too-large`. */
+  /** Office documents larger than this are recorded `too-large` (PDFs: `indexReaderBounds.maxPdfBytes`). */
   maxDocumentBytes: 32 * 1024 * 1024,
   /** One ZIP member (such as `word/document.xml`) is inflated to at most this. */
   maxArchiveMemberBytes: 16 * 1024 * 1024,
@@ -53,7 +54,6 @@ export const indexExtractionBounds = Object.freeze({
    */
   maxChunksPerFile: 2_000,
   maxEmbeddedChunksPerFile: 400,
-  maxPdfPages: 500,
   targetWords: 300,
   maxWords: 400,
   overlapWords: 50,
@@ -82,8 +82,12 @@ export type FileExtraction =
   | { status: Exclude<IndexedFileStatus, "indexed" | "pending" | "not-downloaded">; sha256: string | null }
   /** The file changed while it was read; it stays pending for the next pass. */
   | { status: "changed"; sha256: null }
-  /** A helper process failed (not the file); the indexer tries again a few times before recording it unreadable. */
-  | { status: "retry"; sha256: string | null };
+  /** Reading failed in a way that can pass (not the file); the indexer tries again a few times before recording it unreadable. */
+  | { status: "retry"; sha256: string | null }
+  /** The PDF reader did not read the file, for a reason from its closed list. */
+  | { status: "not-read"; reason: PdfNotReadReason; sha256: string }
+  /** The PDF reader would not start: nothing is recorded, and the file stays pending. */
+  | { status: "unavailable"; sha256: null };
 
 const markdownExtensions = new Set([".md", ".markdown", ".mdown", ".mkd", ".mdx"]);
 const wordExtensions = new Set([".docx", ".docm", ".dotx", ".dotm"]);
@@ -117,8 +121,12 @@ export interface ExtractOptions {
   signal?: AbortSignal;
   /** `performance.now()` past which a document is given up on this time (a retry); extraction sets it, a test may too. */
   deadline?: number;
-  /** Test seam and platform switch for PDF text; null means PDFs are unsupported here. */
-  pdfPages?: ((bytes: Buffer, signal?: AbortSignal) => Promise<string[] | null>) | null;
+  /** The PDF reader; without one, PDFs are `unsupported`. */
+  pdf?: IndexPdfReader | null;
+  /** A PDF recorded as not read: the same bytes are not handed to the reader again. */
+  recordedPdf?: { sha256: string; reason: PdfNotReadReason };
+  /** A PDF whose bytes await their confirming try: when these are the bytes, they are read in a fresh reader. */
+  confirmingPdf?: string;
 }
 
 /**
@@ -134,11 +142,12 @@ export async function extractIndexableFile(
 ): Promise<FileExtraction> {
   const kind = indexedContentKindForPath(path);
   if (kind === "unsupported") return { status: "unsupported", sha256: null };
-  if (kind === "pdf" && (options.pdfPages === null || (options.pdfPages === undefined && process.platform !== "darwin"))) {
-    return { status: "unsupported", sha256: null };
-  }
-  const limit = kind === "text" || kind === "markdown" || kind === "sniff" ? indexExtractionBounds.maxTextBytes : indexExtractionBounds.maxDocumentBytes;
+  if (kind === "pdf" && !options.pdf) return { status: "unsupported", sha256: null };
+  const limit = kind === "pdf" ? indexReaderBounds.maxPdfBytes
+    : kind === "text" || kind === "markdown" || kind === "sniff" ? indexExtractionBounds.maxTextBytes : indexExtractionBounds.maxDocumentBytes;
+  // A PDF past its limit is `too-large` at once, whether or not the reader can start.
   if (expected.size > limit) return { status: "too-large", sha256: null };
+  if (kind === "pdf" && !options.pdf?.available()) return { status: "unavailable", sha256: null };
   let bytes: Buffer;
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   try {
@@ -185,9 +194,12 @@ export async function extractIndexableFile(
       case "xlsx": return documentResult("xlsx", sha256, await chunkWorkbook(bytes, { ...options, deadline: options.deadline ?? performance.now() + indexExtractionBounds.documentMs }));
       case "pptx": return documentResult("pptx", sha256, await chunkPresentation(bytes, { ...options, deadline: options.deadline ?? performance.now() + indexExtractionBounds.documentMs }));
       case "pdf": {
-        const pages = await (options.pdfPages ?? macPdfPages)(bytes, options.signal);
-        if (!pages) return { status: "unreadable", sha256 };
-        return documentResult("pdf", sha256, chunkPages(pages));
+        if (options.recordedPdf?.sha256 === sha256) return { status: "not-read", reason: options.recordedPdf.reason, sha256 };
+        const read = await options.pdf!.read(bytes, options.signal, { fresh: options.confirmingPdf === sha256 });
+        if (read.outcome === "stopped") throw Object.assign(new Error("Indexing stopped."), { name: "AbortError" });
+        if (read.outcome === "unavailable") return { status: "unavailable", sha256: null };
+        if (read.outcome === "not-read") return { status: "not-read", reason: read.reason, sha256 };
+        return documentResult("pdf", sha256, chunkPages(read.pages, read.truncated));
       }
       default: return { status: "unsupported", sha256 };
     }
@@ -196,8 +208,6 @@ export async function extractIndexableFile(
     // Too much work for the bound is a lasting fact about these bytes, not a failure to retry.
     if (error instanceof ExtractionBudgetExceeded) return { status: "too-large", sha256 };
     if (error instanceof ExtractionDeadlineExceeded) return { status: "retry", sha256 };
-    // A helper that failed for its own reasons (timeout, could not start) is tried again later.
-    if (error instanceof ExtractionHelperFailure) return { status: "retry", sha256 };
     return { status: "unreadable", sha256 };
   }
 }
@@ -418,9 +428,9 @@ export function chunkChatMessage(text: string): IndexedChunk[] {
   return chunks.map((chunk, index) => ({ ...chunk, location: chunks.length > 1 ? { part: index + 1 } : {} }));
 }
 
-function chunkPages(pages: string[]): { chunks: IndexedChunk[]; truncated: boolean } {
+function chunkPages(pages: string[], cut: boolean): { chunks: IndexedChunk[]; truncated: boolean } {
   const chunks: IndexedChunk[] = [];
-  let truncated = pages.length >= indexExtractionBounds.maxPdfPages;
+  let truncated = cut;
   pages.forEach((page, index) => {
     if (chunks.length >= indexExtractionBounds.maxChunksPerFile) { truncated = true; return; }
     const packed = packBlocks(textBlocks(page, false), () => ({ page: index + 1 }), chunks.length, indexExtractionBounds.maxChunksPerFile - chunks.length);
@@ -470,11 +480,6 @@ class ExtractionBudgetExceeded extends Error {
  */
 class ExtractionDeadlineExceeded extends Error {
   constructor() { super("Reading the document ran past its time limit."); this.name = "ExtractionDeadlineExceeded"; }
-}
-
-/** A helper process (PDFKit) failed for reasons of its own; the file is tried again on a later pass. */
-export class ExtractionHelperFailure extends Error {
-  constructor(message: string) { super(message); this.name = "ExtractionHelperFailure"; }
 }
 
 interface XmlElement { attributes: string; body: string }
@@ -875,70 +880,6 @@ export async function readZipMembers(bytes: Buffer, wanted: (name: string) => bo
     if (data) members.set(entry.name, data);
   }
   return members;
-}
-
-// ---------------------------------------------------------------------------
-// PDF on macOS
-
-const pdfScript = `
-ObjC.import('Foundation'); ObjC.import('PDFKit');
-function run(argv) {
-  const data = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
-  const doc = $.PDFDocument.alloc.initWithData(data);
-  if (!doc || doc.isNil()) return JSON.stringify({ error: 'unreadable' });
-  if (doc.isLocked) return JSON.stringify({ error: 'locked' });
-  const count = Number(doc.pageCount); const max = Number(argv[0]); const pages = [];
-  for (let i = 0; i < Math.min(count, max); i++) { const page = doc.pageAtIndex(i); const text = page.string; pages.push(text && !text.isNil() ? text.js : ''); }
-  return JSON.stringify({ pageCount: count, pages: pages });
-}`;
-
-/** A PDF's page text from macOS PDFKit, in a short-lived child that reads the bytes this process already read. */
-export async function macPdfPages(bytes: Buffer, signal?: AbortSignal): Promise<string[] | null> {
-  if (process.platform !== "darwin") return null;
-  aborted(signal);
-  let resultFailure: () => string | null = () => null;
-  return await new Promise<string[] | null>((resolve) => {
-    const child = spawn("/usr/bin/osascript", ["-l", "JavaScript", "-e", pdfScript, String(indexExtractionBounds.maxPdfPages)], { stdio: ["pipe", "pipe", "ignore"] });
-    let output = "";
-    let settled = false;
-    const finish = (value: string[] | null) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", stop);
-      try { child.kill(); } catch { /* Already gone. */ }
-      resolve(value);
-    };
-    let failure: string | null = null;
-    const stop = () => finish(null);
-    const timer = setTimeout(() => { failure = "PDF text helper timed out."; finish(null); }, 30_000);
-    signal?.addEventListener("abort", stop, { once: true });
-    child.on("error", (error) => { failure = `PDF text helper could not start: ${error.message}`; finish(null); });
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => {
-      output += chunk;
-      if (output.length > 16 * 1024 * 1024) finish(null);
-    });
-    child.on("close", () => {
-      try {
-        // PDFKit's own answer that it cannot read the document is about the file.
-        const parsed = JSON.parse(output) as { pages?: unknown };
-        finish(Array.isArray(parsed.pages) ? parsed.pages.map((page) => typeof page === "string" ? page : "") : null);
-      } catch {
-        // No answer at all is about the helper.
-        failure ??= "PDF text helper gave no answer.";
-        finish(null);
-      }
-    });
-    child.stdin.on("error", () => undefined);
-    child.stdin.end(bytes);
-    resultFailure = () => failure;
-  }).then((pages) => {
-    aborted(signal);
-    const helperFailure = resultFailure();
-    if (helperFailure) throw new ExtractionHelperFailure(helperFailure);
-    return pages;
-  });
 }
 
 function aborted(signal?: AbortSignal): void {

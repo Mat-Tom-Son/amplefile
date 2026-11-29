@@ -180,7 +180,7 @@ export default function (pi) {
   const api = await startLocalApi({
     port: 0, stateBase, connectedFolderBase: join(base, "content"), loadEnv: false,
     piRuntimeProvider: { async resolveRuntime() { return { agentDir: join(base, "agent") }; } },
-    connectedFolderIndex: { embedder: slowEmbedder(0), extract: { pdfPages: null }, delays: { shownMs: 60_000, changedMs: 25, turnMs: 25, retryMs: 60_000 } },
+    connectedFolderIndex: { embedder: slowEmbedder(0), extract: { pdf: null }, delays: { shownMs: 60_000, changedMs: 25, turnMs: 25, retryMs: 60_000 } },
   });
   t.after(() => api.close());
   await until(() => messages() === 2, "the startup sync to drop the removed Chat");

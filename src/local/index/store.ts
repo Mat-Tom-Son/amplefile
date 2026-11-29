@@ -3,7 +3,7 @@
  *
  * It lives under the folder's machine-local state directory, never in the
  * folder, and is rebuildable: a database with another schema version, or one
- * SQLite cannot read, is deleted and made again.
+ * SQLite identifies as corrupt or not a database, is deleted and made again.
  *
  * Extracted text is keyed by content hash, so a rename, a move, or a
  * duplicate costs nothing: files and Chat messages point at a sha256, and
@@ -19,6 +19,7 @@ import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 
 import { connectedFolderStateDir } from "../state-paths.js";
+import { isPdfNotReadReason, pdfNotReadReasons, type PdfNotReadReason } from "./reader-contract.js";
 
 /**
  * 2: code and data are indexed by words only (`code` kind); prose chunks are
@@ -39,8 +40,11 @@ import { connectedFolderStateDir } from "../state-paths.js";
  * 7: chunks keep strikes against them: passes in which a chunk ended the
  * embedding worker on its own. Only a chunk struck in two passes is recorded
  * without a vector, and it is tried again on a slow schedule.
+ * 8: files keep the reader version that read a PDF and the reader's tries of
+ * its bytes, and why a PDF was not read. A version-7 index is migrated in
+ * place: the columns are added and PDFs not indexed are read again.
  */
-export const connectedFolderIndexSchemaVersion = 7;
+export const connectedFolderIndexSchemaVersion = 8;
 
 /** Content kinds whose chunks are embedded (kept in step with `embeddedContentKinds` in extract.ts). */
 const embeddedKindsSql = "('text', 'markdown', 'docx', 'pptx', 'pdf', 'chat')";
@@ -92,10 +96,18 @@ export interface IndexedFileRow {
   crashes?: number;
   /** The launch (see `nextLaunch`) of the last read begun. */
   attemptLaunch?: number;
-  /** Why an unreadable file was given up on: `stopped-the-app` (its reading stopped the app) or `failed` (the reads failed for reasons that can pass). */
-  reason?: "stopped-the-app" | "failed" | null;
+  /**
+   * Why an unreadable file was given up on: `stopped-the-app` (its reading
+   * stopped the app), `failed` (the reads failed for reasons that can pass),
+   * or why the PDF reader did not read it (reader-contract.ts).
+   */
+  reason?: "stopped-the-app" | "failed" | PdfNotReadReason | null;
   /** Slow retries made so far; each failure waits longer. */
   slowRetries?: number;
+  /** The reader version (`indexReaderVersion`) whose outcome for a PDF is recorded. */
+  readerVersion?: number;
+  /** The reader's tries of these bytes that ended `timed-out` or `reader-ended`: 0, 1, or 2 (recorded). */
+  readerTries?: number;
 }
 
 export interface IndexedChatRow {
@@ -143,7 +155,9 @@ CREATE TABLE files (
   crashes INTEGER NOT NULL DEFAULT 0,
   attempt_launch INTEGER NOT NULL DEFAULT 0,
   reason TEXT,
-  slow_retries INTEGER NOT NULL DEFAULT 0
+  slow_retries INTEGER NOT NULL DEFAULT 0,
+  reader_version INTEGER NOT NULL DEFAULT 0,
+  reader_tries INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX files_sha256 ON files(sha256);
 CREATE TABLE conversations (
@@ -233,21 +247,26 @@ export class ConnectedFolderIndexStore {
         const version = Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
         if (version === 0) {
           const tables = db.prepare("SELECT count(*) AS n FROM sqlite_master").get() as { n: number };
-          if (Number(tables.n) !== 0) throw new Error("An index database without a schema version.");
+          if (Number(tables.n) !== 0) throw new UnsupportedIndexSchema("An index database without a schema version.");
           db.exec("PRAGMA journal_mode = WAL");
           db.exec("BEGIN");
           db.exec(schema);
           db.exec(`PRAGMA user_version = ${connectedFolderIndexSchemaVersion}`);
           db.exec("COMMIT");
+        } else if (version === 7) {
+          migrateFromSeven(db);
         } else if (version !== connectedFolderIndexSchemaVersion) {
-          throw new Error("The index database has another schema version.");
+          throw new UnsupportedIndexSchema("The index database has another schema version.");
         } else {
           db.prepare("SELECT 1 FROM chunks LIMIT 1").get();
         }
         return new ConnectedFolderIndexStore(db, file);
       } catch (error) {
         try { db?.close(); } catch { /* Already unusable. */ }
-        // Rebuildable data: a newer, older, or unreadable database is deleted and made again.
+        // Node exposes SQLite's extended result in errcode; its low byte is the primary code.
+        const sqlite = error as { code?: string; errcode?: number };
+        const primary = sqlite.code === "ERR_SQLITE_ERROR" && sqlite.errcode !== undefined ? sqlite.errcode & 0xff : 0;
+        if (!(error instanceof UnsupportedIndexSchema) && primary !== 11 && primary !== 26) throw error; // SQLITE_CORRUPT, SQLITE_NOTADB
         rmIndexFiles(file);
         if (attempt >= 1) throw error;
       }
@@ -290,23 +309,25 @@ export class ConnectedFolderIndexStore {
   }
 
   listFiles(): IndexedFileRow[] {
-    return (this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after, in_progress, crashes, attempt_launch, reason, slow_retries FROM files").all() as Array<Record<string, unknown>>).map(fileRow);
+    return (this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after, in_progress, crashes, attempt_launch, reason, slow_retries, reader_version, reader_tries FROM files").all() as Array<Record<string, unknown>>).map(fileRow);
   }
 
   getFile(path: string): IndexedFileRow | null {
-    const row = this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after, in_progress, crashes, attempt_launch, reason, slow_retries FROM files WHERE path = ?").get(path) as Record<string, unknown> | undefined;
+    const row = this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after, in_progress, crashes, attempt_launch, reason, slow_retries, reader_version, reader_tries FROM files WHERE path = ?").get(path) as Record<string, unknown> | undefined;
     return row ? fileRow(row) : null;
   }
 
   filesWithSha(sha256: string): IndexedFileRow[] {
-    return (this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after, in_progress, crashes, attempt_launch, reason, slow_retries FROM files WHERE sha256 = ? AND status = 'indexed' ORDER BY path").all(sha256) as Array<Record<string, unknown>>).map(fileRow);
+    return (this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after, in_progress, crashes, attempt_launch, reason, slow_retries, reader_version, reader_tries FROM files WHERE sha256 = ? AND status = 'indexed' ORDER BY path").all(sha256) as Array<Record<string, unknown>>).map(fileRow);
   }
 
   putFile(row: IndexedFileRow): void {
-    this.#prepare(`INSERT INTO files (path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after, in_progress, crashes, attempt_launch, reason, slow_retries) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    this.#prepare(`INSERT INTO files (path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after, in_progress, crashes, attempt_launch, reason, slow_retries, reader_version, reader_tries) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(path) DO UPDATE SET size = excluded.size, mtime_ms = excluded.mtime_ms, sha256 = excluded.sha256, status = excluded.status, indexed_at = excluded.indexed_at, attempts = excluded.attempts, retry_after = excluded.retry_after,
-        in_progress = excluded.in_progress, crashes = excluded.crashes, attempt_launch = excluded.attempt_launch, reason = excluded.reason, slow_retries = excluded.slow_retries`)
-      .run(row.path, row.size, row.mtimeMs, row.sha256, row.status, row.indexedAt, row.attempts ?? 0, row.retryAfter ?? null, row.inProgress ? 1 : 0, row.crashes ?? 0, row.attemptLaunch ?? 0, row.reason ?? null, row.slowRetries ?? 0);
+        in_progress = excluded.in_progress, crashes = excluded.crashes, attempt_launch = excluded.attempt_launch, reason = excluded.reason, slow_retries = excluded.slow_retries,
+        reader_version = excluded.reader_version, reader_tries = excluded.reader_tries`)
+      .run(row.path, row.size, row.mtimeMs, row.sha256, row.status, row.indexedAt, row.attempts ?? 0, row.retryAfter ?? null, row.inProgress ? 1 : 0, row.crashes ?? 0, row.attemptLaunch ?? 0, row.reason ?? null, row.slowRetries ?? 0,
+        row.readerVersion ?? 0, row.readerTries ?? 0);
   }
 
   markPending(path: string): void {
@@ -472,6 +493,15 @@ export class ConnectedFolderIndexStore {
     return Number((this.#prepare("SELECT count(*) AS n FROM files WHERE status = 'unreadable' AND reason = 'stopped-the-app'").get() as { n: number }).n);
   }
 
+  /** Unreadable PDFs by why the reader did not read them; only reasons with files appear. */
+  countPdfsNotRead(): Partial<Record<PdfNotReadReason, number>> {
+    const counts: Partial<Record<PdfNotReadReason, number>> = {};
+    for (const row of this.#prepare(`SELECT reason, count(*) AS n FROM files WHERE status = 'unreadable' AND reason IN (${pdfNotReadReasons.map(() => "?").join(", ")}) GROUP BY reason`).all(...pdfNotReadReasons) as Array<{ reason: string; n: number }>) {
+      if (isPdfNotReadReason(row.reason)) counts[row.reason] = Number(row.n);
+    }
+    return counts;
+  }
+
   /** Indexed prose files longer than the chunks that are embedded: ranked by meaning only in their first part. */
   countPartlyEmbedded(): number {
     return Number((this.#prepare(`SELECT count(*) AS n FROM files f JOIN contents c ON c.sha256 = f.sha256 WHERE f.status = 'indexed' AND c.kind IN ${embeddedKindsSql} AND c.chunk_count > ${maxEmbeddedOrdinal}`).get() as { n: number }).n);
@@ -601,6 +631,28 @@ export class ConnectedFolderIndexStore {
   }
 }
 
+class UnsupportedIndexSchema extends Error {}
+
+/**
+ * Schema 7 to 8, in place: nothing is rebuilt or embedded again. PDFs not
+ * indexed (PDFKit could not read them, or this system had none) are read
+ * again. On failure the transaction rolls back.
+ */
+function migrateFromSeven(db: DatabaseSync): void {
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    db.exec("ALTER TABLE files ADD COLUMN reader_version INTEGER NOT NULL DEFAULT 0");
+    db.exec("ALTER TABLE files ADD COLUMN reader_tries INTEGER NOT NULL DEFAULT 0");
+    db.exec(`UPDATE files SET status = 'pending', attempts = 0, retry_after = NULL, in_progress = 0, crashes = 0, attempt_launch = 0, reason = NULL, slow_retries = 0
+      WHERE lower(path) LIKE '%.pdf' AND status NOT IN ('indexed', 'not-downloaded')`);
+    db.exec(`PRAGMA user_version = ${connectedFolderIndexSchemaVersion}`);
+    db.exec("COMMIT");
+  } catch (error) {
+    try { if (db.isTransaction) db.exec("ROLLBACK"); } catch { /* Closing ends the transaction anyway. */ }
+    throw error;
+  }
+}
+
 function fileRow(row: Record<string, unknown>): IndexedFileRow {
   return {
     path: String(row.path),
@@ -614,8 +666,10 @@ function fileRow(row: Record<string, unknown>): IndexedFileRow {
     inProgress: Number(row.in_progress ?? 0) === 1,
     crashes: Number(row.crashes ?? 0),
     attemptLaunch: Number(row.attempt_launch ?? 0),
-    reason: row.reason === "stopped-the-app" || row.reason === "failed" ? row.reason : null,
+    reason: row.reason === "stopped-the-app" || row.reason === "failed" || isPdfNotReadReason(row.reason) ? row.reason : null,
     slowRetries: Number(row.slow_retries ?? 0),
+    readerVersion: Number(row.reader_version ?? 0),
+    readerTries: Number(row.reader_tries ?? 0),
   };
 }
 

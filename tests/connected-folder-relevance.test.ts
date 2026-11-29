@@ -31,7 +31,7 @@ async function indexedFolders(t: { after: (fn: () => Promise<void>) => void }, f
     for (const [file, text] of Object.entries(documents)) await writeFile(join(root, file), text);
     refs[name] = { id: `space-00000000000000f${number++}`, connectedFolderRoot: root };
   }
-  const index = new ConnectedFolderIndexService({ embedder, resolve: async (id) => Object.values(refs).find((ref) => ref.id === id) ?? null, delays: { shownMs: 600_000, changedMs: 600_000, turnMs: 600_000, retryMs: 600_000 }, extract: { pdfPages: null } });
+  const index = new ConnectedFolderIndexService({ embedder, resolve: async (id) => Object.values(refs).find((ref) => ref.id === id) ?? null, delays: { shownMs: 600_000, changedMs: 600_000, turnMs: 600_000, retryMs: 600_000 }, extract: { pdf: null } });
   t.after(() => index.close());
   for (const ref of Object.values(refs)) await index.sync(ref);
   return { index, refs };

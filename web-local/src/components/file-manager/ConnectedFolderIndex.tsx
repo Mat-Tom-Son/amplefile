@@ -5,6 +5,7 @@ import { api } from "../../lib/api";
 import type { ConnectedFolderIndexStatus } from "../../../../src/local/index/indexer";
 import { describeEmbedder, describeEmbedderUnavailable } from "../../../../src/local/index/embedder-words";
 import { isWeakHit, onlyWeakHits } from "../../../../src/local/index/hit-order";
+import { pdfNotReadReasons, pdfNotReadText, pdfReaderUnavailableText } from "../../../../src/local/index/reader-contract";
 import type { RecallCoverage, RecallFileHit, RecallHit, RecallResult } from "../../../../src/local/index/recall";
 import { EntryIcon } from "./FileEntries";
 import { parentPath } from "./file-manager-model";
@@ -40,15 +41,19 @@ export function recallLocationText(hit: Pick<RecallHit, "location">): string {
 }
 
 /** The coverage of every folder a search asked, as the one quiet line under Best Matches; null when nothing needs saying. */
-export function rankedNoteText(coverages: readonly RecallCoverage[]): string | null {
+export function rankedNoteText(coverages: readonly (RecallCoverage & Pick<ConnectedFolderIndexStatus, "scheduled">)[]): string | null {
   // A folder ranked by words only, with nothing left to read, needs no note.
-  if (!coverages.length || coverages.every((coverage) => (coverage.complete || coverage.state === "words-only") && !coverage.running)) return null;
+  if (!coverages.length || coverages.every((coverage) => (coverage.complete || coverage.state === "words-only") && !coverage.running && !coverage.scheduled)) return null;
   const known = coverages.every((coverage) => coverage.files);
   const total = known ? coverages.reduce((sum, coverage) => sum + filesTotal(coverage.files!), 0) : 0;
   const indexed = known ? coverages.reduce((sum, coverage) => sum + coverage.files!.indexed, 0) : 0;
-  const catchingUp = coverages.some((coverage) => coverage.running || coverage.state === "not-indexed" || (coverage.files?.pending ?? 0) > 0);
-  if (!catchingUp) return "Not every file is in the index, so results may be incomplete.";
-  return known && total > 0 ? `Still indexing (${count(indexed)} of ${count(total)} files); results may be incomplete.` : "Still indexing; results may be incomplete.";
+  const indexing = coverages.some((coverage) => coverage.running || coverage.scheduled);
+  if (indexing) return known && total > 0 ? `Still indexing (${count(indexed)} of ${count(total)} files); results may be incomplete.` : "Still indexing; results may be incomplete.";
+  if (coverages.every((coverage) => coverage.state === "not-indexed")) return "Not indexed yet";
+  if (coverages.some((coverage) => coverage.state === "not-indexed")) return "Some folders are not indexed yet, so results may be incomplete.";
+  const waiting = coverages.reduce((sum, coverage) => sum + (coverage.files?.pending ?? 0), 0);
+  if (waiting) return `${count(waiting)} ${waiting === 1 ? "file is" : "files are"} waiting to be indexed, so results may be incomplete.`;
+  return "Not every file is in the index, so results may be incomplete.";
 }
 
 function filesTotal(files: NonNullable<RecallCoverage["files"]>): number {
@@ -114,17 +119,21 @@ const skippedReasons: ReadonlyArray<[keyof NonNullable<RecallCoverage["files"]>,
 ];
 
 /** The text of Info's index row, and the reasons behind it; null while nothing is known. */
-export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" | "running" | "walk" | "chatMessages" | "partlyIndexed" | "stoppedTheApp"> & Partial<Pick<RecallCoverage, "ranking" | "embedder" | "lexicalOnlyReason" | "embedderUnavailableReason" | "embedderRequirement" | "chunks">> & { embedderMode?: "gpu" | "cpu" }): { summary: string; reasons: string[] } | null {
+export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" | "running" | "walk" | "chatMessages" | "partlyIndexed" | "stoppedTheApp"> & Partial<Pick<RecallCoverage, "pdfsNotRead" | "pdfReader" | "ranking" | "embedder" | "lexicalOnlyReason" | "embedderUnavailableReason" | "embedderRequirement" | "chunks">> & { embedderMode?: "gpu" | "cpu" }): { summary: string; reasons: string[] } | null {
   const reasons: string[] = [];
   if (status.files) {
     const stopped = status.stoppedTheApp ?? 0;
+    const pdfs = pdfNotReadReasons.filter((reason) => status.pdfsNotRead?.[reason]);
+    const pdfsNotRead = pdfs.reduce((sum, reason) => sum + status.pdfsNotRead![reason]!, 0);
     for (const [key, say] of skippedReasons) {
-      // Unreadable files that stopped the app are said apart, below.
-      const value = key === "unreadable" ? status.files[key] - stopped : status.files[key];
+      // Unreadable files that stopped the app, and PDFs not read, are said apart, below.
+      const value = key === "unreadable" ? status.files[key] - stopped - pdfsNotRead : status.files[key];
       if (value > 0) reasons.push(say(value));
     }
     if (stopped > 0) reasons.push(`${count(stopped)} skipped because reading ${stopped === 1 ? "it" : "them"} stopped AmpleFile`);
-    if (status.partlyIndexed) reasons.push(`${count(status.partlyIndexed)} indexed only in part (too long to read in full)`);
+    for (const reason of pdfs) reasons.push(pdfNotReadText(reason, status.pdfsNotRead![reason]!));
+    if (status.pdfReader === "unavailable") reasons.push(pdfReaderUnavailableText);
+    if (status.partlyIndexed) reasons.push(`${count(status.partlyIndexed)} indexed only in part (too long, or with pages that could not be read)`);
     if (status.walk && !status.walk.complete) reasons.push("The folder is larger than the index reads, so some files were not seen");
   }
   if (status.chatMessages) reasons.push(`${count(status.chatMessages)} Chat ${status.chatMessages === 1 ? "message" : "messages"} indexed`);
