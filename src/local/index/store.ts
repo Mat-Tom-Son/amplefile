@@ -422,14 +422,14 @@ export class ConnectedFolderIndexStore {
    * after strikes whose slow retry is due. A chunk struck in this pass waits
    * for the next one, so the chunks behind it are not held up.
    */
-  chunksToEmbed(embedder: string, limit: number, pass = 0, now = Date.now()): Array<{ chunkId: number; text: string }> {
+  chunksToEmbed(embedder: string, limit: number, pass = 0, now = Date.now(), fromEnd = false): Array<{ chunkId: number; text: string }> {
     return (this.#prepare(`SELECT c.id AS chunk_id, c.body FROM chunks c JOIN contents t ON t.sha256 = c.sha256
       LEFT JOIN vectors v ON v.chunk_id = c.id AND v.embedder = ?
       LEFT JOIN embed_strikes s ON s.chunk_id = c.id AND s.embedder = ?
       WHERE t.kind IN ${embeddedKindsSql} AND c.ordinal < ${maxEmbeddedOrdinal}
       AND (s.pass IS NULL OR s.pass <> ?)
       AND (v.chunk_id IS NULL OR (length(v.encoded) = 0 AND s.retry_after IS NOT NULL AND s.retry_after <= ?))
-      ORDER BY s.chunk_id IS NOT NULL, c.id LIMIT ?`).all(embedder, embedder, pass, now, limit) as Array<{ chunk_id: number; body: Uint8Array }>)
+      ORDER BY s.chunk_id IS NOT NULL, c.id ${fromEnd ? "DESC" : "ASC"} LIMIT ?`).all(embedder, embedder, pass, now, limit) as Array<{ chunk_id: number; body: Uint8Array }>)
       .map((row) => ({ chunkId: Number(row.chunk_id), text: inflateText(row.body) }));
   }
 

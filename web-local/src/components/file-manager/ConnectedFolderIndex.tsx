@@ -113,7 +113,7 @@ const skippedReasons: ReadonlyArray<[keyof NonNullable<RecallCoverage["files"]>,
 ];
 
 /** The text of Info's index row, and the reasons behind it; null while nothing is known. */
-export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" | "running" | "walk" | "chatMessages" | "partlyIndexed" | "stoppedTheApp"> & Partial<Pick<RecallCoverage, "ranking" | "embedder" | "lexicalOnlyReason" | "embedderUnavailableReason" | "embedderRequirement" | "chunks">>): { summary: string; reasons: string[] } | null {
+export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" | "running" | "walk" | "chatMessages" | "partlyIndexed" | "stoppedTheApp"> & Partial<Pick<RecallCoverage, "ranking" | "embedder" | "lexicalOnlyReason" | "embedderUnavailableReason" | "embedderRequirement" | "chunks">> & { embedderMode?: "gpu" | "cpu" }): { summary: string; reasons: string[] } | null {
   const reasons: string[] = [];
   if (status.files) {
     const stopped = status.stoppedTheApp ?? 0;
@@ -133,7 +133,7 @@ export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" |
     const why = describeEmbedderUnavailable(status.embedderUnavailableReason, status.embedderRequirement);
     reasons.push(`Ranked by words only: ${why}`);
   } else if (model && status.ranking === "hybrid") {
-    reasons.push(`Ranked by words and meaning with the ${model}`);
+    reasons.push(`Ranked by words and meaning with the ${model}${status.embedderMode === "gpu" ? ", on the graphics processor" : status.embedderMode === "cpu" ? ", on the processor" : ""}`);
     const withoutVector = status.chunks?.withoutVector ?? 0;
     if (withoutVector > 0) reasons.push(`${count(withoutVector)} ${withoutVector === 1 ? "passage" : "passages"} ranked by words only`);
   }

@@ -11,6 +11,7 @@ import { coverageLine } from "../src/local/agent/recall-tool.js";
 import { defaultIndexThreads, defaultUseGpu, describeEmbedderUnavailable, dot, embeddedVector, embedderUnavailableReason, isEmbedMiss, LlamaIndexEmbedder, llamaEmbedderId, resolveIndexModelPath, type EmbedResult } from "../src/local/index/embedder.js";
 import { embedderSelfTest, embedderSelfTestMinimumCosine } from "../src/local/index/embedder-self-test.js";
 import { indexRuntimeSupport } from "../src/local/index/index-runtime.js";
+import { nodeIndexWorkerLauncher } from "../src/local/index/index-worker-process.js";
 import { ConnectedFolderIndexService } from "../src/local/index/indexer.js";
 import { ConnectedFolderIndexStore } from "../src/local/index/store.js";
 import { configureAmpleFileStateRoot } from "../src/local/state-paths.js";
@@ -87,14 +88,27 @@ test("a text that crashes, hangs, or throws in the worker is reported as such, a
   assert.ok(await until(() => pids.slice(0, -1).every((pid) => !alive(pid))), "no stopped or hung worker is left running");
 });
 
-test("texts in a row ending the worker pause indexing only: queries go on", async (t) => {
+test("a call stops after three texts end the worker, and nothing is paused for it", async (t) => {
   const { embedder } = await fake(t, { crashAll: true }, { maxBackoffMs: 60_000, backoffMs: 60_000 });
   const results = await embedder.embed([{ text: "a" }, { text: "b" }, { text: "c" }, { text: "d" }, { text: "e" }]);
   assert.deepEqual(results.map(missOf), ["ended-worker", "ended-worker", "ended-worker", "not-attempted", "not-attempted"]);
-  assert.equal(embedder.acceptsBackgroundWork(), false, "indexing waits");
-  assert.ok((embedder.backgroundResumesAt() ?? 0) > Date.now());
-  assert.equal(embedder.available(), true, "queries, and every other folder's searches, are not paused by it");
-  assert.deepEqual((await embedder.embed([{ text: "more" }])).map(missOf), ["not-attempted"], "indexing work is not attempted while paused");
+  assert.equal(embedder.acceptsBackgroundWork(), true, "another folder's indexing is not held up");
+  assert.equal(embedder.available(), true, "nor are queries");
+});
+
+test("a run of bad chunks at the head of a folder does not hold back the healthy chunks behind it", async (t) => {
+  const { embedder, base } = await fake(t);
+  const files: Record<string, string> = {};
+  for (let index = 0; index < 20; index++) files[`a${String(index).padStart(2, "0")}.md`] = `Unusual text number ${index} will CRASH the worker.\n`;
+  for (let index = 0; index < 6; index++) files[`z${index}.md`] = `Healthy note number ${index} about the lease renewal.\n`;
+  const folder = await folderWith(base, files);
+  const index = quietIndex(embedder, folder);
+  t.after(() => index.close());
+  await index.sync(folder);
+  const store = ConnectedFolderIndexStore.open(folder.connectedFolderRoot, { create: false })!;
+  t.after(() => store.close());
+  assert.equal(store.countVectors(llamaEmbedderId), 6, "every healthy chunk is embedded in the first pass");
+  assert.equal(embedder.acceptsBackgroundWork(), true);
 });
 
 test("a non-finite or zero vector is a worker failure, never a text without a vector", async (t) => {
@@ -208,6 +222,37 @@ test("a system older than the prebuilt binaries support never starts the worker"
   assert.equal(indexRuntimeSupport("darwin", "arm64", "14.0").tooOld, false);
   assert.equal(indexRuntimeSupport("darwin", "arm64", "15.2").requirement, "macOS 14.0 or later");
   assert.equal(indexRuntimeSupport("linux", "x64", "6.1").tooOld, false);
+});
+
+test("a platform with no prebuilt binary is refused up front, and the status says which mode the worker runs in", async (t) => {
+  assert.deepEqual(indexRuntimeSupport("freebsd", "x64", null), { tooOld: false, unsupported: true, requirement: null });
+  const { embedder: unsupported, started } = await fake(t, {}, { runtimeSupport: { tooOld: false, unsupported: true, requirement: null } });
+  assert.equal(unsupported.unavailableReason(), "platform-unsupported");
+  assert.deepEqual((await unsupported.embed([{ text: "x" }])).map(missOf), ["not-attempted"]);
+  assert.deepEqual(await started(), [], "nothing is tried");
+  assert.equal(describeEmbedderUnavailable("platform-unsupported"), "ranking by meaning has no build for this kind of computer");
+  const { embedder, base } = await fake(t, {}, { gpu: true, idleMs: 100 });
+  assert.equal(embedder.mode(), null);
+  const folder = await folderWith(base, { "a.md": "Some prose.\n" });
+  const index = quietIndex(embedder, folder);
+  t.after(() => index.close());
+  await index.sync(folder);
+  assert.equal(index.status(folder).embedderMode, "gpu");
+  assert.ok(await until(() => embedder.mode() === "gpu"), "the last mode is kept while no worker runs");
+});
+
+test("a stopped worker whose exit is never reported does not stop embedding", async (t) => {
+  const { embedder } = await fake(t, {}, {
+    idleMs: 50, exitWaitMs: 100,
+    // A launcher whose processes never report their exit.
+    launcher: (entry) => { const real = nodeIndexWorkerLauncher(entry); return { ...real, onExit: () => undefined }; },
+  });
+  assert.ok(embeddedVector((await embedder.embed([{ text: "a" }]))[0]));
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  const started = Date.now();
+  assert.ok(embeddedVector((await embedder.embed([{ text: "b" }]))[0]), "a new worker starts after the bounded wait");
+  assert.ok(Date.now() - started < 3_000);
+  await embedder.close();
 });
 
 test("a chunk that ends the worker in two passes is kept without a vector, and the chunks behind it are embedded", async (t) => {

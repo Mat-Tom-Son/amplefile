@@ -30,7 +30,7 @@ import indexEmbeddingModel from "../../shared/index-embedding-model.json" with {
 import { embedderCalibrationTexts } from "./embedder-calibration.js";
 import { embedderSelfTest, embedderSelfTestMinimumCosine } from "./embedder-self-test.js";
 import { llamaEmbedderId, type EmbedderUnavailableReason } from "./embedder-words.js";
-import { indexRuntimeSupport } from "./index-runtime.js";
+import { indexRuntimeSupport, type IndexRuntimeSupport } from "./index-runtime.js";
 import { indexWorkerEntry, nodeIndexWorkerLauncher, type IndexWorkerLauncher, type IndexWorkerProcess } from "./index-worker-process.js";
 
 export { describeEmbedder, describeEmbedderUnavailable, embedderNotReadyWords, llamaEmbedderId, type EmbedderUnavailableReason } from "./embedder-words.js";
@@ -196,7 +196,7 @@ export interface LlamaIndexEmbedderOptions {
   /** How long a stopped worker has to exit before it is killed outright. */
   exitWaitMs?: number;
   /** Test seams: the system support check, the checksum to ask for, and the self-test texts and vectors. */
-  runtimeSupport?: { tooOld: boolean; requirement: string | null };
+  runtimeSupport?: IndexRuntimeSupport;
   sha256?: string;
   selfTest?: ReadonlyArray<{ text: string; vector: readonly number[] }>;
   /** The reference texts to embed once per run (embedder-calibration.ts); a test may give none. */
@@ -207,8 +207,11 @@ export interface LlamaIndexEmbedderOptions {
 const maxRequestTexts = 4;
 /** Characters per text sent to the worker; past the model's 512 tokens the worker cuts anyway. */
 const maxTextCharacters = 8_000;
-/** Texts in a row that ended the worker on their own before indexing pauses (queries go on). */
-const maxPoisonedInARow = 3;
+/**
+ * Texts in one call that ended the worker on their own before the rest of the
+ * call is left for later: the caller then offers other text first.
+ */
+const maxPoisonedPerCall = 3;
 /** Load failures in a row before llama.cpp is taken as unable to run here, for a while. */
 const maxLoadFailures = 3;
 /** The longest failure detail kept. */
@@ -277,7 +280,9 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
   readonly #maxBackoffMs: number;
   readonly #slowRetryMs: readonly number[];
   readonly #exitWaitMs: number;
-  readonly #support: { tooOld: boolean; requirement: string | null };
+  readonly #support: IndexRuntimeSupport;
+  /** The mode of the last worker that passed its self-test, for status while none runs. */
+  #lastMode: "gpu" | "cpu" | null = null;
   readonly #sha256: string;
   readonly #selfTest: ReadonlyArray<{ text: string; vector: readonly number[] }>;
   #worker: RunningWorker | null = null;
@@ -293,9 +298,6 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
   #failures = 0;
   #loadFailures = 0;
   /** Indexing work (not queries) waits until then after texts in a row ended the worker. */
-  #backgroundPausedUntil = 0;
-  #backgroundFailures = 0;
-  #poisonedInARow = 0;
   /** The GPU failed its self-test in this run and the CPU passed: stay on the CPU. */
   #cpuOnly = false;
   /** The next start is the CPU retry after a GPU self-test failure. */
@@ -339,9 +341,10 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
     return this.#anchors;
   }
 
+  /** The worker's mode now, or the last one's while none runs (null before any started). */
   mode(): "gpu" | "cpu" | null {
     const worker = this.#worker;
-    return worker?.started ? (worker.gpu ? "gpu" : "cpu") : null;
+    return worker?.started ? (worker.gpu ? "gpu" : "cpu") : this.#lastMode;
   }
 
   available(): boolean {
@@ -350,6 +353,7 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
 
   unavailableReason(): EmbedderUnavailableReason | null {
     if (this.#closed) return "paused";
+    if (this.#support.unsupported) return "platform-unsupported";
     if (this.#support.tooOld) return "system-too-old";
     if (this.#blocked && Date.now() < this.#blocked.until) return this.#blocked.reason;
     if (!this.#modelPresent()) return "model-missing";
@@ -362,11 +366,11 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
   }
 
   acceptsBackgroundWork(): boolean {
-    return this.available() && Date.now() >= this.#backgroundPausedUntil;
+    return this.available();
   }
 
   backgroundResumesAt(): number | null {
-    const at = Math.max(this.#backgroundPausedUntil, this.#pausedUntil, this.#blocked?.until ?? 0);
+    const at = Math.max(this.#pausedUntil, this.#blocked?.until ?? 0);
     return at > Date.now() && Number.isFinite(at) ? at : null;
   }
 
@@ -383,9 +387,11 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
    * Indexing work: when a request ends the worker (a native abort, a crash,
    * a hang, or a throw), its texts are tried one at a time in a new worker,
    * and a text that ends it alone is returned as `ended-worker` (the caller
-   * counts it against that text). After a few such texts in a row, indexing
-   * pauses with a growing backoff and the rest are `not-attempted`; queries
-   * are not paused by it.
+   * counts it against that text). After a few such texts in one call the
+   * rest are `not-attempted`, so the caller can offer other text first.
+   * Nothing is paused for it, for this folder or any other: a worker that
+   * fails on every text fails its self-test when it starts again, which is a
+   * failed start with its own pause.
    *
    * A query never waits long: its budget is a couple of seconds once the
    * worker is up and a little more while it starts; past it, `not-ready`.
@@ -416,24 +422,23 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
         }
         return results;
       }
+      let poisonedThisCall = 0;
       for (let start = 0; start < texts.length; start += maxRequestTexts) {
         const part = texts.slice(start, start + maxRequestTexts);
-        if (!this.acceptsBackgroundWork()) { results.push(...notAttempted(part.length)); continue; }
+        if (!this.acceptsBackgroundWork() || poisonedThisCall >= maxPoisonedPerCall) { results.push(...notAttempted(part.length)); continue; }
         try {
           results.push(...wrap(await this.#enqueue(part, priority, signal)));
-          this.#healthy();
         } catch (error) {
           if (!(error instanceof EmbedderFailure) || !error.suspect) throw error;
           // One at a time in a fresh worker, to find the text that ended it.
           for (const text of part) {
-            if (!this.acceptsBackgroundWork()) { results.push(...notAttempted(1)); continue; }
+            if (!this.acceptsBackgroundWork() || poisonedThisCall >= maxPoisonedPerCall) { results.push(...notAttempted(1)); continue; }
             try {
               results.push(...wrap(await this.#enqueue([text], priority, signal)));
-              this.#healthy();
-            } catch (single) {
+                } catch (single) {
               if (!(single instanceof EmbedderFailure) || !single.suspect) throw single;
               results.push({ miss: "ended-worker" });
-              if (++this.#poisonedInARow >= maxPoisonedInARow) this.#pauseBackground();
+              poisonedThisCall++;
             }
           }
         }
@@ -454,20 +459,24 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
     const error = new EmbedderFailure("The index worker was closed.");
     for (const request of this.#queue.splice(0)) this.#settle(request, error);
     this.#stopWorker(error);
-    await Promise.all([...this.#stopping].map((worker) => worker.exited));
+    await this.#stoppedWorkersGone();
   }
 
-  #healthy(): void {
-    this.#poisonedInARow = 0;
-    this.#backgroundFailures = 0;
-  }
-
-  /** Texts in a row ended the worker: indexing waits a while, growing with each time; queries do not. */
-  #pauseBackground(): void {
-    this.#poisonedInARow = 0;
-    this.#backgroundFailures++;
-    this.#backgroundPausedUntil = Date.now() + Math.min(this.#maxBackoffMs, this.#backoffMs * 2 ** (this.#backgroundFailures - 1));
-    this.#note("Texts in a row ended the index worker; indexing pauses for a while.");
+  /**
+   * Waits for stopped workers to exit, but never longer than their force-kill
+   * time and a second more: an exit event that never comes must not stop
+   * embedding (or closing) for the rest of the run.
+   */
+  async #stoppedWorkersGone(): Promise<void> {
+    const waiting = [...this.#stopping];
+    if (!waiting.length) return;
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      Promise.all(waiting.map((worker) => worker.exited)),
+      new Promise<void>((resolve) => { timer = setTimeout(resolve, this.#exitWaitMs + 1_000); timer.unref(); }),
+    ]);
+    clearTimeout(timer);
+    for (const worker of waiting) this.#stopping.delete(worker);
   }
 
   #note(detail: unknown): void {
@@ -522,7 +531,7 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
     if (this.#idleTimer) { clearTimeout(this.#idleTimer); this.#idleTimer = null; }
     // A worker told to stop must be gone before another starts (each holds about a gigabyte).
     if (!this.#worker && this.#stopping.size) {
-      void Promise.all([...this.#stopping].map((worker) => worker.exited)).then(() => this.#pump());
+      void this.#stoppedWorkersGone().then(() => this.#pump());
       return;
     }
     const index = Math.max(0, this.#queue.findIndex((request) => request.priority === "query"));
@@ -688,6 +697,7 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
 
   #ready(worker: RunningWorker): void {
     worker.started = true;
+    this.#lastMode = worker.gpu ? "gpu" : "cpu";
     this.#loadFailures = 0;
     this.#blockedCount = 0;
     if (worker.startTimer) clearTimeout(worker.startTimer);

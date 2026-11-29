@@ -71,6 +71,8 @@ export interface ConnectedFolderIndexStatus extends RecallCoverage {
   stoppedFor?: "reserved";
   /** The last failure the index worker reported (bounded, no file content), for diagnosing words-only ranking. */
   embedderDetail?: string;
+  /** Whether the index worker embeds on the GPU or the CPU (now, or last time it ran). */
+  embedderMode?: "gpu" | "cpu";
 }
 
 export type ConnectedFolderIndexTrigger = "query" | "shown" | "changed" | "turn" | "stale" | "retry";
@@ -79,6 +81,8 @@ const chatMessageKindsLeftOut = new Set(["conversation_lifecycle", "conversation
 const maxConversations = 2_000;
 const maxMessagesPerConversation = 5_000;
 const embedBatch = 16;
+/** Chunks that ended the worker, with no vector made between them, before a folder's pass leaves the rest for its next one. */
+const maxStrikesPerPass = 9;
 /** Contents dropped per transaction when their files are gone. */
 const garbageSlice = 100;
 /** Rows compared or dropped per transaction. */
@@ -200,12 +204,14 @@ export class ConnectedFolderIndexService {
   status(folder: IndexedConnectedFolder): ConnectedFolderIndexStatus {
     const stoppedFor = this.#stoppedFor.get(folder.id);
     const detail = this.embedder.lastFailure?.() ?? null;
+    const mode = this.embedder.mode?.() ?? null;
     return {
       connectedFolderId: folder.id,
       ...readConnectedFolderIndexCoverage(folder.connectedFolderRoot, this.embedder, this.#isRunning(folder.id)),
       scheduled: this.#timers.has(folder.id),
       ...(stoppedFor ? { stoppedFor } : {}),
       ...(detail ? { embedderDetail: detail } : {}),
+      ...(mode ? { embedderMode: mode } : {}),
     };
   }
 
@@ -526,9 +532,16 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
       // Passes are counted so a chunk that ended the worker waits for the next one.
       const pass = Number(store.getMeta("embedPass") ?? 0) + 1;
       store.setMeta("embedPass", String(pass));
+      // After text ends the worker, the next batch comes from the other end of
+      // the queue: bad text tends to sit together (one file, one export), so
+      // healthy text elsewhere is embedded in the same pass. Past a few strikes
+      // with no vector between them, this folder waits for its next pass.
+      let fromEnd = false;
+      let strikesSinceVector = 0;
       for (;;) {
         if (stop()) return "reserved";
-        const batch = store.chunksToEmbed(embedder.id, embedBatch, pass);
+        if (strikesSinceVector >= maxStrikesPerPass) break;
+        const batch = store.chunksToEmbed(embedder.id, embedBatch, pass, Date.now(), fromEnd);
         if (!batch.length) break;
         // One vector per chunk: the model reads up to 512 tokens of it.
         const results = await embedder.embed(batch.map((chunk) => ({ text: chunk.text })), context.signal);
@@ -538,12 +551,13 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
         // A "none" from an embedder that has just failed is not an answer about the text.
         const trustNone = embedder.available();
         let progressed = false;
+        let struck = false;
         store.transaction(() => {
           batch.forEach((chunk, index) => {
             const result = results[index];
             if (isEmbedMiss(result)) {
               // Only a text that ended the worker on its own counts against it; the rest wait.
-              if (result.miss === "ended-worker") { store.strikeChunk(chunk.chunkId, embedder.id, pass); progressed = true; }
+              if (result.miss === "ended-worker") { store.strikeChunk(chunk.chunkId, embedder.id, pass); progressed = true; struck = true; strikesSinceVector++; }
               return;
             }
             const vector = embeddedVector(result);
@@ -551,8 +565,10 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
             store.putVector(chunk.chunkId, embedder.id, vector);
             store.clearStrikes(chunk.chunkId, embedder.id);
             progressed = true;
+            if (vector) strikesSinceVector = 0;
           });
         });
+        if (struck) fromEnd = !fromEnd;
         await yieldTurn();
         if (!progressed || !acceptsWork()) break;
       }

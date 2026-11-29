@@ -53,9 +53,24 @@ export function compareVersions(left: string, right: string): number {
  * unrecorded requirements are not refused: the worker then tries, and a
  * binary that will not load is reported as `no-runtime`.
  */
-export function indexRuntimeSupport(platform: string = process.platform, arch: string = process.arch, version: string | null = currentSystemVersion(platform)): { tooOld: boolean; requirement: string | null } {
+export function indexRuntimeSupport(platform: string = process.platform, arch: string = process.arch, version: string | null = currentSystemVersion(platform)): IndexRuntimeSupport {
   const requirement = indexRuntimeRequirement(platform, arch);
-  if (!requirement?.minimumVersion) return { tooOld: false, requirement: null };
+  // No prebuilt package at all for this platform: refused up front, never tried.
+  if (!requirement) return { tooOld: false, unsupported: true, requirement: null };
+  if (!requirement.minimumVersion) return { tooOld: false, requirement: null };
   const words = `${requirement.system} ${requirement.minimumVersion} or later`;
   return { tooOld: version !== null && compareVersions(version, requirement.minimumVersion) < 0, requirement: words };
+}
+
+/**
+ * `unsupported`: node-llama-cpp ships no prebuilt binary for this platform and
+ * architecture (it has no entry in src/shared/index-runtime.json), so nothing
+ * is tried. `tooOld`: the system is older than the recorded minimum. A
+ * platform with an entry but no recorded minimum is tried, and a binary that
+ * will not load there is `no-runtime`.
+ */
+export interface IndexRuntimeSupport {
+  tooOld: boolean;
+  unsupported?: boolean;
+  requirement: string | null;
 }
