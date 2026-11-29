@@ -49,7 +49,7 @@ export const recallToolDescription = [
   "It returns pointers, not content: a path relative to this Connected Folder (or a Chat), where inside it, why it matched, how old it is, whether it is still fresh, and a short excerpt, plus a coverage line.",
   "Read the original before relying on or quoting anything; an excerpt is only a pointer.",
   "A hit whose matched ends in \"possibly related\" is weak evidence. Hits come strongest first, but that is a ranking aid, not a verdict: an unmarked hit can still be unrelated, and a marked one can be the answer.",
-  "A hit with fresh:false changed since it was indexed: read it again. A missing hit is not proof of absence: coverage says what is not indexed yet (still catching up, not downloaded, a kind the index does not read), so look again with grep or search when it matters.",
+  "A hit with fresh:false changed since it was indexed: read it again. A missing hit is not proof of absence: coverage says what is not indexed yet (waiting to be indexed, not downloaded, a kind the index does not read), so look again with grep or search when it matters.",
   "scope \"tree\" also searches the files of the Connected Folders nested inside this one, at any depth, and groups hits by the nested folder that owns them with its id, name, path and Role purpose: use it to find which nested Worker holds something. You may read a nested folder's file a hit names; changing it goes to that folder's Worker with chat_handoff. Nested Workers' Chats are never searched.",
 ].join(" ");
 
@@ -258,15 +258,15 @@ export function coverageTail(result: RecallAcrossResult, sentences: string[], op
     if (coverage.pdfReader === "unavailable") leftOut.push(pdfReaderUnavailableText);
     // A file cut at a bound is indexed only in part: hits past the cut cannot be found here.
     const partlyParts = [
-      ...(coverage.partlyIndexed ? [`${coverage.partlyIndexed} of them only in part: too long to read in full, so grep them for anything past the start`] : []),
+      ...(coverage.partlyIndexed ? [`${coverage.partlyIndexed} of them only in part: too long, or with pages that could not be read, so grep them for what is missing`] : []),
       ...(coverage.partlyEmbedded && coverage.ranking !== "lexical" ? [`${coverage.partlyEmbedded} ranked by meaning only in their first part`] : []),
     ];
     const partly = partlyParts.length ? ` (${partlyParts.join("; ")})` : "";
     if (coverage.folders.partial === 0 && !files.pending) {
       sentences.push(`Index up to date: ${count(files.indexed ?? 0, "file")} indexed${partly}${leftOut.length ? `; left out: ${leftOut.join(", ")}` : ""}.`);
     } else {
-      // While the PDF reader would not start, pending files include PDFs that wait for the next launch.
-      const gaps = [...(files.pending ? [`${files.pending} ${coverage.pdfReader === "unavailable" ? "waiting" : "still being read"}`] : []), ...leftOut];
+      // Being read only while a sync runs; otherwise they wait for the folder's next pass (or, for PDFs, a reader that starts).
+      const gaps = [...(files.pending ? [`${files.pending} ${coverage.running ? "still being read" : "waiting to be indexed"}`] : []), ...leftOut];
       sentences.push(`Index partial: ${count(files.indexed ?? 0, "file")} indexed${partly}${gaps.length ? `; ${gaps.join(", ")}` : ""}${coverage.running ? "; catching up now" : ""}.`);
     }
     sentences.push(rankingSentence(coverage));

@@ -15,13 +15,14 @@ import { indexReaderBounds } from "../src/local/index/reader-contract.js";
 import { ConnectedFolderIndexStore, connectedFolderIndexFile } from "../src/local/index/store.js";
 import { configureAmpleFileStateRoot } from "../src/local/state-paths.js";
 
-/** A one-font PDF with one line of text per page; `locked` adds a password no one knows. */
-function pdf(pages: string[], options: { locked?: boolean } = {}): Buffer {
+/** A one-font PDF with one line of text per page; `locked` adds a password no one knows; a `null` page is one PDF.js cannot read. */
+function pdf(pages: Array<string | null>, options: { locked?: boolean } = {}): Buffer {
   const objects: string[] = [];
   const add = (value: string) => { objects.push(value); return objects.length; };
   const catalog = add(""); const pagesObject = add(""); const font = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
   const kids: number[] = [];
   for (const text of pages) {
+    if (text === null) { kids.push(add("42")); continue; }
     const stream = `BT /F1 12 Tf 72 720 Td (${text}) Tj ET`;
     const content = add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
     kids.push(add(`<< /Type /Page /Parent ${pagesObject} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${content} 0 R >>`));
@@ -72,7 +73,7 @@ test("the reader's outcomes: an answer keeps the process, and anything abnormal 
   const requests: Array<(process: FakeProcess) => void> = [];
   const { launcher, launched } = fakeLauncher((process) => process.answer({ type: "ready" }), requests);
   const reader = new IndexReader({ launcher, requestMs: 200, idleMs: 60_000 });
-  requests.push((process) => process.answer({ type: "read", pageCount: 3, pages: ["one", "two"], truncated: false }));
+  requests.push((process) => process.answer({ type: "read", pageCount: 3, pages: ["one", "two"], truncated: false, failedPages: 0 }));
   assert.deepEqual(await reader.read(bytes), { outcome: "read", pages: ["one", "two"], truncated: true }, "pages past those sent mark the file read in part");
   requests.push((process) => process.answer({ type: "not-read", reason: "locked" }));
   assert.deepEqual(await reader.read(bytes), { outcome: "not-read", reason: "locked" });
@@ -82,8 +83,8 @@ test("the reader's outcomes: an answer keeps the process, and anything abnormal 
   // A malformed answer: a reason off the closed list, or text past the bounds.
   for (const message of [
     { type: "not-read", reason: "could not open /Users/someone/secret.pdf" },
-    { type: "read", pageCount: 1, pages: [42], truncated: false },
-    { type: "read", pageCount: 900, pages: Array.from({ length: indexReaderBounds.maxPdfPages + 1 }, () => ""), truncated: true },
+    { type: "read", pageCount: 1, pages: [42], truncated: false, failedPages: 0 },
+    { type: "read", pageCount: 900, pages: Array.from({ length: indexReaderBounds.maxPdfPages + 1 }, () => ""), truncated: true, failedPages: 0 },
     { type: "ready" },
   ]) {
     requests.push((process) => process.answer(message));
@@ -108,7 +109,7 @@ test("a fresh read ends the running reader first; a send that throws is the read
   const requests: Array<(process: FakeProcess) => void> = [];
   const { launcher, launched } = fakeLauncher((process) => process.answer({ type: "ready" }), requests);
   const reader = new IndexReader({ launcher, requestMs: 200, idleMs: 60_000 });
-  const page = (process: FakeProcess) => process.answer({ type: "read", pageCount: 1, pages: ["one"], truncated: false });
+  const page = (process: FakeProcess) => process.answer({ type: "read", pageCount: 1, pages: ["one"], truncated: false, failedPages: 0 });
   requests.push(page, page);
   await reader.read(bytes);
   await reader.read(bytes);
@@ -398,7 +399,7 @@ test("PDFs left pending schedule nothing, and the words never say indexing is un
     query: "notes", groups: [], notIndexed: [], searched: 1, withoutHits: 1, failed: [], leftOut: { workingCopies: 0, beyondLimit: 0 },
     coverage: { complete: false, folders: { complete: 0, wordsOnly: 0, partial: 1, notIndexed: 0, failed: 0 }, files: ranked.coverage.files!, pdfReader: "unavailable", ranking: "lexical", staleHits: 0, running: false },
   };
-  assert.match(coverageLine("folder", across as never), /Index partial: 1 file indexed; 1 waiting, PDFs are not read: the PDF reader could not start/);
+  assert.match(coverageLine("folder", across as never), /Index partial: 1 file indexed; 1 waiting to be indexed, PDFs are not read: the PDF reader could not start/);
   const { executeAmpleFileCliActRequest } = await import("../src/local/cli/act-commands.js");
   const { createAmpleFileCliActRequest } = await import("../src/local/cli/act-protocol.js");
   const token = "act-token-for-reader-words-0123456789";
@@ -414,4 +415,167 @@ test("PDFs left pending schedule nothing, and the words never say indexing is un
   // A search asks for one pass, as for any folder; that pass leaves nothing scheduled behind it.
   await unavailable.sync(folder);
   assert.deepEqual([unavailable.status(folder).scheduled, unavailable.status(folder).running], [false, false], "no pass is scheduled in a loop for them");
+});
+
+// ---------------------------------------------------------------------------
+// Review fixes
+
+test("a migration that cannot finish leaves the index exactly as it was, and a later pass migrates it", async (t) => {
+  const { root, folder } = await sandbox(t);
+  await writeFile(join(root, "notes.md"), "Kept notes.\n");
+  const first = indexWith(folder, null);
+  await first.sync(folder);
+  await first.close();
+  const file = connectedFolderIndexFile(root);
+  const raw = new DatabaseSync(file);
+  raw.exec("ALTER TABLE files DROP COLUMN reader_version; ALTER TABLE files DROP COLUMN reader_tries; PRAGMA user_version = 7");
+  raw.close();
+  const { stat } = await import("node:fs/promises");
+  const inode = (await stat(file)).ino;
+  const holder = new DatabaseSync(file);
+  holder.exec("BEGIN IMMEDIATE");
+  assert.throws(() => ConnectedFolderIndexStore.open(root), /locked|busy/i, "busy: not openable for now");
+  const index = indexWith(folder, null);
+  t.after(() => index.close());
+  await index.sync(folder);
+  holder.exec("ROLLBACK");
+  const rows = holder.prepare("SELECT path, status FROM files").all();
+  const version = (holder.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
+  holder.close();
+  assert.equal((await stat(file)).ino, inode, "the same file");
+  assert.deepEqual(rows.map((row) => ({ ...row })), [{ path: "notes.md", status: "indexed" }], "with the same rows");
+  assert.equal(version, 7);
+  assert.equal(index.status(folder).scheduled, false, "the failed pass schedules nothing");
+  await index.sync(folder);
+  const store = ConnectedFolderIndexStore.open(root)!;
+  assert.equal(store.getFile("notes.md")?.status, "indexed");
+  store.close();
+  const after = new DatabaseSync(file);
+  assert.equal((after.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 8, "the next ordinary pass migrates it");
+  after.close();
+});
+
+test("the reader ends with its host even while its main thread is blocked", { skip: process.platform === "win32" ? "uses pgrep" : false }, async (t) => {
+  const base = await mkdtemp(join(tmpdir(), "amplefile-reader-blocked-"));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  // The real reader, with a stand-in for PDF.js holding its main thread for a minute.
+  const entry = join(base, "blocked-reader.mjs");
+  await writeFile(entry, `await import(${JSON.stringify(join(process.cwd(), "src/local/index/reader-process.ts"))});
+process.on("message", () => { const end = Date.now() + 60_000; while (Date.now() < end) { /* PDF.js stuck */ } });
+`);
+  const script = join(base, "host.mts");
+  await writeFile(script, `
+const { execFileSync } = await import("node:child_process");
+const { IndexReader } = await import(${JSON.stringify(join(process.cwd(), "src/local/index/reader.ts"))});
+const reader = new IndexReader({ entry: ${JSON.stringify(entry)} });
+void reader.read(Buffer.from("not a PDF"));
+await new Promise((resolve) => setTimeout(resolve, 1_500));
+console.log(execFileSync("/usr/bin/pgrep", ["-P", String(process.pid), "-f", "blocked-reader"]).toString().trim());
+process.kill(process.pid, "SIGKILL");
+`);
+  const run = spawnSync(process.execPath, ["--import", "tsx", script], { encoding: "utf8" });
+  const pid = Number(run.stdout.trim());
+  assert.ok(pid > 0, run.stderr.slice(0, 300));
+  const gone = () => { try { process.kill(pid, 0); return false; } catch { return true; } };
+  for (let wait = 0; wait < 50 && !gone(); wait++) await new Promise((resolve) => setTimeout(resolve, 100));
+  const alive = !gone();
+  if (alive) process.kill(pid, "SIGKILL");
+  assert.equal(alive, false, "gone within five seconds, not when PDF.js lets go");
+});
+
+test("pages PDF.js cannot read do not count as read: all of them is damaged, some leaves the file read in part", async (t) => {
+  const reader = new IndexReader({ idleMs: 300 });
+  t.after(() => reader.close());
+  assert.deepEqual(await reader.read(pdf([null])), { outcome: "not-read", reason: "damaged" });
+  assert.deepEqual(await reader.read(pdf(["Readable page", null])), { outcome: "read", pages: ["Readable page", ""], truncated: true }, "the page that succeeded keeps its text and number");
+  assert.deepEqual(await reader.read(pdf(["", "Second"])), { outcome: "read", pages: ["", "Second"], truncated: false }, "a blank page is read");
+  const { root, folder } = await sandbox(t);
+  await writeFile(join(root, "half.pdf"), pdf(["Readable page", null]));
+  const index = indexWith(folder, new IndexReader({ idleMs: 300 }));
+  t.after(() => index.close());
+  await index.sync(folder);
+  assert.equal(index.status(folder).partlyIndexed, 1, "coverage counts it read in part");
+});
+
+test("an answer with any key beyond its shape ends the reader", async (t) => {
+  const base = await mkdtemp(join(tmpdir(), "amplefile-reader-keys-"));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const standIn = async (name: string, ready: string, answer: string) => {
+    const entry = join(base, `${name}.mjs`);
+    await writeFile(entry, `process.on("message", () => process.send(${answer}));
+process.on("disconnect", () => process.exit(0));
+process.send(${ready});
+`);
+    return new IndexReader({ entry, requestMs: 5_000 });
+  };
+  const readyWithDetail = await standIn("ready", `{ type: "ready", detail: "chatty" }`, `{ type: "not-read", reason: "locked" }`);
+  assert.deepEqual(await readyWithDetail.read(bytes), { outcome: "unavailable" }, "a ready with more is no ready");
+  readyWithDetail.close();
+  const lockedWithDetail = await standIn("locked", `{ type: "ready" }`, `{ type: "not-read", reason: "locked", detail: "/Users/someone/secret.pdf" }`);
+  assert.deepEqual(await lockedWithDetail.read(bytes), { outcome: "not-read", reason: "reader-ended" });
+  assert.deepEqual(await lockedWithDetail.read(bytes), { outcome: "not-read", reason: "reader-ended" }, "and each request meets a new process that answers the same");
+  lockedWithDetail.close();
+});
+
+test("a PDF past the size limit is too-large at once, even while the reader is unavailable", async (t) => {
+  const { root, folder } = await sandbox(t);
+  await writeFile(join(root, "huge.pdf"), "");
+  await truncate(join(root, "huge.pdf"), indexReaderBounds.maxPdfBytes + 1);
+  const index = indexWith(folder, scripted([], { available: () => false }));
+  t.after(() => index.close());
+  await index.sync(folder);
+  assert.equal(row(root, "huge.pdf").status, "too-large");
+});
+
+test("no surface says indexing is under way while nothing runs: a PDF awaiting its confirming try, and the reader unavailable", async (t) => {
+  const { root, folder } = await sandbox(t);
+  await writeFile(join(root, "only.pdf"), "%PDF-1.4 only");
+  const { registerHooks, createRequire } = await import("node:module");
+  const icons = Object.keys(createRequire(import.meta.url)("@fluentui/react-icons")).filter((name) => /^[A-Za-z_$][\w$]*$/u.test(name));
+  const hook = registerHooks({
+    resolve: (specifier, context, next) => /\.css$/u.test(specifier) ? { url: "test:reader-css2", shortCircuit: true }
+      : specifier === "@fluentui/react-icons" ? { url: "test:reader-icons2", shortCircuit: true } : next(specifier, context),
+    load: (url, context, next) => url === "test:reader-css2" ? { format: "module", source: "export default '';", shortCircuit: true }
+      : url === "test:reader-icons2" ? { format: "module", source: icons.map((name) => `export const ${name}=()=>null;`).join("\n"), shortCircuit: true } : next(url, context),
+  });
+  t.after(() => hook.deregister());
+  const { indexStatusText, rankedNoteText } = await import("../web-local/src/components/file-manager/ConnectedFolderIndex.tsx");
+  const { executeAmpleFileCliActRequest } = await import("../src/local/cli/act-commands.js");
+  const { createAmpleFileCliActRequest } = await import("../src/local/cli/act-protocol.js");
+  const receipts = { append: () => Promise.resolve(true), hasAccepted: () => Promise.resolve(false), lookup: () => Promise.resolve({ accepted: null, settled: null, rejected: null, journalSince: null }) };
+  const cli = async (argv: string[], facade: unknown) => {
+    const token = "act-token-for-reader-surfaces-0123456789";
+    const response = await executeAmpleFileCliActRequest(createAmpleFileCliActRequest({ id: "66666666-6666-4666-8666-666666666666", argv, cwd: root, actToken: token }), { version: "0.0.0", getActFacade: () => ({ facade: facade as never, token }), receipts });
+    assert.equal(response.exitCode, 0, response.stderr);
+    return response.stdout;
+  };
+  for (const [name, reader, readerWords] of [
+    ["awaiting its confirming try", scripted([{ outcome: "not-read", reason: "timed-out" }]), ""],
+    ["the reader unavailable", scripted([], { available: () => false }), "PDFs are not read: the PDF reader could not start, and is tried again when AmpleFile next opens"],
+  ] as const) {
+    const index = indexWith(folder, reader);
+    t.after(() => index.close());
+    await index.sync(folder);
+    const status = index.status(folder);
+    assert.deepEqual([status.files?.pending, status.running, status.scheduled], [1, false, false], name);
+    const coverage = (await index.recall(folder, "only", { refresh: "background" })).coverage;
+    // The window: Best Matches and Info.
+    assert.equal(rankedNoteText([coverage]), "1 file is waiting to be indexed, so results may be incomplete.", name);
+    assert.equal(indexStatusText(status)?.summary, "0 of 1 file indexed", name);
+    assert.equal(indexStatusText(status)?.reasons[0], "1 waiting to be indexed", name);
+    // The recall tool (the AmpleFile Agent's Everywhere and tree scopes share these words).
+    const across = { query: "only", groups: [], notIndexed: [], searched: 1, withoutHits: 1, failed: [], leftOut: { workingCopies: 0, beyondLimit: 0 },
+      coverage: { complete: false, folders: { complete: 0, wordsOnly: 0, partial: 1, notIndexed: 0, failed: 0 }, files: coverage.files!, ...(coverage.pdfReader ? { pdfReader: coverage.pdfReader } : {}), ranking: "lexical", staleHits: 0, running: false } };
+    const line = coverageLine("folder", across as never);
+    assert.match(line, /Index partial: 0 files indexed; 1 waiting to be indexed/, name);
+    assert.doesNotMatch(line, /still being read|catching up/, name);
+    // The CLI: one folder, and everywhere.
+    const one = await cli(["search", "--connected-folder", folder.id, "--query", "only", "--ranked"], { search: async () => ({ connectedFolder: { id: folder.id, name: "F", connectedFolderRoot: root }, scope: "all", query: "only", names: [], files: [], chats: [], truncated: false, scannedFiles: 0, ranked: { query: "only", hits: [], coverage } }) });
+    assert.match(one, readerWords ? /1 file waiting: PDFs are not read/ : /1 file waiting to be indexed; see ranked\.coverage in --json\./, name);
+    const everywhere = await cli(["search", "--everywhere", "--ranked", "--query", "only"], { searchEverywhere: async () => ({ everywhere: true, query: "only", scope: "all", ranked: across }) });
+    assert.match(everywhere, /Some indexes are not complete \(1 file waiting to be indexed\)/, name);
+    for (const words of [one, everywhere]) assert.doesNotMatch(words, /catching up|Still indexing/, name);
+    if (readerWords) assert.ok(indexStatusText(status)?.reasons.includes(readerWords));
+    await index.close();
+  }
 });

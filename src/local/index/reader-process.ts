@@ -13,7 +13,9 @@
  *   { type: "read", bytes }
  * Reader to host (page text, whole numbers, and closed lists only):
  *   { type: "ready" }                                  once PDF.js has loaded
- *   { type: "read", pageCount, pages: string[], truncated }
+ *   { type: "read", pageCount, pages: string[], truncated, failedPages }
+ *     `failedPages`: pages PDF.js could not read (each read as ""); when every
+ *     page read failed, the answer is `not-read: damaged` instead.
  *   { type: "not-read", reason: "damaged" | "locked" }
  */
 
@@ -21,8 +23,21 @@ import { createRequire } from "node:module";
 import { setPriority } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { Worker } from "node:worker_threads";
 
 import { indexReaderBounds as bounds } from "./reader-contract.js";
+
+/**
+ * Parent watch on a thread of its own, so it runs while PDF.js holds the main
+ * thread: when the host is gone (the parent changed), the whole process ends.
+ * A thread's own `process.exit` would end only the thread.
+ */
+try {
+  const watch = new Worker(`const { workerData } = require("node:worker_threads");
+setInterval(() => { if (process.ppid !== workerData) process.kill(process.pid, "SIGKILL"); }, 500);`, { eval: true, workerData: process.ppid });
+  watch.unref();
+  watch.on("error", () => undefined);
+} catch { /* Without it, the host still ends the reader at its deadline, and a closed channel ends it below. */ }
 
 interface ParentPort {
   postMessage(message: unknown): void;
@@ -90,9 +105,10 @@ async function read(bytes: Uint8Array): Promise<Record<string, unknown>> {
     const pages: string[] = [];
     let characters = 0;
     let truncated = pageCount > bounds.maxPdfPages;
+    let failedPages = 0;
     for (let number = 1; number <= Math.min(pageCount, bounds.maxPdfPages); number++) {
       let text = "";
-      // A page PDF.js cannot read is read as empty; the rest of the file still counts.
+      // A page PDF.js cannot read is read as empty and counted; the rest of the file still counts.
       try {
         const page = await document.getPage(number);
         try {
@@ -104,7 +120,7 @@ async function read(bytes: Uint8Array): Promise<Record<string, unknown>> {
         } finally {
           page.cleanup();
         }
-      } catch { text = ""; }
+      } catch { text = ""; failedPages++; }
       if (characters + text.length >= bounds.maxPdfCharacters) {
         pages.push(text.slice(0, bounds.maxPdfCharacters - characters));
         truncated = true;
@@ -113,7 +129,8 @@ async function read(bytes: Uint8Array): Promise<Record<string, unknown>> {
       characters += text.length;
       pages.push(text);
     }
-    return { type: "read", pageCount, pages, truncated };
+    if (pages.length && failedPages === pages.length) return { type: "not-read", reason: "damaged" };
+    return { type: "read", pageCount, pages, truncated, failedPages };
   } finally {
     await loading.destroy().catch(() => undefined);
   }
@@ -133,10 +150,6 @@ if (parentPort) {
   // The host's end of the channel closed: it quit or died. Never linger.
   process.on("disconnect", () => process.exit(0));
 }
-
-// For a host that died without closing the channel: a changed parent means it is gone.
-const parent = process.ppid;
-setInterval(() => { if (process.ppid !== parent) process.exit(0); }, 2_000).unref();
 
 // Indexing is background work: below the app and the person's other work.
 try { setPriority(0, 10); } catch { /* Not permitted here; run at normal priority. */ }

@@ -104,7 +104,7 @@ export class IndexReader implements IndexPdfReader {
       if (!request.running) {
         const started = request.running = this.#launch();
         const event = started ? await next(started, request) : { kind: "ended" as const };
-        if (event.kind !== "message" || (event.message as { type?: unknown } | null)?.type !== "ready") {
+        if (event.kind !== "message" || !shaped(event.message, "ready", [])) {
           if (started) this.#end(started);
           if (event.kind === "stopped") return { outcome: "stopped" };
           if (++this.#failedStarts >= 2) this.#unavailable = true;
@@ -190,13 +190,21 @@ function next(running: Running, request: { passed: Event | null }): Promise<Even
   });
 }
 
-/** The reader's answer checked against the closed lists and bounds; null when malformed. */
+/** True when `message` is a plain object of this type with exactly these other keys. */
+function shaped(message: unknown, type: string, keys: readonly string[]): message is Record<string, unknown> {
+  if (!message || typeof message !== "object" || Array.isArray(message)) return false;
+  const own = Object.keys(message);
+  return (message as { type?: unknown }).type === type && own.length === keys.length + 1 && keys.every((key) => own.includes(key));
+}
+
+/** The reader's answer checked against its exact shape, the closed lists, and the bounds; null when malformed. */
 function answer(message: unknown): PdfReadOutcome | null {
-  const value = message as Record<string, unknown> | null;
-  if (value?.type === "not-read") return value.reason === "damaged" || value.reason === "locked" ? { outcome: "not-read", reason: value.reason } : null;
-  if (value?.type !== "read") return null;
-  const { pageCount, pages, truncated } = value;
+  if (shaped(message, "not-read", ["reason"])) return message.reason === "damaged" || message.reason === "locked" ? { outcome: "not-read", reason: message.reason } : null;
+  if (!shaped(message, "read", ["pageCount", "pages", "truncated", "failedPages"])) return null;
+  const { pageCount, pages, truncated, failedPages } = message;
   if (!Number.isSafeInteger(pageCount) || typeof truncated !== "boolean" || !Array.isArray(pages)) return null;
+  // Pages PDF.js could not read: some of those sent, never all of them (that is `damaged`).
+  if (!Number.isSafeInteger(failedPages) || (failedPages as number) < 0 || (failedPages as number) >= Math.max(1, pages.length)) return null;
   if (pages.length > indexReaderBounds.maxPdfPages || (pageCount as number) < pages.length) return null;
   let characters = 0;
   for (const page of pages) {
@@ -204,5 +212,6 @@ function answer(message: unknown): PdfReadOutcome | null {
     characters += page.length;
   }
   if (characters > indexReaderBounds.maxPdfCharacters) return null;
-  return { outcome: "read", pages: pages as string[], truncated: truncated || (pageCount as number) > pages.length };
+  // A page that could not be read leaves the file read in part, like a bound does.
+  return { outcome: "read", pages: pages as string[], truncated: truncated || (failedPages as number) > 0 || (pageCount as number) > pages.length };
 }

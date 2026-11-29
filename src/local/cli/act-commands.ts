@@ -3387,7 +3387,7 @@ function everywhereSearchText(query: unknown, scope: unknown, ranked: unknown): 
     searched?: unknown; withoutHits?: unknown;
     failed?: Array<{ name?: unknown }>;
     leftOut?: { workingCopies?: unknown; beyondLimit?: unknown };
-    coverage?: { complete?: unknown; ranking?: unknown; lexicalOnlyReason?: unknown; embedderUnavailableReason?: unknown; embedderRequirement?: unknown; folders?: { partial?: unknown }; partlyIndexed?: unknown };
+    coverage?: { complete?: unknown; ranking?: unknown; lexicalOnlyReason?: unknown; embedderUnavailableReason?: unknown; embedderRequirement?: unknown; folders?: { partial?: unknown }; partlyIndexed?: unknown; files?: { pending?: unknown }; running?: unknown };
   };
   const groups = Array.isArray(value.groups) ? value.groups : [];
   const lines: string[] = [];
@@ -3419,11 +3419,15 @@ function everywhereSearchText(query: unknown, scope: unknown, ranked: unknown): 
   if (workingCopies) lines.push(`Left out ${count(workingCopies, "managed working copy")}.`);
   const beyond = typeof value.leftOut?.beyondLimit === "number" ? value.leftOut.beyondLimit : 0;
   if (beyond) lines.push(`Left out ${count(beyond, "Connected Folder")} past the bound on folders per search.`);
-  // A folder indexed for words with no embedder (words-only) is not catching up: only partial folders are.
+  // A folder indexed for words with no embedder (words-only) is not catching up: only partial folders are, and only while a sync runs.
   const partial = typeof value.coverage?.folders?.partial === "number" ? value.coverage.folders.partial : value.coverage && value.coverage.complete !== true ? 1 : 0;
-  if (partial > 0 && !notIndexed.length) lines.push("Some indexes are still catching up; see ranked.coverage in --json.");
+  const waiting = typeof value.coverage?.files?.pending === "number" ? value.coverage.files.pending : 0;
+  if (partial > 0 && !notIndexed.length) {
+    lines.push(value.coverage?.running === true ? "Some indexes are still catching up; see ranked.coverage in --json."
+      : `Some indexes are not complete${waiting ? ` (${waiting} file${waiting === 1 ? "" : "s"} waiting to be indexed)` : ""}; see ranked.coverage in --json.`);
+  }
   const partly = typeof value.coverage?.partlyIndexed === "number" ? value.coverage.partlyIndexed : 0;
-  if (partly > 0) lines.push(`${partly} file${partly === 1 ? " is" : "s are"} indexed only in part (too long to read in full).`);
+  if (partly > 0) lines.push(`${partly} file${partly === 1 ? " is" : "s are"} indexed only in part (too long, or with pages that could not be read).`);
   if (groups.length && value.coverage?.ranking === "lexical") {
     lines.push(lexicalOnlyWords(value.coverage));
   }
@@ -3437,7 +3441,7 @@ function everywhereSearchText(query: unknown, scope: unknown, ranked: unknown): 
  */
 function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
   if (!ranked || typeof ranked !== "object") return { hits: 0, lines: [] };
-  const value = ranked as { hits?: unknown; coverage?: { complete?: unknown; state?: unknown; ranking?: unknown; files?: Record<string, unknown> | null; partlyIndexed?: unknown; stoppedTheApp?: unknown; pdfsNotRead?: Record<string, unknown>; pdfReader?: unknown } };
+  const value = ranked as { hits?: unknown; coverage?: { complete?: unknown; state?: unknown; ranking?: unknown; files?: Record<string, unknown> | null; partlyIndexed?: unknown; stoppedTheApp?: unknown; pdfsNotRead?: Record<string, unknown>; pdfReader?: unknown; running?: unknown } };
   const hits = (Array.isArray(value.hits) ? value.hits : []) as Array<{ source?: unknown; path?: unknown; title?: unknown; conversationId?: unknown; location?: Record<string, unknown>; excerpt?: unknown; fresh?: unknown; strength?: unknown; reasons?: unknown }>;
   const lines: string[] = [];
   if (hits.length) {
@@ -3461,12 +3465,13 @@ function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
   // A finished words-only index (no embedder on this computer) is not catching up.
   else if (coverage && coverage.complete !== true && coverage.state !== "words-only") {
     const pending = typeof coverage.files?.pending === "number" ? coverage.files.pending : null;
-    // While the PDF reader would not start, PDFs wait until AmpleFile opens again: not catching up.
-    if (coverage.pdfReader === "unavailable") lines.push(`${pending ? `${pending} file${pending === 1 ? "" : "s"} waiting: ` : ""}${pdfReaderUnavailableText}.`);
-    else lines.push(`The index is still catching up${pending ? ` (${pending} file${pending === 1 ? "" : "s"} waiting)` : ""}; see ranked.coverage in --json.`);
+    // Catching up only while a sync runs; otherwise files wait for the folder's next pass (PDFs, while the reader would not start, for the next launch).
+    if (coverage.running === true) lines.push(`The index is still catching up${pending ? ` (${pending} file${pending === 1 ? "" : "s"} waiting)` : ""}; see ranked.coverage in --json.`);
+    else if (coverage.pdfReader === "unavailable") lines.push(`${pending ? `${pending} file${pending === 1 ? "" : "s"} waiting: ` : ""}${pdfReaderUnavailableText}.`);
+    else lines.push(`${pending ? `${pending} file${pending === 1 ? "" : "s"} waiting to be indexed` : "The index is not complete"}; see ranked.coverage in --json.`);
   }
   if (typeof coverage?.partlyIndexed === "number" && coverage.partlyIndexed > 0) {
-    lines.push(`${coverage.partlyIndexed} file${coverage.partlyIndexed === 1 ? " is" : "s are"} indexed only in part (too long to read in full); search them directly for anything past the start.`);
+    lines.push(`${coverage.partlyIndexed} file${coverage.partlyIndexed === 1 ? " is" : "s are"} indexed only in part (too long, or with pages that could not be read); search them directly for what is missing.`);
   }
   if (typeof coverage?.stoppedTheApp === "number" && coverage.stoppedTheApp > 0) {
     lines.push(`${coverage.stoppedTheApp} file${coverage.stoppedTheApp === 1 ? " was" : "s were"} skipped because reading ${coverage.stoppedTheApp === 1 ? "it" : "them"} stopped AmpleFile.`);

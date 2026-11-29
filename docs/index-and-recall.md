@@ -137,7 +137,8 @@ PDF's bytes in one bounded read and hands them over; the reader opens no file
 of the person's, draws nothing, and fetches nothing (PDF.js's fonts and
 character maps come from its own package). It reads one PDF at a time, ends
 after 30 seconds idle, and ends with the app, or by itself when the app is
-gone. Its JavaScript heap is bounded at launch (1 GiB); a PDF that would take
+gone: a thread of its own watches for that, so it ends even while PDF.js
+holds its main thread. Its JavaScript heap is bounded at launch (1 GiB); a PDF that would take
 more ends the reader.
 
 The reader sends back only page text, whole numbers, and values from closed
@@ -147,19 +148,20 @@ of four ways:
 
 | Outcome | Cause | What is recorded |
 |---|---|---|
-| read | the reader's answer | the text, like any file's |
+| read | the reader's answer | the text, like any file's; pages PDF.js could not read leave it read in part (`partlyIndexed`) |
 | not read: `too-large` | over 64 MiB (checked before reading) | status `too-large`, at once |
-| not read: `damaged` | PDF.js cannot open it | `unreadable`, at once |
+| not read: `damaged` | PDF.js cannot open it, or can read none of its pages | `unreadable`, at once |
 | not read: `locked` | it needs a password | `unreadable`, at once |
 | not read: `timed-out` | the request passed 60 seconds; the reader is ended | nothing the first time; `unreadable` the second time for the same bytes |
-| not read: `reader-ended` | the reader ended mid-request, ran out of heap, or sent a malformed answer; it is ended | nothing the first time; `unreadable` the second time for the same bytes |
+| not read: `reader-ended` | the reader ended mid-request, ran out of heap, or sent a malformed answer (any other shape, key, or value); it is ended | nothing the first time; `unreadable` the second time for the same bytes |
 | stopped | an outside stop (a reservation, the app quitting); the reader is ended | nothing: the PDF stays pending |
 | unavailable | the reader would not start | nothing: the PDF stays pending |
 
 A failure belongs to the file's bytes and the reader's version. A
 `timed-out` or `reader-ended` could be collateral, so the first one leaves
-the PDF pending and a later pass tries it once more in a fresh reader; a
-second records it. A recorded PDF is not handed to the reader again until its
+the PDF pending and its confirming try, in a fresh reader, happens on the
+folder's next pass, whatever starts it; no pass is scheduled on a PDF's
+account. A second records it. A recorded PDF is not handed to the reader again until its
 content hash changes (a new modification time with the same bytes is hashed
 and kept as it is) or the reader's version changes (`indexReaderVersion`,
 bumped whenever the reader or PDF.js changes). There are no timed retries for
@@ -174,7 +176,13 @@ good start, every failure is the file's.
 
 An index from before the reader (schema 7) is migrated in place: the two
 columns are added and PDFs not indexed are read again. Nothing is rebuilt or
-embedded again, and PDFs already indexed keep their text.
+embedded again, and PDFs already indexed keep their text. A migration that
+cannot finish (the database busy) is rolled back and the index left exactly
+as it was; that pass ends, and a later one migrates it.
+
+Known limit: a recorded PDF whose file then fails to open for a reason that
+can pass (a permission or disk error) takes the older retry path, which
+clears the recorded outcome, so the same bytes may be read once more.
 
 ## Storage
 
@@ -556,7 +564,8 @@ walk left out and which bound stopped it. A folder never indexed reports
 words, each as far as the per-file bounds allow, and the walk saw the whole
 folder; `vectors` is `complete`, `partial`, or `none` (no embedder
 available). `complete` needs both. Neither means every file was read in
-full: `partlyIndexed` counts the indexed files cut at a per-file bound, and
+full: `partlyIndexed` counts the indexed files cut at a per-file bound or
+with PDF pages that could not be read, and
 the `recall` tool ("Index up to date: … only in part"), the CLI's words, and
 Info's Details say so. Nor does `vectors: "complete"` mean every chunk is
 ranked by meaning: only a file's first 400 chunks are embedded, and
@@ -623,8 +632,9 @@ part, headings), why it matched (words, meaning, or both), how old it is (the
 file's modification date or the message's, with a relative age), `fresh`, a
 short excerpt (at most 240 characters), and up to three other paths holding
 the same bytes. One coverage line follows: how much is indexed, what is not
-(still being read, not downloaded, a kind the index does not read, too large,
-unreadable), whether a sync is catching up, how the hits were ranked, how many
+(still being read while a sync runs, otherwise waiting to be indexed; not
+downloaded, a kind the index does not read, too large, unreadable), whether a
+sync is catching up, how the hits were ranked, how many
 hits changed since indexed, and, when there are no hits, that this does not
 prove absence. A folder never indexed is said to be not indexed yet, never
 empty. The whole result stays well under 16 KB.
@@ -776,10 +786,12 @@ none in a Standard Folder or other folder (a plain folder has no index):
   **Possibly related**; when every Best Match is weak, a line under the
   heading says **Nothing clearly matches. These are only possibly related.**
   A hit whose `fresh` is false is still shown, marked **Changed since
-  indexed**. When coverage says a sync is running, files are waiting, or the
-  folder was never indexed, one quiet line says so (**Still indexing
-  (1,204 of 1,260 files); results may be incomplete.**, with the counts only
-  when every folder asked reports them); when a finished sync still left
+  indexed**. When coverage says a sync is running or the folder was never
+  indexed, one quiet line says so (**Still indexing (1,204 of 1,260 files);
+  results may be incomplete.**, with the counts only when every folder asked
+  reports them); files waiting with no sync running are said to be waiting
+  (**3 files are waiting to be indexed, so results may be incomplete.**);
+  when a finished sync still left
   files out, the line says **Not every file is in the index, so results may
   be incomplete.** A complete index and a lexical-only ranking say nothing.
   A host that returns no `ranked` field leaves Search as it was.

@@ -254,15 +254,7 @@ export class ConnectedFolderIndexStore {
           db.exec(`PRAGMA user_version = ${connectedFolderIndexSchemaVersion}`);
           db.exec("COMMIT");
         } else if (version === 7) {
-          // In place: nothing is rebuilt or embedded again. PDFs not indexed
-          // (PDFKit could not read them, or this system had none) are read again.
-          db.exec("BEGIN");
-          db.exec("ALTER TABLE files ADD COLUMN reader_version INTEGER NOT NULL DEFAULT 0");
-          db.exec("ALTER TABLE files ADD COLUMN reader_tries INTEGER NOT NULL DEFAULT 0");
-          db.exec(`UPDATE files SET status = 'pending', attempts = 0, retry_after = NULL, in_progress = 0, crashes = 0, attempt_launch = 0, reason = NULL, slow_retries = 0
-            WHERE lower(path) LIKE '%.pdf' AND status NOT IN ('indexed', 'not-downloaded')`);
-          db.exec(`PRAGMA user_version = ${connectedFolderIndexSchemaVersion}`);
-          db.exec("COMMIT");
+          migrateFromSeven(db);
         } else if (version !== connectedFolderIndexSchemaVersion) {
           throw new Error("The index database has another schema version.");
         } else {
@@ -271,6 +263,8 @@ export class ConnectedFolderIndexStore {
         return new ConnectedFolderIndexStore(db, file);
       } catch (error) {
         try { db?.close(); } catch { /* Already unusable. */ }
+        // A migration that could not finish (the database busy) leaves the index as it was, for a later open.
+        if (error instanceof IndexMigrationFailed) throw error.cause;
         // Rebuildable data: a newer, older, or unreadable database is deleted and made again.
         rmIndexFiles(file);
         if (attempt >= 1) throw error;
@@ -633,6 +627,29 @@ export class ConnectedFolderIndexStore {
     const orphaned = this.orphanedContents();
     this.dropContents(orphaned);
     return orphaned.length;
+  }
+}
+
+class IndexMigrationFailed extends Error {}
+
+/**
+ * Schema 7 to 8, in place: nothing is rebuilt or embedded again. PDFs not
+ * indexed (PDFKit could not read them, or this system had none) are read
+ * again. On any failure it rolls back and throws `IndexMigrationFailed`, so
+ * the index is never deleted for it.
+ */
+function migrateFromSeven(db: DatabaseSync): void {
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    db.exec("ALTER TABLE files ADD COLUMN reader_version INTEGER NOT NULL DEFAULT 0");
+    db.exec("ALTER TABLE files ADD COLUMN reader_tries INTEGER NOT NULL DEFAULT 0");
+    db.exec(`UPDATE files SET status = 'pending', attempts = 0, retry_after = NULL, in_progress = 0, crashes = 0, attempt_launch = 0, reason = NULL, slow_retries = 0
+      WHERE lower(path) LIKE '%.pdf' AND status NOT IN ('indexed', 'not-downloaded')`);
+    db.exec(`PRAGMA user_version = ${connectedFolderIndexSchemaVersion}`);
+    db.exec("COMMIT");
+  } catch (error) {
+    try { if (db.isTransaction) db.exec("ROLLBACK"); } catch { /* Closing ends the transaction anyway. */ }
+    throw new IndexMigrationFailed("The index could not be migrated now.", { cause: error });
   }
 }
 

@@ -606,7 +606,8 @@ other surface.
   the Chat's title), where in it ("Page 3", "Lines 12–18", a heading or
   sheet), and an excerpt; opening one does what opening that file or Chat
   does elsewhere, a hit that changed since it was indexed is marked, and one
-  quiet line says when the index is still catching up (or "Ranking…" while
+  quiet line says when the index is still catching up or files wait to be
+  indexed (or "Ranking…" while
   the ranked half is still on its way)
   ([the index and ranked search](index-and-recall.md#the-window)). Best
   Matches belong to the query: they are asked for once, with the first

@@ -1080,7 +1080,7 @@ test("truncation is reported: a cut sheet, a cut shared string, and the count in
     query: "q", groups: [], notIndexed: [], searched: 1, withoutHits: 1, failed: [], leftOut: { workingCopies: 0, beyondLimit: 0 },
     coverage: { complete: false, folders: { complete: 0, wordsOnly: 1, partial: 0, notIndexed: 0, failed: 0 }, files: status.files, partlyIndexed: status.partlyIndexed, ranking: "lexical", lexicalOnlyReason: "embedder-unavailable", staleHits: 0, running: false },
   };
-  assert.match(coverageLine("folder", across as never), /^Index up to date: 3 files indexed \(2 of them only in part: too long to read in full/);
+  assert.match(coverageLine("folder", across as never), /^Index up to date: 3 files indexed \(2 of them only in part: too long, or with pages that could not be read/);
   // Ordinary long prose is kept far past the old 400-chunk cut.
   const prose = "The committee reviewed the annual budget and approved it unanimously last summer.\n\n".repeat(Math.floor((4 * 1024 * 1024 - 16) / 83));
   const kept = chunkPlainText(prose, { markdown: true });

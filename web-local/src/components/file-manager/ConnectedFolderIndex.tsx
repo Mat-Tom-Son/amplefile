@@ -47,9 +47,12 @@ export function rankedNoteText(coverages: readonly RecallCoverage[]): string | n
   const known = coverages.every((coverage) => coverage.files);
   const total = known ? coverages.reduce((sum, coverage) => sum + filesTotal(coverage.files!), 0) : 0;
   const indexed = known ? coverages.reduce((sum, coverage) => sum + coverage.files!.indexed, 0) : 0;
-  const catchingUp = coverages.some((coverage) => coverage.running || coverage.state === "not-indexed" || (coverage.files?.pending ?? 0) > 0);
-  if (!catchingUp) return "Not every file is in the index, so results may be incomplete.";
-  return known && total > 0 ? `Still indexing (${count(indexed)} of ${count(total)} files); results may be incomplete.` : "Still indexing; results may be incomplete.";
+  // Indexing is said to be under way only while a sync runs (or before the first); files waiting with none running are waiting.
+  const indexing = coverages.some((coverage) => coverage.running || coverage.state === "not-indexed");
+  if (indexing) return known && total > 0 ? `Still indexing (${count(indexed)} of ${count(total)} files); results may be incomplete.` : "Still indexing; results may be incomplete.";
+  const waiting = coverages.reduce((sum, coverage) => sum + (coverage.files?.pending ?? 0), 0);
+  if (waiting) return `${count(waiting)} ${waiting === 1 ? "file is" : "files are"} waiting to be indexed, so results may be incomplete.`;
+  return "Not every file is in the index, so results may be incomplete.";
 }
 
 function filesTotal(files: NonNullable<RecallCoverage["files"]>): number {
@@ -129,7 +132,7 @@ export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" |
     if (stopped > 0) reasons.push(`${count(stopped)} skipped because reading ${stopped === 1 ? "it" : "them"} stopped AmpleFile`);
     for (const reason of pdfs) reasons.push(pdfNotReadText(reason, status.pdfsNotRead![reason]!));
     if (status.pdfReader === "unavailable") reasons.push(pdfReaderUnavailableText);
-    if (status.partlyIndexed) reasons.push(`${count(status.partlyIndexed)} indexed only in part (too long to read in full)`);
+    if (status.partlyIndexed) reasons.push(`${count(status.partlyIndexed)} indexed only in part (too long, or with pages that could not be read)`);
     if (status.walk && !status.walk.complete) reasons.push("The folder is larger than the index reads, so some files were not seen");
   }
   if (status.chatMessages) reasons.push(`${count(status.chatMessages)} Chat ${status.chatMessages === 1 ? "message" : "messages"} indexed`);

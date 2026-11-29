@@ -143,10 +143,11 @@ export async function extractIndexableFile(
   const kind = indexedContentKindForPath(path);
   if (kind === "unsupported") return { status: "unsupported", sha256: null };
   if (kind === "pdf" && !options.pdf) return { status: "unsupported", sha256: null };
-  if (kind === "pdf" && !options.pdf?.available()) return { status: "unavailable", sha256: null };
   const limit = kind === "pdf" ? indexReaderBounds.maxPdfBytes
     : kind === "text" || kind === "markdown" || kind === "sniff" ? indexExtractionBounds.maxTextBytes : indexExtractionBounds.maxDocumentBytes;
+  // A PDF past its limit is `too-large` at once, whether or not the reader can start.
   if (expected.size > limit) return { status: "too-large", sha256: null };
+  if (kind === "pdf" && !options.pdf?.available()) return { status: "unavailable", sha256: null };
   let bytes: Buffer;
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   try {
