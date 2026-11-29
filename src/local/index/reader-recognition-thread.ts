@@ -41,8 +41,16 @@ const core = require("tesseract.js/src/worker-script/index.js") as {
   setAdapter(adapter: Record<string, unknown>): void;
 };
 
+// tesseract.js 7's worker core hands its node `getCore` the `lstmOnly`
+// boolean where that function expects an engine mode, so it would load the
+// legacy-engine core, which the app does not ship (only the LSTM cores do;
+// scripts/index-reader-files.cjs). Recognition is LSTM only: the LSTM core is
+// asked for by its engine mode.
+const lstmOnlyEngine = 1;
+const getCore = require("tesseract.js/src/worker-script/node/getCore.js") as (oem: unknown, corePath: unknown, res: unknown) => Promise<unknown>;
+
 core.setAdapter({
-  getCore: require("tesseract.js/src/worker-script/node/getCore.js"),
+  getCore: (_lstmOnly: unknown, corePath: unknown, res: unknown) => getCore(lstmOnlyEngine, corePath, res),
   gunzip: require("tesseract.js/src/worker-script/node/gunzip.js"),
   fetch: async () => { throw new Error(networkRefusal); },
   // tesseract.js asks for `<langPath>/<language>.traineddata.gz`: only the

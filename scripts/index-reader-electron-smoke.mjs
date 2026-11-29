@@ -6,14 +6,32 @@
 // language models all read from inside it); by default it runs the build in
 // dist/. Run with Electron: `electron scripts/index-reader-electron-smoke.mjs`.
 import assert from "node:assert/strict";
+import { cpSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { app } from "electron";
 
 const rootDir = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const asarIndex = process.argv.indexOf("--asar");
-const appRoot = asarIndex >= 0 ? resolve(process.argv[asarIndex + 1]) : rootDir;
+// A packaged archive is read from a copy outside this checkout, so nothing it
+// needs can be found in the checkout's own node_modules instead (as a module
+// the archive leaves out once was).
+const appRoot = asarIndex >= 0 ? copyArchiveAway(resolve(process.argv[asarIndex + 1])) : rootDir;
+
+function copyArchiveAway(archive) {
+  const away = mkdtempSync(join(tmpdir(), "amplefile-reader-smoke-"));
+  process.noAsar = true;
+  try {
+    cpSync(archive, join(away, "app.asar"));
+    if (existsSync(`${archive}.unpacked`)) cpSync(`${archive}.unpacked`, join(away, "app.asar.unpacked"), { recursive: true });
+  } finally {
+    process.noAsar = false;
+  }
+  process.on("exit", () => { process.noAsar = true; rmSync(away, { recursive: true, force: true }); });
+  return join(away, "app.asar");
+}
 const indexDir = join(appRoot, "dist", "desktop", "src", "local", "index");
 
 app.on("window-all-closed", () => {});
