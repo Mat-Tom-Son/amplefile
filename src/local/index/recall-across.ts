@@ -13,6 +13,7 @@
  */
 
 import type { ConnectedFolderIndexService } from "./indexer.js";
+import { orderRecallHits } from "./hit-order.js";
 import type { RecallCoverage, RecallHit, RecallKind } from "./recall.js";
 import { isManagedWorkingCopyRoot } from "../managed-worktrees.js";
 
@@ -192,11 +193,11 @@ export async function recallAcrossConnectedFolders(
   };
   await Promise.all(Array.from({ length: Math.min(concurrency, queued.length) }, worker));
 
-  // Merge by score, keep the best `limit`, then group by owning folder.
+  // Merge, keep the best `limit`, then group by owning folder.
   const merged: Array<{ hit: RecallHit; folderId: string }> = [];
   for (const answer of answers) if ("hits" in answer) for (const hit of answer.hits) merged.push({ hit, folderId: answer.ref.id });
-  merged.sort((left, right) => right.hit.score - left.hit.score);
-  const kept = merged.slice(0, limit);
+  // Strong before weak, then by score; few weak hits found by meaning alone (hit-order.ts).
+  const kept = orderRecallHits(merged.map((item) => ({ ...item, score: item.hit.score, strength: item.hit.strength, reasons: item.hit.reasons })), limit);
   const groups: RecallAcrossGroup[] = [];
   for (const { hit, folderId } of kept) {
     let group = groups.find((item) => item.connectedFolder.id === folderId);

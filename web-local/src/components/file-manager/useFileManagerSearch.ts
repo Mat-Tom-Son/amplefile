@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "../../lib/api";
 import type { TreeEntry, ConnectedFolderSummary } from "../../types";
+import { orderRecallHits } from "../../../../src/local/index/hit-order";
 import type { RecallCoverage, RecallResult } from "../../../../src/local/index/recall";
 import type { BestMatch } from "./ConnectedFolderIndex";
 import type { FileManagerPlace } from "./file-manager-places";
@@ -156,9 +157,9 @@ export function useFileManagerSearch(input: {
     if (keyRef.current !== key || ranked?.key !== key) return;
     const { answered } = ranked;
     setBest(answered.length || pending ? {
-      // Scores are rank-based and comparable across folders asked the same way.
-      matches: answered.flatMap(({ connectedFolderId, ranked: result }) => result.hits.map((hit) => ({ connectedFolderId, hit })))
-        .sort((left, right) => right.hit.score - left.hit.score).slice(0, bestMatchLimit),
+      // Strong before weak, then by score, which means the same in every folder (hit-order.ts).
+      matches: orderRecallHits(answered.flatMap(({ connectedFolderId, ranked: result }) => result.hits.map((hit) => ({ connectedFolderId, hit, score: hit.score, strength: hit.strength, reasons: hit.reasons }))), bestMatchLimit)
+        .map(({ connectedFolderId, hit }) => ({ connectedFolderId, hit })),
       coverages: answered.map(({ ranked: result }) => result.coverage),
       pending,
     } : null);

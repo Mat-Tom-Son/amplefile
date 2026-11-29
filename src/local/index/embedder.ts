@@ -27,6 +27,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import indexEmbeddingModel from "../../shared/index-embedding-model.json" with { type: "json" };
+import { embedderCalibrationTexts } from "./embedder-calibration.js";
 import { embedderSelfTest, embedderSelfTestMinimumCosine } from "./embedder-self-test.js";
 import { llamaEmbedderId, type EmbedderUnavailableReason } from "./embedder-words.js";
 import { indexRuntimeSupport } from "./index-runtime.js";
@@ -82,6 +83,13 @@ export interface ConnectedFolderIndexEmbedder {
   backgroundResumesAt?(): number | null;
   /** The last failure the worker reported, bounded and with no file content, for diagnostics. */
   lastFailure?(): string | null;
+  /** Whether the worker now runs on the GPU or the CPU, or null when none is running. */
+  mode?(): "gpu" | "cpu" | null;
+  /**
+   * Vectors of the reference texts (embedder-calibration.ts) a query's
+   * cosines are read against; null until the embedder has made them.
+   */
+  calibration?(): Float32Array[] | null;
   /** `priority: "query"` goes ahead of indexing work and has a short time budget. */
   embed(inputs: EmbedderInput[], signal?: AbortSignal, options?: { priority?: EmbedPriority }): Promise<EmbedResult[]>;
   close(): Promise<void>;
@@ -191,6 +199,8 @@ export interface LlamaIndexEmbedderOptions {
   runtimeSupport?: { tooOld: boolean; requirement: string | null };
   sha256?: string;
   selfTest?: ReadonlyArray<{ text: string; vector: readonly number[] }>;
+  /** The reference texts to embed once per run (embedder-calibration.ts); a test may give none. */
+  calibrationTexts?: readonly string[];
 }
 
 /** Texts per request: a query waits for at most one such request of indexing work. */
@@ -204,6 +214,7 @@ const maxLoadFailures = 3;
 /** The longest failure detail kept. */
 const maxDetail = 300;
 const selfTestId = "self-test";
+const calibrationId = "calibration";
 
 class EmbedderFailure extends Error {
   /**
@@ -290,6 +301,8 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
   /** The next start is the CPU retry after a GPU self-test failure. */
   #cpuRetry = false;
   #lastFailure: string | null = null;
+  readonly #calibrationTexts: readonly string[];
+  #anchors: Float32Array[] | null = null;
   /** The model file this run already checked against its checksum; later starts skip the hash. */
   #verified: { size: number; mtimeMs: number } | null = null;
   #nextId = 1;
@@ -319,6 +332,16 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
     this.#support = options.runtimeSupport ?? indexRuntimeSupport();
     this.#sha256 = options.sha256 ?? indexEmbeddingModel.sha256;
     this.#selfTest = options.selfTest ?? embedderSelfTest;
+    this.#calibrationTexts = options.calibrationTexts ?? embedderCalibrationTexts;
+  }
+
+  calibration(): Float32Array[] | null {
+    return this.#anchors;
+  }
+
+  mode(): "gpu" | "cpu" | null {
+    const worker = this.#worker;
+    return worker?.started ? (worker.gpu ? "gpu" : "cpu") : null;
   }
 
   available(): boolean {
@@ -611,16 +634,14 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
         // A throw is not a wrong answer: it may pass (a GPU allocation, memory).
         this.#loadFailed(`The self-test could not run: ${String(message.detail ?? "")}`);
       } else if (this.#selfTestPasses(message.vectors)) {
-        worker.started = true;
-        this.#loadFailures = 0;
-        this.#blockedCount = 0;
         if (this.#cpuRetry) {
           this.#cpuRetry = false;
           this.#cpuOnly = true;
           this.#note("The GPU gave wrong results in the self-test; the index embeds on the CPU for this run.");
         }
-        if (worker.startTimer) clearTimeout(worker.startTimer);
-        worker.resolveReady();
+        // The reference texts, once per run, before anything else is answered.
+        if (!this.#anchors && this.#calibrationTexts.length) worker.process.send({ type: "embed", id: calibrationId, texts: [...this.#calibrationTexts] });
+        else this.#ready(worker);
       } else if (worker.gpu) {
         // Wrong on the GPU: once more on the CPU before refusing.
         this.#cpuRetry = true;
@@ -632,6 +653,13 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
         this.#cpuRetry = false;
         this.#block("self-test-failed", "The index worker gave wrong results in its self-test.");
       }
+      return;
+    }
+    if ((message.type === "embedded" || message.type === "failed") && message.id === calibrationId && !worker.started) {
+      // Without them a fixed prior stands in (recall.ts); the start still counts.
+      const vectors = message.type === "embedded" ? this.#readVectors(message.vectors, this.#calibrationTexts.length) : null;
+      if (vectors?.every((vector) => vector !== null)) this.#anchors = vectors as Float32Array[];
+      this.#ready(worker);
       return;
     }
     const inFlight = this.#inFlight;
@@ -656,6 +684,14 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
     this.#inFlight = null;
     this.#settle(inFlight.request, vectors);
     this.#pump();
+  }
+
+  #ready(worker: RunningWorker): void {
+    worker.started = true;
+    this.#loadFailures = 0;
+    this.#blockedCount = 0;
+    if (worker.startTimer) clearTimeout(worker.startTimer);
+    worker.resolveReady();
   }
 
   /**

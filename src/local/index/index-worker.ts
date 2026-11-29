@@ -46,7 +46,7 @@ const send = (message: Message): void => {
 };
 
 /** Texts per request and characters per text; the host never sends more. */
-const maxTexts = 16;
+const maxTexts = 32;
 const maxCharacters = 8_000;
 /** Room under the context for the model's own start and end tokens. */
 const contextMargin = 4;
