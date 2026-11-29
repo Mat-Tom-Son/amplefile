@@ -742,7 +742,6 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
   #onExit(worker: RunningWorker): void {
     worker.markExited();
     clearCachedVectors();
-    this.#anchors = null;
     this.#stopping.delete(worker);
     if (this.#worker !== worker) return;
     this.#worker = null;
