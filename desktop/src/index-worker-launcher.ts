@@ -4,16 +4,22 @@ import { app, powerMonitor, utilityProcess } from "electron";
 
 import { createDefaultConnectedFolderIndexEmbedder, defaultUseGpu, indexEmbeddingModelInfo, type ConnectedFolderIndexEmbedder } from "../../src/local/index/embedder.js";
 import type { IndexWorkerLauncher } from "../../src/local/index/index-worker-process.js";
+import { IndexReader } from "../../src/local/index/reader.js";
 
 /**
- * The index worker as an Electron utility process (docs/index-and-recall.md).
+ * The index worker, and the index reader, as Electron utility processes (docs/index-and-recall.md).
  * Its entry is compiled code inside `app.asar`, so it starts under the app's
  * own fuses: no `RunAsNode`, no Node options, ASAR integrity checked. Electron
  * ends it when the app quits, and it ends itself if the app goes away
  * without that (src/local/index/index-worker.ts).
  */
-export const electronIndexWorkerLauncher: IndexWorkerLauncher = (entry) => {
-  const child = utilityProcess.fork(entry, [], { serviceName: "AmpleFile Index", stdio: "ignore" });
+export const electronIndexWorkerLauncher: IndexWorkerLauncher = (entry, options = {}) => {
+  const child = utilityProcess.fork(entry, [], {
+    serviceName: options.serviceName ?? "AmpleFile Index",
+    stdio: "ignore",
+    // A utility process takes V8's flags as a Chromium switch, not as Node's own option.
+    ...(options.heapMb ? { execArgv: [`--js-flags=--max-old-space-size=${Math.trunc(options.heapMb)}`] } : {}),
+  });
   let exited = false;
   const exitListeners: Array<(code: number | null) => void> = [];
   child.once("exit", (code) => {
@@ -43,4 +49,9 @@ export function createDesktopIndexEmbedder(): ConnectedFolderIndexEmbedder {
     gpu: () => defaultUseGpu({ onBattery: powerMonitor.isOnBatteryPower() }),
     ...(app.isPackaged ? { modelPath: join(process.resourcesPath, "index-model", indexEmbeddingModelInfo.file) } : {}),
   });
+}
+
+/** The index's PDF reader in the desktop app: a utility process of its own, its entry inside `app.asar`. */
+export function createDesktopIndexReader(): IndexReader {
+  return new IndexReader({ launcher: electronIndexWorkerLauncher });
 }

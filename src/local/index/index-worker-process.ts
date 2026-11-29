@@ -29,7 +29,14 @@ export interface IndexWorkerProcess {
   setActive?(active: boolean): void;
 }
 
-export type IndexWorkerLauncher = (entry: string) => IndexWorkerProcess;
+export interface IndexWorkerLaunchOptions {
+  /** A bound on the process's JavaScript heap, in megabytes; past it the process ends. */
+  heapMb?: number;
+  /** The process's name in Activity Monitor (an Electron utility process). */
+  serviceName?: string;
+}
+
+export type IndexWorkerLauncher = (entry: string, options?: IndexWorkerLaunchOptions) => IndexWorkerProcess;
 
 /** The worker entry beside this module: `.ts` in a checkout run through tsx, `.js` when compiled. */
 export function indexWorkerEntry(): string {
@@ -43,8 +50,9 @@ export function indexWorkerEntry(): string {
  * host's end of the channel closes (see index-worker.ts), so it never
  * outlives a host that died.
  */
-export const nodeIndexWorkerLauncher: IndexWorkerLauncher = (entry) => {
-  const execArgv = [...process.execArgv];
+export const nodeIndexWorkerLauncher: IndexWorkerLauncher = (entry, options = {}) => {
+  const execArgv = process.execArgv.filter((argument) => !argument.startsWith("--max-old-space-size"));
+  if (options.heapMb) execArgv.push(`--max-old-space-size=${Math.trunc(options.heapMb)}`);
   if (entry.endsWith(".ts") && !execArgv.some((argument) => argument.includes("tsx"))) execArgv.push("--import", "tsx");
   const child = fork(entry, [], { execArgv, stdio: ["ignore", "ignore", "ignore", "ipc"], serialization: "advanced" });
   let exited = false;

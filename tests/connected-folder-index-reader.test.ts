@@ -1,0 +1,332 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdir, mkdtemp, rm, truncate, utimes, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { test } from "node:test";
+
+import { coverageLine } from "../src/local/agent/recall-tool.js";
+import { noEmbedder } from "../src/local/index/embedder.js";
+import { nodeIndexWorkerLauncher, type IndexWorkerLauncher, type IndexWorkerProcess } from "../src/local/index/index-worker-process.js";
+import { ConnectedFolderIndexService } from "../src/local/index/indexer.js";
+import { IndexReader, type IndexPdfReader, type PdfReadOutcome } from "../src/local/index/reader.js";
+import { indexReaderBounds } from "../src/local/index/reader-contract.js";
+import { ConnectedFolderIndexStore, connectedFolderIndexFile } from "../src/local/index/store.js";
+import { configureAmpleFileStateRoot } from "../src/local/state-paths.js";
+
+/** A one-font PDF with one line of text per page; `locked` adds a password no one knows. */
+function pdf(pages: string[], options: { locked?: boolean } = {}): Buffer {
+  const objects: string[] = [];
+  const add = (value: string) => { objects.push(value); return objects.length; };
+  const catalog = add(""); const pagesObject = add(""); const font = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+  const kids: number[] = [];
+  for (const text of pages) {
+    const stream = `BT /F1 12 Tf 72 720 Td (${text}) Tj ET`;
+    const content = add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+    kids.push(add(`<< /Type /Page /Parent ${pagesObject} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${content} 0 R >>`));
+  }
+  objects[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObject} 0 R >>`;
+  objects[pagesObject - 1] = `<< /Type /Pages /Kids [${kids.map((kid) => `${kid} 0 R`).join(" ")}] /Count ${kids.length} >>`;
+  const encrypt = options.locked ? add(`<< /Filter /Standard /V 1 /R 2 /O <${"ab".repeat(32)}> /U <${"cd".repeat(32)}> /P -4 >>`) : 0;
+  let out = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  objects.forEach((object, index) => { offsets.push(out.length); out += `${index + 1} 0 obj\n${object}\nendobj\n`; });
+  const xref = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((value) => `${String(value).padStart(10, "0")} 00000 n \n`).join("")}`;
+  out += `trailer\n<< /Size ${objects.length + 1} /Root ${catalog} 0 R${encrypt ? ` /Encrypt ${encrypt} 0 R /ID [<${"01".repeat(16)}> <${"01".repeat(16)}>]` : ""} >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, "latin1");
+}
+
+/** A reader process played by the test: it answers what the test says, and ends when killed. */
+class FakeProcess implements IndexWorkerProcess {
+  killed = false;
+  #message: ((message: unknown) => void) | null = null;
+  #exit: ((code: number | null) => void) | null = null;
+  constructor(readonly request: (process: FakeProcess) => void) {}
+  send(): void { this.request(this); }
+  onMessage(listener: (message: unknown) => void): void { this.#message = listener; }
+  onExit(listener: (code: number | null) => void): void { this.#exit = listener; }
+  kill(): void {
+    if (this.killed) return;
+    this.killed = true;
+    queueMicrotask(() => this.#exit?.(null));
+  }
+  answer(message: unknown): void { queueMicrotask(() => this.#message?.(message)); }
+}
+
+function fakeLauncher(start: (process: FakeProcess) => void, requests: Array<(process: FakeProcess) => void>): { launcher: IndexWorkerLauncher; launched: FakeProcess[] } {
+  const launched: FakeProcess[] = [];
+  const launcher: IndexWorkerLauncher = () => {
+    const process = new FakeProcess((self) => requests.shift()!(self));
+    launched.push(process);
+    setImmediate(() => start(process));
+    return process;
+  };
+  return { launcher, launched };
+}
+
+const bytes = Buffer.from("%PDF-1.4");
+
+test("the reader's outcomes: an answer keeps the process, and anything abnormal ends it", async () => {
+  const requests: Array<(process: FakeProcess) => void> = [];
+  const { launcher, launched } = fakeLauncher((process) => process.answer({ type: "ready" }), requests);
+  const reader = new IndexReader({ launcher, requestMs: 200, idleMs: 60_000 });
+  requests.push((process) => process.answer({ type: "read", pageCount: 3, pages: ["one", "two"], truncated: false }));
+  assert.deepEqual(await reader.read(bytes), { outcome: "read", pages: ["one", "two"], truncated: true }, "pages past those sent mark the file read in part");
+  requests.push((process) => process.answer({ type: "not-read", reason: "locked" }));
+  assert.deepEqual(await reader.read(bytes), { outcome: "not-read", reason: "locked" });
+  requests.push((process) => process.answer({ type: "not-read", reason: "damaged" }));
+  assert.deepEqual(await reader.read(bytes), { outcome: "not-read", reason: "damaged" });
+  assert.equal(launched.length, 1, "answers keep the one process for the next request");
+  // A malformed answer: a reason off the closed list, or text past the bounds.
+  for (const message of [
+    { type: "not-read", reason: "could not open /Users/someone/secret.pdf" },
+    { type: "read", pageCount: 1, pages: [42], truncated: false },
+    { type: "read", pageCount: 900, pages: Array.from({ length: indexReaderBounds.maxPdfPages + 1 }, () => ""), truncated: true },
+    { type: "ready" },
+  ]) {
+    requests.push((process) => process.answer(message));
+    assert.deepEqual(await reader.read(bytes), { outcome: "not-read", reason: "reader-ended" }, JSON.stringify(message).slice(0, 80));
+    assert.equal(launched.at(-1)!.killed, true, "and the process is ended");
+  }
+  requests.push((process) => process.kill());
+  assert.deepEqual(await reader.read(bytes), { outcome: "not-read", reason: "reader-ended" }, "a process that ends mid-request");
+  requests.push(() => undefined);
+  assert.deepEqual(await reader.read(bytes), { outcome: "not-read", reason: "timed-out" }, "a request past its deadline");
+  assert.equal(launched.at(-1)!.killed, true);
+  const controller = new AbortController();
+  requests.push(() => controller.abort());
+  assert.deepEqual(await reader.read(bytes, controller.signal), { outcome: "stopped" }, "an outside stop");
+  assert.equal(launched.at(-1)!.killed, true);
+  assert.equal(launched.length, 7, "each abnormal end took its process; every next request got a new one");
+  assert.equal(reader.available(), true, "none of that was a failed start");
+  reader.close();
+});
+
+test("two starts that fail in a row make the reader unavailable until the next launch; a good start resets the count", async () => {
+  const starts = ["exit", "ready", "exit", "silent"];
+  const requests: Array<(process: FakeProcess) => void> = [(process) => process.kill()];
+  const { launcher, launched } = fakeLauncher((process) => {
+    const start = starts.shift();
+    if (start === "ready") process.answer({ type: "ready" });
+    else if (start === "exit") process.kill();
+  }, requests);
+  const reader = new IndexReader({ launcher, requestMs: 200 });
+  assert.deepEqual(await reader.read(bytes), { outcome: "unavailable" }, "a failed start is never the file's");
+  assert.equal(reader.available(), true, "one failed start is not enough");
+  assert.deepEqual(await reader.read(bytes), { outcome: "not-read", reason: "reader-ended" }, "after a good start, a failure is the file's");
+  assert.deepEqual(await reader.read(bytes), { outcome: "unavailable" });
+  assert.equal(reader.available(), true, "the good start between reset the count");
+  assert.deepEqual(await reader.read(bytes), { outcome: "unavailable" }, "a start that never says ready");
+  assert.equal(reader.available(), false);
+  assert.deepEqual(await reader.read(bytes), { outcome: "unavailable" });
+  assert.equal(launched.length, 4, "an unavailable reader is not started again");
+  reader.close();
+});
+
+test("PDF.js in the reader process reads page text, says damaged and locked, and the process idles out", async () => {
+  let exits = 0;
+  const launcher: IndexWorkerLauncher = (entry, options) => {
+    const process = nodeIndexWorkerLauncher(entry, options);
+    process.onExit(() => { exits++; });
+    return process;
+  };
+  const reader = new IndexReader({ launcher, idleMs: 300 });
+  assert.deepEqual(await reader.read(pdf(["Henderson renewal contract", "Banana bread"])), { outcome: "read", pages: ["Henderson renewal contract", "Banana bread"], truncated: false });
+  assert.deepEqual(await reader.read(Buffer.from("not a PDF at all")), { outcome: "not-read", reason: "damaged" });
+  assert.deepEqual(await reader.read(pdf(["Secret"], { locked: true })), { outcome: "not-read", reason: "locked" });
+  assert.equal(exits, 0, "one process served all three");
+  await new Promise((resolve) => setTimeout(resolve, 1_000));
+  assert.equal(exits, 1, "an idle reader ends");
+  reader.close();
+});
+
+test("a reader past its heap limit ends, and the request is reader-ended", async (t) => {
+  const base = await mkdtemp(join(tmpdir(), "amplefile-reader-heap-"));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const entry = join(base, "hungry.mjs");
+  await writeFile(entry, `process.on("message", () => { const kept = []; for (;;) kept.push(new Array(100_000).fill(Math.random())); });
+process.on("disconnect", () => process.exit(0));
+process.send({ type: "ready" });
+`);
+  const reader = new IndexReader({ entry, heapMb: 32, requestMs: 30_000 });
+  const started = performance.now();
+  assert.deepEqual(await reader.read(bytes), { outcome: "not-read", reason: "reader-ended" });
+  assert.ok(performance.now() - started < 20_000, "ended by its heap limit, not the deadline");
+  reader.close();
+});
+
+test("the reader process ends with the app, even one that dies", { skip: process.platform === "win32" ? "uses pgrep" : false }, async (t) => {
+  const base = await mkdtemp(join(tmpdir(), "amplefile-reader-host-"));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const script = join(base, "host.mts");
+  await writeFile(script, `
+const { execFileSync } = await import("node:child_process");
+const { IndexReader } = await import(${JSON.stringify(join(process.cwd(), "src/local/index/reader.ts"))});
+const reader = new IndexReader({ idleMs: 60_000 });
+await reader.read(Buffer.from("not a PDF"));
+console.log(execFileSync("/usr/bin/pgrep", ["-P", String(process.pid), "-f", "reader-process"]).toString().trim());
+process.kill(process.pid, "SIGKILL");
+`);
+  const run = spawnSync(process.execPath, ["--import", "tsx", script], { encoding: "utf8" });
+  const pid = Number(run.stdout.trim());
+  assert.ok(pid > 0, run.stderr.slice(0, 300));
+  const gone = () => { try { process.kill(pid, 0); return false; } catch { return true; } };
+  for (let wait = 0; wait < 50 && !gone(); wait++) await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(gone(), true, "no orphan");
+});
+
+// ---------------------------------------------------------------------------
+// The indexer's rules for what the reader says (rule 1)
+
+async function sandbox(t: { after: (fn: () => Promise<void>) => void }) {
+  const base = await mkdtemp(join(tmpdir(), "amplefile-reader-index-"));
+  t.after(() => rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
+  const root = join(base, "folder");
+  await mkdir(root, { recursive: true });
+  configureAmpleFileStateRoot(join(base, "state"));
+  return { root, folder: { id: "space-00000000000000a1", connectedFolderRoot: root } };
+}
+
+/** A PDF reader that answers from a list, and counts its reads. */
+function scripted(outcomes: PdfReadOutcome[], options: { available?: () => boolean } = {}): IndexPdfReader & { reads: number } {
+  const reader = {
+    reads: 0,
+    available: options.available ?? (() => true),
+    close: () => undefined,
+    read: async () => { reader.reads++; return outcomes.shift() ?? { outcome: "read", pages: ["Fine now."], truncated: false }; },
+  };
+  return reader as IndexPdfReader & { reads: number };
+}
+
+function indexWith(folder: { id: string; connectedFolderRoot: string }, pdfReader: IndexPdfReader | null) {
+  return new ConnectedFolderIndexService({
+    embedder: noEmbedder,
+    resolve: async (id) => id === folder.id ? folder : null,
+    delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 },
+    extract: { pdf: pdfReader },
+  });
+}
+
+function row(root: string, path: string) {
+  const store = ConnectedFolderIndexStore.open(root)!;
+  try { return store.getFile(path)!; } finally { store.close(); }
+}
+
+test("a possibly collateral failure gets one confirming try; a recorded one waits for new bytes or a new reader", async (t) => {
+  const { root, folder } = await sandbox(t);
+  await writeFile(join(root, "slow.pdf"), "%PDF-1.4 slow");
+  const reader = scripted([{ outcome: "not-read", reason: "timed-out" }, { outcome: "not-read", reason: "reader-ended" }]);
+  const index = indexWith(folder, reader);
+  t.after(() => index.close());
+  await index.sync(folder);
+  assert.deepEqual([row(root, "slow.pdf").status, row(root, "slow.pdf").readerTries], ["pending", 1], "the first time it is not recorded");
+  await index.sync(folder);
+  assert.equal(reader.reads, 2, "a later pass tries once more");
+  assert.deepEqual([row(root, "slow.pdf").status, row(root, "slow.pdf").reason, row(root, "slow.pdf").readerTries], ["unreadable", "reader-ended", 2]);
+  assert.deepEqual(index.status(folder).pdfsNotRead, { "reader-ended": 1 });
+  await index.sync(folder);
+  // The same bytes with a new modification time are hashed, not handed to the reader.
+  await utimes(join(root, "slow.pdf"), new Date(), new Date(Date.now() + 5_000));
+  await index.sync(folder);
+  assert.equal(reader.reads, 2, "neither a pass nor a touch reads the same bytes again");
+  assert.equal(row(root, "slow.pdf").status, "unreadable");
+  // A reader version other than the one that recorded it reads it again.
+  const store = ConnectedFolderIndexStore.open(root)!;
+  store.putFile({ ...store.getFile("slow.pdf")!, readerVersion: 0 });
+  store.close();
+  await index.sync(folder);
+  assert.equal(reader.reads, 3);
+  assert.equal(row(root, "slow.pdf").status, "indexed");
+});
+
+test("damaged and locked are recorded at once until the bytes change; a stop and an unavailable reader record nothing", async (t) => {
+  const { root, folder } = await sandbox(t);
+  await writeFile(join(root, "broken.pdf"), "%PDF-1.4 broken");
+  const reader = scripted([{ outcome: "not-read", reason: "damaged" }]);
+  const index = indexWith(folder, reader);
+  t.after(() => index.close());
+  await index.sync(folder);
+  assert.deepEqual([row(root, "broken.pdf").status, row(root, "broken.pdf").reason], ["unreadable", "damaged"]);
+  await index.sync(folder);
+  assert.equal(reader.reads, 1);
+  await writeFile(join(root, "broken.pdf"), "%PDF-1.4 mended");
+  await index.sync(folder);
+  assert.equal(reader.reads, 2);
+  assert.equal(row(root, "broken.pdf").status, "indexed");
+  // Past the size bound: not read, and said so.
+  await writeFile(join(root, "huge.pdf"), "");
+  await truncate(join(root, "huge.pdf"), indexReaderBounds.maxPdfBytes + 1);
+  await index.sync(folder);
+  assert.equal(row(root, "huge.pdf").status, "too-large");
+  assert.equal(reader.reads, 2);
+
+  // A stop mid-read: nothing recorded, still pending, read on the next pass.
+  const stopping: IndexPdfReader = {
+    available: () => true, close: () => undefined,
+    read: (_bytes, signal) => new Promise((resolve) => signal!.addEventListener("abort", () => resolve({ outcome: "stopped" }), { once: true })),
+  };
+  await writeFile(join(root, "stopped.pdf"), "%PDF-1.4 stopped");
+  const stopped = indexWith(folder, stopping);
+  t.after(() => stopped.close());
+  void stopped.sync(folder);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  await stopped.quiesce([folder.id]);
+  assert.deepEqual([row(root, "stopped.pdf").status, row(root, "stopped.pdf").reason, row(root, "stopped.pdf").readerTries], ["pending", null, 0]);
+
+  // An unavailable reader: nothing recorded, the PDF waits, and the index says why.
+  const unavailable = indexWith(folder, scripted([], { available: () => false }));
+  t.after(() => unavailable.close());
+  await unavailable.sync(folder);
+  const status = unavailable.status(folder);
+  assert.equal(row(root, "stopped.pdf").status, "pending");
+  assert.equal(status.pdfReader, "unavailable");
+  assert.equal(status.wordsComplete, false);
+  const result = await unavailable.recall(folder, "mended", { refresh: "background" });
+  assert.equal(result.coverage.pdfReader, "unavailable", "a query's coverage says so too");
+});
+
+test("coverage words name each reason and an unavailable reader", () => {
+  const files = { indexed: 4, pending: 1, "not-downloaded": 0, binary: 0, "too-large": 1, unsupported: 0, unreadable: 3 };
+  const across = {
+    query: "q", groups: [], notIndexed: [], searched: 1, withoutHits: 1, failed: [], leftOut: { workingCopies: 0, beyondLimit: 0 },
+    coverage: { complete: false, folders: { complete: 0, wordsOnly: 0, partial: 1, notIndexed: 0, failed: 0 }, files, pdfsNotRead: { locked: 2, "timed-out": 1 }, pdfReader: "unavailable", ranking: "lexical", staleHits: 0, running: false },
+  };
+  const line = coverageLine("folder", across as never);
+  assert.match(line, /2 PDFs need a password/);
+  assert.match(line, /1 PDF took too long to read/);
+  assert.match(line, /the PDF reader could not start/);
+  assert.doesNotMatch(line, /\d+ unreadable/, "every unreadable file here is a PDF said by its reason");
+});
+
+test("a version-7 index is migrated in place: PDFs not indexed are read again, and nothing else is", async (t) => {
+  const { root, folder } = await sandbox(t);
+  for (const name of ["failed.pdf", "kept.pdf", "crashed.PDF", "notes.md"]) await writeFile(join(root, name), `${name} text\n`);
+  const reader = scripted([]);
+  const first = indexWith(folder, scripted([]));
+  await first.sync(folder);
+  await first.close();
+  let store = ConnectedFolderIndexStore.open(root)!;
+  store.putFile({ ...store.getFile("failed.pdf")!, status: "unreadable", reason: "failed", attempts: 3, slowRetries: 1, retryAfter: Date.now() + 86_400_000 });
+  store.putFile({ ...store.getFile("crashed.PDF")!, status: "unreadable", reason: "stopped-the-app", crashes: 5 });
+  const chunks = store.countChunks();
+  store.close();
+  const raw = new DatabaseSync(connectedFolderIndexFile(root));
+  raw.exec("ALTER TABLE files DROP COLUMN reader_version; ALTER TABLE files DROP COLUMN reader_tries; PRAGMA user_version = 7");
+  raw.close();
+  store = ConnectedFolderIndexStore.open(root)!;
+  assert.equal(store.countChunks(), chunks, "nothing is rebuilt");
+  assert.deepEqual([store.getFile("failed.pdf")!.status, store.getFile("failed.pdf")!.reason, store.getFile("failed.pdf")!.retryAfter], ["pending", null, null]);
+  assert.deepEqual([store.getFile("crashed.PDF")!.status, store.getFile("crashed.PDF")!.crashes], ["pending", 0]);
+  assert.equal(store.getFile("kept.pdf")!.status, "indexed");
+  store.close();
+  const index = indexWith(folder, reader);
+  t.after(() => index.close());
+  await index.sync(folder);
+  assert.equal(reader.reads, 2, "only the two PDFs not indexed are read");
+  assert.equal(row(root, "failed.pdf").status, "indexed");
+  const version = new DatabaseSync(connectedFolderIndexFile(root));
+  assert.equal((version.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 8);
+  version.close();
+});

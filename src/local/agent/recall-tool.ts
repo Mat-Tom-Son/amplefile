@@ -18,6 +18,7 @@ import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { describeEmbedder, lexicalOnlyWords } from "../index/embedder-words.js";
 import { isWeakHit } from "../index/hit-order.js";
 import type { RecallAcrossFolderRef, RecallAcrossResult } from "../index/recall-across.js";
+import { pdfNotReadReasons, pdfNotReadText, pdfReaderUnavailableText } from "../index/reader-contract.js";
 import type { RecallHit, RecallKind } from "../index/recall.js";
 import type { ChunkLocation } from "../index/store.js";
 
@@ -249,8 +250,12 @@ export function coverageTail(result: RecallAcrossResult, sentences: string[], op
     if (unread) leftOut.push(`${unread} of a kind the index does not read`);
     if (files["too-large"]) leftOut.push(`${files["too-large"]} too large`);
     const stopped = coverage.stoppedTheApp ?? 0;
-    if (files.unreadable && files.unreadable > stopped) leftOut.push(`${files.unreadable - stopped} unreadable`);
+    const pdfs = pdfNotReadReasons.filter((reason) => coverage.pdfsNotRead?.[reason]);
+    const otherUnreadable = (files.unreadable ?? 0) - stopped - pdfs.reduce((sum, reason) => sum + coverage.pdfsNotRead![reason]!, 0);
+    if (otherUnreadable > 0) leftOut.push(`${otherUnreadable} unreadable`);
     if (stopped) leftOut.push(`${stopped} skipped because reading ${stopped === 1 ? "it" : "them"} stopped AmpleFile`);
+    for (const reason of pdfs) leftOut.push(pdfNotReadText(reason, coverage.pdfsNotRead![reason]!));
+    if (coverage.pdfReader === "unavailable") leftOut.push(pdfReaderUnavailableText);
     // A file cut at a bound is indexed only in part: hits past the cut cannot be found here.
     const partlyParts = [
       ...(coverage.partlyIndexed ? [`${coverage.partlyIndexed} of them only in part: too long to read in full, so grep them for anything past the start`] : []),

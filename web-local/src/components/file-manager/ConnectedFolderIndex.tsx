@@ -5,6 +5,7 @@ import { api } from "../../lib/api";
 import type { ConnectedFolderIndexStatus } from "../../../../src/local/index/indexer";
 import { describeEmbedder, describeEmbedderUnavailable } from "../../../../src/local/index/embedder-words";
 import { isWeakHit, onlyWeakHits } from "../../../../src/local/index/hit-order";
+import { pdfNotReadReasons, pdfNotReadText, pdfReaderUnavailableText } from "../../../../src/local/index/reader-contract";
 import type { RecallCoverage, RecallFileHit, RecallHit, RecallResult } from "../../../../src/local/index/recall";
 import { EntryIcon } from "./FileEntries";
 import { parentPath } from "./file-manager-model";
@@ -114,16 +115,20 @@ const skippedReasons: ReadonlyArray<[keyof NonNullable<RecallCoverage["files"]>,
 ];
 
 /** The text of Info's index row, and the reasons behind it; null while nothing is known. */
-export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" | "running" | "walk" | "chatMessages" | "partlyIndexed" | "stoppedTheApp"> & Partial<Pick<RecallCoverage, "ranking" | "embedder" | "lexicalOnlyReason" | "embedderUnavailableReason" | "embedderRequirement" | "chunks">> & { embedderMode?: "gpu" | "cpu" }): { summary: string; reasons: string[] } | null {
+export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" | "running" | "walk" | "chatMessages" | "partlyIndexed" | "stoppedTheApp"> & Partial<Pick<RecallCoverage, "pdfsNotRead" | "pdfReader" | "ranking" | "embedder" | "lexicalOnlyReason" | "embedderUnavailableReason" | "embedderRequirement" | "chunks">> & { embedderMode?: "gpu" | "cpu" }): { summary: string; reasons: string[] } | null {
   const reasons: string[] = [];
   if (status.files) {
     const stopped = status.stoppedTheApp ?? 0;
+    const pdfs = pdfNotReadReasons.filter((reason) => status.pdfsNotRead?.[reason]);
+    const pdfsNotRead = pdfs.reduce((sum, reason) => sum + status.pdfsNotRead![reason]!, 0);
     for (const [key, say] of skippedReasons) {
-      // Unreadable files that stopped the app are said apart, below.
-      const value = key === "unreadable" ? status.files[key] - stopped : status.files[key];
+      // Unreadable files that stopped the app, and PDFs not read, are said apart, below.
+      const value = key === "unreadable" ? status.files[key] - stopped - pdfsNotRead : status.files[key];
       if (value > 0) reasons.push(say(value));
     }
     if (stopped > 0) reasons.push(`${count(stopped)} skipped because reading ${stopped === 1 ? "it" : "them"} stopped AmpleFile`);
+    for (const reason of pdfs) reasons.push(pdfNotReadText(reason, status.pdfsNotRead![reason]!));
+    if (status.pdfReader === "unavailable") reasons.push(pdfReaderUnavailableText);
     if (status.partlyIndexed) reasons.push(`${count(status.partlyIndexed)} indexed only in part (too long to read in full)`);
     if (status.walk && !status.walk.complete) reasons.push("The folder is larger than the index reads, so some files were not seen");
   }

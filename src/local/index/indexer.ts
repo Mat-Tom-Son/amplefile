@@ -25,7 +25,9 @@ import { join } from "node:path";
 import { conversationsDir, listConversations, readConversation } from "../agent/chat-store.js";
 import { listIndexableFiles, type IndexWalkOptions, type IndexWalkResult } from "./content-policy.js";
 import { createDefaultConnectedFolderIndexEmbedder, embeddedVector, isEmbedMiss, type ConnectedFolderIndexEmbedder } from "./embedder.js";
-import { chunkChatMessage, extractIndexableFile, type ExtractOptions } from "./extract.js";
+import { chunkChatMessage, extractIndexableFile, indexedContentKindForPath, type ExtractOptions } from "./extract.js";
+import { IndexReader } from "./reader.js";
+import { indexReaderVersion, isPdfNotReadReason } from "./reader-contract.js";
 import { recallConnectedFolder, readConnectedFolderIndexCoverage, type RecallCoverage, type RecallOptions, type RecallResult } from "./recall.js";
 import { ampleFileAgentScopeId } from "../state-paths.js";
 import { ConnectedFolderIndexStore, connectedFolderIndexFile, deleteConnectedFolderIndex, type IndexedFileRow } from "./store.js";
@@ -131,7 +133,8 @@ export class ConnectedFolderIndexService {
     this.embedder = options.embedder ?? createDefaultConnectedFolderIndexEmbedder();
     this.#isReserved = options.isReserved ?? (() => false);
     this.#resolve = options.resolve ?? (async () => null);
-    this.#extract = options.extract ?? {};
+    // PDFs are read by a reader process of the index's own unless the caller passes one (or none).
+    this.#extract = { ...options.extract, pdf: options.extract?.pdf !== undefined ? options.extract.pdf : new IndexReader() };
     this.#walkBounds = options.walkBounds;
     this.#delays = { shownMs: 2_000, changedMs: 5_000, turnMs: 3_000, retryMs: 15_000, ...options.delays };
     this.#stopWaitMs = options.stopWaitMs ?? 3_000;
@@ -201,7 +204,7 @@ export class ConnectedFolderIndexService {
     });
     // Debounced like a file change: a stale top hit seen on every keystroke asks for one walk, not one per keystroke.
     if (stale) this.schedule(folder, "changed");
-    return result;
+    return { ...result, coverage: { ...result.coverage, ...this.#pdfReaderCoverage() } };
   }
 
   status(folder: IndexedConnectedFolder): ConnectedFolderIndexStatus {
@@ -215,7 +218,13 @@ export class ConnectedFolderIndexService {
       ...(stoppedFor ? { stoppedFor } : {}),
       ...(detail ? { embedderDetail: detail } : {}),
       ...(mode ? { embedderMode: mode } : {}),
+      ...this.#pdfReaderCoverage(),
     };
+  }
+
+  /** Said while the PDF reader would not start: PDFs stay pending until the app is launched again. */
+  #pdfReaderCoverage(): { pdfReader?: "unavailable" } {
+    return this.#extract.pdf?.available() === false ? { pdfReader: "unavailable" } : {};
   }
 
   /** Stops any work on the folder and deletes its index; used when the folder is removed or disconnected. */
@@ -284,6 +293,7 @@ export class ConnectedFolderIndexService {
     running?.controller.abort();
     await running?.done.catch(() => undefined);
     for (const id of [...this.#waiters.keys()]) this.#release(id);
+    this.#extract.pdf?.close();
     await this.embedder.close();
   }
 
@@ -417,11 +427,19 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
             work.push({ path: file.path, size: file.size, mtimeMs: file.mtimeMs, previous });
             continue;
           }
+          // A PDF recorded as not read by another reader version is read again.
+          if (previous && sameVersion && previous.status === "unreadable" && isPdfNotReadReason(previous.reason) && previous.readerVersion !== indexReaderVersion) {
+            store.putFile({ ...previous, status: "pending" });
+            work.push({ path: file.path, size: file.size, mtimeMs: file.mtimeMs, previous });
+            continue;
+          }
           if (previous && sameVersion && previous.status === "unreadable" && previous.reason === "failed" && previous.retryAfter != null) nextRetryAt = Math.min(nextRetryAt, previous.retryAfter);
           if (previous && sameVersion && previous.status !== "pending") continue;
           if (previous && sameVersion && previous.status === "pending" && !retryDue) { nextRetryAt = Math.min(nextRetryAt, previous.retryAfter!); continue; }
           // A file waiting to be retried keeps its count of failed attempts.
-          store.putFile(sameVersion ? { ...previous!, status: "pending" } : { path: file.path, size: file.size, mtimeMs: file.mtimeMs, sha256: previous?.sha256 ?? null, status: "pending", indexedAt: previous?.indexedAt ?? null });
+          // A changed PDF keeps the reader's outcome for its old bytes, so the same bytes are not read again.
+          const readerOutcome = previous && isPdfNotReadReason(previous.reason) ? { reason: previous.reason, readerVersion: previous.readerVersion ?? 0, readerTries: previous.readerTries ?? 0 } : {};
+          store.putFile(sameVersion ? { ...previous!, status: "pending" } : { path: file.path, size: file.size, mtimeMs: file.mtimeMs, sha256: previous?.sha256 ?? null, status: "pending", indexedAt: previous?.indexedAt ?? null, ...readerOutcome });
           work.push({ path: file.path, size: file.size, mtimeMs: file.mtimeMs, ...(previous ? { previous } : {}) });
         }
       });
@@ -455,15 +473,23 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
       // later launch, never two launches in a row, then not again until its
       // bytes change.
       const before = store.getFile(item.path);
+      // A PDF is read out of the host (reader.ts), so its reading cannot stop
+      // the app: the reader's outcome rules below stand in for these counts.
+      const pdf = indexedContentKindForPath(item.path) === "pdf";
       const crashes = (before?.crashes ?? 0) + (before?.inProgress ? 1 : 0);
       const kept = {
         path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: before?.sha256 ?? null, indexedAt: before?.indexedAt ?? null,
         attempts: before?.attempts ?? 0, slowRetries: before?.slowRetries ?? 0, crashes, attemptLaunch: before?.attemptLaunch ?? 0,
       };
       const stoppedTheApp = () => store.transaction(() => store.putFile({ ...kept, status: "unreadable", reason: "stopped-the-app", retryAfter: null, inProgress: false }));
-      if (crashes >= maxStoppedTheAppReads) { stoppedTheApp(); continue; }
-      if (crashes >= maxExtractionAttempts && !(context.retryDueNow && launch >= kept.attemptLaunch + 2)) { stoppedTheApp(); continue; }
-      store.transaction(() => store.putFile({ ...kept, status: "pending", reason: before?.reason ?? null, retryAfter: null, inProgress: true, attemptLaunch: launch }));
+      if (!pdf) {
+        if (crashes >= maxStoppedTheAppReads) { stoppedTheApp(); continue; }
+        if (crashes >= maxExtractionAttempts && !(context.retryDueNow && launch >= kept.attemptLaunch + 2)) { stoppedTheApp(); continue; }
+        store.transaction(() => store.putFile({ ...kept, status: "pending", reason: before?.reason ?? null, retryAfter: null, inProgress: true, attemptLaunch: launch }));
+      }
+      // The reader's recorded outcome for these bytes and this reader version stands until either changes.
+      const recorded = pdf && before?.sha256 && isPdfNotReadReason(before.reason) && before.readerVersion === indexReaderVersion
+        && (before.reason === "damaged" || before.reason === "locked" || (before.readerTries ?? 0) >= 2) ? { recordedPdf: { sha256: before.sha256, reason: before.reason } } : {};
       // A read that was only stopped (a reservation, a quit) is put back as it was.
       // A forgotten folder's index is gone: nothing is written to it.
       const unstarted = () => {
@@ -472,13 +498,15 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
       };
       let extraction: Awaited<ReturnType<typeof extractIndexableFile>>;
       try {
-        extraction = await extractIndexableFile(root, item.path, item, { ...context.extract, signal: context.signal });
+        extraction = await extractIndexableFile(root, item.path, item, { ...context.extract, ...recorded, signal: context.signal });
       } catch (error) {
         if ((error as Error).name === "AbortError") unstarted();
         throw error;
       }
       if (context.signal.aborted) { unstarted(); throw Object.assign(new Error("Indexing stopped."), { name: "AbortError" }); }
       if (stop()) { unstarted(); return "reserved"; }
+      // The reader would not start: nothing is recorded, and the PDF stays pending.
+      if (extraction.status === "unavailable") { await yieldTurn(); continue; }
       // A long text's chunks are written a few hundred at a time with yields;
       // the file is marked indexed, with its content row, only after the last.
       if (extraction.status === "indexed" && !store.hasContent(extraction.sha256)) {
@@ -503,6 +531,15 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
           const retryAfter = Date.now() + (givenUp ? slowRetryDelayMs(kept.slowRetries) : retryDelayMs(attempts));
           store.putFile({ ...kept, sha256: extraction.sha256, status: givenUp ? "unreadable" : "pending", reason: givenUp ? "failed" : null, indexedAt, attempts, retryAfter, inProgress: false, slowRetries: givenUp ? kept.slowRetries + 1 : kept.slowRetries });
           if (!givenUp) nextRetryAt = Math.min(nextRetryAt, retryAfter);
+          return;
+        }
+        if (extraction.status === "not-read") {
+          // A reason that could be collateral (the reader timed out or ended) is
+          // recorded only when a fresh reader, on a later pass, fails the same bytes again.
+          const collateral = extraction.reason === "timed-out" || extraction.reason === "reader-ended";
+          const again = before?.sha256 === extraction.sha256 && before.readerVersion === indexReaderVersion && (before.readerTries ?? 0) >= 1;
+          const readerTries = !collateral ? 0 : again ? 2 : 1;
+          store.putFile({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: extraction.sha256, status: readerTries === 1 ? "pending" : "unreadable", reason: extraction.reason, readerVersion: indexReaderVersion, readerTries, indexedAt });
           return;
         }
         if (extraction.status === "indexed") {

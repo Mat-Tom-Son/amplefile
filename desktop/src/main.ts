@@ -87,7 +87,7 @@ import { applyLoginShellEnvironment, formatLoginShellEnvironmentResult, type Log
 import { SecureSettingsStore } from "./settings.js";
 import { DesktopUpdater } from "./updater.js";
 import { HeadlessQuitSequence } from "./headless-quit.js";
-import { createDesktopIndexEmbedder } from "./index-worker-launcher.js";
+import { createDesktopIndexEmbedder, createDesktopIndexReader } from "./index-worker-launcher.js";
 import {
   ampleFileDesktopUserDataPath,
   ampleFileDesktopStateOverride,
@@ -628,8 +628,9 @@ function ensureInteractiveLocalApi(): Promise<Awaited<ReturnType<typeof startLoc
       // Every Worker and the AmpleFile Agent can use the browser tabs the person sees.
       browser: ensureBuiltInBrowser().toolHost,
       onAgentTurnActivity: updateAgentPowerState,
-      // Ranked search embeds in an index worker process of its own (docs/index-and-recall.md).
-      connectedFolderIndex: { embedder: createDesktopIndexEmbedder() },
+      // Ranked search embeds in an index worker process of its own, and reads
+      // PDFs in a reader process of its own (docs/index-and-recall.md).
+      connectedFolderIndex: { embedder: createDesktopIndexEmbedder(), extract: { pdf: createDesktopIndexReader() } },
     });
     // The per-launch act token authorizes the CLI act lane for exactly this
     // interactive run; without a readable token file, act commands stay

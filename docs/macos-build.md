@@ -90,7 +90,7 @@ llama.cpp's files ad hoc signed, so this is what lets the signed app load
 them. The strict release verifier checks each unpacked Mach-O file's
 signature: Developer ID, the app's team, and the hardened runtime in a
 release, an ad hoc signature in the smoke lane. They need no entitlements of
-their own; the index worker runs as Electron's own helper process.
+their own; the index worker and the index's PDF reader run as Electron's own helper processes, their entries inside `app.asar`, with PDF.js loaded from the archive.
 
 ## The search index's model and runtime
 

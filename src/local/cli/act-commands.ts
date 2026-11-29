@@ -13,6 +13,7 @@ import type {
 } from "./act-facade.js";
 import type { AmpleFileCliActRequest } from "./act-protocol.js";
 import { describeEmbedder, lexicalOnlyWords } from "../index/embedder-words.js";
+import { pdfNotReadReasons, pdfNotReadText, pdfReaderUnavailableText } from "../index/reader-contract.js";
 import type { AmpleFileCliActReceipt, AmpleFileCliActReceipts, AmpleFileCliActUndoRef } from "./act-receipts.js";
 import { maximumWorkerInstructionsLength } from "../agent/model-preferences.js";
 import { connectedFolderRoleLimits } from "../../shared/connected-folder-role.js";
@@ -3436,7 +3437,7 @@ function everywhereSearchText(query: unknown, scope: unknown, ranked: unknown): 
  */
 function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
   if (!ranked || typeof ranked !== "object") return { hits: 0, lines: [] };
-  const value = ranked as { hits?: unknown; coverage?: { complete?: unknown; state?: unknown; ranking?: unknown; files?: Record<string, unknown> | null; partlyIndexed?: unknown; stoppedTheApp?: unknown } };
+  const value = ranked as { hits?: unknown; coverage?: { complete?: unknown; state?: unknown; ranking?: unknown; files?: Record<string, unknown> | null; partlyIndexed?: unknown; stoppedTheApp?: unknown; pdfsNotRead?: Record<string, unknown>; pdfReader?: unknown } };
   const hits = (Array.isArray(value.hits) ? value.hits : []) as Array<{ source?: unknown; path?: unknown; title?: unknown; conversationId?: unknown; location?: Record<string, unknown>; excerpt?: unknown; fresh?: unknown; strength?: unknown; reasons?: unknown }>;
   const lines: string[] = [];
   if (hits.length) {
@@ -3468,6 +3469,11 @@ function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
   if (typeof coverage?.stoppedTheApp === "number" && coverage.stoppedTheApp > 0) {
     lines.push(`${coverage.stoppedTheApp} file${coverage.stoppedTheApp === 1 ? " was" : "s were"} skipped because reading ${coverage.stoppedTheApp === 1 ? "it" : "them"} stopped AmpleFile.`);
   }
+  for (const reason of pdfNotReadReasons) {
+    const value = coverage?.pdfsNotRead?.[reason];
+    if (typeof value === "number" && value > 0) lines.push(`${pdfNotReadText(reason, value)}.`);
+  }
+  if (coverage?.pdfReader === "unavailable") lines.push(`${pdfReaderUnavailableText}.`);
   const { embedder } = (coverage ?? {}) as { embedder?: unknown };
   if (coverage?.ranking === "lexical" && hits.length) {
     lines.push(lexicalOnlyWords(coverage as Record<string, unknown>));

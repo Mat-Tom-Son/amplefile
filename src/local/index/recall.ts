@@ -20,6 +20,7 @@ import { conversationsDir } from "../agent/chat-store.js";
 import { embedderRankingReferenceCount } from "./embedder-calibration.js";
 import { embeddedVector, embedderUnavailableReason, isEmbedMiss, noEmbedder, normalizeVector, type ConnectedFolderIndexEmbedder, type EmbedderUnavailableReason } from "./embedder.js";
 import { orderRecallHits, type RecallStrength } from "./hit-order.js";
+import type { PdfNotReadReason } from "./reader-contract.js";
 import { cachedVectors, scanVectors } from "./vector-cache.js";
 import { ConnectedFolderIndexStore, connectedFolderIndexFile, indexedFileStatuses, type ChunkLocation, type IndexedFileRow, type IndexedFileStatus } from "./store.js";
 
@@ -116,6 +117,10 @@ export interface RecallCoverage {
   partlyEmbedded?: number;
   /** Unreadable files given up on because reading them stopped the app (counted within `files.unreadable`). */
   stoppedTheApp?: number;
+  /** PDFs the reader did not read, by reason (counted within `files.unreadable`); only reasons with files appear. */
+  pdfsNotRead?: Partial<Record<PdfNotReadReason, number>>;
+  /** Set while the PDF reader would not start: PDFs wait, pending, until the app is launched again. */
+  pdfReader?: "unavailable";
   /** Prose vectors: all made, some still to make, or none because no embedder is available. Absent before the first walk. */
   vectors?: "complete" | "partial" | "none";
   /** Files by status; null when the folder has never been indexed. */
@@ -392,7 +397,7 @@ function memoized<T>(store: ConnectedFolderIndexStore, key: string, compute: () 
   return value;
 }
 
-function vectorCounts(store: ConnectedFolderIndexStore, embedder: string, available: boolean): { embedded: number; embeddable: number; vectors: number; partlyIndexed: number; partlyEmbedded: number; stoppedTheApp: number } {
+function vectorCounts(store: ConnectedFolderIndexStore, embedder: string, available: boolean): { embedded: number; embeddable: number; vectors: number; partlyIndexed: number; partlyEmbedded: number; stoppedTheApp: number; pdfsNotRead: Partial<Record<PdfNotReadReason, number>> } {
   return memoized(store, `counts\0${embedder}\0${available}`, () => ({
     embedded: available ? store.countEmbedded(embedder) : 0,
     embeddable: store.countEmbeddableChunks(),
@@ -400,6 +405,7 @@ function vectorCounts(store: ConnectedFolderIndexStore, embedder: string, availa
     partlyIndexed: store.countPartlyIndexed(),
     partlyEmbedded: store.countPartlyEmbedded(),
     stoppedTheApp: store.countStoppedTheApp(),
+    pdfsNotRead: store.countPdfsNotRead(),
   }));
 }
 
@@ -421,7 +427,7 @@ function readCoverage(store: ConnectedFolderIndexStore, embedder: ConnectedFolde
   const total = store.countChunks();
   const reason = embedderUnavailableReason(embedder);
   const available = reason === null;
-  const { embedded, embeddable, vectors, partlyIndexed, partlyEmbedded, stoppedTheApp } = vectorCounts(store, embedder.id, available);
+  const { embedded, embeddable, vectors, partlyIndexed, partlyEmbedded, stoppedTheApp, pdfsNotRead } = vectorCounts(store, embedder.id, available);
   let walk: RecallCoverage["walk"] = null;
   try { walk = JSON.parse(store.getMeta("walk") ?? "null") as RecallCoverage["walk"]; } catch { walk = null; }
   const chatsComplete = store.getMeta("chatsComplete") === "true";
@@ -441,6 +447,7 @@ function readCoverage(store: ConnectedFolderIndexStore, embedder: ConnectedFolde
     partlyIndexed,
     partlyEmbedded,
     stoppedTheApp,
+    ...(Object.keys(pdfsNotRead).length ? { pdfsNotRead } : {}),
     embedder: available ? embedder.id : "none",
     // What a query would do now: the same rule `recallConnectedFolder` follows.
     ...(available && vectors > 0

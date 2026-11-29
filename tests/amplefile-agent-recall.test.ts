@@ -85,7 +85,7 @@ test("the AmpleFile Agent's recall tool searches every Connected Folder grouped 
   t.after(() => rm(base, { recursive: true, force: true }));
   const api = await startLocalApi({
     port: 0, stateBase: join(base, "state"), connectedFolderBase: join(base, "content"), loadEnv: false,
-    connectedFolderIndex: { embedder: conceptEmbedder(), extract: { pdfPages: null }, delays: { ...quiet, changedMs: 25 } },
+    connectedFolderIndex: { embedder: conceptEmbedder(), extract: { pdf: null }, delays: { ...quiet, changedMs: 25 } },
   });
   t.after(() => api.close());
   const clientsRoot = join(base, "Clients");
@@ -110,7 +110,7 @@ test("the AmpleFile Agent's recall tool searches every Connected Folder grouped 
   const byId = new Map<string, IndexedConnectedFolder>([clients, kitchen, archive, copy].map((folder) => [folder.id, { id: folder.id, connectedFolderRoot: folder.connectedFolderRoot }]));
   byId.set(agentScope.id, agentScope);
   const embedder = conceptEmbedder();
-  const index = new ConnectedFolderIndexService({ embedder, extract: { pdfPages: null }, delays: quiet, resolve: async (id) => byId.get(id) ?? null });
+  const index = new ConnectedFolderIndexService({ embedder, extract: { pdf: null }, delays: quiet, resolve: async (id) => byId.get(id) ?? null });
   t.after(() => index.close());
   for (const folder of [clients, kitchen, copy]) await index.sync(byId.get(folder.id)!);
   const scheduled: string[] = [];

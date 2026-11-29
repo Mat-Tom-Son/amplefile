@@ -78,7 +78,7 @@ test("a Worker's recall tool searches its folder, and with tree scope its nested
   t.after(() => rm(base, { recursive: true, force: true }));
   const api = await startLocalApi({
     port: 0, stateBase: join(base, "state"), connectedFolderBase: join(base, "content"), loadEnv: false,
-    connectedFolderIndex: { embedder: conceptEmbedder(), extract: { pdfPages: null }, delays: quiet },
+    connectedFolderIndex: { embedder: conceptEmbedder(), extract: { pdf: null }, delays: quiet },
   });
   t.after(() => api.close());
   const parentRoot = join(base, "Studio");
@@ -99,7 +99,7 @@ test("a Worker's recall tool searches its folder, and with tree scope its nested
   await writeRole(kitchenRoot, "Recipes and meal plans");
 
   const byId = new Map([parent, henderson, kitchen, archive].map((folder) => [folder.id, { id: folder.id, connectedFolderRoot: folder.connectedFolderRoot }]));
-  const index = new ConnectedFolderIndexService({ embedder: conceptEmbedder(), extract: { pdfPages: null }, delays: quiet, resolve: async (id) => byId.get(id) ?? null });
+  const index = new ConnectedFolderIndexService({ embedder: conceptEmbedder(), extract: { pdf: null }, delays: quiet, resolve: async (id) => byId.get(id) ?? null });
   t.after(() => index.close());
   for (const folder of [parent, henderson, kitchen]) await index.sync(byId.get(folder.id)!);
   const scheduled: string[] = [];
@@ -243,7 +243,7 @@ test("everywhere search groups by Connected Folder with Roles, leaves out workin
   t.after(() => rm(base, { recursive: true, force: true }));
   const api = await startLocalApi({
     port: 0, stateBase: join(base, "state"), connectedFolderBase: join(base, "content"), loadEnv: false,
-    connectedFolderIndex: { embedder: conceptEmbedder(), extract: { pdfPages: null }, delays: quiet },
+    connectedFolderIndex: { embedder: conceptEmbedder(), extract: { pdf: null }, delays: quiet },
   });
   t.after(() => api.close());
   const clientsRoot = join(base, "Clients");
