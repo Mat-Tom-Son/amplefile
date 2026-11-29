@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, truncate, utimes, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, truncate, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -12,7 +12,7 @@ import { nodeIndexWorkerLauncher, type IndexWorkerLauncher, type IndexWorkerProc
 import { ConnectedFolderIndexService } from "../src/local/index/indexer.js";
 import { IndexReader, type IndexPdfReader, type PdfReadOutcome } from "../src/local/index/reader.js";
 import { indexReaderBounds } from "../src/local/index/reader-contract.js";
-import { ConnectedFolderIndexStore, connectedFolderIndexFile } from "../src/local/index/store.js";
+import { ConnectedFolderIndexStore, connectedFolderIndexDir, connectedFolderIndexFile } from "../src/local/index/store.js";
 import { configureAmpleFileStateRoot } from "../src/local/state-paths.js";
 
 /** A one-font PDF with one line of text per page; `locked` adds a password no one knows; a `null` page is one PDF.js cannot read. */
@@ -22,9 +22,9 @@ function pdf(pages: Array<string | null>, options: { locked?: boolean } = {}): B
   const catalog = add(""); const pagesObject = add(""); const font = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
   const kids: number[] = [];
   for (const text of pages) {
-    if (text === null) { kids.push(add("42")); continue; }
+    const filter = text === null ? " /Filter [(Unreadable)]" : "";
     const stream = `BT /F1 12 Tf 72 720 Td (${text}) Tj ET`;
-    const content = add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+    const content = add(`<< /Length ${stream.length}${filter} >>\nstream\n${stream}\nendstream`);
     kids.push(add(`<< /Type /Page /Parent ${pagesObject} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${content} 0 R >>`));
   }
   objects[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObject} 0 R >>`;
@@ -73,7 +73,7 @@ test("the reader's outcomes: an answer keeps the process, and anything abnormal 
   const requests: Array<(process: FakeProcess) => void> = [];
   const { launcher, launched } = fakeLauncher((process) => process.answer({ type: "ready" }), requests);
   const reader = new IndexReader({ launcher, requestMs: 200, idleMs: 60_000 });
-  requests.push((process) => process.answer({ type: "read", pageCount: 3, pages: ["one", "two"], truncated: false, failedPages: 0 }));
+  requests.push((process) => process.answer({ type: "read", pageCount: 3, pages: ["one", "two"], truncated: false }));
   assert.deepEqual(await reader.read(bytes), { outcome: "read", pages: ["one", "two"], truncated: true }, "pages past those sent mark the file read in part");
   requests.push((process) => process.answer({ type: "not-read", reason: "locked" }));
   assert.deepEqual(await reader.read(bytes), { outcome: "not-read", reason: "locked" });
@@ -83,8 +83,8 @@ test("the reader's outcomes: an answer keeps the process, and anything abnormal 
   // A malformed answer: a reason off the closed list, or text past the bounds.
   for (const message of [
     { type: "not-read", reason: "could not open /Users/someone/secret.pdf" },
-    { type: "read", pageCount: 1, pages: [42], truncated: false, failedPages: 0 },
-    { type: "read", pageCount: 900, pages: Array.from({ length: indexReaderBounds.maxPdfPages + 1 }, () => ""), truncated: true, failedPages: 0 },
+    { type: "read", pageCount: 1, pages: [42], truncated: false },
+    { type: "read", pageCount: 900, pages: Array.from({ length: indexReaderBounds.maxPdfPages + 1 }, () => ""), truncated: true },
     { type: "ready" },
   ]) {
     requests.push((process) => process.answer(message));
@@ -109,7 +109,7 @@ test("a fresh read ends the running reader first; a send that throws is the read
   const requests: Array<(process: FakeProcess) => void> = [];
   const { launcher, launched } = fakeLauncher((process) => process.answer({ type: "ready" }), requests);
   const reader = new IndexReader({ launcher, requestMs: 200, idleMs: 60_000 });
-  const page = (process: FakeProcess) => process.answer({ type: "read", pageCount: 1, pages: ["one"], truncated: false, failedPages: 0 });
+  const page = (process: FakeProcess) => process.answer({ type: "read", pageCount: 1, pages: ["one"], truncated: false });
   requests.push(page, page);
   await reader.read(bytes);
   await reader.read(bytes);
@@ -432,6 +432,13 @@ test("a migration that cannot finish leaves the index exactly as it was, and a l
   raw.close();
   const { stat } = await import("node:fs/promises");
   const inode = (await stat(file)).ino;
+  const exclusive = new DatabaseSync(file);
+  try {
+    exclusive.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE");
+    assert.throws(() => ConnectedFolderIndexStore.open(root), /locked|busy/i);
+    assert.equal((await stat(file)).ino, inode);
+    assert.equal(exclusive.prepare("SELECT path FROM files").get()?.path, "notes.md");
+  } finally { exclusive.close(); }
   const holder = new DatabaseSync(file);
   holder.exec("BEGIN IMMEDIATE");
   assert.throws(() => ConnectedFolderIndexStore.open(root), /locked|busy/i, "busy: not openable for now");
@@ -453,6 +460,26 @@ test("a migration that cannot finish leaves the index exactly as it was, and a l
   const after = new DatabaseSync(file);
   assert.equal((after.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 8, "the next ordinary pass migrates it");
   after.close();
+});
+
+test("a parent watch that cannot start leaves the reader unavailable and the child exits", async (t) => {
+  const { root } = await sandbox(t);
+  const entry = join(root, "failed-watch.mjs");
+  await writeFile(entry, `import threads from "node:worker_threads";
+import { syncBuiltinESMExports } from "node:module";
+threads.Worker = class { constructor() { throw new Error("thread unavailable"); } };
+syncBuiltinESMExports();
+await import(${JSON.stringify(join(process.cwd(), "src/local/index/reader-process.ts"))});`);
+  let exited = false;
+  const reader = new IndexReader({ entry, launcher: (path, options) => {
+    const child = nodeIndexWorkerLauncher(path, options);
+    child.onExit(() => { exited = true; });
+    return child;
+  } });
+  try {
+    assert.deepEqual(await reader.read(bytes), { outcome: "unavailable" });
+    assert.equal(exited, true);
+  } finally { reader.close(); }
 });
 
 test("the reader ends with its host even while its main thread is blocked", { skip: process.platform === "win32" ? "uses pgrep" : false }, async (t) => {
@@ -489,6 +516,8 @@ test("pages PDF.js cannot read do not count as read: all of them is damaged, som
   assert.deepEqual(await reader.read(pdf([null])), { outcome: "not-read", reason: "damaged" });
   assert.deepEqual(await reader.read(pdf(["Readable page", null])), { outcome: "read", pages: ["Readable page", ""], truncated: true }, "the page that succeeded keeps its text and number");
   assert.deepEqual(await reader.read(pdf(["", "Second"])), { outcome: "read", pages: ["", "Second"], truncated: false }, "a blank page is read");
+  const capped = Array<string | null>(indexReaderBounds.maxPdfPages).fill(null);
+  assert.deepEqual(await reader.read(pdf([...capped, "Readable last page"])), { outcome: "read", pages: capped.map(() => ""), truncated: true });
   const { root, folder } = await sandbox(t);
   await writeFile(join(root, "half.pdf"), pdf(["Readable page", null]));
   const index = indexWith(folder, new IndexReader({ idleMs: 300 }));
@@ -515,6 +544,8 @@ process.send(${ready});
   assert.deepEqual(await lockedWithDetail.read(bytes), { outcome: "not-read", reason: "reader-ended" });
   assert.deepEqual(await lockedWithDetail.read(bytes), { outcome: "not-read", reason: "reader-ended" }, "and each request meets a new process that answers the same");
   lockedWithDetail.close();
+  const extra = await standIn("pages", `{ type: "ready" }`, `{ type: "read", pages: Object.assign(["page"], { detail: "fixture" }), pageCount: 1, truncated: false }`);
+  try { assert.deepEqual(await extra.read(bytes), { outcome: "read", pages: ["page"], truncated: false }); } finally { extra.close(); }
 });
 
 test("a PDF past the size limit is too-large at once, even while the reader is unavailable", async (t) => {
@@ -549,6 +580,20 @@ test("no surface says indexing is under way while nothing runs: a PDF awaiting i
     assert.equal(response.exitCode, 0, response.stderr);
     return response.stdout;
   };
+  await t.test("an unwritable index directory leaves Best Matches not indexed yet", { skip: process.getuid?.() === 0 || process.platform === "win32" }, async () => {
+    const first = indexWith(folder, null);
+    const dir = connectedFolderIndexDir(root);
+    await mkdir(dir, { recursive: true });
+    await chmod(dir, 0o500);
+    try {
+      first.schedule(folder, "shown");
+      assert.match(rankedNoteText([first.status(folder)])!, /Still indexing/);
+      await first.sync(folder);
+      const idle = first.status(folder);
+      assert.deepEqual([idle.running, idle.scheduled], [false, false]);
+      assert.equal(rankedNoteText([idle]), "Not indexed yet");
+    } finally { await chmod(dir, 0o700); await first.close(); }
+  });
   for (const [name, reader, readerWords] of [
     ["awaiting its confirming try", scripted([{ outcome: "not-read", reason: "timed-out" }]), ""],
     ["the reader unavailable", scripted([], { available: () => false }), "PDFs are not read: the PDF reader could not start, and is tried again when AmpleFile next opens"],

@@ -13,12 +13,11 @@
  *   { type: "read", bytes }
  * Reader to host (page text, whole numbers, and closed lists only):
  *   { type: "ready" }                                  once PDF.js has loaded
- *   { type: "read", pageCount, pages: string[], truncated, failedPages }
- *     `failedPages`: pages PDF.js could not read (each read as ""); when every
- *     page read failed, the answer is `not-read: damaged` instead.
+ *   { type: "read", pageCount, pages: string[], truncated }
  *   { type: "not-read", reason: "damaged" | "locked" }
  */
 
+import { once } from "node:events";
 import { createRequire } from "node:module";
 import { setPriority } from "node:os";
 import { dirname, join } from "node:path";
@@ -32,12 +31,10 @@ import { indexReaderBounds as bounds } from "./reader-contract.js";
  * thread: when the host is gone (the parent changed), the whole process ends.
  * A thread's own `process.exit` would end only the thread.
  */
-try {
-  const watch = new Worker(`const { workerData } = require("node:worker_threads");
+const watch = new Worker(`const { workerData } = require("node:worker_threads");
 setInterval(() => { if (process.ppid !== workerData) process.kill(process.pid, "SIGKILL"); }, 500);`, { eval: true, workerData: process.ppid });
-  watch.unref();
-  watch.on("error", () => undefined);
-} catch { /* Without it, the host still ends the reader at its deadline, and a closed channel ends it below. */ }
+await once(watch, "online");
+watch.unref();
 
 interface ParentPort {
   postMessage(message: unknown): void;
@@ -102,13 +99,11 @@ async function read(bytes: Uint8Array): Promise<Record<string, unknown>> {
       return { type: "not-read", reason: (error as { name?: unknown }).name === "PasswordException" ? "locked" : "damaged" };
     }
     const pageCount = document.numPages;
-    const pages: string[] = [];
+    const pages: Array<string | null> = [];
     let characters = 0;
     let truncated = pageCount > bounds.maxPdfPages;
-    let failedPages = 0;
     for (let number = 1; number <= Math.min(pageCount, bounds.maxPdfPages); number++) {
       let text = "";
-      // A page PDF.js cannot read is read as empty and counted; the rest of the file still counts.
       try {
         const page = await document.getPage(number);
         try {
@@ -120,7 +115,11 @@ async function read(bytes: Uint8Array): Promise<Record<string, unknown>> {
         } finally {
           page.cleanup();
         }
-      } catch { text = ""; failedPages++; }
+      } catch {
+        pages.push(null);
+        truncated = true;
+        continue;
+      }
       if (characters + text.length >= bounds.maxPdfCharacters) {
         pages.push(text.slice(0, bounds.maxPdfCharacters - characters));
         truncated = true;
@@ -129,8 +128,8 @@ async function read(bytes: Uint8Array): Promise<Record<string, unknown>> {
       characters += text.length;
       pages.push(text);
     }
-    if (pages.length && failedPages === pages.length) return { type: "not-read", reason: "damaged" };
-    return { type: "read", pageCount, pages, truncated, failedPages };
+    if (pageCount > 0 && pages.length === pageCount && pages.every((page) => page === null)) return { type: "not-read", reason: "damaged" };
+    return { type: "read", pageCount, pages: pages.map((page) => page ?? ""), truncated };
   } finally {
     await loading.destroy().catch(() => undefined);
   }

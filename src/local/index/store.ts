@@ -3,7 +3,7 @@
  *
  * It lives under the folder's machine-local state directory, never in the
  * folder, and is rebuildable: a database with another schema version, or one
- * SQLite cannot read, is deleted and made again.
+ * SQLite identifies as corrupt or not a database, is deleted and made again.
  *
  * Extracted text is keyed by content hash, so a rename, a move, or a
  * duplicate costs nothing: files and Chat messages point at a sha256, and
@@ -247,7 +247,7 @@ export class ConnectedFolderIndexStore {
         const version = Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
         if (version === 0) {
           const tables = db.prepare("SELECT count(*) AS n FROM sqlite_master").get() as { n: number };
-          if (Number(tables.n) !== 0) throw new Error("An index database without a schema version.");
+          if (Number(tables.n) !== 0) throw new UnsupportedIndexSchema("An index database without a schema version.");
           db.exec("PRAGMA journal_mode = WAL");
           db.exec("BEGIN");
           db.exec(schema);
@@ -256,16 +256,17 @@ export class ConnectedFolderIndexStore {
         } else if (version === 7) {
           migrateFromSeven(db);
         } else if (version !== connectedFolderIndexSchemaVersion) {
-          throw new Error("The index database has another schema version.");
+          throw new UnsupportedIndexSchema("The index database has another schema version.");
         } else {
           db.prepare("SELECT 1 FROM chunks LIMIT 1").get();
         }
         return new ConnectedFolderIndexStore(db, file);
       } catch (error) {
         try { db?.close(); } catch { /* Already unusable. */ }
-        // A migration that could not finish (the database busy) leaves the index as it was, for a later open.
-        if (error instanceof IndexMigrationFailed) throw error.cause;
-        // Rebuildable data: a newer, older, or unreadable database is deleted and made again.
+        // Node exposes SQLite's extended result in errcode; its low byte is the primary code.
+        const sqlite = error as { code?: string; errcode?: number };
+        const primary = sqlite.code === "ERR_SQLITE_ERROR" && sqlite.errcode !== undefined ? sqlite.errcode & 0xff : 0;
+        if (!(error instanceof UnsupportedIndexSchema) && primary !== 11 && primary !== 26) throw error; // SQLITE_CORRUPT, SQLITE_NOTADB
         rmIndexFiles(file);
         if (attempt >= 1) throw error;
       }
@@ -630,13 +631,12 @@ export class ConnectedFolderIndexStore {
   }
 }
 
-class IndexMigrationFailed extends Error {}
+class UnsupportedIndexSchema extends Error {}
 
 /**
  * Schema 7 to 8, in place: nothing is rebuilt or embedded again. PDFs not
  * indexed (PDFKit could not read them, or this system had none) are read
- * again. On any failure it rolls back and throws `IndexMigrationFailed`, so
- * the index is never deleted for it.
+ * again. On failure the transaction rolls back.
  */
 function migrateFromSeven(db: DatabaseSync): void {
   try {
@@ -649,7 +649,7 @@ function migrateFromSeven(db: DatabaseSync): void {
     db.exec("COMMIT");
   } catch (error) {
     try { if (db.isTransaction) db.exec("ROLLBACK"); } catch { /* Closing ends the transaction anyway. */ }
-    throw new IndexMigrationFailed("The index could not be migrated now.", { cause: error });
+    throw error;
   }
 }
 

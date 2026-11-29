@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, rm, stat, symlink, truncate, utimes, writeFile, rename } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, truncate, utimes, writeFile, rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -308,6 +308,13 @@ test("a damaged or other-version index is deleted and rebuilt", async (t) => {
   assert.ok(rebuilt);
   rebuilt.setMeta("probe", "1");
   rebuilt.close();
+  const damaged = await readFile(connectedFolderIndexFile(root));
+  damaged[100] = 0; // Invalid page type in the schema b-tree, with the SQLite header intact.
+  await writeFile(connectedFolderIndexFile(root), damaged);
+  const recovered = ConnectedFolderIndexStore.open(root)!;
+  assert.equal(recovered.getMeta("probe"), null);
+  recovered.setMeta("probe", "1");
+  recovered.close();
   const { DatabaseSync } = await import("node:sqlite");
   const raw = new DatabaseSync(connectedFolderIndexFile(root));
   raw.exec("PRAGMA user_version = 99");

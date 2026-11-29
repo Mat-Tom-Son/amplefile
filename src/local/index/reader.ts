@@ -200,11 +200,9 @@ function shaped(message: unknown, type: string, keys: readonly string[]): messag
 /** The reader's answer checked against its exact shape, the closed lists, and the bounds; null when malformed. */
 function answer(message: unknown): PdfReadOutcome | null {
   if (shaped(message, "not-read", ["reason"])) return message.reason === "damaged" || message.reason === "locked" ? { outcome: "not-read", reason: message.reason } : null;
-  if (!shaped(message, "read", ["pageCount", "pages", "truncated", "failedPages"])) return null;
-  const { pageCount, pages, truncated, failedPages } = message;
+  if (!shaped(message, "read", ["pageCount", "pages", "truncated"])) return null;
+  const { pageCount, pages, truncated } = message;
   if (!Number.isSafeInteger(pageCount) || typeof truncated !== "boolean" || !Array.isArray(pages)) return null;
-  // Pages PDF.js could not read: some of those sent, never all of them (that is `damaged`).
-  if (!Number.isSafeInteger(failedPages) || (failedPages as number) < 0 || (failedPages as number) >= Math.max(1, pages.length)) return null;
   if (pages.length > indexReaderBounds.maxPdfPages || (pageCount as number) < pages.length) return null;
   let characters = 0;
   for (const page of pages) {
@@ -212,6 +210,5 @@ function answer(message: unknown): PdfReadOutcome | null {
     characters += page.length;
   }
   if (characters > indexReaderBounds.maxPdfCharacters) return null;
-  // A page that could not be read leaves the file read in part, like a bound does.
-  return { outcome: "read", pages: pages as string[], truncated: truncated || (failedPages as number) > 0 || (pageCount as number) > pages.length };
+  return { outcome: "read", pages: [...pages], truncated: truncated || (pageCount as number) > pages.length };
 }

@@ -143,14 +143,14 @@ more ends the reader.
 
 The reader sends back only page text, whole numbers, and values from closed
 lists, never a message, path, or error text; AmpleFile checks each answer
-against the bounds and writes every word shown. A request ends in exactly one
+against the bounds, copies only the validated page strings, and writes every word shown. A request ends in exactly one
 of four ways:
 
 | Outcome | Cause | What is recorded |
 |---|---|---|
 | read | the reader's answer | the text, like any file's; pages PDF.js could not read leave it read in part (`partlyIndexed`) |
 | not read: `too-large` | over 64 MiB (checked before reading) | status `too-large`, at once |
-| not read: `damaged` | PDF.js cannot open it, or can read none of its pages | `unreadable`, at once |
+| not read: `damaged` | PDF.js cannot open it, or attempted every page and could read none | `unreadable`, at once |
 | not read: `locked` | it needs a password | `unreadable`, at once |
 | not read: `timed-out` | the request passed 60 seconds; the reader is ended | nothing the first time; `unreadable` the second time for the same bytes |
 | not read: `reader-ended` | the reader ended mid-request, ran out of heap, or sent a malformed answer (any other shape, key, or value); it is ended | nothing the first time; `unreadable` the second time for the same bytes |
@@ -169,7 +169,7 @@ PDFs. The row keeps `reason`, `reader_version`, and `reader_tries` (0, 1, or
 2).
 
 Whether the reader works is learned at its start: it says it is ready once
-PDF.js has loaded. A start that fails is never a file's failure. Two starts
+PDF.js has loaded and the parent-watch thread is online. A start that fails is never a file's failure. Two starts
 that fail in a row make the reader unavailable until AmpleFile is opened
 again: PDFs stay pending and coverage says `pdfReader: "unavailable"`. After a
 good start, every failure is the file's.
@@ -182,7 +182,8 @@ as it was; that pass ends, and a later one migrates it.
 
 Known limit: a recorded PDF whose file then fails to open for a reason that
 can pass (a permission or disk error) takes the older retry path, which
-clears the recorded outcome, so the same bytes may be read once more.
+clears the recorded outcome. An unchanged PDF with a confirmed timeout can
+therefore take two more reads, including the confirming try.
 
 ## Storage
 
@@ -197,9 +198,10 @@ re-embeds lazily) as 8-bit integers with one scale: 390 bytes for the model's
 384 dimensions. A chunk the embedder saw but gave no vector is recorded with
 none, so it is not offered again. A database of schema 7 is migrated in place
 ([the PDF reader](#the-pdf-reader)); one of another schema version (the
-current one is 8), or one SQLite cannot read, is deleted and rebuilt, so
+current one is 8), or a populated database without a schema version, or a file SQLite identifies
+as corrupt or not a database, is deleted and rebuilt, so
 vectors of an older scheme (the macOS embedder's sign bits) are never mixed
-with new ones.
+with new ones. Other open failures leave the index in place.
 
 Measured on this repository's 28 Markdown documents (0.67 MB of text), the
 index is 1.14 MB; on 842 files of its docs, source, and tests (12.5 MB, most
@@ -786,10 +788,9 @@ none in a Standard Folder or other folder (a plain folder has no index):
   **Possibly related**; when every Best Match is weak, a line under the
   heading says **Nothing clearly matches. These are only possibly related.**
   A hit whose `fresh` is false is still shown, marked **Changed since
-  indexed**. When coverage says a sync is running or the folder was never
-  indexed, one quiet line says so (**Still indexing (1,204 of 1,260 files);
+  indexed**. When coverage reports a running or scheduled sync, one quiet line says so (**Still indexing (1,204 of 1,260 files);
   results may be incomplete.**, with the counts only when every folder asked
-  reports them); files waiting with no sync running are said to be waiting
+  reports them). Before the first index, idle coverage says **Not indexed yet**; files waiting with no sync running are said to be waiting
   (**3 files are waiting to be indexed, so results may be incomplete.**);
   when a finished sync still left
   files out, the line says **Not every file is in the index, so results may

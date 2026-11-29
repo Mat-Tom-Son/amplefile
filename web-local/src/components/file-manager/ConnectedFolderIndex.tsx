@@ -41,15 +41,16 @@ export function recallLocationText(hit: Pick<RecallHit, "location">): string {
 }
 
 /** The coverage of every folder a search asked, as the one quiet line under Best Matches; null when nothing needs saying. */
-export function rankedNoteText(coverages: readonly RecallCoverage[]): string | null {
+export function rankedNoteText(coverages: readonly (RecallCoverage & Pick<ConnectedFolderIndexStatus, "scheduled">)[]): string | null {
   // A folder ranked by words only, with nothing left to read, needs no note.
-  if (!coverages.length || coverages.every((coverage) => (coverage.complete || coverage.state === "words-only") && !coverage.running)) return null;
+  if (!coverages.length || coverages.every((coverage) => (coverage.complete || coverage.state === "words-only") && !coverage.running && !coverage.scheduled)) return null;
   const known = coverages.every((coverage) => coverage.files);
   const total = known ? coverages.reduce((sum, coverage) => sum + filesTotal(coverage.files!), 0) : 0;
   const indexed = known ? coverages.reduce((sum, coverage) => sum + coverage.files!.indexed, 0) : 0;
-  // Indexing is said to be under way only while a sync runs (or before the first); files waiting with none running are waiting.
-  const indexing = coverages.some((coverage) => coverage.running || coverage.state === "not-indexed");
+  const indexing = coverages.some((coverage) => coverage.running || coverage.scheduled);
   if (indexing) return known && total > 0 ? `Still indexing (${count(indexed)} of ${count(total)} files); results may be incomplete.` : "Still indexing; results may be incomplete.";
+  if (coverages.every((coverage) => coverage.state === "not-indexed")) return "Not indexed yet";
+  if (coverages.some((coverage) => coverage.state === "not-indexed")) return "Some folders are not indexed yet, so results may be incomplete.";
   const waiting = coverages.reduce((sum, coverage) => sum + (coverage.files?.pending ?? 0), 0);
   if (waiting) return `${count(waiting)} ${waiting === 1 ? "file is" : "files are"} waiting to be indexed, so results may be incomplete.`;
   return "Not every file is in the index, so results may be incomplete.";
