@@ -19,7 +19,7 @@
 // not in the fixture is never found.
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -112,10 +112,13 @@ try {
   ];
   const found = new Map();
   let coverage = null;
+  // A search is started only with time left for it to answer, so none is cut off by the deadline.
+  const searchRoomMs = 20_000;
   while (found.size < wanted.length) {
-    if (Date.now() >= deadline) break;
+    if (deadline - Date.now() < searchRoomMs) break;
     for (const item of wanted) {
       if (found.has(item.word)) continue;
+      if (deadline - Date.now() < searchRoomMs) break;
       const answer = await amplefile(cli, env, ["search", "--connected-folder", id, "--query", item.word, "--ranked", "--json"]);
       // An answer that arrives after the deadline proves nothing.
       if (Date.now() >= deadline) break;
@@ -160,6 +163,18 @@ function cleanUp() {
         await appExited;
       }
     }
+    // Any other process of the copy (an instance a command started to hand over its request) is this
+    // run's own, known by its path inside scratch: asked to end, then ended, and awaited.
+    if (scratch) {
+      let strays = copyProcesses();
+      for (const pid of strays) signalPid(pid, "SIGTERM");
+      for (let wait = 0; wait < 40 && strays.length; wait++) { await delay(250); strays = copyProcesses(); }
+      if (strays.length) {
+        failure ??= `Another process of the copied app did not quit: ${strays.length}.`;
+        for (const pid of strays) signalPid(pid, "SIGKILL");
+        for (let wait = 0; wait < 40 && copyProcesses().length; wait++) await delay(250);
+      }
+    }
     if (profile) {
       const copies = join(profile, "index-reader-copies");
       const left = existsSync(copies) ? readdirSync(copies, { recursive: true }).filter((name) => String(name).endsWith(".pdf")) : [];
@@ -168,6 +183,23 @@ function cleanUp() {
     if (scratch) rmSync(scratch, { recursive: true, force: true });
   })();
   return cleaning;
+}
+
+/** Pids of processes whose executable is inside this run's scratch folder (its copy of the app). */
+function copyProcesses() {
+  const roots = [scratch, realpathOrSelf(scratch)].map((root) => `${root}/`);
+  let listing = "";
+  try { listing = execFileSync("/bin/ps", ["-A", "-o", "pid=,command="], { encoding: "utf8" }); } catch { return []; }
+  return listing.split("\n").map((line) => /^\s*(\d+)\s+(.*)$/.exec(line)).filter((match) => match && roots.some((root) => match[2].startsWith(root)))
+    .map((match) => Number(match[1])).filter((pid) => pid !== process.pid);
+}
+
+function realpathOrSelf(path) {
+  try { return realpathSync(path); } catch { return path; }
+}
+
+function signalPid(pid, signal) {
+  try { process.kill(pid, signal); } catch { /* Already gone. */ }
 }
 
 function actTokenWritten(path) {

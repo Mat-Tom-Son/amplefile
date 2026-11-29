@@ -200,16 +200,19 @@ about 0.2 seconds, and the whole check about 10 seconds on an M5 Max), and
 searches until each fixture's word is found by its words (a lexical match,
 never by meaning alone), in its own file, read from an image, on the PDF's
 page 1. One deadline of five minutes covers start-up, connecting, and every
-search; an answer after it does not count, and a command that fails counts as
-a failure whatever it printed. The app runs under its own fuses (RunAsNode and
+search; a search starts only with 20 seconds left for its answer, an answer
+after the deadline does not count, and a command that fails counts as a
+failure whatever it printed. The app runs under its own fuses (RunAsNode and
 NODE_OPTIONS off, ASAR integrity on), so no Node is run inside it: it is
 driven as a person's tools drive it. The lane fails when a word is not found
 in time (printing recognition's coverage and the reader's last logged
 failure), when the large PDF was not read from a copy, when the app does not
 quit within 30 seconds of SIGTERM to its pid (it is then killed, and its exit
-awaited before scratch is removed), or when a PDF's copy is left in the
-profile. An interrupt (SIGINT, SIGTERM, SIGHUP) ends the app and any command
-under way before scratch is removed. `--expect-png` and `--expect-pdf` change
+awaited before scratch is removed), when another process of the copy (an
+instance a command started to hand over its request) does not quit, or when a
+PDF's copy is left in the profile. An interrupt (SIGINT, SIGTERM, SIGHUP) ends
+the app, any command under way, and any other process running from the copy,
+and awaits them, before scratch is removed. `--expect-png` and `--expect-pdf` change
 the word looked for, to show the check failing. The ad hoc
 `desktop:make:mac` lane does not run it: that would start the Local Smoke app.
 
