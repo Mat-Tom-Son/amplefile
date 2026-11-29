@@ -252,6 +252,7 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
     }
     const ranked = [...best.values()].sort((a, b) => b.hit.score - a.hit.score).slice(0, limit);
     // Freshness at return.
+    const goneChats = new Set<(typeof ranked)[number]>();
     for (const item of ranked) {
       if (item.hit.source === "file" && item.rows) {
         // Every path holding these bytes is checked: the hit names a fresh
@@ -275,11 +276,13 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
         if (!item.hit.fresh) coverage.staleHits++;
       } else if (item.hit.source === "chat") {
         const info = await stat(join(conversationsDir(connectedFolderRoot), `${item.hit.conversationId}.jsonl`)).catch(() => null);
-        item.hit.fresh = Boolean(info?.isFile());
-        if (!item.hit.fresh) coverage.staleHits++;
+        // A Chat whose transcript is gone (deleted, or in Recently Deleted) is never returned, however
+        // the index stands: its text is dropped here, and its folder is asked to sync again.
+        if (!info?.isFile()) { goneChats.add(item); options.onStale?.(`${item.hit.conversationId}.jsonl`); continue; }
+        item.hit.fresh = true;
       }
     }
-    return { query, ...(similarTo ? { similarTo } : {}), hits: ranked.map((item) => ({ ...item.hit, score: round(item.hit.score) })), coverage };
+    return { query, ...(similarTo ? { similarTo } : {}), hits: ranked.filter((item) => !goneChats.has(item)).map((item) => ({ ...item.hit, score: round(item.hit.score) })), coverage };
   } finally {
     store.close();
   }

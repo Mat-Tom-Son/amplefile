@@ -130,7 +130,7 @@ test("the AmpleFile Agent's recall tool searches every Connected Folder grouped 
   const agentDir = join(base, "agent");
   await mkdir(join(agentDir, "extensions"), { recursive: true });
   const provider = { async resolveRuntime() { return { agentDir }; } };
-  const client = new PiConversationClient("agent-recall", ampleFileAgentRoot(), provider, undefined, { role: "amplefile-agent", agentRecall: createAmpleFileAgentRecallToolHost(state) });
+  const client = new PiConversationClient("agent-recall", ampleFileAgentRoot(), provider, undefined, { role: "amplefile-agent", agentRecall: createAmpleFileAgentRecallToolHost(state, "agent-recall") });
   t.after(() => client.stop());
   const catalog = await client.getCatalog();
   assert.ok(catalog.tools.some((tool) => tool.name === "recall"), "the AmpleFile Agent session lists recall");
@@ -159,6 +159,7 @@ test("the AmpleFile Agent's recall tool searches every Connected Folder grouped 
   assert.match(everywhere.coverage, /1 folder not indexed yet \(Archive\): indexing has started; this is not the same as empty/);
   assert.match(everywhere.coverage, /1 managed working copy left out\./);
   assert.ok(!scheduled.some((entry) => entry.startsWith("amplefile-agent")), "searching Connected Folders never touches the Agent's own index");
+  assert.equal(existsSync(connectedFolderIndexFile(agentScope.connectedFolderRoot)), false, "no search of Connected Folders ever creates or opens the Agent's own index");
 
   // Narrowing to one Connected Folder, by name or by id; a working copy stays out even when named.
   const narrowed = await call({ query: "banana bread", scope: "connected-folder", connectedFolder: kitchen.name });
@@ -168,7 +169,12 @@ test("the AmpleFile Agent's recall tool searches every Connected Folder grouped 
   assert.equal(implied.scope, "connected-folder");
   const none = await call({ query: "renewal contract", scope: "connected-folder", connectedFolder: copy.id });
   assert.deepEqual(none.folders, []);
-  assert.match(none.coverage, /1 managed working copy left out\./);
+  assert.match(none.coverage, /is a managed working copy, which is never searched: search its source Connected Folder instead\./);
+  assert.doesNotMatch(none.coverage, /grep/, "the Agent's wording is not the Worker's");
+  const unindexed = await call({ query: "lease agreement", scope: "connected-folder", connectedFolder: archive.id });
+  assert.match(unindexed.coverage, /Archive has not been indexed yet; indexing has started, so nothing here means unknown, not absent\. Search again shortly, or ask its Worker\./);
+  assert.doesNotMatch(unindexed.coverage, /This Connected Folder|grep/);
+  assert.match(narrowed.coverage, /^Asked the index of Kitchen: its files and its Worker's Chats\./);
   await assert.rejects(() => call({ query: "x", scope: "connected-folder", connectedFolder: "No Such Folder" }), /not found/i);
   await assert.rejects(() => call({ query: "x", scope: "connected-folder" }), /needs connectedFolder/);
 
@@ -180,7 +186,7 @@ test("the AmpleFile Agent's recall tool searches every Connected Folder grouped 
   assert.match(mine.hits[0].written, /^\d{4}-\d{2}-\d{2}, /);
   assert.match(mine.hits[0].matched, /words/);
   assert.equal(mine.hits[0].path, undefined, "an Agent Chat hit has no file path");
-  assert.match(mine.coverage, /Searched your own earlier Chats on this computer: 3 messages indexed, up to date\. Ranked by words and meaning\. Deleted Chats are not searched\./);
+  assert.match(mine.coverage, /Searched your own earlier Chats on this computer: 3 messages indexed, up to date\. The Chat you are in is left out\. Ranked by words and meaning\. Deleted Chats are not searched\./);
   const meaning = await call({ query: "unsigned lease", scope: "my-chats" });
   assert.equal(meaning.hits[0].chat, "Henderson renewal planning");
   assert.match(meaning.hits[0].matched, /meaning/);
@@ -193,17 +199,20 @@ test("the AmpleFile Agent's recall tool searches every Connected Folder grouped 
   assert.deepEqual(stray.hits, [], "the working folder's files are never indexed");
   // Its index sits in machine-local state beside the transcript cache, in no folder.
   assert.ok(existsSync(connectedFolderIndexFile(agentScope.connectedFolderRoot)));
-  assert.ok(connectedFolderIndexFile(agentScope.connectedFolderRoot).startsWith(join(base, "state")));
+  assert.ok(connectedFolderIndexFile(agentScope.connectedFolderRoot).startsWith(join(base, "state", "state", "amplefile-agent")), "a fixed folder under the state root");
   assert.equal(existsSync(join(ampleFileAgentRoot(), "index")), false);
   for (const root of [clientsRoot, kitchenRoot, archiveRoot]) assert.equal(existsSync(join(root, ".amplefile", "index")), false);
 
   // Deleting an Agent Chat removes it from the index; in Recently Deleted it is not searched; restoring brings it back.
   const countMessages = () => readConnectedFolderIndexCoverage(agentScope.connectedFolderRoot, embedder, false).chatMessages;
+  const countContents = () => { const db = new DatabaseSync(connectedFolderIndexFile(agentScope.connectedFolderRoot), { readOnly: true }); try { return Number((db.prepare("SELECT count(*) AS n FROM contents").get() as { n: number }).n); } finally { db.close(); } };
+  const contentsBefore = countContents();
   assert.equal(countMessages(), 3);
   const removed = await fetch(`${api.origin}/api/amplefile-agent/conversations/${planning}`, { method: "DELETE" });
   assert.equal(removed.status, 200);
-  // The route asks for a sync of an index that exists; the api's own indexer runs it.
-  await until(() => countMessages() === 1, "the deleted Chat to leave the index");
+  // The delete itself removed the Chat's rows and the text only it held, before any sync.
+  assert.equal(countMessages(), 1);
+  assert.equal(countContents(), contentsBefore - 2, "the deleted Chat's passages left the disk with it");
   const gone = await call({ query: "send the agreement for signature", scope: "my-chats" });
   assert.ok(!gone.hits.some((hit: { conversationId: string }) => hit.conversationId === planning), "a Chat in Recently Deleted is not searched");
   const entry = (await facade.recentlyDeletedList()).entries.find((item) => item.displayName === "Henderson renewal planning" || item.name === "Henderson renewal planning");

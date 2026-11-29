@@ -352,7 +352,7 @@ async function restoreAmpleFileAgentConversationRecentlyDeletedEntry(
     throw recentlyDeletedCliError(error);
   });
   // A restored Chat is searched again.
-  scheduleAmpleFileAgentChatIndex(state);
+  scheduleAmpleFileAgentChatIndex(state, "now");
   return {
     kind: "file",
     entryId: entry.id,

@@ -132,7 +132,7 @@ export async function getClient(
     // A Worker recalls from its own folder (and nested ones); the AmpleFile Agent from every
     // Connected Folder and from its own earlier Chats (the same search `search --everywhere --ranked` runs).
     ...(!state.connectedFolderIndex ? {}
-      : connectedFolderId === ampleFileAgentScopeId ? { agentRecall: createAmpleFileAgentRecallToolHost(state) }
+      : connectedFolderId === ampleFileAgentScopeId ? { agentRecall: createAmpleFileAgentRecallToolHost(state, conversationId) }
       : { recall: createRecallToolHost(state, connectedFolderId) }),
     recoveryScope: taskId => {
       const request = state.requests.byTaskId(taskId);

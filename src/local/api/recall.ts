@@ -7,12 +7,16 @@
  * neither reads a Connected Folder's Chats for another Worker, and both leave
  * managed Git working copies out.
  */
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
+
 import type { AgentRecallToolHost } from "../agent/amplefile-agent-recall-tool.js";
 import type { RecallToolHost } from "../agent/recall-tool.js";
 import { resolveAmpleFileCliConnectedFolderSelector } from "../amplefile-cli-adapter.js";
 import { getConnectedFolder, listConnectedFolders } from "../connected-folder.js";
 import type { IndexedConnectedFolder } from "../index/indexer.js";
-import { ampleFileAgentRoot, ampleFileAgentScopeId } from "../state-paths.js";
+import { ConnectedFolderIndexStore } from "../index/store.js";
+import { ampleFileAgentRoot, ampleFileAgentScopeId, ampleFileStateRoot, connectedFolderStateKey } from "../state-paths.js";
 import { readConnectedFolderRolePurpose } from "../connected-folder-role.js";
 import { recallAcrossConnectedFolders, type RecallAcrossFolder, type RecallAcrossResult } from "../index/recall-across.js";
 import type { RecallKind } from "../index/recall.js";
@@ -83,32 +87,76 @@ export function ampleFileAgentIndexScope(): IndexedConnectedFolder {
 }
 
 /**
- * Asks for a sync of the Agent's Chat index after a Chat is deleted or
- * restored. An index never built is left alone: the Agent's first `recall`
- * of its own Chats builds it from the Chats that exist then.
+ * Asks for a sync of the Agent's Chat index, now (after a Chat is deleted or
+ * restored) or soon (at startup and after an Agent turn settles). An index
+ * never built is left alone: the Agent's first `recall` of its own Chats
+ * builds it from the Chats that exist then. Indexing is best-effort and never
+ * fails the act that asked: any error here is dropped.
  */
-export function scheduleAmpleFileAgentChatIndex(state: LocalApiState): void {
-  const index = state.connectedFolderIndex;
-  const scope = ampleFileAgentIndexScope();
-  if (index && index.status(scope).state !== "not-indexed") index.schedule(scope, "changed");
+export function scheduleAmpleFileAgentChatIndex(state: LocalApiState, when: "now" | "soon" = "soon"): void {
+  try {
+    const index = state.connectedFolderIndex;
+    const scope = ampleFileAgentIndexScope();
+    if (index && index.status(scope).state !== "not-indexed") index.schedule(scope, when === "now" ? "query" : "turn");
+  } catch (error) {
+    console.warn(`AmpleFile could not schedule the AmpleFile Agent's Chat index: ${(error as Error).message}`);
+  }
+}
+
+/**
+ * Removes one Chat's messages, and the text only they held, from the Agent's
+ * Chat index, as part of deleting the Chat: a deleted Chat's passages never
+ * wait for a later sync to leave the disk. It is a direct delete of that
+ * conversation's rows, not a sync, in small transactions with yields. Best
+ * effort: a failure is dropped, and the sync scheduled beside it, the next
+ * startup's, and the search's own freshness check catch what it missed.
+ */
+export async function forgetAmpleFileAgentChatInIndex(conversationId: string): Promise<void> {
+  try {
+    const store = ConnectedFolderIndexStore.open(ampleFileAgentRoot(), { create: false });
+    if (!store) return;
+    try {
+      store.transaction(() => store.deleteConversation(conversationId));
+      const orphaned = store.orphanedContents();
+      for (let start = 0; start < orphaned.length; start += 100) {
+        store.dropContents(orphaned.slice(start, start + 100));
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    } finally {
+      store.close();
+    }
+  } catch (error) {
+    console.warn(`AmpleFile could not update the AmpleFile Agent's Chat index: ${(error as Error).message}`);
+  }
+}
+
+/** An earlier build kept the Agent's index in a folder keyed by a hash of the state path; that copy is removed. */
+export async function removeLegacyAmpleFileAgentIndex(): Promise<void> {
+  const legacy = join(ampleFileStateRoot(), "state", "connected-folders", connectedFolderStateKey(ampleFileAgentRoot()), "index");
+  await rm(legacy, { recursive: true, force: true }).catch(() => undefined);
 }
 
 /**
  * The AmpleFile Agent's `recall` host. Everywhere (the default) asks every
  * Connected Folder's index, one folder narrows it, and `my-chats` asks the
- * Agent's own Chat index, synced first like a Worker's own folder.
+ * Agent's own Chat index, synced first like a Worker's own folder, without
+ * the Chat in progress (`currentConversationId`).
  */
-export function createAmpleFileAgentRecallToolHost(state: LocalApiState): AgentRecallToolHost {
+export function createAmpleFileAgentRecallToolHost(state: LocalApiState, currentConversationId?: string): AgentRecallToolHost {
   return {
     async recall(input, signal) {
       const index = requireIndex(state);
       if (input.scope === "my-chats") {
-        const result = await index.recall(ampleFileAgentIndexScope(), input.query, { limit: input.limit, kinds: ["chats"], waitMs: 1_500, ...(signal ? { signal } : {}) });
-        return { chats: { hits: result.hits, coverage: result.coverage } };
+        const scope = ampleFileAgentIndexScope();
+        // Ask for more than `limit` so leaving out the Chat in progress still fills it.
+        const result = await index.recall(scope, input.query, { limit: currentConversationId ? 50 : input.limit, kinds: ["chats"], waitMs: 1_500, ...(signal ? { signal } : {}) });
+        const hits = (currentConversationId ? result.hits.filter((hit) => hit.source !== "chat" || hit.conversationId !== currentConversationId) : result.hits).slice(0, input.limit);
+        // Read after the search: a stale hit it found has asked for another sync.
+        const status = index.status(scope);
+        return { chats: { hits, coverage: result.coverage, catchingUp: status.running || status.scheduled === true, ...(currentConversationId ? { currentChatLeftOut: true } : {}) } };
       }
       if (input.scope === "connected-folder") {
-        const folder = resolveAmpleFileCliConnectedFolderSelector(await listConnectedFolders(), input.connectedFolder);
-        if (!folder) throw new Error("scope connected-folder needs connectedFolder: a Connected Folder's id or name.");
+        const folder = resolveAmpleFileCliConnectedFolderSelector(await listConnectedFolders(), input.connectedFolder)!;
         const purpose = await rolePurpose(folder.connectedFolderRoot);
         const across = await recallAcrossConnectedFolders(index, [{ id: folder.id, name: folder.name, connectedFolderRoot: folder.connectedFolderRoot, ...(purpose ? { rolePurpose: purpose } : {}) }], input.query, {
           limit: input.limit, ...(input.kinds ? { kinds: input.kinds } : {}), ...(signal ? { signal } : {}),

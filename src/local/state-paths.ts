@@ -59,6 +59,10 @@ export function ampleFileAgentRoot(): string {
 
 export function connectedFolderStateDir(connectedFolderRoot: string): string {
   const resolved = resolve(connectedFolderRoot);
+  // The AmpleFile Agent's scope is no Connected Folder: its machine-local records (the transcript
+  // cache, the index of its Chats) live in one fixed folder under the state root, not in a folder
+  // keyed by a hash of an absolute path, so a moved profile leaves nothing orphaned.
+  if (resolved === ampleFileAgentRoot()) return join(ampleFileStateRoot(), "state", ampleFileAgentScopeId);
   const key = connectedFolderStateKey(resolved);
   return join(ampleFileStateRoot(), "state", "connected-folders", key);
 }

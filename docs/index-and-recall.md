@@ -387,22 +387,24 @@ implies that scope), `kinds` (`files`, `chats`; not with `my-chats`), and
   with its files, as in the command.
 - **`connected-folder`** asks one folder by id or name, with the same shape and
   the same rules (a working copy named this way is still left out).
-- **`my-chats`** searches the Agent's own earlier Chats and nothing else. Hits
+- **`my-chats`** searches the Agent's own earlier Chats and nothing else, leaving out the Chat in progress (the coverage line says so). Hits
   name the Chat's title, conversation id, message id, role, and when it was
   written; the excerpt is a pointer, and the Chat can be read further with
-  `amplefile agent result --conversation <id> --messages <n>`.
+  `amplefile agent result --conversation <id> --messages <n>`, which returns that Chat's last n messages (default 10) with a `total`; raise n to reach further back. A hit in a Worker's Chat from `everywhere` is read with `amplefile chat result --connected-folder <folder-id> --conversation <id> --messages <n>`, the same.
 
 The result keeps the Worker tool's bounds (at most 20 hits, excerpts of at most
 240 characters, at most 20 named folders) and its pointer shape. The coverage
 line adds how many folders were asked; for `my-chats` it says how many
 messages are indexed, whether the index is up to date or still catching up,
-how hits were ranked, and that deleted Chats are not searched.
+how hits were ranked, and that deleted Chats are not searched. It says "up to date" only while no sync of that index is running, queued, or due. The `connected-folder` and `everywhere` scopes have their own wording (how many folders were asked, a never-indexed folder to search again or ask its Worker, a named working copy to search through its source folder); the Worker's coverage wording is unchanged.
 
 **The Agent's Chat index.** Its transcripts are machine-local, under the
 application-data `management/` root. Their index is a scope with Chats and no
 files: the same store, the same Chat sync, the same recall and coverage code as
-a Connected Folder's index, in the machine-local state folder that holds the
-Agent's transcript cache (`index/index.sqlite`), with the same schema-version
+a Connected Folder's index, in one fixed machine-local folder under the state
+root (`state/amplefile-agent/index/index.sqlite`, beside the transcript cache,
+not keyed by a hash of the state path, so a moved profile leaves nothing
+orphaned), with the same schema-version
 rule: another version, or an unreadable database, is deleted and rebuilt.
 `IndexedConnectedFolder.chatsOnly` (always true for the Agent's scope id) skips
 the file walk, so the Agent's working folder is never walked as if it were a
@@ -411,11 +413,22 @@ written into any Connected Folder. Its coverage reports no files and a walk
 that is complete, so `my-chats` is "complete" when every Chat is read.
 
 The index is built on the first `my-chats` search (which brings it up to date,
-waiting a moment, like a Worker's own folder) and kept current by the next
-search. Deleting an Agent Chat, and restoring one from Recently Deleted, ask
-for a sync of an index that exists; a sync drops a Chat whose transcript is
-gone, so a deleted Chat leaves the index and a Chat in Recently Deleted is not
-searched, and a restored one comes back.
+waiting a moment, like a Worker's own folder). Once it exists it is synced at
+startup, shortly after each Agent turn settles, and at each `my-chats` search.
+Deleting an Agent Chat removes its messages, and the text only they held,
+from the index as part of the delete (a direct delete of that conversation's
+rows, in small steps), then asks for an immediate sync as a backstop;
+restoring a Chat from Recently Deleted asks for an immediate sync, so a
+restored Chat comes back. Both are best-effort and never fail the delete or
+the restore. Purging a Chat from Recently Deleted at the end of its retention
+touches no index: it left the index when it was deleted, and the startup sync
+catches a Chat that left any other way.
+
+No search returns a Chat whose transcript is gone, whatever the index still
+holds: a Chat hit is checked against the transcript at return, a missing one
+is dropped (not marked stale) and its folder is asked to sync again. This holds
+for a Worker's recall and the window's Best Matches too, so a busy indexer or a
+skipped sync never lets a deleted Chat's text out.
 
 The AmpleFile Agent's instructions teach the tool as its own way to the
 everywhere search and to its memory: use it first to find which Worker knows

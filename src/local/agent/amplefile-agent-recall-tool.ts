@@ -13,7 +13,7 @@ import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { RecallAcrossFolderRef, RecallAcrossResult } from "../index/recall-across.js";
 import type { RecallCoverage, RecallHit, RecallKind } from "../index/recall.js";
 import {
-  countHits, coverageLine, maxNamedFolders, maxQueryCharacters, parseRecallToolInput, pointer,
+  countHits, coverageTail, maxNamedFolders, maxQueryCharacters, parseRecallToolInput, pointer,
   recallToolDefaultLimit, recallToolMaxLimit, recallToolName, type RecallPointer,
 } from "./recall-tool.js";
 
@@ -32,7 +32,14 @@ export interface AgentRecallToolResult {
   /** everywhere and connected-folder: the folders' answers. */
   across?: RecallAcrossResult;
   /** my-chats: the Agent's own Chats' answer. */
-  chats?: { hits: RecallHit[]; coverage: RecallCoverage };
+  chats?: {
+    hits: RecallHit[];
+    coverage: RecallCoverage;
+    /** A sync of the Agent's Chat index is running, queued or due: "up to date" is not yet true. */
+    catchingUp?: boolean;
+    /** The Chat in progress was left out of the hits. */
+    currentChatLeftOut?: boolean;
+  };
 }
 
 export interface AgentRecallToolHost {
@@ -41,7 +48,7 @@ export interface AgentRecallToolHost {
 
 export const agentRecallToolDescription = [
   "Find which Worker knows about something, or what was said in your own earlier Chats, by words and by meaning, from the indexes AmpleFile keeps on this computer.",
-  "scope \"everywhere\" (default) asks every Connected Folder's index at once and groups hits by Connected Folder with its id, name, root and Role purpose; managed working copies are left out. scope \"connected-folder\" with connectedFolder (an id or a name) asks one. scope \"my-chats\" searches your own earlier Chats, never a Worker's.",
+  "scope \"everywhere\" (default) asks every Connected Folder's index at once and groups hits by Connected Folder with its id, name, root and Role purpose; managed working copies are left out. scope \"connected-folder\" with connectedFolder (an id or a name) asks one. scope \"my-chats\" searches your own earlier Chats (not the one you are in), never a Worker's.",
   "It returns pointers, not content: a path (relative to that folder's root) or a Chat, where inside it, why it matched, how old it is, whether it is still fresh, and a short excerpt, plus a coverage line.",
   "Read the original, or ask that Worker, before relying on or quoting anything; an excerpt is only a pointer. Hand the work to the Worker that holds it.",
   "A hit with fresh:false changed since it was indexed: read it again. notIndexed names folders never indexed: indexing has started, and that is not the same as empty. A missing hit is not proof of absence: coverage says what is not indexed yet.",
@@ -85,10 +92,10 @@ export interface AgentRecallPresentation {
 }
 
 /** The bounded, model-facing shape of the Agent's recall result. */
-export function presentAgentRecallResult(input: Pick<AgentRecallToolInput, "scope" | "query">, result: AgentRecallToolResult, now = Date.now()): AgentRecallPresentation {
+export function presentAgentRecallResult(input: Pick<AgentRecallToolInput, "scope" | "query" | "connectedFolder">, result: AgentRecallToolResult, now = Date.now()): AgentRecallPresentation {
   if (input.scope === "my-chats") {
     const hits = result.chats?.hits ?? [];
-    return { query: input.query, scope: "my-chats", hits: hits.map((hit) => pointer(hit, "", now)), coverage: chatsCoverageLine(hits.length, result.chats?.coverage) };
+    return { query: input.query, scope: "my-chats", hits: hits.map((hit) => pointer(hit, "", now)), coverage: chatsCoverageLine(hits.length, result.chats?.coverage, { catchingUp: result.chats?.catchingUp === true, currentChatLeftOut: result.chats?.currentChatLeftOut === true }) };
   }
   const across = result.across;
   if (!across) throw new Error("Recall returned nothing for this scope.");
@@ -101,21 +108,54 @@ export function presentAgentRecallResult(input: Pick<AgentRecallToolInput, "scop
     scope: input.scope,
     folders: across.groups.map((group) => ({ ...fields(group.connectedFolder), hits: group.hits.map((hit) => pointer(hit, "", now)) })),
     ...(named.length ? { notIndexed: named } : {}),
-    coverage: coverageLine(input.scope, across),
+    coverage: agentCoverageLine(input.scope, across, input.connectedFolder),
   };
 }
 
+/**
+ * One line on what a Connected Folder search can be trusted to cover, in the
+ * Agent's own words (the Worker's wording is about "this" folder and grep).
+ */
+export function agentCoverageLine(scope: "everywhere" | "connected-folder", result: RecallAcrossResult, requested?: string): string {
+  const sentences: string[] = [];
+  const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? "" : "s"}`;
+  const noHits = "No hits: that does not prove no Worker knows it. Try other words, ask the Workers, or search a folder directly with `amplefile search`.";
+  if (scope === "everywhere") {
+    sentences.push(`Asked the indexes of ${count(result.searched, "Connected Folder")}: their files and their Workers' Chats.`);
+    if (result.notIndexed.length) {
+      const names = result.notIndexed.slice(0, 5).map((folder) => folder.name).join(", ");
+      sentences.push(`${count(result.notIndexed.length, "folder")} not indexed yet (${names}${result.notIndexed.length > 5 ? ", …" : ""}): indexing has started; this is not the same as empty, so search again shortly or ask that Worker.`);
+    }
+    return coverageTail(result, sentences, { workingCopies: true, noHits });
+  }
+  const asked = result.groups[0]?.connectedFolder ?? result.notIndexed[0] ?? result.failed[0];
+  const name = asked?.name ?? requested ?? "that Connected Folder";
+  if (result.leftOut.workingCopies) {
+    sentences.push(`${name} is a managed working copy, which is never searched: search its source Connected Folder instead.`);
+  } else if (result.notIndexed.length) {
+    sentences.push(`${name} has not been indexed yet; indexing has started, so nothing here means unknown, not absent. Search again shortly, or ask its Worker.`);
+  } else {
+    sentences.push(`Asked the index of ${name}: its files and its Worker's Chats.`);
+  }
+  return coverageTail(result, sentences, { workingCopies: false, noHits });
+}
+
 /** One line on what a search of the Agent's own Chats can be trusted to cover. */
-export function chatsCoverageLine(hitCount: number, coverage?: RecallCoverage): string {
+export function chatsCoverageLine(hitCount: number, coverage?: RecallCoverage, flags: { catchingUp?: boolean; currentChatLeftOut?: boolean } = {}): string {
   const sentences: string[] = [];
   const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? "" : "s"}`;
   if (!coverage || coverage.state === "not-indexed") {
     sentences.push("Your own earlier Chats have not been indexed yet; indexing has started, so nothing here means unknown, not absent. Search again shortly.");
   } else {
     const messages = coverage.chatMessages ?? 0;
-    sentences.push(coverage.wordsComplete
+    const catchingUp = flags.catchingUp === true || coverage.running;
+    // "Up to date" is said only when nothing is running, queued or due.
+    sentences.push(coverage.wordsComplete && !catchingUp
       ? `Searched your own earlier Chats on this computer: ${count(messages, "message")} indexed, up to date.`
-      : `Searched your own earlier Chats on this computer: ${count(messages, "message")} indexed so far; the index is partial${coverage.running ? " and catching up now" : ""}.`);
+      : coverage.wordsComplete
+        ? `Searched your own earlier Chats on this computer: ${count(messages, "message")} indexed; the index is catching up now, so a very recent change may be missing.`
+        : `Searched your own earlier Chats on this computer: ${count(messages, "message")} indexed so far; the index is partial${catchingUp ? " and catching up now" : ""}.`);
+    if (flags.currentChatLeftOut) sentences.push("The Chat you are in is left out.");
     sentences.push(coverage.ranking === "hybrid" ? "Ranked by words and meaning."
       : coverage.lexicalOnlyReason === "embedder-unavailable" ? "Ranked by words only: ranking by meaning is unavailable on this computer."
       : "Ranked by words only for now; meaning is still being prepared.");

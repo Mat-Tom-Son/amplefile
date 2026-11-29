@@ -44,6 +44,7 @@ import { backgroundJobsForTurn } from "./background-jobs.js";
 import { detachCachedClient, getClient, refreshClientIfMarked } from "./conversation-clients.js";
 import { broadcast, flushTurnCheckpoint, publishControlHint, turnStateEvent } from "./event-streams.js";
 import { errorMessage } from "./http.js";
+import { scheduleAmpleFileAgentChatIndex } from "./recall.js";
 import { composeContinuationMessage, queueRequestGraphSettle } from "./request-routes.js";
 import { childTurnAwaitsDelivery } from "./request-records.js";
 import { type BackgroundCompaction, clientKey, type LocalApiState, type SettledTurnRecord, streamKey } from "./state.js";
@@ -321,6 +322,8 @@ export async function runAgentTurn(
     // for me). Rebuild this Chat's client before the next turn can use it.
     await refreshClientIfMarked(state, key);
     state.runningTurns.delete(key);
+    // The Agent's turn added messages to a Chat its own `recall` searches: index them without waiting for a search.
+    if (connectedFolderId === ampleFileAgentScopeId) scheduleAmpleFileAgentChatIndex(state);
     state.cancelledTurnTasks.delete(taskId);
     state.activeTurnIdsByKey.delete(key);
     state.kernel.finishTask(taskId);

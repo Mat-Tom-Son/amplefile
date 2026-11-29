@@ -206,17 +206,12 @@ export function age(iso: string, now: number): string {
 }
 
 /** One line on what the hits can and cannot be trusted to cover. */
-export function coverageLine(scope: RecallToolScope | "everywhere" | "connected-folder", result: RecallAcrossResult): string {
+export function coverageLine(scope: RecallToolScope, result: RecallAcrossResult): string {
   const sentences: string[] = [];
-  const { coverage } = result;
   const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? "" : "s"}`;
-  if (scope === "tree" || scope === "everywhere") {
-    if (scope === "tree") {
-      const nested = Math.max(0, result.searched - 1);
-      sentences.push(`Searched this Connected Folder and ${count(nested, "nested Connected Folder")}; nested Workers' Chats are not searched.`);
-    } else {
-      sentences.push(`Asked the indexes of ${count(result.searched, "Connected Folder")}: their files and their Workers' Chats.`);
-    }
+  if (scope === "tree") {
+    const nested = Math.max(0, result.searched - 1);
+    sentences.push(`Searched this Connected Folder and ${count(nested, "nested Connected Folder")}; nested Workers' Chats are not searched.`);
     if (result.notIndexed.length) {
       const names = result.notIndexed.slice(0, 5).map((folder) => folder.name).join(", ");
       sentences.push(`${count(result.notIndexed.length, "folder")} not indexed yet (${names}${result.notIndexed.length > 5 ? ", …" : ""}): indexing has started; this is not the same as empty, so search again shortly or grep there.`);
@@ -224,8 +219,20 @@ export function coverageLine(scope: RecallToolScope | "everywhere" | "connected-
   } else if (result.notIndexed.length) {
     sentences.push("This Connected Folder has not been indexed yet; indexing has started, so nothing here means unknown, not absent. Use grep or search now.");
   }
+  return coverageTail(result, sentences, { workingCopies: true, noHits: "No hits: that does not prove it is not here. Try other words, a wider path, or grep." });
+}
+
+/**
+ * The part of a coverage line every scope shares: indexes that failed, what
+ * was left out, how much is indexed and how it was ranked, stale hits, and
+ * what to do with no hits. The Worker's and the AmpleFile Agent's scopes add
+ * their own opening sentences.
+ */
+export function coverageTail(result: RecallAcrossResult, sentences: string[], options: { workingCopies: boolean; noHits: string }): string {
+  const { coverage } = result;
+  const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? "" : "s"}`;
   if (result.failed.length) sentences.push(`${count(result.failed.length, "index")} could not be read this time (${result.failed.slice(0, 5).map((folder) => folder.name).join(", ")}).`);
-  if (result.leftOut.workingCopies) sentences.push(`${count(result.leftOut.workingCopies, "managed working copy")} left out.`);
+  if (options.workingCopies && result.leftOut.workingCopies) sentences.push(`${count(result.leftOut.workingCopies, "managed working copy")} left out.`);
   if (result.leftOut.beyondLimit) sentences.push(`${count(result.leftOut.beyondLimit, "folder")} left out by the bound on folders per search.`);
   const files = coverage.files;
   // A folder indexed for words with no embedder (words-only) has read everything it can.
@@ -257,7 +264,7 @@ export function coverageLine(scope: RecallToolScope | "everywhere" | "connected-
       : "Ranked by words only for now; meaning is still being prepared.");
   }
   if (coverage.staleHits) sentences.push(`${count(coverage.staleHits, "hit")} changed since indexed (fresh:false): read ${coverage.staleHits === 1 ? "it" : "them"} again.`);
-  if (!countHits(result)) sentences.push("No hits: that does not prove it is not here. Try other words, a wider path, or grep.");
+  if (!countHits(result)) sentences.push(options.noHits);
   return sentences.join(" ");
 }
 
