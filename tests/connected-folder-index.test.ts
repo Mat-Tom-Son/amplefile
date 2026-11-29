@@ -11,10 +11,10 @@ import { executeAmpleFileCliActRequest, parseAmpleFileCliActArgv } from "../src/
 import { createAmpleFileCliActRequest } from "../src/local/cli/act-protocol.js";
 import { setConnectedFolderIgnoreState } from "../src/local/connected-folder-ignore.js";
 import { listIndexableFiles, mayAffectConnectedFolderIndex } from "../src/local/index/content-policy.js";
-import { MacNaturalLanguageEmbedder, noEmbedder, normalizeVector, type ConnectedFolderIndexEmbedder, type EmbedderInput } from "../src/local/index/embedder.js";
+import { noEmbedder, normalizeVector, type ConnectedFolderIndexEmbedder, type EmbedderInput } from "../src/local/index/embedder.js";
 import { ExtractionHelperFailure, chunkPlainText, extractIndexableFile, indexExtractionBounds, listZipEntries, macPdfPages, readZipMembers } from "../src/local/index/extract.js";
-import { ConnectedFolderIndexService, embeddingPassages, type IndexedConnectedFolder } from "../src/local/index/indexer.js";
-import { ConnectedFolderIndexStore, connectedFolderIndexDir, connectedFolderIndexFile, decodeVector, encodeVector, encodedVectorScorer, splitEncoded } from "../src/local/index/store.js";
+import { ConnectedFolderIndexService, type IndexedConnectedFolder } from "../src/local/index/indexer.js";
+import { ConnectedFolderIndexStore, connectedFolderIndexDir, connectedFolderIndexFile, connectedFolderIndexSchemaVersion, decodeVector, encodeVector, encodedVectorScore } from "../src/local/index/store.js";
 import { startLocalApi } from "../src/local/server.js";
 import { coverageLine } from "../src/local/agent/recall-tool.js";
 import type { AmpleFileActFacade } from "../src/local/cli/act-facade.js";
@@ -25,7 +25,7 @@ import { configureAmpleFileStateRoot } from "../src/local/state-paths.js";
  * shared concepts, so "agreement awaiting signature" lands near "renewal
  * contract still unsigned" without sharing a word with it. Each concept and
  * each other word is a dense pseudo-random direction, as real sentence
- * vectors are dense (the index stores their signs).
+ * vectors are dense (the index stores them as 8-bit integers).
  */
 function conceptEmbedder(): ConnectedFolderIndexEmbedder & { calls: number } {
   const concepts: Record<string, number> = {
@@ -55,7 +55,7 @@ function conceptEmbedder(): ConnectedFolderIndexEmbedder & { calls: number } {
           basis.forEach((value, index) => { values[index]! += value * weight; });
         }
         const vector = normalizeVector(values);
-        return vector ? { language: "en", vector } : null;
+        return vector ? { vector } : null;
       });
     },
     async close() {},
@@ -265,29 +265,36 @@ test("Word, Excel, and PowerPoint text is read from their XML with locations", a
   assert.equal((await extract("broken.docx")).status, "unreadable");
 });
 
-test("chunks are embedded a sentence or two at a time and stored compactly", () => {
-  assert.deepEqual(embeddingPassages("# Henderson\n\n## Status\n\nThe Henderson renewal contract is still unsigned. Legal sent it back on Monday."), [
-    "Henderson. Status. The Henderson renewal contract is still unsigned.",
-    "Legal sent it back on Monday.",
-  ]);
-  assert.deepEqual(embeddingPassages("   \n\n"), []);
-  const long = embeddingPassages(Array.from({ length: 200 }, (_, index) => `Sentence number ${index} is here.`).join(" "));
-  assert.ok(long.length <= 6, "at most six passages per chunk");
-  assert.match(long.at(-1)!, /Sentence number 199/, "the last passage keeps the end of the chunk");
-  const vector = normalizeVector(Array.from({ length: 512 }, (_, index) => Math.sin(index * 1.7) + Math.cos(index * 0.3)))!;
+test("a vector is stored as 8-bit integers with one scale and scores as a cosine", () => {
+  const vector = normalizeVector(Array.from({ length: 384 }, (_, index) => Math.sin(index * 1.7) + Math.cos(index * 0.3)))!;
   const encoded = encodeVector(vector);
-  assert.equal(encoded.byteLength, 70, "sign bits and one scale: 70 bytes for 512 dimensions");
+  assert.equal(encoded.byteLength, 390, "a scale, the dimension, and one byte per dimension: 390 bytes for 384 dimensions");
   const decoded = decodeVector(encoded);
-  assert.equal(decoded.length, 512);
-  const norm = Math.sqrt(decoded.reduce((sum, value) => sum + value * value, 0));
-  const direction = vector.reduce((sum, value, index) => sum + value * decoded[index]!, 0) / norm;
-  assert.ok(direction > 0.75, "sign bits keep the direction");
-  // The scorer reads a passage as an approximate cosine, and a chunk as its best passage.
-  const other = normalizeVector(Array.from({ length: 512 }, (_, index) => Math.sin(index * 2.9 + 1)))!;
-  const score = encodedVectorScorer(vector);
-  assert.ok(Math.abs(score(encoded) - 1) < 0.15, "a vector scores near 1 against itself");
-  assert.ok(score(Buffer.concat([encodeVector(other), encoded])) > 0.85, "a chunk scores as its best passage");
-  assert.deepEqual(splitEncoded(Buffer.concat([encodeVector(other), encoded])).length, 2);
+  assert.equal(decoded.length, 384);
+  const error = Math.max(...vector.map((value, index) => Math.abs(value - decoded[index]!)));
+  assert.ok(error <= Math.max(...vector.map(Math.abs)) / 127 / 2 + 1e-7, "each value is within half a step of the original");
+  assert.ok(Math.abs(encodedVectorScore(vector, encoded) - 1) < 1e-3, "a vector scores 1 against itself");
+  const other = normalizeVector(Array.from({ length: 384 }, (_, index) => Math.sin(index * 2.9 + 1)))!;
+  const exact = vector.reduce((sum, value, index) => sum + value * other[index]!, 0);
+  assert.ok(Math.abs(encodedVectorScore(other, encoded) - exact) < 0.01, "scores match float cosines closely");
+  assert.equal(encodedVectorScore(other.subarray(0, 100), encoded), 0, "a query of another dimension scores nothing");
+  assert.equal(decodeVector(encoded.subarray(0, 100)).length, 0, "a cut row decodes to nothing, never to part of a vector");
+  const zero = encodeVector(new Float32Array(384));
+  assert.equal(encodedVectorScore(vector, zero), 0, "an all-zero vector stays finite");
+});
+
+test("an index of an older schema (the macOS embedder's) is deleted and rebuilt", async (t) => {
+  const { root } = await sandbox(t);
+  const { DatabaseSync } = await import("node:sqlite");
+  await mkdir(connectedFolderIndexDir(root), { recursive: true });
+  const old = new DatabaseSync(connectedFolderIndexFile(root));
+  old.exec("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO meta VALUES ('lastSyncAt', 'then'); CREATE TABLE vectors (chunk_id INTEGER, embedder TEXT, language TEXT, passages INTEGER, encoded BLOB); PRAGMA user_version = 5");
+  old.close();
+  assert.equal(connectedFolderIndexSchemaVersion, 6);
+  const store = ConnectedFolderIndexStore.open(root)!;
+  assert.equal(store.getMeta("lastSyncAt"), null, "nothing of the old index is read");
+  assert.equal(store.countVectors("mac-natural-language"), 0);
+  store.close();
 });
 
 test("a damaged or other-version index is deleted and rebuilt", async (t) => {
@@ -429,7 +436,7 @@ test("code is indexed by words only, and status coverage agrees with what a quer
   assert.equal(empty.lexicalOnlyReason, "not-embedded-yet");
   await index.sync(folder);
   const status = index.status(folder);
-  assert.deepEqual(status.chunks, { total: 4, embedded: 2, embeddable: 2 }, "only prose chunks are embedded");
+  assert.deepEqual(status.chunks, { total: 4, embedded: 2, embeddable: 2, withoutVector: 0 }, "only prose chunks are embedded");
   assert.equal(status.complete, true, "code waiting for no embedding is still complete");
   assert.equal(status.ranking, "hybrid", "status says what a query would do once vectors exist");
   assert.equal(status.lexicalOnlyReason, undefined);
@@ -572,31 +579,7 @@ test("ranked search through the act lane, the index route, and the CLI flag", as
   assert.equal(existsSync(connectedFolderIndexDir(root)), false);
 });
 
-test("macOS sentence embeddings and PDF text work through their helpers", { skip: process.platform !== "darwin" ? "macOS only" : false }, async () => {
-  const embedder = new MacNaturalLanguageEmbedder({ idleMs: 1_000 });
-  try {
-    if (!embedder.available()) return;
-    const [contract, agreement, bread, empty] = await embedder.embed([
-      { text: "Henderson renewal contract is still unsigned" },
-      { text: "Agreement with Henderson awaiting signature" },
-      { text: "Banana bread recipe with walnuts" },
-      { text: "   " },
-    ]);
-    assert.equal(empty, null, "a text with no vector gets none");
-    if (!contract || !agreement || !bread) {
-      // The helper exists but this Mac has no English sentence model; the index falls back to words.
-      assert.equal(embedder.available(), true);
-      return;
-    }
-    assert.equal(contract.vector.length, embedder.dimension);
-    const dotProduct = (a: Float32Array, b: Float32Array) => a.reduce((sum, value, index) => sum + value * b[index]!, 0);
-    assert.ok(Math.abs(dotProduct(contract.vector, contract.vector) - 1) < 1e-3, "vectors are normalized");
-    assert.ok(dotProduct(contract.vector, agreement.vector) > dotProduct(contract.vector, bread.vector));
-    const [english] = await embedder.embed([{ text: "contract", language: "en" }]);
-    assert.equal(english?.language, "en");
-  } finally {
-    await embedder.close();
-  }
+test("PDF text works through its helper", { skip: process.platform !== "darwin" ? "macOS only" : false }, async () => {
   const pages = await macPdfPages(pdf(["Henderson renewal contract", "Banana bread"]));
   assert.ok(pages);
   assert.equal(pages.length, 2);
@@ -800,48 +783,6 @@ test("file events the index never reads ask for no sync", () => {
   assert.equal(mayAffectConnectedFolderIndex("build/out.txt", ["build/"]), false);
 });
 
-test("the embedder survives a wrong answer and recovers after a pause", { skip: process.platform !== "darwin" ? "macOS only" : false }, async (t) => {
-  const base = await mkdtemp(join(tmpdir(), "amplefile-fake-helper-"));
-  t.after(() => rm(base, { recursive: true, force: true }));
-  // A stand-in helper: answers with one vector too few until a flag file appears.
-  const flag = join(base, "healthy");
-  const helper = join(base, "helper.mjs");
-  await writeFile(helper, `#!${process.execPath}
-import { existsSync } from "node:fs";
-import { createInterface } from "node:readline";
-process.stdout.write(JSON.stringify({ ready: true }) + "\\n");
-for await (const line of createInterface({ input: process.stdin })) {
-  const request = JSON.parse(line);
-  const count = existsSync(${JSON.stringify(flag)}) ? request.items.length : request.items.length - 1;
-  process.stdout.write(JSON.stringify({ id: request.id, vectors: Array.from({ length: count }, () => ({ language: "en", vector: [1, 0, 0] })) }) + "\\n");
-}
-`);
-  await chmod(helper, 0o755);
-  const embedder = new MacNaturalLanguageEmbedder({ executable: helper, backoffMs: 50 });
-  t.after(() => embedder.close());
-  const wrong = await embedder.embed([{ text: "a" }, { text: "b" }]);
-  assert.deepEqual(wrong, [null, null], "a short answer is a failure, never sliced into place");
-  assert.equal(embedder.available(), false, "paused after a failure");
-  await writeFile(flag, "");
-  await new Promise((resolve) => setTimeout(resolve, 80));
-  assert.equal(embedder.available(), true, "the pause ends");
-  const right = await embedder.embed([{ text: "a" }, { text: "b" }]);
-  assert.equal(right.filter(Boolean).length, 2, "and the helper is started again");
-});
-
-test("the real helper embeds non-ASCII batches larger than a pipe chunk", { skip: process.platform !== "darwin" ? "macOS only" : false }, async (t) => {
-  const embedder = new MacNaturalLanguageEmbedder({ requestTimeoutMs: 60_000 });
-  t.after(() => embedder.close());
-  if (!(await embedder.embed([{ text: "warm up" }]))[0]) return;
-  const unit = "Комитет рассмотрел годовой бюджет и утвердил его единогласно прошлым летом. ";
-  const inputs = Array.from({ length: 128 }, (_, index) => ({ text: `${index} ${unit.repeat(4)}`.slice(0, 300), group: Math.floor(index / 6) }));
-  assert.ok(Buffer.byteLength(JSON.stringify(inputs)) > 64 * 1024);
-  const vectors = await embedder.embed(inputs);
-  assert.equal(vectors.length, 128);
-  assert.equal(vectors.filter(Boolean).length, 128);
-  assert.equal(embedder.available(), true);
-});
-
 test("a slow ranked half never holds the live search", async (t) => {
   const base = await mkdtemp(join(tmpdir(), "amplefile-index-deadline-test-"));
   t.after(() => rm(base, { recursive: true, force: true }));
@@ -1026,7 +967,7 @@ test("a words-only index is reported as finished, with what it left out", async 
   );
   assert.equal(response.exitCode, 0, response.stderr);
   assert.doesNotMatch(response.stdout, /catching up/);
-  assert.match(response.stdout, /Ranked by words only; ranking by meaning is unavailable on this computer\./);
+  assert.match(response.stdout, /Ranked by words only: ranking by meaning is unavailable on this computer\./);
 });
 
 test("a permission or disk error on read is retried like a helper failure", async (t) => {
@@ -1188,11 +1129,11 @@ test("a cancelled caller does not cancel another caller sharing the same vector 
       store.putFile({ path: `f${index}.md`, size: 1, mtimeMs: 1, sha256: `sha${index}`, status: "indexed", indexedAt: "x" });
     }
   });
-  for (;;) { const batch = store.chunksToEmbed("fake", 1000); if (!batch.length) break; store.transaction(() => { for (const chunk of batch) store.putVectors(chunk.chunkId, "fake", [{ language: "en", vector: vector() }, { language: "en", vector: vector() }]); }); }
+  for (;;) { const batch = store.chunksToEmbed("fake", 1000); if (!batch.length) break; store.transaction(() => { for (const chunk of batch) store.putVector(chunk.chunkId, "fake", vector()); }); }
   store.setMeta("walk", JSON.stringify({ complete: true })); store.setMeta("lastSyncAt", "x");
   store.close();
   const query = vector();
-  const embedder = { id: "fake", dimension: 64, available: () => true, embed: async (inputs: EmbedderInput[]) => inputs.map(() => ({ language: "en", vector: query })), close: async () => undefined } as ConnectedFolderIndexEmbedder;
+  const embedder = { id: "fake", dimension: 64, available: () => true, embed: async (inputs: EmbedderInput[]) => inputs.map(() => ({ vector: query })), close: async () => undefined } as ConnectedFolderIndexEmbedder;
   const { recallConnectedFolder } = await import("../src/local/index/recall.js");
   const controller = new AbortController();
   const first = recallConnectedFolder(root, "budget", { embedder, signal: controller.signal }).then(() => "ok", (error: Error) => error.name);

@@ -22,7 +22,7 @@ const counts = (indexed: number, rest: Partial<Record<keyof NonNullable<RecallCo
 function coverage(files: RecallCoverage["files"], extra: Partial<RecallCoverage> = {}): RecallCoverage {
   return {
     state: files ? "partial" : "not-indexed", complete: false, files, chatMessages: files ? 340 : null,
-    chunks: files ? { total: 5200, embedded: 5200 } : null, embedder: "mac-natural-language", ranking: "hybrid",
+    chunks: files ? { total: 5200, embedded: 5200 } : null, embedder: "llama-granite-embedding-107m-multilingual-q8_0", ranking: "hybrid",
     lastSyncAt: null, running: false, walk: files ? { complete: true, stoppedBy: null, excluded: {} } : null, staleHits: 0, ...extra,
   };
 }

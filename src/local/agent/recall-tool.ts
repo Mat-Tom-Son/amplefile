@@ -15,6 +15,7 @@
  */
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 
+import { describeEmbedder, describeEmbedderUnavailable } from "../index/embedder-words.js";
 import type { RecallAcrossFolderRef, RecallAcrossResult } from "../index/recall-across.js";
 import type { RecallHit, RecallKind } from "../index/recall.js";
 import type { ChunkLocation } from "../index/store.js";
@@ -247,8 +248,10 @@ export function coverageLine(scope: RecallToolScope, result: RecallAcrossResult)
       const gaps = [...(files.pending ? [`${files.pending} still being read`] : []), ...leftOut];
       sentences.push(`Index partial: ${count(files.indexed ?? 0, "file")} indexed${partly}${gaps.length ? `; ${gaps.join(", ")}` : ""}${coverage.running ? "; catching up now" : ""}.`);
     }
-    sentences.push(coverage.ranking === "hybrid" ? "Ranked by words and meaning."
-      : coverage.lexicalOnlyReason === "embedder-unavailable" ? "Ranked by words only: ranking by meaning is unavailable on this computer."
+    const model = describeEmbedder(coverage.embedder);
+    const withoutVector = coverage.withoutVector ?? 0;
+    sentences.push(coverage.ranking === "hybrid" ? `Ranked by words and meaning${model ? ` (${model})` : ""}.${withoutVector ? ` ${count(withoutVector, "passage")} could not be ranked by meaning, only by words.` : ""}`
+      : coverage.lexicalOnlyReason === "embedder-unavailable" ? `Ranked by words only: ${describeEmbedderUnavailable(coverage.embedderUnavailableReason)}.`
       : coverage.ranking === "mixed" ? "Ranked by words and meaning where meaning is ready, by words elsewhere."
       : "Ranked by words only for now; meaning is still being prepared.");
   }

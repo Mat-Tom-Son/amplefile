@@ -76,6 +76,7 @@
     "exceljs": "4.4.0",
     "jiti": "2.7.0",
     "jszip": "^3.10.1",
+    "node-llama-cpp": "3.22.4",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "6.3.289",
     "pi-web-access": "0.29.0",
@@ -142,7 +143,8 @@
     }
   },
   "allowScripts": {
-    "@injaneity/pi-computer-use": false
+    "@injaneity/pi-computer-use": false,
+    "node-llama-cpp": false
   },
   "devEngines": {
     "packageManager": {

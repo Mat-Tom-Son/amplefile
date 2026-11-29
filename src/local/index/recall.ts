@@ -17,7 +17,7 @@ import { lstat, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import { conversationsDir } from "../agent/chat-store.js";
-import { noEmbedder, normalizeVector, type ConnectedFolderIndexEmbedder } from "./embedder.js";
+import { embedderUnavailableReason, noEmbedder, normalizeVector, type ConnectedFolderIndexEmbedder, type EmbedderUnavailableReason } from "./embedder.js";
 import { cachedVectors, scanVectors } from "./vector-cache.js";
 import { ConnectedFolderIndexStore, connectedFolderIndexFile, indexedFileStatuses, type ChunkLocation, type IndexedFileRow, type IndexedFileStatus } from "./store.js";
 
@@ -109,7 +109,7 @@ export interface RecallCoverage {
    * are ranked by words only), and how many of those the current embedder
    * has seen; null before the first sync.
    */
-  chunks: { total: number; embedded: number; embeddable?: number } | null;
+  chunks: { total: number; embedded: number; embeddable?: number; withoutVector?: number } | null;
   /** The embedder whose vectors ranked this result, or `none`. */
   embedder: string;
   /**
@@ -119,6 +119,8 @@ export interface RecallCoverage {
   ranking: "hybrid" | "lexical";
   /** Why ranking was lexical only, when it was. */
   lexicalOnlyReason?: "embedder-unavailable" | "not-embedded-yet" | "no-query-vector";
+  /** With `lexicalOnlyReason: "embedder-unavailable"`: why (`describeEmbedderUnavailable` puts it in words). */
+  embedderUnavailableReason?: EmbedderUnavailableReason;
   lastSyncAt: string | null;
   running: boolean;
   /** What the last walk left out and whether a bound stopped it; null before the first sync. */
@@ -136,8 +138,12 @@ export interface RecallResult {
 
 const candidateCount = 200;
 const rrfConstant = 60;
-/** Cosine similarity below this is not a semantic match for NLEmbedding sentence vectors. */
-const semanticFloor = 0.3;
+/**
+ * Cosine similarity below this is not a semantic match for the Granite
+ * model: on the test sets it was chosen with, every best relevant match
+ * scored above it and 78% of unrelated pairs below (docs/index-and-recall.md).
+ */
+const semanticFloor = 0.6;
 const maxExcerptCharacters = 320;
 /** Paths of one content checked for freshness per hit. */
 const maxCheckedDuplicates = 8;
@@ -160,7 +166,7 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
     // Lexical candidates.
     let lexicalTerms = query ? queryTerms(query) : [];
     let similarSha: string | null = null;
-    let similarVectors: Array<{ language: string; vector: Float32Array }> = [];
+    let similarVector: Float32Array | null = null;
     if (similarTo) {
       const row = store.getFile(similarTo);
       if (!row?.sha256 || row.status !== "indexed") {
@@ -168,35 +174,36 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
       }
       similarSha = row.sha256;
       if (!lexicalTerms.length) lexicalTerms = salientTerms(store.chunkTextsForSha(row.sha256, 3).join(" "));
-      similarVectors = meanVectorsByLanguage(store.vectorsForSha(row.sha256, embedder.id));
+      similarVector = meanVector(store.vectorsForSha(row.sha256, embedder.id));
     }
     const lexical = lexicalTerms.length
       ? store.lexical(lexicalTerms.map((term) => `"${term.replace(/"/g, "\"\"")}"`).join(" OR "), candidateCount)
       : [];
     // Semantic candidates.
     let semantic: Array<{ chunkId: number; score: number }> = [];
-    const languages = memoized(store, `languages\0${embedder.id}`, () => store.vectorLanguages(embedder.id));
-    if (embedder.available() && languages.length) {
-      const queryVectors = similarTo
-        ? similarVectors
-        : (await embedder.embed(languages.map((language) => ({ text: query, language })), options.signal, { priority: "query" }))
-          .filter((vector): vector is NonNullable<typeof vector> => vector !== null);
+    const vectorCount = memoized(store, `vectors\0${embedder.id}`, () => store.countVectors(embedder.id));
+    if (embedder.available() && vectorCount > 0) {
+      const queryVector = similarTo
+        ? similarVector
+        : (await embedder.embed([{ text: query }], options.signal, { priority: "query" }))[0]?.vector ?? null;
       aborted(options.signal);
-      if (queryVectors.length) {
-        // A chunk matches by its best passage. The scan gives the event loop
-        // back every few milliseconds, so a large folder never blocks the host.
+      if (queryVector) {
+        // The scan gives the event loop back every few milliseconds, so a
+        // large folder never blocks the host. The folder's vectors are kept
+        // in memory between searches (vector-cache.ts).
         const bestByChunk = new Map<number, number>();
-        // The folder's vectors are kept in memory between searches (vector-cache.ts).
-        const vectors = await cachedVectors(store, connectedFolderRoot, embedder.id, options.signal);
-        for (const { language, vector } of queryVectors) {
-          await scanVectors(vectors, language, vector, semanticFloor, bestByChunk, options.signal);
-        }
+        const vectors = await cachedVectors(store, connectedFolderRoot, embedder.id, embedder.dimension || queryVector.length, options.signal);
+        await scanVectors(vectors, queryVector, semanticFloor, bestByChunk, options.signal);
         semantic = [...bestByChunk.entries()].map(([chunkId, score]) => ({ chunkId, score })).sort((a, b) => b.score - a.score).slice(0, candidateCount);
         coverage.ranking = "hybrid";
         delete coverage.lexicalOnlyReason;
+        delete coverage.embedderUnavailableReason;
       } else {
         coverage.ranking = "lexical";
-        coverage.lexicalOnlyReason = "no-query-vector";
+        // The worker failed on the query (it is now paused) or had no vector for it.
+        const reason = embedderUnavailableReason(embedder);
+        if (reason) { coverage.lexicalOnlyReason = "embedder-unavailable"; coverage.embedderUnavailableReason = reason; coverage.embedder = "none"; }
+        else coverage.lexicalOnlyReason = "no-query-vector";
       }
     }
     // Fusion.
@@ -321,10 +328,11 @@ function vectorCounts(store: ConnectedFolderIndexStore, embedder: string, availa
 }
 
 function emptyCoverage(embedder: ConnectedFolderIndexEmbedder, running: boolean): RecallCoverage {
+  const reason = embedderUnavailableReason(embedder);
   return {
     state: "not-indexed", complete: false, files: null, chatMessages: null, chunks: null,
-    embedder: embedder.available() ? embedder.id : "none", ranking: "lexical",
-    lexicalOnlyReason: embedder.available() ? "not-embedded-yet" : "embedder-unavailable",
+    embedder: reason ? "none" : embedder.id, ranking: "lexical",
+    ...(reason ? { lexicalOnlyReason: "embedder-unavailable" as const, embedderUnavailableReason: reason } : { lexicalOnlyReason: "not-embedded-yet" as const }),
     lastSyncAt: null, running, walk: null, staleHits: 0,
   };
 }
@@ -335,7 +343,8 @@ function readCoverage(store: ConnectedFolderIndexStore, embedder: ConnectedFolde
   if (!lastSyncAt && !store.getMeta("walk")) return emptyCoverage(embedder, running);
   const files = store.countFilesByStatus();
   const total = store.countChunks();
-  const available = embedder.available();
+  const reason = embedderUnavailableReason(embedder);
+  const available = reason === null;
   const { embedded, embeddable, vectors, partlyIndexed, partlyEmbedded, stoppedTheApp } = vectorCounts(store, embedder.id, available);
   let walk: RecallCoverage["walk"] = null;
   try { walk = JSON.parse(store.getMeta("walk") ?? "null") as RecallCoverage["walk"]; } catch { walk = null; }
@@ -350,7 +359,9 @@ function readCoverage(store: ConnectedFolderIndexStore, embedder: ConnectedFolde
     vectors: vectorState,
     files,
     chatMessages: store.countChatMessages(),
-    chunks: { total, embedded, embeddable },
+    // Chunks the embedder saw but gave no vector are counted as seen (they are
+    // never offered again) and apart, so meaning is never claimed for them.
+    chunks: { total, embedded, embeddable, ...(available ? { withoutVector: Math.max(0, embedded - vectors) } : {}) },
     partlyIndexed,
     partlyEmbedded,
     stoppedTheApp,
@@ -358,7 +369,9 @@ function readCoverage(store: ConnectedFolderIndexStore, embedder: ConnectedFolde
     // What a query would do now: the same rule `recallConnectedFolder` follows.
     ...(available && vectors > 0
       ? { ranking: "hybrid" as const }
-      : { ranking: "lexical" as const, lexicalOnlyReason: available ? "not-embedded-yet" as const : "embedder-unavailable" as const }),
+      : reason
+        ? { ranking: "lexical" as const, lexicalOnlyReason: "embedder-unavailable" as const, embedderUnavailableReason: reason }
+        : { ranking: "lexical" as const, lexicalOnlyReason: "not-embedded-yet" as const }),
     lastSyncAt,
     running,
     walk,
@@ -386,17 +399,16 @@ function salientTerms(text: string): string[] {
   return [...counts.entries()].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length).slice(0, 12).map(([word]) => word);
 }
 
-function meanVectorsByLanguage(vectors: Array<{ language: string; vector: Float32Array }>): Array<{ language: string; vector: Float32Array }> {
-  const sums = new Map<string, Float32Array>();
-  for (const { language, vector } of vectors) {
-    const sum = sums.get(language) ?? new Float32Array(vector.length);
+/** The normalized mean of a file's chunk vectors: what "similar to this file" searches with. */
+function meanVector(vectors: Float32Array[]): Float32Array | null {
+  const first = vectors[0];
+  if (!first) return null;
+  const sum = new Float32Array(first.length);
+  for (const vector of vectors) {
+    if (vector.length !== sum.length) continue;
     for (let index = 0; index < vector.length; index++) sum[index]! += vector[index]!;
-    sums.set(language, sum);
   }
-  return [...sums.entries()].flatMap(([language, sum]) => {
-    const vector = normalizeVector(sum);
-    return vector ? [{ language, vector }] : [];
-  });
+  return normalizeVector(sum);
 }
 
 /** Up to 10% more for something changed today, fading over a few months. */

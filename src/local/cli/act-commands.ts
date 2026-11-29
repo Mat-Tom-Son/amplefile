@@ -12,6 +12,7 @@ import type {
   AmpleFileActFileVersionRef,
 } from "./act-facade.js";
 import type { AmpleFileCliActRequest } from "./act-protocol.js";
+import { describeEmbedder, describeEmbedderUnavailable } from "../index/embedder-words.js";
 import type { AmpleFileCliActReceipt, AmpleFileCliActReceipts, AmpleFileCliActUndoRef } from "./act-receipts.js";
 import { maximumWorkerInstructionsLength } from "../agent/model-preferences.js";
 import { connectedFolderRoleLimits } from "../../shared/connected-folder-role.js";
@@ -3385,7 +3386,7 @@ function everywhereSearchText(query: unknown, scope: unknown, ranked: unknown): 
     searched?: unknown; withoutHits?: unknown;
     failed?: Array<{ name?: unknown }>;
     leftOut?: { workingCopies?: unknown; beyondLimit?: unknown };
-    coverage?: { complete?: unknown; ranking?: unknown; lexicalOnlyReason?: unknown; folders?: { partial?: unknown }; partlyIndexed?: unknown };
+    coverage?: { complete?: unknown; ranking?: unknown; lexicalOnlyReason?: unknown; embedderUnavailableReason?: unknown; folders?: { partial?: unknown }; partlyIndexed?: unknown };
   };
   const groups = Array.isArray(value.groups) ? value.groups : [];
   const lines: string[] = [];
@@ -3421,7 +3422,7 @@ function everywhereSearchText(query: unknown, scope: unknown, ranked: unknown): 
   if (partly > 0) lines.push(`${partly} file${partly === 1 ? " is" : "s are"} indexed only in part (too long to read in full).`);
   if (groups.length && value.coverage?.ranking === "lexical") {
     lines.push(value.coverage.lexicalOnlyReason === "embedder-unavailable"
-      ? "Ranked by words only; ranking by meaning is unavailable on this computer."
+      ? `Ranked by words only: ${describeEmbedderUnavailable(value.coverage.embedderUnavailableReason)}.`
       : "Ranked by words only for now; ranking by meaning is still being prepared.");
   }
   if (groups.length) lines.push("Read the original before relying on a match; hand work to the Worker that holds it.");
@@ -3463,11 +3464,13 @@ function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
   if (typeof coverage?.stoppedTheApp === "number" && coverage.stoppedTheApp > 0) {
     lines.push(`${coverage.stoppedTheApp} file${coverage.stoppedTheApp === 1 ? " was" : "s were"} skipped because reading ${coverage.stoppedTheApp === 1 ? "it" : "them"} stopped AmpleFile.`);
   }
-  const lexicalOnly = (coverage as { lexicalOnlyReason?: unknown } | undefined)?.lexicalOnlyReason;
+  const { lexicalOnlyReason: lexicalOnly, embedderUnavailableReason: unavailable, embedder } = (coverage ?? {}) as { lexicalOnlyReason?: unknown; embedderUnavailableReason?: unknown; embedder?: unknown };
   if (coverage?.ranking === "lexical" && hits.length) {
     lines.push(lexicalOnly === "embedder-unavailable"
-      ? "Ranked by words only; ranking by meaning is unavailable on this computer."
+      ? `Ranked by words only: ${describeEmbedderUnavailable(unavailable)}.`
       : "Ranked by words only for now; ranking by meaning is still being prepared.");
+  } else if (coverage?.ranking === "hybrid" && hits.length && describeEmbedder(embedder)) {
+    lines.push(`Ranked by words and meaning (${describeEmbedder(embedder)}).`);
   }
   return { hits: hits.length, lines };
 }

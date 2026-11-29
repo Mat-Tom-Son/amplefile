@@ -1,0 +1,15 @@
+{
+  "id": "granite-embedding-107m-multilingual-q8_0",
+  "name": "IBM Granite Embedding 107M Multilingual (Q8_0 GGUF)",
+  "file": "granite-embedding-107m-multilingual-Q8_0.gguf",
+  "url": "https://huggingface.co/bartowski/granite-embedding-107m-multilingual-GGUF/resolve/main/granite-embedding-107m-multilingual-Q8_0.gguf",
+  "sha256": "15691dfe830257f569a1e3521977351d16eac18e48e414908dc98ed9b8455e07",
+  "bytes": 121020096,
+  "dimension": 384,
+  "contextTokens": 512,
+  "license": "Apache-2.0",
+  "author": "IBM",
+  "upstream": "https://huggingface.co/ibm-granite/granite-embedding-107m-multilingual",
+  "converter": "bartowski",
+  "converterSource": "https://huggingface.co/bartowski/granite-embedding-107m-multilingual-GGUF"
+}

@@ -90,9 +90,6 @@ const contentSlice = 250;
 function retryDelayMs(attempt: number): number {
   return attempt <= 1 ? 60_000 : 5 * 60_000;
 }
-const maxEmbedCharacters = 2_000;
-const defaultMaxPassages = 6;
-const defaultPassageWords = 12;
 
 export class ConnectedFolderIndexService {
   readonly embedder: ConnectedFolderIndexEmbedder;
@@ -514,21 +511,14 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
         if (stop()) return "reserved";
         const batch = store.chunksToEmbed(context.embedder.id, embedBatch);
         if (!batch.length) break;
-        const passages = batch.map((chunk) => embeddingPassages(chunk.text));
-        // One language detection per chunk, not per passage.
-        const inputs = passages.flatMap((texts, group) => texts.map((text) => ({ text, group })));
-        const vectors = await context.embedder.embed(inputs, context.signal);
-        // A helper that failed mid-batch is not a "no vector" answer for these
-        // chunks, and an answer of the wrong length is never sliced into place.
-        if (!context.embedder.available() || vectors.length !== inputs.length) break;
+        // One vector per chunk: the model reads up to 512 tokens of it.
+        const vectors = await context.embedder.embed(batch.map((chunk) => ({ text: chunk.text })), context.signal);
+        // A worker that failed mid-batch is not a "no vector" answer for these
+        // chunks, and an answer of the wrong length is never put in place.
+        if (!context.embedder.available() || vectors.length !== batch.length) break;
         if (stop()) return "reserved";
         store.transaction(() => {
-          let at = 0;
-          batch.forEach((chunk, index) => {
-            const count = passages[index]!.length;
-            store.putVectors(chunk.chunkId, context.embedder.id, vectors.slice(at, at + count));
-            at += count;
-          });
+          batch.forEach((chunk, index) => store.putVector(chunk.chunkId, context.embedder.id, vectors[index]?.vector ?? null));
         });
         await yieldTurn();
       }
@@ -575,38 +565,6 @@ async function syncChats(root: string, store: ConnectedFolderIndexStore, stop: (
   }
   for (const id of known.keys()) if (!listed.has(id)) store.transaction(() => store.deleteConversation(id));
   return complete;
-}
-
-/**
- * A chunk as at most six passages of whole sentences for the sentence
- * embedder, with Markdown and table punctuation removed. Each passage stays
- * short enough for a sentence embedding to keep its meaning.
- */
-export function embeddingPassages(text: string, options: { maxPassages?: number; passageWords?: number } = {}): string[] {
-  const maxPassages = options.maxPassages ?? defaultMaxPassages;
-  const passageWords = options.passageWords ?? defaultPassageWords;
-  const plain = text
-    .replace(/```[^\n]*\n?/gu, " ")
-    .replace(/^\s{0,3}#{1,6}\s+(.*)$/gmu, "$1.")
-    .replace(/[*_`|>#]+/gu, " ")
-    .slice(0, maxEmbedCharacters * maxPassages);
-  const sentences = plain.split(/(?<=[.!?])\s+|\n+/u).map((sentence) => sentence.replace(/\s+/gu, " ").trim()).filter(Boolean);
-  const words = sentences.reduce((sum, sentence) => sum + sentence.split(" ").length, 0);
-  if (!words) return [];
-  const perPassage = Math.max(passageWords, Math.ceil(words / maxPassages));
-  const passages: string[] = [];
-  let current: string[] = [];
-  let count = 0;
-  for (const sentence of sentences) {
-    const length = sentence.split(" ").length;
-    if (current.length && count + length > perPassage && passages.length < maxPassages - 1) {
-      passages.push(current.join(" "));
-      current = []; count = 0;
-    }
-    current.push(sentence); count += length;
-  }
-  if (current.length) passages.push(current.join(" "));
-  return passages.map((passage) => passage.slice(0, maxEmbedCharacters));
 }
 
 function yieldTurn(): Promise<void> {

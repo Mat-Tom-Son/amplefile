@@ -23,7 +23,7 @@ const chatHit: RecallHit = { source: "chat", conversationId: "chat-9", messageId
 
 function coverage(extra: Partial<RecallCoverage> = {}): RecallCoverage {
   return {
-    state: "complete", complete: true, chatMessages: 12, chunks: { total: 10, embedded: 10 }, embedder: "mac-natural-language", ranking: "hybrid", lastSyncAt: at, running: false, walk: { complete: true, stoppedBy: null, excluded: {} }, staleHits: 0,
+    state: "complete", complete: true, chatMessages: 12, chunks: { total: 10, embedded: 10 }, embedder: "llama-granite-embedding-107m-multilingual-q8_0", ranking: "hybrid", lastSyncAt: at, running: false, walk: { complete: true, stoppedBy: null, excluded: {} }, staleHits: 0,
     files: { indexed: 3, pending: 0, "not-downloaded": 0, binary: 0, "too-large": 0, unsupported: 0, unreadable: 0 },
     ...extra,
   };
