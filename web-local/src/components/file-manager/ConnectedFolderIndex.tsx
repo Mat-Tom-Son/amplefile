@@ -1,3 +1,4 @@
+import { subscribeControlEvents } from "../../lib/control-events";
 import { useEffect, useId, useState } from "react";
 import { Chat16Regular } from "@fluentui/react-icons";
 
@@ -172,23 +173,28 @@ export function IndexStatusRow({ connectedFolderId, fixtureMode, fixtureStatus =
   useEffect(() => { setOpen(false); }, [connectedFolderId]);
   useEffect(() => {
     if (fixtureMode) return;
-    let cancelled = false;
+    let request: AbortController | undefined;
     let timer: number | undefined;
     const read = () => {
-      void api<{ index: ConnectedFolderIndexStatus }>(`/api/connected-folders/${encodeURIComponent(connectedFolderId)}/index`)
+      window.clearTimeout(timer);
+      request?.abort();
+      const controller = request = new AbortController();
+      void api<{ index: ConnectedFolderIndexStatus }>(`/api/connected-folders/${encodeURIComponent(connectedFolderId)}/index`, { signal: controller.signal })
         .then(({ index }) => {
-          if (cancelled) return;
+          if (controller.signal.aborted) return;
           setLoaded({ id: connectedFolderId, status: index });
-          // While a sync runs or is due the counts move; read again until it stops.
-          if (index.running || index.scheduled) timer = window.setTimeout(read, pollMs);
+          if (index.running && !index.queued) timer = window.setTimeout(read, pollMs);
         })
         .catch(() => undefined);
     };
     read();
-    return () => { cancelled = true; window.clearTimeout(timer); };
+    const unsubscribe = subscribeControlEvents((hint, id) => {
+      if ((hint === "index-started" && id === connectedFolderId) || hint === "reset") read();
+    });
+    return () => { unsubscribe(); request?.abort(); window.clearTimeout(timer); };
   }, [connectedFolderId, fixtureMode]);
 
-  if (!status) return null;
+  if (!status || status.disabledReason) return null;
   const text = indexStatusText(status);
   if (!text) return null;
   const title = text.reasons.length ? text.reasons.join("\n") : undefined;

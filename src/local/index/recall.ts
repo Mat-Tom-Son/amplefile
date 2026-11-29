@@ -22,6 +22,7 @@ import { embedderRankingReferenceCount } from "./embedder-calibration.js";
 import { embeddedVector, embedderUnavailableReason, isEmbedMiss, noEmbedder, normalizeVector, type ConnectedFolderIndexEmbedder, type EmbedderUnavailableReason } from "./embedder.js";
 import { orderRecallHits, type RecallStrength } from "./hit-order.js";
 import type { PdfNotReadReason } from "./reader-contract.js";
+import { indexDisabledReason } from "./embedder-words.js";
 import { cachedVectors, scanVectors } from "./vector-cache.js";
 import { chatMessageDigest, recallChunkScope, ConnectedFolderIndexStore, connectedFolderIndexFile, indexedFileStatuses, type ChunkLocation, type IndexedFileRow, type IndexedFileStatus } from "./store.js";
 
@@ -96,6 +97,7 @@ export interface RecallChatHit extends RecallHitBase {
 export type RecallHit = RecallFileHit | RecallChatHit;
 
 export interface RecallCoverage {
+  disabledReason?: string;
   /**
    * `not-indexed`: nothing is known yet; every count is then null, never
    * zero. `words-only`: every file and Chat is in the index for words, but
@@ -190,6 +192,13 @@ const maxExcerptCharacters = 320;
 /** Paths of one content checked for freshness per hit. */
 const maxCheckedDuplicates = 8;
 
+export function disabledRecall(query: string, similarTo?: string): RecallResult {
+  return { query: query.trim(), ...(similarTo ? { similarTo } : {}), hits: [], coverage: {
+    state: "not-indexed", complete: false, files: null, chatMessages: null, chunks: null, embedder: "none",
+    ranking: "lexical", lastSyncAt: null, running: false, walk: null, staleHits: 0, disabledReason: indexDisabledReason,
+  } };
+}
+
 export async function recallConnectedFolder(connectedFolderRoot: string, rawQuery: string, options: RecallOptions = {}): Promise<RecallResult> {
   const query = rawQuery.trim();
   const similarTo = options.similarTo ? normalizeConnectedFolderPath(options.similarTo) : undefined;
@@ -239,7 +248,7 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
         // large folder never blocks the host. The folder's vectors are kept
         // in memory between searches (vector-cache.ts).
         const bestByChunk = new Map<number, number>();
-        const vectors = await cachedVectors(store, connectedFolderRoot, embedder.id, embedder.dimension || queryVector.length, options.signal);
+        const vectors = await cachedVectors(store, connectedFolderRoot, embedder.id, embedder.dimension || queryVector.length, options.signal, embedder.loaded);
         await scanVectors(vectors, queryVector, semanticFloor, bestByChunk, options.signal);
         const eligible = scope && store.scopedChunkIds(scope);
         semantic = [...bestByChunk].filter(([id]) => !eligible || eligible.has(id))
@@ -402,6 +411,8 @@ export function readConnectedFolderIndexCoverage(connectedFolderRoot: string, em
  * change token moves.
  */
 const memo = new Map<string, { token: string; value: unknown }>();
+export function clearRecallMemo(): void { memo.clear(); }
+
 function memoized<T>(store: ConnectedFolderIndexStore, key: string, compute: () => T): T {
   const token = store.changeToken();
   const fullKey = `${store.file}\0${key}`;

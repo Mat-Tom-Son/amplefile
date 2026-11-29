@@ -113,6 +113,7 @@ export interface FileManagerSearchState {
  * gathers `searchResultsPerRun` results (file-manager-search-progress.ts).
  */
 export function useFileManagerSearch(input: {
+  indexEnabled?: boolean;
   query: string;
   scope: FileManagerSearchScope;
   here: { connectedFolder: ConnectedFolderSummary; path: string } | null;
@@ -121,13 +122,13 @@ export function useFileManagerSearch(input: {
   /** The browser preview's sample trees and file text, searched in place of the host. */
   fixture?: { trees: Record<string, TreeEntry[]>; fileContents: Record<string, Record<string, string>>; recall?: { rankedFor: (id: string, needle: string) => RecallResult } } | null;
 }): FileManagerSearchState {
-  const { query, scope, here, connectedFolders, enabled, fixture } = input;
+  const { query, scope, here, connectedFolders, enabled, fixture, indexEnabled = true } = input;
   const idle: Omit<FileManagerSearchState, "stop" | "continueSearch" | "best"> = { results: [], status: "idle", paused: null, incomplete: false };
   const [state, setState] = useState(idle);
   const needle = query.trim();
   const targets = scope === "here" && here ? [here] : connectedFolders.map((connectedFolder) => ({ connectedFolder, path: "" }));
   const targetKey = targets.map((target) => `${target.connectedFolder.id}\0${target.path}`).join("|");
-  const searchKey = `${needle}\0${targetKey}`;
+  const searchKey = `${needle}\0${targetKey}\0${indexEnabled}`;
   const keyRef = useRef(searchKey);
   keyRef.current = searchKey;
   /** Each Connected Folder's results and next page; null before the first pages arrive. */
@@ -230,7 +231,7 @@ export function useFileManagerSearch(input: {
     for (;;) {
       const asked = pages;
       // The ranked half rides on each Connected Folder's first page only: never a cursor page or Keep Searching.
-      const rankedRound = first;
+      const rankedRound = first && indexEnabled;
       const firstPages: Array<{ connectedFolderId: string; url: string | null; page: SearchPage | null }> = [];
       pages = await Promise.all(asked.map(async (item) => {
         if (!first && item.cursor === null) return item;
@@ -266,7 +267,7 @@ export function useFileManagerSearch(input: {
       });
       if (!more || limited) return;
     }
-  }, [needle]);
+  }, [needle, indexEnabled]);
 
   useEffect(() => {
     controllerRef.current?.abort();

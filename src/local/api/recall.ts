@@ -50,6 +50,7 @@ export function createRecallToolHost(state: LocalApiState, connectedFolderId: st
   return {
     async recall(input, signal) {
       const index = requireIndex(state);
+      if (index.enabled === false) return recallAcrossConnectedFolders(index, [], input.query);
       const own = await getConnectedFolder(connectedFolderId);
       const folders: RecallAcrossFolder[] = [{
         id: own.id, name: own.name, connectedFolderRoot: own.connectedFolderRoot, path: "",
@@ -100,7 +101,7 @@ export function scheduleAmpleFileAgentChatIndex(state: LocalApiState, when: "now
     const index = state.connectedFolderIndex;
     const scope = ampleFileAgentIndexScope();
     // A plain existence check: this runs on every Agent turn's settle path, so it opens no database.
-    if (index && existsSync(connectedFolderIndexFile(scope.connectedFolderRoot))) index.schedule(scope, when === "now" ? "query" : "turn");
+    if (index && index.enabled !== false && existsSync(connectedFolderIndexFile(scope.connectedFolderRoot))) index.schedule(scope, when === "now" ? "query" : "turn");
   } catch (error) {
     console.warn(`AmpleFile could not schedule the AmpleFile Agent's Chat index: ${(error as Error).message}`);
   }
@@ -172,7 +173,7 @@ export function createAmpleFileAgentRecallToolHost(state: LocalApiState, current
         // includeThisChat, only the request in progress (from the latest message the person sent
         // that is not a steer), so the model cannot find its own current question.
         let excludeChat: { id: string; from?: string } | undefined;
-        if (currentConversationId) {
+        if (currentConversationId && index.enabled !== false) {
           let from: string | undefined;
           if (input.includeThisChat) {
             const transcript = await readConversation(scope.connectedFolderRoot, currentConversationId).catch(() => []);
@@ -185,6 +186,7 @@ export function createAmpleFileAgentRecallToolHost(state: LocalApiState, current
         const status = index.status(scope);
         return { chats: { hits: result.hits, coverage: result.coverage, catchingUp: status.running || status.scheduled === true, ...(currentConversationId ? (input.includeThisChat ? { currentRequestLeftOut: true } : { currentChatLeftOut: true }) : {}) } };
       }
+      if (index.enabled === false) return { across: await recallAcrossConnectedFolders(index, [], input.query) };
       if (input.scope === "connected-folder") {
         const folder = resolveAmpleFileCliConnectedFolderSelector(await listConnectedFolders(), input.connectedFolder)!;
         const purpose = await rolePurpose(folder.connectedFolderRoot);
@@ -210,6 +212,7 @@ export async function recallEverywhere(
   options: { kinds?: RecallKind[]; limit?: number; signal?: AbortSignal } = {},
 ): Promise<RecallAcrossResult> {
   const index = requireIndex(state);
+  if (index.enabled === false) return recallAcrossConnectedFolders(index, [], query);
   const registered = await listConnectedFolders();
   const folders = await Promise.all(registered.map(async (folder): Promise<RecallAcrossFolder> => {
     const purpose = await rolePurpose(folder.connectedFolderRoot);

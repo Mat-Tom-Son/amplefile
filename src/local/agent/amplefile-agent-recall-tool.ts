@@ -152,6 +152,7 @@ export function agentCoverageLine(scope: "everywhere" | "connected-folder", resu
 export function chatsCoverageLine(hitCount: number, coverage?: RecallCoverage, flags: { catchingUp?: boolean; currentChatLeftOut?: boolean; currentRequestLeftOut?: boolean } = {}, hits: ReadonlyArray<{ strength?: string }> = []): string {
   const sentences: string[] = [];
   const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? "" : "s"}`;
+  if (coverage?.disabledReason) return coverage.disabledReason;
   if (!coverage || coverage.state === "not-indexed") {
     sentences.push("Your own earlier Chats have not been indexed yet; indexing has started, so nothing here means unknown, not absent. Search again shortly.");
   } else {

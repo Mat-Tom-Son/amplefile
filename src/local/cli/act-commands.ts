@@ -3387,8 +3387,9 @@ function everywhereSearchText(query: unknown, scope: unknown, ranked: unknown): 
     searched?: unknown; withoutHits?: unknown;
     failed?: Array<{ name?: unknown }>;
     leftOut?: { workingCopies?: unknown; beyondLimit?: unknown };
-    coverage?: { complete?: unknown; ranking?: unknown; lexicalOnlyReason?: unknown; embedderUnavailableReason?: unknown; embedderRequirement?: unknown; folders?: { partial?: unknown }; partlyIndexed?: unknown; files?: { pending?: unknown }; running?: unknown };
+    coverage?: { disabledReason?: string; complete?: unknown; ranking?: unknown; lexicalOnlyReason?: unknown; embedderUnavailableReason?: unknown; embedderRequirement?: unknown; folders?: { partial?: unknown }; partlyIndexed?: unknown; files?: { pending?: unknown }; running?: unknown };
   };
+  if (value.coverage?.disabledReason) return terminalText(value.coverage.disabledReason);
   const groups = Array.isArray(value.groups) ? value.groups : [];
   const lines: string[] = [];
   const scopeLabel = `scope ${terminalText(scope ?? "all")}`;
@@ -3441,7 +3442,8 @@ function everywhereSearchText(query: unknown, scope: unknown, ranked: unknown): 
  */
 function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
   if (!ranked || typeof ranked !== "object") return { hits: 0, lines: [] };
-  const value = ranked as { hits?: unknown; coverage?: { complete?: unknown; state?: unknown; ranking?: unknown; files?: Record<string, unknown> | null; partlyIndexed?: unknown; stoppedTheApp?: unknown; pdfsNotRead?: Record<string, unknown>; pdfReader?: unknown; running?: unknown } };
+  const value = ranked as { hits?: unknown; coverage?: { disabledReason?: string; complete?: unknown; state?: unknown; ranking?: unknown; files?: Record<string, unknown> | null; partlyIndexed?: unknown; stoppedTheApp?: unknown; pdfsNotRead?: Record<string, unknown>; pdfReader?: unknown; running?: unknown } };
+  if (value.coverage?.disabledReason) return { hits: 0, lines: [terminalText(value.coverage.disabledReason)] };
   const hits = (Array.isArray(value.hits) ? value.hits : []) as Array<{ source?: unknown; path?: unknown; title?: unknown; conversationId?: unknown; location?: Record<string, unknown>; excerpt?: unknown; fresh?: unknown; strength?: unknown; reasons?: unknown }>;
   const lines: string[] = [];
   if (hits.length) {

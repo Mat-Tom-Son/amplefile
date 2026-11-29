@@ -1,8 +1,8 @@
 import { createEventSource } from "./api";
 import type { LocalEventStream } from "../types";
 
-export type ControlHint = "connected-folders" | "models" | "activity" | "reset";
-const listeners = new Set<(hint: ControlHint) => void>();
+export type ControlHint = "connected-folders" | "models" | "activity" | "reset" | "index-started" | "index-setting";
+const listeners = new Set<(hint: ControlHint, connectedFolderId?: string) => void>();
 let stream: LocalEventStream | null = null;
 
 function connectWhenVisible(): void {
@@ -14,15 +14,16 @@ function connectWhenVisible(): void {
   if (stream) return;
   stream = createEventSource("/api/amplefile-agent/control-events");
   stream.onmessage = ({ data }) => {
-    let type: unknown;
-    try { type = (JSON.parse(data) as { type?: unknown }).type; } catch { return; }
-    if (type !== "connected-folders" && type !== "models" && type !== "activity" && type !== "reset") return;
-    for (const listener of listeners) listener(type);
+    let event: { type?: unknown; connectedFolderId?: string };
+    try { event = JSON.parse(data); } catch { return; }
+    const type = event?.type;
+    if (type !== "connected-folders" && type !== "models" && type !== "activity" && type !== "reset" && type !== "index-started" && type !== "index-setting") return;
+    for (const listener of listeners) listener(type, event.connectedFolderId);
   };
 }
 
 /** One visible-window connection; consumers always re-read authoritative state. */
-export function subscribeControlEvents(listener: (hint: ControlHint) => void): () => void {
+export function subscribeControlEvents(listener: (hint: ControlHint, connectedFolderId?: string) => void): () => void {
   listeners.add(listener);
   if (listeners.size === 1) {
     document.addEventListener("visibilitychange", connectWhenVisible);

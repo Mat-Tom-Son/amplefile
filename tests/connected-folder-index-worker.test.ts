@@ -489,3 +489,27 @@ test("the real model loads in its worker, passes its self-test, and truncates lo
     assert.ok(dot(embeddedVector(again[index])!, reference) / norm > embedderSelfTestMinimumCosine);
   });
 });
+
+test("a query that times out before its worker answers still unloads the idle model", async (t) => {
+  const { embedder, started } = await fake(t, { slowMs: 250 }, { queryStartBudgetMs: 20, idleMs: 40, calibrationTexts: [] });
+  assert.equal(missOf((await embedder.embed([{ text: "renewal" }], undefined, { priority: "query" }))[0]), "not-ready");
+  assert.ok(await until(async () => (await started()).length === 1));
+  const [pid] = await started();
+  assert.ok(await until(() => !alive(pid!), 4_000), "the late answer starts idle shutdown");
+});
+
+test("an overdue content retry waits for an ordinary trigger when the model is unavailable", async (t) => {
+  const { embedder, base, modelPath } = await fake(t);
+  const folder = await folderWith(base, { "note.md": "A renewal contract." });
+  const index = quietIndex(embedder, folder);
+  t.after(() => index.close());
+  await rm(modelPath);
+  await index.sync(folder);
+  const store = ConnectedFolderIndexStore.open(folder.connectedFolderRoot)!;
+  const [chunk] = store.chunksToEmbed(embedder.id, 1, 1);
+  store.strikeChunk(chunk!.chunkId, embedder.id, 1, 0);
+  store.strikeChunk(chunk!.chunkId, embedder.id, 2, 0);
+  store.close();
+  await index.sync(folder);
+  assert.equal(index.status(folder).scheduled, false, "there is no one-second retry to repeat");
+});

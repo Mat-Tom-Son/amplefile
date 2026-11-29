@@ -12,6 +12,7 @@
  * files, so its hits would only repeat the source's.
  */
 
+import { indexDisabledReason } from "./embedder-words.js";
 import type { ConnectedFolderIndexService } from "./indexer.js";
 import { orderRecallHits } from "./hit-order.js";
 import { pdfNotReadReasons, type PdfNotReadReason } from "./reader-contract.js";
@@ -70,6 +71,7 @@ export interface RecallAcrossResult {
 }
 
 export interface RecallAcrossCoverage {
+  disabledReason?: string;
   /** True only when every folder asked answered with a complete index and nothing was left out by a bound. */
   complete: boolean;
   /** `wordsOnly`: in the index for words, with no embedder to rank by meaning (see `RecallCoverage.state`). */
@@ -125,7 +127,7 @@ export interface RecallAcrossOptions {
   signal?: AbortSignal;
 }
 
-export type RecallAcrossIndex = Pick<ConnectedFolderIndexService, "recall" | "status" | "schedule">;
+export type RecallAcrossIndex = Pick<ConnectedFolderIndexService, "recall" | "status" | "schedule"> & { readonly enabled?: boolean };
 
 const defaultMaxFolders = 200;
 const concurrency = 4;
@@ -138,6 +140,12 @@ export async function recallAcrossConnectedFolders(
 ): Promise<RecallAcrossResult> {
   const query = rawQuery.trim();
   if (!query) throw Object.assign(new Error("Enter something to search for."), { statusCode: 400 });
+  const off = (): RecallAcrossResult => ({
+    query, groups: [], notIndexed: [], searched: 0, withoutHits: 0, failed: [], leftOut: { workingCopies: 0, beyondLimit: 0 },
+    coverage: { disabledReason: indexDisabledReason, complete: false, files: {}, folders: { complete: 0, wordsOnly: 0, partial: 0, notIndexed: 0, failed: 0 }, ranking: "lexical", staleHits: 0, running: false },
+  });
+  const disabled = () => index.enabled === false;
+  if (disabled()) return off();
   const limit = Math.max(1, Math.min(50, Math.trunc(options.limit ?? 10)));
   const kinds: RecallKind[] = options.kinds?.length ? [...new Set(options.kinds)] : ["files", "chats"];
   const leaveOut = options.leaveOut ?? ((folder: RecallAcrossFolder) => isManagedWorkingCopyRoot(folder.connectedFolderRoot));
@@ -197,6 +205,8 @@ export async function recallAcrossConnectedFolders(
     }
   };
   await Promise.all(Array.from({ length: Math.min(concurrency, queued.length) }, worker));
+
+  if (disabled()) return off();
 
   // Merge, keep the best `limit`, then group by owning folder.
   const merged: Array<{ hit: RecallHit; folderId: string }> = [];

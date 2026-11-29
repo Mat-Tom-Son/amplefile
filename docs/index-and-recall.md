@@ -1,6 +1,14 @@
 # The index and ranked search
 
-Each Connected Folder has an index: a machine-local record of the text in its
+**Settings → Search → Search by Meaning and Recall** is on by default for this computer.
+Turning it off stops pending and running index work, ends both helpers, and deletes all
+Connected Folder indexes and the AmpleFile Agent’s Chat index, including SQLite sidecars.
+Files, Chats, Roles, History, and ordinary search by name and file text stay available.
+The window hides Best Matches, Related, and Info’s index row. Ranked CLI searches and
+the recall tools explain that the setting is off. Turning it on rebuilds indexes as
+their usual triggers occur. [See the Search setting](images/search-index-setting.png).
+
+With the setting on, each Connected Folder has an index: a machine-local record of the text in its
 files and Chats that answers a ranked search by words and by meaning. The
 index lives in the folder's machine-local state, never in the folder, and is
 rebuilt whenever it is missing or unreadable. Indexing and embedding happen
@@ -294,7 +302,7 @@ A query never waits long: two seconds once the worker is up, five while it
 starts. Past that, the search answers by words with `lexicalOnlyReason:
 "embedder-not-ready"` and says that ranking by meaning was not ready in time;
 the window's 300 ms deadline and follow-up work as before. A query is never
-retried in a new worker.
+retried in a new worker. A late answer still starts the worker’s idle shutdown.
 
 When an indexing request ends the worker (a native abort, a crash), hangs past
 its deadline, or throws, its texts are tried one at a time in a new worker. A
@@ -354,6 +362,8 @@ Apple-silicon GPU and 18 ms on four CPU threads; a warm query about 1 ms;
 starting the worker about a second (ten the first time a new install compiles
 its GPU shaders).
 
+While the embedding runtime is unavailable, content awaiting another embedding attempt schedules no pass. The next ordinary trigger checks the runtime again.
+
 ## When the index updates
 
 A sync walks metadata, compares size and modification time with the index,
@@ -407,14 +417,14 @@ rules can be read. Missing rule files supply no exclusions.
 
 ## Ranked results
 
-A folder's prose vectors are kept in memory between ranked searches as flat
+While the model is loaded, a folder’s prose vectors are kept in memory between ranked searches as flat
 arrays (8-bit values, a scale, and the chunk of each vector), reloaded only
 when its vectors change, within 160 MiB for every folder together (about
 420,000 vectors). Callers
 asking at once share one load, which reads through its own handle and belongs
 to none of them: a caller that gives up (a keystroke) stops only its own wait,
 never the load a Worker's `recall` or another window is waiting on. Counts
-over the whole index are kept until the index changes.
+over the whole index are kept until the index changes. When the worker exits, its in-memory vector cache is released.
 
 `recallConnectedFolder(root, query, options)` takes a limit (at most 50), a
 path prefix, kinds (`files`, `chats`), and `similarTo` (a file path, for that
@@ -614,8 +624,8 @@ both.
 - `GET /api/connected-folders/:id/index` returns `{ index }`: the same
   coverage with `connectedFolderId`, `scheduled: true` while a sync is due
   but waiting out a debounce or retry pause (`running` covers one running or
-  queued; a window following the index keeps reading while either is true),
-  and `stoppedFor: "reserved"` when the last sync stopped for a reservation.
+  queued, with `queued: true` when the pass is only queued). Info refreshes on its folder’s pass-start event and polls only while the pass runs.
+  The field `stoppedFor: "reserved"` identifies a pass stopped for a reservation. When the setting is off, coverage includes `disabledReason` with a plain-language explanation.
 - `amplefile search --connected-folder <id> --query <text> --ranked [--json]`
   adds `ranked` the same way; `--limit` also caps the ranked hits (default
   10, at most 50). The words output lists **Best matches** first.

@@ -353,7 +353,7 @@ async function deleteAmpleFileAgentConversation(
     cancelQueuedMessage(state, ampleFileAgentScopeId, conversationId);
     // A deleted Chat leaves the Agent's Chat index at once, with the text only it held; a sync
     // follows for anything this missed. Both are best-effort and never fail the delete.
-    await forgetAmpleFileAgentChatInIndex(conversationId);
+    await state.connectedFolderIndex?.whileEnabled(() => forgetAmpleFileAgentChatInIndex(conversationId));
     scheduleAmpleFileAgentChatIndex(state, "now");
     return { conversationId, recentlyDeleted: { entryId: entry.id, restoreBy: entry.restoreBy } };
   } finally {

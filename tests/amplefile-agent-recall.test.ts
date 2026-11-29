@@ -114,11 +114,11 @@ test("the AmpleFile Agent's recall tool searches every Connected Folder grouped 
   t.after(() => index.close());
   for (const folder of [clients, kitchen, copy]) await index.sync(byId.get(folder.id)!);
   const scheduled: string[] = [];
-  const watched = Object.assign(Object.create(index) as ConnectedFolderIndexService, {
+  const watched = {
     schedule: (folder: IndexedConnectedFolder, trigger: Parameters<ConnectedFolderIndexService["schedule"]>[1]) => { scheduled.push(`${folder.id}:${trigger}`); },
     status: (folder: IndexedConnectedFolder) => index.status(folder),
     recall: (folder: IndexedConnectedFolder, query: string, options: Parameters<ConnectedFolderIndexService["recall"]>[2]) => index.recall(folder, query, options),
-  });
+  };
   const state = { connectedFolderIndex: watched } as unknown as LocalApiState;
 
   // The Agent's own Chats; a stray file in its working folder must never be read as a Connected Folder's.

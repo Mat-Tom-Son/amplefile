@@ -64,3 +64,5 @@ export function lexicalOnlyWords(coverage: { lexicalOnlyReason?: unknown; embedd
 export function describeEmbedder(id: unknown): string | null {
   return id === llamaEmbedderId ? "Granite Embedding multilingual model" : null;
 }
+
+export const indexDisabledReason = "Search by Meaning and Recall is turned off in Settings → Search.";

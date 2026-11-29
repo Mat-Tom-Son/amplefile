@@ -46,7 +46,8 @@ interface HistoryRow { id: string; kind: "chat" | "change"; conversationId?: str
  * the selection is and History lists its Chats and changes. A Standard Folder's
  * top, and any folder shown in the computer place, offers to connect it.
  */
-export function FileManagerPanel({ place, connectedFolder, placeName, folderPath, folderName, folderColor, folderSymbol, receipt = null, infoRequest = 0, arriving = false, itemCount, selection, automations, fixture, chat, composer, chatStatuses, searchItem, historyRefreshKey, onPutToWork, onOpenChat, onShowFile, onRestored, onError, trashSelection = null, aiConnected = true, onSetUpAi }: {
+export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeName, folderPath, folderName, folderColor, folderSymbol, receipt = null, infoRequest = 0, arriving = false, itemCount, selection, automations, fixture, chat, composer, chatStatuses, searchItem, historyRefreshKey, onPutToWork, onOpenChat, onShowFile, onRestored, onError, trashSelection = null, aiConnected = true, onSetUpAi }: {
+  indexEnabled: boolean;
   place: FileManagerPlace;
   connectedFolder: ConnectedFolderSummary | null;
   placeName: string;
@@ -114,7 +115,7 @@ export function FileManagerPanel({ place, connectedFolder, placeName, folderPath
     info = <>
       <ItemInfo apiBase={apiBase} place={place} entry={single} where={where(single.path)} fixtureMode={fixtureMode} />
       {/* The index relates files of a Connected Folder to each other; a link is not a file of its own. */}
-      {connectedFolder && place.kind === "connected-folder" && single.kind === "file" && !single.link && onShowFile
+      {indexEnabled && connectedFolder && place.kind === "connected-folder" && single.kind === "file" && !single.link && onShowFile
         ? <RelatedFiles connectedFolderId={connectedFolder.id} path={single.path} fixtureMode={fixtureMode} fixtureRelated={fixture?.recall?.related[connectedFolder.id]} onShow={onShowFile} />
         : null}
     </>;
@@ -123,7 +124,7 @@ export function FileManagerPanel({ place, connectedFolder, placeName, folderPath
   } else if (folderPath && !computerFolder) {
     info = <ItemInfo apiBase={apiBase} place={place} entry={{ name: folderName, path: folderPath, kind: "folder" }} where={where(folderPath)} fixtureMode={fixtureMode} itemCount={itemCount} />;
   } else if (connectedFolder) {
-    info = <ConnectedFolderInfo connectedFolderId={connectedFolder.id} name={folderName} color={folderColor} symbol={folderSymbol ?? null} itemCount={itemCount} automations={automations} fixtureMode={fixtureMode} fixtureRole={fixture?.roles?.[connectedFolder.id] ?? null} fixtureIndex={fixture?.recall?.index[connectedFolder.id] ?? null} onError={onError} />;
+    info = <ConnectedFolderInfo indexEnabled={indexEnabled} connectedFolderId={connectedFolder.id} name={folderName} color={folderColor} symbol={folderSymbol ?? null} itemCount={itemCount} automations={automations} fixtureMode={fixtureMode} fixtureRole={fixture?.roles?.[connectedFolder.id] ?? null} fixtureIndex={fixture?.recall?.index[connectedFolder.id] ?? null} onError={onError} />;
   } else {
     // A Standard Folder's top, or the disk itself; Connect This Folder is in the card under it.
     info = <FolderHeader name={folderName} color={null} itemCount={itemCount} />;
@@ -195,7 +196,7 @@ function FolderHeader({ name, color, symbol = null, itemCount }: { name: string;
  * then the ready-made ones it hasn't turned on, which Turn on creates. A new section
  * is one more <section className="fm-sec"> in the fragment.
  */
-function ConnectedFolderInfo({ connectedFolderId, name, color, symbol, itemCount, automations, fixtureMode, fixtureRole, fixtureIndex, onError }: {
+function ConnectedFolderInfo({ indexEnabled, connectedFolderId, name, color, symbol, itemCount, automations, fixtureMode, fixtureRole, fixtureIndex, onError }: {
   connectedFolderId: string;
   name: string;
   color: string | null;
@@ -204,6 +205,7 @@ function ConnectedFolderInfo({ connectedFolderId, name, color, symbol, itemCount
   automations: FolderAutomationView[];
   fixtureMode: boolean;
   fixtureRole: ConnectedFolderRole | null;
+  indexEnabled: boolean;
   fixtureIndex: ConnectedFolderIndexStatus | null;
   onError: (message: string | null) => void;
 }) {
@@ -231,7 +233,7 @@ function ConnectedFolderInfo({ connectedFolderId, name, color, symbol, itemCount
   return <>
     <FolderHeader name={name} color={color} symbol={symbol} itemCount={itemCount} />
     <ConnectedFolderRoleCard connectedFolderId={connectedFolderId} fixtureMode={fixtureMode} fixtureRole={fixtureRole} />
-    <IndexStatusRow connectedFolderId={connectedFolderId} fixtureMode={fixtureMode} fixtureStatus={fixtureIndex} />
+    {indexEnabled && <IndexStatusRow connectedFolderId={connectedFolderId} fixtureMode={fixtureMode} fixtureStatus={fixtureIndex} />}
     <section className="fm-sec">
       <h2 className="fm-sec-h">Automations</h2>
       <div className="fm-card">

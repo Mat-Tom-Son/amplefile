@@ -21,6 +21,7 @@
  * Vectors are L2-normalized here, so cosine similarity is a dot product.
  */
 
+import { clearCachedVectors } from "./vector-cache.js";
 import { existsSync, statSync } from "node:fs";
 import { availableParallelism, totalmem } from "node:os";
 import { dirname, join } from "node:path";
@@ -73,6 +74,8 @@ export interface ConnectedFolderIndexEmbedder {
   readonly dimension: number;
   /** False while the embedder cannot be used; callers then rank lexically. */
   available(): boolean;
+  /** Keep the host’s vector cache warm only while the model is resident. */
+  loaded?: () => boolean;
   /** Why `available()` is false, or null while it is true. */
   unavailableReason?(): EmbedderUnavailableReason | null;
   /** For `system-too-old`: the system the runtime needs, in words ("macOS 14.0 or later"). */
@@ -337,6 +340,8 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
     this.#calibrationTexts = options.calibrationTexts ?? embedderReferenceTexts;
   }
 
+  readonly loaded = () => this.#worker?.started === true;
+
   calibration(): Float32Array[] | null {
     return this.#anchors;
   }
@@ -449,12 +454,11 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
       if ((error as Error).name === "AbortError") throw error;
       // The worker failed: what was answered stands, the rest was not attempted.
       return [...results, ...notAttempted(inputs.length - results.length)];
-    } finally {
-      this.#armIdle();
     }
   }
 
   async close(): Promise<void> {
+    this.#anchors = null;
     this.#closed = true;
     const error = new EmbedderFailure("The index worker was closed.");
     for (const request of this.#queue.splice(0)) this.#settle(request, error);
@@ -527,7 +531,8 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
   }
 
   #pump(): void {
-    if (this.#inFlight || !this.#queue.length) return;
+    if (this.#inFlight) return;
+    if (!this.#queue.length) { this.#armIdle(); return; }
     if (this.#idleTimer) { clearTimeout(this.#idleTimer); this.#idleTimer = null; }
     // A worker told to stop must be gone before another starts (each holds about a gigabyte).
     if (!this.#worker && this.#stopping.size) {
@@ -736,6 +741,8 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
 
   #onExit(worker: RunningWorker): void {
     worker.markExited();
+    clearCachedVectors();
+    this.#anchors = null;
     this.#stopping.delete(worker);
     if (this.#worker !== worker) return;
     this.#worker = null;
@@ -775,7 +782,7 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
     this.#idleTimer = null;
     const worker = this.#worker;
     if (!worker) return;
-    if (!this.#inFlight && !this.#queue.length) worker.process.setActive?.(false);
+    worker.process.setActive?.(false);
     this.#idleTimer = setTimeout(() => {
       this.#idleTimer = null;
       if (!this.#inFlight && !this.#queue.length) this.#stopWorker();

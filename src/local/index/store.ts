@@ -158,8 +158,8 @@ export function connectedFolderIndexFile(connectedFolderRoot: string): string {
 }
 
 /** Removes a Connected Folder's index; it is rebuildable, so this never needs a recovery copy. */
-export async function deleteConnectedFolderIndex(connectedFolderRoot: string): Promise<void> {
-  await rm(connectedFolderIndexDir(connectedFolderRoot), { recursive: true, force: true });
+export async function deleteIndexDirectory(dir: string): Promise<void> {
+  await rm(dir, { recursive: true, force: true });
 }
 
 const schema = `
