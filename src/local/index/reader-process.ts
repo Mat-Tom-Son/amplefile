@@ -304,7 +304,7 @@ async function readPdf(id: unknown, bytes: Uint8Array, options: { recognize: boo
       // One drawing surface per lane, kept while pages are the same size: a
       // canvas's pixels live outside the JavaScript heap, where a new one per
       // page would pile up until a collection.
-      let surface: ReturnType<typeof canvas.createCanvas> | null = null;
+      let surface: import("@napi-rs/canvas").Canvas | null = null;
       while (next < chosen.length) {
         const number = chosen[next++]!;
         if (performance.now() > recognitionDeadline) throw new ReadFailure("timed-out", "Recognizing the PDF's pages took too long.");
