@@ -24,7 +24,7 @@ export interface BestMatch { connectedFolderId: string; hit: RecallHit }
 const number = new Intl.NumberFormat("en-US");
 const count = (value: number) => number.format(value);
 
-/** A hit's place in its source in plain words: "Page 3", "Lines 12–18", a sheet, a heading. */
+/** A hit's place in its source in plain words: "Page 3", "Lines 12–18", a sheet, a heading; "Read from an image" for recognized text. */
 export function recallLocationText(hit: Pick<RecallHit, "location">): string {
   const { location } = hit;
   const range = (start: number, end: number, one: string, many: string) => start === end ? `${one} ${start}` : `${many} ${start}–${end}`;
@@ -36,7 +36,9 @@ export function recallLocationText(hit: Pick<RecallHit, "location">): string {
     : location.part !== undefined ? `Part ${location.part}`
     : "";
   const heading = location.headings?.length ? `“${location.headings[location.headings.length - 1]}”` : "";
-  return [place, heading].filter(Boolean).join(" · ");
+  // Recognized text can be misread: the hit says where it came from.
+  const recognized = location.recognized ? (place ? "read from an image" : "Read from an image") : "";
+  return [place, heading, recognized].filter(Boolean).join(" · ");
 }
 
 /** The coverage of every folder a search asked, as the one quiet line under Best Matches; null when nothing needs saying. */
@@ -114,16 +116,25 @@ const skippedReasons: ReadonlyArray<[keyof NonNullable<RecallCoverage["files"]>,
 ];
 
 /** The text of Info's index row, and the reasons behind it; null while nothing is known. */
-export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" | "running" | "walk" | "chatMessages" | "partlyIndexed" | "stoppedTheApp"> & Partial<Pick<RecallCoverage, "ranking" | "embedder" | "lexicalOnlyReason" | "embedderUnavailableReason" | "embedderRequirement" | "chunks">> & { embedderMode?: "gpu" | "cpu" }): { summary: string; reasons: string[] } | null {
+export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" | "running" | "walk" | "chatMessages" | "partlyIndexed" | "stoppedTheApp"> & Partial<Pick<RecallCoverage, "ranking" | "embedder" | "lexicalOnlyReason" | "embedderUnavailableReason" | "embedderRequirement" | "chunks" | "stoppedTheReader" | "recognition">> & { embedderMode?: "gpu" | "cpu" }): { summary: string; reasons: string[] } | null {
   const reasons: string[] = [];
+  const recognition = status.recognition;
   if (status.files) {
     const stopped = status.stoppedTheApp ?? 0;
+    const stoppedReader = status.stoppedTheReader ?? 0;
+    const waitingFiles = recognition?.waitingFiles ?? 0;
     for (const [key, say] of skippedReasons) {
-      // Unreadable files that stopped the app are said apart, below.
-      const value = key === "unreadable" ? status.files[key] - stopped : status.files[key];
+      // Unreadable files that stopped the app or the reader, and pictures and
+      // scans waiting for recognition, are said apart, below.
+      const value = key === "unreadable" ? status.files[key] - stopped - stoppedReader : key === "pending" ? status.files[key] - waitingFiles : status.files[key];
       if (value > 0) reasons.push(say(value));
     }
+    if (waitingFiles > 0) reasons.push(`${count(waitingFiles)} ${waitingFiles === 1 ? "picture or scan" : "pictures and scans"} waiting for their text to be read (${count(recognition?.waitingPages ?? waitingFiles)} ${(recognition?.waitingPages ?? waitingFiles) === 1 ? "page" : "pages"})`);
     if (stopped > 0) reasons.push(`${count(stopped)} skipped because reading ${stopped === 1 ? "it" : "them"} stopped AmpleFile`);
+    if (stoppedReader > 0) reasons.push(`${count(stoppedReader)} skipped because reading ${stoppedReader === 1 ? "it" : "them"} stopped the index reader`);
+    if (recognition?.files) reasons.push(`${count(recognition.files)} ${recognition.files === 1 ? "file" : "files"} read from images (${count(recognition.pages)} ${recognition.pages === 1 ? "page" : "pages"})`);
+    if (recognition?.skipped) reasons.push(`${count(recognition.skipped)} scanned ${recognition.skipped === 1 ? "page" : "pages"} not read${recognition.turnedOff ? " (text recognition is off)" : " (past the 100-page limit per file)"}`);
+    if (recognition?.withoutText) reasons.push(`${count(recognition.withoutText)} ${recognition.withoutText === 1 ? "page" : "pages"} read from images gave no clear text`);
     if (status.partlyIndexed) reasons.push(`${count(status.partlyIndexed)} indexed only in part (too long to read in full)`);
     if (status.walk && !status.walk.complete) reasons.push("The folder is larger than the index reads, so some files were not seen");
   }
@@ -143,6 +154,12 @@ export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" |
   const indexed = status.files.indexed;
   if (!total) return { summary: status.running ? "Indexing…" : "No files to index", reasons };
   const counts = `${count(indexed)} of ${count(total)} ${total === 1 ? "file" : "files"} indexed`;
+  // While only recognition is left, the row follows it page by page.
+  const waitingPages = recognition?.waitingPages ?? 0;
+  if (status.running && waitingPages > 0 && status.files.pending === (recognition?.waitingFiles ?? 0)) {
+    const read = recognition?.pages ?? 0;
+    return { summary: `Reading scanned pages… ${count(read)} of ${count(read + waitingPages)}`, reasons };
+  }
   return { summary: status.running ? `Indexing… ${counts}` : counts, reasons };
 }
 

@@ -15,7 +15,7 @@
  */
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 
-import { describeEmbedder, lexicalOnlyWords } from "../index/embedder-words.js";
+import { describeEmbedder, lexicalOnlyWords, recognitionSentence } from "../index/embedder-words.js";
 import { isWeakHit } from "../index/hit-order.js";
 import type { RecallAcrossFolderRef, RecallAcrossResult } from "../index/recall-across.js";
 import type { RecallHit, RecallKind } from "../index/recall.js";
@@ -192,6 +192,8 @@ export function describeLocation(location: ChunkLocation): string {
   if (location.rows) parts.push(range("row", location.rows));
   if (location.part !== undefined) parts.push(`part ${location.part}`);
   if (location.headings?.length) parts.push(`under ${bounded(location.headings.join(" › "), 120)}`);
+  // Recognized text can be wrong: the original is the picture.
+  if (location.recognized) parts.push("read from an image");
   return parts.join(", ");
 }
 
@@ -249,8 +251,10 @@ export function coverageTail(result: RecallAcrossResult, sentences: string[], op
     if (unread) leftOut.push(`${unread} of a kind the index does not read`);
     if (files["too-large"]) leftOut.push(`${files["too-large"]} too large`);
     const stopped = coverage.stoppedTheApp ?? 0;
-    if (files.unreadable && files.unreadable > stopped) leftOut.push(`${files.unreadable - stopped} unreadable`);
+    const stoppedReader = coverage.stoppedTheReader ?? 0;
+    if (files.unreadable && files.unreadable > stopped + stoppedReader) leftOut.push(`${files.unreadable - stopped - stoppedReader} unreadable`);
     if (stopped) leftOut.push(`${stopped} skipped because reading ${stopped === 1 ? "it" : "them"} stopped AmpleFile`);
+    if (stoppedReader) leftOut.push(`${stoppedReader} skipped because reading ${stoppedReader === 1 ? "it" : "them"} stopped the index reader`);
     // A file cut at a bound is indexed only in part: hits past the cut cannot be found here.
     const partlyParts = [
       ...(coverage.partlyIndexed ? [`${coverage.partlyIndexed} of them only in part: too long to read in full, so grep them for anything past the start`] : []),
@@ -263,6 +267,8 @@ export function coverageTail(result: RecallAcrossResult, sentences: string[], op
       const gaps = [...(files.pending ? [`${files.pending} still being read`] : []), ...leftOut];
       sentences.push(`Index partial: ${count(files.indexed ?? 0, "file")} indexed${partly}${gaps.length ? `; ${gaps.join(", ")}` : ""}${coverage.running ? "; catching up now" : ""}.`);
     }
+    const recognized = recognitionSentence(coverage.recognition);
+    if (recognized) sentences.push(recognized);
     sentences.push(rankingSentence(coverage));
   }
   if (coverage.staleHits) sentences.push(`${count(coverage.staleHits, "hit")} changed since indexed (fresh:false): read ${coverage.staleHits === 1 ? "it" : "them"} again.`);

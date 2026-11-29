@@ -86,6 +86,9 @@ const env = {
   // A test server's index ranks by words only unless the test supplies an
   // embedder, so no suite starts the index worker process by accident.
   AMPLEFILE_INDEX_EMBEDDER: "none",
+  // Likewise text recognition: pictures are a kind the index does not read
+  // unless a test gives its index a reader that recognizes.
+  AMPLEFILE_INDEX_RECOGNITION: "off",
 };
 delete env.AMPLEFILE_AGENT_DIR;
 delete env.AMPLEFILE_CONTENT_DIR;

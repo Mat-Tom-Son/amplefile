@@ -3,7 +3,9 @@
  *
  * A sync walks the folder's metadata, compares size and modification time
  * with what the index holds, hashes, extracts, and embeds what changed, and
- * drops what is gone. Then it does the same for the folder's Chats.
+ * drops what is gone. Then it does the same for the folder's Chats. Pictures
+ * and PDF pages without a text layer are recognized last, after everything
+ * else is read and embedded, a bounded slice of time per pass.
  *
  * It is a good citizen:
  * - one Connected Folder at a time, in small steps, abortable at every await;
@@ -26,6 +28,7 @@ import { conversationsDir, listConversations, readConversation } from "../agent/
 import { listIndexableFiles, type IndexWalkOptions, type IndexWalkResult } from "./content-policy.js";
 import { createDefaultConnectedFolderIndexEmbedder, embeddedVector, isEmbedMiss, type ConnectedFolderIndexEmbedder } from "./embedder.js";
 import { chunkChatMessage, extractIndexableFile, type ExtractOptions } from "./extract.js";
+import { createDefaultIndexReader, type IndexDocumentReader } from "./reader.js";
 import { recallConnectedFolder, readConnectedFolderIndexCoverage, type RecallCoverage, type RecallOptions, type RecallResult } from "./recall.js";
 import { ampleFileAgentScopeId } from "../state-paths.js";
 import { ConnectedFolderIndexStore, connectedFolderIndexFile, deleteConnectedFolderIndex, type IndexedFileRow } from "./store.js";
@@ -47,6 +50,8 @@ const noFiles: IndexWalkResult = { files: [], excluded: { hidden: 0, lockFile: 0
 
 export interface ConnectedFolderIndexServiceOptions {
   embedder?: ConnectedFolderIndexEmbedder;
+  /** Reads PDFs and recognizes pictures and scanned pages, out of process (reader.ts). */
+  reader?: IndexDocumentReader;
   /** True while any reservation is held on the folder; the indexer stops and waits. */
   isReserved?: (connectedFolderId: string) => boolean;
   /** The folder as registered now, or null when it is no longer registered. */
@@ -95,6 +100,14 @@ const maxGoneChecks = 5_000;
 /** Passes a file is retried after its extraction helper failed, before it is recorded unreadable. */
 const maxExtractionAttempts = 3;
 /**
+ * Recognition's share of one pass over a folder: past it, the folder's next
+ * pass is asked for a second later, behind any other folder waiting, so a
+ * folder of thousands of scans never holds up another folder's indexing.
+ */
+const recognitionSliceMs = 60_000;
+/** Files whose reading ended the reader in one pass before recognition waits for the next. */
+const maxReaderEndsPerPass = 3;
+/**
  * A file given up on after reads that failed for reasons that can pass is
  * tried again later, backing off each time: six hours, a day, then weekly.
  */
@@ -112,6 +125,7 @@ function retryDelayMs(attempt: number): number {
 
 export class ConnectedFolderIndexService {
   readonly embedder: ConnectedFolderIndexEmbedder;
+  readonly reader: IndexDocumentReader;
   readonly #isReserved: (connectedFolderId: string) => boolean;
   readonly #resolve: (connectedFolderId: string) => Promise<IndexedConnectedFolder | null>;
   readonly #extract: ExtractOptions;
@@ -129,6 +143,7 @@ export class ConnectedFolderIndexService {
 
   constructor(options: ConnectedFolderIndexServiceOptions = {}) {
     this.embedder = options.embedder ?? createDefaultConnectedFolderIndexEmbedder();
+    this.reader = options.reader ?? createDefaultIndexReader();
     this.#isReserved = options.isReserved ?? (() => false);
     this.#resolve = options.resolve ?? (async () => null);
     this.#extract = options.extract ?? {};
@@ -196,6 +211,7 @@ export class ConnectedFolderIndexService {
     const result = await recallConnectedFolder(folder.connectedFolderRoot, query, {
       ...recallOptions,
       embedder: this.embedder,
+      recognizes: this.reader.recognizes(),
       running: this.#isRunning(folder.id),
       onStale: () => { stale = true; },
     });
@@ -210,7 +226,7 @@ export class ConnectedFolderIndexService {
     const mode = this.embedder.mode?.() ?? null;
     return {
       connectedFolderId: folder.id,
-      ...readConnectedFolderIndexCoverage(folder.connectedFolderRoot, this.embedder, this.#isRunning(folder.id)),
+      ...readConnectedFolderIndexCoverage(folder.connectedFolderRoot, this.embedder, this.#isRunning(folder.id), { recognizes: this.reader.recognizes() }),
       scheduled: this.#timers.has(folder.id),
       ...(stoppedFor ? { stoppedFor } : {}),
       ...(detail ? { embedderDetail: detail } : {}),
@@ -284,7 +300,7 @@ export class ConnectedFolderIndexService {
     running?.controller.abort();
     await running?.done.catch(() => undefined);
     for (const id of [...this.#waiters.keys()]) this.#release(id);
-    await this.embedder.close();
+    await Promise.all([this.embedder.close(), this.reader.close()]);
   }
 
   #isRunning(connectedFolderId: string): boolean {
@@ -325,6 +341,7 @@ export class ConnectedFolderIndexService {
           shouldStop: () => this.#closed || this.#isReserved(id),
           resolve: this.#resolve,
           embedder: this.embedder,
+          reader: this.reader,
           extract: this.#extract,
           walkBounds: this.#walkBounds,
         });
@@ -352,6 +369,8 @@ interface SyncContext {
   shouldStop: () => boolean;
   resolve: (connectedFolderId: string) => Promise<IndexedConnectedFolder | null>;
   embedder: ConnectedFolderIndexEmbedder;
+  /** The reader of PDFs and pictures; `extract.reader` takes its place when given. */
+  reader?: IndexDocumentReader;
   extract: ExtractOptions;
   walkBounds?: IndexWalkOptions["bounds"];
   /** Treat every waiting retry as due (the first pass after the app starts). */
@@ -391,6 +410,10 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
     // Launches are counted per index: the first pass of each app run is a new launch.
     const launch = context.retryDueNow ? Number(store.getMeta("launch") ?? 0) + 1 : Number(store.getMeta("launch") ?? 0);
     if (context.retryDueNow) store.setMeta("launch", String(launch));
+    const extract: ExtractOptions = { ...context.extract, reader: context.extract.reader !== undefined ? context.extract.reader : context.reader ?? null };
+    const recognizes = extract.reader?.recognizes() === true;
+    /** What the walk saw of each file this pass: recognition reads only a file still at that version. */
+    const walked = new Map<string, { size: number; mtimeMs: number }>();
     // In slices of rows, each its own transaction, so a large folder's first
     // pass never holds the event loop for long.
     for (let start = 0; start < walk.files.length; start += compareSlice) {
@@ -398,6 +421,7 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
       store.transaction(() => {
         for (const file of walk.files.slice(start, start + compareSlice)) {
           seen.add(file.path);
+          if (!file.notDownloaded) walked.set(file.path, { size: file.size, mtimeMs: file.mtimeMs });
           const previous = known.get(file.path);
           if (file.notDownloaded) {
             if (previous?.status !== "not-downloaded" || previous.size !== file.size || previous.mtimeMs !== file.mtimeMs) {
@@ -406,6 +430,10 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
             continue;
           }
           const sameVersion = Boolean(previous && previous.size === file.size && previous.mtimeMs === file.mtimeMs);
+          // A file waiting for recognition is read in the recognition step, after
+          // everything else. With recognition turned off since, it is read again
+          // without it below.
+          if (previous && sameVersion && previous.status === "pending" && (previous.recognizePages ?? 0) > 0 && recognizes) continue;
           // A retry waits for its time: a pending file not due yet, or a file
           // given up on whose slow retry is not due, is left as it is.
           const retryDue = previous?.retryAfter == null || previous.retryAfter <= now || context.retryDueNow === true;
@@ -413,11 +441,12 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
           // whose reading stopped the app, with tries left, waits for a later launch.
           const slowDue = previous?.retryAfter != null && previous.retryAfter <= now;
           const crashTryLeft = previous?.reason === "stopped-the-app" && (previous.crashes ?? 0) < maxStoppedTheAppReads && context.retryDueNow === true;
-          if (previous && sameVersion && previous.status === "unreadable" && ((previous.reason === "failed" && slowDue) || crashTryLeft)) {
+          const slowRetried = previous?.reason === "failed" || previous?.reason === "stopped-the-reader";
+          if (previous && sameVersion && previous.status === "unreadable" && ((slowRetried && slowDue) || crashTryLeft)) {
             work.push({ path: file.path, size: file.size, mtimeMs: file.mtimeMs, previous });
             continue;
           }
-          if (previous && sameVersion && previous.status === "unreadable" && previous.reason === "failed" && previous.retryAfter != null) nextRetryAt = Math.min(nextRetryAt, previous.retryAfter);
+          if (previous && sameVersion && previous.status === "unreadable" && slowRetried && previous.retryAfter != null) nextRetryAt = Math.min(nextRetryAt, previous.retryAfter);
           if (previous && sameVersion && previous.status !== "pending") continue;
           if (previous && sameVersion && previous.status === "pending" && !retryDue) { nextRetryAt = Math.min(nextRetryAt, previous.retryAfter!); continue; }
           // A file waiting to be retried keeps its count of failed attempts.
@@ -445,9 +474,9 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
       await yieldTurn();
     }
     store.setMeta("walk", JSON.stringify({ complete: walk.complete, stoppedBy: walk.stoppedBy, excluded: walk.excluded }));
-    // Extract what changed, one bounded read at a time.
-    for (const item of work) {
-      if (stop()) return "reserved";
+    // Extract what changed, one bounded read at a time. `recognize`: the
+    // recognition step, which reads pictures and scanned pages.
+    const readOne = async (item: { path: string; size: number; mtimeMs: number }, mode: "text" | "recognize"): Promise<"reserved" | "ended-reader" | null> => {
       // A read is marked in progress before it starts and settled after. One
       // still marked at a later pass never finished: the app stopped while
       // reading it (a crash, a force quit, power loss). Such a file is read at
@@ -459,10 +488,11 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
       const kept = {
         path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: before?.sha256 ?? null, indexedAt: before?.indexedAt ?? null,
         attempts: before?.attempts ?? 0, slowRetries: before?.slowRetries ?? 0, crashes, attemptLaunch: before?.attemptLaunch ?? 0,
+        recognizePages: before?.recognizePages ?? 0,
       };
       const stoppedTheApp = () => store.transaction(() => store.putFile({ ...kept, status: "unreadable", reason: "stopped-the-app", retryAfter: null, inProgress: false }));
-      if (crashes >= maxStoppedTheAppReads) { stoppedTheApp(); continue; }
-      if (crashes >= maxExtractionAttempts && !(context.retryDueNow && launch >= kept.attemptLaunch + 2)) { stoppedTheApp(); continue; }
+      if (crashes >= maxStoppedTheAppReads) { stoppedTheApp(); return null; }
+      if (crashes >= maxExtractionAttempts && !(context.retryDueNow && launch >= kept.attemptLaunch + 2)) { stoppedTheApp(); return null; }
       store.transaction(() => store.putFile({ ...kept, status: "pending", reason: before?.reason ?? null, retryAfter: null, inProgress: true, attemptLaunch: launch }));
       // A read that was only stopped (a reservation, a quit) is put back as it was.
       // A forgotten folder's index is gone: nothing is written to it.
@@ -472,7 +502,7 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
       };
       let extraction: Awaited<ReturnType<typeof extractIndexableFile>>;
       try {
-        extraction = await extractIndexableFile(root, item.path, item, { ...context.extract, signal: context.signal });
+        extraction = await extractIndexableFile(root, item.path, item, { ...extract, recognize: mode === "recognize", signal: context.signal });
       } catch (error) {
         if ((error as Error).name === "AbortError") unstarted();
         throw error;
@@ -493,26 +523,41 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
       }
       store.transaction(() => {
         const indexedAt = new Date().toISOString();
-        if (extraction.status === "changed") { store.putFile({ ...kept, status: "pending", reason: before?.reason ?? null, retryAfter: null, inProgress: false }); return; }
+        // A changed file is read from the start on the next pass.
+        if (extraction.status === "changed") { store.putFile({ ...kept, status: "pending", reason: before?.reason ?? null, retryAfter: null, inProgress: false, recognizePages: 0 }); return; }
         if (extraction.status === "retry") {
-          // The helper, the disk, or the clock failed, not the file: try again
+          // The reader, the disk, or the clock failed, not the file: try again
           // later, spaced by time; past the limit, on a slow schedule that
-          // backs off each time (six hours, a day, then weekly).
+          // backs off each time (six hours, a day, then weekly). A file whose
+          // reading ended the reader process (or that it stopped answering
+          // on) costs a restart of that process each time, never the app; given
+          // up on, it is recorded as having stopped the reader.
           const attempts = kept.attempts + 1;
           const givenUp = attempts >= maxExtractionAttempts;
           const retryAfter = Date.now() + (givenUp ? slowRetryDelayMs(kept.slowRetries) : retryDelayMs(attempts));
-          store.putFile({ ...kept, sha256: extraction.sha256, status: givenUp ? "unreadable" : "pending", reason: givenUp ? "failed" : null, indexedAt, attempts, retryAfter, inProgress: false, slowRetries: givenUp ? kept.slowRetries + 1 : kept.slowRetries });
+          store.putFile({ ...kept, sha256: extraction.sha256, status: givenUp ? "unreadable" : "pending", reason: givenUp ? (extraction.endedReader ? "stopped-the-reader" : "failed") : null, indexedAt, attempts, retryAfter, inProgress: false, slowRetries: givenUp ? kept.slowRetries + 1 : kept.slowRetries });
           if (!givenUp) nextRetryAt = Math.min(nextRetryAt, retryAfter);
           return;
         }
+        if (extraction.status === "awaiting-recognition") {
+          // The same bytes already read (a copy elsewhere in the folder) cost nothing more.
+          if (store.hasContent(extraction.sha256)) { store.putFile({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: extraction.sha256, status: "indexed", indexedAt }); return; }
+          store.putFile({ ...kept, sha256: extraction.sha256, status: "pending", reason: null, retryAfter: null, inProgress: false, attempts: 0, recognizePages: extraction.pages });
+          return;
+        }
         if (extraction.status === "indexed") {
-          if (!store.hasContent(extraction.sha256)) store.finishContent(extraction.sha256, extraction.kind, extraction.chunks.length, extraction.truncated);
+          if (!store.hasContent(extraction.sha256)) store.finishContent(extraction.sha256, extraction.kind, extraction.chunks.length, extraction.truncated, extraction.recognition);
           store.putFile({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: extraction.sha256, status: "indexed", indexedAt });
         } else {
           store.putFile({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: extraction.sha256, status: extraction.status, indexedAt });
         }
       });
       await yieldTurn();
+      return extraction.status === "retry" && extraction.endedReader ? "ended-reader" : null;
+    };
+    for (const item of work) {
+      if (stop()) return "reserved";
+      if (await readOne(item, "text") === "reserved") return "reserved";
     }
     // Chats.
     if (stop()) return "reserved";
@@ -540,16 +585,21 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
     if (held) nextRetryAt = Math.min(nextRetryAt, holdUntil);
     let strikesThisPass = 0;
     let vectorsThisPass = 0;
-    if (!held && acceptsWork()) {
-      // Passes are counted so a chunk that ended the worker waits for the next one.
-      const pass = Number(store.getMeta("embedPass") ?? 0) + 1;
-      store.setMeta("embedPass", String(pass));
-      // After text ends the worker, the next batch comes from the other end of
-      // the queue: bad text tends to sit together (one file, one export), so
-      // healthy text elsewhere is embedded in the same pass. Past a few strikes
-      // with no vector between them, this folder waits for its next pass.
-      let fromEnd = false;
-      let strikesSinceVector = 0;
+    // Passes are counted so a chunk that ended the worker waits for the next one.
+    let pass = 0;
+    // After text ends the worker, the next batch comes from the other end of
+    // the queue: bad text tends to sit together (one file, one export), so
+    // healthy text elsewhere is embedded in the same pass. Past a few strikes
+    // with no vector between them, this folder waits for its next pass.
+    let fromEnd = false;
+    let strikesSinceVector = 0;
+    /** Embeds what is waiting; run after the text is read and again after recognition. */
+    const embedPending = async (): Promise<"reserved" | null> => {
+      if (held || !acceptsWork()) return null;
+      if (!pass) {
+        pass = Number(store.getMeta("embedPass") ?? 0) + 1;
+        store.setMeta("embedPass", String(pass));
+      }
       for (;;) {
         if (stop()) return "reserved";
         if (strikesSinceVector >= maxStrikesPerPass) break;
@@ -584,6 +634,35 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
         await yieldTurn();
         if (!progressed || !acceptsWork()) break;
       }
+      return null;
+    };
+    if (await embedPending() === "reserved") return "reserved";
+    // Recognition last of all: pictures and pages without a text layer, the
+    // slowest reading there is, once the folder's other files are searchable
+    // by words and by meaning. A slice of time per pass; the rest waits for
+    // the folder's next pass, which then comes behind any other folder waiting.
+    if (recognizes) {
+      const sliceEnds = performance.now() + recognitionSliceMs;
+      let readerEnds = 0;
+      let recognized = false;
+      for (const row of store.filesAwaitingRecognition()) {
+        if (stop()) return "reserved";
+        const version = walked.get(row.path);
+        // Changed or unseen since: the walk's comparison has already dealt with it.
+        if (!version || version.size !== row.size || version.mtimeMs !== row.mtimeMs) continue;
+        if (row.retryAfter != null && row.retryAfter > now && context.retryDueNow !== true) { nextRetryAt = Math.min(nextRetryAt, row.retryAfter); continue; }
+        if (performance.now() > sliceEnds || readerEnds >= maxReaderEndsPerPass) { nextRetryAt = Math.min(nextRetryAt, Date.now() + 1_000); break; }
+        const outcome = await readOne({ path: row.path, size: row.size, mtimeMs: row.mtimeMs }, "recognize");
+        if (outcome === "reserved") return "reserved";
+        if (outcome === "ended-reader") readerEnds++;
+        recognized = true;
+      }
+      if (recognized) {
+        store.transaction(() => store.dropUnfinishedChunks());
+        if (await embedPending() === "reserved") return "reserved";
+      }
+    }
+    if (pass) {
       if (strikesThisPass && !vectorsThisPass) {
         const holds = Number(store.getMeta("embedHoldPasses") ?? 0) + 1;
         const until = Date.now() + Math.min(maxEmbedHoldMs, firstEmbedHoldMs * 2 ** (holds - 1));

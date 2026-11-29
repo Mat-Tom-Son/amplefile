@@ -12,7 +12,7 @@ import type {
   AmpleFileActFileVersionRef,
 } from "./act-facade.js";
 import type { AmpleFileCliActRequest } from "./act-protocol.js";
-import { describeEmbedder, lexicalOnlyWords } from "../index/embedder-words.js";
+import { describeEmbedder, lexicalOnlyWords, recognitionSentence } from "../index/embedder-words.js";
 import type { AmpleFileCliActReceipt, AmpleFileCliActReceipts, AmpleFileCliActUndoRef } from "./act-receipts.js";
 import { maximumWorkerInstructionsLength } from "../agent/model-preferences.js";
 import { connectedFolderRoleLimits } from "../../shared/connected-folder-role.js";
@@ -3436,7 +3436,7 @@ function everywhereSearchText(query: unknown, scope: unknown, ranked: unknown): 
  */
 function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
   if (!ranked || typeof ranked !== "object") return { hits: 0, lines: [] };
-  const value = ranked as { hits?: unknown; coverage?: { complete?: unknown; state?: unknown; ranking?: unknown; files?: Record<string, unknown> | null; partlyIndexed?: unknown; stoppedTheApp?: unknown } };
+  const value = ranked as { hits?: unknown; coverage?: { complete?: unknown; state?: unknown; ranking?: unknown; files?: Record<string, unknown> | null; partlyIndexed?: unknown; stoppedTheApp?: unknown; stoppedTheReader?: unknown; recognition?: unknown } };
   const hits = (Array.isArray(value.hits) ? value.hits : []) as Array<{ source?: unknown; path?: unknown; title?: unknown; conversationId?: unknown; location?: Record<string, unknown>; excerpt?: unknown; fresh?: unknown; strength?: unknown; reasons?: unknown }>;
   const lines: string[] = [];
   if (hits.length) {
@@ -3450,9 +3450,11 @@ function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
         : location.slide !== undefined ? ` slide ${terminalText(location.slide)}`
         : location.sheet !== undefined ? ` sheet ${terminalText(location.sheet)}`
         : "";
+      // Text recognized in a picture or a scanned page can be misread.
+      const recognized = location.recognized === true ? " (read from an image)" : "";
       // Any weak hit, by words or meaning, is only possibly related (hit-order.ts).
       const weak = hit.strength === "weak";
-      lines.push(`- ${where}${at}${hit.fresh === false ? " (changed since indexed)" : ""}${weak ? " (possibly related)" : ""} — ${terminalText(hit.excerpt)}`);
+      lines.push(`- ${where}${at}${recognized}${hit.fresh === false ? " (changed since indexed)" : ""}${weak ? " (possibly related)" : ""} — ${terminalText(hit.excerpt)}`);
     }
   }
   const coverage = value.coverage;
@@ -3468,6 +3470,11 @@ function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
   if (typeof coverage?.stoppedTheApp === "number" && coverage.stoppedTheApp > 0) {
     lines.push(`${coverage.stoppedTheApp} file${coverage.stoppedTheApp === 1 ? " was" : "s were"} skipped because reading ${coverage.stoppedTheApp === 1 ? "it" : "them"} stopped AmpleFile.`);
   }
+  if (typeof coverage?.stoppedTheReader === "number" && coverage.stoppedTheReader > 0) {
+    lines.push(`${coverage.stoppedTheReader} file${coverage.stoppedTheReader === 1 ? " was" : "s were"} skipped because reading ${coverage.stoppedTheReader === 1 ? "it" : "them"} stopped the index reader.`);
+  }
+  const recognized = recognitionSentence(coverage?.recognition && typeof coverage.recognition === "object" ? coverage.recognition as Parameters<typeof recognitionSentence>[0] : undefined);
+  if (recognized) lines.push(recognized);
   const { embedder } = (coverage ?? {}) as { embedder?: unknown };
   if (coverage?.ranking === "lexical" && hits.length) {
     lines.push(lexicalOnlyWords(coverage as Record<string, unknown>));

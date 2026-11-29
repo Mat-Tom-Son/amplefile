@@ -1,6 +1,7 @@
 /**
- * The index's embedder in words (docs/index-and-recall.md), for the `recall`
- * tool, the CLI, and Info. No runtime code: any surface may import it.
+ * The index's embedder, and what it read from images, in words
+ * (docs/index-and-recall.md), for the `recall` tools, the CLI, and Info. No
+ * runtime code: any surface may import it.
  */
 
 import indexEmbeddingModel from "../../shared/index-embedding-model.json" with { type: "json" };
@@ -63,4 +64,20 @@ export function lexicalOnlyWords(coverage: { lexicalOnlyReason?: unknown; embedd
 /** The embedder that ranked, by name; null for none or one this build does not know. */
 export function describeEmbedder(id: unknown): string | null {
   return id === llamaEmbedderId ? "Granite Embedding multilingual model" : null;
+}
+
+/**
+ * What recognition read and has left, in one sentence: text read from images
+ * can be wrong, pictures and scanned pages still waiting, pages skipped for
+ * the budget, and pages that gave no clear text. Null when there is nothing.
+ */
+export function recognitionSentence(recognition: { files?: number; pages?: number; withoutText?: number; skipped?: number; waitingFiles?: number; waitingPages?: number } | undefined): string | null {
+  if (!recognition) return null;
+  const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? "" : "s"}`;
+  const parts: string[] = [];
+  if (recognition.files) parts.push(`${count(recognition.files, "file")} read from images (${count(recognition.pages ?? 0, "page")}; such text can be misread, so check the original)`);
+  if (recognition.waitingFiles) parts.push(`${count(recognition.waitingPages ?? recognition.waitingFiles, "scanned page")} still to read`);
+  if (recognition.skipped) parts.push(`${count(recognition.skipped, "scanned page")} not read (past the per-file budget, or text recognition is off)`);
+  if (recognition.withoutText) parts.push(`${count(recognition.withoutText, "page")} gave no clear text`);
+  return parts.length ? `Text in pictures and scans: ${parts.join("; ")}.` : null;
 }

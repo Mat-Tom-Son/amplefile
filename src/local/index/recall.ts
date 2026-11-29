@@ -43,6 +43,8 @@ export interface RecallOptions {
   excludeChatMessage?: (message: { conversationId: string; messageId: string; createdAt: string }) => boolean;
   /** The caller's knowledge of a sync in progress, reported in coverage. */
   running?: boolean;
+  /** Whether pictures and scanned pages are recognized on this computer, reported in coverage. */
+  recognizes?: boolean;
 }
 
 interface RecallHitBase {
@@ -116,6 +118,19 @@ export interface RecallCoverage {
   partlyEmbedded?: number;
   /** Unreadable files given up on because reading them stopped the app (counted within `files.unreadable`). */
   stoppedTheApp?: number;
+  /** Unreadable files given up on because reading them ended the index reader process each time (counted within `files.unreadable`). */
+  stoppedTheReader?: number;
+  /**
+   * Text read from images (pictures, and PDF pages without a text layer):
+   * indexed files holding some (`files`) and their pages (`pages`), pages
+   * recognized that gave no text the model was confident of (`withoutText`,
+   * not indexed), pages without a text layer not read (`skipped`: past the
+   * per-file budget, or recognition is turned off), and the files and pages
+   * still waiting for recognition (counted within `files.pending`).
+   * `turnedOff` when this computer does not recognize text. Absent before the
+   * first walk.
+   */
+  recognition?: { files: number; pages: number; withoutText: number; skipped: number; waitingFiles: number; waitingPages: number; turnedOff?: true };
   /** Prose vectors: all made, some still to make, or none because no embedder is available. Absent before the first walk. */
   vectors?: "complete" | "partial" | "none";
   /** Files by status; null when the folder has never been indexed. */
@@ -198,7 +213,7 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
     return { query, ...(similarTo ? { similarTo } : {}), hits: [], coverage: emptyCoverage(embedder, options.running ?? false) };
   }
   try {
-    const coverage = readCoverage(store, embedder, options.running ?? false);
+    const coverage = readCoverage(store, embedder, options.running ?? false, options.recognizes);
     // Lexical candidates.
     let lexicalTerms = query ? queryTerms(query) : [];
     let similarSha: string | null = null;
@@ -369,10 +384,10 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
 }
 
 /** The index's status without a query: the same coverage a ranked search reports. */
-export function readConnectedFolderIndexCoverage(connectedFolderRoot: string, embedder: ConnectedFolderIndexEmbedder, running: boolean): RecallCoverage {
+export function readConnectedFolderIndexCoverage(connectedFolderRoot: string, embedder: ConnectedFolderIndexEmbedder, running: boolean, options: { recognizes?: boolean } = {}): RecallCoverage {
   const store = ConnectedFolderIndexStore.open(connectedFolderRoot, { create: false });
   if (!store) return emptyCoverage(embedder, running);
-  try { return readCoverage(store, embedder, running); } finally { store.close(); }
+  try { return readCoverage(store, embedder, running, options.recognizes); } finally { store.close(); }
 }
 
 /**
@@ -392,7 +407,7 @@ function memoized<T>(store: ConnectedFolderIndexStore, key: string, compute: () 
   return value;
 }
 
-function vectorCounts(store: ConnectedFolderIndexStore, embedder: string, available: boolean): { embedded: number; embeddable: number; vectors: number; partlyIndexed: number; partlyEmbedded: number; stoppedTheApp: number } {
+function vectorCounts(store: ConnectedFolderIndexStore, embedder: string, available: boolean): { embedded: number; embeddable: number; vectors: number; partlyIndexed: number; partlyEmbedded: number; stoppedTheApp: number; stoppedTheReader: number; recognition: ReturnType<ConnectedFolderIndexStore["recognitionCounts"]> } {
   return memoized(store, `counts\0${embedder}\0${available}`, () => ({
     embedded: available ? store.countEmbedded(embedder) : 0,
     embeddable: store.countEmbeddableChunks(),
@@ -400,6 +415,8 @@ function vectorCounts(store: ConnectedFolderIndexStore, embedder: string, availa
     partlyIndexed: store.countPartlyIndexed(),
     partlyEmbedded: store.countPartlyEmbedded(),
     stoppedTheApp: store.countStoppedTheApp(),
+    stoppedTheReader: store.countStoppedTheReader(),
+    recognition: store.recognitionCounts(),
   }));
 }
 
@@ -413,7 +430,7 @@ function emptyCoverage(embedder: ConnectedFolderIndexEmbedder, running: boolean)
   };
 }
 
-function readCoverage(store: ConnectedFolderIndexStore, embedder: ConnectedFolderIndexEmbedder, running: boolean): RecallCoverage {
+function readCoverage(store: ConnectedFolderIndexStore, embedder: ConnectedFolderIndexEmbedder, running: boolean, recognizes?: boolean): RecallCoverage {
   const lastSyncAt = store.getMeta("lastSyncAt");
   // Counts are known once a walk has been recorded, even before a pass finishes.
   if (!lastSyncAt && !store.getMeta("walk")) return emptyCoverage(embedder, running);
@@ -421,7 +438,7 @@ function readCoverage(store: ConnectedFolderIndexStore, embedder: ConnectedFolde
   const total = store.countChunks();
   const reason = embedderUnavailableReason(embedder);
   const available = reason === null;
-  const { embedded, embeddable, vectors, partlyIndexed, partlyEmbedded, stoppedTheApp } = vectorCounts(store, embedder.id, available);
+  const { embedded, embeddable, vectors, partlyIndexed, partlyEmbedded, stoppedTheApp, stoppedTheReader, recognition } = vectorCounts(store, embedder.id, available);
   let walk: RecallCoverage["walk"] = null;
   try { walk = JSON.parse(store.getMeta("walk") ?? "null") as RecallCoverage["walk"]; } catch { walk = null; }
   const chatsComplete = store.getMeta("chatsComplete") === "true";
@@ -441,6 +458,8 @@ function readCoverage(store: ConnectedFolderIndexStore, embedder: ConnectedFolde
     partlyIndexed,
     partlyEmbedded,
     stoppedTheApp,
+    stoppedTheReader,
+    recognition: { ...recognition, ...(recognizes === false ? { turnedOff: true as const } : {}) },
     embedder: available ? embedder.id : "none",
     // What a query would do now: the same rule `recallConnectedFolder` follows.
     ...(available && vectors > 0

@@ -93,7 +93,7 @@ export interface LocalApiOptions {
    * an embedder, extraction switches, and trigger delays. The service's
    * reservation check and registry lookup always come from this API.
    */
-  connectedFolderIndex?: Pick<ConnectedFolderIndexServiceOptions, "embedder" | "extract" | "delays" | "walkBounds">;
+  connectedFolderIndex?: Pick<ConnectedFolderIndexServiceOptions, "embedder" | "reader" | "extract" | "delays" | "walkBounds">;
   maxBodyBytes?: number;
   loadEnv?: boolean;
   onAgentTurnActivity?: (activeTurns: number) => void;

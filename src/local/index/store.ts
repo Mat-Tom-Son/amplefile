@@ -39,11 +39,16 @@ import { connectedFolderStateDir } from "../state-paths.js";
  * 7: chunks keep strikes against them: passes in which a chunk ended the
  * embedding worker on its own. Only a chunk struck in two passes is recorded
  * without a vector, and it is tried again on a slow schedule.
+ * 8: pictures and scanned PDF pages are read by recognition: files keep how
+ * many pages wait for it, contents how many pages were read from an image,
+ * gave no text, or were skipped, and a file can be given up on because reading
+ * it stopped the reader process. PDF text comes from PDF.js on every platform,
+ * so PDFs read by the macOS helper are read again.
  */
-export const connectedFolderIndexSchemaVersion = 7;
+export const connectedFolderIndexSchemaVersion = 8;
 
 /** Content kinds whose chunks are embedded (kept in step with `embeddedContentKinds` in extract.ts). */
-const embeddedKindsSql = "('text', 'markdown', 'docx', 'pptx', 'pdf', 'chat')";
+const embeddedKindsSql = "('text', 'markdown', 'docx', 'pptx', 'pdf', 'image', 'chat')";
 /** Only a file's first chunks are embedded (`maxEmbeddedChunksPerFile` in extract.ts); the rest are found by words. */
 const maxEmbeddedOrdinal = 400;
 
@@ -67,6 +72,18 @@ export interface ChunkLocation {
   headings?: string[];
   /** 1-based part of a long Chat message. */
   part?: number;
+  /** The text was read from an image by recognition (a picture, or a PDF page without a text layer). */
+  recognized?: boolean;
+}
+
+/** What recognition did for one content: pages (or a picture) read from an image, read with no usable text, and not read. */
+export interface ContentRecognition {
+  /** Pages whose recognized text is indexed. */
+  recognized: number;
+  /** Pages recognized that gave no text the model was confident of. */
+  withoutText: number;
+  /** Pages without a text layer that were not read: past the per-file budget, or recognition is turned off. */
+  skipped: number;
 }
 
 export interface IndexedChunk {
@@ -92,10 +109,17 @@ export interface IndexedFileRow {
   crashes?: number;
   /** The launch (see `nextLaunch`) of the last read begun. */
   attemptLaunch?: number;
-  /** Why an unreadable file was given up on: `stopped-the-app` (its reading stopped the app) or `failed` (the reads failed for reasons that can pass). */
-  reason?: "stopped-the-app" | "failed" | null;
+  /**
+   * Why an unreadable file was given up on: `stopped-the-app` (its reading
+   * stopped the app), `stopped-the-reader` (its reading ended the reader
+   * process, or it stopped answering, each time), or `failed` (the reads failed
+   * for reasons that can pass).
+   */
+  reason?: "stopped-the-app" | "stopped-the-reader" | "failed" | null;
   /** Slow retries made so far; each failure waits longer. */
   slowRetries?: number;
+  /** A pending file waiting for recognition: how many pages it will read (a picture: 1). 0 otherwise. */
+  recognizePages?: number;
 }
 
 export interface IndexedChatRow {
@@ -143,7 +167,8 @@ CREATE TABLE files (
   crashes INTEGER NOT NULL DEFAULT 0,
   attempt_launch INTEGER NOT NULL DEFAULT 0,
   reason TEXT,
-  slow_retries INTEGER NOT NULL DEFAULT 0
+  slow_retries INTEGER NOT NULL DEFAULT 0,
+  recognize_pages INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX files_sha256 ON files(sha256);
 CREATE TABLE conversations (
@@ -166,7 +191,10 @@ CREATE TABLE contents (
   kind TEXT NOT NULL,
   chunk_count INTEGER NOT NULL,
   truncated INTEGER NOT NULL,
-  extracted_at TEXT NOT NULL
+  extracted_at TEXT NOT NULL,
+  recognized_pages INTEGER NOT NULL DEFAULT 0,
+  empty_pages INTEGER NOT NULL DEFAULT 0,
+  skipped_pages INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE chunks (
   id INTEGER PRIMARY KEY,
@@ -290,23 +318,24 @@ export class ConnectedFolderIndexStore {
   }
 
   listFiles(): IndexedFileRow[] {
-    return (this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after, in_progress, crashes, attempt_launch, reason, slow_retries FROM files").all() as Array<Record<string, unknown>>).map(fileRow);
+    return (this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after, in_progress, crashes, attempt_launch, reason, slow_retries, recognize_pages FROM files").all() as Array<Record<string, unknown>>).map(fileRow);
   }
 
   getFile(path: string): IndexedFileRow | null {
-    const row = this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after, in_progress, crashes, attempt_launch, reason, slow_retries FROM files WHERE path = ?").get(path) as Record<string, unknown> | undefined;
+    const row = this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after, in_progress, crashes, attempt_launch, reason, slow_retries, recognize_pages FROM files WHERE path = ?").get(path) as Record<string, unknown> | undefined;
     return row ? fileRow(row) : null;
   }
 
   filesWithSha(sha256: string): IndexedFileRow[] {
-    return (this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after, in_progress, crashes, attempt_launch, reason, slow_retries FROM files WHERE sha256 = ? AND status = 'indexed' ORDER BY path").all(sha256) as Array<Record<string, unknown>>).map(fileRow);
+    return (this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after, in_progress, crashes, attempt_launch, reason, slow_retries, recognize_pages FROM files WHERE sha256 = ? AND status = 'indexed' ORDER BY path").all(sha256) as Array<Record<string, unknown>>).map(fileRow);
   }
 
   putFile(row: IndexedFileRow): void {
-    this.#prepare(`INSERT INTO files (path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after, in_progress, crashes, attempt_launch, reason, slow_retries) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    this.#prepare(`INSERT INTO files (path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after, in_progress, crashes, attempt_launch, reason, slow_retries, recognize_pages) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(path) DO UPDATE SET size = excluded.size, mtime_ms = excluded.mtime_ms, sha256 = excluded.sha256, status = excluded.status, indexed_at = excluded.indexed_at, attempts = excluded.attempts, retry_after = excluded.retry_after,
-        in_progress = excluded.in_progress, crashes = excluded.crashes, attempt_launch = excluded.attempt_launch, reason = excluded.reason, slow_retries = excluded.slow_retries`)
-      .run(row.path, row.size, row.mtimeMs, row.sha256, row.status, row.indexedAt, row.attempts ?? 0, row.retryAfter ?? null, row.inProgress ? 1 : 0, row.crashes ?? 0, row.attemptLaunch ?? 0, row.reason ?? null, row.slowRetries ?? 0);
+        in_progress = excluded.in_progress, crashes = excluded.crashes, attempt_launch = excluded.attempt_launch, reason = excluded.reason, slow_retries = excluded.slow_retries, recognize_pages = excluded.recognize_pages`)
+      .run(row.path, row.size, row.mtimeMs, row.sha256, row.status, row.indexedAt, row.attempts ?? 0, row.retryAfter ?? null, row.inProgress ? 1 : 0, row.crashes ?? 0, row.attemptLaunch ?? 0, row.reason ?? null, row.slowRetries ?? 0,
+        row.status === "pending" ? Math.max(0, Math.trunc(row.recognizePages ?? 0)) : 0);
   }
 
   markPending(path: string): void {
@@ -367,9 +396,9 @@ export class ConnectedFolderIndexStore {
     }
   }
 
-  finishContent(sha256: string, kind: string, chunkCount: number, truncated: boolean): void {
-    this.#prepare("INSERT OR REPLACE INTO contents (sha256, kind, chunk_count, truncated, extracted_at) VALUES (?, ?, ?, ?, ?)")
-      .run(sha256, kind, chunkCount, truncated ? 1 : 0, new Date().toISOString());
+  finishContent(sha256: string, kind: string, chunkCount: number, truncated: boolean, recognition?: ContentRecognition): void {
+    this.#prepare("INSERT OR REPLACE INTO contents (sha256, kind, chunk_count, truncated, extracted_at, recognized_pages, empty_pages, skipped_pages) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(sha256, kind, chunkCount, truncated ? 1 : 0, new Date().toISOString(), recognition?.recognized ?? 0, recognition?.withoutText ?? 0, recognition?.skipped ?? 0);
   }
 
   putContent(sha256: string, kind: string, chunks: IndexedChunk[], truncated: boolean): void {
@@ -470,6 +499,32 @@ export class ConnectedFolderIndexStore {
   /** Files given up on because reading them stopped the app. */
   countStoppedTheApp(): number {
     return Number((this.#prepare("SELECT count(*) AS n FROM files WHERE status = 'unreadable' AND reason = 'stopped-the-app'").get() as { n: number }).n);
+  }
+
+  /** Files given up on because reading them ended the reader process each time. */
+  countStoppedTheReader(): number {
+    return Number((this.#prepare("SELECT count(*) AS n FROM files WHERE status = 'unreadable' AND reason = 'stopped-the-reader'").get() as { n: number }).n);
+  }
+
+  /** Pending files waiting for recognition, oldest path first. */
+  filesAwaitingRecognition(): IndexedFileRow[] {
+    return (this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after, in_progress, crashes, attempt_launch, reason, slow_retries, recognize_pages FROM files WHERE status = 'pending' AND recognize_pages > 0 ORDER BY path").all() as Array<Record<string, unknown>>).map(fileRow);
+  }
+
+  /**
+   * What recognition has read and has left: indexed files with text read from
+   * an image and their pages, pages that gave no text, pages skipped, and the
+   * files and pages waiting for it.
+   */
+  recognitionCounts(): { files: number; pages: number; withoutText: number; skipped: number; waitingFiles: number; waitingPages: number } {
+    const read = this.#prepare(`SELECT count(CASE WHEN c.recognized_pages > 0 THEN 1 END) AS files, coalesce(sum(c.recognized_pages), 0) AS pages,
+      coalesce(sum(c.empty_pages), 0) AS without_text, coalesce(sum(c.skipped_pages), 0) AS skipped
+      FROM files f JOIN contents c ON c.sha256 = f.sha256 WHERE f.status = 'indexed'`).get() as Record<string, number>;
+    const waiting = this.#prepare("SELECT count(*) AS files, coalesce(sum(recognize_pages), 0) AS pages FROM files WHERE status = 'pending' AND recognize_pages > 0").get() as Record<string, number>;
+    return {
+      files: Number(read.files ?? 0), pages: Number(read.pages ?? 0), withoutText: Number(read.without_text ?? 0), skipped: Number(read.skipped ?? 0),
+      waitingFiles: Number(waiting.files ?? 0), waitingPages: Number(waiting.pages ?? 0),
+    };
   }
 
   /** Indexed prose files longer than the chunks that are embedded: ranked by meaning only in their first part. */
@@ -614,8 +669,9 @@ function fileRow(row: Record<string, unknown>): IndexedFileRow {
     inProgress: Number(row.in_progress ?? 0) === 1,
     crashes: Number(row.crashes ?? 0),
     attemptLaunch: Number(row.attempt_launch ?? 0),
-    reason: row.reason === "stopped-the-app" || row.reason === "failed" ? row.reason : null,
+    reason: row.reason === "stopped-the-app" || row.reason === "stopped-the-reader" || row.reason === "failed" ? row.reason : null,
     slowRetries: Number(row.slow_retries ?? 0),
+    recognizePages: Number(row.recognize_pages ?? 0),
   };
 }
 

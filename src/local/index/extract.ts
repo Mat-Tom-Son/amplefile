@@ -6,15 +6,16 @@
  * that enclose them. Word-processing documents, spreadsheets, and
  * presentations (DOCX, XLSX, PPTX and their macro and template variants) are
  * read from their own XML with a bounded in-process ZIP reader, so nothing
- * runs LibreOffice or loads the Documents tool's libraries into the host. A
- * PDF's text comes from macOS PDFKit in a short-lived `osascript` child; on
- * other systems a PDF is `unsupported`.
+ * runs LibreOffice or loads the Documents tool's libraries into the host.
+ * PDFs and pictures are read by the index reader, a process of its own
+ * (reader.ts): a PDF's text layer with PDF.js, and the text of pictures and
+ * of pages without a text layer by recognition, which waits until a
+ * folder's other files are read (`awaiting-recognition`).
  *
  * Every read is one bounded read of an already-open file that is closed
  * before anything else is awaited.
  */
 
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
@@ -25,7 +26,9 @@ import { promisify } from "node:util";
 const inflateRawAsync = promisify(inflateRaw);
 
 import { looksBinary } from "../search.js";
-import type { ChunkLocation, IndexedChunk, IndexedFileStatus } from "./store.js";
+import { indexReaderBounds, recognizedImageExtensions } from "./reader-bounds.js";
+import type { IndexDocumentReader, IndexReaderOutcome, ReaderPage } from "./reader.js";
+import type { ChunkLocation, ContentRecognition, IndexedChunk, IndexedFileStatus } from "./store.js";
 
 export const indexExtractionBounds = Object.freeze({
   /** Plain text and Markdown larger than this are recorded `too-large`. */
@@ -53,7 +56,9 @@ export const indexExtractionBounds = Object.freeze({
    */
   maxChunksPerFile: 2_000,
   maxEmbeddedChunksPerFile: 400,
-  maxPdfPages: 500,
+  maxPdfPages: indexReaderBounds.maxPdfPages,
+  /** Picture files larger than this are recorded `too-large`. */
+  maxImageBytes: indexReaderBounds.maxImageBytes,
   targetWords: 300,
   maxWords: 400,
   overlapWords: 50,
@@ -65,25 +70,36 @@ export const indexExtractionBounds = Object.freeze({
   maxCellCharacters: 8_000,
 });
 
-export type IndexedContentKind = "text" | "code" | "markdown" | "docx" | "xlsx" | "pptx" | "pdf" | "chat";
+export type IndexedContentKind = "text" | "code" | "markdown" | "docx" | "xlsx" | "pptx" | "pdf" | "image" | "chat";
 
 /**
  * Kinds whose chunks get sentence vectors: prose. Source code, structured
  * data, and spreadsheets are searched by words only; a sentence embedding
  * adds little to them and costs most of the indexing time.
  */
-export const embeddedContentKinds: readonly IndexedContentKind[] = ["text", "markdown", "docx", "pptx", "pdf", "chat"];
+export const embeddedContentKinds: readonly IndexedContentKind[] = ["text", "markdown", "docx", "pptx", "pdf", "image", "chat"];
 
 /** Plain-text files read as prose; any other text file is indexed as `code` (words only). */
 const proseTextExtensions = new Set(["", ".txt", ".text", ".rst", ".adoc", ".asciidoc", ".org", ".tex", ".rtf", ".eml", ".textile", ".wiki"]);
 
 export type FileExtraction =
-  | { status: "indexed"; kind: IndexedContentKind; sha256: string; chunks: IndexedChunk[]; truncated: boolean }
+  | { status: "indexed"; kind: IndexedContentKind; sha256: string; chunks: IndexedChunk[]; truncated: boolean; recognition?: ContentRecognition }
+  /**
+   * A picture, or a PDF with pages that have no text layer: its text is
+   * recognized after the folder's other files are read. `pages` is how many
+   * pages (or 1, a picture) recognition will read, within the per-file budget.
+   */
+  | { status: "awaiting-recognition"; sha256: string; pages: number }
   | { status: Exclude<IndexedFileStatus, "indexed" | "pending" | "not-downloaded">; sha256: string | null }
   /** The file changed while it was read; it stays pending for the next pass. */
   | { status: "changed"; sha256: null }
-  /** A helper process failed (not the file); the indexer tries again a few times before recording it unreadable. */
-  | { status: "retry"; sha256: string | null };
+  /**
+   * The reader failed (not the file), or a document ran past its time: the
+   * indexer tries again a few times before recording it unreadable.
+   * `endedReader`: the reader process ended or stopped answering while it read
+   * this file; given up on, the file is recorded `stopped-the-reader`.
+   */
+  | { status: "retry"; sha256: string | null; endedReader?: boolean };
 
 const markdownExtensions = new Set([".md", ".markdown", ".mdown", ".mkd", ".mdx"]);
 const wordExtensions = new Set([".docx", ".docm", ".dotx", ".dotm"]);
@@ -92,7 +108,9 @@ const slideExtensions = new Set([".pptx", ".pptm", ".potx", ".potm"]);
 /** Formats that are never text and are not extracted. */
 const unsupportedExtensions = new Set([
   ".doc", ".xls", ".ppt", ".pages", ".numbers", ".key", ".rtfd",
-  ".png", ".jpg", ".jpeg", ".gif", ".heic", ".heif", ".webp", ".tif", ".tiff", ".bmp", ".ico", ".psd", ".raw", ".dng",
+  // Pictures recognition does not decode: HEIC needs a decoder the app does not
+  // ship, TIFF can hold many pages and codecs, RAW files are camera formats.
+  ".heic", ".heif", ".tif", ".tiff", ".ico", ".psd", ".raw", ".dng", ".svg",
   ".mp3", ".m4a", ".wav", ".aiff", ".flac", ".mp4", ".mov", ".m4v", ".avi", ".mkv",
   ".zip", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".rar", ".dmg", ".iso", ".pkg",
   ".app", ".exe", ".dll", ".so", ".dylib", ".o", ".a", ".class", ".jar", ".wasm",
@@ -106,6 +124,7 @@ export function indexedContentKindForPath(path: string): IndexedContentKind | "u
   if (sheetExtensions.has(extension)) return "xlsx";
   if (slideExtensions.has(extension)) return "pptx";
   if (extension === ".pdf") return "pdf";
+  if (recognizedImageExtensions.has(extension)) return "image";
   if (unsupportedExtensions.has(extension)) return "unsupported";
   return "sniff";
 }
@@ -117,8 +136,16 @@ export interface ExtractOptions {
   signal?: AbortSignal;
   /** `performance.now()` past which a document is given up on this time (a retry); extraction sets it, a test may too. */
   deadline?: number;
-  /** Test seam and platform switch for PDF text; null means PDFs are unsupported here. */
+  /** Test seam for a PDF's page text, used instead of the reader; null means PDFs are unsupported here. */
   pdfPages?: ((bytes: Buffer, signal?: AbortSignal) => Promise<string[] | null>) | null;
+  /** The index reader (PDF.js and recognition, out of process); without one, PDFs and pictures are unsupported. */
+  reader?: IndexDocumentReader | null;
+  /**
+   * Recognize now: the step after a folder's other files are read. Without it
+   * a picture, or a PDF with pages that need recognition, is reported
+   * `awaiting-recognition` when the reader recognizes text.
+   */
+  recognize?: boolean;
 }
 
 /**
@@ -134,10 +161,12 @@ export async function extractIndexableFile(
 ): Promise<FileExtraction> {
   const kind = indexedContentKindForPath(path);
   if (kind === "unsupported") return { status: "unsupported", sha256: null };
-  if (kind === "pdf" && (options.pdfPages === null || (options.pdfPages === undefined && process.platform !== "darwin"))) {
-    return { status: "unsupported", sha256: null };
-  }
-  const limit = kind === "text" || kind === "markdown" || kind === "sniff" ? indexExtractionBounds.maxTextBytes : indexExtractionBounds.maxDocumentBytes;
+  if (kind === "pdf" && (options.pdfPages === null || (!options.pdfPages && !options.reader))) return { status: "unsupported", sha256: null };
+  // A picture is only read for recognition; with it turned off, it is a kind the index does not read.
+  if (kind === "image" && !options.reader?.recognizes()) return { status: "unsupported", sha256: null };
+  const limit = kind === "text" || kind === "markdown" || kind === "sniff" ? indexExtractionBounds.maxTextBytes
+    : kind === "image" ? indexExtractionBounds.maxImageBytes
+    : indexExtractionBounds.maxDocumentBytes;
   if (expected.size > limit) return { status: "too-large", sha256: null };
   let bytes: Buffer;
   let handle: Awaited<ReturnType<typeof open>> | undefined;
@@ -185,9 +214,20 @@ export async function extractIndexableFile(
       case "xlsx": return documentResult("xlsx", sha256, await chunkWorkbook(bytes, { ...options, deadline: options.deadline ?? performance.now() + indexExtractionBounds.documentMs }));
       case "pptx": return documentResult("pptx", sha256, await chunkPresentation(bytes, { ...options, deadline: options.deadline ?? performance.now() + indexExtractionBounds.documentMs }));
       case "pdf": {
-        const pages = await (options.pdfPages ?? macPdfPages)(bytes, options.signal);
-        if (!pages) return { status: "unreadable", sha256 };
-        return documentResult("pdf", sha256, chunkPages(pages));
+        if (options.pdfPages) {
+          const pages = await options.pdfPages(bytes, options.signal);
+          if (!pages) return { status: "unreadable", sha256 };
+          return documentResult("pdf", sha256, await chunkPagesPaced(pages.map((text, index) => ({ page: index + 1, text })), "pdf", options.signal));
+        }
+        const recognizes = options.reader!.recognizes();
+        const outcome = await options.reader!.read({ kind: "pdf", bytes, recognize: recognizes && options.recognize === true }, options.signal);
+        return readerExtraction("pdf", sha256, outcome, recognizes, options.signal);
+      }
+      case "image": {
+        // Recognized after the folder's other files; here only its bytes are known.
+        if (options.recognize !== true) return { status: "awaiting-recognition", sha256, pages: 1 };
+        const outcome = await options.reader!.read({ kind: "image", bytes, recognize: true }, options.signal);
+        return readerExtraction("image", sha256, outcome, true, options.signal);
       }
       default: return { status: "unsupported", sha256 };
     }
@@ -205,6 +245,31 @@ export async function extractIndexableFile(
 function documentResult(kind: IndexedContentKind, sha256: string, chunked: { chunks: IndexedChunk[]; truncated: boolean } | null): FileExtraction {
   if (!chunked) return { status: "unreadable", sha256 };
   return { status: "indexed", kind, sha256, ...chunked };
+}
+
+/**
+ * What the index makes of the reader's answer. A PDF with pages that need
+ * recognition waits for it while the reader recognizes text; without
+ * recognition its text layer is indexed and those pages are counted as not
+ * read. Recognized text is chunked by page and marked as read from an image.
+ */
+async function readerExtraction(kind: "pdf" | "image", sha256: string, outcome: IndexReaderOutcome, recognizes: boolean, signal?: AbortSignal): Promise<FileExtraction> {
+  switch (outcome.status) {
+    case "unreadable": return { status: "unreadable", sha256 };
+    case "too-large": return { status: "too-large", sha256 };
+    case "retry": return { status: "retry", sha256 };
+    case "ended-reader": return { status: "retry", sha256, endedReader: true };
+    case "read": break;
+  }
+  const result = outcome.result;
+  if (result.needsRecognition.length && recognizes) {
+    return { status: "awaiting-recognition", sha256, pages: Math.min(result.needsRecognition.length, indexReaderBounds.maxRecognizedPages) };
+  }
+  const chunked = await chunkPagesPaced(result.pages, kind, signal);
+  return {
+    status: "indexed", kind, sha256, chunks: chunked.chunks, truncated: chunked.truncated || result.truncated,
+    recognition: { recognized: result.recognized, withoutText: result.withoutText, skipped: result.skipped + result.needsRecognition.length },
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -418,16 +483,26 @@ export function chunkChatMessage(text: string): IndexedChunk[] {
   return chunks.map((chunk, index) => ({ ...chunk, location: chunks.length > 1 ? { part: index + 1 } : {} }));
 }
 
-function chunkPages(pages: string[]): { chunks: IndexedChunk[]; truncated: boolean } {
-  const chunks: IndexedChunk[] = [];
-  let truncated = pages.length >= indexExtractionBounds.maxPdfPages;
-  pages.forEach((page, index) => {
-    if (chunks.length >= indexExtractionBounds.maxChunksPerFile) { truncated = true; return; }
-    const packed = packBlocks(textBlocks(page, false), () => ({ page: index + 1 }), chunks.length, indexExtractionBounds.maxChunksPerFile - chunks.length);
-    chunks.push(...packed.chunks);
-    truncated ||= packed.truncated;
-  });
-  return { chunks, truncated };
+/**
+ * A document's pages, chunked page by page, giving the event loop back every
+ * few milliseconds. A PDF's chunks carry their page; text recognized from a
+ * picture is marked as such.
+ */
+async function chunkPagesPaced(pages: readonly ReaderPage[], kind: "pdf" | "image", signal?: AbortSignal): Promise<{ chunks: IndexedChunk[]; truncated: boolean }> {
+  const out = { chunks: [] as IndexedChunk[], truncated: false };
+  for (const page of pages) {
+    if (out.chunks.length >= indexExtractionBounds.maxChunksPerFile) { out.truncated = true; break; }
+    const blocks: Block[] = [];
+    await runPaced(textBlockSteps(page.text, false, blocks), signal);
+    const packed = { chunks: [] as IndexedChunk[], truncated: false };
+    const location: ChunkLocation = { ...(kind === "pdf" ? { page: page.page } : {}), ...(page.recognized ? { recognized: true } : {}) };
+    await runPaced(packBlockSteps(blocks, () => location, out.chunks.length, indexExtractionBounds.maxChunksPerFile - out.chunks.length, packed), signal);
+    out.chunks.push(...packed.chunks);
+    out.truncated ||= packed.truncated;
+    await new Promise((resolve) => setImmediate(resolve));
+    aborted(signal);
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -472,7 +547,7 @@ class ExtractionDeadlineExceeded extends Error {
   constructor() { super("Reading the document ran past its time limit."); this.name = "ExtractionDeadlineExceeded"; }
 }
 
-/** A helper process (PDFKit) failed for reasons of its own; the file is tried again on a later pass. */
+/** A helper (a test's PDF reader) failed for reasons of its own; the file is tried again on a later pass. */
 export class ExtractionHelperFailure extends Error {
   constructor(message: string) { super(message); this.name = "ExtractionHelperFailure"; }
 }
@@ -875,70 +950,6 @@ export async function readZipMembers(bytes: Buffer, wanted: (name: string) => bo
     if (data) members.set(entry.name, data);
   }
   return members;
-}
-
-// ---------------------------------------------------------------------------
-// PDF on macOS
-
-const pdfScript = `
-ObjC.import('Foundation'); ObjC.import('PDFKit');
-function run(argv) {
-  const data = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
-  const doc = $.PDFDocument.alloc.initWithData(data);
-  if (!doc || doc.isNil()) return JSON.stringify({ error: 'unreadable' });
-  if (doc.isLocked) return JSON.stringify({ error: 'locked' });
-  const count = Number(doc.pageCount); const max = Number(argv[0]); const pages = [];
-  for (let i = 0; i < Math.min(count, max); i++) { const page = doc.pageAtIndex(i); const text = page.string; pages.push(text && !text.isNil() ? text.js : ''); }
-  return JSON.stringify({ pageCount: count, pages: pages });
-}`;
-
-/** A PDF's page text from macOS PDFKit, in a short-lived child that reads the bytes this process already read. */
-export async function macPdfPages(bytes: Buffer, signal?: AbortSignal): Promise<string[] | null> {
-  if (process.platform !== "darwin") return null;
-  aborted(signal);
-  let resultFailure: () => string | null = () => null;
-  return await new Promise<string[] | null>((resolve) => {
-    const child = spawn("/usr/bin/osascript", ["-l", "JavaScript", "-e", pdfScript, String(indexExtractionBounds.maxPdfPages)], { stdio: ["pipe", "pipe", "ignore"] });
-    let output = "";
-    let settled = false;
-    const finish = (value: string[] | null) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", stop);
-      try { child.kill(); } catch { /* Already gone. */ }
-      resolve(value);
-    };
-    let failure: string | null = null;
-    const stop = () => finish(null);
-    const timer = setTimeout(() => { failure = "PDF text helper timed out."; finish(null); }, 30_000);
-    signal?.addEventListener("abort", stop, { once: true });
-    child.on("error", (error) => { failure = `PDF text helper could not start: ${error.message}`; finish(null); });
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => {
-      output += chunk;
-      if (output.length > 16 * 1024 * 1024) finish(null);
-    });
-    child.on("close", () => {
-      try {
-        // PDFKit's own answer that it cannot read the document is about the file.
-        const parsed = JSON.parse(output) as { pages?: unknown };
-        finish(Array.isArray(parsed.pages) ? parsed.pages.map((page) => typeof page === "string" ? page : "") : null);
-      } catch {
-        // No answer at all is about the helper.
-        failure ??= "PDF text helper gave no answer.";
-        finish(null);
-      }
-    });
-    child.stdin.on("error", () => undefined);
-    child.stdin.end(bytes);
-    resultFailure = () => failure;
-  }).then((pages) => {
-    aborted(signal);
-    const helperFailure = resultFailure();
-    if (helperFailure) throw new ExtractionHelperFailure(helperFailure);
-    return pages;
-  });
 }
 
 function aborted(signal?: AbortSignal): void {

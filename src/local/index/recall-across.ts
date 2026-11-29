@@ -81,6 +81,10 @@ export interface RecallAcrossCoverage {
   partlyEmbedded?: number;
   /** Files given up on because reading them stopped the app, summed. */
   stoppedTheApp?: number;
+  /** Files given up on because reading them ended the index reader each time, summed. */
+  stoppedTheReader?: number;
+  /** Text read from images, summed over the folders that answered (see `RecallCoverage.recognition`). */
+  recognition?: { files: number; pages: number; withoutText: number; skipped: number; waitingFiles: number; waitingPages: number };
   /** `hybrid` when every answering folder ranked by meaning too, `lexical` when none did, `mixed` otherwise. */
   ranking: "hybrid" | "lexical" | "mixed";
   lexicalOnlyReason?: RecallCoverage["lexicalOnlyReason"];
@@ -216,6 +220,8 @@ export async function recallAcrossConnectedFolders(
   let partlyIndexed = 0;
   let partlyEmbedded = 0;
   let stoppedTheApp = 0;
+  let stoppedTheReader = 0;
+  const recognition = { files: 0, pages: 0, withoutText: 0, skipped: 0, waitingFiles: 0, waitingPages: 0 };
   let lexicalOnlyReason: RecallCoverage["lexicalOnlyReason"];
   let embedderUnavailable: RecallCoverage["embedderUnavailableReason"];
   let requirement: string | undefined;
@@ -226,6 +232,8 @@ export async function recallAcrossConnectedFolders(
     partlyIndexed += coverage.partlyIndexed ?? 0;
     partlyEmbedded += coverage.partlyEmbedded ?? 0;
     stoppedTheApp += coverage.stoppedTheApp ?? 0;
+    stoppedTheReader += coverage.stoppedTheReader ?? 0;
+    for (const key of Object.keys(recognition) as Array<keyof typeof recognition>) recognition[key] += coverage.recognition?.[key] ?? 0;
     withoutVector += coverage.chunks?.withoutVector ?? 0;
     if (coverage.ranking === "hybrid") { hybrid++; rankedBy ??= coverage.embedder; }
     else {
@@ -251,6 +259,8 @@ export async function recallAcrossConnectedFolders(
       partlyIndexed,
       partlyEmbedded,
       stoppedTheApp,
+      stoppedTheReader,
+      recognition,
       ranking: !answered.length || hybrid === 0 ? "lexical" : hybrid === answered.length ? "hybrid" : "mixed",
       ...(rankedBy ? { embedder: rankedBy } : {}),
       ...(withoutVector ? { withoutVector } : {}),

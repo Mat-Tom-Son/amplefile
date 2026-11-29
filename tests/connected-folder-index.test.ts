@@ -12,7 +12,8 @@ import { createAmpleFileCliActRequest } from "../src/local/cli/act-protocol.js";
 import { setConnectedFolderIgnoreState } from "../src/local/connected-folder-ignore.js";
 import { listIndexableFiles, mayAffectConnectedFolderIndex } from "../src/local/index/content-policy.js";
 import { noEmbedder, normalizeVector, type ConnectedFolderIndexEmbedder, type EmbedderInput } from "../src/local/index/embedder.js";
-import { ExtractionHelperFailure, chunkPlainText, extractIndexableFile, indexExtractionBounds, listZipEntries, macPdfPages, readZipMembers } from "../src/local/index/extract.js";
+import { ExtractionHelperFailure, chunkPlainText, extractIndexableFile, indexExtractionBounds, listZipEntries, readZipMembers } from "../src/local/index/extract.js";
+import { IndexReader } from "../src/local/index/reader.js";
 import { ConnectedFolderIndexService, type IndexedConnectedFolder } from "../src/local/index/indexer.js";
 import { ConnectedFolderIndexStore, connectedFolderIndexDir, connectedFolderIndexFile, connectedFolderIndexSchemaVersion, decodeVector, encodeVector, encodedVectorScore } from "../src/local/index/store.js";
 import { startLocalApi } from "../src/local/server.js";
@@ -292,7 +293,7 @@ test("an index of an older schema (the macOS embedder's) is deleted and rebuilt"
   const old = new DatabaseSync(connectedFolderIndexFile(root));
   old.exec("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO meta VALUES ('lastSyncAt', 'then'); CREATE TABLE vectors (chunk_id INTEGER, embedder TEXT, language TEXT, passages INTEGER, encoded BLOB); PRAGMA user_version = 5");
   old.close();
-  assert.equal(connectedFolderIndexSchemaVersion, 7);
+  assert.equal(connectedFolderIndexSchemaVersion, 8);
   const store = ConnectedFolderIndexStore.open(root)!;
   assert.equal(store.getMeta("lastSyncAt"), null, "nothing of the old index is read");
   assert.equal(store.countVectors("mac-natural-language"), 0);
@@ -581,11 +582,21 @@ test("ranked search through the act lane, the index route, and the CLI flag", as
   assert.equal(existsSync(connectedFolderIndexDir(root)), false);
 });
 
-test("PDF text works through its helper", { skip: process.platform !== "darwin" ? "macOS only" : false }, async () => {
-  const pages = await macPdfPages(pdf(["Henderson renewal contract", "Banana bread"]));
-  assert.ok(pages);
-  assert.equal(pages.length, 2);
-  assert.match(pages[0]!, /Henderson renewal contract/);
+test("PDF text is read with PDF.js in the reader process, on every platform", async (t) => {
+  const { root } = await sandbox(t);
+  const reader = new IndexReader({ recognition: false });
+  t.after(() => reader.close());
+  await writeFile(join(root, "contract.pdf"), pdf(["Henderson renewal contract", "Banana bread"]));
+  const info = await stat(join(root, "contract.pdf"));
+  const extraction = await extractIndexableFile(root, "contract.pdf", { size: info.size, mtimeMs: info.mtimeMs }, { reader });
+  assert.equal(extraction.status, "indexed");
+  if (extraction.status !== "indexed") return;
+  assert.equal(extraction.kind, "pdf");
+  assert.deepEqual(extraction.chunks.map((chunk) => chunk.location), [{ page: 1 }, { page: 2 }]);
+  assert.match(extraction.chunks[0]!.text, /Henderson renewal contract/);
+  // Without a reader (or with the test seam turned off) a PDF is a kind the index does not read.
+  assert.equal((await extractIndexableFile(root, "contract.pdf", { size: info.size, mtimeMs: info.mtimeMs }, {})).status, "unsupported");
+  assert.equal((await extractIndexableFile(root, "contract.pdf", { size: info.size, mtimeMs: info.mtimeMs }, { reader, pdfPages: null })).status, "unsupported");
 });
 
 /** A ZIP whose entries may share one local header, as a hostile archive does. */

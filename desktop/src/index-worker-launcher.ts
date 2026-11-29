@@ -4,16 +4,21 @@ import { app, powerMonitor, utilityProcess } from "electron";
 
 import { createDefaultConnectedFolderIndexEmbedder, defaultUseGpu, indexEmbeddingModelInfo, type ConnectedFolderIndexEmbedder } from "../../src/local/index/embedder.js";
 import type { IndexWorkerLauncher } from "../../src/local/index/index-worker-process.js";
+import { createDefaultIndexReader, defaultRecognitionWorkers, type IndexDocumentReader } from "../../src/local/index/reader.js";
 
 /**
- * The index worker as an Electron utility process (docs/index-and-recall.md).
+ * The index worker, and the index reader, as Electron utility processes (docs/index-and-recall.md).
  * Its entry is compiled code inside `app.asar`, so it starts under the app's
  * own fuses: no `RunAsNode`, no Node options, ASAR integrity checked. Electron
  * ends it when the app quits, and it ends itself if the app goes away
  * without that (src/local/index/index-worker.ts).
  */
-export const electronIndexWorkerLauncher: IndexWorkerLauncher = (entry) => {
-  const child = utilityProcess.fork(entry, [], { serviceName: "AmpleFile Index", stdio: "ignore" });
+export const electronIndexWorkerLauncher: IndexWorkerLauncher = (entry, options = {}) => {
+  const child = utilityProcess.fork(entry, [], {
+    serviceName: options.serviceName ?? "AmpleFile Index",
+    stdio: "ignore",
+    ...(options.heapMb ? { execArgv: [`--max-old-space-size=${Math.trunc(options.heapMb)}`] } : {}),
+  });
   let exited = false;
   const exitListeners: Array<(code: number | null) => void> = [];
   child.once("exit", (code) => {
@@ -42,5 +47,18 @@ export function createDesktopIndexEmbedder(): ConnectedFolderIndexEmbedder {
     // The GPU with enough memory and on mains power; asked at each worker start.
     gpu: () => defaultUseGpu({ onBattery: powerMonitor.isOnBatteryPower() }),
     ...(app.isPackaged ? { modelPath: join(process.resourcesPath, "index-model", indexEmbeddingModelInfo.file) } : {}),
+  });
+}
+
+/**
+ * The index's reader of PDFs, pictures, and scanned pages in the desktop app,
+ * as a utility process of its own. On battery, recognition uses one thread
+ * and rests between pages as long as it worked (asked at each file).
+ */
+export function createDesktopIndexReader(): IndexDocumentReader {
+  return createDefaultIndexReader({
+    launcher: electronIndexWorkerLauncher,
+    paced: () => powerMonitor.isOnBatteryPower(),
+    workers: () => powerMonitor.isOnBatteryPower() ? 1 : defaultRecognitionWorkers(),
   });
 }
