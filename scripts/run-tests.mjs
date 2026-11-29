@@ -84,7 +84,7 @@ const env = {
   AMPLEFILE_TEST_REAL_PI_DIRS: realPiDirs.join(delimiter),
   AMPLEFILE_TEST_REAL_PI_WRITE_LOG: realPiWriteLog,
   // A test server's index ranks by words only unless the test supplies an
-  // embedder, so no suite starts the macOS embedding helper by accident.
+  // embedder, so no suite starts the index worker process by accident.
   AMPLEFILE_INDEX_EMBEDDER: "none",
 };
 delete env.AMPLEFILE_AGENT_DIR;

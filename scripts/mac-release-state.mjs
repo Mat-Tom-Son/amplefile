@@ -16,6 +16,7 @@ const inputPaths = [
   "tsconfig.web.json",
   "vite.local.config.ts",
   "desktop",
+  "resources/index-model",
   "scripts",
   "src",
   "web-local",

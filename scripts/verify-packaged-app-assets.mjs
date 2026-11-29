@@ -6,6 +6,9 @@ import { extractFile, listPackage } from "@electron/asar";
 import electronFuses from "@electron/fuses";
 import { verifyAsarFileIntegrity } from "./asar-integrity.mjs";
 import { verifyPackagedRenderer } from "./verify-packaged-renderer.mjs";
+import indexRuntimeFiles from "./index-runtime-files.cjs";
+
+const { nodeLlamaCppBuildKit, nodeLlamaCppPlatformPackage } = indexRuntimeFiles;
 
 const { FuseV1Options, getCurrentFuseWire } = electronFuses;
 
@@ -93,6 +96,26 @@ if (packagedPlatform === "darwin") {
   }
 }
 
+// The index's model ships outside the archive, beside its licence, and is
+// exactly the pinned file (docs/index-and-recall.md).
+{
+  const model = JSON.parse(readFileSync(join(rootDir, "src", "shared", "index-embedding-model.json"), "utf8"));
+  const modelPath = join(resourcesDir, "index-model", model.file);
+  assertPath(join(resourcesDir, "index-model", "LICENSE"), "index model licence");
+  assertPath(join(resourcesDir, "index-model", "NOTICE.md"), "index model attribution");
+  if (!existsSync(modelPath)) failures.push(`Missing index model: ${modelPath}.`);
+  else if (statSync(modelPath).size !== model.bytes || createHash("sha256").update(readFileSync(modelPath)).digest("hex") !== model.sha256) {
+    failures.push(`The packaged index model does not match its pinned SHA-256: ${modelPath}.`);
+  }
+  // llama.cpp's prebuilt binary is unpacked, where native code can load it.
+  const platformPackage = nodeLlamaCppPlatformPackage(packagedPlatform, process.env.AMPLEFILE_DESKTOP_RELEASE_ARCH?.trim() || process.arch);
+  if (platformPackage) {
+    const bins = join(resourcesDir, "app.asar.unpacked", "node_modules", ...platformPackage.split("/"), "bins");
+    const addons = existsSync(bins) ? readdirSync(bins, { recursive: true }).map(String).filter((path) => path.endsWith("llama-addon.node")) : [];
+    if (!addons.length) failures.push(`llama.cpp's prebuilt addon is not unpacked under ${bins}.`);
+  }
+}
+
 if (existsSync(executablePath) && packagedPlatform === "darwin") {
   try {
     const wire = await getCurrentFuseWire(executablePath);
@@ -149,8 +172,19 @@ if (existsSync(asarPath)) {
     "/resources/included-tools/skills/set-up-connected-folder/SKILL.md",
     ...["@injaneity/pi-computer-use", "pi-web-access", "@earendil-works/pi-mcp", "jiti", "typebox", "docx", "exceljs", "pptxgenjs", "pdf-lib", "pdfjs-dist", "@napi-rs/canvas"].map((name) => `/node_modules/${name}/package.json`),
     "/node_modules/@injaneity/pi-computer-use/src/platform/macos/helper-identity.mjs",
+    // The index worker's entry runs from the archive as a utility process, under the fuses.
+    "/dist/desktop/src/local/index/index-worker.js",
+    "/node_modules/node-llama-cpp/package.json",
+    "/node_modules/node-llama-cpp/dist/index.js",
   ]) {
     if (!entries.has(required)) failures.push(`app.asar is missing ${required}.`);
+  }
+  if (existsSync(join(resourcesDir, "app.asar.unpacked", "dist", "desktop", "src", "local", "index", "index-worker.js"))) {
+    failures.push("The index worker's entry must stay inside app.asar, not unpacked.");
+  }
+  for (const entry of nodeLlamaCppBuildKit) {
+    const path = `/node_modules/node-llama-cpp/${entry}`;
+    if (entries.has(path)) failures.push(`app.asar holds node-llama-cpp's source build kit (${path}); the app only loads the prebuilt binary.`);
   }
   for (const externalOnly of [
     `/bin/${identity.cliCommand}`,

@@ -3,6 +3,7 @@ import { Chat16Regular } from "@fluentui/react-icons";
 
 import { api } from "../../lib/api";
 import type { ConnectedFolderIndexStatus } from "../../../../src/local/index/indexer";
+import { describeEmbedder, describeEmbedderUnavailable } from "../../../../src/local/index/embedder-words";
 import type { RecallCoverage, RecallFileHit, RecallHit, RecallResult } from "../../../../src/local/index/recall";
 import { EntryIcon } from "./FileEntries";
 import { parentPath } from "./file-manager-model";
@@ -110,7 +111,7 @@ const skippedReasons: ReadonlyArray<[keyof NonNullable<RecallCoverage["files"]>,
 ];
 
 /** The text of Info's index row, and the reasons behind it; null while nothing is known. */
-export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" | "running" | "walk" | "chatMessages" | "partlyIndexed" | "stoppedTheApp">): { summary: string; reasons: string[] } | null {
+export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" | "running" | "walk" | "chatMessages" | "partlyIndexed" | "stoppedTheApp"> & Partial<Pick<RecallCoverage, "ranking" | "embedder" | "lexicalOnlyReason" | "embedderUnavailableReason" | "chunks">>): { summary: string; reasons: string[] } | null {
   const reasons: string[] = [];
   if (status.files) {
     const stopped = status.stoppedTheApp ?? 0;
@@ -124,6 +125,16 @@ export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" |
     if (status.walk && !status.walk.complete) reasons.push("The folder is larger than the index reads, so some files were not seen");
   }
   if (status.chatMessages) reasons.push(`${count(status.chatMessages)} Chat ${status.chatMessages === 1 ? "message" : "messages"} indexed`);
+  // Which model ranks by meaning, or why nothing does.
+  const model = describeEmbedder(status.embedder);
+  if (status.lexicalOnlyReason === "embedder-unavailable") {
+    const why = describeEmbedderUnavailable(status.embedderUnavailableReason);
+    reasons.push(`Ranked by words only: ${why}`);
+  } else if (model && status.ranking === "hybrid") {
+    reasons.push(`Ranked by words and meaning with the ${model}`);
+    const withoutVector = status.chunks?.withoutVector ?? 0;
+    if (withoutVector > 0) reasons.push(`${count(withoutVector)} ${withoutVector === 1 ? "passage" : "passages"} ranked by words only`);
+  }
   if (status.state === "not-indexed" || !status.files) return { summary: status.running ? "Indexing…" : "Not indexed yet", reasons: [] };
   const total = filesTotal(status.files);
   const indexed = status.files.indexed;

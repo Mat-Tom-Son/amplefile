@@ -11,7 +11,8 @@ still answers every search. Ranked search is additive: a ranked request gets
 the live result and, beside it, the index's best matches.
 
 Source: `src/local/index/` (`content-policy.ts`, `store.ts`, `extract.ts`,
-`embedder.ts`, `indexer.ts`, `recall.ts`).
+`embedder.ts`, `index-worker.ts`, `index-worker-process.ts`,
+`embedder-self-test.ts`, `indexer.ts`, `recall.ts`, `vector-cache.ts`).
 
 ## What is indexed
 
@@ -134,11 +135,14 @@ machine-local state directory. Text is keyed by content hash: files and Chat
 messages point at a SHA-256, and chunks, their full-text rows (FTS5, porter
 and unicode61), and their vectors belong to that hash. Renaming, moving, or
 duplicating a file costs nothing. Each chunk's text is stored once,
-deflated; the full-text index is contentless and keeps no copy. Vectors are
-stored under the embedder's id, so another embedder re-embeds lazily. A
-database of another schema version (the current one is 5), or one SQLite
-cannot read, is deleted and rebuilt, so vectors of an older scheme are never
-mixed with new ones.
+deflated; the full-text index is contentless and keeps no copy. Each embedded
+chunk has one vector, stored under the embedder's id (so another embedder
+re-embeds lazily) as 8-bit integers with one scale: 390 bytes for the model's
+384 dimensions. A chunk the embedder saw but gave no vector is recorded with
+none, so it is not offered again. A database of another schema version (the
+current one is 6), or one SQLite cannot read, is deleted and rebuilt, so
+vectors of an older scheme (the macOS embedder's sign bits) are never mixed
+with new ones.
 
 Measured on this repository's 28 Markdown documents (0.67 MB of text), the
 index is 1.14 MB; on 842 files of its docs, source, and tests (12.5 MB, most
@@ -149,42 +153,87 @@ index first, so it is neither left behind nor carried into Recently Deleted.
 
 ## The embedder
 
-`mac-natural-language` uses macOS's own sentence embeddings
-(NaturalLanguage's `NLEmbedding`) through one long-lived
-`osascript -l JavaScript` child that speaks line-delimited JSON. It starts on
-first use, stops after a minute idle and when AmpleFile quits, detects each
-text's language, falls back to English, and gives no vector to a text it
-cannot embed. Language is detected once per chunk. A chunk is embedded a
-sentence or two at a time (at most six passages) and matches by its best
-passage. Vectors are L2-normalized and stored as their signs, one bit per
-dimension, with one scale: 70 bytes for a 512-dimension vector. A query
-stays a full vector, and its score against stored signs is scaled by π/2 to
-read as a cosine.
+The index embeds with **IBM Granite Embedding 107M Multilingual**
+(`granite-embedding-107m-multilingual`, Apache-2.0; the Q8_0 GGUF conversion
+by bartowski; 384 dimensions, 512 tokens, no prefixes), run with llama.cpp
+through `node-llama-cpp` 3.22.4, pinned exactly: on 3.22.2 and 3.22.3 this
+model loads and returns vectors that are silently wrong. Its embedder id is
+`llama-granite-embedding-107m-multilingual-q8_0`. The same model and runtime
+serve every platform; nothing in the index depends on macOS.
 
-The cost of an embedding is the model's own and grows with the length of the
-text, about a quarter of a millisecond per word; moving the vector out of the
-helper adds well under a tenth of a millisecond. A folder's first index is
-therefore bounded by its prose: this repository's 100,000 words of Markdown
-take about 33 seconds, and its 1.1 million words of code are not embedded.
-Six passages per chunk was the smallest number that kept retrieval as good
-as sixteen 8-bit passages on a set of 18 paraphrased questions over those
-documents (mean reciprocal rank 0.40 against 0.38; four passages fell to
-0.27). A set that small measures direction, not a precise rate.
+**The model ships with the app.** `npm run desktop:index-model` (part of
+`desktop:prepare`) fetches it once from its pinned URL into the ignored
+`out/index-model/`, checks it against the SHA-256 and size pinned in
+`src/shared/index-embedding-model.json`, and fails the build on a mismatch or
+a failed fetch; `--source <file>` copies a local copy instead and checks it the
+same way. The packaged app carries it in `Contents/Resources/index-model/`,
+outside `app.asar`, with its licence and attribution. Development and tests
+read it from `out/index-model/` (or `AMPLEFILE_INDEX_MODEL`) and work without
+it: the test runner turns embedding off, and the tests use a fake embedder.
 
-Requests to the helper carry at most 16 texts and 8 KiB of JSON, with every
-character past ASCII escaped, so the helper never reads half a character from
-its pipe. One request is answered at a time, and a query's request goes ahead
-of indexing requests waiting for the helper, so a search waits at most for
-one small indexing request. An answer must hold one entry per text; anything
-else, a timeout, or a helper that stops is a failure: nothing from that
-request is stored, the helper is stopped, and it is not used for a pause that
-starts at 5 seconds and doubles with each failure in a row, up to 5 minutes.
-After the pause it is started again.
+**It runs in a process of its own.** llama.cpp does not truncate input and
+aborts the whole process past its context, so embedding never runs in the
+host. The host starts an index worker on first use: an Electron utility
+process in the app, whose entry is inside `app.asar` and runs under the app's
+fuses, or a forked Node child in tests and the development API
+(`index-worker-process.ts`). The worker checks the model against its
+checksum (once per run of the app; later starts of the same file skip the
+hash), loads the prebuilt llama.cpp binary only (it never compiles or
+downloads anything; with no prebuilt binary for the platform it says so),
+offloads to the GPU where the binary can and falls back to the CPU when that
+load fails, and lowers its own priority. Each text is tokenized as plain text
+(a document that spells a special token is read as words) and cut to the
+context less four tokens. It exits when the host's end of the channel closes
+or its parent changes, so it never outlives the app; the host ends it after a
+minute idle, which unloads the model (about 0.6 GB on the CPU, 0.9 GB with
+the GPU), and when the app quits.
 
-When the helper is missing (another system), paused after a failure, or
-turned off with `AMPLEFILE_INDEX_EMBEDDER=none` (the test runner sets it), the
-embedder is `none`: ranked search ranks by words only and says so in its
-coverage.
+Threads are a small share of the computer, never all of it: one for up to
+seven cores, two for eight, three for twelve, at most four.
+
+**Every start is self-tested.** Before the host uses anything a new worker
+makes, the worker embeds three fixed texts (English, German, Russian) and the
+host compares them with reference vectors stored in
+`embedder-self-test.ts`; each must reach cosine 0.99. A runtime that gives
+wrong vectors (3.22.3 gave these texts 0.74 to 0.81) is refused for the rest
+of the run: no vector is stored, and the index ranks by words only and says
+why.
+
+**Bounds and failures.** Requests to the worker carry at most four texts of at
+most 8,000 characters, one request at a time, and a query's request goes ahead
+of indexing requests waiting for the worker, so a search waits at most for
+four chunks (about 20 ms on the GPU, 70 ms on the CPU). An answer must hold
+one finite vector of 384 values, or none, per text; anything else is a
+failure. A start has two minutes (the first load of a new install compiles
+GPU shaders, about 10 seconds) and a request 30 seconds. When a request ends
+the worker (a native abort, a crash), hangs past its deadline, or throws, its
+texts are tried one at a time in a new worker; a text that ends it alone is
+stored with no vector, counted in coverage as `chunks.withoutVector`, and not
+offered again. Three such texts in a row are taken as the worker failing, not
+the texts. A worker that fails to start, answers wrongly, or keeps stopping
+is paused for 5 seconds, doubling with each failure in a row up to 5 minutes,
+and nothing from it is stored; one that stops while loading three times in a
+row is taken as unable to run here.
+
+When embedding is unavailable, coverage reports `embedder: "none"`,
+`lexicalOnlyReason: "embedder-unavailable"`, and `embedderUnavailableReason`:
+`turned-off` (`AMPLEFILE_INDEX_EMBEDDER=none`, which the test runner sets),
+`model-missing`, `model-damaged` (it fails its checksum), `no-runtime` (no
+prebuilt llama.cpp for this computer, or it would not load),
+`self-test-failed`, or `paused`. `AMPLEFILE_INDEX_EMBEDDER=cpu` keeps the model
+off the GPU.
+
+**Quality and cost.** One vector per chunk, of the whole chunk up to 512
+tokens. Measured through the real worker and the 8-bit storage on the test
+sets the model was chosen with (`npx tsx scripts/index-quality-eval.ts --data
+<folder>`; the sets are not checked in), mean reciprocal rank is 0.69 to 0.72
+on 43 paraphrased questions over this repository's documentation, 0.92 on 60
+questions in six languages (1.00 for English questions over other languages'
+passages), and 0.97 on 40 personal-document questions; 8-bit storage matches
+float storage there. Embedding takes about 5 ms per 300-word chunk on an
+Apple-silicon GPU and 18 ms on four CPU threads; a warm query about 1 ms;
+starting the worker about a second (ten the first time a new install compiles
+its GPU shaders).
 
 ## When the index updates
 
@@ -237,15 +286,14 @@ see is dropped once its path is gone (up to 5,000 checked per pass).
 ## Ranked results
 
 A folder's prose vectors are kept in memory between ranked searches as flat
-arrays (sign bits, a scale, and the chunk of each passage), reloaded only
-when its vectors change, within 160 MiB for every folder together. Callers
+arrays (8-bit values, a scale, and the chunk of each vector), reloaded only
+when its vectors change, within 160 MiB for every folder together (about
+420,000 vectors). Callers
 asking at once share one load, which reads through its own handle and belongs
 to none of them: a caller that gives up (a keystroke) stops only its own wait,
 never the load a Worker's `recall` or another window is waiting on. Counts
-over the whole index are kept until the index changes. On synthetic indexes
-a ranked search took about 40 ms at 40,000 chunks and 120 ms at 120,000
-(three common words matching every chunk), and six 40,000-chunk folders
-searched at once answered in about 240 ms.
+over the whole index are kept until the index changes. A semantic candidate needs a cosine of at least 0.6: on the test sets above,
+every best relevant match scored above it and 78% of unrelated pairs below.
 
 `recallConnectedFolder(root, query, options)` takes a limit (at most 50), a
 path prefix, kinds (`files`, `chats`), and `similarTo` (a file path, for that
@@ -266,9 +314,12 @@ longer matches is queued for re-indexing. A hit with no matching path is
 Read the original before relying on or quoting an excerpt.
 
 `coverage` reports counts by status, Chat messages, chunks with how many are
-prose (`embeddable`) and how many of those are embedded, which embedder ranked
-(`ranking` is `hybrid` or `lexical`, with `lexicalOnlyReason`; a status read
-with no query reports what a query would use now), the last sync, whether one is running, and what the
+prose (`embeddable`), how many of those the embedder has seen (`embedded`),
+and how many of those it gave no vector (`withoutVector`, found by words
+only), which embedder ranked (`ranking` is `hybrid` or `lexical`, with
+`lexicalOnlyReason` and, when the embedder is unavailable,
+`embedderUnavailableReason`; a status read with no query reports what a query
+would use now), the last sync, whether one is running, and what the
 walk left out and which bound stopped it. A folder never indexed reports
 `state: "not-indexed"` with null counts; unknown is never reported as zero.
 `wordsComplete` is true when every indexable file and Chat has been read for

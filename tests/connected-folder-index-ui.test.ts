@@ -265,10 +265,18 @@ test("Info's index row gives the reasons for the files left out on expansion and
   assert.equal(toggle.getAttribute("aria-expanded"), "false");
   await view.click(toggle);
   assert.equal(toggle.getAttribute("aria-expanded"), "true");
-  assert.deepEqual([...view.container.querySelectorAll(".fm-index-reasons li")].map((item) => item.textContent), ["12 not downloaded", "20 too large", "24 of a kind that can’t be read", "12 Chat messages indexed"]);
+  assert.deepEqual([...view.container.querySelectorAll(".fm-index-reasons li")].map((item) => item.textContent), ["12 not downloaded", "20 too large", "24 of a kind that can’t be read", "12 Chat messages indexed", "Ranked by words and meaning with the Granite Embedding multilingual model"]);
   // It is Info's top level only: a selected file shows Related or nothing, not the index row.
   await view.click(view.row("a.md"));
   assert.equal(view.container.querySelector(".fm-index"), null);
+});
+
+test("Info's details say why ranking is by words only", async (t) => {
+  const state = backend({ status: { connectedFolderId: "lab", ...coverage({ state: "words-only", complete: false, embedder: "none", ranking: "lexical", lexicalOnlyReason: "embedder-unavailable", embedderUnavailableReason: "model-damaged" }) } });
+  const view = await mountWindow(t, state);
+  await view.dom.waitFor(() => Boolean(view.container.querySelector(".fm-index button")));
+  await view.click(view.container.querySelector<HTMLButtonElement>(".fm-index button")!);
+  assert.ok([...view.container.querySelectorAll(".fm-index-reasons li")].some((item) => item.textContent === "Ranked by words only: the search model is damaged (it does not match its checksum)"));
 });
 
 test("with no answer from the host Info shows no index row at all", async (t) => {

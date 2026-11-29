@@ -1,12 +1,15 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import feedModule from "./mac-release-feed.cjs";
 import { releaseManifestFeedFailures } from "./mac-release-publication.mjs";
+import indexRuntimeFiles from "./index-runtime-files.cjs";
+
+const { isMachO } = indexRuntimeFiles;
 
 const run = promisify(execFile);
 const rootDir = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -107,6 +110,44 @@ async function verifyApplication() {
     }
   } catch (error) {
     failures.push(`Could not inspect application signature: ${errorMessage(error)}.`);
+  }
+  await verifyUnpackedNativeCode();
+}
+
+/**
+ * Every Mach-O outside the archive (llama.cpp's addon, libraries, and ggml
+ * backends among them; npm ships them ad hoc signed) carries the app's own
+ * signature: the Developer ID under the hardened runtime in a release, an ad
+ * hoc one in the structural smoke build. A file left with its npm signature
+ * would fail library validation in the signed app.
+ */
+async function verifyUnpackedNativeCode() {
+  const unpacked = join(resourcesPath, "app.asar.unpacked");
+  if (!existsSync(unpacked)) return;
+  const files = readdirSync(unpacked, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath ?? entry.path, entry.name))
+    .filter((path) => isMachO(path));
+  if (!files.some((path) => path.endsWith("llama-addon.node"))) failures.push("No llama.cpp addon was found among the unpacked native files.");
+  const appTeam = releaseBuild ? (await run("/usr/bin/codesign", ["--display", "--verbose=4", appPath]).then((result) => `${result.stdout}\n${result.stderr}`.match(/TeamIdentifier=(\S+)/)?.[1], () => undefined)) : undefined;
+  for (const file of files) {
+    const name = file.slice(unpacked.length + 1);
+    try {
+      await run("/usr/bin/codesign", ["--verify", "--strict", file]);
+      const signature = await run("/usr/bin/codesign", ["--display", "--verbose=4", file]);
+      const details = `${signature.stdout}\n${signature.stderr}`;
+      // The linker's own ad hoc signature, as npm ships it, means the build never signed this file.
+      if (/linker-signed/.test(details)) failures.push(`Unpacked native file still carries its linker signature, not the app's: ${name}.`);
+      if (releaseBuild) {
+        if (!/Authority=Developer ID Application:/.test(details)) failures.push(`Unpacked native file is not signed with the Developer ID: ${name}.`);
+        if (!appTeam || details.match(/TeamIdentifier=(\S+)/)?.[1] !== appTeam) failures.push(`Unpacked native file is not signed by the app's team: ${name}.`);
+        if (!/flags=.*\(runtime\)/.test(details)) failures.push(`Unpacked native file is not signed with the hardened runtime flag: ${name}.`);
+      } else if (!/Signature=adhoc/.test(details)) {
+        failures.push(`Unpacked native file in the smoke build is not ad hoc signed: ${name}.`);
+      }
+    } catch (error) {
+      failures.push(`Unpacked native file has no valid signature: ${name}: ${errorMessage(error)}.`);
+    }
   }
 }
 

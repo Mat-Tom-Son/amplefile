@@ -1,8 +1,8 @@
-# Third-party artwork notices
+# Third-party notices
 
 AmpleFile's own code is licensed under the [MIT License](LICENSE). The artwork
-identified below retains its separate license; the MIT license does not replace
-these terms. These notices ship with the application, and the same credits are
+and the search index's model identified below retain their separate licenses;
+the MIT license does not replace these terms. These notices ship with the application, and the same credits are
 available in Settings → About → Icon Credits.
 
 ## Arcticons
@@ -84,3 +84,21 @@ corresponds to vscode-icons 13.0.0.
 The icons are provided without warranties under their respective licenses.
 Brand names and marks belong to their respective owners. Their use identifies
 the relevant tools or technology and does not imply affiliation or endorsement.
+
+## Search index model
+
+The search index ranks by meaning with **IBM Granite Embedding 107M
+Multilingual** by **IBM**
+([ibm-granite/granite-embedding-107m-multilingual](https://huggingface.co/ibm-granite/granite-embedding-107m-multilingual)),
+licensed under the **Apache License, Version 2.0**
+([license text](https://www.apache.org/licenses/LICENSE-2.0)). AmpleFile ships
+the Q8_0 GGUF conversion published by **bartowski**
+([bartowski/granite-embedding-107m-multilingual-GGUF](https://huggingface.co/bartowski/granite-embedding-107m-multilingual-GGUF)),
+file `granite-embedding-107m-multilingual-Q8_0.gguf`, unmodified, in
+`Contents/Resources/index-model/` with the full licence text (`LICENSE`) and
+this attribution (`NOTICE.md`).
+
+It runs with [llama.cpp](https://github.com/ggml-org/llama.cpp) through
+[node-llama-cpp](https://github.com/withcatai/node-llama-cpp) and its prebuilt
+binaries, both under the **MIT License**; their license files ship with them
+in the app.

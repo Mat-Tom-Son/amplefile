@@ -12,6 +12,8 @@ const electronBuilderMacIdentity = macSignIdentity?.replace(/^Developer ID Appli
 // never), and scripts/publish-mac-release.mjs decides where the release goes.
 const macUpdateFeed = resolveMacReleaseFeed(identity).packaged;
 const outputDirectory = process.env.AMPLEFILE_DESKTOP_OUTPUT_DIR?.trim() || "out/builder";
+const indexEmbeddingModel = require("./src/shared/index-embedding-model.json");
+const { nodeLlamaCppBuildKit } = require("./scripts/index-runtime-files.cjs");
 
 module.exports = {
   appId: unsignedMacBuild ? identity.macSmokeAppId : identity.productionAppId,
@@ -50,7 +52,13 @@ module.exports = {
   // archived with the main process so ASAR integrity validation covers every
   // byte of code the windows run. Never list it under extraResources or
   // asarUnpack: both put it on disk as loose files the fuses do not check.
-  files: ["package.json", "LICENSE", "THIRD_PARTY_NOTICES.md", "dist/desktop/**/*", "dist/web-local/**/*", "resources/included-tools/**/*"],
+  files: [
+    "package.json", "LICENSE", "THIRD_PARTY_NOTICES.md", "dist/desktop/**/*", "dist/web-local/**/*", "resources/included-tools/**/*",
+    // node-llama-cpp's source build kit (llama.cpp's sources as a Git bundle,
+    // CMake files, the addon's C++) and project templates: the app loads the
+    // prebuilt binary only (`build: "never"`) and never compiles or clones.
+    ...nodeLlamaCppBuildKit.map((entry) => `!node_modules/node-llama-cpp/${entry}{,/**/*}`),
+  ],
   extraFiles: [
     {
       from: "desktop/cli",
@@ -66,6 +74,13 @@ module.exports = {
       // itself never reads them.
       filter: ["**/*", "!brand/**"],
     },
+    // The index's embedding model, fetched and verified by
+    // `npm run desktop:index-model` (scripts/prepare-index-model.mjs), with
+    // its licence and attribution. It is data, not code: outside the archive,
+    // covered by the bundle's signature, and checked against its pinned
+    // SHA-256 by the index worker before first use.
+    { from: "out/index-model", to: "index-model", filter: [indexEmbeddingModel.file] },
+    { from: "resources/index-model", to: "index-model", filter: ["LICENSE", "NOTICE.md"] },
   ],
   afterPack: require("./scripts/sign-computer-helper.cjs"),
   asar: true,
@@ -74,7 +89,11 @@ module.exports = {
   // Electron Builder also unpacks, whole, every package that contains a
   // binary or an executable (docs/macos-build.md names them); unpacked files
   // are outside ASAR integrity and covered by the code signature only.
-  asarUnpack: ["resources/included-tools/documents/worker.mjs", "node_modules/@napi-rs/**/*.node"],
+  // llama.cpp's prebuilt binaries (the addon, its libraries, and the backends
+  // ggml loads by path) are unpacked: native code cannot read the archive.
+  // node-llama-cpp finds them beside the archive itself. The index worker's
+  // entry stays inside the archive; Electron starts it as a utility process.
+  asarUnpack: ["resources/included-tools/documents/worker.mjs", "node_modules/@napi-rs/**/*.node", "node_modules/@node-llama-cpp/**/*"],
   compression: "normal",
   npmRebuild: false,
   mac: {
