@@ -171,8 +171,26 @@ the host can read its memory and that it starts as the utility process it is
 (the `process.type` setting PDF.js needs is made only inside the reader, when
 it first reads a PDF, and the main process keeps its own), and reads a
 picture, a PDF's text layer, its scanned page, and a picture again. `electron scripts/index-reader-electron-smoke.mjs --asar <path to
-app.asar>` runs the same check from a built candidate's archive (development
-Electron reading the archive; it does not launch the app).
+app.asar>` runs the same check from a copy of a built candidate's archive
+outside the checkout, so nothing the archive lacks is found in the checkout's
+`node_modules` instead (development Electron reading the archive; it does not
+launch the app).
+
+Neither runs the reader as it ships, so the signed lanes also run
+`scripts/verify-packaged-index-reader.mjs --app <path to the .app>`: after
+signed-candidate verification in `desktop:rc:mac`, and inside packaged-asset
+verification in `desktop:make:mac:release`. It copies the built app with
+`ditto` (the build output is never run), starts the copy's own executable on a
+scratch profile (both state variables set, only a login session's environment,
+no signing settings), connects a folder holding a page image and a one-page
+scanned PDF through the copy's `amplefile` command, and polls ranked search
+until a word read from each is found as recognized text. The app runs under
+its own fuses (RunAsNode and NODE_OPTIONS off, ASAR integrity on), so no Node
+is run inside it: it is driven as a person's tools drive it. The lane fails
+when nothing is read within five minutes, printing recognition's coverage and
+the reader's last logged failure, when the app does not quit within 30 seconds
+of SIGTERM to its pid, or when a PDF's copy is left in the profile. The ad hoc
+`desktop:make:mac` lane does not run it: that would start the Local Smoke app.
 
 Before signing or contacting Apple, the macOS packager also runs a bounded
 native-tool smoke against an isolated clone of the complete built archive.

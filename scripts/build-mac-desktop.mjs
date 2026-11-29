@@ -173,6 +173,9 @@ async function buildResumableRelease(verification) {
       "--package-dir",
       `out/builder/mac-${arch}`,
     ], envPatch);
+    // The reader runs inside the signed app as it ships (docs/macos-build.md);
+    // a copy is run, so the checkpointed app is untouched.
+    await run(process.execPath, [join(rootDir, "scripts", "verify-packaged-index-reader.mjs"), "--app", appPath]);
   }
 
   async function validateResumeCheckpoint(savedState) {

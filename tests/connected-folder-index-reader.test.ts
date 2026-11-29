@@ -1246,3 +1246,59 @@ setInterval(() => undefined, 1000);
     assert.equal(existsSync(folder), false, `${signal}: the copies went with it`);
   }
 });
+
+test("recognition goes on while searches keep arriving: queries come first for the embedder, and no page is read twice", async (t) => {
+  const { root, folder } = await sandbox(t);
+  // An embedder that serves queries first: background work waits a second after each.
+  let lastQueryAt = 0;
+  const embedder = {
+    id: "test-priority",
+    dimension: 4,
+    available: () => true,
+    acceptsBackgroundWork: () => Date.now() - lastQueryAt > 1_000,
+    backgroundResumesAt: () => (Date.now() - lastQueryAt > 1_000 ? null : lastQueryAt + 1_000),
+    async embed(inputs: Array<{ text: string }>, _signal?: AbortSignal, options: { priority?: "query" | "background" } = {}) {
+      if (options.priority === "query") lastQueryAt = Date.now();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return inputs.map(() => ({ vector: new Float32Array([1, 0, 0, 0]) }));
+    },
+    close: async () => undefined,
+  };
+  const real = new IndexReader({ entry: fakeReader, recognition: true });
+  const readPages: number[] = [];
+  const reader: IndexDocumentReader = {
+    recognizes: () => real.recognizes(),
+    async read(request, signal) {
+      const outcome = await real.read(request, signal);
+      if (request.kind === "pdf" && request.mode === "pages") {
+        const result = outcome.status === "read" ? outcome.result : outcome.status === "ended-reader" ? outcome.partial : undefined;
+        for (const page of result?.pages ?? []) readPages.push(page.page);
+      }
+      return outcome;
+    },
+    close: () => real.close(),
+  };
+  const index = new ConnectedFolderIndexService({ embedder, reader, resolve: async () => folder, delays: quiet, recognitionSliceMs: 400 });
+  t.after(() => index.close());
+  await writeFile(join(root, "notes.md"), "notes about the quay\n");
+  // Eight pictures of 300 ms each: with a slice of 400 ms they take several passes, each behind searches.
+  for (let picture = 1; picture <= 8; picture++) await writeFile(join(root, `p${picture}.png`), `SLOW picture ${picture}`);
+  await writeFile(join(root, "minutes.pdf"), "MANY20 SLOWPAGE");
+  const started = Date.now();
+  const progress: number[] = [];
+  let recognition = index.status(folder).recognition;
+  // A search every 100 ms, each waiting for the folder's sync as the app's search does.
+  while (Date.now() - started < 30_000 && !(recognition && recognition.pages === 28 && recognition.files === 9 && !recognition.waitingFiles)) {
+    await index.recall(folder, "quay");
+    recognition = index.status(folder).recognition;
+    progress.push(recognition?.pages ?? 0);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.ok(recognition, "recognition is counted");
+  assert.deepEqual({ pages: recognition.pages, files: recognition.files, waitingFiles: recognition.waitingFiles, waitingPages: recognition.waitingPages }, { pages: 28, files: 9, waitingFiles: 0, waitingPages: 0 }, `read meanwhile: ${progress.join(" ")}`);
+  assert.ok(new Set(progress).size >= 4, `reading went on between searches: ${progress.join(" ")}`);
+  assert.deepEqual([...readPages].sort((a, b) => a - b), Array.from({ length: 20 }, (_, index) => index + 1), "every page read once, none again");
+  assert.ok(progress.every((pages, index) => !index || pages >= progress[index - 1]), "what was read stays read");
+  const found = await index.recall(folder, "page 20 north quay ledger", { refresh: "background" });
+  assert.ok(found.hits.some((hit) => hit.location?.page === 20 && hit.location.recognized === true));
+});

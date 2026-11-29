@@ -56,6 +56,11 @@ await withReleaseVerificationLock(rootDir, "interactive candidate build", async 
     "--arch",
     arch,
   ], envPatch));
+  await timedStage("packaged index reader", () => run(process.execPath, [
+    join(rootDir, "scripts", "verify-packaged-index-reader.mjs"),
+    "--app",
+    appPath,
+  ]));
 
   console.log(`\nSigned and notarized ${identity.productName} release candidate: ${join(rootDir, appPath)}`);
   console.log("This app-only candidate is for interactive QA; the public release lane still creates and verifies DMG/ZIP updater artifacts.");

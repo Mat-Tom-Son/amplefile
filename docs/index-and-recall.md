@@ -521,7 +521,27 @@ Recognition has one minute per pass over a folder, checked between pages: a
 long scan stops at the end of the slice (a page under way has its own time,
 at least a page's time in all) and its other pages wait, and the folder's next
 pass is asked for a second later and comes behind any other folder waiting.
-Recognition is never on the query path.
+Recognition is never on the query path, and searches never hold it back: a
+search that arrives while a folder is being read waits briefly for the pass
+and then answers from the index as it is; it asks for the
+folder's next pass behind the running one, and never stops or restarts it.
+Queries come first only for the embedder, so recognized text may be embedded
+a little later while searches keep arriving; pages read stay read.
+
+**When recognition is not working.** When the reader cannot recognize at all
+(its recognition threads do not start, or start without a language), that is
+the app's fault, not the files': no file is charged a try or recorded
+`unreadable` for it. Pictures and scanned pages stay waiting, recognizing is
+paused for five minutes, doubling with each failure to an hour, and the next
+launch tries again at once. The reader's last failure (bounded, never file
+content) is written to the app log and kept in the index status as
+`readerDetail`; while recognition is not working, `recognitionNotWorking`
+holds the reason, and Info's summary adds "Reading pictures and scans is not
+working", with the reason in Details. Recognition uses only the LSTM
+WebAssembly cores, the only ones the app ships: tesseract.js 7 would ask for
+the legacy-engine core, so the reader's thread asks for the LSTM core by its
+engine mode. `AMPLEFILE_INDEX_DEBUG=1` writes each pass's steps (names and
+counts, never file content) to the app log.
 
 **Bounds.** Per file: PDFs up to 256 MiB (a scan holds a picture a page; a
 100-page A4 scan at 600 dpi is 100 to 160 MB), the first 500 PDF pages read for
