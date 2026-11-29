@@ -29,7 +29,7 @@ import { listIndexableFiles, type IndexWalkOptions, type IndexWalkResult } from 
 import { createDefaultConnectedFolderIndexEmbedder, embeddedVector, isEmbedMiss, type ConnectedFolderIndexEmbedder } from "./embedder.js";
 import { chunkChatMessage, extractIndexableFile, recognizeIndexedPdfPages, type ExtractOptions } from "./extract.js";
 import { readConnectedFolderIndexSettings, readIndexSettings, readsPicturesAndScans, removeConnectedFolderIndexSettings, writeConnectedFolderIndexSettings, writeIndexSettings } from "./index-settings.js";
-import { releaseReaderCopiesOf, sweepReaderCopiesNow } from "./reader-copies.js";
+import { readerCopyProblem, removeOwnReaderCopies, sweepReaderCopies } from "./reader-copies.js";
 import { indexReaderBounds, recognizedImageExtensions } from "./reader-bounds.js";
 import { createDefaultIndexReader, type IndexDocumentReader } from "./reader.js";
 import { recallConnectedFolder, readConnectedFolderIndexCoverage, type RecallCoverage, type RecallOptions, type RecallResult } from "./recall.js";
@@ -87,6 +87,8 @@ export interface ConnectedFolderIndexStatus extends RecallCoverage {
   readPicturesAndScans?: boolean;
   /** This computer's setting (Settings → Search): off overrides the folder's. */
   readPicturesAndScansEverywhere?: boolean;
+  /** PDFs are waiting because their copy for the reader cannot be written: the disk is full, or the app's data folder cannot be written. */
+  readerCopyProblem?: "disk-full" | "not-writable";
 }
 
 export type ConnectedFolderIndexTrigger = "query" | "shown" | "changed" | "turn" | "stale" | "retry";
@@ -164,8 +166,8 @@ export class ConnectedFolderIndexService {
     this.#delays = { shownMs: 2_000, changedMs: 5_000, turnMs: 3_000, retryMs: 15_000, ...options.delays };
     this.#stopWaitMs = options.stopWaitMs ?? 3_000;
     this.#recognitionSliceMs = options.recognitionSliceMs ?? recognitionSliceMs;
-    // Copies left from an earlier run are no one's now.
-    sweepReaderCopiesNow();
+    // Copies a crashed process left behind (never a live process's).
+    sweepReaderCopies();
   }
 
   /** Asks for a sync after the trigger's debounce; a later request for the same folder replaces an earlier one. */
@@ -249,6 +251,7 @@ export class ConnectedFolderIndexService {
       ...(mode ? { embedderMode: mode } : {}),
       readPicturesAndScans: readConnectedFolderIndexSettings(folder.id).readPicturesAndScans,
       readPicturesAndScansEverywhere: readIndexSettings().readPicturesAndScans,
+      ...(readerCopyProblem() ? { readerCopyProblem: readerCopyProblem()! } : {}),
     };
   }
 
@@ -297,9 +300,7 @@ export class ConnectedFolderIndexService {
     // its signal when it wakes and writes nothing more.
     if (running?.folder.id === folder.id) await this.#stopRunning(running);
     this.#release(folder.id);
-    // Its private copies for the reader, and its own setting, go with it. A managed folder
-    // restored from Recently Deleted starts with the default (on) again.
-    await releaseReaderCopiesOf(folder.connectedFolderRoot);
+    // Its own setting goes with it. A managed folder restored from Recently Deleted starts with the default (on) again.
     removeConnectedFolderIndexSettings(folder.id);
     forgetCachedVectors(connectedFolderIndexFile(folder.connectedFolderRoot));
     await deleteConnectedFolderIndex(folder.connectedFolderRoot);
@@ -354,6 +355,7 @@ export class ConnectedFolderIndexService {
     await running?.done.catch(() => undefined);
     for (const id of [...this.#waiters.keys()]) this.#release(id);
     await Promise.all([this.embedder.close(), this.reader.close()]);
+    removeOwnReaderCopies();
   }
 
   #isRunning(connectedFolderId: string): boolean {
@@ -697,8 +699,10 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
           settle(item.pages.length);
           break;
         // Changed since the walk: the next pass reads it again from the start.
+        // Changed since its text was read (by its bytes, even at the same size and time): read again from the start.
         case "changed":
-          store.transaction(() => store.markRecognitionAttempt(row.path, { ...fields, crashes: 0 }));
+          store.transaction(() => { store.markRecognitionAttempt(row.path, { ...fields, crashes: 0 }); store.markPending(row.path); });
+          nextRetryAt = Math.min(nextRetryAt, Date.now() + 1_000);
           break;
         case "deferred":
           restore();

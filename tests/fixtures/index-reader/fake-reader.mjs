@@ -16,7 +16,8 @@
 //                more memory in any reader, with "GROWAFTER<k>" a reader takes more and more memory
 //                after reading k pages, with "CRASHAFTER<k>" it ends after reading k pages, and with
 //                "SLOWPAGE" each page takes 150 ms (the file's time is the request's own limit); with
-//                "GROWEVEN" every even page takes more and more memory
+//                "GROWEVEN" every even page takes more and more memory; with "LEFTOUT<k>" its first k
+//                pages draw a picture too large to decode (reported, costing nothing)
 //   anything else: one page holding the bytes as text, recognized when it is a picture
 //
 // Each start appends its pid to the file named by AMPLEFILE_TEST_FAKE_READER_PIDS.
@@ -39,6 +40,7 @@ async function many(message, text) {
   const growAt = option("GROWAT");
   const growAfter = option("GROWAFTER");
   const crashAfter = option("CRASHAFTER");
+  const leftOut = option("LEFTOUT");
   const slow = text.includes("SLOWPAGE");
   // Pages read by this reader for this file.
   readThisLifetime = 0;
@@ -49,6 +51,8 @@ async function many(message, text) {
     const page = pages[index];
     if (page === growAt || (text.includes("GROWEVEN") && page % 2 === 0)) { grow(); return; }
     await new Promise((resolve) => setTimeout(resolve, slow ? 150 : 5));
+    // A picture PDF.js leaves out for its size costs nothing: the page is reported, not read.
+    if (leftOut !== null && page <= leftOut) { send({ type: "page", id: message.id, page, outcome: "tooLarge" }); continue; }
     send({ type: "page", id: message.id, page, outcome: "recognized", text: `page ${page} of the north quay ledger`, language: "eng+spa+deu" });
     readThisLifetime++;
     if (crashAfter !== null && readThisLifetime === crashAfter) process.exit(1);

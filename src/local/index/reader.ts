@@ -33,6 +33,7 @@ import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
 
 import { indexReaderBounds } from "./reader-bounds.js";
+import { readerCopiesDir } from "./reader-copies.js";
 import { nodeIndexWorkerLauncher, type IndexWorkerLauncher, type IndexWorkerProcess } from "./index-worker-process.js";
 import type { ReaderResult } from "./reader-process.js";
 
@@ -124,12 +125,15 @@ export function defaultRecognitionWorkers(cores = availableParallelism()): numbe
 }
 
 /**
- * Pages of one file lost for their size or memory (a fresh reader could not
- * hold them, or a picture past the bound) after which the rest of the file is
- * counted as not read for its size: a file alternating ordinary pages and
- * bombs would otherwise cost a reader per page.
+ * Pages of one file that a fresh reader could not hold (each costs readers),
+ * among its last `costlyPagesWindow` pages tried, after which the rest of the
+ * file is counted as not read for its size: a file of bombs, or of bombs
+ * between ordinary pages, would otherwise cost readers page after page.
+ * Pictures PDF.js leaves out cost nothing and do not count, so honest
+ * oversize pages never end a document.
  */
 const maxPagesLostForSize = 3;
+const costlyPagesWindow = 6;
 
 /** The reader process's JavaScript heap bound: a PDF that needs more ends the reader, not the app. */
 const readerHeapMb = 1_024;
@@ -248,10 +252,12 @@ export class IndexReader implements IndexDocumentReader {
       total.unread = remaining;
       return total;
     };
-    // A file that has lost this many pages for their size or memory is hostile, or hopeless: the rest are not read.
-    const lostForSize = () => total.skipped >= maxPagesLostForSize;
+    // Pages in a row that cost a reader (no fresh reader could hold them): past the bound, the file is hostile
+    // or hopeless, and the rest are not read. Pictures PDF.js leaves out cost nothing and do not count.
+    const recent: boolean[] = [];
+    const costly = () => recent.slice(-costlyPagesWindow).filter(Boolean).length;
     while (remaining.length) {
-      if (lostForSize()) { total.skipped += remaining.length; remaining = []; break; }
+      if (costly() >= maxPagesLostForSize) { total.skipped += remaining.length; remaining = []; break; }
       const left = Math.min(this.#recognitionFileMs, request.timeMs ?? Infinity) - (Date.now() - startedAt);
       if (left <= 0) break;
       const asked = new Set(remaining);
@@ -286,7 +292,7 @@ export class IndexReader implements IndexDocumentReader {
         throw error;
       }
       remaining = remaining.filter((page) => !doneHere.has(page));
-      if (doneHere.size) progressed = true;
+      if (doneHere.size) { progressed = true; for (let index = 0; index < doneHere.size; index++) recent.push(false); }
       if (outcome.status === "read") {
         total.pageCount = outcome.result.pageCount;
         total.truncated ||= outcome.result.truncated;
@@ -298,6 +304,7 @@ export class IndexReader implements IndexDocumentReader {
         // A fresh reader with one thread could not hold this page: not read, for its size.
         remaining.shift();
         total.skipped++;
+        recent.push(true);
         progressed = true;
         continue;
       }
@@ -412,6 +419,8 @@ export class IndexReader implements IndexDocumentReader {
             if (reason === "out-of-memory") { endWith({ status: "memory", detail }); return; }
             // The reader ends itself after this: the next file waits for it.
             if (reason === "no-recognition") { endWith({ status: "retry", detail }); return; }
+            // The host's copy went missing: not the file's fault, made again later.
+            if (reason === "no-copy") { finish({ status: "unavailable", detail, resumesAt: Date.now() + 5_000 }); return; }
             finish(reason === "unreadable" ? { status: "unreadable", detail }
               : reason === "too-large" ? { status: "too-large", detail }
               : { status: "retry", detail });
@@ -453,6 +462,8 @@ export class IndexReader implements IndexDocumentReader {
       const message = raw as Record<string, unknown>;
       if (message.type === "ready" && !reader.started) {
         reader.started = true;
+        // The one folder whose copies it may read, before anything else.
+        process.send({ type: "configure", copies: readerCopiesDir() });
         clearTimeout(timer);
         signal?.removeEventListener("abort", onAbort);
         markReady();

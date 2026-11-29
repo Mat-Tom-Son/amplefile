@@ -29,7 +29,7 @@ const inflateRawAsync = promisify(inflateRaw);
 import { looksBinary } from "../search.js";
 import { indexReaderBounds, recognizedImageExtensions } from "./reader-bounds.js";
 import type { IndexDocumentReader, IndexReaderOutcome, ReaderPage, ReaderResult } from "./reader.js";
-import { copyForReader, heldReaderCopy, holdReaderCopy, releaseReaderCopy, removeReaderCopy } from "./reader-copies.js";
+import { copyForReader, readerCopyFailed, readerCopyWritten, removeReaderCopy } from "./reader-copies.js";
 import type { ChunkLocation, ContentRecognition, IndexedChunk, IndexedFileStatus } from "./store.js";
 
 export const indexExtractionBounds = Object.freeze({
@@ -221,45 +221,40 @@ export async function recognizeIndexedPdfPages(
   connectedFolderRoot: string, path: string, expected: { size: number; mtimeMs: number }, sha256: string, pages: readonly number[], ordinalStart: number, options: ExtractOptions & { timeMs?: number } = {},
 ): Promise<PdfRecognition> {
   if (!recognizes(options)) return { status: "deferred", resumesAt: Number.POSITIVE_INFINITY };
-  // The copy the text pass made, while the file is still the version the walk saw; otherwise a new one.
-  let copy = await heldReaderCopy(sha256);
-  if (copy) {
-    const info = await stat(join(connectedFolderRoot, path)).catch(() => null);
-    if (!info || info.size !== expected.size || info.mtimeMs !== expected.mtimeMs) { await releaseReaderCopy(sha256); return { status: "changed" }; }
-  } else {
-    const copied = await copyForReader(join(connectedFolderRoot, path), expected, indexExtractionBounds.maxPdfBytes, options.signal);
-    if (copied.status !== "copied") return copied.status === "retry" ? { status: "retry" } : copied.status === "too-large" ? { status: "too-large" } : copied.status === "unreadable" ? { status: "unreadable" } : { status: "changed" };
-    // Other bytes than the content's: the file changed, and the next pass reads it again.
-    if (copied.sha256 !== sha256) { await removeReaderCopy(copied.path); return { status: "changed" }; }
-    holdReaderCopy(sha256, copied, connectedFolderRoot);
-    copy = copied;
-  }
-  const added = async (result: ReaderResult) => {
-    const chunked = await chunkPagesPaced(result.pages.filter((page) => page.recognized), "pdf", undefined, ordinalStart);
-    return { chunks: chunked.chunks, truncated: chunked.truncated || result.truncated, recognition: { recognized: result.recognized, withoutText: result.withoutText, skipped: 0, tooLarge: result.skipped }, unread: result.unread };
-  };
-  let outcome: IndexReaderOutcome;
+  // A fresh copy for this turn, removed when it ends, however it ends.
+  const copy = await copyForReader(join(connectedFolderRoot, path), expected, indexExtractionBounds.maxPdfBytes, options.signal);
+  if (copy.status === "not-copied") return { status: "deferred", resumesAt: readerCopyFailed(copy.problem) };
+  if (copy.status !== "copied") return copy.status === "retry" ? { status: "retry" } : copy.status === "too-large" ? { status: "too-large" } : copy.status === "unreadable" ? { status: "unreadable" } : { status: "changed" };
+  readerCopyWritten();
   try {
-    aborted(options.signal);
-    outcome = await options.reader!.read({ kind: "pdf", mode: "pages", pages, path: copy.path, ...(options.timeMs !== undefined ? { timeMs: options.timeMs } : {}) }, options.signal);
-  } catch (error) {
-    // Stopped: what was read is handed on with the stop, and the copy goes.
-    await releaseReaderCopy(sha256);
-    const partial = (error as { partial?: ReaderResult }).partial;
-    if (partial && (partial.pages.length || partial.withoutText || partial.blank || partial.skipped)) Object.assign(error as object, { recognized: await added(partial) });
-    throw error;
+    // Other bytes than the content's: the file changed since its text was read, and is read again from the start.
+    if (copy.sha256 !== sha256) return { status: "changed" };
+    const added = async (result: ReaderResult) => {
+      const chunked = await chunkPagesPaced(result.pages.filter((page) => page.recognized), "pdf", undefined, ordinalStart);
+      return { chunks: chunked.chunks, truncated: chunked.truncated || result.truncated, recognition: { recognized: result.recognized, withoutText: result.withoutText, skipped: 0, tooLarge: result.skipped }, unread: result.unread };
+    };
+    let outcome: IndexReaderOutcome;
+    try {
+      aborted(options.signal);
+      outcome = await options.reader!.read({ kind: "pdf", mode: "pages", pages, path: copy.path, ...(options.timeMs !== undefined ? { timeMs: options.timeMs } : {}) }, options.signal);
+    } catch (error) {
+      // Stopped: what was read is handed on with the stop.
+      const partial = (error as { partial?: ReaderResult }).partial;
+      if (partial && (partial.pages.length || partial.withoutText || partial.blank || partial.skipped)) Object.assign(error as object, { recognized: await added(partial) });
+      throw error;
+    }
+    switch (outcome.status) {
+      case "unreadable": return { status: "unreadable" };
+      case "too-large": return { status: "too-large" };
+      case "retry": return { status: "retry" };
+      case "ended-reader": return { status: "retry", endedReader: true, ...(outcome.partial ? { partial: await added(outcome.partial) } : {}) };
+      case "unavailable": return { status: "deferred", resumesAt: outcome.resumesAt };
+      case "read": break;
+    }
+    return { status: "recognized", ...await added(outcome.result) };
+  } finally {
+    await removeReaderCopy(copy.path);
   }
-  // The copy is kept only while pages wait for another pass.
-  if (outcome.status !== "read" || !outcome.result.unread.length) await releaseReaderCopy(sha256);
-  switch (outcome.status) {
-    case "unreadable": return { status: "unreadable" };
-    case "too-large": return { status: "too-large" };
-    case "retry": return { status: "retry" };
-    case "ended-reader": return { status: "retry", endedReader: true, ...(outcome.partial ? { partial: await added(outcome.partial) } : {}) };
-    case "unavailable": return { status: "deferred", resumesAt: outcome.resumesAt };
-    case "read": break;
-  }
-  return { status: "recognized", ...await added(outcome.result) };
 }
 
 /**
@@ -331,26 +326,22 @@ export async function extractIndexableFile(
 }
 
 /**
- * A PDF's text layer through the reader: the file is copied once, hashed as it
- * is copied, and the reader reads the copy. The copy is kept while pages wait
- * for recognition, and removed otherwise.
+ * A PDF's text layer through the reader: the file is copied, hashed as it is
+ * copied, and the reader reads the copy, which is removed when the read ends.
  */
 async function extractPdfThroughReader(connectedFolderRoot: string, path: string, expected: { size: number; mtimeMs: number }, options: ExtractOptions): Promise<FileExtraction> {
-  const copied = await copyForReader(join(connectedFolderRoot, path), expected, indexExtractionBounds.maxPdfBytes, options.signal);
-  if (copied.status !== "copied") return { status: copied.status, sha256: null };
-  let kept = false;
+  const copy = await copyForReader(join(connectedFolderRoot, path), expected, indexExtractionBounds.maxPdfBytes, options.signal);
+  // The copy could not be written (the disk, not the file): not tried, and tried again later.
+  if (copy.status === "not-copied") return { status: "deferred", sha256: null, resumesAt: readerCopyFailed(copy.problem) };
+  if (copy.status !== "copied") return { status: copy.status, sha256: null };
+  readerCopyWritten();
   try {
     aborted(options.signal);
-    // The text layer now; pages with little or none are recognized later, as an addition.
-    const outcome = await options.reader!.read({ kind: "pdf", mode: "text", path: copied.path }, options.signal);
-    const extraction = await readerExtraction("pdf", copied.sha256, outcome, recognizes(options), options.signal);
-    if (extraction.status === "indexed" && extraction.recognitionPending?.length) {
-      holdReaderCopy(copied.sha256, copied, connectedFolderRoot);
-      kept = true;
-    }
-    return extraction;
+    // The text layer now; pages with little or none are recognized later, from a copy made then.
+    const outcome = await options.reader!.read({ kind: "pdf", mode: "text", path: copy.path }, options.signal);
+    return await readerExtraction("pdf", copy.sha256, outcome, recognizes(options), options.signal);
   } finally {
-    if (!kept) await removeReaderCopy(copied.path);
+    await removeReaderCopy(copy.path);
   }
 }
 

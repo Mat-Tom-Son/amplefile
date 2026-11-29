@@ -116,8 +116,11 @@ const skippedReasons: ReadonlyArray<[keyof NonNullable<RecallCoverage["files"]>,
 ];
 
 /** The text of Info's index row, and the reasons behind it; null while nothing is known. */
-export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" | "running" | "walk" | "chatMessages" | "partlyIndexed" | "stoppedTheApp"> & Partial<Pick<RecallCoverage, "ranking" | "embedder" | "lexicalOnlyReason" | "embedderUnavailableReason" | "embedderRequirement" | "chunks" | "stoppedTheReader" | "recognition">> & { embedderMode?: "gpu" | "cpu" }): { summary: string; reasons: string[] } | null {
+export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" | "running" | "walk" | "chatMessages" | "partlyIndexed" | "stoppedTheApp"> & Partial<Pick<RecallCoverage, "ranking" | "embedder" | "lexicalOnlyReason" | "embedderUnavailableReason" | "embedderRequirement" | "chunks" | "stoppedTheReader" | "recognition">> & { embedderMode?: "gpu" | "cpu"; readerCopyProblem?: "disk-full" | "not-writable" }): { summary: string; reasons: string[] } | null {
   const reasons: string[] = [];
+  // PDFs are read from a copy in AmpleFile's data folder: said once when it cannot be written.
+  if (status.readerCopyProblem === "disk-full") reasons.push("PDFs are waiting: the disk with AmpleFile's data is full");
+  else if (status.readerCopyProblem === "not-writable") reasons.push("PDFs are waiting: AmpleFile's data folder cannot be written");
   const recognition = status.recognition;
   if (status.files) {
     const stopped = status.stoppedTheApp ?? 0;

@@ -160,6 +160,9 @@ export function looksGerman(text: string): boolean {
   return all.filter((word) => germanWords.has(word)).length / all.length >= 1 / 12;
 }
 
+/** A copy the host makes of a PDF for the reader (reader-copies.ts): a UUID and `.pdf`, and nothing else. */
+export const readerCopyName = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.pdf$/u;
+
 /** Picture files read by recognition, by name; the format itself comes from the bytes. */
 export const recognizedImageExtensions: ReadonlySet<string> = new Set([".png", ".jpg", ".jpeg", ".jpe", ".jfif", ".gif", ".webp", ".bmp", ".avif"]);
 
@@ -193,20 +196,31 @@ export function wrongScriptShare(text: string): number {
  * whole. Null when nothing is kept.
  */
 export function keptReading(text: string): string | null {
-  // In a reading mostly in small letters, a line of long capital runs is another script (Chinese
-  // or Japanese among English) read as Latin: "BERERRNERICERHEZ RET LOHICEXDI". A headline is short words.
-  const letters = text.match(/\p{L}/gu) ?? [];
-  const mostlySmall = letters.length > 0 && letters.filter((letter) => letter !== letter.toUpperCase()).length / letters.length >= 0.6;
-  const capitalRuns = (all: string[]) => all.filter((word) => word.length >= 9 && /^\p{Lu}+$/u.test(word)).length;
   const lines = text.split("\n").filter((line) => {
     const all = words(line);
-    if (mostlySmall && all.length >= 2 && capitalRuns(all) * 2 >= all.length) return false;
     return all.length < 2 || all.filter(wrongScriptWord).length / all.length < indexReaderBounds.wrongScriptLineShare;
   });
   const kept = lines.join("\n");
   if (words(kept).length < indexReaderBounds.minWords) return null;
   if (wrongScriptShare(kept) > indexReaderBounds.maxWrongScriptShare) return null;
   return kept;
+}
+
+/**
+ * Lines (their indexes) set in capitals within a reading mostly in small
+ * letters: a heading ("CONFIDENTIAL INFORMATION"), or another script read as
+ * Latin ("BERERRNERICERHEZ RET LOHICEXDI", "EREDO=DDN-RE=ZA TAX TEED"). Which
+ * one is told by reading the page in that script (reader-process.ts).
+ */
+export function shoutedLines(text: string): number[] {
+  const letters = text.match(/\p{L}/gu) ?? [];
+  if (!letters.length || letters.filter((letter) => letter !== letter.toUpperCase()).length / letters.length < 0.6) return [];
+  const found: number[] = [];
+  text.split("\n").forEach((line, index) => {
+    const lineLetters = line.match(/\p{L}/gu) ?? [];
+    if (lineLetters.length >= 6 && lineLetters.filter((letter) => letter === letter.toUpperCase() && letter !== letter.toLowerCase()).length / lineLetters.length >= 0.7) found.push(index);
+  });
+  return found;
 }
 
 /**

@@ -35,7 +35,7 @@ The interface's words are also the code's: identifiers, HTTP routes, CLI verbs a
 - Prefer Pi's built-in tools, resource loader, auth storage, model registry, package manager, skills, and extensions over app-specific replacements.
 - [Extensions and computer work](docs/extension-foundation.md) records the shared integration design and inclusion requirements. Native Pi UI callbacks are transient, Chat-scoped interactions; never claim durable request continuation for a suspended callback, or auto-answer an Extension's confirmation. Included capabilities must use a supported path available to other Extensions too.
 - Do not bundle proprietary tools, instructions, or source libraries.
-- Parse PDFs and pictures only in the offline index reader process, never the host.
+- The index parses PDFs and pictures only in its offline reader process, never the host.
 - Do not describe a desktop-synchronized folder as native cloud integration. Google Drive works through Google Drive for desktop; direct Drive APIs and native provider OAuth are future adapter work.
 
 ## Product rails

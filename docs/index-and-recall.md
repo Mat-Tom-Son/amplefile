@@ -340,25 +340,37 @@ reads.
 
 **What it is given.** A picture: its bytes, from one bounded read the host
 closes at once, as for every file. A PDF, which can be hundreds of megabytes:
-a private copy. The host copies the file once, a megabyte at a time with a
-turn of its event loop after each and hashing as it goes, into a file of its
-own under the app's state folder (`index-reader-copies/`, a folder only the
-person can open, the copy readable only by them), closes its handle on the
-person's file, and hands the reader the copy's path; the reader reads the copy.
-So the host never holds a PDF in its memory or sends it by message, a reader
-started partway through a file is given the path again rather than the bytes,
-and the reader never opens a file in a Connected Folder: Eject, a deletion, or
-a disconnect never waits on it. A copy is kept while its PDF has pages waiting
-for recognition, so a file is copied and hashed once per version, and removed
-when the PDF is settled, when a read is stopped or ends the reader, when its
-Connected Folder is disconnected or deleted, and whenever the app starts. A
-stop (a reservation such as Eject, a deletion, the app quitting, a setting
-changing) ends the reader at once. It runs at the lowest scheduling priority.
-Measured on a 246 MB, 66-page scan, through the index's own functions: the
-host grew by 5 MB at most (it had grown to 593 MB reading the text layer and
-845 MB recognizing, when it read the whole file), the longest pause of its
-event loop was 4 ms (74 to 84 ms before), and a reader replaced partway
-through the file cost the host nothing more.
+a private copy, made for one read and removed when that read ends. For each
+read of a PDF (its text layer, or one turn of recognition) the host copies the
+file a megabyte at a time, with a turn of its event loop after each and
+hashing as it goes, into a file of its own, closes its handle on the person's
+file, and hands the reader the copy's path; the reader reads the copy. So the
+host never holds a PDF in its memory or sends it by message, a reader started
+partway through a file is given the path again, and the reader never opens a
+file in a Connected Folder: Eject, a deletion, or a disconnect never waits on
+it. The index reads one file at a time with one reader, so at most one copy
+exists. A copy's bytes are checked against the content its text was read
+from; a file that changed in between is read again from its text layer.
+Copies are in a folder of this process's own under `index-reader-copies/` in
+the app's state folder (only the person can open it; each copy is readable
+only by them); the host writes only into real folders it owns, never through
+a link. The reader is told that folder once, when it starts, and reads only a
+plain file named `<uuid>.pdf` directly inside it: a path elsewhere, or a link,
+is refused, and a copy that has gone missing is the host's to make again, not
+the file's fault. The folder is removed when the index closes and when the
+process exits; a crash can leave a copy until the next start, which removes
+the folders of processes that are gone and never a live one's. A copy that
+cannot be written (the disk would keep less than 1 GB free, or is full, or the
+state folder cannot be written) is not the file's fault either: the PDF is not
+read, nothing counts against it, it is tried again later (a minute, doubling
+to an hour), and Info says once why PDFs are waiting. A stop (a reservation
+such as Eject, a deletion, the app quitting, a setting changing) ends the
+reader at once. It runs at the lowest scheduling priority. Measured on a 246
+MB, 66-page scan, through the index's own functions: the host grew by 5 MB at
+most (it had grown to 593 MB reading the text layer and 845 MB recognizing,
+when it read the whole file), the longest pause of its event loop was 4 ms (74
+to 84 ms before), and a reader replaced partway through the file cost the
+host nothing more; a copy of the scan took about 0.35 seconds.
 
 **Its memory is bounded from outside it, a page at a time.** The bound is on
 resident memory, all of it as the system counts it: the host reads the
@@ -388,9 +400,12 @@ and 66 with one (0.63 GB); a 100-page one (156 MB) in 138 seconds with two
 would decode to 3 to 15 GB (40 to 300 pictures on one page, constant or one
 random row repeated) are stopped at 1.55 to 2.2 GB within 1.4 to 3.2 seconds:
 the page is tried once more in a fresh reader, then counted as not read for
-its size. After three pages of one file lost for their size, the rest of that
-file is counted the same and the file settled, so a file alternating ordinary
-pages and bombs costs a handful of readers, not one a page. A flate stream
+its size. After three pages of one file that no fresh reader could hold,
+among its last six pages tried, the rest of that file is counted the same and
+the file settled, so a file of bombs, or of bombs between ordinary pages,
+costs a handful of readers, not one a page. A picture PDF.js leaves out for
+its size costs nothing and does not count, so honest oversize pages (fold-out
+plans) never end a document. A flate stream
 inflating to gigabytes is recorded `too-large`; its reader reaches up to 2.9
 GB first (measured 2.79 to 2.93 GB): the ceiling is the 2 GB backstop plus one
 doubling of a buffer, which one allocation makes faster than either check can
@@ -523,7 +538,9 @@ review's 41 photographed pictures, all 17 whose text Tesseract can read are
 kept, and a label in a photo and a product's packaging besides, and none of
 the 18 without text; those with no rows cost 30 to 90 milliseconds, most of
 the rest 0.2 to 1.6 seconds, and a cluttered picture whose text cannot be read
-(a street sign, white text on a photo) at most 8.7. A dense letter
+(a street sign, white text on a photo) at most 8.7. A cluttered picture whose
+rows read as fragments is read whole as well, which about doubles its cost
+(1.2 to 2.8 seconds for a slide over a picture). A dense letter
 page as a picture: 1.1 to 1.6 seconds; a German page two to three times an
 English one's (it is read twice); a page on its side or upside down 4.4 seconds (the
 turns are tried). A page of a 600-dpi A4 scan in a PDF: 1.4 seconds with two
@@ -569,7 +586,11 @@ digit between small letters, "Co6paHue"; a capital, one small letter, and a
 capital, "XnnbLoB"; a word ending in a capital after a small letter; capitals
 inside small letters, "MopToBbIÄ") are dropped, so a page in English and
 Russian keeps its English; a reading in which more than a quarter of the words
-look so is not kept. Ordinary names and codes do not: "iPhone", "McDonald",
+look so is not kept. Lines set in capitals in a reading otherwise in small
+letters are headings ("CONFIDENTIAL INFORMATION", "ZAHLUNGSBEDINGUNGEN") or
+Japanese read as Latin ("BERERRNERICERHEZ RET LOHICEXDI"); the page is read
+in Japanese to tell: with Japanese text there, those lines are dropped and the
+Japanese is kept in their place, and otherwise they stay. Ordinary names and codes do not: "iPhone", "McDonald",
 "getElementById", "KMnO4", "M8X40", an IBAN. Measured on 58 pages (the review's
 set, code, invoices, URLs, e-mail addresses, part numbers, chemical formulas,
 and Cyrillic pages): every page in a bundled script that read above the

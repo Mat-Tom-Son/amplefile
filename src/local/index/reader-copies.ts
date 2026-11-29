@@ -2,72 +2,137 @@
  * Private copies of PDFs for the index reader (docs/index-and-recall.md).
  *
  * A PDF can be hundreds of megabytes. The host does not read it into its own
- * memory or send it to the reader by message: it copies the file once, in
- * pieces of a megabyte with a turn of its event loop after each, hashing as it
- * goes, into a file of its own under the app's state folder (a folder only the
- * person can open, the file readable only by them), and hands the reader that
- * file's path. The reader reads the copy; it never opens a file in a Connected
- * Folder, so Eject, a deletion, or a disconnect never waits on it. The host's
- * handle on the person's file is closed as soon as the copy is made.
+ * memory or send it to the reader by message: it copies the file, in pieces
+ * of a megabyte with a turn of its event loop after each, hashing as it goes,
+ * into a file of its own, and hands the reader that file's path. The reader
+ * reads the copy; it never opens a file in a Connected Folder, so Eject, a
+ * deletion, or a disconnect never waits on it. The host's handle on the
+ * person's file is closed as soon as the copy is made.
  *
- * A copy lives while its PDF has pages waiting for recognition (so a file is
- * read and hashed once per version, not again for each pass), and is removed
- * when the PDF is settled, when a read is stopped or ends the reader, when the
- * file changes, and when the app starts (`sweepReaderCopies`).
+ * A copy exists only while one read of its PDF is under way: it is made for
+ * that read (the text layer, or one recognition turn) and removed when the
+ * read ends, however it ends. The index reads one file at a time, so at most
+ * one copy exists at a time. Copies live in a folder of this process's own
+ * under `index-reader-copies/` in the app's state folder (only the person can
+ * open it; each copy is readable only by them). The folder is removed when the
+ * process exits, and a later process removes folders whose process is gone
+ * (after a crash), never a live one's.
+ *
+ * A copy that cannot be written (the disk is full or nearly, or the state
+ * folder cannot be written) is not the file's fault: the read is not tried,
+ * and nothing counts against the file.
  */
 
 import { createHash, randomUUID } from "node:crypto";
-import { constants, rmSync } from "node:fs";
-import { mkdir, open, rm, stat } from "node:fs/promises";
+import { constants, lstatSync, readdirSync, rmSync } from "node:fs";
+import { lstat, mkdir, open, rm } from "node:fs/promises";
 import { join } from "node:path";
 
+import { freeDiskBytes } from "../disk-space.js";
+export { readerCopyName } from "./reader-bounds.js";
 import { ampleFileStateRoot } from "../state-paths.js";
 
-/** The folder of copies: machine-local state, never a Connected Folder. */
-export function readerCopiesDir(): string {
+/** The folder of every process's copies: machine-local state, never a Connected Folder. */
+export function readerCopiesRoot(): string {
   return join(ampleFileStateRoot(), "index-reader-copies");
 }
+
+/** This process's own folder of copies: named for it, so another process can tell when it is gone. */
+const owner = `${process.pid}-${randomUUID().slice(0, 8)}`;
+export function readerCopiesDir(): string {
+  return join(readerCopiesRoot(), owner);
+}
+
 
 /** Bytes copied and hashed between turns of the event loop. */
 const pieceBytes = 1024 * 1024;
 
+/** Free space a copy always leaves on the state folder's disk. */
+export const readerCopyReserveBytes = 1024 * 1024 * 1024;
+
+/** Why a copy could not be written: not the file's fault. */
+export type ReaderCopyProblem = "disk-full" | "not-writable";
+
 export type ReaderCopy =
   | { status: "copied"; path: string; sha256: string; size: number }
-  | { status: "changed" | "too-large" | "unreadable" | "retry" };
+  | { status: "changed" | "too-large" | "unreadable" | "retry" }
+  | { status: "not-copied"; problem: ReaderCopyProblem };
 
-/** Errors that can pass: a drive waking, access granted later. */
+/** Errors reading the source that can pass: a drive waking, access granted later. */
 const transientErrors = new Set(["EACCES", "EPERM", "EBUSY", "EAGAIN", "EIO", "ETIMEDOUT", "EMFILE", "ENFILE"]);
+/** Errors writing the copy that mean the disk is full. */
+const fullErrors = new Set(["ENOSPC", "EDQUOT", "EFBIG"]);
+
+class CopyWriteFailure extends Error {
+  constructor(readonly problem: ReaderCopyProblem) { super(problem); }
+}
+
+/**
+ * A folder of ours to write into: a real directory, not a link, owned by
+ * this user, made (owner only) if missing. Anything else is "not-writable".
+ */
+async function ownFolder(path: string): Promise<void> {
+  try {
+    await mkdir(path, { mode: 0o700 });
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code ?? "";
+    if (fullErrors.has(code)) throw new CopyWriteFailure("disk-full");
+    if (code !== "EEXIST") throw new CopyWriteFailure("not-writable");
+  }
+  const info = await lstat(path).catch(() => null);
+  const uid = typeof process.getuid === "function" ? process.getuid() : null;
+  if (!info || !info.isDirectory() || info.isSymbolicLink() || (uid !== null && info.uid !== uid)) throw new CopyWriteFailure("not-writable");
+}
 
 /**
  * Copies a file the walk listed into a private copy, hashing it as it goes:
- * its path and SHA-256, or why there is none (the file changed since the walk,
- * is past `limit`, or cannot be read). Stopped by `signal` between pieces.
+ * its path and SHA-256; or why there is none: the file changed since the
+ * walk, is past `limit`, or cannot be read (the file's), or the copy cannot
+ * be written (`not-copied`: the disk's or the app's). Stopped by `signal`
+ * between pieces.
  */
 export async function copyForReader(file: string, expected: { size: number; mtimeMs: number }, limit: number, signal?: AbortSignal): Promise<ReaderCopy> {
   if (expected.size > limit) return { status: "too-large" };
   let source: Awaited<ReturnType<typeof open>> | undefined;
   let target: Awaited<ReturnType<typeof open>> | undefined;
-  const directory = readerCopiesDir();
-  const copy = join(directory, `${randomUUID()}.pdf`);
+  const copy = join(readerCopiesDir(), `${randomUUID()}.pdf`);
   let kept = false;
   try {
-    source = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      source = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    } catch (error) {
+      return sourceFailure(error);
+    }
     const before = await source.stat();
     if (!before.isFile()) return { status: "unreadable" };
     if (before.size !== expected.size || before.mtimeMs !== expected.mtimeMs) return { status: "changed" };
     if (before.size > limit) return { status: "too-large" };
-    await mkdir(directory, { recursive: true, mode: 0o700 });
-    target = await open(copy, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
+    // Room for the copy and a reserve, or none is made.
+    try { await mkdir(ampleFileStateRoot(), { recursive: true, mode: 0o700 }); } catch (error) {
+      throw new CopyWriteFailure(fullErrors.has((error as NodeJS.ErrnoException).code ?? "") ? "disk-full" : "not-writable");
+    }
+    await ownFolder(readerCopiesRoot());
+    await ownFolder(readerCopiesDir());
+    const free = await freeDiskBytes(readerCopiesDir());
+    if (free !== null && free < before.size + readerCopyReserveBytes) throw new CopyWriteFailure("disk-full");
+    try {
+      target = await open(copy, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+    } catch (error) {
+      throw new CopyWriteFailure(fullErrors.has((error as NodeJS.ErrnoException).code ?? "") ? "disk-full" : "not-writable");
+    }
     const hash = createHash("sha256");
     const piece = Buffer.allocUnsafe(pieceBytes);
     let offset = 0;
     while (offset < before.size) {
       if (signal?.aborted) throw Object.assign(new Error("Indexing stopped."), { name: "AbortError" });
-      const { bytesRead } = await source.read(piece, 0, Math.min(pieceBytes, before.size - offset), offset);
+      let bytesRead: number;
+      try { ({ bytesRead } = await source.read(piece, 0, Math.min(pieceBytes, before.size - offset), offset)); } catch (error) { return sourceFailure(error); }
       if (!bytesRead) break;
       const slice = piece.subarray(0, bytesRead);
       hash.update(slice);
-      await target.write(slice, 0, bytesRead, offset);
+      try { await target.write(slice, 0, bytesRead, offset); } catch (error) {
+        throw new CopyWriteFailure(fullErrors.has((error as NodeJS.ErrnoException).code ?? "") ? "disk-full" : "not-writable");
+      }
       offset += bytesRead;
       await new Promise((resolve) => setImmediate(resolve));
     }
@@ -76,11 +141,9 @@ export async function copyForReader(file: string, expected: { size: number; mtim
     kept = true;
     return { status: "copied", path: copy, sha256: hash.digest("hex"), size: before.size };
   } catch (error) {
+    if (error instanceof CopyWriteFailure) return { status: "not-copied", problem: error.problem };
     if ((error as Error).name === "AbortError") throw error;
-    const code = (error as NodeJS.ErrnoException).code ?? "";
-    if (code === "ENOENT" || code === "ENOTDIR") return { status: "changed" };
-    if (transientErrors.has(code)) return { status: "retry" };
-    return { status: "unreadable" };
+    return sourceFailure(error);
   } finally {
     await source?.close().catch(() => undefined);
     await target?.close().catch(() => undefined);
@@ -88,55 +151,69 @@ export async function copyForReader(file: string, expected: { size: number; mtim
   }
 }
 
+function sourceFailure(error: unknown): ReaderCopy {
+  if ((error as Error).name === "AbortError") throw error;
+  const code = (error as NodeJS.ErrnoException).code ?? "";
+  if (code === "ENOENT" || code === "ENOTDIR") return { status: "changed" };
+  if (transientErrors.has(code)) return { status: "retry" };
+  return { status: "unreadable" };
+}
+
 /** Removes a copy (a missing one is fine). */
 export async function removeReaderCopy(path: string | undefined): Promise<void> {
   if (path) await rm(path, { force: true }).catch(() => undefined);
 }
 
-/** Whether a copy is still there, at the size it was made. */
-export async function readerCopyPresent(path: string, size: number): Promise<boolean> {
-  try { return (await stat(path)).size === size; } catch { return false; }
+/** Removes this process's folder of copies: when the index closes, and when the process exits. */
+export function removeOwnReaderCopies(): void {
+  try { rmSync(readerCopiesDir(), { recursive: true, force: true }); } catch { /* Swept by a later start. */ }
 }
 
-/** The same, at once: when the index service starts, before any pass can make a copy. */
-export function sweepReaderCopiesNow(): void {
-  held.clear();
-  try { rmSync(readerCopiesDir(), { recursive: true, force: true }); } catch { /* Swept at the next start. */ }
+/**
+ * Removes the folders of processes that are gone (a crash left their copies):
+ * never a live process's, so a second process on the same state folder (a
+ * test, a script, the command line's host) cannot take a running app's copy.
+ */
+export function sweepReaderCopies(): void {
+  let names: string[];
+  try { names = readdirSync(readerCopiesRoot()); } catch { return; }
+  for (const name of names) {
+    if (name === owner) continue;
+    const pid = Number(/^(\d+)-/u.exec(name)?.[1]);
+    if (Number.isInteger(pid) && pid > 0 && alive(pid)) continue;
+    const path = join(readerCopiesRoot(), name);
+    try {
+      if (lstatSync(path).isSymbolicLink()) { rmSync(path, { force: true }); continue; }
+      rmSync(path, { recursive: true, force: true });
+    } catch { /* Tried again at the next start. */ }
+  }
 }
 
-/** Removes every copy: at startup, nothing can still be using one. */
-export async function sweepReaderCopies(): Promise<void> {
-  held.clear();
-  await rm(readerCopiesDir(), { recursive: true, force: true }).catch(() => undefined);
+function alive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
 }
 
-/** Copies kept while their PDF has pages waiting, by content, with the Connected Folder they came from. */
-const held = new Map<string, { path: string; size: number; connectedFolderRoot: string }>();
+// A quit that skips the index's own close still takes this process's copies with it.
+process.once("exit", removeOwnReaderCopies);
 
-/** Keeps a copy for the PDF's next recognition pass. */
-export function holdReaderCopy(sha256: string, copy: { path: string; size: number }, connectedFolderRoot: string): void {
-  const previous = held.get(sha256);
-  if (previous && previous.path !== copy.path) void removeReaderCopy(previous.path);
-  held.set(sha256, { ...copy, connectedFolderRoot });
+/** Copies that could not be written in a row, and the last reason: PDFs wait longer each time. */
+let failures = 0;
+let problem: ReaderCopyProblem | null = null;
+
+/** A copy could not be written: when PDFs are tried again (a minute, doubling to an hour). */
+export function readerCopyFailed(reason: ReaderCopyProblem): number {
+  failures++;
+  problem = reason;
+  return Date.now() + Math.min(60 * 60_000, 60_000 * 2 ** (failures - 1));
 }
 
-/** A kept copy of this content, if it is still there. */
-export async function heldReaderCopy(sha256: string): Promise<{ path: string; size: number } | null> {
-  const copy = held.get(sha256);
-  if (!copy) return null;
-  if (await readerCopyPresent(copy.path, copy.size)) return copy;
-  held.delete(sha256);
-  return null;
+/** A copy was written: the hold is over. */
+export function readerCopyWritten(): void {
+  failures = 0;
+  problem = null;
 }
 
-/** Lets go of a content's copy: its PDF is settled, or its read stopped or failed. */
-export async function releaseReaderCopy(sha256: string): Promise<void> {
-  const copy = held.get(sha256);
-  held.delete(sha256);
-  await removeReaderCopy(copy?.path);
-}
-
-/** Lets go of every copy from one Connected Folder (it is disconnected or deleted). */
-export async function releaseReaderCopiesOf(connectedFolderRoot: string): Promise<void> {
-  for (const [sha256, copy] of [...held]) if (copy.connectedFolderRoot === connectedFolderRoot) await releaseReaderCopy(sha256);
+/** Why PDFs are waiting, while they are: the disk is full, or the app's data folder cannot be written. */
+export function readerCopyProblem(): ReaderCopyProblem | null {
+  return problem;
 }

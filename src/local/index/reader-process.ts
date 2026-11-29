@@ -20,6 +20,7 @@
  * language models (reader-recognition-thread.ts).
  *
  * Messages, host to reader:
+ *   { type: "configure", copies }   (once, first: the only folder whose copies `path` may name)
  *   { type: "read", id, kind: "pdf" | "image", mode: "text" | "pages", pages?, bytes | path, paced, workers, limits? }
  *     `path` is the host's private copy of a PDF (reader-copies.ts), read here.
  *     kind "pdf", mode "text": every page's text layer, and the pages whose
@@ -31,21 +32,21 @@
  *   { type: "progress", id, done, total }
  *   { type: "page", id, page, outcome, text?, language? }   (mode "pages": each page as it is done)
  *   { type: "read", id, result }
- *   { type: "failed", id, reason: "unreadable" | "too-large" | "timed-out" | "no-recognition" | "out-of-memory", detail }
+ *   { type: "failed", id, reason: "unreadable" | "too-large" | "timed-out" | "no-recognition" | "out-of-memory" | "no-copy", detail }
  *     After "no-recognition" or "out-of-memory" the process ends; the host
  *     waits for that before it reads the next file.
  */
 
-import { readFile } from "node:fs/promises";
+import { lstat, readFile, realpath } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { setPriority } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getHeapStatistics } from "node:v8";
 import { Worker } from "node:worker_threads";
 
 import { readImageHeader } from "../image-header.js";
-import { firstLookFindsText, indexReaderBounds as bounds, keptReading, looksGerman, recognitionLanguages } from "./reader-bounds.js";
+import { firstLookFindsText, indexReaderBounds as bounds, keptReading, looksGerman, readerCopyName, recognitionLanguages, shoutedLines } from "./reader-bounds.js";
 import { blockNetwork } from "./reader-network.js";
 import { grayFromPdfImage, grayFromRgba, keepRows, paperAndMarks, pgm, textRows, turnGray, type DecodedPdfImage, type GrayPixels } from "./reader-pictures.js";
 
@@ -236,15 +237,26 @@ type Turn = 0 | 90 | 180 | 270;
  */
 async function recognizeGray(gray: GrayPixels, lane: number, hint: { script: Script }, until: number, options: { turns: boolean }): Promise<{ text: string; language: string } | null | "late"> {
   const found = (text: string, script: Script) => ({ text: joinCjk(text).slice(0, bounds.maxPageCharacters), language: languagesOf(script).join("+") });
+  // Lines in capitals in a reading in small letters are headings, or Japanese read as Latin: the page is read
+  // in Japanese to tell which. With Japanese text there, those lines go and the Japanese is added.
+  const withOtherScript = async (text: string, script: Script): Promise<{ text: string; language: string }> => {
+    const shouted = shoutedLines(text);
+    if (!shouted.length || script === "other") return found(text, script);
+    const reading = await recognizeOnce("other", lane, gray, until - performance.now());
+    const japanese = reading === "late" ? "" : joinCjk(reading.text).split("\n").filter((line) => (line.match(cjkCharacter) ?? []).length >= 4).join("\n");
+    if ((japanese.match(cjkCharacter) ?? []).length < 10) return found(text, script);
+    const latin = text.split("\n").filter((_, index) => !shouted.includes(index)).join("\n");
+    return { text: `${latin}\n${japanese}`.slice(0, bounds.maxPageCharacters), language: `${languagesOf(script).join("+")}, ${languagesOf("other").join("+")}` };
+  };
   const first = await recognizeOnce(hint.script, lane, gray, until - performance.now());
   if (first === "late") return "late";
   const kept = usable(first);
   if (hint.script === "latin" && looksGerman(kept ?? first.text)) {
     const again = await recognizeOnce("german", lane, gray, until - performance.now());
     const german = again === "late" ? null : usable(again);
-    if (german) { hint.script = "german"; return found(german, "german"); }
+    if (german) { hint.script = "german"; return withOtherScript(german, "german"); }
   }
-  if (kept) return found(kept, hint.script);
+  if (kept) return withOtherScript(kept, hint.script);
   const firstWords = words(first.text);
   // A page turned on its side or upside down reads as a few shaky words.
   if (options.turns && hint.script !== "other" && first.confidence >= 30 && firstWords >= 5) {
@@ -267,6 +279,7 @@ async function recognizeGray(gray: GrayPixels, lane: number, hint: { script: Scr
 }
 
 const cjk = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}ー、。「」・";
+const cjkCharacter = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu;
 const cjkSpace = new RegExp(`(?<=[${cjk}]) +(?=[${cjk}])`, "gu");
 
 /** Recognition puts a space between Japanese characters; the text itself has none, and search would not find a word split by them. */
@@ -771,9 +784,39 @@ function requestLimits(raw: unknown): Limits {
   };
 }
 
+/**
+ * The one folder whose copies this reader may read, given by the host once,
+ * right after it starts (`configure`); without it, no path is read.
+ */
+let copiesFolder: string | null = null;
+
+/**
+ * The bytes of a copy the host made: a file named `<uuid>.pdf` directly in the
+ * copies folder, a regular file and not a link, whose resolved path is inside
+ * the resolved folder. Null (with why) for anything else, or a copy that is gone.
+ */
+async function readCopy(path: string): Promise<{ bytes: Uint8Array } | { missing: true } | { refused: string }> {
+  if (!copiesFolder) return { refused: "No copies folder was given." };
+  if (dirname(path) !== copiesFolder || !readerCopyName.test(basename(path))) return { refused: "Not a copy in the copies folder." };
+  try {
+    const info = await lstat(path);
+    if (!info.isFile() || info.isSymbolicLink()) return { refused: "Not a plain file." };
+    const [resolvedFile, resolvedFolder] = await Promise.all([realpath(path), realpath(copiesFolder)]);
+    if (dirname(resolvedFile) !== resolvedFolder) return { refused: "Not a copy in the copies folder." };
+    return { bytes: await readFile(resolvedFile) };
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? { missing: true } : { refused: "The copy could not be read." };
+  }
+}
+
 function handle(raw: unknown): void {
   if (!raw || typeof raw !== "object") return;
   const value = raw as Message;
+  // Once, before any read: the folder of the host's copies.
+  if (value.type === "configure") {
+    if (copiesFolder === null && typeof value.copies === "string" && isAbsolute(value.copies)) copiesFolder = value.copies;
+    return;
+  }
   if (value.type !== "read") return;
   busy = busy.then(async () => {
     const id = value.id;
@@ -781,7 +824,13 @@ function handle(raw: unknown): void {
     // A plain view: PDF.js refuses a Buffer.
     // The bytes, or the path of the host's private copy (never a file in a Connected Folder), read here.
     let given: Uint8Array | null = value.bytes instanceof Uint8Array ? value.bytes : null;
-    if (!given && typeof value.path === "string") given = await readFile(value.path).catch(() => null);
+    if (!given && typeof value.path === "string") {
+      const copy = await readCopy(value.path);
+      // A copy that is gone is not the file's fault: the host makes another later.
+      if ("missing" in copy) { send({ type: "failed", id, reason: "no-copy", detail: "The copy of the file is gone." }); return; }
+      if ("refused" in copy) { send({ type: "failed", id, reason: "unreadable", detail: copy.refused }); return; }
+      given = copy.bytes;
+    }
     const bytes = given ? new Uint8Array(given.buffer, given.byteOffset, given.byteLength) : null;
     if (!bytes) { send({ type: "failed", id, reason: "unreadable", detail: "No bytes were given." }); return; }
     const options = { paced: value.paced === true, workers: Number(value.workers) || 1 };
