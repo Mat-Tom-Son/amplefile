@@ -8,7 +8,7 @@ import { verifyAsarFileIntegrity } from "./asar-integrity.mjs";
 import { verifyPackagedRenderer } from "./verify-packaged-renderer.mjs";
 import indexRuntimeFiles from "./index-runtime-files.cjs";
 
-const { nodeLlamaCppBuildKit, nodeLlamaCppPlatformPackage } = indexRuntimeFiles;
+const { nodeLlamaCppBuildKit, nodeLlamaCppPlatformPackage, nodeLlamaCppUnusedPackages } = indexRuntimeFiles;
 
 const { FuseV1Options, getCurrentFuseWire } = electronFuses;
 
@@ -185,6 +185,11 @@ if (existsSync(asarPath)) {
   for (const entry of nodeLlamaCppBuildKit) {
     const path = `/node_modules/node-llama-cpp/${entry}`;
     if (entries.has(path)) failures.push(`app.asar holds node-llama-cpp's source build kit (${path}); the app only loads the prebuilt binary.`);
+  }
+  for (const name of nodeLlamaCppUnusedPackages) {
+    if (entries.has(`/node_modules/${name}`) || existsSync(join(resourcesDir, "app.asar.unpacked", "node_modules", name))) {
+      failures.push(`The app ships ${name}, which the index never loads.`);
+    }
   }
   for (const externalOnly of [
     `/bin/${identity.cliCommand}`,

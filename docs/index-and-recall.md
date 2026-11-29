@@ -185,8 +185,8 @@ load fails, and lowers its own priority. Each text is tokenized as plain text
 (a document that spells a special token is read as words) and cut to the
 context less four tokens. It exits when the host's end of the channel closes
 or its parent changes, so it never outlives the app; the host ends it after a
-minute idle, which unloads the model (about 0.6 GB on the CPU, 0.9 GB with
-the GPU), and when the app quits.
+minute idle, which unloads the model (the worker holds about 0.6 GB on the
+CPU, and 1 to 1.5 GB with the GPU while it indexes), and when the app quits.
 
 Threads are a small share of the computer, never all of it: one for up to
 seven cores, two for eight, three for twelve, at most four.

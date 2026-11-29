@@ -108,9 +108,11 @@ package. The builder copies the model, with its licence and attribution from
 archive, and leaves node-llama-cpp's source build kit (llama.cpp's sources as
 a Git bundle, CMake files, the addon's C++, project templates) out of the
 app; `scripts/index-runtime-files.cjs` names those paths for the builder and
-the verifiers. Packaged-asset verification checks the model's SHA-256, the
-licence, the unpacked addon, the worker entry inside the archive, and that no
-part of the build kit shipped.
+the verifiers, along with `@reflink`, a native binding node-llama-cpp's
+model downloader would load only to copy a download (the app downloads
+nothing at run time), which is left out too. Packaged-asset verification
+checks the model's SHA-256, the licence, the unpacked addon, the worker entry
+inside the archive, and that neither the build kit nor `@reflink` shipped.
 
 node-llama-cpp's install script is off (`allowScripts` in `package.json`):
 it would try to download or build llama.cpp. The app loads the prebuilt

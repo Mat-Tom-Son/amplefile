@@ -13,7 +13,7 @@ const electronBuilderMacIdentity = macSignIdentity?.replace(/^Developer ID Appli
 const macUpdateFeed = resolveMacReleaseFeed(identity).packaged;
 const outputDirectory = process.env.AMPLEFILE_DESKTOP_OUTPUT_DIR?.trim() || "out/builder";
 const indexEmbeddingModel = require("./src/shared/index-embedding-model.json");
-const { nodeLlamaCppBuildKit } = require("./scripts/index-runtime-files.cjs");
+const { nodeLlamaCppBuildKit, nodeLlamaCppUnusedPackages } = require("./scripts/index-runtime-files.cjs");
 
 module.exports = {
   appId: unsignedMacBuild ? identity.macSmokeAppId : identity.productionAppId,
@@ -58,6 +58,7 @@ module.exports = {
     // CMake files, the addon's C++) and project templates: the app loads the
     // prebuilt binary only (`build: "never"`) and never compiles or clones.
     ...nodeLlamaCppBuildKit.map((entry) => `!node_modules/node-llama-cpp/${entry}{,/**/*}`),
+    ...nodeLlamaCppUnusedPackages.map((name) => `!node_modules/${name}{,/**/*}`),
   ],
   extraFiles: [
     {

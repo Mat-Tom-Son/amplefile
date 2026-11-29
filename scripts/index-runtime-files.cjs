@@ -22,6 +22,13 @@ const nodeLlamaCppBuildKit = [
   "templates",
 ];
 
+/**
+ * Packages node-llama-cpp's dependencies bring that the index never loads:
+ * `@reflink` is a native binding its model downloader imports only when it
+ * copies a downloaded file, and the app downloads nothing at run time.
+ */
+const nodeLlamaCppUnusedPackages = ["@reflink"];
+
 /** The prebuilt llama.cpp package for a platform, or null when node-llama-cpp has none. */
 function nodeLlamaCppPlatformPackage(platform = process.platform, arch = process.arch) {
   if (platform === "darwin") return arch === "arm64" ? "@node-llama-cpp/mac-arm64-metal" : "@node-llama-cpp/mac-x64";
@@ -41,4 +48,4 @@ function isMachO(path) {
   return [0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe, 0xcafebabe, 0xbebafeca].includes(magic);
 }
 
-module.exports = { nodeLlamaCppBuildKit, nodeLlamaCppPlatformPackage, isMachO };
+module.exports = { nodeLlamaCppBuildKit, nodeLlamaCppUnusedPackages, nodeLlamaCppPlatformPackage, isMachO };
