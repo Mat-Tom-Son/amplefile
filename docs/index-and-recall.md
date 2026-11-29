@@ -801,12 +801,12 @@ none in a Standard Folder or other folder (a plain folder has no index):
 - **The index row in Info.** At a Connected Folder's top level, below its
   Role, a quiet row reads **1,204 of 1,260 files indexed**, **Indexing…**
   (with the counts) while a sync runs, **Not indexed yet** before the first
-  sync, or **No files to index**. **Details** (and hovering the row) list why
+  sync, or **No files to index** after an empty, complete walk. An incomplete walk with no indexed files says **0 files indexed**. **Details** (and hovering the row) list why
   files are not in the index: waiting, not downloaded, too large, of a kind
   that can't be read, not text, couldn't be read, a walk bound that left some
   unseen, and the indexed Chat messages. While a sync runs the row re-reads
   every few seconds; it shows nothing when the host does not answer, and an
-  unknown count is never shown as zero.
+  unknown count is never shown as zero. [See the Info row when indexing rules are unreadable](images/recall-unreadable-rules.png).
 - **Related in Info.** With one file of a Connected Folder selected, Info
   lists up to five **Related** files from `similarTo`, never the file
   itself, each showing the file in the list when clicked. The window asks
