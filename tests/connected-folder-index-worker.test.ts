@@ -7,6 +7,8 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { chatsCoverageLine } from "../src/local/agent/amplefile-agent-recall-tool.js";
+import { appendMessage, createConversation } from "../src/local/agent/chat-store.js";
 import { coverageLine } from "../src/local/agent/recall-tool.js";
 import { defaultIndexThreads, defaultUseGpu, describeEmbedderUnavailable, dot, embeddedVector, embedderUnavailableReason, isEmbedMiss, LlamaIndexEmbedder, llamaEmbedderId, resolveIndexModelPath, type EmbedResult } from "../src/local/index/embedder.js";
 import { embedderSelfTest, embedderSelfTestMinimumCosine } from "../src/local/index/embedder-self-test.js";
@@ -239,6 +241,28 @@ test("a platform with no prebuilt binary is refused up front, and the status say
   await index.sync(folder);
   assert.equal(index.status(folder).embedderMode, "gpu");
   assert.ok(await until(() => embedder.mode() === "gpu"), "the last mode is kept while no worker runs");
+});
+
+test("a Chats-only scope (the AmpleFile Agent's) embeds through the worker, and words-only is said plainly", async (t) => {
+  const { embedder, base } = await fake(t);
+  const root = join(base, "agent");
+  await mkdir(root);
+  configureAmpleFileStateRoot(join(base, "state"));
+  const conversation = await createConversation(root, "Henderson follow-up");
+  await appendMessage(root, conversation.id, { id: "m1", role: "assistant", content: "The Henderson renewal contract is still unsigned.", createdAt: new Date().toISOString() });
+  const scope = { id: "space-00000000000000a7", connectedFolderRoot: root, chatsOnly: true };
+  const index = quietIndex(embedder, scope);
+  t.after(() => index.close());
+  await index.sync(scope);
+  const status = index.status(scope);
+  assert.deepEqual(status.files && Object.values(status.files).reduce((sum, value) => sum + value, 0), 0, "no file is walked");
+  assert.deepEqual(status.chunks, { total: 1, embedded: 1, embeddable: 1, withoutVector: 0 }, "the Chat's text is embedded with schema 7's storage");
+  const result = await index.recall(scope, "renewal contract", { kinds: ["chats"], refresh: "background" });
+  assert.equal(result.coverage.ranking, "hybrid");
+  assert.equal(result.hits[0]?.source, "chat");
+  // With no embedder, the Agent's own-Chats line says words only, and why.
+  const line = chatsCoverageLine(1, { ...status, ranking: "lexical", lexicalOnlyReason: "embedder-unavailable", embedderUnavailableReason: "system-too-old", embedderRequirement: "macOS 14.0 or later" } as never);
+  assert.match(line, /Ranked by words only: ranking by meaning needs macOS 14\.0 or later\./);
 });
 
 test("a stopped worker whose exit is never reported does not stop embedding", async (t) => {

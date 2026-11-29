@@ -243,20 +243,28 @@ behind it go on. Struck in a second, separate pass, it is recorded without a
 vector (counted in coverage as `chunks.withoutVector`) and tried again on a
 slow schedule (six hours, a day, then weekly), so nothing is final while the
 text is the same; a chunk whose worker died for other reasons simply embeds
-next time. Strikes are kept in the index (`embed_strikes`). Three texts in a
-row ending the worker pause indexing for a while (5 seconds, doubling to 5
-minutes) without pausing queries, which may start a worker of their own. A
-worker that fails to start or answers wrongly is paused the same way, for
-everyone. Three failed starts in a row, a missing runtime, a damaged model, or
+next time. Strikes are kept in the index (`embed_strikes`). One embedding
+call stops after three texts that ended the worker and leaves the rest for
+later; the indexer then takes its next batch from the other end of the
+folder's queue, since bad text tends to sit together, so healthy text is
+embedded in the same pass; after nine strikes with no vector between them
+the folder waits for its next pass. Nothing is paused for this, for that
+folder or any other (a worker that fails on every text fails its self-test
+when it starts again). A worker that fails to start or answers wrongly is
+paused for 5 seconds, doubling to 5 minutes, for everyone. A stopped worker
+has two seconds to exit before it is killed, and the wait for its exit is
+itself bounded, so a lost exit never stops embedding. Three failed starts in a row, a missing runtime, a damaged model, or
 a refused self-test hold embedding back for an hour, then six, then a day,
 and it is then tried again within the same run. The last failure the worker
 reported (bounded, never file content) is written to the app log and kept in
-the index status as `embedderDetail`.
+the index status as `embedderDetail`, beside `embedderMode` (`gpu` or `cpu`:
+the worker's now, or the last one's), which Info's Details also say.
 
 When embedding is unavailable, coverage reports `embedder: "none"`,
 `lexicalOnlyReason: "embedder-unavailable"`, and `embedderUnavailableReason`:
 `turned-off` (`AMPLEFILE_INDEX_EMBEDDER=none`, which the test runner sets),
-`system-too-old`, `model-missing`, `model-damaged` (it fails its checksum),
+`platform-unsupported` (node-llama-cpp has no prebuilt binary for this
+platform at all, so nothing is tried), `system-too-old`, `model-missing`, `model-damaged` (it fails its checksum),
 `no-runtime` (no prebuilt llama.cpp for this computer, or it would not load),
 `self-test-failed`, or `paused`.
 
@@ -346,34 +354,63 @@ over the whole index are kept until the index changes.
 path prefix, kinds (`files`, `chats`), and `similarTo` (a file path, for that
 file's neighbours). It merges the best FTS5 (bm25) matches and the best
 semantic matches by reciprocal rank fusion, with a small boost for recent
-files and messages. Scores are rank-based, so a caller can run it for several
-Connected Folders and merge the hits by score.
+files and messages. Each rank is weighted by the strength of its evidence,
+measured the same way in every folder, so a caller can run it for several
+Connected Folders and merge the hits: strong before weak, then by score
+(`src/local/index/hit-order.ts`, which the search across folders, the
+Workers' and the AmpleFile Agent's `recall`, and the window all use).
 
 No cosine threshold separates relevant from unrelated text with this model:
 unrelated pairs score 0.50 at the median and up to 0.74, while a two-word
 query against a 300-word note holding one relevant sentence scores 0.48. So
 meaning contributes its best 200 chunks above a sanity floor of 0.4, and the
-fusion weighs each rank by its evidence. A semantic rank counts in full for
-the best candidate and less the closer a candidate's score is to the bulk of
-the folder (by its distance from the mean of the query's scores over every
-vector, in standard deviations; in a folder of fewer than ten vectors, all
-count in full). A lexical rank counts by the share of the query's words the
-chunk holds (by their first letters, much as the index's stemming folds
-them). Each rank keeps a tenth of its weight however weak. And the lexical
-query leaves out words found in a quarter or more of the folder's chunks
-(at least three, in folders of eight chunks or more) when it has other
-words: measured on the index itself, so "the", "für", or "の" drop out in any
-language without a word list.
+fusion weighs each rank by its evidence:
+
+- A semantic rank by how far the cosine stands above what unrelated text
+  scores for the same query: the query's cosines to 32 fixed reference
+  sentences on everyday subjects in fourteen languages
+  (`embedder-calibration.ts`, embedded once per run after the first
+  self-test), in standard deviations. Where that baseline sits moves with the
+  query (0.45 to 0.54 for most), so it is measured per query, not per folder:
+  a hit's weight depends on the query and the hit alone, and a tiny folder's
+  best noise no longer counts as much as another folder's answer. It counts
+  nothing at one deviation and in full at four and a half; without reference
+  vectors a prior stands in (0.50, spread 0.05).
+- A lexical rank by the share of the query's words the chunk holds, each word
+  weighted by how rare it is among the folder's chunks, matched by their first
+  letters or less one final letter ("dogs" holds "dog", "Hunde" holds
+  "Hund"). Words found in half the folder's chunks or more (at least three,
+  in folders of eight chunks or more) are left out of the lexical query when
+  it has other words: measured on the index itself, so "the", "für", or "の"
+  drop out in any language without a word list.
+- Each rank keeps a tenth of its weight however weak.
+
+**Strong and weak.** Every hit carries `strength` and, when it matched by
+meaning, its `cosine` (both additive in `--json` and the routes). A hit is
+`strong` when its words hold half or more of the query's weighted words, or
+its cosine stands 3.5 deviations or more above the query's baseline; `weak`
+otherwise. On the relevance sets, 84% of best relevant matches by meaning
+stand at 3.5 or more and no query without an answer reached it (their best
+noise stood at 1.2 to 3.4). Strong hits come first; at most three weak hits
+found by meaning alone are kept in any result, merged ones included. The
+`recall` tools, the CLI, and the window say "possibly related" for those, and
+a result with only weak hits reads "Nothing clearly matches; possibly
+related". No threshold makes this exact: a relevant one-sentence passage in a
+long note can be weak, and is then shown only as possibly related, or not at
+all when three weak hits rank above it.
 
 `tests/fixtures/index-eval/relevance.json` is a small hand-written set for
 this: 18 documents, including three long notes that hide one relevant
-sentence, and 30 queries (one-word, keywords, questions, other languages, and
-three with no answer). `tests/connected-folder-relevance.test.ts` requires,
-with the real model, every relevant document in the top ten and the best one
-in the top three; `npx tsx scripts/index-relevance-eval.ts` prints the numbers.
-With the 0.6 floor and plain fusion, 40 of its 43 relevant pairs were returned
-and 33 found by meaning; now all 43 are returned, 41 by meaning, and the best
-answer is in the top three for all 27 answerable queries.
+sentence, 32 queries (one-word, keywords, questions, other languages, and five
+with no answer), and a second folder with three searches across both.
+`tests/connected-folder-relevance.test.ts` requires, with the real model, the
+best relevant document in the top three for every query, every relevant
+document returned except those marked as too faint to tell from unrelated
+text (`mayBeWeak`), no strong hit for a query with no answer, and, across
+folders, the owner's answer first with the other folder's hits weak; and,
+with a stand-in embedder of chosen cosines, the strength rules, the cap, and
+the merge order. `npx tsx scripts/index-relevance-eval.ts` prints the
+numbers.
 
 Each hit has its path (or conversation id, message id, title, and role), a
 location, a bounded excerpt, a score, its reasons (`lexical`, `semantic`), the
@@ -429,9 +466,12 @@ says how many are ranked by meaning only in their first part). A folder with eve
   folder, the oldest stopped first. A request given up on before it was
   answered stops its own work. Ranked work stopped by anything else is
   answered `rankedPending: true` (in a `rankedOnly` answer too), and the
-  window asks again, up to three times. A finished result is kept only for
-  its follow-up: a fresh identical search is ranked again, with freshness
-  checked again.
+  window asks again, up to four times. A ranked half answered by words
+  because ranking by meaning was not ready in time (`embedder-not-ready`, the
+  search model still starting) is not kept: the window keeps **Ranking…**
+  and asks again after a second and a half, within the same tries, cancelled
+  by a new query or Stop. A finished result is kept only for its follow-up: a
+  fresh identical search is ranked again, with freshness checked again.
 - `GET /api/connected-folders/:id/index` returns `{ index }`: the same
   coverage with `connectedFolderId`, `scheduled: true` while a sync is due
   but waiting out a debounce or retry pause (`running` covers one running or
@@ -475,7 +515,7 @@ search. A step in the Chat records the query as its detail.
 
 **Tree scope.** `scope: "tree"` also asks the index of every Connected Folder
 registered anywhere inside the Worker's own folder, at any depth. The hits of
-every folder are merged by score, the best `limit` kept, and then grouped by
+every folder are merged (strong first, then by score), the best `limit` kept, and then grouped by
 the folder that owns them, best group first, each with its id, name, path
 relative to the Worker's folder, and Role purpose. A `path` narrows the search
 to the folders that hold it or sit under it. A nested folder whose index was
@@ -609,7 +649,9 @@ none in a Standard Folder or other folder (a plain folder has no index):
   **Part 2** of a long Chat message), and the excerpt with its Markdown marks
   left out. Opening a hit does what opening the same file does from the
   name and text results, or what opening the Chat does from History. Searching all
-  Connected Folders merges the hits by score and names each hit's folder.
+  Connected Folders merges the hits strong first, then by score, and names
+  each hit's folder. A weak hit found by meaning alone is shown, marked
+  **Possibly related**.
   A hit whose `fresh` is false is still shown, marked **Changed since
   indexed**. When coverage says a sync is running, files are waiting, or the
   folder was never indexed, one quiet line says so (**Still indexing
