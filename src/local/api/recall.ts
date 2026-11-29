@@ -171,16 +171,16 @@ export function createAmpleFileAgentRecallToolHost(state: LocalApiState, current
         // The Chat in progress is left out before the limit applies: all of it by default; with
         // includeThisChat, only the request in progress (from the latest message the person sent
         // that is not a steer), so the model cannot find its own current question.
-        let exclude: ((message: { conversationId: string; createdAt: string }) => boolean) | undefined;
+        let excludeChat: { id: string; from?: string } | undefined;
         if (currentConversationId) {
           let from: string | undefined;
           if (input.includeThisChat) {
             const transcript = await readConversation(scope.connectedFolderRoot, currentConversationId).catch(() => []);
             from = transcript.filter((message) => message.role === "user" && message.delivery !== "steer" && !message.kind).at(-1)?.createdAt;
           }
-          exclude = (message) => message.conversationId === currentConversationId && (!input.includeThisChat || from === undefined || message.createdAt >= from);
+          excludeChat = { id: currentConversationId, from };
         }
-        const result = await index.recall(scope, input.query, { limit: input.limit, kinds: ["chats"], waitMs: 1_500, ...(exclude ? { excludeChatMessage: exclude } : {}), ...(signal ? { signal } : {}) });
+        const result = await index.recall(scope, input.query, { limit: input.limit, kinds: ["chats"], waitMs: 1_500, excludeChat, ...(signal ? { signal } : {}) });
         // Read after the search: a stale hit it found has asked for another sync.
         const status = index.status(scope);
         return { chats: { hits: result.hits, coverage: result.coverage, catchingUp: status.running || status.scheduled === true, ...(currentConversationId ? (input.includeThisChat ? { currentRequestLeftOut: true } : { currentChatLeftOut: true }) : {}) } };

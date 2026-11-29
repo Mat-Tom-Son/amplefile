@@ -32,7 +32,7 @@ test("my-chats leaves the Chat in progress out before the limit, and includeThis
   // A long current Chat where nearly every message matches the query.
   const current = await createConversation(root, "Long Chat");
   await appendMessage(root, current.id, { id: randomUUID(), role: "user", content: "We settled the orbital budget at nine units.", createdAt: at(1) });
-  for (let n = 0; n < 150; n++) {
+  for (let n = 0; n < 205; n++) {
     await appendMessage(root, current.id, { id: randomUUID(), role: n % 2 ? "assistant" : "user", content: `Step ${n}: the zanzibar merger zanzibar merger zanzibar merger point ${n} orbital budget.`, createdAt: at(2 + (n % 50)) });
   }
   await appendMessage(root, current.id, { id: randomUUID(), role: "user", content: "What was the orbital budget we settled?", createdAt: at(59) });

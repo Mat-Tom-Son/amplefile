@@ -11,7 +11,7 @@
  * keyed by embedder id, so a different embedder later re-embeds lazily.
  */
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -117,6 +117,28 @@ export interface IndexedChatRow {
   createdAt: string;
   title: string;
   sha256: string;
+}
+
+export function chatMessageDigest(content: string): string {
+  return createHash("sha256").update(`chat\0${content}`).digest("hex");
+}
+
+/** Bound parameters and the eligible content hashes, shared by both candidate lists. */
+export function recallChunkScope(files: boolean, chats: boolean, path: string, exclude?: { id: string; from?: string }) {
+  if (files && chats && !path && !exclude) return;
+  const sources: string[] = [];
+  const args: string[] = [];
+  if (files) {
+    sources.push("SELECT sha256 FROM files f WHERE f.status = 'indexed'" +
+      (path ? " AND (f.path = ? OR instr(f.path, ?) = 1)" : ""));
+    if (path) args.push(path, path + "/");
+  }
+  if (chats && !path) {
+    sources.push("SELECT sha256 FROM chat_messages m" +
+      (exclude ? " WHERE (m.conversation_id <> ?" + (exclude.from ? " OR m.created_at < ?" : "") + ")" : ""));
+    if (exclude) { args.push(exclude.id); if (exclude.from) args.push(exclude.from); }
+  }
+  return { sql: sources.join(" UNION ALL ") || "SELECT NULL WHERE 0", args };
 }
 
 export interface ChunkHitRow {
@@ -585,9 +607,17 @@ export class ConnectedFolderIndexStore {
     return Number((this.#prepare("SELECT count(*) AS n FROM (SELECT rowid FROM chunk_text WHERE chunk_text MATCH ? LIMIT ?)").get(match, cap) as { n: number }).n);
   }
 
+  scopedChunkIds(scope: NonNullable<ReturnType<typeof recallChunkScope>>): Set<number> {
+    const rows = this.#prepare(`SELECT id FROM chunks WHERE sha256 IN (${scope.sql})`).iterate(...scope.args);
+    const ids = new Set<number>();
+    for (const row of rows) ids.add(Number(row.id));
+    return ids;
+  }
+
   /** Lexical candidates by bm25 (best first). `match` is an FTS5 query this module's caller built. */
-  lexical(match: string, limit: number): Array<{ chunkId: number; score: number }> {
-    return (this.#prepare("SELECT rowid AS chunk_id, bm25(chunk_text) AS score FROM chunk_text WHERE chunk_text MATCH ? ORDER BY score LIMIT ?").all(match, limit) as Array<{ chunk_id: number; score: number }>)
+  lexical(match: string, limit: number, scope?: ReturnType<typeof recallChunkScope>): Array<{ chunkId: number; score: number }> {
+    const filter = scope ? ` AND rowid IN (SELECT id FROM chunks WHERE sha256 IN (${scope.sql}))` : "";
+    return (this.#prepare(`SELECT rowid AS chunk_id, bm25(chunk_text) AS score FROM chunk_text WHERE chunk_text MATCH ?${filter} ORDER BY score LIMIT ?`).all(match, ...(scope?.args ?? []), limit) as Array<{ chunk_id: number; score: number }>)
       .map((row) => ({ chunkId: Number(row.chunk_id), score: Number(row.score) }));
   }
 

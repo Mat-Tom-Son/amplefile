@@ -400,7 +400,10 @@ search yields to the event loop every 12 ms, so neither indexing nor a query
 holds the app's main thread for long (dropping 30,000 files' text at once
 measured 1.8 s in all, with a rare full-text segment merge holding a slice
 for up to 100 ms). After an incomplete walk, a row it did not
-see is dropped once its path is gone (up to 5,000 checked per pass).
+see is dropped when current rules exclude its path, or when a check finds it gone
+(up to 5,000 unseen paths checked for disappearance per pass). Unreadable ignore
+rules leave the walk incomplete. The index skips the affected subtree until its
+rules can be read. Missing rule files supply no exclusions.
 
 ## Ranked results
 
@@ -544,11 +547,14 @@ Each hit has its path (or conversation id, message id, title, and role), a
 location, a bounded excerpt, a score, its reasons (`lexical`, `semantic`), the
 content's SHA-256, when it was indexed (and for a file `modifiedAt`, its
 modification time as indexed), and `fresh`. `fresh` is checked when
-the hit is returned, for every path holding the same bytes (up to eight): the
+the hit is returned. Recall checks current ownership and file policy for the
+named path and each duplicate. It drops excluded paths and paths whose eligibility
+it cannot establish. Among eligible paths holding the same bytes, the
 hit names a path that still matches when there is one, `duplicates` lists the
-other paths that still match, and a path whose size or modification time no
-longer matches is queued for re-indexing. A hit with no matching path is
-`fresh: false`, never returned as current.
+other paths that still match (up to eight paths checked per hit), and a path whose size or modification time no
+longer matches is queued for re-indexing. If all checked paths are ineligible,
+the hit is dropped. An eligible path with changed file metadata has `fresh: false`.
+The source kinds, path restriction and current-Chat exclusion apply before the lexical and semantic candidate limits. Related requests files only.
 Read the original before relying on or quoting an excerpt.
 
 `coverage` reports counts by status, Chat messages, chunks with how many are
@@ -729,6 +735,7 @@ holds: a Chat hit is checked against the transcript at return, a missing one
 is dropped (not marked stale) and its folder is asked to sync again. This holds
 for a Worker's recall and the window's Best Matches too, so a busy indexer or a
 skipped sync never lets a deleted Chat's text out.
+Recall also verifies the live message id and digest before releasing an excerpt. A query reuses its transcript read while the Chat list's file identity matches. Changed messages are dropped and queue a sync.
 
 The AmpleFile Agent's instructions teach the tool as its own way to the
 everywhere search and to its memory: use it first to find which Worker knows
@@ -805,6 +812,7 @@ none in a Standard Folder or other folder (a plain folder has no index):
   unseen, and the indexed Chat messages. While a sync runs the row re-reads
   every few seconds; it shows nothing when the host does not answer, and an
   unknown count is never shown as zero.
+  When unreadable rules leave a walk incomplete, Info shows how many files it indexed and explains the omission. [See the Info row](images/recall-unreadable-rules.png).
 - **Related in Info.** With one file of a Connected Folder selected, Info
   lists up to five **Related** files from `similarTo`, never the file
   itself, each showing the file in the list when clicked. The window asks

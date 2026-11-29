@@ -1,7 +1,7 @@
 import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { isConnectedFolderIgnored, readConnectedFolderIgnoreState } from "./connected-folder-ignore.js";
+import { isConnectedFolderIgnored, readConnectedFolderIgnoreState, readIndexPolicyText } from "./connected-folder-ignore.js";
 
 /**
  * What a full History checkpoint captures.
@@ -64,10 +64,13 @@ export function pathHasAlwaysSkippedSegment(relativePath: string): boolean {
   return relativePath.split("/").some((segment) => isHistoryAlwaysSkippedSegment(segment));
 }
 
-export async function directoryLooksGenerated(absolutePath: string): Promise<boolean> {
+export async function directoryLooksGenerated(absolutePath: string, strict = false): Promise<boolean> {
   // Asked of every directory a full capture walks, so it never blocks on a stat.
   const markers = await Promise.all(generatedDirectoryMarkers.map((marker) =>
-    access(join(absolutePath, marker)).then(() => true, () => false)));
+    access(join(absolutePath, marker)).then(() => true, (error: NodeJS.ErrnoException) => {
+      if (strict && error.code !== "ENOENT") throw error;
+      return false;
+    })));
   return markers.includes(true);
 }
 
@@ -84,15 +87,15 @@ export function createTargetedHistoryCapturePolicy(): HistoryCapturePolicy {
   };
 }
 
-export async function createFullHistoryCapturePolicy(connectedFolderRoot: string): Promise<HistoryCapturePolicy> {
-  const ignore = await readConnectedFolderIgnoreState(connectedFolderRoot).catch(() => ({ version: 1 as const, patterns: [] as string[] }));
+export async function createFullHistoryCapturePolicy(connectedFolderRoot: string, indexPatterns?: string[]): Promise<HistoryCapturePolicy> {
+  const patterns = indexPatterns ?? (await readConnectedFolderIgnoreState(connectedFolderRoot).catch(() => ({ patterns: [] }))).patterns;
   const gitignore = new GitignoreDirectoryRules();
   return {
     async excludeDirectory(relativePath, absolutePath) {
       const name = relativePath.split("/").pop() ?? "";
       if (isHistoryAlwaysSkippedSegment(name)) return "builtin";
-      if (await directoryLooksGenerated(absolutePath)) return "builtin";
-      if (isConnectedFolderIgnored(relativePath, ignore.patterns)) return "connected-folder_ignore";
+      if (await directoryLooksGenerated(absolutePath, !!indexPatterns)) return "builtin";
+      if (isConnectedFolderIgnored(relativePath, patterns)) return "connected-folder_ignore";
       if (gitignore.excludesDirectory(relativePath)) return "gitignore";
       return null;
     },
@@ -101,7 +104,7 @@ export async function createFullHistoryCapturePolicy(connectedFolderRoot: string
       return isHistoryAlwaysSkippedSegment(name) ? "builtin" : null;
     },
     async enterDirectory(relativePath, absolutePath) {
-      await gitignore.load(relativePath, absolutePath);
+      await gitignore.load(relativePath, absolutePath, !!indexPatterns);
     },
   };
 }
@@ -125,8 +128,12 @@ interface GitignoreRule {
 export class GitignoreDirectoryRules {
   readonly #rulesByDirectory = new Map<string, GitignoreRule[]>();
 
-  async load(relativeDirectory: string, absoluteDirectory: string): Promise<void> {
-    const text = await readFile(join(absoluteDirectory, ".gitignore"), "utf8").catch(() => null);
+  async load(relativeDirectory: string, absoluteDirectory: string, strict = false): Promise<void> {
+    const file = join(absoluteDirectory, ".gitignore");
+    const text = await (strict ? readIndexPolicyText(file) : readFile(file, "utf8")).catch((error: NodeJS.ErrnoException) => {
+      if (strict && error.code !== "ENOENT") throw error;
+      return null;
+    });
     if (text === null) return;
     const rules = parseGitignoreRules(text);
     if (rules.length) this.#rulesByDirectory.set(relativeDirectory, rules);
