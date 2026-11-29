@@ -24,7 +24,7 @@ const repo = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const fakeEntry = join(repo, "tests", "fixtures", "index-worker", "fake-index-worker.mjs");
 const fakeSelfTest = ["self test one", "self test two"].map((text) => ({ text, vector: Array.from(fakeVector(text) as Float32Array) }));
 
-interface FakeConfig { unavailable?: string; exitOnLoad?: boolean; selfTest?: "wrong" | "wrong-on-gpu" | "throw"; crashAll?: boolean; ignoreTerm?: boolean; slowMs?: number }
+interface FakeConfig { unavailable?: string; exitOnLoad?: boolean; selfTest?: "wrong" | "wrong-on-gpu" | "throw"; wrongAbove?: number; crashAll?: boolean; ignoreTerm?: boolean; slowMs?: number }
 
 async function fake(t: { after: (fn: () => Promise<void>) => void }, config: FakeConfig = {}, options: ConstructorParameters<typeof LlamaIndexEmbedder>[0] = {}) {
   const base = await mkdtemp(join(tmpdir(), "amplefile-index-worker-test-"));
@@ -166,6 +166,20 @@ test("the self-test refuses wrong vectors on the CPU: the index ranks by words, 
   assert.ok(await until(() => embedder.available(), 2_000), "the verdict is tried again on the slow schedule");
 });
 
+test("the self-test holds a full-length text, so a fault only on full-length input is caught at start", async (t) => {
+  const longest = Math.max(...embedderSelfTest.map((item) => item.text.length));
+  assert.ok(longest > 2_000, "one stored text fills the context (505 tokens)");
+  const asFake = (items: typeof embedderSelfTest) => items.map((item) => ({ text: item.text, vector: Array.from(fakeVector(item.text) as Float32Array) }));
+  const shorter = embedderSelfTest.filter((item) => item.text.length < longest);
+  const { embedder: without } = await fake(t, { wrongAbove: 2_000 }, { selfTest: asFake(shorter), slowRetryMs: [60_000] });
+  await without.embed([{ text: "renewal contract" }]);
+  assert.equal(without.available(), true, "the shorter texts alone miss the fault");
+  const { embedder } = await fake(t, { wrongAbove: 2_000 }, { selfTest: asFake(embedderSelfTest), slowRetryMs: [60_000] });
+  const [result] = await embedder.embed([{ text: "renewal contract" }]);
+  assert.equal(has(result), false);
+  assert.equal(embedder.unavailableReason(), "self-test-failed", "the full-length text catches it");
+});
+
 test("wrong vectors on the GPU are tried once on the CPU, which then serves the run", async (t) => {
   const { embedder, starts } = await fake(t, { selfTest: "wrong-on-gpu" }, { gpu: true });
   const [result] = await embedder.embed([{ text: "a" }]);
@@ -298,6 +312,49 @@ test("a chunk that ends the worker in two passes is kept without a vector, and t
   assert.equal(store.chunksToEmbed(llamaEmbedderId, 10, 99, Date.now() + 7 * 60 * 60_000).length, 1, "offered again once its slow retry is due");
 });
 
+test("a folder whose text only ends the worker waits longer each pass, and holds back no other folder", async (t) => {
+  const { embedder, base, started } = await fake(t);
+  const files: Record<string, string> = {};
+  for (let index = 0; index < 12; index++) files[`a${index}.md`] = `Unusual text number ${index} will CRASH the worker.\n`;
+  const bad = await folderWith(base, files);
+  const goodRoot = join(base, "good");
+  await mkdir(goodRoot);
+  await writeFile(join(goodRoot, "lease.md"), "A note about the lease renewal.\n");
+  const good = { id: "space-00000000000000a2", connectedFolderRoot: goodRoot };
+  const index = new ConnectedFolderIndexService({ embedder, resolve: async (id) => id === good.id ? good : bad, delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 }, extract: { pdfPages: null } });
+  t.after(() => index.close());
+  const meta = (key: string) => {
+    const store = ConnectedFolderIndexStore.open(bad.connectedFolderRoot, { create: false })!;
+    try { return Number(store.getMeta(key) ?? 0); } finally { store.close(); }
+  };
+  const expire = () => {
+    const store = ConnectedFolderIndexStore.open(bad.connectedFolderRoot, { create: false })!;
+    store.setMeta("embedHoldUntil", "0");
+    store.close();
+  };
+  let before = Date.now();
+  await index.sync(bad);
+  const firstStarts = (await started()).length;
+  assert.ok(firstStarts > 1, "the pass tried the folder's text");
+  assert.equal(meta("embedHoldPasses"), 1);
+  assert.ok(Math.abs(meta("embedHoldUntil") - before - 60_000) < 5_000, "the first wait is a minute");
+  await index.sync(bad);
+  assert.equal((await started()).length, firstStarts, "a pass inside the wait starts no worker");
+  await index.sync(good);
+  assert.equal(index.status(good).chunks?.embedded, 1, "another folder embeds while this one waits");
+  assert.equal((await embedder.embed([{ text: "a query" }], undefined, { priority: "query" })).filter(has).length, 1, "and queries are answered");
+  expire();
+  before = Date.now();
+  await index.sync(bad);
+  assert.equal(meta("embedHoldPasses"), 2);
+  assert.ok(Math.abs(meta("embedHoldUntil") - before - 120_000) < 5_000, "the next wait is twice as long");
+  await writeFile(join(bad.connectedFolderRoot, "z-good.md"), "A healthy note about the renewal.\n");
+  expire();
+  await index.sync(bad);
+  assert.equal(meta("embedHoldPasses"), 0, "a vector made ends the waiting");
+  assert.equal(index.status(bad).chunks?.embedded, 13);
+});
+
 test("a healthy chunk whose worker died for other reasons is tried again next pass", async (t) => {
   const { embedder, base, modelPath } = await fake(t);
   const folder = await folderWith(base, { "a.md": "A note about the lease renewal.\n" });
@@ -308,6 +365,10 @@ test("a healthy chunk whose worker died for other reasons is tried again next pa
   await index.sync(folder);
   assert.equal(index.status(folder).chunks?.embedded, 0);
   await writeFile(modelPath, JSON.stringify({}));
+  // The folder waits a minute after a pass that made no vector; the minute passes.
+  const store = ConnectedFolderIndexStore.open(folder.connectedFolderRoot, { create: false })!;
+  store.setMeta("embedHoldUntil", "0");
+  store.close();
   await index.sync(folder);
   assert.deepEqual(index.status(folder).chunks, { total: 1, embedded: 1, embeddable: 1, withoutVector: 0 });
 });

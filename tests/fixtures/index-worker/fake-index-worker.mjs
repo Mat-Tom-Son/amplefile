@@ -6,6 +6,7 @@
 //     "unavailable": "model-damaged" | ...,   answer the load with this
 //     "exitOnLoad": true,                      end at load, before ready
 //     "selfTest": "wrong" | "wrong-on-gpu" | "throw",
+//     "wrongAbove": 2000,                      wrong vectors for longer self-test texts only
 //     "crashAll": true,                        end on every text after the self-test
 //     "ignoreTerm": true,                      ignore SIGTERM (only SIGKILL ends it)
 //     "slowMs": 20 }                           take this long per text
@@ -46,7 +47,8 @@ process.on("message", async (message) => {
     if (!selfTest && text.includes("THROW")) { send({ type: "failed", id: message.id, detail: "fake failure" }); return; }
     if (text.includes("EMPTY")) { vectors.push(null); continue; }
     if (text.includes("NAN")) { vectors.push(Array.from({ length: 384 }, () => Number.NaN)); continue; }
-    vectors.push(Array.from(fakeVector(wrong ? `wrong ${text}` : text)));
+    const wrongHere = wrong || (selfTest && config.wrongAbove !== undefined && text.length > config.wrongAbove);
+    vectors.push(Array.from(fakeVector(wrongHere ? `wrong ${text}` : text)));
   }
   send({ type: "embedded", id: message.id, vectors });
 });

@@ -81,6 +81,9 @@ const chatMessageKindsLeftOut = new Set(["conversation_lifecycle", "conversation
 const maxConversations = 2_000;
 const maxMessagesPerConversation = 5_000;
 const embedBatch = 16;
+/** A folder's wait after a pass that only ended the worker: a minute, doubling with each such pass, at most an hour. */
+const firstEmbedHoldMs = 60_000;
+const maxEmbedHoldMs = 60 * 60_000;
 /** Chunks that ended the worker, with no vector made between them, before a folder's pass leaves the rest for its next one. */
 const maxStrikesPerPass = 9;
 /** Contents dropped per transaction when their files are gone. */
@@ -528,7 +531,16 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
     // Embeddings last: lexical search is useful as soon as text is in.
     const embedder = context.embedder;
     const acceptsWork = () => embedder.available() && embedder.acceptsBackgroundWork?.() !== false;
-    if (acceptsWork()) {
+    // A folder whose last passes ended with text ending the worker and no
+    // vector made waits before it embeds again, longer each time (a minute,
+    // doubling to an hour), until a vector is made. Kept in this folder's
+    // index, so it holds back nothing of another folder's and no query.
+    const holdUntil = Number(store.getMeta("embedHoldUntil") ?? 0);
+    const held = Date.now() < holdUntil;
+    if (held) nextRetryAt = Math.min(nextRetryAt, holdUntil);
+    let strikesThisPass = 0;
+    let vectorsThisPass = 0;
+    if (!held && acceptsWork()) {
       // Passes are counted so a chunk that ended the worker waits for the next one.
       const pass = Number(store.getMeta("embedPass") ?? 0) + 1;
       store.setMeta("embedPass", String(pass));
@@ -557,7 +569,7 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
             const result = results[index];
             if (isEmbedMiss(result)) {
               // Only a text that ended the worker on its own counts against it; the rest wait.
-              if (result.miss === "ended-worker") { store.strikeChunk(chunk.chunkId, embedder.id, pass); progressed = true; struck = true; strikesSinceVector++; }
+              if (result.miss === "ended-worker") { store.strikeChunk(chunk.chunkId, embedder.id, pass); progressed = true; struck = true; strikesSinceVector++; strikesThisPass++; }
               return;
             }
             const vector = embeddedVector(result);
@@ -565,19 +577,27 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
             store.putVector(chunk.chunkId, embedder.id, vector);
             store.clearStrikes(chunk.chunkId, embedder.id);
             progressed = true;
-            if (vector) strikesSinceVector = 0;
+            if (vector) { strikesSinceVector = 0; vectorsThisPass++; }
           });
         });
         if (struck) fromEnd = !fromEnd;
         await yieldTurn();
         if (!progressed || !acceptsWork()) break;
       }
+      if (strikesThisPass && !vectorsThisPass) {
+        const holds = Number(store.getMeta("embedHoldPasses") ?? 0) + 1;
+        const until = Date.now() + Math.min(maxEmbedHoldMs, firstEmbedHoldMs * 2 ** (holds - 1));
+        store.transaction(() => { store.setMeta("embedHoldPasses", String(holds)); store.setMeta("embedHoldUntil", String(until)); });
+        nextRetryAt = Math.min(nextRetryAt, until);
+      } else if (vectorsThisPass && store.getMeta("embedHoldPasses")) {
+        store.transaction(() => { store.setMeta("embedHoldPasses", "0"); store.setMeta("embedHoldUntil", "0"); });
+      }
     }
     // Embedding has more to do later: after a pause, or for chunks held back by strikes.
     const resumesAt = embedder.backgroundResumesAt?.() ?? null;
     if (resumesAt !== null) nextRetryAt = Math.min(nextRetryAt, resumesAt);
     const strikeAt = store.nextEmbedRetryAt(embedder.id);
-    if (strikeAt !== null) nextRetryAt = Math.min(nextRetryAt, strikeAt === 0 ? Date.now() + retryDelayMs(1) : strikeAt);
+    if (strikeAt !== null) nextRetryAt = Math.min(nextRetryAt, Math.max(strikeAt === 0 ? Date.now() + retryDelayMs(1) : strikeAt, Number(store.getMeta("embedHoldUntil") ?? 0)));
     store.setMeta("lastSyncAt", new Date().toISOString());
     if (Number.isFinite(nextRetryAt)) context.onNextRetry?.(nextRetryAt);
     return "done";

@@ -1,5 +1,5 @@
 /**
- * The embedder self-test (docs/index-and-recall.md): four texts and the
+ * The embedder self-test (docs/index-and-recall.md): five texts and the
  * vectors node-llama-cpp 3.22.4 gives them with the pinned Granite model,
  * L2-normalized and rounded to four decimals. The runtime matched IBM's own
  * ONNX model at cosine 0.9998 or better on the spike's sets;
@@ -12,8 +12,11 @@
  * (other short texts reached 0.998 there, so one easy sentence would not have
  * caught it). The fourth is a hand-written paragraph of 358 tokens, so a
  * fault that shows only on long inputs (attention over a long context, a
- * batch split) is caught too. The GPU and the CPU agree on all four at
- * 0.99993 or better, so the bar is 0.999.
+ * batch split) is caught too, and the fifth, also hand-written, is 505
+ * tokens: the whole 512-token context but for the worker's margin, so a
+ * fault that shows only on full-length input is caught at start rather than
+ * on a person's text. The GPU and the CPU agree on all five at 0.99992 or
+ * better, so the bar is 0.999.
  */
 export const embedderSelfTestMinimumCosine = 0.999;
 
@@ -132,6 +135,35 @@ export const embedderSelfTest: ReadonlyArray<{ text: string; vector: readonly nu
       -0.0213, 0.0521, -0.022, 0.0089, 0.0323, 0.0135, 0.0587, 0.0236, -0.0336, 0.0628, 0.0467, 0.0332, 0.0446, -0.0062, 0.0145, 0.0027,
       0.0188, -0.0839, 0.0373, 0.0144, 0.0508, -0.0055, 0.0458, -0.0276, -0.1547, 0.0045, 0.0156, -0.0221, 0.0688, 0.0198, 0.0324, -0.0393,
       0.0197, -0.001, -0.0104, -0.0116, 0.0097, 0.0905, 0.0236, 0.025, -0.0348, 0.0551, 0.0458, 0.0285, 0.0074, -0.1266, -0.0475, 0.0382,
+    ],
+  },
+  {
+    text: "The allotment society met in the church hall on a wet Thursday evening to settle the plans for the coming season. The treasurer opened by reading the accounts: rents from forty-two plots had come in on time, three were still owed, and the water bill had risen again after the leak by the north gate went unnoticed for most of August. Members agreed to fit a meter on each standpipe and to ask the council for help with the cost. Next came the waiting list, which now runs to nineteen names; two plots by the hedge have been neglected for a second year, and the committee will write to their holders before offering them to the first people on the list. A long discussion followed about the shared shed. The lock was broken in the spring, a strimmer and two spades went missing, and some members wanted a camera fitted, while others felt that a sturdier door and a key box would be enough and would cost far less. In the end the meeting voted for the door and the key box and asked the secretary to price a camera for next year. Several members raised the state of the car park, where puddles now stand for days after any heavy rain; a working party will spread a load of hardcore there in February, and the society will borrow a roller from the farm on the lane. The secretary also reported that the insurance policy is due for renewal in January and that the broker has quoted a little more than last year. The seed swap will be held on the first Saturday in March, with tea and cakes in the hall, and anyone with spare onion sets, broad beans or potato tubers is asked to bring them along in labelled bags. The rota for the compost bays was redrawn so that no one turns the heaps more than twice a month. Two new members introduced themselves, a retired teacher who hopes to grow dahlias for the church and a young family who want to try strawberries. Finally, the chair thanked the volunteers who cleared the brambles from the path along the brook, reminded everyone that bonfires are not allowed between April and October, and closed the meeting a little after nine, when the rain had at last eased and people could walk home without getting soaked.",
+    vector: [
+      0.0251, 0.0271, -0.0034, 0.0649, 0.0099, -0.019, -0.0107, -0.0294, 0.0026, -0.0056, -0.0746, 0.0204, 0.0248, 0.0356, 0.0695, 0.0464,
+      -0.0648, -0.0009, -0.0568, 0.0358, -0.0558, 0.0317, 0.055, 0.0625, -0.1639, 0.0098, -0.0078, 0.0115, -0.0218, 0.0355, 0.0373, 0.0091,
+      0.0003, -0.0467, 0.0423, 0.0091, 0.0282, 0.0273, 0.0534, -0.0006, 0.0015, 0.0327, 0.0113, 0.0247, 0.0359, -0.0684, -0.0388, 0.0613,
+      -0.0223, -0.0451, 0.0188, 0.0683, 0.0149, 0.0556, 0.0521, 0.0345, 0.071, 0.1225, 0.0546, 0.0137, 0.0329, 0.0078, 0.0421, 0.0725,
+      0.0283, -0.0512, 0.0299, 0.0117, 0.0163, 0.006, 0.0069, 0.0711, 0.0213, 0.0632, 0.0313, 0.0142, -0.0331, -0.0144, 0.0026, 0.0335,
+      0.0485, -0.0389, 0.0498, 0.0589, 0.0143, 0.1122, -0.0647, 0.028, 0.0143, 0.0212, 0.0422, 0.0849, 0.0023, 0.0457, -0.0568, 0.0405,
+      -0.252, 0.0397, 0.0454, 0.0167, -0.0204, -0.0104, 0.109, 0.039, 0.006, 0.0411, 0.0756, 0.05, 0.0429, -0.0056, 0.1237, -0.0326,
+      0.0541, -0.1041, 0.0477, 0.1221, 0.0689, 0.0335, 0.0796, 0.0053, 0.0068, -0.0098, 0.0294, 0.0447, -0.0095, -0.0759, -0.0393, 0.1222,
+      0.009, -0.0041, 0.0222, 0.0013, 0.0363, 0.0431, -0.0001, -0.0533, 0.0549, 0.0171, -0.1169, 0.0244, 0.0282, 0.0179, 0.0718, 0.0158,
+      -0.0991, 0.0456, -0.0138, 0.0352, 0.0264, -0.0206, 0.0438, 0.0387, 0.0412, 0.0072, 0.0208, 0.0425, 0.0434, 0.0272, 0.0409, -0.0285,
+      0.026, 0.046, 0.0122, 0.043, 0.016, 0.0358, 0.0233, -0.0187, 0.0172, -0.0037, -0.0106, -0.1031, 0.1008, 0.0417, 0.0931, 0.0292,
+      -0.0127, -0.017, 0.0197, 0.0707, 0.0099, 0.0388, -0.0274, 0.002, 0.0508, 0.0592, 0.0056, -0.0216, 0.0861, 0.031, 0.0959, 0.0125,
+      0.0286, 0.0193, 0.0127, 0.054, 0.0012, 0.0247, 0.0412, 0.0188, -0.0075, 0.0619, -0.1337, 0.0244, 0.0554, 0.0277, 0.0411, 0.0206,
+      0.15, 0.0049, -0.0373, -0.0323, 0.0268, 0.0632, -0.0123, -0.0094, 0.0466, -0.0043, 0.1073, 0.0724, 0.1025, -0.0055, 0.0077, 0.0183,
+      0.0357, 0.0155, 0.0208, -0.0022, 0.0299, 0, 0.0401, 0.0389, 0.0724, 0.0602, 0.001, -0.05, 0.0283, -0.0092, 0.0133, -0.0005,
+      0.0083, -0.0039, 0.0489, -0.0028, 0.0532, -0.0326, 0.061, 0.0152, -0.0008, 0.0083, 0.0731, -0.0208, 0.0032, 0.0486, 0.0356, -0.116,
+      0.0382, 0.0551, -0.0048, 0.0244, 0.0087, 0.0607, 0.0193, 0.0614, 0.0194, 0.0098, -0.0229, 0.0066, 0.027, -0.0086, 0.0221, 0.0042,
+      -0.2214, 0.0469, 0.0602, -0.0051, 0.0858, 0.0337, 0.0151, 0.0526, 0.1088, -0.0583, 0.0381, 0.0155, 0.0322, 0.006, 0.0015, 0.0427,
+      0.073, -0.097, 0.099, -0.0077, 0.0807, 0.0203, 0.0209, 0.0002, 0.0513, 0.0226, 0.0173, 0.0066, 0.0313, 0.0406, 0.0025, 0.0931,
+      0.0197, 0.0496, -0.0811, 0.0401, 0.0548, -0.0096, -0.0285, 0.1397, 0.0196, 0.0498, 0.0128, -0.0006, -0.0887, 0.0373, 0.035, 0.0156,
+      0.0259, 0.0564, 0.1628, 0.0132, 0.0963, 0.0579, -0.0351, 0.0068, 0.0332, 0.0155, -0.0336, 0.0081, 0.0167, 0.0254, 0.0544, 0.025,
+      -0.038, 0.0314, -0.0254, -0.0149, 0.0199, 0.0348, 0.0691, 0.0382, 0.0005, 0.0261, -0.0493, 0.0335, 0.0237, 0.0407, 0.0163, 0.0108,
+      0.0314, -0.0462, 0.0576, 0.0436, 0.0136, 0.013, 0.0455, -0.0144, -0.1125, 0.0297, 0.0886, 0.0397, -0.0107, 0.0156, -0.0127, -0.0467,
+      0.0143, 0.0405, 0.0234, -0.0907, -0.0422, -0.0045, -0.0009, 0.0173, -0.0506, 0.0244, 0.0544, 0.0402, 0.0462, -0.1277, -0.0344, 0.0315,
     ],
   },
 ];

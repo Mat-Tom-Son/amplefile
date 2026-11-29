@@ -208,11 +208,12 @@ Threads are a small share of the computer, never all of it: one for up to
 seven cores, two for eight, three for twelve, at most four.
 
 **Every start is self-tested.** Before the host uses anything a new worker
-makes, the worker embeds four fixed texts (short ones in English, German, and
-Russian, and a hand-written paragraph of 358 tokens) and the host compares them
-with reference vectors stored in `embedder-self-test.ts`; each must exceed
-cosine 0.999. The GPU and the CPU agree with the references at 0.99993 or
-better; 3.22.3 gave the short texts 0.74 to 0.81.
+makes, the worker embeds five fixed texts (short ones in English, German, and
+Russian, a hand-written paragraph of 358 tokens, and one of 505 tokens, the
+whole context but for the worker's margin) and the host compares them with
+reference vectors stored in `embedder-self-test.ts`; each must exceed cosine
+0.999. The GPU and the CPU agree with the references at 0.99992 or better;
+3.22.3 gave the short texts 0.74 to 0.81.
 `npx tsx scripts/index-self-test-reference.ts [--reference <file.json>]`
 checks the references against the runtime on both and, given vectors computed
 elsewhere from IBM's release, against those. Wrong vectors on the GPU are
@@ -248,9 +249,12 @@ call stops after three texts that ended the worker and leaves the rest for
 later; the indexer then takes its next batch from the other end of the
 folder's queue, since bad text tends to sit together, so healthy text is
 embedded in the same pass; after nine strikes with no vector between them
-the folder waits for its next pass. Nothing is paused for this, for that
-folder or any other (a worker that fails on every text fails its self-test
-when it starts again). A worker that fails to start or answers wrongly is
+the folder waits for its next pass. A pass that ends with strikes and no
+vector at all makes that folder wait before its next one: a minute, doubling
+with each such pass to an hour, until any vector is made (`embedHoldPasses`
+and `embedHoldUntil` in the index). The wait is the folder's own: nothing is
+paused for it, no other folder's indexing and no query (a worker that fails on
+every text fails its self-test when it starts again). A worker that fails to start or answers wrongly is
 paused for 5 seconds, doubling to 5 minutes, for everyone. A stopped worker
 has two seconds to exit before it is killed, and the wait for its exit is
 itself bounded, so a lost exit never stops embedding. Three failed starts in a row, a missing runtime, a damaged model, or
