@@ -1430,9 +1430,9 @@ identity manifest: `{ "version": 1, "purpose", "askFor", "produces",
 "accepts", "updatedAt" }`. The purpose is one line of at most 280 characters;
 each of the three lists holds at most 8 entries of at most 140 characters,
 one line each. Every field but `version` is optional, and an empty Role is the
-same as none. A malformed, oversized, or newer-version file reads as no Role,
-a read never rewrites it, and a change refuses to replace a newer-version
-file. A write is atomic. The file is portable data, hidden from the file list
+same as none. If a Role file is malformed, unreadable, oversized, or from a
+newer version, Info explains why it cannot be edited. Reads leave the file
+in place, and both Save and Clear refuse to change it. A write is atomic. The file is portable data, hidden from the file list
 and left out of History capture like the rest of `.amplefile/`.
 
 In the window, a Connected Folder's Role is the first section of Info at its
@@ -1441,10 +1441,12 @@ top level: the purpose as a sentence, then **Ask It For**, **Produces**, and
 place (the purpose in a short text area of up to 280 characters; each list as
 up to 8 one-line entries of up to 140 characters), with **Save** and
 **Cancel**; Escape cancels. A folder with no Role shows one quiet line and
-**Add Role**. A save is never reported before the host returns: when it
-refuses (for example while the folder is being deleted, restored, or ejected),
-the host's reason appears in the form and the draft stays. Info re-reads the
-Role when a Worker or a verb changes it, except while a draft is open. The
+**Add Role**. Save sends each edited field with its value when editing began.
+Changes to other fields by a Worker or another window are preserved. If any
+edited field has since changed, the writer refuses the whole save. The form
+shows which field changed and keeps the draft. Cancel returns to the current
+Role. Other refusals, including a busy folder, also leave the draft in place.
+Info refreshes after Worker or CLI changes while the editor is closed. The
 `@` menu in the Chat composer and the AmpleFile Agent's popover shows each
 Worker's Role purpose, truncated to one line, under its name; the
 registry-only `GET /api/connected-folders/outline` the menu reads carries

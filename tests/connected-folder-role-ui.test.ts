@@ -3,7 +3,7 @@ import test from "node:test";
 import { createElement } from "react";
 import { createFileManagerHarness, type ApiAnswer } from "./support/file-manager.js";
 import type { ConnectedFolderSummary } from "../web-local/src/types.js";
-import type { ConnectedFolderRole } from "../src/shared/connected-folder-role.js";
+import { applyConnectedFolderRoleInput, type ConnectedFolderRole, type ConnectedFolderRoleInput } from "../src/shared/connected-folder-role.js";
 
 // A Connected Folder's Role in Info and in the @ menu, in the real file manager
 // window (jsdom, a mocked local API).
@@ -17,7 +17,7 @@ const sampleRole: ConnectedFolderRole = {
   updatedAt: at,
 };
 
-interface Backend { role: ConnectedFolderRole | null; puts: unknown[]; refuse: string | null }
+interface Backend { role: ConnectedFolderRole | null; refusal?: string; puts: unknown[]; refuse: string | null }
 
 function answerFor(backend: Backend): ApiAnswer {
   return (path, options) => {
@@ -25,11 +25,11 @@ function answerFor(backend: Backend): ApiAnswer {
       if (options.method === "PUT") {
         backend.puts.push(options.body);
         if (backend.refuse) throw new Error(backend.refuse);
-        const body = options.body as Partial<ConnectedFolderRole>;
-        backend.role = { ...sampleRole, ...body, updatedAt: at } as ConnectedFolderRole;
+        const { original, ...changes } = options.body as ConnectedFolderRoleInput & { original?: ConnectedFolderRoleInput };
+        backend.role = applyConnectedFolderRoleInput(backend.role, changes, at, original);
         return { role: backend.role, previousRole: null, changed: true };
       }
-      return { role: backend.role };
+      return { role: backend.role, refusal: backend.refusal };
     }
     if (path.startsWith("/api/agent/status")) return { status: { ready: true, configured: true } };
     if (path.startsWith("/api/agent/composer")) return { composer: null };
@@ -88,7 +88,7 @@ test("with no Role Info says so quietly and offers Add Role", async (t) => {
   assert.equal(view.container.querySelector<HTMLTextAreaElement>(".fm-role textarea")!.maxLength, 280);
 });
 
-test("Edit turns the Role into bounded fields; Save sends them and shows the saved Role", async (t) => {
+test("Save sends only edited fields and their originals, preserving a Worker’s edit to another field", async (t) => {
   const backend: Backend = { role: sampleRole, puts: [], refuse: null };
   const view = await mountWindow(t, backend);
   await view.dom.act(() => view.button("Edit").click());
@@ -106,10 +106,13 @@ test("Edit turns the Role into bounded fields; Save sends them and shows the sav
   for (let i = 0; i < 7; i += 1) await view.dom.act(() => view.button("Add Ask It For Entry").click());
   assert.equal(view.button("Add Ask It For Entry").disabled, true);
   for (let i = 8; i > 2; i -= 1) await view.dom.act(() => view.button(`Remove Ask It For entry ${i}`).click());
+  backend.role = { ...sampleRole, askFor: ["New question from the Worker"] };
+  await view.dom.act(() => view.streams.get("/api/amplefile-agent/control-events")?.onmessage?.({ data: '{"type":"connected-folders"}' }));
   await view.dom.act(async () => { view.container.querySelector<HTMLFormElement>(".fm-role form")!.requestSubmit(); await new Promise((resolve) => setTimeout(resolve, 20)); });
   await view.dom.waitFor(() => !view.container.querySelector(".fm-role form"));
-  assert.deepEqual(backend.puts, [{ purpose: "Household tax paperwork.", askFor: ["Which receipts are missing", "A summary of deductions"], produces: [], accepts: ["Pay stubs"] }]);
+  assert.deepEqual(backend.puts, [{ purpose: "Household tax paperwork.", produces: [], accepts: ["Pay stubs"], original: { purpose: sampleRole.purpose, produces: sampleRole.produces, accepts: [] } }]);
   assert.match(view.role().textContent ?? "", /Household tax paperwork\..*Accepts.*Pay stubs/s);
+  assert.match(view.role().textContent!, /New question from the Worker/);
   assert.equal(view.container.ownerDocument.activeElement, view.button("Edit"), "focus returns to Edit");
 });
 
@@ -144,4 +147,27 @@ test("the @ menu shows each Worker's Role purpose under its name", async (t) => 
   assert.equal(options[0]!.querySelector(".composer-mention-name")?.textContent, "Taxes");
   assert.equal(options[0]!.querySelector(".composer-mention-purpose")?.textContent, "Tax paperwork for the household.");
   assert.equal(options[1]!.querySelector(".composer-mention-purpose"), null, "no Role, no second line");
+});
+
+test("a conflicting Role save keeps the draft and Cancel returns to the current Role", async (t) => {
+  const backend: Backend = { role: sampleRole, puts: [], refuse: null };
+  const view = await mountWindow(t, backend);
+  await view.dom.act(() => view.button("Edit").click());
+  const purpose = view.role().querySelector("textarea")!;
+  await view.type(purpose, "My draft purpose");
+  backend.role = { ...sampleRole, purpose: "Worker’s newer purpose" };
+  await view.dom.act(() => view.streams.get("/api/amplefile-agent/control-events")?.onmessage?.({ data: '{"type":"connected-folders"}' }));
+  await view.dom.act(() => view.button("Save").click());
+  assert.match(view.role().querySelector('[role="alert"]')?.textContent ?? "", /purpose changed/i);
+  assert.equal(view.role().querySelector("textarea")!.value, "My draft purpose");
+  await view.dom.act(() => view.button("Cancel").click());
+  assert.match(view.role().textContent!, /Worker’s newer purpose/);
+});
+
+test("Info explains a malformed Role instead of offering Add Role", async (t) => {
+  const refusal = "The Role file is malformed.";
+  const view = await mountWindow(t, { role: null, refusal, puts: [], refuse: null });
+  assert.match(view.role().textContent!, /Role file is malformed/);
+  assert.equal(view.button("Add Role"), undefined);
+  assert.doesNotMatch(view.role().textContent!, /No Role yet/);
 });

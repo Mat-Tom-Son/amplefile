@@ -17,6 +17,8 @@ import {
   readConnectedFolderRole,
   writeConnectedFolderRole,
 } from "../src/local/connected-folder-role.js";
+import { executeAmpleFileCliActRequest } from "../src/local/cli/act-commands.js";
+import { createAmpleFileCliActRequest } from "../src/local/cli/act-protocol.js";
 import { startLocalApi } from "../src/local/server.js";
 import { buildTurnContextMessage } from "../src/local/agent/pi-client.js";
 import { buildConnectedFolderTurnContext } from "../src/local/agent/connected-folder-turn-context.js";
@@ -113,7 +115,7 @@ test("the Role store writes .amplefile/role.json atomically, reports the previou
   assert.deepEqual(await readdir(join(root, ".amplefile")), []);
 });
 
-test("a malformed file is never overwritten by a read, a newer one is never overwritten at all, and a link is never followed", async (t) => {
+test("Role set and clear preserve malformed and newer files and refuse links", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "amplefile-role-guard-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const file = connectedFolderRoleFile(root);
@@ -122,9 +124,9 @@ test("a malformed file is never overwritten by a read, a newer one is never over
   await writeFile(file, "{ half written", "utf8");
   assert.equal(await readConnectedFolderRole(root), null);
   assert.equal(await readFile(file, "utf8"), "{ half written", "a read leaves a malformed file exactly as it was");
-  const repaired = await writeConnectedFolderRole(root, { purpose: "Mended" });
-  assert.equal(repaired.previousRole, null);
-  assert.equal((await readConnectedFolderRole(root))?.purpose, "Mended", "a deliberate change replaces a malformed file");
+  await assert.rejects(writeConnectedFolderRole(root, { purpose: "Mended" }), /malformed/i);
+  await assert.rejects(clearConnectedFolderRole(root), /malformed/i);
+  assert.equal(await readFile(file, "utf8"), "{ half written");
 
   const future = JSON.stringify({ version: 3, purpose: "Written by tomorrow's AmpleFile", extra: { kept: true } });
   await writeFile(file, future, "utf8");
@@ -202,13 +204,13 @@ test("the verbs and the window's routes share one change path, and a parent's tu
   // The window's routes read and save the same file.
   const route = `${api.origin}/api/connected-folders/${nested.id}/role`;
   assert.equal(((await (await fetch(route)).json()) as { role: { purpose: string } }).role.purpose, "Chapter one: drafting");
-  const saved = await fetch(route, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ accepts: ["notes"] }) });
+  const saved = await fetch(route, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ accepts: ["notes"], original: { accepts: [] } }) });
   assert.equal(saved.status, 200);
   const savedBody = await saved.json() as { role: { purpose: string; accepts: string[] }; previousRole: { accepts?: string[] }; changed: boolean };
   assert.equal(savedBody.role.purpose, "Chapter one: drafting");
   assert.deepEqual(savedBody.role.accepts, ["notes"]);
   assert.equal(savedBody.previousRole.accepts, undefined);
-  const refused = await fetch(route, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ purpose: "x".repeat(400) }) });
+  const refused = await fetch(route, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ purpose: "x".repeat(400), original: { purpose: "Chapter one: drafting" } }) });
   assert.equal(refused.status, 400);
   assert.equal((await fetch(route, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ surprise: 1 }) })).status, 400);
   assert.equal((await fetch(`${api.origin}/api/connected-folders/space-0000000000000000/role`)).status, 404);
@@ -269,4 +271,63 @@ test("a turn context renders a nested folder's Role and a describe block never r
     describeConnectedFolderRole({ version: 1, purpose: "Tax records", askFor: ["totals"], produces: ["packs"], accepts: ["receipts"], updatedAt: at }),
     "Purpose: Tax records\nAsk it for: totals\nIt produces: packs\nIt accepts: receipts",
   );
+});
+
+test("two saves from the same original conflict on the same field without applying a partial edit", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "role-edit-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const original = { purpose: "Receipts", produces: ["summary"] };
+  await writeConnectedFolderRole(root, original);
+  const [first, second] = await Promise.allSettled([
+    writeConnectedFolderRole(root, { produces: ["ledger"] }, { original: { produces: original.produces } }),
+    writeConnectedFolderRole(root, { purpose: "Invoices", produces: [] }, { original }),
+  ]);
+  assert.equal(first.status, "fulfilled");
+  assert.equal(second.status, "rejected");
+  assert.match(second.reason.message, /Produces changed/);
+  assert.equal((await readConnectedFolderRole(root))?.purpose, "Receipts");
+  assert.deepEqual((await readConnectedFolderRole(root))?.produces, ["ledger"]);
+});
+
+test("Role routes report conflicts and malformed files while show, set and clear keep their CLI JSON", async (t) => {
+  const base = await mkdtemp(join(tmpdir(), "role-api-"));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const api = await startLocalApi({ port: 0, stateBase: join(base, "state"), connectedFolderBase: join(base, "content"), loadEnv: false });
+  t.after(() => api.close());
+  const { connectedFolder } = await api.actFacade.createConnectedFolder({ name: "Studio" });
+  const route = api.origin + "/api/connected-folders/" + connectedFolder.id + "/role";
+  const put = (body: unknown) => fetch(route, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const token = "role-test-token-01234567890123456789";
+  const verb = async (name: string, ...args: string[]) => {
+    const argv = ["connected-folders", "role", name, "--connected-folder", connectedFolder.id, ...args, "--json"];
+    const request = createAmpleFileCliActRequest({ id: crypto.randomUUID(), cwd: base, actToken: token, argv });
+    const result = await executeAmpleFileCliActRequest(request, { version: "0.0.0", getActFacade: () => ({ facade: api.actFacade, token }),
+      receipts: { append: async () => true, hasAccepted: async () => false, lookup: async () => ({ accepted: null, settled: null, rejected: null, journalSince: null }) } });
+    assert.equal(result.exitCode, 0, result.stderr);
+    const envelope = JSON.parse(result.stdout);
+    assert.equal(envelope.ok, true);
+    assert.equal(envelope.command, "connected-folders.role." + name);
+    return envelope.data;
+  };
+  const set = await verb("set", "--purpose", "Worker’s purpose");
+  const shown = await verb("show");
+  assert.equal(shown.connectedFolder.id, connectedFolder.id);
+  assert.deepEqual(shown.role, { version: 1, purpose: "Worker’s purpose", updatedAt: set.role.updatedAt });
+  assert.deepEqual(set, { ...shown, previousRole: null, changed: true });
+  const conflict = await put({ purpose: "Window draft", original: { purpose: "" } });
+  assert.equal(conflict.status, 409);
+  assert.match(await conflict.text(), /purpose changed/i);
+  assert.equal((await put({ purpose: "No original" })).status, 400);
+  assert.equal((await put({ purpose: "Missing original", original: {} })).status, 400);
+  assert.deepEqual(await verb("clear"), { connectedFolder: shown.connectedFolder, role: null, previousRole: shown.role, changed: true });
+  const file = connectedFolderRoleFile(connectedFolder.connectedFolderRoot);
+  await writeFile(file, "{ incomplete");
+  const info = await (await fetch(route)).json();
+  assert.equal(info.role, null);
+  assert.match(info.refusal, /malformed/i);
+  const add = await put({ purpose: "New Role", original: { purpose: "" } });
+  assert.equal(add.status, 409);
+  assert.match(await add.text(), /malformed/i);
+  assert.equal((await fetch(route, { method: "DELETE" })).status, 409);
+  assert.equal(await readFile(file, "utf8"), "{ incomplete");
 });

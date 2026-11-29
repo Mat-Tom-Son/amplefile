@@ -3,7 +3,7 @@
  * (docs/product-model.md, "Role"). A read never writes: a malformed,
  * oversized, symbolic-link, or newer-version file reads as no role and stays
  * exactly as it is. A write is bounded, atomic (temp file, fsync, rename), and
- * refuses to replace a file a newer AmpleFile wrote.
+ * refuses to change a malformed or newer-version file.
  */
 import { randomUUID } from "node:crypto";
 import { mkdir, lstat, open, readFile, rename, rm, stat } from "node:fs/promises";
@@ -52,10 +52,20 @@ async function readRoleFile(connectedFolderRoot: string): Promise<FileRead> {
   }
 }
 
-/** The folder's Role, or null when it has none or the file is not one this version can read. Never writes. */
-export async function readConnectedFolderRole(connectedFolderRoot: string): Promise<ConnectedFolderRole | null> {
-  const read = await readRoleFile(connectedFolderRoot);
+function parsedRole(read: FileRead): ConnectedFolderRole | null {
   return read.kind === "parsed" && read.parsed.kind === "role" ? read.parsed.role : null;
+}
+
+/** Lists, prompts and the CLI show only readable Role content. */
+export async function readConnectedFolderRole(connectedFolderRoot: string): Promise<ConnectedFolderRole | null> {
+  return parsedRole(await readRoleFile(connectedFolderRoot));
+}
+
+/** Info also needs to know why an existing file cannot be edited. */
+export async function readConnectedFolderRoleForEdit(connectedFolderRoot: string) {
+  const read = await readRoleFile(connectedFolderRoot);
+  const refusal = writeRefusal(read);
+  return { role: parsedRole(read), ...(refusal ? { refusal: refusal.message } : {}) };
 }
 
 /** The Role's purpose alone, for lists; "" when there is none. */
@@ -91,19 +101,20 @@ async function serialized<T>(connectedFolderRoot: string, operation: () => Promi
 /**
  * Applies the input to the folder's Role: a given field replaces the old one,
  * an empty one clears it, an omitted one stays. A Role left empty removes the
- * file. Refuses (and writes nothing) over an invalid input or over a file a
- * newer AmpleFile wrote.
+ * file. Original values from the window are checked inside the same writer
+ * queue used by the CLI. A conflict or an uneditable file refuses the save.
  */
 export async function writeConnectedFolderRole(
   connectedFolderRoot: string,
   input: ConnectedFolderRoleInput,
-  options: { now?: () => Date } = {},
+  options: { now?: () => Date; original?: ConnectedFolderRoleInput } = {},
 ): Promise<ConnectedFolderRoleChange> {
   return serialized(connectedFolderRoot, async () => {
     const existing = await readRoleFile(connectedFolderRoot);
-    assertWritable(existing);
-    const previousRole = existing.kind === "parsed" && existing.parsed.kind === "role" ? existing.parsed.role : null;
-    const next = applyConnectedFolderRoleInput(previousRole, input, (options.now?.() ?? new Date()).toISOString());
+    const refusal = writeRefusal(existing);
+    if (refusal) throw refusal;
+    const previousRole = parsedRole(existing);
+    const next = applyConnectedFolderRoleInput(previousRole, input, (options.now?.() ?? new Date()).toISOString(), options.original);
     if (connectedFolderRolesEqual(previousRole, next)) return { role: previousRole, previousRole, changed: false };
     if (!next) {
       await removeRoleFile(connectedFolderRoot);
@@ -114,25 +125,30 @@ export async function writeConnectedFolderRole(
   });
 }
 
-/** Removes the folder's Role. A file a newer AmpleFile wrote is refused, not removed. */
+/** Removes the folder's Role only when the existing file is safe to edit. */
 export async function clearConnectedFolderRole(connectedFolderRoot: string): Promise<ConnectedFolderRoleChange> {
   return serialized(connectedFolderRoot, async () => {
     const existing = await readRoleFile(connectedFolderRoot);
-    assertWritable(existing);
-    const previousRole = existing.kind === "parsed" && existing.parsed.kind === "role" ? existing.parsed.role : null;
+    const refusal = writeRefusal(existing);
+    if (refusal) throw refusal;
+    const previousRole = parsedRole(existing);
     if (existing.kind === "missing") return { role: null, previousRole: null, changed: false };
     await removeRoleFile(connectedFolderRoot);
     return { role: null, previousRole, changed: true };
   });
 }
 
-function assertWritable(existing: FileRead): void {
+function writeRefusal(existing: FileRead): ConnectedFolderRoleError | null {
+  if (existing.kind === "parsed" && existing.parsed.kind === "malformed") {
+    return new ConnectedFolderRoleError("This folder's Role file (.amplefile/role.json) is malformed. Repair it or move it aside in Finder before setting a Role.", "unavailable");
+  }
   if (existing.kind === "unreadable") {
-    throw new ConnectedFolderRoleError("This folder's Role file cannot be replaced safely (it is not a plain file AmpleFile can read). Move it aside in Finder to set a Role.", "unavailable");
+    return new ConnectedFolderRoleError("This folder's Role file cannot be replaced safely (it is not a plain file AmpleFile can read). Move it aside in Finder to set a Role.", "unavailable");
   }
   if (existing.kind === "parsed" && existing.parsed.kind === "newer-version") {
-    throw new ConnectedFolderRoleError("This folder's Role was written by a newer version of AmpleFile, so this version will not change it. Update AmpleFile to edit it.", "newer-version");
+    return new ConnectedFolderRoleError("This folder's Role was written by a newer version of AmpleFile, so this version will not change it. Update AmpleFile to edit it.", "newer-version");
   }
+  return null;
 }
 
 async function removeRoleFile(connectedFolderRoot: string): Promise<void> {
