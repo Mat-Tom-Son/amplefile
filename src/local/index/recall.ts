@@ -269,7 +269,7 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
       fused.set(item.chunkId, entry);
     });
     const shares = lexicalShares(store, lexical, rankingTerms, ranking.weights, ranking.rare);
-    add(lexical, "lexical", (index) => evidenceWeight(shares[index]?.share ?? 0), (index) => (shares[index]?.share ?? 0) >= strongWordShare && shares[index]!.rare);
+    add(lexical, "lexical", (index) => evidenceWeight(shares[index]?.share ?? 0), (index) => (shares[index]?.share ?? 0) >= strongWordShare && shares[index]!.telling);
     add(semantic, "semantic", (index) => semanticWeights[index] ?? evidenceFloor, (index) => (semanticZ[index] ?? 0) >= semanticStrongZ, (index) => semantic[index]!.score);
     // Resolve chunks to their sources, keeping each source's best chunk.
     const now = Date.now();
@@ -469,14 +469,22 @@ const semanticFullZ = 4.5;
 const semanticStrongZ = 3.5;
 /**
  * A lexical match on at least this share of the query's ranking words is
- * strong, when it holds at least one rare one: a word of three characters or
- * more (any length outside plain letters and digits, such as 量子) found in
+ * strong when it holds a telling word: a rare one, a word of three characters
+ * or more (any length outside plain letters and digits, such as 量子) found in
  * at most `rareWordShare` of the folder's chunks, and at least in
- * `rareWordMinimum`. So "a", "ok", or "N/A" matched in a large folder is weak.
+ * `rareWordMinimum`; or every ranking word of that length as whole words close
+ * together (`holdsEveryWord`), however common, so
+ * "lease" in a folder of leases is strong on each lease. So "a", "ok", or
+ * "N/A" matched in a large folder is weak, and so is a chunk holding only
+ * half of a query's ordinary words.
  */
 const strongWordShare = 0.5;
 const rareWordShare = 0.02;
 const rareWordMinimum = 3;
+/** A word long enough to tell anything: three characters, or any length outside plain letters and digits. */
+function tellingLength(term: string): boolean {
+  return !/^[a-z0-9]+$/.test(term) || term.length >= 3;
+}
 /** The unrelated baseline when the embedder has no reference texts. */
 const priorMean = 0.5;
 const priorDeviation = 0.05;
@@ -514,28 +522,52 @@ function queryBaseline(query: Float32Array, anchors: readonly Float32Array[]): {
  * longer one, at least four), or is the query word less its last letter,
  * which folds a one-letter plural or ending ("dogs" onto "dog", "Hunde" onto
  * "Hund") without a language's rules. One-word queries count every match in
- * full; candidates past `coverageChecked` count as none. `rare` says whether
- * the candidate holds a rare query word (see `strongWordShare`).
+ * full; candidates past `coverageChecked` count as none. `telling` says
+ * whether the candidate holds a rare query word, or every ranking word of
+ * telling length together (see `strongWordShare` and `holdsEveryWord`).
  */
-function lexicalShares(store: ConnectedFolderIndexStore, lexical: Array<{ chunkId: number }>, terms: string[], weights: Map<string, number>, rare: ReadonlySet<string>): Array<{ share: number; rare: boolean }> {
+function lexicalShares(store: ConnectedFolderIndexStore, lexical: Array<{ chunkId: number }>, terms: string[], weights: Map<string, number>, rare: ReadonlySet<string>): Array<{ share: number; telling: boolean }> {
   // One word: the index matched it, so every candidate holds it.
-  if (terms.length < 2) return lexical.map(() => ({ share: 1, rare: terms.some((term) => rare.has(term)) }));
+  if (terms.length < 2) return lexical.map(() => ({ share: 1, telling: terms.some((term) => rare.has(term) || tellingLength(term)) }));
   const stems = terms.map((term) => {
     const letters = [...term];
     const stem = letters.length <= 4 ? term : letters.slice(0, Math.max(4, Math.ceil(letters.length * 0.6))).join("");
-    return { stem, shorter: letters.length >= 4 ? letters.slice(0, -1).join("") : null, weight: weights.get(term) ?? 1, rare: rare.has(term) };
+    return { term, stem, shorter: letters.length >= 4 ? letters.slice(0, -1).join("") : null, weight: weights.get(term) ?? 1, rare: rare.has(term), telling: tellingLength(term) };
   });
   const whole = stems.reduce((sum, item) => sum + item.weight, 0) || 1;
   return lexical.map((item, index) => {
-    if (index >= coverageChecked) return { share: 0, rare: false };
-    const words = new Set(store.chunk(item.chunkId)?.text.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+    if (index >= coverageChecked) return { share: 0, telling: false };
+    const sequence = store.chunk(item.chunkId)?.text.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+    const words = new Set(sequence);
     const found = stems.filter(({ stem, shorter }) => {
       if (shorter !== null && words.has(shorter)) return true;
       for (const word of words) if (word.startsWith(stem)) return true;
       return false;
     });
-    return { share: found.reduce((sum, item) => sum + item.weight, 0) / whole, rare: found.some((item) => item.rare) };
+    return { share: found.reduce((sum, item) => sum + item.weight, 0) / whole, telling: found.some((item) => item.rare) || holdsEveryWord(sequence, stems) };
   });
+}
+
+/**
+ * Whether a chunk's words hold every telling query word as a whole word (give
+ * or take one final letter: "lease", "leases"), together: within a run no
+ * longer than the query's words and three more. The first letters alone would
+ * let "selected" stand for "select", and words far apart in a long note
+ * ("select" in one sentence, "users" in another) are not the query.
+ */
+function holdsEveryWord(sequence: readonly string[], stems: ReadonlyArray<{ term: string; shorter: string | null; telling: boolean }>): boolean {
+  const telling = stems.filter((item) => item.telling);
+  if (!telling.length) return false;
+  const matches = (word: string, item: { term: string; shorter: string | null }) =>
+    word === item.term || word === item.shorter || (word.length === item.term.length + 1 && word.startsWith(item.term));
+  if (telling.length === 1) return sequence.some((word) => matches(word, telling[0]!));
+  const span = stems.length + 3;
+  for (let start = 0; start < sequence.length; start++) {
+    if (!telling.some((item) => matches(sequence[start]!, item))) continue;
+    const window = sequence.slice(start, start + span);
+    if (telling.every((item) => window.some((word) => matches(word, item)))) return true;
+  }
+  return false;
 }
 
 function requirementOf(embedder: ConnectedFolderIndexEmbedder, reason: EmbedderUnavailableReason): { embedderRequirement?: string } {
@@ -568,7 +600,7 @@ async function rankingWords(store: ConnectedFolderIndexStore, terms: string[], s
     // How telling the word is in this folder: rarer words weigh more.
     weights.set(term, Math.log((total + 1) / (count + 0.5)));
     if (total < commonWordMinimumChunks || count < threshold) kept.push(term);
-    if (count <= rareLimit && (!/^[a-z0-9]+$/.test(term) || term.length >= 3)) rare.add(term);
+    if (count <= rareLimit && tellingLength(term)) rare.add(term);
     await new Promise((resolve) => setImmediate(resolve));
     aborted(signal);
   }

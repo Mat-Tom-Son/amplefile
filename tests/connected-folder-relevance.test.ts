@@ -13,7 +13,7 @@ import { configureAmpleFileStateRoot } from "../src/local/state-paths.js";
 
 interface RelevanceSet {
   documents: Record<string, string>;
-  queries: Array<{ query: string; kind: string; relevant: string[]; mayBeWeak?: string[]; knownStrong?: boolean; weakAnswer?: boolean }>;
+  queries: Array<{ query: string; kind: string; relevant: string[]; mayBeWeak?: string[]; knownStrong?: boolean; weakAnswer?: boolean; strongAnswer?: boolean }>;
   otherFolder: Record<string, string>;
   across: Array<{ query: string; first: string; weakFrom: string }>;
 }
@@ -121,15 +121,30 @@ test("a match on all of the query's words outranks one on a single word, and a p
   assert.equal(plural.hits[0]!.strength, "strong", "\"dogs\" counts for \"dog\"");
 });
 
-test("a word match is strong only when it holds a rare word: not a short or common one", async (t) => {
+test("a word match is strong when it holds a rare word or the whole query, never on a short word alone", async (t) => {
   const documents: Record<string, string> = Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`filler-${index}.md`, `Meeting note number ${index} about gardening and bread.`]));
   documents["client.md"] = "The Okonkwo account renews in May; ok from legal.";
   const { index, refs } = await indexedFolders(t, { one: documents }, noEmbedder);
   const strength = async (query: string) => (await index.recall(refs.one!, query, { refresh: "background" })).hits.map((hit) => hit.strength);
   assert.deepEqual(await strength("okonkwo"), ["strong"], "a word in one chunk of thirteen is rare");
   assert.deepEqual(await strength("ok"), ["weak"], "a word of two letters is never rare");
-  assert.ok((await strength("meeting")).every((value) => value === "weak"), "a word in most chunks is not rare");
+  assert.ok((await strength("meeting")).every((value) => value === "strong"), "a word in most chunks is not rare, but a chunk holding the whole query is strong");
   assert.deepEqual((await strength("okonkwo meeting")).slice(0, 1), ["strong"], "half the weighted words with a rare one is strong");
+});
+
+test("a word common in the folder is strong on every chunk that holds it, but not when a query's words lie far apart", async (t) => {
+  const documents: Record<string, string> = Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`filler-${index}.md`, `Garden note number ${index} about bread and tomatoes.`]));
+  for (let index = 0; index < 6; index++) documents[`lease-${index}.md`] = `The lease for unit ${index} ends in the spring.`;
+  for (let index = 0; index < 5; index++) documents[`paint-${index}.md`] = `Select the paint colour for room ${index} first. Then sand the frames, fill the cracks, tape the edges, and lay the sheets, and only then ask the users.`;
+  const { index, refs } = await indexedFolders(t, { one: documents }, noEmbedder);
+  const hits = async (query: string) => (await index.recall(refs.one!, query, { refresh: "background" })).hits.map((hit) => `${hit.source === "file" ? hit.path : ""}:${hit.strength}`);
+  for (const query of ["lease", "the lease", "leases"]) {
+    const found = await hits(query);
+    assert.equal(found.filter((hit) => hit.startsWith("lease-")).length, 6, query);
+    assert.ok(found.every((hit) => hit.endsWith(":strong")), `${query}: each lease, in six of twenty notes, is strong: ${found.join(" ")}`);
+  }
+  assert.ok((await hits("select colour")).every((hit) => hit.endsWith(":strong")), "words held together are strong");
+  assert.ok((await hits("select users")).every((hit) => hit.endsWith(":weak")), "words a long sentence apart are not the query");
 });
 
 // Opt-in: needs the model (npm run desktop:index-model); skipped in a fresh checkout.
@@ -143,7 +158,7 @@ test("the hand-written relevance set: relevant documents are found, the best in 
   assert.equal(embedder.available(), true, `the embedder is available (${embedder.unavailableReason()})`);
   const missing: string[] = [];
   const strongWithoutAnswer: string[] = [];
-  for (const { query, relevant, mayBeWeak = [] } of set.queries) {
+  for (const { query, relevant, mayBeWeak = [], strongAnswer } of set.queries) {
     const result = await index.recall(refs.main!, query, { limit: 10, refresh: "background" });
     assert.equal(result.coverage.ranking, "hybrid", query);
     const ranked = paths(result.hits);
@@ -153,6 +168,10 @@ test("the hand-written relevance set: relevant documents are found, the best in 
       continue;
     }
     for (const name of relevant) if (!mayBeWeak.includes(name) && !ranked.includes(name)) missing.push(`${query} → ${name}`);
+    if (strongAnswer) {
+      const weakAnswers = result.hits.filter((hit) => hit.source === "file" && relevant.includes(hit.path) && hit.strength !== "strong").map((hit) => hit.source === "file" ? hit.path : "");
+      assert.deepEqual(weakAnswers, [], `${query}: every relevant document holding the query's words is strong`);
+    }
     const best = Math.min(...relevant.map((name) => ranked.indexOf(name)).filter((at) => at >= 0));
     assert.ok(best < 3, `${query}: the best relevant document ranks ${best + 1}`);
   }

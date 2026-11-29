@@ -403,10 +403,16 @@ meaning, its `cosine` (both additive in `--json` and the routes). A hit is
   them it does not. They decide strength only and are kept out of the ranking
   weights, where they moved the order of ordinary queries;
 - or by words, its text holds half or more of the query's weighted words and
-  at least one rare one: a word of three characters or more (any length in a
-  script other than plain letters and digits) found in no more than 2% of
-  the folder's chunks, and at least in three. So `a`, `ok`, or `N/A` matched
-  in a large folder is weak.
+  either at least one rare one, or all of them. A rare word has three
+  characters or more (any length in a script other than plain letters and
+  digits) and is found in no more than 2% of the folder's chunks, and at least
+  in three. All of them means every query word of that length left after the
+  common-word filter (all of the query's words when every one is common), each
+  as a whole word give or take one final letter, close together: within a run
+  of the query's length and three more words. So "lease" is strong on every
+  lease in a folder of leases, and "the lease" too; `a`, `ok`, or `N/A`
+  matched in a large folder is weak, and so is "select users" where a long
+  note says "select" in one sentence and "users" in another.
 
 All 56 are embedded once per run, after the first self-test and before the
 first answer: about 0.08 seconds on the GPU and 0.07 on the CPU of an M-series
@@ -433,8 +439,8 @@ their right answer, near the top, as a weak hit:
   of seven such queries had a strong answer.
 - A paraphrase close in meaning to one of the reference sentences ("bus to
   the airport", "choir rehearsal"): it raises its own baseline; one of seven.
-- A one-word query on a word common in that folder ("lease" in a folder of
-  leases), and other short queries on long notes ("cake", "heating repair").
+- Short queries answered by meaning in long notes ("cake", "heating
+  repair").
 - A relevant one-sentence passage in a long note, against a query that shares
   no word with it. When four weak meaning-only hits rank above it, it is not
   returned at all.
@@ -448,21 +454,26 @@ folders:
   "passport photos for the lease" on a passport note.
 - A query that is not prose but has rare words in a folder of technical
   text, such as a URL (one of the 13 such queries tried).
+- Any note that holds a query's every word together, however ordinary the
+  words: that is a word match, not a judgement that the note is about the
+  query.
 
 None of 18 prose and other-language queries with no answer had a strong hit,
 nor did the no-answer searches merged across all of these folders.
 
 `tests/fixtures/index-eval/relevance.json` is a small hand-written set for
-this: 25 documents, including three long notes that hide one relevant
-sentence, 62 queries (one-word, keywords, questions, other languages, seven
-paraphrases that share no word with their answer, and 26 with no answer,
+this: 30 documents, including three long notes that hide one relevant
+sentence, 64 queries (one-word, keywords, questions, other languages, seven
+paraphrases that share no word with their answer, a word found in five notes
+alone and with "the", and 26 with no answer,
 among them 13 that are not prose and 8 in other languages), and a second
 folder with three searches across both.
 `tests/connected-folder-relevance.test.ts` requires, with the real model, the
 best relevant document in the top three for every query, every relevant
 document returned except those marked as too faint to tell from unrelated
 text (`mayBeWeak`), the paraphrases' answers in the top three with their
-strength not asserted (`weakAnswer`), no strong hit for a query with no answer
+strength not asserted (`weakAnswer`), every note holding the common word
+strong (`strongAnswer`), no strong hit for a query with no answer
 except the ones marked `knownStrong` (expected failures, none now, kept as an
 exact list so a change either way fails the test), and, across folders, the
 owner's answer
