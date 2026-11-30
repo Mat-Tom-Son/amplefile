@@ -280,6 +280,17 @@ test("Info's details say why ranking is by words only", async (t) => {
   assert.ok([...view.container.querySelectorAll(".fm-index-reasons li")].some((item) => item.textContent === "Ranked by words only: the search model failed its checksum check"));
 });
 
+test("Info reports words only for code and Best Matches discloses missing vectors", async (t) => {
+  const state = backend({ status: { connectedFolderId: "lab", ...coverage({ state: "words-only", complete: false,
+    ranking: "lexical", lexicalOnlyReason: "no-usable-vectors", chunks: { total: 1, embedded: 0, embeddable: 0 } }) } });
+  const view = await mountWindow(t, state);
+  await view.dom.waitFor(() => view.container.querySelector(".fm-index-row")?.getAttribute("title")?.includes("Ranked by words only") === true);
+  state.coverage = coverage({ complete: false, wordsComplete: true, state: "partial", vectors: "partial",
+    chunks: { total: 2, embedded: 2, embeddable: 2, withVector: 1, withoutVector: 1 } });
+  await view.searchFor("renewal");
+  await view.dom.waitFor(() => view.container.querySelector(".fm-best-note")?.textContent === "Some passages can only be found by words.");
+});
+
 test("with no answer from the host Info shows no index row at all", async (t) => {
   const view = await mountWindow(t, backend({ status: null }));
   await view.dom.waitFor(() => Boolean(view.container.querySelector(".fm-role-empty, .fm-role")));

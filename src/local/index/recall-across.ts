@@ -56,7 +56,7 @@ export interface RecallAcrossResult {
   notIndexed: RecallAcrossFolderRef[];
   /** Folders asked: those with hits, those without, and those not indexed yet. */
   searched: number;
-  /** Folders searched with no hit among the merged best. */
+  /** Folders that answered with zero hits before merging the results. */
   withoutHits: number;
   /** Folders whose index could not be read this time. */
   failed: RecallAcrossFolderRef[];
@@ -262,7 +262,7 @@ export async function recallAcrossConnectedFolders(
     groups,
     notIndexed,
     searched: answers.length,
-    withoutHits: answered.length - groups.length,
+    withoutHits: answered.filter(answer => answer.hits.length === 0).length,
     failed,
     leftOut: { workingCopies, beyondLimit },
     coverage: {

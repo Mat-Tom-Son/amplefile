@@ -138,6 +138,7 @@ test("the AmpleFile Agent's recall tool searches every Connected Folder grouped 
   const tool = session.agent.state.tools.find((candidate) => candidate.name === "recall")!;
   assert.match(tool.description, /which Worker knows about something, or what was said in your own earlier Chats/);
   assert.match(tool.description, /scope "my-chats"/);
+  assert.match(tool.description, /Indexing runs on this computer.*calling model.*excerpts.*Role purposes/);
   assert.match(tool.description, /Read the original, or ask that Worker, before relying on or quoting anything/);
   assert.doesNotMatch(tool.description, /nested/, "the Agent has no tree");
   const call = async (args: unknown) => JSON.parse((await tool.execute(randomUUID(), args)).content[0]!.text) as Record<string, any>;
@@ -155,7 +156,11 @@ test("the AmpleFile Agent's recall tool searches every Connected Folder grouped 
   assert.ok(!everywhere.folders.some((folder: { connectedFolder: string }) => folder.connectedFolder === copy.id), "a managed working copy is left out");
   assert.deepEqual(everywhere.notIndexed.map((folder: { connectedFolder: string }) => folder.connectedFolder), [archive.id]);
   assert.ok(scheduled.includes(`${archive.id}:query`), "a never-indexed folder is asked to index");
-  assert.match(everywhere.coverage, /Asked the indexes of 3 Connected Folders/);
+  assert.match(everywhere.coverage, /Asked the indexes of 3 Connected Folders for files and Worker Chats/);
+  const filesOnly = await call({ query: "renewal", kinds: ["files"] });
+  assert.match(filesOnly.coverage, /^Asked the indexes of 3 Connected Folders for files only\./);
+  const chatsOnly = await call({ query: "renewal", connectedFolder: clients.name, kinds: ["chats"] });
+  assert.match(chatsOnly.coverage, /^Asked the index of Clients for Worker Chats only\./);
   assert.match(everywhere.coverage, /1 folder not indexed yet \(Archive\): this is not the same as empty/);
   assert.match(everywhere.coverage, /1 managed working copy left out\./);
   assert.ok(!scheduled.some((entry) => entry.startsWith("amplefile-agent")), "searching Connected Folders never touches the Agent's own index");
@@ -174,7 +179,7 @@ test("the AmpleFile Agent's recall tool searches every Connected Folder grouped 
   const unindexed = await call({ query: "lease agreement", scope: "connected-folder", connectedFolder: archive.id });
   assert.match(unindexed.coverage, /Archive has not been indexed yet; nothing here means unknown, not absent\. Search again shortly, or ask its Worker\./);
   assert.doesNotMatch(unindexed.coverage, /This Connected Folder|grep/);
-  assert.match(narrowed.coverage, /^Asked the index of Kitchen: its files and its Worker's Chats\./);
+  assert.match(narrowed.coverage, /^Asked the index of Kitchen for files and Worker Chats\./);
   await assert.rejects(() => call({ query: "x", scope: "connected-folder", connectedFolder: "No Such Folder" }), /not found/i);
   await assert.rejects(() => call({ query: "x", scope: "connected-folder" }), /needs connectedFolder/);
 

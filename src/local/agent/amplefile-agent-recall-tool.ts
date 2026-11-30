@@ -54,8 +54,8 @@ export interface AgentRecallToolHost {
 export const agentRecallToolDescription = [
   "Find which Worker knows about something, or what was said in your own earlier Chats, by words and by meaning, from the indexes AmpleFile keeps on this computer.",
   "scope \"everywhere\" (default) asks every Connected Folder's index at once and groups hits by Connected Folder with its id, name, root and Role purpose; managed working copies are left out. scope \"connected-folder\" with connectedFolder (an id or a name) asks one. scope \"my-chats\" searches your own earlier Chats (not the one you are in), never a Worker's; with includeThisChat true it also searches this Chat, never the request you are answering now: use it to find something from earlier in this Chat that is no longer in view (for example after the conversation was compacted).",
-  "It returns pointers, not content: a path (relative to that folder's root) or a Chat, where inside it, why it matched, how old it is, whether it is still fresh, and a short excerpt, plus a coverage line.",
-  "Read the original, or ask that Worker, before relying on or quoting anything; an excerpt is only a pointer. Hand the work to the Worker that holds it.",
+  "Indexing runs on this computer. Recall gives the calling model file paths or Chat references, short excerpts from the source text, and Role purposes when results are grouped by Connected Folder. Each hit gives its location, match reason, age and freshness.",
+  "Read the original, or ask that Worker, before relying on or quoting anything. Hand the work to the Worker that holds it.",
   "A hit whose matched ends in \"possibly related\" is weak evidence. Hits come strongest first, but that is a ranking aid, not a verdict: an unmarked hit can still be unrelated, and a marked one can be the answer.",
   "A hit with fresh:false changed since it was indexed: read it again. notIndexed names folders never indexed, which is not the same as empty. A missing hit is not proof of absence: coverage says what is not indexed yet.",
 ].join(" ");
@@ -101,7 +101,7 @@ export interface AgentRecallPresentation {
 }
 
 /** The bounded, model-facing shape of the Agent's recall result. */
-export function presentAgentRecallResult(input: Pick<AgentRecallToolInput, "scope" | "query" | "connectedFolder" | "includeThisChat">, result: AgentRecallToolResult, now = Date.now()): AgentRecallPresentation {
+export function presentAgentRecallResult(input: Pick<AgentRecallToolInput, "scope" | "query" | "connectedFolder" | "includeThisChat" | "kinds">, result: AgentRecallToolResult, now = Date.now()): AgentRecallPresentation {
   if (input.scope === "my-chats") {
     const hits = result.chats?.hits ?? [];
     return { query: input.query, scope: "my-chats", hits: hits.map((hit) => pointer(hit, "", now)), coverage: chatsCoverageLine(hits.length, result.chats?.coverage, { includeThisChat: input.includeThisChat, catchingUp: result.chats?.catchingUp === true, currentChatLeftOut: result.chats?.currentChatLeftOut === true, currentRequestLeftOut: result.chats?.currentRequestLeftOut === true }, hits) };
@@ -117,7 +117,7 @@ export function presentAgentRecallResult(input: Pick<AgentRecallToolInput, "scop
     scope: input.scope,
     folders: across.groups.map((group) => ({ ...fields(group.connectedFolder), hits: group.hits.map((hit) => pointer(hit, "", now)) })),
     ...(named.length ? { notIndexed: named } : {}),
-    coverage: agentCoverageLine(input.scope, across, input.connectedFolder),
+    coverage: agentCoverageLine(input.scope, across, input.connectedFolder, input.kinds),
   };
 }
 
@@ -125,12 +125,13 @@ export function presentAgentRecallResult(input: Pick<AgentRecallToolInput, "scop
  * One line on what a Connected Folder search can be trusted to cover, in the
  * Agent's own words (the Worker's wording is about "this" folder and grep).
  */
-export function agentCoverageLine(scope: "everywhere" | "connected-folder", result: RecallAcrossResult, requested?: string): string {
+export function agentCoverageLine(scope: "everywhere" | "connected-folder", result: RecallAcrossResult, requested?: string, kinds?: RecallKind[]): string {
+  const sources = kinds?.length === 1 ? (kinds[0] === "files" ? "files only" : "Worker Chats only") : "files and Worker Chats";
   const sentences: string[] = [];
   const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? "" : "s"}`;
   const noHits = "No hits: that does not prove no Worker knows it. Try other words, ask the Workers, or search a folder directly with `amplefile search`.";
   if (scope === "everywhere") {
-    sentences.push(`Asked the indexes of ${count(result.searched, "Connected Folder")}: their files and their Workers' Chats.`);
+    sentences.push(`Asked the indexes of ${count(result.searched, "Connected Folder")} for ${sources}.`);
     if (result.notIndexed.length) {
       const names = result.notIndexed.slice(0, 5).map((folder) => folder.name).join(", ");
       sentences.push(`${count(result.notIndexed.length, "folder")} not indexed yet (${names}${result.notIndexed.length > 5 ? ", …" : ""}): this is not the same as empty, so search again shortly or ask that Worker.`);
@@ -144,7 +145,7 @@ export function agentCoverageLine(scope: "everywhere" | "connected-folder", resu
   } else if (result.notIndexed.length) {
     sentences.push(`${name} has not been indexed yet; nothing here means unknown, not absent. Search again shortly, or ask its Worker.`);
   } else {
-    sentences.push(`Asked the index of ${name}: its files and its Worker's Chats.`);
+    sentences.push(`Asked the index of ${name} for ${sources}.`);
   }
   return coverageTail(result, sentences, { workingCopies: false, noHits });
 }

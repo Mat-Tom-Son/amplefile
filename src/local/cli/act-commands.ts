@@ -3449,8 +3449,10 @@ function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
   const lines: string[] = [];
   if (hits.length) {
     // Only weak hits: nothing clearly matches, and they are said to be possibly related.
-    lines.push(hits.every((hit) => hit.strength === "weak") ? "Nothing clearly matches; possibly related:" : `Best matches (${hits.length}):`);
-    for (const hit of hits.slice(0, 10)) {
+    const shown = hits.slice(0, 10);
+    const count = shown.length < hits.length ? `${shown.length} of ${hits.length}` : String(shown.length);
+    lines.push(hits.every((hit) => hit.strength === "weak") ? "Nothing clearly matches; possibly related:" : `Best matches (${count}):`);
+    for (const hit of shown) {
       const where = hit.source === "chat" ? `Chat ${terminalText(hit.title)} [${terminalText(hit.conversationId)}]` : terminalText(hit.path);
       const location = hit.location ?? {};
       const at = location.lines && typeof location.lines === "object" ? `:${terminalText((location.lines as { start?: unknown }).start)}`

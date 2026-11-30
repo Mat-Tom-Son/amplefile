@@ -1291,6 +1291,14 @@ test("file and search acts dispatch to the facade, stamp receipts, and render be
   // folder never indexed is named as such, never counted as empty; the
   // receipt names no Connected Folder and records the scope, not the query.
   const hit = (path: string, excerpt: string) => ({ source: "file", path, location: { lines: { start: 3, end: 9 } }, excerpt, score: 0.03, reasons: ["lexical"], sha256: "a".repeat(64), indexedAt: null, fresh: true });
+  const rankedHits = Array.from({ length: 14 }, (_, i) => hit(`rank-${i}.md`, "Budget"));
+  searchResult = { ...searchResult, ranked: { hits: rankedHits } };
+  const rankedArgs = ["search", "--connected-folder", "connected-folder-1", "--query", "budget", "--ranked", "--limit", "14"];
+  const rankedText = await execute(rankedArgs);
+  assert.match(rankedText.stdout, /Best matches \(10 of 14\):/);
+  assert.equal(rankedText.stdout.match(/^- rank-/gm)?.length, 10);
+  assert.equal(JSON.parse((await execute([...rankedArgs, "--json"])).stdout).data.ranked.hits.length, 14);
+
   searchResult = {
     everywhere: true,
     scope: "all",

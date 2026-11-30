@@ -421,7 +421,7 @@ test("a Chats-only scope (the AmpleFile Agent's) embeds through the worker, and 
   await index.sync(scope);
   const status = index.status(scope);
   assert.deepEqual(status.files && Object.values(status.files).reduce((sum, value) => sum + value, 0), 0, "no file is walked");
-  assert.deepEqual(status.chunks, { total: 1, embedded: 1, embeddable: 1, withoutVector: 0 }, "the Chat's text is embedded with schema 7's storage");
+  assert.deepEqual(status.chunks, { total: 1, embedded: 1, embeddable: 1, withVector: 1, withoutVector: 0 }, "the Chat's text is embedded with schema 7's storage");
   const result = await index.recall(scope, "renewal contract", { kinds: ["chats"], refresh: "background" });
   assert.equal(result.coverage.ranking, "hybrid");
   assert.equal(result.hits[0]?.source, "chat");
@@ -451,12 +451,12 @@ test("a chunk that ends the worker in two passes is kept without a vector, and t
   t.after(() => index.close());
   await index.sync(folder);
   let status = index.status(folder);
-  assert.deepEqual(status.chunks, { total: 3, embedded: 2, embeddable: 3, withoutVector: 0 }, "the first ending leaves the passage pending");
+  assert.deepEqual(status.chunks, { total: 3, embedded: 2, embeddable: 3, withVector: 2, withoutVector: 0 }, "the first ending leaves the passage pending");
   assert.equal(status.state, "partial");
   await index.sync(folder);
   status = index.status(folder);
-  assert.deepEqual(status.chunks, { total: 3, embedded: 3, embeddable: 3, withoutVector: 1 }, "the confirming try records it without a vector");
-  assert.equal(status.state, "complete");
+  assert.deepEqual(status.chunks, { total: 3, embedded: 3, embeddable: 3, withVector: 2, withoutVector: 1 }, "the confirming try records it without a vector");
+  assert.deepEqual([status.wordsComplete, status.vectors, status.complete, status.state], [true, "partial", false, "partial"]);
   const store = ConnectedFolderIndexStore.open(folder.connectedFolderRoot, { create: false })!;
   t.after(() => store.close());
   assert.deepEqual(store.chunksToEmbed(llamaEmbedderId, 10), []);
@@ -503,7 +503,7 @@ test("a healthy chunk whose worker died for other reasons is tried again next pa
   assert.equal(index.status(folder).chunks?.embedded, 0);
   await writeFile(modelPath, JSON.stringify({}));
   await index.sync(folder);
-  assert.deepEqual(index.status(folder).chunks, { total: 1, embedded: 1, embeddable: 1, withoutVector: 0 });
+  assert.deepEqual(index.status(folder).chunks, { total: 1, embedded: 1, embeddable: 1, withVector: 1, withoutVector: 0 });
 });
 
 test("closing stops a request in flight and ends the worker", async (t) => {

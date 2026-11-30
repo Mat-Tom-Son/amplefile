@@ -615,7 +615,7 @@ test("code is indexed by words only, and status coverage agrees with what a quer
   assert.equal(empty.lexicalOnlyReason, "not-embedded-yet");
   await index.sync(folder);
   const status = index.status(folder);
-  assert.deepEqual(status.chunks, { total: 4, embedded: 2, embeddable: 2, withoutVector: 0 }, "only prose chunks are embedded");
+  assert.deepEqual(status.chunks, { total: 4, embedded: 2, embeddable: 2, withVector: 2, withoutVector: 0 }, "only prose chunks are embedded");
   assert.equal(status.complete, true, "code waiting for no embedding is still complete");
   assert.equal(status.ranking, "hybrid", "status says what a query would do once vectors exist");
   assert.equal(status.lexicalOnlyReason, undefined);
@@ -625,6 +625,20 @@ test("code is indexed by words only, and status coverage agrees with what a quer
   assert.ok(code, "code is found by its words");
   assert.deepEqual(code.reasons, ["lexical"]);
   assert.ok(result.hits.some((hit) => hit.source === "file" && hit.path === "notes.md" && hit.reasons.includes("semantic")));
+});
+
+test("a code-only folder reports words-only coverage with no passages waiting for meaning", async (t) => {
+  const { root } = await sandbox(t);
+  const folder = { id: "lab", connectedFolderRoot: root };
+  const index = service(folder, conceptEmbedder());
+  t.after(() => index.close());
+  await writeFile(join(root, "budget.js"), "export const budget = 5;");
+  await index.sync(folder);
+  for (const coverage of [index.status(folder), (await recallWithoutSync(index, folder, "budget")).coverage]) {
+    assert.equal(coverage.chunks?.embeddable, 0);
+    assert.deepEqual([coverage.state, coverage.vectors, coverage.ranking, coverage.lexicalOnlyReason],
+      ["words-only", "none", "lexical", "no-usable-vectors"]);
+  }
 });
 
 test("Chat messages are indexed with their conversation, message, and role", async (t) => {
