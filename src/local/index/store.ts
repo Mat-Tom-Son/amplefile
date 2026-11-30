@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 
+import { indexedContentKindForPath } from "./extract.js";
 import { connectedFolderStateDir } from "../state-paths.js";
 import { isPdfNotReadReason, pdfNotReadReasons, type PdfNotReadReason } from "./reader-contract.js";
 
@@ -45,8 +46,9 @@ import { isPdfNotReadReason, pdfNotReadReasons, type PdfNotReadReason } from "./
  * place: the columns are added and PDFs not indexed are read again.
  * 9: content outcomes replace retry dates and launch numbers, in place.
  * 10: Chat change identity and partial coverage, preserving chunks and vectors.
+ * 11: file content keys distinguish extraction kinds. Existing matching keys remain valid.
  */
-export const connectedFolderIndexSchemaVersion = 10;
+export const connectedFolderIndexSchemaVersion = 11;
 
 /** Content kinds whose chunks are embedded (kept in step with `embeddedContentKinds` in extract.ts). */
 const embeddedKindsSql = "('text', 'markdown', 'docx', 'pptx', 'pdf', 'chat')";
@@ -107,6 +109,9 @@ export interface IndexedChatRow {
   title: string;
   sha256: string;
 }
+
+/** Old content keys are the bare digest. New file keys append their extraction kind. */
+export function contentDigest(key: string): string { return key.split(":", 1)[0]!; }
 
 export function chatMessageDigest(content: string): string {
   return createHash("sha256").update(`chat\0${content}`).digest("hex");
@@ -234,6 +239,28 @@ export class ConnectedFolderIndexStore {
     this.file = file;
   }
 
+  /** Reads never repair. Probe without creating WAL sidecars on an older index. */
+  static openReadOnly(root: string): ConnectedFolderIndexStore | null {
+    const file = connectedFolderIndexFile(root);
+    let db: DatabaseSync | undefined;
+    try {
+      db = new DatabaseSync(file, { readOnly: true });
+      // Exclusive locking mode uses no shared-memory WAL index. Return to normal
+      // locking before serving any query on this version's rollback-journal database.
+      db.exec("PRAGMA busy_timeout = 25; PRAGMA locking_mode = EXCLUSIVE");
+      if (db.prepare("PRAGMA user_version").get()?.user_version !== connectedFolderIndexSchemaVersion) {
+        db.close();
+        return null;
+      }
+      db.exec("PRAGMA locking_mode = NORMAL");
+      validateTables(db);
+      return new ConnectedFolderIndexStore(db, file);
+    } catch {
+      db?.close();
+      return null;
+    }
+  }
+
   /** Opens (creating or rebuilding as needed). `create: false` returns null when no index exists yet. */
   static open(connectedFolderRoot: string, options: { create?: boolean } = {}): ConnectedFolderIndexStore | null {
     const file = connectedFolderIndexFile(connectedFolderRoot);
@@ -243,24 +270,23 @@ export class ConnectedFolderIndexStore {
       try {
         mkdirSync(connectedFolderIndexDir(connectedFolderRoot), { recursive: true });
         db = new DatabaseSync(file);
-        db.exec("PRAGMA busy_timeout = 2000");
-        // Smaller, more frequent checkpoints: one commit never copies megabytes of log back at once.
-        db.exec("PRAGMA wal_autocheckpoint = 128");
+        db.exec("PRAGMA busy_timeout = 25");
         const version = Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
+        if (options.create === false && version !== connectedFolderIndexSchemaVersion) { db.close(); return null; }
         if (version === 0) {
           const tables = db.prepare("SELECT count(*) AS n FROM sqlite_master").get() as { n: number };
           if (Number(tables.n) !== 0) throw new UnsupportedIndexSchema("An index database without a schema version.");
-          db.exec("PRAGMA journal_mode = WAL");
+          db.exec("PRAGMA journal_mode = DELETE");
           db.exec("BEGIN");
           db.exec(schema);
           db.exec(`PRAGMA user_version = ${connectedFolderIndexSchemaVersion}`);
           db.exec("COMMIT");
-        } else if (version === 7 || version === 8 || version === 9) {
-          migrateIndex(db);
-        } else if (version !== connectedFolderIndexSchemaVersion) {
-          throw new UnsupportedIndexSchema("The index database has another schema version.");
+        } else if (version >= 7 && version <= connectedFolderIndexSchemaVersion) {
+          validateTables(db, version);
+          if (options.create !== false) db.exec("PRAGMA journal_mode = DELETE");
+          if (version < connectedFolderIndexSchemaVersion) migrateIndex(db);
         } else {
-          db.prepare("SELECT 1 FROM chunks LIMIT 1").get();
+          throw new UnsupportedIndexSchema("The index database has another schema version.");
         }
         return new ConnectedFolderIndexStore(db, file);
       } catch (error) {
@@ -269,8 +295,11 @@ export class ConnectedFolderIndexStore {
         const sqlite = error as { code?: string; errcode?: number };
         const primary = sqlite.code === "ERR_SQLITE_ERROR" && sqlite.errcode !== undefined ? sqlite.errcode & 0xff : 0;
         if (!(error instanceof UnsupportedIndexSchema) && primary !== 11 && primary !== 26) throw error; // SQLITE_CORRUPT, SQLITE_NOTADB
-        rmIndexFiles(file);
+        if (options.create === false) return null;
         if (attempt >= 1) throw error;
+        const reason = error instanceof UnsupportedIndexSchema ? error.message : "SQLite reported a damaged database.";
+        console.warn(`AmpleFile is rebuilding its search index. ${reason}`);
+        rmIndexFiles(file);
       }
     }
   }
@@ -325,7 +354,7 @@ export class ConnectedFolderIndexStore {
 
   putFile(row: IndexedFileRow): void {
     this.#prepare(`INSERT OR REPLACE INTO files (path, size, mtime_ms, sha256, status, indexed_at, in_progress, unfinished_reads, reason, reader_version, reader_tries)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(row.path, row.size, row.mtimeMs, row.sha256, row.status, row.indexedAt,
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(row.path, row.size, row.mtimeMs, row.sha256 && this.fileContentKey(row.sha256, row.path), row.status, row.indexedAt,
         row.inProgress ? 1 : 0, row.unfinishedReads ?? 0, row.reason ?? null, row.readerVersion ?? 0, row.readerTries ?? 0);
   }
 
@@ -353,6 +382,13 @@ export class ConnectedFolderIndexStore {
       if ((indexedFileStatuses as readonly string[]).includes(status)) counts[status as IndexedFileStatus] += Number(row.n);
     }
     return counts;
+  }
+
+  fileContentKey(digest: string, path: string): string {
+    const kind = indexedContentKindForPath(path);
+    // Reuse legacy chunks, their rowids and their vectors for the kind that produced them.
+    const legacy = this.#prepare("SELECT 1 FROM contents WHERE sha256 = ? AND kind = ?").get(digest, kind);
+    return legacy ? digest : `${digest}:${kind}`;
   }
 
   hasContent(sha256: string): boolean {
@@ -546,9 +582,7 @@ export class ConnectedFolderIndexStore {
    * in memory between queries and know when its copy is out of date.
    */
   vectorsToken(): string {
-    let token = this.getMeta("vectorsToken");
-    if (!token) { token = randomUUID(); this.setMeta("vectorsToken", token); }
-    return token;
+    return this.getMeta("vectorsToken") ?? this.changeToken();
   }
 
   #vectorsChanged(): void {
@@ -557,9 +591,14 @@ export class ConnectedFolderIndexStore {
 
   /** Every vector of one embedder, still encoded, for loading into memory. */
   *iterateEncodedVectors(embedder: string): Generator<{ chunkId: number; encoded: Uint8Array }> {
-    const statement = this.#db.prepare("SELECT chunk_id, encoded FROM vectors WHERE embedder = ? AND length(encoded) > 0");
-    for (const row of statement.iterate(embedder) as Iterable<{ chunk_id: number; encoded: Uint8Array }>) {
-      yield { chunkId: Number(row.chunk_id), encoded: row.encoded };
+    // Release SQLite's read lock before the cache yields to a writer between rows.
+    const page = this.#prepare("SELECT chunk_id, encoded FROM vectors WHERE embedder = ? AND chunk_id > ? AND length(encoded) > 0 ORDER BY chunk_id LIMIT 512");
+    let after = 0;
+    for (;;) {
+      const rows = page.all(embedder, after) as Array<{ chunk_id: number; encoded: Uint8Array }>;
+      for (const row of rows) yield { chunkId: row.chunk_id, encoded: row.encoded };
+      if (rows.length < 512) return;
+      after = rows[rows.length - 1]!.chunk_id;
     }
   }
 
@@ -635,7 +674,22 @@ export class ConnectedFolderIndexStore {
 
 class UnsupportedIndexSchema extends Error {}
 
-/** Preserve content, FTS rowids and encoded vectors across both migrations. */
+function validateTables(db: DatabaseSync, version = connectedFolderIndexSchemaVersion): void {
+  const tables = new Set(db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all().map(row => row.name));
+  for (const name of ["meta", "files", "conversations", "chat_messages", "contents", "chunks", "vectors", version < 9 ? "embed_strikes" : "embedding_tries",
+    "chunk_text", "chunk_text_data", "chunk_text_idx", "chunk_text_docsize", "chunk_text_config"]) {
+    if (!tables.has(name)) throw new UnsupportedIndexSchema(`Missing index table: ${name}.`);
+  }
+  db.prepare("SELECT 1 FROM chunks LIMIT 1").get();
+}
+
+export class IndexReadUnavailable extends Error {}
+
+export function isIndexReadFailure(error: unknown): boolean {
+  return error instanceof IndexReadUnavailable || (error as NodeJS.ErrnoException)?.code === "ERR_SQLITE_ERROR";
+}
+
+/** Preserve content, FTS rowids and encoded vectors across supported schema versions. */
 function migrateIndex(db: DatabaseSync): void {
   try {
     db.exec("BEGIN IMMEDIATE");
@@ -667,6 +721,9 @@ function migrateIndex(db: DatabaseSync): void {
         ALTER TABLE conversations ADD COLUMN truncated INTEGER NOT NULL DEFAULT 0;
         UPDATE meta SET value = 'false' WHERE key = 'chatsComplete' AND EXISTS (SELECT 1 FROM conversations)`);
     }
+    db.function("file_kind", { deterministic: true }, path => indexedContentKindForPath(String(path)));
+    db.exec(`UPDATE files SET status = 'pending' WHERE status = 'indexed' AND EXISTS
+      (SELECT 1 FROM contents c WHERE c.sha256 = files.sha256 AND c.kind <> file_kind(files.path))`);
     db.exec(`PRAGMA user_version = ${connectedFolderIndexSchemaVersion}`);
     db.exec("COMMIT");
   } catch (error) {
@@ -680,7 +737,7 @@ function fileRow(row: Record<string, unknown>): IndexedFileRow {
     path: String(row.path),
     size: Number(row.size),
     mtimeMs: Number(row.mtime_ms),
-    sha256: row.sha256 === null || row.sha256 === undefined ? null : String(row.sha256),
+    sha256: row.sha256 === null || row.sha256 === undefined ? null : contentDigest(String(row.sha256)),
     status: String(row.status) as IndexedFileRow["status"],
     indexedAt: row.indexed_at === null || row.indexed_at === undefined ? null : String(row.indexed_at),
     inProgress: Number(row.in_progress) === 1,

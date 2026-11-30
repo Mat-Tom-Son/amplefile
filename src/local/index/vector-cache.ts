@@ -9,7 +9,7 @@
  * used, and the cache as a whole is bounded (least recently used first out).
  */
 
-import { ConnectedFolderIndexStore, connectedFolderIndexFile, readEncodedVector } from "./store.js";
+import { ConnectedFolderIndexStore, IndexReadUnavailable, connectedFolderIndexFile, readEncodedVector } from "./store.js";
 
 interface FolderVectors {
   token: string;
@@ -76,7 +76,7 @@ export async function cachedVectors(store: ConnectedFolderIndexStore, connectedF
   const loadKey = `${key}\0${token}\0${dimension}`;
   let pending = loading.get(loadKey);
   if (!pending) {
-    pending = loadOwn(connectedFolderRoot, embedder, dimension, token).finally(() => loading.delete(loadKey));
+    pending = loadOwn(connectedFolderRoot, embedder, dimension).finally(() => loading.delete(loadKey));
     pending.catch(() => undefined);
     loading.set(loadKey, pending);
   }
@@ -111,14 +111,10 @@ function waitFor<T>(pending: Promise<T>, signal?: AbortSignal): Promise<T> {
   });
 }
 
-function emptyVectors(token: string, dimension: number): FolderVectors {
-  return { token, dimension, count: 0, chunkIds: new Int32Array(0), scales: new Float32Array(0), values: new Int8Array(0), bytes: 0 };
-}
-
 /** Loads through a handle opened for the load and closed when it ends, whoever is still waiting. */
-async function loadOwn(connectedFolderRoot: string, embedder: string, dimension: number, token: string): Promise<FolderVectors> {
-  const own = ConnectedFolderIndexStore.open(connectedFolderRoot, { create: false });
-  if (!own) return emptyVectors(token, dimension);
+async function loadOwn(connectedFolderRoot: string, embedder: string, dimension: number): Promise<FolderVectors> {
+  const own = ConnectedFolderIndexStore.openReadOnly(connectedFolderRoot);
+  if (!own) throw new IndexReadUnavailable();
   try {
     return await load(own, embedder, dimension, own.vectorsToken());
   } finally {

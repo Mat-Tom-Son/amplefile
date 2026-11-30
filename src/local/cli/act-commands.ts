@@ -3443,7 +3443,7 @@ function everywhereSearchText(query: unknown, scope: unknown, ranked: unknown): 
  */
 function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
   if (!ranked || typeof ranked !== "object") return { hits: 0, lines: [] };
-  const value = ranked as { hits?: unknown; coverage?: { disabledReason?: string; complete?: unknown; state?: unknown; ranking?: unknown; lexicalOnlyReason?: unknown; files?: Record<string, unknown> | null; chatsComplete?: boolean; partlyIndexed?: unknown; stoppedTheApp?: unknown; pdfsNotRead?: Record<string, unknown>; pdfReader?: unknown; running?: unknown } };
+  const value = ranked as { hits?: unknown; coverage?: { indexUnreadable?: boolean; disabledReason?: string; complete?: unknown; state?: unknown; ranking?: unknown; lexicalOnlyReason?: unknown; files?: Record<string, unknown> | null; chatsComplete?: boolean; partlyIndexed?: unknown; stoppedTheApp?: unknown; pdfsNotRead?: Record<string, unknown>; pdfReader?: unknown; running?: unknown } };
   if (value.coverage?.disabledReason) return { hits: 0, lines: [terminalText(value.coverage.disabledReason)] };
   const hits = (Array.isArray(value.hits) ? value.hits : []) as Array<{ source?: unknown; path?: unknown; title?: unknown; conversationId?: unknown; location?: Record<string, unknown>; excerpt?: unknown; fresh?: unknown; strength?: unknown; reasons?: unknown }>;
   const lines: string[] = [];
@@ -3464,7 +3464,8 @@ function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
     }
   }
   const coverage = value.coverage;
-  if (coverage?.state === "not-indexed") lines.push("The index has not read this Connected Folder yet; ranked matches will follow.");
+  if (coverage?.indexUnreadable) lines.push("The index could not be read. Ranked coverage is unknown.");
+  else if (coverage?.state === "not-indexed") lines.push("This Connected Folder has not been indexed yet.");
   // A finished words-only index (no embedder on this computer) is not catching up.
   else if (coverage && coverage.complete !== true && coverage.state !== "words-only") {
     const pending = typeof coverage.files?.pending === "number" ? coverage.files.pending : null;
