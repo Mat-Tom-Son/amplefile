@@ -369,12 +369,15 @@ test("status and recall leave absent, healthy and old-schema indexes untouched",
   legacy.close();
   const old = await indexSnapshot(root);
   assert.equal(index.status(folder).files, null);
-  const unknown = await index.recall(folder, "renewal");
+  const unknown = await recallConnectedFolder(root, "renewal");
   assert.equal(unknown.coverage.state, "not-indexed");
   assert.equal(unknown.coverage.indexUnreadable, true);
   assert.deepEqual(unknown.hits, []);
   assert.deepEqual(await indexSnapshot(root), old, "same inode, schema version and rows");
-  await index.sync(folder);
+  // A ranked request is an ordinary trigger: its pass migrates the index in place, and the answer follows.
+  const migrated = await index.recall(folder, "renewal");
+  assert.equal(migrated.hits.length, 1);
+  assert.equal(migrated.coverage.indexUnreadable, undefined);
   assert.equal((await stat(path)).ino, old.ino);
   assert.equal(index.status(folder).files?.indexed, 1);
 });
@@ -390,9 +393,12 @@ test("an exclusive lock returns unknown coverage promptly and leaves the index u
   const db = new DatabaseSync(connectedFolderIndexFile(root));
   try {
     db.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE");
+    const warnings = t.mock.method(console, "warn", () => {});
     const start = performance.now();
     const status = index.status(folder);
+    // The request's own pass cannot open the locked file either: it gives up promptly and changes nothing.
     const result = await index.recall(folder, "budget");
+    warnings.mock.restore();
     const elapsed = performance.now() - start;
     t.diagnostic(`locked status and ranked request together: ${elapsed.toFixed(1)} ms`);
     assert.ok(elapsed < 400);
@@ -416,7 +422,8 @@ test("a missing full-text table gives unknown coverage until a writer rebuilds i
   const damaged = await indexSnapshot(root);
   assert.equal(index.status(folder).files, null);
   const result = await index.recall(folder, "budget", { refresh: "background" });
-  assert.deepEqual([result.hits, result.coverage.state, index.status(folder).scheduled], [[], "not-indexed", false]);
+  // The read answers unknown and changes nothing; the request has asked the writer for a pass.
+  assert.deepEqual([result.hits, result.coverage.state, index.status(folder).scheduled], [[], "not-indexed", true]);
   assert.equal(result.coverage.indexUnreadable, true);
   assert.deepEqual((await recallConnectedFolder(root, "", { similarTo: "budget.txt" })).hits, []);
   assert.deepEqual(await indexSnapshot(root), damaged);

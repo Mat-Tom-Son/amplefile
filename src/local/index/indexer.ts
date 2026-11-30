@@ -188,13 +188,10 @@ export class ConnectedFolderIndexService {
   } = {}): Promise<RecallResult> {
     const { waitMs = 1_500, refresh = "wait", ...recallOptions } = options;
     if (!this.enabled) return disabledRecall(query, options.similarTo);
-    if (refresh === "wait" && !this.#isReserved(folder.id)) {
-      // Ranked requests may ask the writer for a refresh. A locked, damaged or
-      // older file answers unknown and waits for an independent indexing pass.
-      const probe = ConnectedFolderIndexStore.openReadOnly(folder.connectedFolderRoot);
-      probe?.close();
-      if (probe || !existsSync(connectedFolderIndexFile(folder.connectedFolderRoot))) await this.sync(folder, { waitMs });
-    }
+    // A ranked request is an ordinary trigger: it asks the writer for a pass, which is
+    // also what migrates an older index or rebuilds a damaged one. The read below never does.
+    if (refresh === "background") this.schedule(folder, "shown");
+    else if (!this.#isReserved(folder.id)) await this.sync(folder, { waitMs });
     let stale = false;
     const result = await this.whileEnabled((lifetime) => recallConnectedFolder(folder.connectedFolderRoot, query, {
       ...recallOptions,
@@ -204,7 +201,6 @@ export class ConnectedFolderIndexService {
     })).catch((error) => { if (this.enabled) throw error; });
     if (!result || !this.enabled) return disabledRecall(query, options.similarTo);
     // Debounced like a file change: a stale top hit seen on every keystroke asks for one walk, not one per keystroke.
-    if (refresh === "background" && !result.coverage.indexUnreadable) this.schedule(folder, "shown");
     if (stale) this.schedule(folder, "changed");
     return { ...result, coverage: { ...result.coverage, running: this.#isRunning(folder.id), ...this.#pdfReaderCoverage() } };
   }
