@@ -445,6 +445,31 @@ Apple submission.
   checked-in [image-size patch](../patches/included-tools/README.md)
   covers the advisories behind the high findings.
 
+- **0.3.1** was published for Apple-silicon Macs on November 30, 2026,
+  from annotated tag `v0.3.1` (commit `f21163e`, PRs 91–94).
+  The release includes the search reader improvements and the Connected
+  Folder Info and Customize redesign.
+  [Download and release notes](https://github.com/Mat-Tom-Son/amplefile/releases/tag/v0.3.1).
+
+  The exact-commit release check passed with 2,568 tests passing and three
+  skipped. An earlier check found that an Automation test could remove its
+  scratch state while a held run was still finishing. PR 94 makes the test
+  wait for that run to settle. The app and DMG passed Developer ID,
+  notarization, stapling, and Gatekeeper verification.
+
+  On a fresh, isolated profile, the signed app indexed a big-endian UTF-16
+  export and a scanned PDF with a selectable footer. Hybrid search found
+  the export text and the scanned phrase on page 1. In two windows, the
+  Smart Search controls reflected changes across windows, and saved Worker
+  instructions appeared when Customize opened in the other window.
+
+  All eight published assets matched their local sizes and SHA-256 digests.
+  The public feed and a signed copy of 0.3.0 both offered 0.3.1. The updater
+  check ended at the offer. The dependency audit reported the same two high
+  and eight moderate findings as 0.3.0. The checked-in
+  [image-size patch](../patches/included-tools/README.md) covers the advisories
+  behind the high findings.
+
 ## Release procedure
 
 1. Complete review, fixes, versioning, and release notes, then merge and push
