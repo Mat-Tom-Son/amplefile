@@ -586,7 +586,7 @@ export function releaseNotes({ feed, target, productName, version, arch, teamId 
       "## What’s new",
       "",
       "- **Find words inside pictures and scans.** Smart Search reads English text in receipt photos, scanned PDFs and TIFFs on your Mac. A match in a PDF or multi-page TIFF shows its page number. AmpleFile recognizes up to 300 scanned pages per file. Open Details in Info to see which files are only partly searchable.",
-      "- **Search more documents.** Find text inside Pages, Numbers, Keynote, older Office files, email and EPUBs. A spreadsheet match can take you to the sheet and row. Workers can use the same search to answer questions about your files.",
+      "- **Search more documents.** Find text inside Pages, Numbers, Keynote, older Office files, email and EPUBs. An Excel match shows the sheet and row. Workers can use the same search to answer questions about your files.",
       "- **Control when search runs.** Info shows progress and a time estimate when one is available. Pause a Connected Folder and resume where it left off, or turn Smart Search off for that folder. Settings → Search lets you pause or resume all enabled folders together.",
       "- **Keep working while search catches up.** AmpleFile notices new and edited files in the background and resumes unfinished indexing after a restart. Updating from 0.2.9 keeps compatible search data and automatically revisits files the new reader can handle.",
       "- **Edit a Connected Folder’s Role in Customize.** You can dismiss its Role in Info. Opening Settings from Customize now gives you a Back button that returns to where you were.",
