@@ -270,7 +270,7 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
         // the worker failed on it, or it has no vector.
         const reason = embedderUnavailableReason(embedder);
         if (isEmbedMiss(answer) && answer.miss === "not-ready" && !reason) coverage.lexicalOnlyReason = "embedder-not-ready";
-        else if (reason) { coverage.lexicalOnlyReason = "embedder-unavailable"; coverage.embedderUnavailableReason = reason; coverage.embedder = "none"; }
+        else if (reason) Object.assign(coverage, readCoverage(store, embedder, coverage.running));
         else coverage.lexicalOnlyReason = "no-query-vector";
       }
     }

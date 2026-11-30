@@ -630,7 +630,7 @@ function ensureInteractiveLocalApi(): Promise<Awaited<ReturnType<typeof startLoc
       onAgentTurnActivity: updateAgentPowerState,
       // Ranked search embeds in an index worker process of its own, and reads
       // PDFs in a reader process of its own (docs/index-and-recall.md).
-      createIndexHelpers: () => ({ embedder: createDesktopIndexEmbedder(), extract: { pdf: createDesktopIndexReader() } }),
+      createIndexHelpers: (embedder = createDesktopIndexEmbedder()) => ({ embedder, extract: { pdf: createDesktopIndexReader() } }),
     });
     // The per-launch act token authorizes the CLI act lane for exactly this
     // interactive run; without a readable token file, act commands stay

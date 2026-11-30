@@ -343,8 +343,9 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
   }
   // The index behind ranked search (docs/index-and-recall.md). It yields to
   // every Connected Folder reservation and reserves nothing itself.
-  const createIndex = () => new ConnectedFolderIndexService({
-    ...options.createIndexHelpers?.(),
+  const createIndex = (embedder?: ConnectedFolderIndexService["embedder"]) => new ConnectedFolderIndexService({
+    embedder,
+    ...options.createIndexHelpers?.(embedder),
     onStart: (id) => publishControlHint(state, "index-started", id),
     ...options.connectedFolderIndex,
     isReserved: (connectedFolderId) => state.capabilityMutations.has(connectedFolderId)
@@ -368,7 +369,7 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
       if (enabled) {
         if (index.enabled) return;
         await rm(offFile, { force: true });
-        state.connectedFolderIndex = createIndex();
+        state.connectedFolderIndex = createIndex(index.embedder.reopen?.());
       } else {
         await writeFile(offFile, "", { mode: 0o600 });
         const forgotten = index.forgetAll();

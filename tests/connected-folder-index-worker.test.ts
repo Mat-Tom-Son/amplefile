@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { chatsCoverageLine } from "../src/local/agent/amplefile-agent-recall-tool.js";
 import { appendMessage, createConversation } from "../src/local/agent/chat-store.js";
 import { coverageLine } from "../src/local/agent/recall-tool.js";
-import { defaultIndexThreads, defaultUseGpu, describeEmbedderUnavailable, dot, embeddedVector, embedderUnavailableReason, isEmbedMiss, LlamaIndexEmbedder, llamaEmbedderId, resolveIndexModelPath, type EmbedResult } from "../src/local/index/embedder.js";
+import { defaultIndexThreads, defaultUseGpu, describeEmbedderUnavailable, dot, embeddedVector, embedderUnavailableReason, isEmbedMiss, LlamaIndexEmbedder, llamaEmbedderId, resolveIndexModelPath, type ConnectedFolderIndexEmbedder, type EmbedResult } from "../src/local/index/embedder.js";
 import { embedderSelfTest, embedderSelfTestMinimumCosine } from "../src/local/index/embedder-self-test.js";
 import { indexRuntimeSupport } from "../src/local/index/index-runtime.js";
 import { nodeIndexWorkerLauncher } from "../src/local/index/index-worker-process.js";
@@ -24,7 +24,7 @@ const repo = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const fakeEntry = join(repo, "tests", "fixtures", "index-worker", "fake-index-worker.mjs");
 const fakeSelfTest = ["self test one", "self test two"].map((text) => ({ text, vector: Array.from(fakeVector(text) as Float32Array) }));
 
-interface FakeConfig { unavailable?: string; exitOnLoad?: boolean; selfTest?: "wrong" | "wrong-on-gpu" | "throw"; wrongAbove?: number; crashAll?: boolean; ignoreTerm?: boolean; slowMs?: number }
+interface FakeConfig { detail?: string; cpuFallback?: boolean; unavailable?: string; exitOnLoad?: boolean; selfTest?: "wrong" | "wrong-on-gpu" | "throw"; wrongAbove?: number; crashAll?: boolean; ignoreTerm?: boolean; slowMs?: number }
 
 async function fake(t: { after: (fn: () => Promise<void>) => void }, config: FakeConfig = {}, options: ConstructorParameters<typeof LlamaIndexEmbedder>[0] = {}) {
   const base = await mkdtemp(join(tmpdir(), "amplefile-index-worker-test-"));
@@ -32,7 +32,7 @@ async function fake(t: { after: (fn: () => Promise<void>) => void }, config: Fak
   const pids = join(base, "pids");
   const modelPath = join(base, "model.json");
   await writeFile(modelPath, JSON.stringify({ ...config, pids }));
-  const embedder = new LlamaIndexEmbedder({ entry: fakeEntry, modelPath, selfTest: fakeSelfTest, gpu: false, backoffMs: 50, maxBackoffMs: 50, startTimeoutMs: 10_000, runtimeSupport: { tooOld: false, requirement: null }, ...options });
+  const embedder = new LlamaIndexEmbedder({ entry: fakeEntry, modelPath, selfTest: fakeSelfTest, gpu: false, startTimeoutMs: 10_000, runtimeSupport: { tooOld: false, requirement: null }, ...options });
   t.after(() => embedder.close());
   const starts = async () => (await readFile(pids, "utf8").catch(() => "")).split("\n").filter(Boolean).map((line) => ({ pid: Number(line.split(" ")[0]), mode: line.split(" ")[1] }));
   const started = async () => (await starts()).map((start) => start.pid);
@@ -79,6 +79,43 @@ test("the worker starts on first use, passes its self-test, and exits when idle"
   assert.equal((await started()).length, 2, "and starts again on the next use");
 });
 
+test("an idle helper that exits clears its pending shutdown timer", async (t) => {
+  const idleMs = 91_000;
+  const set = t.mock.method(globalThis, "setTimeout");
+  const clear = t.mock.method(globalThis, "clearTimeout");
+  const { embedder, started } = await fake(t, {}, { idleMs });
+  await embedder.embed([{ text: "answered" }]);
+  const timer = set.mock.calls.find((call) => call.arguments[1] === idleMs)?.result;
+  assert.ok(timer, "answering the last request armed idle shutdown");
+  const [pid] = await started();
+  assert.ok(pid);
+  process.kill(pid, "SIGTERM");
+  assert.ok(await until(() => !embedder.loaded()));
+  assert.ok(clear.mock.calls.some((call) => call.arguments[0] === timer), "the exited helper has no pending idle wake-up");
+});
+
+test("a new helper repeats the self-test and reuses calibration and the verified model identity", async (t) => {
+  const loads: unknown[] = [];
+  const startup: unknown[] = [];
+  const { embedder } = await fake(t, {}, { idleMs: 30, launcher: (entry) => {
+    const child = nodeIndexWorkerLauncher(entry);
+    return { ...child, send: (raw) => {
+      const message = raw as { type: string; id?: unknown; verified?: unknown };
+      if (message.type === "load") loads.push(message.verified);
+      if (typeof message.id === "string") startup.push(message.id);
+      child.send(raw);
+    } };
+  } });
+  assert.ok(has((await embedder.embed([{ text: "first" }]))[0]));
+  const anchors = embedder.calibration();
+  assert.ok(anchors?.length);
+  assert.ok(await until(() => !embedder.loaded()));
+  assert.ok(has((await embedder.embed([{ text: "second" }]))[0]));
+  assert.equal(embedder.calibration(), anchors);
+  assert.deepEqual(loads, [undefined, { size: 1, mtimeMs: 1 }]);
+  assert.deepEqual(startup, ["self-test", "calibration", "self-test"]);
+});
+
 test("a text that crashes, hangs, or throws in the worker is reported as such, and the others are embedded", async (t) => {
   const { embedder, started } = await fake(t, {}, { requestTimeoutMs: 400 });
   const results = await embedder.embed([{ text: "first" }, { text: "CRASH here" }, { text: "third" }, { text: "fourth" }, { text: "HANG here" }, { text: "THROW here" }]);
@@ -90,12 +127,12 @@ test("a text that crashes, hangs, or throws in the worker is reported as such, a
   assert.ok(await until(() => pids.slice(0, -1).every((pid) => !alive(pid))), "no stopped or hung worker is left running");
 });
 
-test("a call stops after three texts end the worker, and nothing is paused for it", async (t) => {
-  const { embedder } = await fake(t, { crashAll: true }, { maxBackoffMs: 60_000, backoffMs: 60_000 });
-  const results = await embedder.embed([{ text: "a" }, { text: "b" }, { text: "c" }, { text: "d" }, { text: "e" }]);
-  assert.deepEqual(results.map(missOf), ["ended-worker", "ended-worker", "ended-worker", "not-attempted", "not-attempted"]);
-  assert.equal(embedder.acceptsBackgroundWork(), true, "another folder's indexing is not held up");
-  assert.equal(embedder.available(), true, "nor are queries");
+test("an ambiguous batch is isolated once and a failed singleton is never repeated in the same call", async (t) => {
+  const { embedder, started } = await fake(t, { crashAll: true });
+  const results = await embedder.embed(["a", "b", "c", "d", "e"].map((text) => ({ text })));
+  assert.deepEqual(results.map(missOf), Array(5).fill("ended-worker"));
+  assert.equal((await started()).length, 6, "one ambiguous batch, its four singles, then the final singleton");
+  assert.equal(embedder.available(), true);
 });
 
 test("later ordinary passes reach healthy chunks behind a run of helper endings", async (t) => {
@@ -113,19 +150,20 @@ test("later ordinary passes reach healthy chunks behind a run of helper endings"
   for (let pass = 0; pass < 5; pass++) await index.sync(folder);
   assert.equal(store.countVectors(llamaEmbedderId), 6);
   assert.equal(index.status(folder).chunks?.withoutVector, 20);
-  assert.equal(embedder.acceptsBackgroundWork(), true);
+  assert.equal(embedder.available(), true);
 });
 
-test("a non-finite or zero vector is a worker failure, never a text without a vector", async (t) => {
+test("a malformed answer ends its request and a fresh helper answers the next one", async (t) => {
   const { embedder, base } = await fake(t);
   const folder = await folderWith(base, { "a.md": "Text that comes back as NAN from the GPU.\n", "b.md": "A healthy note.\n" });
   const index = quietIndex(embedder, folder);
   t.after(() => index.close());
   const results = await embedder.embed([{ text: "fine" }, { text: "NAN" }]);
-  assert.deepEqual(results.map(missOf), ["not-attempted", "not-attempted"], "the whole malformed answer is dropped");
-  assert.equal(embedder.unavailableReason(), "paused");
+  assert.ok(has(results[0]), "the healthy sibling succeeds when isolated");
+  assert.equal(missOf(results[1]), "ended-worker");
+  assert.equal(embedder.unavailableReason(), null);
   assert.match(embedder.lastFailure() ?? "", /malformed/);
-  await until(() => embedder.available());
+  assert.ok(has((await embedder.embed([{ text: "healthy" }]))[0]));
   await index.sync(folder);
   const store = ConnectedFolderIndexStore.open(folder.connectedFolderRoot, { create: false })!;
   t.after(() => store.close());
@@ -149,8 +187,8 @@ test("a query waits only a couple of seconds, then search answers by words and s
   assert.equal(result.hits[0]?.source === "file" && result.hits[0].path, "lease.md", "the words still find it");
 });
 
-test("the self-test refuses wrong vectors on the CPU: the index ranks by words, says why, and tries again later", async (t) => {
-  const { embedder, base } = await fake(t, { selfTest: "wrong" }, { slowRetryMs: [400] });
+test("a wrong CPU self-test leaves the index words-only for the run", async (t) => {
+  const { embedder, base, started } = await fake(t, { selfTest: "wrong" });
   const folder = await folderWith(base, { "notes.md": "# Henderson\n\nThe renewal contract is still unsigned.\n" });
   const index = quietIndex(embedder, folder);
   t.after(() => index.close());
@@ -166,7 +204,8 @@ test("the self-test refuses wrong vectors on the CPU: the index ranks by words, 
   assert.match(status.embedderDetail ?? "", /self-test/, "the status keeps a trace of why");
   const result = await index.recall(folder, "renewal contract");
   assert.equal(result.hits[0]?.reasons.join(), "lexical");
-  assert.ok(await until(() => embedder.available(), 2_000), "the verdict is tried again on the slow schedule");
+  assert.equal(index.status(folder).scheduled, false);
+  assert.equal((await started()).length, 1);
 });
 
 test("the self-test holds a full-length text, so a fault only on full-length input is caught at start", async (t) => {
@@ -174,54 +213,163 @@ test("the self-test holds a full-length text, so a fault only on full-length inp
   assert.ok(longest > 2_000, "one stored text fills the context (505 tokens)");
   const asFake = (items: typeof embedderSelfTest) => items.map((item) => ({ text: item.text, vector: Array.from(fakeVector(item.text) as Float32Array) }));
   const shorter = embedderSelfTest.filter((item) => item.text.length < longest);
-  const { embedder: without } = await fake(t, { wrongAbove: 2_000 }, { selfTest: asFake(shorter), slowRetryMs: [60_000] });
+  const { embedder: without } = await fake(t, { wrongAbove: 2_000 }, { selfTest: asFake(shorter) });
   await without.embed([{ text: "renewal contract" }]);
   assert.equal(without.available(), true, "the shorter texts alone miss the fault");
-  const { embedder } = await fake(t, { wrongAbove: 2_000 }, { selfTest: asFake(embedderSelfTest), slowRetryMs: [60_000] });
+  const { embedder } = await fake(t, { wrongAbove: 2_000 }, { selfTest: asFake(embedderSelfTest) });
   const [result] = await embedder.embed([{ text: "renewal contract" }]);
   assert.equal(has(result), false);
   assert.equal(embedder.unavailableReason(), "self-test-failed", "the full-length text catches it");
 });
 
 test("wrong vectors on the GPU are tried once on the CPU, which then serves the run", async (t) => {
-  const { embedder, starts } = await fake(t, { selfTest: "wrong-on-gpu" }, { gpu: true });
+  const { embedder, starts } = await fake(t, { selfTest: "wrong-on-gpu" }, { gpu: true, idleMs: 30 });
   const [result] = await embedder.embed([{ text: "a" }]);
   assert.ok(has(result), "the CPU passed and answered");
   assert.deepEqual((await starts()).map((start) => start.mode), ["gpu", "cpu"]);
-  assert.match(embedder.lastFailure() ?? "", /CPU/);
+  assert.equal(embedder.lastFailure(), "start: gpu-self-test-failed");
+  assert.ok(await until(() => !embedder.loaded()));
+  assert.ok(has((await embedder.embed([{ text: "after idle" }]))[0]));
+  assert.deepEqual((await starts()).map((start) => start.mode), ["gpu", "cpu", "cpu"]);
   await embedder.close();
 });
 
-test("a self-test that throws is a load failure with a pause, not a verdict", async (t) => {
-  const { embedder } = await fake(t, { selfTest: "throw" });
-  assert.deepEqual((await embedder.embed([{ text: "a" }])).map(missOf), ["not-attempted"]);
-  assert.equal(embedder.unavailableReason(), "paused");
-  assert.match(embedder.lastFailure() ?? "", /allocation/, "the worker's own detail is kept");
+test("two consecutive failed starts decide availability, and a good start resets the count", async (t) => {
+  const { embedder, modelPath, started, base } = await fake(t, { selfTest: "throw" }, { idleMs: 30 });
+  const config = JSON.parse(await readFile(modelPath, "utf8"));
+  const attempt = async () => (await embedder.embed([{ text: "query" }], undefined, { priority: "query" }))[0];
+  assert.equal(missOf(await attempt()), "not-attempted");
+  assert.equal(embedder.unavailableReason(), null);
+  await writeFile(modelPath, JSON.stringify({ pids: config.pids }));
+  assert.ok(has(await attempt()));
+  assert.ok(await until(() => !embedder.loaded()));
+  await writeFile(modelPath, JSON.stringify({ pids: config.pids, exitOnLoad: true }));
+  assert.equal(missOf(await attempt()), "not-attempted");
+  assert.equal(embedder.unavailableReason(), null);
+  assert.equal(missOf(await attempt()), "not-attempted");
+  assert.equal(embedder.unavailableReason(), "no-runtime");
+  const folder = await folderWith(base, { "note.md": "renewal contract" });
+  const index = quietIndex(embedder, folder);
+  t.after(() => index.close());
+  const result = await index.recall(folder, "renewal");
+  assert.equal(result.coverage.ranking, "lexical");
+  assert.equal(result.coverage.embedderUnavailableReason, "no-runtime");
+  assert.equal(result.hits.length, 1);
+  assert.equal(index.status(folder).scheduled, false);
+  assert.equal((await started()).length, 4);
 });
 
-test("a missing, damaged, or unloadable model is said plainly and tried again only slowly", async (t) => {
-  const missing = new LlamaIndexEmbedder({ entry: fakeEntry, modelPath: join(tmpdir(), "amplefile-no-such-model.gguf"), runtimeSupport: { tooOld: false, requirement: null } });
-  t.after(() => missing.close());
-  assert.equal(missing.unavailableReason(), "model-missing");
-  assert.deepEqual((await missing.embed([{ text: "x" }])).map(missOf), ["not-attempted"], "nothing is started for a missing model");
-
-  const { embedder: damaged } = await fake(t, { unavailable: "model-damaged" });
-  await damaged.embed([{ text: "x" }]);
-  assert.equal(damaged.unavailableReason(), "model-damaged");
-
-  const { embedder: noRuntime } = await fake(t, { unavailable: "no-runtime" }, { slowRetryMs: [300] });
-  await noRuntime.embed([{ text: "x" }]);
-  assert.equal(noRuntime.unavailableReason(), "no-runtime");
-  assert.match(noRuntime.lastFailure() ?? "", /fake detail/);
-  assert.ok(await until(() => noRuntime.available(), 2_000), "and is tried again later in the run");
-
-  const { embedder: crashing, started } = await fake(t, { exitOnLoad: true }, { slowRetryMs: [60_000] });
-  for (let attempt = 0; attempt < 5; attempt++) {
-    await crashing.embed([{ text: "x" }]);
-    await until(() => crashing.available() || crashing.unavailableReason() === "no-runtime", 500);
+test("turning Search off and on keeps the helper's startup verdict until the app reopens", async (t) => {
+  const { embedder, modelPath, base, started } = await fake(t, { unavailable: "no-runtime" });
+  const { startLocalApi } = await import("../src/local/server.js");
+  const options = { port: 0, stateBase: join(base, "state"), connectedFolderBase: join(base, "folders"), loadEnv: false,
+    createIndexHelpers: (previous: ConnectedFolderIndexEmbedder = embedder) => ({ embedder: previous, extract: { pdf: null } }) };
+  const api = await startLocalApi(options);
+  t.after(() => api.close());
+  const root = join(base, "notes");
+  await mkdir(root);
+  await writeFile(join(root, "memo.md"), "renewal contract");
+  const { connectedFolder } = await api.actFacade.registerConnectedFolder({ connectedFolderRoot: root });
+  const search = () => api.actFacade.search({ connectedFolder: connectedFolder.id, query: "renewal", ranked: true });
+  assert.equal((await search()).ranked?.coverage.embedderUnavailableReason, "no-runtime");
+  const config = JSON.parse(await readFile(modelPath, "utf8"));
+  await writeFile(modelPath, JSON.stringify({ pids: config.pids }));
+  for (const enabled of [false, true]) {
+    const result = await fetch(api.origin + "/api/settings/search", {
+      method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled }),
+    });
+    assert.equal(result.status, 200);
   }
-  assert.equal(crashing.unavailableReason(), "no-runtime", "a worker that stops while loading three times in a row is held back");
-  assert.equal((await started()).length, 3);
+  assert.equal((await search()).ranked?.coverage.embedderUnavailableReason, "no-runtime");
+  assert.equal((await started()).length, 1);
+});
+
+test("a launcher that throws counts once per start and logs only its fixed code", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  let starts = 0;
+  const { embedder } = await fake(t, {}, { launcher: () => { starts++; throw new Error("private-launcher-message"); } });
+  for (let i = 0; i < 3; i++) await embedder.embed([{ text: "x" }]);
+  assert.equal(starts, 2);
+  assert.equal(embedder.unavailableReason(), "no-runtime");
+  assert.deepEqual(warn.mock.calls.map((call) => call.arguments), [["AmpleFile's index worker: start: load-failed"]]);
+});
+
+test("a query that discovers a final start failure reports words-only coverage in that answer", async (t) => {
+  const { embedder, modelPath, base } = await fake(t, {}, { idleMs: 30 });
+  const folder = await folderWith(base, { "memo.md": "renewal contract" });
+  const index = quietIndex(embedder, folder);
+  t.after(() => index.close());
+  await index.sync(folder);
+  assert.equal(index.status(folder).ranking, "hybrid");
+  assert.ok(await until(() => !embedder.loaded()));
+  await writeFile(modelPath, JSON.stringify({ selfTest: "wrong" }));
+  const result = await index.recall(folder, "renewal", { refresh: "background" });
+  assert.equal(result.hits[0]?.reasons.join(), "lexical");
+  assert.equal(result.coverage.embedderUnavailableReason, "self-test-failed");
+  assert.equal(result.coverage.state, "words-only");
+  assert.equal(result.coverage.vectors, "none");
+});
+
+test("a missing model, checksum mismatch or absent runtime is final for this run", async (t) => {
+  const now = Date.now;
+  let later = 0;
+  t.mock.method(Date, "now", () => now() + later);
+  for (const reason of ["model-missing", "model-damaged", "no-runtime"] as const) {
+    const { embedder, modelPath, started } = await fake(t, { unavailable: reason });
+    await embedder.embed([{ text: "x" }]);
+    later += 7 * 24 * 60 * 60_000;
+    assert.equal(embedder.unavailableReason(), reason);
+    const config = JSON.parse(await readFile(modelPath, "utf8"));
+    await writeFile(modelPath, JSON.stringify({ pids: config.pids }));
+    assert.equal(missOf((await embedder.embed([{ text: "x" }]))[0]), "not-attempted");
+    assert.equal((await started()).length, 1);
+    assert.equal(embedder.lastFailure(), `start: ${reason}`);
+  }
+  const { embedder, modelPath, started } = await fake(t);
+  const config = await readFile(modelPath);
+  await rm(modelPath);
+  assert.equal(embedder.unavailableReason(), "model-missing");
+  await writeFile(modelPath, config);
+  await embedder.embed([{ text: "x" }]);
+  assert.deepEqual(await started(), []);
+});
+
+test("helper messages and document text never enter logs or embedderDetail", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const secret = "THROW private document contents";
+  const { embedder, modelPath, base } = await fake(t, { unavailable: secret, detail: secret });
+  const folder = await folderWith(base, { "note.md": secret });
+  const index = quietIndex(embedder, folder);
+  t.after(() => index.close());
+  await index.sync(folder);
+  assert.equal(index.status(folder).embedderDetail, "start: load-failed");
+  await writeFile(modelPath, JSON.stringify({ selfTest: "throw", detail: secret }));
+  await index.sync(folder);
+  assert.equal(index.status(folder).embedderDetail, "start: self-test-error");
+  const fresh = (await fake(t)).embedder;
+  const next = quietIndex(fresh, folder);
+  t.after(() => next.close());
+  await next.sync(folder);
+  assert.equal(next.status(folder).embedderDetail, "request: failed");
+  assert.deepEqual(warn.mock.calls.map((call) => call.arguments[0]), [
+    "AmpleFile's index worker: start: load-failed", "AmpleFile's index worker: start: self-test-error", "AmpleFile's index worker: request: failed",
+  ]);
+});
+
+test("the acknowledged CPU backend controls status and the self-test verdict after a GPU request", async (t) => {
+  const { embedder, starts, base } = await fake(t, { cpuFallback: true }, { gpu: true, idleMs: 30 });
+  const folder = await folderWith(base, { "note.md": "ordinary prose" });
+  const index = quietIndex(embedder, folder);
+  t.after(() => index.close());
+  await index.sync(folder);
+  assert.deepEqual((await starts()).map((start) => start.mode), ["gpu"]);
+  assert.equal(index.status(folder).embedderMode, "cpu");
+  assert.ok(await until(() => !embedder.loaded()));
+  assert.equal(index.status(folder).embedderMode, "cpu");
+  const bad = await fake(t, { cpuFallback: true, selfTest: "wrong" }, { gpu: true });
+  await bad.embedder.embed([{ text: "x" }]);
+  assert.equal(bad.embedder.unavailableReason(), "self-test-failed");
+  assert.equal((await bad.started()).length, 1, "the wrong self-test already ran on the CPU");
 });
 
 test("a system older than the prebuilt binaries support never starts the worker", async (t) => {
@@ -438,8 +586,9 @@ test("the recall tool and the CLI say which model ranked and why ranking is by w
   const folders = { complete: 1, wordsOnly: 0, partial: 0, notIndexed: 0, failed: 0 };
   const hybrid = coverageLine("folder", { ...base, coverage: { complete: true, folders, files, ranking: "hybrid", embedder: llamaEmbedderId, withoutVector: 2, staleHits: 0, running: false } } as never);
   assert.match(hybrid, /Ranked by words and meaning \(Granite Embedding multilingual model\)\. 2 passages could not be ranked by meaning, only by words\./);
+  assert.equal(describeEmbedderUnavailable("paused"), "the search model was unavailable for this search", "older coverage remains readable");
   const missing = coverageLine("folder", { ...base, coverage: { complete: false, folders, files, ranking: "lexical", lexicalOnlyReason: "embedder-unavailable", embedderUnavailableReason: "model-missing", staleHits: 0, running: false } } as never);
-  assert.match(missing, /Ranked by words only: the search model is missing from this copy of AmpleFile\./);
+  assert.match(missing, /Ranked by words only: AmpleFile could not find its search model at startup\./);
   const old = coverageLine("folder", { ...base, coverage: { complete: false, folders, files, ranking: "lexical", lexicalOnlyReason: "embedder-unavailable", embedderUnavailableReason: "system-too-old", embedderRequirement: "macOS 14.0 or later", staleHits: 0, running: false } } as never);
   assert.match(old, /Ranked by words only: ranking by meaning needs macOS 14\.0 or later\./);
   const slow = coverageLine("folder", { ...base, coverage: { complete: true, folders, files, ranking: "lexical", lexicalOnlyReason: "embedder-not-ready", staleHits: 0, running: false } } as never);

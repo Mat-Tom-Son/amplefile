@@ -3429,7 +3429,7 @@ function everywhereSearchText(query: unknown, scope: unknown, ranked: unknown): 
   }
   const partly = typeof value.coverage?.partlyIndexed === "number" ? value.coverage.partlyIndexed : 0;
   if (partly > 0) lines.push(`${partly} file${partly === 1 ? " is" : "s are"} indexed only in part (too long, or with pages that could not be read).`);
-  if (groups.length && value.coverage?.ranking === "lexical") {
+  if (value.coverage?.ranking === "lexical" && (groups.length || value.coverage.lexicalOnlyReason === "embedder-unavailable")) {
     lines.push(lexicalOnlyWords(value.coverage));
   }
   if (groups.length) lines.push("Read the original before relying on a match; hand work to the Worker that holds it.");
@@ -3442,7 +3442,7 @@ function everywhereSearchText(query: unknown, scope: unknown, ranked: unknown): 
  */
 function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
   if (!ranked || typeof ranked !== "object") return { hits: 0, lines: [] };
-  const value = ranked as { hits?: unknown; coverage?: { disabledReason?: string; complete?: unknown; state?: unknown; ranking?: unknown; files?: Record<string, unknown> | null; partlyIndexed?: unknown; stoppedTheApp?: unknown; pdfsNotRead?: Record<string, unknown>; pdfReader?: unknown; running?: unknown } };
+  const value = ranked as { hits?: unknown; coverage?: { disabledReason?: string; complete?: unknown; state?: unknown; ranking?: unknown; lexicalOnlyReason?: unknown; files?: Record<string, unknown> | null; partlyIndexed?: unknown; stoppedTheApp?: unknown; pdfsNotRead?: Record<string, unknown>; pdfReader?: unknown; running?: unknown } };
   if (value.coverage?.disabledReason) return { hits: 0, lines: [terminalText(value.coverage.disabledReason)] };
   const hits = (Array.isArray(value.hits) ? value.hits : []) as Array<{ source?: unknown; path?: unknown; title?: unknown; conversationId?: unknown; location?: Record<string, unknown>; excerpt?: unknown; fresh?: unknown; strength?: unknown; reasons?: unknown }>;
   const lines: string[] = [];
@@ -3484,7 +3484,7 @@ function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
   }
   if (coverage?.pdfReader === "unavailable" && (coverage.complete === true || coverage.state === "words-only" || coverage.state === "not-indexed")) lines.push(`${pdfReaderUnavailableText}.`);
   const { embedder } = (coverage ?? {}) as { embedder?: unknown };
-  if (coverage?.ranking === "lexical" && hits.length) {
+  if (coverage?.ranking === "lexical" && (hits.length || coverage.lexicalOnlyReason === "embedder-unavailable")) {
     lines.push(lexicalOnlyWords(coverage as Record<string, unknown>));
   } else if (coverage?.ranking === "hybrid" && hits.length && describeEmbedder(embedder)) {
     lines.push(`Ranked by words and meaning (${describeEmbedder(embedder)}).`);

@@ -48,8 +48,7 @@ export interface EmbeddedVector {
  * A text with no answer this time, which says nothing about the text itself
  * except for `ended-worker`:
  * - `ended-worker`: the worker ended, hung, or threw on this text alone;
- * - `not-attempted`: the call stopped before this text (the worker was
- *   paused for background work, or failed);
+ * - `not-attempted`: the worker could not start or accept this request;
  * - `not-ready`: a query's embedding took longer than a search may wait.
  */
 export interface EmbedMiss {
@@ -80,13 +79,11 @@ export interface ConnectedFolderIndexEmbedder {
   unavailableReason?(): EmbedderUnavailableReason | null;
   /** For `system-too-old`: the system the runtime needs, in words ("macOS 14.0 or later"). */
   requirement?(): string | null;
-  /** False while indexing work is paused (queries may still be served). */
-  acceptsBackgroundWork?(): boolean;
-  /** When paused indexing work may go on, or null. */
-  backgroundResumesAt?(): number | null;
-  /** The last failure the worker reported, bounded and with no file content, for diagnostics. */
+  /** Reuse the run's startup verdict when Search is turned on again after close. */
+  reopen?(): ConnectedFolderIndexEmbedder;
+  /** The last host-defined diagnostic phase and code. */
   lastFailure?(): string | null;
-  /** Whether the worker now runs on the GPU or the CPU, or null when none is running. */
+  /** The backend acknowledged by the last worker to pass startup, or null before the first. */
   mode?(): "gpu" | "cpu" | null;
   /**
    * Vectors of the reference texts (embedder-calibration.ts) a query's
@@ -113,7 +110,7 @@ export const noEmbedder: ConnectedFolderIndexEmbedder = Object.freeze({
 /** An embedder's reason for being unavailable, for embedders that do not say (a test's fake). */
 export function embedderUnavailableReason(embedder: ConnectedFolderIndexEmbedder): EmbedderUnavailableReason | null {
   if (embedder.available()) return null;
-  return embedder.unavailableReason?.() ?? "paused";
+  return embedder.unavailableReason?.() ?? "no-runtime";
 }
 
 export function normalizeVector(values: ArrayLike<number>): Float32Array | null {
@@ -191,11 +188,6 @@ export interface LlamaIndexEmbedderOptions {
   /** How long a query may wait for its vector: once the worker is up, and while it starts. */
   queryBudgetMs?: number;
   queryStartBudgetMs?: number;
-  /** Pause after a failure; it doubles with each failure in a row, up to `maxBackoffMs`. */
-  backoffMs?: number;
-  maxBackoffMs?: number;
-  /** Slow retries of a runtime that would not run or failed its self-test: an hour, six, then a day. */
-  slowRetryMs?: readonly number[];
   /** How long a stopped worker has to exit before it is killed outright. */
   exitWaitMs?: number;
   /** Test seams: the system support check, the checksum to ask for, and the self-test texts and vectors. */
@@ -210,15 +202,9 @@ export interface LlamaIndexEmbedderOptions {
 const maxRequestTexts = 4;
 /** Characters per text sent to the worker; past the model's 512 tokens the worker cuts anyway. */
 const maxTextCharacters = 8_000;
-/**
- * Texts in one call that ended the worker on their own before the rest of the
- * call is left for later: the caller then offers other text first.
- */
-const maxPoisonedPerCall = 3;
-/** Load failures in a row before llama.cpp is taken as unable to run here, for a while. */
-const maxLoadFailures = 3;
-/** The longest failure detail kept. */
-const maxDetail = 300;
+type StartFact = "model-missing" | "model-damaged" | "no-runtime" | "self-test-failed";
+type StartCode = StartFact | "load-failed" | "ended" | "timed-out" | "invalid-backend" | "self-test-error" | "gpu-self-test-failed";
+type RequestCode = "failed" | "ended" | "timed-out" | "malformed-vectors" | "send-failed";
 const selfTestId = "self-test";
 const calibrationId = "calibration";
 
@@ -255,9 +241,9 @@ interface InFlightRequest {
 interface RunningWorker {
   process: IndexWorkerProcess;
   ready: Promise<void>;
-  started: boolean;
-  /** This start offloads to the GPU. */
-  gpu: boolean;
+  phase: "load" | "self-test" | "calibration" | "ready";
+  /** Backend acknowledged by this helper at ready. */
+  mode: "gpu" | "cpu" | null;
   resolveReady: () => void;
   rejectReady: (error: Error) => void;
   startTimer: NodeJS.Timeout | null;
@@ -279,9 +265,6 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
   readonly #requestTimeoutMs: number;
   readonly #queryBudgetMs: number;
   readonly #queryStartBudgetMs: number;
-  readonly #backoffMs: number;
-  readonly #maxBackoffMs: number;
-  readonly #slowRetryMs: readonly number[];
   readonly #exitWaitMs: number;
   readonly #support: IndexRuntimeSupport;
   /** The mode of the last worker that passed its self-test, for status while none runs. */
@@ -291,20 +274,10 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
   #worker: RunningWorker | null = null;
   /** Workers told to stop that have not exited yet; no new one starts until they have. */
   readonly #stopping = new Set<RunningWorker>();
-  /**
-   * A verdict that holds for a while: the runtime would not run, failed its
-   * self-test, or the model is damaged. Tried again on the slow schedule.
-   */
-  #blocked: { reason: "no-runtime" | "self-test-failed" | "model-damaged"; until: number } | null = null;
-  #blockedCount = 0;
-  #pausedUntil = 0;
-  #failures = 0;
-  #loadFailures = 0;
-  /** Indexing work (not queries) waits until then after texts in a row ended the worker. */
-  /** The GPU failed its self-test in this run and the CPU passed: stay on the CPU. */
+  #unavailable: StartFact | null | undefined;
+  #failedStarts = 0;
+  /** A wrong GPU self-test selects the CPU for the rest of the run. */
   #cpuOnly = false;
-  /** The next start is the CPU retry after a GPU self-test failure. */
-  #cpuRetry = false;
   #lastFailure: string | null = null;
   readonly #calibrationTexts: readonly string[];
   #anchors: Float32Array[] | null = null;
@@ -315,7 +288,6 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
   #inFlight: InFlightRequest | null = null;
   readonly #queue: QueuedRequest[] = [];
   #idleTimer: NodeJS.Timeout | null = null;
-  #modelSeen: { at: number; present: boolean } = { at: 0, present: false };
   #closed = false;
 
   constructor(options: LlamaIndexEmbedderOptions = {}) {
@@ -330,9 +302,6 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
     this.#requestTimeoutMs = options.requestTimeoutMs ?? 30_000;
     this.#queryBudgetMs = options.queryBudgetMs ?? 2_000;
     this.#queryStartBudgetMs = options.queryStartBudgetMs ?? 5_000;
-    this.#backoffMs = options.backoffMs ?? 5_000;
-    this.#maxBackoffMs = options.maxBackoffMs ?? 5 * 60_000;
-    this.#slowRetryMs = options.slowRetryMs ?? [60 * 60_000, 6 * 60 * 60_000, 24 * 60 * 60_000];
     this.#exitWaitMs = options.exitWaitMs ?? 2_000;
     this.#support = options.runtimeSupport ?? indexRuntimeSupport();
     this.#sha256 = options.sha256 ?? indexEmbeddingModel.sha256;
@@ -340,7 +309,7 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
     this.#calibrationTexts = options.calibrationTexts ?? embedderReferenceTexts;
   }
 
-  readonly loaded = () => this.#worker?.started === true;
+  readonly loaded = () => this.#worker?.phase === "ready";
 
   calibration(): Float32Array[] | null {
     return this.#anchors;
@@ -348,8 +317,7 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
 
   /** The worker's mode now, or the last one's while none runs (null before any started). */
   mode(): "gpu" | "cpu" | null {
-    const worker = this.#worker;
-    return worker?.started ? (worker.gpu ? "gpu" : "cpu") : this.#lastMode;
+    return this.#lastMode;
   }
 
   available(): boolean {
@@ -357,26 +325,19 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
   }
 
   unavailableReason(): EmbedderUnavailableReason | null {
-    if (this.#closed) return "paused";
+    if (this.#closed) return "turned-off";
     if (this.#support.unsupported) return "platform-unsupported";
     if (this.#support.tooOld) return "system-too-old";
-    if (this.#blocked && Date.now() < this.#blocked.until) return this.#blocked.reason;
-    if (!this.#modelPresent()) return "model-missing";
-    if (Date.now() < this.#pausedUntil) return "paused";
-    return null;
+    if (this.#unavailable === undefined) {
+      // A missing model needs no process. Other filesystem errors are checked at load.
+      try { this.#unavailable = statSync(this.#modelPath, { throwIfNoEntry: false })?.isFile() ? null : "model-missing"; }
+      catch { this.#unavailable = null; }
+    }
+    return this.#unavailable;
   }
 
   requirement(): string | null {
     return this.#support.requirement;
-  }
-
-  acceptsBackgroundWork(): boolean {
-    return this.available();
-  }
-
-  backgroundResumesAt(): number | null {
-    const at = Math.max(this.#pausedUntil, this.#blocked?.until ?? 0);
-    return at > Date.now() && Number.isFinite(at) ? at : null;
   }
 
   lastFailure(): string | null {
@@ -392,11 +353,7 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
    * Indexing work: when a request ends the worker (a native abort, a crash,
    * a hang, or a throw), its texts are tried one at a time in a new worker,
    * and a text that ends it alone is returned as `ended-worker` (the caller
-   * counts it against that text). After a few such texts in one call the
-   * rest are `not-attempted`, so the caller can offer other text first.
-   * Nothing is paused for it, for this folder or any other: a worker that
-   * fails on every text fails its self-test when it starts again, which is a
-   * failed start with its own pause.
+   * counts it against that text). A singleton already identifies the text.
    *
    * A query never waits long: its budget is a couple of seconds once the
    * worker is up and a little more while it starts; past it, `not-ready`.
@@ -406,49 +363,32 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
     if (!inputs.length) return [];
     const priority = options.priority ?? "background";
     const notAttempted = (count: number): EmbedResult[] => Array.from({ length: count }, () => ({ miss: "not-attempted" }));
-    if (!this.available() || (priority === "background" && !this.acceptsBackgroundWork())) return notAttempted(inputs.length);
+    if (!this.available()) return notAttempted(inputs.length);
     if (signal?.aborted) throw abortError();
     const texts = inputs.map((input) => String(input.text ?? "").slice(0, maxTextCharacters));
     const results: EmbedResult[] = [];
     const wrap = (vectors: Array<Float32Array | null>): EmbedResult[] => vectors.map((vector) => vector ? { vector } : null);
     try {
-      if (priority === "query") {
-        // One budget for the whole call, spent in requests of the usual size.
-        const deadline = Date.now() + (this.#worker?.started ? this.#queryBudgetMs : this.#queryStartBudgetMs);
-        for (let start = 0; start < texts.length; start += maxRequestTexts) {
-          const part = texts.slice(start, start + maxRequestTexts);
-          try {
-            results.push(...wrap(await this.#enqueue(part, priority, signal, deadline)));
-          } catch (error) {
-            if (error instanceof NotReady) results.push(...part.map((): EmbedResult => ({ miss: "not-ready" })));
-            else if (error instanceof EmbedderFailure && error.suspect) results.push(...part.map((): EmbedResult => ({ miss: "ended-worker" })));
-            else throw error;
-          }
-        }
-        return results;
-      }
-      let poisonedThisCall = 0;
+      const deadline = priority === "query" ? Date.now() + (this.loaded() ? this.#queryBudgetMs : this.#queryStartBudgetMs) : undefined;
       for (let start = 0; start < texts.length; start += maxRequestTexts) {
         const part = texts.slice(start, start + maxRequestTexts);
-        if (!this.acceptsBackgroundWork() || poisonedThisCall >= maxPoisonedPerCall) { results.push(...notAttempted(part.length)); continue; }
         try {
-          results.push(...wrap(await this.#enqueue(part, priority, signal)));
+          results.push(...wrap(await this.#enqueue(part, priority, signal, deadline)));
         } catch (error) {
+          if (error instanceof NotReady) { results.push(...part.map((): EmbedMiss => ({ miss: "not-ready" }))); continue; }
           if (!(error instanceof EmbedderFailure) || !error.suspect) throw error;
-          // One at a time in a fresh worker, to find the text that ended it.
+          if (part.length === 1) { results.push({ miss: "ended-worker" }); continue; }
+          if (priority === "query") { results.push(...notAttempted(part.length)); continue; }
+          // An ambiguous indexing batch gets one isolation step. Only a singleton can implicate its text.
           for (const text of part) {
-            if (!this.acceptsBackgroundWork() || poisonedThisCall >= maxPoisonedPerCall) { results.push(...notAttempted(1)); continue; }
-            try {
-              results.push(...wrap(await this.#enqueue([text], priority, signal)));
-                } catch (single) {
+            try { results.push(...wrap(await this.#enqueue([text], priority, signal))); }
+            catch (single) {
               if (!(single instanceof EmbedderFailure) || !single.suspect) throw single;
               results.push({ miss: "ended-worker" });
-              poisonedThisCall++;
             }
           }
         }
       }
-      this.#failures = 0;
       return results;
     } catch (error) {
       if ((error as Error).name === "AbortError") throw error;
@@ -456,6 +396,8 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
       return [...results, ...notAttempted(inputs.length - results.length)];
     }
   }
+
+  reopen(): this { this.#closed = false; return this; }
 
   async close(): Promise<void> {
     this.#anchors = null;
@@ -483,21 +425,14 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
     for (const worker of waiting) this.#stopping.delete(worker);
   }
 
-  #note(detail: unknown): void {
-    const text = String(detail ?? "").replace(/\s+/gu, " ").trim().slice(0, maxDetail);
-    if (!text || text === this.#lastFailure) return;
-    this.#lastFailure = text;
-    console.warn(`AmpleFile's index worker: ${text}`);
-  }
-
-  #modelPresent(): boolean {
-    // A cheap check, but `available()` is asked often: once a few seconds is enough.
-    const now = Date.now();
-    if (now - this.#modelSeen.at > 5_000) this.#modelSeen = { at: now, present: existsSync(this.#modelPath) };
-    return this.#modelSeen.present;
+  #note(diagnostic: `start: ${StartCode}` | `request: ${RequestCode}`): void {
+    if (diagnostic === this.#lastFailure) return;
+    this.#lastFailure = diagnostic;
+    console.warn(`AmpleFile's index worker: ${diagnostic}`);
   }
 
   #enqueue(texts: string[], priority: EmbedPriority, signal?: AbortSignal, deadline?: number): Promise<Array<Float32Array | null>> {
+    if (signal?.aborted) return Promise.reject(abortError());
     return new Promise((resolve, reject) => {
       const request: QueuedRequest = { texts, priority, resolve, reject, ...(signal ? { signal } : {}) };
       // Leaves the queue (or, once sent, drops its answer when it comes).
@@ -548,11 +483,8 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
     let worker: RunningWorker;
     try {
       worker = this.#ensureWorker();
-    } catch (error) {
-      this.#inFlight = null;
-      this.#note((error as Error).message);
-      this.#settle(request, new EmbedderFailure((error as Error).message));
-      this.#pump();
+    } catch {
+      this.#startFailed("load-failed");
       return;
     }
     worker.process.setActive?.(true);
@@ -561,13 +493,9 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
       inFlight.worker = worker;
       inFlight.timer = setTimeout(() => {
         if (this.#inFlight !== inFlight) return;
-        // A hang on this request: the worker is ended and the texts are suspect.
-        this.#inFlight = null;
-        this.#stopWorker();
-        this.#settle(request, new EmbedderFailure("The index worker did not answer in time.", true));
-        this.#pump();
+        this.#endRequest("timed-out");
       }, this.#requestTimeoutMs);
-      worker.process.send({ type: "embed", id, texts: request.texts });
+      this.#send(worker, { type: "embed", id, texts: request.texts });
     }, (error: Error) => {
       if (this.#inFlight !== inFlight) return;
       this.#inFlight = null;
@@ -579,7 +507,7 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
 
   #ensureWorker(): RunningWorker {
     if (this.#worker) return this.#worker;
-    const gpu = !this.#cpuOnly && !this.#cpuRetry && this.#gpu();
+    const gpu = !this.#cpuOnly && this.#gpu();
     const process = this.#launcher(this.#entry);
     let resolveReady!: () => void;
     let rejectReady!: (error: Error) => void;
@@ -587,113 +515,92 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
     ready.catch(() => undefined);
     let markExited!: () => void;
     const exited = new Promise<void>((resolve) => { markExited = resolve; });
-    const worker: RunningWorker = { process, ready, started: false, gpu, resolveReady, rejectReady, startTimer: null, exited, markExited };
+    const worker: RunningWorker = { process, ready, phase: "load", mode: null, resolveReady, rejectReady, startTimer: null, exited, markExited };
     this.#worker = worker;
     worker.startTimer = setTimeout(() => {
-      if (this.#worker !== worker || worker.started) return;
-      this.#loadFailed("The index worker did not start in time.");
+      if (this.#worker !== worker || worker.phase === "ready") return;
+      this.#startFailed("timed-out");
     }, this.#startTimeoutMs);
     process.onMessage((message) => this.#onMessage(worker, message));
     process.onExit(() => this.#onExit(worker));
-    process.send({ type: "load", modelPath: this.#modelPath, sha256: this.#sha256, threads: this.#threads, gpu, ...(this.#verified ? { verified: this.#verified } : {}) });
+    this.#send(worker, { type: "load", modelPath: this.#modelPath, sha256: this.#sha256, threads: this.#threads, gpu, ...(this.#verified ? { verified: this.#verified } : {}) });
     return worker;
   }
 
-  /** A verdict for a while: tried again an hour later, then six, then a day. */
-  #block(reason: "no-runtime" | "self-test-failed" | "model-damaged", detail: string): void {
-    const wait = this.#slowRetryMs[Math.min(this.#blockedCount, this.#slowRetryMs.length - 1)]!;
-    this.#blockedCount++;
-    this.#blocked = { reason, until: Date.now() + wait };
-    this.#loadFailures = 0;
-    this.#note(detail);
-    this.#fail(new EmbedderFailure(detail), { pause: false });
+  #send(worker: RunningWorker, message: unknown): void {
+    if (this.#worker !== worker) return;
+    try { worker.process.send(message); }
+    catch {
+      if (worker.phase === "ready") this.#endRequest("send-failed");
+      else this.#startFailed("load-failed");
+    }
   }
 
-  /** A start that failed for a reason that can pass (memory, the GPU, a slow machine); a few in a row block for a while. */
-  #loadFailed(detail: string): void {
-    if (++this.#loadFailures >= maxLoadFailures) { this.#block("no-runtime", detail); return; }
-    this.#note(detail);
-    this.#fail(new EmbedderFailure(detail));
+  #startFailed(code: StartCode): void {
+    if (code === "model-missing" || code === "model-damaged" || code === "no-runtime" || code === "self-test-failed") this.#unavailable = code;
+    else if (++this.#failedStarts === 2) this.#unavailable = "no-runtime";
+    this.#note(`start: ${code}`);
+    this.#stopWorker(new EmbedderFailure("The index worker could not start."));
+    this.#pump();
+  }
+
+  #endRequest(code: RequestCode): void {
+    this.#note(`request: ${code}`);
+    this.#stopWorker(new EmbedderFailure("The index worker could not answer.", code !== "send-failed"));
+    this.#pump();
   }
 
   #onMessage(worker: RunningWorker, raw: unknown): void {
     if (this.#worker !== worker || !raw || typeof raw !== "object") return;
-    const message = raw as { type?: unknown; id?: unknown; reason?: unknown; vectors?: unknown; verified?: unknown; detail?: unknown };
-    if (message.type === "ready" && !worker.started) {
+    const message = raw as { type?: unknown; id?: unknown; reason?: unknown; vectors?: unknown; verified?: unknown; gpu?: unknown };
+    if (message.type === "ready" && worker.phase === "load") {
+      const gpu = message.gpu === true || message.gpu === "metal" || message.gpu === "cuda" || message.gpu === "vulkan";
+      if ((!gpu && message.gpu !== false) || (this.#cpuOnly && gpu)) { this.#startFailed("invalid-backend"); return; }
+      worker.phase = "self-test";
+      worker.mode = gpu ? "gpu" : "cpu";
       const verified = message.verified as { size?: unknown; mtimeMs?: unknown } | undefined;
       if (typeof verified?.size === "number" && typeof verified.mtimeMs === "number") this.#verified = { size: verified.size, mtimeMs: verified.mtimeMs };
       // The self-test: fixed texts against stored reference vectors.
-      worker.process.send({ type: "embed", id: selfTestId, texts: this.#selfTest.map((item) => item.text) });
+      this.#send(worker, { type: "embed", id: selfTestId, texts: this.#selfTest.map((item) => item.text) });
       return;
     }
-    if (message.type === "unavailable" && !worker.started) {
-      const detail = `${String(message.reason)}: ${String(message.detail ?? "")}`;
-      if (message.reason === "model-missing") {
-        // The file may come back (a build in progress); `available()` checks for it.
-        this.#modelSeen = { at: 0, present: false };
-        this.#note(detail);
-        this.#fail(new EmbedderFailure(detail));
-      } else if (message.reason === "model-damaged") {
-        this.#verified = null;
-        this.#block("model-damaged", detail);
-      } else if (message.reason === "no-runtime") {
-        this.#block("no-runtime", detail);
-      } else {
-        this.#loadFailed(detail);
-      }
+    if (message.type === "unavailable" && worker.phase === "load") {
+      const reason = message.reason;
+      if (reason === "model-missing" || reason === "model-damaged" || reason === "no-runtime") this.#startFailed(reason);
+      else this.#startFailed("load-failed");
       return;
     }
-    if ((message.type === "embedded" || message.type === "failed") && message.id === selfTestId && !worker.started) {
-      if (message.type === "failed") {
-        // A throw is not a wrong answer: it may pass (a GPU allocation, memory).
-        this.#loadFailed(`The self-test could not run: ${String(message.detail ?? "")}`);
-      } else if (this.#selfTestPasses(message.vectors)) {
-        if (this.#cpuRetry) {
-          this.#cpuRetry = false;
+    if (worker.phase !== "ready" && (message.type === "embedded" || message.type === "failed")) {
+      if (message.id === selfTestId && worker.phase === "self-test") {
+        if (message.type === "failed") this.#startFailed("self-test-error");
+        else if (this.#selfTestPasses(message.vectors)) {
+          if (!this.#anchors && this.#calibrationTexts.length) {
+            worker.phase = "calibration";
+            this.#send(worker, { type: "embed", id: calibrationId, texts: [...this.#calibrationTexts] });
+          } else this.#ready(worker);
+        } else if (worker.mode === "gpu") {
           this.#cpuOnly = true;
-          this.#note("The GPU gave wrong results in the self-test; the index embeds on the CPU for this run.");
-        }
-        // The reference texts, once per run, before anything else is answered.
-        if (!this.#anchors && this.#calibrationTexts.length) worker.process.send({ type: "embed", id: calibrationId, texts: [...this.#calibrationTexts] });
-        else this.#ready(worker);
-      } else if (worker.gpu) {
-        // Wrong on the GPU: once more on the CPU before refusing.
-        this.#cpuRetry = true;
-        this.#note("The GPU gave wrong results in the self-test; trying the CPU.");
-        this.#stopWorker(new EmbedderFailure("Starting again on the CPU.", false, true));
-        this.#pump();
-      } else {
-        // Wrong vectors are worse than none: nothing this runtime makes is used, for a while.
-        this.#cpuRetry = false;
-        this.#block("self-test-failed", "The index worker gave wrong results in its self-test.");
+          this.#note("start: gpu-self-test-failed");
+          this.#stopWorker(new EmbedderFailure("Starting again on the CPU.", false, true));
+          this.#pump();
+        } else this.#startFailed("self-test-failed");
+      } else if (message.id === calibrationId && worker.phase === "calibration") {
+        // A fixed prior stands in for unavailable anchors.
+        const vectors = message.type === "embedded" ? this.#readVectors(message.vectors, this.#calibrationTexts.length) : null;
+        if (vectors?.every((vector) => vector !== null)) this.#anchors = vectors as Float32Array[];
+        this.#ready(worker);
       }
-      return;
-    }
-    if ((message.type === "embedded" || message.type === "failed") && message.id === calibrationId && !worker.started) {
-      // Without them a fixed prior stands in (recall.ts); the start still counts.
-      const vectors = message.type === "embedded" ? this.#readVectors(message.vectors, this.#calibrationTexts.length) : null;
-      if (vectors?.every((vector) => vector !== null)) this.#anchors = vectors as Float32Array[];
-      this.#ready(worker);
       return;
     }
     const inFlight = this.#inFlight;
     if (!inFlight || inFlight.worker !== worker || message.id !== inFlight.id) return;
     if (message.type === "failed") {
-      // It threw on this request and is still running: the texts are suspect.
-      if (inFlight.timer) clearTimeout(inFlight.timer);
-      this.#inFlight = null;
-      this.#note(`The index worker could not embed a text: ${String(message.detail ?? "")}`);
-      this.#settle(inFlight.request, new EmbedderFailure("The index worker could not embed a text.", true));
-      this.#pump();
+      this.#endRequest("failed");
       return;
     }
     if (message.type !== "embedded") return;
     const vectors = this.#readVectors(message.vectors, inFlight.request.texts.length);
-    if (!vectors) {
-      this.#note("The index worker answered with malformed vectors.");
-      this.#fail(new EmbedderFailure("The index worker answered with malformed vectors."));
-      return;
-    }
+    if (!vectors) { this.#endRequest("malformed-vectors"); return; }
     if (inFlight.timer) clearTimeout(inFlight.timer);
     this.#inFlight = null;
     this.#settle(inFlight.request, vectors);
@@ -701,10 +608,9 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
   }
 
   #ready(worker: RunningWorker): void {
-    worker.started = true;
-    this.#lastMode = worker.gpu ? "gpu" : "cpu";
-    this.#loadFailures = 0;
-    this.#blockedCount = 0;
+    worker.phase = "ready";
+    this.#lastMode = worker.mode;
+    this.#failedStarts = 0;
     if (worker.startTimer) clearTimeout(worker.startTimer);
     worker.resolveReady();
   }
@@ -744,36 +650,13 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
     clearCachedVectors();
     this.#stopping.delete(worker);
     if (this.#worker !== worker) return;
-    this.#worker = null;
-    if (worker.startTimer) clearTimeout(worker.startTimer);
-    if (!worker.started) {
-      // It stopped before it could answer anything: the worker's failure, not a text's.
-      // (Put back for a moment so the failure path rejects what waits on it.)
-      this.#worker = worker;
-      this.#loadFailed("The index worker stopped while starting.");
-      return;
+    if (worker.phase !== "ready") { this.#startFailed("ended"); return; }
+    if (this.#inFlight) {
+      this.#endRequest(this.#inFlight.worker === worker ? "ended" : "send-failed");
+    } else {
+      this.#worker = null;
+      this.#pump();
     }
-    const inFlight = this.#inFlight;
-    if (inFlight && inFlight.worker === worker) {
-      if (inFlight.timer) clearTimeout(inFlight.timer);
-      this.#inFlight = null;
-      this.#settle(inFlight.request, new EmbedderFailure("The index worker stopped.", true));
-    }
-    this.#pump();
-  }
-
-  #backoff(): number {
-    return Math.min(this.#maxBackoffMs, this.#backoffMs * 2 ** Math.max(0, this.#failures - 1));
-  }
-
-  /** Ends the worker, pauses before the next start (unless told not to), and fails what was waiting. */
-  #fail(error: EmbedderFailure, options: { pause?: boolean } = {}): void {
-    if (options.pause !== false) {
-      this.#failures++;
-      this.#pausedUntil = Date.now() + this.#backoff();
-    }
-    this.#stopWorker(error);
-    for (const request of this.#queue.splice(0)) this.#settle(request, error);
   }
 
   #armIdle(): void {

@@ -149,7 +149,9 @@ export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" |
   }
   const withoutVector = status.chunks?.withoutVector ?? 0;
   if (withoutVector > 0) reasons.push(`${count(withoutVector)} ${withoutVector === 1 ? "passage" : "passages"} ranked by words only`);
-  if (status.state === "not-indexed" || !status.files) return { summary: status.running ? "Indexing…" : "Not indexed yet", reasons: [] };
+  if (status.state === "not-indexed" || !status.files) {
+    return { summary: status.running ? "Indexing…" : "Not indexed yet", reasons: status.lexicalOnlyReason === "embedder-unavailable" ? reasons : [] };
+  }
   const total = filesTotal(status.files);
   const indexed = status.files.indexed;
   if (!total) return { summary: status.running ? "Indexing…" : status.walk?.complete === false ? "0 files indexed" : "No files to index", reasons };
