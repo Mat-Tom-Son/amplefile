@@ -17,6 +17,7 @@
  *   removed.
  */
 
+import { existsSync } from "node:fs";
 import { lstat, opendir, readdir } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -30,7 +31,7 @@ import { IndexReader } from "./reader.js";
 import { indexReaderVersion, isPdfNotReadReason } from "./reader-contract.js";
 import { clearRecallMemo, disabledRecall, recallConnectedFolder, readConnectedFolderIndexCoverage, type RecallCoverage, type RecallOptions, type RecallResult } from "./recall.js";
 import { ampleFileAgentRoot, ampleFileAgentScopeId, ampleFileStateRoot } from "../state-paths.js";
-import { chatMessageDigest, ConnectedFolderIndexStore, connectedFolderIndexDir, deleteIndexDirectory, type IndexedFileRow } from "./store.js";
+import { chatMessageDigest, ConnectedFolderIndexStore, connectedFolderIndexDir, connectedFolderIndexFile, deleteIndexDirectory, type IndexedFileRow } from "./store.js";
 import { drainVectorCache, forgetCachedVectors } from "./vector-cache.js";
 
 export interface IndexedConnectedFolder {
@@ -186,6 +187,9 @@ export class ConnectedFolderIndexService {
     refresh?: "wait" | "background";
   } = {}): Promise<RecallResult> {
     const { waitMs = 1_500, refresh = "wait", ...recallOptions } = options;
+    if (!this.enabled) return disabledRecall(query, options.similarTo);
+    // A ranked request is an ordinary trigger: it asks the writer for a pass, which is
+    // also what migrates an older index or rebuilds a damaged one. The read below never does.
     if (refresh === "background") this.schedule(folder, "shown");
     else if (!this.#isReserved(folder.id)) await this.sync(folder, { waitMs });
     let stale = false;
@@ -430,7 +434,7 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
           }
           const sameVersion = previous?.size === file.size && previous.mtimeMs === file.mtimeMs;
           const newReader = previous?.status === "unreadable" && isPdfNotReadReason(previous.reason) && previous.readerVersion !== indexReaderVersion;
-          if (sameVersion && previous.status !== "pending" && !newReader) continue;
+          if (sameVersion && previous.status !== "pending" && previous.status !== "not-downloaded" && !newReader) continue;
           // Keep the outcome until the bytes have been identified, even if opening fails.
           const row: IndexedFileRow = { ...previous, inProgress: false, path: file.path, size: file.size, mtimeMs: file.mtimeMs, status: "pending",
             sha256: previous?.sha256 ?? null, indexedAt: previous?.indexedAt ?? null,
@@ -497,13 +501,13 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
         if (extraction.status === "unavailable" || extraction.status === "changed") continue;
         // A long text's chunks are written a few hundred at a time with yields;
         // the file is marked indexed, with its content row, only after the last.
-        if (extraction.status === "indexed" && !store.hasContent(extraction.sha256)) {
-          store.transaction(() => store.beginContent(extraction.sha256));
+        const contentKey = extraction.status === "indexed" ? store.fileContentKey(extraction.sha256, before.path) : null;
+        if (contentKey && extraction.status === "indexed" && !store.hasContent(contentKey)) {
+          store.transaction(() => store.beginContent(contentKey));
           for (let start = 0; start < extraction.chunks.length; start += contentSlice) {
             if (stop()) return "reserved";
-            const sha256 = extraction.sha256;
             const slice = extraction.chunks.slice(start, start + contentSlice);
-            store.transaction(() => store.putChunks(sha256, slice));
+            store.transaction(() => store.putChunks(contentKey, slice));
             await yieldTurn();
           }
         }
@@ -527,8 +531,8 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
             store.putFile({ path: before.path, size: before.size, mtimeMs: before.mtimeMs, sha256: extraction.sha256, status: readerTries === 1 ? "pending" : "unreadable", reason: extraction.reason, readerVersion: indexReaderVersion, readerTries, indexedAt });
             return;
           }
-          if (extraction.status === "indexed" && !store.hasContent(extraction.sha256)) {
-            store.finishContent(extraction.sha256, extraction.kind, extraction.chunks.length, extraction.truncated);
+          if (contentKey && extraction.status === "indexed" && !store.hasContent(contentKey)) {
+            store.finishContent(contentKey, extraction.kind, extraction.chunks.length, extraction.truncated);
           }
           store.putFile({ path: before.path, size: before.size, mtimeMs: before.mtimeMs, sha256: extraction.sha256, status: extraction.status, indexedAt });
         });

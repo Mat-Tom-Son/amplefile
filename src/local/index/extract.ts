@@ -103,7 +103,7 @@ const unsupportedExtensions = new Set([
   ".sqlite", ".db", ".ttf", ".otf", ".woff", ".woff2",
 ]);
 
-export function indexedContentKindForPath(path: string): IndexedContentKind | "unsupported" | "sniff" {
+export function indexedContentKindForPath(path: string): IndexedContentKind | "unsupported" {
   const extension = extname(path).toLowerCase();
   if (markdownExtensions.has(extension)) return "markdown";
   if (wordExtensions.has(extension)) return "docx";
@@ -111,7 +111,7 @@ export function indexedContentKindForPath(path: string): IndexedContentKind | "u
   if (slideExtensions.has(extension)) return "pptx";
   if (extension === ".pdf") return "pdf";
   if (unsupportedExtensions.has(extension)) return "unsupported";
-  return "sniff";
+  return proseTextExtensions.has(extension) && !basename(path).startsWith(".") ? "text" : "code";
 }
 
 export interface ExtractOptions {
@@ -143,7 +143,7 @@ export async function extractIndexableFile(
   if (kind === "unsupported") return { status: "unsupported", sha256: null };
   if (kind === "pdf" && !options.pdf) return { status: "unsupported", sha256: null };
   const limit = kind === "pdf" ? indexReaderBounds.maxPdfBytes
-    : kind === "text" || kind === "markdown" || kind === "sniff" ? indexExtractionBounds.maxTextBytes : indexExtractionBounds.maxDocumentBytes;
+    : kind === "text" || kind === "markdown" || kind === "code" ? indexExtractionBounds.maxTextBytes : indexExtractionBounds.maxDocumentBytes;
   // A PDF past its limit is `too-large` at once, whether or not the reader can start.
   if (expected.size > limit) return { status: "too-large", sha256: null };
   if (kind === "pdf" && !options.pdf?.available()) return { status: "unavailable", sha256: null };
@@ -178,13 +178,13 @@ export async function extractIndexableFile(
   try {
     switch (kind) {
       case "markdown":
-      case "sniff": {
+      case "text":
+      case "code": {
         if (looksBinary(bytes.subarray(0, 8192))) return { status: "binary", sha256 };
         let text: string;
         try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes); } catch { return { status: "binary", sha256 }; }
         const chunked = await chunkPlainTextPaced(text, { markdown: kind === "markdown", ...(options.signal ? { signal: options.signal } : {}) });
-        const textKind: IndexedContentKind = kind === "markdown" ? "markdown" : proseTextExtensions.has(extname(path).toLowerCase()) && !basename(path).startsWith(".") ? "text" : "code";
-        return { status: "indexed", kind: textKind, sha256, ...chunked };
+        return { status: "indexed", kind, sha256, ...chunked };
       }
       // One document's whole reading, inflating included, has a wall-clock limit.
       case "docx": return documentResult("docx", sha256, await chunkWordDocument(bytes, { ...options, deadline: options.deadline ?? performance.now() + indexExtractionBounds.documentMs }));

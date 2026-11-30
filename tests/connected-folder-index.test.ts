@@ -4,6 +4,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, truncate, utimes, writeFile, rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { deflateRawSync } from "node:zlib";
 
@@ -293,12 +294,11 @@ test("a vector is stored as 8-bit integers with one scale and scores as a cosine
 
 test("an index of an older schema (the macOS embedder's) is deleted and rebuilt", async (t) => {
   const { root } = await sandbox(t);
-  const { DatabaseSync } = await import("node:sqlite");
   await mkdir(connectedFolderIndexDir(root), { recursive: true });
   const old = new DatabaseSync(connectedFolderIndexFile(root));
   old.exec("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO meta VALUES ('lastSyncAt', 'then'); CREATE TABLE vectors (chunk_id INTEGER, embedder TEXT, language TEXT, passages INTEGER, encoded BLOB); PRAGMA user_version = 5");
   old.close();
-  assert.equal(connectedFolderIndexSchemaVersion, 10);
+  assert.equal(connectedFolderIndexSchemaVersion, 11);
   const store = ConnectedFolderIndexStore.open(root)!;
   assert.equal(store.getMeta("lastSyncAt"), null, "nothing of the old index is read");
   assert.equal(store.countVectors("mac-natural-language"), 0);
@@ -321,13 +321,177 @@ test("a damaged or other-version index is deleted and rebuilt", async (t) => {
   assert.equal(recovered.getMeta("probe"), null);
   recovered.setMeta("probe", "1");
   recovered.close();
-  const { DatabaseSync } = await import("node:sqlite");
   const raw = new DatabaseSync(connectedFolderIndexFile(root));
   raw.exec("PRAGMA user_version = 99");
   raw.close();
   const fresh = ConnectedFolderIndexStore.open(root)!;
   assert.equal(fresh.getMeta("probe"), null, "a newer schema is not read");
   fresh.close();
+});
+
+async function indexSnapshot(root: string) {
+  const path = connectedFolderIndexFile(root);
+  const { ino } = await stat(path);
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").all();
+    const rows = tables.map(({ name }) => [name, db.prepare(`SELECT * FROM "${name}"`).all()]);
+    return { ino, version: db.prepare("PRAGMA user_version").get()!.user_version, rows };
+  } finally { db.close(); }
+}
+
+test("status and recall leave absent, healthy and old-schema indexes untouched", async (t) => {
+  const { root } = await sandbox(t);
+  const folder = { id: "lab", connectedFolderRoot: root };
+  const embedder = conceptEmbedder();
+  const index = service(folder, embedder);
+  t.after(() => index.close());
+  assert.equal(index.status(folder).files, null);
+  assert.deepEqual((await recallConnectedFolder(root, "renewal")).hits, []);
+  assert.equal(existsSync(connectedFolderIndexDir(root)), false);
+  await writeFile(join(root, "lease.md"), "The renewal contract is still unsigned.");
+  await index.sync(folder);
+  const path = connectedFolderIndexFile(root);
+  const db = new DatabaseSync(path);
+  db.exec("DELETE FROM meta WHERE key = 'vectorsToken'");
+  db.close();
+  const healthy = await indexSnapshot(root);
+  assert.equal(index.status(folder).files?.indexed, 1);
+  assert.equal((await recallConnectedFolder(root, "renewal", { embedder })).coverage.ranking, "hybrid");
+  assert.deepEqual(await indexSnapshot(root), healthy, "even a cold vector-cache load writes nothing");
+
+  const legacy = new DatabaseSync(path);
+  assert.equal(legacy.prepare("PRAGMA journal_mode").get()?.journal_mode, "wal");
+  legacy.exec("BEGIN IMMEDIATE; UPDATE files SET status = 'pending'");
+  assert.equal(index.status(folder).files?.indexed, 1, "a reader sees committed rows while a pass writes");
+  assert.equal((await recallConnectedFolder(root, "renewal")).hits.length, 1);
+  legacy.exec("ROLLBACK; PRAGMA user_version = 10");
+  legacy.close();
+  const old = await indexSnapshot(root);
+  assert.equal(index.status(folder).files, null);
+  const unknown = await recallConnectedFolder(root, "renewal");
+  assert.equal(unknown.coverage.state, "not-indexed");
+  assert.equal(unknown.coverage.indexUnreadable, true);
+  assert.deepEqual(unknown.hits, []);
+  assert.deepEqual(await indexSnapshot(root), old, "same inode, schema version and rows");
+  // A ranked request is an ordinary trigger: its pass migrates the index in place, and the answer follows.
+  const migrated = await index.recall(folder, "renewal");
+  assert.equal(migrated.hits.length, 1);
+  assert.equal(migrated.coverage.indexUnreadable, undefined);
+  assert.equal((await stat(path)).ino, old.ino);
+  assert.equal(index.status(folder).files?.indexed, 1);
+});
+
+test("an exclusive lock returns unknown coverage promptly and leaves the index untouched", async (t) => {
+  const { root } = await sandbox(t);
+  const folder = { id: "lab", connectedFolderRoot: root };
+  const index = service(folder, noEmbedder);
+  t.after(() => index.close());
+  await writeFile(join(root, "budget.txt"), "Budget for May.");
+  await index.sync(folder);
+  const before = await indexSnapshot(root);
+  const db = new DatabaseSync(connectedFolderIndexFile(root));
+  try {
+    db.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE");
+    const warnings = t.mock.method(console, "warn", () => {});
+    const start = performance.now();
+    const status = index.status(folder);
+    // The request's own pass cannot open the locked file either: it gives up promptly and changes nothing.
+    const result = await index.recall(folder, "budget");
+    warnings.mock.restore();
+    const elapsed = performance.now() - start;
+    t.diagnostic(`locked status and ranked request together: ${elapsed.toFixed(1)} ms`);
+    assert.ok(elapsed < 400);
+    assert.deepEqual([status.files, status.running, status.scheduled], [null, false, false]);
+    assert.deepEqual([result.hits, result.coverage.state, result.coverage.files], [[], "not-indexed", null]);
+  } finally { db.close(); }
+  assert.deepEqual(await indexSnapshot(root), before);
+  assert.equal(index.status(folder).files?.indexed, 1);
+});
+
+test("a missing full-text table gives unknown coverage until a writer rebuilds it", async (t) => {
+  const { root } = await sandbox(t);
+  const folder = { id: "lab", connectedFolderRoot: root };
+  const index = service(folder, noEmbedder);
+  t.after(() => index.close());
+  await writeFile(join(root, "budget.txt"), "Budget for May.");
+  await index.sync(folder);
+  const db = new DatabaseSync(connectedFolderIndexFile(root));
+  db.exec("DROP TABLE chunk_text");
+  db.close();
+  const damaged = await indexSnapshot(root);
+  assert.equal(index.status(folder).files, null);
+  const result = await index.recall(folder, "budget", { refresh: "background" });
+  // The read answers unknown and changes nothing; the request has asked the writer for a pass.
+  assert.deepEqual([result.hits, result.coverage.state, index.status(folder).scheduled], [[], "not-indexed", true]);
+  assert.equal(result.coverage.indexUnreadable, true);
+  assert.deepEqual((await recallConnectedFolder(root, "", { similarTo: "budget.txt" })).hits, []);
+  assert.deepEqual(await indexSnapshot(root), damaged);
+  const warnings = t.mock.method(console, "warn", () => {});
+  await index.sync(folder);
+  assert.ok(warnings.mock.calls.some(call => String(call.arguments[0]).includes("Missing index table: chunk_text.")));
+  assert.equal((await recallConnectedFolder(root, "budget")).hits.length, 1);
+});
+
+test("a not-downloaded row is read when its bytes arrive with unchanged size and mtime", async (t) => {
+  const { root } = await sandbox(t);
+  const folder = { id: "lab", connectedFolderRoot: root };
+  const index = service(folder, noEmbedder);
+  t.after(() => index.close());
+  const path = "lease.md";
+  await writeFile(join(root, path), "The renewal contract is still unsigned.");
+  const { size, mtimeMs } = await stat(join(root, path));
+  const store = ConnectedFolderIndexStore.open(root)!;
+  store.putFile({ path, size, mtimeMs, sha256: null, status: "not-downloaded", indexedAt: null });
+  store.close();
+  await index.sync(folder);
+  const files = index.status(folder).files;
+  assert.deepEqual([files?.indexed, files?.["not-downloaded"]], [1, 0]);
+  assert.equal((await recallConnectedFolder(root, "renewal")).hits.length, 1);
+});
+
+test("identical code and Markdown keep separate content and existing vectors migrate in place", async (t) => {
+  const { root } = await sandbox(t);
+  const folder = { id: "lab", connectedFolderRoot: root };
+  const embedder = conceptEmbedder();
+  const index = service(folder, embedder);
+  t.after(() => index.close());
+  const bytes = "# Renewal\n\nThe renewal contract is still unsigned.";
+  await writeFile(join(root, "a.js"), bytes);
+  await writeFile(join(root, "other.md"), "A banana bread recipe.");
+  await index.sync(folder);
+  const path = connectedFolderIndexFile(root);
+  const inode = (await stat(path)).ino;
+  const db = new DatabaseSync(path);
+  t.after(() => db.close());
+  // Version 10 used the bare digest for every kind, including the misclassified alias.
+  for (const table of ["files", "contents", "chunks"]) db.exec(`UPDATE ${table} SET sha256 = substr(sha256, 1, 64)`);
+  const digest = db.prepare("SELECT sha256 FROM files WHERE path = 'a.js'").get()!.sha256;
+  await writeFile(join(root, "b.md"), bytes);
+  const { size, mtimeMs } = await stat(join(root, "b.md"));
+  db.prepare("INSERT INTO files(path,size,mtime_ms,sha256,status) VALUES ('b.md',?,?,?,'indexed')").run(size, mtimeMs, digest!);
+  db.exec("PRAGMA user_version = 10");
+  const healthy = () => db.prepare(`SELECT c.id, v.encoded FROM chunks c LEFT JOIN vectors v ON v.chunk_id = c.id
+    WHERE c.sha256 IN (SELECT sha256 FROM files WHERE path IN ('a.js','other.md')) ORDER BY c.id`).all();
+  const preserved = healthy();
+  assert.ok(preserved.some(row => row.encoded));
+  const calls = t.mock.method(embedder, "embed");
+  await index.sync(folder);
+  assert.deepEqual(healthy(), preserved);
+  assert.equal((await stat(path)).ino, inode);
+  assert.ok(calls.mock.calls.length);
+  assert.ok(calls.mock.calls.flatMap(call => call.arguments[0]).every(input => input.text.includes("renewal")));
+  await writeFile(join(root, "copy.md"), bytes);
+  await index.sync(folder);
+  const hits = (await recallConnectedFolder(root, "renewal")).hits.filter(hit => hit.source === "file");
+  assert.deepEqual(hits.map(hit => hit.path).sort(), ["a.js", "b.md"]);
+  const markdown = hits.find(hit => hit.path === "b.md")!;
+  assert.deepEqual(markdown.duplicates, ["copy.md"]);
+  assert.deepEqual(markdown.location.headings, ["Renewal"]);
+  assert.ok(!hits.find(hit => hit.path === "a.js")!.location.headings);
+  assert.deepEqual(hits.map(hit => hit.sha256), [digest, digest]);
+  const prose = await recallConnectedFolder(root, "agreement awaiting signature", { embedder });
+  assert.ok(prose.hits.some(hit => hit.source === "file" && hit.path === "b.md" && hit.reasons.includes("semantic")));
 });
 
 test("ranked search fuses lexical and semantic matches, keys content by hash, and checks freshness", async (t) => {
@@ -1546,7 +1710,6 @@ test("schema 9 Chat rows acquire an identity once without rebuilding or re-embed
   await index.sync(folder);
   const calls = embedder.calls;
   const path = connectedFolderIndexFile(root);
-  const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(path);
   t.after(() => db.close());
   const vectors = () => db.prepare("SELECT chunk_id, hex(encoded) AS bytes FROM vectors").all();
@@ -1555,9 +1718,9 @@ test("schema 9 Chat rows acquire an identity once without rebuilding or re-embed
   db.exec(`ALTER TABLE conversations DROP COLUMN identity; ALTER TABLE conversations DROP COLUMN truncated;
     ALTER TABLE conversations ADD COLUMN size INTEGER NOT NULL DEFAULT 0; ALTER TABLE conversations ADD COLUMN mtime_ms REAL NOT NULL DEFAULT 0;
     PRAGMA user_version = 9`);
-  assert.equal(index.status(folder).wordsComplete, false);
-  assert.equal(db.prepare("SELECT identity FROM conversations").get()?.identity, null);
-  assert.equal((await recallConnectedFolder(root, "renewal")).hits.length, 1);
+  assert.equal(index.status(folder).files, null);
+  assert.deepEqual((await recallConnectedFolder(root, "renewal")).hits, []);
+  assert.ok(!db.prepare("PRAGMA table_info(conversations)").all().some(row => row.name === "identity"));
   await index.sync(folder);
   assert.ok(db.prepare("SELECT identity FROM conversations").get()?.identity);
   assert.deepEqual(vectors(), before);

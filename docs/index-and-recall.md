@@ -47,7 +47,8 @@ dataless flag (read with the system's `stat` command, since Node does not
 expose it). The index never opens a placeholder and records it as
 `not-downloaded`. Files are asked about in batches; when a batch fails (one
 of them vanished), each is asked alone, and one whose flag still cannot be
-read is treated as a placeholder for that pass.
+read is treated as a placeholder for that pass. Once the walk finds its bytes locally,
+the index reads it even if its size and modification time stayed the same.
 
 Each file has one status: `indexed`, `pending`, `not-downloaded`, `binary`,
 `too-large`, `unsupported`, or `unreadable`.
@@ -199,20 +200,27 @@ A missing or unverifiable message is dropped and requests a sync.
 ## Storage
 
 One SQLite database per Connected Folder, at `index/index.sqlite` in its
-machine-local state directory. Text is keyed by content hash: files and Chat
-messages point at a SHA-256, and chunks, their full-text rows (FTS5, porter
-and unicode61), and their vectors belong to that hash. Renaming, moving, or
-duplicating a file costs nothing. Each chunk's text is stored once,
+machine-local state directory. Files with the same SHA-256 and extraction kind
+share chunks, full-text rows (FTS5, porter and unicode61), and vectors. For
+example, code and Markdown with identical bytes keep their own locations and
+ranking. Chat messages share content by message digest. Each chunk's text is stored once,
 deflated; the full-text index is contentless and keeps no copy. Each embedded
 chunk has one vector, stored under the embedder's id (so another embedder
 re-embeds lazily) as 8-bit integers with one scale: 390 bytes for the model's
 384 dimensions. A chunk the embedder saw but gave no vector is recorded with
 none, so it is not offered again. Schemas 7 and 8 migrate in place. Schema 9 removes old
 retry dates, folder holds and launch counts, preserving existing text, vectors
-and recorded outcomes. Schema 10 adds the Chat identity and partial coverage in place. Earlier Chat rows are verified on their first pass, retaining their chunks and vectors. An unsupported schema version, or a populated database without a schema version, or a file SQLite identifies
-as corrupt or not a database, is deleted and rebuilt, so
-vectors of an older scheme (the macOS embedder's sign bits) are never mixed
-with new ones. Other open failures leave the index in place.
+and recorded outcomes. Schema 10 adds the Chat identity and partial coverage in place.
+Schema 11 preserves the chunks and vectors for each original extraction kind and
+queues paths previously indexed as a different kind for reading.
+
+Status, recall and vector loading open SQLite read-only. A reader can see the last
+committed rows while a pass writes. SQLite may create or update its WAL sidecars.
+An absent index stays absent on a read. A missing, exclusively locked, older or
+damaged index returns unknown coverage and no ranked hits. An ordinary indexing
+pass migrates a supported schema in place. The writer checks the required tables. A missing
+table, an unsupported schema, an unversioned populated database, or corruption
+identified by SQLite causes the writer to rebuild the index. A lock leaves it in place.
 
 Measured on this repository's 28 Markdown documents (0.67 MB of text), the
 index is 1.14 MB; on 842 files of its docs, source, and tests (12.5 MB, most
@@ -371,7 +379,8 @@ Embedding comes last, so words are searchable first (half a second for the
 - when the folder is searched with ranked results: the window's search
   answers from the index as it is and asks for a sync in the background, so
   a keystroke never queues a walk of its own; the CLI's `--ranked` waits up
-  to three seconds for a sync first;
+  to three seconds for a sync first. An existing index that cannot be read
+  waits for the next independent pass;
 - a moment after the folder is shown in a window;
 - a few seconds after file changes reported by the window's existing folder
   watcher, leaving out changes the index never reads (AmpleFile's own support
@@ -553,7 +562,7 @@ content's SHA-256, when it was indexed (and for a file `modifiedAt`, its
 modification time as indexed), and `fresh`. `fresh` is checked when
 the hit is returned. Recall checks current ownership and file policy for the
 named path and each duplicate. It drops excluded paths and paths whose eligibility
-it cannot establish. Among eligible paths holding the same bytes, the
+it cannot establish. Among eligible paths with the same bytes and extraction kind, the
 hit names a path that still matches when there is one, `duplicates` lists the
 other paths that still match (up to eight paths checked per hit), and a path whose size or modification time no
 longer matches is queued for re-indexing. If all checked paths are ineligible,
@@ -570,8 +579,9 @@ only), which embedder ranked (`ranking` is `hybrid` or `lexical`, with
 `no-query-vector`, or `embedder-not-ready` when a query's vector took longer
 than a search waits; a status read with no query reports what a query would
 use now), the last sync, whether one is running, and what the
-walk left out and which bound stopped it. A folder never indexed reports
-`state: "not-indexed"` with null counts; unknown is never reported as zero.
+walk left out and which bound stopped it. A missing or unreadable index reports
+`state: "not-indexed"` with null counts. An existing file that could not be read
+adds `indexUnreadable: true`; across folders it is listed under `failed`.
 `wordsComplete` requires a complete walk, every indexable file read to its
 per-file bounds, and complete Chat coverage; `vectors` is `complete`, `partial`, or `none` (no embedder
 available). `complete` needs both. Neither means every file was read in
@@ -642,7 +652,7 @@ and role), where inside it (lines, paragraphs, page, slide, sheet and rows,
 part, headings), why it matched (words, meaning, or both), how old it is (the
 file's modification date or the message's, with a relative age), `fresh`, a
 short excerpt (at most 240 characters), and up to three other paths holding
-the same bytes. One coverage line follows: how much is indexed, what is not
+the same bytes read as the same kind. One coverage line follows: how much is indexed, what is not
 (still being read while a sync runs, otherwise waiting to be indexed; not
 downloaded, a kind the index does not read, too large, unreadable), whether a
 sync is catching up, how the hits were ranked, how many
@@ -809,7 +819,7 @@ none in a Standard Folder or other folder (a plain folder has no index):
 - **The index row in Info.** At a Connected Folder's top level, below its
   Role, a quiet row reads **1,204 of 1,260 files indexed**, **Indexing…**
   (with the counts) while a sync runs, **Not indexed yet** before the first
-  sync, or **No files to index**. **Details** (and hovering the row) list why
+  sync, **Index unavailable** when the database could not be read, or **No files to index**. **Details** (and hovering the row) list why
   files are not in the index: waiting, not downloaded, too large, of a kind
   that can't be read, not text, couldn't be read, a walk bound that left some
   unseen, and the indexed Chat messages. While a sync runs the row re-reads

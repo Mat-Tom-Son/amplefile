@@ -50,6 +50,7 @@ export function rankedNoteText(coverages: readonly (RecallCoverage & Pick<Connec
   const indexed = known ? coverages.reduce((sum, coverage) => sum + coverage.files!.indexed, 0) : 0;
   const indexing = coverages.some((coverage) => coverage.running || coverage.scheduled);
   if (indexing) return known && total > 0 ? `Still indexing (${count(indexed)} of ${count(total)} files); results may be incomplete.` : "Still indexing; results may be incomplete.";
+  if (coverages.some(coverage => coverage.indexUnreadable)) return "Index unavailable. Ranked results may be incomplete.";
   if (coverages.every((coverage) => coverage.state === "not-indexed")) return "Not indexed yet";
   if (coverages.some((coverage) => coverage.state === "not-indexed")) return "Some folders are not indexed yet, so results may be incomplete.";
   const waiting = coverages.reduce((sum, coverage) => sum + (coverage.files?.pending ?? 0), 0);
@@ -121,7 +122,7 @@ const skippedReasons: ReadonlyArray<[keyof NonNullable<RecallCoverage["files"]>,
 ];
 
 /** The text of Info's index row, and the reasons behind it; null while nothing is known. */
-export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" | "running" | "walk" | "chatMessages" | "chatsComplete" | "partlyIndexed" | "stoppedTheApp"> & Partial<Pick<RecallCoverage, "pdfsNotRead" | "pdfReader" | "ranking" | "embedder" | "lexicalOnlyReason" | "embedderUnavailableReason" | "embedderRequirement" | "chunks">> & { embedderMode?: "gpu" | "cpu" }): { summary: string; reasons: string[] } | null {
+export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" | "running" | "walk" | "chatMessages" | "chatsComplete" | "partlyIndexed" | "stoppedTheApp"> & Partial<Pick<RecallCoverage, "indexUnreadable" | "pdfsNotRead" | "pdfReader" | "ranking" | "embedder" | "lexicalOnlyReason" | "embedderUnavailableReason" | "embedderRequirement" | "chunks">> & { embedderMode?: "gpu" | "cpu" }): { summary: string; reasons: string[] } | null {
   const reasons: string[] = [];
   if (status.files) {
     const stopped = status.stoppedTheApp ?? 0;
@@ -152,7 +153,7 @@ export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" |
   const withoutVector = status.chunks?.withoutVector ?? 0;
   if (withoutVector > 0) reasons.push(`${count(withoutVector)} ${withoutVector === 1 ? "passage" : "passages"} ranked by words only`);
   if (status.state === "not-indexed" || !status.files) {
-    return { summary: status.running ? "Indexing…" : "Not indexed yet", reasons: status.lexicalOnlyReason === "embedder-unavailable" ? reasons : [] };
+    return { summary: status.running ? "Indexing…" : status.indexUnreadable ? "Index unavailable" : "Not indexed yet", reasons: status.lexicalOnlyReason === "embedder-unavailable" ? reasons : [] };
   }
   const total = filesTotal(status.files);
   const indexed = status.files.indexed;

@@ -180,8 +180,11 @@ export async function recallAcrossConnectedFolders(
       const target = { id: folder.id, connectedFolderRoot: folder.connectedFolderRoot };
       const own = folder.path === "";
       try {
-        if (!own && index.status(target).state === "not-indexed") {
+        const status = !own && index.status(target);
+        if (status && status.state === "not-indexed") {
+          // Either way the writer is asked for a pass: it migrates or rebuilds an index this read could not use.
           index.schedule(target, "query");
+          if (status.indexUnreadable) { answers.push({ ref, state: "failed" }); continue; }
           answers.push({ ref, state: "not-indexed", running: index.status(target).running });
           continue;
         }
@@ -194,8 +197,8 @@ export async function recallAcrossConnectedFolders(
           ...(own ? { waitMs: options.waitMs ?? 1_500 } : { refresh: "background" as const }),
           ...(options.signal ? { signal: options.signal } : {}),
         });
-        if (own && result.coverage.state === "not-indexed") {
-          answers.push({ ref, state: "not-indexed", running: result.coverage.running });
+        if (result.coverage.state === "not-indexed") {
+          answers.push({ ref, state: result.coverage.indexUnreadable ? "failed" : "not-indexed", running: result.coverage.running });
           continue;
         }
         answers.push({ ref, hits: result.hits, coverage: result.coverage });

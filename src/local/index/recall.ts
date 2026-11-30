@@ -13,6 +13,7 @@
  * Connected Folders, tag each hit with its folder, and merge by score.
  */
 
+import { existsSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -25,7 +26,7 @@ import { orderRecallHits, type RecallStrength } from "./hit-order.js";
 import type { PdfNotReadReason } from "./reader-contract.js";
 import { indexDisabledReason } from "./embedder-words.js";
 import { cachedVectors, scanVectors } from "./vector-cache.js";
-import { chatMessageDigest, recallChunkScope, ConnectedFolderIndexStore, connectedFolderIndexFile, indexedFileStatuses, type ChunkLocation, type IndexedFileRow, type IndexedFileStatus } from "./store.js";
+import { chatMessageDigest, contentDigest, isIndexReadFailure, recallChunkScope, ConnectedFolderIndexStore, connectedFolderIndexFile, indexedFileStatuses, type ChunkLocation, type IndexedFileRow, type IndexedFileStatus } from "./store.js";
 
 export type RecallKind = "files" | "chats";
 export type RecallReason = "lexical" | "semantic";
@@ -98,6 +99,8 @@ export interface RecallChatHit extends RecallHitBase {
 export type RecallHit = RecallFileHit | RecallChatHit;
 
 export interface RecallCoverage {
+  /** The index file exists, but this read could not use it. Counts are unknown. */
+  indexUnreadable?: true;
   disabledReason?: string;
   /**
    * `not-indexed`: nothing is known yet; every count is then null, never
@@ -210,10 +213,9 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
   const prefix = options.path ? normalizeConnectedFolderPath(options.path) : "";
   const embedder = options.embedder ?? noEmbedder;
   aborted(options.signal);
-  const store = ConnectedFolderIndexStore.open(connectedFolderRoot, { create: false });
-  if (!store) {
-    return { query, ...(similarTo ? { similarTo } : {}), hits: [], coverage: emptyCoverage(embedder, options.running ?? false) };
-  }
+  const store = ConnectedFolderIndexStore.openReadOnly(connectedFolderRoot);
+  const unavailable = (): RecallResult => ({ query, ...(similarTo ? { similarTo } : {}), hits: [], coverage: unavailableCoverage(connectedFolderRoot, embedder, options.running ?? false) });
+  if (!store) return unavailable();
   try {
     const coverage = readCoverage(store, embedder, options.running ?? false);
     // Lexical candidates.
@@ -226,9 +228,9 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
       if (!row?.sha256 || row.status !== "indexed" || !await policy?.fileInfo(similarTo, options.signal)) {
         throw Object.assign(new Error("That file is not indexed yet."), { statusCode: 409 });
       }
-      similarSha = row.sha256;
-      if (!lexicalTerms.length) lexicalTerms = salientTerms(store.chunkTextsForSha(row.sha256, 3).join(" "));
-      similarVector = meanVector(store.vectorsForSha(row.sha256, embedder.id));
+      similarSha = store.fileContentKey(row.sha256, similarTo);
+      if (!lexicalTerms.length) lexicalTerms = salientTerms(store.chunkTextsForSha(similarSha, 3).join(" "));
+      similarVector = meanVector(store.vectorsForSha(similarSha, embedder.id));
     }
     const ranking = query ? await rankingWords(store, lexicalTerms, options.signal) : { terms: lexicalTerms, weights: new Map<string, number>(), rare: new Set<string>(lexicalTerms) };
     const rankingTerms = ranking.terms;
@@ -329,7 +331,7 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
         reasons: [...entry.reasons].sort() as RecallReason[],
         strength: (entry.strong ? "strong" : "weak") as RecallStrength,
         ...(entry.cosine !== undefined ? { cosine: round3(entry.cosine) } : {}),
-        sha256: chunk.sha256,
+        sha256: contentDigest(chunk.sha256),
       };
       // A source keeps its best chunk: strong before weak, then by score.
       const better = (current: RecallHit | undefined, score: number) => !current
@@ -401,6 +403,9 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
     const ranked = orderRecallHits([...best.values()].map((item) => ({ ...item, score: item.hit.score, strength: item.hit.strength, reasons: item.hit.reasons })), limit);
     coverage.staleHits = ranked.filter(item => !item.hit.fresh).length;
     return { query, ...(similarTo ? { similarTo } : {}), hits: ranked.map((item) => ({ ...item.hit, score: round(item.hit.score) })), coverage };
+  } catch (error) {
+    if (isIndexReadFailure(error)) return unavailable();
+    throw error;
   } finally {
     store.close();
   }
@@ -408,9 +413,12 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
 
 /** The index's status without a query: the same coverage a ranked search reports. */
 export function readConnectedFolderIndexCoverage(connectedFolderRoot: string, embedder: ConnectedFolderIndexEmbedder, running: boolean): RecallCoverage {
-  const store = ConnectedFolderIndexStore.open(connectedFolderRoot, { create: false });
-  if (!store) return emptyCoverage(embedder, running);
-  try { return readCoverage(store, embedder, running); } finally { store.close(); }
+  const store = ConnectedFolderIndexStore.openReadOnly(connectedFolderRoot);
+  if (!store) return unavailableCoverage(connectedFolderRoot, embedder, running);
+  try { return readCoverage(store, embedder, running); } catch (error) {
+    if (isIndexReadFailure(error)) return unavailableCoverage(connectedFolderRoot, embedder, running);
+    throw error;
+  } finally { store.close(); }
 }
 
 /**
@@ -442,6 +450,12 @@ function vectorCounts(store: ConnectedFolderIndexStore, embedder: string, availa
     stoppedTheApp: store.countStoppedTheApp(),
     pdfsNotRead: store.countPdfsNotRead(),
   }));
+}
+
+function unavailableCoverage(root: string, embedder: ConnectedFolderIndexEmbedder, running: boolean): RecallCoverage {
+  const coverage = emptyCoverage(embedder, running);
+  if (existsSync(connectedFolderIndexFile(root))) coverage.indexUnreadable = true;
+  return coverage;
 }
 
 function emptyCoverage(embedder: ConnectedFolderIndexEmbedder, running: boolean): RecallCoverage {
