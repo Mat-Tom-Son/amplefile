@@ -214,4 +214,10 @@ test("a run refused at admission says it did not start, and its receipt says so"
   const receipt = (await readFile(host.receipts.path, "utf8")).trim().split("\n").map((line) => JSON.parse(line) as { requestId?: string; outcome?: string; detail?: string })
     .find((line) => line.requestId === second.id && line.outcome === "ok");
   assert.match(receipt?.detail ?? "", /not started \(skipped\)/);
+
+  // The CLI has already replied, but the first run still owns a Worker turn.
+  // Let it finish writing its state before teardown removes the sandbox.
+  const { runId } = JSON.parse(first.response.stdout).data.run as { runId: string };
+  release();
+  await t.waitFor(() => assert.equal(api.automations.runStatus(automationId, runId)?.state, "settled"), { timeout: 20_000 });
 });
