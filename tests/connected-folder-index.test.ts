@@ -15,7 +15,7 @@ import { setConnectedFolderIgnoreState } from "../src/local/connected-folder-ign
 import { listIndexableFiles, mayAffectConnectedFolderIndex } from "../src/local/index/content-policy.js";
 import { noEmbedder, normalizeVector, type ConnectedFolderIndexEmbedder, type EmbedderInput } from "../src/local/index/embedder.js";
 import { chunkPlainText, extractIndexableFile, indexExtractionBounds, listZipEntries, readZipMembers } from "../src/local/index/extract.js";
-import { ConnectedFolderIndexService, type IndexedConnectedFolder } from "../src/local/index/indexer.js";
+import { ConnectedFolderIndexService, syncConnectedFolderIndex, type IndexedConnectedFolder } from "../src/local/index/indexer.js";
 import { ConnectedFolderIndexStore, connectedFolderIndexDir, connectedFolderIndexFile, connectedFolderIndexSchemaVersion, decodeVector, encodeVector, encodedVectorScore } from "../src/local/index/store.js";
 import { startLocalApi } from "../src/local/server.js";
 import { createAmpleFileAgentRecallToolHost, createRecallToolHost, ampleFileAgentIndexScope, scheduleAmpleFileAgentChatIndex } from "../src/local/api/recall.js";
@@ -297,7 +297,7 @@ test("an index of an older schema (the macOS embedder's) is deleted and rebuilt"
   const old = new DatabaseSync(connectedFolderIndexFile(root));
   old.exec("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO meta VALUES ('lastSyncAt', 'then'); CREATE TABLE vectors (chunk_id INTEGER, embedder TEXT, language TEXT, passages INTEGER, encoded BLOB); PRAGMA user_version = 5");
   old.close();
-  assert.equal(connectedFolderIndexSchemaVersion, 8);
+  assert.equal(connectedFolderIndexSchemaVersion, 9);
   const store = ConnectedFolderIndexStore.open(root)!;
   assert.equal(store.getMeta("lastSyncAt"), null, "nothing of the old index is read");
   assert.equal(store.countVectors("mac-natural-language"), 0);
@@ -685,58 +685,28 @@ test("a chunk cut at the character bound is marked truncated", () => {
   assert.equal(truncated, true);
 });
 
-test("a read that keeps failing in a way that can pass is retried a few times, then on a slow schedule", { skip: process.getuid?.() === 0 ? "root reads any file" : false }, async (t) => {
+test("an unopenable file waits for a metadata change or a later launch and schedules nothing", { skip: process.getuid?.() === 0 }, async (t) => {
   const { root } = await sandbox(t);
   const folder = { id: "space-0000000000000006", connectedFolderRoot: root };
-  await writeFile(join(root, "flaky.txt"), "flaky text\n");
-  await chmod(join(root, "flaky.txt"), 0o000);
-  t.after(() => chmod(join(root, "flaky.txt"), 0o644).catch(() => undefined));
+  for (const name of ["change.txt", "launch.txt"]) {
+    await writeFile(join(root, name), name);
+    await chmod(join(root, name), 0);
+  }
   const index = service(folder, noEmbedder);
   t.after(() => index.close());
   await index.sync(folder);
-  let store = ConnectedFolderIndexStore.open(root)!;
-  assert.equal(store.getFile("flaky.txt")?.status, "pending");
-  assert.equal(store.getFile("flaky.txt")?.attempts, 1);
-  store.close();
+  assert.equal(index.status(folder).files?.unreadable, 2);
+  assert.equal(index.status(folder).scheduled, false);
+  for (const name of ["change.txt", "launch.txt"]) await chmod(join(root, name), 0o600);
+  await writeFile(join(root, "change.txt"), "different size and bytes");
   await index.sync(folder);
-  store = ConnectedFolderIndexStore.open(root)!;
-  assert.equal(store.getFile("flaky.txt")?.attempts, 1, "a retry waits for its time");
-  store.close();
-  makeRetriesDue(root);
-  await index.sync(folder);
-  makeRetriesDue(root);
-  await index.sync(folder);
-  store = ConnectedFolderIndexStore.open(root)!;
-  assert.equal(store.getFile("flaky.txt")?.status, "unreadable", "after three failed attempts the file is recorded unreadable");
-  assert.ok((store.getFile("flaky.txt")?.retryAfter ?? 0) > Date.now() + 60 * 60_000, "and given a slow retry, not given up on for good");
-  store.close();
-  await index.sync(folder);
-  store = ConnectedFolderIndexStore.open(root)!;
-  assert.equal(store.getFile("flaky.txt")?.slowRetries, 1, "it is not read again before that");
-  store.close();
-  makeRetriesDue(root);
-  await index.sync(folder);
-  store = ConnectedFolderIndexStore.open(root)!;
-  const again = store.getFile("flaky.txt")!;
-  store.close();
-  assert.equal(again.reason, "failed");
-  assert.equal(again.slowRetries, 2, "and is read again when the slow retry falls due");
-  assert.ok((again.retryAfter ?? 0) > Date.now() + 20 * 60 * 60_000, "a slow retry that fails again waits longer: a day");
-  // A new launch respects the slow schedule rather than firing it.
+  assert.equal(index.status(folder).files?.indexed, 1);
+  assert.equal(index.status(folder).files?.unreadable, 1);
   const relaunched = service(folder, noEmbedder);
   t.after(() => relaunched.close());
   await relaunched.sync(folder);
-  store = ConnectedFolderIndexStore.open(root)!;
-  assert.equal(store.getFile("flaky.txt")?.slowRetries, 2);
-  store.close();
+  assert.equal(relaunched.status(folder).files?.indexed, 2);
 });
-
-/** Brings every waiting retry's time forward to now. */
-function makeRetriesDue(root: string): void {
-  const store = ConnectedFolderIndexStore.open(root)!;
-  store.transaction(() => { for (const row of store.listFiles()) if (row.retryAfter != null) store.putFile({ ...row, retryAfter: Date.now() - 1 }); });
-  store.close();
-}
 
 test("a scheduled sync is reported, and quiesce waits out a running one", async (t) => {
   const { root } = await sandbox(t);
@@ -863,17 +833,59 @@ test("an extraction attempt is recorded before it starts", async (t) => {
   const store = ConnectedFolderIndexStore.open(root)!;
   assert.equal(store.getFile("a.md")?.status, "indexed");
   assert.equal(store.getFile("a.md")?.inProgress, false, "a finished read is settled");
-  // A file whose reading stopped the app five times is not read again until it changes.
-  store.putFile({ ...store.getFile("a.md")!, status: "pending", crashes: 4, inProgress: true });
   store.close();
-  await index.sync(folder);
-  const after = ConnectedFolderIndexStore.open(root)!;
-  assert.equal(after.getFile("a.md")?.status, "unreadable");
-  assert.equal(after.getFile("a.md")?.reason, "stopped-the-app");
-  assert.equal(after.getFile("a.md")?.retryAfter, null, "for good, until its bytes change");
-  after.close();
-  assert.equal(index.status(folder).stoppedTheApp, 1, "and coverage says so");
 });
+
+test("two unfinished reads of identified bytes keep their outcome after a touch, and new bytes are read", async (t) => {
+  const { root } = await sandbox(t);
+  const folder = { id: "space-0000000000000010", connectedFolderRoot: root };
+  const file = join(root, "book.md");
+  await writeFile(file, "First text");
+  const index = service(folder, noEmbedder);
+  t.after(() => index.close());
+  await index.sync(folder);
+  const store = ConnectedFolderIndexStore.open(root)!;
+  t.after(() => store.close());
+  const initial = store.getFile("book.md")!;
+  // The previous launch was interrupted on the confirming read, after the bytes were identified.
+  store.putFile({ ...initial, status: "pending", inProgress: true, unfinishedReads: 1 });
+  const next = service(folder, noEmbedder);
+  t.after(() => next.close());
+  await next.sync(folder);
+  assert.equal(next.status(folder).stoppedTheApp, 1);
+  await utimes(file, new Date(), new Date(Date.now() + 5_000));
+  await next.sync(folder);
+  assert.deepEqual([store.getFile("book.md")?.sha256, store.getFile("book.md")?.unfinishedReads], [initial.sha256, 2]);
+  assert.equal(next.status(folder).stoppedTheApp, 1);
+  await writeFile(file, "Other text");
+  await next.sync(folder);
+  assert.equal(store.getFile("book.md")?.status, "indexed");
+  assert.equal(store.getFile("book.md")?.unfinishedReads, 0);
+});
+
+for (const stop of ["abort", "reservation"] as const) {
+  test(`a clean ${stop} during chunk writes leaves no unfinished-read mark`, async (t) => {
+    const { root } = await sandbox(t);
+    const folder = { id: "space-0000000000000010", connectedFolderRoot: root };
+    await writeFile(join(root, "book.md"), "Words about a book.\n\n".repeat(80_000));
+    const controller = new AbortController();
+    let wrote = false;
+    const put = ConnectedFolderIndexStore.prototype.putChunks;
+    t.mock.method(ConnectedFolderIndexStore.prototype, "putChunks", function (this: ConnectedFolderIndexStore, ...args: Parameters<typeof put>) {
+      put.apply(this, args);
+      wrote = true;
+      if (stop === "abort") queueMicrotask(() => controller.abort());
+    });
+    const pass = syncConnectedFolderIndex(folder, { embedder: noEmbedder, extract: {}, resolve: async () => folder,
+      signal: controller.signal, shouldStop: () => stop === "reservation" && wrote });
+    if (stop === "abort") await assert.rejects(pass, { name: "AbortError" });
+    else assert.equal(await pass, "reserved");
+    assert.equal(wrote, true);
+    const store = ConnectedFolderIndexStore.open(root)!;
+    assert.deepEqual([store.getFile("book.md")?.inProgress, store.getFile("book.md")?.unfinishedReads], [false, 0]);
+    store.close();
+  });
+}
 
 test("members whose bytes overlap are refused, and failed inflates spend the budget", async () => {
   // Distinct 30-byte headers whose extra field points every member at one deflate stream.
@@ -959,33 +971,6 @@ test("a words-only index is reported as finished, with what it left out", async 
   assert.match(response.stdout, /Ranked by words only: ranking by meaning is unavailable on this computer\./);
 });
 
-test("a permission or disk error on read is retried like a helper failure", async (t) => {
-  const { root } = await sandbox(t);
-  const folder = { id: "space-0000000000000012", connectedFolderRoot: root };
-  await writeFile(join(root, "locked.txt"), "locked text\n");
-  await chmod(join(root, "locked.txt"), 0o000);
-  t.after(() => chmod(join(root, "locked.txt"), 0o644).catch(() => undefined));
-  const index = service(folder, noEmbedder);
-  t.after(() => index.close());
-  await index.sync(folder);
-  let store = ConnectedFolderIndexStore.open(root)!;
-  if (process.getuid?.() === 0) { store.close(); return; }
-  assert.equal(store.getFile("locked.txt")?.status, "pending", "tried again on a later pass");
-  assert.equal(store.getFile("locked.txt")?.attempts, 1);
-  assert.ok((store.getFile("locked.txt")?.retryAfter ?? 0) >= Date.now() + 30_000, "the retry is spaced by time, not by passes");
-  store.close();
-  await chmod(join(root, "locked.txt"), 0o644);
-  await index.sync(folder);
-  store = ConnectedFolderIndexStore.open(root)!;
-  assert.equal(store.getFile("locked.txt")?.status, "pending", "a pass before the retry is due leaves it waiting");
-  store.close();
-  makeRetriesDue(root);
-  await index.sync(folder);
-  store = ConnectedFolderIndexStore.open(root)!;
-  assert.equal(store.getFile("locked.txt")?.status, "indexed", "and read once access returns");
-  store.close();
-});
-
 test("the ranked follow-up joins the work already running, and a newer search stops the older one", async (t) => {
   const base = await mkdtemp(join(tmpdir(), "amplefile-index-follow-up-test-"));
   t.after(() => rm(base, { recursive: true, force: true }));
@@ -1032,30 +1017,20 @@ test("the ranked follow-up joins the work already running, and a newer search st
 });
 
 
-test("nothing is unreadable for good without its bytes changing: crashes, the clock, and a new launch", async (t) => {
+test("an Office document past its wall-clock limit counts as unreadable until the next launch", async (t) => {
   const { root } = await sandbox(t);
   const folder = { id: "space-0000000000000013", connectedFolderRoot: root };
-  await writeFile(join(root, "slow.md"), "Slow but fine.\n");
-  // Given up on after reads that failed for reasons that can pass, its slow retry falls due.
-  let index = service(folder, noEmbedder);
-  await index.sync(folder);
-  await index.close();
-  let store = ConnectedFolderIndexStore.open(root)!;
-  store.putFile({ ...store.getFile("slow.md")!, status: "unreadable", reason: "failed", attempts: 3, slowRetries: 1, retryAfter: Date.now() - 1 });
-  store.close();
-  // A launch tries it, and the healthy file is read.
-  index = service(folder, noEmbedder);
-  t.after(() => index.close());
-  await index.sync(folder);
-  store = ConnectedFolderIndexStore.open(root)!;
-  assert.equal(store.getFile("slow.md")?.status, "indexed");
-  store.close();
-  // A document read past its wall-clock limit (a starved loop, sleep) is a retry, not too-large.
   const member = Buffer.from("<w:document><w:body><w:p><w:r><w:t>hello</w:t></w:r></w:p></w:body></w:document>");
   await writeFile(join(root, "memo.docx"), rawZip([{ name: "word/document.xml", data: deflateRawSync(member), size: member.length }]));
-  const info = await stat(join(root, "memo.docx"));
-  const late = await extractIndexableFile(root, "memo.docx", { size: info.size, mtimeMs: info.mtimeMs }, { deadline: performance.now() - 1 });
-  assert.equal(late.status, "retry");
+  const index = new ConnectedFolderIndexService({ resolve: async () => folder, embedder: noEmbedder, extract: { deadline: 0 } });
+  t.after(() => index.close());
+  await index.sync(folder);
+  assert.equal(index.status(folder).files?.unreadable, 1);
+  assert.equal(index.status(folder).scheduled, false);
+  const next = service(folder, noEmbedder);
+  t.after(() => next.close());
+  await next.sync(folder);
+  assert.equal(next.status(folder).files?.indexed, 1);
 });
 
 test("truncation is reported: a cut sheet, a cut shared string, and the count in coverage and words", async (t) => {
@@ -1182,7 +1157,7 @@ test("two windows searching one folder each keep their own ranked work", async (
 });
 
 
-test("a file whose reading stops the app costs at most five launches, never two in a row after the third", { skip: process.platform === "win32" ? "uses a shell-less child" : false }, async (t) => {
+test("two launches interrupted while opening the same file leave it unread until it changes", { skip: process.platform === "win32" ? "uses a shell-less child" : false }, async (t) => {
   const { root, state } = await sandbox(t);
   await writeFile(join(root, "killer.md"), "killer\n");
   await writeFile(join(root, "notes.md"), "ordinary notes\n");
@@ -1200,23 +1175,29 @@ const { noEmbedder } = await import(${JSON.stringify(join(repo, "src/local/index
 const root = ${JSON.stringify(root)};
 await syncConnectedFolderIndex({ id: "space-0000000000000099", connectedFolderRoot: root }, {
   signal: new AbortController().signal, shouldStop: () => false, resolve: async (id) => ({ id, connectedFolderRoot: root }), embedder: noEmbedder,
-  extract: { pdf: null }, retryDueNow: true,
+  extract: { pdf: null }, beginRun: (store) => store.beginRun(),
 });
 `);
   const { spawnSync } = await import("node:child_process");
   const outcomes: string[] = [];
-  for (let launch = 0; launch < 10; launch++) {
+  for (let launch = 0; launch < 4; launch++) {
     const run = spawnSync(process.execPath, [join(repo, "node_modules/tsx/dist/cli.mjs"), script], { env: { ...process.env, AMPLEFILE_STATE_DIR: state }, encoding: "utf8" });
     outcomes.push(run.status === 42 ? "died" : run.status === 0 ? "ok" : `exit ${run.status}: ${run.stderr.slice(0, 200)}`);
   }
-  assert.deepEqual(outcomes, ["died", "died", "died", "ok", "died", "ok", "died", "ok", "ok", "ok"]);
+  assert.deepEqual(outcomes, ["died", "died", "ok", "ok"]);
   const store = ConnectedFolderIndexStore.open(root)!;
   const row = store.getFile("killer.md")!;
   assert.equal(row.status, "unreadable");
-  assert.equal(row.reason, "stopped-the-app");
-  assert.equal(row.crashes, 5);
+  assert.equal(row.reason, "interrupted");
+  assert.equal(row.unfinishedReads, 2);
   assert.equal(store.getFile("notes.md")?.status, "indexed", "the rest of the folder is indexed");
   store.close();
+  await writeFile(join(root, "killer.md"), "replacement bytes");
+  const folder = { id: "space-0000000000000099", connectedFolderRoot: root };
+  const index = service(folder, noEmbedder);
+  t.after(() => index.close());
+  await index.sync(folder);
+  assert.equal(index.status(folder).files?.indexed, 2);
 });
 
 test("a long text's chunks are written in slices, and coverage counts prose ranked by meaning only in part", async (t) => {
@@ -1248,14 +1229,14 @@ test("a long text's chunks are written in slices, and coverage counts prose rank
   after.close();
 });
 
-test("the recall tool's line names files skipped because reading them stopped the app, and prose ranked by meaning only in part", () => {
+test("the recall tool's line names files being read when AmpleFile stopped, and prose ranked by meaning only in part", () => {
   const files = { indexed: 40, pending: 0, "not-downloaded": 0, binary: 0, "too-large": 0, unsupported: 0, unreadable: 3 };
   const across = {
     query: "q", groups: [], notIndexed: [], searched: 1, withoutHits: 1, failed: [], leftOut: { workingCopies: 0, beyondLimit: 0 },
     coverage: { complete: true, folders: { complete: 1, wordsOnly: 0, partial: 0, notIndexed: 0, failed: 0 }, files, partlyIndexed: 0, partlyEmbedded: 2, stoppedTheApp: 1, ranking: "hybrid", staleHits: 0, running: false },
   };
   const line = coverageLine("folder", across as never);
-  assert.match(line, /^Index up to date: 40 files indexed \(2 ranked by meaning only in their first part\); left out: 2 unreadable, 1 skipped because reading it stopped AmpleFile\./);
+  assert.match(line, /^Index up to date: 40 files indexed \(2 ranked by meaning only in their first part\); left out: 2 unreadable, 1 file was being read when AmpleFile stopped\./);
 });
 
 async function indexedPolicyFixture(t: Parameters<typeof sandbox>[0]) {

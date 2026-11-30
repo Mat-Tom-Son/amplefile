@@ -220,10 +220,10 @@ export function coverageLine(scope: RecallToolScope, result: RecallAcrossResult)
     sentences.push(`Searched this Connected Folder and ${count(nested, "nested Connected Folder")}; nested Workers' Chats are not searched.`);
     if (result.notIndexed.length) {
       const names = result.notIndexed.slice(0, 5).map((folder) => folder.name).join(", ");
-      sentences.push(`${count(result.notIndexed.length, "folder")} not indexed yet (${names}${result.notIndexed.length > 5 ? ", …" : ""}): indexing has started; this is not the same as empty, so search again shortly or grep there.`);
+      sentences.push(`${count(result.notIndexed.length, "folder")} not indexed yet (${names}${result.notIndexed.length > 5 ? ", …" : ""}): this is not the same as empty, so search again shortly or grep there.`);
     }
   } else if (result.notIndexed.length) {
-    sentences.push("This Connected Folder has not been indexed yet; indexing has started, so nothing here means unknown, not absent. Use grep or search now.");
+    sentences.push("This Connected Folder has not been indexed yet; nothing here means unknown, not absent. Use grep or search now.");
   }
   return coverageTail(result, sentences, { workingCopies: true, noHits: "No hits: that does not prove it is not here. Try other words, a wider path, or grep." });
 }
@@ -254,7 +254,7 @@ export function coverageTail(result: RecallAcrossResult, sentences: string[], op
     const pdfs = pdfNotReadReasons.filter((reason) => coverage.pdfsNotRead?.[reason]);
     const otherUnreadable = (files.unreadable ?? 0) - stopped - pdfs.reduce((sum, reason) => sum + coverage.pdfsNotRead![reason]!, 0);
     if (otherUnreadable > 0) leftOut.push(`${otherUnreadable} unreadable`);
-    if (stopped) leftOut.push(`${stopped} skipped because reading ${stopped === 1 ? "it" : "them"} stopped AmpleFile`);
+    if (stopped) leftOut.push(`${stopped} ${stopped === 1 ? "file was" : "files were"} being read when AmpleFile stopped`);
     for (const reason of pdfs) leftOut.push(pdfNotReadText(reason, coverage.pdfsNotRead![reason]!));
     if (coverage.pdfReader === "unavailable") leftOut.push(pdfReaderUnavailableText);
     // A file cut at a bound is indexed only in part: hits past the cut cannot be found here.
@@ -288,10 +288,10 @@ export function rankingSentence(coverage: { ranking?: unknown; embedder?: unknow
   const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? "" : "s"}`;
   const model = describeEmbedder(coverage.embedder);
   const withoutVector = Number(coverage.withoutVector ?? coverage.chunks?.withoutVector ?? 0) || 0;
-  return coverage.ranking === "hybrid" ? `Ranked by words and meaning${model ? ` (${model})` : ""}.${withoutVector ? ` ${count(withoutVector, "passage")} could not be ranked by meaning, only by words.` : ""}`
-    : coverage.lexicalOnlyReason === "embedder-unavailable" || coverage.lexicalOnlyReason === "embedder-not-ready" ? lexicalOnlyWords(coverage)
+  const ranking = coverage.ranking === "hybrid" ? `Ranked by words and meaning${model ? ` (${model})` : ""}.`
     : coverage.ranking === "mixed" ? "Ranked by words and meaning where meaning is ready, by words elsewhere."
-    : "Ranked by words only for now; meaning is still being prepared.";
+    : lexicalOnlyWords(coverage);
+  return withoutVector ? `${ranking} ${count(withoutVector, "passage")} could not be ranked by meaning, only by words.` : ranking;
 }
 
 /**

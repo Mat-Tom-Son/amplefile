@@ -156,7 +156,7 @@ test("the AmpleFile Agent's recall tool searches every Connected Folder grouped 
   assert.deepEqual(everywhere.notIndexed.map((folder: { connectedFolder: string }) => folder.connectedFolder), [archive.id]);
   assert.ok(scheduled.includes(`${archive.id}:query`), "a never-indexed folder is asked to index");
   assert.match(everywhere.coverage, /Asked the indexes of 3 Connected Folders/);
-  assert.match(everywhere.coverage, /1 folder not indexed yet \(Archive\): indexing has started; this is not the same as empty/);
+  assert.match(everywhere.coverage, /1 folder not indexed yet \(Archive\): this is not the same as empty/);
   assert.match(everywhere.coverage, /1 managed working copy left out\./);
   assert.ok(!scheduled.some((entry) => entry.startsWith("amplefile-agent")), "searching Connected Folders never touches the Agent's own index");
   assert.equal(existsSync(connectedFolderIndexFile(agentScope.connectedFolderRoot)), false, "no search of Connected Folders ever creates or opens the Agent's own index");
@@ -172,7 +172,7 @@ test("the AmpleFile Agent's recall tool searches every Connected Folder grouped 
   assert.match(none.coverage, /is a managed working copy, which is never searched: search its source Connected Folder instead\./);
   assert.doesNotMatch(none.coverage, /grep/, "the Agent's wording is not the Worker's");
   const unindexed = await call({ query: "lease agreement", scope: "connected-folder", connectedFolder: archive.id });
-  assert.match(unindexed.coverage, /Archive has not been indexed yet; indexing has started, so nothing here means unknown, not absent\. Search again shortly, or ask its Worker\./);
+  assert.match(unindexed.coverage, /Archive has not been indexed yet; nothing here means unknown, not absent\. Search again shortly, or ask its Worker\./);
   assert.doesNotMatch(unindexed.coverage, /This Connected Folder|grep/);
   assert.match(narrowed.coverage, /^Asked the index of Kitchen: its files and its Worker's Chats\./);
   await assert.rejects(() => call({ query: "x", scope: "connected-folder", connectedFolder: "No Such Folder" }), /not found/i);
@@ -255,7 +255,7 @@ test("the AmpleFile Agent is taught to use recall first, for Workers and for its
   assert.match(text, /- Recall: your own `recall` tool is your way to that same search and to your own memory\. Use it first to find which Worker knows about something/);
   assert.match(text, /scope `my-chats` to find what was said or decided in your own earlier Chats/);
   assert.match(text, /A hit is a pointer: read the original, or ask that Worker, before relying on or quoting it/);
-  assert.match(text, /not yet indexed \(indexing has started\), which is not the same as empty or never said/);
+  assert.match(text, /not yet indexed, which is not the same as empty or never said/);
   assert.match(text, /`amplefile search --everywhere --ranked` command above is the same search for shell agents outside AmpleFile; prefer the tool yourself/);
   // The command stays documented for outside agents.
   assert.match(text, /amplefile search --everywhere --ranked --query "<text>"[^\n]*find which Worker knows about something/);

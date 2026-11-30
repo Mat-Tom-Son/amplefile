@@ -127,11 +127,11 @@ export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" |
     const pdfs = pdfNotReadReasons.filter((reason) => status.pdfsNotRead?.[reason]);
     const pdfsNotRead = pdfs.reduce((sum, reason) => sum + status.pdfsNotRead![reason]!, 0);
     for (const [key, say] of skippedReasons) {
-      // Unreadable files that stopped the app, and PDFs not read, are said apart, below.
+      // Files with two unfinished reads, and PDFs not read, are said apart, below.
       const value = key === "unreadable" ? status.files[key] - stopped - pdfsNotRead : status.files[key];
       if (value > 0) reasons.push(say(value));
     }
-    if (stopped > 0) reasons.push(`${count(stopped)} skipped because reading ${stopped === 1 ? "it" : "them"} stopped AmpleFile`);
+    if (stopped > 0) reasons.push(`${count(stopped)} ${stopped === 1 ? "file was" : "files were"} being read when AmpleFile stopped`);
     for (const reason of pdfs) reasons.push(pdfNotReadText(reason, status.pdfsNotRead![reason]!));
     if (status.pdfReader === "unavailable") reasons.push(pdfReaderUnavailableText);
     if (status.partlyIndexed) reasons.push(`${count(status.partlyIndexed)} indexed only in part (too long, or with pages that could not be read)`);
@@ -146,9 +146,9 @@ export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" |
     reasons.push(`Ranked by words only: ${why}`);
   } else if (model && status.ranking === "hybrid") {
     reasons.push(`Ranked by words and meaning with the ${model}${status.embedderMode === "gpu" ? ", on the graphics processor" : status.embedderMode === "cpu" ? ", on the processor" : ""}`);
-    const withoutVector = status.chunks?.withoutVector ?? 0;
-    if (withoutVector > 0) reasons.push(`${count(withoutVector)} ${withoutVector === 1 ? "passage" : "passages"} ranked by words only`);
   }
+  const withoutVector = status.chunks?.withoutVector ?? 0;
+  if (withoutVector > 0) reasons.push(`${count(withoutVector)} ${withoutVector === 1 ? "passage" : "passages"} ranked by words only`);
   if (status.state === "not-indexed" || !status.files) return { summary: status.running ? "Indexing…" : "Not indexed yet", reasons: [] };
   const total = filesTotal(status.files);
   const indexed = status.files.indexed;

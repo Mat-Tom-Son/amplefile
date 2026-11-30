@@ -1310,7 +1310,7 @@ test("file and search acts dispatch to the facade, stamp receipts, and render be
   const everywhere = await execute(["search", "--everywhere", "--ranked", "--query", "henderson renewal"]);
   assert.equal(everywhere.exitCode, 0, everywhere.stderr);
   assert.match(everywhere.stdout, /^Best matches for "henderson renewal" across 4 Connected Folders \(scope all\):\nClients \[connected-folder-2\] — Client contracts and renewals\n  - henderson\/contract\.md:3 — The Henderson renewal is unsigned\nFold Connected Folder \[connected-folder-1\]\n  - notes\/calls\.md:3 — /);
-  assert.match(everywhere.stdout, /Not indexed yet \(indexing has started; not the same as empty\): Archive\./);
+  assert.match(everywhere.stdout, /Not indexed yet \(not the same as empty\): Archive\./);
   assert.match(everywhere.stdout, /Left out 1 managed working copy\./);
   assert.match(everywhere.stdout, /hand work to the Worker that holds it/);
   assert.deepEqual(calls.at(-1), { method: "searchEverywhere", input: { query: "henderson renewal" } });

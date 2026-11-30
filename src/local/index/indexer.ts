@@ -17,7 +17,6 @@
  *   removed.
  */
 
-import { existsSync } from "node:fs";
 import { lstat, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -83,36 +82,16 @@ export type ConnectedFolderIndexTrigger = "query" | "shown" | "changed" | "turn"
 const chatMessageKindsLeftOut = new Set(["conversation_lifecycle", "conversation_title", "assistant_continuation", "context_compaction"]);
 const maxConversations = 2_000;
 const maxMessagesPerConversation = 5_000;
-const embedBatch = 16;
-/** A folder's wait after a pass that only ended the worker: a minute, doubling with each such pass, at most an hour. */
-const firstEmbedHoldMs = 60_000;
-const maxEmbedHoldMs = 60 * 60_000;
 /** Chunks that ended the worker, with no vector made between them, before a folder's pass leaves the rest for its next one. */
-const maxStrikesPerPass = 9;
+const maxConsecutiveEndings = 9;
 /** Contents dropped per transaction when their files are gone. */
 const garbageSlice = 100;
 /** Rows compared or dropped per transaction. */
 const compareSlice = 2_000;
 /** Unseen rows checked against the disk after an incomplete walk, per pass. */
 const maxGoneChecks = 5_000;
-/** Passes a file is retried after its extraction helper failed, before it is recorded unreadable. */
-const maxExtractionAttempts = 3;
-/**
- * A file given up on after reads that failed for reasons that can pass is
- * tried again later, backing off each time: six hours, a day, then weekly.
- */
-function slowRetryDelayMs(slowRetries: number): number {
-  return [6 * 60 * 60_000, 24 * 60 * 60_000][slowRetries] ?? 7 * 24 * 60 * 60_000;
-}
-/** Reads in all of a file whose reading never finished (it stopped the app), before it is given up on until its bytes change. */
-const maxStoppedTheAppReads = 5;
 /** Chunks written per transaction when a file's content is stored. */
 const contentSlice = 250;
-/** The wait before retry `attempt`: a minute, then five. */
-function retryDelayMs(attempt: number): number {
-  return attempt <= 1 ? 60_000 : 5 * 60_000;
-}
-
 export class ConnectedFolderIndexService {
   readonly embedder: ConnectedFolderIndexEmbedder;
   readonly #isReserved: (connectedFolderId: string) => boolean;
@@ -214,13 +193,12 @@ export class ConnectedFolderIndexService {
       ...recallOptions,
       signal: options.signal ? AbortSignal.any([options.signal, lifetime]) : lifetime,
       embedder: this.embedder,
-      running: this.#isRunning(folder.id),
       onStale: () => { stale = true; },
     })).catch((error) => { if (this.enabled) throw error; });
     if (!result || !this.enabled) return disabledRecall(query, options.similarTo);
     // Debounced like a file change: a stale top hit seen on every keystroke asks for one walk, not one per keystroke.
     if (stale) this.schedule(folder, "changed");
-    return { ...result, coverage: { ...result.coverage, ...this.#pdfReaderCoverage() } };
+    return { ...result, coverage: { ...result.coverage, running: this.#isRunning(folder.id), ...this.#pdfReaderCoverage() } };
   }
 
   status(folder: IndexedConnectedFolder): ConnectedFolderIndexStatus {
@@ -363,14 +341,12 @@ export class ConnectedFolderIndexService {
     const controller = new AbortController();
     const done = (async () => {
       try {
-        const firstThisRun = !this.#syncedThisRun.has(id);
-        this.#syncedThisRun.add(id);
         const outcome = await syncConnectedFolderIndex(folder, {
-          // The first pass after the app starts is a new launch: it tries again
-          // a pending retry at once, and gives a file whose reading stopped the
-          // app its next try if it has one. Slow retries keep their own schedule.
-          retryDueNow: firstThisRun,
-          onNextRetry: (at) => this.schedule(folder, "retry", Math.max(1_000, at - Date.now())),
+          beginRun: (store) => {
+            if (this.#syncedThisRun.has(id)) return;
+            store.beginRun();
+            this.#syncedThisRun.add(id);
+          },
           signal: controller.signal,
           shouldStop: () => !this.enabled || this.#isReserved(id),
           resolve: this.#resolve,
@@ -407,10 +383,8 @@ interface SyncContext {
   embedder: ConnectedFolderIndexEmbedder;
   extract: ExtractOptions;
   walkBounds?: IndexWalkOptions["bounds"];
-  /** Treat every waiting retry as due (the first pass after the app starts). */
-  retryDueNow?: boolean;
-  /** Told when the earliest retry this pass left waiting falls due. */
-  onNextRetry?: (at: number) => void;
+  /** Recover this index, once per app run, after opening it. */
+  beginRun?: (store: ConnectedFolderIndexStore) => void;
 }
 
 /**
@@ -435,15 +409,11 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
   const store = ConnectedFolderIndexStore.open(root);
   if (!store) return "gone";
   try {
+    context.beginRun?.(store);
     // Compare metadata and queue what changed.
     const known = new Map(store.listFiles().map((row) => [row.path, row]));
-    const work: Array<{ path: string; size: number; mtimeMs: number; previous?: IndexedFileRow }> = [];
+    const work: IndexedFileRow[] = [];
     const seen = new Set<string>();
-    const now = Date.now();
-    let nextRetryAt = Number.POSITIVE_INFINITY;
-    // Launches are counted per index: the first pass of each app run is a new launch.
-    const launch = context.retryDueNow ? Number(store.getMeta("launch") ?? 0) + 1 : Number(store.getMeta("launch") ?? 0);
-    if (context.retryDueNow) store.setMeta("launch", String(launch));
     // In slices of rows, each its own transaction, so a large folder's first
     // pass never holds the event loop for long.
     for (let start = 0; start < walk.files.length; start += compareSlice) {
@@ -458,32 +428,16 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
             }
             continue;
           }
-          const sameVersion = Boolean(previous && previous.size === file.size && previous.mtimeMs === file.mtimeMs);
-          // A retry waits for its time: a pending file not due yet, or a file
-          // given up on whose slow retry is not due, is left as it is.
-          const retryDue = previous?.retryAfter == null || previous.retryAfter <= now || context.retryDueNow === true;
-          // A slow retry keeps its own schedule, launches included; a file
-          // whose reading stopped the app, with tries left, waits for a later launch.
-          const slowDue = previous?.retryAfter != null && previous.retryAfter <= now;
-          const crashTryLeft = previous?.reason === "stopped-the-app" && (previous.crashes ?? 0) < maxStoppedTheAppReads && context.retryDueNow === true;
-          if (previous && sameVersion && previous.status === "unreadable" && ((previous.reason === "failed" && slowDue) || crashTryLeft)) {
-            work.push({ path: file.path, size: file.size, mtimeMs: file.mtimeMs, previous });
-            continue;
-          }
-          // A PDF recorded as not read by another reader version is read again.
-          if (previous && sameVersion && previous.status === "unreadable" && isPdfNotReadReason(previous.reason) && previous.readerVersion !== indexReaderVersion) {
-            store.putFile({ ...previous, status: "pending" });
-            work.push({ path: file.path, size: file.size, mtimeMs: file.mtimeMs, previous });
-            continue;
-          }
-          if (previous && sameVersion && previous.status === "unreadable" && previous.reason === "failed" && previous.retryAfter != null) nextRetryAt = Math.min(nextRetryAt, previous.retryAfter);
-          if (previous && sameVersion && previous.status !== "pending") continue;
-          if (previous && sameVersion && previous.status === "pending" && !retryDue) { nextRetryAt = Math.min(nextRetryAt, previous.retryAfter!); continue; }
-          // A file waiting to be retried keeps its count of failed attempts.
-          // A changed PDF keeps the reader's outcome for its old bytes, so the same bytes are not read again.
-          const readerOutcome = previous && isPdfNotReadReason(previous.reason) ? { reason: previous.reason, readerVersion: previous.readerVersion ?? 0, readerTries: previous.readerTries ?? 0 } : {};
-          store.putFile(sameVersion ? { ...previous!, status: "pending" } : { path: file.path, size: file.size, mtimeMs: file.mtimeMs, sha256: previous?.sha256 ?? null, status: "pending", indexedAt: previous?.indexedAt ?? null, ...readerOutcome });
-          work.push({ path: file.path, size: file.size, mtimeMs: file.mtimeMs, ...(previous ? { previous } : {}) });
+          const sameVersion = previous?.size === file.size && previous.mtimeMs === file.mtimeMs;
+          const newReader = previous?.status === "unreadable" && isPdfNotReadReason(previous.reason) && previous.readerVersion !== indexReaderVersion;
+          if (sameVersion && previous.status !== "pending" && !newReader) continue;
+          // Keep the outcome until the bytes have been identified, even if opening fails.
+          const row: IndexedFileRow = { ...previous, inProgress: false, path: file.path, size: file.size, mtimeMs: file.mtimeMs, status: "pending",
+            sha256: previous?.sha256 ?? null, indexedAt: previous?.indexedAt ?? null,
+            unfinishedReads: sameVersion || previous?.sha256 ? previous?.unfinishedReads : 0 };
+          if (previous) store.markPending(file.path);
+          else store.putFile(row);
+          work.push(row);
         }
       });
       await yieldTurn();
@@ -506,93 +460,85 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
     }
     store.setMeta("walk", JSON.stringify({ complete: walk.complete, stoppedBy: walk.stoppedBy, excluded: walk.excluded }));
     // Extract what changed, one bounded read at a time.
-    for (const item of work) {
+    for (const before of work) {
       if (stop()) return "reserved";
-      // A read is marked in progress before it starts and settled after. One
-      // still marked at a later pass never finished: the app stopped while
-      // reading it (a crash, a force quit, power loss). Such a file is read at
-      // most `maxStoppedTheAppReads` times in all: three, then one more on a
-      // later launch, never two launches in a row, then not again until its
-      // bytes change.
-      const before = store.getFile(item.path);
-      // A PDF is read out of the host (reader.ts), so its reading cannot stop
-      // the app: the reader's outcome rules below stand in for these counts.
-      const pdf = indexedContentKindForPath(item.path) === "pdf";
-      const crashes = (before?.crashes ?? 0) + (before?.inProgress ? 1 : 0);
-      const kept = {
-        path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: before?.sha256 ?? null, indexedAt: before?.indexedAt ?? null,
-        attempts: before?.attempts ?? 0, slowRetries: before?.slowRetries ?? 0, crashes, attemptLaunch: before?.attemptLaunch ?? 0,
-      };
-      const stoppedTheApp = () => store.transaction(() => store.putFile({ ...kept, status: "unreadable", reason: "stopped-the-app", retryAfter: null, inProgress: false }));
-      if (!pdf) {
-        if (crashes >= maxStoppedTheAppReads) { stoppedTheApp(); continue; }
-        if (crashes >= maxExtractionAttempts && !(context.retryDueNow && launch >= kept.attemptLaunch + 2)) { stoppedTheApp(); continue; }
-        store.transaction(() => store.putFile({ ...kept, status: "pending", reason: before?.reason ?? null, retryAfter: null, inProgress: true, attemptLaunch: launch }));
-      }
+      const pdf = indexedContentKindForPath(before.path) === "pdf";
       // The reader's recorded outcome for these bytes and this reader version stands until either changes.
-      const recorded = pdf && before?.sha256 && isPdfNotReadReason(before.reason) && before.readerVersion === indexReaderVersion
+      const recorded = pdf && before.sha256 && isPdfNotReadReason(before.reason) && before.readerVersion === indexReaderVersion
         && (before.reason === "damaged" || before.reason === "locked" || (before.readerTries ?? 0) >= 2) ? { recordedPdf: { sha256: before.sha256, reason: before.reason } }
         // Bytes awaiting their confirming try are read in a fresh reader.
-        : pdf && before?.sha256 && before.readerTries === 1 && before.readerVersion === indexReaderVersion ? { confirmingPdf: before.sha256 } : {};
-      // A read that was only stopped (a reservation, a quit) is put back as it was.
-      // A forgotten folder's index is gone: nothing is written to it.
-      const unstarted = () => {
-        if (!existsSync(store.file)) return;
-        try { store.transaction(() => { if (before) store.putFile({ ...before, crashes, inProgress: false }); else store.putFile({ ...kept, status: "pending", inProgress: false }); }); } catch { /* The index may be gone. */ }
+        : pdf && before.sha256 && before.readerTries === 1 && before.readerVersion === indexReaderVersion ? { confirmingPdf: before.sha256 } : {};
+      // Clear the mark immediately even if a stopped drive never answers.
+      const previous = known.get(before.path);
+      const changed = previous && (previous.size !== before.size || previous.mtimeMs !== before.mtimeMs);
+      let pending = before;
+      let marked = !pdf;
+      const clearMark = () => {
+        // Called from the stop signal too, where a throw would be an uncaught error in the host.
+        try { if (marked) store.putFile(pending); } catch { /* The index may be gone or busy; the mark then counts once at the next launch. */ }
+        marked = false;
       };
-      let extraction: Awaited<ReturnType<typeof extractIndexableFile>>;
+      if (!pdf) {
+        // Before the hash is known, an interrupted open belongs to this size and mtime.
+        store.putFile(changed ? { ...before, sha256: null, unfinishedReads: 0, inProgress: true } : { ...before, inProgress: true });
+        context.signal.addEventListener("abort", clearMark, { once: true });
+      }
       try {
-        extraction = await extractIndexableFile(root, item.path, item, { ...context.extract, ...recorded, signal: context.signal });
-      } catch (error) {
-        if ((error as Error).name === "AbortError") unstarted();
-        throw error;
-      }
-      if (context.signal.aborted) { unstarted(); throw Object.assign(new Error("Indexing stopped."), { name: "AbortError" }); }
-      if (stop()) { unstarted(); return "reserved"; }
-      // The reader would not start: nothing is recorded, and the PDF stays pending.
-      if (extraction.status === "unavailable") { await yieldTurn(); continue; }
-      // A long text's chunks are written a few hundred at a time with yields;
-      // the file is marked indexed, with its content row, only after the last.
-      if (extraction.status === "indexed" && !store.hasContent(extraction.sha256)) {
-        store.transaction(() => store.beginContent(extraction.sha256));
-        for (let start = 0; start < extraction.chunks.length; start += contentSlice) {
-          if (stop()) { unstarted(); return "reserved"; }
-          const sha256 = extraction.sha256;
-          const slice = extraction.chunks.slice(start, start + contentSlice);
-          store.transaction(() => store.putChunks(sha256, slice));
-          await yieldTurn();
+        const extraction = await extractIndexableFile(root, before.path, before, { ...context.extract, ...recorded, signal: context.signal,
+          beginExtraction: pdf ? undefined : (sha256) => {
+            const unfinishedReads = !before.sha256 || before.sha256 === sha256 ? before.unfinishedReads ?? 0 : 0;
+            pending = { ...before, sha256, unfinishedReads, reason: unfinishedReads ? "interrupted" : null };
+            store.putFile({ ...pending, inProgress: true });
+            return unfinishedReads < 2;
+          },
+        });
+        if (stop()) return "reserved";
+        // The reader would not start: nothing is recorded, and the PDF stays pending.
+        if (extraction.status === "unavailable" || extraction.status === "changed") continue;
+        // A long text's chunks are written a few hundred at a time with yields;
+        // the file is marked indexed, with its content row, only after the last.
+        if (extraction.status === "indexed" && !store.hasContent(extraction.sha256)) {
+          store.transaction(() => store.beginContent(extraction.sha256));
+          for (let start = 0; start < extraction.chunks.length; start += contentSlice) {
+            if (stop()) return "reserved";
+            const sha256 = extraction.sha256;
+            const slice = extraction.chunks.slice(start, start + contentSlice);
+            store.transaction(() => store.putChunks(sha256, slice));
+            await yieldTurn();
+          }
+        }
+        if (stop()) return "reserved";
+        store.transaction(() => {
+          const indexedAt = new Date().toISOString();
+          if (extraction.status === "read-failed") {
+            store.putFile({ ...pending, status: "read-failed", indexedAt });
+            return;
+          }
+          if (extraction.status === "interrupted") {
+            store.putFile({ ...before, sha256: extraction.sha256, status: "unreadable", reason: "interrupted", indexedAt });
+            return;
+          }
+          if (extraction.status === "not-read") {
+            // A reason that could be collateral (the reader timed out or ended) is
+            // recorded only when a fresh reader, on a later pass, fails the same bytes again.
+            const collateral = extraction.reason === "timed-out" || extraction.reason === "reader-ended";
+            const again = before.sha256 === extraction.sha256 && before.readerVersion === indexReaderVersion && (before.readerTries ?? 0) >= 1;
+            const readerTries = !collateral ? 0 : again ? 2 : 1;
+            store.putFile({ path: before.path, size: before.size, mtimeMs: before.mtimeMs, sha256: extraction.sha256, status: readerTries === 1 ? "pending" : "unreadable", reason: extraction.reason, readerVersion: indexReaderVersion, readerTries, indexedAt });
+            return;
+          }
+          if (extraction.status === "indexed" && !store.hasContent(extraction.sha256)) {
+            store.finishContent(extraction.sha256, extraction.kind, extraction.chunks.length, extraction.truncated);
+          }
+          store.putFile({ path: before.path, size: before.size, mtimeMs: before.mtimeMs, sha256: extraction.sha256, status: extraction.status, indexedAt });
+        });
+        marked = false;
+      } finally {
+        if (!pdf) {
+          context.signal.removeEventListener("abort", clearMark);
+          clearMark();
         }
       }
-      store.transaction(() => {
-        const indexedAt = new Date().toISOString();
-        if (extraction.status === "changed") { store.putFile({ ...kept, status: "pending", reason: before?.reason ?? null, retryAfter: null, inProgress: false }); return; }
-        if (extraction.status === "retry") {
-          // The helper, the disk, or the clock failed, not the file: try again
-          // later, spaced by time; past the limit, on a slow schedule that
-          // backs off each time (six hours, a day, then weekly).
-          const attempts = kept.attempts + 1;
-          const givenUp = attempts >= maxExtractionAttempts;
-          const retryAfter = Date.now() + (givenUp ? slowRetryDelayMs(kept.slowRetries) : retryDelayMs(attempts));
-          store.putFile({ ...kept, sha256: extraction.sha256, status: givenUp ? "unreadable" : "pending", reason: givenUp ? "failed" : null, indexedAt, attempts, retryAfter, inProgress: false, slowRetries: givenUp ? kept.slowRetries + 1 : kept.slowRetries });
-          if (!givenUp) nextRetryAt = Math.min(nextRetryAt, retryAfter);
-          return;
-        }
-        if (extraction.status === "not-read") {
-          // A reason that could be collateral (the reader timed out or ended) is
-          // recorded only when a fresh reader, on a later pass, fails the same bytes again.
-          const collateral = extraction.reason === "timed-out" || extraction.reason === "reader-ended";
-          const again = before?.sha256 === extraction.sha256 && before.readerVersion === indexReaderVersion && (before.readerTries ?? 0) >= 1;
-          const readerTries = !collateral ? 0 : again ? 2 : 1;
-          store.putFile({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: extraction.sha256, status: readerTries === 1 ? "pending" : "unreadable", reason: extraction.reason, readerVersion: indexReaderVersion, readerTries, indexedAt });
-          return;
-        }
-        if (extraction.status === "indexed") {
-          if (!store.hasContent(extraction.sha256)) store.finishContent(extraction.sha256, extraction.kind, extraction.chunks.length, extraction.truncated);
-          store.putFile({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: extraction.sha256, status: "indexed", indexedAt });
-        } else {
-          store.putFile({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, sha256: extraction.sha256, status: extraction.status, indexedAt });
-        }
-      });
       await yieldTurn();
     }
     // Chats.
@@ -612,77 +558,36 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
     // Embeddings last: lexical search is useful as soon as text is in.
     const embedder = context.embedder;
     const acceptsWork = () => embedder.available() && embedder.acceptsBackgroundWork?.() !== false;
-    // A folder whose last passes ended with text ending the worker and no
-    // vector made waits before it embeds again, longer each time (a minute,
-    // doubling to an hour), until a vector is made. Kept in this folder's
-    // index, so it holds back nothing of another folder's and no query.
-    const holdUntil = Number(store.getMeta("embedHoldUntil") ?? 0);
-    const held = Date.now() < holdUntil;
-    let strikesThisPass = 0;
-    let vectorsThisPass = 0;
-    if (!held && acceptsWork()) {
-      // Passes are counted so a chunk that ended the worker waits for the next one.
-      const pass = Number(store.getMeta("embedPass") ?? 0) + 1;
-      store.setMeta("embedPass", String(pass));
-      // After text ends the worker, the next batch comes from the other end of
-      // the queue: bad text tends to sit together (one file, one export), so
-      // healthy text elsewhere is embedded in the same pass. Past a few strikes
-      // with no vector between them, this folder waits for its next pass.
-      let fromEnd = false;
-      let strikesSinceVector = 0;
-      for (;;) {
-        if (stop()) return "reserved";
-        if (strikesSinceVector >= maxStrikesPerPass) break;
-        const batch = store.chunksToEmbed(embedder.id, embedBatch, pass, Date.now(), fromEnd);
-        if (!batch.length) break;
-        // One vector per chunk: the model reads up to 512 tokens of it.
-        const results = await embedder.embed(batch.map((chunk) => ({ text: chunk.text })), context.signal);
-        if (stop()) return "reserved";
-        // An answer of the wrong length is never put in place.
-        if (results.length !== batch.length) break;
-        // A "none" from an embedder that has just failed is not an answer about the text.
-        const trustNone = embedder.available();
-        let progressed = false;
-        let struck = false;
-        store.transaction(() => {
-          batch.forEach((chunk, index) => {
-            const result = results[index];
-            if (isEmbedMiss(result)) {
-              // Only a text that ended the worker on its own counts against it; the rest wait.
-              if (result.miss === "ended-worker") { store.strikeChunk(chunk.chunkId, embedder.id, pass); progressed = true; struck = true; strikesSinceVector++; strikesThisPass++; }
-              return;
-            }
+    let cursor = 0;
+    let endings = 0;
+    while (acceptsWork() && endings < maxConsecutiveEndings) {
+      if (stop()) return "reserved";
+      const batch = store.chunksToEmbed(embedder.id, maxConsecutiveEndings - endings, cursor);
+      if (!batch.length) break;
+      const results = await embedder.embed(batch.map(({ text }) => ({ text })), context.signal);
+      if (stop()) return "reserved";
+      if (results.length !== batch.length) break;
+      const start = cursor;
+      store.transaction(() => {
+        batch.forEach(({ chunkId }, index) => {
+          const result = results[index];
+          if (isEmbedMiss(result)) {
+            if (result.miss !== "ended-worker") return;
+            store.recordHelperEnding(chunkId, embedder.id);
+            endings++;
+          } else {
             const vector = embeddedVector(result);
-            if (!vector && !trustNone) return;
-            store.putVector(chunk.chunkId, embedder.id, vector);
-            store.clearStrikes(chunk.chunkId, embedder.id);
-            progressed = true;
-            if (vector) { strikesSinceVector = 0; vectorsThisPass++; }
-          });
+            if (!vector && !embedder.available()) return;
+            store.putVector(chunkId, embedder.id, vector);
+            if (vector) endings = 0;
+          }
+          cursor = chunkId;
         });
-        if (struck) fromEnd = !fromEnd;
-        await yieldTurn();
-        if (!progressed || !acceptsWork()) break;
-      }
-      if (strikesThisPass && !vectorsThisPass) {
-        const holds = Number(store.getMeta("embedHoldPasses") ?? 0) + 1;
-        const until = Date.now() + Math.min(maxEmbedHoldMs, firstEmbedHoldMs * 2 ** (holds - 1));
-        store.transaction(() => { store.setMeta("embedHoldPasses", String(holds)); store.setMeta("embedHoldUntil", String(until)); });
-      } else if (vectorsThisPass && store.getMeta("embedHoldPasses")) {
-        store.transaction(() => { store.setMeta("embedHoldPasses", "0"); store.setMeta("embedHoldUntil", "0"); });
-      }
-    }
-    // Embedding has more to do later: after a pause, or for chunks held back by strikes.
-    if (embedder.available()) {
-      const until = Number(store.getMeta("embedHoldUntil") ?? 0);
-      if (until > Date.now()) nextRetryAt = Math.min(nextRetryAt, until);
-      const resumesAt = embedder.backgroundResumesAt?.() ?? null;
-      if (resumesAt !== null) nextRetryAt = Math.min(nextRetryAt, resumesAt);
-      const strikeAt = store.nextEmbedRetryAt(embedder.id);
-      if (strikeAt !== null) nextRetryAt = Math.min(nextRetryAt, Math.max(strikeAt === 0 ? Date.now() + retryDelayMs(1) : strikeAt, until));
+      });
+      if (cursor === start) break;
+      await yieldTurn();
     }
     store.setMeta("lastSyncAt", new Date().toISOString());
-    if (Number.isFinite(nextRetryAt)) context.onNextRetry?.(nextRetryAt);
     return "done";
   } finally {
     store.close();

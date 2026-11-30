@@ -118,7 +118,7 @@ export interface RecallCoverage {
   partlyIndexed?: number;
   /** Indexed prose files longer than the part that is embedded (a file's first 400 chunks): ranked by meaning only in that part. */
   partlyEmbedded?: number;
-  /** Unreadable files given up on because reading them stopped the app (counted within `files.unreadable`). */
+  /** Unreadable files that were being read when AmpleFile stopped twice (counted within `files.unreadable`). */
   stoppedTheApp?: number;
   /** PDFs the reader did not read, by reason (counted within `files.unreadable`); only reasons with files appear. */
   pdfsNotRead?: Partial<Record<PdfNotReadReason, number>>;

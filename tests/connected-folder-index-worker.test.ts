@@ -98,7 +98,7 @@ test("a call stops after three texts end the worker, and nothing is paused for i
   assert.equal(embedder.available(), true, "nor are queries");
 });
 
-test("a run of bad chunks at the head of a folder does not hold back the healthy chunks behind it", async (t) => {
+test("later ordinary passes reach healthy chunks behind a run of helper endings", async (t) => {
   const { embedder, base } = await fake(t);
   const files: Record<string, string> = {};
   for (let index = 0; index < 20; index++) files[`a${String(index).padStart(2, "0")}.md`] = `Unusual text number ${index} will CRASH the worker.\n`;
@@ -109,7 +109,10 @@ test("a run of bad chunks at the head of a folder does not hold back the healthy
   await index.sync(folder);
   const store = ConnectedFolderIndexStore.open(folder.connectedFolderRoot, { create: false })!;
   t.after(() => store.close());
-  assert.equal(store.countVectors(llamaEmbedderId), 6, "every healthy chunk is embedded in the first pass");
+  assert.equal(store.countVectors(llamaEmbedderId), 0, "the bound stopped the first pass");
+  for (let pass = 0; pass < 5; pass++) await index.sync(folder);
+  assert.equal(store.countVectors(llamaEmbedderId), 6);
+  assert.equal(index.status(folder).chunks?.withoutVector, 20);
   assert.equal(embedder.acceptsBackgroundWork(), true);
 });
 
@@ -300,59 +303,45 @@ test("a chunk that ends the worker in two passes is kept without a vector, and t
   t.after(() => index.close());
   await index.sync(folder);
   let status = index.status(folder);
-  assert.deepEqual(status.chunks, { total: 3, embedded: 2, embeddable: 3, withoutVector: 0 }, "one strike only holds the chunk back; the rest are embedded");
+  assert.deepEqual(status.chunks, { total: 3, embedded: 2, embeddable: 3, withoutVector: 0 }, "the first ending leaves the passage pending");
   assert.equal(status.state, "partial");
   await index.sync(folder);
   status = index.status(folder);
-  assert.deepEqual(status.chunks, { total: 3, embedded: 3, embeddable: 3, withoutVector: 1 }, "a second pass's strike records it without a vector");
+  assert.deepEqual(status.chunks, { total: 3, embedded: 3, embeddable: 3, withoutVector: 1 }, "the confirming try records it without a vector");
   assert.equal(status.state, "complete");
   const store = ConnectedFolderIndexStore.open(folder.connectedFolderRoot, { create: false })!;
   t.after(() => store.close());
-  assert.equal(store.chunksToEmbed(llamaEmbedderId, 10, 99).length, 0, "not offered again before its slow retry");
-  assert.equal(store.chunksToEmbed(llamaEmbedderId, 10, 99, Date.now() + 7 * 60 * 60_000).length, 1, "offered again once its slow retry is due");
+  assert.deepEqual(store.chunksToEmbed(llamaEmbedderId, 10), []);
+  assert.equal(store.chunksToEmbed("another-model", 10).length, 3, "a new model may try every passage");
+  assert.equal(index.status(folder).scheduled, false);
+  await writeFile(join(folder.connectedFolderRoot, "a-poison.md"), "Safe replacement text.");
+  await index.sync(folder);
+  assert.equal(index.status(folder).chunks?.withoutVector, 0, "new bytes get a new try");
 });
 
-test("a folder whose text only ends the worker waits longer each pass, and holds back no other folder", async (t) => {
-  const { embedder, base, started } = await fake(t);
-  const files: Record<string, string> = {};
-  for (let index = 0; index < 12; index++) files[`a${index}.md`] = `Unusual text number ${index} will CRASH the worker.\n`;
-  const bad = await folderWith(base, files);
-  const goodRoot = join(base, "good");
-  await mkdir(goodRoot);
-  await writeFile(join(goodRoot, "lease.md"), "A note about the lease renewal.\n");
-  const good = { id: "space-00000000000000a2", connectedFolderRoot: goodRoot };
-  const index = new ConnectedFolderIndexService({ embedder, resolve: async (id) => id === good.id ? good : bad, delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 }, extract: { pdf: null } });
+test("nine consecutive solo helper endings leave the rest for an ordinary pass", async (t) => {
+  const { base, embedder } = await fake(t);
+  const folder = await folderWith(base, Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`${i}.md`, `Passage ${i}`])));
+  const tried: string[] = [];
+  embedder.embed = async (inputs) => inputs.map(({ text }) => { tried.push(text); return { miss: "ended-worker" }; });
+  const index = quietIndex(embedder, folder);
   t.after(() => index.close());
-  const meta = (key: string) => {
-    const store = ConnectedFolderIndexStore.open(bad.connectedFolderRoot, { create: false })!;
-    try { return Number(store.getMeta(key) ?? 0); } finally { store.close(); }
-  };
-  const expire = () => {
-    const store = ConnectedFolderIndexStore.open(bad.connectedFolderRoot, { create: false })!;
-    store.setMeta("embedHoldUntil", "0");
-    store.close();
-  };
-  let before = Date.now();
-  await index.sync(bad);
-  const firstStarts = (await started()).length;
-  assert.ok(firstStarts > 1, "the pass tried the folder's text");
-  assert.equal(meta("embedHoldPasses"), 1);
-  assert.ok(Math.abs(meta("embedHoldUntil") - before - 60_000) < 5_000, "the first wait is a minute");
-  await index.sync(bad);
-  assert.equal((await started()).length, firstStarts, "a pass inside the wait starts no worker");
-  await index.sync(good);
-  assert.equal(index.status(good).chunks?.embedded, 1, "another folder embeds while this one waits");
-  assert.equal((await embedder.embed([{ text: "a query" }], undefined, { priority: "query" })).filter(has).length, 1, "and queries are answered");
-  expire();
-  before = Date.now();
-  await index.sync(bad);
-  assert.equal(meta("embedHoldPasses"), 2);
-  assert.ok(Math.abs(meta("embedHoldUntil") - before - 120_000) < 5_000, "the next wait is twice as long");
-  await writeFile(join(bad.connectedFolderRoot, "z-good.md"), "A healthy note about the renewal.\n");
-  expire();
-  await index.sync(bad);
-  assert.equal(meta("embedHoldPasses"), 0, "a vector made ends the waiting");
-  assert.equal(index.status(bad).chunks?.embedded, 13);
+  await index.sync(folder);
+  assert.equal(new Set(tried).size, 9);
+  assert.equal(tried.length, 9);
+  assert.equal(index.status(folder).scheduled, false);
+  await index.sync(folder);
+  assert.equal(index.status(folder).chunks?.withoutVector, 9);
+  await index.sync(folder);
+  await index.sync(folder);
+  assert.equal(index.status(folder).chunks?.withoutVector, 12);
+  assert.equal(tried.length, 24);
+  const status = index.status(folder);
+  assert.equal(status.running, false);
+  assert.equal(status.scheduled, false);
+  const line = chatsCoverageLine(0, status);
+  assert.match(line, /12 passages could not be ranked by meaning/);
+  assert.doesNotMatch(line, /being prepared|catching up/);
 });
 
 test("a healthy chunk whose worker died for other reasons is tried again next pass", async (t) => {
@@ -365,10 +354,6 @@ test("a healthy chunk whose worker died for other reasons is tried again next pa
   await index.sync(folder);
   assert.equal(index.status(folder).chunks?.embedded, 0);
   await writeFile(modelPath, JSON.stringify({}));
-  // The folder waits a minute after a pass that made no vector; the minute passes.
-  const store = ConnectedFolderIndexStore.open(folder.connectedFolderRoot, { create: false })!;
-  store.setMeta("embedHoldUntil", "0");
-  store.close();
   await index.sync(folder);
   assert.deepEqual(index.status(folder).chunks, { total: 1, embedded: 1, embeddable: 1, withoutVector: 0 });
 });
@@ -498,18 +483,22 @@ test("a query that times out before its worker answers still unloads the idle mo
   assert.ok(await until(() => !alive(pid!), 4_000), "the late answer starts idle shutdown");
 });
 
-test("an overdue content retry waits for an ordinary trigger when the model is unavailable", async (t) => {
+test("an unavailable model charges no passage and schedules no pass", async (t) => {
   const { embedder, base, modelPath } = await fake(t);
-  const folder = await folderWith(base, { "note.md": "A renewal contract." });
+  const folder = await folderWith(base, { "note.md": "A CRASH passage." });
   const index = quietIndex(embedder, folder);
   t.after(() => index.close());
+  const model = await readFile(modelPath);
   await rm(modelPath);
   await index.sync(folder);
-  const store = ConnectedFolderIndexStore.open(folder.connectedFolderRoot)!;
-  const [chunk] = store.chunksToEmbed(embedder.id, 1, 1);
-  store.strikeChunk(chunk!.chunkId, embedder.id, 1, 0);
-  store.strikeChunk(chunk!.chunkId, embedder.id, 2, 0);
-  store.close();
-  await index.sync(folder);
-  assert.equal(index.status(folder).scheduled, false, "there is no one-second retry to repeat");
+  assert.equal(index.status(folder).scheduled, false);
+  // A fresh runtime with the same id tries the passage twice.
+  await writeFile(modelPath, model);
+  const fresh = (await fake(t)).embedder;
+  const next = quietIndex(fresh, folder);
+  t.after(() => next.close());
+  await next.sync(folder);
+  assert.equal(next.status(folder).chunks?.embedded, 0);
+  await next.sync(folder);
+  assert.equal(next.status(folder).chunks?.withoutVector, 1);
 });
