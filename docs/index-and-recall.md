@@ -99,7 +99,7 @@ or skipped, is indexed and marked truncated, and coverage counts it in
 gives up after 5 seconds of its own work, recording the file `too-large`. One
 document's whole reading, inflating included, stops after 10 seconds of wall
 clock; that can be the machine (a starved event loop, sleep) rather than the
-bytes, so it is a retry, not `too-large`. Measured, a 16 MiB
+bytes, so it counts as a read failure. Measured, a 16 MiB
 `document.xml` of unclosed tags reads in about 35 ms and one of 370,000
 paragraphs in about 50 ms, without holding the event loop more than 18 ms.
 Wanted ZIP members whose bytes overlap (one header, or one deflate stream,
@@ -107,33 +107,28 @@ behind several entries) make a document unreadable, and a member that
 inflates past its bound is charged to the document's budget, so a run of
 them ends at once.
 
-A file is recorded once and not read again until it changes, unless what
-failed was not its bytes: opening or reading the file failed in a way that
-can pass (a permission or disk error, a PDF included), or an Office document
-ran past its wall-clock limit. Such a file stays `pending` and is tried again
-a minute later, then five minutes after that (the first pass after the app
-starts tries a waiting one at once), before it is recorded `unreadable`
-(reason `failed`). A file given up on this way is tried again on a slow
-schedule that backs off with each failure: six hours, a day, then once a
-week. Launches respect that schedule; they do not bring a slow retry forward.
+A failure belongs to the input and the reader or model that handled it. A PDF
+timeout or reader exit gets one confirming try in a fresh reader. A passage
+that ends the embedding helper on its own gets one confirming try under the
+same embedder id. Both wait for the folder's next ordinary pass. A second
+failure records the PDF's reason or the passage's lack of a vector until
+the bytes or reader/model version change. A helper that cannot start charges
+nothing to any input. Content failures never schedule a pass.
 
-An Office document's or a text file's read is marked in progress before it starts and settled when it ends, so a
-read that never finished (the app stopped while reading the file: a crash, a
-force quit, or power loss) is known at the next pass. Such a file is read at
-most five times in all: three times, then once more on a later launch, and a
-last time on a launch after that, never on two launches in a row after the
-third and never on a timer. Then it is `unreadable` (reason
-`stopped-the-app`) until its size or modification time changes, so a file
-that stops the app can cost at most five launches at one path. The count
-belongs to the path in this index: a renamed, moved, or copied file, or an
-index that is rebuilt, starts a new count of five. Coverage counts these
-files in `stoppedTheApp`,
-and Info's Details and the `recall` tool say they were skipped because
-reading them stopped AmpleFile. A read that was only stopped (a reservation,
-a quit through AmpleFile) counts for nothing. A PDF is read in a process of
-its own, so its reading cannot stop the app and none of this counts it; the
-PDF reader's own rules follow. A pass schedules itself for the earliest retry
-it left waiting.
+An in-process file read carries one mark from opening the file through its
+last chunk write. A later launch that finds the mark counts one unfinished
+read and clears it. The first gets one more try. After the second, coverage
+counts the file in `stoppedTheApp`: it was being read when AmpleFile stopped.
+A changed file is eligible again. Once its hash is known, touching the same
+bytes keeps their outcome. For a read interrupted before the bytes could be
+identified, the path, size and modification time identify the input. Stopping
+a pass cleanly, including for a reservation or when indexing is turned off,
+clears the mark without charging the file.
+
+A file that could not be opened or read, or an Office document past its
+wall-clock limit, counts as unreadable for its current size and modification
+time. A change to either, or the first pass on a later launch, tries it again.
+A failed open preserves any PDF outcome for previously identified bytes.
 
 ### The PDF reader
 
@@ -165,16 +160,8 @@ of four ways:
 | stopped | an outside stop (a reservation, the app quitting); the reader is ended | nothing: the PDF stays pending |
 | unavailable | the reader would not start | nothing: the PDF stays pending |
 
-A failure belongs to the file's bytes and the reader's version. A
-`timed-out` or `reader-ended` could be collateral, so the first one leaves
-the PDF pending and its confirming try, in a fresh reader, happens on the
-folder's next pass, whatever starts it; no pass is scheduled on a PDF's
-account. A second records it. A recorded PDF is not handed to the reader again until its
-content hash changes (a new modification time with the same bytes is hashed
-and kept as it is) or the reader's version changes (`indexReaderVersion`,
-bumped whenever the reader or PDF.js changes). There are no timed retries for
-PDFs. The row keeps `reason`, `reader_version`, and `reader_tries` (0, 1, or
-2).
+The PDF row keeps its hash, reason, reader version (`indexReaderVersion`),
+and reader tries (0, 1 or 2). The version changes with the reader or PDF.js.
 
 Whether the reader works is learned at its start: it says it is ready once
 PDF.js has loaded and the parent-watch thread is online. A start that fails is never a file's failure. Two starts
@@ -188,11 +175,6 @@ embedded again, and PDFs already indexed keep their text. A migration that
 cannot finish (the database busy) is rolled back and the index left exactly
 as it was; that pass ends, and a later one migrates it.
 
-Known limit: a recorded PDF whose file then fails to open for a reason that
-can pass (a permission or disk error) takes the older retry path, which
-clears the recorded outcome. An unchanged PDF with a confirmed timeout can
-therefore take two more reads, including the confirming try.
-
 ## Storage
 
 One SQLite database per Connected Folder, at `index/index.sqlite` in its
@@ -204,9 +186,9 @@ deflated; the full-text index is contentless and keeps no copy. Each embedded
 chunk has one vector, stored under the embedder's id (so another embedder
 re-embeds lazily) as 8-bit integers with one scale: 390 bytes for the model's
 384 dimensions. A chunk the embedder saw but gave no vector is recorded with
-none, so it is not offered again. A database of schema 7 is migrated in place
-([the PDF reader](#the-pdf-reader)); one of another schema version (the
-current one is 8), or a populated database without a schema version, or a file SQLite identifies
+none, so it is not offered again. Schemas 7 and 8 migrate in place. Schema 9 removes old
+retry dates, folder holds and launch counts, preserving existing text, vectors
+and recorded outcomes. An unsupported schema version, or a populated database without a schema version, or a file SQLite identifies
 as corrupt or not a database, is deleted and rebuilt, so
 vectors of an older scheme (the macOS embedder's sign bits) are never mixed
 with new ones. Other open failures leave the index in place.
@@ -306,27 +288,16 @@ retried in a new worker. A late answer still starts the worker’s idle shutdown
 
 When an indexing request ends the worker (a native abort, a crash), hangs past
 its deadline, or throws, its texts are tried one at a time in a new worker. A
-text that ends it alone is struck: it waits for the next pass, and the chunks
-behind it go on. Struck in a second, separate pass, it is recorded without a
-vector (counted in coverage as `chunks.withoutVector`) and tried again on a
-slow schedule (six hours, a day, then weekly), so nothing is final while the
-text is the same; a chunk whose worker died for other reasons simply embeds
-next time. Strikes are kept in the index (`embed_strikes`). One embedding
-call stops after three texts that ended the worker and leaves the rest for
-later; the indexer then takes its next batch from the other end of the
-folder's queue, since bad text tends to sit together, so healthy text is
-embedded in the same pass; after nine strikes with no vector between them
-the folder waits for its next pass. A pass that ends with strikes and no
-vector at all makes that folder wait before its next one: a minute, doubling
-with each such pass to an hour, until any vector is made (`embedHoldPasses`
-and `embedHoldUntil` in the index). The wait is the folder's own: nothing is
-paused for it, no other folder's indexing and no query (a worker that fails on
-every text fails its self-test when it starts again). A worker that fails to start or answers wrongly is
+passage that ends it alone follows the confirming-try rule above. A passage
+recorded without a vector counts in `chunks.withoutVector`. An embedding
+call stops after three individual helper endings. After nine consecutive
+endings without a vector, the pass leaves the rest for its next ordinary
+trigger. A worker that fails to start or answers wrongly is
 paused for 5 seconds, doubling to 5 minutes, for everyone. A stopped worker
 has two seconds to exit before it is killed, and the wait for its exit is
 itself bounded, so a lost exit never stops embedding. Three failed starts in a row, a missing runtime, a damaged model, or
 a refused self-test hold embedding back for an hour, then six, then a day,
-and it is then tried again within the same run. The last failure the worker
+and the next request after that pause can try again within the same run. The last failure the worker
 reported (bounded, never file content) is written to the app log and kept in
 the index status as `embedderDetail`, beside `embedderMode` (`gpu` or `cpu`:
 the worker's now, or the last one's), which Info's Details also say.
@@ -623,7 +594,7 @@ both.
   fresh identical search is ranked again, with freshness checked again.
 - `GET /api/connected-folders/:id/index` returns `{ index }`: the same
   coverage with `connectedFolderId`, `scheduled: true` while a sync is due
-  but waiting out a debounce or retry pause (`running` covers one running or
+  but waiting out a debounce or a reservation retry (`running` covers one running or
   queued, with `queued: true` when the pass is only queued). Info refreshes on its folder’s pass-start event and polls only while the pass runs.
   The field `stoppedFor: "reserved"` identifies a pass stopped for a reservation. When the setting is off, coverage includes `disabledReason` with a plain-language explanation.
 - `amplefile search --connected-folder <id> --query <text> --ranked [--json]`

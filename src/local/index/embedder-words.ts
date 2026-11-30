@@ -41,7 +41,7 @@ export function describeEmbedderUnavailable(reason: unknown, requirement?: unkno
     case "model-damaged": return "the search model is damaged (it does not match its checksum)";
     case "no-runtime": return "the search model cannot run on this computer just now";
     case "self-test-failed": return "the search model gave wrong results in its self-test, so it is not used for now";
-    case "paused": return "the search model stopped and will be tried again shortly";
+    case "paused": return "the search model is temporarily unavailable";
     default: return "ranking by meaning is unavailable on this computer";
   }
 }
@@ -49,15 +49,11 @@ export function describeEmbedderUnavailable(reason: unknown, requirement?: unkno
 /** Ranking by meaning took longer than a search may wait: said when a query fell back to words. */
 export const embedderNotReadyWords = "ranking by meaning was not ready in time; search again in a moment";
 
-/**
- * Why a ranking was by words only, as one sentence: the embedder's reason,
- * a query that could not wait for meaning, or else the caller's `pending`
- * words (meaning still being prepared).
- */
-export function lexicalOnlyWords(coverage: { lexicalOnlyReason?: unknown; embedderUnavailableReason?: unknown; embedderRequirement?: unknown }, pending = "Ranked by words only for now; ranking by meaning is still being prepared."): string {
+/** Why a ranking used only words. An idle index may have no vectors to use. */
+export function lexicalOnlyWords(coverage: { lexicalOnlyReason?: unknown; embedderUnavailableReason?: unknown; embedderRequirement?: unknown }): string {
   if (coverage.lexicalOnlyReason === "embedder-unavailable") return `Ranked by words only: ${describeEmbedderUnavailable(coverage.embedderUnavailableReason, coverage.embedderRequirement)}.`;
   if (coverage.lexicalOnlyReason === "embedder-not-ready") return `Ranked by words only: ${embedderNotReadyWords}.`;
-  return pending;
+  return "Ranked by words only.";
 }
 
 /** The embedder that ranked, by name; null for none or one this build does not know. */

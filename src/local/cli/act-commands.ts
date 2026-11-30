@@ -3412,7 +3412,7 @@ function everywhereSearchText(query: unknown, scope: unknown, ranked: unknown): 
   const notIndexed = Array.isArray(value.notIndexed) ? value.notIndexed : [];
   if (notIndexed.length) {
     const names = notIndexed.slice(0, 5).map((folder) => terminalText(folder.name)).join(", ");
-    lines.push(`Not indexed yet (indexing has started; not the same as empty): ${names}${notIndexed.length > 5 ? `, and ${notIndexed.length - 5} more` : ""}.`);
+    lines.push(`Not indexed yet (not the same as empty): ${names}${notIndexed.length > 5 ? `, and ${notIndexed.length - 5} more` : ""}.`);
   }
   const failed = Array.isArray(value.failed) ? value.failed : [];
   if (failed.length) lines.push(`Could not read the index of ${failed.slice(0, 5).map((folder) => terminalText(folder.name)).join(", ")} this time.`);
@@ -3476,7 +3476,7 @@ function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
     lines.push(`${coverage.partlyIndexed} file${coverage.partlyIndexed === 1 ? " is" : "s are"} indexed only in part (too long, or with pages that could not be read); search them directly for what is missing.`);
   }
   if (typeof coverage?.stoppedTheApp === "number" && coverage.stoppedTheApp > 0) {
-    lines.push(`${coverage.stoppedTheApp} file${coverage.stoppedTheApp === 1 ? " was" : "s were"} skipped because reading ${coverage.stoppedTheApp === 1 ? "it" : "them"} stopped AmpleFile.`);
+    lines.push(`${coverage.stoppedTheApp} file${coverage.stoppedTheApp === 1 ? " was" : "s were"} being read when AmpleFile stopped.`);
   }
   for (const reason of pdfNotReadReasons) {
     const value = coverage?.pdfsNotRead?.[reason];

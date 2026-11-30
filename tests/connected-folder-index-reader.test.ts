@@ -12,7 +12,7 @@ import { nodeIndexWorkerLauncher, type IndexWorkerLauncher, type IndexWorkerProc
 import { ConnectedFolderIndexService } from "../src/local/index/indexer.js";
 import { IndexReader, type IndexPdfReader, type PdfReadOutcome } from "../src/local/index/reader.js";
 import { indexReaderBounds } from "../src/local/index/reader-contract.js";
-import { ConnectedFolderIndexStore, connectedFolderIndexDir, connectedFolderIndexFile } from "../src/local/index/store.js";
+import { connectedFolderIndexSchemaVersion, ConnectedFolderIndexStore, connectedFolderIndexDir, connectedFolderIndexFile } from "../src/local/index/store.js";
 import { configureAmpleFileStateRoot } from "../src/local/state-paths.js";
 
 /** A one-font PDF with one line of text per page; `locked` adds a password no one knows; a `null` page is one PDF.js cannot read. */
@@ -330,6 +330,86 @@ test("coverage words name each reason and an unavailable reader", () => {
   assert.doesNotMatch(line, /\d+ unreadable/, "every unreadable file here is a PDF said by its reason");
 });
 
+test("a failed open preserves a PDF's recorded hash, reader version, reason and tries", { skip: process.getuid?.() === 0 }, async (t) => {
+  const { root, folder } = await sandbox(t);
+  const path = join(root, "slow.pdf");
+  await writeFile(path, "%PDF same bytes");
+  const reader = scripted([{ outcome: "not-read", reason: "timed-out" }, { outcome: "not-read", reason: "timed-out" }]);
+  const index = indexWith(folder, reader);
+  t.after(() => index.close());
+  await index.sync(folder);
+  await index.sync(folder);
+  const outcome = () => {
+    const { sha256, reason, readerVersion, readerTries } = row(root, "slow.pdf");
+    return { sha256, reason, readerVersion, readerTries };
+  };
+  const recorded = outcome();
+  await utimes(path, new Date(), new Date(Date.now() + 5_000));
+  await chmod(path, 0);
+  await index.sync(folder);
+  assert.deepEqual(outcome(), recorded);
+  assert.equal(index.status(folder).files?.unreadable, 1);
+  assert.equal(index.status(folder).pdfsNotRead?.["timed-out"], undefined, "the current bytes could not be checked");
+  await chmod(path, 0o600);
+  const relaunched = indexWith(folder, reader);
+  t.after(() => relaunched.close());
+  await relaunched.sync(folder);
+  assert.equal(reader.reads, 2);
+  assert.equal(relaunched.status(folder).pdfsNotRead?.["timed-out"], 1);
+});
+
+function legacySchema(db: DatabaseSync, version: 7 | 8) {
+  db.exec(`ALTER TABLE files RENAME COLUMN unfinished_reads TO crashes;
+    ALTER TABLE files ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE files ADD COLUMN retry_after REAL;
+    ALTER TABLE files ADD COLUMN attempt_launch INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE files ADD COLUMN slow_retries INTEGER NOT NULL DEFAULT 0;
+    DROP TABLE embedding_tries;
+    CREATE TABLE embed_strikes (chunk_id INTEGER NOT NULL, embedder TEXT NOT NULL, strikes INTEGER NOT NULL, pass INTEGER NOT NULL,
+      retry_after REAL, slow_retries INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(chunk_id, embedder)) WITHOUT ROWID;
+    PRAGMA user_version = ${version}`);
+  if (version === 7) db.exec("ALTER TABLE files DROP COLUMN reader_version; ALTER TABLE files DROP COLUMN reader_tries");
+}
+
+test("schema 8 retry state migrates in place with the same FTS rows and vector bytes", async (t) => {
+  const { root, folder } = await sandbox(t);
+  for (const path of ["one.md", "two.md", "three.md"]) await writeFile(join(root, path), path + " renewal");
+  const index = indexWith(folder, null);
+  t.after(() => index.close());
+  await index.sync(folder);
+  let store = ConnectedFolderIndexStore.open(root)!;
+  const [one, two, three] = store.chunksToEmbed("model", 3);
+  store.putVector(one!.chunkId, "model", new Float32Array([1, 0]));
+  store.putVector(two!.chunkId, "model", null);
+  const hits = store.lexical('"renewal"', 3);
+  store.close();
+  const file = connectedFolderIndexFile(root);
+  const { stat } = await import("node:fs/promises");
+  const inode = (await stat(file)).ino;
+  const db = new DatabaseSync(file);
+  legacySchema(db, 8);
+  const vectors = db.prepare("SELECT chunk_id, hex(encoded) AS bytes FROM vectors ORDER BY chunk_id").all();
+  db.exec(`INSERT INTO embed_strikes VALUES (${two!.chunkId}, 'model', 0, 9, 1, 1), (${three!.chunkId}, 'model', 1, 9, NULL, 0);
+    INSERT INTO meta VALUES ('launch','4'), ('embedPass','9'), ('embedHoldPasses','2'), ('embedHoldUntil','80000');
+    UPDATE files SET status='pending', attempts=1, retry_after=90000 WHERE path='one.md';
+    UPDATE files SET status='unreadable', reason='stopped-the-app', crashes=5 WHERE path='two.md'`);
+  db.close();
+  store = ConnectedFolderIndexStore.open(root)!;
+  assert.equal((await stat(file)).ino, inode);
+  assert.deepEqual(store.lexical('"renewal"', 3), hits);
+  assert.equal(store.getFile("one.md")?.status, "read-failed");
+  assert.equal(store.getFile("two.md")?.unfinishedReads, 2);
+  assert.deepEqual(store.chunksToEmbed("model", 3), [three]);
+  store.recordHelperEnding(three!.chunkId, "model");
+  assert.deepEqual(store.chunksToEmbed("model", 3), []);
+  store.close();
+  const after = new DatabaseSync(file);
+  assert.deepEqual(after.prepare("SELECT chunk_id, hex(encoded) AS bytes FROM vectors WHERE chunk_id <> ? ORDER BY chunk_id").all(three!.chunkId), vectors);
+  assert.deepEqual(after.prepare("SELECT key FROM meta WHERE key IN ('launch','embedPass','embedHoldPasses','embedHoldUntil')").all(), []);
+  assert.equal(after.prepare("PRAGMA user_version").get()?.user_version, connectedFolderIndexSchemaVersion);
+  after.close();
+});
+
 test("a version-7 index is migrated in place: PDFs not indexed are read again, and nothing else is", async (t) => {
   const { root, folder } = await sandbox(t);
   for (const name of ["failed.pdf", "kept.pdf", "crashed.PDF", "notes.md"]) await writeFile(join(root, name), `${name} text\n`);
@@ -338,17 +418,17 @@ test("a version-7 index is migrated in place: PDFs not indexed are read again, a
   await first.sync(folder);
   await first.close();
   let store = ConnectedFolderIndexStore.open(root)!;
-  store.putFile({ ...store.getFile("failed.pdf")!, status: "unreadable", reason: "failed", attempts: 3, slowRetries: 1, retryAfter: Date.now() + 86_400_000 });
-  store.putFile({ ...store.getFile("crashed.PDF")!, status: "unreadable", reason: "stopped-the-app", crashes: 5 });
   const chunks = store.countChunks();
   store.close();
   const raw = new DatabaseSync(connectedFolderIndexFile(root));
-  raw.exec("ALTER TABLE files DROP COLUMN reader_version; ALTER TABLE files DROP COLUMN reader_tries; PRAGMA user_version = 7");
+  legacySchema(raw, 7);
+  raw.exec(`UPDATE files SET status='unreadable', reason='failed', attempts=3, slow_retries=1, retry_after=90000 WHERE path='failed.pdf';
+    UPDATE files SET status='unreadable', reason='stopped-the-app', crashes=5 WHERE path='crashed.PDF'`);
   raw.close();
   store = ConnectedFolderIndexStore.open(root)!;
   assert.equal(store.countChunks(), chunks, "nothing is rebuilt");
-  assert.deepEqual([store.getFile("failed.pdf")!.status, store.getFile("failed.pdf")!.reason, store.getFile("failed.pdf")!.retryAfter], ["pending", null, null]);
-  assert.deepEqual([store.getFile("crashed.PDF")!.status, store.getFile("crashed.PDF")!.crashes], ["pending", 0]);
+  assert.deepEqual([store.getFile("failed.pdf")!.status, store.getFile("failed.pdf")!.reason], ["pending", null]);
+  assert.deepEqual([store.getFile("crashed.PDF")!.status, store.getFile("crashed.PDF")!.unfinishedReads], ["pending", 0]);
   assert.equal(store.getFile("kept.pdf")!.status, "indexed");
   store.close();
   const index = indexWith(folder, reader);
@@ -357,7 +437,7 @@ test("a version-7 index is migrated in place: PDFs not indexed are read again, a
   assert.equal(reader.reads, 2, "only the two PDFs not indexed are read");
   assert.equal(row(root, "failed.pdf").status, "indexed");
   const version = new DatabaseSync(connectedFolderIndexFile(root));
-  assert.equal((version.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 8);
+  assert.equal((version.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, connectedFolderIndexSchemaVersion);
   version.close();
 });
 
@@ -428,7 +508,7 @@ test("a migration that cannot finish leaves the index exactly as it was, and a l
   await first.close();
   const file = connectedFolderIndexFile(root);
   const raw = new DatabaseSync(file);
-  raw.exec("ALTER TABLE files DROP COLUMN reader_version; ALTER TABLE files DROP COLUMN reader_tries; PRAGMA user_version = 7");
+  legacySchema(raw, 7);
   raw.close();
   const { stat } = await import("node:fs/promises");
   const inode = (await stat(file)).ino;
@@ -458,7 +538,7 @@ test("a migration that cannot finish leaves the index exactly as it was, and a l
   assert.equal(store.getFile("notes.md")?.status, "indexed");
   store.close();
   const after = new DatabaseSync(file);
-  assert.equal((after.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 8, "the next ordinary pass migrates it");
+  assert.equal((after.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, connectedFolderIndexSchemaVersion, "the next ordinary pass migrates it");
   after.close();
 });
 

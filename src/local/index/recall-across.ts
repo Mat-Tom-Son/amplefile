@@ -82,7 +82,7 @@ export interface RecallAcrossCoverage {
   partlyIndexed?: number;
   /** Prose files ranked by meaning only in their first part, summed. */
   partlyEmbedded?: number;
-  /** Files given up on because reading them stopped the app, summed. */
+  /** Files that were being read when AmpleFile stopped twice, summed. */
   stoppedTheApp?: number;
   /** PDFs the reader did not read, by reason, summed. */
   pdfsNotRead?: Partial<Record<PdfNotReadReason, number>>;
@@ -169,7 +169,7 @@ export async function recallAcrossConnectedFolders(
   const beyondLimit = Math.max(0, asked.length - maxFolders);
   const queued = asked.slice(0, maxFolders);
 
-  const answers: Array<{ ref: RecallAcrossFolderRef; hits: RecallHit[]; coverage: RecallCoverage } | { ref: RecallAcrossFolderRef; state: "not-indexed" | "failed" }> = [];
+  const answers: Array<{ ref: RecallAcrossFolderRef; hits: RecallHit[]; coverage: RecallCoverage } | { ref: RecallAcrossFolderRef; state: "not-indexed" | "failed"; running?: boolean }> = [];
   let next = 0;
   const worker = async () => {
     while (next < queued.length) {
@@ -181,7 +181,7 @@ export async function recallAcrossConnectedFolders(
       try {
         if (!own && index.status(target).state === "not-indexed") {
           index.schedule(target, "query");
-          answers.push({ ref, state: "not-indexed" });
+          answers.push({ ref, state: "not-indexed", running: index.status(target).running });
           continue;
         }
         const folderKinds = kinds.filter((kind) => kind !== "chats" || options.chats !== "own" || own);
@@ -194,7 +194,7 @@ export async function recallAcrossConnectedFolders(
           ...(options.signal ? { signal: options.signal } : {}),
         });
         if (own && result.coverage.state === "not-indexed") {
-          answers.push({ ref, state: "not-indexed" });
+          answers.push({ ref, state: "not-indexed", running: result.coverage.running });
           continue;
         }
         answers.push({ ref, hits: result.hits, coverage: result.coverage });
@@ -276,7 +276,7 @@ export async function recallAcrossConnectedFolders(
       ...(lexicalOnlyReason && hybrid < answered.length ? { lexicalOnlyReason } : {}),
       ...(lexicalOnlyReason === "embedder-unavailable" && embedderUnavailable && hybrid < answered.length ? { embedderUnavailableReason: embedderUnavailable, ...(requirement ? { embedderRequirement: requirement } : {}) } : {}),
       staleHits: answered.reduce((sum, { coverage }) => sum + coverage.staleHits, 0),
-      running: answered.some(({ coverage }) => coverage.running) || notIndexed.length > 0,
+      running: answers.some((answer) => "coverage" in answer ? answer.coverage.running : answer.running),
     },
   };
 }

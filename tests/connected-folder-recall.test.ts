@@ -156,7 +156,7 @@ test("a Worker's recall tool searches its folder, and with tree scope its nested
   assert.deepEqual(tree.notIndexed, [{ connectedFolder: archive.id, name: archive.name, path: "Archive" }]);
   assert.ok(scheduled.includes(`${archive.id}:query`), "a never-indexed nested folder is asked to index");
   assert.match(tree.coverage, /Searched this Connected Folder and 3 nested Connected Folders; nested Workers' Chats are not searched\./);
-  assert.match(tree.coverage, /1 folder not indexed yet \(Archive\): indexing has started; this is not the same as empty/);
+  assert.match(tree.coverage, /1 folder not indexed yet \(Archive\): this is not the same as empty/);
 
   // Merge by rank: one query that each folder answers, groups best first, the limit over all of them.
   const merged = await recallAcrossConnectedFolders(watched, [
@@ -233,7 +233,7 @@ test("the recall tool's input and output are bounded", async () => {
   assert.ok((output.content[0] as { text: string }).text.length < 16_000, "the whole result stays small");
 
   const unindexed: RecallAcrossResult = { ...result(0), groups: [], notIndexed: [{ id: "cf-1", name: "Home", connectedFolderRoot: "/tmp/home", path: "" }], coverage: { ...result(0).coverage, folders: { complete: 0, partial: 0, notIndexed: 1, failed: 0 }, files: {} } };
-  assert.match(coverageLine("folder", unindexed), /has not been indexed yet; indexing has started, so nothing here means unknown, not absent/);
+  assert.match(coverageLine("folder", unindexed), /has not been indexed yet; nothing here means unknown, not absent/);
   const tree = presentRecallResult({ scope: "tree" }, { ...unindexed, notIndexed: Array.from({ length: 30 }, (_, index) => ({ id: `cf-${index}`, name: `F${index}`, connectedFolderRoot: `/tmp/f${index}`, path: `f${index}` })) });
   assert.equal(tree.notIndexed?.length, 20, "at most 20 not-indexed folders are named");
 });

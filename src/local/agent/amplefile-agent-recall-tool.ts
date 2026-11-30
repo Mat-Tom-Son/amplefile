@@ -56,7 +56,7 @@ export const agentRecallToolDescription = [
   "It returns pointers, not content: a path (relative to that folder's root) or a Chat, where inside it, why it matched, how old it is, whether it is still fresh, and a short excerpt, plus a coverage line.",
   "Read the original, or ask that Worker, before relying on or quoting anything; an excerpt is only a pointer. Hand the work to the Worker that holds it.",
   "A hit whose matched ends in \"possibly related\" is weak evidence. Hits come strongest first, but that is a ranking aid, not a verdict: an unmarked hit can still be unrelated, and a marked one can be the answer.",
-  "A hit with fresh:false changed since it was indexed: read it again. notIndexed names folders never indexed: indexing has started, and that is not the same as empty. A missing hit is not proof of absence: coverage says what is not indexed yet.",
+  "A hit with fresh:false changed since it was indexed: read it again. notIndexed names folders never indexed, which is not the same as empty. A missing hit is not proof of absence: coverage says what is not indexed yet.",
 ].join(" ");
 
 export const agentRecallToolParameters = {
@@ -132,7 +132,7 @@ export function agentCoverageLine(scope: "everywhere" | "connected-folder", resu
     sentences.push(`Asked the indexes of ${count(result.searched, "Connected Folder")}: their files and their Workers' Chats.`);
     if (result.notIndexed.length) {
       const names = result.notIndexed.slice(0, 5).map((folder) => folder.name).join(", ");
-      sentences.push(`${count(result.notIndexed.length, "folder")} not indexed yet (${names}${result.notIndexed.length > 5 ? ", …" : ""}): indexing has started; this is not the same as empty, so search again shortly or ask that Worker.`);
+      sentences.push(`${count(result.notIndexed.length, "folder")} not indexed yet (${names}${result.notIndexed.length > 5 ? ", …" : ""}): this is not the same as empty, so search again shortly or ask that Worker.`);
     }
     return coverageTail(result, sentences, { workingCopies: true, noHits });
   }
@@ -141,7 +141,7 @@ export function agentCoverageLine(scope: "everywhere" | "connected-folder", resu
   if (result.leftOut.workingCopies) {
     sentences.push(`${name} is a managed working copy, which is never searched: search its source Connected Folder instead.`);
   } else if (result.notIndexed.length) {
-    sentences.push(`${name} has not been indexed yet; indexing has started, so nothing here means unknown, not absent. Search again shortly, or ask its Worker.`);
+    sentences.push(`${name} has not been indexed yet; nothing here means unknown, not absent. Search again shortly, or ask its Worker.`);
   } else {
     sentences.push(`Asked the index of ${name}: its files and its Worker's Chats.`);
   }
@@ -154,7 +154,7 @@ export function chatsCoverageLine(hitCount: number, coverage?: RecallCoverage, f
   const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? "" : "s"}`;
   if (coverage?.disabledReason) return coverage.disabledReason;
   if (!coverage || coverage.state === "not-indexed") {
-    sentences.push("Your own earlier Chats have not been indexed yet; indexing has started, so nothing here means unknown, not absent. Search again shortly.");
+    sentences.push("Your own earlier Chats have not been indexed yet; nothing here means unknown, not absent. Search again shortly.");
   } else {
     const messages = coverage.chatMessages ?? 0;
     const catchingUp = flags.catchingUp === true || coverage.running;

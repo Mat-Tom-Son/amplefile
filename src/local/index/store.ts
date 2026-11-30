@@ -43,8 +43,9 @@ import { isPdfNotReadReason, pdfNotReadReasons, type PdfNotReadReason } from "./
  * 8: files keep the reader version that read a PDF and the reader's tries of
  * its bytes, and why a PDF was not read. A version-7 index is migrated in
  * place: the columns are added and PDFs not indexed are read again.
+ * 9: content outcomes replace retry dates and launch numbers, in place.
  */
-export const connectedFolderIndexSchemaVersion = 8;
+export const connectedFolderIndexSchemaVersion = 9;
 
 /** Content kinds whose chunks are embedded (kept in step with `embeddedContentKinds` in extract.ts). */
 const embeddedKindsSql = "('text', 'markdown', 'docx', 'pptx', 'pdf', 'chat')";
@@ -84,26 +85,12 @@ export interface IndexedFileRow {
   size: number;
   mtimeMs: number;
   sha256: string | null;
-  status: IndexedFileStatus;
+  status: IndexedFileStatus | "read-failed";
   indexedAt: string | null;
-  /** Failed extraction attempts of this version (a helper that failed, not the file). */
-  attempts?: number;
-  /** Epoch milliseconds before which a retry is not made; null when the file waits on nothing. */
-  retryAfter?: number | null;
-  /** A read of this version has started and not settled; still set at the next pass, it never finished (the app stopped). */
+  /** A read still marked on the next launch did not finish. */
   inProgress?: boolean;
-  /** Reads of this version that never finished. */
-  crashes?: number;
-  /** The launch (see `nextLaunch`) of the last read begun. */
-  attemptLaunch?: number;
-  /**
-   * Why an unreadable file was given up on: `stopped-the-app` (its reading
-   * stopped the app), `failed` (the reads failed for reasons that can pass),
-   * or why the PDF reader did not read it (reader-contract.ts).
-   */
-  reason?: "stopped-the-app" | "failed" | PdfNotReadReason | null;
-  /** Slow retries made so far; each failure waits longer. */
-  slowRetries?: number;
+  unfinishedReads?: number;
+  reason?: "interrupted" | PdfNotReadReason | null;
   /** The reader version (`indexReaderVersion`) whose outcome for a PDF is recorded. */
   readerVersion?: number;
   /** The reader's tries of these bytes that ended `timed-out` or `reader-ended`: 0, 1, or 2 (recorded). */
@@ -162,6 +149,13 @@ export async function deleteIndexDirectory(dir: string): Promise<void> {
   await rm(dir, { recursive: true, force: true });
 }
 
+const embeddingTriesSchema = `CREATE TABLE embedding_tries (
+  chunk_id INTEGER NOT NULL,
+  embedder TEXT NOT NULL,
+  tries INTEGER NOT NULL CHECK (tries BETWEEN 1 AND 2),
+  PRIMARY KEY (chunk_id, embedder)
+) WITHOUT ROWID;`;
+
 const schema = `
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE files (
@@ -171,13 +165,9 @@ CREATE TABLE files (
   sha256 TEXT,
   status TEXT NOT NULL,
   indexed_at TEXT,
-  attempts INTEGER NOT NULL DEFAULT 0,
-  retry_after REAL,
   in_progress INTEGER NOT NULL DEFAULT 0,
-  crashes INTEGER NOT NULL DEFAULT 0,
-  attempt_launch INTEGER NOT NULL DEFAULT 0,
+  unfinished_reads INTEGER NOT NULL DEFAULT 0,
   reason TEXT,
-  slow_retries INTEGER NOT NULL DEFAULT 0,
   reader_version INTEGER NOT NULL DEFAULT 0,
   reader_tries INTEGER NOT NULL DEFAULT 0
 );
@@ -223,19 +213,7 @@ CREATE TABLE vectors (
   encoded BLOB NOT NULL,
   PRIMARY KEY (chunk_id, embedder)
 ) WITHOUT ROWID;
--- Passes in which a chunk ended the embedding worker on its own, the pass of
--- the last strike (a struck chunk waits for the next pass), and when a chunk
--- recorded without a vector after two strikes is tried again.
-CREATE TABLE embed_strikes (
-  chunk_id INTEGER NOT NULL,
-  embedder TEXT NOT NULL,
-  strikes INTEGER NOT NULL,
-  pass INTEGER NOT NULL,
-  retry_after REAL,
-  slow_retries INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (chunk_id, embedder)
-) WITHOUT ROWID;
-`;
+${embeddingTriesSchema}`;
 
 /**
  * A short-lived handle: open for one sync or one query, then close. No handle
@@ -275,8 +253,8 @@ export class ConnectedFolderIndexStore {
           db.exec(schema);
           db.exec(`PRAGMA user_version = ${connectedFolderIndexSchemaVersion}`);
           db.exec("COMMIT");
-        } else if (version === 7) {
-          migrateFromSeven(db);
+        } else if (version === 7 || version === 8) {
+          migrateIndex(db);
         } else if (version !== connectedFolderIndexSchemaVersion) {
           throw new UnsupportedIndexSchema("The index database has another schema version.");
         } else {
@@ -331,25 +309,31 @@ export class ConnectedFolderIndexStore {
   }
 
   listFiles(): IndexedFileRow[] {
-    return (this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after, in_progress, crashes, attempt_launch, reason, slow_retries, reader_version, reader_tries FROM files").all() as Array<Record<string, unknown>>).map(fileRow);
+    return (this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, in_progress, unfinished_reads, reason, reader_version, reader_tries FROM files").all() as Array<Record<string, unknown>>).map(fileRow);
   }
 
   getFile(path: string): IndexedFileRow | null {
-    const row = this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after, in_progress, crashes, attempt_launch, reason, slow_retries, reader_version, reader_tries FROM files WHERE path = ?").get(path) as Record<string, unknown> | undefined;
+    const row = this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, in_progress, unfinished_reads, reason, reader_version, reader_tries FROM files WHERE path = ?").get(path) as Record<string, unknown> | undefined;
     return row ? fileRow(row) : null;
   }
 
   filesWithSha(sha256: string): IndexedFileRow[] {
-    return (this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after, in_progress, crashes, attempt_launch, reason, slow_retries, reader_version, reader_tries FROM files WHERE sha256 = ? AND status = 'indexed' ORDER BY path").all(sha256) as Array<Record<string, unknown>>).map(fileRow);
+    return (this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, in_progress, unfinished_reads, reason, reader_version, reader_tries FROM files WHERE sha256 = ? AND status = 'indexed' ORDER BY path").all(sha256) as Array<Record<string, unknown>>).map(fileRow);
   }
 
   putFile(row: IndexedFileRow): void {
-    this.#prepare(`INSERT INTO files (path, size, mtime_ms, sha256, status, indexed_at, attempts, retry_after, in_progress, crashes, attempt_launch, reason, slow_retries, reader_version, reader_tries) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(path) DO UPDATE SET size = excluded.size, mtime_ms = excluded.mtime_ms, sha256 = excluded.sha256, status = excluded.status, indexed_at = excluded.indexed_at, attempts = excluded.attempts, retry_after = excluded.retry_after,
-        in_progress = excluded.in_progress, crashes = excluded.crashes, attempt_launch = excluded.attempt_launch, reason = excluded.reason, slow_retries = excluded.slow_retries,
-        reader_version = excluded.reader_version, reader_tries = excluded.reader_tries`)
-      .run(row.path, row.size, row.mtimeMs, row.sha256, row.status, row.indexedAt, row.attempts ?? 0, row.retryAfter ?? null, row.inProgress ? 1 : 0, row.crashes ?? 0, row.attemptLaunch ?? 0, row.reason ?? null, row.slowRetries ?? 0,
-        row.readerVersion ?? 0, row.readerTries ?? 0);
+    this.#prepare(`INSERT OR REPLACE INTO files (path, size, mtime_ms, sha256, status, indexed_at, in_progress, unfinished_reads, reason, reader_version, reader_tries)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(row.path, row.size, row.mtimeMs, row.sha256, row.status, row.indexedAt,
+        row.inProgress ? 1 : 0, row.unfinishedReads ?? 0, row.reason ?? null, row.readerVersion ?? 0, row.readerTries ?? 0);
+  }
+
+  beginRun(): void {
+    this.transaction(() => {
+      this.#prepare("UPDATE files SET status = 'pending' WHERE status = 'read-failed'").run();
+      this.#prepare(`UPDATE files SET in_progress = 0, unfinished_reads = min(2, unfinished_reads + 1),
+        status = CASE WHEN unfinished_reads >= 1 THEN 'unreadable' ELSE 'pending' END, reason = 'interrupted'
+        WHERE in_progress = 1`).run();
+    });
   }
 
   markPending(path: string): void {
@@ -363,7 +347,8 @@ export class ConnectedFolderIndexStore {
   countFilesByStatus(): Record<IndexedFileStatus, number> {
     const counts = Object.fromEntries(indexedFileStatuses.map((status) => [status, 0])) as Record<IndexedFileStatus, number>;
     for (const row of this.#prepare("SELECT status, count(*) AS n FROM files GROUP BY status").all() as Array<{ status: string; n: number }>) {
-      if ((indexedFileStatuses as readonly string[]).includes(row.status)) counts[row.status as IndexedFileStatus] = Number(row.n);
+      const status = row.status === "read-failed" ? "unreadable" : row.status;
+      if ((indexedFileStatuses as readonly string[]).includes(status)) counts[status as IndexedFileStatus] += Number(row.n);
     }
     return counts;
   }
@@ -385,7 +370,7 @@ export class ConnectedFolderIndexStore {
     for (const id of ids) {
       this.#prepare("DELETE FROM chunk_text WHERE rowid = ?").run(id);
       this.#prepare("DELETE FROM vectors WHERE chunk_id = ?").run(id);
-      this.#prepare("DELETE FROM embed_strikes WHERE chunk_id = ?").run(id);
+      this.#prepare("DELETE FROM embedding_tries WHERE chunk_id = ?").run(id);
     }
     this.#prepare("DELETE FROM chunks WHERE sha256 = ?").run(sha256);
   }
@@ -396,7 +381,7 @@ export class ConnectedFolderIndexStore {
     for (const id of ids) {
       this.#prepare("DELETE FROM chunk_text WHERE rowid = ?").run(id);
       this.#prepare("DELETE FROM vectors WHERE chunk_id = ?").run(id);
-      this.#prepare("DELETE FROM embed_strikes WHERE chunk_id = ?").run(id);
+      this.#prepare("DELETE FROM embedding_tries WHERE chunk_id = ?").run(id);
       this.#prepare("DELETE FROM chunks WHERE id = ?").run(id);
     }
   }
@@ -459,60 +444,23 @@ export class ConnectedFolderIndexStore {
     return Number((this.#prepare("SELECT count(*) AS n FROM chat_messages").get() as { n: number }).n);
   }
 
-  /**
-   * Prose chunks to offer the embedder in this pass, oldest first and struck
-   * chunks last: chunks it has not seen, and chunks recorded without a vector
-   * after strikes whose slow retry is due. A chunk struck in this pass waits
-   * for the next one, so the chunks behind it are not held up.
-   */
-  chunksToEmbed(embedder: string, limit: number, pass = 0, now = Date.now(), fromEnd = false): Array<{ chunkId: number; text: string }> {
+  /** The cursor visits a passage at most once per pass, including a first failed try. */
+  chunksToEmbed(embedder: string, limit: number, after = 0): Array<{ chunkId: number; text: string }> {
     return (this.#prepare(`SELECT c.id AS chunk_id, c.body FROM chunks c JOIN contents t ON t.sha256 = c.sha256
       LEFT JOIN vectors v ON v.chunk_id = c.id AND v.embedder = ?
-      LEFT JOIN embed_strikes s ON s.chunk_id = c.id AND s.embedder = ?
-      WHERE t.kind IN ${embeddedKindsSql} AND c.ordinal < ${maxEmbeddedOrdinal}
-      AND (s.pass IS NULL OR s.pass <> ?)
-      AND (v.chunk_id IS NULL OR (length(v.encoded) = 0 AND s.retry_after IS NOT NULL AND s.retry_after <= ?))
-      ORDER BY s.chunk_id IS NOT NULL, c.id ${fromEnd ? "DESC" : "ASC"} LIMIT ?`).all(embedder, embedder, pass, now, limit) as Array<{ chunk_id: number; body: Uint8Array }>)
+      WHERE c.id > ? AND v.chunk_id IS NULL AND t.kind IN ${embeddedKindsSql} AND c.ordinal < ${maxEmbeddedOrdinal}
+      ORDER BY c.id LIMIT ?`).all(embedder, after, limit) as Array<{ chunk_id: number; body: Uint8Array }>)
       .map((row) => ({ chunkId: Number(row.chunk_id), text: inflateText(row.body) }));
   }
 
-  /**
-   * Counts a pass in which this chunk ended the worker on its own. The first
-   * strike only holds the chunk back until the next pass. A second, in another
-   * pass, records it without a vector and sets a slow retry (six hours, a day,
-   * then a week), so nothing is final while the text is the same.
-   */
-  strikeChunk(chunkId: number, embedder: string, pass: number, now = Date.now()): "held" | "without-vector" {
-    const row = this.#prepare("SELECT strikes, slow_retries FROM embed_strikes WHERE chunk_id = ? AND embedder = ?").get(chunkId, embedder) as { strikes: number; slow_retries: number } | undefined;
-    const strikes = Number(row?.strikes ?? 0) + 1;
-    const slowRetries = Number(row?.slow_retries ?? 0);
-    if (strikes < 2) {
-      this.#prepare(`INSERT INTO embed_strikes (chunk_id, embedder, strikes, pass, retry_after, slow_retries) VALUES (?, ?, ?, ?, NULL, ?)
-        ON CONFLICT(chunk_id, embedder) DO UPDATE SET strikes = excluded.strikes, pass = excluded.pass`).run(chunkId, embedder, strikes, pass, slowRetries);
-      return "held";
-    }
-    const retryAfter = now + ([6 * 60 * 60_000, 24 * 60 * 60_000][slowRetries] ?? 7 * 24 * 60 * 60_000);
-    this.#prepare(`INSERT INTO embed_strikes (chunk_id, embedder, strikes, pass, retry_after, slow_retries) VALUES (?, ?, 0, ?, ?, ?)
-      ON CONFLICT(chunk_id, embedder) DO UPDATE SET strikes = 0, pass = excluded.pass, retry_after = excluded.retry_after, slow_retries = excluded.slow_retries`)
-      .run(chunkId, embedder, pass, retryAfter, slowRetries + 1);
-    this.putVector(chunkId, embedder, null);
-    return "without-vector";
+  recordHelperEnding(chunkId: number, embedder: string): void {
+    const row = this.#prepare(`INSERT INTO embedding_tries VALUES (?, ?, 1)
+      ON CONFLICT(chunk_id, embedder) DO UPDATE SET tries = 2 RETURNING tries`).get(chunkId, embedder);
+    if (row?.tries === 2) this.putVector(chunkId, embedder, null);
   }
 
-  /** The chunk was embedded: its strikes are forgotten. */
-  clearStrikes(chunkId: number, embedder: string): void {
-    this.#prepare("DELETE FROM embed_strikes WHERE chunk_id = ? AND embedder = ?").run(chunkId, embedder);
-  }
-
-  /** The earliest time a struck chunk is due again (a slow retry), or null. Chunks held for the next pass count as due now. */
-  nextEmbedRetryAt(embedder: string): number | null {
-    const row = this.#prepare("SELECT min(CASE WHEN retry_after IS NULL THEN 0 ELSE retry_after END) AS at FROM embed_strikes WHERE embedder = ?").get(embedder) as { at: number | null } | undefined;
-    return row?.at === null || row?.at === undefined ? null : Number(row.at);
-  }
-
-  /** Files given up on because reading them stopped the app. */
   countStoppedTheApp(): number {
-    return Number((this.#prepare("SELECT count(*) AS n FROM files WHERE status = 'unreadable' AND reason = 'stopped-the-app'").get() as { n: number }).n);
+    return Number((this.#prepare("SELECT count(*) AS n FROM files WHERE status = 'unreadable' AND reason = 'interrupted'").get() as { n: number }).n);
   }
 
   /** Unreadable PDFs by why the reader did not read them; only reasons with files appear. */
@@ -559,6 +507,7 @@ export class ConnectedFolderIndexStore {
    * offered again, and coverage counts it apart (`withoutVector`).
    */
   putVector(chunkId: number, embedder: string, vector: Float32Array | null): void {
+    if (vector) this.#prepare("DELETE FROM embedding_tries WHERE chunk_id = ? AND embedder = ?").run(chunkId, embedder);
     this.#vectorsChanged();
     this.#prepare("INSERT OR REPLACE INTO vectors (chunk_id, embedder, encoded) VALUES (?, ?, ?)")
       .run(chunkId, embedder, vector ? encodeVector(vector) : new Uint8Array(0));
@@ -645,7 +594,7 @@ export class ConnectedFolderIndexStore {
         for (const id of ids) {
           this.#prepare("DELETE FROM chunk_text WHERE rowid = ?").run(id);
           this.#prepare("DELETE FROM vectors WHERE chunk_id = ?").run(id);
-          this.#prepare("DELETE FROM embed_strikes WHERE chunk_id = ?").run(id);
+          this.#prepare("DELETE FROM embedding_tries WHERE chunk_id = ?").run(id);
         }
         this.#prepare("DELETE FROM chunks WHERE sha256 = ?").run(sha256);
         this.#prepare("DELETE FROM contents WHERE sha256 = ?").run(sha256);
@@ -663,18 +612,31 @@ export class ConnectedFolderIndexStore {
 
 class UnsupportedIndexSchema extends Error {}
 
-/**
- * Schema 7 to 8, in place: nothing is rebuilt or embedded again. PDFs not
- * indexed (PDFKit could not read them, or this system had none) are read
- * again. On failure the transaction rolls back.
- */
-function migrateFromSeven(db: DatabaseSync): void {
+/** Preserve content, FTS rowids and encoded vectors across both migrations. */
+function migrateIndex(db: DatabaseSync): void {
   try {
     db.exec("BEGIN IMMEDIATE");
-    db.exec("ALTER TABLE files ADD COLUMN reader_version INTEGER NOT NULL DEFAULT 0");
-    db.exec("ALTER TABLE files ADD COLUMN reader_tries INTEGER NOT NULL DEFAULT 0");
-    db.exec(`UPDATE files SET status = 'pending', attempts = 0, retry_after = NULL, in_progress = 0, crashes = 0, attempt_launch = 0, reason = NULL, slow_retries = 0
-      WHERE lower(path) LIKE '%.pdf' AND status NOT IN ('indexed', 'not-downloaded')`);
+    const version = db.prepare("PRAGMA user_version").get()!.user_version;
+    if (version === 7) {
+      db.exec(`ALTER TABLE files ADD COLUMN reader_version INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE files ADD COLUMN reader_tries INTEGER NOT NULL DEFAULT 0;
+        UPDATE files SET status = 'pending', attempts = 0, in_progress = 0, crashes = 0, reason = NULL
+          WHERE lower(path) LIKE '%.pdf' AND status NOT IN ('indexed', 'not-downloaded')`);
+    }
+    if (version === 7 || version === 8) {
+      db.exec(`${embeddingTriesSchema}
+        INSERT INTO embedding_tries SELECT chunk_id, embedder, CASE WHEN slow_retries > 0 THEN 2 ELSE 1 END FROM embed_strikes;
+        DROP TABLE embed_strikes;
+        UPDATE files SET status = 'read-failed', reason = NULL WHERE reason = 'failed' OR (status = 'pending' AND attempts > 0 AND in_progress = 0);
+        UPDATE files SET reason = 'interrupted', crashes = min(2, crashes) WHERE crashes > 0 OR reason = 'stopped-the-app';
+        UPDATE files SET status = 'unreadable' WHERE reason = 'interrupted' AND crashes = 2 AND in_progress = 0;
+        ALTER TABLE files RENAME COLUMN crashes TO unfinished_reads;
+        ALTER TABLE files DROP COLUMN attempts;
+        ALTER TABLE files DROP COLUMN attempt_launch;
+        ALTER TABLE files DROP COLUMN retry_after;
+        ALTER TABLE files DROP COLUMN slow_retries;
+        DELETE FROM meta WHERE key IN ('launch', 'embedPass', 'embedHoldPasses', 'embedHoldUntil')`);
+    }
     db.exec(`PRAGMA user_version = ${connectedFolderIndexSchemaVersion}`);
     db.exec("COMMIT");
   } catch (error) {
@@ -689,15 +651,11 @@ function fileRow(row: Record<string, unknown>): IndexedFileRow {
     size: Number(row.size),
     mtimeMs: Number(row.mtime_ms),
     sha256: row.sha256 === null || row.sha256 === undefined ? null : String(row.sha256),
-    status: String(row.status) as IndexedFileStatus,
+    status: String(row.status) as IndexedFileRow["status"],
     indexedAt: row.indexed_at === null || row.indexed_at === undefined ? null : String(row.indexed_at),
-    attempts: Number(row.attempts ?? 0),
-    retryAfter: row.retry_after === null || row.retry_after === undefined ? null : Number(row.retry_after),
-    inProgress: Number(row.in_progress ?? 0) === 1,
-    crashes: Number(row.crashes ?? 0),
-    attemptLaunch: Number(row.attempt_launch ?? 0),
-    reason: row.reason === "stopped-the-app" || row.reason === "failed" || isPdfNotReadReason(row.reason) ? row.reason : null,
-    slowRetries: Number(row.slow_retries ?? 0),
+    inProgress: Number(row.in_progress) === 1,
+    unfinishedReads: Number(row.unfinished_reads),
+    reason: row.reason === "interrupted" || isPdfNotReadReason(row.reason) ? row.reason : null,
     readerVersion: Number(row.reader_version ?? 0),
     readerTries: Number(row.reader_tries ?? 0),
   };

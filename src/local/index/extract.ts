@@ -82,8 +82,8 @@ export type FileExtraction =
   | { status: Exclude<IndexedFileStatus, "indexed" | "pending" | "not-downloaded">; sha256: string | null }
   /** The file changed while it was read; it stays pending for the next pass. */
   | { status: "changed"; sha256: null }
-  /** Reading failed in a way that can pass (not the file); the indexer tries again a few times before recording it unreadable. */
-  | { status: "retry"; sha256: string | null }
+  | { status: "read-failed"; sha256: string | null }
+  | { status: "interrupted"; sha256: string }
   /** The PDF reader did not read the file, for a reason from its closed list. */
   | { status: "not-read"; reason: PdfNotReadReason; sha256: string }
   /** The PDF reader would not start: nothing is recorded, and the file stays pending. */
@@ -114,11 +114,10 @@ export function indexedContentKindForPath(path: string): IndexedContentKind | "u
   return "sniff";
 }
 
-/** Open and read errors that can pass; such a file is tried again a few times before it is recorded unreadable. */
-const transientReadErrors = new Set(["EPERM", "EACCES", "EIO", "EBUSY", "EAGAIN", "ETIMEDOUT", "EINTR", "ENXIO", "EDEADLK", "ESTALE", "EMFILE", "ENFILE"]);
-
 export interface ExtractOptions {
   signal?: AbortSignal;
+  /** Identify the bytes before parsing. False keeps their recorded unfinished-read outcome. */
+  beginExtraction?: (sha256: string) => boolean;
   /** `performance.now()` past which a document is given up on this time (a retry); extraction sets it, a test may too. */
   deadline?: number;
   /** The PDF reader; without one, PDFs are `unsupported`. */
@@ -168,16 +167,14 @@ export async function extractIndexableFile(
   } catch (error) {
     if ((error as Error).name === "AbortError") throw error;
     const code = (error as NodeJS.ErrnoException).code ?? "";
-    // Gone since the walk: left for the next pass. A permission or disk error
-    // can pass (a drive waking, access granted later): tried again a few times.
     if (code === "ENOENT" || code === "ENOTDIR") return { status: "changed", sha256: null };
-    if (transientReadErrors.has(code)) return { status: "retry", sha256: null };
-    return { status: "unreadable", sha256: null };
+    return { status: "read-failed", sha256: null };
   } finally {
     await handle?.close().catch(() => undefined);
   }
   aborted(options.signal);
   const sha256 = createHash("sha256").update(bytes).digest("hex");
+  if (options.beginExtraction?.(sha256) === false) return { status: "interrupted", sha256 };
   try {
     switch (kind) {
       case "markdown":
@@ -207,7 +204,7 @@ export async function extractIndexableFile(
     if ((error as Error).name === "AbortError") throw error;
     // Too much work for the bound is a lasting fact about these bytes, not a failure to retry.
     if (error instanceof ExtractionBudgetExceeded) return { status: "too-large", sha256 };
-    if (error instanceof ExtractionDeadlineExceeded) return { status: "retry", sha256 };
+    if (error instanceof ExtractionDeadlineExceeded) return { status: "read-failed", sha256 };
     return { status: "unreadable", sha256 };
   }
 }
