@@ -2466,7 +2466,6 @@
   position: static; width: auto; height: auto; overflow: visible; clip-path: none; font-size: 15px;
 }
 .settings-window.has-parent .settings-customization-back { display: inline-flex; width: auto; flex: none; padding: 0 10px; align-items: center; gap: 4px; }
-.fm-role-summary, .smart-search-actions { display: flex; align-items: center; gap: 10px; }
-.fm-role-summary > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.smart-search-actions { display: flex; align-items: center; gap: 10px; }
 .smart-search-setting-folder { margin-block: 12px; }
 .smart-search-setting-folder h3 { margin: 0; }

@@ -6,8 +6,9 @@ import type { ConnectedFolderSummary } from "../web-local/src/types.js";
 import type { ConnectedFolderIndexStatus } from "../src/local/index/indexer.js";
 import type { RecallCoverage, RecallHit, RecallResult } from "../src/local/index/recall.js";
 
-// Best Matches in Search, the index row and Related in Info, and the @ menu in
-// the window's Chat, in the real file manager window (jsdom, a mocked local API).
+// Best Matches in Search, Info's Smart Search tile and Related, Customize's Smart
+// Search card, and the @ menu in the window's Chat, in the real file manager
+// window (jsdom, a mocked local API).
 const lab = { id: "lab", name: "Lab", connectedFolderRoot: "/tmp/lab", location: { storage: "linked" } } as ConnectedFolderSummary;
 const inner = { id: "inner", name: "Inner", connectedFolderRoot: "/tmp/lab/inner", location: { storage: "linked" } } as ConnectedFolderSummary;
 const other = { id: "other", name: "Garden", connectedFolderRoot: "/tmp/garden", location: { storage: "linked" } } as ConnectedFolderSummary;
@@ -39,14 +40,16 @@ interface Backend {
   searches: string[];
   similar: string[];
   indexReads: number;
+  /** What each PUT to the folder's index asked for. */
+  indexPuts: unknown[];
   /** The first search answers `rankedPending`; the `rankedOnly` follow-up waits for `release`. */
   pending?: { gate: Promise<void>; followUps: string[] };
 }
 
-const backend = (extra: Partial<Backend> = {}): Backend => ({ hits: [], coverage: coverage(), noRanked: false, status: null, related: [], searches: [], similar: [], indexReads: 0, ...extra });
+const backend = (extra: Partial<Backend> = {}): Backend => ({ hits: [], coverage: coverage(), noRanked: false, status: null, related: [], searches: [], similar: [], indexReads: 0, indexPuts: [], ...extra });
 
 function answerFor(state: Backend): ApiAnswer {
-  return (path) => {
+  return (path, options) => {
     const url = new URL(path, "http://local");
     if (url.pathname === "/api/connected-folders/lab/search") {
       if (url.searchParams.get("similarTo")) {
@@ -68,6 +71,12 @@ function answerFor(state: Backend): ApiAnswer {
       };
     }
     if (url.pathname === "/api/connected-folders/lab/index") {
+      if (options.method === "PUT") {
+        state.indexPuts.push(options.body);
+        const { mode, pictures } = options.body as { mode?: "on" | "paused" | "off"; pictures?: boolean };
+        state.status = { ...state.status!, ...(mode ? { mode } : {}), ...(pictures !== undefined ? { pictures } : {}) };
+        return { index: state.status };
+      }
       state.indexReads += 1;
       if (!state.status) throw new Error("No index.");
       return { index: state.status };
@@ -113,7 +122,15 @@ async function mountWindow(t: Parameters<typeof createFileManagerHarness>[0], st
   });
   const row = (path: string) => container.querySelector<HTMLElement>(`[data-fm-path="${path}"]`)!;
   const click = (element: Element) => harness.dom.act(() => { element.dispatchEvent(new window.MouseEvent("click", { bubbles: true })); });
-  return { ...harness, container, opened, searchFor, row, click, best: () => container.querySelector<HTMLElement>(".fm-best") };
+  const tile = () => container.querySelector<HTMLButtonElement>("aside.fm-panel .fm-index-tile");
+  /** Opens Customize from Info's Smart Search tile, at its Smart Search card. */
+  const openSmartSearch = async () => {
+    await harness.dom.waitFor(() => Boolean(tile()));
+    await click(tile()!);
+    await harness.dom.waitFor(() => Boolean(container.querySelector('[role="dialog"] #folder-appearance-section-search .fm-index')));
+    return container.querySelector<HTMLElement>('[role="dialog"] #folder-appearance-section-search')!;
+  };
+  return { ...harness, container, opened, searchFor, row, click, tile, openSmartSearch, best: () => container.querySelector<HTMLElement>(".fm-best") };
 }
 
 const hitsOf = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>(".fm-best-hit")];
@@ -232,72 +249,107 @@ test("lexical-only ranking is not announced, and a host that cannot rank leaves 
   assert.deepEqual([...view.container.querySelectorAll("[data-fm-result] .fm-row-name")].map((item) => item.textContent), ["tax-notes.md", "a.md"]);
 });
 
-test("Info's index row: never indexed, indexing, and complete with the reasons for the rest", async (t) => {
+test("Info shows Smart Search and Customize side by side, and a never-indexed folder waits, in amber, with no count", async (t) => {
   const never = backend({ status: { connectedFolderId: "lab", ...coverage({ state: "not-indexed", complete: false, files: null, chatMessages: null, chunks: null, walk: null }) } });
   const first = await mountWindow(t, never);
-  await first.dom.waitFor(() => Boolean(first.container.querySelector(".fm-index")));
-  assert.equal(first.container.querySelector(".fm-index-text")?.textContent, "Waiting to Start");
-  assert.equal(first.container.querySelector("progress"), null);
-  assert.doesNotMatch(first.container.querySelector(".fm-index")!.textContent ?? "", /\b0\b/, "an unknown count is not shown as zero");
+  await first.dom.waitFor(() => Boolean(first.tile()));
+  assert.deepEqual([...first.container.querySelectorAll("aside.fm-panel .fm-info-tiles > button")].map((tile) => tile.textContent), ["Smart Search", "Customize"]);
+  assert.equal(first.tile()!.getAttribute("aria-label"), "Smart Search: Waiting to Start");
+  assert.equal(first.tile()!.title, "Waiting to Start");
+  assert.ok(first.tile()!.querySelector(".fm-index-mark.is-waiting"));
+  const section = await first.openSmartSearch();
+  assert.equal(section.querySelector(".fm-index-text")?.textContent, "Waiting to Start");
+  assert.equal(section.querySelector("progress"), null);
+  assert.doesNotMatch(section.querySelector(".fm-index")!.textContent ?? "", /\b0\b/, "an unknown count is not shown as zero");
 });
 
-test("Info's index row shows Indexing… while a sync runs, and reads again until it stops", async (t) => {
+test("while a sync runs the tile turns and Smart Search shows its progress, and both read again until it stops", async (t) => {
   const state = backend({ status: { connectedFolderId: "lab", ...coverage({ state: "partial", complete: false, running: true, files: { indexed: 40, pending: 20, "not-downloaded": 0, binary: 0, "too-large": 0, unsupported: 0, unreadable: 0 } }) } });
   const view = await mountWindow(t, state);
-  await view.dom.waitFor(() => view.container.querySelector(".fm-index-text")?.textContent === "Reading Files");
-  assert.equal(view.container.querySelector("progress")?.value, 40);
+  await view.dom.waitFor(() => view.tile()?.getAttribute("aria-label") === "Smart Search: Reading Files");
+  assert.ok(view.tile()!.querySelector(".fm-index-mark.is-working .fm-index-ring"));
+  const section = await view.openSmartSearch();
+  await view.dom.waitFor(() => section.querySelector(".fm-index-text")?.textContent === "Reading Files");
+  assert.equal(section.querySelector("progress")?.value, 40);
   const reads = state.indexReads;
   state.status = { connectedFolderId: "lab", ...coverage({ files: { indexed: 60, pending: 0, "not-downloaded": 0, binary: 0, "too-large": 0, unsupported: 0, unreadable: 0 } }) };
-  await view.dom.waitFor(() => view.container.querySelector(".fm-index-text")?.textContent === "Search Is Up to Date", 6_000);
+  await view.dom.waitFor(() => section.querySelector(".fm-index-text")?.textContent === "Search Is Up to Date", 6_000);
+  await view.dom.waitFor(() => view.tile()?.getAttribute("aria-label") === "Smart Search: Search Is Up to Date");
+  assert.ok(view.tile()!.querySelector(".fm-index-mark.is-ready"));
   assert.ok(state.indexReads > reads);
   const settled = state.indexReads;
   await view.dom.act(() => new Promise((resolve) => setTimeout(resolve, 3_300)));
   assert.equal(state.indexReads, settled, "a finished sync is not polled");
 });
 
-test("Info's index row gives the reasons for the files left out on expansion and on hover", async (t) => {
+test("Customize's Smart Search gives the reasons for the files left out on expansion", async (t) => {
   const files = { indexed: 1204, pending: 0, "not-downloaded": 12, binary: 0, "too-large": 20, unsupported: 24, unreadable: 0 };
   const state = backend({ status: { connectedFolderId: "lab", ...coverage({ state: "partial", complete: false, chatsComplete: false, files }) } });
   const view = await mountWindow(t, state);
-  await view.dom.waitFor(() => Boolean(view.container.querySelector(".fm-index")));
-  assert.equal(view.container.querySelector(".fm-index-text")?.textContent, "Search Is Up to Date");
-  assert.equal(view.container.querySelector(".fm-index-reasons"), null);
-  assert.equal(view.container.querySelector(".fm-index-row")!.getAttribute("title"), null);
-  const toggle = view.container.querySelector<HTMLButtonElement>(".fm-index button")!;
+  const section = await view.openSmartSearch();
+  assert.equal(section.querySelector(".fm-index-text")?.textContent, "Search Is Up to Date");
+  assert.equal(section.querySelector(".fm-index-reasons"), null);
+  assert.equal(section.querySelector(".fm-index-row")!.getAttribute("title"), null);
+  const toggle = section.querySelector<HTMLButtonElement>(".fm-index button")!;
+  assert.equal(toggle.textContent, "Details");
   assert.equal(toggle.getAttribute("aria-expanded"), "false");
   await view.click(toggle);
   assert.equal(toggle.getAttribute("aria-expanded"), "true");
-  assert.equal(view.container.querySelector("details")?.open, false);
-  assert.deepEqual([...view.container.querySelectorAll(".fm-index-reasons li")].map((item) => item.textContent), ["12 not downloaded", "20 too large", "24 of a kind that can’t be read", "Some Chat text may be missing or indexed only in part.", "12 Chat messages indexed", "Ranked by words and meaning with the Granite Embedding multilingual model"]);
-  // It is Info's top level only: a selected file shows Related or nothing, not the index row.
+  assert.equal(section.querySelector("details")?.open, false);
+  assert.deepEqual([...section.querySelectorAll(".fm-index-reasons li")].map((item) => item.textContent), ["12 not downloaded", "20 too large", "24 of a kind that can’t be read", "Some Chat text may be missing or indexed only in part.", "12 Chat messages indexed", "Ranked by words and meaning with the Granite Embedding multilingual model"]);
+  // The tile is Info's top level only: a selected file shows Related or nothing.
+  await view.dom.press("Escape");
+  await view.dom.waitFor(() => !view.container.querySelector('[role="dialog"]'));
   await view.click(view.row("a.md"));
-  assert.equal(view.container.querySelector(".fm-index"), null);
+  assert.equal(view.tile(), null);
 });
 
-test("Info's details say why ranking is by words only", async (t) => {
+test("Customize's Smart Search switches turn the folder off and picture reading off, and Info's tile follows at once", async (t) => {
+  const state = backend({ status: { connectedFolderId: "lab", ...coverage(), mode: "on", pictures: true } });
+  const view = await mountWindow(t, state);
+  const section = await view.openSmartSearch();
+  const switches = () => [...section.querySelectorAll<HTMLInputElement>('input[role="switch"]')];
+  assert.deepEqual(switches().map((item) => item.closest("label")!.querySelector(".smart-search-switch-text > span")!.textContent), ["Smart Search for This Folder", "Read Text in Pictures and Scans"]);
+  assert.deepEqual(switches().map((item) => item.checked), [true, true]);
+  assert.equal([...section.querySelectorAll("button")].some((button) => /Turn Off|Turn On/.test(button.textContent ?? "")), false, "the switches say it; no button repeats them");
+  await view.click(switches()[1]!);
+  await view.dom.waitFor(() => state.indexPuts.length === 1);
+  assert.deepEqual(state.indexPuts[0], { pictures: false });
+  await view.dom.waitFor(() => switches()[1]?.checked === false);
+  await view.click(switches()[0]!);
+  await view.dom.waitFor(() => state.indexPuts.length === 2);
+  assert.deepEqual(state.indexPuts[1], { mode: "off" });
+  await view.dom.waitFor(() => section.querySelector(".fm-index-text")?.textContent === "Smart Search Is Off for This Folder");
+  assert.equal(switches().length, 1, "picture reading is not offered while the folder is off");
+  await view.dom.waitFor(() => view.tile()?.getAttribute("aria-label") === "Smart Search: Smart Search Is Off for This Folder");
+  assert.ok(view.tile()!.querySelector(".fm-index-mark.is-off"));
+});
+
+test("Smart Search's details say why ranking is by words only", async (t) => {
   const state = backend({ status: { connectedFolderId: "lab", ...coverage({ state: "words-only", complete: false, embedder: "none", ranking: "lexical", lexicalOnlyReason: "embedder-unavailable", embedderUnavailableReason: "model-damaged" }) } });
   const view = await mountWindow(t, state);
-  await view.dom.waitFor(() => Boolean(view.container.querySelector(".fm-index button")));
-  await view.click(view.container.querySelector<HTMLButtonElement>(".fm-index button")!);
-  assert.ok([...view.container.querySelectorAll(".fm-index-reasons li")].some((item) => item.textContent === "Ranked by words only: the search model failed its checksum check"));
+  const section = await view.openSmartSearch();
+  await view.click(section.querySelector<HTMLButtonElement>(".fm-index button")!);
+  assert.ok([...section.querySelectorAll(".fm-index-reasons li")].some((item) => item.textContent === "Ranked by words only: the search model failed its checksum check"));
 });
 
 test("Info reports words only for code and Best Matches discloses missing vectors", async (t) => {
   const state = backend({ status: { connectedFolderId: "lab", ...coverage({ state: "words-only", complete: false,
     ranking: "lexical", lexicalOnlyReason: "no-usable-vectors", chunks: { total: 1, embedded: 0, embeddable: 0 } }) } });
   const view = await mountWindow(t, state);
-  await view.dom.waitFor(() => Boolean(view.container.querySelector(".fm-index-row")));
+  await view.dom.waitFor(() => Boolean(view.tile()));
   state.coverage = coverage({ complete: false, wordsComplete: true, state: "partial", vectors: "partial",
     chunks: { total: 2, embedded: 2, embeddable: 2, withVector: 1, withoutVector: 1 } });
   await view.searchFor("renewal");
   await view.dom.waitFor(() => view.container.querySelector(".fm-best-note")?.textContent === "Some text can only be found by its exact words.");
 });
 
-test("with no answer from the host Info shows no index row at all", async (t) => {
+test("with no answer from the host Info shows no Smart Search tile, and Customize takes the row", async (t) => {
   const view = await mountWindow(t, backend({ status: null }));
-  await view.dom.waitFor(() => Boolean(view.container.querySelector(".fm-role-summary")));
+  await view.dom.waitFor(() => Boolean(view.container.querySelector("aside.fm-panel .fm-info-tile")));
   await view.dom.act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-  assert.equal(view.container.querySelector(".fm-index"), null);
+  assert.equal(view.tile(), null);
+  assert.deepEqual([...view.container.querySelectorAll("aside.fm-panel .fm-info-tiles > button")].map((tile) => tile.textContent), ["Customize"]);
 });
 
 test("Related lists up to five neighbours of the selected file, and a click shows one in the list", async (t) => {
@@ -494,8 +546,8 @@ test("Best Matches belong to the query: asked for once, kept through later pages
 test("Info sleeps through a scheduled pass and reads once when that folder starts", async (t) => {
   const state = backend({ status: { connectedFolderId: "lab", ...coverage(), scheduled: true } });
   const view = await mountWindow(t, state);
-  await view.dom.waitFor(() => Boolean(view.container.querySelector(".fm-index")));
-  assert.equal(view.container.querySelector("progress"), null);
+  await view.dom.waitFor(() => Boolean(view.tile()));
+  assert.equal(view.tile()!.getAttribute("aria-label"), "Smart Search: Waiting to Start");
   const reads = state.indexReads;
   await view.dom.act(() => new Promise((resolve) => setTimeout(resolve, 3_300)));
   assert.equal(state.indexReads, reads);
@@ -505,7 +557,7 @@ test("Info sleeps through a scheduled pass and reads once when that folder start
   state.status = { connectedFolderId: "lab", ...coverage({ running: true }) };
   await view.dom.act(() => started("lab"));
   await view.dom.waitFor(() => state.indexReads === reads + 1);
-  assert.match(view.container.querySelector(".fm-index-text")!.textContent!, /Getting Ready/);
+  await view.dom.waitFor(() => /Getting Ready/.test(view.tile()?.getAttribute("aria-label") ?? ""));
 });
 
 test("turning the index off hides ranked results and leaves ordinary window search available", async (t) => {
@@ -519,7 +571,7 @@ test("turning the index off hides ranked results and leaves ordinary window sear
   await view.dom.waitFor(() => !view.best() && state.searches.some((path) => !path.includes("ranked=")));
   assert.match(view.container.textContent!, /tax-notes.md/);
   await view.searchFor("");
-  assert.equal(view.container.querySelector(".fm-index"), null);
+  assert.equal(view.tile(), null);
   await view.click(view.row("a.md"));
   assert.equal(view.container.querySelector(".fm-related"), null);
   assert.equal(state.similar.length, 0);

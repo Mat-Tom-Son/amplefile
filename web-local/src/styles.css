@@ -9903,8 +9903,7 @@ textarea:focus-visible,
 }
 
 .connected-folder-appearance-modal .connected-folder-appearance-toolbar button,
-.connected-folder-appearance-more summary,
-.connected-folder-customize-worker button {
+.connected-folder-appearance-more summary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -9922,8 +9921,7 @@ textarea:focus-visible,
 }
 
 .connected-folder-appearance-modal .connected-folder-appearance-toolbar button:hover:not(:disabled),
-.connected-folder-appearance-more summary:hover,
-.connected-folder-customize-worker button:hover {
+.connected-folder-appearance-more summary:hover {
   color: var(--ui-text);
   background: var(--ui-surface-hover);
 }
@@ -9934,8 +9932,7 @@ textarea:focus-visible,
 }
 
 .connected-folder-appearance-toolbar svg,
-.connected-folder-appearance-more svg,
-.connected-folder-customize-worker button svg {
+.connected-folder-appearance-more svg {
   width: 16px;
   height: 16px;
 }
@@ -10285,15 +10282,6 @@ textarea:focus-visible,
   color: var(--connected-folder-accent-glyph);
 }
 
-.connected-folder-customize-worker {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
-  flex: 0 0 auto;
-  padding: 12px 24px;
-  border: 0;
-}
 @media (prefers-reduced-motion: reduce) {
 
 .connected-folder-color-swatch {
@@ -10337,10 +10325,6 @@ textarea:focus-visible,
   gap: 10px;
 }
 
-.connected-folder-customize-worker {
-  padding: 10px 16px;
-  gap: 4px;
-}
 }
 
 .app-shell .connected-folder-pane-breadcrumb-menu {
@@ -11607,7 +11591,7 @@ textarea:focus-visible,
   padding-top: 28px;
 }
 
-:is(.appearance-settings-actions,.appearance-settings-save,.appearance-settings-connected-folder,.connected-folder-appearance-toolbar-actions,.connected-folder-customize-worker) button,
+:is(.appearance-settings-actions,.appearance-settings-save,.appearance-settings-connected-folder,.connected-folder-appearance-toolbar-actions) button,
 :is(.connected-folder-name-save,.connected-folders-pane-done,.connected-folder-banner-upload-button) {
   border: 0;
   background: var(--ui-surface-subtle);
@@ -11618,7 +11602,7 @@ textarea:focus-visible,
 }
 
 /* The same legible disabled state as other buttons. */
-:root[data-theme] .app-shell :is(.appearance-settings-actions,.appearance-settings-save,.appearance-settings-connected-folder,.connected-folder-appearance-toolbar-actions,.connected-folder-customize-worker) button:disabled,
+:root[data-theme] .app-shell :is(.appearance-settings-actions,.appearance-settings-save,.appearance-settings-connected-folder,.connected-folder-appearance-toolbar-actions) button:disabled,
 :root[data-theme] .app-shell :is(.connected-folder-name-save,.connected-folders-pane-done,.connected-folder-banner-upload-button):disabled {
   opacity: 1;
   color: color-mix(in srgb, var(--ui-text-muted) 80%, var(--ui-surface));
@@ -11768,7 +11752,7 @@ textarea:focus-visible,
   border: 0;
 }
 
-:is(.professional-connected-folders .professional-section-card,.connected-folder-card-shell,.professional-connected-folder-action,.connected-folder-name-form,.connected-folder-appearance-inner,.connected-folder-customize-worker,.connected-folder-appearance-toolbar,.connected-folder-icon-browser,.connected-folder-icon-grid,.connected-folder-icon-picker) {
+:is(.professional-connected-folders .professional-section-card,.connected-folder-card-shell,.professional-connected-folder-action,.connected-folder-name-form,.connected-folder-appearance-inner,.connected-folder-appearance-toolbar,.connected-folder-icon-browser,.connected-folder-icon-grid,.connected-folder-icon-picker) {
   border: 0;
   box-shadow: none;
 }
@@ -13025,7 +13009,6 @@ textarea:focus-visible,
   .connected-folder-appearance-toolbar > button,
   .connected-folder-appearance-toolbar-actions > button,
   .connected-folder-appearance-more > summary,
-  .connected-folder-customize-worker button,
   .appearance-settings-actions button,
   .appearance-settings-save button,
   .composer-command-menu > button.composer-context-compact
@@ -13046,7 +13029,6 @@ textarea:focus-visible,
   .connected-folder-appearance-toolbar > button,
   .connected-folder-appearance-toolbar-actions > button,
   .connected-folder-appearance-more > summary,
-  .connected-folder-customize-worker button,
   .appearance-settings-actions button,
   .appearance-settings-save button,
   .composer-command-menu > button.composer-context-compact
@@ -13066,7 +13048,6 @@ textarea:focus-visible,
   .connected-folder-appearance-toolbar > button,
   .connected-folder-appearance-toolbar-actions > button,
   .connected-folder-appearance-more > summary,
-  .connected-folder-customize-worker button,
   .appearance-settings-actions button,
   .appearance-settings-save button,
   .composer-command-menu > button.composer-context-compact
@@ -13084,7 +13065,6 @@ textarea:focus-visible,
   .connected-folder-appearance-toolbar > button,
   .connected-folder-appearance-toolbar-actions > button,
   .connected-folder-appearance-more > summary,
-  .connected-folder-customize-worker button,
   .appearance-settings-actions button,
   .appearance-settings-save button,
   .composer-command-menu > button.composer-context-compact

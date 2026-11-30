@@ -640,9 +640,11 @@ other surface.
   Connected Folder adds up to five **Related** files from the index when it
   has any). Info shows the Trash
   item chosen in the Trash, or, at a Connected Folder's top
-  level, its dismissible **Role** purpose ([Roles](#roles)), the **Smart Search**
-  status with a progress bar while working and **Details** for files that
-  need attention, then its Automations with their
+  level, two tiles side by side, **Smart Search** (its state as one
+  mark: a green check when up to date, amber while it works, waits, or needs
+  the person, red when search cannot open, gray when off) and **Customize**,
+  each opening **Customize Connected Folder** (Smart Search at its own
+  section), then its Automations with their
   on/off switches, followed by the ready-made ones it has not turned on
   ([Automations](automations.md)).
   **History** lists the Connected Folder's changes, then its Chats, newest
@@ -715,9 +717,13 @@ other surface.
   [Application appearance](application-appearance.md)), and Settings'
   buttons open their targets in the file manager: a result file is shown
   selected where it lives. Shortcut Keys lists the file manager's keys.
-- **Customize Connected Folder** has Name, Icon, and Color. A chosen icon is
-  stamped on the Connected Folder's folder as macOS draws a symbol on a
-  folder ([Connected Folder customization](connected-folder-customization.md)).
+- **Customize Connected Folder** has the Connected Folder's Name, Icon, and
+  Color; its **Worker**, the model for new Chats and the Worker instructions
+  Settings → AI Models keeps for This Worker; its **Role** ([Roles](#roles));
+  and its **Smart Search**. It is drawn as Settings is, a heading over a card
+  for each section. A chosen icon is stamped on the Connected Folder's folder
+  as macOS draws a symbol on a folder
+  ([Connected Folder customization](connected-folder-customization.md)).
 
 ### Windows
 
@@ -1048,6 +1054,12 @@ result. External settings changes refresh clean forms and offer an explicit
 reload when drafts are present. An **Image Model** section holds one
 machine-wide choice for every Worker and the AmpleFile Agent, with **Automatic**
 first ([Image generation](image-generation.md)).
+
+**Customize Connected Folder** shows the same This Worker model and Worker
+instructions in its **Worker** section, read and saved through the same routes
+and the same save lock, so either place shows what the other saved; provider
+connections, the AmpleFile Agent's model, and the Image Model stay in
+Settings → AI Models, which the section opens for that Connected Folder.
 
 Credentials are shared machine-wide, while model choices and Worker
 instructions are machine-local preferences keyed by portable Connected Folder
@@ -1433,20 +1445,23 @@ identity manifest: `{ "version": 1, "purpose", "askFor", "produces",
 each of the three lists holds at most 8 entries of at most 140 characters,
 one line each. Every field but `version` is optional, and an empty Role is the
 same as none. If a Role file is malformed, unreadable, oversized, or from a
-newer version, Info explains why it cannot be edited. Reads leave the file
+newer version, Customize explains why it cannot be edited. Reads leave the file
 in place, and both Save and Clear refuse to change it. A write is atomic. The file is portable data, hidden from the file list
 and left out of History capture like the rest of `.amplefile/`.
 
-Info shows the Connected Folder’s Role purpose with **Edit** and **Dismiss Role**.
-Dismissal is remembered on this computer for that Connected Folder. **Edit**
-opens **Customize Connected Folder** at **Role**, where the purpose, **Ask It For**,
-**Produces**, and **Accepts** can be edited. A purpose holds up to 280 characters
+The Role is shown and edited in **Customize Connected Folder**, under
+**Role**: the purpose with **Edit** (or **Add Role**), then **Ask It For**,
+**Produces**, and **Accepts**. Its ⓘ says what a Role is: what the folder is
+for, read by other Workers and the AmpleFile Agent to decide what to send it,
+and saved in the folder. The Worker section's **Instructions** ⓘ beside it
+says what Worker instructions are: how this Worker works on every turn,
+whoever asks, kept on this computer. Info does not show the Role. A purpose holds up to 280 characters
 and each list holds up to eight entries of 140 characters. Save sends each edited field with its value when editing began.
 Changes to other fields by a Worker or another window are preserved. If any
 edited field has since changed, the writer refuses the whole save. The form
 shows which field changed and keeps the draft. Cancel returns to the current
 Role. Other refusals, including a busy folder, also leave the draft in place.
-Info refreshes after Worker or CLI changes while the editor is closed. The
+Customize refreshes the Role after Worker or CLI changes while the editor is closed. The
 `@` menu in the Chat composer and the AmpleFile Agent's popover shows each
 Worker's Role purpose, truncated to one line, under its name; the
 registry-only `GET /api/connected-folders/outline` the menu reads carries

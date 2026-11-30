@@ -4,7 +4,7 @@
 Turning it off stops pending and running index work, ends both helpers, and deletes all
 Connected Folder indexes and the AmpleFile Agent’s Chat index, including SQLite sidecars.
 Files, Chats, Roles, History, and ordinary search by name and file text stay available.
-The window hides Best Matches, Related, and Info’s index row. Ranked CLI searches and
+The window hides Best Matches, Related, Info’s **Smart Search** tile, and Customize Connected Folder’s **Smart Search** section. Ranked CLI searches and
 the recall tools explain that the setting is off. Turning it on rebuilds indexes as
 their usual triggers occur. [See the Search setting](images/search-index-setting.png).
 
@@ -258,7 +258,7 @@ The Apple-silicon binaries need macOS 14.0. On an older system (AmpleFile
 itself runs from macOS 12) the index never loads them: the embedder is
 unavailable with the reason `system-too-old`, the index ranks by words, and
 coverage carries `embedderRequirement` ("macOS 14.0 or later"), which the
-`recall` tool, the CLI, and Info's Details say.
+`recall` tool, the CLI, and Smart Search's Details say.
 
 **It runs in a process of its own.** llama.cpp does not truncate input and
 aborts the whole process past its context, so embedding never runs in the
@@ -328,7 +328,7 @@ A stopped helper has two seconds to exit before the host kills it.
 The app log and `embedderDetail` carry only a host-defined phase and code,
 such as `start: self-test-failed` or `request: timed-out`. The status field
 `embedderMode` identifies the CPU or GPU acknowledged by the last worker
-to pass its startup checks. Info’s Details name the backend when ranking by
+to pass its startup checks. Smart Search’s Details name the backend when ranking by
 meaning, or explain why ranking uses words alone.
 
 When embedding is unavailable, coverage reports `embedder: "none"`,
@@ -584,14 +584,14 @@ has a usable vector, and `partial` when any is missing. Overall `complete` needs
 full: `partlyIndexed` counts the indexed files cut at a per-file bound or
 with PDF pages that could not be read, and
 the `recall` tool ("Index up to date: … only in part"), the CLI's words, and
-Info's Details say so. Nor does `vectors: "complete"` mean every chunk is
+Smart Search's Details say so. Nor does `vectors: "complete"` mean every chunk is
 ranked by meaning: only a file's first 400 chunks are embedded, and
 `partlyEmbedded` counts the prose files longer than that (the `recall` tool
 says how many are ranked by meaning only in their first part). A folder with every word indexed and no eligible prose or no embedder is
 `state: "words-only"`, never `complete`. `pdfsNotRead` counts, by reason,
 the PDFs the reader did not read (within `files.unreadable`; only reasons
 with files appear), and `pdfReader: "unavailable"` is set while the reader
-would not start; the `recall` tool, the CLI's words, and Info's Details name
+would not start; the `recall` tool, the CLI's words, and Smart Search's Details name
 both.
 
 ## Surfaces
@@ -623,7 +623,7 @@ both.
 - `GET /api/connected-folders/:id/index` returns `{ index }`: the same
   coverage with `connectedFolderId`, `scheduled: true` while a sync is due
   but waiting out a debounce or a reservation retry (`running` covers one running or
-  queued, with `queued: true` when the pass is only queued). Info refreshes on its folder’s pass-start event and polls only while the pass runs.
+  queued, with `queued: true` when the pass is only queued). The window reads it again on its folder’s pass-start event and polls only while the pass runs. `PUT` with `mode` (`on`, `paused`, or `off`) or `pictures` changes the folder's choices and returns the new status; every window then reads it again.
   The field `stoppedFor: "reserved"` identifies a pass stopped for a reservation. When the setting is off, coverage includes `disabledReason` with a plain-language explanation.
 - `amplefile search --connected-folder <id> --query <text> --ranked [--json]`
   adds `ranked` the same way; `--limit` also caps the ranked hits (default
@@ -792,7 +792,7 @@ and `everywhere`, never the query.
 
 ## The window
 
-The window shows three things from the index, all in a Connected Folder and
+The window shows these things from the index, all in a Connected Folder and
 none in a Standard Folder or other folder (a plain folder has no index):
 
 - **Best Matches in Search.** The window's Search asks its one search
@@ -812,8 +812,9 @@ none in a Standard Folder or other folder (a plain folder has no index):
   heading says **Nothing clearly matches. These are only possibly related.**
   A hit whose `fresh` is false is still shown, marked **Changed since
   indexed**. While Smart Search gets ready, a short note explains that more results may appear.
-- **Smart Search in Info.** A folder shows its current phase, with a progress bar, a file count while reading, and an estimate once there is a measured rate. Pause keeps completed work, Resume continues it, and Stop turns it off for that folder. Details lists searchable files and explains files needing attention. **Show Files** names them. Runtime diagnostics are under **Technical Details**.
-- **Settings → Search** lists Connected Folders with their status and offers **Pause All** and **Resume All**. The computer-wide switch takes precedence and erases the caches when turned off. Individual controls and picture reading live in **Customize Connected Folder**. Per-folder choices follow the portable identity on this computer.
+- **Smart Search in Info.** At a Connected Folder's top level, Info shows a **Smart Search** tile beside its **Customize** tile. Its mark says how Smart Search stands: a green check when search is up to date; amber while it reads, waits, or is paused, or with a warning when something needs the person; red when search cannot open; gray when it is off for the folder. Its name and hover give the phase in words, and choosing it opens Customize Connected Folder at **Smart Search**.
+- **Smart Search in Customize Connected Folder.** The folder's current phase beside the same mark, with a progress bar, a file count while reading, and an estimate once there is a measured rate. Pause keeps completed work and Resume continues it. Details lists searchable files and explains files needing attention. **Show Files** names them. Runtime diagnostics are under **Technical Details**. Two switches follow: **Smart Search for This Folder**, and, while it is on, **Read Text in Pictures and Scans**. A change shows at once in every view of that folder's Smart Search, Info's tile among them.
+- **Settings → Search** lists Connected Folders with their status, Details, and **Stop** or **Turn Off**, and offers **Pause All** and **Resume All**. The computer-wide switch takes precedence and erases the caches when turned off. A folder's switches, picture reading among them, live in **Customize Connected Folder**. Per-folder choices follow the portable identity on this computer.
 - **Related in Info.** With one file of a Connected Folder selected, Info
   lists up to five **Related** files from `similarTo`, never the file
   itself, each showing the file in the list when clicked. The window asks
@@ -821,5 +822,6 @@ none in a Standard Folder or other folder (a plain folder has no index):
   nothing when there are none or the index has nothing for that file.
 
 The preview at `/?fixture=connected-folder` shows sample Best Matches (search
-for `quote`), index rows (a complete folder with skipped files, one still
-indexing), and Related for `Kitchen refresh/ideas.md`.
+for `quote`), Smart Search tiles and sections (a complete folder
+with skipped files, one still indexing), and Related for
+`Kitchen refresh/ideas.md`.

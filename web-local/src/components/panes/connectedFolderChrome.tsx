@@ -10,6 +10,23 @@ import { ConnectedFolderBannerPreview } from "../chrome/ConnectedFolderBannerPre
 import { readableTextColorOn } from "../../lib/color-contrast";
 import type { ConnectedFolderCustomization, ConnectedFolderCustomizationPatch, ConnectedFolderSummary } from "../../types";
 import { ConnectedFolderIconGlyph } from "../chrome/common";
+import { InfoTip } from "../../ui/info-tip";
+
+/**
+ * One section of Customize Connected Folder: its heading, with an ⓘ note when
+ * the setting needs explaining, over the section's card. Every section draws
+ * its heading here, so they all read alike.
+ */
+function CustomizeSection({ id, title, tip, children }: { id: string; title: string; tip?: ReactNode; children: ReactNode }) {
+  const headingId = `folder-appearance-heading-${id}`;
+  return <section className="connected-folder-appearance-section" id={`folder-appearance-section-${id}`} aria-labelledby={headingId}>
+    <div className="customize-heading">
+      <h3 id={headingId}>{title}</h3>
+      {tip ? <InfoTip label={`About ${title}`}>{tip}</InfoTip> : null}
+    </div>
+    {children}
+  </section>;
+}
 
 function ConnectedFolderNameEditor({
   connectedFolder,
@@ -94,7 +111,7 @@ function ConnectedFolderAppearancePanel({
   onReplaceConnectedFolder,
   onUndoConnectedFolder,
   onResetConnectedFolder,
-  preview, children,
+  preview, nameEditor, children,
 }: {
   connectedFolder: ConnectedFolderSummary;
   identity: ConnectedFolderIdentity;
@@ -102,6 +119,8 @@ function ConnectedFolderAppearancePanel({
   canUndo: boolean;
   /** Shown in place of the banner previews, for a layout that draws no banner. */
   preview?: ReactNode;
+  /** The name field, beside the preview at the top. */
+  nameEditor?: ReactNode;
   children?: ReactNode;
   onCustomizeConnectedFolder: (connectedFolderId: string, patch: ConnectedFolderCustomizationPatch) => void;
   onReplaceConnectedFolder: (connectedFolderId: string, customization: ConnectedFolderCustomization) => void;
@@ -202,120 +221,122 @@ function ConnectedFolderAppearancePanel({
 
   return (
     <div className="connected-folder-appearance-inner">
-      <div className="connected-folder-appearance-toolbar">
-        <button type="button" disabled={!canUndo} onClick={() => onUndoConnectedFolder(connectedFolderId)} title="Undo the last appearance change"><ArrowUndo20Regular />Undo</button>
-        <div className="connected-folder-appearance-toolbar-actions">
-          <button type="button" disabled={!customized} onClick={() => onResetConnectedFolder(connectedFolderId)}><ArrowReset20Regular />Reset</button>
-          <details className="connected-folder-appearance-more">
-            <summary aria-label="More Appearance Options">More<ChevronDown20Regular /></summary>
-            <div>
-              <button type="button" onClick={() => proposalFileInputRef.current?.click()}><ArrowUpload20Regular />Import</button>
-              <button type="button" onClick={exportAppearanceProposal}><ArrowDownload20Regular />Export</button>
+      {/* The folder, its name, and the appearance's Undo, Reset, and More stay put while the sections scroll. */}
+      <div className="customize-identity">
+        <div className="customize-identity-preview">
+          {preview ?? <ConnectedFolderBannerPreview identity={identity} name={connectedFolder.name} onFrame={(bannerFraming) => onCustomizeConnectedFolder(connectedFolderId, { bannerFraming })} />}
+        </div>
+        <div className="customize-identity-fields">
+          {nameEditor}
+          <div className="connected-folder-appearance-toolbar">
+            <button type="button" disabled={!canUndo} onClick={() => onUndoConnectedFolder(connectedFolderId)} title="Undo the last appearance change"><ArrowUndo20Regular />Undo</button>
+            <div className="connected-folder-appearance-toolbar-actions">
+              <button type="button" disabled={!customized} onClick={() => onResetConnectedFolder(connectedFolderId)}><ArrowReset20Regular />Reset</button>
+              <details className="connected-folder-appearance-more">
+                <summary aria-label="More Appearance Options">More<ChevronDown20Regular /></summary>
+                <div>
+                  <button type="button" onClick={() => proposalFileInputRef.current?.click()}><ArrowUpload20Regular />Import</button>
+                  <button type="button" onClick={exportAppearanceProposal}><ArrowDownload20Regular />Export</button>
+                </div>
+              </details>
             </div>
-          </details>
+          </div>
         </div>
       </div>
       <input ref={proposalFileInputRef} className="connected-folder-banner-file-input" type="file" accept=".json,application/json" onChange={(event) => void importAppearanceProposal(event)} tabIndex={-1} aria-hidden="true" />
       {proposalImportError ? <div className="connected-folder-appearance-import-error" role="alert">{proposalImportError}</div> : null}
-      {preview ?? <ConnectedFolderBannerPreview identity={identity} name={connectedFolder.name} onFrame={(bannerFraming) => onCustomizeConnectedFolder(connectedFolderId, { bannerFraming })} />}
       {!appearancePasses ? <div className="connected-folder-appearance-audit warning" role="status"><Warning20Regular aria-hidden="true" /><span>Choose a higher-contrast accent.</span></div> : null}
-      {/* One page with a section each; the previews above stay in view. */}
+      {/* One page with a section each; the folder and its name above stay in view. */}
       <div className="connected-folder-appearance-sections">
-        <section className="connected-folder-appearance-section" id="folder-appearance-section-icon" aria-labelledby="folder-appearance-heading-icon">
-          <h3 id="folder-appearance-heading-icon">Icon</h3>
-        <div className="connected-folder-icon-picker">
-          <label className="connected-folder-icon-search">
-            <Search20Regular aria-hidden="true" />
-            <input
-              type="search"
-              value={iconSearchQuery}
-              onChange={(event) => {
-                setIconSearchQuery(event.currentTarget.value);
-                setIconPage(0);
-                if (event.currentTarget.value) setIconGroup("all");
-              }}
-              placeholder="Search icons"
-              aria-label="Search Connected Folder icons"
-            />
-          </label>
-          <div className="connected-folder-icon-categories" role="group" aria-label="Icon categories">
-            {connectedFolderIconGroups.map((group) => <button key={group.id} type="button" aria-pressed={iconGroup === group.id} onClick={() => { setIconGroup(group.id); setIconSearchQuery(""); setIconPage(0); }}>{group.label}</button>)}
-          </div>
-          <div className="connected-folder-icon-browser">
-            <div className="connected-folder-icon-grid" aria-label="Connected Folder Icon">
-              {visibleConnectedFolderIconOptions.map((option) => {
-                const Icon = option.Icon;
-                return (
-                  <button
-                    className={identity.iconName === option.name ? "connected-folder-icon-option active" : "connected-folder-icon-option"}
-                    key={option.name}
-                    type="button"
-                    onClick={() => onCustomizeConnectedFolder(connectedFolderId, { iconName: option.name })}
-                    aria-label={`Use ${option.label} Icon`}
-                    aria-pressed={identity.iconName === option.name}
-                    title={option.label}
-                  >
-                    <ConnectedFolderIconGlyph icon={Icon} size={24} filled={identity.iconName === option.name} />
-                  </button>
-                );
-              })}
-              {!visibleConnectedFolderIconOptions.length ? <span className="connected-folder-icon-empty">No Icons Found</span> : null}
-            </div>
-          </div>
-          {iconPageCount > 1 ? (
-            <div className="connected-folder-icon-pages" aria-label="Icon pages">
-              <button type="button" onClick={() => setIconPage((current) => Math.max(0, current - 1))} disabled={iconPage === 0} aria-label="Previous Icon Page"><ChevronLeft20Regular /></button>
-              <span className="connected-folder-icon-pager-status">{iconPage + 1} / {iconPageCount}</span>
-              <button type="button" onClick={() => setIconPage((current) => Math.min(iconPageCount - 1, current + 1))} disabled={iconPage >= iconPageCount - 1} aria-label="Next Icon Page"><ChevronRight20Regular /></button>
-            </div>
-          ) : null}
-        </div>
-        </section>
-        <section className="connected-folder-appearance-section" id="folder-appearance-section-color" aria-labelledby="folder-appearance-heading-color">
-          <h3 id="folder-appearance-heading-color">Color</h3>
-      <div className="connected-folder-appearance-row colors">
-        <div className="connected-folder-color-section-heading"><strong>Accent</strong>
-          <div className="connected-folder-color-wheels">
-            <span className="connected-folder-custom-color-label">Custom Color</span>
-            <label className="connected-folder-color-picker" style={connectedFolderIdentityStyle(identity)}>
-              <span className="connected-folder-color-wheel" aria-hidden="true">
-                <span className="connected-folder-color-wheel-current" />
-              </span>
+        <CustomizeSection id="icon" title="Icon">
+          <div className="customize-card connected-folder-icon-picker">
+            <label className="connected-folder-icon-search">
+              <Search20Regular aria-hidden="true" />
               <input
-                type="color"
-                value={identity.color}
-                onInput={(event) => onCustomizeConnectedFolder(connectedFolderId, { color: normalizeConnectedFolderColor(event.currentTarget.value) })}
-                aria-label="Choose Connected Folder Color"
+                type="search"
+                value={iconSearchQuery}
+                onChange={(event) => {
+                  setIconSearchQuery(event.currentTarget.value);
+                  setIconPage(0);
+                  if (event.currentTarget.value) setIconGroup("all");
+                }}
+                placeholder="Search icons"
+                aria-label="Search Connected Folder icons"
               />
-              <span className="connected-folder-color-value">{identity.color.toUpperCase()}</span>
             </label>
+            <div className="connected-folder-icon-categories" role="group" aria-label="Icon categories">
+              {connectedFolderIconGroups.map((group) => <button key={group.id} type="button" aria-pressed={iconGroup === group.id} onClick={() => { setIconGroup(group.id); setIconSearchQuery(""); setIconPage(0); }}>{group.label}</button>)}
+            </div>
+            <div className="connected-folder-icon-browser">
+              <div className="connected-folder-icon-grid" aria-label="Connected Folder Icon">
+                {visibleConnectedFolderIconOptions.map((option) => {
+                  const Icon = option.Icon;
+                  return (
+                    <button
+                      className={identity.iconName === option.name ? "connected-folder-icon-option active" : "connected-folder-icon-option"}
+                      key={option.name}
+                      type="button"
+                      onClick={() => onCustomizeConnectedFolder(connectedFolderId, { iconName: option.name })}
+                      aria-label={`Use ${option.label} Icon`}
+                      aria-pressed={identity.iconName === option.name}
+                      title={option.label}
+                    >
+                      <ConnectedFolderIconGlyph icon={Icon} size={22} filled={identity.iconName === option.name} />
+                    </button>
+                  );
+                })}
+                {!visibleConnectedFolderIconOptions.length ? <span className="connected-folder-icon-empty">No Icons Found</span> : null}
+              </div>
+            </div>
+            {iconPageCount > 1 ? (
+              <div className="connected-folder-icon-pages" aria-label="Icon pages">
+                <button type="button" onClick={() => setIconPage((current) => Math.max(0, current - 1))} disabled={iconPage === 0} aria-label="Previous Icon Page"><ChevronLeft20Regular /></button>
+                <span className="connected-folder-icon-pager-status">{iconPage + 1} / {iconPageCount}</span>
+                <button type="button" onClick={() => setIconPage((current) => Math.min(iconPageCount - 1, current + 1))} disabled={iconPage >= iconPageCount - 1} aria-label="Next Icon Page"><ChevronRight20Regular /></button>
+              </div>
+            ) : null}
           </div>
-        </div>
-        <div className="connected-folder-color-controls">
-          <div className="connected-folder-color-swatches" role="group" aria-label="Connected Folder color presets">
-            {connectedFolderColorOptions.map((option) => (
-              <button
-                className={identity.color === option.color ? "connected-folder-color-swatch active" : "connected-folder-color-swatch"}
-                key={option.label}
-                type="button"
-                style={{ "--swatch-color": option.color, "--swatch-soft": option.soft, "--swatch-ink": readableTextColorOn(option.color) } as CSSProperties}
-                onClick={() => onCustomizeConnectedFolder(connectedFolderId, { color: option.color })}
-                aria-label={`Use ${option.label} Color`}
-                aria-pressed={identity.color === option.color}
-                title={option.label}
-              >
-                <span className="connected-folder-color-dot" aria-hidden="true">{identity.color === option.color ? <Checkmark20Regular /> : null}</span>
-                <span>{option.label}</span>
-              </button>
-            ))}
+        </CustomizeSection>
+        <CustomizeSection id="color" title="Color">
+          <div className="customize-card">
+            <div className="connected-folder-color-swatches" role="group" aria-label="Connected Folder color presets">
+              {connectedFolderColorOptions.map((option) => (
+                <button
+                  className={identity.color === option.color ? "connected-folder-color-swatch active" : "connected-folder-color-swatch"}
+                  key={option.label}
+                  type="button"
+                  style={{ "--swatch-color": option.color, "--swatch-soft": option.soft, "--swatch-ink": readableTextColorOn(option.color) } as CSSProperties}
+                  onClick={() => onCustomizeConnectedFolder(connectedFolderId, { color: option.color })}
+                  aria-label={`Use ${option.label} Color`}
+                  aria-pressed={identity.color === option.color}
+                  title={option.label}
+                >
+                  <span className="connected-folder-color-dot" aria-hidden="true">{identity.color === option.color ? <Checkmark20Regular /> : null}</span>
+                  <span>{option.label}</span>
+                </button>
+              ))}
+            </div>
+            <div className="customize-row">
+              <span className="customize-row-text"><span>Custom Color</span></span>
+              <label className="connected-folder-color-picker" style={connectedFolderIdentityStyle(identity)}>
+                <span className="connected-folder-color-wheel" aria-hidden="true">
+                  <span className="connected-folder-color-wheel-current" />
+                </span>
+                <input
+                  type="color"
+                  value={identity.color}
+                  onInput={(event) => onCustomizeConnectedFolder(connectedFolderId, { color: normalizeConnectedFolderColor(event.currentTarget.value) })}
+                  aria-label="Choose Connected Folder Color"
+                />
+                <span className="connected-folder-color-value">{identity.color.toUpperCase()}</span>
+              </label>
+            </div>
           </div>
-        </div>
-      </div>
-        </section>
+        </CustomizeSection>
         {children}
       </div>
     </div>
   );
 }
 
-export { ConnectedFolderAppearancePanel, ConnectedFolderNameEditor };
+export { ConnectedFolderAppearancePanel, ConnectedFolderNameEditor, CustomizeSection };

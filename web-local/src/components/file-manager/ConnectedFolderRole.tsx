@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
 
-import { readStoredValue, writeStoredValue } from "../../lib/storage";
 import { api, errorText } from "../../lib/api";
 import { subscribeControlEvents } from "../../lib/control-events";
 import { showToast } from "../../ui/feedback";
@@ -13,9 +12,11 @@ import {
   type ConnectedFolderRole,
   type ConnectedFolderRoleListField,
 } from "../../../../src/shared/connected-folder-role";
-import "./file-manager-role.css";
 
-/** The three lists, in the order Info shows them, under their Title Case labels. */
+/** What the Role's ⓘ note says, beside the Instructions note in the same dialog. */
+export const roleTip = "What this folder is for. Other Workers and the AmpleFile Agent read it to decide what to send here. It’s saved in the folder, so it goes wherever the folder goes.";
+
+/** The three lists, in the order Customize shows them, under their Title Case labels. */
 export const roleListLabels: Record<ConnectedFolderRoleListField, string> = {
   askFor: "Ask It For",
   produces: "Produces",
@@ -38,16 +39,16 @@ export function rolePath(connectedFolderId: string): string {
 }
 
 /**
- * A Connected Folder's Role in Info (docs/product-model.md, "Roles"): what the
- * folder is for, with its Ask It For, Produces, and Accepts lists, editable in
- * place. The host owns validation and refusals; a refused Save shows the
- * host's words and keeps the draft, and nothing says Saved before the Save
- * returns. The preview shows `fixtureRole` and saves nothing.
+ * A Connected Folder's Role in Customize Connected Folder (docs/product-model.md,
+ * "Roles"): what the folder is for, with its Ask It For, Produces, and Accepts
+ * lists, editable in place. The host owns validation and refusals; a refused
+ * Save shows the host's words and keeps the draft, and nothing says Saved
+ * before the Save returns. The preview shows `fixtureRole` and saves nothing.
+ * The card draws no heading: the section around it names it.
  */
 interface RoleCardProps {
   connectedFolderId: string;
   fixtureMode: boolean;
-  onEdit?: () => void;
   fixtureRole?: ConnectedFolderRole | null;
 }
 
@@ -57,7 +58,7 @@ export function ConnectedFolderRoleCard(props: RoleCardProps) {
 
 type RoleRead = { role: ConnectedFolderRole | null; refusal?: string };
 
-function RoleCard({ connectedFolderId, fixtureMode, fixtureRole = null, onEdit }: RoleCardProps) {
+function RoleCard({ connectedFolderId, fixtureMode, fixtureRole = null }: RoleCardProps) {
   const [loaded, setLoaded] = useState<RoleRead | null>(fixtureMode ? { role: fixtureRole } : null);
   const [draft, setDraft] = useState<(Draft & { original: Draft }) | null>(null);
   const [saving, setSaving] = useState(false);
@@ -66,15 +67,8 @@ function RoleCard({ connectedFolderId, fixtureMode, fixtureRole = null, onEdit }
   const purposeRef = useRef<HTMLTextAreaElement>(null);
   const startRef = useRef<HTMLButtonElement>(null);
   const refocusStart = useRef(false);
-  const headingId = useId();
+  const fieldId = useId();
   const editing = draft !== null;
-  const dismissalKey = "amplefile.role-dismissed." + connectedFolderId;
-  const [dismissed, setDismissed] = useState(() => readStoredValue(dismissalKey) === "true");
-  useEffect(() => {
-    const changed = (event: StorageEvent) => { if (event.key === dismissalKey) setDismissed(event.newValue === "true"); };
-    window.addEventListener("storage", changed);
-    return () => window.removeEventListener("storage", changed);
-  }, [dismissalKey]);
 
   useEffect(() => {
     if (editing) return;
@@ -97,15 +91,6 @@ function RoleCard({ connectedFolderId, fixtureMode, fixtureRole = null, onEdit }
 
   if (!loaded) return null;
   const role = loaded.role;
-
-  if (onEdit) return dismissed ? null : <section className="fm-sec fm-role-summary" aria-label="Role">
-    <span>{role?.purpose || "Role"}</span>
-    <button className="fm-text-button" onClick={onEdit}>Edit</button>
-    <button className="fm-text-button" aria-label="Dismiss Role" onClick={() => {
-      setDismissed(true);
-      writeStoredValue(dismissalKey, "true");
-    }}>×</button>
-  </section>;
 
   function begin() {
     const original = draftOf(role);
@@ -148,31 +133,29 @@ function RoleCard({ connectedFolderId, fixtureMode, fixtureRole = null, onEdit }
   }
 
   const lists = connectedFolderRoleListFields.filter((field) => role?.[field]?.length);
-  return <section className="fm-sec fm-role" aria-labelledby={headingId}>
-    <div className="fm-role-head">
-      <h2 className="fm-sec-h" id={headingId}>Role</h2>
-      {role && !editing ? <button type="button" className="fm-btn is-small" ref={startRef} onClick={begin}>Edit</button> : null}
-    </div>
+  return <div className="fm-role customize-card">
     {editing && draft ? <form data-escape-cancels
-      className="fm-card fm-role-form"
-      aria-labelledby={headingId}
+      className="fm-role-form"
+      aria-label="Role"
       onSubmit={(event) => { event.preventDefault(); void save(); }}
       onKeyDown={(event) => { if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); cancel(); } }}
     >
-      <label className="fm-role-label" htmlFor={`${headingId}-purpose`}>Purpose</label>
-      <textarea
-        id={`${headingId}-purpose`}
-        ref={purposeRef}
-        className="fm-role-text"
-        rows={3}
-        maxLength={connectedFolderRoleLimits.purpose}
-        value={draft.purpose}
-        placeholder="What is this folder for?"
-        disabled={saving}
-        aria-describedby={`${headingId}-count`}
-        onChange={(event) => setDraft({ ...draft, purpose: event.target.value })}
-      />
-      <span className="fm-role-count" id={`${headingId}-count`}>{draft.purpose.length} of {connectedFolderRoleLimits.purpose}</span>
+      <div className="fm-role-field">
+        <label className="fm-role-label" htmlFor={`${fieldId}-purpose`}>Purpose</label>
+        <textarea
+          id={`${fieldId}-purpose`}
+          ref={purposeRef}
+          className="fm-role-text"
+          rows={2}
+          maxLength={connectedFolderRoleLimits.purpose}
+          value={draft.purpose}
+          placeholder="What is this folder for?"
+          disabled={saving}
+          aria-describedby={`${fieldId}-count`}
+          onChange={(event) => setDraft({ ...draft, purpose: event.target.value })}
+        />
+        <span className="fm-role-count" id={`${fieldId}-count`}>{draft.purpose.length} of {connectedFolderRoleLimits.purpose}</span>
+      </div>
       {connectedFolderRoleListFields.map((field) => {
         const entries = draft[field];
         const label = roleListLabels[field];
@@ -203,15 +186,18 @@ function RoleCard({ connectedFolderId, fixtureMode, fixtureRole = null, onEdit }
         <button type="button" className="fm-btn" disabled={saving} onClick={cancel}>Cancel</button>
         <button type="submit" className="fm-btn is-primary" disabled={saving}>{saving ? "Saving…" : "Save"}</button>
       </div>
-    </form> : loaded.refusal ? <p className="fm-role-refusal" role="alert">{loaded.refusal}</p> : role ? <div className="fm-card fm-role-view">
-      {role.purpose ? <p className="fm-role-purpose">{role.purpose}</p> : null}
-      {lists.map((field) => <div className="fm-role-group" key={field}>
-        <h3 className="fm-role-label">{roleListLabels[field]}</h3>
+    </form> : loaded.refusal ? <p className="fm-role-row fm-role-refusal" role="alert">{loaded.refusal}</p> : role ? <div className="fm-role-view">
+      <div className="fm-role-row">
+        {role.purpose ? <p className="fm-role-purpose">{role.purpose}</p> : <p className="fm-role-purpose is-empty">No purpose yet</p>}
+        <button type="button" className="fm-btn is-small" ref={startRef} onClick={begin}>Edit</button>
+      </div>
+      {lists.map((field) => <div className="fm-role-row fm-role-group" key={field}>
+        <h4 className="fm-role-label">{roleListLabels[field]}</h4>
         <ul>{role[field]!.map((entry) => <li key={entry}>{entry}</li>)}</ul>
       </div>)}
-    </div> : <div className="fm-role-empty">
-      <span className="fm-sec-empty">No Role yet. A Role says what this Connected Folder is for.</span>
+    </div> : <div className="fm-role-row fm-role-empty">
+      <p className="fm-role-purpose is-empty">No Role yet. A Role says what this Connected Folder is for.</p>
       <button type="button" className="fm-btn is-small" ref={startRef} onClick={begin}>Add Role</button>
     </div>}
-  </section>;
+  </div>;
 }

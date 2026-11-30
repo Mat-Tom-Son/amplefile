@@ -1026,6 +1026,69 @@
   text-overflow: ellipsis;
 }
 
+/* Info's two tiles under a Connected Folder, side by side: Smart Search and Customize. */
+.fm-info-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.fm-info-tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  height: calc(34px * var(--fm-scale) * var(--fm-density));
+  padding: 0 10px;
+  border: 0.5px solid var(--fm-card-line);
+  border-radius: 10px;
+  background: var(--fm-card);
+  color: var(--fm-text);
+  font: inherit;
+  font-size: calc(13px * var(--fm-scale));
+  font-weight: 500;
+  transition: background-color 110ms ease-out, scale 160ms var(--amplefile-ease-smooth, ease-out);
+}
+
+/* With Smart Search off on this computer, Customize takes the row. */
+.fm-info-tile:only-child {
+  grid-column: 1 / -1;
+}
+
+.fm-info-tile > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fm-info-tile:hover {
+  background: color-mix(in srgb, var(--fm-card) 94%, var(--fm-text));
+}
+
+.fm-info-tile:active {
+  scale: 0.97;
+}
+
+.fm-info-tile:focus-visible {
+  outline: 2px solid var(--fm-accent);
+  outline-offset: 1px;
+}
+
+.fm-info-tile-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  color: var(--fm-text2);
+}
+
+.fm-info-tile-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
 :root[data-theme] .app-shell .fm-crow-more {
   justify-content: center;
   min-height: 32px;
@@ -2260,7 +2323,7 @@
   font-size: inherit !important;
 }
 
-/* Customize Connected Folder's preview in the file manager: the folder as the sidebar and Info draw it. */
+/* Customize Connected Folder's preview in the file manager: the folder as the sidebar and Info draw it, beside its name. */
 .fm-customize-preview {
   display: flex;
   flex-direction: column;
@@ -2271,15 +2334,6 @@
 
 .fm-customize-preview .fm-ic {
   font-size: 84px;
-}
-
-.fm-customize-preview > span:last-child {
-  max-width: 100%;
-  overflow: hidden;
-  font-size: calc(13px * var(--fm-scale));
-  font-weight: 600;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 :root[data-appearance-transparency="opaque"] .fm-shell {

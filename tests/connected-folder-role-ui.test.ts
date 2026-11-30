@@ -5,8 +5,8 @@ import { createFileManagerHarness, type ApiAnswer } from "./support/file-manager
 import type { ConnectedFolderSummary } from "../web-local/src/types.js";
 import { applyConnectedFolderRoleInput, type ConnectedFolderRole, type ConnectedFolderRoleInput } from "../src/shared/connected-folder-role.js";
 
-// A Connected Folder's Role in Info and in the @ menu, in the real file manager
-// window (jsdom, a mocked local API).
+// A Connected Folder's Role in Customize Connected Folder and in the @ menu, in
+// the real file manager window (jsdom, a mocked local API).
 const lab = { id: "lab", name: "Lab", connectedFolderRoot: "/tmp/lab", location: { storage: "linked" } } as ConnectedFolderSummary;
 const at = "2026-11-27T10:00:00.000Z";
 const sampleRole: ConnectedFolderRole = {
@@ -52,10 +52,12 @@ async function mountWindow(t: Parameters<typeof createFileManagerHarness>[0], ba
   }));
   const { container } = harness.dom;
   await harness.dom.waitFor(() => Boolean(container.querySelector("nav.fm-sidebar")));
-  await harness.dom.waitFor(() => Boolean(container.querySelector(".fm-role-summary")));
-  const summary = container.querySelector<HTMLElement>(".fm-role-summary")!;
-  assert.equal(summary.querySelector("textarea, ul"), null);
-  await harness.dom.act(() => summary.querySelector("button")!.click());
+  const customize = () => [...container.querySelectorAll<HTMLButtonElement>("aside.fm-panel .fm-info-tile")].find((tile) => tile.textContent === "Customize");
+  await harness.dom.waitFor(() => Boolean(customize()));
+  // Info shows no Role: its Customize tile opens the dialog where the Role lives.
+  assert.equal(container.querySelector("aside.fm-panel .fm-role"), null);
+  assert.doesNotMatch(container.querySelector("aside.fm-panel")!.textContent ?? "", /Role/);
+  await harness.dom.act(() => customize()!.click());
   await harness.dom.waitFor(() => Boolean(container.querySelector('[role="dialog"] .fm-role')));
   const button = (label: string) => [...container.querySelectorAll<HTMLButtonElement>(".fm-role button")].find((item) => item.textContent === label || item.getAttribute("aria-label") === label)!;
   const type = async (element: HTMLInputElement | HTMLTextAreaElement, value: string) => {
@@ -75,7 +77,11 @@ test("Customize shows a Role: the purpose, then Ask It For and Produces, and no 
   assert.match(text, /Ask It For.*Which receipts are missing.*A summary of deductions/s);
   assert.match(text, /Produces.*Yearly summaries/s);
   assert.doesNotMatch(text, /Accepts/, "a list with no entries is not drawn");
-  assert.equal(view.role().querySelector("h2")?.textContent, "Role");
+  // The section names it, with an ⓘ that tells a Role from Worker instructions.
+  const section = view.role().closest("section")!;
+  assert.equal(section.querySelector("h3")?.textContent, "Role");
+  const tip = section.querySelector<HTMLButtonElement>('button[aria-label="About Role"]')!;
+  assert.match(view.container.ownerDocument.getElementById(tip.getAttribute("aria-describedby")!)!.textContent ?? "", /Other Workers and the AmpleFile Agent read it/);
   assert.ok(view.button("Edit"));
   assert.ok(view.role().closest('[role="dialog"]'));
 });
@@ -166,7 +172,7 @@ test("a conflicting Role save keeps the draft and Cancel returns to the current 
   assert.match(view.role().textContent!, /Worker’s newer purpose/);
 });
 
-test("Info explains a malformed Role instead of offering Add Role", async (t) => {
+test("Customize explains a malformed Role instead of offering Add Role", async (t) => {
   const refusal = "The Role file is malformed.";
   const view = await mountWindow(t, { role: null, refusal, puts: [], refuse: null });
   assert.match(view.role().textContent!, /Role file is malformed/);
