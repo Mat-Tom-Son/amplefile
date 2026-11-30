@@ -832,3 +832,16 @@ test("a stop between batches abandons the file: nothing of it is kept and it sta
   assert.deepEqual([row(root, "long.pdf").status, row(root, "long.pdf").reason, row(root, "long.pdf").readerTries], ["pending", null, 0]);
   assert.equal((await index.recall(folder, "zebra3", { refresh: "background" })).hits.length, 0, "the first batch's pages were not kept");
 });
+
+test("an email's stored text reads as the message does, without the converter's escapes", async (t) => {
+  const reader = new IndexReader({ idleMs: 300 });
+  t.after(() => reader.close());
+  const message = "From: Ada Lovelace <ada@example.com>\nTo: Charles <charles@example.com>\nSubject: Engine notes [draft] *two*\nContent-Type: text/plain\n\nCost: $1,000 + 20% (approx.) in C:\\Ledger.\n- not a list\nAda\n";
+  const read = await reader.read(Buffer.from(message), undefined, { format: "email" });
+  assert.ok(read.outcome === "read");
+  const text = read.pages[0]!;
+  assert.match(text, /^From: Ada Lovelace <ada@example\.com>$/m);
+  assert.match(text, /^To: Charles <charles@example\.com>$/m);
+  assert.match(text, /Engine notes \[draft\] \*two\*/);
+  assert.match(text, /Cost: \$1,000 \+ 20% \(approx\.\) in C:\\Ledger\.\n- not a list\nAda/);
+});

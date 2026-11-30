@@ -25,7 +25,20 @@ async function documentText(bytes: Uint8Array, format: keyof typeof converters) 
   }
   const { toMarkdown } = await converters[format]();
   const extension = format === "keynote" ? "key" : format === "email" ? "eml" : format;
-  return toMarkdown(bytes, { path: "document." + extension });
+  const markdown = await toMarkdown(bytes, { path: "document." + extension });
+  return format === "email" ? plainEmailText(markdown) : markdown;
+}
+
+/**
+ * The email converter writes Markdown for display: headers as definition
+ * lists (`From\` then `: value`), hard breaks as a trailing backslash, and a
+ * backslash before punctuation. What is stored reads as the message does.
+ */
+export function plainEmailText(markdown: string): string {
+  return markdown
+    .replace(/^([^\n:\\]{1,80})\\\n: /gm, "$1: ")
+    .replace(/\\\n/g, "\n")
+    .replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])/g, "$1");
 }
 
 /** Only the bytes and a format hint enter the disposable document reader. */
