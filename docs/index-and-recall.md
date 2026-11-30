@@ -32,7 +32,7 @@ Source: `src/local/index/` (`content-policy.ts`, `store.ts`, `extract.ts`,
 - **Model startup.** Two failed starts in a row leave searches ranked by words until AmpleFile is reopened. A missing or damaged model, an unsupported runtime, or a failed CPU self-test can establish that outcome on the first start.
 - **Roles.** A malformed `.amplefile/role.json` must be repaired or moved aside by hand before the Role can be saved or cleared.
 - **Large indexes.** Search memory and scan time grow with the number of passages. The 160 MiB limit covers vectors retained between searches across all folders. A single search can use more memory while loading and scoring them.
-- **PowerPoint.** Slide numbers come from the numbered slide files inside the presentation. Reordered slides can have different numbers in PowerPoint.
+- **PowerPoint.** Slide locations follow presentation order. A package missing its presentation relationships falls back to numbered slide parts.
 - **Disk and memory.** The bundled model occupies 121,020,096 bytes (about 115 MiB), and the Mac download is about 315 MB. The helper holds between 0.7 and 1.9 GiB while indexing or answering a search by meaning, and exits about a minute after its last use. Measured in a packaged build on a 36 GiB M5 Max: 0.73 GiB on the CPU (on battery) for a 50-file folder; on the GPU, 1.39 GiB for that folder, 1.86 GiB for 1,000 files (8,446 passages, indexed in about 30 seconds), and about 1.05 GiB to answer a search. The PDF reader held about 0.2 GiB and exited 30 seconds after its last PDF. With no helper running, the app held about 30 MiB more than with no Connected Folder. A Mac with less than 16 GB of memory, or on battery, uses the CPU; no Mac with 8 GB has been measured.
 - **Unfinished indexing.** Nothing indexes a folder on a timer or at launch. A folder whose indexing was cut short (AmpleFile quit, the model unavailable) continues on its next ordinary trigger: the folder is shown, one of its files changes while it is shown, its Worker's turn settles, or a ranked search or recall asks. Until then it answers from what it has.
 - **Index storage.** In measurements on this repository, 28 Markdown documents (0.67 MB) produced a 1.14 MB index, and 842 mixed files (12.5 MB) produced an 11 MB index. **Settings → Search → Search by Meaning and Recall** turns indexing off and deletes the indexes.
@@ -73,19 +73,14 @@ Each file has one status: `indexed`, `pending`, `not-downloaded`, `binary`,
 | Kind | How its text is read | Location in a hit |
 |---|---|---|
 | Plain text and Markdown | Search's binary check, then UTF-8 | line range; Markdown also its headings |
-| Word (`.docx`, `.docm`, `.dotx`, `.dotm`) | the document's XML, read in-process | paragraph range and headings |
+| Word (`.docx`, `.docm`, `.dotx`, `.dotm`) | the document’s XML, read by Saxes in the document reader | paragraph range and headings |
 | Excel (`.xlsx`, `.xlsm`, `.xltx`, `.xltm`) | shared strings and sheet XML | sheet name and row range |
 | PowerPoint (`.pptx`, `.pptm`, `.potx`, `.potm`) | each slide's XML | slide |
 | PDF | PDF.js in the index reader, a process of its own that is handed the bytes AmpleFile read ([the PDF reader](#the-pdf-reader)) | page |
 | Chat messages | the Connected Folder's Chat records | conversation, message, and part |
 
-Office documents are read with a bounded ZIP reader inside AmpleFile; neither
-LibreOffice nor the included Documents tool's libraries are involved. Their
-XML is untrusted, so it is read with linear scans (an opening tag, then its
-close; with no close the scan stops), and members are inflated one at a time
-on the thread pool. A spreadsheet's sheet names come from the workbook's
-relationships. Older Office formats, Pages,
-Numbers, Keynote, pictures, audio, video, and archives are `unsupported`.
+Document conversion runs outside the host. Saxes reads Office XML with bounded ZIP members. The workbook’s relationships identify the sheet and the presentation’s relationships determine slide order. Mdgate reads binary Word, Excel and PowerPoint, HTML, EPUB, RTF and email. An RTFD package exposes its RTF member. Cupertino-files reads Pages, Numbers and Keynote archives. Pictures and image-only PDF pages use bundled English Tesseract OCR. The reader has no online service or external app requirement. Audio, video and arbitrary archives remain unsupported. See the [foundation study and per-file results](research/local-search.md).
+
 Text is chunked by paragraph into pieces of roughly 200 to 400 words, starting
 a new piece at a Markdown heading and repeating a short closing paragraph at
 the start of the next piece.
@@ -155,12 +150,11 @@ started on demand: an Electron utility process in the app (its entry inside
 `app.asar`, under the app's fuses), a forked Node child in tests and the
 development API. It is apart from the embedding worker. AmpleFile reads the
 PDF's bytes in one bounded read and hands them over; the reader opens no file
-of the person's, draws nothing, and fetches nothing (PDF.js's fonts and
+of the person's, renders empty PDF pages in memory for OCR, and reads its decoder assets locally (PDF.js's fonts and
 character maps come from its own package). It reads one PDF at a time, ends
 after 30 seconds idle, and ends with the app, or by itself when the app is
 gone: a thread of its own watches for that, so it ends even while PDF.js
-holds its main thread. Its JavaScript heap is bounded at launch (1 GiB); a PDF that would take
-more ends the reader.
+holds its main thread. Its JavaScript heap is bounded to 512 MiB and a separate thread samples total RSS against a 1 GiB limit.
 
 The reader sends back only page text, whole numbers, and values from closed
 lists, never a message, path, or error text; AmpleFile checks each answer

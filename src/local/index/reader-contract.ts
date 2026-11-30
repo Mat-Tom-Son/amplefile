@@ -9,7 +9,7 @@
  * Bumped whenever the reader or its libraries change. A PDF recorded as not
  * read by another version is read again once.
  */
-export const indexReaderVersion = 1;
+export const indexReaderVersion = 2;
 
 export const indexReaderBounds = Object.freeze({
   /** A PDF larger than this is not read (`too-large`). */
@@ -23,7 +23,9 @@ export const indexReaderBounds = Object.freeze({
   /** An idle reader ends after this long. */
   idleMs: 30_000,
   /** The reader's JavaScript heap; past it the reader ends (`reader-ended`). */
-  heapMb: 1024,
+  heapMb: 512,
+  /** Includes decoded images, WebAssembly and other native allocations outside the JS heap. */
+  residentBytes: 1024 * 1024 * 1024,
 });
 
 /**

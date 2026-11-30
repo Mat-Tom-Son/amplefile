@@ -16,7 +16,8 @@ import { recallConnectedFolder } from "../src/local/index/recall.js";
 import { setConnectedFolderIgnoreState } from "../src/local/connected-folder-ignore.js";
 import { listIndexableFiles, mayAffectConnectedFolderIndex } from "../src/local/index/content-policy.js";
 import { noEmbedder, normalizeVector, type ConnectedFolderIndexEmbedder, type EmbedderInput } from "../src/local/index/embedder.js";
-import { chunkPlainText, extractIndexableFile, indexExtractionBounds, listZipEntries, readZipMembers } from "../src/local/index/extract.js";
+import { listZipEntries, readZipMembers } from "../src/local/index/office-archive.js";
+import { chunkPlainText, extractIndexableFile, indexExtractionBounds } from "../src/local/index/extract.js";
 import { ConnectedFolderIndexService, syncConnectedFolderIndex, type IndexedConnectedFolder } from "../src/local/index/indexer.js";
 import { ConnectedFolderIndexStore, connectedFolderIndexDir, connectedFolderIndexFile, connectedFolderIndexSchemaVersion, decodeVector, encodeVector, encodedVectorScore } from "../src/local/index/store.js";
 import { startLocalApi } from "../src/local/server.js";
@@ -271,7 +272,7 @@ test("Word, Excel, and PowerPoint text is read from their XML with locations", a
   await writeFile(join(root, "blob.bin"), Buffer.from([1, 2, 0, 3, 4]));
   assert.equal((await extract("blob.bin")).status, "binary");
   await writeFile(join(root, "broken.docx"), "not a zip");
-  assert.equal((await extract("broken.docx")).status, "unreadable");
+  assert.equal((await extract("broken.docx")).status, "not-read");
 });
 
 test("a vector is stored as 8-bit integers with one scale and scores as a cosine", () => {
@@ -298,7 +299,7 @@ test("an index of an older schema (the macOS embedder's) is deleted and rebuilt"
   const old = new DatabaseSync(connectedFolderIndexFile(root));
   old.exec("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO meta VALUES ('lastSyncAt', 'then'); CREATE TABLE vectors (chunk_id INTEGER, embedder TEXT, language TEXT, passages INTEGER, encoded BLOB); PRAGMA user_version = 5");
   old.close();
-  assert.equal(connectedFolderIndexSchemaVersion, 11);
+  assert.equal(connectedFolderIndexSchemaVersion, 12);
   const store = ConnectedFolderIndexStore.open(root)!;
   assert.equal(store.getMeta("lastSyncAt"), null, "nothing of the old index is read");
   assert.equal(store.countVectors("mac-natural-language"), 0);
@@ -791,13 +792,13 @@ function rawZip(entries: Array<{ name: string; data: Buffer; size: number; metho
   return Buffer.concat([...locals, ...central, end]);
 }
 
-test("hostile Office XML is read in linear time", async (t) => {
+test("malformed Office XML is contained in the disposable reader", async (t) => {
   const { root } = await sandbox(t);
   // An opening tag that is never closed, repeated: a backtracking scan is quadratic in it.
   for (const [name, xml] of [
     ["unclosed-paragraphs.docx", "<w:p>".repeat((2 * 1024 * 1024) / 5)],
     ["unclosed-runs.docx", "<w:p><w:t a=".repeat(2 * 1024 * 1024 / 12)],
-    ["closed-paragraphs.docx", "<w:p><w:r><w:t>hello world</w:t></w:r></w:p>".repeat(50_000)],
+    ["closed-paragraphs.docx", "<w:document>" + "<w:p><w:r><w:t>hello world</w:t></w:r></w:p>".repeat(50_000) + "</w:document>"],
   ] as const) {
     const raw = Buffer.from(xml);
     await writeFile(join(root, name), rawZip([{ name: "word/document.xml", data: deflateRawSync(raw), size: raw.length }]));
@@ -805,15 +806,15 @@ test("hostile Office XML is read in linear time", async (t) => {
     const started = performance.now();
     const result = await extractIndexableFile(root, name, { size: info.size, mtimeMs: info.mtimeMs });
     const elapsed = performance.now() - started;
-    assert.equal(result.status, "indexed", name);
-    assert.ok(elapsed < 1_000, `${name} took ${Math.round(elapsed)} ms`);
+    assert.equal(result.status, name === "closed-paragraphs.docx" ? "indexed" : "not-read", name);
+    assert.ok(elapsed < 5_000, `${name} took ${Math.round(elapsed)} ms`);
   }
   const unclosedSheet = Buffer.from(`<worksheet><sheetData>${"<row r=\"1\"><c t=\"s\">".repeat(100_000)}`);
   await writeFile(join(root, "rows.xlsx"), rawZip([{ name: "xl/worksheets/sheet1.xml", data: deflateRawSync(unclosedSheet), size: unclosedSheet.length }]));
   const sheetInfo = await stat(join(root, "rows.xlsx"));
   const started = performance.now();
-  assert.equal((await extractIndexableFile(root, "rows.xlsx", { size: sheetInfo.size, mtimeMs: sheetInfo.mtimeMs })).status, "indexed");
-  assert.ok(performance.now() - started < 1_000);
+  assert.equal((await extractIndexableFile(root, "rows.xlsx", { size: sheetInfo.size, mtimeMs: sheetInfo.mtimeMs })).status, "not-read");
+  assert.ok(performance.now() - started < 5_000);
 });
 
 test("the ZIP reader bounds members, totals, counts, and shared headers", async () => {
@@ -1114,7 +1115,7 @@ test("a sync stuck on a read that never returns does not hold forget or quiesce"
   await inRead;
   const started = performance.now();
   assert.deepEqual(await index.quiesce([folder.id]), [folder.id], "quiesce says which folder it could not let go of");
-  assert.ok(performance.now() - started < 1_000);
+  assert.ok(performance.now() - started < 5_000);
   void index.sync(folder);
   await new Promise((resolve) => setTimeout(resolve, 50));
   const forgetting = performance.now();

@@ -19,7 +19,7 @@
 
 import { existsSync } from "node:fs";
 import { lstat, opendir, readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 
 import { conversationsDir, isValidConversationId, type ChatMessage } from "../agent/chat-store.js";
 import { indexChatIdentity, readIndexChat } from "./chat-transcript.js";
@@ -27,6 +27,7 @@ import { untitledConversationTitle } from "../../shared/chat-title.js";
 import { indexFilePolicy, listIndexableFiles, type IndexWalkOptions, type IndexWalkResult } from "./content-policy.js";
 import { createDefaultConnectedFolderIndexEmbedder, embeddedVector, isEmbedMiss, type ConnectedFolderIndexEmbedder } from "./embedder.js";
 import { chunkChatMessage, extractIndexableFile, indexedContentKindForPath, type ExtractOptions } from "./extract.js";
+import { readerFormat } from "./document-formats.js";
 import { IndexReader } from "./reader.js";
 import { indexReaderVersion, isPdfNotReadReason } from "./reader-contract.js";
 import { clearRecallMemo, disabledRecall, recallConnectedFolder, readConnectedFolderIndexCoverage, type RecallCoverage, type RecallOptions, type RecallResult } from "./recall.js";
@@ -466,7 +467,7 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
     // Extract what changed, one bounded read at a time.
     for (const before of work) {
       if (stop()) return "reserved";
-      const pdf = indexedContentKindForPath(before.path) === "pdf";
+      const pdf = Boolean(readerFormat(extname(before.path)) && context.extract.pdf);
       // The reader's recorded outcome for these bytes and this reader version stands until either changes.
       const recorded = pdf && before.sha256 && isPdfNotReadReason(before.reason) && before.readerVersion === indexReaderVersion
         && (before.reason === "damaged" || before.reason === "locked" || (before.readerTries ?? 0) >= 2) ? { recordedPdf: { sha256: before.sha256, reason: before.reason } }

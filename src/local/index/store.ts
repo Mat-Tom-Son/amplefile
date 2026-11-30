@@ -18,6 +18,8 @@ import { join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 
+import { readerFormat } from "./document-formats.js";
+import { extname } from "node:path";
 import { indexedContentKindForPath } from "./extract.js";
 import { connectedFolderStateDir } from "../state-paths.js";
 import { isPdfNotReadReason, pdfNotReadReasons, type PdfNotReadReason } from "./reader-contract.js";
@@ -48,10 +50,10 @@ import { isPdfNotReadReason, pdfNotReadReasons, type PdfNotReadReason } from "./
  * 10: Chat change identity and partial coverage, preserving chunks and vectors.
  * 11: file content keys distinguish extraction kinds. Existing matching keys remain valid.
  */
-export const connectedFolderIndexSchemaVersion = 11;
+export const connectedFolderIndexSchemaVersion = 12;
 
 /** Content kinds whose chunks are embedded (kept in step with `embeddedContentKinds` in extract.ts). */
-const embeddedKindsSql = "('text', 'markdown', 'docx', 'pptx', 'pdf', 'chat')";
+const embeddedKindsSql = "('text', 'markdown', 'docx', 'pptx', 'pdf', 'document', 'picture', 'chat')";
 /** Only a file's first chunks are embedded (`maxEmbeddedChunksPerFile` in extract.ts); the rest are found by words. */
 const maxEmbeddedOrdinal = 400;
 
@@ -382,6 +384,9 @@ export class ConnectedFolderIndexStore {
 
   fileContentKey(digest: string, path: string): string {
     const kind = indexedContentKindForPath(path);
+    const format = readerFormat(extname(path));
+    if (format && !["docx", "xlsx", "pptx", "pdf"].includes(format)) return `${digest}:${format}:2`;
+    if (format === "pdf" && !this.#prepare("SELECT 1 FROM chunks WHERE sha256 IN (?, ?) LIMIT 1").get(digest, digest + ":pdf")) return digest + ":pdf:2";
     // Reuse legacy chunks, their rowids and their vectors for the kind that produced them.
     const legacy = this.#prepare("SELECT 1 FROM contents WHERE sha256 = ? AND kind = ?").get(digest, kind);
     return legacy ? digest : `${digest}:${kind}`;
@@ -715,6 +720,12 @@ function migrateIndex(db: DatabaseSync): void {
     db.function("file_kind", { deterministic: true }, path => indexedContentKindForPath(String(path)));
     db.exec(`UPDATE files SET status = 'pending' WHERE status = 'indexed' AND EXISTS
       (SELECT 1 FROM contents c WHERE c.sha256 = files.sha256 AND c.kind <> file_kind(files.path))`);
+    db.function("new_reader", { deterministic: true }, path => Number(Boolean(readerFormat(extname(String(path))))));
+    // Revisit unread formats and empty scanned PDFs. Searchable Office files keep their locations and vectors.
+    db.exec(`UPDATE files SET status = 'pending', reader_tries = 0, reason = NULL
+      WHERE new_reader(path) AND (status IN ('unsupported','binary','unreadable') OR
+        (lower(path) LIKE '%.pdf' AND status = 'indexed' AND NOT EXISTS
+        (SELECT 1 FROM chunks c WHERE c.sha256 = files.sha256)))`);
     db.exec(`PRAGMA user_version = ${connectedFolderIndexSchemaVersion}`);
     db.exec("COMMIT");
   } catch (error) {

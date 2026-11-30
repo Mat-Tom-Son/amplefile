@@ -18,12 +18,15 @@
  * idle timer, the count of starts that failed in a row, and the latch.
  */
 
+import type { IndexedChunk } from "./store.js";
+import type { ReaderFormat } from "./document-formats.js";
 import { fileURLToPath } from "node:url";
 
 import { nodeIndexWorkerLauncher, type IndexWorkerLauncher, type IndexWorkerProcess } from "./index-worker-process.js";
 import { indexReaderBounds, type PdfNotReadReason } from "./reader-contract.js";
 
 export type PdfReadOutcome =
+  | { outcome: "located"; chunks: IndexedChunk[]; truncated: boolean }
   | { outcome: "read"; pages: string[]; truncated: boolean }
   | { outcome: "not-read"; reason: PdfNotReadReason }
   /** An outside stop: nothing is recorded, and the file is still pending. */
@@ -36,7 +39,7 @@ export interface IndexPdfReader {
   /** False once the reader is unavailable until the app is launched again. */
   available(): boolean;
   /** `fresh`: any running reader is ended first, so these bytes are read by a new one. */
-  read(bytes: Uint8Array, signal?: AbortSignal, options?: { fresh?: boolean }): Promise<PdfReadOutcome>;
+  read(bytes: Uint8Array, signal?: AbortSignal, options?: { fresh?: boolean; format?: ReaderFormat; ocr?: boolean }): Promise<PdfReadOutcome>;
   close(): void | Promise<void>;
 }
 
@@ -86,7 +89,7 @@ export class IndexReader implements IndexPdfReader {
     return !this.#unavailable;
   }
 
-  async read(bytes: Uint8Array, signal?: AbortSignal, options: { fresh?: boolean } = {}): Promise<PdfReadOutcome> {
+  async read(bytes: Uint8Array, signal?: AbortSignal, options: { fresh?: boolean; format?: ReaderFormat; ocr?: boolean } = {}): Promise<PdfReadOutcome> {
     if (this.#unavailable) return { outcome: "unavailable" };
     if (signal?.aborted) return { outcome: "stopped" };
     this.#clearIdle();
@@ -115,7 +118,7 @@ export class IndexReader implements IndexPdfReader {
       const running = request.running!;
       running.process.setActive?.(true);
       // A process that has just gone can refuse the message: that is the process ending, like any other.
-      try { running.process.send({ type: "read", bytes }); } catch { this.#end(running); return { outcome: "not-read", reason: "reader-ended" }; }
+      try { running.process.send({ type: "read", bytes, ...(options.format && { format: options.format }), ...(options.ocr === false && { ocr: false }) }); } catch { this.#end(running); return { outcome: "not-read", reason: "reader-ended" }; }
       const event = await next(running, request);
       const outcome = event.kind === "message" ? answer(event.message) : null;
       if (outcome) {
@@ -135,6 +138,7 @@ export class IndexReader implements IndexPdfReader {
     this.#clearIdle();
     const running = this.#running;
     if (running) {
+      running.process.setActive?.(true);
       const exited = new Promise<void>((resolve) => running.process.onExit(() => resolve()));
       this.#end(running);
       return exited;
@@ -204,6 +208,11 @@ function shaped(message: unknown, type: string, keys: readonly string[]): messag
 
 /** The reader's answer checked against its exact shape, the closed lists, and the bounds; null when malformed. */
 function answer(message: unknown): PdfReadOutcome | null {
+  if (shaped(message, "located", ["chunks", "truncated"])) {
+    if (!Array.isArray(message.chunks) || message.chunks.length > 2_000 || typeof message.truncated !== "boolean") return null;
+    if (!message.chunks.every((chunk, index) => validChunk(chunk, index))) return null;
+    return { outcome: "located", chunks: message.chunks, truncated: message.truncated };
+  }
   if (shaped(message, "not-read", ["reason"])) return message.reason === "damaged" || message.reason === "locked" ? { outcome: "not-read", reason: message.reason } : null;
   if (!shaped(message, "read", ["pageCount", "pages", "truncated"])) return null;
   const { pageCount, pages, truncated } = message;
@@ -216,4 +225,20 @@ function answer(message: unknown): PdfReadOutcome | null {
   }
   if (characters > indexReaderBounds.maxPdfCharacters) return null;
   return { outcome: "read", pages: [...pages], truncated: truncated || (pageCount as number) > pages.length };
+}
+
+function validChunk(chunk: IndexedChunk | null, index: number): boolean {
+  if (!chunk || chunk.ordinal !== index || typeof chunk.text !== "string" || chunk.text.length > 8_000 ||
+      !chunk.location || typeof chunk.location !== "object" || Array.isArray(chunk.location)) return false;
+  const positive = (value: unknown): boolean => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+  for (const [key, value] of Object.entries(chunk.location)) {
+    if (key === "paragraphs" || key === "rows") {
+      if (!value || !positive(value.start) || !positive(value.end) || value.start > value.end) return false;
+    } else if (key === "slide") { if (!positive(value)) return false; }
+    else if (key === "sheet") { if (typeof value !== "string" || value.length > 512) return false; }
+    else if (key === "headings") {
+      if (!Array.isArray(value) || value.length > 9 || value.some(label => typeof label !== "string" || label.length > 512)) return false;
+    } else return false;
+  }
+  return true;
 }

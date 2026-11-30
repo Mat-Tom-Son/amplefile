@@ -1,0 +1,45 @@
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { gunzipSync } from "node:zlib";
+import { createCanvas, loadImage } from "@napi-rs/canvas";
+import { readImageHeader } from "../image-header.js";
+
+const require = createRequire(import.meta.url);
+const maxDecodePixels = 32_000_000;
+export const maxOcrPixels = 4_000_000;
+
+async function openEngine() {
+  const { createOCREngine } = await import("tesseract-wasm");
+  const wasm = await readFile(join(dirname(require.resolve("tesseract-wasm")), "tesseract-core.wasm"));
+  const engine = await createOCREngine({ wasmBinary: wasm });
+  const model = await readFile(require.resolve("@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz"));
+  engine.loadModel(gunzipSync(model));
+  return engine;
+}
+let loading: ReturnType<typeof openEngine> | undefined;
+export async function recognizeCanvas(canvas: ReturnType<typeof createCanvas> | import("@napi-rs/canvas").Canvas): Promise<string> {
+  const engine = await (loading ??= openEngine());
+  try {
+    const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+    engine.loadImage(pixels as unknown as ImageData);
+    engine.setVariable("tessedit_pageseg_mode", "3");
+    const text = engine.getText().trim();
+    if (text) return text;
+    // A small receipt against a busy background can have no page-sized text block.
+    engine.setVariable("tessedit_pageseg_mode", "6");
+    engine.loadImage(pixels as unknown as ImageData);
+    return engine.getText().trim();
+  } finally { engine.clearImage(); }
+}
+export async function pictureText(bytes: Uint8Array): Promise<string | null> {
+  const header = readImageHeader(bytes);
+  if (!header || header.width * header.height > maxDecodePixels) return null;
+  const scale = Math.min(1, 2048 / Math.max(header.width, header.height), Math.sqrt(maxOcrPixels / (header.width * header.height)));
+  const canvas = createCanvas(Math.max(1, Math.floor(header.width * scale)), Math.max(1, Math.floor(header.height * scale)));
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "white";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(await loadImage(Buffer.from(bytes)), 0, 0, canvas.width, canvas.height);
+  return recognizeCanvas(canvas);
+}

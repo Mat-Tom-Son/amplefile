@@ -7,7 +7,7 @@
  * Node child in tests and the development API (index-worker-process.ts). The
  * host (reader.ts) owns every decision: when to start it, the deadline, what
  * a failure means, and every word shown. It hands over the bytes it read, so
- * this process opens no file of the person's. Text only: nothing is drawn.
+ * this process opens no file of the person's. Empty PDF pages are rendered in memory for local OCR.
  *
  * Messages, host to reader:
  *   { type: "read", bytes }
@@ -17,6 +17,10 @@
  *   { type: "not-read", reason: "damaged" | "locked" }
  */
 
+import { createCanvas } from "@napi-rs/canvas";
+import { readDocument } from "./document-text.js";
+import type { ReaderFormat } from "./document-formats.js";
+import { maxOcrPixels, recognizeCanvas } from "./picture-text.js";
 import { once } from "node:events";
 import { createRequire } from "node:module";
 import { setPriority } from "node:os";
@@ -32,7 +36,7 @@ import { indexReaderBounds as bounds } from "./reader-contract.js";
  * A thread's own `process.exit` would end only the thread.
  */
 const watch = new Worker(`const { workerData } = require("node:worker_threads");
-setInterval(() => { if (process.ppid !== workerData) process.kill(process.pid, "SIGKILL"); }, 500);`, { eval: true, workerData: process.ppid });
+setInterval(() => { if (process.ppid !== workerData.parent || process.memoryUsage.rss() > workerData.limit) process.kill(process.pid, "SIGKILL"); }, 250);`, { eval: true, workerData: { parent: process.ppid, limit: bounds.residentBytes } });
 await once(watch, "online");
 watch.unref();
 
@@ -75,7 +79,7 @@ async function loadPdfJs() {
 
 const pdfjs = await loadPdfJs();
 
-async function read(bytes: Uint8Array): Promise<Record<string, unknown>> {
+async function read(bytes: Uint8Array, ocr: boolean): Promise<Record<string, unknown>> {
   const loading = pdfjs.getDocument({
     // A plain view: PDF.js refuses a Node Buffer.
     data: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength),
@@ -84,6 +88,7 @@ async function read(bytes: Uint8Array): Promise<Record<string, unknown>> {
     cMapUrl: `${join(pdfRoot, "cmaps")}/`,
     cMapPacked: true,
     wasmUrl: `${join(pdfRoot, "wasm")}/`,
+    maxImageSize: 32_000_000,
     useSystemFonts: false,
     useWorkerFetch: false,
     enableXfa: false,
@@ -112,6 +117,14 @@ async function read(bytes: Uint8Array): Promise<Record<string, unknown>> {
             text += item.hasEOL ? `${item.str}\n` : item.str;
             if (characters + text.length >= bounds.maxPdfCharacters) break;
           }
+          if (ocr && !text.trim()) {
+            const unit = page.getViewport({ scale: 1 });
+            const scale = Math.min(2.5, Math.sqrt(maxOcrPixels / (unit.width * unit.height)));
+            const viewport = page.getViewport({ scale });
+            const canvas = createCanvas(Math.max(1, Math.floor(viewport.width)), Math.max(1, Math.floor(viewport.height)));
+            await page.render({ canvas: canvas as unknown as HTMLCanvasElement, viewport }).promise;
+            text = await recognizeCanvas(canvas);
+          }
         } finally {
           page.cleanup();
         }
@@ -136,10 +149,11 @@ async function read(bytes: Uint8Array): Promise<Record<string, unknown>> {
 }
 
 function handle(message: unknown): void {
-  const value = message as { type?: unknown; bytes?: unknown } | null;
+  const value = message as { type?: unknown; bytes?: unknown; format?: ReaderFormat; ocr?: boolean } | null;
   if (value?.type !== "read" || !(value.bytes instanceof Uint8Array)) { process.exit(1); return; }
   // Anything thrown here is not an answer: the process ends, and the host says `reader-ended`.
-  read(value.bytes).then(send, () => process.exit(1));
+  const result = value.format && value.format !== "pdf" ? readDocument(value.bytes, value.format) : read(value.bytes, value.ocr !== false);
+  result.then(send, () => process.exit(1));
 }
 
 if (parentPort) {
