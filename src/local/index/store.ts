@@ -44,8 +44,9 @@ import { isPdfNotReadReason, pdfNotReadReasons, type PdfNotReadReason } from "./
  * its bytes, and why a PDF was not read. A version-7 index is migrated in
  * place: the columns are added and PDFs not indexed are read again.
  * 9: content outcomes replace retry dates and launch numbers, in place.
+ * 10: Chat change identity and partial coverage, preserving chunks and vectors.
  */
-export const connectedFolderIndexSchemaVersion = 9;
+export const connectedFolderIndexSchemaVersion = 10;
 
 /** Content kinds whose chunks are embedded (kept in step with `embeddedContentKinds` in extract.ts). */
 const embeddedKindsSql = "('text', 'markdown', 'docx', 'pptx', 'pdf', 'chat')";
@@ -99,6 +100,7 @@ export interface IndexedFileRow {
 
 export interface IndexedChatRow {
   conversationId: string;
+  identity: string | null;
   messageId: string;
   role: string;
   createdAt: string;
@@ -174,8 +176,8 @@ CREATE TABLE files (
 CREATE INDEX files_sha256 ON files(sha256);
 CREATE TABLE conversations (
   conversation_id TEXT PRIMARY KEY,
-  size INTEGER NOT NULL,
-  mtime_ms REAL NOT NULL,
+  identity TEXT,
+  truncated INTEGER NOT NULL DEFAULT 0,
   title TEXT NOT NULL
 );
 CREATE TABLE chat_messages (
@@ -253,7 +255,7 @@ export class ConnectedFolderIndexStore {
           db.exec(schema);
           db.exec(`PRAGMA user_version = ${connectedFolderIndexSchemaVersion}`);
           db.exec("COMMIT");
-        } else if (version === 7 || version === 8) {
+        } else if (version === 7 || version === 8 || version === 9) {
           migrateIndex(db);
         } else if (version !== connectedFolderIndexSchemaVersion) {
           throw new UnsupportedIndexSchema("The index database has another schema version.");
@@ -401,7 +403,11 @@ export class ConnectedFolderIndexStore {
   }
 
   putContent(sha256: string, kind: string, chunks: IndexedChunk[], truncated: boolean): void {
-    if (this.hasContent(sha256)) return;
+    if (this.hasContent(sha256)) {
+      // An earlier schema kept the same Chat chunks without recording their cut.
+      if (truncated) this.#prepare("UPDATE contents SET truncated = 1 WHERE sha256 = ?").run(sha256);
+      return;
+    }
     this.#prepare("INSERT INTO contents (sha256, kind, chunk_count, truncated, extracted_at) VALUES (?, ?, ?, ?, ?)")
       .run(sha256, kind, chunks.length, truncated ? 1 : 0, new Date().toISOString());
     const insertChunk = this.#prepare("INSERT INTO chunks (sha256, ordinal, location, body) VALUES (?, ?, ?, ?)");
@@ -412,18 +418,35 @@ export class ConnectedFolderIndexStore {
     }
   }
 
-  listConversationVersions(): Map<string, { size: number; mtimeMs: number; title: string }> {
-    const rows = this.#prepare("SELECT conversation_id, size, mtime_ms, title FROM conversations").all() as Array<Record<string, unknown>>;
-    return new Map(rows.map((row) => [String(row.conversation_id), { size: Number(row.size), mtimeMs: Number(row.mtime_ms), title: String(row.title) }]));
+  listConversationVersions(): Map<string, string | null> {
+    const rows = this.#prepare("SELECT conversation_id, identity FROM conversations").all() as Array<{ conversation_id: string; identity: string | null }>;
+    return new Map(rows.map(row => [row.conversation_id, row.identity]));
   }
 
-  replaceConversation(conversationId: string, version: { size: number; mtimeMs: number; title: string }, messages: Array<Omit<IndexedChatRow, "conversationId" | "title">>): void {
-    this.#prepare("DELETE FROM chat_messages WHERE conversation_id = ?").run(conversationId);
-    const insert = this.#prepare("INSERT OR REPLACE INTO chat_messages (conversation_id, message_id, role, created_at, sha256) VALUES (?, ?, ?, ?, ?)");
-    for (const message of messages) insert.run(conversationId, message.messageId, message.role, message.createdAt, message.sha256);
-    this.#prepare(`INSERT INTO conversations (conversation_id, size, mtime_ms, title) VALUES (?, ?, ?, ?)
-      ON CONFLICT(conversation_id) DO UPDATE SET size = excluded.size, mtime_ms = excluded.mtime_ms, title = excluded.title`)
-      .run(conversationId, version.size, version.mtimeMs, version.title);
+  setConversation(id: string, identity: string | null, title: string, truncated: boolean): void {
+    this.#prepare("INSERT OR REPLACE INTO conversations (conversation_id, identity, title, truncated) VALUES (?, ?, ?, ?)").run(id, identity, title, Number(truncated));
+  }
+
+  hasConversation(id: string): boolean {
+    return !!this.#prepare("SELECT 1 FROM conversations WHERE conversation_id = ?").get(id);
+  }
+
+  messageDigests(id: string): Map<string, string> {
+    const rows = this.#prepare("SELECT message_id, sha256 FROM chat_messages WHERE conversation_id = ?").all(id);
+    return new Map(rows.map(row => [String(row.message_id), String(row.sha256)]));
+  }
+
+  putMessage(id: string, message: { id: string; role: string; createdAt: string }, sha: string): void {
+    this.#prepare("INSERT OR REPLACE INTO chat_messages (conversation_id, message_id, role, created_at, sha256) VALUES (?, ?, ?, ?, ?)").run(id, message.id, message.role, message.createdAt, sha);
+  }
+
+  removeMessage(id: string, messageId: string): void {
+    this.#prepare("DELETE FROM chat_messages WHERE conversation_id = ? AND message_id = ?").run(id, messageId);
+  }
+
+  hasPartialChats(): boolean {
+    return !!this.#prepare("SELECT 1 FROM conversations WHERE truncated = 1 LIMIT 1").get()
+      || !!this.#prepare("SELECT 1 FROM contents c JOIN chat_messages m ON m.sha256 = c.sha256 WHERE c.truncated = 1 LIMIT 1").get();
   }
 
   deleteConversation(conversationId: string): void {
@@ -432,10 +455,10 @@ export class ConnectedFolderIndexStore {
   }
 
   chatMessagesWithSha(sha256: string): IndexedChatRow[] {
-    return (this.#prepare(`SELECT m.conversation_id, m.message_id, m.role, m.created_at, m.sha256, c.title
+    return (this.#prepare(`SELECT m.conversation_id, m.message_id, m.role, m.created_at, m.sha256, c.title, c.identity
       FROM chat_messages m JOIN conversations c ON c.conversation_id = m.conversation_id WHERE m.sha256 = ? ORDER BY m.created_at`).all(sha256) as Array<Record<string, unknown>>)
       .map((row) => ({
-        conversationId: String(row.conversation_id), messageId: String(row.message_id), role: String(row.role),
+        conversationId: String(row.conversation_id), identity: row.identity as string | null, messageId: String(row.message_id), role: String(row.role),
         createdAt: String(row.created_at), title: String(row.title), sha256: String(row.sha256),
       }));
   }
@@ -636,6 +659,13 @@ function migrateIndex(db: DatabaseSync): void {
         ALTER TABLE files DROP COLUMN retry_after;
         ALTER TABLE files DROP COLUMN slow_retries;
         DELETE FROM meta WHERE key IN ('launch', 'embedPass', 'embedHoldPasses', 'embedHoldUntil')`);
+    }
+    if (version === 7 || version === 8 || version === 9) {
+      db.exec(`ALTER TABLE conversations DROP COLUMN size;
+        ALTER TABLE conversations DROP COLUMN mtime_ms;
+        ALTER TABLE conversations ADD COLUMN identity TEXT;
+        ALTER TABLE conversations ADD COLUMN truncated INTEGER NOT NULL DEFAULT 0;
+        UPDATE meta SET value = 'false' WHERE key = 'chatsComplete' AND EXISTS (SELECT 1 FROM conversations)`);
     }
     db.exec(`PRAGMA user_version = ${connectedFolderIndexSchemaVersion}`);
     db.exec("COMMIT");

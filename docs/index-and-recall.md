@@ -175,6 +175,27 @@ embedded again, and PDFs already indexed keep their text. A migration that
 cannot finish (the database busy) is rolled back and the index left exactly
 as it was; that pass ends, and a later one migrates it.
 
+### Chat transcripts
+
+The index enumerates the transcript directory read-only. The window's Chat
+list owns housekeeping. Indexing never edits or removes a transcript or
+writes the window's summary cache. The same rules apply to the AmpleFile
+Agent's machine-local Chats.
+
+A pass considers up to 2,000 transcripts. It reads each changed transcript in
+16 KiB slices, up to 5,000 messages or 16 MiB, and skips JSONL records
+larger than 512 KiB. Only whole records are indexed. A message has
+up to 20 parts. Parsing, chunking and writing yield between slices. The
+index records when a transcript or message was cut or a malformed record was skipped. Coverage then reports
+`chatsComplete: false` and stays partial on later passes over the same bytes.
+
+The index saves the Chat list's change identity (size, modification time,
+change time, device and inode) after checking the transcript again at the
+end of the read. An unchanged transcript needs only a metadata check for
+indexing and recall. For a changed transcript, recall checks the live
+message's id and digest within the same bounds before releasing its excerpt.
+A missing or unverifiable message is dropped and requests a sync.
+
 ## Storage
 
 One SQLite database per Connected Folder, at `index/index.sqlite` in its
@@ -188,7 +209,7 @@ re-embeds lazily) as 8-bit integers with one scale: 390 bytes for the model's
 384 dimensions. A chunk the embedder saw but gave no vector is recorded with
 none, so it is not offered again. Schemas 7 and 8 migrate in place. Schema 9 removes old
 retry dates, folder holds and launch counts, preserving existing text, vectors
-and recorded outcomes. An unsupported schema version, or a populated database without a schema version, or a file SQLite identifies
+and recorded outcomes. Schema 10 adds the Chat identity and partial coverage in place. Earlier Chat rows are verified on their first pass, retaining their chunks and vectors. An unsupported schema version, or a populated database without a schema version, or a file SQLite identifies
 as corrupt or not a database, is deleted and rebuilt, so
 vectors of an older scheme (the macOS embedder's sign bits) are never mixed
 with new ones. Other open failures leave the index in place.
@@ -551,9 +572,8 @@ than a search waits; a status read with no query reports what a query would
 use now), the last sync, whether one is running, and what the
 walk left out and which bound stopped it. A folder never indexed reports
 `state: "not-indexed"` with null counts; unknown is never reported as zero.
-`wordsComplete` is true when every indexable file and Chat has been read for
-words, each as far as the per-file bounds allow, and the walk saw the whole
-folder; `vectors` is `complete`, `partial`, or `none` (no embedder
+`wordsComplete` requires a complete walk, every indexable file read to its
+per-file bounds, and complete Chat coverage; `vectors` is `complete`, `partial`, or `none` (no embedder
 available). `complete` needs both. Neither means every file was read in
 full: `partlyIndexed` counts the indexed files cut at a per-file bound or
 with PDF pages that could not be read, and
@@ -676,7 +696,7 @@ implies that scope), `kinds` (`files`, `chats`; not with `my-chats`), and
   with its files, as in the command.
 - **`connected-folder`** asks one folder by id or name, with the same shape and
   the same rules (a working copy named this way is still left out).
-- **`my-chats`** searches the Agent's own earlier Chats and nothing else, leaving out the Chat in progress before the limit applies, so a long current Chat never hides an older one (the coverage line says so). `includeThisChat: true` also searches this Chat, for something from earlier in it that is no longer in view (after compaction), but never the request in progress: messages from the person's latest non-steering message on are left out. Hits
+- **`my-chats`** searches the Agent's own earlier Chats and nothing else, leaving out the Chat in progress before the limit applies, so a long current Chat never hides an older one (the coverage line says so). `includeThisChat: true` also searches this Chat, for something from earlier in it that is no longer in view (after compaction), but never the request in progress: messages from the accepted turn's user-message timestamp on are left out. If the host cannot establish that boundary, it leaves out the current Chat and says so. Hits
   name the Chat's title, conversation id, message id, role, and when it was
   written; the excerpt is a pointer, and the Chat can be read further with
   `amplefile agent result --conversation <id> --messages <n>`, which returns that Chat's last n messages (default 10) with a `total`; raise n to reach further back. A hit in a Worker's Chat from `everywhere` is read with `amplefile chat result --connected-folder <folder-id> --conversation <id> --messages <n>`, the same.
@@ -694,7 +714,7 @@ a Connected Folder's index, in one fixed machine-local folder under the state
 root (`state/amplefile-agent/index/index.sqlite`, beside the transcript cache,
 not keyed by a hash of the state path, so a moved profile leaves nothing
 orphaned; the old hashed folder of an earlier build is removed at startup when it holds only the transcript cache and the index, and left alone, with one log line, when it holds anything else), with the same schema-version
-rule: another version, or an unreadable database, is deleted and rebuilt.
+rules and in-place migrations as a Connected Folder.
 `IndexedConnectedFolder.chatsOnly` (always true for the Agent's scope id) skips
 the file walk, so the Agent's working folder is never walked as if it were a
 Connected Folder, nothing is read from it as a file, and nothing of the index is
@@ -718,7 +738,7 @@ holds: a Chat hit is checked against the transcript at return, a missing one
 is dropped (not marked stale) and its folder is asked to sync again. This holds
 for a Worker's recall and the window's Best Matches too, so a busy indexer or a
 skipped sync never lets a deleted Chat's text out.
-Recall also verifies the live message id and digest before releasing an excerpt. A query reuses its transcript read while the Chat list's file identity matches. Changed messages are dropped and queue a sync.
+A metadata check suffices for an unchanged transcript. Changed transcripts follow the [Chat transcript verification rules](#chat-transcripts).
 
 The AmpleFile Agent's instructions teach the tool as its own way to the
 everywhere search and to its memory: use it first to find which Worker knows

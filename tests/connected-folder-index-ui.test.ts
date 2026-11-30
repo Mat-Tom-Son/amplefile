@@ -256,7 +256,7 @@ test("Info's index row shows Indexing… while a sync runs, and reads again unti
 
 test("Info's index row gives the reasons for the files left out on expansion and on hover", async (t) => {
   const files = { indexed: 1204, pending: 0, "not-downloaded": 12, binary: 0, "too-large": 20, unsupported: 24, unreadable: 0 };
-  const state = backend({ status: { connectedFolderId: "lab", ...coverage({ state: "partial", complete: false, files }) } });
+  const state = backend({ status: { connectedFolderId: "lab", ...coverage({ state: "partial", complete: false, chatsComplete: false, files }) } });
   const view = await mountWindow(t, state);
   await view.dom.waitFor(() => Boolean(view.container.querySelector(".fm-index")));
   assert.equal(view.container.querySelector(".fm-index-text")?.textContent, "1,204 of 1,260 files indexed");
@@ -266,7 +266,7 @@ test("Info's index row gives the reasons for the files left out on expansion and
   assert.equal(toggle.getAttribute("aria-expanded"), "false");
   await view.click(toggle);
   assert.equal(toggle.getAttribute("aria-expanded"), "true");
-  assert.deepEqual([...view.container.querySelectorAll(".fm-index-reasons li")].map((item) => item.textContent), ["12 not downloaded", "20 too large", "24 of a kind that can’t be read", "12 Chat messages indexed", "Ranked by words and meaning with the Granite Embedding multilingual model"]);
+  assert.deepEqual([...view.container.querySelectorAll(".fm-index-reasons li")].map((item) => item.textContent), ["12 not downloaded", "20 too large", "24 of a kind that can’t be read", "Some Chat text may be missing or indexed only in part.", "12 Chat messages indexed", "Ranked by words and meaning with the Granite Embedding multilingual model"]);
   // It is Info's top level only: a selected file shows Related or nothing, not the index row.
   await view.click(view.row("a.md"));
   assert.equal(view.container.querySelector(".fm-index"), null);

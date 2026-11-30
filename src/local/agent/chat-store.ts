@@ -454,7 +454,7 @@ function existingConversationPath(connectedFolderRoot: string, conversationId: s
   return conversationPath(connectedFolderRoot, conversationId);
 }
 
-function parseChatMessage(line: string): ChatMessage | null {
+export function parseChatMessage(line: string, projection?: "index"): ChatMessage | null {
   try {
     const parsed = JSON.parse(line) as Partial<ChatMessage>;
     if (!parsed || typeof parsed !== "object") return null;
@@ -483,6 +483,7 @@ function parseChatMessage(line: string): ChatMessage | null {
     if (parsed.kind === "assistant_continuation") message.kind = parsed.kind;
     if (parsed.kind === "context_compaction" && parsed.role === "system") message.kind = parsed.kind;
     if (isChatMessageLanding(parsed.landing)) message.landing = parsed.landing;
+    if (projection === "index") return message;
     const workTrail = parseChatMessageWorkTrail(parsed.workTrail);
     if (workTrail?.length) message.workTrail = workTrail;
     const assistantPresentation = parsed.role === "assistant" ? parseAssistantPresentation(parsed.assistantPresentation, parsed.content) : undefined;
@@ -659,7 +660,7 @@ function conversationLifecycle(messages: ChatMessage[]): { archivedAt: string | 
   return { archivedAt, snoozedUntil };
 }
 
-function manualConversationTitle(messages: ChatMessage[]): string | null {
+export function manualConversationTitle(messages: ChatMessage[], includesFirstMessage = true): string | null {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
     if (message.role !== "system" || message.kind !== "conversation_title") continue;
@@ -669,13 +670,13 @@ function manualConversationTitle(messages: ChatMessage[]): string | null {
     // "New Chat" title. Treat only that first seed as a placeholder so an
     // Agent-generated landing title can win, while a later intentional
     // rename to "New Chat" remains authoritative.
-    if (index === 0 && title === untitledConversationTitle) continue;
+    if (includesFirstMessage && index === 0 && title === untitledConversationTitle) continue;
     if (title) return title;
   }
   return null;
 }
 
-function generatedConversationTitle(messages: ChatMessage[]): string | null {
+export function generatedConversationTitle(messages: ChatMessage[]): string | null {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
     if (message.role === "system" && message.kind === "conversation_title" && message.titleSource === "generated") {
@@ -734,7 +735,7 @@ function assertValidConversationId(conversationId: string): void {
   }
 }
 
-function isValidConversationId(conversationId: string): boolean {
+export function isValidConversationId(conversationId: string): boolean {
   return /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(conversationId);
 }
 

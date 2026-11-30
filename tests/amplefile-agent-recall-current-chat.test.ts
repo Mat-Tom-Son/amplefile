@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { parseAgentRecallToolInput, presentAgentRecallResult } from "../src/local/agent/amplefile-agent-recall-tool.js";
 import { appendMessage, createConversation } from "../src/local/agent/chat-store.js";
 import { ampleFileAgentIndexScope, createAmpleFileAgentRecallToolHost, removeLegacyAmpleFileAgentIndex } from "../src/local/api/recall.js";
-import type { LocalApiState } from "../src/local/api/state.js";
+import { clientKey, type LocalApiState } from "../src/local/api/state.js";
 import type { ConnectedFolderIndexEmbedder } from "../src/local/index/embedder.js";
 import { ConnectedFolderIndexService } from "../src/local/index/indexer.js";
 import { ampleFileAgentRoot, configureAmpleFileStateRoot, connectedFolderStateKey } from "../src/local/state-paths.js";
@@ -40,7 +40,8 @@ test("my-chats leaves the Chat in progress out before the limit, and includeThis
   const index = new ConnectedFolderIndexService({ embedder: wordsOnly, resolve: async () => scope, delays: { changedMs: 60_000 } });
   t.after(() => index.close());
   await index.sync(scope);
-  const state = { connectedFolderIndex: index } as unknown as LocalApiState;
+  const activeTurnIdsByKey = new Map([[clientKey(scope.id, current.id), "turn"]]);
+  const state = { connectedFolderIndex: index, activeTurnIdsByKey, turnStore: { get: () => ({ userMessagePersisted: true, userMessageCreatedAt: at(59) }) } } as unknown as LocalApiState;
   const host = createAmpleFileAgentRecallToolHost(state, current.id);
 
   // Default: the whole current Chat is out, so the older Chat is found however many current messages match.
@@ -55,6 +56,11 @@ test("my-chats leaves the Chat in progress out before the limit, and includeThis
   assert.ok(!texts.some((text) => /What was the orbital budget we settled\?/.test(text)), "the request in progress is never found");
   assert.equal(inside.chats!.currentRequestLeftOut, true);
   assert.match(presentAgentRecallResult({ scope: "my-chats", query: "x" }, inside).coverage, /This Chat is searched, except the request you are answering now\./);
+  activeTurnIdsByKey.clear();
+  const noBoundary = await host.recall({ scope: "my-chats", query: "orbital budget", limit: 20, includeThisChat: true });
+  assert.equal(noBoundary.chats!.currentChatLeftOut, true);
+  assert.match(presentAgentRecallResult({ scope: "my-chats", query: "orbital budget", includeThisChat: true }, noBoundary).coverage, /start of the current request is unknown/);
+  assert.ok(noBoundary.chats!.hits.every(hit => hit.source === "chat" && hit.conversationId !== current.id));
   // Without the option, nothing of this Chat appears.
   const outside = await host.recall({ scope: "my-chats", query: "what was the orbital budget we settled", limit: 20 });
   assert.ok(outside.chats!.hits.every((hit) => hit.source === "chat" && hit.conversationId !== current.id));

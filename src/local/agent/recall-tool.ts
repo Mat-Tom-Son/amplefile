@@ -15,7 +15,7 @@
  */
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 
-import { describeEmbedder, lexicalOnlyWords } from "../index/embedder-words.js";
+import { partialChatCoverageWords, describeEmbedder, lexicalOnlyWords } from "../index/embedder-words.js";
 import { isWeakHit } from "../index/hit-order.js";
 import type { RecallAcrossFolderRef, RecallAcrossResult } from "../index/recall-across.js";
 import { pdfNotReadReasons, pdfNotReadText, pdfReaderUnavailableText } from "../index/reader-contract.js";
@@ -270,6 +270,7 @@ export function coverageTail(result: RecallAcrossResult, sentences: string[], op
       const gaps = [...(files.pending ? [`${files.pending} ${coverage.running ? "still being read" : "waiting to be indexed"}`] : []), ...leftOut];
       sentences.push(`Index partial: ${count(files.indexed ?? 0, "file")} indexed${partly}${gaps.length ? `; ${gaps.join(", ")}` : ""}${coverage.running ? "; catching up now" : ""}.`);
     }
+    if (coverage.chatsComplete === false) sentences.push(partialChatCoverageWords);
     sentences.push(rankingSentence(coverage));
   }
   if (coverage.staleHits) sentences.push(`${count(coverage.staleHits, "hit")} changed since indexed (fresh:false): read ${coverage.staleHits === 1 ? "it" : "them"} again.`);

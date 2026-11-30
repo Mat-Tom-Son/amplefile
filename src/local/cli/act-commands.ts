@@ -12,7 +12,7 @@ import type {
   AmpleFileActFileVersionRef,
 } from "./act-facade.js";
 import type { AmpleFileCliActRequest } from "./act-protocol.js";
-import { describeEmbedder, lexicalOnlyWords } from "../index/embedder-words.js";
+import { partialChatCoverageWords, describeEmbedder, lexicalOnlyWords } from "../index/embedder-words.js";
 import { pdfNotReadReasons, pdfNotReadText, pdfReaderUnavailableText } from "../index/reader-contract.js";
 import type { AmpleFileCliActReceipt, AmpleFileCliActReceipts, AmpleFileCliActUndoRef } from "./act-receipts.js";
 import { maximumWorkerInstructionsLength } from "../agent/model-preferences.js";
@@ -3387,7 +3387,7 @@ function everywhereSearchText(query: unknown, scope: unknown, ranked: unknown): 
     searched?: unknown; withoutHits?: unknown;
     failed?: Array<{ name?: unknown }>;
     leftOut?: { workingCopies?: unknown; beyondLimit?: unknown };
-    coverage?: { disabledReason?: string; complete?: unknown; ranking?: unknown; lexicalOnlyReason?: unknown; embedderUnavailableReason?: unknown; embedderRequirement?: unknown; folders?: { partial?: unknown }; partlyIndexed?: unknown; files?: { pending?: unknown }; running?: unknown };
+    coverage?: { disabledReason?: string; complete?: unknown; ranking?: unknown; lexicalOnlyReason?: unknown; embedderUnavailableReason?: unknown; embedderRequirement?: unknown; folders?: { partial?: unknown }; chatsComplete?: boolean; partlyIndexed?: unknown; files?: { pending?: unknown }; running?: unknown };
   };
   if (value.coverage?.disabledReason) return terminalText(value.coverage.disabledReason);
   const groups = Array.isArray(value.groups) ? value.groups : [];
@@ -3427,6 +3427,7 @@ function everywhereSearchText(query: unknown, scope: unknown, ranked: unknown): 
     lines.push(value.coverage?.running === true ? "Some indexes are still catching up; see ranked.coverage in --json."
       : `Some indexes are not complete${waiting ? ` (${waiting} file${waiting === 1 ? "" : "s"} waiting to be indexed)` : ""}; see ranked.coverage in --json.`);
   }
+  if (value.coverage?.chatsComplete === false) lines.push(partialChatCoverageWords);
   const partly = typeof value.coverage?.partlyIndexed === "number" ? value.coverage.partlyIndexed : 0;
   if (partly > 0) lines.push(`${partly} file${partly === 1 ? " is" : "s are"} indexed only in part (too long, or with pages that could not be read).`);
   if (value.coverage?.ranking === "lexical" && (groups.length || value.coverage.lexicalOnlyReason === "embedder-unavailable")) {
@@ -3442,7 +3443,7 @@ function everywhereSearchText(query: unknown, scope: unknown, ranked: unknown): 
  */
 function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
   if (!ranked || typeof ranked !== "object") return { hits: 0, lines: [] };
-  const value = ranked as { hits?: unknown; coverage?: { disabledReason?: string; complete?: unknown; state?: unknown; ranking?: unknown; lexicalOnlyReason?: unknown; files?: Record<string, unknown> | null; partlyIndexed?: unknown; stoppedTheApp?: unknown; pdfsNotRead?: Record<string, unknown>; pdfReader?: unknown; running?: unknown } };
+  const value = ranked as { hits?: unknown; coverage?: { disabledReason?: string; complete?: unknown; state?: unknown; ranking?: unknown; lexicalOnlyReason?: unknown; files?: Record<string, unknown> | null; chatsComplete?: boolean; partlyIndexed?: unknown; stoppedTheApp?: unknown; pdfsNotRead?: Record<string, unknown>; pdfReader?: unknown; running?: unknown } };
   if (value.coverage?.disabledReason) return { hits: 0, lines: [terminalText(value.coverage.disabledReason)] };
   const hits = (Array.isArray(value.hits) ? value.hits : []) as Array<{ source?: unknown; path?: unknown; title?: unknown; conversationId?: unknown; location?: Record<string, unknown>; excerpt?: unknown; fresh?: unknown; strength?: unknown; reasons?: unknown }>;
   const lines: string[] = [];
@@ -3472,6 +3473,7 @@ function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
     else if (coverage.pdfReader === "unavailable") lines.push(`${pending ? `${pending} file${pending === 1 ? "" : "s"} waiting: ` : ""}${pdfReaderUnavailableText}.`);
     else lines.push(`${pending ? `${pending} file${pending === 1 ? "" : "s"} waiting to be indexed` : "The index is not complete"}; see ranked.coverage in --json.`);
   }
+  if (coverage?.chatsComplete === false) lines.push(partialChatCoverageWords);
   if (typeof coverage?.partlyIndexed === "number" && coverage.partlyIndexed > 0) {
     lines.push(`${coverage.partlyIndexed} file${coverage.partlyIndexed === 1 ? " is" : "s are"} indexed only in part (too long, or with pages that could not be read); search them directly for what is missing.`);
   }

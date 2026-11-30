@@ -80,6 +80,7 @@ export interface RecallAcrossCoverage {
   files: Record<string, number>;
   /** Indexed files read only in part (cut at a per-file bound), summed over the folders that answered. */
   partlyIndexed?: number;
+  chatsComplete?: boolean;
   /** Prose files ranked by meaning only in their first part, summed. */
   partlyEmbedded?: number;
   /** Files that were being read when AmpleFile stopped twice, summed. */
@@ -265,6 +266,7 @@ export async function recallAcrossConnectedFolders(
       complete: completeFolders === answers.length && beyondLimit === 0,
       folders: { complete: completeFolders, wordsOnly: wordsOnlyFolders, partial: answered.length - completeFolders - wordsOnlyFolders, notIndexed: notIndexed.length, failed: failed.length },
       files,
+      ...(answered.some(({ coverage }) => coverage.chatsComplete === false) ? { chatsComplete: false } : {}),
       partlyIndexed,
       partlyEmbedded,
       stoppedTheApp,

@@ -11,6 +11,7 @@
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 
 import type { RecallAcrossFolderRef, RecallAcrossResult } from "../index/recall-across.js";
+import { partialChatCoverageWords } from "../index/embedder-words.js";
 import type { RecallCoverage, RecallHit, RecallKind } from "../index/recall.js";
 import {
   countHits, coverageTail, maxNamedFolders, maxQueryCharacters, parseRecallToolInput, pointer, rankingSentence, weakHitsSentence,
@@ -100,10 +101,10 @@ export interface AgentRecallPresentation {
 }
 
 /** The bounded, model-facing shape of the Agent's recall result. */
-export function presentAgentRecallResult(input: Pick<AgentRecallToolInput, "scope" | "query" | "connectedFolder">, result: AgentRecallToolResult, now = Date.now()): AgentRecallPresentation {
+export function presentAgentRecallResult(input: Pick<AgentRecallToolInput, "scope" | "query" | "connectedFolder" | "includeThisChat">, result: AgentRecallToolResult, now = Date.now()): AgentRecallPresentation {
   if (input.scope === "my-chats") {
     const hits = result.chats?.hits ?? [];
-    return { query: input.query, scope: "my-chats", hits: hits.map((hit) => pointer(hit, "", now)), coverage: chatsCoverageLine(hits.length, result.chats?.coverage, { catchingUp: result.chats?.catchingUp === true, currentChatLeftOut: result.chats?.currentChatLeftOut === true, currentRequestLeftOut: result.chats?.currentRequestLeftOut === true }, hits) };
+    return { query: input.query, scope: "my-chats", hits: hits.map((hit) => pointer(hit, "", now)), coverage: chatsCoverageLine(hits.length, result.chats?.coverage, { includeThisChat: input.includeThisChat, catchingUp: result.chats?.catchingUp === true, currentChatLeftOut: result.chats?.currentChatLeftOut === true, currentRequestLeftOut: result.chats?.currentRequestLeftOut === true }, hits) };
   }
   const across = result.across;
   if (!across) throw new Error("Recall returned nothing for this scope.");
@@ -149,7 +150,7 @@ export function agentCoverageLine(scope: "everywhere" | "connected-folder", resu
 }
 
 /** One line on what a search of the Agent's own Chats can be trusted to cover. */
-export function chatsCoverageLine(hitCount: number, coverage?: RecallCoverage, flags: { catchingUp?: boolean; currentChatLeftOut?: boolean; currentRequestLeftOut?: boolean } = {}, hits: ReadonlyArray<{ strength?: string }> = []): string {
+export function chatsCoverageLine(hitCount: number, coverage?: RecallCoverage, flags: { includeThisChat?: boolean; catchingUp?: boolean; currentChatLeftOut?: boolean; currentRequestLeftOut?: boolean } = {}, hits: ReadonlyArray<{ strength?: string }> = []): string {
   const sentences: string[] = [];
   const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? "" : "s"}`;
   if (coverage?.disabledReason) return coverage.disabledReason;
@@ -165,7 +166,8 @@ export function chatsCoverageLine(hitCount: number, coverage?: RecallCoverage, f
       : coverage.wordsComplete
         ? `Searched your own earlier Chats on this computer: ${count(messages, "message")} indexed; the index is catching up now, so a very recent change may be missing.`
         : `Searched your own earlier Chats on this computer: ${count(messages, "message")} indexed so far; the index is partial${catchingUp ? " and catching up now" : ""}.`);
-    if (flags.currentChatLeftOut) sentences.push("The Chat you are in is left out (includeThisChat true searches it).");
+    if (coverage.chatsComplete === false) sentences.push(partialChatCoverageWords);
+    if (flags.currentChatLeftOut) sentences.push(flags.includeThisChat ? "The Chat you are in is left out because the start of the current request is unknown." : "The Chat you are in is left out (includeThisChat true searches it).");
     if (flags.currentRequestLeftOut) sentences.push("This Chat is searched, except the request you are answering now.");
     sentences.push(rankingSentence(coverage));
     sentences.push("Deleted Chats are not searched.");
