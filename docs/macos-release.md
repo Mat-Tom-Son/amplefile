@@ -371,6 +371,57 @@ Apple submission.
   feed offers it; an installed update from `0.2.7` to `0.2.8` is not
   recorded here. `npm audit --audit-level=high` reported the same two
   `image-size` findings as 0.2.5.
+- **0.2.9** was published to `Mat-Tom-Son/amplefile` on November 30, 2026,
+  from the annotated source tag `v0.2.9` (commit `802c261`, PR 86). It
+  carries PRs 73, 74 and 76 to 85:
+  - the AmpleFile Agent's `recall` tool and an index of its own Chats;
+  - search by meaning from a model shipped in the app (IBM Granite
+    Embedding, run by llama.cpp in an index worker process), in place of
+    macOS's own;
+  - PDF text read with PDF.js in a reader process of its own, in place of
+    the PDFKit helper;
+  - **Settings → Search → Search by Meaning and Recall**, which turns the
+    index off and deletes the indexes;
+  - recall that releases only content eligible at that moment, Role saves
+    that send only edited fields, one recorded outcome per input with no
+    retries on a clock, Chat indexing that is read-only and bounded, index
+    reads that never write, and coverage words that match the index's
+    state.
+
+  PR 75, an earlier attempt that also read pictures and scanned pages, was
+  closed without merging after seven review rounds; PR 76 replaced its PDF
+  part with a smaller design. PRs 77 to 84 answered an independent audit of
+  `main`; each was written by one agent, read against its brief by another,
+  and merged after that reviewer's own full `npm test` run on the merged
+  commit. The release check on `802c261` passed first time (2,544 tests,
+  2,541 passed, 3 skipped), as did the signed build, app and DMG
+  notarization, and strict verification.
+
+  Before tagging, a copy of the signed candidate launched on its own
+  profile at 0.2.9. Through its packaged `amplefile` command it registered a
+  folder of twelve notes, a source file and a PDF; found the note about an
+  unsigned contract from the words "agreement awaiting signature" with
+  `search --ranked` (a match by meaning alone, coverage `hybrid` with the
+  Granite model); and found a word that appears only in the PDF, on its
+  page. With the index worker running, ending the candidate's main process
+  with `kill -9` left no worker half a second later. A first attempt to
+  drive the candidate with a scratch `HOME` hung in the command's own
+  launch and was not investigated; the run above used the ordinary `HOME`
+  with `AMPLEFILE_DESKTOP_STATE_DIR` and `AMPLEFILE_CLI_STATE_DIR` set.
+
+  The day before, the ad hoc Local Smoke build of `main` at `30961b6` ran a
+  ten-scenario resource test and ten behaviour checks on a 36 GiB M5 Max;
+  its figures are in [the index guide's known
+  limits](index-and-recall.md#known-limits). Not verified for this release:
+  any Mac with 8 GB of memory, macOS 12 or 13 (where ranking is by words),
+  a live model turn using `recall`, and an installed update from `0.2.8`
+  to `0.2.9`. An index made by 0.2.8 is of an older schema and is rebuilt
+  on first use; that path was exercised on a constructed index, not on an
+  installed profile.
+
+  `npm run desktop:verify:feed:mac -- --version 0.2.9` reported that the
+  feed offers it. `npm audit --audit-level=high` reported ten findings, two
+  of them high, the same two `image-size` findings as 0.2.5.
 
 ## Release procedure
 
