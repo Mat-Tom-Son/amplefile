@@ -474,7 +474,8 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
       let pending = before;
       let marked = !pdf;
       const clearMark = () => {
-        if (marked) store.putFile(pending);
+        // Called from the stop signal too, where a throw would be an uncaught error in the host.
+        try { if (marked) store.putFile(pending); } catch { /* The index may be gone or busy; the mark then counts once at the next launch. */ }
         marked = false;
       };
       if (!pdf) {
