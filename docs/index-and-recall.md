@@ -1,6 +1,6 @@
 # The index and ranked search
 
-**Settings → Search → Search by Meaning and Recall** is on by default for this computer.
+**Settings → Search → Smart Search** is on by default for this computer.
 Turning it off stops pending and running index work, ends both helpers, and deletes all
 Connected Folder indexes and the AmpleFile Agent’s Chat index, including SQLite sidecars.
 Files, Chats, Roles, History, and ordinary search by name and file text stay available.
@@ -33,9 +33,9 @@ Source: `src/local/index/` (`content-policy.ts`, `store.ts`, `extract.ts`,
 - **Roles.** A malformed `.amplefile/role.json` must be repaired or moved aside by hand before the Role can be saved or cleared.
 - **Large indexes.** Search memory and scan time grow with the number of passages. The 160 MiB limit covers vectors retained between searches across all folders. A single search can use more memory while loading and scoring them.
 - **PowerPoint.** Slide locations follow presentation order. A package missing its presentation relationships falls back to numbered slide parts.
-- **Disk and memory.** The bundled model occupies 121,020,096 bytes (about 115 MiB), and the Mac download is about 315 MB. The helper holds between 0.7 and 1.9 GiB while indexing or answering a search by meaning, and exits about a minute after its last use. Measured in a packaged build on a 36 GiB M5 Max: 0.73 GiB on the CPU (on battery) for a 50-file folder; on the GPU, 1.39 GiB for that folder, 1.86 GiB for 1,000 files (8,446 passages, indexed in about 30 seconds), and about 1.05 GiB to answer a search. The PDF reader held about 0.2 GiB and exited 30 seconds after its last PDF. With no helper running, the app held about 30 MiB more than with no Connected Folder. A Mac with less than 16 GB of memory, or on battery, uses the CPU; no Mac with 8 GB has been measured.
-- **Unfinished indexing.** Nothing indexes a folder on a timer or at launch. A folder whose indexing was cut short (AmpleFile quit, the model unavailable) continues on its next ordinary trigger: the folder is shown, one of its files changes while it is shown, its Worker's turn settles, or a ranked search or recall asks. Until then it answers from what it has.
-- **Index storage.** In measurements on this repository, 28 Markdown documents (0.67 MB) produced a 1.14 MB index, and 842 mixed files (12.5 MB) produced an 11 MB index. **Settings → Search → Search by Meaning and Recall** turns indexing off and deletes the indexes.
+- **Disk and memory.** The bundled Granite model occupies 121,020,096 bytes. The Apple-silicon Local Smoke disk image is about 320 MB. The document reader exits after 30 seconds idle and the embedding process after a minute.
+- **Power and restart.** Smart Search prefers the GPU on either power source. Low Power Mode or a discharging battery below 20% pauses background work. Explicit searches can still use saved results. At startup each enabled Connected Folder gets a native watcher. A finished cache stays idle. An unfinished one resumes, one folder at a time.
+- **Index storage.** In measurements on this repository, 28 Markdown documents (0.67 MB) produced a 1.14 MB index, and 842 mixed files (12.5 MB) produced an 11 MB index. **Settings → Search → Smart Search** turns indexing off and deletes the indexes.
 
 ## What is indexed
 
@@ -86,7 +86,7 @@ a new piece at a Markdown heading and repeating a short closing paragraph at
 the start of the next piece.
 
 Only prose is ranked by meaning: Markdown, plain text (`.txt`, `.rst`, `.org`,
-`.tex`, a file with no extension, and the like), Word, PowerPoint, PDF, and
+`.tex`, a file with no extension, and the like), Word, PowerPoint, PDF, converted documents, pictures with recognized text, and
 Chat messages. Source code, configuration, structured data, any other text
 file, and spreadsheets are indexed as `code` and ranked by words only; a
 sentence embedding adds little there and would cost most of the indexing
@@ -128,15 +128,7 @@ failure records the PDF's reason or the passage's lack of a vector until
 the bytes or reader/model version change. A helper that cannot start charges
 nothing to any input. Content failures never schedule a pass.
 
-An in-process file read carries one mark from opening the file through its
-last chunk write. A later launch that finds the mark counts one unfinished
-read and clears it. The first gets one more try. After the second, coverage
-counts the file in `stoppedTheApp`: it was being read when AmpleFile stopped.
-A changed file is eligible again. Once its hash is known, touching the same
-bytes keeps their outcome. For a read interrupted before the bytes could be
-identified, the path, size and modification time identify the input. Stopping
-a pass cleanly, including for a reservation or when indexing is turned off,
-clears the mark without charging the file.
+An interruption leaves unfinished work pending. The next launch clears the in-progress mark and resumes from the committed rows. Closing the app or stopping a pass does not count as a file failure.
 
 A file that could not be opened or read, or an Office document past its
 wall-clock limit, counts as unreadable for its current size and modification
@@ -145,20 +137,14 @@ A failed open preserves any PDF outcome for previously identified bytes.
 
 ### The PDF reader
 
-A PDF's text is read by PDF.js in the index reader, a process of its own
-started on demand: an Electron utility process in the app (its entry inside
+PDF.js, the document converters and Tesseract share one reader process that starts on demand. It runs as an Electron utility process in the app (its entry inside
 `app.asar`, under the app's fuses), a forked Node child in tests and the
-development API. It is apart from the embedding worker. AmpleFile reads the
-PDF's bytes in one bounded read and hands them over; the reader opens no file
-of the person's, renders empty PDF pages in memory for OCR, and reads its decoder assets locally (PDF.js's fonts and
-character maps come from its own package). It reads one PDF at a time, ends
+development API. It is apart from the embedding worker. AmpleFile opens each eligible file and hands the reader a bounded copy of its bytes. The reader loads its fonts, character maps, converters and English OCR data locally. It renders image-only PDF pages in memory. It reads one document at a time, ends
 after 30 seconds idle, and ends with the app, or by itself when the app is
 gone: a thread of its own watches for that, so it ends even while PDF.js
 holds its main thread. Its JavaScript heap is bounded to 512 MiB and a separate thread samples total RSS against a 1 GiB limit.
 
-The reader sends back only page text, whole numbers, and values from closed
-lists, never a message, path, or error text; AmpleFile checks each answer
-against the bounds, copies only the validated page strings, and writes every word shown. A request ends in exactly one
+The reader returns bounded text. PDF results carry page numbers. Modern Office results retain document locations. The host validates replies and supplies the failure messages. A request ends in exactly one
 of four ways:
 
 | Outcome | Cause | What is recorded |
@@ -186,6 +172,8 @@ columns are added and PDFs not indexed are read again. Nothing is rebuilt or
 embedded again, and PDFs already indexed keep their text. A migration that
 cannot finish (the database busy) is rolled back and the index left exactly
 as it was; that pass ends, and a later one migrates it.
+
+An index from 0.2.9 migrates in place. It keeps existing text, Chat messages and vectors, invalidates results that the new format readers can improve, and resumes unfinished work on launch.
 
 ### Chat transcripts
 
@@ -286,9 +274,7 @@ when idle, which unloads the model, and when the app quits. A worker
 told to stop has two seconds to exit before it is killed outright, and no new
 worker starts until it has gone.
 
-**GPU or CPU.** The worker embeds about three times faster on the GPU than on the CPU. It uses the GPU only on a
-computer with 16 GB of memory or more that is not running on battery (the
-app asks at each worker start), and the CPU otherwise. The worker reports the
+**GPU or CPU.** The worker requests the GPU on mains and battery power. The worker reports the
 backend it actually loaded. A GPU request can be served on the CPU.
 `AMPLEFILE_INDEX_EMBEDDER=cpu` keeps it on the CPU and `=gpu` on the GPU.
 Threads are a small share of the computer, never all of it: one for up to
@@ -389,9 +375,8 @@ Embedding comes last, so words are searchable first (half a second for the
   a keystroke never queues a walk of its own; the CLI's `--ranked` waits up
   to three seconds for a sync first. An existing index that cannot be read
   waits for the next independent pass;
-- a moment after the folder is shown in a window;
-- a few seconds after file changes reported by the window's existing folder
-  watcher, leaving out changes the index never reads (AmpleFile's own support
+- on startup for unfinished folders, and when a newly connected folder is first seen;
+- a few seconds after file changes reported by the native watcher shared by the window and the background service, leaving out changes the index never reads (AmpleFile's own support
   files other than Chat records, version-control internals, installed
   dependencies, Office lock files, and ignored paths);
 - after a Worker turn settles;
@@ -656,6 +641,8 @@ collaboration tools (source: `src/local/agent/recall-tool.ts`, hosted by
 [Recall for the AmpleFile Agent](#recall-for-the-amplefile-agent); the
 Worker's tool is unchanged.
 
+For a question about files that mention a particular word or phrase, the Worker can set `exact: true` and request files only. The host searches the word index, verifies the words against the passage and returns an excerpt around them. A normal question about an idea uses both words and meaning.
+
 The tool returns text excerpts with their sources. Each hit gives a path relative to the
 Worker's own Connected Folder (or a Chat's title, conversation id, message id,
 and role), where inside it (lines, paragraphs, page, slide, sheet and rows,
@@ -822,24 +809,9 @@ none in a Standard Folder or other folder (a plain folder has no index):
   **Possibly related**; when every Best Match is weak, a line under the
   heading says **Nothing clearly matches. These are only possibly related.**
   A hit whose `fresh` is false is still shown, marked **Changed since
-  indexed**. When coverage reports a running or scheduled sync, one quiet line says so (**Still indexing (1,204 of 1,260 files);
-  results may be incomplete.**, with the counts only when every folder asked
-  reports them). Before the first index, idle coverage says **Not indexed yet**; files waiting with no sync running are said to be waiting
-  (**3 files are waiting to be indexed, so results may be incomplete.**);
-  when a finished sync still left
-  files out, the line says **Not every file is in the index, so results may
-  be incomplete.** A complete index and a lexical-only ranking say nothing.
-  A host that returns no `ranked` field leaves Search as it was.
-- **The index row in Info.** At a Connected Folder's top level, below its
-  Role, a quiet row reads **1,204 of 1,260 files indexed**, **Indexing…**
-  (with the counts) while a sync runs, **Not indexed yet** before the first
-  sync, **Index unavailable** when the database could not be read, or **No files to index**. **Details** (and hovering the row) list why
-  files are not in the index: waiting, not downloaded, too large, of a kind
-  that can't be read, not text, couldn't be read, a walk bound that left some
-  unseen, and the indexed Chat messages. While a sync runs the row re-reads
-  every few seconds; it shows nothing when the host does not answer, and an
-  unknown count is never shown as zero.
-  When unreadable rules leave a walk incomplete, Info shows how many files it indexed and explains the omission. [See the Info row](images/recall-unreadable-rules.png).
+  indexed**. While Smart Search gets ready, a short note explains that more results may appear.
+- **Smart Search in Info.** A folder shows its current phase, with a progress bar, a file count while reading, and an estimate once there is a measured rate. Pause keeps completed work, Resume continues it, and Stop turns it off for that folder. Details lists searchable files and explains files needing attention. **Show Files** names them. Runtime diagnostics are under **Technical Details**.
+- **Settings → Search** lists Connected Folders with their status and offers **Pause All** and **Resume All**. The computer-wide switch takes precedence and erases the caches when turned off. Individual controls and picture reading live in **Customize Connected Folder**. Per-folder choices follow the portable identity on this computer.
 - **Related in Info.** With one file of a Connected Folder selected, Info
   lists up to five **Related** files from `similarTo`, never the file
   itself, each showing the file in the list when clicked. The window asks

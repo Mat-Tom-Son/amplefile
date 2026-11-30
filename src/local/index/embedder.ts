@@ -23,7 +23,7 @@
 
 import { clearCachedVectors } from "./vector-cache.js";
 import { existsSync, statSync } from "node:fs";
-import { availableParallelism, totalmem } from "node:os";
+import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -159,16 +159,8 @@ export function defaultIndexThreads(cores = availableParallelism()): number {
   return Math.max(1, Math.min(4, Math.floor(cores / 4)));
 }
 
-/** Memory below which the GPU is not used: the worker holds 1.15–1.5 GB with it, about 0.9 GB without. */
-export const gpuMinimumMemoryBytes = 16 * 1024 ** 3;
-
-/**
- * GPU or CPU for this computer: the GPU (about three times faster) only with
- * 16 GB of memory or more and, when the caller can tell, not on battery.
- */
-export function defaultUseGpu(options: { memoryBytes?: number; onBattery?: boolean } = {}): boolean {
-  return (options.memoryBytes ?? totalmem()) >= gpuMinimumMemoryBytes && options.onBattery !== true;
-}
+/** Prefer hardware acceleration on mains and battery. The worker self-tests it and falls back when unavailable. */
+export function defaultUseGpu(): boolean { return true; }
 
 export interface LlamaIndexEmbedderOptions {
   modelPath?: string;

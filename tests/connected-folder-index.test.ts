@@ -700,7 +700,6 @@ test("the indexer stops for a reservation, never reads a cloud placeholder, and 
 
 test("ranked search through the act lane, the index route, and the CLI flag", async (t) => {
   const base = await mkdtemp(join(tmpdir(), "amplefile-index-api-test-"));
-  t.after(() => rm(base, { recursive: true, force: true }));
   const api = await startLocalApi({
     port: 0,
     stateBase: join(base, "state"),
@@ -708,7 +707,7 @@ test("ranked search through the act lane, the index route, and the CLI flag", as
     loadEnv: false,
     connectedFolderIndex: { embedder: conceptEmbedder(), extract: { pdf: null }, delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 } },
   });
-  t.after(() => api.close());
+  t.after(async () => { await api.close(); await rm(base, { recursive: true, force: true }); });
   const root = join(base, "Clients");
   await mkdir(join(root, "nested"), { recursive: true });
   await writeFile(join(root, "henderson.md"), "# Henderson\n\nThe renewal contract is still unsigned.\n");
@@ -930,7 +929,6 @@ test("file events the index never reads ask for no sync", () => {
 
 test("a slow ranked half never holds the live search", async (t) => {
   const base = await mkdtemp(join(tmpdir(), "amplefile-index-deadline-test-"));
-  t.after(() => rm(base, { recursive: true, force: true }));
   const inner = conceptEmbedder();
   let slow = false;
   const embedder: ConnectedFolderIndexEmbedder = {
@@ -944,7 +942,7 @@ test("a slow ranked half never holds the live search", async (t) => {
     port: 0, stateBase: join(base, "state"), connectedFolderBase: join(base, "content"), loadEnv: false,
     connectedFolderIndex: { embedder, extract: { pdf: null }, delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 } },
   });
-  t.after(() => api.close());
+  t.after(async () => { await api.close(); await rm(base, { recursive: true, force: true }); });
   const root = join(base, "Clients");
   await mkdir(root, { recursive: true });
   await writeFile(join(root, "henderson.md"), "# Henderson\n\nThe renewal contract is still unsigned.\n");
@@ -1016,7 +1014,7 @@ test("an extraction attempt is recorded before it starts", async (t) => {
   store.close();
 });
 
-test("two unfinished reads of identified bytes keep their outcome after a touch, and new bytes are read", async (t) => {
+test("unfinished reads resume after a restart without blaming their bytes", async (t) => {
   const { root } = await sandbox(t);
   const folder = { id: "space-0000000000000010", connectedFolderRoot: root };
   const file = join(root, "book.md");
@@ -1032,11 +1030,11 @@ test("two unfinished reads of identified bytes keep their outcome after a touch,
   const next = service(folder, noEmbedder);
   t.after(() => next.close());
   await next.sync(folder);
-  assert.equal(next.status(folder).stoppedTheApp, 1);
+  assert.equal(next.status(folder).stoppedTheApp ?? 0, 0);
   await utimes(file, new Date(), new Date(Date.now() + 5_000));
   await next.sync(folder);
-  assert.deepEqual([store.getFile("book.md")?.sha256, store.getFile("book.md")?.unfinishedReads], [initial.sha256, 2]);
-  assert.equal(next.status(folder).stoppedTheApp, 1);
+  assert.deepEqual([store.getFile("book.md")?.sha256, store.getFile("book.md")?.unfinishedReads], [initial.sha256, 0]);
+  assert.equal(next.status(folder).stoppedTheApp ?? 0, 0);
   await writeFile(file, "Other text");
   await next.sync(folder);
   assert.equal(store.getFile("book.md")?.status, "indexed");
@@ -1137,7 +1135,7 @@ test("a words-only index is reported as finished, with what it left out", async 
   const line = coverageLine("folder", across as never);
   assert.match(line, /^Index up to date: 40 files indexed; left out: 7 not downloaded/);
   assert.match(line, /3 of a kind the index does not read, 2 too large/);
-  assert.match(line, /Ranked by words only: ranking by meaning is unavailable on this computer\./);
+  assert.match(line, /Smart Search matched words only\./);
   // The CLI's words say the same: finished, not catching up.
   const token = "act-token-for-words-only-0123456789";
   const facade = { search: async () => ({ connectedFolder: { id: "a", name: "A", connectedFolderRoot: "/x" }, scope: "all", query: "q", names: [], files: [], chats: [], truncated: false, scannedFiles: 0, ranked: { query: "q", hits: [], coverage: words } }) } as unknown as AmpleFileActFacade;
@@ -1148,12 +1146,11 @@ test("a words-only index is reported as finished, with what it left out", async 
   );
   assert.equal(response.exitCode, 0, response.stderr);
   assert.doesNotMatch(response.stdout, /catching up/);
-  assert.match(response.stdout, /Ranked by words only: ranking by meaning is unavailable on this computer\./);
+  assert.match(response.stdout, /Smart Search matched words only\./);
 });
 
 test("the ranked follow-up joins the work already running, and a newer search stops the older one", async (t) => {
   const base = await mkdtemp(join(tmpdir(), "amplefile-index-follow-up-test-"));
-  t.after(() => rm(base, { recursive: true, force: true }));
   const inner = conceptEmbedder();
   let slow = false;
   const queries: string[] = [];
@@ -1175,7 +1172,7 @@ test("the ranked follow-up joins the work already running, and a newer search st
     port: 0, stateBase: join(base, "state"), connectedFolderBase: join(base, "content"), loadEnv: false,
     connectedFolderIndex: { embedder, extract: { pdf: null }, delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 } },
   });
-  t.after(() => api.close());
+  t.after(async () => { await api.close(); await rm(base, { recursive: true, force: true }); });
   const root = join(base, "Clients");
   await mkdir(root, { recursive: true });
   await writeFile(join(root, "henderson.md"), "# Henderson\n\nThe renewal contract is still unsigned.\n");
@@ -1281,7 +1278,6 @@ test("a cancelled caller does not cancel another caller sharing the same vector 
 
 test("two windows searching one folder each keep their own ranked work", async (t) => {
   const base = await mkdtemp(join(tmpdir(), "amplefile-index-windows-test-"));
-  t.after(() => rm(base, { recursive: true, force: true }));
   const inner = conceptEmbedder();
   let slow = false;
   const stopped: string[] = [];
@@ -1301,7 +1297,7 @@ test("two windows searching one folder each keep their own ranked work", async (
     port: 0, stateBase: join(base, "state"), connectedFolderBase: join(base, "content"), loadEnv: false,
     connectedFolderIndex: { embedder, extract: { pdf: null }, delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 } },
   });
-  t.after(() => api.close());
+  t.after(async () => { await api.close(); await rm(base, { recursive: true, force: true }); });
   const root = join(base, "Clients");
   await mkdir(root, { recursive: true });
   await writeFile(join(root, "henderson.md"), "# Henderson\n\nThe renewal contract is still unsigned.\n");
@@ -1337,7 +1333,7 @@ test("two windows searching one folder each keep their own ranked work", async (
 });
 
 
-test("two launches interrupted while opening the same file leave it unread until it changes", { skip: process.platform === "win32" ? "uses a shell-less child" : false }, async (t) => {
+test("two launches interrupted while opening the same file resume on the following launch", { skip: process.platform === "win32" ? "uses a shell-less child" : false }, async (t) => {
   const { root, state } = await sandbox(t);
   await writeFile(join(root, "killer.md"), "killer\n");
   await writeFile(join(root, "notes.md"), "ordinary notes\n");
@@ -1348,7 +1344,7 @@ test("two launches interrupted while opening the same file leave it unread until
 const { createRequire, syncBuiltinESMExports } = await import("node:module");
 const fs = createRequire(import.meta.url)("node:fs/promises");
 const open = fs.open;
-fs.open = (path, ...rest) => String(path).endsWith("killer.md") ? process.exit(42) : open(path, ...rest);
+fs.open = (path, ...rest) => process.env.INTERRUPT_INDEX_TEST === "yes" && String(path).endsWith("killer.md") ? process.exit(42) : open(path, ...rest);
 syncBuiltinESMExports();
 const { syncConnectedFolderIndex } = await import(${JSON.stringify(join(repo, "src/local/index/indexer.ts"))});
 const { noEmbedder } = await import(${JSON.stringify(join(repo, "src/local/index/embedder.ts"))});
@@ -1361,15 +1357,15 @@ await syncConnectedFolderIndex({ id: "space-0000000000000099", connectedFolderRo
   const { spawnSync } = await import("node:child_process");
   const outcomes: string[] = [];
   for (let launch = 0; launch < 4; launch++) {
-    const run = spawnSync(process.execPath, [join(repo, "node_modules/tsx/dist/cli.mjs"), script], { env: { ...process.env, AMPLEFILE_STATE_DIR: state }, encoding: "utf8" });
+    const run = spawnSync(process.execPath, [join(repo, "node_modules/tsx/dist/cli.mjs"), script], { env: { ...process.env, AMPLEFILE_STATE_DIR: state, INTERRUPT_INDEX_TEST: launch < 2 ? "yes" : "no" }, encoding: "utf8" });
     outcomes.push(run.status === 42 ? "died" : run.status === 0 ? "ok" : `exit ${run.status}: ${run.stderr.slice(0, 200)}`);
   }
   assert.deepEqual(outcomes, ["died", "died", "ok", "ok"]);
   const store = ConnectedFolderIndexStore.open(root)!;
   const row = store.getFile("killer.md")!;
-  assert.equal(row.status, "unreadable");
-  assert.equal(row.reason, "interrupted");
-  assert.equal(row.unfinishedReads, 2);
+  assert.equal(row.status, "indexed");
+  assert.equal(row.reason, null);
+  assert.equal(row.unfinishedReads, 0);
   assert.equal(store.getFile("notes.md")?.status, "indexed", "the rest of the folder is indexed");
   store.close();
   await writeFile(join(root, "killer.md"), "replacement bytes");
@@ -1524,10 +1520,9 @@ test("path scope keeps lexical and semantic candidates past 200 stronger matches
 
 test("the machine switch forgets folder, orphan and Agent indexes and gates ranked search until enabled", async (t) => {
   const base = await mkdtemp(join(tmpdir(), "index-off-"));
-  t.after(() => rm(base, { recursive: true, force: true }));
   const options = { port: 0, stateBase: join(base, "state"), connectedFolderBase: join(base, "content"), loadEnv: false };
   let api = await startLocalApi(options);
-  t.after(() => api.close());
+  t.after(async () => { await api.close(); await rm(base, { recursive: true, force: true }); });
   const setting = async (enabled?: boolean) => {
     const response = await fetch(api.origin + "/api/settings/search", enabled === undefined ? {} : {
       method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled }),
@@ -1764,4 +1759,40 @@ test("a transcript replaced between write slices never certifies the old excerpt
   await index.sync(folder);
   assert.equal(index.status(folder).chatsComplete, true);
   assert.equal((await recallConnectedFolder(root, "onyx")).hits.length, 1);
+});
+
+test("a power change parks background work, preserves literal results and honors a person's pause", async (t) => {
+  const { root } = await sandbox(t);
+  const folder = { id: "power", name: "Power Sample", connectedFolderRoot: root };
+  let low = false;
+  let notify = () => {};
+  const index = new ConnectedFolderIndexService({
+    embedder: conceptEmbedder(),
+    extract: { pdf: null },
+    resolve: async id => id === folder.id ? folder : null,
+    power: { read: async () => low, subscribe: callback => { notify = callback; return () => {}; } },
+  });
+  try {
+    await writeFile(join(root, "Supplies.txt"), "The kitchen needs flour for bread.");
+    await writeFile(join(root, "Menu.txt"), "Banana recipes include baked fruit.");
+    await index.sync(folder);
+    low = true;
+    notify();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    await writeFile(join(root, "Arrival.txt"), "The survey has arrived.");
+    index.schedule(folder, "changed", 0);
+    assert.equal(index.status(folder).pausedFor, "battery");
+    const saved = await index.recall(folder, "flour", { exact: true });
+    assert.deepEqual(saved.hits.map(hit => [hit.source === "file" && hit.path, hit.reasons]), [["Supplies.txt", ["lexical"]]]);
+    assert.equal(index.status(folder).files?.indexed, 2);
+    await index.configure(folder, { mode: "paused" });
+    low = false;
+    notify();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(index.status(folder).pausedFor, "person");
+    assert.equal(index.status(folder).files?.indexed, 2);
+    await index.configure(folder, { mode: "on" });
+    await index.sync(folder);
+    assert.equal(index.status(folder).files?.indexed, 3);
+  } finally { await index.close(); }
 });

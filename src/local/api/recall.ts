@@ -68,6 +68,7 @@ export function createRecallToolHost(state: LocalApiState, connectedFolderId: st
       }
       return recallAcrossConnectedFolders(index, folders, input.query, {
         limit: input.limit,
+        ...(input.exact && { exact: true }),
         ...(input.kinds ? { kinds: input.kinds } : {}),
         ...(input.path ? { path: input.path } : {}),
         // A parent reads its nested folders' files, never their Workers' Chats.

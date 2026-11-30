@@ -107,6 +107,7 @@ export interface RecallAcrossCoverage {
 }
 
 export interface RecallAcrossOptions {
+  exact?: boolean;
   /** Merged hits to keep; default 10, at most 50. */
   limit?: number;
   /** Which sources to search; default both. */
@@ -193,6 +194,7 @@ export async function recallAcrossConnectedFolders(
         const result = await index.recall(target, query, {
           limit,
           kinds: folderKinds,
+          ...(options.exact && { exact: true }),
           ...(prefix ? { path: prefix } : {}),
           ...(own ? { waitMs: options.waitMs ?? 1_500 } : { refresh: "background" as const }),
           ...(options.signal ? { signal: options.signal } : {}),

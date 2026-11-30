@@ -192,7 +192,7 @@ test("while the index is still running or incomplete one quiet line says so, wit
   const view = await mountWindow(t, state);
   await view.searchFor("tax");
   await view.dom.waitFor(() => Boolean(view.container.querySelector(".fm-best-note")));
-  assert.equal(view.container.querySelector(".fm-best-note")?.textContent, "Still indexing (1,204 of 1,260 files); results may be incomplete.");
+  assert.equal(view.container.querySelector(".fm-best-note")?.textContent, "Smart Search is getting ready. More results may appear.");
   assert.equal(hitsOf(view.container).length, 1, "hits still show");
 
   // Never indexed: no counts to speak of, and none shown as zero.
@@ -236,18 +236,19 @@ test("Info's index row: never indexed, indexing, and complete with the reasons f
   const never = backend({ status: { connectedFolderId: "lab", ...coverage({ state: "not-indexed", complete: false, files: null, chatMessages: null, chunks: null, walk: null }) } });
   const first = await mountWindow(t, never);
   await first.dom.waitFor(() => Boolean(first.container.querySelector(".fm-index")));
-  assert.equal(first.container.querySelector(".fm-index-text")?.textContent, "Not indexed yet");
-  assert.equal(first.container.querySelector(".fm-index button"), null, "nothing to expand");
+  assert.equal(first.container.querySelector(".fm-index-text")?.textContent, "Waiting to Start");
+  assert.equal(first.container.querySelector("progress"), null);
   assert.doesNotMatch(first.container.querySelector(".fm-index")!.textContent ?? "", /\b0\b/, "an unknown count is not shown as zero");
 });
 
 test("Info's index row shows Indexing… while a sync runs, and reads again until it stops", async (t) => {
   const state = backend({ status: { connectedFolderId: "lab", ...coverage({ state: "partial", complete: false, running: true, files: { indexed: 40, pending: 20, "not-downloaded": 0, binary: 0, "too-large": 0, unsupported: 0, unreadable: 0 } }) } });
   const view = await mountWindow(t, state);
-  await view.dom.waitFor(() => view.container.querySelector(".fm-index-text")?.textContent === "Indexing… 40 of 60 files indexed");
+  await view.dom.waitFor(() => view.container.querySelector(".fm-index-text")?.textContent === "Reading Files");
+  assert.equal(view.container.querySelector("progress")?.value, 40);
   const reads = state.indexReads;
   state.status = { connectedFolderId: "lab", ...coverage({ files: { indexed: 60, pending: 0, "not-downloaded": 0, binary: 0, "too-large": 0, unsupported: 0, unreadable: 0 } }) };
-  await view.dom.waitFor(() => view.container.querySelector(".fm-index-text")?.textContent === "60 of 60 files indexed", 6_000);
+  await view.dom.waitFor(() => view.container.querySelector(".fm-index-text")?.textContent === "Search Is Up to Date", 6_000);
   assert.ok(state.indexReads > reads);
   const settled = state.indexReads;
   await view.dom.act(() => new Promise((resolve) => setTimeout(resolve, 3_300)));
@@ -259,13 +260,14 @@ test("Info's index row gives the reasons for the files left out on expansion and
   const state = backend({ status: { connectedFolderId: "lab", ...coverage({ state: "partial", complete: false, chatsComplete: false, files }) } });
   const view = await mountWindow(t, state);
   await view.dom.waitFor(() => Boolean(view.container.querySelector(".fm-index")));
-  assert.equal(view.container.querySelector(".fm-index-text")?.textContent, "1,204 of 1,260 files indexed");
+  assert.equal(view.container.querySelector(".fm-index-text")?.textContent, "Search Is Up to Date");
   assert.equal(view.container.querySelector(".fm-index-reasons"), null);
-  assert.match(view.container.querySelector(".fm-index-row")!.getAttribute("title") ?? "", /12 not downloaded\n20 too large\n24 of a kind that can’t be read/);
+  assert.equal(view.container.querySelector(".fm-index-row")!.getAttribute("title"), null);
   const toggle = view.container.querySelector<HTMLButtonElement>(".fm-index button")!;
   assert.equal(toggle.getAttribute("aria-expanded"), "false");
   await view.click(toggle);
   assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  assert.equal(view.container.querySelector("details")?.open, false);
   assert.deepEqual([...view.container.querySelectorAll(".fm-index-reasons li")].map((item) => item.textContent), ["12 not downloaded", "20 too large", "24 of a kind that can’t be read", "Some Chat text may be missing or indexed only in part.", "12 Chat messages indexed", "Ranked by words and meaning with the Granite Embedding multilingual model"]);
   // It is Info's top level only: a selected file shows Related or nothing, not the index row.
   await view.click(view.row("a.md"));
@@ -284,16 +286,16 @@ test("Info reports words only for code and Best Matches discloses missing vector
   const state = backend({ status: { connectedFolderId: "lab", ...coverage({ state: "words-only", complete: false,
     ranking: "lexical", lexicalOnlyReason: "no-usable-vectors", chunks: { total: 1, embedded: 0, embeddable: 0 } }) } });
   const view = await mountWindow(t, state);
-  await view.dom.waitFor(() => view.container.querySelector(".fm-index-row")?.getAttribute("title")?.includes("Ranked by words only") === true);
+  await view.dom.waitFor(() => Boolean(view.container.querySelector(".fm-index-row")));
   state.coverage = coverage({ complete: false, wordsComplete: true, state: "partial", vectors: "partial",
     chunks: { total: 2, embedded: 2, embeddable: 2, withVector: 1, withoutVector: 1 } });
   await view.searchFor("renewal");
-  await view.dom.waitFor(() => view.container.querySelector(".fm-best-note")?.textContent === "Some passages can only be found by words.");
+  await view.dom.waitFor(() => view.container.querySelector(".fm-best-note")?.textContent === "Some text can only be found by its exact words.");
 });
 
 test("with no answer from the host Info shows no index row at all", async (t) => {
   const view = await mountWindow(t, backend({ status: null }));
-  await view.dom.waitFor(() => Boolean(view.container.querySelector(".fm-role-empty, .fm-role")));
+  await view.dom.waitFor(() => Boolean(view.container.querySelector(".fm-role-summary")));
   await view.dom.act(() => new Promise((resolve) => setTimeout(resolve, 50)));
   assert.equal(view.container.querySelector(".fm-index"), null);
 });
@@ -493,6 +495,7 @@ test("Info sleeps through a scheduled pass and reads once when that folder start
   const state = backend({ status: { connectedFolderId: "lab", ...coverage(), scheduled: true } });
   const view = await mountWindow(t, state);
   await view.dom.waitFor(() => Boolean(view.container.querySelector(".fm-index")));
+  assert.equal(view.container.querySelector("progress"), null);
   const reads = state.indexReads;
   await view.dom.act(() => new Promise((resolve) => setTimeout(resolve, 3_300)));
   assert.equal(state.indexReads, reads);
@@ -502,7 +505,7 @@ test("Info sleeps through a scheduled pass and reads once when that folder start
   state.status = { connectedFolderId: "lab", ...coverage({ running: true }) };
   await view.dom.act(() => started("lab"));
   await view.dom.waitFor(() => state.indexReads === reads + 1);
-  assert.match(view.container.querySelector(".fm-index-text")!.textContent!, /Indexing/);
+  assert.match(view.container.querySelector(".fm-index-text")!.textContent!, /Getting Ready/);
 });
 
 test("turning the index off hides ranked results and leaves ordinary window search available", async (t) => {

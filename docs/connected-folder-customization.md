@@ -16,7 +16,7 @@ its close button, or a click outside. It stays pinned to the Connected Folder it
 leaves the folder shown and any running Chat in place.
 
 Customize is one scrolling page. The Connected Folder's name (editable in place) and a preview of its
-folder stay in fixed positions; the **Icon** and **Color** sections below scroll. The file manager draws
+folder stay in fixed positions; the **Icon**, **Color**, **Role** and **Smart Search** sections below scroll. The file manager draws
 each Connected Folder as a folder in its color with its icon stamped on it, as macOS draws a symbol on a
 folder, so the preview shows exactly that. The editor keeps the common path direct:
 
@@ -28,9 +28,11 @@ folder, so the preview shows exactly that. The editor keeps the common path dire
 
 The footer's **Model** and **Instructions** shortcuts open **Settings → AI Models** pinned to this
 Connected Folder, even when the popup was opened for a Connected Folder other than the one shown.
-Settings shows a back arrow beside its title only when entered through these shortcuts; it returns to
-the same Connected Folder and the section that was at the top of the page. Closing Settings or opening
-it through a normal entry clears that return path.
+A labelled **Back** button on the left, Escape, or the Back shortcut returns to
+the same open Customize dialog. Its scroll position, fields and focus are preserved.
+**Smart Search** controls reading and picture recognition for this Connected Folder.
+**Role** edits the portable Role described in the [product model](product-model.md#roles).
+
 
 Every edit repaints that Connected Folder everywhere it appears in the window. Appearance is
 application state on this computer. It is not written into the Connected Folder's `.amplefile/`

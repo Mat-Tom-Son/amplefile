@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 
+import { readStoredValue, writeStoredValue } from "../../lib/storage";
 import { api, errorText } from "../../lib/api";
 import { subscribeControlEvents } from "../../lib/control-events";
 import { showToast } from "../../ui/feedback";
@@ -46,6 +47,7 @@ export function rolePath(connectedFolderId: string): string {
 interface RoleCardProps {
   connectedFolderId: string;
   fixtureMode: boolean;
+  onEdit?: () => void;
   fixtureRole?: ConnectedFolderRole | null;
 }
 
@@ -55,7 +57,7 @@ export function ConnectedFolderRoleCard(props: RoleCardProps) {
 
 type RoleRead = { role: ConnectedFolderRole | null; refusal?: string };
 
-function RoleCard({ connectedFolderId, fixtureMode, fixtureRole = null }: RoleCardProps) {
+function RoleCard({ connectedFolderId, fixtureMode, fixtureRole = null, onEdit }: RoleCardProps) {
   const [loaded, setLoaded] = useState<RoleRead | null>(fixtureMode ? { role: fixtureRole } : null);
   const [draft, setDraft] = useState<(Draft & { original: Draft }) | null>(null);
   const [saving, setSaving] = useState(false);
@@ -66,6 +68,13 @@ function RoleCard({ connectedFolderId, fixtureMode, fixtureRole = null }: RoleCa
   const refocusStart = useRef(false);
   const headingId = useId();
   const editing = draft !== null;
+  const dismissalKey = "amplefile.role-dismissed." + connectedFolderId;
+  const [dismissed, setDismissed] = useState(() => readStoredValue(dismissalKey) === "true");
+  useEffect(() => {
+    const changed = (event: StorageEvent) => { if (event.key === dismissalKey) setDismissed(event.newValue === "true"); };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, [dismissalKey]);
 
   useEffect(() => {
     if (editing) return;
@@ -88,6 +97,15 @@ function RoleCard({ connectedFolderId, fixtureMode, fixtureRole = null }: RoleCa
 
   if (!loaded) return null;
   const role = loaded.role;
+
+  if (onEdit) return dismissed ? null : <section className="fm-sec fm-role-summary" aria-label="Role">
+    <span>{role?.purpose || "Role"}</span>
+    <button className="fm-text-button" onClick={onEdit}>Edit</button>
+    <button className="fm-text-button" aria-label="Dismiss Role" onClick={() => {
+      setDismissed(true);
+      writeStoredValue(dismissalKey, "true");
+    }}>×</button>
+  </section>;
 
   function begin() {
     const original = draftOf(role);
@@ -135,7 +153,7 @@ function RoleCard({ connectedFolderId, fixtureMode, fixtureRole = null }: RoleCa
       <h2 className="fm-sec-h" id={headingId}>Role</h2>
       {role && !editing ? <button type="button" className="fm-btn is-small" ref={startRef} onClick={begin}>Edit</button> : null}
     </div>
-    {editing && draft ? <form
+    {editing && draft ? <form data-escape-cancels
       className="fm-card fm-role-form"
       aria-labelledby={headingId}
       onSubmit={(event) => { event.preventDefault(); void save(); }}

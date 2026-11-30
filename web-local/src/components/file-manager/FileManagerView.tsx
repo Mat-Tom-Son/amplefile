@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { ChevronDown16Regular, ChevronUp16Regular, FolderArrowRight16Regular, Globe20Regular, Sparkle16Regular, Grid20Regular, MoreHorizontal20Regular, PanelRight20Regular, TextBulletListLtr20Regular } from "@fluentui/react-icons";
 
 import "./file-manager.css";
+import "./file-manager-index.css";
+import { ConnectedFolderRoleCard } from "./ConnectedFolderRole";
+import { IndexStatusRow } from "./ConnectedFolderIndex";
 import "./file-manager-dialogs.css";
 import { ChevronLeft, ChevronRight, Search, X } from "../chrome/icons";
 import { TextInputModal } from "../modals/TextInputModal";
@@ -157,7 +160,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   connectedFolders: ConnectedFolderSummary[];
   agent: AgentStatus;
   /** Menu-bar commands meant for the window in front, and Settings' Customize button. */
-  desktopAction?: { id: number; command: string; connectedFolderId?: string } | null;
+  desktopAction?: { id: number; command: string; connectedFolderId?: string; onBack?: () => void } | null;
   appearance?: ConnectedFolderAppearanceState;
   fixture: ConnectedFolderUiFixture | null;
   /** Bumped when a model choice changes in Settings or elsewhere, so model rows re-read it. */
@@ -200,7 +203,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     connectedFolderIds: connectedFolders.map((item) => item.id).join("|"),
   });
   const { customizations } = connectedFolderCustomizations;
-  const [customizing, setCustomizing] = useState<{ connectedFolderId: string; section: ConnectedFolderAppearanceSection } | null>(null);
+  const [customizing, setCustomizing] = useState<{ connectedFolderId: string; section: ConnectedFolderAppearanceSection; onBack?: () => void } | null>(null);
   const customizingConnectedFolder = customizing ? connectedFolders.find((item) => item.id === customizing.connectedFolderId) ?? null : null;
   const standard = useStandardFolders(fixtureMode);
 
@@ -1055,7 +1058,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       if (!document.querySelector('[role="dialog"], .modal-backdrop')) showInfo();
     }
     else if (command === "toggle-hidden-files") toggleShowHiddenRef.current();
-    else if (command === "customize-connected-folder" && desktopAction.connectedFolderId) setCustomizing({ connectedFolderId: desktopAction.connectedFolderId, section: "banner" });
+    else if (command === "customize-connected-folder" && desktopAction.connectedFolderId) setCustomizing({ connectedFolderId: desktopAction.connectedFolderId, section: "banner", onBack: desktopAction.onBack });
     // Close Tab (⌘W): nothing behind a dialog. While the Browser pane has the keyboard it closes the browser tab in
     // front, as it always has (a page that has the keyboard sends its own Close Tab through the desktop host, naming
     // itself). Anywhere else (the folder's list, a Chat's message box, the sidebar) it closes the folder tab in front,
@@ -1917,6 +1920,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
 
     {panelOpen ? <PaneResizer spec={panelWidthSpec} side="right" width={panelWidth} label="Resize the panel" shellRef={shellRef} otherPaneWidth={sidebarWidth} onCommit={setPanelWidth} /> : null}
     {panelOpen ? <FileManagerPanel indexEnabled={indexEnabled}
+      onEditRole={() => connectedFolder && setCustomizing({ connectedFolderId: connectedFolder.id, section: "role" })}
       arriving={panelArriving}
       infoRequest={infoRequest}
       place={place}
@@ -2045,6 +2049,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       key={customizingConnectedFolder.id}
       connectedFolder={customizingConnectedFolder}
       initialSection={customizing.section}
+      onBack={customizing.onBack && (() => { setCustomizing(null); customizing.onBack?.(); })}
       identity={resolveIdentity(customizingConnectedFolder, customizations)}
       customization={customizations[customizingConnectedFolder.id]}
       canUndo={connectedFolderCustomizations.canUndo(customizingConnectedFolder.id)}
@@ -2055,13 +2060,16 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       onResetConnectedFolder={connectedFolderCustomizations.reset}
       // The file manager draws no banner: its Connected Folders are folders in their color, with their icon.
       preview={<div className="fm-customize-preview"><TintedFolder {...folderLook(customizingConnectedFolder)} /><span title={customizingConnectedFolder.name}>{customizingConnectedFolder.name}</span></div>}
-      onOpenWorkerSettings={(section, returnSection) => {
+      onOpenWorkerSettings={(section) => {
         const target = customizingConnectedFolder;
-        setCustomizing(null);
-        onOpenSettings("ai-models", "connected-folder", section === "model", target.id, section === "instructions", () => setCustomizing({ connectedFolderId: target.id, section: returnSection }));
+        onOpenSettings("ai-models", "connected-folder", section === "model", target.id, section === "instructions", () => {});
       }}
       onClose={() => setCustomizing(null)}
-    /> : null}
+    >
+      <div id="folder-appearance-section-role"><ConnectedFolderRoleCard connectedFolderId={customizingConnectedFolder.id} fixtureMode={Boolean(fixture)} fixtureRole={fixture?.roles?.[customizingConnectedFolder.id]} /></div>
+      {indexEnabled && <section id="folder-appearance-section-search"><h2>Smart Search</h2>
+        <IndexStatusRow customize connectedFolderId={customizingConnectedFolder.id} fixtureMode={Boolean(fixture)} fixtureStatus={fixture?.recall?.index[customizingConnectedFolder.id]} /></section>}
+    </ConnectedFolderAppearanceModal> : null}
     {previewEntry ? <FilePreview
       key={`${placeKey(place)}:${previewEntry.path}`}
       apiBase={apiBase}

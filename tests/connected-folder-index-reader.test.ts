@@ -414,7 +414,7 @@ test("schema 8 retry state migrates in place with the same FTS rows and vector b
   after.close();
 });
 
-test("a version-7 index is migrated in place: PDFs not indexed are read again, and nothing else is", async (t) => {
+test("a version-7 index is migrated in place: PDFs are checked for scanned pages, and other text is preserved", async (t) => {
   const { root, folder } = await sandbox(t);
   for (const name of ["failed.pdf", "kept.pdf", "crashed.PDF", "notes.md"]) await writeFile(join(root, name), `${name} text\n`);
   const reader = scripted([]);
@@ -433,12 +433,12 @@ test("a version-7 index is migrated in place: PDFs not indexed are read again, a
   assert.equal(store.countChunks(), chunks, "nothing is rebuilt");
   assert.deepEqual([store.getFile("failed.pdf")!.status, store.getFile("failed.pdf")!.reason], ["pending", null]);
   assert.deepEqual([store.getFile("crashed.PDF")!.status, store.getFile("crashed.PDF")!.unfinishedReads], ["pending", 0]);
-  assert.equal(store.getFile("kept.pdf")!.status, "indexed");
+  assert.equal(store.getFile("kept.pdf")!.status, "pending");
   store.close();
   const index = indexWith(folder, reader);
   t.after(() => index.close());
   await index.sync(folder);
-  assert.equal(reader.reads, 2, "only the two PDFs not indexed are read");
+  assert.equal(reader.reads, 3, "PDFs are checked for image-only pages and other content is preserved");
   assert.equal(row(root, "failed.pdf").status, "indexed");
   const version = new DatabaseSync(connectedFolderIndexFile(root));
   assert.equal((version.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, connectedFolderIndexSchemaVersion);
@@ -671,7 +671,7 @@ test("no surface says indexing is under way while nothing runs: a PDF awaiting i
     await chmod(dir, 0o500);
     try {
       first.schedule(folder, "shown");
-      assert.match(rankedNoteText([first.status(folder)])!, /Still indexing/);
+      assert.match(rankedNoteText([first.status(folder)])!, /Smart Search is getting ready/);
       await first.sync(folder);
       const idle = first.status(folder);
       assert.deepEqual([idle.running, idle.scheduled], [false, false]);

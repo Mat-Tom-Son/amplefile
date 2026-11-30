@@ -87,6 +87,7 @@ import { applyLoginShellEnvironment, formatLoginShellEnvironmentResult, type Log
 import { SecureSettingsStore } from "./settings.js";
 import { DesktopUpdater } from "./updater.js";
 import { HeadlessQuitSequence } from "./headless-quit.js";
+import { desktopIndexPower } from "./index-power.js";
 import { createDesktopIndexEmbedder, createDesktopIndexReader } from "./index-worker-launcher.js";
 import {
   ampleFileDesktopUserDataPath,
@@ -334,7 +335,9 @@ try {
 interactiveRequested = initialCliRequestId === null && initialCliArgumentError === null;
 const initialInspectContext = interactiveRequested && ampleFileInspectContextFromArgv(process.argv);
 const ownsInstance = app.requestSingleInstanceLock(ampleFileCliInstanceData(initialCliRequestId, initialInspectContext));
-if (!ownsInstance) app.quit();
+// Chromium has delivered the request to the primary. This forwarding process
+// owns no windows, workers or state to drain through interactive shutdown.
+if (!ownsInstance) app.exit(0);
 
 if (ownsInstance && process.platform === "darwin") {
   // macOS can deliver this before `ready`. Queue the path so Finder and Dock
@@ -630,7 +633,7 @@ function ensureInteractiveLocalApi(): Promise<Awaited<ReturnType<typeof startLoc
       onAgentTurnActivity: updateAgentPowerState,
       // Ranked search embeds in an index worker process of its own, and reads
       // PDFs in a reader process of its own (docs/index-and-recall.md).
-      createIndexHelpers: (embedder = createDesktopIndexEmbedder()) => ({ embedder, extract: { pdf: createDesktopIndexReader() } }),
+      createIndexHelpers: (embedder = createDesktopIndexEmbedder()) => ({ embedder, power: desktopIndexPower(powerMonitor), extract: { pdf: createDesktopIndexReader() } }),
     });
     // The per-launch act token authorizes the CLI act lane for exactly this
     // interactive run; without a readable token file, act commands stay

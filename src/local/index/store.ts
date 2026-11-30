@@ -359,10 +359,33 @@ export class ConnectedFolderIndexStore {
   beginRun(): void {
     this.transaction(() => {
       this.#prepare("UPDATE files SET status = 'pending' WHERE status = 'read-failed'").run();
-      this.#prepare(`UPDATE files SET in_progress = 0, unfinished_reads = min(2, unfinished_reads + 1),
-        status = CASE WHEN unfinished_reads >= 1 THEN 'unreadable' ELSE 'pending' END, reason = 'interrupted'
-        WHERE in_progress = 1`).run();
+      this.#prepare("UPDATE files SET in_progress = 0, unfinished_reads = 0, status = 'pending', reason = NULL WHERE in_progress = 1 OR reason = 'interrupted'").run();
     });
+  }
+
+  configurePictureReading(enabled: boolean): void {
+    const setting = enabled ? "yes" : "no";
+    const previous = this.getMeta("pictureReading");
+    if (previous === setting) return;
+    this.transaction(() => {
+      if (previous !== null || !enabled) {
+        for (const { path } of this.listFiles()) {
+          const format = readerFormat(extname(path));
+          if (format === "pdf" || format === "picture") this.#prepare("UPDATE files SET status = 'pending', reason = NULL, reader_tries = 0 WHERE path = ?").run(path);
+        }
+      }
+      this.setMeta("pictureReading", setting);
+    });
+  }
+
+  needsAnotherLaunch(): boolean {
+    return !!this.#prepare("SELECT 1 FROM files WHERE status IN ('pending','read-failed') LIMIT 1").get();
+  }
+
+  fileIssues() {
+    const clause = "FROM files f LEFT JOIN contents c ON c.sha256 = f.sha256 WHERE f.status NOT IN ('indexed','pending') OR (f.status = 'indexed' AND c.chunk_count = 0)";
+    const rows = this.#prepare("SELECT f.path, f.status, f.reason " + clause + " ORDER BY f.path").all();
+    return rows.map(row => ({ path: String(row.path), reason: String(row.reason ?? (row.status === "indexed" ? "empty" : row.status)) }));
   }
 
   markPending(path: string): void {
@@ -386,7 +409,7 @@ export class ConnectedFolderIndexStore {
     const kind = indexedContentKindForPath(path);
     const format = readerFormat(extname(path));
     if (format && !["docx", "xlsx", "pptx", "pdf"].includes(format)) return `${digest}:${format}:2`;
-    if (format === "pdf" && !this.#prepare("SELECT 1 FROM chunks WHERE sha256 IN (?, ?) LIMIT 1").get(digest, digest + ":pdf")) return digest + ":pdf:2";
+    if (format === "pdf") return digest + (this.getMeta("pictureReading") === "no" ? ":pdf:text" : ":pdf:ocr2");
     // Reuse legacy chunks, their rowids and their vectors for the kind that produced them.
     const legacy = this.#prepare("SELECT 1 FROM contents WHERE sha256 = ? AND kind = ?").get(digest, kind);
     return legacy ? digest : `${digest}:${kind}`;
@@ -526,7 +549,7 @@ export class ConnectedFolderIndexStore {
   /** Unreadable PDFs by why the reader did not read them; only reasons with files appear. */
   countPdfsNotRead(): Partial<Record<PdfNotReadReason, number>> {
     const counts: Partial<Record<PdfNotReadReason, number>> = {};
-    for (const row of this.#prepare(`SELECT reason, count(*) AS n FROM files WHERE status = 'unreadable' AND reason IN (${pdfNotReadReasons.map(() => "?").join(", ")}) GROUP BY reason`).all(...pdfNotReadReasons) as Array<{ reason: string; n: number }>) {
+    for (const row of this.#prepare(`SELECT reason, count(*) AS n FROM files WHERE status = 'unreadable' AND lower(path) LIKE '%.pdf' AND reason IN (${pdfNotReadReasons.map(() => "?").join(", ")}) GROUP BY reason`).all(...pdfNotReadReasons) as Array<{ reason: string; n: number }>) {
       if (isPdfNotReadReason(row.reason)) counts[row.reason] = Number(row.n);
     }
     return counts;
@@ -724,8 +747,7 @@ function migrateIndex(db: DatabaseSync): void {
     // Revisit unread formats and empty scanned PDFs. Searchable Office files keep their locations and vectors.
     db.exec(`UPDATE files SET status = 'pending', reader_tries = 0, reason = NULL
       WHERE new_reader(path) AND (status IN ('unsupported','binary','unreadable') OR
-        (lower(path) LIKE '%.pdf' AND status = 'indexed' AND NOT EXISTS
-        (SELECT 1 FROM chunks c WHERE c.sha256 = files.sha256)))`);
+        (lower(path) LIKE '%.pdf' AND status = 'indexed'))`);
     db.exec(`PRAGMA user_version = ${connectedFolderIndexSchemaVersion}`);
     db.exec("COMMIT");
   } catch (error) {
