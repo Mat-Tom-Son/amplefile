@@ -1,8 +1,8 @@
 import { join } from "node:path";
 
-import { app, powerMonitor, utilityProcess } from "electron";
+import { app, utilityProcess } from "electron";
 
-import { createDefaultConnectedFolderIndexEmbedder, defaultUseGpu, indexEmbeddingModelInfo, type ConnectedFolderIndexEmbedder } from "../../src/local/index/embedder.js";
+import { createDefaultConnectedFolderIndexEmbedder, indexEmbeddingModelInfo, type ConnectedFolderIndexEmbedder } from "../../src/local/index/embedder.js";
 import type { IndexWorkerLauncher } from "../../src/local/index/index-worker-process.js";
 import { IndexReader } from "../../src/local/index/reader.js";
 
@@ -45,8 +45,6 @@ export const electronIndexWorkerLauncher: IndexWorkerLauncher = (entry, options 
 export function createDesktopIndexEmbedder(): ConnectedFolderIndexEmbedder {
   return createDefaultConnectedFolderIndexEmbedder({
     launcher: electronIndexWorkerLauncher,
-    // The GPU with enough memory and on mains power; asked at each worker start.
-    gpu: () => defaultUseGpu({ onBattery: powerMonitor.isOnBatteryPower() }),
     ...(app.isPackaged ? { modelPath: join(process.resourcesPath, "index-model", indexEmbeddingModelInfo.file) } : {}),
   });
 }

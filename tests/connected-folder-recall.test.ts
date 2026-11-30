@@ -75,12 +75,11 @@ async function writeRole(root: string, purpose: string): Promise<void> {
  */
 test("a Worker's recall tool searches its folder, and with tree scope its nested folders grouped by owner with Roles", async (t) => {
   const base = await mkdtemp(join(tmpdir(), "amplefile-recall-tree-"));
-  t.after(() => rm(base, { recursive: true, force: true }));
   const api = await startLocalApi({
     port: 0, stateBase: join(base, "state"), connectedFolderBase: join(base, "content"), loadEnv: false,
     connectedFolderIndex: { embedder: conceptEmbedder(), extract: { pdf: null }, delays: quiet },
   });
-  t.after(() => api.close());
+  t.after(async () => { await api.close(); await rm(base, { recursive: true, force: true }); });
   const parentRoot = join(base, "Studio");
   const hendersonRoot = join(parentRoot, "Clients", "Henderson");
   const kitchenRoot = join(parentRoot, "Kitchen");
@@ -141,7 +140,7 @@ test("a Worker's recall tool searches its folder, and with tree scope its nested
   assert.equal(budget.hits[0].fresh, true);
   assert.match(budget.hits[0].modified, /^\d{4}-\d{2}-\d{2}, (just now|\d+ minutes? ago)$/);
   assert.match(budget.hits[0].matched, /words/);
-  assert.match(budget.coverage, /Index up to date: 1 file indexed\. Ranked by words and meaning\./);
+  assert.match(budget.coverage, /Index up to date: 1 file indexed\. Smart Search matched words and meaning\./);
 
   // Tree scope: nested folders at any depth, grouped by owner with id, name, path, and Role.
   const tree = await call({ query: "agreement awaiting signature", scope: "tree" });
@@ -192,7 +191,7 @@ test("a Worker's recall tool searches its folder, and with tree scope its nested
 
   // The teaching reaches the real session's prompt.
   const guide = session.resourceLoader.getAppendSystemPrompt().join("\n");
-  assert.match(guide, /- Recall: the `recall` tool finds where to look/);
+  assert.match(guide, /- Smart Search: when asked which files mention a word or phrase, call `recall` with that text, exact:true/);
   assert.match(guide, /Read the original before relying on or quoting anything\. A hit with fresh:false changed since it was indexed/);
   assert.match(guide, /coverage line says what the index has not read yet/);
   assert.match(guide, /With scope tree it also searches the files of every Connected Folder nested inside this one[\s\S]*Changing a nested folder's files still goes to its Worker with chat_handoff/);
@@ -246,12 +245,11 @@ test("the recall tool's input and output are bounded", async () => {
 
 test("everywhere search groups by Connected Folder with Roles, leaves out working copies, and names never-indexed folders", async (t) => {
   const base = await mkdtemp(join(tmpdir(), "amplefile-recall-everywhere-"));
-  t.after(() => rm(base, { recursive: true, force: true }));
   const api = await startLocalApi({
     port: 0, stateBase: join(base, "state"), connectedFolderBase: join(base, "content"), loadEnv: false,
     connectedFolderIndex: { embedder: conceptEmbedder(), extract: { pdf: null }, delays: quiet },
   });
-  t.after(() => api.close());
+  t.after(async () => { await api.close(); await rm(base, { recursive: true, force: true }); });
   const clientsRoot = join(base, "Clients");
   const kitchenRoot = join(base, "Kitchen");
   const archiveRoot = join(base, "Archive");

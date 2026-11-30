@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmod, mkdir, mkdtemp, rm, truncate, utimes, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, truncate, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -16,7 +16,7 @@ import { connectedFolderIndexSchemaVersion, ConnectedFolderIndexStore, connected
 import { configureAmpleFileStateRoot } from "../src/local/state-paths.js";
 
 /** A one-font PDF with one line of text per page; `locked` adds a password no one knows; a `null` page is one PDF.js cannot read. */
-function pdf(pages: Array<string | null>, options: { locked?: boolean } = {}): Buffer {
+function pdf(pages: Array<string | null>, options: { locked?: boolean; missingPage?: number } = {}): Buffer {
   const objects: string[] = [];
   const add = (value: string) => { objects.push(value); return objects.length; };
   const catalog = add(""); const pagesObject = add(""); const font = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
@@ -29,6 +29,7 @@ function pdf(pages: Array<string | null>, options: { locked?: boolean } = {}): B
   }
   objects[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObject} 0 R >>`;
   objects[pagesObject - 1] = `<< /Type /Pages /Kids [${kids.map((kid) => `${kid} 0 R`).join(" ")}] /Count ${kids.length} >>`;
+  if (options.missingPage) objects[kids[options.missingPage - 1]! - 1] = "null";
   const encrypt = options.locked ? add(`<< /Filter /Standard /V 1 /R 2 /O <${"ab".repeat(32)}> /U <${"cd".repeat(32)}> /P -4 >>`) : 0;
   let out = "%PDF-1.4\n";
   const offsets: number[] = [];
@@ -42,10 +43,11 @@ function pdf(pages: Array<string | null>, options: { locked?: boolean } = {}): B
 /** A reader process played by the test: it answers what the test says, and ends when killed. */
 class FakeProcess implements IndexWorkerProcess {
   killed = false;
+  readonly sent: unknown[] = [];
   #message: ((message: unknown) => void) | null = null;
   #exit: ((code: number | null) => void) | null = null;
   constructor(readonly request: (process: FakeProcess) => void) {}
-  send(): void { this.request(this); }
+  send(message: unknown): void { this.sent.push(message); this.request(this); }
   onMessage(listener: (message: unknown) => void): void { this.#message = listener; }
   onExit(listener: (code: number | null) => void): void { this.#exit = listener; }
   kill(): void {
@@ -74,7 +76,9 @@ test("the reader's outcomes: an answer keeps the process, and anything abnormal 
   const { launcher, launched } = fakeLauncher((process) => process.answer({ type: "ready" }), requests);
   const reader = new IndexReader({ launcher, requestMs: 200, idleMs: 60_000 });
   requests.push((process) => process.answer({ type: "read", pageCount: 3, pages: ["one", "two"], truncated: false }));
-  assert.deepEqual(await reader.read(bytes), { outcome: "read", pages: ["one", "two"], truncated: true }, "pages past those sent mark the file read in part");
+  requests.push((process) => process.answer({ type: "read", pageCount: 3, pages: ["three"], truncated: false }));
+  assert.deepEqual(await reader.read(bytes), { outcome: "read", pages: ["one", "two", "three"], truncated: false }, "a batch that stops short is followed by the next");
+  assert.deepEqual(launched[0]!.sent.map((message) => (message as { from: number }).from), [1, 3]);
   requests.push((process) => process.answer({ type: "not-read", reason: "locked" }));
   assert.deepEqual(await reader.read(bytes), { outcome: "not-read", reason: "locked" });
   requests.push((process) => process.answer({ type: "not-read", reason: "damaged" }));
@@ -87,20 +91,21 @@ test("the reader's outcomes: an answer keeps the process, and anything abnormal 
     { type: "read", pageCount: 900, pages: Array.from({ length: indexReaderBounds.maxPdfPages + 1 }, () => ""), truncated: true },
     { type: "ready" },
   ]) {
-    requests.push((process) => process.answer(message));
+    // Each failed batch goes to a new process; two in a row with nothing read leave the PDF not read.
+    requests.push((process) => process.answer(message), (process) => process.answer(message));
     assert.deepEqual(await reader.read(bytes), { outcome: "not-read", reason: "reader-ended" }, JSON.stringify(message).slice(0, 80));
     assert.equal(launched.at(-1)!.killed, true, "and the process is ended");
   }
-  requests.push((process) => process.kill());
+  requests.push((process) => process.kill(), (process) => process.kill());
   assert.deepEqual(await reader.read(bytes), { outcome: "not-read", reason: "reader-ended" }, "a process that ends mid-request");
-  requests.push(() => undefined);
+  requests.push(() => undefined, () => undefined);
   assert.deepEqual(await reader.read(bytes), { outcome: "not-read", reason: "timed-out" }, "a request past its deadline");
   assert.equal(launched.at(-1)!.killed, true);
   const controller = new AbortController();
   requests.push(() => controller.abort());
   assert.deepEqual(await reader.read(bytes, controller.signal), { outcome: "stopped" }, "an outside stop");
   assert.equal(launched.at(-1)!.killed, true);
-  assert.equal(launched.length, 7, "each abnormal end took its process; every next request got a new one");
+  assert.equal(launched.length, 13, "each abnormal end took its process; every next request got a new one");
   assert.equal(reader.available(), true, "none of that was a failed start");
   reader.close();
 });
@@ -119,18 +124,18 @@ test("a fresh read ends the running reader first; a send that throws is the read
   assert.equal(launched.length, 2, "a confirming try is read by a new reader");
   assert.equal(launched[0]!.killed, true, "the one that read other files is ended");
   // The process went just before the message: its send throws.
-  requests.push(() => { throw new Error("process is not running"); });
+  requests.push(() => { throw new Error("process is not running"); }, () => { throw new Error("process is not running"); });
   assert.deepEqual(await reader.read(bytes), { outcome: "not-read", reason: "reader-ended" });
   assert.equal(launched[1]!.killed, true);
   requests.push(page);
   assert.equal((await reader.read(bytes)).outcome, "read", "and the next request gets a new process");
-  assert.equal(launched.length, 3);
+  assert.equal(launched.length, 4);
   reader.close();
 });
 
 test("two starts that fail in a row make the reader unavailable until the next launch; a good start resets the count", async () => {
-  const starts = ["exit", "ready", "exit", "silent"];
-  const requests: Array<(process: FakeProcess) => void> = [(process) => process.kill()];
+  const starts = ["exit", "ready", "ready", "exit", "silent"];
+  const requests: Array<(process: FakeProcess) => void> = [(process) => process.kill(), (process) => process.kill()];
   const { launcher, launched } = fakeLauncher((process) => {
     const start = starts.shift();
     if (start === "ready") process.answer({ type: "ready" });
@@ -145,7 +150,7 @@ test("two starts that fail in a row make the reader unavailable until the next l
   assert.deepEqual(await reader.read(bytes), { outcome: "unavailable" }, "a start that never says ready");
   assert.equal(reader.available(), false);
   assert.deepEqual(await reader.read(bytes), { outcome: "unavailable" });
-  assert.equal(launched.length, 4, "an unavailable reader is not started again");
+  assert.equal(launched.length, 5, "an unavailable reader is not started again");
   reader.close();
 });
 
@@ -414,7 +419,7 @@ test("schema 8 retry state migrates in place with the same FTS rows and vector b
   after.close();
 });
 
-test("a version-7 index is migrated in place: PDFs not indexed are read again, and nothing else is", async (t) => {
+test("a version-7 index is migrated in place: PDFs are checked for scanned pages, and other text is preserved", async (t) => {
   const { root, folder } = await sandbox(t);
   for (const name of ["failed.pdf", "kept.pdf", "crashed.PDF", "notes.md"]) await writeFile(join(root, name), `${name} text\n`);
   const reader = scripted([]);
@@ -433,12 +438,12 @@ test("a version-7 index is migrated in place: PDFs not indexed are read again, a
   assert.equal(store.countChunks(), chunks, "nothing is rebuilt");
   assert.deepEqual([store.getFile("failed.pdf")!.status, store.getFile("failed.pdf")!.reason], ["pending", null]);
   assert.deepEqual([store.getFile("crashed.PDF")!.status, store.getFile("crashed.PDF")!.unfinishedReads], ["pending", 0]);
-  assert.equal(store.getFile("kept.pdf")!.status, "indexed");
+  assert.equal(store.getFile("kept.pdf")!.status, "pending");
   store.close();
   const index = indexWith(folder, reader);
   t.after(() => index.close());
   await index.sync(folder);
-  assert.equal(reader.reads, 2, "only the two PDFs not indexed are read");
+  assert.equal(reader.reads, 3, "PDFs are checked for image-only pages and other content is preserved");
   assert.equal(row(root, "failed.pdf").status, "indexed");
   const version = new DatabaseSync(connectedFolderIndexFile(root));
   assert.equal((version.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, connectedFolderIndexSchemaVersion);
@@ -671,7 +676,7 @@ test("no surface says indexing is under way while nothing runs: a PDF awaiting i
     await chmod(dir, 0o500);
     try {
       first.schedule(folder, "shown");
-      assert.match(rankedNoteText([first.status(folder)])!, /Still indexing/);
+      assert.match(rankedNoteText([first.status(folder)])!, /Smart Search is getting ready/);
       await first.sync(folder);
       const idle = first.status(folder);
       assert.deepEqual([idle.running, idle.scheduled], [false, false]);
@@ -707,4 +712,215 @@ test("no surface says indexing is under way while nothing runs: a PDF awaiting i
     if (readerWords) assert.ok(indexStatusText(status)?.reasons.includes(readerWords));
     await index.close();
   }
+});
+
+// ---------------------------------------------------------------------------
+// Long scans: a PDF is read in batches of recognized pages
+
+/** An image-only PDF: each page one JPEG of its line, with no text layer, as a scanner makes. */
+async function scannedPdf(lines: string[]): Promise<Buffer> {
+  const { createCanvas } = await import("@napi-rs/canvas");
+  const parts: Buffer[] = [];
+  const offsets: number[] = [];
+  let length = 0;
+  const push = (chunk: Buffer | string) => { const data = typeof chunk === "string" ? Buffer.from(chunk, "latin1") : chunk; parts.push(data); length += data.length; };
+  const object = (number: number, ...body: Array<Buffer | string>) => { offsets[number - 1] = length; push(`${number} 0 obj\n`); body.forEach(push); push("\nendobj\n"); };
+  push("%PDF-1.4\n");
+  object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+  object(2, `<< /Type /Pages /Kids [${lines.map((_, index) => `${3 + index * 3} 0 R`).join(" ")}] /Count ${lines.length} >>`);
+  lines.forEach((line, index) => {
+    const canvas = createCanvas(1200, 360);
+    const context = canvas.getContext("2d");
+    context.fillStyle = "white"; context.fillRect(0, 0, 1200, 360);
+    context.fillStyle = "black"; context.font = "48px sans-serif"; context.fillText(line, 60, 180);
+    const jpeg = canvas.toBuffer("image/jpeg");
+    const page = 3 + index * 3, content = "q 400 0 0 120 0 0 cm /Im0 Do Q";
+    object(page, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 120] /Resources << /XObject << /Im0 ${page + 2} 0 R >> >> /Contents ${page + 1} 0 R >>`);
+    object(page + 1, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+    object(page + 2, `<< /Type /XObject /Subtype /Image /Width 1200 /Height 360 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`, jpeg, "\nendstream");
+  });
+  const xref = length;
+  push(`xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n${offsets.map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("")}`);
+  push(`trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return Buffer.concat(parts);
+}
+
+test("an 80-page scan is read in batches: a phrase on page 77 is found, with its page", async (t) => {
+  const { root, folder } = await sandbox(t);
+  const lines = Array.from({ length: 80 }, (_, index) => `Ledger page ${index + 1} quarterly figures`);
+  lines[76] = "The marmalade lighthouse ledger";
+  await writeFile(join(root, "scan.pdf"), await scannedPdf(lines));
+  const index = indexWith(folder, new IndexReader({ idleMs: 300 }));
+  t.after(() => index.close());
+  await index.sync(folder);
+  assert.equal(row(root, "scan.pdf").status, "indexed");
+  assert.equal(index.status(folder).partlyIndexed, 0, "every page was read");
+  const result = await index.recall(folder, "marmalade lighthouse");
+  const hit = result.hits[0];
+  assert.ok(hit?.source === "file" && hit.path === "scan.pdf", JSON.stringify(result.hits).slice(0, 300));
+  assert.deepEqual(hit.location, { page: 77 });
+});
+
+/** A reader process that answers each batch from the request it was sent. */
+function batches(answer: (request: { from: number; ocrPages: number }, process: FakeProcess) => void) {
+  const requests: Array<(process: FakeProcess) => void> = [];
+  const { launcher, launched } = fakeLauncher((process) => process.answer({ type: "ready" }), requests);
+  const each = (process: FakeProcess) => { requests.push(each); answer(process.sent.at(-1) as { from: number; ocrPages: number }, process); };
+  requests.push(each);
+  return { launcher, launched };
+}
+
+const zebra = (number: number) => `zebra${number} page`;
+/** Twenty pages, each batch answering what it recognizes, except the batch from page 9, which ends the reader. */
+const endsAtNine = ({ from, ocrPages }: { from: number; ocrPages: number }, process: FakeProcess) => {
+  if (from === 9) { process.kill(); return; }
+  process.answer({ type: "read", pageCount: 20, pages: Array.from({ length: Math.min(ocrPages, 20 - from + 1) }, (_, offset) => zebra(from + offset)), truncated: false });
+};
+
+test("a batch that ends the reader loses only its own pages; the next batch gets a fresh reader and the file is read in part", async (t) => {
+  const { launcher, launched } = batches(endsAtNine);
+  const reader = new IndexReader({ launcher, requestMs: 1_000, idleMs: 60_000 });
+  t.after(() => reader.close());
+  const read = await reader.read(bytes);
+  assert.ok(read.outcome === "read");
+  assert.equal(read.truncated, true);
+  assert.deepEqual(read.pages, [...Array.from({ length: 8 }, (_, offset) => zebra(offset + 1)), ...Array<string>(8).fill(""), zebra(17), zebra(18), zebra(19), zebra(20)]);
+  assert.equal(launched.length, 2, "the batch after the ended one went to a new process");
+  assert.deepEqual(launched[1]!.sent.map((message) => (message as { from: number }).from), [17]);
+
+  // Through the index: read in part, not lost, and later pages keep their numbers.
+  const { root, folder } = await sandbox(t);
+  await writeFile(join(root, "long.pdf"), "%PDF-1.4 long");
+  const index = indexWith(folder, new IndexReader({ launcher: batches(endsAtNine).launcher, requestMs: 1_000 }));
+  t.after(() => index.close());
+  await index.sync(folder);
+  assert.deepEqual([row(root, "long.pdf").status, row(root, "long.pdf").readerTries], ["indexed", 0]);
+  assert.equal(index.status(folder).partlyIndexed, 1);
+  const hit = (await index.recall(folder, "zebra18")).hits[0];
+  assert.ok(hit?.source === "file");
+  assert.deepEqual(hit.location, { page: 18 });
+});
+
+test("a PDF's recognized pages stop at the limit, checked before each batch", async (t) => {
+  const { launcher, launched } = batches(({ from, ocrPages }, process) => {
+    process.answer({ type: "read", pageCount: 450, pages: Array.from({ length: ocrPages }, (_, offset) => zebra(from + offset)), truncated: false });
+  });
+  const reader = new IndexReader({ launcher, idleMs: 60_000 });
+  t.after(() => reader.close());
+  const read = await reader.read(bytes);
+  assert.ok(read.outcome === "read");
+  assert.equal(read.pages.length, indexReaderBounds.maxRecognizedPdfPages);
+  assert.equal(read.truncated, true, "pages past the limit leave the file read in part");
+  const sent = launched[0]!.sent as Array<{ from: number; ocrPages: number }>;
+  assert.equal(sent.length, Math.ceil(indexReaderBounds.maxRecognizedPdfPages / indexReaderBounds.pdfBatchPages));
+  assert.equal(sent.reduce((total, message) => total + message.ocrPages, 0), indexReaderBounds.maxRecognizedPdfPages, "no batch is asked past the limit");
+});
+
+test("a stop between batches abandons the file: nothing of it is kept and it stays pending", async (t) => {
+  const { root, folder } = await sandbox(t);
+  await writeFile(join(root, "long.pdf"), "%PDF-1.4 long");
+  let index: ConnectedFolderIndexService | null = null;
+  const { launcher, launched } = batches(({ from }, process) => {
+    if (from === 1) process.answer({ type: "read", pageCount: 20, pages: Array.from({ length: 8 }, (_, offset) => zebra(offset + 1)), truncated: false });
+    else void index!.quiesce([folder.id]);
+  });
+  index = indexWith(folder, new IndexReader({ launcher, requestMs: 5_000 }));
+  t.after(() => index!.close());
+  await index.sync(folder).catch(() => undefined);
+  await index.quiesce([folder.id]);
+  assert.equal(launched[0]!.killed, true, "the reader is ended");
+  assert.equal(launched[0]!.sent.length, 2, "the stop came after the first batch");
+  assert.deepEqual([row(root, "long.pdf").status, row(root, "long.pdf").reason, row(root, "long.pdf").readerTries], ["pending", null, 0]);
+  assert.equal((await index.recall(folder, "zebra3", { refresh: "background" })).hits.length, 0, "the first batch's pages were not kept");
+});
+
+test("a TIFF picture's text is recognized; a TIFF claiming more pixels than the bound is not decoded", async (t) => {
+  const { createCanvas } = await import("@napi-rs/canvas");
+  const { default: UTIF } = await import("utif") as unknown as { default: { encodeImage(rgba: Uint8Array, width: number, height: number): ArrayBuffer } };
+  const canvas = createCanvas(900, 240);
+  const context = canvas.getContext("2d");
+  context.fillStyle = "white"; context.fillRect(0, 0, 900, 240);
+  context.fillStyle = "black"; context.font = "48px sans-serif"; context.fillText("Quince harbour invoice", 40, 140);
+  const tiff = Buffer.from(UTIF.encodeImage(new Uint8Array(context.getImageData(0, 0, 900, 240).data), 900, 240));
+  const reader = new IndexReader({ idleMs: 300 });
+  t.after(() => reader.close());
+  const read = await reader.read(tiff, undefined, { format: "tiff" });
+  assert.ok(read.outcome === "read", JSON.stringify(read));
+  assert.match(read.pages[0]!, /Quince harbour invoice/);
+  // The width field (tag 256) of the first image says 100,000 pixels across: refused before any decoding.
+  const huge = Buffer.from(UTIF.encodeImage(new Uint8Array(4 * 4 * 4), 4, 4));
+  const little = huge.toString("latin1", 0, 2) === "II";
+  const short = (at: number) => little ? huge.readUInt16LE(at) : huge.readUInt16BE(at);
+  const ifd = little ? huge.readUInt32LE(4) : huge.readUInt32BE(4);
+  for (let entry = 0; entry < short(ifd); entry++) {
+    const at = ifd + 2 + entry * 12;
+    if (short(at) !== 256 && short(at) !== 257) continue;
+    // A SHORT value sits in the first two bytes of the field; a LONG fills all four.
+    if (short(at + 2) === 3) little ? huge.writeUInt16LE(60_000, at + 8) : huge.writeUInt16BE(60_000, at + 8);
+    else little ? huge.writeUInt32LE(100_000, at + 8) : huge.writeUInt32BE(100_000, at + 8);
+  }
+  assert.deepEqual(await reader.read(huge, undefined, { format: "tiff" }), { outcome: "not-read", reason: "damaged" });
+});
+
+test("an email's stored text reads as the message does, without the converter's escapes", async (t) => {
+  const reader = new IndexReader({ idleMs: 300 });
+  t.after(() => reader.close());
+  const message = "From: Ada Lovelace <ada@example.com>\nTo: Charles <charles@example.com>\nSubject: Engine notes [draft] *two*\nContent-Type: text/plain\n\nCost: $1,000 + 20% (approx.) in C:\\Ledger.\n- not a list\nAda\n";
+  const read = await reader.read(Buffer.from(message), undefined, { format: "email" });
+  assert.ok(read.outcome === "read");
+  const text = read.pages[0]!;
+  assert.match(text, /^From: Ada Lovelace <ada@example\.com>$/m);
+  assert.match(text, /^To: Charles <charles@example\.com>$/m);
+  assert.match(text, /Engine notes \[draft\] \*two\*/);
+  assert.match(text, /Cost: \$1,000 \+ 20% \(approx\.\) in C:\\Ledger\.\n- not a list\nAda/);
+});
+
+test("a missing page dictionary preserves the numbering and text of its later siblings", async t => {
+  const reader = new IndexReader();
+  t.after(() => reader.close());
+  const read = await reader.read(pdf(["Opening", "Missing", "Closing"], { missingPage: 2 }));
+  assert.ok(read.outcome === "read");
+  assert.equal(read.truncated, true);
+  assert.deepEqual(read.pages.map(text => text.trim()), ["Opening", "", "Closing"]);
+});
+
+test("a three-page Group 4 TIFF retains a searchable location for every page", async t => {
+  const { root, folder } = await sandbox(t);
+  const name = "Inventory.tiff";
+  await writeFile(join(root, name), await readFile(new URL("./fixtures/index-eval/three-pages.tiff", import.meta.url)));
+  const index = indexWith(folder, new IndexReader());
+  t.after(() => index.close());
+  await index.sync(folder);
+  for (const [page, words] of ["Silver cabinet ledger", "Emerald garden window", "Cobalt kettle inventory"].entries()) {
+    const hit = (await index.recall(folder, words)).hits[0];
+    assert.ok(hit?.source === "file" && hit.path === name);
+    assert.deepEqual(hit.location, { page: page + 1 });
+  }
+});
+
+test("upgrading reader results keeps complete PDFs and schedules partial scans, TIFFs and email", async t => {
+  const { root } = await sandbox(t);
+  const seed = ConnectedFolderIndexStore.open(root)!;
+  const db = new DatabaseSync(connectedFolderIndexFile(root));
+  for (const [path, key, partial] of [
+    ["complete.pdf", "a:pdf:ocr2", false], ["partial.pdf", "b:pdf:ocr2", true],
+    ["old.eml", "c:email:2", false], ["book.tif", "d:picture:2", false],
+  ] as const) {
+    seed.putContent(key, path.endsWith(".pdf") ? "pdf" : "document", [{ ordinal: 0, location: {}, text: "Stored phrase" }], partial);
+    db.prepare("INSERT INTO files (path, sha256, size, mtime_ms, status, indexed_at) VALUES (?, ?, 100, 1, 'indexed', 'then')").run(path, key);
+  }
+  seed.close();
+  db.exec("PRAGMA user_version = 12");
+  db.close();
+  const store = ConnectedFolderIndexStore.open(root)!;
+  try {
+    assert.equal(store.getFile("complete.pdf")?.status, "indexed");
+    assert.equal(store.fileContentKey("a", "complete.pdf"), "a:pdf:ocr2");
+    for (const [path, digest, expected] of [
+      ["partial.pdf", "b", "b:pdf:ocr3"], ["old.eml", "c", "c:email:3"], ["book.tif", "d", "d:tiff:3"],
+    ] as const) {
+      assert.equal(store.getFile(path)?.status, "pending");
+      assert.equal(store.fileContentKey(digest, path), expected);
+    }
+  } finally { store.close(); }
 });

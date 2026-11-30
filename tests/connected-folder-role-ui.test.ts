@@ -52,7 +52,11 @@ async function mountWindow(t: Parameters<typeof createFileManagerHarness>[0], ba
   }));
   const { container } = harness.dom;
   await harness.dom.waitFor(() => Boolean(container.querySelector("nav.fm-sidebar")));
-  await harness.dom.waitFor(() => Boolean(container.querySelector(".fm-role")));
+  await harness.dom.waitFor(() => Boolean(container.querySelector(".fm-role-summary")));
+  const summary = container.querySelector<HTMLElement>(".fm-role-summary")!;
+  assert.equal(summary.querySelector("textarea, ul"), null);
+  await harness.dom.act(() => summary.querySelector("button")!.click());
+  await harness.dom.waitFor(() => Boolean(container.querySelector('[role="dialog"] .fm-role')));
   const button = (label: string) => [...container.querySelectorAll<HTMLButtonElement>(".fm-role button")].find((item) => item.textContent === label || item.getAttribute("aria-label") === label)!;
   const type = async (element: HTMLInputElement | HTMLTextAreaElement, value: string) => {
     const proto = element instanceof window.HTMLTextAreaElement ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
@@ -64,7 +68,7 @@ async function mountWindow(t: Parameters<typeof createFileManagerHarness>[0], ba
   return { ...harness, container, button, type, role: () => container.querySelector<HTMLElement>(".fm-role")! };
 }
 
-test("Info shows a Role: the purpose, then Ask It For and Produces, and no empty list", async (t) => {
+test("Customize shows a Role: the purpose, then Ask It For and Produces, and no empty list", async (t) => {
   const view = await mountWindow(t, { role: sampleRole, puts: [], refuse: null });
   const text = view.role().textContent ?? "";
   assert.match(text, /Tax paperwork for the household\./);
@@ -73,12 +77,10 @@ test("Info shows a Role: the purpose, then Ask It For and Produces, and no empty
   assert.doesNotMatch(text, /Accepts/, "a list with no entries is not drawn");
   assert.equal(view.role().querySelector("h2")?.textContent, "Role");
   assert.ok(view.button("Edit"));
-  // It sits above the Automations section.
-  const sections = [...view.container.querySelectorAll(".fm-panel .fm-sec")].map((item) => item.querySelector("h2")?.textContent);
-  assert.ok(sections.indexOf("Role") >= 0 && sections.indexOf("Role") < sections.indexOf("Automations"));
+  assert.ok(view.role().closest('[role="dialog"]'));
 });
 
-test("with no Role Info says so quietly and offers Add Role", async (t) => {
+test("with no Role Customize says so quietly and offers Add Role", async (t) => {
   const backend: Backend = { role: null, puts: [], refuse: null };
   const view = await mountWindow(t, backend);
   assert.match(view.role().textContent ?? "", /No Role yet/);

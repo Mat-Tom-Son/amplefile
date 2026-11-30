@@ -15,7 +15,7 @@
  */
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 
-import { partialChatCoverageWords, describeEmbedder, lexicalOnlyWords } from "../index/embedder-words.js";
+import { partialChatCoverageWords, lexicalOnlyWords } from "../index/embedder-words.js";
 import { isWeakHit } from "../index/hit-order.js";
 import type { RecallAcrossFolderRef, RecallAcrossResult } from "../index/recall-across.js";
 import { pdfNotReadReasons, pdfNotReadText, pdfReaderUnavailableText } from "../index/reader-contract.js";
@@ -25,6 +25,7 @@ import type { ChunkLocation } from "../index/store.js";
 export type RecallToolScope = "folder" | "tree";
 
 export interface RecallToolInput {
+  exact?: boolean;
   query: string;
   path?: string;
   kinds?: RecallKind[];
@@ -45,8 +46,9 @@ const maxExcerptCharacters = 240;
 export const maxNamedFolders = 20;
 
 export const recallToolDescription = [
-  "Find where something is in this Connected Folder's files and Chats, by words and by meaning, from the index AmpleFile keeps on this computer.",
+  "Use Smart Search to find words or ideas in this Connected Folder’s files, including pictures and scans, and its Chats.",
   "Indexing runs on this computer. Recall gives the calling model file paths or Chat references, short excerpts from the source text, and Role purposes when results are grouped by Connected Folder. Each hit gives its location, match reason, age and freshness.",
+  "For “which of my files mention X?”, use query X, exact true and kinds [\"files\"]. Cite hits with a path and the requested words in their excerpt. A hit with a chat field is a conversation. Pictures and scanned pages can have readable text too.",
   "Read the original before relying on or quoting anything.",
   "A hit whose matched ends in \"possibly related\" is weak evidence. Hits come strongest first, but that is a ranking aid, not a verdict: an unmarked hit can still be unrelated, and a marked one can be the answer.",
   "A hit with fresh:false changed since it was indexed: read it again. A missing hit is not proof of absence: coverage says what is not indexed yet (waiting to be indexed, not downloaded, a kind the index does not read), so look again with grep or search when it matters.",
@@ -56,9 +58,10 @@ export const recallToolDescription = [
 export const recallToolParameters = {
   type: "object",
   properties: {
+    exact: { type: "boolean", description: "Find this literal word or phrase in the source text. Use for questions about files that mention particular words." },
     query: { type: "string", minLength: 1, maxLength: maxQueryCharacters, description: "What to look for, in words or as a description of the meaning." },
     path: { type: "string", description: "Only files at or under this path, relative to this Connected Folder." },
-    kinds: { type: "array", items: { type: "string", enum: ["files", "chats"] }, uniqueItems: true, description: "Which sources to search; default both." },
+    kinds: { type: "array", items: { type: "string", enum: ["files", "chats"] }, uniqueItems: true, description: "Use [\"files\"] for questions about files. Include \"chats\" only when the person asks about conversations or both sources. The default includes both." },
     limit: { type: "integer", minimum: 1, maximum: recallToolMaxLimit, description: `How many hits; default ${recallToolDefaultLimit}, at most ${recallToolMaxLimit}.` },
     scope: { type: "string", enum: ["folder", "tree"], description: "folder (default): this Connected Folder. tree: also the Connected Folders nested inside it, grouped by owner." },
   },
@@ -86,7 +89,8 @@ export function parseRecallToolInput(params: unknown, allowed: readonly RecallTo
     kinds = [...new Set(value.kinds as RecallKind[])];
   }
   const path = typeof value.path === "string" && value.path.trim() ? value.path.trim() : undefined;
-  return { query, limit, scope, ...(path ? { path } : {}), ...(kinds?.length ? { kinds } : {}) };
+  if (value.exact !== undefined && typeof value.exact !== "boolean") throw new Error("exact must be true or false.");
+  return { query, limit, scope, ...(value.exact === true && { exact: true }), ...(path ? { path } : {}), ...(kinds?.length ? { kinds } : {}) };
 }
 
 export function createRecallTool(host: RecallToolHost): ToolDefinition<any> {
@@ -96,6 +100,7 @@ export function createRecallTool(host: RecallToolHost): ToolDefinition<any> {
     description: recallToolDescription,
     promptSnippet: "Find where something is in this Connected Folder (and nested ones) by words and meaning",
     promptGuidelines: [
+      'For questions about files that mention a word, call recall with exact: true and kinds: ["files"]. Answers about files cite hits that have a path.',
       "Use recall to find where to look before reading: it points at files and Chats, then read the original before relying on or quoting it. A stale hit means read it again; coverage says what the index has not read.",
       "Use recall with scope tree to find which nested Connected Folder's Worker holds something; hand changes to that Worker with chat_handoff.",
     ],
@@ -286,13 +291,12 @@ export function coverageTail(result: RecallAcrossResult, sentences: string[], op
  * The Worker's and the AmpleFile Agent's tools say it the same way.
  */
 export function rankingSentence(coverage: { ranking?: unknown; embedder?: unknown; withoutVector?: unknown; chunks?: { withoutVector?: unknown } | null; lexicalOnlyReason?: unknown; embedderUnavailableReason?: unknown; embedderRequirement?: unknown }): string {
-  const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? "" : "s"}`;
-  const model = describeEmbedder(coverage.embedder);
+
   const withoutVector = Number(coverage.withoutVector ?? coverage.chunks?.withoutVector ?? 0) || 0;
-  const ranking = coverage.ranking === "hybrid" ? `Ranked by words and meaning${model ? ` (${model})` : ""}.`
+  const ranking = coverage.ranking === "hybrid" ? "Smart Search matched words and meaning."
     : coverage.ranking === "mixed" ? "Ranked by words and meaning where meaning is ready, by words elsewhere."
     : lexicalOnlyWords(coverage);
-  return withoutVector ? `${ranking} ${count(withoutVector, "passage")} could not be ranked by meaning, only by words.` : ranking;
+  return withoutVector ? `${ranking} Some text can only be found by its exact words.` : ranking;
 }
 
 /**

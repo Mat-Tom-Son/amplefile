@@ -1,26 +1,27 @@
 import { useEffect, useRef } from "react";
-import { Dismiss20Regular, ChevronRight20Regular } from "@fluentui/react-icons";
+import { Dismiss20Regular, ChevronLeft20Regular, ChevronRight20Regular } from "@fluentui/react-icons";
 
 import { useModalDialog } from "../../hooks/useModalDialog";
 import { connectedFolderIdentityStyle } from "../../lib/connected-folder-identity";
 import { ConnectedFolderAppearancePanel, ConnectedFolderNameEditor } from "../panes/connectedFolderChrome";
 import type { ConnectedFolderSummary } from "../../types";
 
-export type ConnectedFolderAppearanceSection = "banner" | "title" | "icon" | "color";
+export type ConnectedFolderAppearanceSection = "banner" | "title" | "icon" | "color" | "role" | "search";
 
-export function ConnectedFolderAppearanceModal({ onRenameConnectedFolder, onClose, onOpenWorkerSettings, initialSection = "banner", ...appearance }: Omit<Parameters<typeof ConnectedFolderAppearancePanel>[0], "activeSection"> & {
+export function ConnectedFolderAppearanceModal({ onRenameConnectedFolder, onClose, onBack, onOpenWorkerSettings, initialSection = "banner", ...appearance }: Omit<Parameters<typeof ConnectedFolderAppearancePanel>[0], "activeSection"> & {
   onRenameConnectedFolder: (connectedFolder: ConnectedFolderSummary, name: string) => Promise<void>;
   onClose: () => void;
+  onBack?: () => void;
   initialSection?: ConnectedFolderAppearanceSection;
   onOpenWorkerSettings?: (section: "model" | "instructions", returnSection: ConnectedFolderAppearanceSection) => void;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
-  const dialogRef = useModalDialog({ onClose, initialFocusRef: closeRef });
-  const sections = ["icon", "color"] as const;
+  const dialogRef = useModalDialog({ onClose, onBack, initialFocusRef: closeRef });
+  const sections = ["icon", "color", "role", "search"] as const;
   // One scrolling page: opening at a section scrolls to it.
   useEffect(() => {
     if (initialSection === "banner" || initialSection === "title") return;
-    document.getElementById(`folder-appearance-section-${initialSection}`)?.scrollIntoView({ block: "start" });
+    document.getElementById(`folder-appearance-section-${initialSection}`)?.scrollIntoView?.({ block: "start" });
   }, [initialSection]);
   /** The section at the top of the page, so Settings can bring the person back to it. */
   function sectionInView(): ConnectedFolderAppearanceSection {
@@ -42,6 +43,7 @@ export function ConnectedFolderAppearanceModal({ onRenameConnectedFolder, onClos
         onMouseDown={(event) => event.stopPropagation()}
       >
         <header className="connected-folder-appearance-modal-title">
+          {onBack && <button className="ui-control" onClick={onBack}><ChevronLeft20Regular /> Back</button>}
           <h2 id="connected-folder-appearance-title">Customize Connected Folder</h2>
           <button ref={closeRef} className="ui-control ui-control--icon" type="button" onClick={onClose} aria-label="Close Customize Connected Folder"><Dismiss20Regular /></button>
         </header>

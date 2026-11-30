@@ -2,7 +2,7 @@ import { subscribeControlEvents } from "../../lib/control-events";
 import { useEffect, useId, useState } from "react";
 import { Chat16Regular } from "@fluentui/react-icons";
 
-import { api } from "../../lib/api";
+import { api, errorText } from "../../lib/api";
 import type { ConnectedFolderIndexStatus } from "../../../../src/local/index/indexer";
 import { partialChatCoverageWords, describeEmbedder, describeEmbedderUnavailable } from "../../../../src/local/index/embedder-words";
 import { isWeakHit, onlyWeakHits } from "../../../../src/local/index/hit-order";
@@ -11,7 +11,6 @@ import type { RecallCoverage, RecallFileHit, RecallHit, RecallResult } from "../
 import { EntryIcon } from "./FileEntries";
 import { parentPath } from "./file-manager-model";
 import { readableLine } from "./useFileManagerSearch";
-import "./file-manager-index.css";
 
 /**
  * What the window shows of a Connected Folder's index (docs/index-and-recall.md,
@@ -27,7 +26,7 @@ const number = new Intl.NumberFormat("en-US");
 const count = (value: number) => number.format(value);
 
 /** A hit's place in its source in plain words: "Page 3", "Lines 12–18", a sheet, a heading. */
-export function recallLocationText(hit: Pick<RecallHit, "location">): string {
+export function recallLocationText(hit: Pick<RecallHit, "location"> & { path?: string }): string {
   const { location } = hit;
   const range = (start: number, end: number, one: string, many: string) => start === end ? `${one} ${start}` : `${many} ${start}–${end}`;
   const place = location.page !== undefined ? `Page ${location.page}`
@@ -38,25 +37,24 @@ export function recallLocationText(hit: Pick<RecallHit, "location">): string {
     : location.part !== undefined ? `Part ${location.part}`
     : "";
   const heading = location.headings?.length ? `“${location.headings[location.headings.length - 1]}”` : "";
-  return [place, heading].filter(Boolean).join(" · ");
+  const precise = [place, heading].filter(Boolean).join(" · ");
+  if (precise || !hit.path) return precise;
+  return /\.(?:png|jpe?g|gif|bmp|webp|avif)$/iu.test(hit.path) ? "Text in Picture" : "Document Text";
+
 }
 
 /** The coverage of every folder a search asked, as the one quiet line under Best Matches; null when nothing needs saying. */
 export function rankedNoteText(coverages: readonly (RecallCoverage & Pick<ConnectedFolderIndexStatus, "scheduled">)[]): string | null {
   // A folder ranked by words only, with nothing left to read, needs no note.
   if (!coverages.length || coverages.every((coverage) => (coverage.complete || coverage.state === "words-only") && !coverage.running && !coverage.scheduled)) return null;
-  const known = coverages.every((coverage) => coverage.files);
-  const total = known ? coverages.reduce((sum, coverage) => sum + filesTotal(coverage.files!), 0) : 0;
-  const indexed = known ? coverages.reduce((sum, coverage) => sum + coverage.files!.indexed, 0) : 0;
-  const indexing = coverages.some((coverage) => coverage.running || coverage.scheduled);
-  if (indexing) return known && total > 0 ? `Still indexing (${count(indexed)} of ${count(total)} files); results may be incomplete.` : "Still indexing; results may be incomplete.";
+  if (coverages.some(coverage => coverage.running || coverage.scheduled)) return "Smart Search is getting ready. More results may appear.";
   if (coverages.some(coverage => coverage.indexUnreadable)) return "Index unavailable. Ranked results may be incomplete.";
   if (coverages.every((coverage) => coverage.state === "not-indexed")) return "Not indexed yet";
   if (coverages.some((coverage) => coverage.state === "not-indexed")) return "Some folders are not indexed yet, so results may be incomplete.";
   const waiting = coverages.reduce((sum, coverage) => sum + (coverage.files?.pending ?? 0), 0);
   if (waiting) return `${count(waiting)} ${waiting === 1 ? "file is" : "files are"} waiting to be indexed, so results may be incomplete.`;
   if (coverages.some(coverage => coverage.chatsComplete === false)) return partialChatCoverageWords;
-  if (coverages.every(coverage => coverage.wordsComplete)) return "Some passages can only be found by words.";
+  if (coverages.every(coverage => coverage.wordsComplete)) return "Some text can only be found by its exact words.";
   return "Not every file is in the index, so results may be incomplete.";
 }
 
@@ -165,20 +163,52 @@ export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" |
   return { summary: status.running ? `Indexing… ${counts}` : counts, reasons };
 }
 
-const pollMs = 3000;
+const pollMs = 1200;
 
-/** Info's index row for a Connected Folder at its top level: how much of it the index holds, and why not the rest. */
-export function IndexStatusRow({ connectedFolderId, fixtureMode, fixtureStatus = null }: {
-  connectedFolderId: string;
-  fixtureMode: boolean;
-  fixtureStatus?: ConnectedFolderIndexStatus | null;
+function phaseText(s: ConnectedFolderIndexStatus) {
+  if (s.mode === "off") return "Smart Search Is Off for This Folder";
+  if (s.pausedFor === "battery") return "Paused to Save Battery";
+  if (s.pausedFor === "person" || s.mode === "paused") return "Paused";
+  if (s.stoppedFor === "reserved" && !s.running) return "Waiting for This Folder to Finish Another Task";
+  if (s.queued) return "Waiting for Another Folder to Finish";
+  if (s.running) {
+    if (s.phase === "checking") return "Checking for Changes";
+    if (s.phase === "chats") return "Reading Chats";
+    if (s.phase === "meaning" || s.files && !s.files.pending) return "Getting Ready for Smart Search";
+    return "Reading Files";
+  }
+  if (s.scheduled || s.state === "not-indexed" && !s.indexUnreadable) return "Waiting to Start";
+  if (s.indexUnreadable) return "Search Couldn’t Open";
+  if (s.pdfReader === "unavailable" && s.files?.pending) return "Reopen AmpleFile to Read the Remaining Files";
+  if (s.files?.pending) return "Some Files Are Waiting";
+  if (s.watchUnavailable) return "Folder Changes Couldn’t Be Watched";
+  return "Search Is Up to Date";
+}
+
+const issueWords: Record<string, string> = {
+  "not-downloaded": "Download to this computer", "too-large": "Too large to read", unsupported: "File type can’t be read",
+  partial: "Only part of this file is searchable", binary: "No readable text", empty: "No text found", damaged: "Couldn’t read this file", locked: "Needs a password",
+  "timed-out": "Took too long to read", "reader-ended": "Couldn’t finish reading", unreadable: "Couldn’t open this file",
+  "read-failed": "Couldn’t open this file",
+};
+type FileIssues = { total: number; reasons?: Record<string, number>; rows: Array<{path: string; reason: string}> };
+
+export function IndexStatusRow({ connectedFolderId, fixtureMode, fixtureStatus = null, customize = false, onShow }: {
+  connectedFolderId: string; fixtureMode: boolean; fixtureStatus?: ConnectedFolderIndexStatus | null;
+  customize?: boolean; onShow?: (path: string) => void;
 }) {
-  const [loaded, setLoaded] = useState<{ id: string; status: ConnectedFolderIndexStatus } | null>(null);
+  const [loaded, setLoaded] = useState<ConnectedFolderIndexStatus | null>(null);
   const [open, setOpen] = useState(false);
+  const [filesOpen, setFilesOpen] = useState(false);
+  const [offset, setOffset] = useState(0);
+  const [issues, setIssues] = useState<FileIssues | null>(null);
+  const [failure, setFailure] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [revision, setRevision] = useState(0);
   const listId = useId();
-  const status = fixtureMode ? fixtureStatus : loaded?.id === connectedFolderId ? loaded.status : null;
-
-  useEffect(() => { setOpen(false); }, [connectedFolderId]);
+  const status = loaded?.connectedFolderId === connectedFolderId ? loaded : fixtureMode ? fixtureStatus : null;
+  const endpoint = `/api/connected-folders/${encodeURIComponent(connectedFolderId)}/index`;
+  useEffect(() => { setOpen(false); setFilesOpen(false); setOffset(0); setFailure(""); }, [connectedFolderId]);
   useEffect(() => {
     if (fixtureMode) return;
     let request: AbortController | undefined;
@@ -187,32 +217,78 @@ export function IndexStatusRow({ connectedFolderId, fixtureMode, fixtureStatus =
       window.clearTimeout(timer);
       request?.abort();
       const controller = request = new AbortController();
-      void api<{ index: ConnectedFolderIndexStatus }>(`/api/connected-folders/${encodeURIComponent(connectedFolderId)}/index`, { signal: controller.signal })
+      void api<{ index: ConnectedFolderIndexStatus }>(endpoint, { signal: controller.signal })
         .then(({ index }) => {
           if (controller.signal.aborted) return;
-          setLoaded({ id: connectedFolderId, status: index });
-          if (index.running && !index.queued) timer = window.setTimeout(read, pollMs);
-        })
-        .catch(() => undefined);
+          setLoaded(index);
+          if (index?.running && !index.queued) timer = window.setTimeout(read, pollMs);
+        }).catch(() => undefined);
     };
     read();
     const unsubscribe = subscribeControlEvents((hint, id) => {
-      if ((hint === "index-started" && id === connectedFolderId) || hint === "reset") read();
+      if ((hint === "index-started" && id === connectedFolderId) || hint === "index-setting" || hint === "reset") read();
     });
     return () => { unsubscribe(); request?.abort(); window.clearTimeout(timer); };
-  }, [connectedFolderId, fixtureMode]);
+  }, [endpoint, connectedFolderId, fixtureMode, revision]);
+  useEffect(() => {
+    setIssues(null);
+    if (!open || fixtureMode) return;
+    const controller = new AbortController();
+    void api<FileIssues>(endpoint + "/files?offset=" + offset, { signal: controller.signal }).then(result => {
+      if (!controller.signal.aborted && Array.isArray(result?.rows)) setIssues(result);
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [open, fixtureMode, endpoint, offset, status?.lastSyncAt]);
 
-  if (!status || status.disabledReason) return null;
-  const text = indexStatusText(status);
-  if (!text) return null;
-  const title = text.reasons.length ? text.reasons.join("\n") : undefined;
-  return <section className="fm-sec fm-index" aria-label="Index">
-    <div className="fm-card">
-      <div className="fm-crow fm-index-row" title={title}>
-        <span className="fm-crow-n fm-index-text" aria-live="polite">{text.summary}</span>
-        {text.reasons.length ? <button type="button" className="fm-text-button" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>{open ? "Hide Details" : "Details"}</button> : null}
+  if (!status || status.disabledReason && status.mode !== "off") return null;
+  const current = status;
+  async function change(update: {mode?: "on" | "paused" | "off"; pictures?: boolean}) {
+    setBusy(true); setFailure("");
+    try {
+      if (fixtureMode) setLoaded({ ...current, ...update, pausedFor: update.mode === "paused" ? "person" : undefined, running: false });
+      else { const result = await api<{index: ConnectedFolderIndexStatus}>(endpoint, { method: "PUT", body: update }); setLoaded(result.index); setRevision(n => n + 1); }
+    } catch (error) { setFailure(errorText(error)); }
+    finally { setBusy(false); }
+  }
+  const phase = phaseText(status);
+  const files = status.files;
+  const total = files ? filesTotal(files) : 0;
+  const active = status.running && !status.queued && !status.pausedFor && status.mode !== "off";
+  const progress = status.progress ?? (files?.pending && !status.phase ? { done: total - files.pending, total } : undefined);
+  const elapsed = progress?.secondsLeft;
+  const estimate = elapsed === undefined ? null : elapsed < 60 ? "Less Than a Minute Left" : elapsed === 60 ? "About a Minute Left" : `About ${count(Math.ceil(elapsed / 60))} Minutes Left`;
+  const reasons = Object.entries(issues?.reasons ?? {}).map(([key, value]) => `${count(value)} · ${issueWords[key] ?? "Couldn’t read this file"}`);
+  const attention = issues?.total ?? (files ? total - files.indexed - files.pending : 0);
+  const skipped = attention - (issues?.reasons?.partial ?? 0);
+  const off = status.mode === "off";
+  const paused = status.mode === "paused" || status.pausedFor === "person";
+  const reason = indexStatusText(status);
+  return <section className="fm-sec fm-index" aria-label="Smart Search">
+    <div className="fm-card smart-search-card">
+      <div className="fm-index-row">
+        <span className="fm-index-text" role="status">{phase}</span>
+        {status.indexUnreadable || status.watchUnavailable ? <button className="fm-btn is-small" disabled={busy} onClick={() => void change({mode: "on"})}>Try Again</button> : off || paused ? <button className="fm-btn is-small" disabled={busy} onClick={() => void change({mode: "on"})}>{off ? "Turn On" : "Resume"}</button> :
+          active || status.queued || status.scheduled ? <button className="fm-btn is-small" disabled={busy} onClick={() => void change({mode: "paused"})}>Pause</button> : null}
+        {!off && <button className="fm-text-button" aria-controls={listId} aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Hide Details" : "Details"}</button>}
       </div>
-      {open && text.reasons.length ? <ul className="fm-index-reasons" id={listId}>{text.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul> : null}
+      {active && <div className="smart-search-progress">
+        <progress aria-label={phase} max={progress?.total || 1} value={progress && progress.total > progress.done ? progress.done : undefined} />
+        <div>{phase === "Reading Files" && progress ? <span>{count(progress.done)} of {count(progress.total)}</span> : null}{estimate && phase === "Getting Ready for Smart Search" && <span>{estimate}</span>}</div>
+      </div>}
+      {open && !off && <div id={listId} className="smart-search-details">
+        {files && <p>{count(Math.max(0, total - skipped - files.pending))} of {count(total)} {total === 1 ? "file is" : "files are"} searchable.</p>}
+        {attention > 0 && <p>{count(attention)} {attention === 1 ? "file needs" : "files need"} attention. {reasons.join(". ")} <button className="fm-text-button" onClick={() => setFilesOpen(!filesOpen)}>{filesOpen ? "Hide Files" : "Show Files"}</button></p>}
+        {filesOpen && issues && <div><ul className="smart-search-files">{issues.rows.map(file => <li key={file.path}>{onShow ? <button className="fm-text-button" onClick={() => onShow(file.path)}>{file.path}</button> : <span>{file.path}</span>}<small>{issueWords[file.reason] ?? "Couldn’t read this file"}</small></li>)}</ul>
+          {offset > 0 && <button onClick={() => setOffset(Math.max(0, offset - 50))}>Previous Files</button>}
+          {offset + 50 < issues.total && <button onClick={() => setOffset(offset + 50)}>More Files</button>}</div>}
+        {reason?.reasons.length ? <details><summary>Technical Details</summary><ul className="fm-index-reasons">{reason.reasons.map(line => <li key={line}>{line}</li>)}</ul></details> : null}
+        {!customize && <button className="fm-text-button" disabled={busy} onClick={() => void change({mode: "off"})}>{active || paused || status.queued ? "Stop" : "Turn Off"}</button>}
+      </div>}
+      {customize && !off && <div className="smart-search-options">
+        <label><input type="checkbox" checked={status.pictures !== false} disabled={busy} onChange={event => void change({pictures: event.target.checked})} /> Read Text in Pictures and Scans</label>
+        <button className="fm-text-button" disabled={busy} onClick={() => void change({mode: "off"})}>Turn Off</button>
+      </div>}
+      {failure && <p role="alert">{failure}</p>}
     </div>
   </section>;
 }

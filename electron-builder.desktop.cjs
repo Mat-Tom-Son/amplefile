@@ -57,6 +57,8 @@ module.exports = {
     // node-llama-cpp's source build kit (llama.cpp's sources as a Git bundle,
     // CMake files, the addon's C++) and project templates: the app loads the
     // prebuilt binary only (`build: "never"`) and never compiles or clones.
+    "!node_modules/@tesseract.js-data/eng/4.0.0/**/*",
+    "!node_modules/cupertino-files/dist/**/*.js.map",
     ...nodeLlamaCppBuildKit.map((entry) => `!node_modules/node-llama-cpp/${entry}{,/**/*}`),
     ...nodeLlamaCppUnusedPackages.map((name) => `!node_modules/${name}{,/**/*}`),
   ],

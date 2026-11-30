@@ -82,12 +82,11 @@ async function until(condition: () => boolean, what: string): Promise<void> {
 
 test("the AmpleFile Agent's recall tool searches every Connected Folder grouped by Role, narrows to one, and finds its own Chats", async (t) => {
   const base = await mkdtemp(join(tmpdir(), "amplefile-agent-recall-"));
-  t.after(() => rm(base, { recursive: true, force: true }));
   const api = await startLocalApi({
     port: 0, stateBase: join(base, "state"), connectedFolderBase: join(base, "content"), loadEnv: false,
     connectedFolderIndex: { embedder: conceptEmbedder(), extract: { pdf: null }, delays: { ...quiet, changedMs: 25 } },
   });
-  t.after(() => api.close());
+  t.after(async () => { await api.close(); await rm(base, { recursive: true, force: true }); });
   const clientsRoot = join(base, "Clients");
   const kitchenRoot = join(base, "Kitchen");
   const archiveRoot = join(base, "Archive");
@@ -191,7 +190,7 @@ test("the AmpleFile Agent's recall tool searches every Connected Folder grouped 
   assert.match(mine.hits[0].written, /^\d{4}-\d{2}-\d{2}, /);
   assert.match(mine.hits[0].matched, /words/);
   assert.equal(mine.hits[0].path, undefined, "an Agent Chat hit has no file path");
-  assert.match(mine.coverage, /Searched your own earlier Chats on this computer: 3 messages indexed, up to date\. The Chat you are in is left out \(includeThisChat true searches it\)\. Ranked by words and meaning\. Deleted Chats are not searched\./);
+  assert.match(mine.coverage, /Searched your own earlier Chats on this computer: 3 messages indexed, up to date\. The Chat you are in is left out \(includeThisChat true searches it\)\. Smart Search matched words and meaning\. Deleted Chats are not searched\./);
   const meaning = await call({ query: "unsigned lease", scope: "my-chats" });
   assert.equal(meaning.hits[0].chat, "Henderson renewal planning");
   assert.match(meaning.hits[0].matched, /meaning/);

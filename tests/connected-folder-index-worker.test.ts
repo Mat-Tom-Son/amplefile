@@ -260,12 +260,14 @@ test("two consecutive failed starts decide availability, and a good start resets
 });
 
 test("turning Search off and on keeps the helper's startup verdict until the app reopens", async (t) => {
-  const { embedder, modelPath, base, started } = await fake(t, { unavailable: "no-runtime" });
+  const cleanup: Array<() => Promise<void>> = [];
+  t.after(async () => { for (const finish of cleanup.reverse()) await finish(); });
+  const { embedder, modelPath, base, started } = await fake({ after: fn => { cleanup.push(fn); } }, { unavailable: "no-runtime" });
   const { startLocalApi } = await import("../src/local/server.js");
   const options = { port: 0, stateBase: join(base, "state"), connectedFolderBase: join(base, "folders"), loadEnv: false,
     createIndexHelpers: (previous: ConnectedFolderIndexEmbedder = embedder) => ({ embedder: previous, extract: { pdf: null } }) };
   const api = await startLocalApi(options);
-  t.after(() => api.close());
+  cleanup.push(() => api.close());
   const root = join(base, "notes");
   await mkdir(root);
   await writeFile(join(root, "memo.md"), "renewal contract");
@@ -488,7 +490,7 @@ test("nine consecutive solo helper endings leave the rest for an ordinary pass",
   assert.equal(status.running, false);
   assert.equal(status.scheduled, false);
   const line = chatsCoverageLine(0, status);
-  assert.match(line, /12 passages could not be ranked by meaning/);
+  assert.match(line, /Some text can only be found by its exact words/);
   assert.doesNotMatch(line, /being prepared|catching up/);
 });
 
@@ -569,15 +571,12 @@ setInterval(() => undefined, 1000);
   assert.ok(await until(() => !alive(pid!), 8_000), "the worker exits once its host is gone");
 });
 
-test("indexing threads are a small share of the computer, and the GPU needs memory and mains power", () => {
+test("indexing threads are a small share of the computer, and the GPU is preferred on either power source", () => {
   assert.equal(defaultIndexThreads(2), 1);
   assert.equal(defaultIndexThreads(8), 2);
   assert.equal(defaultIndexThreads(12), 3);
   assert.equal(defaultIndexThreads(64), 4);
-  const gib = 1024 ** 3;
-  assert.equal(defaultUseGpu({ memoryBytes: 8 * gib }), false);
-  assert.equal(defaultUseGpu({ memoryBytes: 16 * gib }), true);
-  assert.equal(defaultUseGpu({ memoryBytes: 32 * gib, onBattery: true }), false);
+  assert.equal(defaultUseGpu(), true);
 });
 
 test("the recall tool and the CLI say which model ranked and why ranking is by words only", () => {
@@ -585,10 +584,10 @@ test("the recall tool and the CLI say which model ranked and why ranking is by w
   const base = { query: "q", groups: [], notIndexed: [], searched: 1, withoutHits: 1, failed: [], leftOut: { workingCopies: 0, beyondLimit: 0 } };
   const folders = { complete: 1, wordsOnly: 0, partial: 0, notIndexed: 0, failed: 0 };
   const hybrid = coverageLine("folder", { ...base, coverage: { complete: true, folders, files, ranking: "hybrid", embedder: llamaEmbedderId, withoutVector: 2, staleHits: 0, running: false } } as never);
-  assert.match(hybrid, /Ranked by words and meaning \(Granite Embedding multilingual model\)\. 2 passages could not be ranked by meaning, only by words\./);
+  assert.match(hybrid, /Smart Search matched words and meaning\. Some text can only be found by its exact words\./);
   assert.equal(describeEmbedderUnavailable("paused"), "the search model was unavailable for this search", "older coverage remains readable");
   const missing = coverageLine("folder", { ...base, coverage: { complete: false, folders, files, ranking: "lexical", lexicalOnlyReason: "embedder-unavailable", embedderUnavailableReason: "model-missing", staleHits: 0, running: false } } as never);
-  assert.match(missing, /Ranked by words only: AmpleFile could not find its search model at startup\./);
+  assert.match(missing, /Smart Search matched words only\./);
   const old = coverageLine("folder", { ...base, coverage: { complete: false, folders, files, ranking: "lexical", lexicalOnlyReason: "embedder-unavailable", embedderUnavailableReason: "system-too-old", embedderRequirement: "macOS 14.0 or later", staleHits: 0, running: false } } as never);
   assert.match(old, /Ranked by words only: ranking by meaning needs macOS 14\.0 or later\./);
   const slow = coverageLine("folder", { ...base, coverage: { complete: true, folders, files, ranking: "lexical", lexicalOnlyReason: "embedder-not-ready", staleHits: 0, running: false } } as never);

@@ -94,7 +94,7 @@ function ConnectedFolderAppearancePanel({
   onReplaceConnectedFolder,
   onUndoConnectedFolder,
   onResetConnectedFolder,
-  preview,
+  preview, children,
 }: {
   connectedFolder: ConnectedFolderSummary;
   identity: ConnectedFolderIdentity;
@@ -102,6 +102,7 @@ function ConnectedFolderAppearancePanel({
   canUndo: boolean;
   /** Shown in place of the banner previews, for a layout that draws no banner. */
   preview?: ReactNode;
+  children?: ReactNode;
   onCustomizeConnectedFolder: (connectedFolderId: string, patch: ConnectedFolderCustomizationPatch) => void;
   onReplaceConnectedFolder: (connectedFolderId: string, customization: ConnectedFolderCustomization) => void;
   onUndoConnectedFolder: (connectedFolderId: string) => void;
@@ -311,6 +312,7 @@ function ConnectedFolderAppearancePanel({
         </div>
       </div>
         </section>
+        {children}
       </div>
     </div>
   );

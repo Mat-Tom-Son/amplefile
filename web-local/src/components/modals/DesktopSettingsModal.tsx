@@ -16,9 +16,11 @@ import {
   Subtract20Regular,
   WindowConsole20Regular,
 } from "@fluentui/react-icons";
+import { IndexStatusRow } from "../file-manager/ConnectedFolderIndex";
+import type { ConnectedFolderUiFixture } from "../../fixtures/connected-folder-fixture";
 import { useIndexSetting, saveIndexSetting } from "../../hooks/useIndexSetting";
 import { useModalDialog } from "../../hooks/useModalDialog";
-import { errorText } from "../../lib/api";
+import { api, errorText } from "../../lib/api";
 import { nextMenuItemIndex, type MenuNavigationKey } from "../../lib/menu-navigation";
 import type { DesktopUpdateStatus } from "../../../../src/shared/desktop-ipc";
 import type { AgentStatus, ConnectedFolderSummary } from "../../types";
@@ -52,8 +54,10 @@ export function settingsTabForPage(page: SettingsPage, section?: SettingsSection
   return page;
 }
 
-export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, connectedFolder, agentStatus, fixtureMode = false, initialPage = "appearance", initialSection, initialModelScope, focusAiModel = false, focusWorkerInstructions = false, onAgentConfigured, onModelChanged, onClose, onBackToCustomization, updateStatus, onUpdateAction }: {
+export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, connectedFolders = [], fixture, connectedFolder, agentStatus, fixtureMode = false, initialPage = "appearance", initialSection, initialModelScope, focusAiModel = false, focusWorkerInstructions = false, onAgentConfigured, onModelChanged, onClose, onBackToCustomization, updateStatus, onUpdateAction }: {
   appearance: ApplicationAppearanceController;
+  connectedFolders?: ConnectedFolderSummary[];
+  fixture?: ConnectedFolderUiFixture | null;
   onCustomizeConnectedFolder?: (connectedFolderId: string) => void;
   connectedFolder: ConnectedFolderSummary | null;
   agentStatus: AgentStatus;
@@ -80,7 +84,7 @@ export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, c
   const [closeToTrayError, setCloseToTrayError] = useState<string | null>(null);
   const [closeToTrayNotice, setCloseToTrayNotice] = useState<string | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const dialogRef = useModalDialog({ onClose, initialFocusRef: closeRef });
+  const dialogRef = useModalDialog({ onClose, onBack: onBackToCustomization, initialFocusRef: closeRef });
   // The browser preview stands in for the shipped app: its version, and a check that found nothing newer.
   const [fixtureUpdateStatus] = useState(() => fixtureMode ? buildFixtureUpdateStatus() : null);
   const shownUpdateStatus = updateStatus ?? fixtureUpdateStatus;
@@ -158,10 +162,10 @@ export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, c
   ) : null;
   return (
     <div className="modal-backdrop settings-backdrop" role="presentation" onMouseDown={onClose}>
-      <section ref={dialogRef} tabIndex={-1} className="settings-modal settings-window" role="dialog" aria-modal="true" aria-labelledby="settings-title" onMouseDown={(event) => event.stopPropagation()}>
+      <section ref={dialogRef} tabIndex={-1} className={`settings-modal settings-window${onBackToCustomization ? " has-parent" : ""}`} role="dialog" aria-modal="true" aria-labelledby="settings-title" onMouseDown={(event) => event.stopPropagation()}>
         <div className="modal-title settings-title">
           <div className="settings-title-copy">
-            {onBackToCustomization ? <button className="ui-control ui-control--icon settings-customization-back" type="button" onClick={onBackToCustomization} aria-label="Back to Customize Connected Folder" title="Back to Customize Connected Folder"><ArrowLeft20Regular /></button> : null}
+            {onBackToCustomization ? <button className="ui-control settings-customization-back" type="button" onClick={onBackToCustomization} aria-label="Back to Customize Connected Folder" title="Back to Customize Connected Folder"><ArrowLeft20Regular /> Back</button> : null}
             <div><h2 id="settings-title">Settings</h2></div>
           </div>
           <button ref={closeRef} className="ui-control ui-control--icon settings-close-button" type="button" onClick={onClose} aria-label="Close Settings"><Dismiss20Regular /></button>
@@ -188,7 +192,7 @@ export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, c
           <div className="settings-content" ref={contentRef}>
             {/* Every Settings page opens with its name, so the page in view is never in doubt. */}
             <h2 className="settings-page-title" aria-hidden="true">{tabs.find((tab) => tab.id === page)?.label}</h2>
-            {page === "search" && <div className="settings-tab-panel" id="settings-panel-search" role="tabpanel" aria-labelledby="settings-tab-search"><SearchSettings fixture={fixtureMode} /></div>}
+            {page === "search" && <div className="settings-tab-panel" id="settings-panel-search" role="tabpanel" aria-labelledby="settings-tab-search"><SearchSettings fixtureMode={fixtureMode} folders={connectedFolders} fixture={fixture} /></div>}
             {page === "appearance" ? (
               <div className="settings-tab-panel" id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance">
                 <AppearanceSettingsPane appearance={appearance} connectedFolder={connectedFolder} onCustomizeConnectedFolder={onCustomizeConnectedFolder} interfaceExtra={closeWindowControl} />
@@ -257,23 +261,44 @@ function settingsRovingKeyDown(event: React.KeyboardEvent<HTMLElement>) {
   items[next]?.click();
 }
 
-function SearchSettings({ fixture }: { fixture: boolean }) {
-  const enabled = useIndexSetting(fixture);
+function SearchSettings({ fixtureMode, folders, fixture }: { fixtureMode: boolean; folders: ConnectedFolderSummary[]; fixture?: ConnectedFolderUiFixture | null }) {
+  const enabled = useIndexSetting(fixtureMode);
+  const [revision, setRevision] = useState(0);
+  const [previewMode, setPreviewMode] = useState<"on" | "paused">("on");
+  async function changeAll(action: "pause" | "resume") {
+    setBusy(true);
+    setError("");
+    try {
+      if (fixtureMode) setPreviewMode(action === "pause" ? "paused" : "on");
+      else await api("/api/settings/search/folders", { method: "PUT", body: { action } });
+      setRevision(value => value + 1);
+    } catch (caught) { setError(errorText(caught)); }
+    finally { setBusy(false); }
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function change(value: boolean) {
     setBusy(true);
     setError("");
-    try { await saveIndexSetting(value, fixture); }
+    try { await saveIndexSetting(value, fixtureMode); }
     catch (caught) { setError(errorText(caught)); }
     finally { setBusy(false); }
   }
   return <section className="settings-section">
     <label className="settings-section-heading">
-      <strong>Search by Meaning and Recall</strong>
+      <strong>Smart Search</strong>
       <input type="checkbox" role="switch" checked={enabled === true} disabled={enabled === undefined || busy} onChange={(event) => void change(event.target.checked)} />
     </label>
     <p>Find related files and earlier Chat messages on this computer. Turning this off deletes the search indexes. You can still search by name and file text.</p>
+    {enabled !== undefined && folders.length > 0 && <>
+      {enabled && <div className="smart-search-actions"><button disabled={busy} onClick={() => void changeAll("pause")}>Pause All</button>
+        <button disabled={busy} onClick={() => void changeAll("resume")}>Resume All</button></div>}
+      {folders.map(folder => {
+        const sample = fixture?.recall?.index[folder.id];
+        return <section className="smart-search-setting-folder" key={folder.id}><h3>{folder.name}</h3>
+          {enabled ? <IndexStatusRow key={revision} connectedFolderId={folder.id} fixtureMode={fixtureMode} fixtureStatus={sample ? { ...sample, mode: previewMode } : null} /> : <p>Smart Search Is Off on This Computer</p>}</section>;
+      })}
+    </>}
     {error && <p role="alert">{error}</p>}
   </section>;
 }

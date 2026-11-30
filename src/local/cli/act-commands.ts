@@ -12,7 +12,7 @@ import type {
   AmpleFileActFileVersionRef,
 } from "./act-facade.js";
 import type { AmpleFileCliActRequest } from "./act-protocol.js";
-import { partialChatCoverageWords, describeEmbedder, lexicalOnlyWords } from "../index/embedder-words.js";
+import { partialChatCoverageWords, lexicalOnlyWords } from "../index/embedder-words.js";
 import { pdfNotReadReasons, pdfNotReadText, pdfReaderUnavailableText } from "../index/reader-contract.js";
 import type { AmpleFileCliActReceipt, AmpleFileCliActReceipts, AmpleFileCliActUndoRef } from "./act-receipts.js";
 import { maximumWorkerInstructionsLength } from "../agent/model-preferences.js";
@@ -3488,11 +3488,10 @@ function rankedSearchLines(ranked: unknown): { hits: number; lines: string[] } {
     if (typeof value === "number" && value > 0) lines.push(`${pdfNotReadText(reason, value)}.`);
   }
   if (coverage?.pdfReader === "unavailable" && (coverage.complete === true || coverage.state === "words-only" || coverage.state === "not-indexed")) lines.push(`${pdfReaderUnavailableText}.`);
-  const { embedder } = (coverage ?? {}) as { embedder?: unknown };
   if (coverage?.ranking === "lexical" && (hits.length || coverage.lexicalOnlyReason === "embedder-unavailable")) {
     lines.push(lexicalOnlyWords(coverage as Record<string, unknown>));
-  } else if (coverage?.ranking === "hybrid" && hits.length && describeEmbedder(embedder)) {
-    lines.push(`Ranked by words and meaning (${describeEmbedder(embedder)}).`);
+  } else if (coverage?.ranking === "hybrid" && hits.length) {
+    lines.push("Smart Search matched words and meaning.");
   }
   return { hits: hits.length, lines };
 }

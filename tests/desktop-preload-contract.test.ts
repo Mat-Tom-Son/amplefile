@@ -119,7 +119,8 @@ test("only the channels the AmpleFile Agent popover preload uses accept the popo
 });
 
 test("restarting from the recovery dialog uses the graceful quit path instead of app.exit", () => {
-  assert.doesNotMatch(main, /app\.exit\(/);
+  // Only the secondary process that forwarded its launch may exit immediately.
+  assert.doesNotMatch(main.replace("if (!ownsInstance) app.exit(0);", ""), /app\.exit\(/);
   const dialog = main.slice(main.indexOf("async function showRendererRecoveryFailedDialog"));
   const body = dialog.slice(0, dialog.indexOf("\n}\n"));
   assert.match(body, /if \(result\.response === 0\) app\.relaunch\(\);\n\s*app\.quit\(\);/);

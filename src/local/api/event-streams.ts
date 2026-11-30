@@ -34,7 +34,7 @@ import {
   isConnectedFolderIgnored,
   readConnectedFolderIgnoreState,
 } from "../connected-folder-ignore.js";
-import { canonicalConnectedFolderWatchRoot } from "../connected-folder-watch.js";
+import { canonicalConnectedFolderWatchRoot, subscribeFolderChanges } from "../connected-folder-watch.js";
 import { mayAffectConnectedFolderIndex } from "../index/content-policy.js";
 import { getConnectedFolder, resolveConnectedFolderPath } from "../connected-folder.js";
 import { assertAmpleFileAgentReadyForRoutes } from "./amplefile-agent-routes.js";
@@ -198,8 +198,7 @@ export async function openConnectedFolderFileStream(
   connectedFolderRoot: string,
   connectedFolderId: string,
 ): Promise<void> {
-  let recursive = true;
-  let watcher: ReturnType<typeof watch>;
+
   const sendEvent = (event: unknown) => {
     res.send(event);
   };
@@ -245,13 +244,8 @@ export async function openConnectedFolderFileStream(
   const registered = await getConnectedFolder(connectedFolderId);
   if (registered.connectedFolderRoot !== connectedFolderRoot) throw notFound("Connected Folder changed while opening file monitoring.");
   if (res.closed) return;
-  try {
-    watcher = watch(watchRoot, { recursive: true }, onChange);
-  } catch {
-    recursive = false;
-    watcher = watch(watchRoot, onChange);
-  }
-  sendEvent({ type: "ready", recursive });
+  const watcher = subscribeFolderChanges(watchRoot, onChange, error => sendEvent({ type: "error", message: errorMessage(error) }));
+  sendEvent({ type: "ready", recursive: watcher.recursive });
   // A Connected Folder shown in a window is brought up to date in the background.
   state.connectedFolderIndex?.schedule(indexedFolder, "shown");
   const heartbeat = setInterval(() => {
@@ -267,7 +261,6 @@ export async function openConnectedFolderFileStream(
     state.fileStreams.delete(close);
   };
   state.fileStreams.set(close, connectedFolderId);
-  watcher.on("error", (error) => sendEvent({ type: "error", message: errorMessage(error) }));
   res.onClose(close);
 }
 
@@ -428,6 +421,7 @@ export function broadcast(state: LocalApiState, key: string, event: unknown): vo
 
 /** Content-free hints only. Reconnect always sends reset; no events are replayed. */
 export function publishControlHint(state: LocalApiState, type: "connected-folders" | "models" | "activity" | "index-started" | "index-setting", connectedFolderId?: string): void {
+  if (type === "connected-folders") state.refreshIndexFolders?.();
   for (const response of state.controlStreams) {
     if (response.closed) continue;
     // A slow renderer must reconnect and requery instead of accumulating a queue.

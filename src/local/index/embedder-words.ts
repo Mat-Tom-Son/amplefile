@@ -50,7 +50,10 @@ export const embedderNotReadyWords = "ranking by meaning was not ready in time; 
 
 /** Why a ranking used only words. An idle index may have no vectors to use. */
 export function lexicalOnlyWords(coverage: { lexicalOnlyReason?: unknown; embedderUnavailableReason?: unknown; embedderRequirement?: unknown }): string {
-  if (coverage.lexicalOnlyReason === "embedder-unavailable") return `Ranked by words only: ${describeEmbedderUnavailable(coverage.embedderUnavailableReason, coverage.embedderRequirement)}.`;
+  if (coverage.lexicalOnlyReason === "embedder-unavailable") {
+    if (coverage.embedderUnavailableReason === "system-too-old") return `Ranked by words only: ${describeEmbedderUnavailable(coverage.embedderUnavailableReason, coverage.embedderRequirement)}.`;
+    return "Smart Search matched words only.";
+  }
   if (coverage.lexicalOnlyReason === "embedder-not-ready") return `Ranked by words only: ${embedderNotReadyWords}.`;
   return "Ranked by words only.";
 }
@@ -61,4 +64,4 @@ export function describeEmbedder(id: unknown): string | null {
 }
 
 export const partialChatCoverageWords = "Some Chat text may be missing or indexed only in part.";
-export const indexDisabledReason = "Search by Meaning and Recall is turned off in Settings → Search.";
+export const indexDisabledReason = "Smart Search is turned off in Settings → Search.";

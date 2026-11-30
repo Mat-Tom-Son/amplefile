@@ -640,9 +640,9 @@ other surface.
   Connected Folder adds up to five **Related** files from the index when it
   has any). Info shows the Trash
   item chosen in the Trash, or, at a Connected Folder's top
-  level, its **Role** first ([Roles](#roles)), a quiet index row ("1,204 of
-  1,260 files indexed", **Indexing…**, or "Not indexed yet", with the reasons
-  for files left out under **Details**), then its Automations with their
+  level, its dismissible **Role** purpose ([Roles](#roles)), the **Smart Search**
+  status with a progress bar while working and **Details** for files that
+  need attention, then its Automations with their
   on/off switches, followed by the ready-made ones it has not turned on
   ([Automations](automations.md)).
   **History** lists the Connected Folder's changes, then its Chats, newest
@@ -1029,7 +1029,7 @@ Line** adds the `amplefile` command to Terminal and writes the Skill for
 Claude Code or Codex, so other AI agents can use AmpleFile
 ([details](amplefile-agent-and-cli.md#other-ai-agents-settings--command-line)).
 
-**Search** holds **Search by Meaning and Recall**, on by default. Turning it off removes this computer’s search indexes. Ordinary name and file-text search stays available.
+**Search** holds **Smart Search**, on by default. Turning it off removes this computer’s search indexes. Ordinary name and file-text search stays available.
 
 **AI Models** groups per-scope model and Worker instructions separately from
 shared provider connections. Its scope is chosen with two distinct cards,
@@ -1437,13 +1437,11 @@ newer version, Info explains why it cannot be edited. Reads leave the file
 in place, and both Save and Clear refuse to change it. A write is atomic. The file is portable data, hidden from the file list
 and left out of History capture like the rest of `.amplefile/`.
 
-In the window, a Connected Folder's Role is the first section of Info at its
-top level: the purpose as a sentence, then **Ask It For**, **Produces**, and
-**Accepts**, each only when it has entries. **Edit** turns it into fields in
-place (the purpose in a short text area of up to 280 characters; each list as
-up to 8 one-line entries of up to 140 characters), with **Save** and
-**Cancel**; Escape cancels. A folder with no Role shows one quiet line and
-**Add Role**. Save sends each edited field with its value when editing began.
+Info shows the Connected Folder’s Role purpose with **Edit** and **Dismiss Role**.
+Dismissal is remembered on this computer for that Connected Folder. **Edit**
+opens **Customize Connected Folder** at **Role**, where the purpose, **Ask It For**,
+**Produces**, and **Accepts** can be edited. A purpose holds up to 280 characters
+and each list holds up to eight entries of 140 characters. Save sends each edited field with its value when editing began.
 Changes to other fields by a Worker or another window are preserved. If any
 edited field has since changed, the writer refuses the whole save. The form
 shows which field changed and keeps the draft. Cancel returns to the current

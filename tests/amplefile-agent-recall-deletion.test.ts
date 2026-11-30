@@ -153,7 +153,6 @@ test("indexing is best-effort: a failing index never fails a delete or a restore
 
 test("through the API: the Agent session has recall, its index catches up at startup and after a turn, and a hit can be read", async (t) => {
   const base = await mkdtemp(join(tmpdir(), "amplefile-agent-recall-api-"));
-  t.after(() => rm(base, { recursive: true, force: true }));
   const stateBase = join(base, "state");
   configureAmpleFileStateRoot(stateBase);
   const toolsOut = join(base, "tools.json");
@@ -182,7 +181,7 @@ export default function (pi) {
     piRuntimeProvider: { async resolveRuntime() { return { agentDir: join(base, "agent") }; } },
     connectedFolderIndex: { embedder: slowEmbedder(0), extract: { pdf: null }, delays: { shownMs: 60_000, changedMs: 25, turnMs: 25, retryMs: 60_000 } },
   });
-  t.after(() => api.close());
+  t.after(async () => { await api.close(); await rm(base, { recursive: true, force: true }); });
   await until(() => messages() === 2, "the startup sync to drop the removed Chat");
 
   // The real Agent session built by the API has the Agent's recall.

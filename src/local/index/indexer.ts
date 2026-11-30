@@ -19,7 +19,7 @@
 
 import { existsSync } from "node:fs";
 import { lstat, opendir, readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 
 import { conversationsDir, isValidConversationId, type ChatMessage } from "../agent/chat-store.js";
 import { indexChatIdentity, readIndexChat } from "./chat-transcript.js";
@@ -27,6 +27,11 @@ import { untitledConversationTitle } from "../../shared/chat-title.js";
 import { indexFilePolicy, listIndexableFiles, type IndexWalkOptions, type IndexWalkResult } from "./content-policy.js";
 import { createDefaultConnectedFolderIndexEmbedder, embeddedVector, isEmbedMiss, type ConnectedFolderIndexEmbedder } from "./embedder.js";
 import { chunkChatMessage, extractIndexableFile, indexedContentKindForPath, type ExtractOptions } from "./extract.js";
+import { SearchPreferences, type FolderSearchMode } from "./preferences.js";
+import { canonicalConnectedFolderWatchRoot, subscribeFolderChanges } from "../connected-folder-watch.js";
+import { mayAffectConnectedFolderIndex } from "./content-policy.js";
+import { readConnectedFolderIgnoreState } from "../connected-folder-ignore.js";
+import { readerFormat } from "./document-formats.js";
 import { IndexReader } from "./reader.js";
 import { indexReaderVersion, isPdfNotReadReason } from "./reader-contract.js";
 import { clearRecallMemo, disabledRecall, recallConnectedFolder, readConnectedFolderIndexCoverage, type RecallCoverage, type RecallOptions, type RecallResult } from "./recall.js";
@@ -50,6 +55,8 @@ const noFiles: IndexWalkResult = { files: [], excluded: { hidden: 0, lockFile: 0
 
 export interface ConnectedFolderIndexServiceOptions {
   embedder?: ConnectedFolderIndexEmbedder;
+  preferences?: SearchPreferences;
+  power?: { read: () => Promise<boolean>; subscribe: (refresh: () => void) => () => void };
   onStart?: (connectedFolderId: string) => void;
   /** True while any reservation is held on the folder; the indexer stops and waits. */
   isReserved?: (connectedFolderId: string) => boolean;
@@ -65,6 +72,12 @@ export interface ConnectedFolderIndexServiceOptions {
 
 export interface ConnectedFolderIndexStatus extends RecallCoverage {
   connectedFolderId: string;
+  mode?: FolderSearchMode;
+  pictures?: boolean;
+  pausedFor?: "person" | "battery";
+  phase?: "checking" | "reading" | "chats" | "meaning";
+  progress?: { done: number; total: number; secondsLeft?: number };
+  watchUnavailable?: boolean;
   /**
    * A sync is due (waiting out a debounce or a retry pause) but has not
    * started; `running` covers one running or queued. A window that follows
@@ -107,6 +120,17 @@ export class ConnectedFolderIndexService {
   readonly #waiters = new Map<string, Array<() => void>>();
   readonly #stoppedFor = new Map<string, "reserved">();
   readonly #syncedThisRun = new Set<string>();
+  readonly #preferences: SearchPreferences;
+  readonly #current = new Set<string>();
+  readonly #folders = new Map<string, IndexedConnectedFolder>();
+  readonly #watches = new Map<string, { root: string; close?: () => void; error?: boolean }>();
+  #powerPaused = false;
+  readonly #parked = new Map<string, IndexedConnectedFolder>();
+  readonly #power?: ConnectedFolderIndexServiceOptions["power"];
+  #powerTimer?: NodeJS.Timeout;
+  #readingPower?: Promise<void>;
+  #unsubscribePower?: () => void;
+  #progress?: Pick<ConnectedFolderIndexStatus, "phase" | "progress">;
   #running: { folder: IndexedConnectedFolder; controller: AbortController; done: Promise<void> } | null = null;
   readonly #lifetime = new AbortController();
   readonly #openWork = new Set<Promise<unknown>>();
@@ -124,6 +148,9 @@ export class ConnectedFolderIndexService {
 
   constructor(options: ConnectedFolderIndexServiceOptions = {}) {
     this.#onStart = options.onStart;
+    this.#preferences = options.preferences ?? new SearchPreferences();
+    this.#power = options.power;
+    this.#unsubscribePower = this.#power?.subscribe(() => { void this.#checkPower(); });
     this.embedder = options.embedder ?? createDefaultConnectedFolderIndexEmbedder();
     this.#isReserved = options.isReserved ?? (() => false);
     this.#resolve = options.resolve ?? (async () => null);
@@ -134,9 +161,130 @@ export class ConnectedFolderIndexService {
     this.#stopWaitMs = options.stopWaitMs ?? 3_000;
   }
 
+  /** A settled folder opens one native watch without walking or loading the model. */
+  async follow(folders: IndexedConnectedFolder[]): Promise<void> {
+    if (!this.enabled) return;
+    const current = new Set(folders.map(folder => folder.id));
+    for (const id of this.#folders.keys()) if (!current.has(id)) {
+      this.#watches.get(id)?.close?.(); this.#current.delete(id); this.#watches.delete(id); this.#folders.delete(id); this.#parked.delete(id);
+    }
+    await Promise.all(folders.map(async folder => {
+      this.#folders.set(folder.id, folder);
+      const pref = this.#preferences.get(folder.id);
+      const old = this.#watches.get(folder.id);
+      if (old?.root === folder.connectedFolderRoot && !old.error) return;
+      old?.close?.();
+      this.#watches.delete(folder.id);
+      if (pref.mode === "off") return;
+      const watch: { root: string; close?: () => void; error?: boolean } = { root: folder.connectedFolderRoot };
+      this.#watches.set(folder.id, watch);
+      const physical = await canonicalConnectedFolderWatchRoot(watch.root);
+      if (!this.enabled || this.#watches.get(folder.id) !== watch) return;
+      try {
+        let rules: { until: number; read: ReturnType<typeof readConnectedFolderIgnoreState> } | undefined;
+        const sub = subscribeFolderChanges(physical, (_event, filename) => {
+          const path = String(filename ?? "").replaceAll("\\", "/");
+          if (!mayAffectConnectedFolderIndex(path) && path !== ".amplefile/ignore.json" && path !== ".gitignore") return;
+          if (!rules || rules.until < Date.now()) rules = { until: Date.now() + 1000, read: readConnectedFolderIgnoreState(watch.root) };
+          void rules.read.then(({patterns}) => {
+            if (this.#watches.get(folder.id) === watch && (mayAffectConnectedFolderIndex(path, patterns) || path === ".amplefile/ignore.json" || path === ".gitignore")) this.schedule(folder, "changed");
+          }).catch(() => { rules = undefined; });
+        }, () => { watch.error = true; this.#onStart?.(folder.id); });
+        watch.close = sub.close;
+      } catch { watch.error = true; }
+      if (pref.mode !== "on") return;
+      const store = ConnectedFolderIndexStore.openReadOnly(folder.connectedFolderRoot);
+      let ready = false;
+      try { ready = store?.getMeta("passFinished") === this.embedder.id; } finally { store?.close(); }
+      if (ready && !this.#preferences.get(folder.id).dirty) this.#current.add(folder.id);
+      else this.schedule(folder, "shown");
+    }));
+  }
+
+  async configure(folder: IndexedConnectedFolder, update: { mode?: FolderSearchMode; pictures?: boolean }) {
+    const before = this.#preferences.get(folder.id);
+    this.#current.delete(folder.id);
+    this.#preferences.set(folder.id, { ...update, dirty: true });
+    const pref = this.#preferences.get(folder.id);
+    const timer = this.#timers.get(folder.id);
+    if (timer) clearTimeout(timer);
+    this.#timers.delete(folder.id); this.#due.delete(folder.id); this.#parked.delete(folder.id);
+    const watch = this.#watches.get(folder.id);
+    if (pref.mode === "off") { watch?.close?.(); this.#watches.delete(folder.id); }
+    await this.quiesce([folder.id]);
+    this.#release(folder.id);
+    if (!this.enabled || this.#preferences.get(folder.id) !== pref) return;
+    if (pref.pictures !== before.pictures) {
+      const store = ConnectedFolderIndexStore.open(folder.connectedFolderRoot, { create: false });
+      try { store?.configurePictureReading(pref.pictures); } finally { store?.close(); }
+      forgetCachedVectors(connectedFolderIndexFile(folder.connectedFolderRoot));
+    }
+    if (pref.mode === "on") this.schedule(folder, "query");
+    if ((before.mode === "off" || watch?.error) && pref.mode !== "off") await this.follow([...this.#folders.values()]);
+    this.#onStart?.(folder.id);
+  }
+
+  async issues(folder: IndexedConnectedFolder, offset: number) {
+    if (!this.enabled || this.#preferences.get(folder.id).mode === "off") return { total: 0, rows: [] };
+    const store = ConnectedFolderIndexStore.openReadOnly(folder.connectedFolderRoot);
+    if (!store) return { total: 0, rows: [] };
+    const candidates = (() => { try { return store.fileIssues(); } finally { store.close(); } })();
+    if (!candidates.length) return { total: 0, rows: [] };
+    const policy = await indexFilePolicy(folder.connectedFolderRoot);
+    const rows = [];
+    const reasons: Record<string, number> = {};
+    let total = 0;
+    for (const file of candidates) {
+      if (!await policy.allows(file.path).catch(() => false)) continue;
+      if (!await lstat(join(folder.connectedFolderRoot, file.path)).then(info => info.isFile(), () => false)) continue;
+      reasons[file.reason] = (reasons[file.reason] ?? 0) + 1;
+      if (total >= offset && rows.length < 50) rows.push(file);
+      total++;
+    }
+    return { total, rows, reasons };
+  }
+
+  async #checkPower(): Promise<void> {
+    if (!this.#power || !this.enabled) return;
+    if (this.#readingPower) return this.#readingPower;
+    this.#readingPower = this.#power.read().then(paused => {
+      if (!this.enabled || this.#powerPaused === paused) return;
+      this.#powerPaused = paused;
+      const running = this.#running;
+      if (paused && running) {
+        this.#parked.set(running.folder.id, running.folder);
+        running.controller.abort();
+      }
+      if (!paused) {
+        const parked = [...this.#parked.values()];
+        this.#parked.clear();
+        for (const folder of parked) this.schedule(folder, "query");
+      }
+      for (const id of this.#folders.keys()) this.#onStart?.(id);
+    }).catch(() => undefined).finally(() => { this.#readingPower = undefined; });
+    return this.#readingPower;
+  }
+
+  #monitorWorkPower() {
+    clearTimeout(this.#powerTimer);
+    if (!this.enabled || !this.#power || (!this.#running && !this.#parked.size)) return;
+    this.#powerTimer = setTimeout(() => { void this.#checkPower().then(() => this.#monitorWorkPower()); }, 20_000);
+    this.#powerTimer.unref();
+  }
+
   /** Asks for a sync after the trigger's debounce; a later request for the same folder replaces an earlier one. */
   schedule(folder: IndexedConnectedFolder, trigger: ConnectedFolderIndexTrigger, delayMs?: number): void {
     if (!this.enabled) return;
+    const pref = this.#preferences.get(folder.id);
+    if (pref.mode === "off" || (trigger === "shown" && this.#current.has(folder.id))) return;
+    const wasCurrent = this.#current.delete(folder.id);
+    // An unstarted or interrupted pass is already discoverable on disk. Persist
+    // the first change to a finished, watched folder before its debounce expires.
+    if (wasCurrent && this.#watches.has(folder.id) && existsSync(connectedFolderIndexFile(folder.connectedFolderRoot))) {
+      this.#preferences.set(folder.id, { dirty: true });
+    }
+    if (pref.mode === "paused") return;
+    if (this.#powerPaused) { this.#parked.set(folder.id, folder); this.#monitorWorkPower(); return; }
     // A timer past Node's 32-bit limit would fire at once; anything that far off waits for another trigger.
     if (delayMs !== undefined && delayMs > 2 ** 31 - 1) return;
     const delay = delayMs !== undefined ? delayMs : trigger === "shown" ? this.#delays.shownMs
@@ -160,7 +308,7 @@ export class ConnectedFolderIndexService {
 
   /** Syncs now (queued behind the folder being synced, if any) and resolves when that sync ends, or after `waitMs`. */
   async sync(folder: IndexedConnectedFolder, options: { waitMs?: number } = {}): Promise<void> {
-    if (!this.enabled) return;
+    if (!this.enabled || this.#powerPaused || this.#preferences.get(folder.id).mode !== "on") return;
     const done = new Promise<void>((resolve) => {
       const list = this.#waiters.get(folder.id) ?? [];
       list.push(resolve);
@@ -187,10 +335,14 @@ export class ConnectedFolderIndexService {
     refresh?: "wait" | "background";
   } = {}): Promise<RecallResult> {
     const { waitMs = 1_500, refresh = "wait", ...recallOptions } = options;
-    if (!this.enabled) return disabledRecall(query, options.similarTo);
+    if (!this.enabled || this.#preferences.get(folder.id).mode === "off") return disabledRecall(query, options.similarTo, this.enabled ? "Smart Search is off for this Connected Folder." : undefined);
     // A ranked request is an ordinary trigger: it asks the writer for a pass, which is
     // also what migrates an older index or rebuilds a damaged one. The read below never does.
-    if (refresh === "background") this.schedule(folder, "shown");
+    if (refresh === "background") {
+      // An explicit first search also catches changes made while the app was closed.
+      const firstSearch = this.#current.has(folder.id) && !this.#syncedThisRun.has(folder.id);
+      this.schedule(folder, firstSearch ? "changed" : "shown");
+    }
     else if (!this.#isReserved(folder.id)) await this.sync(folder, { waitMs });
     let stale = false;
     const result = await this.whileEnabled((lifetime) => recallConnectedFolder(folder.connectedFolderRoot, query, {
@@ -199,25 +351,31 @@ export class ConnectedFolderIndexService {
       embedder: this.embedder,
       onStale: () => { stale = true; },
     })).catch((error) => { if (this.enabled) throw error; });
-    if (!result || !this.enabled) return disabledRecall(query, options.similarTo);
+    if (!result || !this.enabled || this.#preferences.get(folder.id).mode === "off") return disabledRecall(query, options.similarTo);
     // Debounced like a file change: a stale top hit seen on every keystroke asks for one walk, not one per keystroke.
-    if (stale) this.schedule(folder, "changed");
+    if (stale || result.coverage.indexUnreadable) this.schedule(folder, "changed");
     return { ...result, coverage: { ...result.coverage, running: this.#isRunning(folder.id), ...this.#pdfReaderCoverage() } };
   }
 
   status(folder: IndexedConnectedFolder): ConnectedFolderIndexStatus {
     if (!this.enabled) return { connectedFolderId: folder.id, ...disabledRecall("").coverage };
+    const {mode, pictures} = this.#preferences.get(folder.id);
+    if (mode === "off") return { connectedFolderId: folder.id, mode, pictures, ...disabledRecall("", undefined, "Smart Search is off for this Connected Folder.").coverage };
     const stoppedFor = this.#stoppedFor.get(folder.id);
     const detail = this.embedder.lastFailure?.() ?? null;
-    const mode = this.embedder.mode?.() ?? null;
+    const embedderMode = this.embedder.mode?.() ?? null;
     return {
       connectedFolderId: folder.id,
       ...readConnectedFolderIndexCoverage(folder.connectedFolderRoot, this.embedder, this.#isRunning(folder.id)),
+      mode, pictures,
+      ...(mode === "paused" ? { pausedFor: "person" as const } : this.#parked.has(folder.id) ? { pausedFor: "battery" as const } : {}),
+      ...(this.#running?.folder.id === folder.id && this.#progress),
+      ...(this.#watches.get(folder.id)?.error && { watchUnavailable: true }),
       scheduled: this.#timers.has(folder.id),
       ...(this.#queue.has(folder.id) && this.#running?.folder.id !== folder.id ? { queued: true } : {}),
       ...(stoppedFor ? { stoppedFor } : {}),
       ...(detail ? { embedderDetail: detail } : {}),
-      ...(mode ? { embedderMode: mode } : {}),
+      ...(embedderMode ? { embedderMode } : {}),
       ...this.#pdfReaderCoverage(),
     };
   }
@@ -229,6 +387,8 @@ export class ConnectedFolderIndexService {
 
   /** Stops any work on the folder and deletes its index; used when the folder is removed or disconnected. */
   async forget(folder: IndexedConnectedFolder): Promise<void> {
+    this.#watches.get(folder.id)?.close?.(); this.#watches.delete(folder.id);
+    this.#current.delete(folder.id); this.#parked.delete(folder.id); this.#folders.delete(folder.id);
     const timer = this.#timers.get(folder.id);
     if (timer) clearTimeout(timer);
     this.#timers.delete(folder.id);
@@ -306,6 +466,9 @@ export class ConnectedFolderIndexService {
 
   async close(): Promise<void> {
     this.#lifetime.abort();
+    this.#unsubscribePower?.(); clearTimeout(this.#powerTimer); this.#parked.clear();
+    for (const watch of this.#watches.values()) watch.close?.();
+    this.#watches.clear(); this.#folders.clear();
     for (const timer of this.#timers.values()) clearTimeout(timer);
     this.#timers.clear();
     this.#queue.clear();
@@ -326,7 +489,9 @@ export class ConnectedFolderIndexService {
   #enqueue(folder: IndexedConnectedFolder): void {
     if (!this.enabled) return;
     // A sync already running picks up later changes on its next pass.
+    const waiting = this.#running && this.#running.folder.id !== folder.id && !this.#queue.has(folder.id);
     this.#queue.set(folder.id, folder);
+    if (waiting) this.#onStart?.(folder.id);
     this.#pump();
   }
 
@@ -343,8 +508,13 @@ export class ConnectedFolderIndexService {
     const [id, folder] = next.value;
     this.#queue.delete(id);
     const controller = new AbortController();
+    this.#progress = { phase: "checking" };
     const done = (async () => {
       try {
+        if (this.#power) await this.#checkPower();
+        if (this.#powerPaused) { this.#parked.set(id, folder); return; }
+        const pref = this.#preferences.get(id);
+        if (pref.mode !== "on" || controller.signal.aborted) return;
         const outcome = await syncConnectedFolderIndex(folder, {
           beginRun: (store) => {
             if (this.#syncedThisRun.has(id)) return;
@@ -355,7 +525,13 @@ export class ConnectedFolderIndexService {
           shouldStop: () => !this.enabled || this.#isReserved(id),
           resolve: this.#resolve,
           embedder: this.embedder,
-          extract: this.#extract,
+          extract: { ...this.#extract, readPictures: pref.pictures && this.#extract.readPictures !== false },
+          progress: (phase, done, total, started, initial = 0) => {
+            if (this.#running?.controller !== controller) return;
+            const elapsed = (Date.now() - started) / 1000;
+            const estimate = done > initial && elapsed >= 2 ? Math.ceil(elapsed * (total - done) / (done - initial)) : undefined;
+            this.#progress = { phase, progress: { done, total, secondsLeft: estimate } };
+          },
           walkBounds: this.#walkBounds,
         });
         if (outcome === "reserved") {
@@ -363,6 +539,10 @@ export class ConnectedFolderIndexService {
           this.schedule(folder, "retry");
         } else {
           this.#stoppedFor.delete(id);
+          if (outcome === "done" && !this.#queue.has(id) && !this.#timers.has(id) && !controller.signal.aborted) {
+            this.#preferences.set(id, { dirty: false });
+            if (this.#watches.has(id)) this.#current.add(id);
+          }
         }
       } catch (error) {
         if ((error as Error).name !== "AbortError") console.warn(`AmpleFile could not update a Connected Folder's index: ${(error as Error).message}`);
@@ -371,16 +551,20 @@ export class ConnectedFolderIndexService {
     this.#openWork.add(done);
     this.#running = { folder, controller, done };
     this.#onStart?.(id);
+    this.#monitorWorkPower();
     void done.finally(() => {
       this.#openWork.delete(done);
       if (this.#running?.done === done) this.#running = null;
       if (!this.#queue.has(id)) this.#release(id);
+      this.#onStart?.(id);
       this.#pump();
+      this.#monitorWorkPower();
     });
   }
 }
 
 interface SyncContext {
+  progress?: (phase: "reading" | "chats" | "meaning", done: number, total: number, started: number, initial?: number) => void;
   signal: AbortSignal;
   shouldStop: () => boolean;
   resolve: (connectedFolderId: string) => Promise<IndexedConnectedFolder | null>;
@@ -414,6 +598,8 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
   if (!store) return "gone";
   try {
     context.beginRun?.(store);
+    store.setMeta("passFinished", "");
+    store.configurePictureReading(context.extract.readPictures !== false);
     // Compare metadata and queue what changed.
     const known = new Map(store.listFiles().map((row) => [row.path, row]));
     const work: IndexedFileRow[] = [];
@@ -464,9 +650,12 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
     }
     store.setMeta("walk", JSON.stringify({ complete: walk.complete, stoppedBy: walk.stoppedBy, excluded: walk.excluded }));
     // Extract what changed, one bounded read at a time.
-    for (const before of work) {
+    const readStart = Date.now();
+    const alreadyRead = walk.files.length - work.length;
+    for (const [position, before] of work.entries()) {
+      context.progress?.("reading", alreadyRead + position, walk.files.length, readStart, alreadyRead);
       if (stop()) return "reserved";
-      const pdf = indexedContentKindForPath(before.path) === "pdf";
+      const pdf = Boolean(readerFormat(extname(before.path)) && context.extract.pdf);
       // The reader's recorded outcome for these bytes and this reader version stands until either changes.
       const recorded = pdf && before.sha256 && isPdfNotReadReason(before.reason) && before.readerVersion === indexReaderVersion
         && (before.reason === "damaged" || before.reason === "locked" || (before.readerTries ?? 0) >= 2) ? { recordedPdf: { sha256: before.sha256, reason: before.reason } }
@@ -547,6 +736,7 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
     }
     // Chats.
     if (stop()) return "reserved";
+    context.progress?.("chats", 0, 0, Date.now());
     const chatsComplete = await syncChats(root, store, stop);
     if (chatsComplete === "reserved") return "reserved";
     store.setMeta("chatsComplete", chatsComplete ? "true" : "false");
@@ -561,12 +751,17 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
     store.setMeta("lastSyncAt", new Date().toISOString());
     // Embeddings last: lexical search is useful as soon as text is in.
     const embedder = context.embedder;
+    const total = store.countEmbeddableChunks();
+    let embedded = store.countEmbedded(embedder.id);
+    const prior = embedded;
+    const meaningStart = Date.now();
     let cursor = 0;
     let endings = 0;
     while (embedder.available() && endings < maxConsecutiveEndings) {
       if (stop()) return "reserved";
       const batch = store.chunksToEmbed(embedder.id, maxConsecutiveEndings - endings, cursor);
       if (!batch.length) break;
+      context.progress?.("meaning", embedded, total, meaningStart, prior);
       const results = await embedder.embed(batch.map(({ text }) => ({ text })), context.signal);
       if (stop()) return "reserved";
       if (results.length !== batch.length) break;
@@ -582,6 +777,7 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
             const vector = embeddedVector(result);
             if (!vector && !embedder.available()) return;
             store.putVector(chunkId, embedder.id, vector);
+            embedded++;
             if (vector) endings = 0;
           }
           cursor = chunkId;
@@ -591,6 +787,7 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
       await yieldTurn();
     }
     store.setMeta("lastSyncAt", new Date().toISOString());
+    if (!store.needsAnotherLaunch() && (embedder.id === "none" || embedded >= total)) store.setMeta("passFinished", embedder.id);
     return "done";
   } finally {
     store.close();

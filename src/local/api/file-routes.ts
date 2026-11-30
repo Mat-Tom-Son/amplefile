@@ -21,6 +21,7 @@ import { disabledRecall, type RecallResult } from "../index/recall.js";
 import { isStandardFolderId } from "../standard-folders.js";
 import { readConnectedFolderIgnoreState, setConnectedFolderIgnoreState } from "../connected-folder-ignore.js";
 import {
+  registeredConnectedFolderOutline,
   findExistingConnectedFolderFilePaths,
   getConnectedFolder,
   getConnectedFolderEntryInfo,
@@ -67,17 +68,46 @@ export async function handleSearchRoutes({ state, req, res, url, method }: Local
   if (url.pathname === "/api/settings/search" && (method === "GET" || method === "PUT")) {
     if (method === "PUT") {
       const { enabled } = await readJsonBody<{ enabled?: unknown }>(state, req);
-      if (typeof enabled !== "boolean") throw badRequest("Choose whether Search by Meaning and Recall is on.");
+      if (typeof enabled !== "boolean") throw badRequest("Choose whether Smart Search is on.");
       await state.setIndexEnabled!(enabled);
     }
     sendJson(res, { enabled: requireConnectedFolderIndex(state).enabled });
     return true;
   }
-  const indexMatch = match(url.pathname, /^\/api\/connected-folders\/([^/]+)\/index$/);
-  if (method === "GET" && indexMatch) {
-    const connectedFolder = await getConnectedFolder(indexMatch[1]);
+  if (url.pathname === "/api/settings/search/folders" && (method === "GET" || method === "PUT")) {
     const index = requireConnectedFolderIndex(state);
-    sendJson(res, { index: index.status({ id: connectedFolder.id, connectedFolderRoot: connectedFolder.connectedFolderRoot }) });
+    const folders = await registeredConnectedFolderOutline();
+    if (method === "PUT") {
+      const { action } = await readJsonBody<{action?: unknown}>(state, req);
+      if (action !== "pause" && action !== "resume") throw badRequest("Choose Pause All or Resume All.");
+      for (const folder of folders) {
+        const status = index.status(folder);
+        if (index.enabled && status.mode === (action === "pause" ? "on" : "paused")) await index.configure(folder, { mode: action === "pause" ? "paused" : "on" });
+      }
+    }
+    sendJson(res, { folders: folders.map(folder => ({ id: folder.id, name: folder.name, index: index.status(folder) })) });
+    return true;
+  }
+  const indexMatch = match(url.pathname, /^\/api\/connected-folders\/([^/]+)\/index(?:\/(files))?$/);
+  if (indexMatch && (method === "GET" || method === "PUT")) {
+    const folder = await getConnectedFolder(indexMatch[1]);
+    const index = requireConnectedFolderIndex(state);
+    if (indexMatch[2] === "files") {
+      if (method !== "GET") return false;
+      const offset = optionalBoundedInteger(url.searchParams.get("offset"), "offset") ?? 0;
+      sendJson(res, await index.issues(folder, offset));
+      return true;
+    }
+    if (method === "PUT") {
+      if (!index.enabled) throw badRequest("Turn on Smart Search in Settings first.");
+      const { mode, pictures } = await readJsonBody<{ mode?: unknown; pictures?: unknown }>(state, req);
+      if (mode !== undefined && mode !== "on" && mode !== "paused" && mode !== "off") throw badRequest("Choose On, Paused or Off.");
+      if (pictures !== undefined && typeof pictures !== "boolean") throw badRequest("Choose whether to read text in pictures and scans.");
+      if (mode === undefined && pictures === undefined) throw badRequest("Choose a Smart Search setting.");
+      await index.configure(folder, { ...(mode !== undefined && { mode }), ...(pictures !== undefined && { pictures }) });
+      clearRankedWork(state);
+    }
+    sendJson(res, { index: index.status(folder) });
     return true;
   }
   const searchMatch = match(url.pathname, /^\/api\/connected-folders\/([^/]+)\/search$/);

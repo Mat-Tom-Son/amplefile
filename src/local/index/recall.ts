@@ -32,6 +32,7 @@ export type RecallKind = "files" | "chats";
 export type RecallReason = "lexical" | "semantic";
 
 export interface RecallOptions {
+  exact?: boolean;
   /** Hits to return; default 10, at most 50. */
   limit?: number;
   /** Only files at or under this Connected Folder–relative path. */
@@ -197,10 +198,10 @@ const maxExcerptCharacters = 320;
 /** Paths of one content checked for freshness per hit. */
 const maxCheckedDuplicates = 8;
 
-export function disabledRecall(query: string, similarTo?: string): RecallResult {
+export function disabledRecall(query: string, similarTo?: string, reason = indexDisabledReason): RecallResult {
   return { query: query.trim(), ...(similarTo ? { similarTo } : {}), hits: [], coverage: {
     state: "not-indexed", complete: false, files: null, chatMessages: null, chunks: null, embedder: "none",
-    ranking: "lexical", lastSyncAt: null, running: false, walk: null, staleHits: 0, disabledReason: indexDisabledReason,
+    ranking: "lexical", lastSyncAt: null, running: false, walk: null, staleHits: 0, disabledReason: reason,
   } };
 }
 
@@ -235,15 +236,18 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
     const ranking = query ? await rankingWords(store, lexicalTerms, options.signal) : { terms: lexicalTerms, weights: new Map<string, number>(), rare: new Set<string>(lexicalTerms) };
     const rankingTerms = ranking.terms;
     const scope = recallChunkScope(kinds.has("files"), kinds.has("chats"), prefix, options.excludeChat);
-    const lexical = rankingTerms.length
-      ? store.lexical(rankingTerms.map(ftsTerm).join(" OR "), candidateCount, scope)
+    const literal = options.exact ? query.replace(/\s+/gu, " ").toLocaleLowerCase() : "";
+    const expression = literal ? '"' + literal.replaceAll('"', '""') + '"' : rankingTerms.map(ftsTerm).join(" OR ");
+    const lexical = expression.length
+      ? store.lexical(expression, candidateCount, scope)
       : [];
     // Semantic candidates.
     let semantic: Array<{ chunkId: number; score: number }> = [];
     let semanticWeights: number[] = [];
     let semanticZ: number[] = [];
     const vectorCount = memoized(store, `vectors\0${embedder.id}`, () => store.countVectors(embedder.id));
-    if (embedder.available() && vectorCount > 0) {
+    if (literal) coverage.ranking = "lexical";
+    if (!literal && embedder.available() && vectorCount > 0) {
       const answer = similarTo ? null : (await embedder.embed([{ text: query }], options.signal, { priority: "query" }))[0];
       const queryVector = similarTo ? similarVector : embeddedVector(answer);
       aborted(options.signal);
@@ -325,11 +329,12 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
       aborted(options.signal);
       const chunk = store.chunk(chunkId);
       if (!chunk || chunk.sha256 === similarSha) continue;
+      if (literal && !chunk.text.replace(/\s+/gu, " ").toLocaleLowerCase().includes(literal)) continue;
       const base = {
         location: chunk.location,
-        excerpt: excerpt(chunk.text, lexicalTerms),
+        excerpt: excerpt(chunk.text, literal ? [literal] : lexicalTerms),
         reasons: [...entry.reasons].sort() as RecallReason[],
-        strength: (entry.strong ? "strong" : "weak") as RecallStrength,
+        strength: (literal || entry.strong ? "strong" : "weak") as RecallStrength,
         ...(entry.cosine !== undefined ? { cosine: round3(entry.cosine) } : {}),
         sha256: contentDigest(chunk.sha256),
       };

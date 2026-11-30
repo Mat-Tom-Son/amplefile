@@ -58,7 +58,8 @@ import { AmpleFileKernel } from "./amplefile-kernel.js";
 import { AmpleFileCliActReceipts } from "./cli/act-receipts.js";
 import type { AmpleFileActFacade } from "./cli/act-facade.js";
 import { createLocalDevelopmentApiOptions, loadLocalEnvironmentFile } from "./server-dev-options.js";
-import { getConnectedFolder, listConnectedFolders, listPendingConnectedFolderRemovals } from "./connected-folder.js";
+import { getConnectedFolder, listConnectedFolders, listPendingConnectedFolderRemovals, registeredConnectedFolderOutline } from "./connected-folder.js";
+import { SearchPreferences } from "./index/preferences.js";
 import { ConnectedFolderIndexService } from "./index/indexer.js";
 import { globalCapabilityMutationKey } from "./api/reservations.js";
 import { createAmpleFileActFacade } from "./api/act-lane.js";
@@ -343,8 +344,10 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
   }
   // The index behind ranked search (docs/index-and-recall.md). It yields to
   // every Connected Folder reservation and reserves nothing itself.
+  const preferences = new SearchPreferences(join(ampleFileStateRoot(), "smart-search.json"));
   const createIndex = (embedder?: ConnectedFolderIndexService["embedder"]) => new ConnectedFolderIndexService({
     embedder,
+    preferences,
     ...options.createIndexHelpers?.(embedder),
     onStart: (id) => publishControlHint(state, "index-started", id),
     ...options.connectedFolderIndex,
@@ -358,7 +361,16 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
     },
   });
   state.connectedFolderIndex = createIndex();
-  // Presence is the one machine-local preference. An interrupted erasure resumes on launch.
+  let revision = 0;
+  state.refreshIndexFolders = () => {
+    const index = state.connectedFolderIndex;
+    if (!index?.enabled) return;
+    const version = ++revision;
+    void registeredConnectedFolderOutline().then(folders => {
+      if (version === revision && index.enabled) return index.follow(folders);
+    }).catch(() => console.warn("Smart Search could not monitor the Connected Folders."));
+  };
+  // The machine-wide switch takes precedence. An interrupted erasure resumes on launch.
   const offFile = join(ampleFileStateRoot(), "search-index-off");
   let indexChange = Promise.resolve();
   state.setIndexEnabled = (enabled) => {
@@ -370,6 +382,7 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
         if (index.enabled) return;
         await rm(offFile, { force: true });
         state.connectedFolderIndex = createIndex(index.embedder.reopen?.());
+        state.refreshIndexFolders?.();
       } else {
         await writeFile(offFile, "", { mode: 0o600 });
         const forgotten = index.forgetAll();
@@ -388,8 +401,9 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
   });
   if (savedOff) {
     indexChange = state.connectedFolderIndex.forgetAll();
-    await indexChange.catch(() => console.warn("Search by Meaning and Recall is off. Some search indexes could not be removed."));
+    await indexChange.catch(() => console.warn("Smart Search is off. Some search indexes could not be removed."));
   }
+  state.refreshIndexFolders();
   // The AmpleFile Agent's Chat index catches up with the Chats as they are now (a Chat deleted or
   // removed while the app was not running leaves it), when that index exists.
   void removeLegacyAmpleFileAgentIndex().then(() => scheduleAmpleFileAgentChatIndex(state));
