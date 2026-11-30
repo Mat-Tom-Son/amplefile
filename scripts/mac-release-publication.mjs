@@ -561,6 +561,25 @@ export function releaseNotes({ feed, target, productName, version, arch, teamId 
       "The index is built and kept on this computer, using macOS’s own language model; nothing is sent anywhere to build it. Indexing starts when a Connected Folder is first shown and can take a minute or two for a large folder; Search works meanwhile and says when Best Matches are still catching up.",
     );
   }
+  if (version === "0.2.9") {
+    lines.push(
+      "",
+      "## What’s new",
+      "",
+      "- **Turn it off.** **Settings → Search → Search by Meaning and Recall** turns the index off for this computer. Off stops its background work, ends its helpers, and deletes the indexes; searching by name and file text works as before. Turning it on again rebuilds them as folders are used.",
+      "- **Recall for the AmpleFile Agent.** The AmpleFile Agent has its own `recall`: it finds which Connected Folder holds something, grouped by each folder’s Role, and searches its own earlier Chats.",
+      "- **A language model that ships with AmpleFile.** Search by meaning now uses a multilingual model inside the app (IBM Granite Embedding, run by llama.cpp) in place of macOS’s own. It runs in a helper of its own that starts when needed and exits about a minute after it was last used.",
+      "- **PDFs.** PDF text is read by a small helper of its own, so a PDF that cannot be read never slows the window. Info says how many PDFs were damaged, need a password, or are too large to read.",
+      "- **Recall only quotes what it may.** A match is shown only if its file is still in that Connected Folder and not ignored at that moment, and a Chat message only if it is still in the Chat. A busy Chat no longer hides the one older match you were looking for.",
+      "- **Roles keep your edits.** Saving a Role in Info changes only what you edited, tells you when that part changed underneath you, and never overwrites a Role file it cannot read.",
+      "- **Quieter in the background.** Nothing is indexed on a timer. A file or passage that could not be read is tried once more and then left until it changes. The index’s helpers always exit when idle, and Info stops checking once indexing has finished.",
+      "- **It says what it knows.** Info, Best Matches, a Worker’s recall, and the command line say when an index is partial, waiting, or could not be read, and no longer say indexing is under way when it is not. Long Chats are indexed without pausing the window.",
+      "",
+      "Search by meaning needs macOS 14 or later; on macOS 12 and 13, Search ranks by words. The download is about 315 MB, larger than 0.2.8’s because the model is inside it. The helper holds between about 0.7 and 1.9 GB of memory while it indexes or answers, depending on the Mac and the folder, and nothing when idle.",
+      "",
+      "After updating, each Connected Folder’s index is built again for the new model the first time the folder is shown or searched: a minute or two for a large folder. Search works meanwhile. Nothing in a Connected Folder is changed by this.",
+    );
+  }
   if (feed.stage === "bridge" && sameRepository(target, feed.separate)) {
     lines.push(
       "",
