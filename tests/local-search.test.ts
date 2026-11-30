@@ -391,3 +391,38 @@ test("name search excludes ignored, nested, reserved, and Office lock items", as
   assert.equal(page.coverage.names?.complete, true);
   assert.equal(page.truncated, false);
 });
+
+test("live search resumes UTF-16 at byte offsets across lines and a split surrogate pair", async t => {
+  const { root, dispose } = await connectedFolder("utf16");
+  t.after(dispose);
+  for (const big of [false, true]) {
+    const path = big ? "big-endian.csv" : "little-endian.tsv";
+    const bytes = Buffer.from("\uFEFF" + "x".repeat(32766) + "🍎 needle\r\nneedle two\r\nneedle three\n", "utf16le");
+    await writeFile(join(root, path), big ? bytes.swap16() : bytes);
+    const lines: number[] = [];
+    let cursor: string | undefined;
+    do {
+      const result = await searchConnectedFolder(root, "needle", { path, includeChats: false, maxMatches: 1, maxScannedBytes: 73728, cursor });
+      assert.equal(result.coverage.binary, 0);
+      lines.push(...result.files.map(f => f.line));
+      cursor = result.nextCursor ?? undefined;
+      assert.ok(lines.length <= 3);
+    } while (cursor);
+    assert.deepEqual(lines, [1, 2, 3]);
+  }
+});
+
+test("a tiny live-search budget can identify an unmarked Unicode file over several continuations", async t => {
+  const { root, dispose } = await connectedFolder("utf16-budget");
+  t.after(dispose);
+  await writeFile(join(root, "report"), Buffer.from("a short header\norchard receipt\n", "utf16le"));
+  let cursor: string | undefined, pages = 0;
+  const lines: number[] = [];
+  do {
+    const result = await searchConnectedFolder(root, "orchard", { includeChats: false, maxScannedBytes: 3, cursor });
+    assert.ok(++pages < 80);
+    lines.push(...result.files.map(f => f.line));
+    cursor = result.nextCursor ?? undefined;
+  } while (cursor);
+  assert.deepEqual(lines, [2]);
+});

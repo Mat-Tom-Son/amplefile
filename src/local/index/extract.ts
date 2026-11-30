@@ -18,7 +18,7 @@ import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import { readerFormat } from "./document-formats.js";
-import { looksBinary } from "../binary-content.js";
+import { readSearchText } from "../binary-content.js";
 import { IndexReader, type IndexPdfReader } from "./reader.js";
 import { indexReaderBounds, type PdfNotReadReason } from "./reader-contract.js";
 import type { ChunkLocation, IndexedChunk, IndexedFileStatus } from "./store.js";
@@ -220,21 +220,8 @@ export async function extractIndexableFile(
       case "markdown":
       case "text":
       case "code": {
-        // Console logs sometimes contain isolated NULs between otherwise printable UTF-8 records.
-        // Preserve the normal binary rule for other formats and for padded or control-heavy logs.
-        const sample = bytes.subarray(0, 8192);
-        const log = extname(path).toLowerCase() === ".log";
-        if (looksBinary(sample) && !(log && sample.includes(0))) return { status: "binary", sha256 };
-        let text: string;
-        try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: partialExport }); } catch { return { status: "binary", sha256 }; }
-        if (log && text.includes("\0")) {
-          if (!text.includes("\n") || bytes.length < 32 || /[\x01-\x08\x0e-\x1a\x1c-\x1f]/u.test(text)) return { status: "binary", sha256 };
-          let nulls = 0;
-          for (let at = text.indexOf("\0"); at >= 0; at = text.indexOf("\0", at + 1)) {
-            if (++nulls > Math.max(1, bytes.length / 1024)) return { status: "binary", sha256 };
-          }
-          text = text.replaceAll("\0", " ");
-        }
+        const text = readSearchText(bytes, path, partialExport);
+        if (text === null) return { status: "binary", sha256 };
         const chunked = await chunkPlainTextPaced(text, { markdown: kind === "markdown", ...(options.signal ? { signal: options.signal } : {}) });
         return { status: "indexed", kind, sha256, chunks: chunked.chunks, truncated: partialExport || chunked.truncated };
       }

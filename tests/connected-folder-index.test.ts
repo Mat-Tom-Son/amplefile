@@ -300,7 +300,7 @@ test("an index of an older schema (the macOS embedder's) is deleted and rebuilt"
   const old = new DatabaseSync(connectedFolderIndexFile(root));
   old.exec("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO meta VALUES ('lastSyncAt', 'then'); CREATE TABLE vectors (chunk_id INTEGER, embedder TEXT, language TEXT, passages INTEGER, encoded BLOB); PRAGMA user_version = 5");
   old.close();
-  assert.equal(connectedFolderIndexSchemaVersion, 14);
+  assert.equal(connectedFolderIndexSchemaVersion, 15);
   const store = ConnectedFolderIndexStore.open(root)!;
   assert.equal(store.getMeta("lastSyncAt"), null, "nothing of the old index is read");
   assert.equal(store.countVectors("mac-natural-language"), 0);
@@ -1853,4 +1853,27 @@ test("a power change parks background work, preserves literal results and honors
     await index.sync(folder);
     assert.equal(index.status(folder).files?.indexed, 3);
   } finally { await index.close(); }
+});
+
+test("Unicode text discovery uses signatures and byte patterns across file kinds and rejects malformed or ambiguous binary", async t => {
+  const { root } = await sandbox(t);
+  const text = "Heading\r\nOrchard 🍎 and 漢字\r\n";
+  const wide = Buffer.from(text, "utf16le");
+  const little = Buffer.from([0xff, 0xfe]), big = Buffer.from([0xfe, 0xff]);
+  for (const [name, bytes, expected] of [
+    ["utf8.md", Buffer.from("\uFEFF" + text), true],
+    ["marked.csv", Buffer.concat([little, wide]), true], ["marked.tsv", Buffer.concat([big, Buffer.from(wide).swap16()]), true],
+    ["unknown.myexport", wide, true], ["flipped", Buffer.from(wide).swap16(), true],
+    ["broken.log", Buffer.concat([little, wide, Buffer.from([0x42])]), false],
+    ["surrogate.txt", Buffer.concat([little, Buffer.from([0x00, 0xdc])]), false],
+    ["utf32.csv", Buffer.from([0xff, 0xfe, 0, 0, 65, 0, 0, 0]), false],
+    ["marked-binary.csv", Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.alloc(100, 1)]), false],
+    ["padding.bin", Buffer.alloc(128), false], ["controls.csv", Buffer.concat([little, Buffer.from([2, 0])]), false],
+  ] as const) {
+    const file = join(root, name);
+    await writeFile(file, bytes);
+    const result = await extractIndexableFile(root, name, await stat(file));
+    assert.equal(result.status, expected ? "indexed" : "binary", name);
+    if (result.status === "indexed") assert.ok(result.chunks.some(c => c.text.includes("Orchard 🍎 and 漢字")), name);
+  }
 });

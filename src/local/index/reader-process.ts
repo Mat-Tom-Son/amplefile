@@ -7,7 +7,7 @@
  * Node child in tests and the development API (index-worker-process.ts). The
  * host (reader.ts) owns every decision: when to start it, the deadline, what
  * a failure means, and every word shown. It hands over the bytes it read, so
- * this process opens no file of the person's. Empty PDF pages are rendered in memory for local OCR.
+ * this process opens no file of the person's. Scans and mixed text/image pages are rendered in memory for local OCR.
  *
  * Messages, host to reader:
  *   { type: "read", bytes, from?, ocrPages? }   a PDF: pages from `from` on, recognizing at most `ocrPages`
@@ -55,6 +55,50 @@ async function loadPdfJs() {
 }
 
 const pdfjs = await loadPdfJs();
+
+type PdfPage = import("pdfjs-dist/types/src/display/api.js").PDFPageProxy;
+
+/** The determinant gives the painted area of an image's PDF unit square, including enclosing Forms.
+ * Count tiled images together. Tiny decorations on a text page need no OCR pass. */
+async function hasSubstantialImage(page: PdfPage): Promise<boolean> {
+  const { fnArray, argsArray } = await page.getOperatorList();
+  const ops = pdfjs.OPS;
+  const [x0, y0, x1, y1] = page.view;
+  const threshold = Math.abs((x1 - x0) * (y1 - y0)) * 0.01;
+  let scale = 1, painted = 0;
+  const stack: number[] = [];
+  const areaScale = (m: ArrayLike<number>) => Math.abs(m[0]! * m[3]! - m[1]! * m[2]!);
+  for (let i = 0; i < fnArray.length; i++) {
+    const op = fnArray[i], args = argsArray[i];
+    if (op === ops.save || op === ops.paintFormXObjectBegin) {
+      stack.push(scale);
+      if (op === ops.paintFormXObjectBegin && args?.[0]) scale *= areaScale(args[0]);
+    } else if (op === ops.restore || op === ops.paintFormXObjectEnd) {
+      scale = stack.pop() ?? 1;
+    } else if (op === ops.transform) {
+      scale *= areaScale(args);
+    } else if (op === ops.paintImageXObject || op === ops.paintInlineImageXObject || op === ops.paintImageMaskXObject) {
+      painted += scale;
+    } else if (op === ops.paintImageXObjectRepeat || op === ops.paintImageMaskXObjectRepeat ||
+        op === ops.paintImageMaskXObjectGroup || op === ops.paintInlineImageXObjectGroup) {
+      // PDF.js can combine several paints into one operation. Inspect the rendered result.
+      return true;
+    }
+    if (painted > 0 && painted >= threshold) return true;
+  }
+  return false;
+}
+
+function addRecognizedLines(native: string, recognized: string): string {
+  if (!native.trim()) return recognized;
+  const words = (line: string) => line.normalize("NFKC").toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu)?.join(" ") ?? "";
+  const searchable = " " + words(native) + " ";
+  const additions = recognized.split(/\r?\n/u).filter(line => {
+    const normalized = words(line);
+    return normalized && !searchable.includes(" " + normalized + " ");
+  });
+  return additions.length ? native + "\n" + additions.join("\n") : native;
+}
 
 async function read(bytes: Uint8Array, ocr: boolean, from: number, ocrPages: number): Promise<Record<string, unknown>> {
   const open = (data: Uint8Array) => pdfjs.getDocument({
@@ -104,32 +148,45 @@ async function read(bytes: Uint8Array, ocr: boolean, from: number, ocrPages: num
       try {
         const page = await document.getPage(number);
         try {
-          for (const item of (await page.getTextContent()).items) {
+          let items: import("pdfjs-dist/types/src/display/api.js").TextContent["items"];
+          try { items = (await page.getTextContent()).items; }
+          catch (error) {
+            if (!ocr) throw error;
+            truncated = true;
+            items = [];
+          }
+          for (const item of items) {
             if (!("str" in item)) continue;
             text += item.hasEOL ? `${item.str}\n` : item.str;
             if (characters + text.length >= bounds.maxPdfCharacters) break;
           }
-          if (ocr && !text.trim()) {
+          if (ocr && (!text.trim() || await hasSubstantialImage(page))) {
             // The batch's recognition limit: the host asks for the rest from this page.
-            if (recognized++ >= ocrPages) break;
-            const unit = page.getViewport({ scale: 1 });
-            const scale = Math.min(2.5, Math.sqrt(maxOcrPixels / (unit.width * unit.height)));
-            const viewport = page.getViewport({ scale });
-            const canvas = createCanvas(Math.max(1, Math.floor(viewport.width)), Math.max(1, Math.floor(viewport.height)));
-            try {
-              await page.render({ canvas: canvas as unknown as HTMLCanvasElement, viewport }).promise;
-              text = await recognizeCanvas(canvas);
+            if (ocrPages === 0) {
+              // The recognition budget is spent. Keep selectable text, including later digital pages.
+              truncated = true;
+            } else {
+              if (recognized >= ocrPages) break;
+              recognized++;
+              const unit = page.getViewport({ scale: 1 });
+              const scale = Math.min(2.5, Math.sqrt(maxOcrPixels / (unit.width * unit.height)));
+              const viewport = page.getViewport({ scale });
+              const canvas = createCanvas(Math.max(1, Math.floor(viewport.width)), Math.max(1, Math.floor(viewport.height)));
+              try {
+                await page.render({ canvas: canvas as unknown as HTMLCanvasElement, viewport }).promise;
+                text = addRecognizedLines(text, await recognizeCanvas(canvas));
+              }
+              // Skia's surface is freed only when collected; native memory never prompts a collection.
+              finally { canvas.width = canvas.height = 1; }
             }
-            // Skia's surface is freed only when collected; native memory never prompts a collection.
-            finally { canvas.width = canvas.height = 1; }
           }
         } finally {
           page.cleanup();
         }
       } catch {
-        pages.push(null);
+        // A failed render or an unreadable image must not discard the native text we already read.
         truncated = true;
-        continue;
+        if (!text.trim()) { pages.push(null); continue; }
       }
       if (characters + text.length >= bounds.maxPdfCharacters) {
         pages.push(text.slice(0, bounds.maxPdfCharacters - characters));
@@ -150,7 +207,7 @@ serve(async message => {
   const value = message as { type?: unknown; bytes?: unknown; format?: ReaderFormat; ocr?: boolean; from?: unknown; ocrPages?: unknown } | null;
   const from = value?.from ?? 1, ocrPages = value?.ocrPages ?? bounds.maxRecognizedPdfPages;
   if (value?.type !== "read" || !(value.bytes instanceof Uint8Array) || !Number.isSafeInteger(from) || (from as number) < 1
-    || !Number.isSafeInteger(ocrPages) || (ocrPages as number) < 1) { throw new Error("Invalid reader request."); }
+    || !Number.isSafeInteger(ocrPages) || (ocrPages as number) < 0 || (value.format === "tiff" && ocrPages === 0)) { throw new Error("Invalid reader request."); }
   // Anything thrown here is not an answer: the process ends, and the host says `reader-ended`.
   const result = value.format === "tiff" ? readTiff(value.bytes, from as number, ocrPages as number)
     : value.format && value.format !== "pdf" ? readDocument(value.bytes, value.format)

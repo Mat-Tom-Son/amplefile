@@ -119,8 +119,8 @@ export class IndexReader implements IndexPdfReader {
     let truncated = false, characters = 0, recognized = 0, readPages = 0, end: number = maxPdfPages;
     let failed: PdfNotReadReason | null = null;
     for (let from = 1; from <= end;) {
-      // Checked before work: past the PDF's recognition limit, the rest is left out.
-      if (recognized >= maxRecognizedPdfPages) { truncated = true; break; }
+      // TIFF needs recognition on every page. A PDF can still have native text past the OCR limit.
+      if (options.format === "tiff" && recognized >= maxRecognizedPdfPages) { truncated = true; break; }
       const ocrPages = Math.min(pdfBatchPages, maxRecognizedPdfPages - recognized);
       const batch = await this.#request(bytes, signal, { ...options, fresh: options.fresh === true && from === 1 }, { from, ocrPages });
       if (batch.outcome === "stopped" || batch.outcome === "unavailable" || batch.outcome === "located") return batch;
@@ -141,7 +141,7 @@ export class IndexReader implements IndexPdfReader {
       }
       // The reader's answer about the bytes themselves stands for the whole PDF.
       if (from === 1 && (batch.reason === "damaged" || batch.reason === "locked")) return batch;
-      if (failed) break;
+      if (failed || !ocrPages) { truncated = true; failed = batch.reason; break; }
       failed = batch.reason;
       // This batch's pages stay empty, so later pages keep their numbers.
       const skipped = Math.min(ocrPages, end - from + 1);
@@ -286,7 +286,7 @@ function answer(message: unknown, from: number): Answer | null {
   const { pageCount, pages, truncated } = message;
   if (!Number.isSafeInteger(pageCount) || typeof truncated !== "boolean" || !Array.isArray(pages)) return null;
   // A batch's pages run on from the page it was asked for and stay within the document.
-  if (pages.length > indexReaderBounds.maxPdfPages || (pageCount as number) < from - 1 + pages.length) return null;
+  if ((!pages.length && (pageCount as number) >= from) || pages.length > indexReaderBounds.maxPdfPages || (pageCount as number) < from - 1 + pages.length) return null;
   let characters = 0;
   for (const page of pages) {
     if (typeof page !== "string") return null;

@@ -1,4 +1,4 @@
-import { looksBinary } from "./binary-content.js";
+import { readSearchText } from "./binary-content.js";
 import { createHash } from "node:crypto";
 import { constants, type Dirent, type Stats } from "node:fs";
 import { lstat, open, readdir, realpath } from "node:fs/promises";
@@ -388,10 +388,8 @@ async function inspectFile(entry: Dirent, directory: string, atHome: boolean, ne
       filled += bytesRead;
     }
     const content = bytes.subarray(0, filled);
-    if (looksBinary(content.subarray(0, 8192))) return { name, file: null, counter: "binary", bytes: filled, read: true };
-    let text: string;
-    try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content); }
-    catch { return { name, file: null, counter: "binary", bytes: filled, read: true }; }
+    const text = readSearchText(content, entry.name);
+    if (text === null) return { name, file: null, counter: "binary", bytes: filled, read: true };
     const found = firstMatchingLine(text, needle);
     return {
       name,
