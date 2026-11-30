@@ -594,6 +594,19 @@ export function releaseNotes({ feed, target, productName, version, arch, teamId 
       "Search by meaning requires macOS 14 or later. On macOS 12 and 13, Search ranks by words. HEIC and HEIF photos are outside this release’s picture support.",
     );
   }
+  if (version === "0.3.1") {
+    lines.push(
+      "",
+      "## What’s new",
+      "",
+      "- **See Smart Search at a glance.** In a Connected Folder’s Info panel, the Smart Search tile shows its status. Open it to pause search, see which files need attention, or change whether AmpleFile reads text in pictures and scans. Changes appear in other open windows.",
+      "- **Customize a Connected Folder in one place.** Choose its icon and color, describe its Role, and pick its Worker’s model and instructions. The Role travels with the folder. Worker instructions stay on this Mac and are also available in Settings → AI Models.",
+      "- **Find text that older indexes missed.** Search can recover spreadsheet cells and small or rotated picture labels, and read scanned text on a PDF page that also has selectable text. PDF matches keep their page numbers.",
+      "- **Search logs and exports.** Search recognizes more UTF-16 files, preserves the ends of long Markdown passages, and can search part of a large JSON export. Details shows when only part of a file was read.",
+      "",
+      "After updating from 0.3.0, Smart Search revisits affected files automatically. It keeps compatible embeddings, so you can leave your existing index in place.",
+    );
+  }
   if (feed.stage === "bridge" && sameRepository(target, feed.separate)) {
     lines.push(
       "",
