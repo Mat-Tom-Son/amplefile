@@ -239,20 +239,16 @@ export class ConnectedFolderIndexStore {
     this.file = file;
   }
 
-  /** Reads never repair. Probe without creating WAL sidecars on an older index. */
+  /** A status or ranked read can use the last committed WAL snapshot during a pass. */
   static openReadOnly(root: string): ConnectedFolderIndexStore | null {
     const file = connectedFolderIndexFile(root);
     let db: DatabaseSync | undefined;
     try {
-      db = new DatabaseSync(file, { readOnly: true });
-      // Exclusive locking mode uses no shared-memory WAL index. Return to normal
-      // locking before serving any query on this version's rollback-journal database.
-      db.exec("PRAGMA busy_timeout = 25; PRAGMA locking_mode = EXCLUSIVE");
+      db = new DatabaseSync(file, { readOnly: true, timeout: 25 });
       if (db.prepare("PRAGMA user_version").get()?.user_version !== connectedFolderIndexSchemaVersion) {
         db.close();
         return null;
       }
-      db.exec("PRAGMA locking_mode = NORMAL");
       validateTables(db);
       return new ConnectedFolderIndexStore(db, file);
     } catch {
@@ -270,20 +266,20 @@ export class ConnectedFolderIndexStore {
       try {
         mkdirSync(connectedFolderIndexDir(connectedFolderRoot), { recursive: true });
         db = new DatabaseSync(file);
-        db.exec("PRAGMA busy_timeout = 25");
+        // A ranked request may ask for a writer refresh; it too must give up a busy lock promptly.
+        db.exec("PRAGMA busy_timeout = 25; PRAGMA wal_autocheckpoint = 128");
         const version = Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
         if (options.create === false && version !== connectedFolderIndexSchemaVersion) { db.close(); return null; }
         if (version === 0) {
           const tables = db.prepare("SELECT count(*) AS n FROM sqlite_master").get() as { n: number };
           if (Number(tables.n) !== 0) throw new UnsupportedIndexSchema("An index database without a schema version.");
-          db.exec("PRAGMA journal_mode = DELETE");
+          db.exec("PRAGMA journal_mode = WAL");
           db.exec("BEGIN");
           db.exec(schema);
           db.exec(`PRAGMA user_version = ${connectedFolderIndexSchemaVersion}`);
           db.exec("COMMIT");
         } else if (version >= 7 && version <= connectedFolderIndexSchemaVersion) {
           validateTables(db, version);
-          if (options.create !== false) db.exec("PRAGMA journal_mode = DELETE");
           if (version < connectedFolderIndexSchemaVersion) migrateIndex(db);
         } else {
           throw new UnsupportedIndexSchema("The index database has another schema version.");
@@ -591,14 +587,9 @@ export class ConnectedFolderIndexStore {
 
   /** Every vector of one embedder, still encoded, for loading into memory. */
   *iterateEncodedVectors(embedder: string): Generator<{ chunkId: number; encoded: Uint8Array }> {
-    // Release SQLite's read lock before the cache yields to a writer between rows.
-    const page = this.#prepare("SELECT chunk_id, encoded FROM vectors WHERE embedder = ? AND chunk_id > ? AND length(encoded) > 0 ORDER BY chunk_id LIMIT 512");
-    let after = 0;
-    for (;;) {
-      const rows = page.all(embedder, after) as Array<{ chunk_id: number; encoded: Uint8Array }>;
-      for (const row of rows) yield { chunkId: row.chunk_id, encoded: row.encoded };
-      if (rows.length < 512) return;
-      after = rows[rows.length - 1]!.chunk_id;
+    const statement = this.#db.prepare("SELECT chunk_id, encoded FROM vectors WHERE embedder = ? AND length(encoded) > 0");
+    for (const row of statement.iterate(embedder) as Iterable<{ chunk_id: number; encoded: Uint8Array }>) {
+      yield { chunkId: Number(row.chunk_id), encoded: row.encoded };
     }
   }
 

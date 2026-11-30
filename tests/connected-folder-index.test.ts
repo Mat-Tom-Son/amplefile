@@ -330,12 +330,14 @@ test("a damaged or other-version index is deleted and rebuilt", async (t) => {
 });
 
 async function indexSnapshot(root: string) {
-  const dir = connectedFolderIndexDir(root);
-  return Promise.all((await fs.readdir(dir)).sort().map(async name => {
-    const path = join(dir, name);
-    const { ino, mtimeMs } = await stat(path);
-    return { name, ino, mtimeMs, bytes: await readFile(path) };
-  }));
+  const path = connectedFolderIndexFile(root);
+  const { ino } = await stat(path);
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").all();
+    const rows = tables.map(({ name }) => [name, db.prepare(`SELECT * FROM "${name}"`).all()]);
+    return { ino, version: db.prepare("PRAGMA user_version").get()!.user_version, rows };
+  } finally { db.close(); }
 }
 
 test("status and recall leave absent, healthy and old-schema indexes untouched", async (t) => {
@@ -359,7 +361,11 @@ test("status and recall leave absent, healthy and old-schema indexes untouched",
   assert.deepEqual(await indexSnapshot(root), healthy, "even a cold vector-cache load writes nothing");
 
   const legacy = new DatabaseSync(path);
-  legacy.exec("PRAGMA journal_mode = WAL; PRAGMA user_version = 10");
+  assert.equal(legacy.prepare("PRAGMA journal_mode").get()?.journal_mode, "wal");
+  legacy.exec("BEGIN IMMEDIATE; UPDATE files SET status = 'pending'");
+  assert.equal(index.status(folder).files?.indexed, 1, "a reader sees committed rows while a pass writes");
+  assert.equal((await recallConnectedFolder(root, "renewal")).hits.length, 1);
+  legacy.exec("ROLLBACK; PRAGMA user_version = 10");
   legacy.close();
   const old = await indexSnapshot(root);
   assert.equal(index.status(folder).files, null);
@@ -367,9 +373,9 @@ test("status and recall leave absent, healthy and old-schema indexes untouched",
   assert.equal(unknown.coverage.state, "not-indexed");
   assert.equal(unknown.coverage.indexUnreadable, true);
   assert.deepEqual(unknown.hits, []);
-  assert.deepEqual(await indexSnapshot(root), old, "same bytes and timestamps, no sidecars");
+  assert.deepEqual(await indexSnapshot(root), old, "same inode, schema version and rows");
   await index.sync(folder);
-  assert.equal((await stat(path)).ino, old[0]!.ino);
+  assert.equal((await stat(path)).ino, old.ino);
   assert.equal(index.status(folder).files?.indexed, 1);
 });
 
@@ -383,7 +389,7 @@ test("an exclusive lock returns unknown coverage promptly and leaves the index u
   const before = await indexSnapshot(root);
   const db = new DatabaseSync(connectedFolderIndexFile(root));
   try {
-    db.exec("BEGIN EXCLUSIVE");
+    db.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE");
     const start = performance.now();
     const status = index.status(folder);
     const result = await index.recall(folder, "budget");

@@ -214,11 +214,11 @@ and recorded outcomes. Schema 10 adds the Chat identity and partial coverage in 
 Schema 11 preserves the chunks and vectors for each original extraction kind and
 queues paths previously indexed as a different kind for reading.
 
-Status, recall and vector loading use read-only SQLite connections. They leave
-the database and its sidecars untouched. A missing, locked, older or damaged
-index returns unknown coverage and no ranked hits. An ordinary indexing pass
-migrates a supported schema in place and uses rollback journaling so reads
-need no writable sidecars. The writer checks the required tables. A missing
+Status, recall and vector loading open SQLite read-only. A reader can see the last
+committed rows while a pass writes. SQLite may create or update its WAL sidecars.
+An absent index stays absent on a read. A missing, exclusively locked, older or
+damaged index returns unknown coverage and no ranked hits. An ordinary indexing
+pass migrates a supported schema in place. The writer checks the required tables. A missing
 table, an unsupported schema, an unversioned populated database, or corruption
 identified by SQLite causes the writer to rebuild the index. A lock leaves it in place.
 
