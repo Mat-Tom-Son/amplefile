@@ -22,38 +22,14 @@ import { recoverPdfPageTree } from "./pdf-page-recovery.js";
 import { readDocument } from "./document-text.js";
 import type { ReaderFormat } from "./document-formats.js";
 import { maxOcrPixels, recognizeCanvas, readTiff, releaseEngine } from "./picture-text.js";
-import { once } from "node:events";
+import { openReaderChannel } from "./reader-channel.js";
 import { createRequire } from "node:module";
-import { setPriority } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { Worker } from "node:worker_threads";
 
 import { indexReaderBounds as bounds } from "./reader-contract.js";
 
-/**
- * Parent watch on a thread of its own, so it runs while PDF.js holds the main
- * thread: when the host is gone (the parent changed), the whole process ends.
- * A thread's own `process.exit` would end only the thread.
- */
-const watch = new Worker(`const { workerData } = require("node:worker_threads");
-setInterval(() => { if (process.ppid !== workerData.parent || process.memoryUsage.rss() > workerData.limit) process.kill(process.pid, "SIGKILL"); }, 250);`, { eval: true, workerData: { parent: process.ppid, limit: bounds.residentBytes } });
-await once(watch, "online");
-watch.unref();
-
-interface ParentPort {
-  postMessage(message: unknown): void;
-  on(event: "message", listener: (event: { data: unknown }) => void): void;
-}
-
-const parentPort = (process as unknown as { parentPort?: ParentPort }).parentPort;
-const send = (message: Record<string, unknown>): void => {
-  if (parentPort) parentPort.postMessage(message);
-  else if (process.connected) process.send?.(message);
-};
-
-// PDF.js reports damaged files on the console; those reports are not the app's.
-for (const method of ["log", "info", "warn", "error", "debug"] as const) console[method] = () => undefined;
+const serve = await openReaderChannel();
 
 const require = createRequire(import.meta.url);
 const pdfRoot = dirname(require.resolve("pdfjs-dist/package.json"));
@@ -170,28 +146,15 @@ async function read(bytes: Uint8Array, ocr: boolean, from: number, ocrPages: num
   }
 }
 
-function handle(message: unknown): void {
+serve(async message => {
   const value = message as { type?: unknown; bytes?: unknown; format?: ReaderFormat; ocr?: boolean; from?: unknown; ocrPages?: unknown } | null;
   const from = value?.from ?? 1, ocrPages = value?.ocrPages ?? bounds.maxRecognizedPdfPages;
   if (value?.type !== "read" || !(value.bytes instanceof Uint8Array) || !Number.isSafeInteger(from) || (from as number) < 1
-    || !Number.isSafeInteger(ocrPages) || (ocrPages as number) < 1) { process.exit(1); return; }
+    || !Number.isSafeInteger(ocrPages) || (ocrPages as number) < 1) { throw new Error("Invalid reader request."); }
   // Anything thrown here is not an answer: the process ends, and the host says `reader-ended`.
   const result = value.format === "tiff" ? readTiff(value.bytes, from as number, ocrPages as number)
     : value.format && value.format !== "pdf" ? readDocument(value.bytes, value.format)
     : read(value.bytes, value.ocr !== false, from as number, ocrPages as number);
   // Each request gets its own OCR engine: WebAssembly memory only grows, so a kept one would carry every page before.
-  result.finally(releaseEngine).then(send, () => process.exit(1));
-}
-
-if (parentPort) {
-  parentPort.on("message", (event) => handle(event.data));
-} else {
-  process.on("message", handle);
-  // The host's end of the channel closed: it quit or died. Never linger.
-  process.on("disconnect", () => process.exit(0));
-}
-
-// Indexing is background work: below the app and the person's other work.
-try { setPriority(0, 10); } catch { /* Not permitted here; run at normal priority. */ }
-
-send({ type: "ready" });
+  return result.finally(releaseEngine);
+});

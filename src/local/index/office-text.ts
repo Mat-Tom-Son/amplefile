@@ -1,20 +1,51 @@
 // Source positions come from the document itself. Saxes decodes XML and entities
 // incrementally. Only the current cell, paragraph or sheet is retained.
-import { SaxesParser, type SaxesTagPlain } from "saxes";
+import { SaxesParser, type SaxesTagNS } from "saxes";
 import { indexExtractionBounds as bounds, packBlocks, type Block } from "./extract.js";
 import { listZipEntries, inflateZipEntry, zipBudget } from "./office-archive.js";
 import type { ChunkLocation, IndexedChunk } from "./store.js";
 import { posix } from "node:path";
 
-type Events = { open?(tag: SaxesTagPlain): void; text?(value: string): void; close?(tag: SaxesTagPlain): void };
+// XML writers choose their own prefixes. Resolve names through their namespace URI,
+// including the strict Office vocabulary, before the document handlers see them.
+const officeNamespaces = {
+  w: "wordprocessingml", a: "drawingml", p: "presentationml", x: "spreadsheetml",
+} as const;
+const prefixes = new Map<string, string>();
+const conventional: Record<string, string> = {};
+for (const [prefix, family] of Object.entries(officeNamespaces)) {
+  const uri = `http://schemas.openxmlformats.org/${family}/2006/main`;
+  conventional[prefix] = uri;
+  prefixes.set(uri, prefix === "x" ? "" : prefix);
+  prefixes.set(`http://purl.oclc.org/ooxml/${family}/main`, prefixes.get(uri)!);
+}
+conventional.r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+prefixes.set(conventional.r, "r");
+prefixes.set("http://purl.oclc.org/ooxml/officeDocument/relationships", "r");
+prefixes.set("http://schemas.openxmlformats.org/package/2006/relationships", "");
+
+function officeName({ uri, local }: { uri: string; local: string }): string {
+  if (!uri) return local;
+  const prefix = prefixes.get(uri);
+  return prefix === undefined ? "" : prefix ? prefix + ":" + local : local;
+}
+
+type Events = {
+  open?(tag: { name: string; attributes: Record<string, string> }): void;
+  text?(value: string): void;
+  close?(tag: { name: string }): void;
+};
 function parse(bytes: Buffer, events: Events) {
-  const parser = new SaxesParser({ xmlns: false as const });
+  const parser = new SaxesParser({ xmlns: true as const, additionalNamespaces: conventional });
   let depth = 0;
-  parser.on("opentag", tag => {
+  parser.on("opentag", (tag: SaxesTagNS) => {
     if (++depth > 256) throw new Error("Document nesting limit.");
-    events.open?.(tag);
+    if (!events.open) return;
+    const attributes: Record<string, string> = Object.create(null);
+    for (const attr of Object.values(tag.attributes)) attributes[officeName(attr)] = attr.value;
+    events.open({ name: officeName(tag), attributes });
   });
-  parser.on("closetag", tag => { events.close?.(tag); depth--; });
+  parser.on("closetag", tag => { events.close?.({ name: officeName(tag) }); depth--; });
   if (events.text) { parser.on("text", events.text); parser.on("cdata", events.text); }
   parser.write(bytes.toString("utf8")).close();
 }

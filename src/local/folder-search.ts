@@ -1,3 +1,4 @@
+import { looksBinary } from "./binary-content.js";
 import { createHash } from "node:crypto";
 import { constants, type Dirent, type Stats } from "node:fs";
 import { lstat, open, readdir, realpath } from "node:fs/promises";
@@ -452,13 +453,6 @@ function preview(line: string, at: number, length: number): string {
   const start = Math.max(0, at - 80);
   const value = `${start ? "…" : ""}${line.slice(start, at + length + 80).trim()}`;
   return value.length > 240 ? `${value.slice(0, 240)}…` : value;
-}
-
-function looksBinary(bytes: Buffer): boolean {
-  if (bytes.includes(0)) return true;
-  let controls = 0;
-  for (const byte of bytes) if (byte < 9 || (byte > 13 && byte < 32)) controls++;
-  return bytes.length > 0 && controls / bytes.length > 0.1;
 }
 
 function budget(value: number | undefined, name: keyof typeof folderSearchBudgets): number {

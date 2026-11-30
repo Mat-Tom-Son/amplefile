@@ -924,3 +924,66 @@ test("upgrading reader results keeps complete PDFs and schedules partial scans, 
     }
   } finally { store.close(); }
 });
+
+test("a schema 13 upgrade replaces partial cached results and preserves healthy search rows", async t => {
+  const { root, folder } = await sandbox(t);
+  const path = "Long links.md";
+  const { createHash } = await import("node:crypto");
+  const { stat } = await import("node:fs/promises");
+  const body = "a".repeat(8192) + " recovered phrase";
+  await writeFile(join(root, path), body);
+  const info = await stat(join(root, path));
+  const digest = createHash("sha256").update(body).digest("hex");
+  const seed = ConnectedFolderIndexStore.open(root)!;
+  const key = seed.fileContentKey(digest, path);
+  seed.putContent(key, "markdown", [{ ordinal: 0, text: "obsolete", location: {} }], true);
+  seed.putFile({ path, sha256: digest, size: info.size, mtimeMs: info.mtimeMs, status: "indexed", indexedAt: "old" });
+  const healthy = "Healthy.md";
+  await writeFile(join(root, healthy), "previously searchable");
+  const healthyInfo = await stat(join(root, healthy));
+  const good = createHash("sha256").update("previously searchable").digest("hex");
+  seed.putContent(seed.fileContentKey(good, healthy), "markdown", [{ ordinal: 0, text: "previously searchable", location: {} }], false);
+  seed.putFile({ path: healthy, sha256: good, size: healthyInfo.size, mtimeMs: healthyInfo.mtimeMs, status: "indexed", indexedAt: "old" });
+  const chunk = seed.chunksToEmbed("original", 2).find(c => c.text === "previously searchable")!;
+  seed.putVector(chunk.chunkId, "original", new Float32Array([1, 0]));
+  seed.setMeta("passFinished", "none");
+  seed.close();
+  const db = new DatabaseSync(connectedFolderIndexFile(root));
+  t.after(() => db.close());
+  const savedVector = () => db.prepare("SELECT chunk_id,hex(encoded) AS bytes FROM vectors WHERE embedder='original'").all();
+  const before = savedVector();
+  db.exec("PRAGMA user_version = 13");
+  const upgraded = ConnectedFolderIndexStore.open(root)!;
+  assert.equal(upgraded.getFile(path)?.status, "pending");
+  assert.equal(upgraded.lexical("obsolete", 1).length, 0);
+  assert.deepEqual(savedVector(), before);
+  upgraded.close();
+  const index = indexWith(folder, new IndexReader());
+  t.after(() => index.close());
+  await index.sync(folder);
+  assert.deepEqual(savedVector(), before);
+  assert.equal(db.prepare("SELECT indexed_at FROM files WHERE path=?").get(healthy)!.indexed_at, "old");
+  assert.ok((await index.recall(folder, "recovered phrase")).hits.some(hit => hit.source === "file" && hit.path === path));
+  assert.equal(db.prepare("SELECT count(*) AS n FROM chunk_text WHERE chunk_text MATCH 'obsolete'").get()!.n, 0);
+  assert.equal(index.status(folder).partlyIndexed, 0);
+  const first = db.prepare("SELECT indexed_at FROM files WHERE path=?").get(path);
+  await index.sync(folder);
+  assert.deepEqual(db.prepare("SELECT indexed_at FROM files WHERE path=?").get(path), first);
+});
+
+test("the offline picture label reader recognizes a tilted sign and leaves a plain graphic empty", async () => {
+  const { createCanvas } = await import("@napi-rs/canvas");
+  const { pictureLabels } = await import("../src/local/index/picture-labels.js");
+  const canvas = createCanvas(360, 220);
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#15385b";
+  ctx.fillRect(0, 0, 360, 220);
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(20, 20, 18, 18);
+  assert.equal((await pictureLabels(canvas)).text, "");
+  ctx.translate(65, 130);
+  ctx.rotate(-0.13);
+  ctx.font = "bold 31px sans-serif";
+  ctx.fillText("MAPLE GARDEN", 0, 0);
+  assert.match((await pictureLabels(canvas)).text, /maple\s*garden/i);
+});

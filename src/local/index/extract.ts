@@ -18,7 +18,7 @@ import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import { readerFormat } from "./document-formats.js";
-import { looksBinary } from "../search.js";
+import { looksBinary } from "../binary-content.js";
 import { IndexReader, type IndexPdfReader } from "./reader.js";
 import { indexReaderBounds, type PdfNotReadReason } from "./reader-contract.js";
 import type { ChunkLocation, IndexedChunk, IndexedFileStatus } from "./store.js";
@@ -26,6 +26,8 @@ import type { ChunkLocation, IndexedChunk, IndexedFileStatus } from "./store.js"
 export const indexExtractionBounds = Object.freeze({
   /** Plain text and Markdown larger than this are recorded `too-large`. */
   maxTextBytes: 4 * 1024 * 1024,
+  /** Larger structured exports are hashed in slices and only their first maxTextBytes are searched. */
+  maxExportBytes: 128 * 1024 * 1024,
   /** Office documents larger than this are recorded `too-large` (PDFs: `indexReaderBounds.maxPdfBytes`). */
   maxDocumentBytes: 32 * 1024 * 1024,
   /** One ZIP member (such as `word/document.xml`) is inflated to at most this. */
@@ -111,6 +113,10 @@ export function indexedContentKindForPath(path: string): IndexedContentKind | "u
   return proseTextExtensions.has(extension) && !basename(path).startsWith(".") ? "text" : "code";
 }
 
+export function isStructuredExport(path: string): boolean {
+  return /\.(?:json|jsonl|ndjson)$/i.test(path);
+}
+
 export interface ExtractOptions {
   signal?: AbortSignal;
   readPictures?: boolean;
@@ -144,22 +150,36 @@ export async function extractIndexableFile(
   const limit = kind === "pdf" ? indexReaderBounds.maxPdfBytes
     : kind === "text" || kind === "markdown" || kind === "code" ? indexExtractionBounds.maxTextBytes : indexExtractionBounds.maxDocumentBytes;
   // A PDF past its limit is `too-large` at once, whether or not the reader can start.
-  if (expected.size > limit) return { status: "too-large", sha256: null };
+  const partialExport = expected.size > limit && isStructuredExport(path) && expected.size <= indexExtractionBounds.maxExportBytes;
+  if (expected.size > limit && !partialExport) return { status: "too-large", sha256: null };
   if (kind === "pdf" && !options.pdf?.available()) return { status: "unavailable", sha256: null };
   let bytes: Buffer;
+  const digest = createHash("sha256");
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   try {
     handle = await open(join(connectedFolderRoot, path), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const before = await handle.stat();
     if (!before.isFile()) return { status: "unreadable", sha256: null };
     if (before.size !== expected.size || before.mtimeMs !== expected.mtimeMs) return { status: "changed", sha256: null };
-    if (before.size > limit) return { status: "too-large", sha256: null };
-    bytes = Buffer.alloc(before.size);
+    bytes = Buffer.alloc(Math.min(before.size, limit));
     let offset = 0;
     while (offset < bytes.length) {
       const { bytesRead } = await handle.read(bytes, offset, bytes.length - offset, offset);
       if (!bytesRead) break;
       offset += bytesRead;
+    }
+    if (offset !== bytes.length) return { status: "changed", sha256: null };
+    digest.update(bytes);
+    if (partialExport) {
+      // Hit hashes and duplicate grouping describe the entire file, including its unseen tail.
+      const buffer = Buffer.allocUnsafe(256 * 1024);
+      while (offset < before.size) {
+        aborted(options.signal);
+        const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, before.size - offset), offset);
+        if (!bytesRead) break;
+        digest.update(buffer.subarray(0, bytesRead));
+        offset += bytesRead;
+      }
     }
     const after = await handle.stat();
     if (offset !== before.size || after.size !== before.size || after.mtimeMs !== before.mtimeMs) return { status: "changed", sha256: null };
@@ -172,7 +192,7 @@ export async function extractIndexableFile(
     await handle?.close().catch(() => undefined);
   }
   aborted(options.signal);
-  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const sha256 = digest.digest("hex");
   if (options.beginExtraction?.(sha256) === false) return { status: "interrupted", sha256 };
   try {
     if (format) {
@@ -200,11 +220,23 @@ export async function extractIndexableFile(
       case "markdown":
       case "text":
       case "code": {
-        if (looksBinary(bytes.subarray(0, 8192))) return { status: "binary", sha256 };
+        // Console logs sometimes contain isolated NULs between otherwise printable UTF-8 records.
+        // Preserve the normal binary rule for other formats and for padded or control-heavy logs.
+        const sample = bytes.subarray(0, 8192);
+        const log = extname(path).toLowerCase() === ".log";
+        if (looksBinary(sample) && !(log && sample.includes(0))) return { status: "binary", sha256 };
         let text: string;
-        try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes); } catch { return { status: "binary", sha256 }; }
+        try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: partialExport }); } catch { return { status: "binary", sha256 }; }
+        if (log && text.includes("\0")) {
+          if (!text.includes("\n") || bytes.length < 32 || /[\x01-\x08\x0e-\x1a\x1c-\x1f]/u.test(text)) return { status: "binary", sha256 };
+          let nulls = 0;
+          for (let at = text.indexOf("\0"); at >= 0; at = text.indexOf("\0", at + 1)) {
+            if (++nulls > Math.max(1, bytes.length / 1024)) return { status: "binary", sha256 };
+          }
+          text = text.replaceAll("\0", " ");
+        }
         const chunked = await chunkPlainTextPaced(text, { markdown: kind === "markdown", ...(options.signal ? { signal: options.signal } : {}) });
-        return { status: "indexed", kind, sha256, ...chunked };
+        return { status: "indexed", kind, sha256, chunks: chunked.chunks, truncated: partialExport || chunked.truncated };
       }
       default: return { status: "unsupported", sha256 };
     }
@@ -337,6 +369,29 @@ function splitLongBlock(block: Block, maxWords: number): Block[] {
   return pieces;
 }
 
+/** Split the remainder of a word-bounded block by characters. Keep its original line locations. */
+function splitByCharacters(block: Block, limit: number): Block[] {
+  if (block.text.length <= limit) return [block];
+  const pieces: Block[] = [];
+  let start = block.start;
+  for (let offset = 0; offset < block.text.length;) {
+    let end = Math.min(offset + limit, block.text.length);
+    if (end < block.text.length) {
+      const window = block.text.slice(offset, end);
+      const lineBreak = window.lastIndexOf("\n");
+      const space = lineBreak >= 0 ? lineBreak : window.lastIndexOf(" ");
+      if (space >= 0) end = offset + space + 1;
+      else if (block.text.charCodeAt(end) >= 0xdc00 && block.text.charCodeAt(end) <= 0xdfff) end--;
+    }
+    const segment = block.text.slice(offset, end);
+    const next = Math.min(block.end, start + (segment.match(/\n/g)?.length ?? 0));
+    if (segment.trim()) pieces.push({ ...block, start, end: Math.max(start, next - Number(segment.endsWith("\n"))), text: segment.trim(), words: wordCount(segment) });
+    offset = end;
+    start = next;
+  }
+  return pieces;
+}
+
 /**
  * Packs blocks into chunks of roughly targetWords (never more than maxWords
  * unless one unit alone is longer), starting a new chunk at a heading when
@@ -363,13 +418,13 @@ function* packBlockSteps(
   out: { chunks: IndexedChunk[]; truncated: boolean },
 ): Generator<void> {
   const { targetWords, maxWords, overlapWords, maxChunkCharacters } = indexExtractionBounds;
-  const blocks = input.flatMap((block) => splitLongBlock(block, maxWords));
+  const blocks = input.flatMap(block => splitLongBlock(block, maxWords).flatMap(part => splitByCharacters(part, maxChunkCharacters)));
   const chunks = out.chunks;
   let current: Block[] = [];
   let words = 0;
   let truncated = false;
   let fresh = 0;
-  let cut = false;
+  let characters = 0;
   let steps = 0;
   const flush = (carry: boolean) => {
     if (!current.length) return;
@@ -377,30 +432,32 @@ function* packBlockSteps(
     if (chunks.length >= budget) { truncated = true; current = []; words = 0; return; }
     const first = current[0]!;
     const last = current.at(-1)!;
-    let text = current.map((block) => block.text).join("\n\n").trim();
-    // A chunk cut at the character bound marks the file truncated; later chunks still follow.
-    if (text.length > maxChunkCharacters) { text = text.slice(0, maxChunkCharacters); cut = true; }
+    const text = current.map((block) => block.text).join("\n\n").trim();
     if (text) chunks.push({ ordinal: ordinalStart + chunks.length, location: locate(first.start, last.end, first.headings), text });
     const overlap = carry && current.length > 1 && !last.heading && last.words <= overlapWords ? last : null;
     current = overlap ? [overlap] : [];
-    words = overlap ? overlap.words : 0;
+    words = overlap?.words ?? 0;
+    characters = overlap?.text.length ?? 0;
   };
-  // Characters are counted too, so blocks with few spaces never pile up into one huge chunk.
-  let characters = 0;
+  const fits = (block: Block) => words + block.words <= maxWords && characters + 2 + block.text.length <= maxChunkCharacters;
   for (const block of blocks) {
     if (truncated) break;
     if ((++steps & 2047) === 0) yield;
-    if (block.heading && words >= 50) { flush(false); characters = current.reduce((sum, item) => sum + item.text.length, 0); }
-    if (current.length && (words + block.words > maxWords || characters + block.text.length > maxChunkCharacters)) { flush(true); characters = current.reduce((sum, item) => sum + item.text.length, 0); }
+    if (block.heading && words >= 50) flush(false);
+    if (current.length && !fits(block)) {
+      if (fresh) flush(true);
+      // A carried paragraph is optional and must fit alongside the new text.
+      if (current.length && !fits(block)) { current = []; words = 0; characters = 0; }
+    }
+    characters += block.text.length + (current.length ? 2 : 0);
     current.push(block);
     words += block.words;
-    characters += block.text.length;
     fresh++;
-    if (words >= targetWords || characters >= maxChunkCharacters) { flush(true); characters = current.reduce((sum, item) => sum + item.text.length, 0); }
+    if (words >= targetWords || characters >= maxChunkCharacters) flush(true);
   }
   // An overlap block left behind on its own adds nothing new.
   if (fresh) flush(false);
-  out.truncated = truncated || cut;
+  out.truncated = truncated;
 }
 
 /** `chunkPlainText` for a file: the same chunks, giving the event loop back every few milliseconds. */

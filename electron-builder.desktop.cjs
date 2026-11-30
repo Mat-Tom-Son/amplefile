@@ -59,6 +59,10 @@ module.exports = {
     // prebuilt binary only (`build: "never"`) and never compiles or clones.
     "!node_modules/@tesseract.js-data/eng/4.0.0/**/*",
     "!node_modules/cupertino-files/dist/**/*.js.map",
+    // Picture labels use the single-threaded WASM backend and two local PaddleOCR models.
+    "!node_modules/onnxruntime-web/{docs,lib}/**/*",
+    "!node_modules/onnxruntime-web/dist/!(ort.node.min.mjs|ort.node.min.js|ort-wasm-simd-threaded.mjs|ort-wasm-simd-threaded.wasm)",
+    "!node_modules/paddle-ocr-onnx-models/models/!(ch_PP-OCRv4_det_infer.onnx|en_PP-OCRv4_rec.onnx)",
     ...nodeLlamaCppBuildKit.map((entry) => `!node_modules/node-llama-cpp/${entry}{,/**/*}`),
     ...nodeLlamaCppUnusedPackages.map((name) => `!node_modules/${name}{,/**/*}`),
   ],

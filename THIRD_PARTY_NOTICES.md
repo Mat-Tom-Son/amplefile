@@ -135,6 +135,8 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+Picture labels use PaddleOCR's English PP-OCRv4 recognizer, text detector and character dictionary (Apache-2.0), distributed as ONNX models by RapidOCR and paddle-ocr-onnx-models. eSearch-OCR (Apache-2.0) runs them with Microsoft ONNX Runtime Web (MIT). The Apache-2.0 licence and ONNX Runtime's licence and third-party notices ship in the index model resources. [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) · [Model distribution](https://github.com/ocavue/paddle-ocr-onnx-models) · [eSearch-OCR](https://github.com/xushengfeng/eSearch-OCR) · [ONNX Runtime](https://onnxruntime.ai/).
+
 The Tesseract WASM distribution includes Robert Knight’s BSD-2-Clause
 wrapper, Tesseract (Apache-2.0) and Leptonica. The bundled English model
 comes from the Tesseract project (Apache-2.0) through the MIT-licensed
