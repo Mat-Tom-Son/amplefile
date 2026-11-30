@@ -1,3 +1,5 @@
+import { searchTextEncoding, decodeSearchText, type SearchTextEncoding } from "./binary-content.js";
+export { looksBinary } from "./binary-content.js";
 import { createHash } from "node:crypto";
 import { constants, type BigIntStats } from "node:fs";
 import { lstat, open, readdir, realpath } from "node:fs/promises";
@@ -44,7 +46,7 @@ export interface ConnectedFolderSearchOptions {
 }
 /** A folder a walk has entered: where it is, the last entry finished (by name), and the folder's dev:ino when entered. */
 interface DirectoryPosition { path: string; after: string | null; version: string; }
-interface FilePosition { path: string; version: string; offset: number; line: number; tail: string; matched: boolean; sampled?: boolean; }
+interface FilePosition { path: string; version: string; offset: number; line: number; tail: string; matched: boolean; encoding?: SearchTextEncoding; samplePrefix?: number[]; }
 /** The name walk, carried page to page until it has visited the whole selection. */
 interface NameWalk { stack: DirectoryPosition[]; done: boolean; incomplete: boolean; }
 /** Chats are searched in id order: every Chat up to `after` is finished, and `current` is one partly searched. */
@@ -375,11 +377,21 @@ async function scanFile(root: string, current: FilePosition, initial: BigIntStat
     handle = await open(resolveConnectedFolderPath(root, current.path), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     // A file that changed since its scan began is dropped from here on, counted as changed.
     if (identity(await handle.stat({ bigint: true })) !== current.version) { coverage.changed++; return true; }
-    if (!current.sampled) {
-      const sample = Buffer.alloc(Math.min(8192, maxBytes - coverage.scannedBytes));
-      const { bytesRead } = await handle.read(sample, 0, sample.length, 0);
-      coverage.scannedBytes += bytesRead; current.sampled = true;
-      if (looksBinary(sample.subarray(0, bytesRead))) { coverage.binary++; return true; }
+    if (!current.encoding) {
+      const prefix = Buffer.from(current.samplePrefix ?? []);
+      const sample = Buffer.alloc(Math.min(8192 - prefix.length, maxBytes - coverage.scannedBytes));
+      const { bytesRead } = await handle.read(sample, 0, sample.length, prefix.length);
+      coverage.scannedBytes += bytesRead;
+      const head = Buffer.concat([prefix, sample.subarray(0, bytesRead)]);
+      // Even a tiny page budget can collect enough evidence across continuations.
+      if (head.length < 16 && head.length < Number(initial.size) && bytesRead === sample.length) {
+        current.samplePrefix = [...head];
+        return false;
+      }
+      delete current.samplePrefix;
+      const encoding = searchTextEncoding(head, current.path);
+      if (!encoding) { coverage.binary++; return true; }
+      current.encoding = encoding;
     }
     const buffer = Buffer.alloc(64 * 1024 + 4);
     while (current.offset < Number(initial.size) && files.length < maxMatches && coverage.scannedBytes < maxBytes) {
@@ -388,11 +400,16 @@ async function scanFile(root: string, current: FilePosition, initial: BigIntStat
       const { bytesRead } = await handle.read(buffer, 0, Math.min(size + 3, buffer.length), current.offset);
       if (!bytesRead) break;
       let length = Math.min(size, bytesRead);
-      while (length < bytesRead && length > 0 && (buffer[length]! & 0xc0) === 0x80) length--;
-      if (!length) length = Math.min(4, bytesRead);
-      let text: string;
-      try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(buffer.subarray(0, length)); }
-      catch { files.splice(resultStart); coverage.binary++; return true; }
+      if (length < bytesRead && current.encoding !== "utf-8") {
+        length -= length % 2;
+        const last = current.encoding === "utf-16le" ? buffer.readUInt16LE(length - 2) : buffer.readUInt16BE(length - 2);
+        if (last >= 0xd800 && last <= 0xdbff) length = Math.min(length + 2, bytesRead);
+      } else if (current.encoding === "utf-8") {
+        while (length < bytesRead && length > 0 && (buffer[length]! & 0xc0) === 0x80) length--;
+        if (!length) { files.splice(resultStart); coverage.binary++; return true; }
+      }
+      const text = decodeSearchText(buffer.subarray(0, length), current.encoding, current.path);
+      if (text === null) { files.splice(resultStart); coverage.binary++; return true; }
       const parts = text.match(/[^\n]*\n|[^\n]+$/gu) ?? [];
       for (const part of parts) {
         if (files.length >= maxMatches) break;
@@ -408,7 +425,7 @@ async function scanFile(root: string, current: FilePosition, initial: BigIntStat
           }
           files.push(match); current.matched = true;
         }
-        const consumed = Buffer.byteLength(part);
+        const consumed = current.encoding === "utf-8" ? Buffer.byteLength(part) : part.length * 2;
         current.offset += consumed; coverage.scannedBytes += consumed;
         current.tail = terminated ? "" : joined.slice(-(needle.length + 80));
         if (terminated) { current.line++; current.matched = false; }
@@ -431,7 +448,5 @@ function identity(info: BigIntStats): string { return [info.dev, info.ino, info.
 function folderIdentity(info: BigIntStats): string { return `${info.dev}:${info.ino}`; }
 function digest(value: string): string { return createHash("sha256").update(value).digest("hex"); }
 function preview(line: string, at: number, length: number): string { const start = Math.max(0, at - 80); const value = `${start ? "…" : ""}${line.slice(start, at + length + 80).trim()}`; return value.length > 240 ? `${value.slice(0, 240)}…` : value; }
-/** Search's binary sniff, shared with the index (src/local/index/extract.ts). */
-export function looksBinary(bytes: Buffer): boolean { if (bytes.includes(0)) return true; let controls = 0; for (const byte of bytes) if (byte < 9 || byte > 13 && byte < 32) controls++; return bytes.length > 0 && controls / bytes.length > 0.1; }
 function count(value: number | undefined, fallback: number, maximum: number): number { if (value === undefined) return fallback; if (!Number.isSafeInteger(value) || value < 1 || value > maximum) throw retrievalError(`Search page budget must be between 1 and ${maximum}.`); return value; }
 function aborted(signal?: AbortSignal): void { if (signal?.aborted) throw Object.assign(new Error("Search cancelled."), { name: "AbortError" }); }

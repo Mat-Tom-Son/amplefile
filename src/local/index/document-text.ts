@@ -1,6 +1,5 @@
 import type { ReaderFormat } from "./document-formats.js";
 import { indexReaderBounds } from "./reader-contract.js";
-import { locatedOfficeText } from "./office-text.js";
 import { pictureText } from "./picture-text.js";
 
 const converters = {
@@ -44,11 +43,15 @@ export function plainEmailText(markdown: string): string {
 /** Only the bytes and a format hint enter the disposable document reader. */
 export async function readDocument(bytes: Uint8Array, format: Exclude<ReaderFormat, "pdf" | "tiff">): Promise<Record<string, unknown>> {
   try {
-    if (format === "docx" || format === "xlsx" || format === "pptx") return await locatedOfficeText(bytes, format);
-    const text = format === "picture" ? await pictureText(bytes) : await documentText(bytes, format);
-    if (text === null) return { type: "not-read", reason: "damaged" };
+    if (format === "docx" || format === "xlsx" || format === "pptx") {
+      const { locatedOfficeText } = await import("./office-text.js");
+      return await locatedOfficeText(bytes, format);
+    }
+    const converted = format === "picture" ? await pictureText(bytes, false) : { text: await documentText(bytes, format), truncated: false };
+    if (!converted) return { type: "not-read", reason: "damaged" };
+    const { text } = converted;
     const limit = indexReaderBounds.maxPdfCharacters;
-    return { type: "read", pages: [text.slice(0, limit)], pageCount: 1, truncated: text.length > limit };
+    return { type: "read", pages: [text.slice(0, limit)], pageCount: 1, truncated: converted.truncated || text.length > limit };
   } catch (error) {
     return { type: "not-read", reason: (error as {code?: string}).code === "encrypted" ? "locked" : "damaged" };
   }

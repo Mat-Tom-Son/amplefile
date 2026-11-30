@@ -6,5 +6,6 @@ declare module "tesseract-wasm" {
     setVariable(name: string, value: string): void;
     getText(): string;
     clearImage(): void;
+    destroy(): void;
   }>;
 }

@@ -103,8 +103,8 @@ if (packagedPlatform === "darwin") {
   const modelPath = join(resourcesDir, "index-model", model.file);
   assertPath(join(resourcesDir, "index-model", "LICENSE"), "index model licence");
   assertPath(join(resourcesDir, "index-model", "NOTICE.md"), "index model attribution");
-  // The licences of llama.cpp, ggml, and the code vendored into the shipped binaries.
-  for (const name of ["llama.cpp-and-ggml.txt", "nlohmann-json.txt", "cpp-httplib.txt", "sheredom-subprocess.txt", "node-llama-cpp.txt"]) {
+  // The licences of the embedding and OCR runtimes and their vendored code.
+  for (const name of ["llama.cpp-and-ggml.txt", "nlohmann-json.txt", "cpp-httplib.txt", "sheredom-subprocess.txt", "node-llama-cpp.txt", "onnxruntime.txt", "onnxruntime-third-party.txt"]) {
     assertPath(join(resourcesDir, "index-model", "licenses", name), `index runtime licence ${name}`);
   }
   if (!existsSync(modelPath)) failures.push(`Missing index model: ${modelPath}.`);
@@ -182,6 +182,14 @@ if (existsSync(asarPath)) {
     "/dist/desktop/src/local/index/index-worker.js",
     "/dist/desktop/src/local/index/reader-process.js",
     "/node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
+    "/dist/desktop/src/local/index/picture-labels.js",
+    "/dist/desktop/src/local/index/picture-label-process.js",
+    "/node_modules/esearch-ocr/dist/esearch-ocr.js",
+    "/node_modules/onnxruntime-web/dist/ort.node.min.mjs",
+    "/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs",
+    "/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm",
+    "/node_modules/paddle-ocr-onnx-models/models/ch_PP-OCRv4_det_infer.onnx",
+    "/node_modules/paddle-ocr-onnx-models/models/en_PP-OCRv4_rec.onnx",
     "/node_modules/node-llama-cpp/package.json",
     "/node_modules/node-llama-cpp/dist/index.js",
   ]) {

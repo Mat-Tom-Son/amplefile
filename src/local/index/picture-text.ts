@@ -20,18 +20,22 @@ async function openEngine() {
 }
 let loading: ReturnType<typeof openEngine> | undefined;
 /** WebAssembly memory never shrinks and grows with each page recognized: a batch's engine is dropped after it. */
-export function releaseEngine(): void { loading = undefined; }
-export async function recognizeCanvas(canvas: ReturnType<typeof createCanvas> | import("@napi-rs/canvas").Canvas): Promise<string> {
+export async function releaseEngine(): Promise<void> {
+  const previous = loading;
+  loading = undefined;
+  (await previous?.catch(() => undefined))?.destroy();
+}
+export async function recognizeCanvas(canvas: ReturnType<typeof createCanvas> | import("@napi-rs/canvas").Canvas, page = true): Promise<string> {
   const engine = await (loading ??= openEngine());
   try {
     const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
     engine.loadImage(pixels as unknown as ImageData);
     engine.setVariable("tessedit_pageseg_mode", "3");
     const text = engine.getText().trim();
-    if (text) return text;
+    if (text || !page) return text;
     // A small receipt against a busy background can have no page-sized text block.
-    engine.setVariable("tessedit_pageseg_mode", "6");
     engine.loadImage(pixels as unknown as ImageData);
+    engine.setVariable("tessedit_pageseg_mode", "6");
     return engine.getText().trim();
   } finally { engine.clearImage(); }
 }
@@ -40,7 +44,7 @@ function ocrCanvas(width: number, height: number) {
   return createCanvas(Math.max(1, Math.floor(width * scale)), Math.max(1, Math.floor(height * scale)));
 }
 
-export async function pictureText(bytes: Uint8Array): Promise<string | null> {
+export async function pictureText(bytes: Uint8Array, labels: boolean): Promise<{ text: string; truncated: boolean } | null> {
   const header = readImageHeader(bytes);
   if (!header || header.width * header.height > maxDecodePixels) return null;
   const canvas = ocrCanvas(header.width, header.height);
@@ -49,7 +53,9 @@ export async function pictureText(bytes: Uint8Array): Promise<string | null> {
     ctx.fillStyle = "white";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(await loadImage(Buffer.from(bytes)), 0, 0, canvas.width, canvas.height);
-    return await recognizeCanvas(canvas);
+    if (!labels) return { text: await recognizeCanvas(canvas, false), truncated: false };
+    const { pictureLabels } = await import("./picture-labels.js");
+    return await pictureLabels(canvas);
   } finally { canvas.width = canvas.height = 1; }
 }
 

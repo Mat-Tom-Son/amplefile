@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, rm, truncate, utimes, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, truncate, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -393,7 +393,6 @@ test("schema 8 retry state migrates in place with the same FTS rows and vector b
   const hits = store.lexical('"renewal"', 3);
   store.close();
   const file = connectedFolderIndexFile(root);
-  const { stat } = await import("node:fs/promises");
   const inode = (await stat(file)).ino;
   const db = new DatabaseSync(file);
   legacySchema(db, 8);
@@ -519,7 +518,6 @@ test("a migration that cannot finish leaves the index exactly as it was, and a l
   const raw = new DatabaseSync(file);
   legacySchema(raw, 7);
   raw.close();
-  const { stat } = await import("node:fs/promises");
   const inode = (await stat(file)).ino;
   const exclusive = new DatabaseSync(file);
   try {
@@ -803,17 +801,21 @@ test("a batch that ends the reader loses only its own pages; the next batch gets
 
 test("a PDF's recognized pages stop at the limit, checked before each batch", async (t) => {
   const { launcher, launched } = batches(({ from, ocrPages }, process) => {
-    process.answer({ type: "read", pageCount: 450, pages: Array.from({ length: ocrPages }, (_, offset) => zebra(from + offset)), truncated: false });
+    const length = ocrPages || 450 - from + 1;
+    const pages = Array.from({ length }, (_, i) => ocrPages || from + i === 450 ? zebra(from + i) : "");
+    process.answer({ type: "read", pageCount: 450, pages, truncated: !ocrPages });
   });
   const reader = new IndexReader({ launcher, idleMs: 60_000 });
   t.after(() => reader.close());
   const read = await reader.read(bytes);
   assert.ok(read.outcome === "read");
-  assert.equal(read.pages.length, indexReaderBounds.maxRecognizedPdfPages);
-  assert.equal(read.truncated, true, "pages past the limit leave the file read in part");
+  assert.equal(read.pages[299], zebra(300));
+  assert.equal(read.pages[300], "");
+  assert.equal(read.pages[449], zebra(450), "later native text remains searchable");
+  assert.equal(read.truncated, true);
   const sent = launched[0]!.sent as Array<{ from: number; ocrPages: number }>;
-  assert.equal(sent.length, Math.ceil(indexReaderBounds.maxRecognizedPdfPages / indexReaderBounds.pdfBatchPages));
-  assert.equal(sent.reduce((total, message) => total + message.ocrPages, 0), indexReaderBounds.maxRecognizedPdfPages, "no batch is asked past the limit");
+  assert.deepEqual(sent.at(-1)?.ocrPages, 0);
+  assert.equal(sent.reduce((total, message) => total + message.ocrPages, 0), indexReaderBounds.maxRecognizedPdfPages);
 });
 
 test("a stop between batches abandons the file: nothing of it is kept and it stays pending", async (t) => {
@@ -898,7 +900,7 @@ test("a three-page Group 4 TIFF retains a searchable location for every page", a
   }
 });
 
-test("upgrading reader results keeps complete PDFs and schedules partial scans, TIFFs and email", async t => {
+test("an upgrade checks previously complete PDFs for mixed content and schedules partial scans, TIFFs and email", async t => {
   const { root } = await sandbox(t);
   const seed = ConnectedFolderIndexStore.open(root)!;
   const db = new DatabaseSync(connectedFolderIndexFile(root));
@@ -914,13 +916,131 @@ test("upgrading reader results keeps complete PDFs and schedules partial scans, 
   db.close();
   const store = ConnectedFolderIndexStore.open(root)!;
   try {
-    assert.equal(store.getFile("complete.pdf")?.status, "indexed");
-    assert.equal(store.fileContentKey("a", "complete.pdf"), "a:pdf:ocr2");
+    assert.equal(store.getFile("complete.pdf")?.status, "pending");
+    assert.equal(store.fileContentKey("a", "complete.pdf"), "a:pdf:ocr5");
     for (const [path, digest, expected] of [
-      ["partial.pdf", "b", "b:pdf:ocr3"], ["old.eml", "c", "c:email:3"], ["book.tif", "d", "d:tiff:3"],
+      ["partial.pdf", "b", "b:pdf:ocr5"], ["old.eml", "c", "c:email:3"], ["book.tif", "d", "d:tiff:3"],
     ] as const) {
       assert.equal(store.getFile(path)?.status, "pending");
       assert.equal(store.fileContentKey(digest, path), expected);
     }
   } finally { store.close(); }
+});
+
+test("a schema 13 upgrade replaces partial cached results and preserves healthy search rows", async t => {
+  const { root, folder } = await sandbox(t);
+  const path = "Long links.md";
+  const { createHash } = await import("node:crypto");
+  const body = "a".repeat(8192) + " recovered phrase";
+  await writeFile(join(root, path), body);
+  const info = await stat(join(root, path));
+  const digest = createHash("sha256").update(body).digest("hex");
+  const seed = ConnectedFolderIndexStore.open(root)!;
+  const key = seed.fileContentKey(digest, path);
+  seed.putContent(key, "markdown", [{ ordinal: 0, text: "obsolete", location: {} }], true);
+  seed.putFile({ path, sha256: digest, size: info.size, mtimeMs: info.mtimeMs, status: "indexed", indexedAt: "old" });
+  const healthy = "Healthy.md";
+  await writeFile(join(root, healthy), "previously searchable");
+  const healthyInfo = await stat(join(root, healthy));
+  const good = createHash("sha256").update("previously searchable").digest("hex");
+  seed.putContent(seed.fileContentKey(good, healthy), "markdown", [{ ordinal: 0, text: "previously searchable", location: {} }], false);
+  seed.putFile({ path: healthy, sha256: good, size: healthyInfo.size, mtimeMs: healthyInfo.mtimeMs, status: "indexed", indexedAt: "old" });
+  const chunk = seed.chunksToEmbed("original", 2).find(c => c.text === "previously searchable")!;
+  seed.putVector(chunk.chunkId, "original", new Float32Array([1, 0]));
+  seed.setMeta("passFinished", "none");
+  seed.close();
+  const db = new DatabaseSync(connectedFolderIndexFile(root));
+  t.after(() => db.close());
+  const savedVector = () => db.prepare("SELECT chunk_id,hex(encoded) AS bytes FROM vectors WHERE embedder='original'").all();
+  const before = savedVector();
+  db.exec("PRAGMA user_version = 13");
+  const upgraded = ConnectedFolderIndexStore.open(root)!;
+  assert.equal(upgraded.getFile(path)?.status, "pending");
+  assert.equal(upgraded.lexical("obsolete", 1).length, 0);
+  assert.deepEqual(savedVector(), before);
+  upgraded.close();
+  const index = indexWith(folder, new IndexReader());
+  t.after(() => index.close());
+  await index.sync(folder);
+  assert.deepEqual(savedVector(), before);
+  assert.equal(db.prepare("SELECT indexed_at FROM files WHERE path=?").get(healthy)!.indexed_at, "old");
+  assert.ok((await index.recall(folder, "recovered phrase")).hits.some(hit => hit.source === "file" && hit.path === path));
+  assert.equal(db.prepare("SELECT count(*) AS n FROM chunk_text WHERE chunk_text MATCH 'obsolete'").get()!.n, 0);
+  assert.equal(index.status(folder).partlyIndexed, 0);
+  const first = db.prepare("SELECT indexed_at FROM files WHERE path=?").get(path);
+  await index.sync(folder);
+  assert.deepEqual(db.prepare("SELECT indexed_at FROM files WHERE path=?").get(path), first);
+});
+
+test("the offline picture label reader recognizes a tilted sign and leaves a plain graphic empty", async () => {
+  const { createCanvas } = await import("@napi-rs/canvas");
+  const { pictureLabels } = await import("../src/local/index/picture-labels.js");
+  const canvas = createCanvas(360, 220);
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#15385b";
+  ctx.fillRect(0, 0, 360, 220);
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(20, 20, 18, 18);
+  assert.equal((await pictureLabels(canvas)).text, "");
+  ctx.translate(65, 130);
+  ctx.rotate(-0.13);
+  ctx.font = "bold 31px sans-serif";
+  ctx.fillText("MAPLE GARDEN", 0, 0);
+  assert.match((await pictureLabels(canvas)).text, /maple\s*garden/i);
+});
+
+test("a mixed PDF keeps native text, reads a scanned body and a screenshot, and deduplicates an existing text layer", async t => {
+  const { PDFDocument } = await import("pdf-lib");
+  const { createCanvas } = await import("@napi-rs/canvas");
+  const pdf = await PDFDocument.create();
+  const canvas = createCanvas(1100, 360);
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "white"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "black"; ctx.font = "48px sans-serif"; ctx.fillText("ORCHARD HARVEST REPORT", 40, 140);
+  const image = await pdf.embedPng(canvas.toBuffer("image/png"));
+  for (const caption of ["Page 1", "A report with a screenshot and selectable column headings", "ORCHARD HARVEST REPORT"]) {
+    const page = pdf.addPage([550, 350]);
+    page.drawImage(image, { x: 0, y: 120, width: 550, height: 180 });
+    page.drawText(caption, { x: 15, y: 40, size: 14, opacity: caption.startsWith("ORCHARD") ? 0 : 1 });
+  }
+  const bytes = await pdf.save();
+  const reader = new IndexReader();
+  t.after(() => reader.close());
+  const native = await reader.read(bytes, undefined, { format: "pdf", ocr: false });
+  assert.ok(native.outcome === "read");
+  assert.deepEqual(native.pages.slice(0, 2), ["Page 1", "A report with a screenshot and selectable column headings"]);
+  const combined = await reader.read(bytes, undefined, { format: "pdf" });
+  assert.ok(combined.outcome === "read" && !combined.truncated);
+  for (const [i, text] of combined.pages.entries()) {
+    assert.ok(text.includes(native.pages[i]!));
+    assert.equal(text.match(/ORCHARD HARVEST REPORT/gi)?.length, 1, "one copy of the words with the right page");
+  }
+});
+
+test("a schema 14 upgrade rechecks mixed PDF pages and binary exports, reusing only identical PDF passage vectors", async t => {
+  const { root, folder } = await sandbox(t);
+  await writeFile(join(root, "mixed.pdf"), pdf(["First unchanged paragraph", "New visible text on the second page"]));
+  await writeFile(join(root, "export.csv"), Buffer.from("\uFEFFwinter sales", "utf16le"));
+  const { createHash } = await import("node:crypto");
+  const store = ConnectedFolderIndexStore.open(root)!;
+  const file = connectedFolderIndexFile(root);
+  const raw = new DatabaseSync(file);
+  t.after(() => raw.close());
+  const digest = createHash("sha256").update(await readFile(join(root, "mixed.pdf"))).digest("hex");
+  const old = digest + ":pdf:ocr3";
+  store.putContent(old, "pdf", ["First unchanged paragraph", "Page 2"].map((text, i) => ({ text, ordinal: i, location: { page: i + 1 } })), false);
+  for (const chunk of store.chunksToEmbed("old-model", 2)) store.putVector(chunk.chunkId, "old-model", new Float32Array([1, 0]));
+  for (const [path, key, status] of [["mixed.pdf", old, "indexed"], ["export.csv", null, "binary"]] as const) {
+    const info = await stat(join(root, path));
+    raw.prepare("INSERT INTO files(path,sha256,size,mtime_ms,status) VALUES (?,?,?,?,?)").run(path, key, info.size, info.mtimeMs, status);
+  }
+  raw.exec("PRAGMA user_version = 14");
+  store.close();
+  const index = indexWith(folder, new IndexReader());
+  t.after(() => index.close());
+  await index.sync(folder);
+  assert.equal((await index.recall(folder, "winter sales")).hits[0]?.source, "file");
+  assert.ok((await index.recall(folder, "visible text")).hits.some(hit => hit.source === "file" && hit.location.page === 2));
+  const vectors = raw.prepare("SELECT k.ordinal FROM chunks k JOIN vectors v ON k.id=v.chunk_id WHERE v.embedder='old-model'").all();
+  assert.deepEqual(vectors.map(v => v.ordinal), [0]);
 });

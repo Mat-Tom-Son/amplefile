@@ -27,7 +27,7 @@ Source: `src/local/index/` (`content-policy.ts`, `store.ts`, `extract.ts`,
 ## Known limits
 
 - **File changes.** The walk detects changes by size and modification time. A replacement with both unchanged goes unnoticed until either changes.
-- **PDFs.** The reader skips PDFs over 64 MiB and reads at most 500 pages. It recognizes (OCR) at most 300 text-less pages of one PDF, 8 per request; later pages are left out and the PDF is read in part. Each request has 60 seconds. A request that times out or ends the reader loses its own pages, and two such requests in a row end the PDF's reading. If, twice for the same bytes and reader version, no request reads any page, the index records the PDF as unreadable.
+- **PDFs.** The reader skips PDFs over 64 MiB and reads at most 500 pages. It runs OCR on at most 300 pages per PDF, eight per request. After that it can still read selectable text and reports partial coverage when image text was skipped. Each request has 60 seconds. A request that times out or ends the reader loses its own pages, and two such requests in a row end the PDF's reading. If, twice for the same bytes and reader version, no request reads any page, the index records the PDF as unreadable.
 - **Pictures.** HEIC and HEIF pictures, iPhone photos among them, are not read. TIFF pages are searchable by page number, up to 300 pages per file. Reduced-resolution previews are skipped.
 - **Chats.** The index reads up to 5,000 messages or 16 MiB per transcript, whichever comes first. It skips a transcript line over 512 KiB and reports partial coverage.
 - **Model startup.** Two failed starts in a row leave searches ranked by words until AmpleFile is reopened. A missing or damaged model, an unsupported runtime, or a failed CPU self-test can establish that outcome on the first start.
@@ -73,18 +73,18 @@ Each file has one status: `indexed`, `pending`, `not-downloaded`, `binary`,
 
 | Kind | How its text is read | Location in a hit |
 |---|---|---|
-| Plain text and Markdown | Search's binary check, then UTF-8 | line range; Markdown also its headings |
+| Plain text and Markdown | UTF-8, or UTF-16 in either byte order. Text logs can contain occasional null characters | line range; Markdown also its headings |
 | Word (`.docx`, `.docm`, `.dotx`, `.dotm`) | the document’s XML, read by Saxes in the document reader | paragraph range and headings |
 | Excel (`.xlsx`, `.xlsm`, `.xltx`, `.xltm`) | shared strings and sheet XML | sheet name and row range |
 | PowerPoint (`.pptx`, `.pptm`, `.potx`, `.potm`) | each slide's XML | slide |
 | PDF | PDF.js in the index reader, a process of its own that is handed the bytes AmpleFile read ([the PDF reader](#the-pdf-reader)) | page |
 | Chat messages | the Connected Folder's Chat records | conversation, message, and part |
 
-Document conversion runs outside the host. Saxes reads Office XML with bounded ZIP members. The workbook’s relationships identify the sheet and the presentation’s relationships determine slide order. Mdgate reads binary Word, Excel and PowerPoint, HTML, EPUB, RTF and email. An RTFD package exposes its RTF member. Cupertino-files reads Pages, Numbers and Keynote archives. Pictures and image-only PDF pages use bundled English Tesseract OCR. The canvas decoder reads JPEG, PNG, GIF, BMP, WebP and AVIF pictures, and UTIF.js decodes individual TIFF pages (uncompressed, LZW, Deflate, PackBits, JPEG and CCITT Group 3 and 4 fax). HEIC and HEIF pictures are not read: every HEVC decoder that runs on all three platforms is LGPL libheif with libde265, under HEVC patent licensing. The reader has no online service or external app requirement. Audio, video and arbitrary archives remain unsupported. See the [foundation study and per-file results](research/local-search.md).
+Document conversion runs outside the host. Saxes reads Office XML with bounded ZIP members. The workbook’s relationships identify the sheet and the presentation’s relationships determine slide order. Mdgate reads binary Word, Excel and PowerPoint, HTML, EPUB, RTF and email. An RTFD package exposes its RTF member. Cupertino-files reads Pages, Numbers and Keynote archives. Pictures and scanned PDF pages use bundled English Tesseract OCR. A PDF page with selectable text also gets OCR when raster images together occupy about 1% of the page or more, or PDF.js reports a group of image paints. The index keeps the original selectable text and adds recognized lines on the same page, omitting lines already present after normalizing words. Small decorations alone do not trigger this pass. When a picture yields no text, a local PaddleOCR detector and English recognizer look for individual labels, including turned lettering. This pass uses one CPU thread, at most 1,200 pixels on the longest side, and at most 400,000 pixels and 96 detected regions per pass. The reader can also check overlapping crops for small or vertical labels. Exceeding the region limit marks the picture partially searchable. The canvas decoder reads JPEG, PNG, GIF, BMP, WebP and AVIF pictures, and UTIF.js decodes individual TIFF pages (uncompressed, LZW, Deflate, PackBits, JPEG and CCITT Group 3 and 4 fax). HEIC and HEIF pictures are not read: every HEVC decoder that runs on all three platforms is LGPL libheif with libde265, under HEVC patent licensing. The reader has no online service or external app requirement. Audio, video and arbitrary archives remain unsupported. See the [foundation study and per-file results](research/local-search.md).
 
 Text is chunked by paragraph into pieces of roughly 200 to 400 words, starting
 a new piece at a Markdown heading and repeating a short closing paragraph at
-the start of the next piece.
+the start of the next piece. Long lines and link lists continue in the next piece with their source locations.
 
 Only prose is ranked by meaning: Markdown, plain text (`.txt`, `.rst`, `.org`,
 `.tex`, a file with no extension, and the like), Word, PowerPoint, PDF, converted documents, pictures with recognized text, and
@@ -93,7 +93,11 @@ file, and spreadsheets are indexed as `code` and ranked by words only; a
 sentence embedding adds little there and would cost most of the indexing
 time. Coverage counts them apart (`chunks.embeddable` is the prose part).
 
-Bounds: 4 MiB for a text file, 32 MiB for an Office document, 16 MiB
+Indexed text, live Connected Folder searches and ordinary folder searches use the same Unicode detection. A byte-order mark identifies UTF-16 even for entirely non-Latin text. Without a mark, the reader accepts UTF-16 only when enough ASCII characters show a consistent byte order. Malformed sequences, ambiguous binary data and unsupported encodings can fall outside text search. Unknown extensions can be read as text when their bytes support it.
+
+JSON, JSONL and NDJSON exports between 4 and 128 MiB are searchable by words in their first 4 MiB and marked partially searchable. The reader hashes the rest in small buffers so different exports with the same opening keep distinct identities.
+
+Bounds: 4 MiB of text indexed per plain-text file, 32 MiB for an Office document, 16 MiB
 for one member of an Office document and 32 MiB for all its members together,
 1,000 members and 200,000 paragraphs, rows, or shared strings per document,
 500 PDF pages and 16 Mi characters of a PDF's text, 2,000 chunks per file, and 8,000 characters per chunk. 2,000
@@ -139,9 +143,9 @@ A failed open preserves any PDF outcome for previously identified bytes.
 
 ### The PDF reader
 
-PDF.js, the document converters and Tesseract share one reader process that starts on demand. It runs as an Electron utility process in the app (its entry inside
+PDF.js, the document converters and Tesseract share one reader process that starts on demand. A picture that needs label recognition hands its bytes to a fresh reader after the document reader exits. The label reader exits after that picture. It runs as an Electron utility process in the app (its entry inside
 `app.asar`, under the app's fuses), a forked Node child in tests and the
-development API. It is apart from the embedding worker. AmpleFile opens each eligible file and hands the reader a bounded copy of its bytes. The reader loads its fonts, character maps, converters and English OCR data locally. It renders image-only PDF pages in memory. It reads one document at a time. A PDF is read in batches: each request continues from a page and recognizes at most 8 pages, measured at about 3 seconds for a dense letter page, so a batch fits its deadline. Each request gets a new OCR engine, because WebAssembly memory never shrinks. A batch that times out or ends the reader leaves its pages empty, the next batch goes to a fresh reader, and the PDF is read in part; a stop between batches leaves the PDF pending with nothing kept. Measured in the Apple-silicon Local Smoke app, an 80-page letter-size image-only PDF was read in about 31 seconds, with the reader at most 574 MiB resident. The reader ends
+development API. It is apart from the embedding worker. AmpleFile opens each eligible file and hands the reader a bounded copy of its bytes. The reader loads its fonts, character maps, converters and English OCR data locally. It renders pages needing OCR in memory. It reads one document at a time. A PDF is read in batches: each request continues from a page and recognizes at most 8 pages, measured at about 3 seconds for a dense letter page, so a batch fits its deadline. Each request gets a new OCR engine, because WebAssembly memory never shrinks. A batch that times out or ends the reader leaves its pages empty, the next batch goes to a fresh reader, and the PDF is read in part; a stop between batches leaves the PDF pending with nothing kept. Measured in the Apple-silicon Local Smoke app, an 80-page letter-size image-only PDF was read in about 31 seconds, with the reader at most 574 MiB resident. The reader ends
 after 30 seconds idle, and ends with the app, or by itself when the app is
 gone: a thread of its own watches for that, so it ends even while PDF.js
 holds its main thread. Its JavaScript heap is bounded to 512 MiB and a separate thread samples total RSS against a 1 GiB limit.
@@ -175,7 +179,7 @@ embedded again, and PDFs already indexed keep their text. A migration that
 cannot finish (the database busy) is rolled back and the index left exactly
 as it was; that pass ends, and a later one migrates it.
 
-An index from 0.2.9 migrates in place. It keeps existing text, Chat messages and vectors, invalidates results that the new format readers can improve, and resumes unfinished work on launch.
+An index from 0.2.9 migrates in place. It keeps existing text, Chat messages and vectors, invalidates results that the new format readers can improve, and resumes unfinished work on launch. An upgrade from 0.3.0 retries empty Office documents and pictures, previously cut text passages, binary classifications and eligible large exports. Earlier indexes did not record which PDF pages contained images. With picture reading on, each previously indexed PDF is checked once. Unaffected files keep their indexes, and the same model’s stored PDF embeddings can be reused for identical passages at the same position.
 
 ### Chat transcripts
 

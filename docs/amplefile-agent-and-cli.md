@@ -890,7 +890,7 @@ uncaptured content stay explicit.
 
 `search --connected-folder <id> --query <text> [--scope files|chats|all] [--path <file-or-folder>] [--limit <n>] [--cursor <cursor>] --json`
 matches a case-insensitive substring in names and streams ordinary text
-files regardless of size. `path` narrows the file portion. Repeat the same
+files regardless of size. It reads UTF-8 and identifiable UTF-16 in either byte order. The cursor keeps byte offsets, including for multi-byte characters. `path` narrows the file portion. Repeat the same
 selection with `nextCursor` until it is null to find every match: each page
 is bounded, and the cursor carries both walks on from where the page stopped.
 

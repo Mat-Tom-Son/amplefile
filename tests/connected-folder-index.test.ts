@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, promises as fs } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, truncate, utimes, writeFile, rename } from "node:fs/promises";
@@ -299,7 +300,7 @@ test("an index of an older schema (the macOS embedder's) is deleted and rebuilt"
   const old = new DatabaseSync(connectedFolderIndexFile(root));
   old.exec("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO meta VALUES ('lastSyncAt', 'then'); CREATE TABLE vectors (chunk_id INTEGER, embedder TEXT, language TEXT, passages INTEGER, encoded BLOB); PRAGMA user_version = 5");
   old.close();
-  assert.equal(connectedFolderIndexSchemaVersion, 13);
+  assert.equal(connectedFolderIndexSchemaVersion, 15);
   const store = ConnectedFolderIndexStore.open(root)!;
   assert.equal(store.getMeta("lastSyncAt"), null, "nothing of the old index is read");
   assert.equal(store.countVectors("mac-natural-language"), 0);
@@ -858,10 +859,67 @@ test("a spreadsheet's sheet names come from its relationships", async (t) => {
   assert.deepEqual(result.chunks.map((chunk) => [chunk.location.sheet, chunk.text]), [["Summary", "summary row"], ["Raw", "raw row"]]);
 });
 
-test("a chunk cut at the character bound is marked truncated", () => {
-  const { chunks, truncated } = chunkPlainText("x".repeat(indexExtractionBounds.maxChunkCharacters + 10), { markdown: false });
-  assert.equal(chunks[0]!.text.length, indexExtractionBounds.maxChunkCharacters);
-  assert.equal(truncated, true);
+test("Office XML namespace aliases retain the right sheet, rows, shared strings and inline cells", async t => {
+  const { root } = await sandbox(t);
+  const spreadsheet = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+  const bytes = zip({
+    "xl/workbook.xml": `<x:workbook xmlns:x="${spreadsheet}" xmlns:link="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><x:sheets><x:sheet name="Totals" link:id="target"/></x:sheets></x:workbook>`,
+    "xl/_rels/workbook.xml.rels": '<p:Relationships xmlns:p="http://schemas.openxmlformats.org/package/2006/relationships"><p:Relationship Id="target" Target="/xl/worksheets/sheet2.xml"/></p:Relationships>',
+    "xl/sharedStrings.xml": `<s:sst xmlns:s="${spreadsheet}"><s:si><s:t>Measured</s:t></s:si></s:sst>`,
+    "xl/worksheets/sheet1.xml": "<worksheet/>",
+    "xl/worksheets/sheet2.xml": `<x:worksheet xmlns:x="${spreadsheet}" xmlns:other="urn:other"><x:row r="7"><x:c t="s"><x:v>0</x:v></x:c><x:c t="inlineStr"><x:is><x:t>value</x:t></x:is></x:c><x:c><x:v>19</x:v></x:c><other:c><other:v>ignore this</other:v></other:c></x:row></x:worksheet>`,
+  });
+  const path = join(root, "alias.xlsx");
+  await writeFile(path, bytes);
+  const read = await extractIndexableFile(root, "alias.xlsx", await stat(path));
+  assert.ok(read.status === "indexed");
+  assert.deepEqual(read.chunks, [{ ordinal: 0, text: "Measured | value | 19", location: { sheet: "Totals", rows: { start: 7, end: 7 } } }]);
+});
+
+test("a long Unicode token and dense Markdown links keep their tails, line locations and character bounds", () => {
+  const limit = indexExtractionBounds.maxChunkCharacters;
+  const token = "z".repeat(limit - 1) + "🍎ending";
+  const text = [token, "", ...Array.from({ length: 240 }, (_, i) => `[entry${i}](${"a".repeat(110)}-link${i})`)].join("\n");
+  const { chunks, truncated } = chunkPlainText(text, { markdown: true });
+  assert.equal(truncated, false);
+  assert.ok(chunks.every(c => c.text.length <= limit && c.text.isWellFormed()));
+  assert.equal(chunks[0]!.text + chunks[1]!.text.split("\n")[0], token);
+  for (let i = 0; i < 240; i++) {
+    assert.ok(chunks.some(c => c.text.includes(`-link${i})`) && c.location.lines!.start <= i + 3 && c.location.lines!.end >= i + 3));
+  }
+});
+
+test("only printable UTF-8 logs can tolerate isolated null separators", async t => {
+  const { root } = await sandbox(t);
+  const text = Buffer.from("2026-01-05 job started, waiting for the first record.\0\nThe second record arrived.\n");
+  for (const [name, data, readable] of [
+    ["console.LOG", text, true], ["same.bin", text, false], ["controls.log", Buffer.concat([text, Buffer.from([2])]), false],
+    ["padded.log", Buffer.concat([text, Buffer.alloc(200)]), false], ["encoding.log", Buffer.concat([text, Buffer.from([255])]), false],
+  ] as const) {
+    await writeFile(join(root, name), data);
+    const result = await extractIndexableFile(root, name, await stat(join(root, name)));
+    assert.equal(result.status, readable ? "indexed" : "binary");
+    if (result.status === "indexed") assert.match(result.chunks[0]!.text, /second record arrived/);
+  }
+});
+
+test("large structured exports keep a bounded UTF-8 prefix and retain distinct whole-file hashes", async t => {
+  const { root } = await sandbox(t);
+  const prefix = Buffer.alloc(indexExtractionBounds.maxTextBytes - 1, 0x20);
+  prefix.write('{"label":"copper kettle"}\n');
+  const digests = new Set<string>();
+  for (const tail of ["later", "other"]) {
+    const bytes = Buffer.concat([prefix, Buffer.from(`🍎${tail}`)]);
+    const path = join(root, "data.ndjson");
+    await writeFile(path, bytes);
+    const result = await extractIndexableFile(root, "data.ndjson", await stat(path));
+    assert.ok(result.status === "indexed" && result.truncated);
+    assert.equal(result.chunks[0]!.text, '{"label":"copper kettle"}');
+    assert.equal(result.sha256, createHash("sha256").update(bytes).digest("hex"));
+    digests.add(result.sha256);
+  }
+  assert.equal(digests.size, 2);
+  assert.equal((await extractIndexableFile(root, "huge.json", { size: indexExtractionBounds.maxExportBytes + 1, mtimeMs: 0 })).status, "too-large");
 });
 
 test("an unopenable file waits for a metadata change or a later launch and schedules nothing", { skip: process.getuid?.() === 0 }, async (t) => {
@@ -958,11 +1016,11 @@ test("a slow ranked half never holds the live search", async (t) => {
   assert.equal(body.rankedPending, true);
 });
 
-test("a long line cut at the character bound does not end the file's chunks", () => {
+test("a long line continues across the character bound and the following paragraphs remain searchable", () => {
   const filler = Array.from({ length: 350 }, (_, index) => `word${index}`).join(" ");
   const text = `${"x".repeat(indexExtractionBounds.maxChunkCharacters + 10)}\n\n${filler}\n\nThe paragraph after the long line.`;
   const { chunks, truncated } = chunkPlainText(text, { markdown: false });
-  assert.equal(truncated, true);
+  assert.equal(truncated, false);
   assert.ok(chunks.some((chunk) => chunk.text.includes("The paragraph after the long line.")));
 });
 
@@ -1795,4 +1853,27 @@ test("a power change parks background work, preserves literal results and honors
     await index.sync(folder);
     assert.equal(index.status(folder).files?.indexed, 3);
   } finally { await index.close(); }
+});
+
+test("Unicode text discovery uses signatures and byte patterns across file kinds and rejects malformed or ambiguous binary", async t => {
+  const { root } = await sandbox(t);
+  const text = "Heading\r\nOrchard 🍎 and 漢字\r\n";
+  const wide = Buffer.from(text, "utf16le");
+  const little = Buffer.from([0xff, 0xfe]), big = Buffer.from([0xfe, 0xff]);
+  for (const [name, bytes, expected] of [
+    ["utf8.md", Buffer.from("\uFEFF" + text), true],
+    ["marked.csv", Buffer.concat([little, wide]), true], ["marked.tsv", Buffer.concat([big, Buffer.from(wide).swap16()]), true],
+    ["unknown.myexport", wide, true], ["flipped", Buffer.from(wide).swap16(), true],
+    ["broken.log", Buffer.concat([little, wide, Buffer.from([0x42])]), false],
+    ["surrogate.txt", Buffer.concat([little, Buffer.from([0x00, 0xdc])]), false],
+    ["utf32.csv", Buffer.from([0xff, 0xfe, 0, 0, 65, 0, 0, 0]), false],
+    ["marked-binary.csv", Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.alloc(100, 1)]), false],
+    ["padding.bin", Buffer.alloc(128), false], ["controls.csv", Buffer.concat([little, Buffer.from([2, 0])]), false],
+  ] as const) {
+    const file = join(root, name);
+    await writeFile(file, bytes);
+    const result = await extractIndexableFile(root, name, await stat(file));
+    assert.equal(result.status, expected ? "indexed" : "binary", name);
+    if (result.status === "indexed") assert.ok(result.chunks.some(c => c.text.includes("Orchard 🍎 and 漢字")), name);
+  }
 });

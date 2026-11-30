@@ -9,7 +9,7 @@
  * Bumped whenever the reader or its libraries change. A PDF recorded as not
  * read by another version is read again once.
  */
-export const indexReaderVersion = 3;
+export const indexReaderVersion = 5;
 
 export const indexReaderBounds = Object.freeze({
   /** A PDF larger than this is not read (`too-large`). */

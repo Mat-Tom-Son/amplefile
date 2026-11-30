@@ -19,6 +19,7 @@
  */
 
 import type { IndexedChunk } from "./store.js";
+import { readImageHeader } from "../image-header.js";
 import type { ReaderFormat } from "./document-formats.js";
 import { fileURLToPath } from "node:url";
 
@@ -101,7 +102,16 @@ export class IndexReader implements IndexPdfReader {
    */
   async read(bytes: Uint8Array, signal?: AbortSignal, options: { fresh?: boolean; format?: ReaderFormat; ocr?: boolean } = {}): Promise<PdfReadOutcome> {
     if (options.format && options.format !== "pdf" && options.format !== "tiff") {
-      const single = await this.#request(bytes, signal, options);
+      let single = await this.#request(bytes, signal, options);
+      if (options.format === "picture" && options.ocr !== false && single.outcome === "read" && single.pages.every(page => !page.trim())) {
+        const header = readImageHeader(bytes);
+        if (header && Math.max(header.width, header.height) >= 48) {
+          // The two WASM engines have separate heaps. Reclaim the page reader before
+          // looking for sparse lettering, then retire the label reader after its answer.
+          await this.close();
+          single = await this.#request(bytes, signal, { format: "picture-labels" });
+        }
+      }
       return single.outcome === "read" ? { outcome: "read", pages: single.pages, truncated: single.truncated } : single;
     }
     const { maxPdfPages, maxPdfCharacters, maxRecognizedPdfPages, pdfBatchPages } = indexReaderBounds;
@@ -109,8 +119,8 @@ export class IndexReader implements IndexPdfReader {
     let truncated = false, characters = 0, recognized = 0, readPages = 0, end: number = maxPdfPages;
     let failed: PdfNotReadReason | null = null;
     for (let from = 1; from <= end;) {
-      // Checked before work: past the PDF's recognition limit, the rest is left out.
-      if (recognized >= maxRecognizedPdfPages) { truncated = true; break; }
+      // TIFF needs recognition on every page. A PDF can still have native text past the OCR limit.
+      if (options.format === "tiff" && recognized >= maxRecognizedPdfPages) { truncated = true; break; }
       const ocrPages = Math.min(pdfBatchPages, maxRecognizedPdfPages - recognized);
       const batch = await this.#request(bytes, signal, { ...options, fresh: options.fresh === true && from === 1 }, { from, ocrPages });
       if (batch.outcome === "stopped" || batch.outcome === "unavailable" || batch.outcome === "located") return batch;
@@ -131,7 +141,7 @@ export class IndexReader implements IndexPdfReader {
       }
       // The reader's answer about the bytes themselves stands for the whole PDF.
       if (from === 1 && (batch.reason === "damaged" || batch.reason === "locked")) return batch;
-      if (failed) break;
+      if (failed || !ocrPages) { truncated = true; failed = batch.reason; break; }
       failed = batch.reason;
       // This batch's pages stay empty, so later pages keep their numbers.
       const skipped = Math.min(ocrPages, end - from + 1);
@@ -144,7 +154,7 @@ export class IndexReader implements IndexPdfReader {
     return { outcome: "read", pages, truncated };
   }
 
-  async #request(bytes: Uint8Array, signal: AbortSignal | undefined, options: { fresh?: boolean; format?: ReaderFormat; ocr?: boolean }, batch?: { from: number; ocrPages: number }): Promise<Answer> {
+  async #request(bytes: Uint8Array, signal: AbortSignal | undefined, options: { fresh?: boolean; format?: ReaderFormat | "picture-labels"; ocr?: boolean }, batch?: { from: number; ocrPages: number }): Promise<Answer> {
     if (this.#unavailable) return { outcome: "unavailable" };
     if (signal?.aborted) return { outcome: "stopped" };
     this.#clearIdle();
@@ -160,11 +170,12 @@ export class IndexReader implements IndexPdfReader {
     signal?.addEventListener("abort", stop, { once: true });
     try {
       if (!request.running) {
-        const started = request.running = this.#launch();
+        const started = request.running = this.#launch(options.format === "picture-labels");
         const event = started ? await next(started, request) : { kind: "ended" as const };
         if (event.kind !== "message" || !shaped(event.message, "ready", [])) {
           if (started) this.#end(started);
           if (event.kind === "stopped") return { outcome: "stopped" };
+          if (options.format === "picture-labels") return { outcome: "not-read", reason: event.kind === "deadline" ? "timed-out" : "reader-ended" };
           if (++this.#failedStarts >= 2) this.#unavailable = true;
           return { outcome: "unavailable" };
         }
@@ -177,7 +188,8 @@ export class IndexReader implements IndexPdfReader {
       const event = await next(running, request);
       const outcome = event.kind === "message" ? answer(event.message, batch?.from ?? 1) : null;
       if (outcome) {
-        this.#idle(running);
+        if (options.format === "picture-labels") await this.close();
+        else this.#idle(running);
         return outcome;
       }
       this.#end(running);
@@ -200,10 +212,11 @@ export class IndexReader implements IndexPdfReader {
     }
   }
 
-  #launch(): Running | null {
+  #launch(labels: boolean): Running | null {
     let process: IndexWorkerProcess;
     try {
-      process = this.#launcher(this.#entry, { heapMb: this.#heapMb, serviceName: "AmpleFile Index Reader" });
+      const entry = labels ? fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "./picture-label-process.ts" : "./picture-label-process.js", import.meta.url)) : this.#entry;
+      process = this.#launcher(entry, { heapMb: this.#heapMb, serviceName: "AmpleFile Index Reader" });
     } catch {
       return null;
     }
@@ -273,7 +286,7 @@ function answer(message: unknown, from: number): Answer | null {
   const { pageCount, pages, truncated } = message;
   if (!Number.isSafeInteger(pageCount) || typeof truncated !== "boolean" || !Array.isArray(pages)) return null;
   // A batch's pages run on from the page it was asked for and stay within the document.
-  if (pages.length > indexReaderBounds.maxPdfPages || (pageCount as number) < from - 1 + pages.length) return null;
+  if ((!pages.length && (pageCount as number) >= from) || pages.length > indexReaderBounds.maxPdfPages || (pageCount as number) < from - 1 + pages.length) return null;
   let characters = 0;
   for (const page of pages) {
     if (typeof page !== "string") return null;

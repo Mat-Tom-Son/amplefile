@@ -20,7 +20,7 @@ import { deflateRawSync, inflateRawSync } from "node:zlib";
 
 import { readerFormat } from "./document-formats.js";
 import { extname } from "node:path";
-import { indexedContentKindForPath } from "./extract.js";
+import { isStructuredExport, indexExtractionBounds, indexedContentKindForPath } from "./extract.js";
 import { connectedFolderStateDir } from "../state-paths.js";
 import { isPdfNotReadReason, pdfNotReadReasons, type PdfNotReadReason } from "./reader-contract.js";
 
@@ -50,8 +50,10 @@ import { isPdfNotReadReason, pdfNotReadReasons, type PdfNotReadReason } from "./
  * 10: Chat change identity and partial coverage, preserving chunks and vectors.
  * 11: file content keys distinguish extraction kinds. Existing matching keys remain valid.
  * 12: more formats and local OCR. 13: revisit emails, TIFFs and incomplete scans.
+ * 14: retry empty Office documents and pictures, cut passages and binary-classified logs.
+ * 15: revisit binary classifications and check OCR-enabled PDFs for mixed page content.
  */
-export const connectedFolderIndexSchemaVersion = 13;
+export const connectedFolderIndexSchemaVersion = 15;
 
 /** Content kinds whose chunks are embedded (kept in step with `embeddedContentKinds` in extract.ts). */
 const embeddedKindsSql = "('text', 'markdown', 'docx', 'pptx', 'pdf', 'document', 'picture', 'chat')";
@@ -413,9 +415,7 @@ export class ConnectedFolderIndexStore {
     if (format && !["docx", "xlsx", "pptx", "pdf"].includes(format)) return `${digest}:${format}:2`;
     if (format === "pdf") {
       if (this.getMeta("pictureReading") === "no") return digest + ":pdf:text";
-      const previous = digest + ":pdf:ocr2";
-      const complete = this.#prepare("SELECT 1 FROM contents WHERE sha256 = ? AND truncated = 0 AND chunk_count > 0").get(previous);
-      return complete ? previous : digest + ":pdf:ocr3";
+      return digest + ":pdf:ocr5";
     }
     // Reuse legacy chunks, their rowids and their vectors for the kind that produced them.
     const legacy = this.#prepare("SELECT 1 FROM contents WHERE sha256 = ? AND kind = ?").get(digest, kind);
@@ -467,6 +467,18 @@ export class ConnectedFolderIndexStore {
   finishContent(sha256: string, kind: string, chunkCount: number, truncated: boolean): void {
     this.#prepare("INSERT OR REPLACE INTO contents (sha256, kind, chunk_count, truncated, extracted_at) VALUES (?, ?, ?, ?, ?)")
       .run(sha256, kind, chunkCount, truncated ? 1 : 0, new Date().toISOString());
+    if (kind === "pdf" && sha256.endsWith(":pdf:ocr5")) {
+      // Earlier readers lacked page-image coverage. Reuse an embedding only when the same
+      // file, passage ordinal, compressed text and embedder still match after re-extraction.
+      const digest = contentDigest(sha256);
+      const copied = this.#prepare(`INSERT OR IGNORE INTO vectors (chunk_id,embedder,encoded)
+        SELECT fresh.id,v.embedder,v.encoded FROM chunks old
+        JOIN vectors v ON v.chunk_id = old.id
+        JOIN chunks fresh ON fresh.sha256 = ? AND fresh.ordinal = old.ordinal AND fresh.body = old.body
+        WHERE old.sha256 IN (?, ?, ?) AND length(v.encoded) > 0`)
+        .run(sha256, digest + ":pdf:ocr2", digest + ":pdf:ocr3", digest + ":pdf:text");
+      if (copied.changes) this.#vectorsChanged();
+    }
   }
 
   putContent(sha256: string, kind: string, chunks: IndexedChunk[], truncated: boolean): void {
@@ -757,11 +769,46 @@ function migrateIndex(db: DatabaseSync): void {
         WHERE new_reader(path) AND (status IN ('unsupported','binary','unreadable') OR
           (lower(path) LIKE '%.pdf' AND status = 'indexed'))`);
     }
-    db.exec(`UPDATE files SET status = 'pending', reader_tries = 0, reason = NULL
+    if (version < 13) db.exec(`UPDATE files SET status = 'pending', reader_tries = 0, reason = NULL
       WHERE status NOT IN ('pending','not-downloaded','too-large') AND (
         lower(path) LIKE '%.eml' OR lower(path) LIKE '%.tif' OR lower(path) LIKE '%.tiff' OR
         (lower(path) LIKE '%.pdf' AND (status = 'unreadable' OR EXISTS
           (SELECT 1 FROM contents WHERE sha256 = files.sha256 AND (truncated = 1 OR chunk_count = 0)))))`);
+    if (version < 14) {
+      // Mark every alias before invalidating the old extraction. Requeueing just the file
+      // would reuse its old content row and silently discard the new reader's result.
+      db.function("reader_format", { deterministic: true }, path => readerFormat(extname(String(path))) ?? "");
+      db.function("partial_export", { deterministic: true }, path => Number(isStructuredExport(String(path))));
+      db.exec(`CREATE TEMP TABLE revisit (sha256 TEXT PRIMARY KEY);
+        INSERT OR IGNORE INTO revisit SELECT c.sha256 FROM files f JOIN contents c ON c.sha256 = f.sha256
+          WHERE (c.truncated = 1 AND c.kind IN ('text','markdown','code','docx','xlsx','pptx'))
+             OR (c.chunk_count = 0 AND reader_format(f.path) IN ('picture','docx','xlsx','pptx'));
+        DELETE FROM revisit WHERE sha256 IN (SELECT sha256 FROM chat_messages);
+        UPDATE files SET status = 'pending', reason = NULL, reader_tries = 0
+          WHERE (status = 'indexed' AND sha256 IN (SELECT sha256 FROM revisit))
+             OR (status = 'binary' AND lower(path) LIKE '%.log')
+             OR (status = 'too-large' AND partial_export(path) AND size <= ${indexExtractionBounds.maxExportBytes});
+        CREATE TEMP TABLE revisit_chunks (id INTEGER PRIMARY KEY);
+        INSERT INTO revisit_chunks SELECT id FROM chunks WHERE sha256 IN (SELECT sha256 FROM revisit);
+        DELETE FROM chunk_text WHERE rowid IN (SELECT id FROM revisit_chunks);
+        DELETE FROM embedding_tries WHERE chunk_id IN (SELECT id FROM revisit_chunks);
+        DELETE FROM vectors WHERE chunk_id IN (SELECT id FROM revisit_chunks);
+        DELETE FROM chunks WHERE id IN (SELECT id FROM revisit_chunks);
+        DELETE FROM contents WHERE sha256 IN (SELECT sha256 FROM revisit);
+        DROP TABLE revisit_chunks;
+        DROP TABLE revisit;
+        DELETE FROM meta WHERE key = 'passFinished'`);
+      // Readers must discard vector caches made before the invalidated rows were removed.
+      db.prepare("INSERT OR REPLACE INTO meta (key,value) VALUES ('vectorsToken',?),('changeToken',?)").run(randomUUID(), randomUUID());
+    }
+    if (version < 15) {
+      // Old PDFs have no per-page record of which images they skipped. Recheck them once
+      // under a fresh content key. Text-only mode retains its original cache.
+      db.exec(`UPDATE files SET status = 'pending', reason = NULL, reader_tries = 0
+        WHERE status = 'binary' OR (status = 'indexed' AND lower(path) LIKE '%.pdf'
+          AND COALESCE((SELECT value FROM meta WHERE key = 'pictureReading'), 'yes') <> 'no');
+        DELETE FROM meta WHERE key = 'passFinished' AND EXISTS (SELECT 1 FROM files WHERE status = 'pending')`);
+    }
     db.exec(`PRAGMA user_version = ${connectedFolderIndexSchemaVersion}`);
     db.exec("COMMIT");
   } catch (error) {
