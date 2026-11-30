@@ -186,7 +186,7 @@
 .smart-search-progress { margin-top: 7px; }
 .smart-search-progress progress { width: 100%; height: 6px; accent-color: var(--fm-accent, #4688cf); display: block; }
 .smart-search-progress > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; font-variant-numeric: tabular-nums; font-size: .9em; color: var(--fm-text2); }
-.smart-search-details, .smart-search-options { border-top: 1px solid var(--fm-border, #8885); margin-top: 10px; padding-top: 8px; }
+.smart-search-details { border-top: 1px solid var(--fm-border, #8885); margin-top: 10px; padding-top: 8px; }
 .smart-search-details p { margin: 3px 0 8px; }
 .smart-search-details summary { cursor: pointer; color: var(--fm-text2); }
 .smart-search-details details { margin: 8px 0; }
@@ -194,4 +194,59 @@
 .smart-search-files li { display: grid; gap: 2px; padding: 5px 0; overflow-wrap: anywhere; }
 .smart-search-files button { text-align: left; white-space: normal; }
 .smart-search-files small { color: var(--fm-text2); }
-.smart-search-options { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+
+/*
+ * Smart Search's status mark, worn by Info's Smart Search tile and by the status
+ * row: green when up to date, amber while it works, waits, or is paused or
+ * needs the person, red when search cannot open, gray when off. A running
+ * pass turns as a ring.
+ */
+.fm-index-mark {
+  --fm-index-ready: #1e9e4a;
+  --fm-index-busy: #c26a00;
+  --fm-index-problem: #d70015;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+}
+
+:root[data-theme="dark"] .fm-index-mark {
+  --fm-index-ready: #34c262;
+  --fm-index-busy: #ffb340;
+  --fm-index-problem: #ff453a;
+}
+
+.fm-index-mark svg {
+  width: 16px;
+  height: 16px;
+}
+
+.fm-index-mark.is-ready { color: var(--fm-index-ready); }
+.fm-index-mark:is(.is-working, .is-waiting, .is-paused, .is-attention) { color: var(--fm-index-busy); }
+.fm-index-mark.is-problem { color: var(--fm-index-problem); }
+.fm-index-mark.is-off { color: var(--fm-text3); }
+
+.fm-index-ring {
+  width: 10px;
+  height: 10px;
+  border: 2px solid color-mix(in srgb, currentColor 28%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: fm-index-turn 0.9s linear infinite;
+}
+
+@keyframes fm-index-turn {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fm-index-ring {
+    animation: none;
+    border-color: currentColor;
+    border-right-color: transparent;
+  }
+}
+
+.smart-search-card .fm-index-row { display: flex; align-items: center; gap: 8px; }

@@ -93,14 +93,16 @@ For Electron-integrated changes, repeat a packaged-app pass that confirms sideba
 ## Appearance scopes
 
 - **Settings → Appearance** controls the application theme, font, and text size.
-- **Customize Connected Folder** controls one Connected Folder's name, accent, and Fluent identity icon.
+- **Customize Connected Folder** controls one Connected Folder's name, accent, and Fluent identity icon, and holds its Worker's model and instructions, its Role, and its Smart Search, each a heading over a card as in Settings.
 - Customize Connected Folder opens a popup from the Action menu, a Connected Folder's right-click menu, or Settings → Appearance, pinned to that Connected Folder. Changes repaint every identity consumer immediately.
 - Per–Connected Folder appearance is personal application state. It is not written into the user's ordinary folder and does not travel with shared files.
 - The editor previews the Connected Folder's tinted folder and warns when the accent fails the semantic contrast audit.
-- The name and preview keep the same position; only the Icon and Color sections scroll. Color
-  offers labeled accent swatches and a custom color. Icons start with a small Popular selection and
-  add Nature, Life, Creative, Travel, Work, and All filters with larger 24px glyphs. Keep utility copy
-  short. Worker shortcuts open the Connected Folder–scoped model and instruction settings.
+- The preview, the name, and the appearance's Undo, Reset, and More keep the same position; the
+  Icon, Color, Worker, Role, and Smart Search sections scroll. Color offers labeled accent swatches
+  and a Custom Color row. Icons start with a small Popular selection and add Nature, Life, Creative,
+  Travel, Work, and All filters. Keep utility copy short. The Worker section edits the Connected
+  Folder–scoped model and instructions in place and links to Settings → AI Models for provider
+  connections.
 - Malformed stored values are rejected.
 - Every Connected Folder appearance control updates the preview, saves immediately, and offers Undo and Reset. Import/export uses the same typed, code-free proposal format as the agent harness.
 - Layout order, native chrome, permission UI, target sizes, and non-colour state indicators are invariants, not customization options.

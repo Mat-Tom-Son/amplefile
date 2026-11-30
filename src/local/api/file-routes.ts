@@ -35,7 +35,7 @@ import {
   type ConnectedFolderSummary,
 } from "../connected-folder.js";
 import { getClient } from "./conversation-clients.js";
-import { openConnectedFolderFileStream } from "./event-streams.js";
+import { openConnectedFolderFileStream, publishControlHint } from "./event-streams.js";
 import {
   createConnectedFolderFolderWithHistory,
   createConnectedFolderTextFileWithHistory,
@@ -106,6 +106,8 @@ export async function handleSearchRoutes({ state, req, res, url, method }: Local
       if (mode === undefined && pictures === undefined) throw badRequest("Choose a Smart Search setting.");
       await index.configure(folder, { ...(mode !== undefined && { mode }), ...(pictures !== undefined && { pictures }) });
       clearRankedWork(state);
+      // Every window's view of this folder's Smart Search reads the change.
+      publishControlHint(state, "index-setting", folder.id);
     }
     sendJson(res, { index: index.status(folder) });
     return true;

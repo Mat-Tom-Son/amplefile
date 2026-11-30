@@ -1,6 +1,6 @@
 import { subscribeControlEvents } from "../../lib/control-events";
 import { useEffect, useId, useState } from "react";
-import { Chat16Regular } from "@fluentui/react-icons";
+import { Chat16Regular, CheckmarkCircle16Filled, Clock16Filled, DismissCircle16Filled, PauseCircle16Filled, SubtractCircle16Filled, Warning16Filled } from "@fluentui/react-icons";
 
 import { api, errorText } from "../../lib/api";
 import type { ConnectedFolderIndexStatus } from "../../../../src/local/index/indexer";
@@ -165,50 +165,66 @@ export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" |
 
 const pollMs = 1200;
 
-function phaseText(s: ConnectedFolderIndexStatus) {
-  if (s.mode === "off") return "Smart Search Is Off for This Folder";
-  if (s.pausedFor === "battery") return "Paused to Save Battery";
-  if (s.pausedFor === "person" || s.mode === "paused") return "Paused";
-  if (s.stoppedFor === "reserved" && !s.running) return "Waiting for This Folder to Finish Another Task";
-  if (s.queued) return "Waiting for Another Folder to Finish";
+/**
+ * How Smart Search stands for a folder, as one mark: a green check when it is
+ * up to date, amber while it works, waits, or is paused, amber with a warning
+ * when something needs the person, red when search cannot open, gray when off.
+ */
+export type IndexTone = "ready" | "working" | "waiting" | "paused" | "attention" | "problem" | "off";
+
+/** The phase's words and its mark, decided together so the two never disagree. */
+function indexPhase(s: ConnectedFolderIndexStatus): { text: string; tone: IndexTone } {
+  if (s.mode === "off") return { text: "Smart Search Is Off for This Folder", tone: "off" };
+  if (s.pausedFor === "battery") return { text: "Paused to Save Battery", tone: "paused" };
+  if (s.pausedFor === "person" || s.mode === "paused") return { text: "Paused", tone: "paused" };
+  if (s.stoppedFor === "reserved" && !s.running) return { text: "Waiting for This Folder to Finish Another Task", tone: "waiting" };
+  if (s.queued) return { text: "Waiting for Another Folder to Finish", tone: "waiting" };
   if (s.running) {
-    if (s.phase === "checking") return "Checking for Changes";
-    if (s.phase === "chats") return "Reading Chats";
-    if (s.phase === "meaning" || s.files && !s.files.pending) return "Getting Ready for Smart Search";
-    return "Reading Files";
+    if (s.phase === "checking") return { text: "Checking for Changes", tone: "working" };
+    if (s.phase === "chats") return { text: "Reading Chats", tone: "working" };
+    if (s.phase === "meaning" || s.files && !s.files.pending) return { text: "Getting Ready for Smart Search", tone: "working" };
+    return { text: "Reading Files", tone: "working" };
   }
-  if (s.scheduled || s.state === "not-indexed" && !s.indexUnreadable) return "Waiting to Start";
-  if (s.indexUnreadable) return "Search Couldn’t Open";
-  if (s.pdfReader === "unavailable" && s.files?.pending) return "Reopen AmpleFile to Read the Remaining Files";
-  if (s.files?.pending) return "Some Files Are Waiting";
-  if (s.watchUnavailable) return "Folder Changes Couldn’t Be Watched";
-  return "Search Is Up to Date";
+  if (s.scheduled || s.state === "not-indexed" && !s.indexUnreadable) return { text: "Waiting to Start", tone: "waiting" };
+  if (s.indexUnreadable) return { text: "Search Couldn’t Open", tone: "problem" };
+  if (s.pdfReader === "unavailable" && s.files?.pending) return { text: "Reopen AmpleFile to Read the Remaining Files", tone: "attention" };
+  if (s.files?.pending) return { text: "Some Files Are Waiting", tone: "waiting" };
+  if (s.watchUnavailable) return { text: "Folder Changes Couldn’t Be Watched", tone: "attention" };
+  return { text: "Search Is Up to Date", tone: "ready" };
 }
 
-const issueWords: Record<string, string> = {
-  "not-downloaded": "Download to this computer", "too-large": "Too large to read", unsupported: "File type can’t be read",
-  partial: "Only part of this file is searchable", binary: "No readable text", empty: "No text found", damaged: "Couldn’t read this file", locked: "Needs a password",
-  "timed-out": "Took too long to read", "reader-ended": "Couldn’t finish reading", unreadable: "Couldn’t open this file",
-  "read-failed": "Couldn’t open this file",
-};
-type FileIssues = { total: number; reasons?: Record<string, number>; rows: Array<{path: string; reason: string}> };
+const toneIcons = { ready: CheckmarkCircle16Filled, waiting: Clock16Filled, paused: PauseCircle16Filled, attention: Warning16Filled, problem: DismissCircle16Filled, off: SubtractCircle16Filled };
 
-export function IndexStatusRow({ connectedFolderId, fixtureMode, fixtureStatus = null, customize = false, onShow }: {
-  connectedFolderId: string; fixtureMode: boolean; fixtureStatus?: ConnectedFolderIndexStatus | null;
-  customize?: boolean; onShow?: (path: string) => void;
-}) {
+/** The status mark; a pass that is running turns as a ring instead. */
+function IndexMark({ tone }: { tone: IndexTone }) {
+  const Icon = tone === "working" ? null : toneIcons[tone];
+  return <span className={`fm-index-mark is-${tone}`} aria-hidden="true">{Icon ? <Icon /> : <span className="fm-index-ring" />}</span>;
+}
+
+/** Every view of one folder's index in this window hears a change made in any of them at once. */
+const indexStatusChanged = "amplefile-index-status";
+
+/**
+ * One folder's index status: read once, read again while a pass runs, on its
+ * pass-start event, and when Smart Search is switched; and changed with
+ * `change`, which every other view of that folder in the window then shows.
+ */
+function useIndexStatus(connectedFolderId: string, fixtureMode: boolean, fixtureStatus: ConnectedFolderIndexStatus | null) {
   const [loaded, setLoaded] = useState<ConnectedFolderIndexStatus | null>(null);
-  const [open, setOpen] = useState(false);
-  const [filesOpen, setFilesOpen] = useState(false);
-  const [offset, setOffset] = useState(0);
-  const [issues, setIssues] = useState<FileIssues | null>(null);
-  const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState("");
   const [revision, setRevision] = useState(0);
-  const listId = useId();
   const status = loaded?.connectedFolderId === connectedFolderId ? loaded : fixtureMode ? fixtureStatus : null;
   const endpoint = `/api/connected-folders/${encodeURIComponent(connectedFolderId)}/index`;
-  useEffect(() => { setOpen(false); setFilesOpen(false); setOffset(0); setFailure(""); }, [connectedFolderId]);
+  useEffect(() => { setFailure(""); }, [connectedFolderId]);
+  useEffect(() => {
+    const heard = (event: Event) => {
+      const next = (event as CustomEvent<ConnectedFolderIndexStatus>).detail;
+      if (next?.connectedFolderId === connectedFolderId) { setLoaded(next); setRevision((n) => n + 1); }
+    };
+    window.addEventListener(indexStatusChanged, heard);
+    return () => window.removeEventListener(indexStatusChanged, heard);
+  }, [connectedFolderId]);
   useEffect(() => {
     if (fixtureMode) return;
     let request: AbortController | undefined;
@@ -230,6 +246,62 @@ export function IndexStatusRow({ connectedFolderId, fixtureMode, fixtureStatus =
     });
     return () => { unsubscribe(); request?.abort(); window.clearTimeout(timer); };
   }, [endpoint, connectedFolderId, fixtureMode, revision]);
+  async function change(update: { mode?: "on" | "paused" | "off"; pictures?: boolean }) {
+    if (!status) return;
+    setBusy(true); setFailure("");
+    try {
+      const next = fixtureMode
+        ? { ...status, ...update, pausedFor: update.mode === "paused" ? "person" as const : update.mode ? undefined : status.pausedFor, running: false }
+        : (await api<{ index: ConnectedFolderIndexStatus }>(endpoint, { method: "PUT", body: update })).index;
+      window.dispatchEvent(new CustomEvent(indexStatusChanged, { detail: next }));
+    } catch (error) { setFailure(errorText(error)); }
+    finally { setBusy(false); }
+  }
+  return { status, endpoint, busy, failure, change };
+}
+
+/**
+ * Info's Smart Search tile: its name and a mark, with the phase in its accessible
+ * name and on hover. Choosing it opens Customize at Smart Search, where the rest is.
+ */
+export function IndexStatusTile({ connectedFolderId, fixtureMode, fixtureStatus = null, onOpen }: {
+  connectedFolderId: string; fixtureMode: boolean; fixtureStatus?: ConnectedFolderIndexStatus | null; onOpen: () => void;
+}) {
+  const { status } = useIndexStatus(connectedFolderId, fixtureMode, fixtureStatus);
+  if (!status || status.disabledReason && status.mode !== "off") return null;
+  const phase = indexPhase(status);
+  return <button type="button" className={`fm-info-tile fm-index-tile is-${phase.tone}`} title={phase.text} aria-label={`Smart Search: ${phase.text}`} onClick={onOpen}>
+    <IndexMark tone={phase.tone} />
+    <span>Smart Search</span>
+  </button>;
+}
+
+const issueWords: Record<string, string> = {
+  "not-downloaded": "Download to this computer", "too-large": "Too large to read", unsupported: "File type can’t be read",
+  partial: "Only part of this file is searchable", binary: "No readable text", empty: "No text found", damaged: "Couldn’t read this file", locked: "Needs a password",
+  "timed-out": "Took too long to read", "reader-ended": "Couldn’t finish reading", unreadable: "Couldn’t open this file",
+  "read-failed": "Couldn’t open this file",
+};
+type FileIssues = { total: number; reasons?: Record<string, number>; rows: Array<{path: string; reason: string}> };
+
+/**
+ * Smart Search for one folder: the phase beside its mark, with Pause, Resume,
+ * or Try Again; progress while a pass runs; and Details, which counts the
+ * searchable files, names those needing attention, and keeps diagnostics under
+ * Technical Details. In Customize it also holds the folder's two switches:
+ * Smart Search itself, and reading text in pictures and scans.
+ */
+export function IndexStatusRow({ connectedFolderId, fixtureMode, fixtureStatus = null, customize = false, onShow }: {
+  connectedFolderId: string; fixtureMode: boolean; fixtureStatus?: ConnectedFolderIndexStatus | null;
+  customize?: boolean; onShow?: (path: string) => void;
+}) {
+  const { status, endpoint, busy, failure, change } = useIndexStatus(connectedFolderId, fixtureMode, fixtureStatus);
+  const [open, setOpen] = useState(false);
+  const [filesOpen, setFilesOpen] = useState(false);
+  const [offset, setOffset] = useState(0);
+  const [issues, setIssues] = useState<FileIssues | null>(null);
+  const listId = useId();
+  useEffect(() => { setOpen(false); setFilesOpen(false); setOffset(0); }, [connectedFolderId]);
   useEffect(() => {
     setIssues(null);
     if (!open || fixtureMode) return;
@@ -241,16 +313,7 @@ export function IndexStatusRow({ connectedFolderId, fixtureMode, fixtureStatus =
   }, [open, fixtureMode, endpoint, offset, status?.lastSyncAt]);
 
   if (!status || status.disabledReason && status.mode !== "off") return null;
-  const current = status;
-  async function change(update: {mode?: "on" | "paused" | "off"; pictures?: boolean}) {
-    setBusy(true); setFailure("");
-    try {
-      if (fixtureMode) setLoaded({ ...current, ...update, pausedFor: update.mode === "paused" ? "person" : undefined, running: false });
-      else { const result = await api<{index: ConnectedFolderIndexStatus}>(endpoint, { method: "PUT", body: update }); setLoaded(result.index); setRevision(n => n + 1); }
-    } catch (error) { setFailure(errorText(error)); }
-    finally { setBusy(false); }
-  }
-  const phase = phaseText(status);
+  const phase = indexPhase(status);
   const files = status.files;
   const total = files ? filesTotal(files) : 0;
   const active = status.running && !status.queued && !status.pausedFor && status.mode !== "off";
@@ -263,32 +326,43 @@ export function IndexStatusRow({ connectedFolderId, fixtureMode, fixtureStatus =
   const off = status.mode === "off";
   const paused = status.mode === "paused" || status.pausedFor === "person";
   const reason = indexStatusText(status);
-  return <section className="fm-sec fm-index" aria-label="Smart Search">
-    <div className="fm-card smart-search-card">
+  // In Customize the Smart Search switch turns a folder on, so the row offers no Turn On of its own.
+  const action = status.indexUnreadable || status.watchUnavailable ? { label: "Try Again", mode: "on" as const }
+    : paused ? { label: "Resume", mode: "on" as const }
+    : off ? (customize ? null : { label: "Turn On", mode: "on" as const })
+    : active || status.queued || status.scheduled ? { label: "Pause", mode: "paused" as const } : null;
+  return <section className="fm-index" aria-label="Smart Search">
+    <div className="smart-search-card">
       <div className="fm-index-row">
-        <span className="fm-index-text" role="status">{phase}</span>
-        {status.indexUnreadable || status.watchUnavailable ? <button className="fm-btn is-small" disabled={busy} onClick={() => void change({mode: "on"})}>Try Again</button> : off || paused ? <button className="fm-btn is-small" disabled={busy} onClick={() => void change({mode: "on"})}>{off ? "Turn On" : "Resume"}</button> :
-          active || status.queued || status.scheduled ? <button className="fm-btn is-small" disabled={busy} onClick={() => void change({mode: "paused"})}>Pause</button> : null}
-        {!off && <button className="fm-text-button" aria-controls={listId} aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Hide Details" : "Details"}</button>}
+        <IndexMark tone={phase.tone} />
+        <span className="fm-index-text" role="status">{phase.text}</span>
+        {action ? <button type="button" className="fm-btn is-small" disabled={busy} onClick={() => void change({ mode: action.mode })}>{action.label}</button> : null}
+        {!off && <button type="button" className="fm-text-button" aria-controls={listId} aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Hide Details" : "Details"}</button>}
       </div>
       {active && <div className="smart-search-progress">
-        <progress aria-label={phase} max={progress?.total || 1} value={progress && progress.total > progress.done ? progress.done : undefined} />
-        <div>{phase === "Reading Files" && progress ? <span>{count(progress.done)} of {count(progress.total)}</span> : null}{estimate && phase === "Getting Ready for Smart Search" && <span>{estimate}</span>}</div>
+        <progress aria-label={phase.text} max={progress?.total || 1} value={progress && progress.total > progress.done ? progress.done : undefined} />
+        <div>{phase.text === "Reading Files" && progress ? <span>{count(progress.done)} of {count(progress.total)}</span> : null}{estimate && phase.text === "Getting Ready for Smart Search" && <span>{estimate}</span>}</div>
       </div>}
       {open && !off && <div id={listId} className="smart-search-details">
         {files && <p>{count(Math.max(0, total - skipped - files.pending))} of {count(total)} {total === 1 ? "file is" : "files are"} searchable.</p>}
-        {attention > 0 && <p>{count(attention)} {attention === 1 ? "file needs" : "files need"} attention. {reasons.join(". ")} <button className="fm-text-button" onClick={() => setFilesOpen(!filesOpen)}>{filesOpen ? "Hide Files" : "Show Files"}</button></p>}
-        {filesOpen && issues && <div><ul className="smart-search-files">{issues.rows.map(file => <li key={file.path}>{onShow ? <button className="fm-text-button" onClick={() => onShow(file.path)}>{file.path}</button> : <span>{file.path}</span>}<small>{issueWords[file.reason] ?? "Couldn’t read this file"}</small></li>)}</ul>
-          {offset > 0 && <button onClick={() => setOffset(Math.max(0, offset - 50))}>Previous Files</button>}
-          {offset + 50 < issues.total && <button onClick={() => setOffset(offset + 50)}>More Files</button>}</div>}
+        {attention > 0 && <p>{count(attention)} {attention === 1 ? "file needs" : "files need"} attention. {reasons.join(". ")} <button type="button" className="fm-text-button" onClick={() => setFilesOpen(!filesOpen)}>{filesOpen ? "Hide Files" : "Show Files"}</button></p>}
+        {filesOpen && issues && <div><ul className="smart-search-files">{issues.rows.map(file => <li key={file.path}>{onShow ? <button type="button" className="fm-text-button" onClick={() => onShow(file.path)}>{file.path}</button> : <span>{file.path}</span>}<small>{issueWords[file.reason] ?? "Couldn’t read this file"}</small></li>)}</ul>
+          {offset > 0 && <button type="button" className="fm-text-button" onClick={() => setOffset(Math.max(0, offset - 50))}>Previous Files</button>}
+          {offset + 50 < issues.total && <button type="button" className="fm-text-button" onClick={() => setOffset(offset + 50)}>More Files</button>}</div>}
         {reason?.reasons.length ? <details><summary>Technical Details</summary><ul className="fm-index-reasons">{reason.reasons.map(line => <li key={line}>{line}</li>)}</ul></details> : null}
-        {!customize && <button className="fm-text-button" disabled={busy} onClick={() => void change({mode: "off"})}>{active || paused || status.queued ? "Stop" : "Turn Off"}</button>}
+        {!customize && <button type="button" className="fm-text-button" disabled={busy} onClick={() => void change({mode: "off"})}>{active || paused || status.queued ? "Stop" : "Turn Off"}</button>}
       </div>}
-      {customize && !off && <div className="smart-search-options">
-        <label><input type="checkbox" checked={status.pictures !== false} disabled={busy} onChange={event => void change({pictures: event.target.checked})} /> Read Text in Pictures and Scans</label>
-        <button className="fm-text-button" disabled={busy} onClick={() => void change({mode: "off"})}>Turn Off</button>
-      </div>}
-      {failure && <p role="alert">{failure}</p>}
+      {customize ? <>
+        <label className="smart-search-switch">
+          <span className="smart-search-switch-text"><span>Smart Search for This Folder</span></span>
+          <input type="checkbox" role="switch" checked={!off} disabled={busy} onChange={(event) => void change({ mode: event.target.checked ? "on" : "off" })} />
+        </label>
+        {off ? null : <label className="smart-search-switch">
+          <span className="smart-search-switch-text"><span>Read Text in Pictures and Scans</span><small>Finds words in photos, screenshots, and scanned PDFs.</small></span>
+          <input type="checkbox" role="switch" checked={status.pictures !== false} disabled={busy} onChange={(event) => void change({ pictures: event.target.checked })} />
+        </label>}
+      </> : null}
+      {failure && <p className="smart-search-failure" role="alert">{failure}</p>}
     </div>
   </section>;
 }

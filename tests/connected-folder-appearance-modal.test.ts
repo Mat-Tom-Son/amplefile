@@ -12,6 +12,7 @@ test("Customize Connected Folder isolates its popup and routes edits to the Conn
     resolve(specifier, context, next) { return specifier === "@fluentui/react-icons" ? { url: "test:customize-icons", shortCircuit: true } : next(specifier, context); },
     load(url, context, next) {
       if (url === "test:customize-icons") return { format: "module", source: iconNames.map((name) => `export const ${name}=${name === "bundleIcon" ? "(filled)=>filled" : "()=>null"};`).join("\n"), shortCircuit: true };
+      if (/\.css(?:\?|$)/.test(url)) return { format: "module", source: "export default '';", shortCircuit: true };
       return /\.svg(?:\?|$)/.test(url) ? { format: "module", source: `export default ${JSON.stringify(url)};`, shortCircuit: true } : next(url, context);
     },
   });
@@ -45,7 +46,9 @@ test("Customize Connected Folder isolates its popup and routes edits to the Conn
   assert.equal(dialog.getAttribute("aria-modal"), "true");
   // One page with a section each, no tabs.
   assert.equal(dialog.querySelector('[role="tablist"]'), null);
-  assert.deepEqual([...dialog.querySelectorAll('.connected-folder-appearance-section > h3')].map((heading) => heading.textContent), ["Icon", "Color"]);
+  assert.deepEqual([...dialog.querySelectorAll('.connected-folder-appearance-section h3')].map((heading) => heading.textContent), ["Icon", "Color"]);
+  // The folder and its name sit together at the top, above the sections.
+  assert.ok(dialog.querySelector('.customize-identity [aria-label="Connected Folder name for Trip"]'));
   assert.equal(document.activeElement?.getAttribute("aria-label"), "Close Customize Connected Folder");
   assert.equal(document.getElementById("work")!.getAttribute("aria-hidden"), "true");
   assert.equal(document.getElementById("work")!.inert, true);
@@ -74,6 +77,7 @@ test("accent colors and icon categories share one Connected Folder editor", asyn
     resolve(specifier, context, next) { return specifier === "@fluentui/react-icons" ? { url: "test:customize-icons", shortCircuit: true } : next(specifier, context); },
     load(url, context, next) {
       if (url === "test:customize-icons") return { format: "module", source: iconNames.map((name) => `export const ${name}=${name === "bundleIcon" ? "(filled)=>filled" : "()=>null"};`).join("\n"), shortCircuit: true };
+      if (/\.css(?:\?|$)/.test(url)) return { format: "module", source: "export default '';", shortCircuit: true };
       return /\.svg(?:\?|$)/.test(url) ? { format: "module", source: `export default ${JSON.stringify(url)};`, shortCircuit: true } : next(url, context);
     },
   });
@@ -85,7 +89,6 @@ test("accent colors and icon categories share one Connected Folder editor", asyn
   t.after(() => dom.cleanup());
   const target = { id: "target-folder", name: "Notes", connectedFolderRoot: "/tmp/notes", location: { kind: "local", storage: "linked" } } as ConnectedFolderSummary;
   const changes: ConnectedFolderCustomization[] = [];
-  const shortcuts: string[] = [];
   let saved: ConnectedFolderCustomization = { color: "#0e7490" };
   function Editor() {
     const [customization, setCustomization] = useState(saved);
@@ -93,7 +96,6 @@ test("accent colors and icon categories share one Connected Folder editor", asyn
       connectedFolder: target, identity: connectedFolderIdentityFor(target, { [target.id]: customization }), customization, canUndo: changes.length > 0,
       onCustomizeConnectedFolder: (id, patch) => { assert.equal(id, target.id); changes.push(patch); saved = { ...saved, ...patch }; setCustomization(saved); },
       onReplaceConnectedFolder: () => {}, onUndoConnectedFolder: () => {}, onResetConnectedFolder: () => {}, onClose: () => {}, onRenameConnectedFolder: async () => {},
-      onOpenWorkerSettings: (section, returnSection) => { shortcuts.push(`${target.id}:${section}:${returnSection}`); },
     });
   }
   const click = async (selector: string) => dom.act(() => document.querySelector<HTMLButtonElement>(selector)!.click());
@@ -117,14 +119,8 @@ test("accent colors and icon categories share one Connected Folder editor", asyn
   assert.equal(saved.iconName, "leaf");
   for (const group of connectedFolderIconGroups) if (group.id !== "all") assert.equal(filterConnectedFolderIconOptions("", group.id).length, group.names.length, `${group.label} has no missing icons`);
   assert.equal(filterConnectedFolderIconOptions("camping")[0].name, "tent");
-  // Settings returns to the section at the top of the page.
-  const tops: Record<string, number> = { icon: 10, color: 500 };
-  for (const [section, top] of Object.entries(tops)) document.getElementById(`folder-appearance-section-${section}`)!.getBoundingClientRect = () => ({ top } as DOMRect);
-  document.querySelector<HTMLElement>('.connected-folder-appearance-sections')!.getBoundingClientRect = () => ({ top: 0 } as DOMRect);
-  const shortcutBar = document.querySelector('.connected-folder-customize-worker')!;
-  assert.equal(shortcutBar.querySelector('span'), null, "the Worker label and robot have been removed");
-  const workerButtons = [...document.querySelectorAll<HTMLButtonElement>('.connected-folder-customize-worker button')];
-  await dom.act(() => workerButtons[0].click());
-  await dom.act(() => workerButtons[1].click());
-  assert.deepEqual(shortcuts, ["target-folder:model:icon", "target-folder:instructions:icon"]);
+  // A custom color is a row of the Color card, as Settings draws a choice.
+  assert.equal(document.querySelector('#folder-appearance-section-color .customize-row .customize-row-text')?.textContent, "Custom Color");
+  // The Worker's model and instructions are a section of their own, not buttons at the foot of the dialog.
+  assert.equal(document.querySelector('.connected-folder-customize-worker'), null);
 });

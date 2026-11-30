@@ -3,9 +3,10 @@ import { ChevronDown16Regular, ChevronUp16Regular, FolderArrowRight16Regular, Gl
 
 import "./file-manager.css";
 import "./file-manager-index.css";
-import { ConnectedFolderRoleCard } from "./ConnectedFolderRole";
+import { ConnectedFolderRoleCard, roleTip } from "./ConnectedFolderRole";
 import { IndexStatusRow } from "./ConnectedFolderIndex";
 import "./file-manager-dialogs.css";
+import "./file-manager-customize.css";
 import { ChevronLeft, ChevronRight, Search, X } from "../chrome/icons";
 import { TextInputModal } from "../modals/TextInputModal";
 import { NewFolderModal, type NewFolderTarget } from "../modals/NewFolderModal";
@@ -25,6 +26,8 @@ import { reportWindowLocation, windowStorageKey } from "../../lib/window-storage
 import { settleIn } from "../../lib/motion";
 import { useConnectedFolderCustomizations } from "../../hooks/useConnectedFolderCustomizations";
 import { ConnectedFolderAppearanceModal, type ConnectedFolderAppearanceSection } from "../modals/ConnectedFolderAppearanceModal";
+import { CustomizeSection } from "../panes/connectedFolderChrome";
+import { WorkerSettings } from "../panes/WorkerSettings";
 import type { ModelScope } from "../panes/AiModelsPane";
 import { useConnectedFolderIdentityResolver } from "../../lib/connected-folder-appearance-context";
 import { requestConfirm, showToast } from "../../ui/feedback";
@@ -1920,7 +1923,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
 
     {panelOpen ? <PaneResizer spec={panelWidthSpec} side="right" width={panelWidth} label="Resize the panel" shellRef={shellRef} otherPaneWidth={sidebarWidth} onCommit={setPanelWidth} /> : null}
     {panelOpen ? <FileManagerPanel indexEnabled={indexEnabled}
-      onEditRole={() => connectedFolder && setCustomizing({ connectedFolderId: connectedFolder.id, section: "role" })}
+      onCustomize={(section) => connectedFolder && setCustomizing({ connectedFolderId: connectedFolder.id, section: section ?? "banner" })}
       arriving={panelArriving}
       infoRequest={infoRequest}
       place={place}
@@ -2059,16 +2062,24 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       onUndoConnectedFolder={connectedFolderCustomizations.undo}
       onResetConnectedFolder={connectedFolderCustomizations.reset}
       // The file manager draws no banner: its Connected Folders are folders in their color, with their icon.
-      preview={<div className="fm-customize-preview"><TintedFolder {...folderLook(customizingConnectedFolder)} /><span title={customizingConnectedFolder.name}>{customizingConnectedFolder.name}</span></div>}
-      onOpenWorkerSettings={(section) => {
-        const target = customizingConnectedFolder;
-        onOpenSettings("ai-models", "connected-folder", section === "model", target.id, section === "instructions", () => {});
-      }}
+      preview={<div className="fm-customize-preview"><TintedFolder {...folderLook(customizingConnectedFolder)} /></div>}
       onClose={() => setCustomizing(null)}
     >
-      <div id="folder-appearance-section-role"><ConnectedFolderRoleCard connectedFolderId={customizingConnectedFolder.id} fixtureMode={Boolean(fixture)} fixtureRole={fixture?.roles?.[customizingConnectedFolder.id]} /></div>
-      {indexEnabled && <section id="folder-appearance-section-search"><h2>Smart Search</h2>
-        <IndexStatusRow customize connectedFolderId={customizingConnectedFolder.id} fixtureMode={Boolean(fixture)} fixtureStatus={fixture?.recall?.index[customizingConnectedFolder.id]} /></section>}
+      {/* Its Worker's model and instructions, the same settings Settings → AI Models keeps for This Worker; Back there returns here. */}
+      <CustomizeSection id="worker" title="Worker">
+        <WorkerSettings
+          connectedFolder={customizingConnectedFolder}
+          status={agent}
+          fixtureMode={Boolean(fixture)}
+          onOpenAiModels={() => onOpenSettings("ai-models", "connected-folder", false, customizingConnectedFolder.id, false, () => {})}
+        />
+      </CustomizeSection>
+      <CustomizeSection id="role" title="Role" tip={roleTip}>
+        <ConnectedFolderRoleCard connectedFolderId={customizingConnectedFolder.id} fixtureMode={Boolean(fixture)} fixtureRole={fixture?.roles?.[customizingConnectedFolder.id]} />
+      </CustomizeSection>
+      {indexEnabled && <CustomizeSection id="search" title="Smart Search">
+        <IndexStatusRow customize connectedFolderId={customizingConnectedFolder.id} fixtureMode={Boolean(fixture)} fixtureStatus={fixture?.recall?.index[customizingConnectedFolder.id]} />
+      </CustomizeSection>}
     </ConnectedFolderAppearanceModal> : null}
     {previewEntry ? <FilePreview
       key={`${placeKey(place)}:${previewEntry.path}`}
