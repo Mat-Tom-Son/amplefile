@@ -399,14 +399,14 @@ function* packBlockSteps(
 }
 
 /** `chunkPlainText` for a file: the same chunks, giving the event loop back every few milliseconds. */
-export async function chunkPlainTextPaced(text: string, options: { markdown: boolean; signal?: AbortSignal }): Promise<{ chunks: IndexedChunk[]; truncated: boolean }> {
+export async function chunkPlainTextPaced(text: string, options: { markdown: boolean; signal?: AbortSignal; maxChunks?: number }): Promise<{ chunks: IndexedChunk[]; truncated: boolean }> {
   const blocks: Block[] = [];
   await runPaced(textBlockSteps(text, options.markdown, blocks), options.signal);
   const out = { chunks: [] as IndexedChunk[], truncated: false };
   await runPaced(packBlockSteps(blocks, (start, end, headings) => ({
     lines: { start, end },
     ...(options.markdown && headings.length ? { headings } : {}),
-  }), 0, indexExtractionBounds.maxChunksPerFile, out), options.signal);
+  }), 0, options.maxChunks ?? indexExtractionBounds.maxChunksPerFile, out), options.signal);
   return out;
 }
 
@@ -418,11 +418,11 @@ export function chunkPlainText(text: string, options: { markdown: boolean }): { 
 }
 
 /** One Chat message: one chunk, or several numbered parts when it is long. */
-export function chunkChatMessage(text: string): IndexedChunk[] {
+export async function chunkChatMessage(text: string) {
   // At most 20 parts are kept, so no more text than they can hold is chunked.
   const bounded = text.length > 20 * indexExtractionBounds.maxChunkCharacters * 2 ? text.slice(0, 20 * indexExtractionBounds.maxChunkCharacters * 2) : text;
-  const { chunks } = packBlocks(textBlocks(bounded, false), () => ({}), 0, 20);
-  return chunks.map((chunk, index) => ({ ...chunk, location: chunks.length > 1 ? { part: index + 1 } : {} }));
+  const { chunks, truncated } = await chunkPlainTextPaced(bounded, { markdown: false, maxChunks: 20 });
+  return { chunks: chunks.map((chunk, index) => ({ ...chunk, location: chunks.length > 1 ? { part: index + 1 } : {} })), truncated: truncated || bounded.length < text.length };
 }
 
 function chunkPages(pages: string[], cut: boolean): { chunks: IndexedChunk[]; truncated: boolean } {

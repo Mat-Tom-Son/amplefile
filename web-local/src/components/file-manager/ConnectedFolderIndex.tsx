@@ -4,7 +4,7 @@ import { Chat16Regular } from "@fluentui/react-icons";
 
 import { api } from "../../lib/api";
 import type { ConnectedFolderIndexStatus } from "../../../../src/local/index/indexer";
-import { describeEmbedder, describeEmbedderUnavailable } from "../../../../src/local/index/embedder-words";
+import { partialChatCoverageWords, describeEmbedder, describeEmbedderUnavailable } from "../../../../src/local/index/embedder-words";
 import { isWeakHit, onlyWeakHits } from "../../../../src/local/index/hit-order";
 import { pdfNotReadReasons, pdfNotReadText, pdfReaderUnavailableText } from "../../../../src/local/index/reader-contract";
 import type { RecallCoverage, RecallFileHit, RecallHit, RecallResult } from "../../../../src/local/index/recall";
@@ -54,6 +54,7 @@ export function rankedNoteText(coverages: readonly (RecallCoverage & Pick<Connec
   if (coverages.some((coverage) => coverage.state === "not-indexed")) return "Some folders are not indexed yet, so results may be incomplete.";
   const waiting = coverages.reduce((sum, coverage) => sum + (coverage.files?.pending ?? 0), 0);
   if (waiting) return `${count(waiting)} ${waiting === 1 ? "file is" : "files are"} waiting to be indexed, so results may be incomplete.`;
+  if (coverages.some(coverage => coverage.chatsComplete === false)) return partialChatCoverageWords;
   return "Not every file is in the index, so results may be incomplete.";
 }
 
@@ -120,7 +121,7 @@ const skippedReasons: ReadonlyArray<[keyof NonNullable<RecallCoverage["files"]>,
 ];
 
 /** The text of Info's index row, and the reasons behind it; null while nothing is known. */
-export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" | "running" | "walk" | "chatMessages" | "partlyIndexed" | "stoppedTheApp"> & Partial<Pick<RecallCoverage, "pdfsNotRead" | "pdfReader" | "ranking" | "embedder" | "lexicalOnlyReason" | "embedderUnavailableReason" | "embedderRequirement" | "chunks">> & { embedderMode?: "gpu" | "cpu" }): { summary: string; reasons: string[] } | null {
+export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" | "running" | "walk" | "chatMessages" | "chatsComplete" | "partlyIndexed" | "stoppedTheApp"> & Partial<Pick<RecallCoverage, "pdfsNotRead" | "pdfReader" | "ranking" | "embedder" | "lexicalOnlyReason" | "embedderUnavailableReason" | "embedderRequirement" | "chunks">> & { embedderMode?: "gpu" | "cpu" }): { summary: string; reasons: string[] } | null {
   const reasons: string[] = [];
   if (status.files) {
     const stopped = status.stoppedTheApp ?? 0;
@@ -138,6 +139,7 @@ export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" |
     if (status.walk?.excluded.unreadable) reasons.push("Some items or their indexing rules couldn’t be read");
     if (status.walk?.stoppedBy) reasons.push("The folder is larger than the index reads, so some files were not seen");
   }
+  if (status.chatsComplete === false) reasons.push(partialChatCoverageWords);
   if (status.chatMessages) reasons.push(`${count(status.chatMessages)} Chat ${status.chatMessages === 1 ? "message" : "messages"} indexed`);
   // Which model ranks by meaning, or why nothing does.
   const model = describeEmbedder(status.embedder);

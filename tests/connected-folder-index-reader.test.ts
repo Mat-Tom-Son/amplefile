@@ -359,7 +359,11 @@ test("a failed open preserves a PDF's recorded hash, reader version, reason and 
 });
 
 function legacySchema(db: DatabaseSync, version: 7 | 8) {
-  db.exec(`ALTER TABLE files RENAME COLUMN unfinished_reads TO crashes;
+  db.exec(`ALTER TABLE conversations DROP COLUMN identity;
+    ALTER TABLE conversations DROP COLUMN truncated;
+    ALTER TABLE conversations ADD COLUMN size INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE conversations ADD COLUMN mtime_ms REAL NOT NULL DEFAULT 0;
+    ALTER TABLE files RENAME COLUMN unfinished_reads TO crashes;
     ALTER TABLE files ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE files ADD COLUMN retry_after REAL;
     ALTER TABLE files ADD COLUMN attempt_launch INTEGER NOT NULL DEFAULT 0;

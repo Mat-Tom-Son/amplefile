@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, promises as fs } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, truncate, utimes, writeFile, rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,7 +24,7 @@ import type { LocalApiState } from "../src/local/api/state.js";
 import { presentAgentRecallResult } from "../src/local/agent/amplefile-agent-recall-tool.js";
 import { coverageLine, presentRecallResult } from "../src/local/agent/recall-tool.js";
 import type { AmpleFileActFacade } from "../src/local/cli/act-facade.js";
-import { connectedFolderStateDir, configureAmpleFileStateRoot } from "../src/local/state-paths.js";
+import { ampleFileAgentRoot, ampleFileAgentScopeId, connectedFolderStateDir, configureAmpleFileStateRoot } from "../src/local/state-paths.js";
 
 /**
  * A deterministic stand-in for sentence embeddings: words map to a few
@@ -297,7 +298,7 @@ test("an index of an older schema (the macOS embedder's) is deleted and rebuilt"
   const old = new DatabaseSync(connectedFolderIndexFile(root));
   old.exec("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO meta VALUES ('lastSyncAt', 'then'); CREATE TABLE vectors (chunk_id INTEGER, embedder TEXT, language TEXT, passages INTEGER, encoded BLOB); PRAGMA user_version = 5");
   old.close();
-  assert.equal(connectedFolderIndexSchemaVersion, 9);
+  assert.equal(connectedFolderIndexSchemaVersion, 10);
   const store = ConnectedFolderIndexStore.open(root)!;
   assert.equal(store.getMeta("lastSyncAt"), null, "nothing of the old index is read");
   assert.equal(store.countVectors("mac-natural-language"), 0);
@@ -1296,7 +1297,7 @@ for (const file of ["ignore.json", ".gitignore"]) {
   });
 }
 
-test("recall verifies a rewritten transcript even when size and mtime are preserved", async (t) => {
+test("unchanged Chats are never reopened and a size- and mtime-preserving rewrite requires the live digest", async (t) => {
   const { root } = await sandbox(t);
   const chat = await createConversation(root, "Notes");
   const file = join(root, ".amplefile", "conversations", chat.id + ".jsonl");
@@ -1307,10 +1308,22 @@ test("recall verifies a rewritten transcript even when size and mtime are preser
   const index = service(folder, noEmbedder);
   t.after(() => index.close());
   await index.sync(folder);
+  const opened = t.mock.method(fs, "open");
+  const read = t.mock.method(fs, "readFile");
+  syncBuiltinESMExports();
+  t.after(() => { opened.mock.restore(); read.mock.restore(); syncBuiltinESMExports(); });
+  const reads = () => [...opened.mock.calls, ...read.mock.calls].filter(call => call.arguments[0] === file).length;
+  await index.sync(folder);
   assert.equal((await recallConnectedFolder(root, "topaz")).hits.length, 1);
+  assert.equal(reads(), 0, "both the pass and recall used only the stored identity");
   await writeFile(file, (await readFile(file, "utf8")).replace('"content":"original topaz"', '"content":"changed onyx!!"'));
   await utimes(file, date, date);
+  const before = reads();
+  assert.deepEqual((await recallConnectedFolder(root, "topaz")).hits, []);
+  assert.equal((await recallConnectedFolder(root, "amber")).hits.length, 1);
+  assert.equal(reads() - before, 2, "one bounded verification per search");
   await index.sync(folder);
+  assert.equal((await recallConnectedFolder(root, "onyx")).hits.length, 1);
   assert.deepEqual((await recallConnectedFolder(root, "topaz")).hits, []);
   assert.equal((await recallConnectedFolder(root, "amber")).hits.length, 1);
 });
@@ -1427,4 +1440,150 @@ test("turning off drains a running pass and gates shown, changed, turn and recal
   assert.equal(opened.mock.callCount(), 0);
   assert.equal(index.status(folder).running, false);
   for (const scope of [folder, agent]) assert.equal(existsSync(connectedFolderIndexDir(scope.connectedFolderRoot)), false);
+});
+
+test("indexing leaves an old system-only transcript and the window's Chat list cache untouched", async (t) => {
+  const { root } = await sandbox(t);
+  const chat = await createConversation(root, "Opened without a message");
+  const path = join(root, ".amplefile", "conversations", chat.id + ".jsonl");
+  const live = await createConversation(root, "In use");
+  await appendMessage(root, live.id, { id: "one", role: "user", content: "hello", createdAt: "2025-01-01" });
+  const original = await readFile(path);
+  await utimes(path, new Date(0), new Date(0));
+  const folder = { id: "lab", connectedFolderRoot: root };
+  const index = service(folder, noEmbedder);
+  t.after(() => index.close());
+  await index.sync(folder);
+  assert.deepEqual(await readFile(path), original);
+  assert.equal((await stat(path)).mtimeMs, 0);
+  assert.equal(existsSync(join(connectedFolderStateDir(root), "conversation-index.json")), false);
+  assert.equal(index.status(folder).chatMessages, 1);
+});
+
+test("a long Chat yields during indexing and keeps its 5,000-message cut on the next pass", async (t) => {
+  const { root } = await sandbox(t);
+  const dir = join(root, ".amplefile", "conversations");
+  await mkdir(dir, { recursive: true });
+  const path = join(dir, "chat-long.jsonl");
+  const { open } = await import("node:fs/promises");
+  const file = await open(path, "w");
+  try {
+    for (let start = 0; start < 5100; start += 100) {
+      const lines = Array.from({ length: 100 }, (_, j) => {
+        const id = start + j;
+        return JSON.stringify({ id: String(id), role: "user", content: "renewal ledger ".repeat(145) + id, createdAt: "2025-01-01" });
+      });
+      await file.write(lines.join("\n") + "\n");
+    }
+  } finally { await file.close(); }
+  const folder = { id: "lab", connectedFolderRoot: root };
+  const index = service(folder, noEmbedder);
+  t.after(() => index.close());
+  const rss = process.memoryUsage.rss();
+  let peak = rss, longest = 0, last = performance.now();
+  const measure = () => {
+    const now = performance.now();
+    longest = Math.max(longest, now - last);
+    last = now;
+    peak = Math.max(peak, process.memoryUsage.rss());
+  };
+  const sample = () => { measure(); pulse = setImmediate(sample); };
+  let pulse = setImmediate(sample);
+  try { await index.sync(folder); measure(); } finally { clearImmediate(pulse); }
+  t.diagnostic(`${(await stat(path)).size} bytes, longest event-loop gap ${longest.toFixed(1)} ms, sampled peak RSS ${(peak / 2**20).toFixed(1)} MiB (+${((peak-rss) / 2**20).toFixed(1)} MiB)`);
+  assert.ok(longest < 150, `longest gap ${longest} ms`);
+  assert.ok(peak - rss < 128 * 2**20, `RSS grew by ${peak - rss} bytes`);
+  for (const pass of [1, 2]) {
+    if (pass === 2) await index.sync(folder);
+    const status = index.status(folder);
+    assert.equal(status.chatMessages, 5000);
+    assert.equal(status.chatsComplete, false);
+    assert.equal(status.wordsComplete, false);
+  }
+});
+
+test("the Agent Chat index remembers a cut message and a cut byte budget without losing a whole final record", async (t) => {
+  await sandbox(t);
+  const root = ampleFileAgentRoot();
+  const dir = join(root, ".amplefile", "conversations");
+  await mkdir(dir, { recursive: true });
+  const record = (id: string, content: string) => JSON.stringify({ id, content, role: "user", createdAt: "2025-01-01" });
+  const folder = { id: ampleFileAgentScopeId, connectedFolderRoot: root };
+  const index = service(folder, noEmbedder);
+  t.after(() => index.close());
+  const path = join(dir, "chat-parts.jsonl");
+  await writeFile(path, record("long", "renewal ".repeat(14_000)));
+  await index.sync(folder);
+  await index.sync(folder);
+  assert.equal(index.status(folder).chatMessages, 1);
+  assert.equal(index.status(folder).chatsComplete, false);
+  assert.equal((await recallConnectedFolder(root, "renewal")).hits.length, 1);
+  const { open } = await import("node:fs/promises");
+  const file = await open(path, "w");
+  try {
+    // Large JSON records, small searchable messages. The byte budget is reached before the message limit.
+    const padding = " ".repeat(256 * 1024);
+    for (let n = 0; n < 68; n++) await file.write(record(String(n), "small " + n) + padding + "\n");
+  } finally { await file.close(); }
+  await index.sync(folder);
+  assert.equal(index.status(folder).chatMessages, 63);
+  assert.equal(index.status(folder).chatsComplete, false);
+  await writeFile(path, record("oversize", "x".repeat(600_000)) + "\n" + record("later", "sapphire"));
+  await index.sync(folder);
+  assert.equal(index.status(folder).chatMessages, 1);
+  assert.equal(index.status(folder).chatsComplete, false);
+  assert.equal((await recallConnectedFolder(root, "sapphire")).hits.length, 1);
+});
+
+test("schema 9 Chat rows acquire an identity once without rebuilding or re-embedding", async (t) => {
+  const { root } = await sandbox(t);
+  const chat = await createConversation(root, "History");
+  await appendMessage(root, chat.id, { id: "first", role: "user", content: "renewal", createdAt: "2025-01-01" });
+  const embedder = conceptEmbedder();
+  const folder = { id: "lab", connectedFolderRoot: root };
+  const index = service(folder, embedder);
+  t.after(() => index.close());
+  await index.sync(folder);
+  const calls = embedder.calls;
+  const path = connectedFolderIndexFile(root);
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(path);
+  t.after(() => db.close());
+  const vectors = () => db.prepare("SELECT chunk_id, hex(encoded) AS bytes FROM vectors").all();
+  const before = vectors();
+  assert.ok(before.length);
+  db.exec(`ALTER TABLE conversations DROP COLUMN identity; ALTER TABLE conversations DROP COLUMN truncated;
+    ALTER TABLE conversations ADD COLUMN size INTEGER NOT NULL DEFAULT 0; ALTER TABLE conversations ADD COLUMN mtime_ms REAL NOT NULL DEFAULT 0;
+    PRAGMA user_version = 9`);
+  assert.equal(index.status(folder).wordsComplete, false);
+  assert.equal(db.prepare("SELECT identity FROM conversations").get()?.identity, null);
+  assert.equal((await recallConnectedFolder(root, "renewal")).hits.length, 1);
+  await index.sync(folder);
+  assert.ok(db.prepare("SELECT identity FROM conversations").get()?.identity);
+  assert.deepEqual(vectors(), before);
+  assert.equal(embedder.calls, calls);
+});
+
+test("a transcript replaced between write slices never certifies the old excerpts", async (t) => {
+  const { root } = await sandbox(t);
+  const chat = await createConversation(root, "Original");
+  const file = join(root, ".amplefile", "conversations", chat.id + ".jsonl");
+  const record = (content: string) => JSON.stringify({ id: "one", role: "user", content, createdAt: "2025-01-01" });
+  await writeFile(file, record("topaz") + "\n" + " ".repeat(32 * 1024));
+  await writeFile(file + ".new", record("onyx"));
+  const { renameSync } = await import("node:fs");
+  const original = ConnectedFolderIndexStore.prototype.putMessage;
+  t.mock.method(ConnectedFolderIndexStore.prototype, "putMessage", function (this: ConnectedFolderIndexStore, ...args: Parameters<typeof original>) {
+    original.apply(this, args);
+    renameSync(file + ".new", file);
+  }, { times: 1 });
+  const folder = { id: "lab", connectedFolderRoot: root };
+  const index = service(folder, noEmbedder);
+  t.after(() => index.close());
+  await index.sync(folder);
+  assert.equal(index.status(folder).chatsComplete, false);
+  assert.deepEqual((await recallConnectedFolder(root, "topaz")).hits, []);
+  await index.sync(folder);
+  assert.equal(index.status(folder).chatsComplete, true);
+  assert.equal((await recallConnectedFolder(root, "onyx")).hits.length, 1);
 });

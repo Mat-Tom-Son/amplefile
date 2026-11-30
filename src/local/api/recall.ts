@@ -17,13 +17,12 @@ import { resolveAmpleFileCliConnectedFolderSelector } from "../amplefile-cli-ada
 import { getConnectedFolder, listConnectedFolders } from "../connected-folder.js";
 import type { IndexedConnectedFolder } from "../index/indexer.js";
 import { ConnectedFolderIndexStore, connectedFolderIndexFile } from "../index/store.js";
-import { readConversation } from "../agent/chat-store.js";
 import { ampleFileAgentRoot, ampleFileAgentScopeId, ampleFileStateRoot, connectedFolderStateKey } from "../state-paths.js";
 import { readConnectedFolderRolePurpose } from "../connected-folder-role.js";
 import { recallAcrossConnectedFolders, type RecallAcrossFolder, type RecallAcrossResult } from "../index/recall-across.js";
 import type { RecallKind } from "../index/recall.js";
 import { descendantFolders } from "../../shared/folder-nesting.js";
-import type { LocalApiState } from "./state.js";
+import { clientKey, type LocalApiState } from "./state.js";
 
 function requireIndex(state: LocalApiState) {
   const index = state.connectedFolderIndex;
@@ -122,8 +121,8 @@ export async function forgetAmpleFileAgentChatInIndex(conversationId: string): P
     try {
       store.transaction(() => store.deleteConversation(conversationId));
       // Orphans are re-read for every slice, and the check and the drop run with no await between
-      // them, so a sync that yields in between and re-uses identical text (it records the Chat's
-      // rows in one transaction) is never undone by a stale list.
+      // them, so a sync that yields in between and re-uses identical text (each slice commits its content
+      // and message references together) is never undone by a stale list.
       for (;;) {
         const slice = store.orphanedContents().slice(0, 100);
         if (!slice.length) break;
@@ -176,15 +175,16 @@ export function createAmpleFileAgentRecallToolHost(state: LocalApiState, current
         if (currentConversationId && index.enabled !== false) {
           let from: string | undefined;
           if (input.includeThisChat) {
-            const transcript = await readConversation(scope.connectedFolderRoot, currentConversationId).catch(() => []);
-            from = transcript.filter((message) => message.role === "user" && message.delivery !== "steer" && !message.kind).at(-1)?.createdAt;
+            const task = state.activeTurnIdsByKey.get(clientKey(scope.id, currentConversationId));
+            const turn = task ? state.turnStore.get(task) : null;
+            if (turn?.userMessagePersisted) from = turn.userMessageCreatedAt;
           }
           excludeChat = { id: currentConversationId, from };
         }
         const result = await index.recall(scope, input.query, { limit: input.limit, kinds: ["chats"], waitMs: 1_500, excludeChat, ...(signal ? { signal } : {}) });
         // Read after the search: a stale hit it found has asked for another sync.
         const status = index.status(scope);
-        return { chats: { hits: result.hits, coverage: result.coverage, catchingUp: status.running || status.scheduled === true, ...(currentConversationId ? (input.includeThisChat ? { currentRequestLeftOut: true } : { currentChatLeftOut: true }) : {}) } };
+        return { chats: { hits: result.hits, coverage: result.coverage, catchingUp: status.running || status.scheduled === true, ...(currentConversationId ? (excludeChat?.from ? { currentRequestLeftOut: true } : { currentChatLeftOut: true }) : {}) } };
       }
       if (index.enabled === false) return { across: await recallAcrossConnectedFolders(index, [], input.query) };
       if (input.scope === "connected-folder") {

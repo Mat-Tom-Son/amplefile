@@ -16,7 +16,8 @@
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 
-import { conversationFileIdentity, conversationIndexMatches, conversationsDir, readConversation } from "../agent/chat-store.js";
+import { indexChatIdentity, readIndexChat } from "./chat-transcript.js";
+import { conversationsDir } from "../agent/chat-store.js";
 import { indexFilePolicy } from "./content-policy.js";
 import { embedderRankingReferenceCount } from "./embedder-calibration.js";
 import { embeddedVector, embedderUnavailableReason, isEmbedMiss, noEmbedder, normalizeVector, type ConnectedFolderIndexEmbedder, type EmbedderUnavailableReason } from "./embedder.js";
@@ -112,7 +113,7 @@ export interface RecallCoverage {
    * complete never means every file was read in full.
    */
   complete: boolean;
-  /** Every indexable file and Chat has been read for words (each to its per-file bounds), and the walk saw the whole folder. Absent before the first walk. */
+  /** Every indexable file has been read to its bounds, the Chats were read in full, and the walk saw the whole folder. Absent before the first walk. */
   wordsComplete?: boolean;
   /** Indexed files whose text was cut at a per-file bound and so is indexed only in part. Absent before the first walk. */
   partlyIndexed?: number;
@@ -129,6 +130,7 @@ export interface RecallCoverage {
   /** Files by status; null when the folder has never been indexed. */
   files: Record<IndexedFileStatus, number> | null;
   chatMessages: number | null;
+  chatsComplete?: boolean;
   /**
    * Chunks, how many are prose and so embedded (`embeddable`; code and data
    * are ranked by words only), and how many of those the current embedder
@@ -292,22 +294,27 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
     add(semantic, "semantic", (index) => semanticWeights[index] ?? evidenceFloor, (index) => (semanticZ[index] ?? 0) >= semanticStrongZ, (index) => semantic[index]!.score);
     // Resolve chunks to their sources, keeping each source's best chunk.
     const now = Date.now();
-    const best = new Map<string, { hit: RecallHit; mtimeMs?: number; createdAt?: string; rows?: IndexedFileRow[] }>();
-    // The index has no saved inode/ctime for a transcript. Verify the messages against
-    // their indexed digests, sharing one transcript read among this query's candidates.
-    const transcripts = new Map<string, { identity: ReturnType<typeof conversationFileIdentity>; messages: Map<string, string> }>();
-    async function verifiedMessage(id: string, messageId: string, digest: string) {
+    const best = new Map<string, { hit: RecallHit; identity?: string | null; mtimeMs?: number; createdAt?: string; rows?: IndexedFileRow[] }>();
+    const transcripts = new Map<string, { identity: string; digests: Map<string, string> }>();
+    async function verifiedMessage(id: string, messageId: string, digest: string, indexedIdentity?: string | null) {
       const path = join(conversationsDir(connectedFolderRoot), id + ".jsonl");
       const info = await lstat(path).catch(() => null);
-      let cached = transcripts.get(id);
       if (info?.isFile()) {
-        if (!cached || !conversationIndexMatches(cached.identity, info)) {
-          const live = await readConversation(connectedFolderRoot, id).catch(() => []);
-          cached = { identity: conversationFileIdentity(info), messages: new Map(live.filter(message => !message.kind).map(message => [message.id, message.content])) };
+        const identity = indexChatIdentity(info);
+        if (identity === indexedIdentity) return true;
+        let cached = transcripts.get(id);
+        if (cached?.identity !== identity) {
+          const digests = new Map<string, string>();
+          const chat = await readIndexChat(path, messages => {
+            aborted(options.signal);
+            for (const message of messages) if (!message.kind) digests.set(message.id, chatMessageDigest(message.content));
+            return true;
+          });
+          if (!chat?.authored || chat.identity !== identity) digests.clear();
+          cached = { identity, digests };
           transcripts.set(id, cached);
         }
-        const content = cached.messages.get(messageId);
-        if (content !== undefined && chatMessageDigest(content) === digest) return true;
+        if (cached.digests.get(messageId) === digest) return true;
       }
       options.onStale?.(id + ".jsonl");
       return false;
@@ -346,12 +353,13 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
         for (const message of store.chatMessagesWithSha(chunk.sha256)) {
           const exclude = options.excludeChat;
           if (exclude?.id === message.conversationId && (!exclude.from || message.createdAt >= exclude.from)) continue;
-          if (!await verifiedMessage(message.conversationId, message.messageId, chunk.sha256)) continue;
+          if (!await verifiedMessage(message.conversationId, message.messageId, chunk.sha256, message.identity)) continue;
           const key = `chat:${message.conversationId}:${message.messageId}`;
           const created = Date.parse(message.createdAt);
           const score = entry.score * recencyFactor(Number.isFinite(created) ? now - created : Number.POSITIVE_INFINITY);
           if (better(best.get(key)?.hit, score)) {
             best.set(key, {
+              identity: message.identity,
               hit: { source: "chat", conversationId: message.conversationId, messageId: message.messageId, title: message.title, role: message.role, createdAt: message.createdAt, ...base, score, indexedAt: null, fresh: true },
             });
           }
@@ -385,7 +393,7 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
           fresh: fresh.length > 0,
         } as RecallFileHit;
         if (others.length) (item.hit as RecallFileHit).duplicates = others; else delete (item.hit as RecallFileHit).duplicates;
-      } else if (item.hit.source === "chat" && !await verifiedMessage(item.hit.conversationId, item.hit.messageId, item.hit.sha256)) {
+      } else if (item.hit.source === "chat" && !await verifiedMessage(item.hit.conversationId, item.hit.messageId, item.hit.sha256, item.identity)) {
         best.delete(key);
       }
     }
@@ -465,6 +473,7 @@ function readCoverage(store: ConnectedFolderIndexStore, embedder: ConnectedFolde
     state: complete ? "complete" : wordsComplete && vectorState === "none" ? "words-only" : "partial",
     complete,
     wordsComplete,
+    chatsComplete,
     vectors: vectorState,
     files,
     chatMessages: store.countChatMessages(),

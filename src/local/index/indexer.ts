@@ -17,10 +17,12 @@
  *   removed.
  */
 
-import { lstat, readdir, stat } from "node:fs/promises";
+import { lstat, opendir, readdir } from "node:fs/promises";
 import { join } from "node:path";
 
-import { conversationsDir, listConversations, readConversation } from "../agent/chat-store.js";
+import { conversationsDir, isValidConversationId, type ChatMessage } from "../agent/chat-store.js";
+import { indexChatIdentity, readIndexChat } from "./chat-transcript.js";
+import { untitledConversationTitle } from "../../shared/chat-title.js";
 import { indexFilePolicy, listIndexableFiles, type IndexWalkOptions, type IndexWalkResult } from "./content-policy.js";
 import { createDefaultConnectedFolderIndexEmbedder, embeddedVector, isEmbedMiss, type ConnectedFolderIndexEmbedder } from "./embedder.js";
 import { chunkChatMessage, extractIndexableFile, indexedContentKindForPath, type ExtractOptions } from "./extract.js";
@@ -79,9 +81,7 @@ export interface ConnectedFolderIndexStatus extends RecallCoverage {
 
 export type ConnectedFolderIndexTrigger = "query" | "shown" | "changed" | "turn" | "stale" | "retry";
 
-const chatMessageKindsLeftOut = new Set(["conversation_lifecycle", "conversation_title", "assistant_continuation", "context_compaction"]);
 const maxConversations = 2_000;
-const maxMessagesPerConversation = 5_000;
 /** Chunks that ended the worker, with no vector made between them, before a folder's pass leaves the rest for its next one. */
 const maxConsecutiveEndings = 9;
 /** Contents dropped per transaction when their files are gone. */
@@ -595,38 +595,79 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
 
 /** Indexes the folder's Chat messages; returns whether every Chat was covered. */
 async function syncChats(root: string, store: ConnectedFolderIndexStore, stop: () => "reserved" | null): Promise<boolean | "reserved"> {
-  const conversations = await listConversations(root).catch(() => null);
-  if (!conversations) return false;
-  if (stop()) return "reserved";
-  const known = store.listConversationVersions();
-  const listed = new Set<string>();
-  let complete = conversations.length <= maxConversations;
-  for (const conversation of conversations.slice(0, maxConversations)) {
-    listed.add(conversation.id);
-    const info = await stat(join(conversationsDir(root), `${conversation.id}.jsonl`)).catch(() => null);
-    if (stop()) return "reserved";
-    if (!info) { complete = false; continue; }
-    const version = { size: info.size, mtimeMs: info.mtimeMs, title: conversation.title };
-    const previous = known.get(conversation.id);
-    if (previous && previous.size === version.size && previous.mtimeMs === version.mtimeMs && previous.title === version.title) continue;
-    const messages = await readConversation(root, conversation.id).catch(() => null);
-    if (stop()) return "reserved";
-    if (!messages) { complete = false; continue; }
-    if (messages.length > maxMessagesPerConversation) complete = false;
-    store.transaction(() => {
-      const rows: Array<{ messageId: string; role: string; createdAt: string; sha256: string }> = [];
-      for (const message of messages.slice(0, maxMessagesPerConversation)) {
-        if (chatMessageKindsLeftOut.has(message.kind ?? "") || !message.content?.trim()) continue;
-        const sha256 = chatMessageDigest(message.content);
-        if (!store.hasContent(sha256)) store.putContent(sha256, "chat", chunkChatMessage(message.content), false);
-        rows.push({ messageId: message.id, role: message.role, createdAt: message.createdAt, sha256 });
-      }
-      store.replaceConversation(conversation.id, version, rows);
+  const transcripts: Array<{ id: string; path: string }> = [];
+  try {
+    const dir = conversationsDir(root);
+    const entries = await opendir(dir).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return [];
+      throw error;
     });
-    await yieldTurn();
+    for await (const entry of entries) {
+      if (stop()) return "reserved";
+      if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
+      const id = entry.name.slice(0, -6);
+      if (isValidConversationId(id)) transcripts.push({ id, path: join(dir, entry.name) });
+      if (transcripts.length > maxConversations) break;
+    }
+  } catch { return stop() ?? false; }
+  const known = store.listConversationVersions();
+  let complete = transcripts.length <= maxConversations;
+  for (const { id, path } of transcripts.slice(0, maxConversations)) {
+    const info = await lstat(path).catch(() => null);
+    const previous = known.get(id);
+    known.delete(id);
+    if (stop()) return "reserved";
+    if (!info?.isFile()) { complete = false; continue; }
+    if (previous === indexChatIdentity(info)) continue;
+
+    // Until the last slice commits, recall must verify every row against the transcript.
+    store.setMeta("chatsComplete", "false");
+    store.setConversation(id, null, untitledConversationTitle, true);
+    const unseen = store.messageDigests(id);
+    const chat = await readIndexChat(path, async messages => {
+      if (stop()) return false;
+      const rows: Array<{ message: ChatMessage; sha: string; content?: Awaited<ReturnType<typeof chunkChatMessage>> }> = [];
+      for (const message of messages) {
+        if (message.kind || !message.content.trim()) continue;
+        const sha = chatMessageDigest(message.content);
+        const content = previous && unseen.get(message.id) === sha ? undefined : await chunkChatMessage(message.content);
+        rows.push({ message, sha, content });
+      }
+      if (stop() || !store.hasConversation(id)) return false;
+      if (rows.length) store.transaction(() => {
+        for (const { message, sha, content } of rows) {
+          if (content) store.putContent(sha, "chat", content.chunks, content.truncated);
+          store.putMessage(id, message, sha);
+          unseen.delete(message.id);
+        }
+      });
+      return true;
+    });
+    if (stop()) return "reserved";
+    if (!chat) { complete = false; continue; }
+    if (!await removeMessages(id, (chat.authored ? unseen : store.messageDigests(id)).keys())) return "reserved";
+    if (!store.hasConversation(id)) { complete = false; continue; }
+    store.setConversation(id, chat.identity, chat.title, chat.truncated);
   }
-  for (const id of known.keys()) if (!listed.has(id)) store.transaction(() => store.deleteConversation(id));
-  return complete;
+  // A directory cut short cannot establish that an unlisted Chat has gone.
+  if (transcripts.length <= maxConversations) {
+    for (const id of known.keys()) {
+      if (stop()) return "reserved";
+      if (!await removeMessages(id, store.messageDigests(id).keys())) return "reserved";
+      store.transaction(() => store.deleteConversation(id));
+    }
+  }
+  return complete && !store.hasPartialChats();
+
+  async function removeMessages(id: string, ids: Iterable<string>) {
+    const removed = [...ids];
+    for (let at = 0; at < removed.length; at += contentSlice) {
+      store.transaction(() => removed.slice(at, at + contentSlice).forEach(message => store.removeMessage(id, message)));
+      await yieldTurn();
+      if (stop()) return false;
+    }
+    return true;
+  }
 }
 
 function yieldTurn(): Promise<void> {
