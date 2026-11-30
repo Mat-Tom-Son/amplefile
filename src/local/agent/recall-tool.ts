@@ -48,7 +48,7 @@ export const maxNamedFolders = 20;
 export const recallToolDescription = [
   "Use Smart Search to find words or ideas in this Connected Folder’s files, including pictures and scans, and its Chats.",
   "Indexing runs on this computer. Recall gives the calling model file paths or Chat references, short excerpts from the source text, and Role purposes when results are grouped by Connected Folder. Each hit gives its location, match reason, age and freshness.",
-  "When asked which files mention a word or phrase, set exact to true. Report only files with the words in their excerpt. Pictures and scanned pages can have readable text too.",
+  "For “which of my files mention X?”, use query X, exact true and kinds [\"files\"]. Cite hits with a path and the requested words in their excerpt. A hit with a chat field is a conversation. Pictures and scanned pages can have readable text too.",
   "Read the original before relying on or quoting anything.",
   "A hit whose matched ends in \"possibly related\" is weak evidence. Hits come strongest first, but that is a ranking aid, not a verdict: an unmarked hit can still be unrelated, and a marked one can be the answer.",
   "A hit with fresh:false changed since it was indexed: read it again. A missing hit is not proof of absence: coverage says what is not indexed yet (waiting to be indexed, not downloaded, a kind the index does not read), so look again with grep or search when it matters.",
@@ -61,7 +61,7 @@ export const recallToolParameters = {
     exact: { type: "boolean", description: "Find this literal word or phrase in the source text. Use for questions about files that mention particular words." },
     query: { type: "string", minLength: 1, maxLength: maxQueryCharacters, description: "What to look for, in words or as a description of the meaning." },
     path: { type: "string", description: "Only files at or under this path, relative to this Connected Folder." },
-    kinds: { type: "array", items: { type: "string", enum: ["files", "chats"] }, uniqueItems: true, description: "Which sources to search; default both." },
+    kinds: { type: "array", items: { type: "string", enum: ["files", "chats"] }, uniqueItems: true, description: "Use [\"files\"] for questions about files. Include \"chats\" only when the person asks about conversations or both sources. The default includes both." },
     limit: { type: "integer", minimum: 1, maximum: recallToolMaxLimit, description: `How many hits; default ${recallToolDefaultLimit}, at most ${recallToolMaxLimit}.` },
     scope: { type: "string", enum: ["folder", "tree"], description: "folder (default): this Connected Folder. tree: also the Connected Folders nested inside it, grouped by owner." },
   },
@@ -100,6 +100,7 @@ export function createRecallTool(host: RecallToolHost): ToolDefinition<any> {
     description: recallToolDescription,
     promptSnippet: "Find where something is in this Connected Folder (and nested ones) by words and meaning",
     promptGuidelines: [
+      'For questions about files that mention a word, call recall with exact: true and kinds: ["files"]. Answers about files cite hits that have a path.',
       "Use recall to find where to look before reading: it points at files and Chats, then read the original before relying on or quoting it. A stale hit means read it again; coverage says what the index has not read.",
       "Use recall with scope tree to find which nested Connected Folder's Worker holds something; hand changes to that Worker with chat_handoff.",
     ],

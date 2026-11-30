@@ -106,7 +106,7 @@ export function indexedContentKindForPath(path: string): IndexedContentKind | "u
   if (slideExtensions.has(extension)) return "pptx";
   if (extension === ".pdf") return "pdf";
   const format = readerFormat(extension);
-  if (format) return format === "picture" ? "picture" : format === "xls" || format === "xlsx" || format === "numbers" ? "xlsx" : "document";
+  if (format) return (format === "picture" || format === "tiff") ? "picture" : format === "xls" || format === "xlsx" || format === "numbers" ? "xlsx" : "document";
   if (unsupportedExtensions.has(extension)) return "unsupported";
   return proseTextExtensions.has(extension) && !basename(path).startsWith(".") ? "text" : "code";
 }
@@ -188,7 +188,7 @@ export async function extractIndexableFile(
       if (read.outcome === "stopped") throw Object.assign(new Error("Reading stopped."), { name: "AbortError" });
       if (read.outcome === "unavailable") return { status: "unavailable", sha256: null };
       if (read.outcome === "not-read") return { status: "not-read", sha256, reason: read.reason };
-      if (format === "pdf") return documentResult(kind, sha256, chunkPages(read.pages, read.truncated));
+      if (format === "pdf" || format === "tiff") return documentResult(kind, sha256, chunkPages(read.pages, read.truncated));
       const converted = await chunkPlainTextPaced(read.pages.join("\n"), { markdown: true, signal: options.signal });
       for (const chunk of converted.chunks) {
         // The converter's Markdown line numbers are not positions in the original document.

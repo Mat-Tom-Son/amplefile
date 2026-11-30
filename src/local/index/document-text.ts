@@ -42,7 +42,7 @@ export function plainEmailText(markdown: string): string {
 }
 
 /** Only the bytes and a format hint enter the disposable document reader. */
-export async function readDocument(bytes: Uint8Array, format: Exclude<ReaderFormat, "pdf">): Promise<Record<string, unknown>> {
+export async function readDocument(bytes: Uint8Array, format: Exclude<ReaderFormat, "pdf" | "tiff">): Promise<Record<string, unknown>> {
   try {
     if (format === "docx" || format === "xlsx" || format === "pptx") return await locatedOfficeText(bytes, format);
     const text = format === "picture" ? await pictureText(bytes) : await documentText(bytes, format);

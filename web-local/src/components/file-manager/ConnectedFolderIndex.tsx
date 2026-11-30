@@ -187,7 +187,7 @@ function phaseText(s: ConnectedFolderIndexStatus) {
 
 const issueWords: Record<string, string> = {
   "not-downloaded": "Download to this computer", "too-large": "Too large to read", unsupported: "File type can’t be read",
-  binary: "No readable text", empty: "No text found", damaged: "Couldn’t read this file", locked: "Needs a password",
+  partial: "Only part of this file is searchable", binary: "No readable text", empty: "No text found", damaged: "Couldn’t read this file", locked: "Needs a password",
   "timed-out": "Took too long to read", "reader-ended": "Couldn’t finish reading", unreadable: "Couldn’t open this file",
   "read-failed": "Couldn’t open this file",
 };
@@ -258,7 +258,8 @@ export function IndexStatusRow({ connectedFolderId, fixtureMode, fixtureStatus =
   const elapsed = progress?.secondsLeft;
   const estimate = elapsed === undefined ? null : elapsed < 60 ? "Less Than a Minute Left" : elapsed === 60 ? "About a Minute Left" : `About ${count(Math.ceil(elapsed / 60))} Minutes Left`;
   const reasons = Object.entries(issues?.reasons ?? {}).map(([key, value]) => `${count(value)} · ${issueWords[key] ?? "Couldn’t read this file"}`);
-  const skipped = issues?.total ?? (files ? total - files.indexed - files.pending : 0);
+  const attention = issues?.total ?? (files ? total - files.indexed - files.pending : 0);
+  const skipped = attention - (issues?.reasons?.partial ?? 0);
   const off = status.mode === "off";
   const paused = status.mode === "paused" || status.pausedFor === "person";
   const reason = indexStatusText(status);
@@ -276,7 +277,7 @@ export function IndexStatusRow({ connectedFolderId, fixtureMode, fixtureStatus =
       </div>}
       {open && !off && <div id={listId} className="smart-search-details">
         {files && <p>{count(Math.max(0, total - skipped - files.pending))} of {count(total)} {total === 1 ? "file is" : "files are"} searchable.</p>}
-        {skipped > 0 && <p>{count(skipped)} {skipped === 1 ? "file needs" : "files need"} attention. {reasons.join(". ")} <button className="fm-text-button" onClick={() => setFilesOpen(!filesOpen)}>{filesOpen ? "Hide Files" : "Show Files"}</button></p>}
+        {attention > 0 && <p>{count(attention)} {attention === 1 ? "file needs" : "files need"} attention. {reasons.join(". ")} <button className="fm-text-button" onClick={() => setFilesOpen(!filesOpen)}>{filesOpen ? "Hide Files" : "Show Files"}</button></p>}
         {filesOpen && issues && <div><ul className="smart-search-files">{issues.rows.map(file => <li key={file.path}>{onShow ? <button className="fm-text-button" onClick={() => onShow(file.path)}>{file.path}</button> : <span>{file.path}</span>}<small>{issueWords[file.reason] ?? "Couldn’t read this file"}</small></li>)}</ul>
           {offset > 0 && <button onClick={() => setOffset(Math.max(0, offset - 50))}>Previous Files</button>}
           {offset + 50 < issues.total && <button onClick={() => setOffset(offset + 50)}>More Files</button>}</div>}

@@ -49,8 +49,9 @@ import { isPdfNotReadReason, pdfNotReadReasons, type PdfNotReadReason } from "./
  * 9: content outcomes replace retry dates and launch numbers, in place.
  * 10: Chat change identity and partial coverage, preserving chunks and vectors.
  * 11: file content keys distinguish extraction kinds. Existing matching keys remain valid.
+ * 12: more formats and local OCR. 13: revisit emails, TIFFs and incomplete scans.
  */
-export const connectedFolderIndexSchemaVersion = 12;
+export const connectedFolderIndexSchemaVersion = 13;
 
 /** Content kinds whose chunks are embedded (kept in step with `embeddedContentKinds` in extract.ts). */
 const embeddedKindsSql = "('text', 'markdown', 'docx', 'pptx', 'pdf', 'document', 'picture', 'chat')";
@@ -371,7 +372,7 @@ export class ConnectedFolderIndexStore {
       if (previous !== null || !enabled) {
         for (const { path } of this.listFiles()) {
           const format = readerFormat(extname(path));
-          if (format === "pdf" || format === "picture") this.#prepare("UPDATE files SET status = 'pending', reason = NULL, reader_tries = 0 WHERE path = ?").run(path);
+          if (format === "pdf" || format === "picture" || format === "tiff") this.#prepare("UPDATE files SET status = 'pending', reason = NULL, reader_tries = 0 WHERE path = ?").run(path);
         }
       }
       this.setMeta("pictureReading", setting);
@@ -383,9 +384,9 @@ export class ConnectedFolderIndexStore {
   }
 
   fileIssues() {
-    const clause = "FROM files f LEFT JOIN contents c ON c.sha256 = f.sha256 WHERE f.status NOT IN ('indexed','pending') OR (f.status = 'indexed' AND c.chunk_count = 0)";
-    const rows = this.#prepare("SELECT f.path, f.status, f.reason " + clause + " ORDER BY f.path").all();
-    return rows.map(row => ({ path: String(row.path), reason: String(row.reason ?? (row.status === "indexed" ? "empty" : row.status)) }));
+    const clause = "FROM files f LEFT JOIN contents c ON c.sha256 = f.sha256 WHERE f.status NOT IN ('indexed','pending') OR (f.status = 'indexed' AND (c.chunk_count = 0 OR c.truncated = 1))";
+    const rows = this.#prepare("SELECT f.path, f.status, f.reason, c.chunk_count " + clause + " ORDER BY f.path").all();
+    return rows.map(row => ({ path: String(row.path), reason: String(row.reason ?? (row.status === "indexed" ? (row.chunk_count ? "partial" : "empty") : row.status)) }));
   }
 
   markPending(path: string): void {
@@ -408,8 +409,14 @@ export class ConnectedFolderIndexStore {
   fileContentKey(digest: string, path: string): string {
     const kind = indexedContentKindForPath(path);
     const format = readerFormat(extname(path));
+    if (format === "tiff" || format === "email") return `${digest}:${format}:3`;
     if (format && !["docx", "xlsx", "pptx", "pdf"].includes(format)) return `${digest}:${format}:2`;
-    if (format === "pdf") return digest + (this.getMeta("pictureReading") === "no" ? ":pdf:text" : ":pdf:ocr2");
+    if (format === "pdf") {
+      if (this.getMeta("pictureReading") === "no") return digest + ":pdf:text";
+      const previous = digest + ":pdf:ocr2";
+      const complete = this.#prepare("SELECT 1 FROM contents WHERE sha256 = ? AND truncated = 0 AND chunk_count > 0").get(previous);
+      return complete ? previous : digest + ":pdf:ocr3";
+    }
     // Reuse legacy chunks, their rowids and their vectors for the kind that produced them.
     const legacy = this.#prepare("SELECT 1 FROM contents WHERE sha256 = ? AND kind = ?").get(digest, kind);
     return legacy ? digest : `${digest}:${kind}`;
@@ -712,7 +719,7 @@ export function isIndexReadFailure(error: unknown): boolean {
 function migrateIndex(db: DatabaseSync): void {
   try {
     db.exec("BEGIN IMMEDIATE");
-    const version = db.prepare("PRAGMA user_version").get()!.user_version;
+    const version = Number(db.prepare("PRAGMA user_version").get()!.user_version);
     if (version === 7) {
       db.exec(`ALTER TABLE files ADD COLUMN reader_version INTEGER NOT NULL DEFAULT 0;
         ALTER TABLE files ADD COLUMN reader_tries INTEGER NOT NULL DEFAULT 0;
@@ -740,14 +747,21 @@ function migrateIndex(db: DatabaseSync): void {
         ALTER TABLE conversations ADD COLUMN truncated INTEGER NOT NULL DEFAULT 0;
         UPDATE meta SET value = 'false' WHERE key = 'chatsComplete' AND EXISTS (SELECT 1 FROM conversations)`);
     }
-    db.function("file_kind", { deterministic: true }, path => indexedContentKindForPath(String(path)));
-    db.exec(`UPDATE files SET status = 'pending' WHERE status = 'indexed' AND EXISTS
-      (SELECT 1 FROM contents c WHERE c.sha256 = files.sha256 AND c.kind <> file_kind(files.path))`);
-    db.function("new_reader", { deterministic: true }, path => Number(Boolean(readerFormat(extname(String(path))))));
-    // Revisit unread formats and empty scanned PDFs. Searchable Office files keep their locations and vectors.
+    if (version < 12) {
+      db.function("file_kind", { deterministic: true }, path => indexedContentKindForPath(String(path)));
+      db.exec(`UPDATE files SET status = 'pending' WHERE status = 'indexed' AND EXISTS
+        (SELECT 1 FROM contents c WHERE c.sha256 = files.sha256 AND c.kind <> file_kind(files.path))`);
+      db.function("new_reader", { deterministic: true }, path => Number(Boolean(readerFormat(extname(String(path))))));
+      // Revisit unread formats and empty scanned PDFs. Searchable Office files keep their locations and vectors.
+      db.exec(`UPDATE files SET status = 'pending', reader_tries = 0, reason = NULL
+        WHERE new_reader(path) AND (status IN ('unsupported','binary','unreadable') OR
+          (lower(path) LIKE '%.pdf' AND status = 'indexed'))`);
+    }
     db.exec(`UPDATE files SET status = 'pending', reader_tries = 0, reason = NULL
-      WHERE new_reader(path) AND (status IN ('unsupported','binary','unreadable') OR
-        (lower(path) LIKE '%.pdf' AND status = 'indexed'))`);
+      WHERE status NOT IN ('pending','not-downloaded','too-large') AND (
+        lower(path) LIKE '%.eml' OR lower(path) LIKE '%.tif' OR lower(path) LIKE '%.tiff' OR
+        (lower(path) LIKE '%.pdf' AND (status = 'unreadable' OR EXISTS
+          (SELECT 1 FROM contents WHERE sha256 = files.sha256 AND (truncated = 1 OR chunk_count = 0)))))`);
     db.exec(`PRAGMA user_version = ${connectedFolderIndexSchemaVersion}`);
     db.exec("COMMIT");
   } catch (error) {

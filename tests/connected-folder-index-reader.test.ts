@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmod, mkdir, mkdtemp, rm, truncate, utimes, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, truncate, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -16,7 +16,7 @@ import { connectedFolderIndexSchemaVersion, ConnectedFolderIndexStore, connected
 import { configureAmpleFileStateRoot } from "../src/local/state-paths.js";
 
 /** A one-font PDF with one line of text per page; `locked` adds a password no one knows; a `null` page is one PDF.js cannot read. */
-function pdf(pages: Array<string | null>, options: { locked?: boolean } = {}): Buffer {
+function pdf(pages: Array<string | null>, options: { locked?: boolean; missingPage?: number } = {}): Buffer {
   const objects: string[] = [];
   const add = (value: string) => { objects.push(value); return objects.length; };
   const catalog = add(""); const pagesObject = add(""); const font = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
@@ -29,6 +29,7 @@ function pdf(pages: Array<string | null>, options: { locked?: boolean } = {}): B
   }
   objects[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObject} 0 R >>`;
   objects[pagesObject - 1] = `<< /Type /Pages /Kids [${kids.map((kid) => `${kid} 0 R`).join(" ")}] /Count ${kids.length} >>`;
+  if (options.missingPage) objects[kids[options.missingPage - 1]! - 1] = "null";
   const encrypt = options.locked ? add(`<< /Filter /Standard /V 1 /R 2 /O <${"ab".repeat(32)}> /U <${"cd".repeat(32)}> /P -4 >>`) : 0;
   let out = "%PDF-1.4\n";
   const offsets: number[] = [];
@@ -843,7 +844,7 @@ test("a TIFF picture's text is recognized; a TIFF claiming more pixels than the 
   const tiff = Buffer.from(UTIF.encodeImage(new Uint8Array(context.getImageData(0, 0, 900, 240).data), 900, 240));
   const reader = new IndexReader({ idleMs: 300 });
   t.after(() => reader.close());
-  const read = await reader.read(tiff, undefined, { format: "picture" });
+  const read = await reader.read(tiff, undefined, { format: "tiff" });
   assert.ok(read.outcome === "read", JSON.stringify(read));
   assert.match(read.pages[0]!, /Quince harbour invoice/);
   // The width field (tag 256) of the first image says 100,000 pixels across: refused before any decoding.
@@ -858,7 +859,7 @@ test("a TIFF picture's text is recognized; a TIFF claiming more pixels than the 
     if (short(at + 2) === 3) little ? huge.writeUInt16LE(60_000, at + 8) : huge.writeUInt16BE(60_000, at + 8);
     else little ? huge.writeUInt32LE(100_000, at + 8) : huge.writeUInt32BE(100_000, at + 8);
   }
-  assert.deepEqual(await reader.read(huge, undefined, { format: "picture" }), { outcome: "not-read", reason: "damaged" });
+  assert.deepEqual(await reader.read(huge, undefined, { format: "tiff" }), { outcome: "not-read", reason: "damaged" });
 });
 
 test("an email's stored text reads as the message does, without the converter's escapes", async (t) => {
@@ -872,4 +873,54 @@ test("an email's stored text reads as the message does, without the converter's 
   assert.match(text, /^To: Charles <charles@example\.com>$/m);
   assert.match(text, /Engine notes \[draft\] \*two\*/);
   assert.match(text, /Cost: \$1,000 \+ 20% \(approx\.\) in C:\\Ledger\.\n- not a list\nAda/);
+});
+
+test("a missing page dictionary preserves the numbering and text of its later siblings", async t => {
+  const reader = new IndexReader();
+  t.after(() => reader.close());
+  const read = await reader.read(pdf(["Opening", "Missing", "Closing"], { missingPage: 2 }));
+  assert.ok(read.outcome === "read");
+  assert.equal(read.truncated, true);
+  assert.deepEqual(read.pages.map(text => text.trim()), ["Opening", "", "Closing"]);
+});
+
+test("a three-page Group 4 TIFF retains a searchable location for every page", async t => {
+  const { root, folder } = await sandbox(t);
+  const name = "Inventory.tiff";
+  await writeFile(join(root, name), await readFile(new URL("./fixtures/index-eval/three-pages.tiff", import.meta.url)));
+  const index = indexWith(folder, new IndexReader());
+  t.after(() => index.close());
+  await index.sync(folder);
+  for (const [page, words] of ["Silver cabinet ledger", "Emerald garden window", "Cobalt kettle inventory"].entries()) {
+    const hit = (await index.recall(folder, words)).hits[0];
+    assert.ok(hit?.source === "file" && hit.path === name);
+    assert.deepEqual(hit.location, { page: page + 1 });
+  }
+});
+
+test("upgrading reader results keeps complete PDFs and schedules partial scans, TIFFs and email", async t => {
+  const { root } = await sandbox(t);
+  const seed = ConnectedFolderIndexStore.open(root)!;
+  const db = new DatabaseSync(connectedFolderIndexFile(root));
+  for (const [path, key, partial] of [
+    ["complete.pdf", "a:pdf:ocr2", false], ["partial.pdf", "b:pdf:ocr2", true],
+    ["old.eml", "c:email:2", false], ["book.tif", "d:picture:2", false],
+  ] as const) {
+    seed.putContent(key, path.endsWith(".pdf") ? "pdf" : "document", [{ ordinal: 0, location: {}, text: "Stored phrase" }], partial);
+    db.prepare("INSERT INTO files (path, sha256, size, mtime_ms, status, indexed_at) VALUES (?, ?, 100, 1, 'indexed', 'then')").run(path, key);
+  }
+  seed.close();
+  db.exec("PRAGMA user_version = 12");
+  db.close();
+  const store = ConnectedFolderIndexStore.open(root)!;
+  try {
+    assert.equal(store.getFile("complete.pdf")?.status, "indexed");
+    assert.equal(store.fileContentKey("a", "complete.pdf"), "a:pdf:ocr2");
+    for (const [path, digest, expected] of [
+      ["partial.pdf", "b", "b:pdf:ocr3"], ["old.eml", "c", "c:email:3"], ["book.tif", "d", "d:tiff:3"],
+    ] as const) {
+      assert.equal(store.getFile(path)?.status, "pending");
+      assert.equal(store.fileContentKey(digest, path), expected);
+    }
+  } finally { store.close(); }
 });

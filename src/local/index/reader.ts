@@ -100,7 +100,7 @@ export class IndexReader implements IndexPdfReader {
    * PDF is not read only when no batch could read any of it.
    */
   async read(bytes: Uint8Array, signal?: AbortSignal, options: { fresh?: boolean; format?: ReaderFormat; ocr?: boolean } = {}): Promise<PdfReadOutcome> {
-    if (options.format && options.format !== "pdf") {
+    if (options.format && options.format !== "pdf" && options.format !== "tiff") {
       const single = await this.#request(bytes, signal, options);
       return single.outcome === "read" ? { outcome: "read", pages: single.pages, truncated: single.truncated } : single;
     }

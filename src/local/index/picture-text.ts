@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
+import { indexReaderBounds } from "./reader-contract.js";
 import { readImageHeader } from "../image-header.js";
 
 const require = createRequire(import.meta.url);
@@ -34,33 +35,60 @@ export async function recognizeCanvas(canvas: ReturnType<typeof createCanvas> | 
     return engine.getText().trim();
   } finally { engine.clearImage(); }
 }
-/** A TIFF's first image, decoded by UTIF.js once its size is within the bound; null when it is not a TIFF or too large. */
-async function tiffCanvas(bytes: Uint8Array) {
-  const order = String.fromCharCode(bytes[0] ?? 0, bytes[1] ?? 0, bytes[2] ?? 0, bytes[3] ?? 0);
-  if (order !== "II*\0" && order !== "MM\0*") return null;
-  const { default: UTIF } = await import("utif");
-  const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-  const [image] = UTIF.decode(buffer);
-  const width = image?.t256?.[0] ?? 0, height = image?.t257?.[0] ?? 0;
-  if (!image || !(width > 0) || !(height > 0) || width * height > maxDecodePixels) return null;
-  UTIF.decodeImage(buffer, image);
-  const canvas = createCanvas(image.width, image.height);
-  const pixels = canvas.getContext("2d").createImageData(image.width, image.height);
-  pixels.data.set(UTIF.toRGBA8(image).subarray(0, pixels.data.length));
-  canvas.getContext("2d").putImageData(pixels, 0, 0);
-  return canvas;
+function ocrCanvas(width: number, height: number) {
+  const scale = Math.min(1, 2048 / Math.max(width, height), Math.sqrt(maxOcrPixels / (width * height)));
+  return createCanvas(Math.max(1, Math.floor(width * scale)), Math.max(1, Math.floor(height * scale)));
 }
 
 export async function pictureText(bytes: Uint8Array): Promise<string | null> {
-  const tiff = await tiffCanvas(bytes);
-  const header = tiff ? { width: tiff.width, height: tiff.height } : readImageHeader(bytes);
+  const header = readImageHeader(bytes);
   if (!header || header.width * header.height > maxDecodePixels) return null;
-  const scale = Math.min(1, 2048 / Math.max(header.width, header.height), Math.sqrt(maxOcrPixels / (header.width * header.height)));
-  const canvas = createCanvas(Math.max(1, Math.floor(header.width * scale)), Math.max(1, Math.floor(header.height * scale)));
-  const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "white";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(tiff ?? await loadImage(Buffer.from(bytes)), 0, 0, canvas.width, canvas.height);
-  if (tiff) tiff.width = tiff.height = 1;
-  return recognizeCanvas(canvas);
+  const canvas = ocrCanvas(header.width, header.height);
+  try {
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(await loadImage(Buffer.from(bytes)), 0, 0, canvas.width, canvas.height);
+    return await recognizeCanvas(canvas);
+  } finally { canvas.width = canvas.height = 1; }
+}
+
+/** Decode only this batch's full-resolution TIFF directories. Reduced-resolution previews are not pages. */
+export async function readTiff(bytes: Uint8Array, from: number, limit: number): Promise<Record<string, unknown>> {
+  const { default: UTIF } = await import("utif");
+  const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  try {
+    const images = UTIF.decode(buffer).filter(image => !((image.t254?.[0] ?? 0) & 5) && image.t255?.[0] !== 2);
+    if (!images.length) return { type: "not-read", reason: "damaged" };
+    const pages: string[] = [];
+    let truncated = false, characters = 0;
+    for (const image of images.slice(from - 1, from - 1 + limit)) {
+      const width = image.t256?.[0] ?? 0, height = image.t257?.[0] ?? 0;
+      if (!(width > 0 && height > 0) || width * height > maxDecodePixels) {
+        pages.push("");
+        truncated = true;
+        continue;
+      }
+      const canvas = createCanvas(width, height);
+      const target = ocrCanvas(width, height);
+      try {
+        UTIF.decodeImage(buffer, image);
+        const ctx = canvas.getContext("2d"), pixels = ctx.createImageData(width, height);
+        pixels.data.set(UTIF.toRGBA8(image));
+        ctx.putImageData(pixels, 0, 0);
+        target.getContext("2d").drawImage(canvas, 0, 0, target.width, target.height);
+        const text = await recognizeCanvas(target);
+        const kept = text.slice(0, indexReaderBounds.maxPdfCharacters - characters);
+        truncated ||= kept.length < text.length;
+        characters += kept.length;
+        pages.push(kept);
+      } catch { pages.push(""); truncated = true; }
+      finally {
+        delete image.data;
+        canvas.width = canvas.height = target.width = target.height = 1;
+      }
+    }
+    if (truncated && from === 1 && pages.length === images.length && pages.every(text => !text)) return { type: "not-read", reason: "damaged" };
+    return { type: "read", pages, pageCount: images.length, truncated };
+  } catch { return { type: "not-read", reason: "damaged" }; }
 }

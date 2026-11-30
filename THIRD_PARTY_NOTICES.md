@@ -115,7 +115,7 @@ with its package in the app.
 ## Document readers and English OCR
 
 The mdgate converters are copyright (c) 2026 mdgate. Cupertino-files is
-copyright (c) 2026 Ole Kristensen. Both ship under the MIT licence.
+copyright (c) 2026 Ole Kristensen. UTIF.js is copyright (c) 2017 Photopea. All three ship under the MIT licence.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
