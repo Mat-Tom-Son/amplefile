@@ -423,6 +423,28 @@ Apple submission.
   feed offers it. `npm audit --audit-level=high` reported ten findings, two
   of them high, the same two `image-size` findings as 0.2.5.
 
+- **0.3.0** was published for Apple-silicon Macs on November 30, 2026,
+  from annotated tag `v0.3.0` (commit `a844de9`, PRs 88 and 89).
+  Smart Search reads English text in pictures and scans, searches additional
+  document formats, and shows progress and per-folder controls in Info.
+  [Download and release notes](https://github.com/Mat-Tom-Son/amplefile/releases/tag/v0.3.0).
+
+  The exact-commit release check passed with 2,552 tests passing and three
+  skipped. Its first run stopped during temporary-directory cleanup in an
+  Automation test. The focused test file passed three consecutive runs and
+  the full check then passed on the same commit. Both the app and DMG passed
+  Developer ID, notarization, stapling and Gatekeeper verification. A copy of
+  the signed app on a disposable profile found a phrase on scanned PDF page 77,
+  a TIFF match on page 3, an email excerpt with the original punctuation and
+  a paraphrased query’s top match on line 1.
+
+  All eight published assets matched local sizes and SHA-256 digests.
+  The public updater feed offered 0.3.0 from `v0.3.0`. An in-place
+  installation over 0.2.9 was not exercised. The dependency audit reported
+  the same two high and eight moderate findings recorded for 0.2.9. The
+  checked-in [image-size patch](../patches/included-tools/README.md)
+  covers the advisories behind the high findings.
+
 ## Release procedure
 
 1. Complete review, fixes, versioning, and release notes, then merge and push
