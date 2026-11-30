@@ -653,7 +653,10 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
     if (worker.phase !== "ready") { this.#startFailed("ended"); return; }
     if (this.#inFlight) {
       this.#endRequest(this.#inFlight.worker === worker ? "ended" : "send-failed");
-    } else this.#worker = null;
+    } else {
+      this.#worker = null;
+      this.#pump();
+    }
   }
 
   #armIdle(): void {

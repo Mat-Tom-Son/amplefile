@@ -79,6 +79,21 @@ test("the worker starts on first use, passes its self-test, and exits when idle"
   assert.equal((await started()).length, 2, "and starts again on the next use");
 });
 
+test("an idle helper that exits clears its pending shutdown timer", async (t) => {
+  const idleMs = 91_000;
+  const set = t.mock.method(globalThis, "setTimeout");
+  const clear = t.mock.method(globalThis, "clearTimeout");
+  const { embedder, started } = await fake(t, {}, { idleMs });
+  await embedder.embed([{ text: "answered" }]);
+  const timer = set.mock.calls.find((call) => call.arguments[1] === idleMs)?.result;
+  assert.ok(timer, "answering the last request armed idle shutdown");
+  const [pid] = await started();
+  assert.ok(pid);
+  process.kill(pid, "SIGTERM");
+  assert.ok(await until(() => !embedder.loaded()));
+  assert.ok(clear.mock.calls.some((call) => call.arguments[0] === timer), "the exited helper has no pending idle wake-up");
+});
+
 test("a new helper repeats the self-test and reuses calibration and the verified model identity", async (t) => {
   const loads: unknown[] = [];
   const startup: unknown[] = [];
