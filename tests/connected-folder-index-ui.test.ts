@@ -277,7 +277,7 @@ test("Info's details say why ranking is by words only", async (t) => {
   const view = await mountWindow(t, state);
   await view.dom.waitFor(() => Boolean(view.container.querySelector(".fm-index button")));
   await view.click(view.container.querySelector<HTMLButtonElement>(".fm-index button")!);
-  assert.ok([...view.container.querySelectorAll(".fm-index-reasons li")].some((item) => item.textContent === "Ranked by words only: the search model is damaged (it does not match its checksum)"));
+  assert.ok([...view.container.querySelectorAll(".fm-index-reasons li")].some((item) => item.textContent === "Ranked by words only: the search model failed its checksum check"));
 });
 
 test("with no answer from the host Info shows no index row at all", async (t) => {

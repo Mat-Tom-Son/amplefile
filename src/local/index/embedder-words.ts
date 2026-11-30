@@ -14,10 +14,9 @@ import indexEmbeddingModel from "../../shared/index-embedding-model.json" with {
  * - `model-damaged`: the model file does not match its pinned checksum;
  * - `no-runtime`: llama.cpp has no prebuilt build for this computer, or it would not load;
  * - `self-test-failed`: the runtime loaded but gave wrong vectors for the fixed test texts;
- * - `paused`: it failed a moment ago and will be tried again shortly.
+ * - `paused`: accepted when reading an older result.
  *
- * Only `turned-off`, `platform-unsupported`, and `system-too-old` last for the whole run of the app;
- * the others are tried again, the last three on a slow schedule.
+ * Startup verdicts last until AmpleFile is reopened.
  */
 export type EmbedderUnavailableReason = "turned-off" | "platform-unsupported" | "system-too-old" | "model-missing" | "model-damaged" | "no-runtime" | "self-test-failed" | "paused";
 
@@ -37,11 +36,11 @@ export function describeEmbedderUnavailable(reason: unknown, requirement?: unkno
       ? `ranking by meaning needs ${requirement}`
       : "ranking by meaning needs a newer version of this computer's system";
     case "platform-unsupported": return "ranking by meaning has no build for this kind of computer";
-    case "model-missing": return "the search model is missing from this copy of AmpleFile";
-    case "model-damaged": return "the search model is damaged (it does not match its checksum)";
-    case "no-runtime": return "the search model cannot run on this computer just now";
-    case "self-test-failed": return "the search model gave wrong results in its self-test, so it is not used for now";
-    case "paused": return "the search model is temporarily unavailable";
+    case "model-missing": return "AmpleFile could not find its search model at startup";
+    case "model-damaged": return "the search model failed its checksum check";
+    case "no-runtime": return "the search model could not start. AmpleFile can try again the next time it opens";
+    case "self-test-failed": return "the search model failed its self-test. Ranking by meaning is unavailable until AmpleFile is reopened";
+    case "paused": return "the search model was unavailable for this search";
     default: return "ranking by meaning is unavailable on this computer";
   }
 }

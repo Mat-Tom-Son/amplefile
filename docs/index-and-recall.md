@@ -251,7 +251,8 @@ worker starts until it has gone.
 **GPU or CPU.** The worker holds about 0.9 GB on the CPU and 1.15 to 1.5 GB on
 the GPU, where it embeds about three times faster. It uses the GPU only on a
 computer with 16 GB of memory or more that is not running on battery (the
-app asks at each worker start), and the CPU otherwise.
+app asks at each worker start), and the CPU otherwise. The worker reports the
+backend it actually loaded. A GPU request can be served on the CPU.
 `AMPLEFILE_INDEX_EMBEDDER=cpu` keeps it on the CPU and `=gpu` on the GPU.
 Threads are a small share of the computer, never all of it: one for up to
 seven cores, two for eight, three for twelve, at most four.
@@ -267,16 +268,15 @@ reference vectors stored in `embedder-self-test.ts`; each must exceed cosine
 checks the references against the runtime on both and, given vectors computed
 elsewhere from IBM's release, against those. Wrong vectors on the GPU are
 tried once more on the CPU, which then serves the rest of the run if it
-passes (the status says so). Wrong vectors on the CPU are refused: no vector is
-stored, and the index ranks by words and says why. A self-test that throws (a
-GPU allocation, memory) is a failed start with a pause, not a verdict.
+passes (the status says so). Wrong vectors on the CPU disable embedding until
+AmpleFile is reopened. A self-test that throws counts as a failed start.
 
 **Bounds and failures.** Requests to the worker carry at most four texts of at
 most 8,000 characters, one request at a time, and a query's request goes ahead
 of indexing requests waiting for the worker. An answer must hold, per text,
 either the worker's explicit "no vector" (an empty text) or a finite, nonzero
 vector of 384 values; anything else, a NaN from a GPU fault included, is a
-malformed answer: nothing from it is stored and the worker is paused. A start
+malformed answer: the host ends that worker and discards its answer. A start
 has two minutes (the first load of a new install compiles GPU shaders, about
 10 seconds) and an indexing request 30 seconds.
 
@@ -286,29 +286,33 @@ starts. Past that, the search answers by words with `lexicalOnlyReason:
 the window's 300 ms deadline and follow-up work as before. A query is never
 retried in a new worker. A late answer still starts the worker’s idle shutdown.
 
-When an indexing request ends the worker (a native abort, a crash), hangs past
-its deadline, or throws, its texts are tried one at a time in a new worker. A
-passage that ends it alone follows the confirming-try rule above. A passage
-recorded without a vector counts in `chunks.withoutVector`. An embedding
-call stops after three individual helper endings. After nine consecutive
-endings without a vector, the pass leaves the rest for its next ordinary
-trigger. A worker that fails to start or answers wrongly is
-paused for 5 seconds, doubling to 5 minutes, for everyone. A stopped worker
-has two seconds to exit before it is killed, and the wait for its exit is
-itself bounded, so a lost exit never stops embedding. Three failed starts in a row, a missing runtime, a damaged model, or
-a refused self-test hold embedding back for an hour, then six, then a day,
-and the next request after that pause can try again within the same run. The last failure the worker
-reported (bounded, never file content) is written to the app log and kept in
-the index status as `embedderDetail`, beside `embedderMode` (`gpu` or `cpu`:
-the worker's now, or the last one's), which Info's Details also say.
+A missing model, a checksum mismatch, an unsupported system or runtime, and a
+wrong CPU self-test each establish a final reason at startup. Two other failed
+starts in a row also make embedding unavailable until AmpleFile is reopened.
+A good start clears the count. Turning Search off and back on keeps the startup
+verdict and CPU choice. No clock starts a worker or schedules another pass.
+
+After a good start, an exit, timeout, thrown error or malformed vector ends the
+request. The next request starts a fresh worker. An ambiguous indexing batch
+is tried once as individual texts. A singleton that ends the worker already
+identifies the passage and follows the confirming-try rule above.
+`chunks.withoutVector` counts recorded passages without a vector. The indexer
+ends its pass after nine consecutive helper endings without a vector.
+A stopped helper has two seconds to exit before the host kills it.
+
+The app log and `embedderDetail` carry only a host-defined phase and code,
+such as `start: self-test-failed` or `request: timed-out`. The status field
+`embedderMode` identifies the CPU or GPU acknowledged by the last worker
+to pass its startup checks. Info’s Details name the backend when ranking by
+meaning, or explain why ranking uses words alone.
 
 When embedding is unavailable, coverage reports `embedder: "none"`,
 `lexicalOnlyReason: "embedder-unavailable"`, and `embedderUnavailableReason`:
 `turned-off` (`AMPLEFILE_INDEX_EMBEDDER=none`, which the test runner sets),
 `platform-unsupported` (node-llama-cpp has no prebuilt binary for this
 platform at all, so nothing is tried), `system-too-old`, `model-missing`, `model-damaged` (it fails its checksum),
-`no-runtime` (no prebuilt llama.cpp for this computer, or it would not load),
-`self-test-failed`, or `paused`.
+`no-runtime` (no usable runtime, or two failed starts),
+or `self-test-failed`. Older results may carry `paused`.
 
 **Other platforms (open).** On Linux and Windows, node-llama-cpp tests a
 prebuilt binary before loading it, in a child process (on Linux every
@@ -332,8 +336,6 @@ float storage there. Embedding takes about 5 ms per 300-word chunk on an
 Apple-silicon GPU and 18 ms on four CPU threads; a warm query about 1 ms;
 starting the worker about a second (ten the first time a new install compiles
 its GPU shaders).
-
-While the embedding runtime is unavailable, content awaiting another embedding attempt schedules no pass. The next ordinary trigger checks the runtime again.
 
 ## When the index updates
 

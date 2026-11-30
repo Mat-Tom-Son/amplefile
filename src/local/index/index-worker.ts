@@ -21,9 +21,9 @@
  *   { type: "embed", id, texts: string[] }
  * Worker to host:
  *   { type: "ready", gpu, threads, verified: { size, mtimeMs } }
- *   { type: "unavailable", reason, detail }
+ *   { type: "unavailable", reason }
  *   { type: "embedded", id, vectors: Array<number[] | null> }
- *   { type: "failed", id, detail }
+ *   { type: "failed", id }
  */
 
 import { createHash } from "node:crypto";
@@ -60,10 +60,6 @@ interface Loaded {
 let loaded: Loaded | null = null;
 let busy: Promise<void> = Promise.resolve();
 
-function detail(error: unknown): string {
-  return (error instanceof Error ? error.message : String(error)).slice(0, 500);
-}
-
 async function sha256Of(path: string): Promise<string> {
   const hash = createHash("sha256");
   await pipeline(createReadStream(path), hash);
@@ -72,12 +68,15 @@ async function sha256Of(path: string): Promise<string> {
 
 async function load(message: Message): Promise<void> {
   const modelPath = String(message.modelPath ?? "");
-  const info = await stat(modelPath).catch(() => null);
-  if (!info?.isFile()) { send({ type: "unavailable", reason: "model-missing", detail: "The model file is missing." }); return; }
+  const info = await stat(modelPath).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;
+    throw error;
+  });
+  if (!info?.isFile()) { send({ type: "unavailable", reason: "model-missing" }); return; }
   const verified = message.verified as { size?: number; mtimeMs?: number } | undefined;
   const alreadyVerified = verified?.size === info.size && verified?.mtimeMs === info.mtimeMs;
-  if (!alreadyVerified && await sha256Of(modelPath).catch(() => "") !== message.sha256) {
-    send({ type: "unavailable", reason: "model-damaged", detail: "The model file does not match its pinned checksum." });
+  if (!alreadyVerified && await sha256Of(modelPath) !== message.sha256) {
+    send({ type: "unavailable", reason: "model-damaged" });
     return;
   }
   const threads = Math.max(1, Math.min(16, Math.trunc(Number(message.threads) || 1)));
@@ -85,7 +84,8 @@ async function load(message: Message): Promise<void> {
   try {
     llamaModule = await import("node-llama-cpp");
   } catch (error) {
-    send({ type: "unavailable", reason: "no-runtime", detail: detail(error) });
+    const code = (error as NodeJS.ErrnoException).code;
+    send({ type: "unavailable", reason: code === "ERR_MODULE_NOT_FOUND" || code === "MODULE_NOT_FOUND" ? "no-runtime" : "load-failed" });
     return;
   }
   let llama: Awaited<ReturnType<typeof llamaModule.getLlama>>;
@@ -98,7 +98,7 @@ async function load(message: Message): Promise<void> {
       progressLogs: false, logLevel: llamaModule.LlamaLogLevel.error, maxThreads: threads,
     });
   } catch (error) {
-    send({ type: "unavailable", reason: "no-runtime", detail: detail(error) });
+    send({ type: "unavailable", reason: error instanceof llamaModule.NoBinaryFoundError ? "no-runtime" : "load-failed" });
     return;
   }
   const useGpu = message.gpu !== false && llama.gpu !== false;
@@ -106,9 +106,8 @@ async function load(message: Message): Promise<void> {
   try {
     model = await llama.loadModel({ modelPath, gpuLayers: useGpu ? "auto" : 0 });
   } catch (error) {
-    if (!useGpu) { send({ type: "unavailable", reason: "load-failed", detail: detail(error) }); return; }
-    try { model = await llama.loadModel({ modelPath, gpuLayers: 0 }); }
-    catch (cpuError) { send({ type: "unavailable", reason: "load-failed", detail: detail(cpuError) }); return; }
+    if (!useGpu) throw error;
+    model = await llama.loadModel({ modelPath, gpuLayers: 0 });
   }
   const contextSize = Math.min(512, model.trainContextSize || 512);
   const context = await model.createEmbeddingContext({ contextSize, threads });
@@ -118,7 +117,7 @@ async function load(message: Message): Promise<void> {
 
 async function embed(message: Message): Promise<void> {
   const id = message.id;
-  if (!loaded) { send({ type: "failed", id, detail: "The model is not loaded." }); return; }
+  if (!loaded) { send({ type: "failed", id }); return; }
   const texts = Array.isArray(message.texts) ? message.texts.slice(0, maxTexts) : [];
   const vectors: Array<number[] | null> = [];
   try {
@@ -131,8 +130,8 @@ async function embed(message: Message): Promise<void> {
       const { vector } = await loaded.context.getEmbeddingFor(tokens);
       vectors.push(vector.length ? Array.from(vector) : null);
     }
-  } catch (error) {
-    send({ type: "failed", id, detail: detail(error) });
+  } catch {
+    send({ type: "failed", id });
     return;
   }
   send({ type: "embedded", id, vectors });
@@ -142,7 +141,7 @@ function handle(message: unknown): void {
   if (!message || typeof message !== "object") return;
   const value = message as Message;
   busy = busy.then(async () => {
-    if (value.type === "load" && !loaded) await load(value).catch((error: unknown) => send({ type: "unavailable", reason: "load-failed", detail: detail(error) }));
+    if (value.type === "load" && !loaded) await load(value).catch(() => send({ type: "unavailable", reason: "load-failed" }));
     else if (value.type === "embed") await embed(value);
   });
 }

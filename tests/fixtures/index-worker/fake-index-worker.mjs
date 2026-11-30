@@ -25,26 +25,26 @@ const send = (message) => { if (process.connected) process.send(message); };
 process.on("message", async (message) => {
   if (message.type === "load") {
     config = JSON.parse(readFileSync(message.modelPath, "utf8"));
-    gpu = message.gpu === true;
+    gpu = message.gpu === true && !config.cpuFallback;
     if (config.ignoreTerm) process.on("SIGTERM", () => undefined);
-    if (config.pids) appendFileSync(config.pids, `${process.pid} ${gpu ? "gpu" : "cpu"}\n`);
+    if (config.pids) appendFileSync(config.pids, `${process.pid} ${message.gpu ? "gpu" : "cpu"}\n`);
     if (config.exitOnLoad) process.exit(3);
-    if (config.unavailable) { send({ type: "unavailable", reason: config.unavailable, detail: "fake detail" }); return; }
+    if (config.unavailable) { send({ type: "unavailable", reason: config.unavailable, detail: config.detail ?? "fake detail" }); return; }
     loaded = true;
-    send({ type: "ready", gpu, threads: message.threads, verified: { size: 1, mtimeMs: 1 } });
+    send({ type: "ready", gpu: gpu ? "metal" : false, threads: message.threads, verified: { size: 1, mtimeMs: 1 } });
     return;
   }
   if (message.type !== "embed" || !loaded) return;
   const selfTest = message.id === "self-test";
   const startUp = selfTest || message.id === "calibration";
-  if (selfTest && config.selfTest === "throw") { send({ type: "failed", id: message.id, detail: "fake allocation failure" }); return; }
+  if (selfTest && config.selfTest === "throw") { send({ type: "failed", id: message.id, detail: config.detail ?? "fake allocation failure" }); return; }
   const wrong = selfTest && (config.selfTest === "wrong" || (config.selfTest === "wrong-on-gpu" && gpu));
   const vectors = [];
   for (const text of message.texts) {
     if (config.slowMs) await new Promise((resolve) => setTimeout(resolve, config.slowMs));
     if (!startUp && (config.crashAll || text.includes("CRASH"))) process.kill(process.pid, "SIGKILL");
     if (!selfTest && text.includes("HANG")) { for (;;) { /* Never answers. */ } }
-    if (!selfTest && text.includes("THROW")) { send({ type: "failed", id: message.id, detail: "fake failure" }); return; }
+    if (!selfTest && text.includes("THROW")) { send({ type: "failed", id: message.id, detail: text }); return; }
     if (text.includes("EMPTY")) { vectors.push(null); continue; }
     if (text.includes("NAN")) { vectors.push(Array.from({ length: 384 }, () => Number.NaN)); continue; }
     const wrongHere = wrong || (selfTest && config.wrongAbove !== undefined && text.length > config.wrongAbove);

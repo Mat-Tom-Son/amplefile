@@ -94,7 +94,7 @@ export interface LocalApiOptions {
    * reservation check and registry lookup always come from this API.
    */
   connectedFolderIndex?: Pick<ConnectedFolderIndexServiceOptions, "embedder" | "extract" | "delays" | "walkBounds">;
-  createIndexHelpers?: () => Pick<ConnectedFolderIndexServiceOptions, "embedder" | "extract">;
+  createIndexHelpers?: (embedder?: ConnectedFolderIndexServiceOptions["embedder"]) => Pick<ConnectedFolderIndexServiceOptions, "embedder" | "extract">;
   maxBodyBytes?: number;
   loadEnv?: boolean;
   onAgentTurnActivity?: (activeTurns: number) => void;

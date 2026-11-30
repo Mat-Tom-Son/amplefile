@@ -960,7 +960,7 @@ test("a words-only index is reported as finished, with what it left out", async 
   assert.match(line, /Ranked by words only: ranking by meaning is unavailable on this computer\./);
   // The CLI's words say the same: finished, not catching up.
   const token = "act-token-for-words-only-0123456789";
-  const facade = { search: async () => ({ connectedFolder: { id: "a", name: "A", connectedFolderRoot: "/x" }, scope: "all", query: "q", names: [], files: [], chats: [], truncated: false, scannedFiles: 0, ranked: { query: "q", hits: [{ source: "file", path: "a.md", location: {}, excerpt: "x", score: 1, reasons: ["lexical"], sha256: "s", indexedAt: null, fresh: true }], coverage: words } }) } as unknown as AmpleFileActFacade;
+  const facade = { search: async () => ({ connectedFolder: { id: "a", name: "A", connectedFolderRoot: "/x" }, scope: "all", query: "q", names: [], files: [], chats: [], truncated: false, scannedFiles: 0, ranked: { query: "q", hits: [], coverage: words } }) } as unknown as AmpleFileActFacade;
   const receipts = { append: () => Promise.resolve(true), hasAccepted: () => Promise.resolve(false), lookup: () => Promise.resolve({ accepted: null, settled: null, rejected: null, journalSince: null }) };
   const response = await executeAmpleFileCliActRequest(
     createAmpleFileCliActRequest({ id: "44444444-4444-4444-8444-444444444444", argv: ["search", "--connected-folder", "a", "--query", "q", "--ranked"], cwd: process.cwd(), actToken: token }),

@@ -71,7 +71,7 @@ export interface ConnectedFolderIndexStatus extends RecallCoverage {
   queued?: true;
   /** Set when the last sync stopped for a reservation and will try again. */
   stoppedFor?: "reserved";
-  /** The last failure the index worker reported (bounded, no file content), for diagnosing words-only ranking. */
+  /** The last host-defined index worker diagnostic, as a phase and code. */
   embedderDetail?: string;
   /** Whether the index worker embeds on the GPU or the CPU (now, or last time it ran). */
   embedderMode?: "gpu" | "cpu";
@@ -557,10 +557,9 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
     store.setMeta("lastSyncAt", new Date().toISOString());
     // Embeddings last: lexical search is useful as soon as text is in.
     const embedder = context.embedder;
-    const acceptsWork = () => embedder.available() && embedder.acceptsBackgroundWork?.() !== false;
     let cursor = 0;
     let endings = 0;
-    while (acceptsWork() && endings < maxConsecutiveEndings) {
+    while (embedder.available() && endings < maxConsecutiveEndings) {
       if (stop()) return "reserved";
       const batch = store.chunksToEmbed(embedder.id, maxConsecutiveEndings - endings, cursor);
       if (!batch.length) break;

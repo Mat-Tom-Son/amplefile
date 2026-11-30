@@ -155,6 +155,7 @@ export function chatsCoverageLine(hitCount: number, coverage?: RecallCoverage, f
   if (coverage?.disabledReason) return coverage.disabledReason;
   if (!coverage || coverage.state === "not-indexed") {
     sentences.push("Your own earlier Chats have not been indexed yet; nothing here means unknown, not absent. Search again shortly.");
+    if (coverage?.lexicalOnlyReason === "embedder-unavailable") sentences.push(rankingSentence(coverage));
   } else {
     const messages = coverage.chatMessages ?? 0;
     const catchingUp = flags.catchingUp === true || coverage.running;
