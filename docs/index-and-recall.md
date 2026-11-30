@@ -27,7 +27,7 @@ Source: `src/local/index/` (`content-policy.ts`, `store.ts`, `extract.ts`,
 ## Known limits
 
 - **File changes.** The walk detects changes by size and modification time. A replacement with both unchanged goes unnoticed until either changes.
-- **PDFs.** The reader skips PDFs over 64 MiB. If reading the same bytes takes over 60 seconds twice with the same reader version, the index records the PDF as unreadable.
+- **PDFs.** The reader skips PDFs over 64 MiB and reads at most 500 pages. It recognizes (OCR) at most 300 text-less pages of one PDF, 8 per request; later pages are left out and the PDF is read in part. Each request has 60 seconds. A request that times out or ends the reader loses its own pages, and two such requests in a row end the PDF's reading. If, twice for the same bytes and reader version, no request reads any page, the index records the PDF as unreadable.
 - **Chats.** The index reads up to 5,000 messages or 16 MiB per transcript, whichever comes first. It skips a transcript line over 512 KiB and reports partial coverage.
 - **Model startup.** Two failed starts in a row leave searches ranked by words until AmpleFile is reopened. A missing or damaged model, an unsupported runtime, or a failed CPU self-test can establish that outcome on the first start.
 - **Roles.** A malformed `.amplefile/role.json` must be repaired or moved aside by hand before the Role can be saved or cleared.
@@ -121,7 +121,8 @@ inflates past its bound is charged to the document's budget, so a run of
 them ends at once.
 
 A failure belongs to the input and the reader or model that handled it. A PDF
-timeout or reader exit gets one confirming try in a fresh reader. A passage
+that no request could read because of a timeout or reader exit gets one
+confirming try in a fresh reader; a PDF read in part keeps that outcome. A passage
 that ends the embedding helper on its own gets one confirming try under the
 same embedder id. Both wait for the folder's next ordinary pass. A second
 failure records the PDF's reason or the passage's lack of a vector until
@@ -139,7 +140,7 @@ A failed open preserves any PDF outcome for previously identified bytes.
 
 PDF.js, the document converters and Tesseract share one reader process that starts on demand. It runs as an Electron utility process in the app (its entry inside
 `app.asar`, under the app's fuses), a forked Node child in tests and the
-development API. It is apart from the embedding worker. AmpleFile opens each eligible file and hands the reader a bounded copy of its bytes. The reader loads its fonts, character maps, converters and English OCR data locally. It renders image-only PDF pages in memory. It reads one document at a time, ends
+development API. It is apart from the embedding worker. AmpleFile opens each eligible file and hands the reader a bounded copy of its bytes. The reader loads its fonts, character maps, converters and English OCR data locally. It renders image-only PDF pages in memory. It reads one document at a time. A PDF is read in batches: each request continues from a page and recognizes at most 8 pages, measured at about 3 seconds for a dense letter page, so a batch fits its deadline. Each request gets a new OCR engine, because WebAssembly memory never shrinks. A batch that times out or ends the reader leaves its pages empty, the next batch goes to a fresh reader, and the PDF is read in part; a stop between batches leaves the PDF pending with nothing kept. The reader ends
 after 30 seconds idle, and ends with the app, or by itself when the app is
 gone: a thread of its own watches for that, so it ends even while PDF.js
 holds its main thread. Its JavaScript heap is bounded to 512 MiB and a separate thread samples total RSS against a 1 GiB limit.
@@ -149,12 +150,12 @@ of four ways:
 
 | Outcome | Cause | What is recorded |
 |---|---|---|
-| read | the reader's answer | the text, like any file's; pages PDF.js could not read leave it read in part (`partlyIndexed`) |
+| read | the reader's answers | the text, like any file's; pages PDF.js could not read, a batch that timed out or ended the reader, or pages past a limit leave it read in part (`partlyIndexed`) |
 | not read: `too-large` | exceeds the [PDF size limit](#known-limits) before reading | status `too-large`, at once |
 | not read: `damaged` | PDF.js cannot open it, or attempted every page and could read none | `unreadable`, at once |
 | not read: `locked` | it needs a password | `unreadable`, at once |
-| not read: `timed-out` | the request passed its deadline; the reader is ended | pending after the first try; `unreadable` the second time for the same bytes |
-| not read: `reader-ended` | the reader ended mid-request, ran out of heap, or sent a malformed answer (any other shape, key, or value); it is ended | pending after the first try; `unreadable` the second time for the same bytes |
+| not read: `timed-out` | a request passed its deadline and no request read any page; the reader is ended | pending after the first try; `unreadable` the second time for the same bytes |
+| not read: `reader-ended` | the reader ended mid-request, ran out of memory, or sent a malformed answer (any other shape, key, or value), and no request read any page; it is ended | pending after the first try; `unreadable` the second time for the same bytes |
 | stopped | an outside stop (a reservation, the app quitting); the reader is ended | nothing: the PDF stays pending |
 | unavailable | the reader would not start | nothing: the PDF stays pending |
 

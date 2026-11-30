@@ -10,17 +10,17 @@
  * this process opens no file of the person's. Empty PDF pages are rendered in memory for local OCR.
  *
  * Messages, host to reader:
- *   { type: "read", bytes }
+ *   { type: "read", bytes, from?, ocrPages? }   a PDF: pages from `from` on, recognizing at most `ocrPages`
  * Reader to host (page text, whole numbers, and closed lists only):
  *   { type: "ready" }                                  once PDF.js has loaded
- *   { type: "read", pageCount, pages: string[], truncated }
+ *   { type: "read", pageCount, pages: string[], truncated }   pages from `from` on; fewer when the recognition limit is reached
  *   { type: "not-read", reason: "damaged" | "locked" }
  */
 
 import { createCanvas } from "@napi-rs/canvas";
 import { readDocument } from "./document-text.js";
 import type { ReaderFormat } from "./document-formats.js";
-import { maxOcrPixels, recognizeCanvas } from "./picture-text.js";
+import { maxOcrPixels, recognizeCanvas, releaseEngine } from "./picture-text.js";
 import { once } from "node:events";
 import { createRequire } from "node:module";
 import { setPriority } from "node:os";
@@ -79,7 +79,7 @@ async function loadPdfJs() {
 
 const pdfjs = await loadPdfJs();
 
-async function read(bytes: Uint8Array, ocr: boolean): Promise<Record<string, unknown>> {
+async function read(bytes: Uint8Array, ocr: boolean, from: number, ocrPages: number): Promise<Record<string, unknown>> {
   const loading = pdfjs.getDocument({
     // A plain view: PDF.js refuses a Node Buffer.
     data: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength),
@@ -107,7 +107,8 @@ async function read(bytes: Uint8Array, ocr: boolean): Promise<Record<string, unk
     const pages: Array<string | null> = [];
     let characters = 0;
     let truncated = pageCount > bounds.maxPdfPages;
-    for (let number = 1; number <= Math.min(pageCount, bounds.maxPdfPages); number++) {
+    let recognized = 0;
+    for (let number = from; number <= Math.min(pageCount, bounds.maxPdfPages); number++) {
       let text = "";
       try {
         const page = await document.getPage(number);
@@ -118,12 +119,16 @@ async function read(bytes: Uint8Array, ocr: boolean): Promise<Record<string, unk
             if (characters + text.length >= bounds.maxPdfCharacters) break;
           }
           if (ocr && !text.trim()) {
+            // The batch's recognition limit: the host asks for the rest from this page.
+            if (recognized++ >= ocrPages) break;
             const unit = page.getViewport({ scale: 1 });
             const scale = Math.min(2.5, Math.sqrt(maxOcrPixels / (unit.width * unit.height)));
             const viewport = page.getViewport({ scale });
             const canvas = createCanvas(Math.max(1, Math.floor(viewport.width)), Math.max(1, Math.floor(viewport.height)));
             await page.render({ canvas: canvas as unknown as HTMLCanvasElement, viewport }).promise;
-            text = await recognizeCanvas(canvas);
+            try { text = await recognizeCanvas(canvas); }
+            // Skia's surface is freed only when collected; native memory never prompts a collection.
+            finally { canvas.width = canvas.height = 1; }
           }
         } finally {
           page.cleanup();
@@ -141,7 +146,7 @@ async function read(bytes: Uint8Array, ocr: boolean): Promise<Record<string, unk
       characters += text.length;
       pages.push(text);
     }
-    if (pageCount > 0 && pages.length === pageCount && pages.every((page) => page === null)) return { type: "not-read", reason: "damaged" };
+    if (from === 1 && pageCount > 0 && pages.length === pageCount && pages.every((page) => page === null)) return { type: "not-read", reason: "damaged" };
     return { type: "read", pageCount, pages: pages.map((page) => page ?? ""), truncated };
   } finally {
     await loading.destroy().catch(() => undefined);
@@ -149,11 +154,14 @@ async function read(bytes: Uint8Array, ocr: boolean): Promise<Record<string, unk
 }
 
 function handle(message: unknown): void {
-  const value = message as { type?: unknown; bytes?: unknown; format?: ReaderFormat; ocr?: boolean } | null;
-  if (value?.type !== "read" || !(value.bytes instanceof Uint8Array)) { process.exit(1); return; }
+  const value = message as { type?: unknown; bytes?: unknown; format?: ReaderFormat; ocr?: boolean; from?: unknown; ocrPages?: unknown } | null;
+  const from = value?.from ?? 1, ocrPages = value?.ocrPages ?? bounds.maxRecognizedPdfPages;
+  if (value?.type !== "read" || !(value.bytes instanceof Uint8Array) || !Number.isSafeInteger(from) || (from as number) < 1
+    || !Number.isSafeInteger(ocrPages) || (ocrPages as number) < 1) { process.exit(1); return; }
   // Anything thrown here is not an answer: the process ends, and the host says `reader-ended`.
-  const result = value.format && value.format !== "pdf" ? readDocument(value.bytes, value.format) : read(value.bytes, value.ocr !== false);
-  result.then(send, () => process.exit(1));
+  const result = value.format && value.format !== "pdf" ? readDocument(value.bytes, value.format) : read(value.bytes, value.ocr !== false, from as number, ocrPages as number);
+  // Each request gets its own OCR engine: WebAssembly memory only grows, so a kept one would carry every page before.
+  result.finally(releaseEngine).then(send, () => process.exit(1));
 }
 
 if (parentPort) {

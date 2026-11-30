@@ -51,7 +51,10 @@ export interface IndexReaderOptions {
   heapMb?: number;
 }
 
-type Event = { kind: "message"; message: unknown } | { kind: "ended" } | { kind: "deadline" } | { kind: "stopped" };
+/** One request's outcome; a read also carries the document's page count. */
+type Answer = Exclude<PdfReadOutcome, { outcome: "read" }> | { outcome: "read"; pages: string[]; truncated: boolean; pageCount: number };
+
+type Event ={ kind: "message"; message: unknown } | { kind: "ended" } | { kind: "deadline" } | { kind: "stopped" };
 
 interface Running {
   process: IndexWorkerProcess;
@@ -89,7 +92,59 @@ export class IndexReader implements IndexPdfReader {
     return !this.#unavailable;
   }
 
+  /**
+   * A PDF is asked for in batches: each request reads on from a page and
+   * recognizes at most `pdfBatchPages` pages, under its own deadline. A batch
+   * that times out or ends the reader loses only its own pages, and the next
+   * goes to a fresh reader; two such batches in a row end the reading. The
+   * PDF is not read only when no batch could read any of it.
+   */
   async read(bytes: Uint8Array, signal?: AbortSignal, options: { fresh?: boolean; format?: ReaderFormat; ocr?: boolean } = {}): Promise<PdfReadOutcome> {
+    if (options.format && options.format !== "pdf") {
+      const single = await this.#request(bytes, signal, options);
+      return single.outcome === "read" ? { outcome: "read", pages: single.pages, truncated: single.truncated } : single;
+    }
+    const { maxPdfPages, maxPdfCharacters, maxRecognizedPdfPages, pdfBatchPages } = indexReaderBounds;
+    const pages: string[] = [];
+    let truncated = false, characters = 0, recognized = 0, readPages = 0, end: number = maxPdfPages;
+    let failed: PdfNotReadReason | null = null;
+    for (let from = 1; from <= end;) {
+      // Checked before work: past the PDF's recognition limit, the rest is left out.
+      if (recognized >= maxRecognizedPdfPages) { truncated = true; break; }
+      const ocrPages = Math.min(pdfBatchPages, maxRecognizedPdfPages - recognized);
+      const batch = await this.#request(bytes, signal, { ...options, fresh: options.fresh === true && from === 1 }, { from, ocrPages });
+      if (batch.outcome === "stopped" || batch.outcome === "unavailable" || batch.outcome === "located") return batch;
+      recognized += ocrPages;
+      if (batch.outcome === "read") {
+        failed = null;
+        end = Math.min(batch.pageCount, maxPdfPages);
+        truncated ||= batch.truncated || batch.pageCount > maxPdfPages;
+        for (const page of batch.pages) {
+          const kept = page.slice(0, maxPdfCharacters - characters);
+          pages.push(kept);
+          characters += kept.length;
+        }
+        readPages += batch.pages.length;
+        from += batch.pages.length;
+        if (characters >= maxPdfCharacters) { truncated ||= from <= end; break; }
+        continue;
+      }
+      // The reader's answer about the bytes themselves stands for the whole PDF.
+      if (from === 1 && (batch.reason === "damaged" || batch.reason === "locked")) return batch;
+      if (failed) break;
+      failed = batch.reason;
+      // This batch's pages stay empty, so later pages keep their numbers.
+      const skipped = Math.min(ocrPages, end - from + 1);
+      pages.push(...Array<string>(skipped).fill(""));
+      from += skipped;
+      truncated = true;
+    }
+    pages.length = Math.min(pages.length, end);
+    if (!readPages && failed) return { outcome: "not-read", reason: failed };
+    return { outcome: "read", pages, truncated };
+  }
+
+  async #request(bytes: Uint8Array, signal: AbortSignal | undefined, options: { fresh?: boolean; format?: ReaderFormat; ocr?: boolean }, batch?: { from: number; ocrPages: number }): Promise<Answer> {
     if (this.#unavailable) return { outcome: "unavailable" };
     if (signal?.aborted) return { outcome: "stopped" };
     this.#clearIdle();
@@ -118,9 +173,9 @@ export class IndexReader implements IndexPdfReader {
       const running = request.running!;
       running.process.setActive?.(true);
       // A process that has just gone can refuse the message: that is the process ending, like any other.
-      try { running.process.send({ type: "read", bytes, ...(options.format && { format: options.format }), ...(options.ocr === false && { ocr: false }) }); } catch { this.#end(running); return { outcome: "not-read", reason: "reader-ended" }; }
+      try { running.process.send({ type: "read", bytes, ...(options.format && { format: options.format }), ...(options.ocr === false && { ocr: false }), ...batch }); } catch { this.#end(running); return { outcome: "not-read", reason: "reader-ended" }; }
       const event = await next(running, request);
-      const outcome = event.kind === "message" ? answer(event.message) : null;
+      const outcome = event.kind === "message" ? answer(event.message, batch?.from ?? 1) : null;
       if (outcome) {
         this.#idle(running);
         return outcome;
@@ -207,7 +262,7 @@ function shaped(message: unknown, type: string, keys: readonly string[]): messag
 }
 
 /** The reader's answer checked against its exact shape, the closed lists, and the bounds; null when malformed. */
-function answer(message: unknown): PdfReadOutcome | null {
+function answer(message: unknown, from: number): Answer | null {
   if (shaped(message, "located", ["chunks", "truncated"])) {
     if (!Array.isArray(message.chunks) || message.chunks.length > 2_000 || typeof message.truncated !== "boolean") return null;
     if (!message.chunks.every((chunk, index) => validChunk(chunk, index))) return null;
@@ -217,14 +272,15 @@ function answer(message: unknown): PdfReadOutcome | null {
   if (!shaped(message, "read", ["pageCount", "pages", "truncated"])) return null;
   const { pageCount, pages, truncated } = message;
   if (!Number.isSafeInteger(pageCount) || typeof truncated !== "boolean" || !Array.isArray(pages)) return null;
-  if (pages.length > indexReaderBounds.maxPdfPages || (pageCount as number) < pages.length) return null;
+  // A batch's pages run on from the page it was asked for and stay within the document.
+  if (pages.length > indexReaderBounds.maxPdfPages || (pageCount as number) < from - 1 + pages.length) return null;
   let characters = 0;
   for (const page of pages) {
     if (typeof page !== "string") return null;
     characters += page.length;
   }
   if (characters > indexReaderBounds.maxPdfCharacters) return null;
-  return { outcome: "read", pages: [...pages], truncated: truncated || (pageCount as number) > pages.length };
+  return { outcome: "read", pages: [...pages], pageCount: pageCount as number, truncated };
 }
 
 function validChunk(chunk: IndexedChunk | null, index: number): boolean {

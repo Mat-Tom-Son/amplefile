@@ -18,6 +18,8 @@ async function openEngine() {
   return engine;
 }
 let loading: ReturnType<typeof openEngine> | undefined;
+/** WebAssembly memory never shrinks and grows with each page recognized: a batch's engine is dropped after it. */
+export function releaseEngine(): void { loading = undefined; }
 export async function recognizeCanvas(canvas: ReturnType<typeof createCanvas> | import("@napi-rs/canvas").Canvas): Promise<string> {
   const engine = await (loading ??= openEngine());
   try {

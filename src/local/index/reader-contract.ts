@@ -9,13 +9,17 @@
  * Bumped whenever the reader or its libraries change. A PDF recorded as not
  * read by another version is read again once.
  */
-export const indexReaderVersion = 2;
+export const indexReaderVersion = 3;
 
 export const indexReaderBounds = Object.freeze({
   /** A PDF larger than this is not read (`too-large`). */
   maxPdfBytes: 64 * 1024 * 1024,
   /** Pages read; later pages are left out and the file is marked read in part. */
   maxPdfPages: 500,
+  /** Pages recognized (OCR) in one request: a dense letter page takes about 3 s, so a batch about 25 s. */
+  pdfBatchPages: 8,
+  /** Pages recognized in one PDF, all batches together; later pages are left out and the file is marked read in part. */
+  maxRecognizedPdfPages: 300,
   /** Characters kept from one PDF, all its pages together. */
   maxPdfCharacters: 16 * 1024 * 1024,
   /** One request's time, the reader's start included; past it the reader is ended (`timed-out`). */
