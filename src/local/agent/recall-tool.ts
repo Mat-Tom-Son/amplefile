@@ -1,8 +1,8 @@
 /**
  * `recall`: a Worker's ranked search over its Connected Folder's index
- * (docs/index-and-recall.md). It returns pointers, not content: where to look,
- * why it matched, how old it is, whether it still matches the disk, and a
- * short excerpt, plus one line on what the index does not cover yet.
+ * (docs/index-and-recall.md). Each hit gives the model a short excerpt,
+ * a source location, match reasons, age and freshness. A coverage line
+ * describes what the index could search.
  *
  * `scope: "tree"` also asks the indexes of the Connected Folders nested
  * inside this one, at any depth, and groups hits by the folder that owns
@@ -46,8 +46,8 @@ export const maxNamedFolders = 20;
 
 export const recallToolDescription = [
   "Find where something is in this Connected Folder's files and Chats, by words and by meaning, from the index AmpleFile keeps on this computer.",
-  "It returns pointers, not content: a path relative to this Connected Folder (or a Chat), where inside it, why it matched, how old it is, whether it is still fresh, and a short excerpt, plus a coverage line.",
-  "Read the original before relying on or quoting anything; an excerpt is only a pointer.",
+  "Indexing runs on this computer. Recall gives the calling model file paths or Chat references, short excerpts from the source text, and Role purposes when results are grouped by Connected Folder. Each hit gives its location, match reason, age and freshness.",
+  "Read the original before relying on or quoting anything.",
   "A hit whose matched ends in \"possibly related\" is weak evidence. Hits come strongest first, but that is a ranking aid, not a verdict: an unmarked hit can still be unrelated, and a marked one can be the answer.",
   "A hit with fresh:false changed since it was indexed: read it again. A missing hit is not proof of absence: coverage says what is not indexed yet (waiting to be indexed, not downloaded, a kind the index does not read), so look again with grep or search when it matters.",
   "scope \"tree\" also searches the files of the Connected Folders nested inside this one, at any depth, and groups hits by the nested folder that owns them with its id, name, path and Role purpose: use it to find which nested Worker holds something. You may read a nested folder's file a hit names; changing it goes to that folder's Worker with chat_handoff. Nested Workers' Chats are never searched.",

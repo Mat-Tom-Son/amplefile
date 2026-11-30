@@ -105,7 +105,7 @@ export interface RecallCoverage {
   /**
    * `not-indexed`: nothing is known yet; every count is then null, never
    * zero. `words-only`: every file and Chat is in the index for words, but
-   * this computer has no embedder (or it is paused after a failure), so
+   * there is no available embedder or no eligible prose, so
    * nothing is ranked by meaning. `complete`: words and meaning both.
    */
   state: "not-indexed" | "partial" | "words-only" | "complete";
@@ -128,7 +128,7 @@ export interface RecallCoverage {
   pdfsNotRead?: Partial<Record<PdfNotReadReason, number>>;
   /** Set while the PDF reader would not start: PDFs wait, pending, until the app is launched again. */
   pdfReader?: "unavailable";
-  /** Prose vectors: all made, some still to make, or none because no embedder is available. Absent before the first walk. */
+  /** Complete when all eligible passages have usable vectors; none when there is no eligible prose or available embedder. */
   vectors?: "complete" | "partial" | "none";
   /** Files by status; null when the folder has never been indexed. */
   files: Record<IndexedFileStatus, number> | null;
@@ -139,7 +139,7 @@ export interface RecallCoverage {
    * are ranked by words only), and how many of those the current embedder
    * has seen; null before the first sync.
    */
-  chunks: { total: number; embedded: number; embeddable?: number; withoutVector?: number } | null;
+  chunks: { total: number; embedded: number; embeddable?: number; withVector?: number; withoutVector?: number } | null;
   /** The embedder whose vectors ranked this result, or `none`. */
   embedder: string;
   /**
@@ -148,7 +148,7 @@ export interface RecallCoverage {
    */
   ranking: "hybrid" | "lexical";
   /** Why ranking was lexical only, when it was. */
-  lexicalOnlyReason?: "embedder-unavailable" | "not-embedded-yet" | "no-query-vector" | "embedder-not-ready";
+  lexicalOnlyReason?: "embedder-unavailable" | "not-embedded-yet" | "no-usable-vectors" | "no-query-vector" | "embedder-not-ready";
   /** With `lexicalOnlyReason: "embedder-unavailable"`: why (`describeEmbedderUnavailable` puts it in words). */
   embedderUnavailableReason?: EmbedderUnavailableReason;
   /** With `embedderUnavailableReason: "system-too-old"`: the system ranking by meaning needs, in words ("macOS 14.0 or later"). */
@@ -481,7 +481,7 @@ function readCoverage(store: ConnectedFolderIndexStore, embedder: ConnectedFolde
   try { walk = JSON.parse(store.getMeta("walk") ?? "null") as RecallCoverage["walk"]; } catch { walk = null; }
   const chatsComplete = store.getMeta("chatsComplete") === "true";
   const wordsComplete = Boolean(walk?.complete) && files.pending === 0 && chatsComplete;
-  const vectorState: NonNullable<RecallCoverage["vectors"]> = !available ? "none" : embedded >= embeddable ? "complete" : "partial";
+  const vectorState: NonNullable<RecallCoverage["vectors"]> = !available || embeddable === 0 ? "none" : vectors >= embeddable ? "complete" : "partial";
   const complete = wordsComplete && vectorState === "complete";
   return {
     state: complete ? "complete" : wordsComplete && vectorState === "none" ? "words-only" : "partial",
@@ -491,9 +491,8 @@ function readCoverage(store: ConnectedFolderIndexStore, embedder: ConnectedFolde
     vectors: vectorState,
     files,
     chatMessages: store.countChatMessages(),
-    // Chunks the embedder saw but gave no vector are counted as seen (they are
-    // never offered again) and apart, so meaning is never claimed for them.
-    chunks: { total, embedded, embeddable, ...(available ? { withoutVector: Math.max(0, embedded - vectors) } : {}) },
+    // Keep the finished-attempt count for existing JSON readers.
+    chunks: { total, embedded, embeddable, ...(available ? { withVector: vectors, withoutVector: Math.max(0, embedded - vectors) } : {}) },
     partlyIndexed,
     partlyEmbedded,
     stoppedTheApp,
@@ -504,7 +503,7 @@ function readCoverage(store: ConnectedFolderIndexStore, embedder: ConnectedFolde
       ? { ranking: "hybrid" as const }
       : reason
         ? { ranking: "lexical" as const, lexicalOnlyReason: "embedder-unavailable" as const, embedderUnavailableReason: reason, ...requirementOf(embedder, reason) }
-        : { ranking: "lexical" as const, lexicalOnlyReason: "not-embedded-yet" as const }),
+        : { ranking: "lexical" as const, lexicalOnlyReason: embedded < embeddable ? "not-embedded-yet" as const : "no-usable-vectors" as const }),
     lastSyncAt,
     running,
     walk,

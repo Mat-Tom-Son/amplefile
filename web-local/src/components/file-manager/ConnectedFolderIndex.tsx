@@ -56,6 +56,7 @@ export function rankedNoteText(coverages: readonly (RecallCoverage & Pick<Connec
   const waiting = coverages.reduce((sum, coverage) => sum + (coverage.files?.pending ?? 0), 0);
   if (waiting) return `${count(waiting)} ${waiting === 1 ? "file is" : "files are"} waiting to be indexed, so results may be incomplete.`;
   if (coverages.some(coverage => coverage.chatsComplete === false)) return partialChatCoverageWords;
+  if (coverages.every(coverage => coverage.wordsComplete)) return "Some passages can only be found by words.";
   return "Not every file is in the index, so results may be incomplete.";
 }
 
@@ -147,6 +148,8 @@ export function indexStatusText(status: Pick<RecallCoverage, "state" | "files" |
   if (status.lexicalOnlyReason === "embedder-unavailable") {
     const why = describeEmbedderUnavailable(status.embedderUnavailableReason, status.embedderRequirement);
     reasons.push(`Ranked by words only: ${why}`);
+  } else if (status.ranking === "lexical" && status.chunks?.embeddable === 0) {
+    reasons.push("Ranked by words only");
   } else if (model && status.ranking === "hybrid") {
     reasons.push(`Ranked by words and meaning with the ${model}${status.embedderMode === "gpu" ? ", on the graphics processor" : status.embedderMode === "cpu" ? ", on the processor" : ""}`);
   }

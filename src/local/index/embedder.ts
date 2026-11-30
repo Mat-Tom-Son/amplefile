@@ -350,10 +350,9 @@ export class LlamaIndexEmbedder implements ConnectedFolderIndexEmbedder {
    * text; anything else is a failure of the worker. A text gets `null` only
    * when the worker said it has no vector.
    *
-   * Indexing work: when a request ends the worker (a native abort, a crash,
-   * a hang, or a throw), its texts are tried one at a time in a new worker,
-   * and a text that ends it alone is returned as `ended-worker` (the caller
-   * counts it against that text). A singleton already identifies the text.
+   * If an indexing batch ends the worker, isolate its texts once. A single
+   * text that ends the worker returns `ended-worker` immediately. The indexer
+   * owns the confirming try on a later pass.
    *
    * A query never waits long: its budget is a couple of seconds once the
    * worker is up and a little more while it starts; past it, `not-ready`.

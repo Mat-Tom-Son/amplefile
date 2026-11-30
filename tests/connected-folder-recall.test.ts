@@ -123,6 +123,7 @@ test("a Worker's recall tool searches its folder, and with tree scope its nested
   assert.ok(catalog.tools.some((tool) => tool.name === "recall"), "the Worker session lists recall");
   const session = (client as unknown as { session: { agent: { state: { tools: Array<{ name: string; description: string; execute(id: string, args: unknown, signal?: AbortSignal): Promise<{ content: Array<{ text: string }> }> }> } }; resourceLoader: { getAppendSystemPrompt(): string[] } } }).session;
   const tool = session.agent.state.tools.find((candidate) => candidate.name === "recall")!;
+  assert.match(tool.description, /Indexing runs on this computer.*calling model.*excerpts.*Role purposes/);
   assert.match(tool.description, /Read the original before relying on or quoting anything/);
   assert.match(tool.description, /fresh:false/);
   assert.match(tool.description, /coverage says what is not indexed yet/);
@@ -159,14 +160,18 @@ test("a Worker's recall tool searches its folder, and with tree scope its nested
   assert.match(tree.coverage, /1 folder not indexed yet \(Archive\): this is not the same as empty/);
 
   // Merge by rank: one query that each folder answers, groups best first, the limit over all of them.
-  const merged = await recallAcrossConnectedFolders(watched, [
+  const folders = [
     { id: parent.id, name: parent.name, connectedFolderRoot: parentRoot, path: "" },
     { id: henderson.id, name: henderson.name, connectedFolderRoot: hendersonRoot, path: "Clients/Henderson" },
     { id: kitchen.id, name: kitchen.name, connectedFolderRoot: kitchenRoot, path: "Kitchen" },
-  ], "unsigned renewal contract and banana bread and invoice", { limit: 2, kinds: ["files"] });
+  ];
+  const words = "unsigned renewal contract and banana bread and invoice";
+  const merged = await recallAcrossConnectedFolders(watched, folders, words, { limit: 2, kinds: ["files"] });
   assert.equal(merged.groups.reduce((sum, group) => sum + group.hits.length, 0), 2, "the limit applies across folders");
   assert.equal(merged.searched, 3);
-  assert.equal(merged.withoutHits, 1);
+  assert.equal(merged.withoutHits, 0, "all three folders had a match before the two-hit display limit");
+  const one = await recallAcrossConnectedFolders(watched, folders.slice(0, 2), words, { limit: 1, kinds: ["files"] });
+  assert.deepEqual([one.searched, one.groups.length, one.withoutHits], [2, 1, 0]);
   const best = merged.groups.map((group) => group.hits[0]!.score);
   assert.deepEqual(best, [...best].sort((a, b) => b - a), "groups come best first");
 
@@ -202,7 +207,7 @@ test("the recall tool's input and output are bounded", async () => {
   assert.throws(() => parseRecallToolInput({ query: "x", scope: "tree" }, ["folder"]), /not available here/);
   assert.deepEqual(parseRecallToolInput({ query: "  x  ", limit: 500 }), { query: "x", limit: recallToolMaxLimit, scope: "folder" });
 
-  const long = "word ".repeat(400);
+  const long = "讀".repeat(400);
   const hits: RecallHit[] = Array.from({ length: 25 }, (_, index) => index % 5 === 0
     ? { source: "chat", conversationId: `c${index}`, messageId: `m${index}`, title: "Planning", role: "assistant", createdAt: "2026-11-20T10:00:00.000Z", location: { part: 2 }, excerpt: long, score: 1 - index / 100, reasons: ["semantic"], sha256: "b".repeat(64), indexedAt: null, fresh: true }
     : { source: "file", path: `notes/${index}.md`, modifiedAt: "2026-10-28T10:00:00.000Z", duplicates: ["a.md", "b.md", "c.md", "d.md"], location: { sheet: "Budget", rows: { start: 2, end: 2 } }, excerpt: long, score: 1 - index / 100, reasons: ["lexical", "semantic"], sha256: "a".repeat(64), indexedAt: "2026-11-01T00:00:00.000Z", fresh: index !== 3 });
@@ -230,7 +235,8 @@ test("the recall tool's input and output are bounded", async () => {
   assert.equal(presented.hits[0]!.matched, "meaning");
   assert.match(presented.coverage, /Index partial: 40 files indexed; 3 still being read, 2 not downloaded from a sync service \(never read\), 1 of a kind the index does not read; catching up now\./);
   assert.match(presented.coverage, /1 hit changed since indexed \(fresh:false\): read it again\./);
-  assert.ok((output.content[0] as { text: string }).text.length < 16_000, "the whole result stays small");
+  assert.equal(presented.hits[0]!.excerpt, "讀".repeat(239) + "…");
+  assert.ok(Buffer.byteLength((output.content[0] as { text: string }).text) > 16 * 1024, "character limits allow larger UTF-8 results");
 
   const unindexed: RecallAcrossResult = { ...result(0), groups: [], notIndexed: [{ id: "cf-1", name: "Home", connectedFolderRoot: "/tmp/home", path: "" }], coverage: { ...result(0).coverage, folders: { complete: 0, partial: 0, notIndexed: 1, failed: 0 }, files: {} } };
   assert.match(coverageLine("folder", unindexed), /has not been indexed yet; nothing here means unknown, not absent/);

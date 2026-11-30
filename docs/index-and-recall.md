@@ -10,9 +10,11 @@ their usual triggers occur. [See the Search setting](images/search-index-setting
 
 With the setting on, each Connected Folder has an index: a machine-local record of the text in its
 files and Chats that answers a ranked search by words and by meaning. The
-index lives in the folder's machine-local state, never in the folder, and is
-rebuilt whenever it is missing or unreadable. Indexing and embedding happen
-on this computer; nothing about the index is sent anywhere.
+index and embedding model stay on this computer. When a Worker or the AmpleFile
+Agent uses `recall`, file paths or Chat references, Role purposes when supplied,
+and short excerpts of the matched text enter the calling Chat and reach its
+model provider. A Worker’s Chat travels with its Connected Folder. The
+AmpleFile Agent’s Chat is stored in the app’s machine-local state.
 
 The live search ([the CLI guide](amplefile-agent-and-cli.md)) is unchanged and
 still answers every search. Ranked search is additive: a ranked request gets
@@ -21,6 +23,18 @@ the live result and, beside it, the index's best matches.
 Source: `src/local/index/` (`content-policy.ts`, `store.ts`, `extract.ts`,
 `embedder.ts`, `index-worker.ts`, `index-worker-process.ts`,
 `embedder-self-test.ts`, `indexer.ts`, `recall.ts`, `vector-cache.ts`).
+
+## Known limits
+
+- **File changes.** The walk detects changes by size and modification time. A replacement with both unchanged goes unnoticed until either changes.
+- **PDFs.** The reader skips PDFs over 64 MiB. If reading the same bytes takes over 60 seconds twice with the same reader version, the index records the PDF as unreadable.
+- **Chats.** The index reads up to 5,000 messages or 16 MiB per transcript, whichever comes first. It skips a transcript line over 512 KiB and reports partial coverage.
+- **Model startup.** Two failed starts in a row leave searches ranked by words until AmpleFile is reopened. A missing or damaged model, an unsupported runtime, or a failed CPU self-test can establish that outcome on the first start.
+- **Roles.** A malformed `.amplefile/role.json` must be repaired or moved aside by hand before the Role can be saved or cleared.
+- **Large indexes.** Search memory and scan time grow with the number of passages. The 160 MiB limit covers vectors retained between searches across all folders. A single search can use more memory while loading and scoring them.
+- **PowerPoint.** Slide numbers come from the numbered slide files inside the presentation. Reordered slides can have different numbers in PowerPoint.
+- **Disk and memory.** The bundled model occupies 121,020,096 bytes (about 115 MiB). Its helper uses roughly a gigabyte while indexing or answering a search by meaning (measured at 0.9 GB on CPU and 1.15–1.5 GB on GPU) and exits about a minute after its last use.
+- **Index storage.** In measurements on this repository, 28 Markdown documents (0.67 MB) produced a 1.14 MB index, and 842 mixed files (12.5 MB) produced an 11 MB index. **Settings → Search → Search by Meaning and Recall** turns indexing off and deletes the indexes.
 
 ## What is indexed
 
@@ -32,7 +46,9 @@ own rules rather than a new set:
 - the folder's ignore rules apply, as in Files and Search;
 - a nested registered Connected Folder is left out of its parent's index and
   keeps its own;
-- symbolic links are never followed;
+- the walk skips symbolic links and opens rule files without following links.
+  A linked `.gitignore` makes its directory’s rules unreadable. The walk skips
+  that subtree and reports incomplete coverage;
 - the History capture policy's directory skips apply: version-control
   internals, installed dependencies, virtual environments, `CACHEDIR.TAG`
   caches, and directories a `.gitignore` excludes.
@@ -80,7 +96,7 @@ file, and spreadsheets are indexed as `code` and ranked by words only; a
 sentence embedding adds little there and would cost most of the indexing
 time. Coverage counts them apart (`chunks.embeddable` is the prose part).
 
-Bounds: 4 MiB for a text file, 32 MiB for an Office document, 64 MiB for a PDF, 16 MiB
+Bounds: 4 MiB for a text file, 32 MiB for an Office document, 16 MiB
 for one member of an Office document and 32 MiB for all its members together,
 1,000 members and 200,000 paragraphs, rows, or shared strings per document,
 500 PDF pages and 16 Mi characters of a PDF's text, 2,000 chunks per file, and 8,000 characters per chunk. 2,000
@@ -153,11 +169,11 @@ of four ways:
 | Outcome | Cause | What is recorded |
 |---|---|---|
 | read | the reader's answer | the text, like any file's; pages PDF.js could not read leave it read in part (`partlyIndexed`) |
-| not read: `too-large` | over 64 MiB (checked before reading) | status `too-large`, at once |
+| not read: `too-large` | exceeds the [PDF size limit](#known-limits) before reading | status `too-large`, at once |
 | not read: `damaged` | PDF.js cannot open it, or attempted every page and could read none | `unreadable`, at once |
 | not read: `locked` | it needs a password | `unreadable`, at once |
-| not read: `timed-out` | the request passed 60 seconds; the reader is ended | nothing the first time; `unreadable` the second time for the same bytes |
-| not read: `reader-ended` | the reader ended mid-request, ran out of heap, or sent a malformed answer (any other shape, key, or value); it is ended | nothing the first time; `unreadable` the second time for the same bytes |
+| not read: `timed-out` | the request passed its deadline; the reader is ended | pending after the first try; `unreadable` the second time for the same bytes |
+| not read: `reader-ended` | the reader ended mid-request, ran out of heap, or sent a malformed answer (any other shape, key, or value); it is ended | pending after the first try; `unreadable` the second time for the same bytes |
 | stopped | an outside stop (a reservation, the app quitting); the reader is ended | nothing: the PDF stays pending |
 | unavailable | the reader would not start | nothing: the PDF stays pending |
 
@@ -184,8 +200,8 @@ writes the window's summary cache. The same rules apply to the AmpleFile
 Agent's machine-local Chats.
 
 A pass considers up to 2,000 transcripts. It reads each changed transcript in
-16 KiB slices, up to 5,000 messages or 16 MiB, and skips JSONL records
-larger than 512 KiB. Only whole records are indexed. A message has
+16 KiB slices within the [transcript limits](#known-limits). Only whole JSONL
+records are indexed. A message has
 up to 20 parts. Parsing, chunking and writing yield between slices. The
 index records when a transcript or message was cut or a malformed record was skipped. Coverage then reports
 `chatsComplete: false` and stays partial on later passes over the same bytes.
@@ -201,7 +217,9 @@ A missing or unverifiable message is dropped and requests a sync.
 
 One SQLite database per Connected Folder, at `index/index.sqlite` in its
 machine-local state directory. Files with the same SHA-256 and extraction kind
-share chunks, full-text rows (FTS5, porter and unicode61), and vectors. For
+share chunks, full-text rows (FTS5, porter and unicode61), and vectors. A new
+path is still read and hashed. Reusing its indexed content saves passage storage
+and embedding work. For
 example, code and Markdown with identical bytes keep their own locations and
 ranking. Chat messages share content by message digest. Each chunk's text is stored once,
 deflated; the full-text index is contentless and keeps no copy. Each embedded
@@ -221,10 +239,6 @@ damaged index returns unknown coverage and no ranked hits. An ordinary indexing
 pass migrates a supported schema in place. The writer checks the required tables. A missing
 table, an unsupported schema, an unversioned populated database, or corruption
 identified by SQLite causes the writer to rebuild the index. A lock leaves it in place.
-
-Measured on this repository's 28 Markdown documents (0.67 MB of text), the
-index is 1.14 MB; on 842 files of its docs, source, and tests (12.5 MB, most
-of it code), 11 MB.
 
 Disconnecting, unregistering, or deleting a Connected Folder deletes its
 index first, so it is neither left behind nor carried into Recently Deleted.
@@ -273,12 +287,11 @@ downloads anything), and lowers its own priority. Each text is tokenized as
 plain text (a document that spells a special token is read as words) and cut
 to the context less four tokens. It exits when the host's end of the channel
 closes or its parent changes, so it never outlives the app; the host ends it
-after a minute idle, which unloads the model, and when the app quits. A worker
+when idle, which unloads the model, and when the app quits. A worker
 told to stop has two seconds to exit before it is killed outright, and no new
 worker starts until it has gone.
 
-**GPU or CPU.** The worker holds about 0.9 GB on the CPU and 1.15 to 1.5 GB on
-the GPU, where it embeds about three times faster. It uses the GPU only on a
+**GPU or CPU.** The worker embeds about three times faster on the GPU than on the CPU. It uses the GPU only on a
 computer with 16 GB of memory or more that is not running on battery (the
 app asks at each worker start), and the CPU otherwise. The worker reports the
 backend it actually loaded. A GPU request can be served on the CPU.
@@ -422,8 +435,7 @@ rules can be read. Missing rule files supply no exclusions.
 
 While the model is loaded, a folder’s prose vectors are kept in memory between ranked searches as flat
 arrays (8-bit values, a scale, and the chunk of each vector), reloaded only
-when its vectors change, within 160 MiB for every folder together (about
-420,000 vectors). Callers
+when its vectors change and retained within the [cache limit](#known-limits). Callers
 asking at once share one load, which reads through its own handle and belongs
 to none of them: a caller that gives up (a keystroke) stops only its own wait,
 never the load a Worker's `recall` or another window is waiting on. Counts
@@ -572,26 +584,28 @@ Read the original before relying on or quoting an excerpt.
 
 `coverage` reports counts by status, Chat messages, chunks with how many are
 prose (`embeddable`), how many of those the embedder has seen (`embedded`),
-and how many of those it gave no vector (`withoutVector`, found by words
-only), which embedder ranked (`ranking` is `hybrid` or `lexical`, with
+how many have usable vectors (`withVector`), and how many finished without one
+(`withoutVector`, found by words only), which embedder ranked (`ranking` is `hybrid` or `lexical`, with
 `lexicalOnlyReason`: `embedder-unavailable` with `embedderUnavailableReason`
 (and `embedderRequirement` for `system-too-old`), `not-embedded-yet`,
-`no-query-vector`, or `embedder-not-ready` when a query's vector took longer
+`no-usable-vectors` when there is no eligible prose or every eligible attempt
+finished without a vector, `no-query-vector`, or `embedder-not-ready` when a query's vector took longer
 than a search waits; a status read with no query reports what a query would
 use now), the last sync, whether one is running, and what the
 walk left out and which bound stopped it. A missing or unreadable index reports
 `state: "not-indexed"` with null counts. An existing file that could not be read
 adds `indexUnreadable: true`; across folders it is listed under `failed`.
 `wordsComplete` requires a complete walk, every indexable file read to its
-per-file bounds, and complete Chat coverage; `vectors` is `complete`, `partial`, or `none` (no embedder
-available). `complete` needs both. Neither means every file was read in
+per-file bounds, and complete Chat coverage. Vector coverage is `none` when the embedder is unavailable
+or no passage is eligible. Otherwise it is `complete` only when every eligible passage
+has a usable vector, and `partial` when any is missing. Overall `complete` needs both. Neither means every file was read in
 full: `partlyIndexed` counts the indexed files cut at a per-file bound or
 with PDF pages that could not be read, and
 the `recall` tool ("Index up to date: … only in part"), the CLI's words, and
 Info's Details say so. Nor does `vectors: "complete"` mean every chunk is
 ranked by meaning: only a file's first 400 chunks are embedded, and
 `partlyEmbedded` counts the prose files longer than that (the `recall` tool
-says how many are ranked by meaning only in their first part). A folder with every word indexed and no embedder is
+says how many are ranked by meaning only in their first part). A folder with every word indexed and no eligible prose or no embedder is
 `state: "words-only"`, never `complete`. `pdfsNotRead` counts, by reason,
 the PDFs the reader did not read (within `files.unreadable`; only reasons
 with files appear), and `pdfReader: "unavailable"` is set while the reader
@@ -631,7 +645,8 @@ both.
   The field `stoppedFor: "reserved"` identifies a pass stopped for a reservation. When the setting is off, coverage includes `disabledReason` with a plain-language explanation.
 - `amplefile search --connected-folder <id> --query <text> --ranked [--json]`
   adds `ranked` the same way; `--limit` also caps the ranked hits (default
-  10, at most 50). The words output lists **Best matches** first.
+  10, at most 50). The words output shows up to ten ranked hits. The **Best matches**
+  heading gives the number shown and the total returned when they differ.
 - `amplefile search --everywhere --ranked --query <text> [--scope …] [--limit <n>] [--json]`
   asks every Connected Folder's index at once (see Everywhere search below).
 
@@ -646,7 +661,7 @@ collaboration tools (source: `src/local/agent/recall-tool.ts`, hosted by
 [Recall for the AmpleFile Agent](#recall-for-the-amplefile-agent); the
 Worker's tool is unchanged.
 
-It returns pointers, not content. Each hit gives a path relative to the
+The tool returns text excerpts with their sources. Each hit gives a path relative to the
 Worker's own Connected Folder (or a Chat's title, conversation id, message id,
 and role), where inside it (lines, paragraphs, page, slide, sheet and rows,
 part, headings), why it matched (words, meaning, or both), how old it is (the
@@ -658,7 +673,10 @@ downloaded, a kind the index does not read, too large, unreadable), whether a
 sync is catching up, how the hits were ranked, how many
 hits changed since indexed, and, when there are no hits, that this does not
 prove absence. A folder never indexed is said to be not indexed yet, never
-empty. The whole result stays well under 16 KB.
+empty. Both tools bound the query to 1,000 characters, each Chat title and
+heading label to 120, and each sheet name to 60. Tree and Agent results list
+up to 20 folders whose index has not been built under `notIndexed`. The
+serialized byte size varies with paths, folder metadata and UTF-8 encoding.
 
 The tool and the operations guide teach the same rules: use recall to find
 where to look; read the original before relying on or quoting anything; a hit
@@ -712,7 +730,7 @@ implies that scope), `kinds` (`files`, `chats`; not with `my-chats`), and
   `amplefile agent result --conversation <id> --messages <n>`, which returns that Chat's last n messages (default 10) with a `total`; raise n to reach further back. A hit in a Worker's Chat from `everywhere` is read with `amplefile chat result --connected-folder <folder-id> --conversation <id> --messages <n>`, the same.
 
 The result keeps the Worker tool's bounds (at most 20 hits, excerpts of at most
-240 characters, at most 20 named folders) and its pointer shape. The coverage
+240 characters, at most 20 folders listed under `notIndexed`) and its pointer shape. The coverage
 line adds how many folders were asked; for `my-chats` it says how many
 messages are indexed, whether the index is up to date or still catching up,
 how hits were ranked, and that deleted Chats are not searched. It says "up to date" only while no sync of that index is running, queued, or due. The `connected-folder` and `everywhere` scopes have their own wording (how many folders were asked, a never-indexed folder to search again or ask its Worker, a named working copy to search through its source folder); the Worker's coverage wording is unchanged.
@@ -774,7 +792,8 @@ where `ranked` holds:
   (`id`, `name`, `connectedFolderRoot`, and `rolePurpose` when it has a Role),
   its `hits` (paths relative to that folder), and its `coverage`;
 - `notIndexed`: folders never indexed, now asked to index;
-- `searched`, `withoutHits`, `failed` (indexes that could not be read this
+- `searched`, `withoutHits` (folders that answered with zero matches before the
+  combined display limit), `failed` (indexes that could not be read this
   time), and `leftOut` (`workingCopies`, and `beyondLimit` past the bound of
   200 folders per search);
 - `coverage`: whether everything asked was complete, folders by state, files

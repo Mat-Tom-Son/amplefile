@@ -1418,8 +1418,10 @@ any folder moves. History, search, and Automations treat nested Connected
 Folders as separately owned.
 
 A parent's Worker is told each nested Connected Folder's id, name, path, and
-Role (when it has one), and routes work by that Role with a handoff; it learns
-nothing else about them. The AmpleFile Agent's registry snapshot and
+Role (when it has one), and routes work by that Role with a handoff. Tree
+recall also gives the parent Worker matching nested file paths, locations
+and excerpts of up to 240 characters. These enter the parent’s portable Chat
+and reach its model provider. Nested Workers’ Chats stay outside that search. The AmpleFile Agent's registry snapshot and
 `connected-folders list` carry each Connected Folder's Role purpose the same
 way.
 
