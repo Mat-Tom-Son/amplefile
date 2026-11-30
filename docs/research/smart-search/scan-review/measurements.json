@@ -1,0 +1,682 @@
+{
+  "build": "Apple silicon Local Smoke, Node 24, local English OCR",
+  "measurement": "Elapsed wall time from completion of registration to the file commit. Sampled reader-process RSS at approximately 100 ms. Sequential per-file peaks span consecutive file commits in the same pass.",
+  "fixtures": {
+    "PDFs": "Image-only, distinct 900 × 1120 pixel raster per physical page, no text layer. Eight pages per sequential PDF. The 24-page PDF has a missing page dictionary at page 12.",
+    "scanner": "Leptonica prog/feyn.tif, 2528 × 3300, one-bit, 300 DPI, CCITT T.6 Group 4",
+    "sourcePdfHashesPreserved": true,
+    "scannerSHA256": "3d64590834da81c4bf14cd915b1fc6bd7b7c9391337b12548a329e0d71946a91"
+  },
+  "files": {
+    "Short Ledger": [
+      {
+        "path": "Ledger.pdf",
+        "status": "indexed",
+        "seconds": 11.835,
+        "peakMiB": 441.5
+      }
+    ],
+    "Long Survey": [
+      {
+        "path": "Survey.pdf",
+        "status": "indexed",
+        "seconds": 36.942,
+        "peakMiB": 516.6
+      }
+    ],
+    "Damaged Scan": [
+      {
+        "path": "Interrupted scan.pdf",
+        "status": "indexed",
+        "seconds": 4.623,
+        "peakMiB": 540.2
+      }
+    ],
+    "Sequence": [
+      {
+        "path": "Scan 01.pdf",
+        "status": "indexed",
+        "seconds": 2.887,
+        "peakMiB": 460.1
+      },
+      {
+        "path": "Scan 02.pdf",
+        "status": "indexed",
+        "seconds": 3.914,
+        "peakMiB": 475.2
+      },
+      {
+        "path": "Scan 03.pdf",
+        "status": "indexed",
+        "seconds": 4.804,
+        "peakMiB": 484.5
+      },
+      {
+        "path": "Scan 04.pdf",
+        "status": "indexed",
+        "seconds": 5.701,
+        "peakMiB": 435.0
+      },
+      {
+        "path": "Scan 05.pdf",
+        "status": "indexed",
+        "seconds": 6.602,
+        "peakMiB": 424.1
+      },
+      {
+        "path": "Scan 06.pdf",
+        "status": "indexed",
+        "seconds": 7.512,
+        "peakMiB": 478.7
+      },
+      {
+        "path": "Scan 07.pdf",
+        "status": "indexed",
+        "seconds": 8.518,
+        "peakMiB": 485.0
+      },
+      {
+        "path": "Scan 08.pdf",
+        "status": "indexed",
+        "seconds": 9.404,
+        "peakMiB": 483.9
+      },
+      {
+        "path": "Scan 09.pdf",
+        "status": "indexed",
+        "seconds": 10.412,
+        "peakMiB": 463.9
+      },
+      {
+        "path": "Scan 10.pdf",
+        "status": "indexed",
+        "seconds": 11.295,
+        "peakMiB": 429.8
+      },
+      {
+        "path": "Scan 11.pdf",
+        "status": "indexed",
+        "seconds": 12.307,
+        "peakMiB": 488.4
+      },
+      {
+        "path": "Scan 12.pdf",
+        "status": "indexed",
+        "seconds": 13.2,
+        "peakMiB": 488.4
+      },
+      {
+        "path": "Scan 13.pdf",
+        "status": "indexed",
+        "seconds": 14.191,
+        "peakMiB": 470.4
+      },
+      {
+        "path": "Scan 14.pdf",
+        "status": "indexed",
+        "seconds": 15.093,
+        "peakMiB": 423.5
+      },
+      {
+        "path": "Scan 15.pdf",
+        "status": "indexed",
+        "seconds": 16.11,
+        "peakMiB": 442.3
+      },
+      {
+        "path": "Scan 16.pdf",
+        "status": "indexed",
+        "seconds": 17.104,
+        "peakMiB": 439.5
+      },
+      {
+        "path": "Scan 17.pdf",
+        "status": "indexed",
+        "seconds": 18.097,
+        "peakMiB": 431.6
+      },
+      {
+        "path": "Scan 18.pdf",
+        "status": "indexed",
+        "seconds": 19.11,
+        "peakMiB": 466.8
+      },
+      {
+        "path": "Scan 19.pdf",
+        "status": "indexed",
+        "seconds": 20.015,
+        "peakMiB": 438.2
+      },
+      {
+        "path": "Scan 20.pdf",
+        "status": "indexed",
+        "seconds": 20.903,
+        "peakMiB": 472.6
+      }
+    ]
+  },
+  "pulledBuild": {
+    "commit": "552ccf9",
+    "runs": {
+      "Short Ledger": [
+        {
+          "path": "Ledger.pdf",
+          "status": "indexed",
+          "seconds": 11.664,
+          "peakMiB": 430.4
+        }
+      ],
+      "Long Survey": [
+        {
+          "path": "Survey.pdf",
+          "status": "indexed",
+          "seconds": 36.749,
+          "peakMiB": 497.9
+        }
+      ],
+      "Damaged Scan": [
+        {
+          "path": "Interrupted scan.pdf",
+          "status": "indexed",
+          "seconds": 3.297,
+          "peakMiB": 449.1
+        }
+      ],
+      "Sequence": [
+        {
+          "path": "Scan 01.pdf",
+          "status": "indexed",
+          "seconds": 2.984,
+          "peakMiB": 426.3
+        },
+        {
+          "path": "Scan 02.pdf",
+          "status": "indexed",
+          "seconds": 3.96,
+          "peakMiB": 446.3
+        },
+        {
+          "path": "Scan 03.pdf",
+          "status": "indexed",
+          "seconds": 4.834,
+          "peakMiB": 409.1
+        },
+        {
+          "path": "Scan 04.pdf",
+          "status": "indexed",
+          "seconds": 5.816,
+          "peakMiB": 467.5
+        },
+        {
+          "path": "Scan 05.pdf",
+          "status": "indexed",
+          "seconds": 6.689,
+          "peakMiB": 451.6
+        },
+        {
+          "path": "Scan 06.pdf",
+          "status": "indexed",
+          "seconds": 7.665,
+          "peakMiB": 455.3
+        },
+        {
+          "path": "Scan 07.pdf",
+          "status": "indexed",
+          "seconds": 8.653,
+          "peakMiB": 420.9
+        },
+        {
+          "path": "Scan 08.pdf",
+          "status": "indexed",
+          "seconds": 9.525,
+          "peakMiB": 403.6
+        },
+        {
+          "path": "Scan 09.pdf",
+          "status": "indexed",
+          "seconds": 10.509,
+          "peakMiB": 402.5
+        },
+        {
+          "path": "Scan 10.pdf",
+          "status": "indexed",
+          "seconds": 11.484,
+          "peakMiB": 408.0
+        },
+        {
+          "path": "Scan 11.pdf",
+          "status": "indexed",
+          "seconds": 12.461,
+          "peakMiB": 446.9
+        },
+        {
+          "path": "Scan 12.pdf",
+          "status": "indexed",
+          "seconds": 13.329,
+          "peakMiB": 427.2
+        },
+        {
+          "path": "Scan 13.pdf",
+          "status": "indexed",
+          "seconds": 14.308,
+          "peakMiB": 461.0
+        },
+        {
+          "path": "Scan 14.pdf",
+          "status": "indexed",
+          "seconds": 15.178,
+          "peakMiB": 466.8
+        },
+        {
+          "path": "Scan 15.pdf",
+          "status": "indexed",
+          "seconds": 16.055,
+          "peakMiB": 450.8
+        },
+        {
+          "path": "Scan 16.pdf",
+          "status": "indexed",
+          "seconds": 17.04,
+          "peakMiB": 462.0
+        },
+        {
+          "path": "Scan 17.pdf",
+          "status": "indexed",
+          "seconds": 17.914,
+          "peakMiB": 418.5
+        },
+        {
+          "path": "Scan 18.pdf",
+          "status": "indexed",
+          "seconds": 18.784,
+          "peakMiB": 427.2
+        },
+        {
+          "path": "Scan 19.pdf",
+          "status": "indexed",
+          "seconds": 19.761,
+          "peakMiB": 461.2
+        },
+        {
+          "path": "Scan 20.pdf",
+          "status": "indexed",
+          "seconds": 20.637,
+          "peakMiB": 466.9
+        }
+      ]
+    }
+  },
+  "sequence": {
+    "readerProcesses": 1,
+    "firstFiveMeanPeakMiB": 455.8,
+    "lastFiveMeanPeakMiB": 449.7,
+    "minimumPeakMiB": 423.5,
+    "maximumPeakMiB": 488.4,
+    "allTwenty": true
+  },
+  "searchHits": [
+    {
+      "folder": "Short Ledger",
+      "query": "Indigo compass beacon",
+      "file": "Ledger.pdf",
+      "location": {
+        "page": 77
+      },
+      "excerpt": "Watershed ledger Field survey notes Record number 77 Indigo compass beacon"
+    },
+    {
+      "folder": "Long Survey",
+      "query": "Copper heron station",
+      "file": "Survey.pdf",
+      "location": {
+        "page": 300
+      },
+      "excerpt": "River survey Field survey notes Record number 300 Copper heron station"
+    },
+    {
+      "folder": "Damaged Scan",
+      "query": "Eastern pine shelter",
+      "file": "Interrupted scan.pdf",
+      "location": {
+        "page": 13
+      },
+      "excerpt": "Maritime archive Field survey notes Record number 13 Eastern pine shelter"
+    },
+    {
+      "folder": "Damaged Scan",
+      "query": "Amber lighthouse harbor",
+      "file": "Interrupted scan.pdf",
+      "location": {
+        "page": 24
+      },
+      "excerpt": "Maritime archive Field survey notes Record number 24 Amber lighthouse harbor"
+    },
+    {
+      "folder": "TIFF and Mail",
+      "query": "MEMORIES OF RICHARD FEYNMAN",
+      "file": "Physics scan.tif",
+      "location": {
+        "page": 1
+      },
+      "excerpt": "MEMORIES OF RICHARD FEYNMAN"
+    },
+    {
+      "folder": "TIFF and Mail",
+      "query": "Cobalt kettle inventory",
+      "file": "Inventory.tiff",
+      "location": {
+        "page": 3
+      },
+      "excerpt": "Estate inventory Field survey notes Record number 3 Cobalt kettle inventory"
+    },
+    {
+      "folder": "TIFF and Mail",
+      "query": "silver relay",
+      "file": "Dispatch.eml",
+      "location": {
+        "headings": [
+          "Dispatch [West]"
+        ]
+      },
+      "excerpt": "# Dispatch [West] From: Alix <alix@example.invalid> To: Sam <sam@example.invalid> The silver relay costs $42.50 (tax included). Use code A_B and reference [West-7]. Archive location C:\\Records\\Relay."
+    }
+  ],
+  "fullTextCoverage": {
+    "Long Survey": {
+      "words": "\"River survey\"",
+      "matchingPages": 300,
+      "first": 1,
+      "last": 300,
+      "omitted": [],
+      "boundaryQueries": {
+        "\"Cedar valley opening\"": [
+          1
+        ],
+        "\"Copper heron station\"": [
+          300
+        ],
+        "\"Magenta winter outpost\"": [],
+        "\"Lavender terminal\"": []
+      }
+    },
+    "Short Ledger": {
+      "words": "\"Watershed ledger\"",
+      "matchingPages": 80,
+      "first": 1,
+      "last": 80,
+      "omitted": []
+    },
+    "Damaged Scan": {
+      "words": "\"Maritime archive\"",
+      "matchingPages": 23,
+      "first": 1,
+      "last": 24,
+      "omitted": [
+        12
+      ]
+    },
+    "TIFF and Mail": {
+      "words": "\"Estate inventory\"",
+      "matchingPages": 3,
+      "first": 1,
+      "last": 3,
+      "omitted": []
+    }
+  },
+  "fourteenStories": {
+    "searches": [
+      {
+        "case": "BTC",
+        "file": "receipt.jpg",
+        "found": true,
+        "rank": 1,
+        "location": {},
+        "excerpt": "_ ESTPORT, CT 06880 ARKET (203) 221-6858 WHOLE FOODS M 399 POST RD MEST ~ 4.99 F BACON LS ",
+        "ranking": "hybrid"
+      },
+      {
+        "case": "scan",
+        "file": "Certificate.pdf",
+        "found": true,
+        "rank": 1,
+        "location": {
+          "page": 1
+        },
+        "excerpt": "Zirconium assay certificate",
+        "ranking": "hybrid"
+      },
+      {
+        "case": "pages",
+        "file": "pages_2013.pages",
+        "found": true,
+        "rank": 1,
+        "location": {},
+        "excerpt": "…e | | Cell four | Cell five | Cell six | | Cell seven | Cell eight | Cell nine | Both Pag",
+        "ranking": "hybrid"
+      },
+      {
+        "case": "doc",
+        "file": "Cabinet Minute.doc",
+        "found": true,
+        "rank": 1,
+        "location": {},
+        "excerpt": "The aldermen commissioned a bronze astrolabe for the observatory.",
+        "ranking": "hybrid"
+      },
+      {
+        "case": "sheet",
+        "file": "Stock.xlsx",
+        "found": true,
+        "rank": 1,
+        "location": {
+          "sheet": "Warehouse",
+          "rows": {
+            "start": 12,
+            "end": 12
+          }
+        },
+        "excerpt": "Pistachio inventory",
+        "ranking": "hybrid"
+      },
+      {
+        "case": "idea",
+        "file": "Voyage.txt",
+        "found": true,
+        "rank": 1,
+        "location": {
+          "lines": {
+            "start": 1,
+            "end": 1
+          }
+        },
+        "excerpt": "The mariner navigated the sailboat across the ocean by the stars. She used a sextant to de",
+        "ranking": "hybrid"
+      },
+      {
+        "case": "changed",
+        "file": "Delivery.txt",
+        "found": true,
+        "rank": 1,
+        "location": {
+          "lines": {
+            "start": 1,
+            "end": 1
+          }
+        },
+        "excerpt": "Molybdenum delivery near the western jetty.",
+        "ranking": "hybrid"
+      }
+    ],
+    "offscreenChange": [
+      {
+        "word": "Wolframite",
+        "seconds": 5.08
+      },
+      {
+        "word": "Molybdenum",
+        "seconds": 5.06
+      }
+    ],
+    "restartAndControls": [
+      {
+        "stage": "paused",
+        "result": {
+          "indexed": 1133,
+          "pending": 6867,
+          "vectors": 0,
+          "blamed": 0,
+          "end": [
+            ""
+          ]
+        }
+      },
+      {
+        "stage": "roleStaysDismissed",
+        "result": true
+      },
+      {
+        "stage": "offAfterLaunch",
+        "result": "Smart Search Is Off for This Folder\nTurn On"
+      },
+      {
+        "stage": "pausedAfterLaunch",
+        "result": "Paused\nResume\nDetails"
+      },
+      {
+        "stage": "beforeQuit",
+        "result": {
+          "indexed": 1576,
+          "pending": 6424,
+          "vectors": 0,
+          "blamed": 0,
+          "end": [
+            ""
+          ]
+        }
+      },
+      {
+        "stage": "afterQuit",
+        "result": {
+          "indexed": 1861,
+          "pending": 6139,
+          "vectors": 0,
+          "blamed": 0,
+          "end": [
+            ""
+          ]
+        }
+      },
+      {
+        "stage": "beforeForce",
+        "result": {
+          "indexed": 1861,
+          "pending": 6139,
+          "vectors": 0,
+          "blamed": 0,
+          "end": [
+            ""
+          ]
+        }
+      },
+      {
+        "stage": "afterForce",
+        "result": {
+          "indexed": 2037,
+          "pending": 5963,
+          "vectors": 0,
+          "blamed": 0,
+          "end": [
+            ""
+          ]
+        }
+      },
+      {
+        "stage": "completed",
+        "result": {
+          "indexed": 8000,
+          "vectors": 14821,
+          "blamed": 0,
+          "end": [
+            "llama-granite-embedding-107m-multilingual-q8_0"
+          ],
+          "framePairMaxMs": 14.700000286102295,
+          "phases": 18
+        }
+      }
+    ],
+    "pauseAll": [
+      "Atlas\nPaused\nResume\nDetails",
+      "Archive\nPaused\nResume\nDetails",
+      "TIFF and Mail\nPaused\nResume\nDetails",
+      "Sequence\nSmart Search Is Off for This Folder\nTurn On",
+      "Damaged Scan\nPaused\nResume\nDetails",
+      "Long Survey\nPaused\nResume\nDetails",
+      "Short Ledger\nPaused\nResume\nDetails",
+      "Earlier Edition\nPaused\nResume\nDetails"
+    ],
+    "resumeAll": [
+      "Atlas\nSearch Is Up to Date\nDetails",
+      "Archive\nSearch Is Up to Date\nDetails",
+      "TIFF and Mail\nSearch Is Up to Date\nDetails",
+      "Sequence\nSmart Search Is Off for This Folder\nTurn On",
+      "Damaged Scan\nSearch Is Up to Date\nDetails",
+      "Long Survey\nSearch Is Up to Date\nDetails",
+      "Short Ledger\nSearch Is Up to Date\nDetails",
+      "Earlier Edition\nSearch Is Up to Date\nDetails"
+    ],
+    "migration": {
+      "before": {
+        "user_version": 11
+      },
+      "after": 13,
+      "files": [
+        [
+          "Prior.txt",
+          "indexed",
+          "2026-11-30T12:30:08.420Z"
+        ],
+        [
+          "Receipt.jpg",
+          "indexed",
+          "2026-11-30T12:31:16.817Z"
+        ]
+      ],
+      "chats": 1,
+      "sameBytes": true
+    },
+    "role": "Keep the field survey records together.",
+    "backFocus": {
+      "button": "Instructions",
+      "Escape": "Instructions",
+      "Command-[": "Instructions"
+    },
+    "workerReply": "The file `receipt.jpg` contains the word \"BACON\" in the excerpt provided. Here is the relevant part of the content:\n\n```\n_ESTPORT, CT 06880 ARKET (203) 221-6858 WHOLE FOODS M 399 POST RD MEST ~ 4.99 F BACON LS NP : 4.99 F BACON LS NP BACON LS NP BACON LS NP BROTH cHic NP ALMOND NP P 365 365\n```\n\nThis indicates that \"BACON\" is mentioned in the file `receipt.jpg`. If you need further details or the full content of the file, let me know!",
+    "workerToolCalls": [
+      {
+        "name": "recall",
+        "arguments": {
+          "exact": true,
+          "query": "BACON",
+          "path": ".",
+          "kinds": [
+            "files"
+          ],
+          "limit": 8,
+          "scope": "folder"
+        }
+      }
+    ],
+    "idle": {
+      "pid": 58362,
+      "baselineMiB": 788.4,
+      "peakMiB": 1693.7,
+      "endMiB": 731.2,
+      "idleMinMiB": 725.0,
+      "idleMaxMiB": 731.5,
+      "idleSeconds": 600.5,
+      "idleSamples": 198,
+      "maximumHelpers": 0,
+      "processes": 5
+    }
+  }
+}
