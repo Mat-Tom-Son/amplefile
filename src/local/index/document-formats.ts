@@ -3,7 +3,7 @@ const formats = {
   doc: ["doc"], docx: ["docx", "docm", "dotx", "dotm"], ppt: ["ppt"], pptx: ["pptx", "pptm", "potx", "potm"],
   xls: ["xls", "xlsb"], xlsx: ["xlsx", "xlsm", "xltx", "xltm"], pages: ["pages"], numbers: ["numbers"], keynote: ["key"],
   email: ["eml"], rtf: ["rtf"], epub: ["epub"], html: ["htm", "html"], pdf: ["pdf"],
-  picture: ["jpg", "jpeg", "png", "bmp", "gif", "webp", "avif"],
+  picture: ["jpg", "jpeg", "png", "bmp", "gif", "webp", "avif", "tif", "tiff"],
 } as const;
 
 export type ReaderFormat = keyof typeof formats;

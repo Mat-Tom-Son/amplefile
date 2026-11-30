@@ -833,6 +833,34 @@ test("a stop between batches abandons the file: nothing of it is kept and it sta
   assert.equal((await index.recall(folder, "zebra3", { refresh: "background" })).hits.length, 0, "the first batch's pages were not kept");
 });
 
+test("a TIFF picture's text is recognized; a TIFF claiming more pixels than the bound is not decoded", async (t) => {
+  const { createCanvas } = await import("@napi-rs/canvas");
+  const { default: UTIF } = await import("utif") as unknown as { default: { encodeImage(rgba: Uint8Array, width: number, height: number): ArrayBuffer } };
+  const canvas = createCanvas(900, 240);
+  const context = canvas.getContext("2d");
+  context.fillStyle = "white"; context.fillRect(0, 0, 900, 240);
+  context.fillStyle = "black"; context.font = "48px sans-serif"; context.fillText("Quince harbour invoice", 40, 140);
+  const tiff = Buffer.from(UTIF.encodeImage(new Uint8Array(context.getImageData(0, 0, 900, 240).data), 900, 240));
+  const reader = new IndexReader({ idleMs: 300 });
+  t.after(() => reader.close());
+  const read = await reader.read(tiff, undefined, { format: "picture" });
+  assert.ok(read.outcome === "read", JSON.stringify(read));
+  assert.match(read.pages[0]!, /Quince harbour invoice/);
+  // The width field (tag 256) of the first image says 100,000 pixels across: refused before any decoding.
+  const huge = Buffer.from(UTIF.encodeImage(new Uint8Array(4 * 4 * 4), 4, 4));
+  const little = huge.toString("latin1", 0, 2) === "II";
+  const short = (at: number) => little ? huge.readUInt16LE(at) : huge.readUInt16BE(at);
+  const ifd = little ? huge.readUInt32LE(4) : huge.readUInt32BE(4);
+  for (let entry = 0; entry < short(ifd); entry++) {
+    const at = ifd + 2 + entry * 12;
+    if (short(at) !== 256 && short(at) !== 257) continue;
+    // A SHORT value sits in the first two bytes of the field; a LONG fills all four.
+    if (short(at + 2) === 3) little ? huge.writeUInt16LE(60_000, at + 8) : huge.writeUInt16BE(60_000, at + 8);
+    else little ? huge.writeUInt32LE(100_000, at + 8) : huge.writeUInt32BE(100_000, at + 8);
+  }
+  assert.deepEqual(await reader.read(huge, undefined, { format: "picture" }), { outcome: "not-read", reason: "damaged" });
+});
+
 test("an email's stored text reads as the message does, without the converter's escapes", async (t) => {
   const reader = new IndexReader({ idleMs: 300 });
   t.after(() => reader.close());

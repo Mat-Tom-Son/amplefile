@@ -34,14 +34,33 @@ export async function recognizeCanvas(canvas: ReturnType<typeof createCanvas> | 
     return engine.getText().trim();
   } finally { engine.clearImage(); }
 }
+/** A TIFF's first image, decoded by UTIF.js once its size is within the bound; null when it is not a TIFF or too large. */
+async function tiffCanvas(bytes: Uint8Array) {
+  const order = String.fromCharCode(bytes[0] ?? 0, bytes[1] ?? 0, bytes[2] ?? 0, bytes[3] ?? 0);
+  if (order !== "II*\0" && order !== "MM\0*") return null;
+  const { default: UTIF } = await import("utif");
+  const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  const [image] = UTIF.decode(buffer);
+  const width = image?.t256?.[0] ?? 0, height = image?.t257?.[0] ?? 0;
+  if (!image || !(width > 0) || !(height > 0) || width * height > maxDecodePixels) return null;
+  UTIF.decodeImage(buffer, image);
+  const canvas = createCanvas(image.width, image.height);
+  const pixels = canvas.getContext("2d").createImageData(image.width, image.height);
+  pixels.data.set(UTIF.toRGBA8(image).subarray(0, pixels.data.length));
+  canvas.getContext("2d").putImageData(pixels, 0, 0);
+  return canvas;
+}
+
 export async function pictureText(bytes: Uint8Array): Promise<string | null> {
-  const header = readImageHeader(bytes);
+  const tiff = await tiffCanvas(bytes);
+  const header = tiff ? { width: tiff.width, height: tiff.height } : readImageHeader(bytes);
   if (!header || header.width * header.height > maxDecodePixels) return null;
   const scale = Math.min(1, 2048 / Math.max(header.width, header.height), Math.sqrt(maxOcrPixels / (header.width * header.height)));
   const canvas = createCanvas(Math.max(1, Math.floor(header.width * scale)), Math.max(1, Math.floor(header.height * scale)));
   const ctx = canvas.getContext("2d");
   ctx.fillStyle = "white";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(await loadImage(Buffer.from(bytes)), 0, 0, canvas.width, canvas.height);
+  ctx.drawImage(tiff ?? await loadImage(Buffer.from(bytes)), 0, 0, canvas.width, canvas.height);
+  if (tiff) tiff.width = tiff.height = 1;
   return recognizeCanvas(canvas);
 }
