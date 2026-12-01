@@ -307,7 +307,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     setPanelOpen(true);
     setInfoRequest((value) => value + 1);
   }, [setUpOffers, connectedFolder?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const folderAutomations = useFolderAutomations(connectedFolder?.id ?? activeConnectedFolder?.id ?? "", fixtureMode);
+  const folderAutomations = useFolderAutomations(connectedFolder?.id ?? activeConnectedFolder?.id ?? "", fixture?.folderAutomations ?? null);
   // The search field, where it searches, and the selection belong to the tab.
   const query = activeTab.query;
   const setQuery = (next: string) => folderTabs.update(tabId, (tab) => tab.query === next ? tab : { ...tab, query: next });

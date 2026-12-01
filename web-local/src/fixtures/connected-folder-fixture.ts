@@ -12,6 +12,7 @@ export interface ConnectedFolderUiFixture {
   trees: Record<string, TreeEntry[]>;
   conversations: Record<string, ConnectedFolderFixtureConversation[]>;
   checkpoints: Record<string, ConnectedFolderCheckpoint[]>;
+  folderAutomations: Record<string, FolderAutomationView[]>;
   /** Restore point pages and their Compare views, by restore point id. */
   restorePoints: Record<string, FixtureRestorePoint>;
   /** Text a file tab shows, by Connected Folder and path. */
@@ -38,6 +39,7 @@ export function buildConnectedFolderFixture(): ConnectedFolderUiFixture {
   const trip: ConnectedFolderSummary = { id: "fixture-trip", name: "Japan trip", connectedFolderRoot: "/Users/you/Library/CloudStorage/GoogleDrive-you@example.com/My Drive/Japan trip", location: { kind: "local", storage: "linked", providerHint: "google-drive" }, createdAt: now, updatedAt: now };
   return {
     connectedFolders: [home, bathroom, trip], activeConnectedFolderId: home.id,
+    folderAutomations: buildFixtureFolderAutomations(),
     customizations: {
       [home.id]: { color: "#0d74ce", color2: "#5c7c2e", iconName: "home", bannerName: "horizon" },
       [trip.id]: { color: "#6550b9", color2: "#c2298a", iconName: "airplane", bannerName: "aurora" },
@@ -164,7 +166,7 @@ export function buildConnectedFolderFixture(): ConnectedFolderUiFixture {
  * copies to Japan trip — so each Connected Folder shows its own side of it; the other
  * starts a Chat in Home projects every 30 minutes and is off.
  */
-export function buildFixtureFolderAutomations(): Record<string, FolderAutomationView[]> {
+function buildFixtureFolderAutomations(): Record<string, FolderAutomationView[]> {
   const kitchenToTrip = {
     automationId: "fixture-kitchen-to-trip",
     title: "Send kitchen ideas to the trip folder",
