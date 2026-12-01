@@ -660,8 +660,8 @@ The CLI act-lane group is `amplefile automations
 enable|list|show|run|status|wait|stop|disable|delete|receipts|models` — per-launch token,
 journal-first, and like the `agent` group it sits above Connected Folders and
 takes no `--connected-folder`. `list`/`show`/`receipts` are content-bearing
-(Connected Folder names, paths, messages) and therefore act-lane, because only
-content-free summaries live in the read lane.
+(Connected Folder names, paths, messages) and therefore act-lane, because the read lane carries
+no file contents, Chat text, or results.
 
 ## Bounds
 

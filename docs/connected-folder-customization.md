@@ -15,10 +15,15 @@ Appearance**. Like Settings and Skills & Extensions, it contains keyboard focus 
 its close button, or a click outside. It stays pinned to the Connected Folder it was opened for and
 leaves the folder shown and any running Chat in place.
 
-Customize is one scrolling page. The Connected Folder's name (editable in place) and a preview of its
-folder stay in fixed positions; the **Icon** and **Color** sections below scroll. The file manager draws
-each Connected Folder as a folder in its color with its icon stamped on it, as macOS draws a symbol on a
-folder, so the preview shows exactly that. The editor keeps the common path direct:
+Customize is one scrolling page, drawn as Settings is: each section is a heading over a white card,
+with rows divided by hairlines, the label on the left and the control on the right, and the file
+manager's own buttons, pop-up buttons, fields, and switches. A preview of the folder, the Connected
+Folder's name (editable in place), and the appearance's **Undo**, **Reset**, and **More** stay at the
+top; the **Icon**, **Color**, **Worker**, **Role**, and **Smart Search** sections below scroll. Info's
+**Customize** tile opens it at the top and its **Smart Search** tile at the Smart Search section; a section asked for
+stays in view while the sections above it load. The file manager draws each Connected Folder as a
+folder in its color with its icon stamped on it, as macOS draws a symbol on a folder, so the preview
+shows exactly that. The editor keeps the common path direct:
 
 - browse Popular, Nature, Life, Creative, Travel, Work, or All in the searchable Fluent icon catalog;
 - choose a labeled accent preset or a custom color;
@@ -26,11 +31,22 @@ folder, so the preview shows exactly that. The editor keeps the common path dire
 - **Undo** the latest edits, **Reset** the Connected Folder, or, under **More**, **Import** or
   **Export** a code-free appearance proposal.
 
-The footer's **Model** and **Instructions** shortcuts open **Settings → AI Models** pinned to this
-Connected Folder, even when the popup was opened for a Connected Folder other than the one shown.
-Settings shows a back arrow beside its title only when entered through these shortcuts; it returns to
-the same Connected Folder and the section that was at the top of the page. Closing Settings or opening
-it through a normal entry clears that return path.
+**Worker** holds this Worker's **Model**, used for new Chats (choosing one saves it), and its
+**Instructions** with **Save**. They are the This Worker settings of **Settings → AI Models**, saved
+through the same routes. A line under the card opens **Settings → AI Models** pinned to this
+Connected Folder, where provider connections, the AmpleFile Agent's model, and the Image Model
+live, even when the popup was opened for a Connected Folder other than the one shown. A labelled
+**Back** button on the left, Escape, or the Back shortcut returns to the same open Customize dialog.
+Its scroll position, fields and focus are preserved.
+**Role** shows and edits the portable Role described in the [product model](product-model.md#roles).
+An ⓘ beside **Role** and one beside **Instructions** tell the two apart: the Role says what the
+folder is for, for other Workers and the AmpleFile Agent to read, and travels with the folder;
+the instructions say how its own Worker works on every turn, and stay on this computer. Pointing
+at an ⓘ, focusing it, or clicking it shows its note, and Escape hides the note before it closes
+the dialog.
+**Smart Search** shows the folder's status, with Pause, Resume, or Try Again and **Details**, then
+two switches: **Smart Search for This Folder** and **Read Text in Pictures and Scans**.
+
 
 Every edit repaints that Connected Folder everywhere it appears in the window. Appearance is
 application state on this computer. It is not written into the Connected Folder's `.amplefile/`

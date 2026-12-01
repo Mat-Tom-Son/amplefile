@@ -1,0 +1,61 @@
+/* InfoTip: an ⓘ beside a label, and the note it shows above it. */
+
+.info-tip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+}
+
+.info-tip-button {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--fm-text3, var(--ui-text-subtle));
+  cursor: default;
+}
+
+.info-tip-button svg {
+  width: 14px;
+  height: 14px;
+}
+
+.info-tip-button:hover,
+.info-tip-button[aria-expanded="true"] {
+  color: var(--fm-text, var(--ui-text));
+}
+
+.info-tip-button:focus-visible {
+  outline: 2px solid var(--fm-accent, var(--ui-accent-solid));
+  outline-offset: 1px;
+}
+
+.info-tip-note {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  left: -8px;
+  width: max-content;
+  max-width: 280px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--fm-card, var(--ui-surface));
+  box-shadow: var(--ui-shadow-menu, 0 12px 34px rgba(0, 0, 0, 0.22), 0 0 0 0.5px rgba(0, 0, 0, 0.12));
+  color: var(--fm-text, var(--ui-text));
+  font-size: calc(12px * var(--fm-scale, 1));
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: left;
+  white-space: normal;
+  pointer-events: none;
+}
+
+.info-tip-note[hidden] {
+  display: none;
+}

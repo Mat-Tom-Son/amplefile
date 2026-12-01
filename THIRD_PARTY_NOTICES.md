@@ -1,8 +1,8 @@
-# Third-party artwork notices
+# Third-party notices
 
 AmpleFile's own code is licensed under the [MIT License](LICENSE). The artwork
-identified below retains its separate license; the MIT license does not replace
-these terms. These notices ship with the application, and the same credits are
+and the search index's model identified below retain their separate licenses;
+the MIT license does not replace these terms. These notices ship with the application, and the same credits are
 available in Settings → About → Icon Credits.
 
 ## Arcticons
@@ -84,3 +84,115 @@ corresponds to vscode-icons 13.0.0.
 The icons are provided without warranties under their respective licenses.
 Brand names and marks belong to their respective owners. Their use identifies
 the relevant tools or technology and does not imply affiliation or endorsement.
+
+## Search index model
+
+The search index ranks by meaning with **IBM Granite Embedding 107M
+Multilingual** by **IBM**
+([ibm-granite/granite-embedding-107m-multilingual](https://huggingface.co/ibm-granite/granite-embedding-107m-multilingual)),
+licensed under the **Apache License, Version 2.0**
+([license text](https://www.apache.org/licenses/LICENSE-2.0)). AmpleFile ships
+the Q8_0 GGUF conversion published by **bartowski**
+([bartowski/granite-embedding-107m-multilingual-GGUF](https://huggingface.co/bartowski/granite-embedding-107m-multilingual-GGUF)),
+file `granite-embedding-107m-multilingual-Q8_0.gguf`, unmodified, in
+`Contents/Resources/index-model/` with the full licence text (`LICENSE`) and
+this attribution (`NOTICE.md`).
+
+It runs with [llama.cpp](https://github.com/ggml-org/llama.cpp) and ggml
+(**MIT License**, Copyright (c) 2023-2026 The ggml authors) through
+[node-llama-cpp](https://github.com/withcatai/node-llama-cpp) (**MIT
+License**, Copyright (c) 2023 Gilad S.) and its prebuilt binaries. Those
+binaries also contain code vendored into llama.cpp:
+[nlohmann/json](https://github.com/nlohmann/json) (**MIT License**, Copyright
+(c) 2013-2025 Niels Lohmann), [cpp-httplib](https://github.com/yhirose/cpp-httplib)
+(**MIT License**, Copyright (c) 2017 yhirose), and
+[sheredom/subprocess.h](https://github.com/sheredom/subprocess.h) (released
+into the public domain). Their licence texts ship in
+`Contents/Resources/index-model/licenses/`, taken from the llama.cpp source
+that node-llama-cpp 3.22.4 bundles; node-llama-cpp's own licence also ships
+with its package in the app.
+
+The Linux desktop build patches node-llama-cpp’s probe launcher so Electron’s main process can start its native compatibility check. The shipped probe still tests the library and device before the worker loads the model.
+
+## Document readers and English OCR
+
+The mdgate converters are copyright (c) 2026 mdgate. Cupertino-files is
+copyright (c) 2026 Ole Kristensen. UTIF.js is copyright (c) 2017 Photopea. All three ship under the MIT licence.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Picture labels use PaddleOCR's English PP-OCRv4 recognizer, text detector and character dictionary (Apache-2.0), distributed as ONNX models by RapidOCR and paddle-ocr-onnx-models. eSearch-OCR (Apache-2.0) runs them with Microsoft ONNX Runtime Web (MIT). The Apache-2.0 licence and ONNX Runtime's licence and third-party notices ship in the index model resources. [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) · [Model distribution](https://github.com/ocavue/paddle-ocr-onnx-models) · [eSearch-OCR](https://github.com/xushengfeng/eSearch-OCR) · [ONNX Runtime](https://onnxruntime.ai/).
+
+The Tesseract WASM distribution includes Robert Knight’s BSD-2-Clause
+wrapper, Tesseract (Apache-2.0) and Leptonica. The bundled English model
+comes from the Tesseract project (Apache-2.0) through the MIT-licensed
+@tesseract.js-data/eng distribution. The full Apache-2.0 licence ships
+in the index model resources.
+
+BSD 2-Clause License
+
+Copyright (c) 2022, Robert Knight and tesseract-wasm contributors
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+/*====================================================================*
+ -  Copyright (C) 2001-2020 Leptonica.  All rights reserved.
+ -
+ -  Redistribution and use in source and binary forms, with or without
+ -  modification, are permitted provided that the following conditions
+ -  are met:
+ -  1. Redistributions of source code must retain the above copyright
+ -     notice, this list of conditions and the following disclaimer.
+ -  2. Redistributions in binary form must reproduce the above
+ -     copyright notice, this list of conditions and the following
+ -     disclaimer in the documentation and/or other materials
+ -     provided with the distribution.
+ -
+ -  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ -  ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ -  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+ -  A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL ANY
+ -  CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ -  EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ -  PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ -  PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
+ -  OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ -  NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ -  SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ *====================================================================*/

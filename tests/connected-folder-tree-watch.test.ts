@@ -226,3 +226,36 @@ test("changes are reported in existing folders, new folders, and renamed folders
   await writeFile(join(root, "node_modules", "pkg", "shown.js"), "shown");
   await seen("node_modules/pkg/shown.js");
 });
+
+test("Smart Search and the file list share bounded watches, including portable Chats while the index follows them", linuxOnly, async (t) => {
+  const root = await sandboxRoot(t);
+  const folder = { id: "space-0000000000000001", connectedFolderRoot: root };
+  await mkdir(join(root, ".amplefile", "conversations"), { recursive: true });
+  await mkdir(join(root, "node_modules", "pkg"), { recursive: true });
+  await mkdir(join(root, "Drafts"));
+  for (let i = 0; i < 24; i++) await writeFile(join(root, "Drafts", i + ".txt"), "Note");
+  const before = kernelWatchCount();
+  const { subscribeFolderChanges } = await import("../src/local/connected-folder-watch.js");
+  const events: string[] = [];
+  const fail = (error: Error) => { throw error; };
+  const index = subscribeFolderChanges(root, folder, (_type, path) => events.push(String(path)), fail, { index: true });
+  t.after(index.close);
+  await index.ready;
+  assert.equal(kernelWatchCount() - before, 4);
+  const list = subscribeFolderChanges(root, folder, () => {}, fail);
+  t.after(list.close);
+  await list.ready;
+  assert.equal(kernelWatchCount() - before, 4);
+  await writeFile(join(root, ".amplefile/conversations/today.jsonl"), "Chat");
+  await waitFor(() => events.includes(".amplefile/conversations/today.jsonl"));
+  index.close();
+  await waitFor(() => kernelWatchCount() - before === 2);
+  list.close();
+  assert.equal(kernelWatchCount(), before);
+
+  async function waitFor(predicate: () => boolean) {
+    const deadline = Date.now() + 5_000;
+    while (!predicate() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.ok(predicate());
+  }
+});

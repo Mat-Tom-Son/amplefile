@@ -44,10 +44,18 @@ type AiModelsProps = {
 type AiModelsMutation = { done: Promise<void>; release: () => void };
 // Accepted writes outlive a Settings window. A reopened form must wait for
 // them too; this holds no settings or credentials, only completion ownership.
+// Settings → AI Models and Customize's Worker section share it, so a model or
+// instructions save in one never races a save in the other.
 let aiModelsMutation: AiModelsMutation | null = null;
 const mutationListeners = new Set<() => void>();
 function subscribeMutation(listener: () => void) { mutationListeners.add(listener); return () => { mutationListeners.delete(listener); }; }
-function beginAiModelsMutation(): (() => void) | null {
+/** Whether an AI Models save is under way anywhere in this window. */
+export function useAiModelsMutationBusy(): boolean {
+  return useSyncExternalStore(subscribeMutation, () => aiModelsMutation !== null, () => false);
+}
+/** Waits for the save under way, if any. */
+export function aiModelsMutationDone(): Promise<void> { return aiModelsMutation?.done ?? Promise.resolve(); }
+export function beginAiModelsMutation(): (() => void) | null {
   if (aiModelsMutation) return null;
   let resolve!: () => void;
   const operation = { done: new Promise<void>((done) => { resolve = done; }), release: () => {} };
@@ -86,7 +94,7 @@ export function AiModelsPane(props: AiModelsProps & {
   for (const key of drafts.keys()) {
     if (key !== "agent" && key !== currentConnectedFolderTarget.current) drafts.delete(key);
   }
-  const mutationBusy = useSyncExternalStore(subscribeMutation, () => aiModelsMutation !== null, () => false);
+  const mutationBusy = useAiModelsMutationBusy();
   const initialIdentity = useRef(identity);
   const focusRequest = useRef({ pending: (focusModelOnOpen || focusInstructionsOnOpen) && active, origin: null as Element | null });
   if (!active || identity !== initialIdentity.current) focusRequest.current.pending = false;
@@ -275,28 +283,8 @@ function AiModelsScopeSettings({ connectedFolder, status, scope, fixtureMode = f
     async function load() {
       await waitForMutation();
       if (controller.signal.aborted || revision !== localRevision.current || isMutating()) return;
-      const result = fixtureMode ? {
-        models: [
-          ...[
-            ["deepseek/deepseek-v4.1-flash", "DeepSeek: DeepSeek V4.1 Flash — Fast reasoning and general tasks"],
-            ["deepseek/deepseek-v4.1", "DeepSeek: DeepSeek V4.1"],
-            ["anthropic/claude-sonnet-4.5", "Anthropic: Claude Sonnet 4.5"],
-            ["anthropic/claude-opus-4.1", "Anthropic: Claude Opus 4.1"],
-            ["openai/gpt-5", "OpenAI: GPT-5"],
-            ["openai/gpt-5-mini", "OpenAI: GPT-5 Mini"],
-            ["google/gemini-2.5-pro", "Google: Gemini 2.5 Pro"],
-            ["google/gemini-2.5-flash", "Google: Gemini 2.5 Flash"],
-            ["meta-llama/llama-4-maverick", "Meta: Llama 4 Maverick"],
-            ["qwen/qwen3-coder", "Qwen: Qwen3 Coder"],
-            ["mistralai/mistral-medium-3.1", "Mistral: Mistral Medium 3.1"],
-          ].map(([id, name]) => ({ provider: "openrouter", providerName: "OpenRouter", id, name, authConfigured: true, authSource: "stored" as const, authType: "api_key" as const, oauthSupported: false })),
-          { provider: "anthropic", providerName: "Anthropic", id: "claude-sonnet-4", name: "Claude Sonnet", authConfigured: false, oauthSupported: false },
-          { provider: "openai-chatgpt", providerName: "ChatGPT", id: "gpt-5", name: "GPT-5", authConfigured: true, authSource: "stored" as const, authType: "oauth" as const, oauthSupported: true },
-        ],
-        catalogs: [{ provider: "openrouter", refreshable: true, source: "live" as const, refreshedAt: new Date().toISOString(), modelCount: 11 }],
-        status: { ...status, configured: true, provider: "openrouter", model: "deepseek/deepseek-v4.1-flash" },
-        instructions: scope === "connected-folder" ? "Keep answers concise and test changes in this Connected Folder." : null,
-      } : await api<AiModelsSettingsResponse>(`/api/agent/models?${modelScopeParams(scope, connectedFolder)}`, { signal: controller.signal });
+      const result = fixtureMode ? fixtureAiModelsSettings(scope, status)
+        : await api<AiModelsSettingsResponse>(`/api/agent/models?${modelScopeParams(scope, connectedFolder)}`, { signal: controller.signal });
       if (controller.signal.aborted || revision !== localRevision.current || isMutating()) return;
       if (cached) {
         if (settingsSnapshot(result) === currentForm.current.snapshot) return;
@@ -923,6 +911,32 @@ function AiModelsScopeSettings({ connectedFolder, status, scope, fixtureMode = f
   </>;
 }
 
+/** The preview's AI Models settings: a sample catalog, and instructions for a Worker. */
+export function fixtureAiModelsSettings(scope: ModelScope, status: AgentStatus): AiModelsSettingsResponse {
+  return {
+    models: [
+      ...[
+        ["deepseek/deepseek-v4.1-flash", "DeepSeek: DeepSeek V4.1 Flash — Fast reasoning and general tasks"],
+        ["deepseek/deepseek-v4.1", "DeepSeek: DeepSeek V4.1"],
+        ["anthropic/claude-sonnet-4.5", "Anthropic: Claude Sonnet 4.5"],
+        ["anthropic/claude-opus-4.1", "Anthropic: Claude Opus 4.1"],
+        ["openai/gpt-5", "OpenAI: GPT-5"],
+        ["openai/gpt-5-mini", "OpenAI: GPT-5 Mini"],
+        ["google/gemini-2.5-pro", "Google: Gemini 2.5 Pro"],
+        ["google/gemini-2.5-flash", "Google: Gemini 2.5 Flash"],
+        ["meta-llama/llama-4-maverick", "Meta: Llama 4 Maverick"],
+        ["qwen/qwen3-coder", "Qwen: Qwen3 Coder"],
+        ["mistralai/mistral-medium-3.1", "Mistral: Mistral Medium 3.1"],
+      ].map(([id, name]) => ({ provider: "openrouter", providerName: "OpenRouter", id, name, authConfigured: true, authSource: "stored" as const, authType: "api_key" as const, oauthSupported: false })),
+      { provider: "anthropic", providerName: "Anthropic", id: "claude-sonnet-4", name: "Claude Sonnet", authConfigured: false, oauthSupported: false },
+      { provider: "openai-chatgpt", providerName: "ChatGPT", id: "gpt-5", name: "GPT-5", authConfigured: true, authSource: "stored" as const, authType: "oauth" as const, oauthSupported: true },
+    ],
+    catalogs: [{ provider: "openrouter", refreshable: true, source: "live" as const, refreshedAt: new Date().toISOString(), modelCount: 11 }],
+    status: { ...status, configured: true, provider: "openrouter", model: "deepseek/deepseek-v4.1-flash" },
+    instructions: scope === "connected-folder" ? "Keep answers concise and test changes in this Connected Folder." : null,
+  };
+}
+
 function providerDisplayName(item: Pick<AgentProvider, "id" | "name">): string {
   return item.id === "openai-codex" ? "OpenAI (Codex)" : item.name;
 }
@@ -957,7 +971,7 @@ function serializeAzureConnection(draft: AzureConnectionDraft, providerId: strin
   return normalizeFoundryConnection({ baseUrl: draft.baseUrl, deployments, ...(Object.keys(modelIds).length ? { modelIds } : {}) }, providerId);
 }
 
-type AiModelsSettingsResponse = FoundrySettings & { models: AgentModel[]; providers?: AgentProvider[]; status: AgentStatus; catalogs: AgentModelCatalog[]; instructions: string | null; azure?: FoundryConnection; imageModels?: ImageModelSettings };
+export type AiModelsSettingsResponse = FoundrySettings & { models: AgentModel[]; providers?: AgentProvider[]; status: AgentStatus; catalogs: AgentModelCatalog[]; instructions: string | null; azure?: FoundryConnection; imageModels?: ImageModelSettings };
 function loadedFoundry(result: FoundrySettings & { azure?: FoundryConnection }): Record<string, FoundryConnection> {
   return { ...result.foundry, [AZURE_OPENAI_PROVIDER]: result.azure ?? result.foundry?.[AZURE_OPENAI_PROVIDER] ?? emptyAzureConnection };
 }

@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -41,6 +41,7 @@ if (desktopReleasePlatform() === "darwin") {
 }
 
 verifyPiDependencyNormalization();
+await verifyIndexRuntime();
 await verifyNativePiResources();
 
 if (failures.length) {
@@ -84,6 +85,32 @@ function verifyPiDependencyNormalization() {
     } catch (error) {
       failures.push(`Pi ${name} normalization check failed: ${formatError(error)}`);
     }
+  }
+}
+
+/**
+ * The index's model is in the build cache and is the pinned one, and
+ * node-llama-cpp is the pinned version with the prebuilt binary for the
+ * platform being packaged (docs/index-and-recall.md).
+ */
+async function verifyIndexRuntime() {
+  const { indexEmbeddingModel, indexModelCachePath, indexModelMatches } = await import("./prepare-index-model.mjs");
+  if (!await indexModelMatches(indexModelCachePath)) {
+    failures.push(`The index model ${indexEmbeddingModel.file} is missing from out/index-model or does not match its pinned SHA-256; run npm run desktop:index-model.`);
+  }
+  const { nodeLlamaCppPlatformPackage, verifyMinimumSystemVersion } = createRequire(import.meta.url)("./index-runtime-files.cjs");
+  const indexRuntime = JSON.parse(readFileSync(join(rootDir, "src", "shared", "index-runtime.json"), "utf8"));
+  const packageVersion = (name) => JSON.parse(readFileSync(join(rootDir, "node_modules", name, "package.json"), "utf8")).version;
+  try {
+    const version = packageVersion("node-llama-cpp");
+    if (version !== indexRuntime.nodeLlamaCpp) failures.push(`node-llama-cpp is ${version}; the index needs exactly ${indexRuntime.nodeLlamaCpp} (3.22.2 and 3.22.3 compute this model wrongly).`);
+    const arch = process.env.AMPLEFILE_DESKTOP_RELEASE_ARCH?.trim() || process.arch;
+    const platformPackage = nodeLlamaCppPlatformPackage(desktopReleasePlatform(), arch);
+    if (platformPackage && packageVersion(platformPackage) !== version) failures.push(`${platformPackage} is ${packageVersion(platformPackage)}, not ${version}.`);
+    // The system the binaries need is recorded beside the pinned version, and must be what they declare.
+    if (platformPackage) failures.push(...verifyMinimumSystemVersion(join(rootDir, "node_modules", ...platformPackage.split("/"), "bins"), desktopReleasePlatform(), arch));
+  } catch (error) {
+    failures.push(`node-llama-cpp or its prebuilt binary package is missing: ${formatError(error)}`);
   }
 }
 

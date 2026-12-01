@@ -53,12 +53,14 @@ export async function verifyPackagedPiIdentity(archivePath) {
 
 /**
  * The reviewed runtime bytes every packaged app must carry, on every
- * platform: the image-size parser fix and both patched Pi packages. The Mac
+ * platform: the parser, the index binding probe and both patched Pi packages. The Mac
  * lane checks them inside `verifyPackagedNativeTools`; the Linux lane, which
  * has no built-ASAR smoke, checks them alone (scripts/sign-computer-helper.cjs).
  */
 export async function verifyPackagedReviewedPatches(archivePath) {
+  const binding = await verifyPackagedPatch(archivePath, "node-llama-cpp", "index binding probe");
   return [
+    `PASS packaged ${binding.package} ${binding.version}: reviewed Linux binding probe`,
     await verifyPackagedImageSize(archivePath),
     await verifyPackagedPiRecovery(archivePath),
     await verifyPackagedPiIdentity(archivePath),
@@ -67,7 +69,7 @@ export async function verifyPackagedReviewedPatches(archivePath) {
 
 /** Exercise the complete built bytes, with no model, accounts or production app launch. */
 export async function verifyPackagedNativeTools(archivePath) {
-  const [security, recovery, identity] = await verifyPackagedReviewedPatches(archivePath);
+  const reviewed = await verifyPackagedReviewedPatches(archivePath);
   const temporary = await mkdtemp(join(tmpdir(), "amplefile-built-native-tools-"));
   try {
     const archive = join(temporary, "application", "app.asar");
@@ -95,7 +97,7 @@ export async function verifyPackagedNativeTools(archivePath) {
       child.once("error", error => { clearTimeout(timer); reject(error); });
       child.once("close", code => { clearTimeout(timer); code === 0 && text.includes("PASS full built-ASAR native tools") ? resolveOutput(text) : reject(new Error(`Packaged native tool smoke ${timedOut ? "timed out" : "failed"}:\n${text}`)); });
     });
-    return `${security}\n${recovery}\n${identity}\n${output}`;
+    return [...reviewed, output].join("\n");
   } finally { await rm(temporary, { recursive: true, force: true }); }
 }
 

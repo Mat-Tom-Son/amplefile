@@ -30,6 +30,8 @@ const rpmEnrolmentFiles = rpmEnrolment.enrolled ? [
   `${path.join(root, "out", "generated-linux-assets", "rpm", path.basename(rpmEnrolment.repository.repositoryFile))}=${rpmEnrolment.repository.repositoryFile}`,
   `${rpmEnrolment.keyPath}=${rpmEnrolment.repository.publicKeyFile}`,
 ] : [];
+const indexEmbeddingModel = require("./src/shared/index-embedding-model.json");
+const { nodeLlamaCppBuildKit, nodeLlamaCppUnusedPackages } = require("./scripts/index-runtime-files.cjs");
 
 module.exports = {
   appId: unsignedMacBuild ? identity.macSmokeAppId : identity.productionAppId,
@@ -68,7 +70,23 @@ module.exports = {
   // archived with the main process so ASAR integrity validation covers every
   // byte of code the windows run. Never list it under extraResources or
   // asarUnpack: both put it on disk as loose files the fuses do not check.
-  files: ["package.json", "LICENSE", "THIRD_PARTY_NOTICES.md", "dist/desktop/**/*", "dist/web-local/**/*", "resources/included-tools/**/*"],
+  files: [
+    "package.json", "LICENSE", "THIRD_PARTY_NOTICES.md", "dist/desktop/**/*", "dist/web-local/**/*", "resources/included-tools/**/*",
+    // node-llama-cpp's source build kit (llama.cpp's sources as a Git bundle,
+    // CMake files, the addon's C++) and project templates: the app loads the
+    // prebuilt binary only (`build: "never"`) and never compiles or clones.
+    // The Linux lane ships x64. The optional Linux ARM binaries are tagged
+    // only by OS in npm and otherwise enter every x64 installer.
+    "!node_modules/@node-llama-cpp/linux-arm{64,v7l}{,/**/*}",
+    "!node_modules/@tesseract.js-data/eng/4.0.0/**/*",
+    "!node_modules/cupertino-files/dist/**/*.js.map",
+    // Picture labels use the single-threaded WASM backend and two local PaddleOCR models.
+    "!node_modules/onnxruntime-web/{docs,lib}/**/*",
+    "!node_modules/onnxruntime-web/dist/!(ort.node.min.mjs|ort.node.min.js|ort-wasm-simd-threaded.mjs|ort-wasm-simd-threaded.wasm)",
+    "!node_modules/paddle-ocr-onnx-models/models/!(ch_PP-OCRv4_det_infer.onnx|en_PP-OCRv4_rec.onnx)",
+    ...nodeLlamaCppBuildKit.map((entry) => `!node_modules/node-llama-cpp/${entry}{,/**/*}`),
+    ...nodeLlamaCppUnusedPackages.map((name) => `!node_modules/${name}{,/**/*}`),
+  ],
   extraFiles: [
     {
       from: "desktop/cli",
@@ -84,6 +102,13 @@ module.exports = {
       // itself never reads them.
       filter: ["**/*", "!brand/**"],
     },
+    // The index's embedding model, fetched and verified by
+    // `npm run desktop:index-model` (scripts/prepare-index-model.mjs), with
+    // its licence and attribution. It is data, not code: outside the archive,
+    // covered by the bundle's signature, and checked against its pinned
+    // SHA-256 by the index worker before first use.
+    { from: "out/index-model", to: "index-model", filter: [indexEmbeddingModel.file] },
+    { from: "resources/index-model", to: "index-model", filter: ["LICENSE", "NOTICE.md", "licenses/*.txt"] },
   ],
   afterPack: require("./scripts/sign-computer-helper.cjs"),
   asar: true,
@@ -92,7 +117,11 @@ module.exports = {
   // Electron Builder also unpacks, whole, every package that contains a
   // binary or an executable (docs/macos-build.md names them); unpacked files
   // are outside ASAR integrity and covered by the code signature only.
-  asarUnpack: ["resources/included-tools/documents/worker.mjs", "node_modules/@napi-rs/**/*.node"],
+  // llama.cpp's prebuilt binaries (the addon, its libraries, and the backends
+  // ggml loads by path) are unpacked: native code cannot read the archive.
+  // node-llama-cpp finds them beside the archive itself. The index worker's
+  // entry stays inside the archive; Electron starts it as a utility process.
+  asarUnpack: ["resources/included-tools/documents/worker.mjs", "node_modules/@napi-rs/**/*.node", "node_modules/@node-llama-cpp/**/*"],
   compression: "normal",
   npmRebuild: false,
   // This runtime works without the legacy libfuse2 package. Its default

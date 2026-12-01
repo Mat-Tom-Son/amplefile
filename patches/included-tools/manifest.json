@@ -338,5 +338,18 @@
         "after": "c53ced84ddc7d0d1ae69f9a29af4efc5b65c846414c6e9ea6884d48e7b4e888d"
       }
     ]
+  },
+  {
+    "package": "node-llama-cpp",
+    "version": "3.22.4",
+    "patch": "node-llama-cpp-3.22.4.patch",
+    "sha256": "3396bbb565ad16d012ce41cee2ae8b5a02b7e515ccec4507a48363e0fdf8ffda",
+    "files": [
+      {
+        "path": "dist/bindings/utils/testBindingBinary.js",
+        "before": "87857f7fcddbf87c4d14a32331f88b3fefb5c40471f7b0151e94d46d881d6354",
+        "after": "af9e153a2f86e1d7d17e128f5aedb0da5f30ab820258f9c0c3785b81dea7f58e"
+      }
+    ]
   }
 ]

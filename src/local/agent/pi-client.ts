@@ -16,7 +16,6 @@ import {
   VERSION as PI_SDK_VERSION,
   createAgentSessionFromServices,
   createAgentSessionRuntime,
-  createAgentSessionServices,
   createWriteToolDefinition,
   estimateTokens,
   type AgentSession,
@@ -46,13 +45,16 @@ import { configurePiHttpTransport } from "./pi-http.js";
 import {
   applyPiRuntimeDefaults,
   appendWorkerInstructions,
+  createPiSessionServices,
+  piModelProviderConnected,
   resolvePiRuntime,
   piAuthInteraction,
   type PiRuntimeProvider,
   type ResolvedPiRuntime,
 } from "./pi-runtime-config.js";
 import { runBoundedInference, type BoundedInferenceOutcome, type BoundedInferenceRequest } from "./bounded-inference.js";
-import { appendConnectedFolderOperationsGuide } from "./connected-folder-operations-guide.js";
+import { appendConnectedFolderOperationsGuide, appendConnectedFolderRole } from "./connected-folder-operations-guide.js";
+import { readConnectedFolderRole } from "../connected-folder-role.js";
 import { appendToolFeedbackGuide } from "./tool-feedback-guide.js";
 import { connectedFolderTurnAssignmentMaxBytes, type PiConnectedFolderTurnContext } from "./connected-folder-turn-context.js";
 import { writeFileAtomic, type AmpleFileDurableTurnUsage } from "./turn-store.js";
@@ -74,6 +76,8 @@ import { createBackgroundJobTools, type BackgroundJobToolHost } from "./job-tool
 import { createBrowserTools } from "./browser-tools.js";
 import type { BrowserToolHost } from "../../shared/browser.js";
 import { createCollaborationTools, type CollaborationToolHost } from "./collaboration-tools.js";
+import { createAgentRecallTool, type AgentRecallToolHost } from "./amplefile-agent-recall-tool.js";
+import { createRecallTool, type RecallToolHost } from "./recall-tool.js";
 import { createWorktreeTool, type WorktreeToolHost } from "./worktree-tool.js";
 import { createHelperTool, type HelperRunRecord, type HelperSession } from "./helper-tool.js";
 import type { Usage } from "@earendil-works/pi-ai";
@@ -175,7 +179,7 @@ export interface PiTurnContext {
   /** Active AmpleFile Agent request id used to attribute downstream act commands. */
   ampleFileAgentTaskId?: string;
   /** Exact host-owned Connected Folder registry at the start of this AmpleFile Agent turn. */
-  ampleFileAgentConnectedFolders?: Array<{ id: string; name: string; connectedFolderRoot: string; parentConnectedFolderId?: string }>;
+  ampleFileAgentConnectedFolders?: Array<{ id: string; name: string; connectedFolderRoot: string; parentConnectedFolderId?: string; rolePurpose?: string }>;
   /**
    * Workers the person addressed with @ in this message,
    * resolved by the host from the ids the composer sent. Either scope.
@@ -237,6 +241,10 @@ export interface PiConversationClientOptions {
   /** Where the `checklist` tool keeps its request's checklist. */
   checklist?: ChecklistToolHost;
   collaboration?: CollaborationToolHost;
+  /** The index behind the `recall` tool (docs/index-and-recall.md); a Worker's. The AmpleFile Agent has `agentRecall`. */
+  recall?: RecallToolHost;
+  /** The AmpleFile Agent's `recall`: every Connected Folder's index and its own Chats'. */
+  agentRecall?: AgentRecallToolHost;
   worktrees?: WorktreeToolHost;
   helperTool?: boolean;
   /** Host-owned membership of this request's own turns, never another Chat. */
@@ -860,7 +868,14 @@ export class PiConversationClient extends EventEmitter {
       sessionManager: SessionManager;
       sessionStartEvent?: { type: "session_start"; reason: "startup" | "reload" | "new" | "resume" | "fork"; previousSessionFile?: string };
     }) => {
-      const runtime = await resolvePiRuntime(options.cwd, this.runtimeProvider);
+      // This Connected Folder's own Role, read when the session is built like the
+      // Worker instructions are; a change rebuilds the Chat's session. Never
+      // for the AmpleFile Agent, whose folder is not a Connected Folder. Read
+      // alongside the runtime so nothing waits on it between there and the services.
+      const [runtime, ownRole] = await Promise.all([
+        resolvePiRuntime(options.cwd, this.runtimeProvider),
+        (this.options.role ?? "worker") === "worker" ? readConnectedFolderRole(options.cwd).catch(() => null) : null,
+      ]);
       this.assertSessionGeneration(generation);
       this.resolvedRuntime = runtime;
       const recovery = new ProgressRecovery(options.cwd, options.sessionManager, () => {
@@ -873,7 +888,8 @@ export class PiConversationClient extends EventEmitter {
       // Same provider transport as the Pi CLI: proxy settings, idle timeouts,
       // and the guarded dispatcher are installed before the first request.
       configurePiHttpTransport(runtime.settingsManager);
-      const services = await createAgentSessionServices({
+      // Settled services: the model is chosen from the connected-provider snapshot below.
+      const services = await createPiSessionServices({
         cwd: options.cwd,
         agentDir: runtime.agentDir,
         settingsManager: runtime.settingsManager,
@@ -892,14 +908,14 @@ export class PiConversationClient extends EventEmitter {
           // Connected Folder instructions first, then the operations guide, so the
           // person's own text keeps the position it always had.
           appendSystemPromptOverride: (base) => appendToolFeedbackGuide(appendConnectedFolderOperationsGuide(
-            appendWorkerInstructions(base, runtime.config.workerInstructions),
+            appendConnectedFolderRole(appendWorkerInstructions(base, runtime.config.workerInstructions), ownRole),
             this.options.operationsGuide,
           )),
         },
       });
       applyPiRuntimeDefaults(runtime.settingsManager);
       const preferred = options.sessionManager.buildSessionContext().messages.length === 0
-        ? findPreferredModel(runtime)
+        ? await findPreferredModel(runtime)
         : undefined;
       const customTools = [
         recovery.tool(),
@@ -920,8 +936,12 @@ export class PiConversationClient extends EventEmitter {
           activity: activity => this.emitEvent({ type: "tool", toolName: "helper", phase: "streaming", message: `Helper: ${activity.tool}`, detail: activity.target }),
           track: run => { this.helperRuns.add(run); void run.settled.then(() => this.helperRuns.delete(run)); },
           record: (run, unreported) => { this.turnHelperRuns.push(run); if (unreported) this.turnHelperUnreported.push(unreported); },
+          ...(this.options.recall ? { recall: this.options.recall } : {}),
         })] : []),
         ...(this.options.collaboration ? createCollaborationTools(this.options.collaboration, () => this.extensionTurn.getStore()?.taskId ?? this.activeExtensionTurn?.taskId) : []),
+        // Ranked pointers into this Connected Folder's index, and with tree scope its nested ones.
+        ...(this.options.recall ? [createRecallTool(this.options.recall)] : []),
+        ...(this.options.agentRecall ? [createAgentRecallTool(this.options.agentRecall)] : []),
         // Every session can make pictures with a connected image model, saved in its own folder.
         createImageGenerationTool({
           root: options.cwd,
@@ -1791,10 +1811,11 @@ export function isPiTurnNotRunningError(error: unknown): boolean {
   return error instanceof Error && error.name === "PiTurnNotRunningError";
 }
 
-function findPreferredModel(runtime: ResolvedPiRuntime) {
+async function findPreferredModel(runtime: ResolvedPiRuntime) {
   if (!runtime.preferredModel) return undefined;
   const model = runtime.modelRuntime.getModel(runtime.preferredModel.provider, runtime.preferredModel.id);
-  return model && runtime.modelRuntime.hasConfiguredAuth(model.provider) ? model : undefined;
+  // When the snapshot could not be settled, the provider is asked directly.
+  return model && await piModelProviderConnected(runtime.modelRuntime, model.provider) ? model : undefined;
 }
 
 /** Included resources for a Chat session, plus the hooks that restate a turn's ids after compaction and keep interrupted tool calls honest. */
@@ -1917,14 +1938,14 @@ export function buildTurnContextMessage(context: PiTurnContext): string {
       lines.push(
         "Connected Folders inside this one, each with its own Worker (host-owned; the person nested them here):",
         JSON.stringify(turn.nestedFolders, null, 2),
-        "Files under those paths belong to their Workers. Hand work there off with chat handoff --to-connected-folder <connectedFolderId> instead of editing it yourself, follow it with chat wait, and coordinate when a request spans several. Their files are already in their Connected Folder, so leave --file off for anything under those paths.",
+        "A role, when a nested folder has one, says what that folder is for (purpose), what to ask it for (askFor), what it produces, and what it accepts; route work by it. Files under those paths belong to their Workers. Hand work there off with chat handoff --to-connected-folder <connectedFolderId> instead of editing it yourself, follow it with chat wait --parent-task <this request's task id>, and coordinate when a request spans several. Their files are already in their Connected Folder, so leave --file off for anything under those paths.",
       );
     }
     if (context.addressedFolders?.length) {
       lines.push(
         "The person addressed these Workers with @ in this message (host-resolved):",
         JSON.stringify(context.addressedFolders, null, 2),
-        "Give each its part with chat handoff --to-connected-folder <connectedFolderId> and a self-contained message, follow with chat wait, and include what they report in your reply. Do the parts nobody was addressed for yourself.",
+        "Give each its part with chat handoff --to-connected-folder <connectedFolderId> and a self-contained message, follow with chat wait --parent-task <this request's task id>, and include what they report in your reply. Do the parts nobody was addressed for yourself.",
       );
     }
     lines.push(
@@ -1939,12 +1960,13 @@ export function buildTurnContextMessage(context: PiTurnContext): string {
       "Never inspect an older Connected Folder path from conversation memory. Use the current snapshot and rerun `amplefile --json connected-folders list` before making registry claims.",
       "If a CLI result disagrees with this snapshot, stop and report that the CLI reached a different AmpleFile profile instead of searching either set of paths.",
       "parentConnectedFolderId marks a Connected Folder registered inside another: its Worker owns that part of the parent's folder.",
+      "rolePurpose, when present, is the one-line purpose that Connected Folder's Role gives it; route work to the Worker whose purpose fits, and read `connected-folders role show --connected-folder <id>` for the rest of its Role.",
     );
     if (context.addressedFolders?.length) {
       lines.push(
         "The person addressed these Workers with @ in this message (host-resolved):",
         JSON.stringify(context.addressedFolders, null, 2),
-        "Send each its part with chat send --connected-folder <connectedFolderId> --new --parent-task <this request's task id>, then follow with chat wait. Write each assignment self-contained.",
+        "Send each its part with chat send --connected-folder <connectedFolderId> --new --parent-task <this request's task id>, then follow with chat wait --parent-task <this request's task id>. Write each assignment self-contained.",
       );
     }
   }
@@ -2214,7 +2236,8 @@ function toolEvent(raw: any): Omit<PiChatEvent, "conversationId" | "raw"> | null
   if (!toolName) return null;
   const toolCallId = String(raw.toolCallId ?? assistantEvent.toolCallId ?? call.toolCallId ?? call.id ?? `${toolName}:unknown`);
   const args = raw.args ?? raw.input ?? call.args ?? call.input;
-  const detail = summarizeToolValue(args);
+  // A recall step names what it looked for, not the folder it narrowed to.
+  const detail = toolName === "recall" && typeof args?.query === "string" ? compactText(args.query) : summarizeToolValue(args);
   const subtype = String(assistantEvent.type ?? "");
   const type = String(raw.type ?? "");
   const label = humanize(toolName);

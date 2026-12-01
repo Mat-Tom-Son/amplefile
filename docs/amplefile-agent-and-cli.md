@@ -289,7 +289,11 @@ amplefile help capabilities
 ```
 
 `connected-folders list --json` adds `parentConnectedFolderId` to a Connected
-Folder registered inside another Connected Folder's folder.
+Folder registered inside another Connected Folder's folder, and `rolePurpose`
+to a Connected Folder whose [Role](product-model.md#roles) has a purpose. The
+purpose is one line the person or the Worker wrote for others to read; it is
+the only Role text on the read lane (`connected-folders role show` is an act
+read).
 
 `context --json` reports `cwd` and the resolved `connectedFolder`, plus
 `selectedPath` and `activeSurface`, which are always `null`. They stay in the
@@ -304,9 +308,10 @@ ambiguous; use the stable id in scripts. `--json` emits the stable protocol
 projection and is the preferred interface for scripts and shell-capable
 agents.
 
-Read commands stay content-free: Connected Folder names and paths, task
-metadata, and capability metadata; no file contents, conversation text,
-credentials, or provider tokens. The capability projection does not emit
+Read commands are read-only and carry no file contents, Chat text, or
+results: Connected Folder names, paths, and Role purposes (the one
+person-written line they carry), task metadata, and capability metadata; no
+credentials or provider tokens. The capability projection does not emit
 Extension surface block contents.
 
 ### The act lane
@@ -430,6 +435,17 @@ validation, write, and client invalidation, and their receipts contain model
 identifiers or an instruction character count, never instruction text.
 Provider credentials and connection setup have no act verb.
 
+`connected-folders role show` is a content-bearing act read of the Connected
+Folder's `.amplefile/role.json`; `role set` changes only the fields it is
+given (`--purpose`, and `--ask-for`, `--produces`, and `--accepts`, each
+repeatable; an empty value clears a field) and `role clear` removes the file.
+Both are receipted, take `--parent-task`, and record the previous Role in the
+receipt's `role` undo reference. The same change path serves the window's
+`GET`, `PUT`, and `DELETE /api/connected-folders/:id/role`, and a change
+rebuilds the Connected Folder's Chats at their next turn the way Worker
+instructions do. Each Worker is told its own Role in its system prompt; the
+AmpleFile Agent's snapshot carries each folder's `rolePurpose`.
+
 CLI file and History paths preserve spaces anywhere in an item name. Quote
 paths and new names with spaces so the shell passes them as a single argument.
 
@@ -479,7 +495,7 @@ is one whose name is longer than 240 characters, which a copy never shortens.
 and `connected-folders register` grant the same runtime authorization as the
 window's actions. Content-bearing Chat and agent-preference reads
 (`chat status|result`, `chats list`, `connected-folders worker show`) belong
-to the act lane, so the read lane stays content-free. When the interactive
+to the act lane, so the read lane carries no Chat text or results. When the interactive
 app is not running, act commands fail fast with "Open AmpleFile…" and exit
 code 6. On macOS, local CLI errors with `--json` also use stderr for a single
 `{"ok":false,"error":{"code":"…","message":"…"}}` document. A usage error
@@ -732,7 +748,17 @@ composes one deterministic follow-up turn in that conversation: a
 outcome, the files it chose, and any question still open beneath it.
 Delivered child turns are recorded so a result is not delivered twice. A
 child result the parent's still-running turn reads with `chat result` or
-`agent result` (the last step of `chat wait`) counts as delivered too.
+`agent result` counts as delivered too, and a status read that shows a
+child waiting only on the person's answer (the last step of `chat wait`
+either way) records those questions as seen, so a child turn whose only
+news is those questions gets no follow-up turn, while a report it files
+afterward still does. Both count only when the read names that turn with
+`--parent-task`:
+`chat status`, `chat result`, `agent status`, and `agent result` accept it,
+and `chat wait` and `agent wait` pass it on to the reads they make. A read
+without it, or naming another turn, records nothing. A child waiting on a
+question for its parent still gets the follow-up turn, where the parent
+answers it.
 Continuations never follow a root Stop, a configured spending-cap failure, or
 a restart, and a person can turn them off in Settings → Automations → Limits.
 Compaction cleanup reevaluates deliveries the Chat deferred, including when
@@ -872,32 +898,75 @@ uncaptured content stay explicit.
 
 `search --connected-folder <id> --query <text> [--scope files|chats|all] [--path <file-or-folder>] [--limit <n>] [--cursor <cursor>] --json`
 matches a case-insensitive substring in names and streams ordinary text
-files regardless of size. `path` narrows the file portion. The first
-page returns `names` from a separate walk of up to 20,000 eligible entries
-that stops at 500 matches. When the walk reaches the match cap,
-`coverage.names.complete` is false. Use a narrower query or `--path` to
-find remaining names. The walk uses file metadata. Matches carry `path`,
-`name`, and `kind`. Matching symbolic links include the listing's
-`link` detail. The walk skips
-link targets, ignored items, nested Connected Folders, Office lock files,
-and internal metadata.
+files regardless of size. It reads UTF-8 and identifiable UTF-16 in either byte order. The cursor keeps byte offsets, including for multi-byte characters. `path` narrows the file portion. Repeat the same
+selection with `nextCursor` until it is null to find every match: each page
+is bounded, and the cursor carries both walks on from where the page stopped.
+
+`names` comes from a walk of file metadata, depth first and by name, that
+visits up to 20,000 eligible entries and returns up to 500 matches per page,
+ahead of that page's text. Later pages continue it, and no name is returned
+twice. Matches carry `path`, `name`, and `kind`. Matching symbolic links
+include the listing's `link` detail. The walk skips link targets, ignored
+items, nested Connected Folders, Office lock files, and internal metadata.
 
 `files` contains text line matches and `chats` contains Chat matches.
 Their page budgets are 200 matches by default (`--limit`), 5,000 visited
 entries or files, 8 MiB of file reads, and 512 KiB of match payload.
-Repeat the same selection with `nextCursor` until it is null. A page can
-advance through a large file without returning a match. The name walk
-runs once and `names` is empty on continuation pages.
+A page can advance through a large file without returning a match. Chats
+are searched in id order.
 
-`coverage.names` reports the first walk's entry count and completeness
-(`null` in Chats-only scope). `coverage.textComplete` reports whether the
-file text and Chat search reached its end without unreadable or changed
-content. `coverage.complete` covers both walks, and `truncated` is its
-inverse. Text coverage counters describe each page, including excluded
-roots and skipped entries. Search reflects live observations. Cursors
-bind the selection and ignore rules, verify active directory and file
-identities, and expire on host restart. Local Search GET uses `q`, `scope`,
-`path`, `limit`, and `cursor` with the same service and request cancellation.
+Search reflects live observations. A folder resumes by name after the last
+entry a page finished, so items added or removed between pages never end the
+search; an item added behind that point is not seen. A folder removed,
+replaced, or turned into a link since a page entered it, a file that changed
+partway through its scan, and a Chat removed or rewritten since, are
+skipped: the text and Chat search counts each in `coverage.changed`, and the
+name walk leaves `coverage.names.complete` false. Neither walk follows a link.
+`coverage.names` reports this page's name-walk entry count and whether the
+whole walk has finished with nothing unreadable or changed (`null` in
+Chats-only scope). `coverage.textComplete` reports whether the file text and
+Chat search reached its end without unreadable or changed content.
+`coverage.complete` covers both walks, and `truncated` is its inverse. Text
+coverage counters describe each page, including excluded roots and skipped
+entries. Cursors bind the query, selection, ignore rules, and nested
+Connected Folders (another search's cursor is refused with a conflict), and
+expire on host restart. Local Search GET uses `q`, `scope`, `path`, `limit`,
+and `cursor` with the same service and request cancellation.
+
+`search … --ranked` also asks the Connected Folder's index
+([the index and ranked search](index-and-recall.md)) and adds one field to
+the first page, `ranked`: `hits` ranked by words and meaning, each with its
+path (or Chat conversation, message, and role), `location`, a bounded
+`excerpt`, `score`, `reasons`, `sha256`, `indexedAt`, and `fresh`, plus
+`coverage` saying what is indexed, which embedder ranked, and what is not
+covered yet. `--limit` also caps the ranked hits (default 10, at most 50);
+`--path` and `--scope` narrow them. Every other field keeps its meaning, and
+continuation pages carry no `ranked`. A stale hit (`fresh: false`) means the
+file changed since it was indexed: read the file itself. Indexing and
+embedding happen on this computer. Local Search GET takes `ranked=1` and
+`rankedLimit` for the same result, and `GET /api/connected-folders/:id/index`
+reports the index's status.
+
+`search --everywhere --ranked --query <text> [--scope files|chats|all] [--limit <n>] --json`
+is the one search that names no Connected Folder: it asks every registered
+Connected Folder's index at once and returns `{ everywhere, scope, query,
+ranked }`, where `ranked.groups` holds the merged best hits grouped by
+Connected Folder (each with `id`, `name`, `connectedFolderRoot`, and
+`rolePurpose`), best first, `ranked.notIndexed` lists folders never indexed
+(asked to index now, not empty), and `ranked.leftOut.workingCopies` counts
+managed Git working copies, which are never searched. It is the command form
+of the AmpleFile Agent's own `recall` tool (scope `everywhere`), for shell
+agents outside AmpleFile: the Agent itself calls the tool, whose other scopes
+are one Connected Folder by id or name and `my-chats`, its own earlier Chats,
+indexed in machine-local state beside its transcripts and never in a
+Connected Folder ([recall for the AmpleFile Agent](index-and-recall.md#recall-for-the-amplefile-agent)).
+Either way the Agent finds which Worker knows about something, then hands the
+work there. `--everywhere` without `--ranked`, or with `--connected-folder`,
+`--path`, or `--cursor`, is a usage error; every other Connected
+Folder–scoped rule of the act lane is unchanged. Its receipt names no
+Connected Folder, like the `agent`, `requests`, and `receipts` families, and
+records the scope and `everywhere`, never the query
+([everywhere search](index-and-recall.md#everywhere-search)).
 
 A Connected Folder turn's hidden context includes the actual pre-turn History
 capture: checkpoint id (including deduplicated reuse), captured file count,
@@ -1097,7 +1166,7 @@ of reaching around it.
 | Act facade over route internals | `src/local/api/act-lane.ts`, `src/local/cli/act-facade.ts` | `tests/amplefile-act-facade.test.ts` |
 | Atomic bounded file broker | `src/local/cli/broker.ts` | `tests/amplefile-cli-broker.test.ts` |
 | Electron single-instance host | `desktop/src/amplefile-cli-host.ts`, `desktop/src/main.ts` | `tests/desktop-amplefile-cli-host.test.ts`, `tests/automation-run-cli-reentry.test.ts` |
-| CLI clients and child-process PATH | `desktop/cli/`, `desktop/native/linux/src/cli.rs`, `desktop/src/main.ts` | `tests/desktop-cli-packaging.test.ts`, `tests/desktop-cli-request-id.test.ts`, `tests/desktop-cli-automation-wait.test.ts` (Linux via `node scripts/test-linux-native.mjs`) |
+| CLI clients and child-process PATH | `desktop/cli/`, `desktop/native/linux/src/cli.rs`, `desktop/src/main.ts` | `tests/desktop-cli-packaging.test.ts`, `tests/desktop-cli-request-id.test.ts`, `tests/desktop-cli-chat-wait.test.ts`, `tests/desktop-cli-automation-wait.test.ts` (Linux via `node scripts/test-linux-native.mjs`) |
 | `--request-id` and `receipts show` | `src/local/cli/act-commands.ts`, `src/local/cli/act-receipts.ts`, `src/local/cli/broker.ts`, `desktop/cli/amplefile-cli.jxa.js` | `tests/amplefile-cli-receipts-show.test.ts`, `tests/amplefile-cli-act-receipts.test.ts`, `tests/desktop-amplefile-cli-host.test.ts`, `tests/desktop-cli-request-id.test.ts` |
 | Real Pi turn driver | `scripts/amplefile-drive.ts` | Run against the local API when provider credentials are available. |
 | Machine-wide Automation scheduling | `src/local/agent/amplefile-scheduler-service.ts` | `tests/amplefile-scheduler-service.test.ts` |

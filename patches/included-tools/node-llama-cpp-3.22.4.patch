@@ -1,0 +1,23 @@
+--- a/dist/bindings/utils/testBindingBinary.js
++++ b/dist/bindings/utils/testBindingBinary.js
+@@ -12,6 +12,20 @@
+ const detectedFileName = path.basename(__filename);
+ const expectedFileName = "testBindingBinary";
+ export async function testBindingBinary(bindingBinaryPath, extBackendsPath, gpu, testTimeout = 1000 * 60 * 5, pipeOutputOnNode = false) {
++    if (process.platform === "linux" && process.type === "utility" && process.env.AMPLEFILE_INDEX_BINDING_PROBE === "1") {
++        // Only the main process can start another Electron utility process.
++        // It runs this package's unmodified child-side load and GPU tests.
++        return await new Promise((resolve) => {
++            const answer = ({ data }) => {
++                if (data?.type !== "index-binding-tested" || data.gpu !== gpu)
++                    return;
++                process.parentPort.off("message", answer);
++                resolve(data.passed === true);
++            };
++            process.parentPort.on("message", answer);
++            process.parentPort.postMessage({ type: "index-test-binding", gpu });
++        });
++    }
+     if (!detectedFileName.startsWith(expectedFileName)) {
+         console.warn(getConsoleLogPrefix() +
+             `"${expectedFileName}.js" file is not independent, so testing a binding binary with the current system ` +

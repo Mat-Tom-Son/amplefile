@@ -2,7 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { ChevronDown16Regular, ChevronUp16Regular, FolderArrowRight16Regular, Globe20Regular, Sparkle16Regular, Grid20Regular, MoreHorizontal20Regular, PanelRight20Regular, TextBulletListLtr20Regular } from "@fluentui/react-icons";
 
 import "./file-manager.css";
+import "./file-manager-index.css";
+import { ConnectedFolderRoleCard, roleTip } from "./ConnectedFolderRole";
+import { IndexStatusRow } from "./ConnectedFolderIndex";
 import "./file-manager-dialogs.css";
+import "./file-manager-customize.css";
 import { ChevronLeft, ChevronRight, Search, X } from "../chrome/icons";
 import { TextInputModal } from "../modals/TextInputModal";
 import { NewFolderModal, type NewFolderTarget } from "../modals/NewFolderModal";
@@ -22,6 +26,8 @@ import { reportWindowLocation, windowStorageKey } from "../../lib/window-storage
 import { settleIn } from "../../lib/motion";
 import { useConnectedFolderCustomizations } from "../../hooks/useConnectedFolderCustomizations";
 import { ConnectedFolderAppearanceModal, type ConnectedFolderAppearanceSection } from "../modals/ConnectedFolderAppearanceModal";
+import { CustomizeSection } from "../panes/connectedFolderChrome";
+import { WorkerSettings } from "../panes/WorkerSettings";
 import type { ModelScope } from "../panes/AiModelsPane";
 import { useConnectedFolderIdentityResolver } from "../../lib/connected-folder-appearance-context";
 import { requestConfirm, showToast } from "../../ui/feedback";
@@ -73,10 +79,13 @@ import {
   type StandardFolderSummary,
 } from "./file-manager-places";
 import { useFolderListing } from "./useFolderListing";
+import { useMentionFolders, useRolePurposes } from "./file-manager-mentions";
+import { BestMatches, rankedNoteText, type BestMatch } from "./ConnectedFolderIndex";
 import { useFileManagerSearch, type FileManagerSearchResult, type FileManagerSearchScope } from "./useFileManagerSearch";
 import { useStandardFolders } from "./useFileManagerPlaces";
 import { useFileManagerActivity } from "./useFileManagerActivity";
 import { chatActivityKey } from "../../lib/chat-lifecycle";
+import { useIndexSetting } from "../../hooks/useIndexSetting";
 import { FileManagerPanel } from "./FileManagerPanel";
 import { ChatPanel, WorkerModelRow } from "../chat/ChatPanel";
 import { PaneResizer, panelWidthSpec, sidebarWidthSpec, usePaneWidth } from "./PaneResizer";
@@ -99,7 +108,9 @@ import { useDrives, useVolumeSpace } from "./useDrives";
 import { TrashView } from "./TrashView";
 import { type TrashItem } from "./file-manager-trash";
 import { useRememberedFolderSizes } from "./file-manager-folder-size";
-import { stoppedEarlyText, usePlainFolderSearch } from "./usePlainFolderSearch";
+import { usePlainFolderSearch } from "./usePlainFolderSearch";
+import { FileManagerSearchRows } from "./FileManagerSearchRows";
+import { searchProgressNote, searchStatusText } from "./file-manager-search-progress";
 // The window's parts, each in its own file: navigation, selection, file changes, the clipboard, drops, menus, and the sidebar.
 import { type FolderHistory } from "./file-manager-navigation";
 // Folder tabs and per-folder view settings.
@@ -152,7 +163,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   connectedFolders: ConnectedFolderSummary[];
   agent: AgentStatus;
   /** Menu-bar commands meant for the window in front, and Settings' Customize button. */
-  desktopAction?: { id: number; command: string; connectedFolderId?: string } | null;
+  desktopAction?: { id: number; command: string; connectedFolderId?: string; onBack?: () => void } | null;
   appearance?: ConnectedFolderAppearanceState;
   fixture: ConnectedFolderUiFixture | null;
   /** Bumped when a model choice changes in Settings or elsewhere, so model rows re-read it. */
@@ -182,6 +193,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   onError: (message: string | null) => void;
 }) {
   const fixtureMode = Boolean(fixture);
+  const indexEnabled = useIndexSetting(fixtureMode) !== false;
   const mac = isMacOS();
   // Space asks Quick Look on the Mac; on another desktop (and in its sample
   // window) the window draws its own Preview. The plain browser has neither.
@@ -194,7 +206,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     connectedFolderIds: connectedFolders.map((item) => item.id).join("|"),
   });
   const { customizations } = connectedFolderCustomizations;
-  const [customizing, setCustomizing] = useState<{ connectedFolderId: string; section: ConnectedFolderAppearanceSection } | null>(null);
+  const [customizing, setCustomizing] = useState<{ connectedFolderId: string; section: ConnectedFolderAppearanceSection; onBack?: () => void } | null>(null);
   const customizingConnectedFolder = customizing ? connectedFolders.find((item) => item.id === customizing.connectedFolderId) ?? null : null;
   const standard = useStandardFolders(fixtureMode);
 
@@ -202,7 +214,10 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   const startLocation = (): FileManagerLocation => activeConnectedFolder ? { place: { kind: "connected-folder", id: activeConnectedFolder.id }, path: "" } : { place: homePlace, path: "" };
   // The window's folder tabs (file-manager-tabs.ts): each has its own place, Back and Forward, selection, scroll
   // position, search, and Trash or Recents view. Everything below that reads "the folder shown" reads the tab in front.
-  const folderTabs = useFolderTabs(startLocation);
+  // A window handed a place as it opens (New Window, Open in New Window, a folder given to AmpleFile) starts there:
+  // App holds the window until it has taken the place, so its first frame, and the Worker its message box sends
+  // to, are the ones it was asked for, never the Connected Folder it would otherwise fall back to.
+  const folderTabs = useFolderTabs(startLocation, openLocationRequest?.location ?? null);
   const activeTab = folderTabs.activeTab;
   const tabId = activeTab.id;
   const history = activeTab.history;
@@ -510,9 +525,10 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     if (!activeConnectedFolder || (place.kind === "connected-folder" && place.id === activeConnectedFolder.id)) return;
     navigate({ place: { kind: "connected-folder", id: activeConnectedFolder.id }, path: "" });
   }, [activeConnectedFolder?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Tabs kept from before came back: the window's Connected Folder is the one the tab in front shows.
+  // The window opened in the tab in front, kept from before or at a place it was handed: the window's Connected
+  // Folder is the one that tab shows.
   useEffect(() => {
-    if (folderTabs.restored) followTabConnectedFolder(location.place);
+    followTabConnectedFolder(location.place);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** A tab came to the front in a Connected Folder: it becomes the window's Connected Folder, as going there would make it. */
@@ -602,9 +618,9 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   });
   const changes = useFileChanges({ fixtureMode, tabId, folderView: activeTab.view === "folder", place, location, apiBase, selection, byPath, listing, standard, fileOperations, conflictQuestion, select, setSelection, setHiddenPaths, nameOfPlace, requestRename, onError });
   const { deletePaths, duplicateSelection, renameEntry, runTrashDeletion } = changes;
-  const clipboard = useFileClipboard({ fixtureMode, place, placeRoot, location, contentRef, changes, nameOfPlace, onError });
+  const clipboard = useFileClipboard({ fixtureMode, place, placeRoot, location, contentRef, changes, onError });
   const { cutPaths } = clipboard;
-  const drops = useFileDrops({ fixtureMode, place, placeRoot, location, folderName, bridge, selection, selected, byPath, listTakesNoDrop: searchMode || recentsOpen, listing, changes, select, nameOfPlace, onError });
+  const drops = useFileDrops({ fixtureMode, place, placeRoot, location, folderName, bridge, selection, selected, byPath, listTakesNoDrop: searchMode || recentsOpen, listing, changes, select, onError });
   const { dropTarget, setDropTarget, isItemDrag } = drops;
   const menus = useFileManagerMenus({
     mac, fixtureMode, place, location, placeName, bridge, selection, selected, byPath, select, onError, folderShown: activeTab.view === "folder",
@@ -948,9 +964,10 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       const url = target.kind === "connected-folder"
         ? `/api/connected-folders/${encodeURIComponent(target.id)}/nested-folders`
         : `/api/standard-folders/${encodeURIComponent(target.id)}/connected-folders`;
-      const { connectedFolder: created } = await api<{ connectedFolder: ConnectedFolderSummary }>(url, { method: "POST", body: { path } });
+      const { connectedFolder: created, newIdentity } = await api<{ connectedFolder: ConnectedFolderSummary; newIdentity?: boolean }>(url, { method: "POST", body: { path } });
       await Promise.all([onRefreshBootstrap(), standard.refresh(), listing.refresh()]);
-      onOfferSetUp?.(created.id);
+      // A folder that already carried its Connected Folder identity was offered Set Up for Me when it was first connected.
+      if (newIdentity) onOfferSetUp?.(created.id);
       const open = () => navigate({ place: { kind: "connected-folder", id: created.id }, path: "" }, "push", created);
       if (target.kind === "standard" && (!path || (samePlace(target, place) && path === location.path))) {
         // The folder itself is a Connected Folder now, and the sidebar lists it there.
@@ -1044,7 +1061,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       if (!document.querySelector('[role="dialog"], .modal-backdrop')) showInfo();
     }
     else if (command === "toggle-hidden-files") toggleShowHiddenRef.current();
-    else if (command === "customize-connected-folder" && desktopAction.connectedFolderId) setCustomizing({ connectedFolderId: desktopAction.connectedFolderId, section: "banner" });
+    else if (command === "customize-connected-folder" && desktopAction.connectedFolderId) setCustomizing({ connectedFolderId: desktopAction.connectedFolderId, section: "banner", onBack: desktopAction.onBack });
     // Close Tab (⌘W): nothing behind a dialog. While the Browser pane has the keyboard it closes the browser tab in
     // front, as it always has (a page that has the keyboard sends its own Close Tab through the desktop host, naming
     // itself). Anywhere else (the folder's list, a Chat's message box, the sidebar) it closes the folder tab in front,
@@ -1338,6 +1355,10 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     }
   }
 
+  // The Workers an @ in a Chat can address, each with its Role purpose.
+  const fixturePurposes = useMemo(() => fixture?.roles ? Object.fromEntries(Object.entries(fixture.roles).flatMap(([id, role]) => role.purpose ? [[id, role.purpose]] : [])) : null, [fixture]);
+  const mentionFoldersFor = useMentionFolders(connectedFolders, useRolePurposes(fixturePurposes));
+
   /** The Worker that looks when search asks: the Connected Folder shown, else, searching every Connected Folder, the one this window opened in. A plain folder has no Worker to ask. */
   const askConnectedFolder = connectedFolder ?? (searchScope === "all" ? activeConnectedFolder : null);
 
@@ -1384,6 +1405,23 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     } catch (caught) {
       onError(desktopErrorText(errorText(caught)));
     }
+  }
+
+  /** A Best Match opens as the same file does from the name and text results, or as the Chat does from History. */
+  function openBestMatch({ connectedFolderId, hit }: BestMatch) {
+    if (hit.source === "file") {
+      void openSearchResult({ key: `${connectedFolderId}\0${hit.path}`, connectedFolderId, path: hit.path, name: hit.path.split("/").pop() ?? hit.path, kind: "file", match: { kind: "name" } });
+      return;
+    }
+    const target = connectedFolders.find((item) => item.id === connectedFolderId);
+    if (!target) return;
+    // A Chat in another Connected Folder (searching all of them) brings that folder forward first.
+    if (target.id !== connectedFolder?.id) {
+      setQuery("");
+      navigate({ place: { kind: "connected-folder", id: target.id }, path: "" }, "push", target);
+    }
+    setPanelOpen(true);
+    setPanelChat({ key: Date.now(), connectedFolderId: target.id, conversationId: hit.conversationId, activeId: hit.conversationId, title: hit.title || "Chat", sendRequest: null, open: true });
   }
 
   function handleSearchKey(event: KeyboardEvent<HTMLDivElement>) {
@@ -1487,11 +1525,25 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   // Nothing left to show (the selection was cleared, a search or Recents took the list): the Preview is put away.
   useEffect(() => { if (previewOpen && !previewShown) setPreviewOpen(false); }, [previewOpen, previewShown]);
   const closePreview = () => { setPreviewOpen(false); contentRef.current?.focus({ preventScroll: true }); };
-  const connectedFolderSearch = useFileManagerSearch({ query, scope: searchScope, here: connectedFolder ? { connectedFolder, path: location.path } : null, connectedFolders, enabled: searchMode && !plainSearch, fixture: fixture ? { trees: fixture.trees, fileContents: fixture.fileContents } : null });
+  const connectedFolderSearch = useFileManagerSearch({ indexEnabled, query, scope: searchScope, here: connectedFolder ? { connectedFolder, path: location.path } : null, connectedFolders, enabled: searchMode && !plainSearch, fixture: fixture ? { trees: fixture.trees, fileContents: fixture.fileContents, ...(fixture.recall ? { recall: fixture.recall } : {}) } : null });
   const plainFolderSearch = usePlainFolderSearch({ query, place, path: location.path, includeHidden: showHidden, enabled: searchMode && plainSearch, fixtureTree: fixture && place.kind === "standard" ? standard.fixtureTrees?.[place.id] ?? [] : null });
+  const bestMatches = indexEnabled && !plainSearch ? connectedFolderSearch.best : null;
+  // Either search asks for page after page until it finds everything; `paused` is set only when the person stopped it
+  // or a run gathered its share, and Keep Searching goes on (file-manager-search-progress.ts).
   const search = plainSearch
-    ? { results: plainFolderSearch.results, status: plainFolderSearch.status === "done" || plainFolderSearch.status === "error" ? "done" as const : "searching" as const }
-    : connectedFolderSearch;
+    ? {
+      results: plainFolderSearch.results,
+      status: plainFolderSearch.status === "done" || plainFolderSearch.status === "error" ? "done" as const : "searching" as const,
+      paused: plainFolderSearch.paused,
+      scannedFiles: plainFolderSearch.scannedFiles,
+      incomplete: plainFolderSearch.status === "done" && plainFolderSearch.incomplete,
+      stop: plainFolderSearch.stop,
+      continueSearch: plainFolderSearch.continueSearch,
+    }
+    // Idle in search mode is a search about to start.
+    : { ...connectedFolderSearch, status: connectedFolderSearch.status === "done" ? "done" as const : "searching" as const, scannedFiles: 0, incomplete: connectedFolderSearch.status === "done" && connectedFolderSearch.incomplete };
+  const searchProgress = { status: search.status, paused: search.paused, found: search.results.length, scannedFiles: search.scannedFiles };
+  const searchNote = searchProgressNote(searchProgress);
   const searchChosen = searchMode && searchSelection ? search.results.find((result) => result.key === searchSelection) ?? null : null;
   const searchChosenConnectedFolder = searchChosen ? connectedFolders.find((item) => item.id === searchChosen.connectedFolderId) ?? null : null;
   useEffect(() => { setSearchSelection(null); }, [query, searchScope]);
@@ -1515,7 +1567,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     : recentsOpen && !searchMode
     ? recents ? fileManagerStatusText(recents.length, recentChosen ? 1 : 0) : "Loading…"
     : searchMode
-    ? search.status === "done" ? fileManagerStatusText(search.results.length, searchChosen ? 1 : 0) : "Searching…"
+    ? searchStatusText(searchProgress, searchChosen ? 1 : 0)
     : status === "ready" ? fileManagerStatusText(visible.length, selected.size) : "";
   const sidebarStandard = sidebarStandardFolders(standard.folders, connectedFolders);
   const columns: ReadonlyArray<{ key: FileManagerSortKey; label: string }> = [
@@ -1725,6 +1777,12 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
             })}
           </div>
         </> : searchMode ? <>
+          {bestMatches ? <BestMatches
+            matches={bestMatches.matches}
+            note={bestMatches.pending ? "Ranking…" : rankedNoteText(bestMatches.coverages)}
+            folderName={searchScope === "all" ? (id) => connectedFolders.find((item) => item.id === id)?.name ?? "" : undefined}
+            onOpen={openBestMatch}
+          /> : null}
           <div className="fm-list-head" role="row">
             <span role="columnheader" className="fm-col fm-col-name">Name</span>
             <span role="columnheader" className="fm-col fm-col-match">Match</span>
@@ -1732,9 +1790,8 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
           </div>
           {plainSearch && plainFolderSearch.status === "error" ? <div className="fm-empty">
             <span className="fm-empty-text">{plainFolderSearch.error ?? "Couldn’t search this folder."}</span>
-          </div> : search.status === "done" && !search.results.length && (!plainSearch || !(plainFolderSearch.stoppedEarly || plainFolderSearch.incomplete)) ? <p className="fm-empty">No names or text match “{query.trim()}”</p> : null}
-          <div className="fm-rows" role="rowgroup">
-            {search.results.map((result, index) => {
+          </div> : search.status === "done" && !search.results.length && !search.paused && !search.incomplete ? <p className="fm-empty">No names or text match “{query.trim()}”</p> : null}
+          <FileManagerSearchRows results={search.results} chosenKey={searchSelection} scrollRef={contentRef} renderRow={(result, index, top) => {
               const entry: TreeEntry = result;
               const where = result.place ? { name: [placeName, ...result.path.split("/").slice(0, -1)].join(" › ") } : connectedFolders.find((item) => item.id === result.connectedFolderId);
               return <div
@@ -1745,6 +1802,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
                 data-fm-result={result.key}
                 className={`fm-row${index % 2 ? " is-odd" : ""}${searchSelection === result.key ? " is-selected" : ""}`}
                 onClick={(event) => { event.stopPropagation(); contentRef.current?.focus({ preventScroll: true }); setSearchSelection(result.key); }}
+                style={{ transform: `translateY(${top}px)` }}
                 onDoubleClick={() => void openSearchResult(result)}
               >
                 <span role="gridcell" className="fm-cell fm-col-name">
@@ -1756,14 +1814,14 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
                 </span>
                 <span role="gridcell" className="fm-cell fm-col-where" title={where?.name}>{where?.name ?? ""}</span>
               </div>;
-            })}
-          </div>
-          {/* A plain folder's search reads a bounded amount at a time: it says when it stopped early, and goes on when asked. */}
-          {plainSearch && plainFolderSearch.stoppedEarly ? <p className="fm-search-note" role="status">
-            <span>{stoppedEarlyText(plainFolderSearch.stoppedEarly, plainFolderSearch.scannedFiles)}</span>
-            <button type="button" className="fm-text-button" disabled={plainFolderSearch.status === "searching"} onClick={plainFolderSearch.continueSearch}>{plainFolderSearch.status === "searching" ? "Searching…" : "Keep Searching"}</button>
+            }} />
+          {/* While search runs it says so with Stop; stopped short of its end it says so with Keep Searching. The note
+              stays in view at the foot of the list however far down the results go. */}
+          {searchNote ? <p className="fm-search-note is-partial" role="status">
+            <span>{searchNote.text}</span>
+            <button type="button" className="fm-text-button" onClick={searchNote.action === "stop" ? search.stop : search.continueSearch}>{searchNote.action === "stop" ? "Stop" : "Keep Searching"}</button>
           </p> : null}
-          {plainSearch && plainFolderSearch.status === "done" && plainFolderSearch.incomplete ? <p className="fm-search-note">Some folders couldn’t be read, so they weren’t searched.</p> : null}
+          {search.incomplete ? <p className="fm-search-note">Some items were skipped because they couldn’t be read or changed during the search.</p> : null}
           {plainSearch && plainFolderSearch.connectedFoldersInside.length ? <p className="fm-search-note">
             <span>{plainFolderSearch.connectedFoldersInside.length === 1 ? "A Connected Folder inside is searched with its own rules." : "Connected Folders inside are searched with their own rules."}</span>
             <button type="button" className="fm-text-button" onClick={() => setSearchScope("all")}>Search All Connected Folders</button>
@@ -1864,7 +1922,8 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     </section>
 
     {panelOpen ? <PaneResizer spec={panelWidthSpec} side="right" width={panelWidth} label="Resize the panel" shellRef={shellRef} otherPaneWidth={sidebarWidth} onCommit={setPanelWidth} /> : null}
-    {panelOpen ? <FileManagerPanel
+    {panelOpen ? <FileManagerPanel indexEnabled={indexEnabled}
+      onCustomize={(section) => connectedFolder && setCustomizing({ connectedFolderId: connectedFolder.id, section: section ?? "banner" })}
       arriving={panelArriving}
       infoRequest={infoRequest}
       place={place}
@@ -1926,6 +1985,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
               // The composer's Model Settings opens AI Models for this Worker, with the model in focus.
               onOpenModelSettings={() => onOpenSettings("ai-models", "connected-folder", true, folder.id)}
               fixtureMode={fixtureMode}
+              mentionFolders={mentionFoldersFor(folder)}
               fixtureConversations={chat.conversationId ? fixture?.conversations[folder.id] : undefined}
               fixtureTreeEntries={fixture?.trees[folder.id]}
               onOpenConnectedFolderFile={showChatFile}
@@ -1982,6 +2042,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       chatStatuses={activity.chatStatuses}
       historyRefreshKey={listing.changeCount}
       onOpenChat={openChat}
+      onShowFile={showChatFile}
       onRestored={() => void listing.refresh()}
       onError={onError}
     /> : null}
@@ -1991,6 +2052,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       key={customizingConnectedFolder.id}
       connectedFolder={customizingConnectedFolder}
       initialSection={customizing.section}
+      onBack={customizing.onBack && (() => { setCustomizing(null); customizing.onBack?.(); })}
       identity={resolveIdentity(customizingConnectedFolder, customizations)}
       customization={customizations[customizingConnectedFolder.id]}
       canUndo={connectedFolderCustomizations.canUndo(customizingConnectedFolder.id)}
@@ -2000,14 +2062,25 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       onUndoConnectedFolder={connectedFolderCustomizations.undo}
       onResetConnectedFolder={connectedFolderCustomizations.reset}
       // The file manager draws no banner: its Connected Folders are folders in their color, with their icon.
-      preview={<div className="fm-customize-preview"><TintedFolder {...folderLook(customizingConnectedFolder)} /><span title={customizingConnectedFolder.name}>{customizingConnectedFolder.name}</span></div>}
-      onOpenWorkerSettings={(section, returnSection) => {
-        const target = customizingConnectedFolder;
-        setCustomizing(null);
-        onOpenSettings("ai-models", "connected-folder", section === "model", target.id, section === "instructions", () => setCustomizing({ connectedFolderId: target.id, section: returnSection }));
-      }}
+      preview={<div className="fm-customize-preview"><TintedFolder {...folderLook(customizingConnectedFolder)} /></div>}
       onClose={() => setCustomizing(null)}
-    /> : null}
+    >
+      {/* Its Worker's model and instructions, the same settings Settings → AI Models keeps for This Worker; Back there returns here. */}
+      <CustomizeSection id="worker" title="Worker">
+        <WorkerSettings
+          connectedFolder={customizingConnectedFolder}
+          status={agent}
+          fixtureMode={Boolean(fixture)}
+          onOpenAiModels={() => onOpenSettings("ai-models", "connected-folder", false, customizingConnectedFolder.id, false, () => {})}
+        />
+      </CustomizeSection>
+      <CustomizeSection id="role" title="Role" tip={roleTip}>
+        <ConnectedFolderRoleCard connectedFolderId={customizingConnectedFolder.id} fixtureMode={Boolean(fixture)} fixtureRole={fixture?.roles?.[customizingConnectedFolder.id]} />
+      </CustomizeSection>
+      {indexEnabled && <CustomizeSection id="search" title="Smart Search">
+        <IndexStatusRow customize connectedFolderId={customizingConnectedFolder.id} fixtureMode={Boolean(fixture)} fixtureStatus={fixture?.recall?.index[customizingConnectedFolder.id]} />
+      </CustomizeSection>}
+    </ConnectedFolderAppearanceModal> : null}
     {previewEntry ? <FilePreview
       key={`${placeKey(place)}:${previewEntry.path}`}
       apiBase={apiBase}

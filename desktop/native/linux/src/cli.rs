@@ -214,6 +214,7 @@ fn wait(client: &Client, argv: &[String], token: &str) -> Result<Option<Outcome>
     }
     let mut space = None;
     let mut task = None;
+    let mut parent_task = None;
     let mut seconds = DEFAULT_WAIT_SECONDS;
     let mut index = 2;
     while index < tokens.len() {
@@ -224,6 +225,7 @@ fn wait(client: &Client, argv: &[String], token: &str) -> Result<Option<Outcome>
         match option {
             "--connected-folder" if space.is_none() => space = Some((*value).clone()),
             "--task" if task.is_none() => task = Some((*value).clone()),
+            "--parent-task" if parent_task.is_none() => parent_task = Some((*value).clone()),
             "--timeout" => {
                 seconds = value
                     .parse::<u64>()
@@ -257,6 +259,9 @@ fn wait(client: &Client, argv: &[String], token: &str) -> Result<Option<Outcome>
     let mut scope = Vec::new();
     if let Some(space) = space {
         scope.extend(["--connected-folder".into(), space]);
+    }
+    if let Some(parent) = parent_task {
+        scope.extend(["--parent-task".into(), parent]);
     }
     scope.extend(["--task".into(), task]);
     let json_output = argv.iter().any(|s| s == "--json");

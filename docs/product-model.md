@@ -27,6 +27,7 @@ organizing metaphor.
 | **Chats** | Conversations grounded in one Connected Folder. | A Chat does not automatically receive every file in the Connected Folder. |
 | **History** | Restore points and recoverable changes for a Connected Folder. | It is distinct from Chat history. |
 | **Worker** | The Pi-powered helper in a Connected Folder. | Provider connections are configured in Settings and stay machine-local; model choices are saved separately for each Connected Folder and for the AmpleFile Agent, apart from Connected Folder content. |
+| **Role** | What a Connected Folder is for: a one-line purpose and, optionally, what to ask it for, what it produces, and what it accepts. A person or the Worker writes it, and the AmpleFile Agent and a parent's Worker read it to route work. | It lives in the folder's own `.amplefile/role.json`, so it is portable, and it is the one thing a Connected Folder says about itself for others to read. It describes the folder; a person's lasting preferences for how to work there stay in Worker instructions, and a Role grants no access to anything. |
 | **Skills & Extensions** | One dialog, opened from the Action menu, to discover and manage what the Workers and the AmpleFile Agent can do. | It groups Skills and Extensions and is pinned to the Connected Folder it was opened from. |
 | **Skill** | A reusable way of working that helps the agent approach a task. | A Skill may contain executable scripts and is not merely a document. |
 | **Extension** | An executable capability or connection available to the agent. | It has a stronger trust implication than an ordinary file. |
@@ -152,7 +153,7 @@ other surface.
   bar, the toolbar's title, and the item count work as anywhere else.
   Nothing is registered and nothing is kept about it: the panel offers
   **Connect This Folder** for the folder shown (never for the
-  disk itself), at the panel's foot. The path policy is the same as everywhere: no path through
+  disk itself), in a card under Info. The path policy is the same as everywhere: no path through
   a symbolic link (a link can be the item an action acts on, never a folder
   a path goes through), and `.amplefile/` and `.pi/` stay hidden. The
   window never goes into `/System/Volumes/Data`, where macOS gives every
@@ -611,17 +612,35 @@ other surface.
 - **Search** reads names and contents. A scope bar offers **All Connected
   Folders** (while any exist) or the folder shown; results list name
   matches, then text matches with the words around them, in Name, Match, and
-  Connected Folder columns. Connected Folder search checks up to 20,000
-  entries for names, including links, and stops at 500 name matches. It reads
-  a separate bounded page of file text. The window shows the matches it found.
-  The CLI's `coverage` reports what the search left out.
-  In a Standard Folder or any other folder the host's folder search reads
-  names and file text below the folder shown. That list has a Where column.
-  Hidden items are searched only while
-  Show Hidden Files is on. It reads a bounded amount at a time: when it
-  stops early it says so ("Search stopped after a few seconds, having read
-  20,000 files.") with **Keep Searching**, and it says when some folders
-  could not be read. Connected Folders inside are left to their own search,
+  Connected Folder columns. In a Standard Folder or any other folder the
+  host's folder search reads names and file text below the folder shown,
+  and that list has a Where column; hidden items there are searched only
+  while Show Hidden Files is on. Search finds everything: the host answers a
+  bounded page at a time (a Connected Folder's names, links included, up to
+  20,000 entries or 500 matches a page, its file text up to 200 matches a
+  page), and the window asks for the next page itself until the search
+  reaches its end, adding matches as they arrive, names first. While it
+  runs, a note at the foot of the results says so with **Stop**, and the
+  path bar counts what it has found ("Searching… 240 found"). Stopped, or
+  paused after 10,000 matches so a runaway search never fills memory, it
+  says so with **Keep Searching**, and the path bar counts with a plus
+  ("240+ items"). The note stays in view however far down the results go,
+  and the list draws only the rows in view, so thousands of results scroll
+  quickly. Search says when something was skipped because it could not be
+  read or changed during the search.
+  In a Connected Folder, Search also shows **Best Matches** above those
+  results: the index's ranked hits, each with the file's name and folder (or
+  the Chat's title), where in it ("Page 3", "Lines 12–18", a heading or
+  sheet), and an excerpt; opening one does what opening that file or Chat
+  does elsewhere, a hit that changed since it was indexed is marked, and one
+  quiet line says when the index is still catching up or files wait to be
+  indexed (or "Ranking…" while
+  the ranked half is still on its way)
+  ([the index and ranked search](index-and-recall.md#the-window)). Best
+  Matches belong to the query: they are asked for once, with the first
+  page, and stay while later pages arrive, after **Stop**, and through
+  **Keep Searching**. Connected Folders inside a plain
+  folder are left to their own search,
   which applies their rules, and the results say so with **Search All
   Connected Folders**. Selection is accent-colored while the contents have
   focus. Where a Worker exists (in a Connected Folder, or searching all of
@@ -644,12 +663,18 @@ other surface.
   window is there with or without a Connected Folder.
 - **Right panel:** **Info** shows the selection (a picture or PDF shows its
   larger thumbnail, an SVG shows itself; files show Where, Modified, and
-  Size; folders add their measured size, see **Folder sizes**). On Linux,
-  Info also reads Created when the filesystem records it, Permissions,
-  Owner, and Group for the selected item. Info shows the Trash
+  Size; folders add their measured size, see **Folder sizes**; a file of a
+  Connected Folder adds up to five **Related** files from the index when it
+  has any). On Linux, Info also reads Created when the filesystem records it,
+  Permissions, Owner, and Group for the selected item. Info shows the Trash
   item chosen in the Trash, or, at a Connected Folder's top
-  level, its Automations with their on/off switches, followed by the
-  ready-made ones it has not turned on ([Automations](automations.md)).
+  level, two tiles side by side, **Smart Search** (its state as one
+  mark: a green check when up to date, amber while it works, waits, or needs
+  the person, red when search cannot open, gray when off) and **Customize**,
+  each opening **Customize Connected Folder** (Smart Search at its own
+  section), then its Automations with their
+  on/off switches, followed by the ready-made ones it has not turned on
+  ([Automations](automations.md)).
   **History** lists the Connected Folder's changes, then its Chats, newest
   first, each row carrying its own day and time; each section shows its five
   newest until **Show More**. A Chat row opens that Chat in the panel. A
@@ -668,8 +693,8 @@ other surface.
   **Set Up AI** when no AI is connected. It is AmpleFile's ordinary Chat, so
   Stop, questions, and the Worker's steps work the same way, and a Chat left
   running keeps going while Info is shown. There are no automatic AI file
-  summaries. Outside a Connected Folder there is no Worker to message: the
-  panel's foot says so and offers **Connect This Folder** for the folder
+  summaries. Outside a Connected Folder there is no Worker to message and no
+  message box: a card under Info says so and offers **Connect This Folder** for the folder
   shown (never the disk itself, or the Trash) and, with no AI connected,
   **Set Up AI…**.
 - **Suggested messages:** push buttons above the message box, on Info only,
@@ -688,7 +713,7 @@ other surface.
   files, each only while it is still as the turn left it; a file changed
   again since stays as it is, and the notice says how many were kept. Undo
   takes its own restore point first, so ⇧⌘Z redoes it.
-- **Set Up for Me:** right after a folder is connected, Info opens with a
+- **Set Up for Me:** right after a folder is first connected, Info opens with a
   card at its top, **Set Up This Folder**, with **Set Up for Me** and **No
   Thanks**. Either answer closes the card for good; the card is the only
   place the window offers it ([Set Up for Me](#set-up-for-me)). With no AI
@@ -720,9 +745,13 @@ other surface.
   [Application appearance](application-appearance.md)), and Settings'
   buttons open their targets in the file manager: a result file is shown
   selected where it lives. Shortcut Keys lists the file manager's keys.
-- **Customize Connected Folder** has Name, Icon, and Color. A chosen icon is
-  stamped on the Connected Folder's folder as macOS draws a symbol on a
-  folder ([Connected Folder customization](connected-folder-customization.md)).
+- **Customize Connected Folder** has the Connected Folder's Name, Icon, and
+  Color; its **Worker**, the model for new Chats and the Worker instructions
+  Settings → AI Models keeps for This Worker; its **Role** ([Roles](#roles));
+  and its **Smart Search**. It is drawn as Settings is, a heading over a card
+  for each section. A chosen icon is stamped on the Connected Folder's folder
+  as macOS draws a symbol on a folder
+  ([Connected Folder customization](connected-folder-customization.md)).
 
 ### Windows
 
@@ -731,7 +760,10 @@ Window** (⌘N; Ctrl+N on Linux) opens another window at the folder the front
 window shows, or at the home folder, a step down and to the right of it, so
 two windows never sit exactly on top of each other. **Open in New Window**,
 beside **Open in New Tab** in a folder's menu and the sidebar's menus, opens
-that folder in a window of its own. **New Connected Folder** is ⌥⌘N (Ctrl+Alt+N).
+that folder in a window of its own. A window opened at a folder, or handed
+one as it starts, shows that folder from its first frame, never another
+Connected Folder first, so its message box reaches that folder's Worker
+from the start. **New Connected Folder** is ⌥⌘N (Ctrl+Alt+N).
 
 - **Each window is its own:** its folder tabs (each with its folder,
   selection, and Chat), panel, Browser pane tabs, and size and place on the
@@ -760,7 +792,10 @@ that folder in a window of its own. **New Connected Folder** is ⌥⌘N (Ctrl+Al
   folder never piles windows up. When one request names several folders (a
   launcher given several, `ShowFolders` with several), the first opens in the
   front window and each further one in a new window. Finder requests open at
-  most eight windows, and files in one folder share that folder's window.
+  most eight windows, and files in one folder share that folder's window. A window
+  that comes back while such a folder is still being found waits for it,
+  never showing another Connected Folder first; a folder that takes longer
+  than 30 seconds to find does not open, and AmpleFile says so.
 - **Browser pages** belong to the window that opened them; a page a Worker
   opens appears in the window whose tab in front shows that Worker's Connected
   Folder, else the front window ([Pages and windows](built-in-browser.md#pages-and-windows)).
@@ -790,8 +825,8 @@ the Linux file manager integration is shown at once, first run or not.
 With no Connected Folder the window is still a whole file manager: the
 sidebar's Recents, Trash, Standard Folders, and Drives, every other folder,
 Search, Info, Thumbnails, and folder sizes work as anywhere else; the
-Connected Folders heading keeps its **+**, and the panel's foot offers
-**Connect This Folder** and **Set Up AI…** where the message box would be.
+Connected Folders heading keeps its **+**, and a card under Info offers
+**Connect This Folder** and **Set Up AI…**.
 Skills & Extensions, which belongs to a Connected Folder, says to connect
 one first. Disconnecting the last Connected Folder leaves the window open,
 at the home folder.
@@ -814,10 +849,12 @@ The included tools' setup works with or without a Connected Folder.
 
 ### Set Up for Me
 
-**Set Up for Me** is offered once for each Connected Folder, on the card
-Info shows right after the folder is connected, whichever way it was
-connected: New Connected Folder, Connect Folder, Connect This Folder, or
-first run. It starts a new Chat in the panel with one message, and the
+**Set Up for Me** is offered once for each Connected Folder identity, on the
+card Info shows right after the folder is first connected, whichever way it
+was connected: New Connected Folder, Connect Folder, Connect This Folder, or
+first run. A folder that already carries its identity is not offered it
+again: one moved and connected at its new path, or disconnected and
+connected again, had its offer when the identity was made. It starts a new Chat in the panel with one message, and the
 included `set-up-connected-folder` Skill does the rest: it looks the folder
 over, organizes it when that helps (moves and renames only, never deletes,
 each through a restore-pointed `amplefile files` verb that refuses to
@@ -1019,7 +1056,7 @@ not the same as direct Google Drive API integration.
 
 ## Settings
 
-Settings has **Appearance**, **AI Models**, **Automations**, **Command
+Settings has **Appearance**, **AI Models**, **Search**, **Automations**, **Command
 Line**, **File Manager** (Linux only), **Recently Deleted**, **Shortcut
 Keys**, and **About**. Automations
 carries **Limits**, collapsed by default under a disclosure; **Closing the
@@ -1033,6 +1070,8 @@ two separate choices: **Show Files from Other Apps** (AmpleFile answers
 AmpleFile** (the default folder app). Each shows the system's real state and
 turns off from the same place, giving back what was there
 ([details](linux-build.md#amplefile-as-the-file-manager)).
+
+**Search** holds **Smart Search**, on by default. Turning it off removes this computer’s search indexes. Ordinary name and file-text search stays available.
 
 **AI Models** groups per-scope model and Worker instructions separately from
 shared provider connections. Its scope is chosen with two distinct cards,
@@ -1051,6 +1090,12 @@ result. External settings changes refresh clean forms and offer an explicit
 reload when drafts are present. An **Image Model** section holds one
 machine-wide choice for every Worker and the AmpleFile Agent, with **Automatic**
 first ([Image generation](image-generation.md)).
+
+**Customize Connected Folder** shows the same This Worker model and Worker
+instructions in its **Worker** section, read and saved through the same routes
+and the same save lock, so either place shows what the other saved; provider
+connections, the AmpleFile Agent's model, and the Image Model stay in
+Settings → AI Models, which the section opens for that Connected Folder.
 
 Credentials are shared machine-wide, while model choices and Worker
 instructions are machine-local preferences keyed by portable Connected Folder
@@ -1257,7 +1302,7 @@ catalog without creating another registry.
 The installed `amplefile` command is an adapter over that layer. Its read
 lane reports context, Connected Folders, active agent turns and compactions,
 and available Skills, Extensions, tools, packages, prompts, themes, and
-commands in human or stable JSON form, and stays content-free. A separately
+commands in human or stable JSON form, and carries no file contents, Chat text, or results; its one person-written text is each Connected Folder's Role purpose. A separately
 versioned act lane, authenticated per app launch and recorded with durable
 receipts, gives a shell-capable agent the product's verbs while the app is
 running: Connected Folder lifecycle and appearance, per–Connected Folder
@@ -1299,6 +1344,16 @@ failed child fails the request, Stop names every recorded child it aborts,
 and every attachment receives a final disposition. The popover can rename
 and delete idle AmpleFile Agent Chats; a deleted one goes to Recently
 Deleted.
+
+The Agent has a `recall` tool: by default it searches every Connected
+Folder's index, grouped by folder with each Role purpose, to find which
+Worker knows about something, and it can narrow to one folder or search its
+own earlier Chats. Excerpts from Connected Folders enter its machine-local
+transcript and reach its model provider. Its own Chats are indexed in
+machine-local state beside the transcripts (Chats only, never a Connected
+Folder's files, never written into a Connected Folder); a deleted Chat leaves
+that index, one in Recently Deleted is not searched, and a restored one is
+searched again ([recall for the AmpleFile Agent](index-and-recall.md#recall-for-the-amplefile-agent)).
 
 A person's ask is a **request**: one durable, machine-local record that owns
 the outcome across however many turns and Connected Folders it takes
@@ -1409,6 +1464,54 @@ disconnecting its nested Connected Folders first, even when their Workers are
 idle, and a pending managed deletion refuses new nested registrations before
 any folder moves. History, search, and Automations treat nested Connected
 Folders as separately owned.
+
+A parent's Worker is told each nested Connected Folder's id, name, path, and
+Role (when it has one), and routes work by that Role with a handoff. Tree
+recall also gives the parent Worker matching nested file paths, locations
+and excerpts of up to 240 characters. These enter the parent’s portable Chat
+and reach its model provider. Nested Workers’ Chats stay outside that search. The AmpleFile Agent's registry snapshot and
+`connected-folders list` carry each Connected Folder's Role purpose the same
+way.
+
+### Roles
+
+A **Role** is the file `.amplefile/role.json`, beside but separate from the
+identity manifest: `{ "version": 1, "purpose", "askFor", "produces",
+"accepts", "updatedAt" }`. The purpose is one line of at most 280 characters;
+each of the three lists holds at most 8 entries of at most 140 characters,
+one line each. Every field but `version` is optional, and an empty Role is the
+same as none. If a Role file is malformed, unreadable, oversized, or from a
+newer version, Customize explains why it cannot be edited. Reads leave the file
+in place, and both Save and Clear refuse to change it. A write is atomic. The file is portable data, hidden from the file list
+and left out of History capture like the rest of `.amplefile/`.
+
+The Role is shown and edited in **Customize Connected Folder**, under
+**Role**: the purpose with **Edit** (or **Add Role**), then **Ask It For**,
+**Produces**, and **Accepts**. Its ⓘ says what a Role is: what the folder is
+for, read by other Workers and the AmpleFile Agent to decide what to send it,
+and saved in the folder. The Worker section's **Instructions** ⓘ beside it
+says what Worker instructions are: how this Worker works on every turn,
+whoever asks, kept on this computer. Info does not show the Role. A purpose holds up to 280 characters
+and each list holds up to eight entries of 140 characters. Save sends each edited field with its value when editing began.
+Changes to other fields by a Worker or another window are preserved. If any
+edited field has since changed, the writer refuses the whole save. The form
+shows which field changed and keeps the draft. Cancel returns to the current
+Role. Other refusals, including a busy folder, also leave the draft in place.
+Customize refreshes the Role after Worker or CLI changes while the editor is closed. The
+`@` menu in the Chat composer and the AmpleFile Agent's popover shows each
+Worker's Role purpose, truncated to one line, under its name; the
+registry-only `GET /api/connected-folders/outline` the menu reads carries
+`rolePurpose` for each folder that has one, and nothing else about the Role.
+
+A Worker, the AmpleFile Agent, or any shell-capable agent reads and edits a
+Role with `connected-folders role show|set|clear`, a receipted act whose
+receipt keeps the previous Role; the local API reads and saves it for the
+window (`GET`, `PUT`, and `DELETE /api/connected-folders/:id/role`). A Worker is told its own Role in its system prompt,
+right after its Worker instructions and in the same manner, and keeps it true:
+when the folder's job changes it updates the Role, while a person's lasting
+preferences go to Worker instructions. A change takes effect for a Chat's next
+turn. Setting up a Connected Folder with **Set Up for Me** also writes its
+Role.
 
 History refuses a restore that would overwrite or delete content its new
 safety checkpoint cannot capture. Protected metadata and nested Connected

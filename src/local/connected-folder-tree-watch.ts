@@ -71,7 +71,7 @@ export function connectedFolderWatchBudget(readLimit: () => string = () => readF
 }
 
 export function watchConnectedFolderTree(root: string, options: ConnectedFolderTreeWatchOptions): ConnectedFolderTreeWatch {
-  const watchDirectory: WatchConnectedFolderDirectory = options.watchDirectory ?? ((directory, listener) => nodeWatch(directory, listener));
+  const watchDirectory: WatchConnectedFolderDirectory = options.watchDirectory ?? ((directory, listener) => nodeWatch(directory, { persistent: false }, listener));
   const maxDirectories = Math.max(1, options.maxDirectories ?? connectedFolderWatchBudget());
   const maxShown = Math.max(0, options.maxShownDirectories ?? defaultShownDirectories);
   /** Every watched folder by its path under the root; the root is "". */

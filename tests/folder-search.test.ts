@@ -281,3 +281,10 @@ test("the Standard Folder search route takes the query, folder, budgets, and cur
   assert.equal((await get("q=")).status, 400);
   assert.equal((await fetch(`${api.origin}/api/standard-folders/added-0000000000000000/search?q=x`)).status, 404);
 });
+
+test("ordinary folder search reads UTF-16 exports with original line numbers", async t => {
+  const { home } = await sandbox(t);
+  await put(join(home, "sales.tsv"), Buffer.from("\uFEFFheading\r\norchard harvest\r\n", "utf16le").swap16());
+  const found = await searchStandardFolder("home", "orchard harvest", { home });
+  assert.deepEqual(found.files.map(f => [f.path, f.line]), [["sales.tsv", 2]]);
+});

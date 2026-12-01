@@ -69,7 +69,9 @@ const request = JSON.parse(fs.readFileSync(path.join(root, 'requests', id + '.js
 fs.writeFileSync(path.join(root, 'last.json'), JSON.stringify(request));
 const data = request.argv.includes('status') && ['chat', 'agent'].includes(request.argv[0]) ? {task:{state:'running'},requestGraph:{state:'waiting'},waiting:{questionId:'q'}} : request;
 const response = {protocolVersion:1,id:process.env.WRONG_ID ? 'wrong' : id,exitCode:0,stdout:JSON.stringify({data}),stderr:''};
-fs.writeFileSync(path.join(root,'responses',id+'.json'),JSON.stringify(response),{mode:0o600});
+const output = path.join(root,'responses',id+'.json');
+fs.writeFileSync(output+'.tmp',JSON.stringify(response),{mode:0o600});
+fs.renameSync(output+'.tmp',output);
 `); await chmod(app, 0o755);
   const env = { ...process.env, AMPLEFILE_CLI_STATE_DIR: state, AMPLEFILE_CLI_APP: app, AMPLEFILE_CLI_TIMEOUT_MS: "2000" };
   const bin = join(root, "package/bin"), system = join(root, "system-bin");

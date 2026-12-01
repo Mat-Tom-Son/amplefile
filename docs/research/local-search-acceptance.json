@@ -1,0 +1,146 @@
+{
+  "platform": "macOS arm64, packaged AmpleFile Local Smoke",
+  "queries": [
+    {
+      "file": "receipt.jpg",
+      "rank": 1,
+      "location": {},
+      "excerpt": "_ ESTPORT, CT 06880 ARKET (203) 221-6858 WHOLE FOODS M 399 POST RD MEST ~ 4.99 F BACON LS ",
+      "ranking": "hybrid",
+      "query": "BACON"
+    },
+    {
+      "file": "Certificate.pdf",
+      "rank": 1,
+      "location": {
+        "page": 1
+      },
+      "excerpt": "Zirconium assay certificate",
+      "ranking": "hybrid",
+      "query": "zirconium assay"
+    },
+    {
+      "file": "pages_2013.pages",
+      "rank": 1,
+      "location": {},
+      "excerpt": "…e | | Cell four | Cell five | Cell six | | Cell seven | Cell eight | Cell nine | Both Pag",
+      "ranking": "hybrid",
+      "query": "the keynote apxl file"
+    },
+    {
+      "file": "Cabinet Minute.doc",
+      "rank": 1,
+      "location": {},
+      "excerpt": "The aldermen commissioned a bronze astrolabe for the observatory.",
+      "ranking": "hybrid",
+      "query": "bronze astrolabe"
+    },
+    {
+      "file": "Stock.xlsx",
+      "rank": 1,
+      "location": {
+        "sheet": "Warehouse",
+        "rows": {
+          "start": 12,
+          "end": 12
+        }
+      },
+      "excerpt": "Pistachio inventory",
+      "ranking": "hybrid",
+      "query": "pistachio inventory"
+    },
+    {
+      "file": "Voyage.txt",
+      "rank": 1,
+      "location": {
+        "lines": {
+          "start": 1,
+          "end": 1
+        }
+      },
+      "excerpt": "The mariner navigated the sailboat across the ocean by the stars. She used a sextant to de",
+      "ranking": "hybrid",
+      "query": "How did the sailor find her way using the night sky?"
+    },
+    {
+      "file": "Delivery.txt",
+      "rank": 1,
+      "location": {
+        "lines": {
+          "start": 1,
+          "end": 1
+        }
+      },
+      "excerpt": "Molybdenum delivery near the western jetty.",
+      "ranking": "hybrid",
+      "query": "Molybdenum"
+    }
+  ],
+  "offscreenWatch": [
+    {
+      "word": "Wolframite",
+      "seconds": 5.06
+    },
+    {
+      "word": "Molybdenum",
+      "seconds": 5.14
+    }
+  ],
+  "completedAfterInterruption": {
+    "files": [
+      [
+        "indexed",
+        8000
+      ]
+    ],
+    "vectors": 14821,
+    "filesMarkedInterrupted": 0,
+    "finishedPassFor": "llama-granite-embedding-107m-multilingual-q8_0"
+  },
+  "migration": {
+    "previousFiles": [
+      {
+        "path": "Prior.txt",
+        "status": "indexed",
+        "indexed_at": "2026-11-30T07:08:57.717Z"
+      },
+      {
+        "path": "Receipt.jpg",
+        "status": "unsupported",
+        "indexed_at": "2026-11-30T07:08:57.717Z"
+      }
+    ],
+    "previousChats": 1,
+    "before": {
+      "user_version": 11
+    },
+    "after": 12,
+    "files": [
+      [
+        "Prior.txt",
+        "indexed",
+        "2026-11-30T07:08:57.717Z"
+      ],
+      [
+        "Receipt.jpg",
+        "indexed",
+        "2026-11-30T07:11:39.254Z"
+      ]
+    ],
+    "chats": 1,
+    "sameBytes": true
+  },
+  "worker": {
+    "question": "Which of my files mention BACON? Give me the filename and the words around the match.",
+    "tool": "recall",
+    "arguments": {
+      "query": "BACON",
+      "exact": true,
+      "path": "."
+    },
+    "matchingFiles": [
+      "receipt.jpg"
+    ],
+    "resultText": "Here are the files that mention the word \"BACON\" along with the words around the match:\n\n1. **filename**: `receipt.jpg`  \n   **matched**: \"words and meaning\"  \n   **excerpt**: \"_ ESTPORT, CT 06880 ARKET (203) 221-6858 WHOLE FOODS M 399 POST RD MEST ~ 4.99 F BACON LS NP : 4.99 F BACON LS NP BACON LS NP BACON LS NP BROTH cHic NP ALMOND NP P 365 365\"\n\nLet me know if you need further details!"
+  }
+}

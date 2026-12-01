@@ -1,0 +1,11 @@
+{
+  "nodeLlamaCpp": "3.22.4",
+  "prebuilt": {
+    "darwin-arm64": { "package": "@node-llama-cpp/mac-arm64-metal", "system": "macOS", "minimumSystemVersion": "14.0" },
+    "darwin-x64": { "package": "@node-llama-cpp/mac-x64", "system": "macOS", "minimumSystemVersion": null },
+    "linux-x64": { "package": "@node-llama-cpp/linux-x64", "system": "Linux", "minimumSystemVersion": null },
+    "linux-arm64": { "package": "@node-llama-cpp/linux-arm64", "system": "Linux", "minimumSystemVersion": null },
+    "win32-x64": { "package": "@node-llama-cpp/win-x64", "system": "Windows", "minimumSystemVersion": null },
+    "win32-arm64": { "package": "@node-llama-cpp/win-arm64", "system": "Windows", "minimumSystemVersion": null }
+  }
+}

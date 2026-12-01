@@ -59,7 +59,7 @@ run(process.execPath, ["node_modules/electron-builder/cli.js", "--config", "elec
 const executable = join(output, "linux-unpacked", packageName);
 run(process.execPath, ["scripts/verify-packaged-app-assets.mjs", "--package-dir", join(output, "linux-unpacked"), "--platform", "linux"]);
 run(process.execPath, ["scripts/linux-sandbox-smoke.mjs", executable]);
-run(process.execPath, ["scripts/linux-installed-smoke.mjs", executable, "--expect-version", version]);
+run(process.execPath, ["scripts/linux-installed-smoke.mjs", executable, "--expect-version", version, "--verify-search"]);
 // The installers themselves, extracted without root or installation.
 if (!args.includes("--dir")) run(process.execPath, ["scripts/verify-linux-packages.mjs", output, "--version", version, "--rpm-release", rpmRelease]);
 const artifacts = [];

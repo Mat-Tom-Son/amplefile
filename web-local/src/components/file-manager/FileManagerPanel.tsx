@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
-import { Chat16Regular, ChevronLeft20Regular, ChevronRight16Regular, History16Regular } from "@fluentui/react-icons";
+import { Chat16Regular, ChevronLeft20Regular, ChevronRight16Regular, History16Regular, Options16Regular } from "@fluentui/react-icons";
 
 import { api, errorText } from "../../lib/api";
 import { formatBytes } from "../../lib/format";
@@ -12,6 +12,7 @@ import { subscribeControlEvents } from "../../lib/control-events";
 import { notifyFolderAutomationsChanged } from "../../hooks/useFolderAutomations";
 import { restorePointTitle } from "../panes/connectedFolderPanes";
 import type { ConnectedFolderUiFixture } from "../../fixtures/connected-folder-fixture";
+import type { ConnectedFolderIndexStatus } from "../../../../src/local/index/indexer";
 import type { FolderAutomationView } from "../../../../src/shared/automation-presentation";
 import { automationCardRows, type AutomationCardRow } from "./file-manager-automations";
 import type { ConversationSummary, FileVersionEntry, TreeEntry, ConnectedFolderCheckpoint, ConnectedFolderSummary } from "../../types";
@@ -19,6 +20,7 @@ import { fileKindLabel, fileManagerIcon, formatFileManagerDate, historyTimeLabel
 import { isComputerPlace, placeApiBase, type FileManagerPlace } from "./file-manager-places";
 import { linkKindLabel } from "./file-manager-layout";
 import { TintedFolder } from "./file-manager-folder";
+import { IndexStatusTile, RelatedFiles } from "./ConnectedFolderIndex";
 import type { ConnectedFolderIconOption } from "../../connected-folder-icons";
 import { canThumbnail, thumbnailSize, useThumbnail } from "./file-manager-thumbnails";
 import { folderSizeText, useFolderSize } from "./file-manager-folder-size";
@@ -42,7 +44,8 @@ interface HistoryRow { id: string; kind: "chat" | "change"; conversationId?: str
  * the selection is and History lists its Chats and changes. A Standard Folder's
  * top, and any folder shown in the computer place, offers to connect it.
  */
-export function FileManagerPanel({ place, connectedFolder, placeName, folderPath, folderName, folderColor, folderSymbol, receipt = null, infoRequest = 0, arriving = false, itemCount, selection, automations, fixture, chat, composer, chatStatuses, searchItem, historyRefreshKey, onPutToWork, onOpenChat, onRestored, onError, trashSelection = null, aiConnected = true, onSetUpAi }: {
+export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeName, folderPath, folderName, folderColor, folderSymbol, receipt = null, infoRequest = 0, arriving = false, itemCount, selection, automations, fixture, chat, composer, chatStatuses, searchItem, historyRefreshKey, onPutToWork, onOpenChat, onShowFile, onCustomize, onRestored, onError, trashSelection = null, aiConnected = true, onSetUpAi }: {
+  indexEnabled: boolean;
   place: FileManagerPlace;
   connectedFolder: ConnectedFolderSummary | null;
   placeName: string;
@@ -78,6 +81,10 @@ export function FileManagerPanel({ place, connectedFolder, placeName, folderPath
   chatStatuses: Readonly<Record<string, "running" | "attention">>;
   onPutToWork: () => void;
   onOpenChat: (conversationId: string, title: string) => void;
+  /** Opens Customize Connected Folder for the folder shown, at Smart Search when asked. */
+  onCustomize?: (section?: "search") => void;
+  /** Shows a file of the Connected Folder in the list, selected (Related). */
+  onShowFile?: (path: string) => void;
   onRestored: () => void;
   onError: (message: string | null) => void;
   /** While the Trash is shown: the Trash items selected there (Info describes them), else null. */
@@ -105,27 +112,36 @@ export function FileManagerPanel({ place, connectedFolder, placeName, folderPath
   } else if (searchItem) {
     info = <ItemInfo apiBase={searchItem.apiBase} entry={searchItem.entry} where={searchItem.where} fixtureMode={fixtureMode} />;
   } else if (single) {
-    info = <ItemInfo apiBase={apiBase} place={place} entry={single} where={where(single.path)} fixtureMode={fixtureMode} />;
+    info = <>
+      <ItemInfo apiBase={apiBase} place={place} entry={single} where={where(single.path)} fixtureMode={fixtureMode} />
+      {/* The index relates files of a Connected Folder to each other; a link is not a file of its own. */}
+      {indexEnabled && connectedFolder && place.kind === "connected-folder" && single.kind === "file" && !single.link && onShowFile
+        ? <RelatedFiles connectedFolderId={connectedFolder.id} path={single.path} fixtureMode={fixtureMode} fixtureRelated={fixture?.recall?.related[connectedFolder.id]} onShow={onShowFile} />
+        : null}
+    </>;
   } else if (selection.length > 1) {
     info = <SelectionInfo selection={selection} sizeOf={(entry) => entry.kind === "folder" ? "--" : typeof entry.sizeBytes === "number" ? formatBytes(entry.sizeBytes) : ""} />;
   } else if (folderPath && !computerFolder) {
     info = <ItemInfo apiBase={apiBase} place={place} entry={{ name: folderName, path: folderPath, kind: "folder" }} where={where(folderPath)} fixtureMode={fixtureMode} itemCount={itemCount} />;
   } else if (connectedFolder) {
-    info = <ConnectedFolderInfo connectedFolderId={connectedFolder.id} name={folderName} color={folderColor} symbol={folderSymbol ?? null} itemCount={itemCount} automations={automations} fixtureMode={fixtureMode} onError={onError} />;
+    info = <ConnectedFolderInfo onCustomize={onCustomize} indexEnabled={indexEnabled} connectedFolderId={connectedFolder.id} name={folderName} color={folderColor} symbol={folderSymbol ?? null} itemCount={itemCount} automations={automations} fixtureMode={fixtureMode} fixtureIndex={fixture?.recall?.index[connectedFolder.id] ?? null} onError={onError} />;
   } else {
-    // A Standard Folder's top, or the disk itself; Connect This Folder is at the panel's foot, where a Chat would be.
+    // A Standard Folder's top, or the disk itself; Connect This Folder is in the card under it.
     info = <FolderHeader name={folderName} color={null} itemCount={itemCount} />;
   }
-  // Outside a Connected Folder there is no Worker to message: the foot offers to connect the folder shown (never the
-  // disk itself) and, with no AI connected, to set one up.
+  // Outside a Connected Folder there is no Worker to message: under Info, a card offers to connect the folder shown
+  // (never the disk itself) and, with no AI connected, to set one up.
   const connectable = !trashSelection && !(computerFolder && !folderPath);
-  const plainFoot = !connectedFolder && !composer && (connectable || !aiConnected) ? <div className="fm-plain-foot">
-    <p className="fm-plain-foot-t">{connectable ? `No Worker here yet. Connect This Folder adds a Worker and History to “${folderName}”. Nothing moves.` : "Set up AI to give a folder a Worker."}</p>
-    <div className="fm-plain-foot-actions">
-      {connectable ? <button type="button" className="fm-btn is-primary" onClick={onPutToWork}>Connect This Folder</button> : null}
-      {!aiConnected && onSetUpAi ? <button type="button" className="fm-btn" onClick={onSetUpAi}>Set Up AI…</button> : null}
+  const connectCard = !connectedFolder && !composer && (connectable || !aiConnected) ? <section className="fm-sec">
+    <div className="fm-cta">
+      {connectable ? <div className="fm-cta-t">No Worker here yet</div> : null}
+      <p className="fm-cta-s">{connectable ? "Adds a Worker and History. Nothing moves." : "Set up AI to give a folder a Worker."}</p>
+      <div className="fm-cta-actions">
+        {connectable ? <button type="button" className="fm-btn is-primary" title={`Connect “${folderName}”`} onClick={onPutToWork}>Connect This Folder</button> : null}
+        {!aiConnected && onSetUpAi ? <button type="button" className="fm-btn" onClick={onSetUpAi}>Set Up AI…</button> : null}
+      </div>
     </div>
-  </div> : null;
+  </section> : null;
 
   const chatShown = Boolean(chat?.open);
   // Motion: Info and History slide in from the side of the tab
@@ -156,12 +172,12 @@ export function FileManagerPanel({ place, connectedFolder, placeName, folderPath
     {chatShown ? null : <div className={`fm-panel-scroll${tabsShown ? "" : " is-untabbed"}`} role={tabsShown ? "tabpanel" : undefined}>
       <div key={tab} className="fm-pane" data-from={paneFromRef.current}>
         {tab === "info" || !connectedFolder
-          ? <>{receipt}{info}</>
+          ? <>{receipt}{info}{connectCard}</>
           : <HistoryList connectedFolder={connectedFolder} file={single?.kind === "file" && !single.link ? single : null} fixture={fixture} chatStatuses={chatStatuses} refreshKey={historyRefreshKey} onOpenChat={onOpenChat} onRestored={onRestored} onError={onError} />}
       </div>
     </div>}
     {chat ? <div className="fm-chat" hidden={!chatShown}>{chat.content}</div> : null}
-    {chatShown ? null : composer ? composer({ showSuggestions: tab === "info" }) : plainFoot}
+    {chatShown || !composer ? null : composer({ showSuggestions: tab === "info" })}
   </aside>;
 }
 
@@ -176,10 +192,12 @@ function FolderHeader({ name, color, symbol = null, itemCount }: { name: string;
 }
 
 /**
- * A Connected Folder's top level: its Automations, each with its on/off switch,
- * then the ready-made ones it hasn't turned on, which Turn on creates.
+ * A Connected Folder's top level: two tiles side by side, Smart Search (its state as one
+ * mark) and Customize, each opening Customize Connected Folder; then its Automations, each with
+ * its on/off switch, then the ready-made ones it hasn't turned on, which Turn on creates. A new
+ * section is one more <section className="fm-sec"> in the fragment.
  */
-function ConnectedFolderInfo({ connectedFolderId, name, color, symbol, itemCount, automations, fixtureMode, onError }: {
+function ConnectedFolderInfo({ onCustomize, indexEnabled, connectedFolderId, name, color, symbol, itemCount, automations, fixtureMode, fixtureIndex, onError }: {
   connectedFolderId: string;
   name: string;
   color: string | null;
@@ -187,6 +205,10 @@ function ConnectedFolderInfo({ connectedFolderId, name, color, symbol, itemCount
   itemCount: number;
   automations: FolderAutomationView[];
   fixtureMode: boolean;
+  /** Opens Customize Connected Folder for the folder shown, at Smart Search when asked. */
+  onCustomize?: (section?: "search") => void;
+  indexEnabled: boolean;
+  fixtureIndex: ConnectedFolderIndexStatus | null;
   onError: (message: string | null) => void;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
@@ -212,6 +234,13 @@ function ConnectedFolderInfo({ connectedFolderId, name, color, symbol, itemCount
   }
   return <>
     <FolderHeader name={name} color={color} symbol={symbol} itemCount={itemCount} />
+    {onCustomize ? <div className="fm-info-tiles">
+      {indexEnabled && <IndexStatusTile connectedFolderId={connectedFolderId} fixtureMode={fixtureMode} fixtureStatus={fixtureIndex} onOpen={() => onCustomize("search")} />}
+      <button type="button" className="fm-info-tile" onClick={() => onCustomize()}>
+        <span className="fm-info-tile-icon" aria-hidden="true"><Options16Regular /></span>
+        <span>Customize</span>
+      </button>
+    </div> : null}
     <section className="fm-sec">
       <h2 className="fm-sec-h">Automations</h2>
       <div className="fm-card">

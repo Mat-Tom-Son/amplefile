@@ -289,6 +289,186 @@ Apple submission.
   `npm audit --audit-level=high` reported two high findings, both in
   `image-size`, reached through `pptxgenjs` (used by the Documents tool);
   neither is new in this release.
+- **0.2.6** was published to `Mat-Tom-Son/amplefile` on November 26, 2026,
+  from the annotated source tag `v0.2.6` (commit `d1121b5`, PR 61). It
+  carries the fixes from the 0.2.5 end-to-end run (PR 58):
+  - names that begin or end with a space restored, renamed, moved, and
+    deleted exactly;
+  - an answer to a Worker's question accepted while the asking turn
+    finishes, continuing the Chat once;
+  - file and folder names in `amplefile search`, up to 500;
+  - `amplefile tools remove-skill`, through Recently Deleted;
+  - `--json` for the command's own errors;
+  - an owner-only credentials file and backup.
+
+  PR 61 added the command line's end-to-end tests from the Linux preview,
+  which run the real Mac command. The version matches the Linux 0.2.6
+  preview. The first release check failed on one test,
+  `tests/application-appearance-surfaces.test.ts`: headless Chrome printed
+  the complete page, then ended with its own teardown error. A second check
+  passed. The signed build, app and DMG notarization, and strict
+  verification passed on their first run. Before tagging, the signed
+  candidate's packaged `amplefile` command reported its own errors as one
+  JSON object with `--json`, and as one plain line without it, keeping the
+  exit code. `npm run desktop:verify:feed:mac -- --version 0.2.6` reported
+  that the feed offers it; an installed update from `0.2.5` to `0.2.6` is
+  not recorded here. `npm audit --audit-level=high` reported the same two
+  `image-size` findings as 0.2.5.
+- **0.2.7** was published to `Mat-Tom-Son/amplefile` on November 28, 2026,
+  from the annotated source tag `v0.2.7` (commit `f414d88`, PR 67). It
+  carries:
+  - search that keeps going to the end, with Stop and Keep Searching, and
+    Connected Folder search that finds names past the first 20,000 items;
+    notices that say what a cross-disk move or a stopped reply really did;
+    Set Up for Me offered once per Connected Folder; delegated questions and
+    results delivered once, with `--parent-task` on reads; and Service
+    Connection sign-in status (PR 64);
+  - a new window that shows, and sends to, its own folder from its first
+    frame (PR 65);
+  - Connect This Folder in a card under Info outside a Connected Folder
+    (PR 66);
+  - one runner for the real-CSS tests that reads the result whatever
+    Chrome's exit code (PR 63).
+
+  PR 63 had independent reviews on the PR; PRs 64 and 65 were reviewed in
+  their authoring session. The release check (2,364 passed, 3 skipped),
+  the signed build, app and DMG notarization, and strict verification all
+  passed on their first run. Before tagging, the signed candidate reported
+  0.2.7, its `app-update.yml` named `Mat-Tom-Son/amplefile`, and its
+  packaged `amplefile` command listed `--parent-task` on `chat wait`.
+  `npm run desktop:verify:feed:mac -- --version 0.2.7` reported that the
+  feed offers it; an installed update from `0.2.6` to `0.2.7` is not
+  recorded here. `npm audit --audit-level=high` reported the same two
+  `image-size` findings as 0.2.5.
+- **0.2.8** was published to `Mat-Tom-Son/amplefile` on November 28, 2026,
+  from the annotated source tag `v0.2.8` (commit `650fd11`, PR 71). It
+  carries PR 69:
+  - an index of each Connected Folder's files and Chats, kept on this
+    computer, with **Best Matches** in Search, `amplefile search --ranked`,
+    and the index's status and **Related** files in Info;
+  - Roles (`.amplefile/role.json`), the `connected-folders role` verbs, the
+    Role in Info and the `@` menu, and Roles in turn context;
+  - the `recall` tool for Workers, with tree scope over nested Connected
+    Folders' files, and `amplefile search --everywhere --ranked`;
+  - the `@` menu in the window's Chat composer;
+  - a session's model chosen only after Pi has settled which providers are
+    connected.
+
+  PR 69 had five independent reviews recorded on the PR, each followed by
+  fixes, the last saying merge and release. PR 70 is the release commit.
+  The first release check failed on one test,
+  `tests/turn-live-presentation.test.ts`, which waited 10 ms and then
+  asserted a duration of at least 10 ms; PR 71 lengthened the wait, and the
+  check on its merge commit passed. The signed build, app and DMG
+  notarization, and strict verification passed on their first run. Before
+  tagging, a copy of the signed candidate launched on its own profile at
+  0.2.8, and its packaged `amplefile` command registered a folder, set a
+  Role, found a note about an unsigned contract from the words "agreement
+  awaiting signature" with `search --ranked` (a match by meaning alone), and
+  returned the same hit grouped under the folder's Role with
+  `search --everywhere --ranked`.
+  `npm run desktop:verify:feed:mac -- --version 0.2.8` reported that the
+  feed offers it; an installed update from `0.2.7` to `0.2.8` is not
+  recorded here. `npm audit --audit-level=high` reported the same two
+  `image-size` findings as 0.2.5.
+- **0.2.9** was published to `Mat-Tom-Son/amplefile` on November 30, 2026,
+  from the annotated source tag `v0.2.9` (commit `802c261`, PR 86). It
+  carries PRs 73, 74 and 76 to 85:
+  - the AmpleFile Agent's `recall` tool and an index of its own Chats;
+  - search by meaning from a model shipped in the app (IBM Granite
+    Embedding, run by llama.cpp in an index worker process), in place of
+    macOS's own;
+  - PDF text read with PDF.js in a reader process of its own, in place of
+    the PDFKit helper;
+  - **Settings → Search → Search by Meaning and Recall**, which turns the
+    index off and deletes the indexes;
+  - recall that releases only content eligible at that moment, Role saves
+    that send only edited fields, one recorded outcome per input with no
+    retries on a clock, Chat indexing that is read-only and bounded, index
+    reads that never write, and coverage words that match the index's
+    state.
+
+  PR 75, an earlier attempt that also read pictures and scanned pages, was
+  closed without merging after seven review rounds; PR 76 replaced its PDF
+  part with a smaller design. PRs 77 to 84 answered an independent audit of
+  `main`; each was written by one agent, read against its brief by another,
+  and merged after that reviewer's own full `npm test` run on the merged
+  commit. The release check on `802c261` passed first time (2,544 tests,
+  2,541 passed, 3 skipped), as did the signed build, app and DMG
+  notarization, and strict verification.
+
+  Before tagging, a copy of the signed candidate launched on its own
+  profile at 0.2.9. Through its packaged `amplefile` command it registered a
+  folder of twelve notes, a source file and a PDF; found the note about an
+  unsigned contract from the words "agreement awaiting signature" with
+  `search --ranked` (a match by meaning alone, coverage `hybrid` with the
+  Granite model); and found a word that appears only in the PDF, on its
+  page. With the index worker running, ending the candidate's main process
+  with `kill -9` left no worker half a second later. A first attempt to
+  drive the candidate with a scratch `HOME` hung in the command's own
+  launch and was not investigated; the run above used the ordinary `HOME`
+  with `AMPLEFILE_DESKTOP_STATE_DIR` and `AMPLEFILE_CLI_STATE_DIR` set.
+
+  The day before, the ad hoc Local Smoke build of `main` at `30961b6` ran a
+  ten-scenario resource test and ten behaviour checks on a 36 GiB M5 Max;
+  its figures are in [the index guide's known
+  limits](index-and-recall.md#known-limits). Not verified for this release:
+  any Mac with 8 GB of memory, macOS 12 or 13 (where ranking is by words),
+  a live model turn using `recall`, and an installed update from `0.2.8`
+  to `0.2.9`. An index made by 0.2.8 is of an older schema and is rebuilt
+  on first use; that path was exercised on a constructed index, not on an
+  installed profile.
+
+  `npm run desktop:verify:feed:mac -- --version 0.2.9` reported that the
+  feed offers it. `npm audit --audit-level=high` reported ten findings, two
+  of them high, the same two `image-size` findings as 0.2.5.
+
+- **0.3.0** was published for Apple-silicon Macs on November 30, 2026,
+  from annotated tag `v0.3.0` (commit `a844de9`, PRs 88 and 89).
+  Smart Search reads English text in pictures and scans, searches additional
+  document formats, and shows progress and per-folder controls in Info.
+  [Download and release notes](https://github.com/Mat-Tom-Son/amplefile/releases/tag/v0.3.0).
+
+  The exact-commit release check passed with 2,552 tests passing and three
+  skipped. Its first run stopped during temporary-directory cleanup in an
+  Automation test. The focused test file passed three consecutive runs and
+  the full check then passed on the same commit. Both the app and DMG passed
+  Developer ID, notarization, stapling and Gatekeeper verification. A copy of
+  the signed app on a disposable profile found a phrase on scanned PDF page 77,
+  a TIFF match on page 3, an email excerpt with the original punctuation and
+  a paraphrased query’s top match on line 1.
+
+  All eight published assets matched local sizes and SHA-256 digests.
+  The public updater feed offered 0.3.0 from `v0.3.0`. An in-place
+  installation over 0.2.9 was not exercised. The dependency audit reported
+  the same two high and eight moderate findings recorded for 0.2.9. The
+  checked-in [image-size patch](../patches/included-tools/README.md)
+  covers the advisories behind the high findings.
+
+- **0.3.1** was published for Apple-silicon Macs on November 30, 2026,
+  from annotated tag `v0.3.1` (commit `f21163e`, PRs 91–94).
+  The release includes the search reader improvements and the Connected
+  Folder Info and Customize redesign.
+  [Download and release notes](https://github.com/Mat-Tom-Son/amplefile/releases/tag/v0.3.1).
+
+  The exact-commit release check passed with 2,568 tests passing and three
+  skipped. An earlier check found that an Automation test could remove its
+  scratch state while a held run was still finishing. PR 94 makes the test
+  wait for that run to settle. The app and DMG passed Developer ID,
+  notarization, stapling, and Gatekeeper verification.
+
+  On a fresh, isolated profile, the signed app indexed a big-endian UTF-16
+  export and a scanned PDF with a selectable footer. Hybrid search found
+  the export text and the scanned phrase on page 1. In two windows, the
+  Smart Search controls reflected changes across windows, and saved Worker
+  instructions appeared when Customize opened in the other window.
+
+  All eight published assets matched their local sizes and SHA-256 digests.
+  The public feed and a signed copy of 0.3.0 both offered 0.3.1. The updater
+  check ended at the offer. The dependency audit reported the same two high
+  and eight moderate findings as 0.3.0. The checked-in
+  [image-size patch](../patches/included-tools/README.md) covers the advisories
+  behind the high findings.
 
 ## Release procedure
 

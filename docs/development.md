@@ -138,6 +138,7 @@ for capture stages, coverage and bounds.
 | `src/local/server-dev.ts` | The browser development host's entry (`npm run local:api`, started by `local:dev`) |
 | `src/local/agent/` | Pi integration, Chat turns, and agent services |
 | `src/local/connected-folder*.ts` | Connected Folder registration, path policy, ignore rules, watching, and appearance |
+| `src/local/index/` | Each Connected Folder's index and ranked search: content policy, store, extraction and its PDF reader process, the embedder and its index worker process, indexer, and query ([index and ranked search](index-and-recall.md)) |
 | `src/local/automations/`, `src/local/requests/`, `src/local/jobs/` | Automations (including their folder target resolver), durable request records, and background jobs |
 | `src/local/history*.ts`, `src/local/recently-deleted-store.ts`, `src/local/prepared-acts.ts` | History capture and review, Recently Deleted, and prepared acts ([act ledger](act-ledger.md)) |
 | `src/local/overview.ts`, `src/local/amplefile-agent-*.ts` | The AmpleFile Agent's overview, attachments, and instructions |
@@ -153,6 +154,8 @@ for capture stages, coverage and bounds.
 | `scripts/` | Shared development, validation, and release commands |
 | `site/` | The amplefile.com page and its build ([Website](website.md)) |
 | `docs/`, `.agents/skills/` | Product contracts and task-specific contributor workflows |
+
+Code that builds Pi session services and then chooses a model calls `createPiSessionServices` in `src/local/agent/pi-runtime-config.ts`, never Pi's `createAgentSessionServices` directly. Pi records which providers are connected in a snapshot that background availability checks overwrite, and a provider an Extension registers while resources load can be missing from it when Pi's call returns; the wrapper rechecks each provider first, so the session never starts without a model. If background passes keep overwriting the snapshot for all three rounds, it logs one warning and the model choice asks the preferred model's provider directly (`piModelProviderConnected`) instead of trusting the snapshot.
 
 ### Local API modules
 
@@ -261,6 +264,13 @@ extra repository instruction source.
   any folder that file made with `mkdtemp` and left there. Cleanup hooks run
   in the order they were added, so add the hook that removes a folder after
   the hook that closes whatever writes into it.
+- Two index tests use the real search model and run only when it is in the
+  build cache (`out/index-model/`, made by `npm run desktop:index-model` or
+  `desktop:prepare`); their names say so, and in a fresh checkout they are
+  skipped. So `npm test` checks a little more after a desktop build than
+  before one. The release check runs `npm test` before `desktop:prepare` on a
+  fresh install that keeps `out/`, so it runs them only when an earlier build
+  in that checkout left the model there.
 - `npm run desktop:prepare` verifies desktop resources, compiled code, native
   preloads, and the built-in browser. After a compiled native change,
   `npm run desktop:browser:smoke` drives real browser pages served from a

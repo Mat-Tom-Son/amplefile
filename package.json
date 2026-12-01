@@ -1,6 +1,6 @@
 {
   "name": "amplefile-desktop",
-  "version": "0.2.6",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "description": "A local-first desktop app powered by Pi.",
@@ -41,7 +41,7 @@
     "site:build": "node site/build.mjs",
     "desktop:check": "tsc --noEmit -p tsconfig.desktop.json",
     "desktop:compile": "node scripts/clean-desktop-dist.mjs && tsc -p tsconfig.desktop.json",
-    "desktop:prepare": "npm run desktop:computer-helper && npm run desktop:linux-native-hosts && npm run desktop:icons && npm run local:build && npm run desktop:compile && npm run desktop:preload:smoke && npm run desktop:browser:smoke && npm run desktop:preflight",
+    "desktop:prepare": "npm run desktop:computer-helper && npm run desktop:linux-native-hosts && npm run desktop:index-model && npm run desktop:icons && npm run local:build && npm run desktop:compile && npm run desktop:preload:smoke && npm run desktop:browser:smoke && npm run desktop:preflight",
     "desktop:make:mac": "node scripts/build-mac-desktop.mjs --unsigned-smoke",
     "desktop:rc:mac": "node scripts/build-mac-release-candidate.mjs",
     "desktop:make:mac:release": "node scripts/build-mac-desktop.mjs --release",
@@ -66,27 +66,46 @@
     "desktop:computer-helper": "node scripts/build-computer-helper.mjs",
     "desktop:linux-native-hosts": "node scripts/build-linux-native-hosts.mjs",
     "desktop:make:linux": "node scripts/build-linux-desktop.mjs",
-    "desktop:linux:repository": "node scripts/publish-linux-package-repository.mjs"
+    "desktop:linux:repository": "node scripts/publish-linux-package-repository.mjs",
+    "desktop:index-model": "node scripts/prepare-index-model.mjs"
   },
   "dependencies": {
     "@earendil-works/pi-ai": "1.6.0",
     "@earendil-works/pi-coding-agent": "1.6.0",
     "@injaneity/pi-computer-use": "0.5.1",
+    "@mdgate/doc": "0.6.26",
+    "@mdgate/email": "0.6.26",
+    "@mdgate/epub": "0.6.26",
+    "@mdgate/html": "0.6.26",
+    "@mdgate/keynote": "0.6.26",
+    "@mdgate/numbers": "0.6.26",
+    "@mdgate/pages": "0.6.26",
+    "@mdgate/ppt": "0.6.26",
+    "@mdgate/rtf": "0.6.26",
+    "@mdgate/xlsx": "0.6.26",
     "@napi-rs/canvas": "1.0.9",
+    "@tesseract.js-data/eng": "1.0.0",
     "acorn": "8.16.0",
     "brace-expansion": "5.0.12",
+    "cupertino-files": "0.7.0",
     "docx": "9.7.1",
     "electron-updater": "6.8.9",
+    "esearch-ocr": "8.5.2",
     "exceljs": "4.4.0",
     "jiti": "2.7.0",
     "jszip": "^3.10.1",
+    "node-llama-cpp": "3.22.4",
+    "onnxruntime-web": "1.31.1",
+    "paddle-ocr-onnx-models": "0.2.0",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "6.3.289",
     "pi-web-access": "0.29.0",
     "pptxgenjs": "4.0.1",
     "protobufjs": "7.6.5",
     "saxes": "6.0.0",
+    "tesseract-wasm": "0.11.0",
     "undici-pi-reviewed": "npm:undici@8.12.4",
+    "utif": "3.1.0",
     "ws": "^8.21.2"
   },
   "devDependencies": {
@@ -146,7 +165,8 @@
     }
   },
   "allowScripts": {
-    "@injaneity/pi-computer-use": false
+    "@injaneity/pi-computer-use": false,
+    "node-llama-cpp": false
   },
   "devEngines": {
     "packageManager": {

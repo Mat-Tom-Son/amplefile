@@ -1,17 +1,14 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire, registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
-import { promisify } from "node:util";
 import test from "node:test";
 import { createElement } from "react";
 import { includedToolDefinitions } from "../src/shared/included-tools.js";
 import { applicationAppearanceVariables, defaultApplicationAppearance } from "../src/shared/application-appearance.js";
 import { createDomHarness } from "./support/dom.js";
-import { findCssBrowser } from "./support/css-browser.js";
+import { dumpCssFixture, findCssBrowser } from "./support/css-browser.js";
 
 // Only Vite's graphics/CSS imports are replaced. Components, focus management,
 // setup requests and responses all run normally.
@@ -343,8 +340,8 @@ test("real detail CSS keeps long paths above tool lists and preserves scrolling 
       document.getElementById('result').textContent=JSON.stringify(results);
     </script>`;
     const path = join(scratch, "fixture.html"); await writeFile(path, html);
-    const { stdout } = await promisify(execFile)(browser, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-extensions", "--use-mock-keychain", "--password-store=basic", "--virtual-time-budget=1000", "--disable-features=HangWatcher", `--user-data-dir=${join(scratch, "profile")}`, "--dump-dom", pathToFileURL(path).href], { timeout: 35_000, maxBuffer: 2_000_000 });
-    const serialized = /<pre id="result">([^<]*)<\/pre>/.exec(stdout)?.[1];
+    const page = await dumpCssFixture(browser, path, { profile: join(scratch, "profile"), timeoutMs: 35_000 });
+    const serialized = /<pre id="result">([^<]*)<\/pre>/.exec(page)?.[1];
     assert.ok(serialized && serialized !== "pending");
     const results = JSON.parse(serialized.replaceAll("&quot;", '"').replaceAll("&amp;", "&"));
     assert.equal(results.length, 3);
@@ -356,7 +353,7 @@ test("real detail CSS keeps long paths above tool lists and preserves scrolling 
       assert.ok(item.close.right > item.width / 2, "close control stays beside the title at narrow widths");
       if (item.width <= 800) assert.ok(item.scrollTop > 0, "all expanded metadata remains reachable by scrolling");
     }
-  } finally { await rm(scratch, { recursive: true, force: true }); }
+  } finally { await rm(scratch, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 }); }
 });
 
 test("actual catalog markup keeps one header row, one toolbar row, and openable rows in the window's style", { timeout: 60_000 }, async (t) => {
@@ -390,8 +387,8 @@ test("actual catalog markup keeps one header row, one toolbar row, and openable 
       document.getElementById('result').textContent=JSON.stringify(results);
     </script>`;
     const path = join(scratch,"fixture.html"); await writeFile(path,html);
-    const {stdout} = await promisify(execFile)(browser,["--headless=new","--disable-gpu","--no-first-run","--no-default-browser-check","--disable-background-networking","--disable-extensions","--use-mock-keychain","--password-store=basic","--virtual-time-budget=1000","--disable-features=HangWatcher",`--user-data-dir=${join(scratch,"profile")}`,"--dump-dom",pathToFileURL(path).href],{timeout:35_000,maxBuffer:4_000_000});
-    const serialized=/<pre id="result">([^<]*)<\/pre>/.exec(stdout)?.[1]; assert.ok(serialized && serialized!=="pending");
+    const page = await dumpCssFixture(browser, path, { profile: join(scratch,"profile"), timeoutMs: 35_000 });
+    const serialized=/<pre id="result">([^<]*)<\/pre>/.exec(page)?.[1]; assert.ok(serialized && serialized!=="pending");
     const results=JSON.parse(serialized.replaceAll("&quot;",'"').replaceAll("&amp;","&")); assert.equal(results.length,6);
     assert.ok(results.filter((item: { scrolled: number }) => item.scrolled > 0).length >= 2, "the short sizes really scroll the body");
     for(const item of results) {
@@ -411,7 +408,7 @@ test("actual catalog markup keeps one header row, one toolbar row, and openable 
         assert.ok(Math.abs(item.search.top-item.filters.top)<2 && Math.abs(item.search.height-item.filters.height)<1,`search and the type filter share one row and height (${where})`);
       } else assert.ok(item.filters.top>=item.search.bottom,`narrow toolbar wraps cleanly below search (${where})`);
     }
-  } finally { await rm(scratch,{recursive:true,force:true}); }
+  } finally { await rm(scratch,{recursive:true,force:true,maxRetries:8,retryDelay:100}); }
 });
 
 test("Discover looks like loading until results arrive, says when the catalog fails, and opens a row's details from the row", async (t) => {

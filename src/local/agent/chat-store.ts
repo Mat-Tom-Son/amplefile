@@ -51,6 +51,8 @@ export interface ChatMessageInterruption {
   provider: string | null;
   model: string | null;
   activities: ChatMessageInterruptionActivity[];
+  /** The saved content is the model's own reply so far, not a placeholder AmpleFile wrote. Absent in records older builds wrote. */
+  partialResponse?: true;
 }
 
 export interface ChatMessageInterruptionActivity {
@@ -138,7 +140,7 @@ export async function listConversations(connectedFolderRoot: string): Promise<Co
     }
     recomputed += 1;
     const summary = conversationSummary(conversationId, messages);
-    if (info) nextIndex.set(conversationId, conversationIndexEntry(info, summary));
+    if (info) nextIndex.set(conversationId, { ...conversationFileIdentity(info), summary });
     summaries.push(summary);
   }
   // Rebuilding the map from scratch drops entries for transcripts that no
@@ -404,8 +406,8 @@ function parseConversationIndexEntry(conversationId: string, value: unknown): Co
   };
 }
 
-function conversationIndexMatches(
-  entry: ConversationIndexEntry,
+export function conversationIndexMatches(
+  entry: ReturnType<typeof conversationFileIdentity>,
   info: Stats,
 ): boolean {
   return entry.sizeBytes === info.size
@@ -415,17 +417,13 @@ function conversationIndexMatches(
     && entry.inode === String(info.ino);
 }
 
-function conversationIndexEntry(
-  info: Stats,
-  summary: ConversationSummary,
-): ConversationIndexEntry {
+export function conversationFileIdentity(info: Stats) {
   return {
     sizeBytes: info.size,
     modifiedAt: info.mtime.toISOString(),
     changedAt: info.ctime.toISOString(),
     device: String(info.dev),
     inode: String(info.ino),
-    summary,
   };
 }
 
@@ -456,7 +454,7 @@ function existingConversationPath(connectedFolderRoot: string, conversationId: s
   return conversationPath(connectedFolderRoot, conversationId);
 }
 
-function parseChatMessage(line: string): ChatMessage | null {
+export function parseChatMessage(line: string, projection?: "index"): ChatMessage | null {
   try {
     const parsed = JSON.parse(line) as Partial<ChatMessage>;
     if (!parsed || typeof parsed !== "object") return null;
@@ -485,11 +483,16 @@ function parseChatMessage(line: string): ChatMessage | null {
     if (parsed.kind === "assistant_continuation") message.kind = parsed.kind;
     if (parsed.kind === "context_compaction" && parsed.role === "system") message.kind = parsed.kind;
     if (isChatMessageLanding(parsed.landing)) message.landing = parsed.landing;
+    if (projection === "index") return message;
     const workTrail = parseChatMessageWorkTrail(parsed.workTrail);
     if (workTrail?.length) message.workTrail = workTrail;
     const assistantPresentation = parsed.role === "assistant" ? parseAssistantPresentation(parsed.assistantPresentation, parsed.content) : undefined;
     if (assistantPresentation) message.assistantPresentation = assistantPresentation;
-    if (isChatMessageInterruption(parsed.interruption)) message.interruption = parsed.interruption;
+    // Saved reply text is claimed only by an explicit mark; any other value reads as none.
+    if (isChatMessageInterruption(parsed.interruption)) {
+      const { partialResponse, ...interruption } = parsed.interruption;
+      message.interruption = partialResponse === true ? { ...interruption, partialResponse } : interruption;
+    }
     if (Array.isArray(parsed.attachments)) {
       const attachments = parsed.attachments.filter(isChatMessageAttachmentRef).slice(0, 32);
       if (attachments.length) message.attachments = attachments;
@@ -657,7 +660,7 @@ function conversationLifecycle(messages: ChatMessage[]): { archivedAt: string | 
   return { archivedAt, snoozedUntil };
 }
 
-function manualConversationTitle(messages: ChatMessage[]): string | null {
+export function manualConversationTitle(messages: ChatMessage[], includesFirstMessage = true): string | null {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
     if (message.role !== "system" || message.kind !== "conversation_title") continue;
@@ -667,13 +670,13 @@ function manualConversationTitle(messages: ChatMessage[]): string | null {
     // "New Chat" title. Treat only that first seed as a placeholder so an
     // Agent-generated landing title can win, while a later intentional
     // rename to "New Chat" remains authoritative.
-    if (index === 0 && title === untitledConversationTitle) continue;
+    if (includesFirstMessage && index === 0 && title === untitledConversationTitle) continue;
     if (title) return title;
   }
   return null;
 }
 
-function generatedConversationTitle(messages: ChatMessage[]): string | null {
+export function generatedConversationTitle(messages: ChatMessage[]): string | null {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
     if (message.role === "system" && message.kind === "conversation_title" && message.titleSource === "generated") {
@@ -732,7 +735,7 @@ function assertValidConversationId(conversationId: string): void {
   }
 }
 
-function isValidConversationId(conversationId: string): boolean {
+export function isValidConversationId(conversationId: string): boolean {
   return /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(conversationId);
 }
 

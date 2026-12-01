@@ -74,5 +74,5 @@ test("Linux records shown Connected Folders, titles the window like the Mac, and
   assert.match(main, /\.\.\.\(process\.platform === "linux" \? \[linuxOpenRecentMenuItem\(\)\] : \[\]\),/);
   assert.match(main, /const shown = shownConnectedFolder\(entry\);\s*if \(process\.platform === "darwin"\) window\.setRepresentedFilename\([^;]*;\s*window\.setTitle\(shown\?\.name \?\? productName\);/);
   // A recent entry opens only through the registered-folder path a launcher argument uses.
-  assert.match(main, /async function openRecentConnectedFolder[\s\S]*?pendingOpenPaths\.push\(connectedFolder\.connectedFolderRoot\);\s*await drainPendingOpenPaths\(\);/);
+  assert.match(main, /async function openRecentConnectedFolder[\s\S]*?openPaths\.queue\(connectedFolder\.connectedFolderRoot\);\s*await drainPendingOpenPaths\(\);/);
 });

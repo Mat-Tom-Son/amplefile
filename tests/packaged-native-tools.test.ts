@@ -40,6 +40,7 @@ test("full built-ASAR smoke rejects missing packaged dependencies without borrow
   await copyReviewedParser(source);
   await copyReviewedParser(source, "@earendil-works/pi-coding-agent");
   await copyReviewedParser(source, "@earendil-works/pi-ai");
+  await copyReviewedParser(source, "node-llama-cpp");
   await createPackage(source, archive);
   await assert.rejects(() => verifyPackagedNativeTools(archive), error => error instanceof Error && /Packaged native tool smoke failed/.test(error.message) && /Cannot find module 'jiti'|Jiti must come from the built archive/.test(error.message));
 });
@@ -82,17 +83,18 @@ test("packaged Pi recovery accepts pruned declarations and refuses unpatched or 
   }
 });
 
-test("every platform's package is checked for the reviewed Pi and parser bytes, Linux included", async t => {
+test("every platform’s package carries the reviewed Pi, parser and index runtime bytes", async t => {
   const root = await mkdtemp(join(tmpdir(), "amplefile-packaged-reviewed-"));
   t.after(() => rm(root, { recursive: true, force: true }));
-  for (const state of ["reviewed", "unpatched-pi-ai"]) {
+  for (const state of ["reviewed", "unpatched-pi-ai", "unpatched-index-probe"]) {
     const source = join(root, state), archive = join(root, `${state}.asar`);
     await mkdir(source);
-    for (const name of ["image-size", "@earendil-works/pi-coding-agent", "@earendil-works/pi-ai"]) await copyReviewedParser(source, name);
+    for (const name of ["image-size", "@earendil-works/pi-coding-agent", "@earendil-works/pi-ai", "node-llama-cpp"]) await copyReviewedParser(source, name);
+    if (state === "unpatched-index-probe") await writeFile(join(source, "node_modules/node-llama-cpp/dist/bindings/utils/testBindingBinary.js"), "export {};\n");
     if (state === "unpatched-pi-ai") await writeFile(join(source, "node_modules/@earendil-works/pi-ai/dist/api/openai-codex-responses.js"), "export {};\n");
     await createPackage(source, archive);
-    if (state === "reviewed") assert.equal((await verifyPackagedReviewedPatches(archive)).length, 3);
-    else await assert.rejects(() => verifyPackagedReviewedPatches(archive), /Packaged Pi identity verification failed/);
+    if (state === "reviewed") assert.equal((await verifyPackagedReviewedPatches(archive)).length, 4);
+    else await assert.rejects(() => verifyPackagedReviewedPatches(archive), state === "unpatched-index-probe" ? /Packaged index binding probe verification failed/ : /Packaged Pi identity verification failed/);
   }
   // The afterPack hook checks them before its Mac-only steps, so a Linux package cannot skip them.
   const hook = await readFile(new URL("../scripts/sign-computer-helper.cjs", import.meta.url), "utf8");

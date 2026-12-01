@@ -532,6 +532,81 @@ export function releaseNotes({ feed, target, productName, version, arch, teamId 
       "Version 0.2.6 matches the Linux preview with the same changes.",
     );
   }
+  if (version === "0.2.7") {
+    lines.push(
+      "",
+      "## What’s new",
+      "",
+      "- **Search finds everything.** A search keeps going until it reaches the end, adding matches as they arrive, with Stop and Keep Searching. In a Connected Folder it now finds names past the first 20,000 items, and thousands of results scroll quickly.",
+      "- **A new window works in its own folder.** A window opened at a folder shows that folder, and its message box sends to that folder’s Worker, from its first moment. Before, a message sent right away could reach another Connected Folder’s Worker.",
+      "- **Connect This Folder in Info.** Outside a Connected Folder, Info shows a card under the folder with Connect This Folder, and Set Up AI when none is connected, instead of a line at the foot of the panel.",
+      "- **Notices that say what happened.** A move across disks names what moved and what was only copied, with the original still in its folder. A stopped reply, or one a provider refused for billing, mentions a saved reply only when there is one.",
+      "- **Set Up for Me once.** The card is offered once for each Connected Folder, and not again after the folder is moved, relinked, or reconnected.",
+      "- **Delegated work.** A question from handed-out work that the AmpleFile Agent has already shown you isn’t repeated in a later turn, and a result it has already read isn’t delivered to it again. Reads name their turn with `--parent-task`, which `amplefile chat wait` passes on.",
+      "- **Service Connections.** Check says whether a connection is signed in, needs no sign-in, or needs you to sign in, and its details keep saying so when you reopen them.",
+    );
+  }
+  if (version === "0.2.8") {
+    lines.push(
+      "",
+      "## What’s new",
+      "",
+      "- **Search by meaning.** Each Connected Folder keeps an index of its files and Chats on this computer. Search shows **Best Matches** above the usual results: the passages closest to what you typed, with where each is (a page, lines, a heading, a sheet), even when the words differ. Text files, Markdown, PDF, Word, PowerPoint, and spreadsheets are read; code and data files are matched by their words.",
+      "- **Roles.** A Connected Folder can say what it is for: a purpose, what to ask it for, what it produces, and what it accepts. Info shows the Role first and edits it in place, Set Up for Me writes one, and the `@` menu shows each Worker’s purpose. A Worker is told its own folder’s Role, and a parent’s Worker sees the Roles of the Connected Folders inside it.",
+      "- **Recall for Workers.** A Worker can ask the index where to look before it reads, and across the files of Connected Folders nested inside its own. The AmpleFile Agent finds which Worker knows about something with `amplefile search --everywhere --ranked`.",
+      "- **Info.** A Connected Folder’s Info says how much of it is indexed and why the rest was left out, and a selected file lists **Related** files.",
+      "- **@ in a Chat.** The window’s Chat composer offers Workers after `@` again.",
+      "- **A Worker’s first turn.** A Worker whose model comes from an Extension’s provider no longer sometimes fails its first turn with “No API key found” when another Chat starts at the same moment.",
+      "",
+      "The index is built and kept on this computer, using macOS’s own language model; nothing is sent anywhere to build it. Indexing starts when a Connected Folder is first shown and can take a minute or two for a large folder; Search works meanwhile and says when Best Matches are still catching up.",
+    );
+  }
+  if (version === "0.2.9") {
+    lines.push(
+      "",
+      "## What’s new",
+      "",
+      "- **Turn it off.** **Settings → Search → Search by Meaning and Recall** turns the index off for this computer. Off stops its background work, ends its helpers, and deletes the indexes; searching by name and file text works as before. Turning it on again rebuilds them as folders are used.",
+      "- **Recall for the AmpleFile Agent.** The AmpleFile Agent has its own `recall`: it finds which Connected Folder holds something, grouped by each folder’s Role, and searches its own earlier Chats.",
+      "- **A language model that ships with AmpleFile.** Search by meaning now uses a multilingual model inside the app (IBM Granite Embedding, run by llama.cpp) in place of macOS’s own. It runs in a helper of its own that starts when needed and exits about a minute after it was last used.",
+      "- **PDFs.** PDF text is read by a small helper of its own, so a PDF that cannot be read never slows the window. Info says how many PDFs were damaged, need a password, or are too large to read.",
+      "- **Recall only quotes what it may.** A match is shown only if its file is still in that Connected Folder and not ignored at that moment, and a Chat message only if it is still in the Chat. A busy Chat no longer hides the one older match you were looking for.",
+      "- **Roles keep your edits.** Saving a Role in Info changes only what you edited, tells you when that part changed underneath you, and never overwrites a Role file it cannot read.",
+      "- **Quieter in the background.** Nothing is indexed on a timer. A file or passage that could not be read is tried once more and then left until it changes. The index’s helpers always exit when idle, and Info stops checking once indexing has finished.",
+      "- **It says what it knows.** Info, Best Matches, a Worker’s recall, and the command line say when an index is partial, waiting, or could not be read, and no longer say indexing is under way when it is not. Long Chats are indexed without pausing the window.",
+      "",
+      "Search by meaning needs macOS 14 or later; on macOS 12 and 13, Search ranks by words. The download is about 315 MB, larger than 0.2.8’s because the model is inside it. The helper holds between about 0.7 and 1.9 GB of memory while it indexes or answers, depending on the Mac and the folder, and nothing when idle.",
+      "",
+      "After updating, each Connected Folder’s index is built again for the new model the first time the folder is shown or searched: a minute or two for a large folder. Search works meanwhile. Nothing in a Connected Folder is changed by this.",
+    );
+  }
+  if (version === "0.3.0") {
+    lines.push(
+      "",
+      "## What’s new",
+      "",
+      "- **Find words inside pictures and scans.** Smart Search reads English text in receipt photos, scanned PDFs and TIFFs on your Mac. A match in a PDF or multi-page TIFF shows its page number. AmpleFile recognizes up to 300 scanned pages per file. Open Details in Info to see which files are only partly searchable.",
+      "- **Search more documents.** Find text inside Pages, Numbers, Keynote, older Office files, email and EPUBs. An Excel match shows the sheet and row. Workers can use the same search to answer questions about your files.",
+      "- **Control when search runs.** Info shows progress and a time estimate when one is available. Pause a Connected Folder and resume where it left off, or turn Smart Search off for that folder. Settings → Search lets you pause or resume all enabled folders together.",
+      "- **Keep working while search catches up.** AmpleFile notices new and edited files in the background and resumes unfinished indexing after a restart. Updating from 0.2.9 keeps compatible search data and automatically revisits files the new reader can handle.",
+      "- **Edit a Connected Folder’s Role in Customize.** You can dismiss its Role in Info. Opening Settings from Customize now gives you a Back button that returns to where you were.",
+      "",
+      "Search by meaning requires macOS 14 or later. On macOS 12 and 13, Search ranks by words. HEIC and HEIF photos are outside this release’s picture support.",
+    );
+  }
+  if (version === "0.3.1") {
+    lines.push(
+      "",
+      "## What’s new",
+      "",
+      "- **See Smart Search at a glance.** In a Connected Folder’s Info panel, the Smart Search tile shows its status. Open it to pause search, see which files need attention, or change whether AmpleFile reads text in pictures and scans. Changes appear in other open windows.",
+      "- **Customize a Connected Folder in one place.** Choose its icon and color, describe its Role, and pick its Worker’s model and instructions. The Role travels with the folder. Worker instructions stay on this Mac and are also available in Settings → AI Models.",
+      "- **Find text that older indexes missed.** Search can recover spreadsheet cells and small or rotated picture labels, and read scanned text on a PDF page that also has selectable text. PDF matches keep their page numbers.",
+      "- **Search logs and exports.** Search recognizes more UTF-16 files, preserves the ends of long Markdown passages, and can search part of a large JSON export. Details shows when only part of a file was read.",
+      "",
+      "After updating from 0.3.0, Smart Search revisits affected files automatically. It keeps compatible embeddings, so you can leave your existing index in place.",
+    );
+  }
   if (feed.stage === "bridge" && sameRepository(target, feed.separate)) {
     lines.push(
       "",

@@ -82,8 +82,8 @@ is committed at `desktop/linux/RPM-GPG-KEY-amplefile`; without it the RPM is
 built as before and `linux-build.json` records `"packageRepository": null`.
 Use `npm run desktop:make:linux -- --dir` for an unpacked diagnostic build.
 Packaging checks the archive's file hashes and then, as the Mac build does,
-that it carries the reviewed patched runtime files of both Pi packages and the
-image-size parser (`verifyPackagedReviewedPatches` in
+that it carries the reviewed patched runtime files of both Pi packages, the
+image-size parser, and the Linux index binding probe (`verifyPackagedReviewedPatches` in
 `scripts/verify-packaged-native-tools.mjs`); a package without them fails.
 Existing installer candidates are not overwritten. Move the earlier artifacts
 to an archive before rebuilding the same local version.
@@ -110,6 +110,21 @@ KDE/Plasma retain Chromium's native KWallet selection; an explicit
 KWallet or another Secret Service implementation before signing in. If it was
 started after AmpleFile, quit and reopen the app. No credentials are saved
 using Chromium's plaintext fallback.
+
+### Smart Search on Linux
+
+Smart Search uses the bundled Granite model and document reader for ranked
+file and Chat searches. The desktop host runs llama.cpp’s native compatibility
+probe for the worker, and the worker checks the model’s reference vectors
+before using the backend. The Linux x64 packages include CPU, Vulkan and CUDA
+backends. See [Index and recall](index-and-recall.md#the-embedder).
+
+In the [relevance fixture](../tests/fixtures/index-eval/relevance.json) on a
+Fedora 44 Ryzen 5 PRO 7540U CPU, the best relevant document was in the first
+three results for all 38 answerable queries. For “rent increase”, the Spanish
+lease scored 0.620 and ranked fifth by meaning. All five matches were weak;
+the four-result limit omitted the Spanish lease. The shared relevance test
+expects it to be returned.
 
 ## Sidebar and desktop
 
@@ -463,9 +478,11 @@ The file list updates as files change. The Linux kernel caps how many
 file watches one user may hold across every app (`fs.inotify.max_user_watches`),
 so AmpleFile watches a Connected Folder one folder at a time rather than one
 file at a time: a watch on a folder already reports the files directly inside
-it.
+it. The window and [Smart Search](index-and-recall.md) share this watch. While
+Smart Search follows a Connected Folder it also watches its portable Chat logs
+under `.amplefile/conversations/`.
 
-- Ignored folders, hidden AmpleFile and Pi data, and the tool and dependency
+- Ignored folders, other hidden AmpleFile and Pi data, and the tool and dependency
   folders History never records (`.git`, `node_modules`, `__pycache__` and the
   like) are not watched, nor is anything beneath them.
 - One Connected Folder uses at most an eighth of the kernel's allowance, and
@@ -701,7 +718,7 @@ The build runs its probes on a private X display with the person's Wayland
 socket removed, verifies packaged assets and fuses, rejects sandbox-disabling
 launches, and runs Pi through a synthetic loopback provider. That test checks
 the Worker-inherited CLI, exact output bytes, folder identity, Chat, History,
-model selection, durable request completion, and renderer sandbox state.
+model selection, durable request completion, and renderer sandbox state. The packaged Smart Search check writes a picture-only PDF and requires the recognized page text to come back through the installed CLI with hybrid ranking from the bundled embedding model.
 It uses disposable app/Pi profiles, with no personal credentials or paid model.
 
 It then checks the installers themselves, without root or installation: the

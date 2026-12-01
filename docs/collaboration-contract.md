@@ -83,10 +83,24 @@ from the registry:
 
 - **Nested Connected Folders.** A Connected Folder turn's hidden context lists
   the Connected Folders registered directly inside its own folder (id, name,
-  path relative to it) and asks the Worker to hand their work off with
-  `chat handoff` instead of editing it. The parent learns nothing else about
-  them, and a Connected Folder with no nested Connected Folders hears nothing
-  extra.
+  path relative to it, and the Role each has, if any) and asks the Worker to
+  route work by that Role and hand it off with `chat handoff` instead of
+  editing it. The Role is what the nested Connected Folder says about itself
+  for others to read (a one-line purpose and optionally what to ask it for,
+  what it produces, and what it accepts; [Roles](product-model.md#roles)). A
+  Connected Folder with no nested Connected Folders hears nothing extra. A Worker is told its own Role in its
+  system prompt, right after its Worker instructions, and keeps it true with
+  `connected-folders role set`.
+- **Recall across nested Connected Folders.** A parent's Worker can ask the
+  indexes of the Connected Folders nested anywhere inside its folder with
+  `recall` and `scope: "tree"` ([the index](index-and-recall.md#recall-for-workers)).
+  It gets bounded pointers grouped by owning folder: each folder's id, name,
+  path, and Role purpose, and for each hit a path, location, why it matched,
+  age, freshness, and an excerpt of at most 240 characters. It may then read
+  the file a hit names. It cannot change anything there (writes still stop at
+  the nested root, and changes go to that folder's Worker with
+  `chat handoff`), and it never searches or reads a nested Worker's Chats,
+  questions, or results. Managed Git working copies are not searched.
 - **Addressed Workers.** When the person writes `@Name` in a message, the
   composer sends those Connected Folder ids as `addressedConnectedFolderIds`
   (at most eight, never the sender's own; an id that is not registered is
@@ -105,7 +119,12 @@ The Connected Folder registry, the AmpleFile Agent's transcript, and other
 Connected Folders' results still never enter a Connected Folder turn.
 `amplefile connected-folders list --json` and the AmpleFile Agent turn's
 registry snapshot carry `parentConnectedFolderId` for a nested Connected
-Folder, so the AmpleFile Agent can split a request by owner.
+Folder, so the AmpleFile Agent can split a request by owner, and each
+Connected Folder's `rolePurpose` (when it has a Role), so it can route work to
+the Worker whose purpose fits. To learn which Worker holds something, it
+uses `amplefile search --everywhere --ranked`, which groups the best matches
+of every Connected Folder's index by Connected Folder with its Role purpose,
+then hands the work there.
 
 ## Host environment and role
 
@@ -258,11 +277,22 @@ amplefile requests list|show --request <id> --json                          # re
   acceptance path, and links it as a child of the caller's root request; the
   destination's report flows back to that root.
 - A report to a parent whose turn is still running reaches that turn through
-  `chat wait`. Reading a child's settled result with `chat result` or
-  `agent result` while the parent's turn runs, which is how `chat wait` ends,
-  records that child turn as delivered, so no follow-up turn repeats it. A
-  parent whose turn has ended sees it in `agent status`, `requests show`, the
-  overview, and the continuation turn.
+  `chat wait --parent-task <its own task id>`. While the parent's turn runs,
+  a read that names that turn with `--parent-task` counts as the parent's
+  own: reading a child's settled result with `chat result` or `agent result`
+  records that child turn as delivered, and a `chat status` or `agent status`
+  that shows the child waiting only on the person's answer records those
+  questions as seen (they are already in Needs you). `chat wait` ends with
+  one of these reads and passes the turn it names on to it. No follow-up turn
+  repeats a delivered child turn, or one whose only news is questions the
+  parent has seen; anything else that turn leaves, such as a report filed
+  after an asynchronous question, or a failure, still arrives. A read that
+  names no turn, or another one, such as a person checking from Terminal,
+  records nothing, so the parent still hears through its follow-up turn. A
+  child waiting on a question put to its parent is not recorded this way:
+  the follow-up turn is the parent's sure chance to answer it. A parent whose
+  turn has ended sees it in `agent status`, `requests show`, the overview,
+  and the continuation turn.
 
 ## Completion, delivery and recovery
 
@@ -281,8 +311,9 @@ Connected Folder continuation rebuilds its assignment and delegated handle
 from that record. Selected direct-child reports may be admitted into a new
 turn's hidden context; their delivery identities are recorded. Otherwise an
 idle owner can receive one synthesis turn. Children finishing before their
-parent ends are eligible too, unless the parent already read that result
-mid-turn. Nested owners synthesize before their own parent wakes. When
+parent ends are eligible too, unless the parent's own turn already read that
+result mid-turn, or the child turn's only news is questions that turn saw it
+waiting on (a read naming that turn with `--parent-task`). Nested owners synthesize before their own parent wakes. When
 compaction holds an otherwise idle owner, both successful and failed
 compaction cleanup reevaluate its pending child deliveries. This releases only
 results settled during the current app run; restart never replays them. The

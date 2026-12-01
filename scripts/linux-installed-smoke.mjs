@@ -20,6 +20,40 @@ const markerName = "fixture.json";
 const liveRequestTimeoutMs = 30 * 60_000;
 const liveTurnTimeoutMs = 40 * 60_000;
 
+// A picture-only page exercises the packaged reader, OCR data and native
+// canvas. Hybrid ranking on its recognized text also exercises the shipped
+// embedding model in an Electron utility process under the production fuses.
+async function verifySmartSearch(command, folder, connectedFolderId) {
+  const { PDFDocument } = await import("pdf-lib");
+  const { createCanvas } = await import("@napi-rs/canvas");
+  const pdf = await PDFDocument.create();
+  const canvas = createCanvas(900, 220);
+  const context = canvas.getContext("2d");
+  context.fillStyle = "white";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = "black";
+  context.font = "46px sans-serif";
+  context.fillText("ORCHARD HARVEST REPORT", 30, 120);
+  const page = pdf.addPage([450, 110]);
+  page.drawImage(await pdf.embedPng(canvas.toBuffer("image/png")), { x: 0, y: 0, width: 450, height: 110 });
+  await writeFile(join(folder, "Scanned page.pdf"), await pdf.save());
+
+  const deadline = Date.now() + 120_000;
+  let ranked;
+  do {
+    const result = await command("search", "--connected-folder", connectedFolderId, "--ranked", "--scope", "files", "--query", "orchard harvest");
+    ranked = result.data.ranked;
+    const hit = ranked?.hits.find(item => item.path === "Scanned page.pdf" && /orchard harvest/i.test(item.excerpt));
+    if (hit && ranked.coverage.ranking === "hybrid") {
+      console.log("PASS packaged Smart Search: recognized a scanned PDF and ranked it with the local embedding model.");
+      return;
+    }
+    if (ranked?.coverage.embedderUnavailableReason) break;
+    await delay(1500);
+  } while (Date.now() < deadline);
+  assert.fail(`Packaged Smart Search did not return the scanned text with hybrid ranking: ${JSON.stringify(ranked)}`);
+}
+
 // Verification must never initialize a missing profile and turn data loss green.
 export async function prepareFixture(root, phase) {
   assert.ok(["seed", "verify"].includes(phase), "Invalid fixture phase");
@@ -192,7 +226,7 @@ export async function runInstalledSmoke(args = process.argv.slice(2)) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
     "profile-root": { type: "string" }, phase: { type: "string", default: "seed" }, "expect-version": { type: "string" },
     "live-ollama-url": { type: "string" }, "live-model": { type: "string" },
-    development: { type: "boolean", default: false },
+    development: { type: "boolean", default: false }, "verify-search": { type: "boolean", default: false },
   } });
   let live;
   if (values["live-ollama-url"] || values["live-model"]) {
@@ -341,6 +375,7 @@ export async function runInstalledSmoke(args = process.argv.slice(2)) {
     const capabilities = await command("capabilities", "list", "--connected-folder", fixture.connectedFolderId);
     assert.match(JSON.stringify(capabilities), /included-tools/);
     await assertRendererSandbox(child.pid);
+    if (values["verify-search"]) await verifySmartSearch(command, folder, fixture.connectedFolderId);
     if (phase === "seed") {
       fixture.checkpointId = (await command("history", "save", "--connected-folder", fixture.connectedFolderId, "--label", "Linux persistence fixture")).data.checkpoint.checkpointId;
       fixture.requestId = settled.data.request.id;

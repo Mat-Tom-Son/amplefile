@@ -34,9 +34,8 @@ import {
   isConnectedFolderIgnored,
   readConnectedFolderIgnoreState,
 } from "../connected-folder-ignore.js";
-import { watchConnectedFolderTree, type ConnectedFolderTreeWatch } from "../connected-folder-tree-watch.js";
-import { canonicalConnectedFolderWatchRoot } from "../connected-folder-watch.js";
-import { isHistoryAlwaysSkippedSegment } from "../history-capture-policy.js";
+import { canonicalConnectedFolderWatchRoot, subscribeFolderChanges } from "../connected-folder-watch.js";
+import { mayAffectConnectedFolderIndex } from "../index/content-policy.js";
 import { getConnectedFolder, resolveConnectedFolderPath } from "../connected-folder.js";
 import { assertAmpleFileAgentReadyForRoutes } from "./amplefile-agent-routes.js";
 import { extensionSnapshot } from "./extension-ui.js";
@@ -199,8 +198,7 @@ export async function openConnectedFolderFileStream(
   connectedFolderRoot: string,
   connectedFolderId: string,
 ): Promise<void> {
-  let recursive = true;
-  let watcher: { close(): void; on(event: "error", listener: (error: Error) => void): unknown };
+
   const sendEvent = (event: unknown) => {
     res.send(event);
   };
@@ -217,16 +215,25 @@ export async function openConnectedFolderFileStream(
     }
     return ignoreRead.state;
   };
+  // The index reuses this watcher (docs/index-and-recall.md): a change the
+  // index could care about asks for a debounced sync, which applies the
+  // index's full content policy.
+  const indexedFolder = { id: connectedFolderId, connectedFolderRoot };
   const onChange = (eventType: string, fileName: string | Buffer | null) => {
     const rawName = Buffer.isBuffer(fileName) ? fileName.toString("utf8") : fileName ?? "";
     if (!rawName) {
+      state.connectedFolderIndex?.schedule(indexedFolder, "changed");
       sendEvent({ type: "file_event", eventType, path: null });
       return;
     }
     const path = rawName.replace(/\\/g, "/").replace(/^\/+/, "");
+    // Churn the index never reads (.git, node_modules, AmpleFile's own
+    // support files) asks for no sync; ignore rules are checked below.
+    const indexMayCare = mayAffectConnectedFolderIndex(path);
     if (!path || isAlwaysHiddenConnectedFolderEntry(basename(path))) return;
     void currentIgnoreState().then((ignoreState) => {
       if (res.closed) return;
+      if (indexMayCare && mayAffectConnectedFolderIndex(path, ignoreState.patterns)) state.connectedFolderIndex?.schedule(indexedFolder, "changed");
       if (isConnectedFolderIgnored(path, ignoreState.patterns)) return;
       try { resolveConnectedFolderPath(connectedFolderRoot, path); } catch { return; }
       sendEvent({ type: "file_event", eventType, path });
@@ -237,45 +244,13 @@ export async function openConnectedFolderFileStream(
   const registered = await getConnectedFolder(connectedFolderId);
   if (registered.connectedFolderRoot !== connectedFolderRoot) throw notFound("Connected Folder changed while opening file monitoring.");
   if (res.closed) return;
-  if (process.platform === "linux") {
-    // One kernel watch per folder, not per file: see connected-folder-tree-watch.
-    const tree = watchConnectedFolderTree(watchRoot, {
-      onChange,
-      onError: (error) => sendEvent({ type: "error", message: errorMessage(error) }),
-      // The folders History never records are dependency and tool data that
-      // can hold most of a folder's entries; ignored folders report nothing.
-      skipDirectory: async (path) => {
-        const name = basename(path);
-        if (isAlwaysHiddenConnectedFolderEntry(name) || isHistoryAlwaysSkippedSegment(name)) return true;
-        return isConnectedFolderIgnored(path, (await currentIgnoreState()).patterns);
-      },
-    });
-    const entry: ConnectedFolderTreeWatchEntry = { tree, forgetIgnoreRules: () => { ignoreRead = null; } };
-    const entries = connectedFolderTreeWatches.get(connectedFolderId) ?? new Set<ConnectedFolderTreeWatchEntry>();
-    entries.add(entry);
-    connectedFolderTreeWatches.set(connectedFolderId, entries);
-    watcher = {
-      close: () => {
-        tree.close();
-        entries.delete(entry);
-        if (!entries.size && connectedFolderTreeWatches.get(connectedFolderId) === entries) connectedFolderTreeWatches.delete(connectedFolderId);
-      },
-      on: () => undefined,
-    };
-    // Closing before the first walk ends must still release its watches.
-    res.onClose(() => watcher.close());
-    await tree.ready;
-    if (res.closed) return;
-    recursive = tree.complete();
-  } else {
-    try {
-      watcher = watch(watchRoot, { recursive: true }, onChange);
-    } catch {
-      recursive = false;
-      watcher = watch(watchRoot, onChange);
-    }
-  }
-  sendEvent({ type: "ready", recursive });
+  const watcher = subscribeFolderChanges(watchRoot, indexedFolder, onChange, error => sendEvent({ type: "error", message: errorMessage(error) }), { rulesChanged: () => { ignoreRead = null; } });
+  res.onClose(watcher.close);
+  await watcher.ready;
+  if (res.closed) return;
+  sendEvent({ type: "ready", recursive: watcher.recursive });
+  // A Connected Folder shown in a window is brought up to date in the background.
+  state.connectedFolderIndex?.schedule(indexedFolder, "shown");
   const heartbeat = setInterval(() => {
     res.heartbeat();
   }, 15_000);
@@ -289,33 +264,7 @@ export async function openConnectedFolderFileStream(
     state.fileStreams.delete(close);
   };
   state.fileStreams.set(close, connectedFolderId);
-  watcher.on("error", (error) => sendEvent({ type: "error", message: errorMessage(error) }));
   res.onClose(close);
-}
-
-interface ConnectedFolderTreeWatchEntry {
-  tree: ConnectedFolderTreeWatch;
-  forgetIgnoreRules(): void;
-}
-
-/** The per-folder watches of each Connected Folder's open file streams (Linux). */
-const connectedFolderTreeWatches = new Map<string, Set<ConnectedFolderTreeWatchEntry>>();
-
-/**
- * A folder level of a Connected Folder was just listed. Where its file streams
- * leave that folder unwatched (a dependency folder, or one past the watch
- * budget), watch that one level while it is among the most recently shown.
- */
-export function noteConnectedFolderDirectoryShown(connectedFolderId: string, relativePath: string): void {
-  for (const entry of connectedFolderTreeWatches.get(connectedFolderId) ?? []) void entry.tree.show(relativePath);
-}
-
-/** The Connected Folder's ignore rules changed: watch what they now allow and stop watching what they now leave out. */
-export function noteConnectedFolderIgnoreRulesChanged(connectedFolderId: string): void {
-  for (const entry of connectedFolderTreeWatches.get(connectedFolderId) ?? []) {
-    entry.forgetIgnoreRules();
-    void entry.tree.rescan();
-  }
 }
 
 /**
@@ -474,12 +423,13 @@ export function broadcast(state: LocalApiState, key: string, event: unknown): vo
 }
 
 /** Content-free hints only. Reconnect always sends reset; no events are replayed. */
-export function publishControlHint(state: LocalApiState, type: "connected-folders" | "models" | "activity"): void {
+export function publishControlHint(state: LocalApiState, type: "connected-folders" | "models" | "activity" | "index-started" | "index-setting", connectedFolderId?: string): void {
+  if (type === "connected-folders") state.refreshIndexFolders?.();
   for (const response of state.controlStreams) {
     if (response.closed) continue;
     // A slow renderer must reconnect and requery instead of accumulating a queue.
     try {
-      if (response.queuedBytes > localEventStreamLimits.queuedBytes || !response.send({ type })) response.close();
+      if (response.queuedBytes > localEventStreamLimits.queuedBytes || !response.send({ type, ...(connectedFolderId ? { connectedFolderId } : {}) })) response.close();
     }
     catch { response.close(); }
   }
