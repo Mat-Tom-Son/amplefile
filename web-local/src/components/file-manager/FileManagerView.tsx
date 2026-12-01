@@ -1104,9 +1104,9 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   }
 
   /** Go to Folder's lookup: the host's, or the preview's sample folders. */
-  async function lookupPath(path: string): Promise<GoToFolderLookup> {
+  async function lookupPath(path: string, signal: AbortSignal): Promise<GoToFolderLookup> {
     if (fixtureMode) return fixtureLookup(path, fixturePlaces());
-    return api<GoToFolderLookup>(`/api/go-to-folder?path=${encodeURIComponent(path)}`);
+    return api<GoToFolderLookup>(`/api/go-to-folder?path=${encodeURIComponent(path)}`, { signal });
   }
 
 

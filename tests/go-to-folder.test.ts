@@ -69,3 +69,13 @@ test("Go to Folder opens any folder on the computer, and completes names outside
   const disk = await goToFolder("/", [], root);
   assert.deepEqual(disk.target, { place: { kind: "standard", id: "computer" }, path: "", select: null });
 });
+
+test("large completion lists keep twelve matches in folder-first natural order", async t => {
+  const root = await home(t);
+  const entries = join(root, "Downloads");
+  for (let i = 30; i >= 1; i--) await writeFile(join(entries, `Report ${i}`), "");
+  for (const name of ["Report 20 folder", "Report 3 folder"]) await mkdir(join(entries, name));
+  const { suggestions } = await goToFolder(join(entries, "rEport"), [], root);
+  assert.deepEqual(suggestions.map(row => row.name), ["Report 3 folder", "Report 20 folder", ...Array.from({ length: 10 }, (_, i) => `Report ${i + 1}`)]);
+  assert.ok(suggestions.every(row => row.path === join(entries, row.name)));
+});

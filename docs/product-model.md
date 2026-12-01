@@ -583,7 +583,9 @@ other surface.
   last four items whole with "…" between. The button at the bar's start, or
   ⇧⌘G, opens Go to Folder as Finder has it: a path field (a full path, "~/…",
   or a name inside the folder shown) over the names that complete it; Tab
-  completes, the arrow keys choose, Return goes, and a file's path opens its
+  completes a suggestion, the arrow keys choose, and Return opens the chosen
+  path. Escape dismisses the sheet even during a lookup. Editing the path
+  discards its old suggestions. A file's path opens its
   folder with the file selected. It opens any folder or file on the
   computer, completes names in any folder, and says so plainly when nothing
   is at the path or it is hidden AmpleFile or Pi data.

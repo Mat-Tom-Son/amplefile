@@ -1,3 +1,4 @@
+import type { Dirent } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
@@ -26,6 +27,12 @@ export interface GoToFolderResult {
 }
 
 const maxSuggestions = 12;
+const completionNames = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+function compareCompletions(a: Dirent, b: Dirent): number {
+  if (a.isDirectory() !== b.isDirectory()) return a.isDirectory() ? -1 : 1;
+  return completionNames.compare(a.name, b.name);
+}
 
 export async function goToFolder(
   typed: string,
@@ -64,12 +71,18 @@ async function completions(folder: string, partial: string): Promise<GoToFolderR
   if (insideHiddenData(folder)) return [];
   const entries = await readdir(folder, { withFileTypes: true }).catch(() => []);
   const needle = partial.toLocaleLowerCase();
-  return entries
-    .filter((entry) => isShownStandardEntry(entry.name) && !isAlwaysHiddenConnectedFolderEntry(entry.name) && entry.name.toLocaleLowerCase().startsWith(needle))
-    .filter((entry) => entry.isDirectory() || entry.isFile())
-    .map((entry) => ({ name: entry.name, kind: entry.isDirectory() ? "folder" as const : "file" as const, path: join(folder, entry.name) }))
-    .sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }) : a.kind === "folder" ? -1 : 1))
-    .slice(0, maxSuggestions);
+  const best: Dirent[] = [];
+  for (const entry of entries) {
+    if ((!entry.isDirectory() && !entry.isFile()) || !isShownStandardEntry(entry.name) || isAlwaysHiddenConnectedFolderEntry(entry.name)) continue;
+    if (needle && !entry.name.toLocaleLowerCase().startsWith(needle)) continue;
+    if (best.length === maxSuggestions && compareCompletions(entry, best[maxSuggestions - 1]!) >= 0) continue;
+    // Keep only the first twelve, in display order. Equal names keep their directory order.
+    const at = best.findIndex(item => compareCompletions(entry, item) < 0);
+    if (at < 0) best.push(entry);
+    else best.splice(at, 0, entry);
+    if (best.length > maxSuggestions) best.pop();
+  }
+  return best.map(entry => ({ name: entry.name, kind: entry.isDirectory() ? "folder" : "file", path: join(folder, entry.name) }));
 }
 
 /** Hidden AmpleFile and Pi data is never listed, at any depth. */
