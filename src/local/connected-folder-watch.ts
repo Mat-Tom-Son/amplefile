@@ -31,7 +31,12 @@ export function subscribeFolderChanges(root: string, change: Listener, error: (e
     catch { recursive = false; watcher = watch(root, { persistent: false }, notify); }
     entry = { watcher, recursive, subscribers };
     watches.set(root, entry);
-    watcher.on("error", cause => { for (const subscriber of subscribers) subscriber.error(cause); });
+    watcher.on("error", cause => {
+      // Existing subscribers receive the failure. The next subscriber needs a live handle.
+      if (watches.get(root) === entry) watches.delete(root);
+      watcher.close();
+      for (const subscriber of subscribers) subscriber.error(cause);
+    });
   }
   const subscriber = { change, error };
   entry.subscribers.add(subscriber);

@@ -174,6 +174,7 @@ export class ConnectedFolderIndexService {
       const old = this.#watches.get(folder.id);
       if (old?.root === folder.connectedFolderRoot && !old.error) return;
       old?.close?.();
+      this.#current.delete(folder.id);
       this.#watches.delete(folder.id);
       if (pref.mode === "off") return;
       const watch: { root: string; close?: () => void; error?: boolean } = { root: folder.connectedFolderRoot };
@@ -189,14 +190,22 @@ export class ConnectedFolderIndexService {
           void rules.read.then(({patterns}) => {
             if (this.#watches.get(folder.id) === watch && (mayAffectConnectedFolderIndex(path, patterns) || path === ".amplefile/ignore.json" || path === ".gitignore")) this.schedule(folder, "changed");
           }).catch(() => { rules = undefined; });
-        }, () => { watch.error = true; this.#onStart?.(folder.id); });
+        }, () => {
+          if (this.#watches.get(folder.id) !== watch) return;
+          watch.error = true;
+          this.#current.delete(folder.id);
+          this.#preferences.set(folder.id, { dirty: true });
+          this.#onStart?.(folder.id);
+        });
+        watch.error = !sub.recursive;
         watch.close = sub.close;
       } catch { watch.error = true; }
+      if (watch.error) this.#preferences.set(folder.id, { dirty: true });
       if (pref.mode !== "on") return;
       const store = ConnectedFolderIndexStore.openReadOnly(folder.connectedFolderRoot);
       let ready = false;
       try { ready = store?.getMeta("passFinished") === this.embedder.id; } finally { store?.close(); }
-      if (ready && !this.#preferences.get(folder.id).dirty) this.#current.add(folder.id);
+      if (ready && !old && !watch.error && !this.#preferences.get(folder.id).dirty) this.#current.add(folder.id);
       else this.schedule(folder, "shown");
     }));
   }
@@ -546,8 +555,9 @@ export class ConnectedFolderIndexService {
         } else {
           this.#stoppedFor.delete(id);
           if (outcome === "done" && !this.#queue.has(id) && !this.#timers.has(id) && !controller.signal.aborted) {
-            this.#preferences.set(id, { dirty: false });
-            if (this.#watches.has(id)) this.#current.add(id);
+            const watch = this.#watches.get(id);
+            this.#preferences.set(id, { dirty: Boolean(watch?.error) });
+            if (watch && !watch.error) this.#current.add(id);
           }
         }
       } catch (error) {

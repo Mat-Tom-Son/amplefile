@@ -400,6 +400,10 @@ Embedding comes last, so words are searchable first (half a second for the
 - a few seconds after the folder's ignore rules change (that raises no file
   event of its own).
 
+If a native watch fails or can cover only the top level, showing or searching
+the Connected Folder asks for another scan. After a recursive watch is
+restored, one scan picks up changes made during the gap.
+
 The indexer works on one Connected Folder at a time, in small steps that can
 stop at any wait, and never holds a file open beyond one bounded read. While a
 deletion, restore, Eject, or any other reservation is held on a Connected
