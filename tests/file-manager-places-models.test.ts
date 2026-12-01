@@ -28,8 +28,7 @@ import {
 } from "../web-local/src/components/file-manager/file-manager-trash.js";
 import { canThumbnail, thumbnailPath, thumbnailSize, thumbnailVersion, ThumbnailCache, ThumbnailQueue, type ThumbnailOutcome } from "../web-local/src/components/file-manager/file-manager-thumbnails.js";
 import { canMeasureFolder, folderSizeColumnText, folderSizeText, type FolderSize } from "../web-local/src/components/file-manager/file-manager-folder-size.js";
-import { mergeFolderSearchPage } from "../web-local/src/components/file-manager/usePlainFolderSearch.js";
-import { mergeConnectedFolderSearchPage } from "../web-local/src/components/file-manager/useFileManagerSearch.js";
+import { mergeConnectedFolderSearchPage, mergeFolderSearchPage } from "../web-local/src/components/file-manager/useFileManagerSearch.js";
 import { searchProgressNote, searchResultsPerRun, searchStatusText } from "../web-local/src/components/file-manager/file-manager-search-progress.js";
 import type { TreeEntry } from "../web-local/src/types.js";
 import { showsFileManager } from "../web-local/src/components/file-manager/file-manager-welcome-model.js";
@@ -276,4 +275,30 @@ test("search says it is running with Stop, and stopped short of its end with Kee
   assert.equal(searchStatusText({ status: "done", paused: null, found: 240 }, 0), "240 items");
   assert.equal(searchStatusText({ status: "done", paused: "stopped", found: 240 }, 1), "1 of 240+ selected");
   assert.equal(searchStatusText({ status: "done", paused: "stopped", found: 0 }, 0), "Search stopped", "never \"0+ items\"");
+});
+
+test("a later name match promotes a previous text hit and supplies its metadata in both search views", () => {
+  const entry = { name: "Report.txt", path: "Report.txt", kind: "file" as const, sizeBytes: 20, updatedAt: at };
+  const files = [{ path: entry.path, line: 1, preview: "report", sizeBytes: 20, updatedAt: at }];
+  const first = { names: [], files, nextCursor: "more" };
+  const second = { names: [entry], files };
+  const connected = mergeConnectedFolderSearchPage({ connectedFolderId: "lab", path: "", names: [], texts: [], cursor: null, incomplete: false }, first, "report");
+  const plain = mergeFolderSearchPage(home, { names: [], texts: [] }, first, "report");
+  for (const result of [mergeConnectedFolderSearchPage(connected, second, "report"), mergeFolderSearchPage(home, plain, second, "report")]) {
+    assert.equal(result.names[0]?.match.kind, "name");
+    assert.equal(result.names[0]?.sizeBytes, 20);
+    assert.equal(result.names[0]?.updatedAt, at);
+    assert.equal(result.texts.length, 0);
+  }
+});
+
+test("a page without new matches advances coverage without rebuilding all the rows", () => {
+  const names = Array.from({ length: 1000 }, (_, index) => ({ name: "old" + index, path: "old" + index, kind: "file" as const }));
+  const first = mergeConnectedFolderSearchPage({ connectedFolderId: "lab", path: "", names: [], texts: [], cursor: null, incomplete: false }, { names, files: [], nextCursor: "1" }, "old");
+  const empty = { names: [], files: [], nextCursor: "2" };
+  const next = mergeConnectedFolderSearchPage(first, empty, "old");
+  assert.equal(next.cursor, "2");
+  assert.ok(next.names === first.names && next.texts === first.texts);
+  const plain = mergeFolderSearchPage(home, { names: [], texts: [] }, { names, files: [] }, "old");
+  assert.ok(mergeFolderSearchPage(home, plain, empty, "old") === plain);
 });
