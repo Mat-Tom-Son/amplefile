@@ -1,4 +1,4 @@
-import { searchTextEncoding, decodeSearchText, type SearchTextEncoding } from "./binary-content.js";
+import { countLogText, decodeSearchChunk, encodingSample, logTextStats, readableLog, sampleSearchBytes, sampledSearchEncoding, type SearchTextEncoding } from "./binary-content.js";
 export { looksBinary } from "./binary-content.js";
 import { createHash } from "node:crypto";
 import { constants, type BigIntStats } from "node:fs";
@@ -46,7 +46,17 @@ export interface ConnectedFolderSearchOptions {
 }
 /** A folder a walk has entered: where it is, the last entry finished (by name), and the folder's dev:ino when entered. */
 interface DirectoryPosition { path: string; after: string | null; version: string; }
-interface FilePosition { path: string; version: string; offset: number; line: number; tail: string; matched: boolean; encoding?: SearchTextEncoding; samplePrefix?: number[]; }
+interface FilePosition {
+  path: string;
+  version: string;
+  offset: number;
+  line: number;
+  tail: string;
+  matched: boolean;
+  encoding?: SearchTextEncoding;
+  sample?: ReturnType<typeof encodingSample>;
+  logCheck?: ReturnType<typeof logTextStats>;
+}
 /** The name walk, carried page to page until it has visited the whole selection. */
 interface NameWalk { stack: DirectoryPosition[]; done: boolean; incomplete: boolean; }
 /** Chats are searched in id order: every Chat up to `after` is finished, and `current` is one partly searched. */
@@ -377,21 +387,19 @@ async function scanFile(root: string, current: FilePosition, initial: BigIntStat
     handle = await open(resolveConnectedFolderPath(root, current.path), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     // A file that changed since its scan began is dropped from here on, counted as changed.
     if (identity(await handle.stat({ bigint: true })) !== current.version) { coverage.changed++; return true; }
+    const log = /\.log$/i.test(current.path);
     if (!current.encoding) {
-      const prefix = Buffer.from(current.samplePrefix ?? []);
-      const sample = Buffer.alloc(Math.min(8192 - prefix.length, maxBytes - coverage.scannedBytes));
-      const { bytesRead } = await handle.read(sample, 0, sample.length, prefix.length);
+      const sample = current.sample ??= encodingSample();
+      const head = Buffer.alloc(Math.min(8192 - sample.bytes, maxBytes - coverage.scannedBytes));
+      const { bytesRead } = await handle.read(head, 0, head.length, sample.bytes);
       coverage.scannedBytes += bytesRead;
-      const head = Buffer.concat([prefix, sample.subarray(0, bytesRead)]);
-      // Even a tiny page budget can collect enough evidence across continuations.
-      if (head.length < 16 && head.length < Number(initial.size) && bytesRead === sample.length) {
-        current.samplePrefix = [...head];
-        return false;
-      }
-      delete current.samplePrefix;
-      const encoding = searchTextEncoding(head, current.path);
+      sampleSearchBytes(sample, head.subarray(0, bytesRead));
+      if (sample.bytes < Math.min(8192, Number(initial.size)) && bytesRead === head.length) return false;
+      const encoding = sampledSearchEncoding(sample, current.path);
+      delete current.sample;
       if (!encoding) { coverage.binary++; return true; }
       current.encoding = encoding;
+      if (log) current.logCheck = logTextStats();
     }
     const buffer = Buffer.alloc(64 * 1024 + 4);
     while (current.offset < Number(initial.size) && files.length < maxMatches && coverage.scannedBytes < maxBytes) {
@@ -408,8 +416,28 @@ async function scanFile(root: string, current: FilePosition, initial: BigIntStat
         while (length < bytesRead && length > 0 && (buffer[length]! & 0xc0) === 0x80) length--;
         if (!length) { files.splice(resultStart); coverage.binary++; return true; }
       }
-      const text = decodeSearchText(buffer.subarray(0, length), current.encoding, current.path);
-      if (text === null) { files.splice(resultStart); coverage.binary++; return true; }
+      let text = decodeSearchChunk(buffer.subarray(0, length), current.encoding);
+      if (text === null || (!log && text.includes("\0"))) { files.splice(resultStart); coverage.binary++; return true; }
+      // Validate the whole log before emitting a match. The cursor carries the
+      // counters and byte position when a page ends partway through this pass.
+      if (current.logCheck) {
+        countLogText(current.logCheck, text);
+        const remaining = Number(initial.size) - current.offset - length;
+        if (!readableLog(current.logCheck, remaining)) { coverage.scannedBytes += length; coverage.binary++; return true; }
+        if (remaining > 0) {
+          current.offset += length;
+          coverage.scannedBytes += length;
+          continue;
+        }
+        delete current.logCheck;
+        if (current.offset > 0) {
+          current.offset = 0;
+          coverage.scannedBytes += length;
+          continue;
+        }
+        // A log that fit in one chunk can be searched from this same read.
+      }
+      if (log) text = text.replaceAll("\0", " ");
       const parts = text.match(/[^\n]*\n|[^\n]+$/gu) ?? [];
       for (const part of parts) {
         if (files.length >= maxMatches) break;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { chmod, lstat, mkdir, mkdtemp, rename, writeFile, rm, symlink } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, rename, utimes, writeFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -15,7 +15,7 @@ import {
   AmpleFileAutomationFileWatch,
   type AmpleFileAutomationFileSnapshot,
 } from "../src/local/automations/automation-file-observer.js";
-import { ampleFileAutomationBounds, type AmpleFileAutomationFilesChangedTrigger } from "../src/local/automations/automation-declarations.js";
+import { ampleFileAutomationBounds, normalizeAmpleFileAutomationProposal, type AmpleFileAutomationFilesChangedTrigger } from "../src/local/automations/automation-declarations.js";
 
 test("folder observation bounds file types, detects same-size edits, and refuses linked or separately owned trees", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "amplefile-observer-"));
@@ -278,13 +278,54 @@ test("on disk, a new file at the name a run moved away is new, and a safe-save i
   await mkdir(join(root, "Exports", "Archive"), { recursive: true });
   const connectedFolder = await registerLinkedConnectedFolder(root);
   await writeFile(join(root, "Exports/export.csv"), "monday");
+  const timestamp = new Date("2026-11-20T12:00:00Z");
+  await utimes(join(root, "Exports/export.csv"), timestamp, timestamp);
   await writeFile(join(root, "Exports/notes.csv"), "before");
   const trigger: AmpleFileAutomationFilesChangedTrigger = { ...draftsTrigger, connectedFolder: connectedFolder.id, watch: { kind: "tree", path: "Exports", recursive: true, extensions: [".csv"] } };
   const before = await observeAmpleFileAutomationFiles(trigger);
   await rename(join(root, "Exports/export.csv"), join(root, "Exports/Archive/export.csv"));
-  await writeFile(join(root, "Exports/export.csv"), "tuesday, a new export");
+  await writeFile(join(root, "Exports/export.csv"), "friday");
+  await utimes(join(root, "Exports/export.csv"), timestamp, timestamp);
   await writeFile(join(root, "Exports/.notes.csv.tmp"), "after, saved over");
   await rename(join(root, "Exports/.notes.csv.tmp"), join(root, "Exports/notes.csv"));
   const after = await observeAmpleFileAutomationFiles(trigger);
   assert.deepEqual(ampleFileAutomationArrivedPaths(before, after, noRunFiles), ["Exports/export.csv"]);
+  const vacated = before.entries["Exports/export.csv"]!.split(":").slice(0, 2).join(":");
+  await rename(join(root, "Exports/Archive/export.csv"), join(root, "processed.csv"));
+  const afterMove = await observeAmpleFileAutomationFiles(trigger);
+  const watch = new AmpleFileAutomationFileWatch();
+  watch.observe(before, 0, trigger);
+  watch.pauseForRun();
+  watch.resumeAfterRuns({ placed: [], vacated: [vacated] }, false);
+  assert.equal(watch.observe(afterMove, 1_000, trigger), null);
+  assert.deepEqual(watch.observe(afterMove, 3_000, trigger), {
+    changedPaths: ["Exports/export.csv"], changedCount: 1, followUp: { count: 1 },
+  });
+  assert.equal(watch.observe(afterMove, 5_000, trigger), null);
+});
+
+test("root and nested watches resolve the same declared compound suffixes up to the declaration limit", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "amplefile-suffixes-"));
+  configureAmpleFileStateRoot(join(dir, "state"));
+  t.after(async () => { configureAmpleFileStateRoot(undefined); await rm(dir, { recursive: true, force: true }); });
+  const root = join(dir, "folder");
+  await mkdir(join(root, "Inbox"), { recursive: true });
+  const folder = await registerLinkedConnectedFolder(root);
+  const longSuffix = "x".repeat(24);
+  const extensions = ["tar.gz", longSuffix, ...Array.from({ length: 254 }, (_, i) => `ext${i}`)];
+  for (const path of ["", "Inbox"]) {
+    await writeFile(join(root, path, "archive.TAR.GZ"), "archive");
+    await writeFile(join(root, path, "other.gz"), "other");
+    await writeFile(join(root, path, "notes." + longSuffix), "long suffix");
+    const { automation } = normalizeAmpleFileAutomationProposal({
+      kind: "amplefile.automation-proposal", version: 6, name: "Archives",
+      createdBy: "assistant", createdAt: "2026-11-29T00:00:00Z",
+      automation: { title: "Watch archives", trigger: { ...draftsTrigger, connectedFolder: folder.id,
+        watch: { kind: "tree", path, recursive: false, extensions } },
+        steps: [{ id: "tell", kind: "agent", message: "Archives arrived" }] },
+    });
+    assert.ok(automation.trigger.kind === "files-changed");
+    const snapshot = await observeAmpleFileAutomationFiles(automation.trigger);
+    assert.deepEqual(Object.keys(snapshot.entries).sort(), [join(path, "archive.TAR.GZ"), join(path, "notes." + longSuffix)]);
+  }
 });

@@ -174,6 +174,20 @@ test("a Worker's recall tool searches its folder, and with tree scope its nested
   const best = merged.groups.map((group) => group.hits[0]!.score);
   assert.deepEqual(best, [...best].sort((a, b) => b - a), "groups come best first");
 
+  // Disabled folders are reported separately from a new folder that really can catch up.
+  await index.configure(kitchen, { mode: "off" });
+  scheduled.length = 0;
+  const mixed = await call({ query: "contract", scope: "tree" });
+  assert.deepEqual(mixed.notIndexed.map((item: { name: string }) => item.name), [archive.name]);
+  assert.deepEqual(mixed.disabledFolders.map((item: { name: string }) => item.name), [kitchen.name]);
+  assert.match(mixed.coverage, /Smart Search is off.*Kitchen/);
+  assert.ok(!scheduled.includes(`${kitchen.id}:query`));
+  for (const path of ["", undefined]) {
+    const off = await recallAcrossConnectedFolders(watched, [{ ...kitchen, path }], "recipe");
+    assert.deepEqual(off.disabledFolders?.map(folder => folder.id), [kitchen.id]);
+    assert.deepEqual([off.notIndexed.length, off.withoutHits, off.coverage.complete, off.coverage.running], [0, 0, false, false]);
+  }
+
   // A path narrows to the folders that hold it, inside the nested one.
   const narrowed = await call({ query: "renewal contract", scope: "tree", path: "Clients/Henderson" });
   assert.deepEqual(narrowed.folders.map((folder: { name: string }) => folder.name), [henderson.name]);
@@ -312,6 +326,17 @@ test("everywhere search groups by Connected Folder with Roles, leaves out workin
   const json = await run(["search", "--everywhere", "--ranked", "--query", "banana bread", "--scope", "files", "--json"]);
   const parsed = JSON.parse(json.stdout) as { data: { ranked: RecallAcrossResult } };
   assert.equal(parsed.data.ranked.groups[0]?.connectedFolder.id, kitchen.id);
+  const setting = await fetch(`${api.origin}/api/connected-folders/${kitchen.id}/index`, {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "off" }),
+  });
+  assert.equal(setting.status, 200);
+  const filtered = await run(["search", "--everywhere", "--ranked", "--query", "banana"]);
+  assert.match(filtered.stdout, /Smart Search is off for Kitchen/);
+  const filteredJson = await run(["search", "--everywhere", "--ranked", "--query", "banana", "--json"]);
+  const coverage = JSON.parse(filteredJson.stdout).data.ranked as RecallAcrossResult;
+  assert.deepEqual(coverage.disabledFolders?.map(folder => folder.id), [kitchen.id]);
+  assert.equal(coverage.coverage.folders.disabled, 1);
+  assert.ok(!coverage.notIndexed.some(folder => folder.id === kitchen.id));
   const refused = await run(["search", "--everywhere", "--query", "banana"]);
   assert.notEqual(refused.exitCode, 0);
   assert.match(refused.stderr, /--everywhere needs --ranked/);

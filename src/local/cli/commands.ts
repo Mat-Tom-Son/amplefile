@@ -561,7 +561,8 @@ export function ampleFileCliHelp(productName = "AmpleFile", topic?: string): str
       "Folder with each one's id, name, and Role purpose. Use it to find which",
       "Worker knows about something, then hand the work there. Managed working",
       "copies are left out; a Connected Folder never indexed yet is listed under",
-      "ranked.notIndexed, not counted as empty. It takes no --path or --cursor, and",
+      "ranked.notIndexed. Folders with Smart Search off appear in ranked.disabledFolders.",
+      "It takes no --path or --cursor, and",
       "its receipt names no Connected Folder.",
       "",
     ].join("\n");

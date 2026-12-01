@@ -22,6 +22,16 @@ export interface FolderTreeTarget {
 
 export type FolderTarget = FolderFileTarget | FolderTreeTarget;
 
+export const maxFolderTargetExtensions = 256;
+// A bare extension can have 24 characters. Its stored form includes the leading dot.
+export const maxFolderTargetSuffixLength = 25;
+export const folderTargetSuffixPattern = /^\.[a-z0-9][a-z0-9._+-]*$/;
+
+export function matchesFolderTargetExtension(name: string, extensions: readonly string[]): boolean {
+  const normalized = name.toLocaleLowerCase("en-US");
+  return extensions.some(extension => normalized.endsWith(extension));
+}
+
 export function normalizeFolderTargetPath(value: unknown, label = "Folder target path"): string {
   if (typeof value !== "string" || value !== value.trim()) throw new Error(`${label} cannot have leading or trailing whitespace.`);
   const path = boundedText(value, label, 512).replaceAll("\\", "/");

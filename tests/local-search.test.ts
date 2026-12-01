@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { appendMessage } from "../src/local/agent/chat-store.js";
+import { readSearchText } from "../src/local/binary-content.js";
 import { searchConnectedFolder } from "../src/local/search.js";
 import { configureAmpleFileStateRoot } from "../src/local/state-paths.js";
 import { setConnectedFolderIgnoreState } from "../src/local/connected-folder-ignore.js";
@@ -425,4 +426,34 @@ test("a tiny live-search budget can identify an unmarked Unicode file over sever
     cursor = result.nextCursor ?? undefined;
   } while (cursor);
   assert.deepEqual(lines, [2]);
+});
+
+test("paged log search applies the whole-file sparse NUL policy across chunks and result pages", async (t) => {
+  const { root, dispose } = await connectedFolder("log-boundaries");
+  t.after(dispose);
+  const first = "needle first\n";
+  const prefix = first + "a".repeat(65535 - first.length) + "\n";
+  for (const [path, text, expected] of [
+    ["sparse.log", prefix + "needle\0last", [1, 3]],
+    ["dense.log", prefix + "\0".repeat(100) + "needle last", []],
+    ["one-line.log", "needle" + "a".repeat(65536) + "\0last", []],
+    ["controls.log", prefix + "\x01" + "a".repeat(65535) + "\0last", []],
+  ] as const) {
+    const bytes = Buffer.from(text);
+    assert.equal(readSearchText(bytes, path) !== null, expected.length > 0);
+    await writeFile(join(root, path), bytes);
+    for (const maxScannedBytes of [12_345, 1024 * 1024]) {
+      let cursor: string | undefined;
+      const lines: number[] = [];
+      let binary = 0;
+      do {
+        const page = await searchConnectedFolder(root, "needle", { path, includeChats: false, maxScannedBytes, maxMatches: 1, cursor });
+        lines.push(...page.files.map(hit => hit.line));
+        binary += page.coverage.binary;
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor);
+      assert.deepEqual(lines, expected, path);
+      assert.equal(binary, expected.length ? 0 : 1, path);
+    }
+  }
 });

@@ -300,7 +300,7 @@ test("an index of an older schema (the macOS embedder's) is deleted and rebuilt"
   const old = new DatabaseSync(connectedFolderIndexFile(root));
   old.exec("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO meta VALUES ('lastSyncAt', 'then'); CREATE TABLE vectors (chunk_id INTEGER, embedder TEXT, language TEXT, passages INTEGER, encoded BLOB); PRAGMA user_version = 5");
   old.close();
-  assert.equal(connectedFolderIndexSchemaVersion, 15);
+  assert.equal(connectedFolderIndexSchemaVersion, 16);
   const store = ConnectedFolderIndexStore.open(root)!;
   assert.equal(store.getMeta("lastSyncAt"), null, "nothing of the old index is read");
   assert.equal(store.countVectors("mac-natural-language"), 0);
@@ -367,7 +367,7 @@ test("status and recall leave absent, healthy and old-schema indexes untouched",
   legacy.exec("BEGIN IMMEDIATE; UPDATE files SET status = 'pending'");
   assert.equal(index.status(folder).files?.indexed, 1, "a reader sees committed rows while a pass writes");
   assert.equal((await recallConnectedFolder(root, "renewal")).hits.length, 1);
-  legacy.exec("ROLLBACK; PRAGMA user_version = 10");
+  legacy.exec("ROLLBACK; ALTER TABLE files DROP COLUMN identity; PRAGMA user_version = 10");
   legacy.close();
   const old = await indexSnapshot(root);
   assert.equal(index.status(folder).files, null);
@@ -472,7 +472,7 @@ test("identical code and Markdown keep separate content and existing vectors mig
   await writeFile(join(root, "b.md"), bytes);
   const { size, mtimeMs } = await stat(join(root, "b.md"));
   db.prepare("INSERT INTO files(path,size,mtime_ms,sha256,status) VALUES ('b.md',?,?,?,'indexed')").run(size, mtimeMs, digest!);
-  db.exec("PRAGMA user_version = 10");
+  db.exec("ALTER TABLE files DROP COLUMN identity; PRAGMA user_version = 10");
   const healthy = () => db.prepare(`SELECT c.id, v.encoded FROM chunks c LEFT JOIN vectors v ON v.chunk_id = c.id
     WHERE c.sha256 IN (SELECT sha256 FROM files WHERE path IN ('a.js','other.md')) ORDER BY c.id`).all();
   const preserved = healthy();
@@ -925,17 +925,27 @@ test("large structured exports keep a bounded UTF-8 prefix and retain distinct w
 test("an unopenable file waits for a metadata change or a later launch and schedules nothing", { skip: process.getuid?.() === 0 }, async (t) => {
   const { root } = await sandbox(t);
   const folder = { id: "space-0000000000000006", connectedFolderRoot: root };
-  for (const name of ["change.txt", "launch.txt"]) {
-    await writeFile(join(root, name), name);
-    await chmod(join(root, name), 0);
-  }
+  const changed = join(root, "change.txt");
+  const unchanged = join(root, "launch.txt");
+  await writeFile(changed, "change");
+  await chmod(changed, 0);
+  await writeFile(unchanged, "retry after launch");
+  // A transient open failure can clear without changing anything on disk.
+  const open = fs.open;
+  let unavailable = true;
+  const intercepted = t.mock.method(fs, "open", async (...args: Parameters<typeof open>) => {
+    if (unavailable && args[0] === unchanged) throw Object.assign(new Error("Busy"), { code: "EBUSY" });
+    return open(...args);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { intercepted.mock.restore(); syncBuiltinESMExports(); });
   const index = service(folder, noEmbedder);
   t.after(() => index.close());
   await index.sync(folder);
   assert.equal(index.status(folder).files?.unreadable, 2);
   assert.equal(index.status(folder).scheduled, false);
-  for (const name of ["change.txt", "launch.txt"]) await chmod(join(root, name), 0o600);
-  await writeFile(join(root, "change.txt"), "different size and bytes");
+  unavailable = false;
+  await chmod(changed, 0o600);
   await index.sync(folder);
   assert.equal(index.status(folder).files?.indexed, 1);
   assert.equal(index.status(folder).files?.unreadable, 1);
@@ -1785,7 +1795,7 @@ test("schema 9 Chat rows acquire an identity once without rebuilding or re-embed
   assert.ok(before.length);
   db.exec(`ALTER TABLE conversations DROP COLUMN identity; ALTER TABLE conversations DROP COLUMN truncated;
     ALTER TABLE conversations ADD COLUMN size INTEGER NOT NULL DEFAULT 0; ALTER TABLE conversations ADD COLUMN mtime_ms REAL NOT NULL DEFAULT 0;
-    PRAGMA user_version = 9`);
+    ALTER TABLE files DROP COLUMN identity; PRAGMA user_version = 9`);
   assert.equal(index.status(folder).files, null);
   assert.deepEqual((await recallConnectedFolder(root, "renewal")).hits, []);
   assert.ok(!db.prepare("PRAGMA table_info(conversations)").all().some(row => row.name === "identity"));
@@ -1876,4 +1886,51 @@ test("Unicode text discovery uses signatures and byte patterns across file kinds
     assert.equal(result.status, expected ? "indexed" : "binary", name);
     if (result.status === "indexed") assert.ok(result.chunks.some(c => c.text.includes("Orchard 🍎 and 漢字")), name);
   }
+});
+
+test("ranked search detects replacement and in-place edits with preserved size and modification time", async t => {
+  const { root } = await sandbox(t);
+  const folder = { id: "lab", connectedFolderRoot: root };
+  const index = service(folder, noEmbedder);
+  t.after(() => index.close());
+  const path = join(root, "invoice.txt");
+  const timestamp = new Date("2026-11-20T12:00:00Z");
+  await writeFile(path, "invoice approved");
+  await utimes(path, timestamp, timestamp);
+  await index.sync(folder);
+
+  for (const [original, next, replace] of [["approved", "rejected", true], ["rejected", "deferred", false]] as const) {
+    const target = replace ? join(root, "replacement") : path;
+    await writeFile(target, "invoice " + next);
+    await utimes(target, timestamp, timestamp);
+    if (replace) await rename(target, path);
+    const find = async (word: string) => (await recallConnectedFolder(root, word, { exact: true })).hits;
+    assert.equal((await find(original))[0]?.fresh, false);
+    const stalePaths: string[] = [];
+    await assert.rejects(recallConnectedFolder(root, "", { similarTo: "invoice.txt", onStale: path => stalePaths.push(path) }), /not indexed yet/);
+    assert.deepEqual(stalePaths, ["invoice.txt"]);
+    await index.sync(folder);
+    assert.deepEqual(await find(original), []);
+    assert.equal((await find(next))[0]?.fresh, true);
+  }
+});
+
+test("a schema 15 index revalidates unchanged timestamps after reopening", async t => {
+  const { root } = await sandbox(t);
+  const folder = { id: "space-00000000000000a2", connectedFolderRoot: root };
+  const original = service(folder, noEmbedder);
+  const path = join(root, "decision.txt");
+  const timestamp = new Date("2026-11-20T12:00:00Z");
+  await writeFile(path, "invoice approved");
+  await utimes(path, timestamp, timestamp);
+  try { await original.sync(folder); } finally { await original.close(); }
+  const legacy = new DatabaseSync(connectedFolderIndexFile(root));
+  try { legacy.exec("ALTER TABLE files DROP COLUMN identity; PRAGMA user_version = 15"); } finally { legacy.close(); }
+  await writeFile(path, "invoice rejected");
+  await utimes(path, timestamp, timestamp);
+  const index = service(folder, noEmbedder);
+  t.after(() => index.close());
+  await index.sync(folder);
+  assert.equal((await recallConnectedFolder(root, "rejected", { exact: true })).hits[0]?.fresh, true);
+  assert.deepEqual((await recallConnectedFolder(root, "approved", { exact: true })).hits, []);
 });

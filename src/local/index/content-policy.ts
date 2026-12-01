@@ -30,6 +30,7 @@ import { isAlwaysHiddenConnectedFolderEntry, isConnectedFolderIgnored, readConne
 import { comparableRelative, nestedRegisteredConnectedFolderPaths } from "../connected-folder.js";
 import { createFullHistoryCapturePolicy, isHistoryAlwaysSkippedSegment } from "../history-capture-policy.js";
 import { isOfficeLockFileName } from "../office-lock-files.js";
+import { indexFileVersion } from "./file-version.js";
 
 export const connectedFolderIndexWalkBounds = Object.freeze({
   maxFiles: 50_000,
@@ -42,6 +43,7 @@ export interface IndexableFile {
   path: string;
   size: number;
   mtimeMs: number;
+  identity: string;
   /** A cloud placeholder: listed, never read. */
   notDownloaded: boolean;
 }
@@ -111,10 +113,10 @@ export async function indexFilePolicy(root: string) {
   }
   async function fileInfo(path: string, signal?: AbortSignal) {
     if (!await allows(path).catch(() => false)) return null;
-    const info = await lstat(join(root, path)).catch(() => null);
+    const info = await lstat(join(root, path), { bigint: true }).catch(() => null);
     if (!info?.isFile()) return null;
     if (isCloudPlaceholder(info) && (await datalessPaths(root, [path], signal))?.has(path) !== false) return null;
-    return info;
+    return indexFileVersion(info);
   }
   return { exclusion, history, allows, fileInfo };
 }
@@ -157,7 +159,7 @@ export async function listIndexableFiles(connectedFolderRoot: string, options: I
       }
       if (!entry.isFile()) { excluded.nonRegular++; continue; }
       if (policy.history.excludeFile(path)) { excluded.generated++; continue; }
-      const info = await lstat(join(connectedFolderRoot, path)).catch((error: NodeJS.ErrnoException) => error.code === "ENOENT" ? "gone" as const : null);
+      const info = await lstat(join(connectedFolderRoot, path), { bigint: true }).catch((error: NodeJS.ErrnoException) => error.code === "ENOENT" ? "gone" as const : null);
       // A file removed or renamed since the listing is simply not there.
       if (info === "gone") continue;
       if (!info) { excluded.unreadable++; continue; }
@@ -165,8 +167,7 @@ export async function listIndexableFiles(connectedFolderRoot: string, options: I
       if (files.length >= bounds.maxFiles) { stoppedBy = "files"; break walk; }
       files.push({
         path,
-        size: info.size,
-        mtimeMs: info.mtimeMs,
+        ...indexFileVersion(info),
         notDownloaded: isCloudPlaceholder(info),
       });
     }

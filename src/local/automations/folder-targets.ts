@@ -2,7 +2,7 @@ import type { Dirent, Stats } from "node:fs";
 import { lstat, opendir, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
-import type { FolderTarget, FolderTargetRole } from "../../shared/folder-target-path.js";
+import { folderTargetSuffixPattern, matchesFolderTargetExtension, maxFolderTargetExtensions, maxFolderTargetSuffixLength, type FolderTarget, type FolderTargetRole } from "../../shared/folder-target-path.js";
 import { isReservedConnectedFolderPathSegment } from "../connected-folder-path-policy.js";
 
 /**
@@ -216,7 +216,7 @@ async function resolveTree(
   state: ResolutionState,
   path: string,
   recursive: boolean,
-  extensions: ReadonlySet<string>,
+  extensions: readonly string[],
   selectorIndex: number,
   role: FolderTargetRole,
 ): Promise<void> {
@@ -235,7 +235,7 @@ async function visitTree(
   absoluteDirectory: string,
   relativeDirectory: string,
   recursive: boolean,
-  extensions: ReadonlySet<string>,
+  extensions: readonly string[],
   selectorIndex: number,
   role: FolderTargetRole,
   depth: number,
@@ -284,7 +284,7 @@ async function visitTree(
       await visitTree(state, absolutePath, path, recursive, extensions, selectorIndex, role, depth + 1);
       continue;
     }
-    if (!info.isFile() || !matchesExtension(entry.name, extensions)) continue;
+    if (!info.isFile() || !matchesFolderTargetExtension(entry.name, extensions)) continue;
     const canonical = await checkedRealpath(absolutePath, `AmpleFile could not canonicalize folder target file: ${path}`, path);
     assertCanonicalInside(state.root.canonicalRoot, canonical, path);
     addFile(state, path, absolutePath, info, selectorIndex, role);
@@ -392,26 +392,20 @@ function throwIfAborted(signal?: AbortSignal): void {
   }
 }
 
-function normalizedExtensions(value: unknown, targetPath: string): ReadonlySet<string> {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 24) {
+function normalizedExtensions(value: unknown, targetPath: string): string[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > maxFolderTargetExtensions) {
     throw new FolderTargetResolutionError("INVALID_SELECTOR", "Folder tree targets require explicit extension filters.", { targetPath });
   }
-  const extensions = value.map((item) => {
-    if (typeof item !== "string" || item.length > 24) {
+  return value.map((item) => {
+    if (typeof item !== "string" || item.length > maxFolderTargetSuffixLength) {
       throw new FolderTargetResolutionError("INVALID_SELECTOR", "Folder tree target contains an invalid extension filter.", { targetPath });
     }
     const extension = item.toLocaleLowerCase("en-US");
-    if (!/^\.[a-z0-9][a-z0-9._+-]*$/.test(extension)) {
+    if (!folderTargetSuffixPattern.test(extension)) {
       throw new FolderTargetResolutionError("INVALID_SELECTOR", "Folder tree target contains an invalid extension filter.", { targetPath });
     }
     return extension;
   });
-  return new Set(extensions.sort(compareText));
-}
-
-function matchesExtension(name: string, extensions: ReadonlySet<string>): boolean {
-  const normalized = name.toLocaleLowerCase("en-US");
-  return [...extensions].some((extension) => normalized.endsWith(extension));
 }
 
 function resolvedLimits(value: Partial<FolderTargetLimits> | undefined): FolderTargetLimits {

@@ -3,7 +3,7 @@ import { constants, type Stats } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { normalizeFolderTargetPath } from "../../shared/folder-target-path.js";
+import { folderTargetSuffixPattern, maxFolderTargetExtensions, maxFolderTargetSuffixLength, normalizeFolderTargetPath } from "../../shared/folder-target-path.js";
 import { ampleFileAutomationDeclarationBounds } from "../../shared/amplefile-limits.js";
 import { folderAutomationRoles, type FolderAutomationRole } from "../../shared/automation-presentation.js";
 import { stableJsonDigest } from "./stable-json-digest.js";
@@ -253,7 +253,6 @@ export const ampleFileAutomationDocumentMaxBytes = 64 * 1024 * 1024;
 const connectedFolderIdPattern = /^space-[a-f0-9]{16}$/;
 const automationIdPattern = /^automation-[a-z0-9][a-z0-9-]{7,154}$/;
 const stepIdPattern = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const extensionPattern = /^\.[a-z0-9][a-z0-9._+-]*$/;
 /**
  * Tabs and newlines are ordinary message text; other C0/C1 controls and
  * bidirectional overrides are never allowed in an automation message.
@@ -691,15 +690,15 @@ function normalizeFilesSource(value: unknown, stepLabel: string): AmpleFileAutom
 }
 
 function normalizeExtensions(value: unknown, label: string): string[] {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 256) {
-    throw new Error(`${label} extensions must contain between 1 and 256 file extensions.`);
+  if (!Array.isArray(value) || value.length < 1 || value.length > maxFolderTargetExtensions) {
+    throw new Error(`${label} extensions must contain between 1 and ${maxFolderTargetExtensions} file extensions.`);
   }
   const extensions = value.map((item) => {
-    const raw = boundedText(item, `${label} extension`, 24).toLocaleLowerCase("en-US");
+    const raw = boundedText(item, `${label} extension`, maxFolderTargetSuffixLength).toLocaleLowerCase("en-US");
     // Canonicalize to the dotted folder target form: a bare "md" filter would
     // otherwise match any suffix ending in those letters at resolution time.
     const extension = raw.startsWith(".") ? raw : `.${raw}`;
-    if (!extensionPattern.test(extension)) throw new Error(`${label} contains an invalid extension.`);
+    if (extension.length > maxFolderTargetSuffixLength || !folderTargetSuffixPattern.test(extension)) throw new Error(`${label} contains an invalid extension.`);
     return extension;
   });
   return [...new Set(extensions)].sort();
