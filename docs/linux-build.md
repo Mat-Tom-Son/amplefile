@@ -1,7 +1,7 @@
 # Linux builds
 
 AmpleFile has a Linux x64 preview lane producing DEB, RPM and AppImage
-packages. [Linux preview 0.3.1](https://github.com/Mat-Tom-Son/amplefile/releases/tag/linux-0.3.1)
+packages. [Linux preview 0.3.2](https://github.com/Mat-Tom-Son/amplefile/releases/tag/linux-0.3.2)
 uses a separate prerelease tag in the source repository: earlier previews
 carry `linux-test-*` tags, and new ones `linux-VERSION`, or `linux-VERSION-N`
 for a later build of one version. The public Mac release
