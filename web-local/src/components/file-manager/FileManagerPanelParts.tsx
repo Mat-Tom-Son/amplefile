@@ -16,12 +16,11 @@ export function WorkerReceipt({ changes, onShow, onUndo, onDone }: {
   onUndo: () => void;
   onDone: () => void;
 }) {
-  const rows = [
-    ...changes.added.map((path) => ({ path, verb: "Added" })),
-    ...changes.moved.map((move) => ({ path: move.to, verb: "Moved" })),
-    ...changes.changed.map((path) => ({ path, verb: "Changed" })),
-  ];
-  const total = rows.length;
+  const limit = 4;
+  const total = changes.added.length + changes.moved.length + changes.changed.length;
+  const rows = changes.added.slice(0, limit).map(path => ({ path, verb: "Added" }));
+  rows.push(...changes.moved.slice(0, limit - rows.length).map(move => ({ path: move.to, verb: "Moved" })));
+  rows.push(...changes.changed.slice(0, limit - rows.length).map(path => ({ path, verb: "Changed" })));
   return <section className="fm-receipt" data-exit-motion="collapse" aria-label="What the Worker changed">
     <div className="fm-receipt-head">
       <span className="fm-dot is-done" aria-hidden="true" />
@@ -30,11 +29,11 @@ export function WorkerReceipt({ changes, onShow, onUndo, onDone }: {
     </div>
     <div className="fm-receipt-sum">{workerChangesSummary(changes)}</div>
     <div className="fm-receipt-list">
-      {rows.slice(0, 4).map((row) => <button type="button" key={`${row.verb}:${row.path}`} className="fm-receipt-row" title={row.path} onClick={() => onShow(row.path)}>
+      {rows.map((row) => <button type="button" key={`${row.verb}:${row.path}`} className="fm-receipt-row" title={row.path} onClick={() => onShow(row.path)}>
         <span className="fm-receipt-name">{row.path.slice(row.path.lastIndexOf("/") + 1)}</span>
         <span className="fm-receipt-verb">{row.verb}</span>
       </button>)}
-      {total > 4 ? <div className="fm-receipt-more">and {total - 4} more, marked in the list</div> : null}
+      {total > rows.length ? <div className="fm-receipt-more">and {total - rows.length} more, marked in the list</div> : null}
     </div>
     <div className="fm-receipt-actions">
       <button type="button" className="fm-btn is-small" onClick={onUndo}>Undo</button>

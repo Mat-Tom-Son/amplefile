@@ -6,7 +6,6 @@ import type { ConnectedFolderIconOption } from "../../connected-folder-icons";
 import { fileManagerIcon, formatFileManagerDate } from "./file-manager-model";
 import { drawnIndexes, gridColumns, isDraggableEntry, visibleRange, type GridGeometry, type ListGeometry } from "./file-manager-layout";
 import { TintedFolder } from "./file-manager-folder";
-import { isMarkedPath } from "./useWorkerChanges";
 import { thumbnailSize, useThumbnail } from "./file-manager-thumbnails";
 import type { FileManagerPlace } from "./file-manager-places";
 
@@ -122,7 +121,7 @@ export function FileEntries({ view, entries, selected, focusPath, dropTarget, ma
           top={index * rowHeight}
           selected={selected.has(entry.path)}
           dropTarget={dropTarget === entry.path}
-          marked={Boolean(markedPaths && isMarkedPath(entry.path, markedPaths))}
+          marked={markedPaths?.has(entry.path) ?? false}
           cut={Boolean(cutPaths?.has(entry.path))}
           kind={kindLabel(entry)}
           day={day}
@@ -151,7 +150,7 @@ export function FileEntries({ view, entries, selected, focusPath, dropTarget, ma
           column={column}
           selected={selected.has(entry.path)}
           dropTarget={dropTarget === entry.path}
-          marked={Boolean(markedPaths && isMarkedPath(entry.path, markedPaths))}
+          marked={markedPaths?.has(entry.path) ?? false}
           cut={Boolean(cutPaths?.has(entry.path))}
           tintColor={tint?.color}
           tintSymbol={tint?.symbol}

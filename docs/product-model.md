@@ -684,7 +684,9 @@ other surface.
   in, an edit) is counted as the Worker's. **Undo** puts back only those
   files, each only while it is still as the turn left it; a file changed
   again since stays as it is, and the notice says how many were kept. Undo
-  takes its own restore point first, so ⇧⌘Z redoes it.
+  takes its own restore point first, so ⇧⌘Z redoes it. **Done** clears this
+  receipt and its markers in every window showing the Connected Folder.
+  [See the Worker change receipt in History.](images/worker-changes-history.png)
 - **Set Up for Me:** right after a folder is first connected, Info opens with a
   card at its top, **Set Up This Folder**, with **Set Up for Me** and **No
   Thanks**. Either answer closes the card for good; the card is the only

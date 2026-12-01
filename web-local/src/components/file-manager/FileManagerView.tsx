@@ -1589,7 +1589,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   const runningHere = connectedFolder ? activity.folderStatuses[connectedFolder.id] === "running" : false;
   const worker = useWorkerChanges(connectedFolder, fixture, `${turnsSettled}:${runningHere}`);
   const workerChanges = runningHere ? null : worker.changes;
-  const markedPaths = workerChanges?.paths ?? null;
+  const markedPaths = workerChanges?.markedPaths ?? null;
   // Rows are memoised on their entry; the day keeps "Today at…" true after midnight.
   const calendarDay = useCalendarDay();
 

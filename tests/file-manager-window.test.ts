@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
+import { dumpCssFixture, findCssBrowser } from "./support/css-browser.js";
 import { createElement } from "react";
 import { createFileManagerHarness, type ApiAnswer } from "./support/file-manager.js";
 import type { ConnectedFolderSummary, TreeEntry } from "../web-local/src/types.js";
@@ -38,7 +43,7 @@ test("Worker changes appear only in History and Done clears the file markers", a
   const name = "Powerline-Max-Wallpaper-Yellow-Desktop-scaled.jpg";
   const { dom, module } = await createFileManagerHarness(t, answers((path) => path.endsWith("/history/worker-changes") ? {
     changes: { beforeCheckpointId: "before", afterCheckpointId: "after", settledAt: new Date().toISOString(),
-      added: [], changed: [], removed: [], moved: [{ fromPath: "wallpaper.jpg", toPath: name }] },
+      added: [], changed: ["a.md", "b.md", "c.md", "d.md", "e.md"], removed: [], moved: [{ fromPath: "wallpaper.jpg", toPath: name }] },
   } : undefined, [file(name)]));
   await dom.render(view(module));
   const marked = () => dom.container.querySelector('[aria-label="Changed by the Worker"]');
@@ -49,6 +54,44 @@ test("Worker changes appear only in History and Done clears the file markers", a
   assert.ok(!receipt(), "Info should not show the Worker receipt");
   await dom.act(() => tab("History").click());
   assert.equal(receipt()?.querySelector("button[title]")?.getAttribute("title"), name);
+  assert.deepEqual([...receipt()!.querySelectorAll("button[title]")].map(row => row.getAttribute("title")), [name, "a.md", "b.md", "c.md"]);
+  assert.match(receipt()!.textContent ?? "", /The Worker changed 6 items/);
+  assert.match(receipt()!.textContent ?? "", /and 2 more/);
+
+  await t.test("the long filename and its action fit the History card at both panel widths and text sizes", async (t) => {
+    const browser = await findCssBrowser();
+    if (!browser) { t.skip("This layout test needs Chromium."); return; }
+    const scratch = await mkdtemp(join(tmpdir(), "amplefile-history-card-"));
+    t.after(() => rm(scratch, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 }));
+    const sheet = pathToFileURL(resolve("web-local/src/components/file-manager/file-manager.css")).href;
+    const fixture = join(scratch, "card.html");
+    await writeFile(fixture, `<!doctype html><link rel="stylesheet" href="${sheet}"><style>*{box-sizing:border-box}</style>
+      <main class="app-shell layout-file-manager"><div class="fm-shell"><aside class="fm-panel">
+      <div class="fm-panel-scroll">${receipt()!.outerHTML}</div></aside></div></main>
+      <pre id="result">pending</pre><script>
+        const panel = document.querySelector(".fm-panel"), card = document.querySelector(".fm-receipt");
+        const name = card.querySelector(".fm-receipt-name"), results = [];
+        for (const width of [270, 320]) for (const size of ["standard", "large"]) {
+          panel.style.setProperty("--fm-panel-width", width + "px");
+          document.documentElement.dataset.amplefileTextSize = size;
+          const bounds = card.getBoundingClientRect();
+          const contained = [...card.querySelectorAll("button, span")].every(item => {
+            const rect = item.getBoundingClientRect();
+            return rect.left >= bounds.left && rect.right <= bounds.right;
+          });
+          results.push({ width, size, panelWidth: panel.offsetWidth, contained,
+            truncated: name.scrollWidth > name.clientWidth && getComputedStyle(name).textOverflow === "ellipsis" });
+        }
+        document.querySelector("#result").textContent = JSON.stringify(results);
+      </script>`);
+    const page = await dumpCssFixture(browser, fixture, { profile: join(scratch, "profile"), extraArgs: ["--window-size=1200,800"] });
+    const results = JSON.parse(/<pre id="result">([^<]*)<\/pre>/.exec(page)![1]!);
+    assert.equal(results.length, 4);
+    for (const sample of results) {
+      assert.equal(sample.panelWidth, sample.width);
+      assert.ok(sample.contained && sample.truncated, JSON.stringify(sample));
+    }
+  });
   await dom.act(() => tab("Info").click());
   assert.ok(!receipt(), "Info should not show the Worker receipt");
   await dom.render(view(module, { setUpOffers: [lab.id] }));
@@ -59,6 +102,50 @@ test("Worker changes appear only in History and Done clears the file markers", a
   await dom.act(() => done.click());
   await dom.waitFor(() => !marked() && !receipt());
   assert.equal(tab("History").getAttribute("aria-selected"), "true");
+});
+
+test("Done in a second window clears only that folder's Worker receipt and preserves older dismissals", async (t) => {
+  let checkpoint = "legacy";
+  const { dom, module, requests } = await createFileManagerHarness(t, answers(path => path.endsWith("/history/worker-changes") ? {
+    changes: { beforeCheckpointId: checkpoint, afterCheckpointId: "after", settledAt: new Date().toISOString(),
+      added: ["a.md"], changed: [], removed: [], moved: [] },
+  } : undefined));
+  const legacyKey = "amplefile.file-manager.worker-changes-done.v1";
+  const key = legacyKey + "." + lab.id;
+  const saved = new Map([[legacyKey, JSON.stringify({ [lab.id]: "legacy" })]]);
+  Object.defineProperty(window, "localStorage", { configurable: true, value: {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => saved.set(key, value), removeItem: (key: string) => saved.delete(key),
+  } });
+  await dom.render(view(module));
+  const marked = () => dom.container.querySelector('[aria-label="Changed by the Worker"]');
+  const reads = () => requests.filter(item => item.path.endsWith("/history/worker-changes")).length;
+  await dom.waitFor(() => reads() > 0);
+  assert.ok(!marked(), "receipts dismissed in an older version stay dismissed");
+
+  checkpoint = "current";
+  await dom.render(null);
+  await dom.render(view(module));
+  await dom.waitFor(() => Boolean(marked()));
+  const previousReads = reads();
+  saved.set(key, checkpoint);
+  await dom.act(() => { window.dispatchEvent(new window.StorageEvent("storage", { key, newValue: checkpoint })); });
+  assert.ok(!marked(), "another window's Done also removes the dots here");
+  assert.equal(reads(), previousReads);
+
+  checkpoint = "newer";
+  await dom.render(null);
+  await dom.render(view(module));
+  await dom.waitFor(() => Boolean(marked()));
+  const history = [...dom.container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(tab => tab.textContent === "History")!;
+  await dom.act(() => history.click());
+  const done = [...dom.container.querySelectorAll<HTMLButtonElement>(".fm-receipt button")].find(button => button.textContent === "Done")!;
+  const otherKey = legacyKey + ".another-folder";
+  saved.set(otherKey, "other-turn");
+  await dom.act(() => done.click());
+  assert.equal(saved.get(key), checkpoint);
+  assert.equal(saved.get(otherKey), "other-turn");
+  assert.ok(!marked());
 });
 
 test("a model change made in Settings re-reads the Worker's model row", async (t) => {
