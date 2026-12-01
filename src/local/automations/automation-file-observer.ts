@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { lstat, readdir } from "node:fs/promises";
-import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { matchesFolderTargetExtension } from "../../shared/folder-target-path.js";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isAlwaysHiddenConnectedFolderEntry } from "../connected-folder-ignore.js";
 import type { AutomationCatchUpReason } from "../../shared/automation-presentation.js";
 import { listConnectedFolders, resolveConnectedFolderPath } from "../connected-folder.js";
@@ -68,12 +69,11 @@ async function observeTopLevel(connectedFolderRoot: string, extensions: readonly
   const root = resolve(connectedFolderRoot);
   const folderBefore = await lstat(root);
   if (!folderBefore.isDirectory() || folderBefore.isSymbolicLink()) throw new Error("The watched folder must be an ordinary directory.");
-  const wanted = new Set(extensions.map((extension) => extension.toLocaleLowerCase("en-US")));
   const entries: Record<string, string> = Object.create(null);
   let count = 0;
   for (const entry of await readdir(root, { withFileTypes: true })) {
     if (!entry.isFile() || entry.name.startsWith(".") || isAlwaysHiddenConnectedFolderEntry(entry.name)) continue;
-    if (!wanted.has(extname(entry.name).toLocaleLowerCase("en-US"))) continue;
+    if (!matchesFolderTargetExtension(entry.name, extensions)) continue;
     if (++count > ampleFileAutomationFileObserverBounds.maxFiles) throw new Error(`The watched folder holds more than ${ampleFileAutomationFileObserverBounds.maxFiles} matching files.`);
     const info = await lstat(resolveConnectedFolderPath(root, entry.name), { bigint: true }).catch(() => null);
     if (!info?.isFile()) continue;
@@ -217,7 +217,7 @@ export function ampleFileAutomationArrivedPaths(
     const identity = entryIdentity(value);
     if (identity) filesAfter.add(identity.file);
   }
-  return ampleFileAutomationChangedPaths(beforeRuns, after).filter((path) => {
+  return Object.keys(after.entries).filter((path) => {
     const identity = entryIdentity(after.entries[path]!);
     const was = entryAt(beforeRuns, path);
     if (!identity) return was === undefined;
@@ -225,7 +225,7 @@ export function ampleFileAutomationArrivedPaths(
     if (was === undefined) return true;
     const earlier = entryIdentity(was)?.file;
     return earlier !== undefined && (filesAfter.has(earlier) || runFiles.vacated.has(earlier));
-  });
+  }).sort(comparePaths);
 }
 
 /**

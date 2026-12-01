@@ -45,6 +45,15 @@ export function recallLocationText(hit: Pick<RecallHit, "location"> & { path?: s
 
 /** The coverage of every folder a search asked, as the one quiet line under Best Matches; null when nothing needs saying. */
 export function rankedNoteText(coverages: readonly (RecallCoverage & Pick<ConnectedFolderIndexStatus, "scheduled">)[]): string | null {
+  const active = coverages.filter(coverage => !coverage.disabledReason);
+  const note = activeRankedNote(active);
+  if (active.length === coverages.length) return note;
+  if (coverages.length === 1) return coverages[0]!.disabledReason!;
+  const off = active.length ? "Smart Search is off for some folders." : "Smart Search is off for these folders.";
+  return note ? `${off} ${note}` : off;
+}
+
+function activeRankedNote(coverages: readonly (RecallCoverage & Pick<ConnectedFolderIndexStatus, "scheduled">)[]): string | null {
   // A folder ranked by words only, with nothing left to read, needs no note.
   if (!coverages.length || coverages.every((coverage) => (coverage.complete || coverage.state === "words-only") && !coverage.running && !coverage.scheduled)) return null;
   if (coverages.some(coverage => coverage.running || coverage.scheduled)) return "Smart Search is getting ready. More results may appear.";

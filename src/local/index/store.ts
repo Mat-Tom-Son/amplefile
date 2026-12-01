@@ -52,8 +52,9 @@ import { isPdfNotReadReason, pdfNotReadReasons, type PdfNotReadReason } from "./
  * 12: more formats and local OCR. 13: revisit emails, TIFFs and incomplete scans.
  * 14: retry empty Office documents and pictures, cut passages and binary-classified logs.
  * 15: revisit binary classifications and check OCR-enabled PDFs for mixed page content.
+ * 16: pin exact file identity and change time for incremental reads and freshness checks.
  */
-export const connectedFolderIndexSchemaVersion = 15;
+export const connectedFolderIndexSchemaVersion = 16;
 
 /** Content kinds whose chunks are embedded (kept in step with `embeddedContentKinds` in extract.ts). */
 const embeddedKindsSql = "('text', 'markdown', 'docx', 'pptx', 'pdf', 'document', 'picture', 'chat')";
@@ -92,6 +93,7 @@ export interface IndexedFileRow {
   path: string;
   size: number;
   mtimeMs: number;
+  identity?: string | null;
   sha256: string | null;
   status: IndexedFileStatus | "read-failed";
   indexedAt: string | null;
@@ -174,6 +176,7 @@ CREATE TABLE files (
   path TEXT PRIMARY KEY,
   size INTEGER NOT NULL,
   mtime_ms REAL NOT NULL,
+  identity TEXT,
   sha256 TEXT,
   status TEXT NOT NULL,
   indexed_at TEXT,
@@ -341,21 +344,21 @@ export class ConnectedFolderIndexStore {
   }
 
   listFiles(): IndexedFileRow[] {
-    return (this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, in_progress, unfinished_reads, reason, reader_version, reader_tries FROM files").all() as Array<Record<string, unknown>>).map(fileRow);
+    return (this.#prepare("SELECT path, size, mtime_ms, identity, sha256, status, indexed_at, in_progress, unfinished_reads, reason, reader_version, reader_tries FROM files").all() as Array<Record<string, unknown>>).map(fileRow);
   }
 
   getFile(path: string): IndexedFileRow | null {
-    const row = this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, in_progress, unfinished_reads, reason, reader_version, reader_tries FROM files WHERE path = ?").get(path) as Record<string, unknown> | undefined;
+    const row = this.#prepare("SELECT path, size, mtime_ms, identity, sha256, status, indexed_at, in_progress, unfinished_reads, reason, reader_version, reader_tries FROM files WHERE path = ?").get(path) as Record<string, unknown> | undefined;
     return row ? fileRow(row) : null;
   }
 
   filesWithSha(sha256: string): IndexedFileRow[] {
-    return (this.#prepare("SELECT path, size, mtime_ms, sha256, status, indexed_at, in_progress, unfinished_reads, reason, reader_version, reader_tries FROM files WHERE sha256 = ? AND status = 'indexed' ORDER BY path").all(sha256) as Array<Record<string, unknown>>).map(fileRow);
+    return (this.#prepare("SELECT path, size, mtime_ms, identity, sha256, status, indexed_at, in_progress, unfinished_reads, reason, reader_version, reader_tries FROM files WHERE sha256 = ? AND status = 'indexed' ORDER BY path").all(sha256) as Array<Record<string, unknown>>).map(fileRow);
   }
 
   putFile(row: IndexedFileRow): void {
-    this.#prepare(`INSERT OR REPLACE INTO files (path, size, mtime_ms, sha256, status, indexed_at, in_progress, unfinished_reads, reason, reader_version, reader_tries)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(row.path, row.size, row.mtimeMs, row.sha256 && this.fileContentKey(row.sha256, row.path), row.status, row.indexedAt,
+    this.#prepare(`INSERT OR REPLACE INTO files (path, size, mtime_ms, identity, sha256, status, indexed_at, in_progress, unfinished_reads, reason, reader_version, reader_tries)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(row.path, row.size, row.mtimeMs, row.identity ?? null, row.sha256 && this.fileContentKey(row.sha256, row.path), row.status, row.indexedAt,
         row.inProgress ? 1 : 0, row.unfinishedReads ?? 0, row.reason ?? null, row.readerVersion ?? 0, row.readerTries ?? 0);
   }
 
@@ -809,6 +812,7 @@ function migrateIndex(db: DatabaseSync): void {
           AND COALESCE((SELECT value FROM meta WHERE key = 'pictureReading'), 'yes') <> 'no');
         DELETE FROM meta WHERE key = 'passFinished' AND EXISTS (SELECT 1 FROM files WHERE status = 'pending')`);
     }
+    if (version < 16) db.exec("ALTER TABLE files ADD COLUMN identity TEXT; DELETE FROM meta WHERE key = 'passFinished'");
     db.exec(`PRAGMA user_version = ${connectedFolderIndexSchemaVersion}`);
     db.exec("COMMIT");
   } catch (error) {
@@ -822,6 +826,7 @@ function fileRow(row: Record<string, unknown>): IndexedFileRow {
     path: String(row.path),
     size: Number(row.size),
     mtimeMs: Number(row.mtime_ms),
+    identity: typeof row.identity === "string" ? row.identity : null,
     sha256: row.sha256 === null || row.sha256 === undefined ? null : contentDigest(String(row.sha256)),
     status: String(row.status) as IndexedFileRow["status"],
     indexedAt: row.indexed_at === null || row.indexed_at === undefined ? null : String(row.indexed_at),

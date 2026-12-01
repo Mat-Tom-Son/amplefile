@@ -3384,6 +3384,7 @@ function everywhereSearchText(query: unknown, scope: unknown, ranked: unknown): 
   const value = (ranked && typeof ranked === "object" ? ranked : {}) as {
     groups?: Array<{ connectedFolder?: { id?: unknown; name?: unknown; rolePurpose?: unknown }; hits?: unknown[] }>;
     notIndexed?: Array<{ id?: unknown; name?: unknown }>;
+    disabledFolders?: Array<{ name?: unknown }>;
     searched?: unknown; withoutHits?: unknown;
     failed?: Array<{ name?: unknown }>;
     leftOut?: { workingCopies?: unknown; beyondLimit?: unknown };
@@ -3413,6 +3414,11 @@ function everywhereSearchText(query: unknown, scope: unknown, ranked: unknown): 
   if (notIndexed.length) {
     const names = notIndexed.slice(0, 5).map((folder) => terminalText(folder.name)).join(", ");
     lines.push(`Not indexed yet (not the same as empty): ${names}${notIndexed.length > 5 ? `, and ${notIndexed.length - 5} more` : ""}.`);
+  }
+  const disabled = Array.isArray(value.disabledFolders) ? value.disabledFolders : [];
+  if (disabled.length) {
+    const names = disabled.slice(0, 5).map(folder => terminalText(folder.name)).join(", ");
+    lines.push(`Smart Search is off for ${names}${disabled.length > 5 ? ` and ${disabled.length - 5} more` : ""}.`);
   }
   const failed = Array.isArray(value.failed) ? value.failed : [];
   if (failed.length) lines.push(`Could not read the index of ${failed.slice(0, 5).map((folder) => terminalText(folder.name)).join(", ")} this time.`);

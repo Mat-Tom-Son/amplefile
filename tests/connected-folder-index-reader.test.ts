@@ -376,6 +376,10 @@ function legacySchema(db: DatabaseSync, version: 7 | 8) {
     DROP TABLE embedding_tries;
     CREATE TABLE embed_strikes (chunk_id INTEGER NOT NULL, embedder TEXT NOT NULL, strikes INTEGER NOT NULL, pass INTEGER NOT NULL,
       retry_after REAL, slow_retries INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(chunk_id, embedder)) WITHOUT ROWID;
+    UPDATE files SET sha256 = substr(sha256, 1, 64);
+    UPDATE contents SET sha256 = substr(sha256, 1, 64);
+    UPDATE chunks SET sha256 = substr(sha256, 1, 64);
+    ALTER TABLE files DROP COLUMN identity;
     PRAGMA user_version = ${version}`);
   if (version === 7) db.exec("ALTER TABLE files DROP COLUMN reader_version; ALTER TABLE files DROP COLUMN reader_tries");
 }
@@ -667,6 +671,16 @@ test("no surface says indexing is under way while nothing runs: a PDF awaiting i
     assert.equal(response.exitCode, 0, response.stderr);
     return response.stdout;
   };
+  await t.test("Best Matches reports disabled folders alongside any pending indexing", async () => {
+    const index = indexWith(folder, null);
+    try {
+      const pending = index.status(folder);
+      await index.configure(folder, { mode: "off" });
+      const disabled = index.status(folder);
+      assert.equal(rankedNoteText([disabled]), "Smart Search is off for this Connected Folder.");
+      assert.match(rankedNoteText([disabled, pending])!, /Smart Search is off for some folders.*Not indexed yet/);
+    } finally { await index.close(); }
+  });
   await t.test("an unwritable index directory leaves Best Matches not indexed yet", { skip: process.getuid?.() === 0 || process.platform === "win32" }, async () => {
     const first = indexWith(folder, null);
     const dir = connectedFolderIndexDir(root);
@@ -912,7 +926,7 @@ test("an upgrade checks previously complete PDFs for mixed content and schedules
     db.prepare("INSERT INTO files (path, sha256, size, mtime_ms, status, indexed_at) VALUES (?, ?, 100, 1, 'indexed', 'then')").run(path, key);
   }
   seed.close();
-  db.exec("PRAGMA user_version = 12");
+  db.exec("ALTER TABLE files DROP COLUMN identity; PRAGMA user_version = 12");
   db.close();
   const store = ConnectedFolderIndexStore.open(root)!;
   try {
@@ -953,7 +967,7 @@ test("a schema 13 upgrade replaces partial cached results and preserves healthy 
   t.after(() => db.close());
   const savedVector = () => db.prepare("SELECT chunk_id,hex(encoded) AS bytes FROM vectors WHERE embedder='original'").all();
   const before = savedVector();
-  db.exec("PRAGMA user_version = 13");
+  db.exec("ALTER TABLE files DROP COLUMN identity; PRAGMA user_version = 13");
   const upgraded = ConnectedFolderIndexStore.open(root)!;
   assert.equal(upgraded.getFile(path)?.status, "pending");
   assert.equal(upgraded.lexical("obsolete", 1).length, 0);
@@ -1034,7 +1048,7 @@ test("a schema 14 upgrade rechecks mixed PDF pages and binary exports, reusing o
     const info = await stat(join(root, path));
     raw.prepare("INSERT INTO files(path,sha256,size,mtime_ms,status) VALUES (?,?,?,?,?)").run(path, key, info.size, info.mtimeMs, status);
   }
-  raw.exec("PRAGMA user_version = 14");
+  raw.exec("ALTER TABLE files DROP COLUMN identity; PRAGMA user_version = 14");
   store.close();
   const index = indexWith(folder, new IndexReader());
   t.after(() => index.close());
@@ -1043,4 +1057,25 @@ test("a schema 14 upgrade rechecks mixed PDF pages and binary exports, reusing o
   assert.ok((await index.recall(folder, "visible text")).hits.some(hit => hit.source === "file" && hit.location.page === 2));
   const vectors = raw.prepare("SELECT k.ordinal FROM chunks k JOIN vectors v ON k.id=v.chunk_id WHERE v.embedder='old-model'").all();
   assert.deepEqual(vectors.map(v => v.ordinal), [0]);
+});
+
+test("an identical PDF reuses completed passages for its reading mode", async (t) => {
+  const { root, folder } = await sandbox(t);
+  const reader = scripted([{ outcome: "read", pages: ["Shared orchard report."], truncated: true }]);
+  const index = indexWith(folder, reader);
+  t.after(() => index.close());
+  for (const path of ["original.pdf", "copy.pdf"]) {
+    await writeFile(join(root, path), "identical document bytes");
+    await index.sync(folder);
+  }
+  assert.equal(reader.reads, 1);
+  const result = await index.recall(folder, "orchard", { exact: true });
+  const hit = result.hits[0];
+  assert.ok(hit?.source === "file");
+  assert.deepEqual([hit.path, ...hit.duplicates ?? []].sort(), ["copy.pdf", "original.pdf"]);
+  assert.equal(result.coverage.partlyIndexed, 2);
+  await index.configure(folder, { pictures: false });
+  await index.sync(folder);
+  assert.equal(reader.reads, 2, "the text-only extraction has a separate content key");
+  assert.equal(index.status(folder).partlyIndexed, 0);
 });

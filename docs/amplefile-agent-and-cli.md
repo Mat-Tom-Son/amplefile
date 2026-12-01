@@ -944,8 +944,10 @@ is the one search that names no Connected Folder: it asks every registered
 Connected Folder's index at once and returns `{ everywhere, scope, query,
 ranked }`, where `ranked.groups` holds the merged best hits grouped by
 Connected Folder (each with `id`, `name`, `connectedFolderRoot`, and
-`rolePurpose`), best first, `ranked.notIndexed` lists folders never indexed
-(asked to index now, not empty), and `ranked.leftOut.workingCopies` counts
+`rolePurpose`), best first. `ranked.notIndexed` lists enabled folders asked to
+build their first index. When Smart Search is off for individual folders,
+`ranked.disabledFolders` names them and `ranked.coverage.folders.disabled`
+gives their count. `ranked.leftOut.workingCopies` counts
 managed Git working copies, which are never searched. It is the command form
 of the AmpleFile Agent's own `recall` tool (scope `everywhere`), for shell
 agents outside AmpleFile: the Agent itself calls the tool, whose other scopes

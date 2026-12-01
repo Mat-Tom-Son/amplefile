@@ -89,6 +89,8 @@ native app, tests, and what to do when the toolchain is wrong.
   follow it. Search covers file, folder, and link names, file text, and Chats.
   In Settings → Search, turn off **Smart Search** to delete
   this computer’s search indexes and keep searching by name and file text.
+  When Smart Search is off for an individual Connected Folder, ranked search
+  across folders names the folder it skipped.
   See [the AmpleFile Agent and CLI](docs/amplefile-agent-and-cli.md).
 
 Built with Electron, React, TypeScript, and the [Pi agent runtime](https://pi.dev).

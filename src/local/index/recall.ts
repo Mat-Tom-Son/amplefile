@@ -226,7 +226,9 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
     if (similarTo) {
       const row = store.getFile(similarTo);
       const policy = await indexFilePolicy(connectedFolderRoot).catch(() => null);
-      if (!row?.sha256 || row.status !== "indexed" || !await policy?.fileInfo(similarTo, options.signal)) {
+      const info = await policy?.fileInfo(similarTo, options.signal);
+      if (!row?.sha256 || row.status !== "indexed" || !info || info.identity !== row.identity) {
+        if (row?.status === "indexed") options.onStale?.(similarTo);
         throw Object.assign(new Error("That file is not indexed yet."), { statusCode: 409 });
       }
       similarSha = store.fileContentKey(row.sha256, similarTo);
@@ -386,7 +388,7 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
           const info = await policy?.fileInfo(row.path, options.signal);
           if (!info) { options.onStale?.(row.path); continue; }
           eligible ??= row;
-          if (info.size === row.size && info.mtimeMs === row.mtimeMs) fresh.push(row);
+          if (info.identity === row.identity) fresh.push(row);
           else options.onStale?.(row.path);
         }
         if (!eligible) { best.delete(key); continue; }

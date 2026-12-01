@@ -1,7 +1,7 @@
 /**
  * Keeps each Connected Folder's index current (docs/index-and-recall.md).
  *
- * A sync walks the folder's metadata, compares size and modification time
+ * A sync walks the folder's metadata, compares file identity, size and timestamps
  * with what the index holds, hashes, extracts, and embeds what changed, and
  * drops what is gone. Then it does the same for the folder's Chats.
  *
@@ -350,8 +350,14 @@ export class ConnectedFolderIndexService {
       signal: options.signal ? AbortSignal.any([options.signal, lifetime]) : lifetime,
       embedder: this.embedder,
       onStale: () => { stale = true; },
-    })).catch((error) => { if (this.enabled) throw error; });
-    if (!result || !this.enabled || this.#preferences.get(folder.id).mode === "off") return disabledRecall(query, options.similarTo);
+    })).catch((error) => {
+      if (this.enabled) {
+        if (stale) this.schedule(folder, "changed");
+        throw error;
+      }
+    });
+    if (!result || !this.enabled) return disabledRecall(query, options.similarTo);
+    if (this.#preferences.get(folder.id).mode === "off") return disabledRecall(query, options.similarTo, "Smart Search is off for this Connected Folder.");
     // Debounced like a file change: a stale top hit seen on every keystroke asks for one walk, not one per keystroke.
     if (stale || result.coverage.indexUnreadable) this.schedule(folder, "changed");
     return { ...result, coverage: { ...result.coverage, running: this.#isRunning(folder.id), ...this.#pdfReaderCoverage() } };
@@ -613,16 +619,16 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
           seen.add(file.path);
           const previous = known.get(file.path);
           if (file.notDownloaded) {
-            if (previous?.status !== "not-downloaded" || previous.size !== file.size || previous.mtimeMs !== file.mtimeMs) {
-              store.putFile({ path: file.path, size: file.size, mtimeMs: file.mtimeMs, sha256: null, status: "not-downloaded", indexedAt: null });
+            if (previous?.status !== "not-downloaded" || previous.identity !== file.identity) {
+              store.putFile({ path: file.path, size: file.size, mtimeMs: file.mtimeMs, identity: file.identity, sha256: null, status: "not-downloaded", indexedAt: null });
             }
             continue;
           }
-          const sameVersion = previous?.size === file.size && previous.mtimeMs === file.mtimeMs;
+          const sameVersion = previous?.identity === file.identity;
           const newReader = previous?.status === "unreadable" && isPdfNotReadReason(previous.reason) && previous.readerVersion !== indexReaderVersion;
           if (sameVersion && previous.status !== "pending" && previous.status !== "not-downloaded" && !newReader) continue;
           // Keep the outcome until the bytes have been identified, even if opening fails.
-          const row: IndexedFileRow = { ...previous, inProgress: false, path: file.path, size: file.size, mtimeMs: file.mtimeMs, status: "pending",
+          const row: IndexedFileRow = { ...previous, inProgress: false, path: file.path, size: file.size, mtimeMs: file.mtimeMs, identity: file.identity, status: "pending",
             sha256: previous?.sha256 ?? null, indexedAt: previous?.indexedAt ?? null,
             unfinishedReads: sameVersion || previous?.sha256 ? previous?.unfinishedReads : 0 };
           if (previous) store.markPending(file.path);
@@ -663,7 +669,7 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
         : pdf && before.sha256 && before.readerTries === 1 && before.readerVersion === indexReaderVersion ? { confirmingPdf: before.sha256 } : {};
       // Clear the mark immediately even if a stopped drive never answers.
       const previous = known.get(before.path);
-      const changed = previous && (previous.size !== before.size || previous.mtimeMs !== before.mtimeMs);
+      const changed = previous && previous.identity !== before.identity;
       let pending = before;
       let marked = !pdf;
       const clearMark = () => {
@@ -672,12 +678,13 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
         marked = false;
       };
       if (!pdf) {
-        // Before the hash is known, an interrupted open belongs to this size and mtime.
+        // Before the hash is known, an interrupted open belongs to this file version.
         store.putFile(changed ? { ...before, sha256: null, unfinishedReads: 0, inProgress: true } : { ...before, inProgress: true });
         context.signal.addEventListener("abort", clearMark, { once: true });
       }
       try {
         const extraction = await extractIndexableFile(root, before.path, before, { ...context.extract, ...recorded, signal: context.signal,
+          hasDocumentContent: sha256 => store.hasContent(store.fileContentKey(sha256, before.path)),
           beginExtraction: pdf ? undefined : (sha256) => {
             const unfinishedReads = !before.sha256 || before.sha256 === sha256 ? before.unfinishedReads ?? 0 : 0;
             pending = { ...before, sha256, unfinishedReads, reason: unfinishedReads ? "interrupted" : null };
@@ -702,7 +709,8 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
         }
         if (stop()) return "reserved";
         store.transaction(() => {
-          const indexedAt = new Date().toISOString();
+          const indexedAt = previous?.status === "indexed" && previous.sha256 === extraction.sha256 && (extraction.status === "indexed" || extraction.status === "cached")
+            ? previous.indexedAt : new Date().toISOString();
           if (extraction.status === "read-failed") {
             store.putFile({ ...pending, status: "read-failed", indexedAt });
             return;
@@ -717,13 +725,13 @@ export async function syncConnectedFolderIndex(folder: IndexedConnectedFolder, c
             const collateral = extraction.reason === "timed-out" || extraction.reason === "reader-ended";
             const again = before.sha256 === extraction.sha256 && before.readerVersion === indexReaderVersion && (before.readerTries ?? 0) >= 1;
             const readerTries = !collateral ? 0 : again ? 2 : 1;
-            store.putFile({ path: before.path, size: before.size, mtimeMs: before.mtimeMs, sha256: extraction.sha256, status: readerTries === 1 ? "pending" : "unreadable", reason: extraction.reason, readerVersion: indexReaderVersion, readerTries, indexedAt });
+            store.putFile({ path: before.path, size: before.size, mtimeMs: before.mtimeMs, identity: before.identity, sha256: extraction.sha256, status: readerTries === 1 ? "pending" : "unreadable", reason: extraction.reason, readerVersion: indexReaderVersion, readerTries, indexedAt });
             return;
           }
           if (contentKey && extraction.status === "indexed" && !store.hasContent(contentKey)) {
             store.finishContent(contentKey, extraction.kind, extraction.chunks.length, extraction.truncated);
           }
-          store.putFile({ path: before.path, size: before.size, mtimeMs: before.mtimeMs, sha256: extraction.sha256, status: extraction.status, indexedAt });
+          store.putFile({ path: before.path, size: before.size, mtimeMs: before.mtimeMs, identity: before.identity, sha256: extraction.sha256, status: extraction.status === "cached" ? "indexed" : extraction.status, indexedAt });
         });
         marked = false;
       } finally {

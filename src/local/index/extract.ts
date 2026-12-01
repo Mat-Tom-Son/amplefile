@@ -19,6 +19,7 @@ import { open } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import { readerFormat } from "./document-formats.js";
 import { readSearchText } from "../binary-content.js";
+import { indexFileVersion } from "./file-version.js";
 import { IndexReader, type IndexPdfReader } from "./reader.js";
 import { indexReaderBounds, type PdfNotReadReason } from "./reader-contract.js";
 import type { ChunkLocation, IndexedChunk, IndexedFileStatus } from "./store.js";
@@ -77,6 +78,7 @@ const proseTextExtensions = new Set(["", ".txt", ".text", ".rst", ".adoc", ".asc
 export type FileExtraction =
   | { status: "indexed"; kind: IndexedContentKind; sha256: string; chunks: IndexedChunk[]; truncated: boolean }
   | { status: Exclude<IndexedFileStatus, "indexed" | "pending" | "not-downloaded">; sha256: string | null }
+  | { status: "cached"; sha256: string }
   /** The file changed while it was read; it stays pending for the next pass. */
   | { status: "changed"; sha256: null }
   | { status: "read-failed"; sha256: string | null }
@@ -120,6 +122,8 @@ export function isStructuredExport(path: string): boolean {
 export interface ExtractOptions {
   signal?: AbortSignal;
   readPictures?: boolean;
+  /** Whether these bytes already have completed passages for this path’s extraction mode. */
+  hasDocumentContent?: (sha256: string) => boolean;
   /** Identify the bytes before parsing. False keeps their recorded unfinished-read outcome. */
   beginExtraction?: (sha256: string) => boolean;
   /** `performance.now()` past which a document is given up on this time (a retry); extraction sets it, a test may too. */
@@ -133,14 +137,13 @@ export interface ExtractOptions {
 }
 
 /**
- * Extracts one file the walk listed. `expected` is the size and modification
- * time the walk saw: a file that differs is reported `changed` and left for
+ * Extracts one file the walk listed. `expected` pins the file version the walk saw: a file that differs is reported `changed` and left for
  * the next pass rather than indexed under the wrong version.
  */
 export async function extractIndexableFile(
   connectedFolderRoot: string,
   path: string,
-  expected: { size: number; mtimeMs: number },
+  expected: { size: number; mtimeMs: number; identity?: string | null },
   options: ExtractOptions = {},
 ): Promise<FileExtraction> {
   const kind = indexedContentKindForPath(path);
@@ -158,9 +161,10 @@ export async function extractIndexableFile(
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   try {
     handle = await open(join(connectedFolderRoot, path), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    const before = await handle.stat();
-    if (!before.isFile()) return { status: "unreadable", sha256: null };
-    if (before.size !== expected.size || before.mtimeMs !== expected.mtimeMs) return { status: "changed", sha256: null };
+    const opened = await handle.stat({ bigint: true });
+    const before = indexFileVersion(opened);
+    if (!opened.isFile()) return { status: "unreadable", sha256: null };
+    if (before.size !== expected.size || before.mtimeMs !== expected.mtimeMs || (expected.identity && before.identity !== expected.identity)) return { status: "changed", sha256: null };
     bytes = Buffer.alloc(Math.min(before.size, limit));
     let offset = 0;
     while (offset < bytes.length) {
@@ -181,8 +185,8 @@ export async function extractIndexableFile(
         offset += bytesRead;
       }
     }
-    const after = await handle.stat();
-    if (offset !== before.size || after.size !== before.size || after.mtimeMs !== before.mtimeMs) return { status: "changed", sha256: null };
+    const after = indexFileVersion(await handle.stat({ bigint: true }));
+    if (offset !== before.size || after.identity !== before.identity) return { status: "changed", sha256: null };
   } catch (error) {
     if ((error as Error).name === "AbortError") throw error;
     const code = (error as NodeJS.ErrnoException).code ?? "";
@@ -200,6 +204,7 @@ export async function extractIndexableFile(
       const office = kind === "docx" || kind === "xlsx" || kind === "pptx";
       if (!options.pdf && !office) return { status: "unsupported", sha256 };
       if (options.deadline !== undefined && performance.now() >= options.deadline) return { status: "read-failed", sha256 };
+      if (options.hasDocumentContent?.(sha256)) return { status: "cached", sha256 };
       const temporary = !options.pdf ? new IndexReader() : null;
       const reader = options.pdf ?? temporary!;
       if (options.recordedPdf?.sha256 === sha256) return { status: "not-read", sha256, reason: options.recordedPdf.reason };

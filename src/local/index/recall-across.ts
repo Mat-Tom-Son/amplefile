@@ -54,6 +54,8 @@ export interface RecallAcrossResult {
   groups: RecallAcrossGroup[];
   /** Folders whose index has never been built. A sync was asked for; they are not empty. */
   notIndexed: RecallAcrossFolderRef[];
+  /** Folders where the person turned Smart Search off. No sync is queued. */
+  disabledFolders?: RecallAcrossFolderRef[];
   /** Folders asked: those with hits, those without, and those not indexed yet. */
   searched: number;
   /** Folders that answered with zero hits before merging the results. */
@@ -75,7 +77,7 @@ export interface RecallAcrossCoverage {
   /** True only when every folder asked answered with a complete index and nothing was left out by a bound. */
   complete: boolean;
   /** `wordsOnly`: in the index for words, with no embedder to rank by meaning (see `RecallCoverage.state`). */
-  folders: { complete: number; wordsOnly: number; partial: number; notIndexed: number; failed: number };
+  folders: { complete: number; wordsOnly: number; partial: number; notIndexed: number; disabled?: number; failed: number };
   /** Files by status, summed over the folders that answered. */
   files: Record<string, number>;
   /** Indexed files read only in part (cut at a per-file bound), summed over the folders that answered. */
@@ -171,7 +173,7 @@ export async function recallAcrossConnectedFolders(
   const beyondLimit = Math.max(0, asked.length - maxFolders);
   const queued = asked.slice(0, maxFolders);
 
-  const answers: Array<{ ref: RecallAcrossFolderRef; hits: RecallHit[]; coverage: RecallCoverage } | { ref: RecallAcrossFolderRef; state: "not-indexed" | "failed"; running?: boolean }> = [];
+  const answers: Array<{ ref: RecallAcrossFolderRef; hits: RecallHit[]; coverage: RecallCoverage } | { ref: RecallAcrossFolderRef; state: "not-indexed" | "disabled" | "failed"; running?: boolean }> = [];
   let next = 0;
   const worker = async () => {
     while (next < queued.length) {
@@ -181,7 +183,10 @@ export async function recallAcrossConnectedFolders(
       const target = { id: folder.id, connectedFolderRoot: folder.connectedFolderRoot };
       const own = folder.path === "";
       try {
+        const folderKinds = kinds.filter((kind) => kind !== "chats" || options.chats !== "own" || own);
+        if (!folderKinds.length) continue;
         const status = !own && index.status(target);
+        if (status && status.mode === "off") { answers.push({ ref, state: "disabled" }); continue; }
         if (status && status.state === "not-indexed") {
           // Either way the writer is asked for a pass: it migrates or rebuilds an index this read could not use.
           index.schedule(target, "query");
@@ -189,8 +194,6 @@ export async function recallAcrossConnectedFolders(
           answers.push({ ref, state: "not-indexed", running: index.status(target).running });
           continue;
         }
-        const folderKinds = kinds.filter((kind) => kind !== "chats" || options.chats !== "own" || own);
-        if (!folderKinds.length) continue;
         const result = await index.recall(target, query, {
           limit,
           kinds: folderKinds,
@@ -199,6 +202,7 @@ export async function recallAcrossConnectedFolders(
           ...(own ? { waitMs: options.waitMs ?? 1_500 } : { refresh: "background" as const }),
           ...(options.signal ? { signal: options.signal } : {}),
         });
+        if (result.coverage.disabledReason) { answers.push({ ref, state: "disabled" }); continue; }
         if (result.coverage.state === "not-indexed") {
           answers.push({ ref, state: result.coverage.indexUnreadable ? "failed" : "not-indexed", running: result.coverage.running });
           continue;
@@ -231,6 +235,7 @@ export async function recallAcrossConnectedFolders(
   }
   const answered = answers.filter((answer): answer is { ref: RecallAcrossFolderRef; hits: RecallHit[]; coverage: RecallCoverage } => "hits" in answer);
   const notIndexed = answers.filter((answer) => "state" in answer && answer.state === "not-indexed").map((answer) => answer.ref);
+  const disabledFolders = answers.filter((answer) => "state" in answer && answer.state === "disabled").map((answer) => answer.ref);
   const failed = answers.filter((answer) => "state" in answer && answer.state === "failed").map((answer) => answer.ref);
   const files: Record<string, number> = {};
   let hybrid = 0;
@@ -263,13 +268,14 @@ export async function recallAcrossConnectedFolders(
     query,
     groups,
     notIndexed,
+    ...(disabledFolders.length ? { disabledFolders } : {}),
     searched: answers.length,
     withoutHits: answered.filter(answer => answer.hits.length === 0).length,
     failed,
     leftOut: { workingCopies, beyondLimit },
     coverage: {
       complete: completeFolders === answers.length && beyondLimit === 0,
-      folders: { complete: completeFolders, wordsOnly: wordsOnlyFolders, partial: answered.length - completeFolders - wordsOnlyFolders, notIndexed: notIndexed.length, failed: failed.length },
+      folders: { complete: completeFolders, wordsOnly: wordsOnlyFolders, partial: answered.length - completeFolders - wordsOnlyFolders, notIndexed: notIndexed.length, ...(disabledFolders.length ? { disabled: disabledFolders.length } : {}), failed: failed.length },
       files,
       ...(answered.some(({ coverage }) => coverage.chatsComplete === false) ? { chatsComplete: false } : {}),
       partlyIndexed,
