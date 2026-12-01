@@ -44,8 +44,8 @@ function answerFor(backend: Backend): ApiAnswer {
   };
 }
 
-async function mountWindow(t: Parameters<typeof createFileManagerHarness>[0], backend: Backend) {
-  const harness = await createFileManagerHarness(t, answerFor(backend));
+async function mountWindow(t: Parameters<typeof createFileManagerHarness>[0], backend: Backend, answer = answerFor(backend)) {
+  const harness = await createFileManagerHarness(t, answer);
   await harness.dom.render(createElement(harness.module.FileManagerView, {
     connectedFolder: lab, connectedFolders: [lab], agent: { ready: true, configured: true } as never, fixture: null,
     onSwitchConnectedFolder() {}, onOpenSettings() {}, onRefreshBootstrap: async () => {}, onCreateConnectedFolder() {}, onOpenFolder() {}, onError() {},
@@ -178,4 +178,45 @@ test("Customize explains a malformed Role instead of offering Add Role", async (
   assert.match(view.role().textContent!, /Role file is malformed/);
   assert.equal(view.button("Add Role"), undefined);
   assert.doesNotMatch(view.role().textContent!, /No Role yet/);
+});
+
+test("a late Role refresh cannot replace the newer Role shown in Customize", async t => {
+  const backend: Backend = { role: sampleRole, puts: [], refuse: null };
+  const answer = answerFor(backend);
+  let pauseNext = false;
+  let finish: (() => void) | undefined;
+  const view = await mountWindow(t, backend, (path, options) => {
+    const result = answer(path, options);
+    if (pauseNext && path.endsWith("/role")) {
+      pauseNext = false;
+      return new Promise(resolve => { finish = () => resolve(result); });
+    }
+    return result;
+  });
+  const refresh = () => view.dom.act(() => view.streams.get("/api/amplefile-agent/control-events")?.onmessage?.({ data: '{"type":"connected-folders"}' }));
+  pauseNext = true;
+  await refresh();
+  assert.ok(finish);
+  backend.role = { ...sampleRole, purpose: "Track quarterly invoices." };
+  await refresh();
+  assert.match(view.role().textContent!, /Track quarterly invoices/);
+  await view.dom.act(finish);
+  assert.match(view.role().textContent!, /Track quarterly invoices/);
+});
+
+test("Customize explains a failed Role read and can retry it in place", async t => {
+  const backend: Backend = { role: sampleRole, puts: [], refuse: null };
+  const answer = answerFor(backend);
+  let unavailable = true;
+  const view = await mountWindow(t, backend, (path, options) => {
+    if (path.endsWith("/role") && unavailable) throw new Error("The folder is temporarily unavailable.");
+    return answer(path, options);
+  });
+  assert.match(view.role().querySelector('[role="alert"]')?.textContent ?? "", /temporarily unavailable/);
+  assert.ok(!view.button("Add Role"), "an unread Role must not look empty");
+  unavailable = false;
+  await view.dom.act(() => view.button("Try Again").click());
+  await view.dom.waitFor(() => !!view.button("Edit"));
+  assert.match(view.role().textContent!, /Tax paperwork/);
+  assert.equal(view.role().querySelector('[role="alert"]'), null);
 });
