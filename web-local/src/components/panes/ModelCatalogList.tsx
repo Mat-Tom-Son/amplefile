@@ -30,9 +30,10 @@ function humanizeVendor(value: string): string {
   return value.replace(/[-_]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
+const modelNameOrder = new Intl.Collator(undefined, { numeric: true });
+
 /** The models that match the search, grouped by vendor in name order. */
 export function modelCatalogGroups<T extends VendorModel>(models: T[], query: string, groupByProvider = false): Array<{ vendor: string; models: T[] }> {
-  const needle = query.trim().toLowerCase();
   const groups = new Map<string, T[]>();
   const keyFor = (model: T) => {
     const slash = model.id.indexOf("/");
@@ -50,14 +51,25 @@ export function modelCatalogGroups<T extends VendorModel>(models: T[], query: st
     const modelVendorName = labels.get(keyFor(model))!;
     const provider = model.providerName || model.provider;
     const vendor = groupByProvider ? (provider === modelVendorName ? provider : `${provider} · ${modelVendorName}`) : modelVendorName;
-    if (needle && ![model.name ?? "", model.id, vendor, model.provider, provider].some((value) => value.toLowerCase().includes(needle))) continue;
     const list = groups.get(vendor) ?? [];
     list.push(model);
     groups.set(vendor, list);
   }
-  return [...groups.entries()]
+  const sorted = [...groups.entries()]
     .sort(([left], [right]) => left.localeCompare(right))
-    .map(([vendor, list]) => ({ vendor, models: [...list].sort((left, right) => modelDisplayName(left).localeCompare(modelDisplayName(right), undefined, { numeric: true })) }));
+    .map(([vendor, list]) => ({ vendor, models: list.sort((left, right) => modelNameOrder.compare(modelDisplayName(left), modelDisplayName(right))) }));
+  return filterCatalogGroups(sorted, query);
+}
+
+function filterCatalogGroups<T extends VendorModel>(groups: Array<{ vendor: string; models: T[] }>, query: string) {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return groups;
+  return groups.flatMap(({ vendor, models }) => {
+    if (vendor.toLowerCase().includes(needle)) return [{ vendor, models }];
+    const matches = models.filter(model => [model.name ?? "", model.id, model.provider, model.providerName || ""]
+      .some(text => text.toLowerCase().includes(needle)));
+    return matches.length ? [{ vendor, models: matches }] : [];
+  });
 }
 
 /** Past this many models the list gets a search box. */
@@ -89,9 +101,9 @@ export function ModelCatalogList({ id, labelledBy, models, value, disabled = fal
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const keyFor = (model: AgentModel) => groupByProvider ? modelCatalogKey(model) : model.id;
-  const groups = useMemo(() => modelCatalogGroups(models, query, groupByProvider), [models, query, groupByProvider]);
-  const vendorCount = useMemo(() => modelCatalogGroups(models, "", groupByProvider).length, [models, groupByProvider]);
-  const selected = models.find((model) => keyFor(model) === value) ?? null;
+  const allGroups = useMemo(() => open ? modelCatalogGroups(models, "", groupByProvider) : [], [open, models, groupByProvider]);
+  const groups = useMemo(() => filterCatalogGroups(allGroups, query), [allGroups, query]);
+  const selected = useMemo(() => models.find(model => (groupByProvider ? modelCatalogKey(model) : model.id) === value) ?? null, [models, groupByProvider, value]);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -246,7 +258,7 @@ export function ModelCatalogList({ id, labelledBy, models, value, disabled = fal
           <div className="model-catalog-list" role="listbox" id={listId} aria-labelledby={labelledBy} ref={listRef} tabIndex={-1} onKeyDown={listKeys}>
             {groups.map((group) => (
               <div className="model-catalog-group" role="group" aria-label={group.vendor} key={group.vendor}>
-                {groupByProvider || vendorCount > 1 ? <div className="model-catalog-vendor" aria-hidden="true">{group.vendor}</div> : null}
+                {groupByProvider || allGroups.length > 1 ? <div className="model-catalog-vendor" aria-hidden="true">{group.vendor}</div> : null}
                 {group.models.map((model) => {
                   const key = keyFor(model);
                   const isSelected = key === value;

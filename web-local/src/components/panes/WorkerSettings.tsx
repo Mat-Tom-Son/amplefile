@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 
 import { api, errorText } from "../../lib/api";
 import { subscribeControlEvents } from "../../lib/control-events";
@@ -38,6 +38,7 @@ export function WorkerSettings({ connectedFolder, status, fixtureMode, onOpenAiM
   const [savingModel, setSavingModel] = useState(false);
   const [savingInstructions, setSavingInstructions] = useState(false);
   const live = useRef(true);
+  const pendingRead = useRef<AbortController | null>(null);
   const draftRef = useRef({ instructions: "", saved: "" });
   draftRef.current = { instructions, saved: savedInstructions };
   const ids = useId();
@@ -52,6 +53,7 @@ export function WorkerSettings({ connectedFolder, status, fixtureMode, onOpenAiM
     const read = async () => {
       await aiModelsMutationDone();
       if (controller.signal.aborted) return;
+      pendingRead.current = controller;
       const result = fixtureMode ? fixtureAiModelsSettings("connected-folder", statusRef.current)
         : await api<AiModelsSettingsResponse>(`/api/agent/models?${params}`, { signal: controller.signal });
       if (controller.signal.aborted) return;
@@ -64,21 +66,31 @@ export function WorkerSettings({ connectedFolder, status, fixtureMode, onOpenAiM
       setSavedInstructions(saved);
       if (!dirty) setInstructions(saved);
     };
-    void read().catch((caught) => { if (!controller.signal.aborted) setLoadError(errorText(caught)); });
+    void read().catch((caught) => { if (!controller.signal.aborted) setLoadError(errorText(caught)); })
+      .finally(() => { if (pendingRead.current === controller) pendingRead.current = null; });
     const unsubscribe = fixtureMode ? () => {} : subscribeControlEvents((hint) => {
       if (hint === "models" || hint === "reset") setRevision((current) => current + 1);
     });
     return () => { controller.abort(); unsubscribe(); };
   }, [params, fixtureMode, revision]);
 
-  const connectedModels = loaded?.models.filter((item) => item.authConfigured) ?? [];
+  const models = loaded?.models;
+  const connectedModels = useMemo(() => models?.filter(item => item.authConfigured) ?? [], [models]);
   const instructionsChanged = instructions.trim() !== savedInstructions;
+
+  // A refresh already reading the old settings must read again after the save settles.
+  function restartPendingRead() {
+    if (!pendingRead.current) return;
+    pendingRead.current.abort();
+    setRevision(current => current + 1);
+  }
 
   async function chooseModel(key: string) {
     const chosen = connectedModels.find((item) => modelCatalogKey(item) === key);
-    if (!chosen || key === selection) return;
+    if (!chosen || (chosen.provider === loaded?.status.provider && chosen.id === loaded.status.model)) return;
     const release = beginAiModelsMutation();
     if (!release) return;
+    restartPendingRead();
     const previous = selection;
     setSelection(key);
     setSavingModel(true);
@@ -106,6 +118,7 @@ export function WorkerSettings({ connectedFolder, status, fixtureMode, onOpenAiM
     if (!instructionsChanged || !loaded) return;
     const release = beginAiModelsMutation();
     if (!release) return;
+    restartPendingRead();
     const submitted = instructions;
     setSavingInstructions(true);
     setInstructionsFeedback(null);
