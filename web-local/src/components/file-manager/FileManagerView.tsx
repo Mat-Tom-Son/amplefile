@@ -149,6 +149,7 @@ function readStoredBrowserPane(parsed: unknown): { layout: BrowserPaneLayout; ac
 }
 const typeSelectResetMs = 900;
 const noSetUpOffers: readonly string[] = [];
+const noFolderEntries: readonly TreeEntry[] = [];
 
 /**
  * The file manager layout (docs/product-model.md, "The file manager
@@ -554,23 +555,33 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     if (place.kind === "connected-folder" && !connectedFolder) setLocation(startLocation());
   }, [activeConnectedFolder?.id, place, connectedFolder]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Search names and contents (the design's search): in the folder shown, or every Connected Folder.
+  const searching = Boolean(query.trim());
+  // A Standard Folder or the computer place searches names and text below it through the host's folder search.
+  const plainSearch = place.kind === "standard" && searchScope === "here";
+  const searchMode = searching && !trashOpen && (searchScope === "all" || place.kind === "connected-folder" || plainSearch);
   // Hidden items (dotfiles, and what the system file manager hides) only while Show Hidden Files is on.
   const entries = useMemo(() => shownEntries(listing.entries, showHidden), [listing.entries, showHidden]);
   // The Kind column names a Connected Folder nested here the way the rest of the window does, and says a link is one.
   const kindLabel = (entry: TreeEntry) => entry.link ? linkKindLabel(entry.link, entry.package) : entry.nestedFolder ? "Connected Folder" : fileKindLabel(entry);
-  const visible = useMemo(() => {
-    const needle = query.trim().toLocaleLowerCase();
-    const shown = entries.filter((entry) => !hiddenPaths.has(hiddenKey(place, entry.path)) && (!needle || entry.name.toLocaleLowerCase().includes(needle)));
-    return sortFileManagerEntries(shown, sort, kindLabel);
-  }, [entries, hiddenPaths, query, sort, placeKey(place)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const folderSizes = useRememberedFolderSizes(place);
+  const sortSizes = sort.key === "size" ? folderSizes : null;
+  const sortedEntries = useMemo(() => {
+    const shown = hiddenPaths.size ? entries.filter(entry => !hiddenPaths.has(hiddenKey(place, entry.path))) : entries;
+    return sortFileManagerEntries(shown, sort, kindLabel, sortSizes);
+  }, [entries, hiddenPaths, sort, sortSizes, placeKey(place)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const visible = searchMode ? noFolderEntries : sortedEntries;
   const order = useMemo(() => visible.map((entry) => entry.path), [visible]);
   const byPath = useMemo(() => new Map(visible.map((entry) => [entry.path, entry])), [visible]);
+  const indexByPath = useMemo(() => new Map(order.map((path, index) => [path, index])), [order]);
   const selected = useMemo(() => new Set(selection.filter((path) => byPath.has(path))), [byPath, selection]);
   // The selected items in shown order, read once per selection rather than on every render.
-  const selectedShown = useMemo(() => selected.size ? visible.filter((entry) => selected.has(entry.path)) : [], [visible, selected]);
+  const single = selected.size === 1 ? byPath.get(selected.values().next().value!) ?? null : null;
+  const selectedShown = useMemo(() => single ? [single] : selected.size ? visible.filter(entry => selected.has(entry.path)) : [], [single, visible, selected]);
   // Where the drawn items are (FileEntries publishes it), for scrolling one into view and for the selection rectangle.
   const entriesLayoutRef = useRef<EntriesLayout | null>(null);
   const focusPath = selection.length ? selection[selection.length - 1] ?? null : null;
+  const focusIndex = focusPath ? indexByPath.get(focusPath) ?? -1 : -1;
   // The built-in Preview follows the selected item, so the arrow keys move it.
   const [previewOpen, setPreviewOpen] = useState(false);
 
@@ -587,11 +598,6 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   }, [tabId, locationKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const folderName = location.path ? location.path.split("/").pop() ?? placeName : placeName;
-  // Search names and contents (the design's search): in the folder shown, or every Connected Folder.
-  const searching = Boolean(query.trim());
-  // A Standard Folder or the computer place searches names and text below it through the host's folder search.
-  const plainSearch = place.kind === "standard" && searchScope === "here";
-  const searchMode = searching && !trashOpen && (searchScope === "all" || place.kind === "connected-folder" || plainSearch);
   const terminalFolderOpen = activeTab.view === "folder" && !fixtureMode;
   useEffect(() => {
     const desktop = window.ampleFileDesktop;
@@ -602,7 +608,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
 
   // ---- The window's parts (their own files) ----
   const { anchorRef, select, clickEntry, bandRef, startBand, bandJustEnded } = useFileSelection({
-    mac, view, selection, setSelection, selected, order, byPath, contentRef, entriesLayoutRef,
+    mac, view, selection, setSelection, selected, order, byPath, indexByPath, contentRef, entriesLayoutRef,
     bandAllowed: !searchMode && !recentsOpen && listing.status === "ready" && visible.length > 0,
     folderKey: `${tabId}\0${placeKey(place)}\0${location.path}\0${view}`,
   });
@@ -1466,7 +1472,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     if (searchMode) { handleSearchKey(event); return; }
     if (recentsOpen) { handleRecentsKey(event); return; }
     const command = mac ? event.metaKey : event.ctrlKey;
-    const current = focusPath ? order.indexOf(focusPath) : -1;
+    const current = focusIndex;
     const move = (step: number) => {
       event.preventDefault();
       if (!order.length) return;
@@ -1527,7 +1533,6 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   }
 
   const placeIdentity = connectedFolder ? resolveIdentity(connectedFolder, customizations) : null;
-  const single = selected.size === 1 ? byPath.get([...selected][0]!) ?? null : null;
   // Search names and contents (the design's search): in the folder shown, or every Connected Folder.
   // Recents and search results take the list's place by settling in.
   const swapMotionRef = useRef({ recentsOpen, searching });
@@ -1600,7 +1605,6 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   const statusLine = trashOpen || recentsOpen || searchMode || status !== "ready" ? statusText : statusWithSpace(statusText, volumeSpace);
   const sidebarDrives = useMemo(() => driveRows(drives.volumes, computerName()), [drives.volumes]);
   const currentDrive = recentsOpen || trashOpen ? null : currentDriveKey(sidebarDrives, location);
-  const folderSizes = useRememberedFolderSizes(place, order);
   const activity = useFileManagerActivity(connectedFolders, fixtureMode, panelChat?.open && panelChat.activeId ? chatActivityKey(panelChat.connectedFolderId, panelChat.activeId) : null);
   // Another Connected Folder's folder inside this one belongs to its own Worker.
   // A reply that ran in the background (an Automation, another window) settles here too.
@@ -1756,7 +1760,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
         aria-multiselectable="true"
         aria-activedescendant={recentsOpen && !searchMode ? (recentSelection ? listItemDomId("recent", recentSelection) : undefined)
           : searchMode ? (searchSelection ? listItemDomId("result", searchSelection) : undefined)
-          : focusPath ? rowDomId(focusPath) : undefined}
+          : focusPath && focusIndex >= 0 ? rowDomId(focusPath) : undefined}
         onKeyDown={handleKeyDown}
         onMouseDown={startBand}
         onClick={(event) => { if (!bandJustEnded() && !(event.target as HTMLElement).closest("[data-fm-path]")) select([]); }}
@@ -1889,7 +1893,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
           view={view}
           entries={visible}
           selected={selected}
-          focusPath={focusPath}
+          focusIndex={focusIndex}
           dropTarget={dropTarget !== location.path ? dropTarget : null}
           markedPaths={markedPaths}
           cutPaths={cutPaths}
@@ -1971,7 +1975,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
         onUndo={() => void undoWorkerChanges()}
         onDone={worker.done}
       /> : null}
-      itemCount={visible.length}
+      itemCount={sortedEntries.length}
       selection={selectedShown}
       automations={connectedFolder ? folderAutomations.byConnectedFolder[connectedFolder.id] ?? [] : []}
       fixture={fixture}

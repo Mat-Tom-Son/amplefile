@@ -212,3 +212,16 @@ test("a folder you go to comes in from the side you went", () => {
   assert.equal(navigationSide(at("Garden"), at("Kitchen"), "forward"), "right");
 });
 
+
+test("a large folder computes each Date Modified and Kind sort key once per item", () => {
+  let dates = 0;
+  let labels = 0;
+  const entries = Array.from({ length: 300 }, (_, index) => ({
+    ...file(String(index), index, ""),
+    get updatedAt() { dates++; return String(1990 + index % 31); }
+  }));
+  sortFileManagerEntries(entries, { key: "modified", ascending: false });
+  assert.ok(dates <= entries.length, `read ${dates} dates for ${entries.length} rows`);
+  sortFileManagerEntries(entries, { key: "kind", ascending: true }, entry => { labels++; return String(entry.sizeBytes! % 5); });
+  assert.ok(labels <= entries.length, `computed ${labels} kinds for ${entries.length} rows`);
+});

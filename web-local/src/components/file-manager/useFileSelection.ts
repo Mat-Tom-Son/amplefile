@@ -15,6 +15,7 @@ export interface FileSelectionContext {
   /** The shown items' paths, in shown order. */
   order: readonly string[];
   byPath: ReadonlyMap<string, TreeEntry>;
+  indexByPath: ReadonlyMap<string, number>;
   /** The folder list, which scrolls. */
   contentRef: RefObject<HTMLDivElement | null>;
   /** Where the drawn items are, as FileEntries last published it. */
@@ -31,11 +32,10 @@ export interface FileSelectionContext {
  * itself is the caller's, so it can belong to whatever holds the folder shown.
  */
 export function useFileSelection(context: FileSelectionContext) {
-  const { mac, view, selection, setSelection, selected, order, byPath, contentRef, entriesLayoutRef, bandAllowed, folderKey } = context;
+  const { mac, view, selection, setSelection, selected, order, byPath, indexByPath, contentRef, entriesLayoutRef, bandAllowed, folderKey } = context;
   const anchorRef = useRef<string | null>(null);
-  const indexByPathRef = useRef<ReadonlyMap<string, number>>(new Map());
-  // A Map per render is cheap next to the list; the ref keeps the latest for scrolling.
-  indexByPathRef.current = useIndexByPath(order);
+  const indexByPathRef = useRef(indexByPath);
+  indexByPathRef.current = indexByPath;
 
   function select(paths: string[], anchor = paths.at(-1) ?? null) {
     setSelection(paths);
@@ -193,10 +193,4 @@ export function useFileSelection(context: FileSelectionContext) {
   useEffect(() => { bandActionsRef.current.end(); }, [folderKey]);
 
   return { anchorRef, select, revealPath, clickEntry, bandRef, startBand, bandJustEnded };
-}
-
-function useIndexByPath(order: readonly string[]): ReadonlyMap<string, number> {
-  const memo = useRef<{ order: readonly string[]; map: ReadonlyMap<string, number> } | null>(null);
-  if (memo.current?.order !== order) memo.current = { order, map: new Map(order.map((path, index) => [path, index])) };
-  return memo.current.map;
 }

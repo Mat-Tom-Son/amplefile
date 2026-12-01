@@ -21,7 +21,7 @@ const answer = (path: string) => {
     if (path.includes("/history/checkpoints")) return { checkpoints: [] };
     return undefined;
 };
-const counted = { "file-manager-model.ts": ["formatFileManagerDate"] };
+const counted = { "file-manager-model.ts": ["formatFileManagerDate", "sortFileManagerEntries"] };
 const props = {
   connectedFolder: lab, connectedFolders: [lab], agent: { ready: true, configured: true } as never, fixture: null,
   onSwitchConnectedFolder() {}, onOpenSettings() {}, onRefreshBootstrap: async () => {}, onCreateConnectedFolder() {}, onOpenFolder() {}, onError() {},
@@ -62,4 +62,20 @@ test("a new day redraws every row's relative date", async (t) => {
   await dom.act(() => { window.dispatchEvent(new window.Event("focus")); });
   await dom.settle();
   assert.ok((calls.formatFileManagerDate ?? 0) - before >= tree.length, "every row re-reads its date on the new day");
+});
+
+test("searching does not sort the underlying folder again on every keystroke", async t => {
+  const { dom, module, calls } = await createFileManagerHarness(t, answer, counted);
+  await dom.render(createElement(module.FileManagerView, props));
+  await dom.waitFor(() => dom.container.querySelectorAll("[data-fm-path]").length === tree.length);
+  const field = dom.container.querySelector<HTMLInputElement>(".fm-search input")!;
+  const before = calls.sortFileManagerEntries ?? 0;
+  assert.ok(before > 0);
+  for (const value of ["f", "fi", "fil", ""]) {
+    await dom.act(() => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(field, value);
+      field.dispatchEvent(new window.Event("input", { bubbles: true }));
+    });
+  }
+  assert.equal(calls.sortFileManagerEntries, before);
 });

@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type MutableRefObject, type RefObject } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent, type MutableRefObject, type RefObject } from "react";
 
 import type { TreeEntry } from "../../types";
 import { formatBytes } from "../../lib/format";
@@ -6,6 +6,7 @@ import type { ConnectedFolderIconOption } from "../../connected-folder-icons";
 import { fileManagerIcon, formatFileManagerDate } from "./file-manager-model";
 import { drawnIndexes, gridColumns, isDraggableEntry, visibleRange, type GridGeometry, type ListGeometry } from "./file-manager-layout";
 import { TintedFolder } from "./file-manager-folder";
+import { folderSizeColumnText, type FolderSize } from "./file-manager-folder-size";
 import { thumbnailSize, useThumbnail } from "./file-manager-thumbnails";
 import type { FileManagerPlace } from "./file-manager-places";
 
@@ -41,12 +42,12 @@ const tileColumnGap = 6;
 /** What a view whose height is not known yet (not laid out) is taken to show. */
 const fallbackViewport = 1_000;
 
-export function FileEntries({ view, entries, selected, focusPath, dropTarget, markedPaths, cutPaths = null, kindLabel, day, tintFor, handlers, scrollRef, layoutRef, thumbnailPlace = null, folderSizes = null }: {
+export function FileEntries({ view, entries, selected, focusIndex, dropTarget, markedPaths, cutPaths = null, kindLabel, day, tintFor, handlers, scrollRef, layoutRef, thumbnailPlace = null, folderSizes = null }: {
   view: "list" | "icons";
   entries: readonly TreeEntry[];
   selected: ReadonlySet<string>;
   /** The item with the keyboard: always drawn, so a screen reader's active row exists. */
-  focusPath: string | null;
+  focusIndex: number;
   dropTarget: string | null;
   markedPaths: ReadonlySet<string> | null;
   /** Items cut and not yet pasted: drawn dimmed. */
@@ -61,7 +62,7 @@ export function FileEntries({ view, entries, selected, focusPath, dropTarget, ma
   /** The place whose thumbnail route draws icon view's pictures and PDFs; null draws icons only (the sample window). */
   thumbnailPlace?: FileManagerPlace | null;
   /** Folder sizes measured in this session, by path, for the list's Size column. */
-  folderSizes?: ReadonlyMap<string, string> | null;
+  folderSizes?: ReadonlyMap<string, FolderSize> | null;
 }) {
   const viewport = useViewport(scrollRef);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -69,7 +70,6 @@ export function FileEntries({ view, entries, selected, focusPath, dropTarget, ma
   const [tileHeight, setTileHeight] = useState(defaultTileHeight);
   const [frame, setFrame] = useState({ offset: 4, stickyTop: 0, inset: 16 });
   const count = entries.length;
-  const focusIndex = useMemo(() => focusPath ? entries.findIndex((entry) => entry.path === focusPath) : -1, [entries, focusPath]);
   const height = viewport.height || fallbackViewport;
 
   const columns = view === "icons" ? gridColumns(viewport.width) : 1;
@@ -195,8 +195,8 @@ export function rowDomId(path: string): string {
   return `fm-item-${encodeURIComponent(path)}`;
 }
 
-function sizeText(entry: TreeEntry, folderSize?: string): string {
-  if (entry.kind === "folder") return folderSize ?? "--";
+function sizeText(entry: TreeEntry, folderSize?: FolderSize): string {
+  if (entry.kind === "folder") return folderSize ? folderSizeColumnText(folderSize) : "--";
   return typeof entry.sizeBytes === "number" ? formatBytes(entry.sizeBytes) : "--";
 }
 
@@ -244,7 +244,7 @@ const FileRow = memo(function FileRow({ entry, index, top, selected, dropTarget,
   top: number;
   kind: string;
   /** A folder's size, once measured in this session. */
-  folderSize?: string;
+  folderSize?: FolderSize;
   /** Today's date; a new day redraws the row's relative date. */
   day: string;
 }) {
