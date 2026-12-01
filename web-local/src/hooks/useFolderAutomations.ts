@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "../lib/api";
-import { buildFixtureFolderAutomations } from "../fixtures/connected-folder-fixture";
 import type { FolderAutomationsResponse, FolderAutomationView } from "../../../src/shared/automation-presentation";
 
 const automationsChanged = "amplefile:automations-changed";
@@ -21,10 +20,9 @@ export function folderAutomationsPath(connectedFolderId: string): string {
  * and whenever the window regains focus. The preview reads fixture data and
  * never touches the network.
  */
-export function useFolderAutomations(activeConnectedFolderId: string, fixtureMode: boolean) {
-  const [byConnectedFolder, setByConnectedFolder] = useState<Record<string, FolderAutomationView[]>>(
-    () => fixtureMode ? buildFixtureFolderAutomations() : {},
-  );
+export function useFolderAutomations(activeConnectedFolderId: string, fixtureAutomations: Record<string, FolderAutomationView[]> | null) {
+  const [byConnectedFolder, setByConnectedFolder] = useState<Record<string, FolderAutomationView[]>>({});
+  const fixtureMode = fixtureAutomations !== null;
   const requestRef = useRef<Record<string, number>>({});
 
   const refresh = useCallback(async (connectedFolderId: string): Promise<void> => {
@@ -58,7 +56,7 @@ export function useFolderAutomations(activeConnectedFolderId: string, fixtureMod
     };
   }, [activeConnectedFolderId, fixtureMode, refresh]);
 
-  return { byConnectedFolder, refresh };
+  return { byConnectedFolder: fixtureAutomations ?? byConnectedFolder, refresh };
 }
 
 function sameAutomations(left: FolderAutomationView[] | undefined, right: FolderAutomationView[]): boolean {

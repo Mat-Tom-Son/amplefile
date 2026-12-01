@@ -474,6 +474,24 @@ test("missing desktop bridge leaves Automations readable instead of crashing Set
   assert.equal(dom.container.querySelector(".automation-proposals"), null, "no bridge, no pending section");
 });
 
+test("the Connected Folder preview reads its sample Automations without calling the local API", async (t) => {
+  const dom = await createDomHarness();
+  t.after(() => dom.cleanup());
+  const fetch = t.mock.method(globalThis, "fetch", async () => { throw new Error("The preview called the local API"); });
+  const { buildConnectedFolderFixture } = await import("../web-local/src/fixtures/connected-folder-fixture.js");
+  const fixture = buildConnectedFolderFixture();
+  function Preview({ id }: { id: string }) {
+    const { byConnectedFolder } = useFolderAutomations(id, fixture.folderAutomations);
+    return createElement("output", null, byConnectedFolder[id]?.map(row => row.title).join(", "));
+  }
+  await dom.render(createElement(Preview, { id: fixture.activeConnectedFolderId }));
+  assert.match(dom.container.textContent ?? "", /Budget check-in/);
+  await dom.render(createElement(Preview, { id: "fixture-trip" }));
+  await dom.act(() => { window.dispatchEvent(new window.Event("focus")); });
+  assert.equal(dom.container.textContent, "Send kitchen ideas to the trip folder");
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
 test("pending proposal files list above the automations and Turn on moves one into the list", async (t) => {
   const dom = await createDomHarness();
   t.after(() => dom.cleanup());
@@ -489,7 +507,7 @@ test("pending proposal files list above the automations and Turn on moves one in
     headers: { "content-type": "application/json" },
   })) as typeof fetch;
   function FolderRailState() {
-    const { byConnectedFolder } = useFolderAutomations("connected-folder-a", false);
+    const { byConnectedFolder } = useFolderAutomations("connected-folder-a", null);
     return createElement("output", { "data-folder-count": true }, String(byConnectedFolder["connected-folder-a"]?.length ?? "loading"));
   }
   const original = bridge.list as () => Promise<AutomationsResponse>;
