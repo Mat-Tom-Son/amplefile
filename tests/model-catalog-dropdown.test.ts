@@ -85,6 +85,10 @@ test("typing filters the list and Enter picks the first match without saving the
     search.dispatchEvent(new Event("input", { bubbles: true }));
   });
   assert.deepEqual(ui.options().map((option) => option.dataset.modelId), ["google/gemini-2.5-flash", "google/gemini-2.5-pro"]);
+  await ui.dom.press("Enter", { isComposing: true });
+  assert.deepEqual(ui.chosen, [], "committing composed search text leaves the chooser open");
+  await ui.dom.press("Escape", { isComposing: true });
+  assert.equal(ui.trigger().getAttribute("aria-expanded"), "true", "Escape belongs to the input method during composition");
   await ui.dom.press("Enter");
   assert.deepEqual(ui.chosen, ["google/gemini-2.5-flash"]);
   assert.equal(ui.trigger().getAttribute("aria-expanded"), "false");

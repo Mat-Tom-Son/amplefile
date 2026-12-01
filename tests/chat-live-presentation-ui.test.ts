@@ -58,7 +58,7 @@ async function chatHarness(t: TestContext, readTranscript = async () => ({ messa
   HTMLElement.prototype.scrollIntoView = () => {};
   HTMLElement.prototype.scrollTo = () => {};
   const { ChatPanel } = await import("../web-local/src/components/chat/ChatPanel.js");
-  const render = (target: string | null, active = true) => dom.render(createElement(ChatPanel, { surfaceTabId: "chat-tab", active, connectedFolder: { id: "folder", name: "Notes", connectedFolderRoot: "/folder" } as ConnectedFolderSummary,
+  const render = (target: string | null, active = true, modelConfigurationRevision = 0) => dom.render(createElement(ChatPanel, { surfaceTabId: "chat-tab", active, modelConfigurationRevision, connectedFolder: { id: "folder", name: "Notes", connectedFolderRoot: "/folder" } as ConnectedFolderSummary,
     connectedFolderCustomizations: {}, targetConversationId: target, contextPathRequest: null, selectedPath: null, onAgentFinished() {} }));
   await render(targetConversationId);
   if (targetConversationId) await dom.waitFor(() => streams.has("/api/connected-folders/folder/conversations/chat/events"));
@@ -461,4 +461,109 @@ test("a turn that ends without its done frame keeps the hidden reasoning's real 
   const thought = [...dom.container.querySelectorAll(".work-step.thinking")].map((row) => row.textContent);
   assert.equal(thought.length, 1);
   assert.match(thought[0]!, /^Thought for 3[0-2]s$/);
+});
+
+test("Shift–Return and backwards Tab stay with the draft while slash suggestions are open", async t => {
+  const commands = ["alpha", "beta", "gamma"].map(name => ({ name, source: "extension", description: name }));
+  const { dom } = await chatHarness(t, undefined, path => path.includes("/agent/catalog") ? { commands } : undefined);
+  const box = dom.container.querySelector<HTMLTextAreaElement>('[aria-label="Message Worker"]')!;
+  await dom.act(() => {
+    box.focus();
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(box, "/");
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await dom.waitFor(() => !!dom.container.querySelector('[aria-label="Commands and Skills"]'));
+  for (const key of ["Tab", "Enter"]) {
+    const event = new KeyboardEvent("keydown", { key, shiftKey: true, bubbles: true, cancelable: true });
+    await dom.act(() => { box.dispatchEvent(event); });
+    assert.equal(event.defaultPrevented, false, key + " with Shift keeps its normal editing behavior");
+    assert.equal(box.value, "/");
+  }
+});
+
+test("the Worker composer identifies and reveals the active slash command before accepting it", async t => {
+  const commands = Array.from({ length: 12 }, (_, i) => ({ name: "note" + i, source: "extension", description: "Take notes" }));
+  const { dom } = await chatHarness(t, undefined, path => path.includes("/agent/catalog") ? { commands } : undefined);
+  const box = dom.container.querySelector<HTMLTextAreaElement>('[aria-label="Message Worker"]')!;
+  await dom.act(() => {
+    box.focus();
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(box, "/");
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const menu = () => dom.container.querySelector<HTMLElement>('[aria-label="Commands and Skills"]');
+  await dom.waitFor(() => !!menu());
+  assert.equal(box.getAttribute("aria-expanded"), "true");
+  assert.ok(menu()!.id && box.getAttribute("aria-controls") === menu()!.id);
+  const last = [...menu()!.querySelectorAll<HTMLElement>('[role="option"]')].at(-1)!;
+  let revealed = false;
+  last.scrollIntoView = () => { revealed = true; };
+  await dom.press("ArrowUp");
+  assert.equal(box.getAttribute("aria-activedescendant"), last.id);
+  await dom.waitFor(() => revealed);
+  const expected = last.querySelector(".composer-command-name")!.textContent;
+  await dom.press("Tab");
+  assert.equal(box.value.trim(), expected);
+  assert.equal(document.activeElement?.getAttribute("aria-label"), "Message Worker");
+});
+
+test("a closed Worker model picker does no catalog work during drafting and composition cannot choose a model", async t => {
+  let catalogReads = 0;
+  let saves = 0;
+  const models = Array.from({ length: 80 }, (_, i) => ({
+    provider: "fixture", id: "opt-" + i, name: "Choice " + i, get authConfigured() { catalogReads++; return true; },
+  }));
+  const { dom, render } = await chatHarness(t, undefined, (path, options) => {
+    if (path.endsWith("/runtime")) return { runtime };
+    if (path.includes("/agent/models?")) return { models, status: { configured: true, provider: "fixture", model: "chat" } };
+    if (path === "/api/agent/configure" && options.method === "POST") { saves++; return { status: { configured: true, provider: "fixture", model: "opt-5" } }; }
+    return undefined;
+  });
+  await render("chat", true, 8);
+  const trigger = () => dom.container.querySelector<HTMLButtonElement>('[aria-label^="Change the model saved"]')!;
+  await dom.waitFor(() => !!trigger());
+  await dom.act(() => trigger().click());
+  const filter = () => dom.container.querySelector<HTMLInputElement>(".composer-model-filter")!;
+  await dom.waitFor(() => !!filter());
+  assert.ok(catalogReads >= models.length);
+  await dom.act(() => {
+    filter().focus();
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(filter(), "Choice 5");
+    filter().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await dom.press("Enter", { isComposing: true });
+  assert.equal(saves, 0, "accepting composed text leaves the model choice alone");
+  assert.ok(filter());
+  await dom.press("Enter");
+  assert.equal(saves, 1);
+  await dom.waitFor(() => !filter());
+  const before = catalogReads;
+  const box = dom.container.querySelector<HTMLTextAreaElement>('[aria-label="Message Worker"]')!;
+  for (const draft of ["h", "he", "hel", "hello"]) await dom.act(() => {
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(box, draft);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  assert.equal(catalogReads - before, 0, "a closed picker must not scan every model on draft edits");
+});
+
+test("a catalog refresh removes the previous model choices while the new provider list is pending", async t => {
+  const item = (name: string) => ({ provider: "fixture", id: name, name, authConfigured: true });
+  const list = (name: string) => ({ models: [item(name)], status: { configured: true, provider: "fixture", model: name } });
+  let defer = false;
+  let finish: (() => void) | undefined;
+  const { dom, render } = await chatHarness(t, undefined, path => {
+    if (path.endsWith("/runtime")) return { runtime };
+    if (path.startsWith("/api/agent/models?")) return defer ? new Promise(resolve => { finish = () => resolve(list("New choice")); }) : list("Previous choice");
+  });
+  await render("chat", true, 21);
+  const trigger = () => dom.container.querySelector<HTMLButtonElement>(".composer-model-chip")!;
+  await dom.waitFor(() => !!trigger());
+  await dom.act(() => trigger().click());
+  const options = () => [...dom.container.querySelectorAll<HTMLElement>(".composer-model-options [role=option]")].map(option => option.textContent);
+  await dom.waitFor(() => options().includes("Previous choice"));
+  defer = true;
+  await render("chat", true, 22);
+  await dom.waitFor(() => !!finish);
+  assert.deepEqual(options(), [], "the old provider list cannot be chosen while it is being replaced");
+  await dom.act(() => finish!());
+  assert.deepEqual(options(), ["New choice"]);
 });

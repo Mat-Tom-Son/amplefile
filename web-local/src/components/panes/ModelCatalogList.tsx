@@ -129,7 +129,7 @@ export function ModelCatalogList({ id, labelledBy, models, value, disabled = fal
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
       event.preventDefault();
       event.stopPropagation();
       setOpen(false);
@@ -192,6 +192,7 @@ export function ModelCatalogList({ id, labelledBy, models, value, disabled = fal
   }
 
   function searchKeys(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === "Enter") {
       // The list sits inside the Save Model form; Enter here picks, never saves.
       event.preventDefault();
