@@ -89,9 +89,16 @@ export async function measureFolderSize(folder: string, options: { signal?: Abor
   const pending: string[] = [folder];
   const stop = (): boolean => {
     if (stoppedBy) return true;
-    if (totals.items >= limits.maxItems) stoppedBy = "item-limit";
-    else if (Date.now() >= deadline) stoppedBy = "time-limit";
+    if (Date.now() >= deadline) stoppedBy = "time-limit";
     return stoppedBy !== null;
+  };
+
+  // Several stats may have been issued together. Claim each counted item when it is known to exist.
+  const countItem = (): boolean => {
+    if (signal?.aborted || stop()) return false;
+    if (totals.items >= limits.maxItems) { stoppedBy = "item-limit"; return false; }
+    totals.items += 1;
+    return true;
   };
 
   // At most `concurrency` file-system calls are outstanding at once, across
@@ -114,15 +121,12 @@ export async function measureFolderSize(folder: string, options: { signal?: Abor
   const examine = async (parent: string, entry: Dirent): Promise<void> => {
     if (isReservedConnectedFolderPathSegment(entry.name)) return;
     if (entry.isSymbolicLink()) {
-      totals.items += 1;
-      totals.links += 1;
+      if (countItem()) totals.links += 1;
       return;
     }
     const path = join(parent, entry.name);
-    const info = await withSlot(() => lstat(path, { bigint: true })).catch(() => null);
-    if (!info) return; // removed while being measured
-    if (stoppedBy) return;
-    totals.items += 1;
+    const info = await withSlot(async () => signal?.aborted || stop() ? null : lstat(path, { bigint: true })).catch(() => null);
+    if (!info || !countItem()) return;
     if (info.isSymbolicLink()) { totals.links += 1; return; }
     if (info.isDirectory()) {
       totals.folders += 1;

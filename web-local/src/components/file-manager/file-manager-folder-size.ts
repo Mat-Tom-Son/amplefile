@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { api, errorText } from "../../lib/api";
 import { formatCapacity } from "./file-manager-drives";
@@ -113,10 +113,14 @@ export function useRememberedFolderSizes(place: FileManagerPlace, paths: readonl
  */
 export function useFolderSize(place: FileManagerPlace | null, apiBase: string | null, path: string, enabled: boolean): { state: FolderSizeState; recalculate: () => void } {
   const [state, setState] = useState<FolderSizeState>({ status: "idle" });
-  const [fresh, setFresh] = useState(0);
+  const [revision, setRevision] = useState(0);
+  const freshFor = useRef<string | null>(null);
+  const key = place ? sizeKey(place, path) : null;
   const base = apiBase ?? (place ? placeApiBase(place) : null);
   const allowed = Boolean(enabled && base && place && canMeasureFolder(place, path));
   useEffect(() => {
+    const fresh = key !== null && key === freshFor.current;
+    freshFor.current = null;
     if (!allowed || !base || !place) { setState({ status: "idle" }); return; }
     const known = fresh ? undefined : rememberedFolderSize(place, path);
     if (known) setState({ status: "done", size: known });
@@ -138,7 +142,10 @@ export function useFolderSize(place: FileManagerPlace | null, apiBase: string | 
         });
     }, known ? 0 : 250);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [allowed, base, path, fresh]); // eslint-disable-line react-hooks/exhaustive-deps
-  const recalculate = useCallback(() => setFresh((value) => value + 1), []);
+  }, [allowed, base, path, key, revision]); // eslint-disable-line react-hooks/exhaustive-deps
+  const recalculate = useCallback(() => {
+    freshFor.current = key;
+    setRevision(value => value + 1);
+  }, [key]);
   return { state, recalculate };
 }

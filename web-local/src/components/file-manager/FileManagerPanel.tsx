@@ -76,7 +76,7 @@ export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeNa
   /** Changes whenever the Connected Folder's files change, so History reloads. */
   historyRefreshKey: number;
   /** A search result chosen in the list, which may be in another Connected Folder. */
-  searchItem: { apiBase: string; entry: TreeEntry; where: string } | null;
+  searchItem: { place: FileManagerPlace; entry: TreeEntry; where: string } | null;
   /** Chat activity by chatActivityKey, for History's dots. */
   chatStatuses: Readonly<Record<string, "running" | "attention">>;
   onPutToWork: () => void;
@@ -110,7 +110,7 @@ export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeNa
   if (trashSelection) {
     info = <TrashInfo selection={trashSelection} />;
   } else if (searchItem) {
-    info = <ItemInfo apiBase={searchItem.apiBase} entry={searchItem.entry} where={searchItem.where} fixtureMode={fixtureMode} />;
+    info = <ItemInfo apiBase={placeApiBase(searchItem.place)} place={searchItem.place} entry={searchItem.entry} where={searchItem.where} fixtureMode={fixtureMode} />;
   } else if (single) {
     info = <>
       <ItemInfo apiBase={apiBase} place={place} entry={single} where={where(single.path)} fixtureMode={fixtureMode} />

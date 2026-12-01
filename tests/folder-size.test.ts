@@ -182,3 +182,12 @@ test("the folder-size routes measure a folder in every kind of place under its p
   assert.equal((await computer.json() as { folderSize: { bytes: number } }).folderSize.bytes, 5000);
   assert.equal((await fetch(`${api.origin}/api/standard-folders/computer/folder-size?path=`)).status, 400, "the whole disk is not walked");
 });
+
+test("the item limit holds even when one directory's file stats finish together", async t => {
+  const root = await folder(t, "amplefile-size-flat-");
+  for (let i = 0; i < 12; i++) await writeFile(join(root, String(i)), "x");
+  const limited = await measureFolderSize(root, { limits: { maxItems: 3 } });
+  assert.deepEqual([limited.items, limited.bytes, limited.complete, limited.stoppedBy], [3, 3, false, "item-limit"]);
+  const exact = await measureFolderSize(root, { limits: { maxItems: 12 } });
+  assert.deepEqual([exact.items, exact.complete, exact.stoppedBy], [12, true, null]);
+});
