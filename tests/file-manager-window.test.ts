@@ -373,3 +373,54 @@ test("Connected Folder search keeps going until it has found everything, and say
   assert.ok(!dom.container.querySelector(".fm-search-note"), "Absent has no matches");
   assert.equal(requests.filter((item) => item.path.includes("/tree")).length, before);
 });
+
+test("Recalculate bypasses the size cache once for the selected folder", async t => {
+  const folders: TreeEntry[] = ["First", "Second"].map(name => ({ kind: "folder", name, path: name }));
+  const reads: string[] = [];
+  const { dom, module } = await createFileManagerHarness(t, answers(path => {
+    if (!path.includes("/folder-size?")) return undefined;
+    reads.push(new URL(path, "http://local").search);
+    return { folderSize: { bytes: 123, items: 1, stoppedBy: null, unreadable: 0, otherVolumes: 0 } };
+  }, folders));
+  await dom.render(view(module));
+  const row = (name: string) => dom.container.querySelector<HTMLElement>(`[data-fm-path="${name}"]`);
+  const recalculate = () => dom.container.querySelector<HTMLButtonElement>('button[title="Measure again"]');
+  await dom.waitFor(() => !!row("First"));
+  await dom.act(() => row("First")!.click());
+  await dom.waitFor(() => !!recalculate());
+  await dom.act(() => recalculate()!.click());
+  await dom.waitFor(() => reads.length === 2 && !!recalculate());
+  await dom.act(() => row("Second")!.click());
+  await dom.waitFor(() => reads.length === 3 && !!recalculate());
+  await dom.act(() => row("First")!.click());
+  await dom.waitFor(() => reads.length === 4);
+  assert.deepEqual(reads, ["?path=First", "?path=First&fresh=1", "?path=Second", "?path=First"]);
+});
+
+test("Info measures the folder selected in Search and shows a link's original", async t => {
+  const { dom, module, requests } = await createFileManagerHarness(t, answers(path => {
+    if (path.includes("/search?")) return { names: [
+      { kind: "folder", name: "Reports", path: "Reports" },
+      { kind: "file", name: "Reports link", path: "Reports link", link: { target: "file", targetPath: "/tmp/original.md" } },
+    ], files: [], truncated: false };
+    if (path.includes("/folder-size?")) return { folderSize: { bytes: 321, items: 3, stoppedBy: null, unreadable: 0, otherVolumes: 0 } };
+  }));
+  await dom.render(view(module));
+  const field = dom.container.querySelector<HTMLInputElement>(".fm-search input")!;
+  await dom.act(() => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(field, "Reports");
+    field.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  const rows = () => [...dom.container.querySelectorAll<HTMLElement>("[data-fm-result]")];
+  await dom.waitFor(() => rows().length === 2);
+  await t.test("a link keeps its original path in Info", async () => {
+    await dom.act(() => rows()[1]!.click());
+    assert.match(dom.container.querySelector("aside.fm-panel")?.textContent ?? "", /Original.*original\.md/);
+    assert.ok(!requests.some(r => r.path.includes("file-info?path=Reports%20link")));
+  });
+  await t.test("a folder gets its size from the place that supplied the result", async () => {
+    await dom.act(() => rows()[0]!.click());
+    await dom.waitFor(() => !!dom.container.querySelector('button[title="Measure again"]'));
+    assert.ok(requests.some(r => r.path === "/api/connected-folders/lab/folder-size?path=Reports"));
+  });
+});

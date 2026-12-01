@@ -2011,16 +2011,16 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       aiConnected={fixtureMode || Boolean(agent?.configured)}
       onSetUpAi={() => requestConnectAi()}
       searchItem={trashOpen ? null : recentChosen && !searchMode ? {
-        apiBase: recentChosen.place.kind === "connected-folder" ? `/api/connected-folders/${encodeURIComponent(recentChosen.place.id)}` : `/api/standard-folders/${encodeURIComponent(recentChosen.place.id)}`,
+        place: recentChosen.place,
         entry: { name: recentChosen.name, path: recentChosen.path, kind: "file", ...(recentChosen.sizeBytes !== undefined ? { sizeBytes: recentChosen.sizeBytes } : {}), updatedAt: recentChosen.updatedAt },
         where: [recentChosen.where, ...recentChosen.path.split("/").slice(0, -1)].join(" › "),
       } : searchChosen && searchChosen.place ? {
-        apiBase: placeApiBase(searchChosen.place),
-        entry: { name: searchChosen.name, path: searchChosen.path, kind: searchChosen.kind, ...(searchChosen.sizeBytes !== undefined ? { sizeBytes: searchChosen.sizeBytes } : {}), ...(searchChosen.updatedAt ? { updatedAt: searchChosen.updatedAt } : {}) },
+        place: searchChosen.place,
+        entry: searchChosen,
         where: [placeName, ...searchChosen.path.split("/").slice(0, -1)].join(" › "),
       } : searchChosen && searchChosenConnectedFolder ? {
-        apiBase: `/api/connected-folders/${encodeURIComponent(searchChosenConnectedFolder.id)}`,
-        entry: { name: searchChosen.name, path: searchChosen.path, kind: searchChosen.kind, ...(searchChosen.sizeBytes !== undefined ? { sizeBytes: searchChosen.sizeBytes } : {}), ...(searchChosen.updatedAt ? { updatedAt: searchChosen.updatedAt } : {}) },
+        place: { kind: "connected-folder", id: searchChosenConnectedFolder.id },
+        entry: searchChosen,
         where: [searchChosenConnectedFolder.name, ...searchChosen.path.split("/").slice(0, -1)].join(" › "),
       } : null}
       composer={connectedFolder && !trashOpen ? ({ showSuggestions }) => <SuggestingComposer

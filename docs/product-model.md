@@ -263,8 +263,9 @@ other surface.
   (the Chat keeps running), and shows Info for that item, or for the folder
   shown when nothing is selected.
 - **Folder sizes:** Info measures the folder it describes (a selected folder,
-  or the folder shown) when it is shown, saying **Calculating…** meanwhile,
-  then its size and how many items it holds, with **Recalculate**. The host
+  a folder selected in Search, or the folder shown), saying **Calculating…** meanwhile,
+  then its size and how many items it holds. **Recalculate** measures that folder
+  again. Other selections can reuse a recent measurement. The host
   stops after 10 seconds or a million items; then Info says "At least …" and
   "More than … items". Why the figure is a minimum, and that some items could
   not be read or another drive attached inside is not counted, is on the Size
@@ -273,6 +274,7 @@ other surface.
   AmpleFile's and Pi's hidden folders are left out. A folder measured this
   session shows its size in the list's Size column too; the list never
   measures the folders it merely shows. The disk itself is never measured.
+  [See a folder selected in Search.](images/search-folder-info.png)
 - **Big folders:** a folder lists completely up to 200,000 items; one that
   holds more shows 200,000 of them with a note that some items are not
   shown. Only the
