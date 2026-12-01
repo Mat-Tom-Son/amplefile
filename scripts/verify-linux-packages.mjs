@@ -321,21 +321,21 @@ export async function verifyLinuxPackages(directory, version, { rpmRelease, sour
     { name: "AppImage", suffix: "linux-x86_64.AppImage", tools: [[]], verify: verifyAppImage },
   ];
   const failures = [];
-  const work = await mkdtemp(join(tmpdir(), "amplefile-package-verify-"));
-  try {
-    for (const format of formats.filter(item => !only || only.includes(item.name))) {
-      const file = join(directory, format.file ?? `${identity.productName}-${version}-${format.suffix}`);
-      try { await stat(file); } catch { failures.push(`${format.name}: ${file} does not exist`); continue; }
-      if (!format.tools.some(set => set.every(have))) {
-        console.log(`NOTICE ${format.name} contents not verified: none of ${format.tools.map(set => set.join("+")).join(" or ")} is available on this host.`);
-        continue;
-      }
+  for (const format of formats.filter(item => !only || only.includes(item.name))) {
+    const file = join(directory, format.file ?? `${identity.productName}-${version}-${format.suffix}`);
+    try { await stat(file); } catch { failures.push(`${format.name}: ${file} does not exist`); continue; }
+    if (!format.tools.some(set => set.every(have))) {
+      console.log(`NOTICE ${format.name} contents not verified: none of ${format.tools.map(set => set.join("+")).join(" or ")} is available on this host.`);
+      continue;
+    }
+    const work = await mkdtemp(join(tmpdir(), "amplefile-package-verify-"));
+    try {
       const problems = await format.verify(file, work, config, identity, { release, sourceRoot });
       if (problems.length) failures.push(...problems.map(problem => `${format.name}: ${problem}`));
       else console.log(`PASS ${format.name} ${file}: executable, CLI, helpers, desktop entry, hicolor icons${format.name === "AppImage" ? "" : ", declared dependencies and maintainer scripts"}${format.name === "RPM" ? `, release ${release}, ${linuxRpmEnrolment(sourceRoot, identity).enrolled ? "package repository entry and public key" : "no package repository entry (no public key committed)"}` : ""}`);
+    } finally {
+      await rm(work, { recursive: true, force: true });
     }
-  } finally {
-    await rm(work, { recursive: true, force: true });
   }
   if (failures.length) throw new Error(`Linux package verification failed:\n- ${failures.join("\n- ")}`);
 }

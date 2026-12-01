@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,8 +43,8 @@ if (!args.includes("--dir") && (await readdir(output)).some(name => artifactPatt
   throw new Error("Linux artifacts already exist. Preserve or move the previous candidate before building another.");
 }
 for (const name of ["linux-build.json", "SHA256SUMS"]) await rm(join(output, name), { force: true });
-function run(command, argv) {
-  const result = spawnSync(command, argv, { cwd: root, env, stdio: "inherit" });
+function run(command, argv, environment = env) {
+  const result = spawnSync(command, argv, { cwd: root, env: environment, stdio: "inherit" });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`${command} failed (${result.status}).`);
 }
@@ -55,7 +55,14 @@ await writeGeneratedLinuxAssets(root, identity);
 console.log(enrolment.enrolled
   ? `The RPM (release ${rpmRelease}) enrols the computer in the ${enrolment.repository.name} repository: ${enrolment.repository.repositoryFile} and ${enrolment.repository.publicKeyFile}.`
   : `The RPM (release ${rpmRelease}) is NOT enrolled in the package repository: ${enrolment.reason}. It installs and runs as before, with no repository entry.`);
-run(process.execPath, ["node_modules/electron-builder/cli.js", "--config", "electron-builder.desktop.cjs", "--linux", ...(args.includes("--dir") ? ["--dir"] : ["deb", "rpm", "AppImage"]), "--x64", "--publish", "never"]);
+// Each installer stages a copy of the app plus the model and native libraries.
+// Put that work beside the output so a RAM-backed /tmp need not hold the copies.
+const staging = await mkdtemp(join(root, "out", "linux-packaging-"));
+try {
+  run(process.execPath, ["node_modules/electron-builder/cli.js", "--config", "electron-builder.desktop.cjs", "--linux", ...(args.includes("--dir") ? ["--dir"] : ["deb", "rpm", "AppImage"]), "--x64", "--publish", "never"], { ...env, TMPDIR: staging });
+} finally {
+  await rm(staging, { recursive: true, force: true });
+}
 const executable = join(output, "linux-unpacked", packageName);
 run(process.execPath, ["scripts/verify-packaged-app-assets.mjs", "--package-dir", join(output, "linux-unpacked"), "--platform", "linux"]);
 run(process.execPath, ["scripts/linux-sandbox-smoke.mjs", executable]);

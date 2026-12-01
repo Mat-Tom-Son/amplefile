@@ -85,6 +85,7 @@ Packaging checks the archive's file hashes and then, as the Mac build does,
 that it carries the reviewed patched runtime files of both Pi packages, the
 image-size parser, and the Linux index binding probe (`verifyPackagedReviewedPatches` in
 `scripts/verify-packaged-native-tools.mjs`); a package without them fails.
+Installer construction stages its temporary copies under `out/`. Verification extracts and discards one installer at a time.
 Existing installer candidates are not overwritten. Move the earlier artifacts
 to an archive before rebuilding the same local version.
 
