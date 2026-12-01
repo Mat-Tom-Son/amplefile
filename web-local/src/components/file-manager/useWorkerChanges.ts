@@ -33,7 +33,7 @@ const freshForMs = 24 * 60 * 60 * 1_000;
 /**
  * Change markers and the Worker's receipt: after
  * a Worker reply or an Automation run, the files it added, moved, or changed
- * are marked in the list and summed up in Info, with Undo (History's restore)
+ * are marked in the list and summed up in History, with Undo (History's restore)
  * and Done (the receipt and markers go away, and stay away for that reply).
  */
 export function useWorkerChanges(connectedFolder: ConnectedFolderSummary | null, fixture: ConnectedFolderUiFixture | null, refreshKey: unknown) {

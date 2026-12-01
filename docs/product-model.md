@@ -677,8 +677,8 @@ other surface.
   selection and the wait.
 - **What the Worker changed:** after a Worker reply (an Automation's Chat
   step included), the files it added, moved, or changed carry a small dot in
-  the list, and Info opens with a receipt ("The Worker changed 14 items · 3
-  added · 9 moved · 2 changed") listing the first few, with **Undo** and
+  the list. With no selection, the Connected Folder's **History** tab shows a
+  receipt above its changes, listing the first few filenames with **Undo** and
   **Done**. The receipt compares the turn's own "Before turn" and "After
   turn" restore points, so nothing changed after the reply (a paste, a move
   in, an edit) is counted as the Worker's. **Undo** puts back only those

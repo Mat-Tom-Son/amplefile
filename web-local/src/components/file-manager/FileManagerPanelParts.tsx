@@ -6,7 +6,7 @@ import { useFolderSuggestions } from "./useFolderSuggestions";
 import { workerChangesSummary, type useWorkerChanges } from "./useWorkerChanges";
 
 /**
- * The Worker's receipt at the top of Info: how many items its last reply
+ * The Worker's receipt at the top of History: how many items its last reply
  * changed and how, the first few by name (each shows itself in the list), and
  * Undo or Done.
  */
