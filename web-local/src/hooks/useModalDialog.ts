@@ -90,6 +90,8 @@ export function useModalDialog({ onClose, onBack, blocked = false, initialFocusR
         return;
       }
       if (event.key !== "Tab") return;
+      // A path field with an available completion takes forward Tab to fill it.
+      if (!event.shiftKey && event.target instanceof Element && event.target.hasAttribute("data-tab-completes")) return;
       const focusable = dialogFocusableElements(dialog);
       const currentIndex = focusable.findIndex((element) => element === document.activeElement);
       const targetIndex = nextDialogTabIndex(currentIndex, focusable.length, event.shiftKey);
