@@ -362,7 +362,7 @@ function BrowserPageView({ bridge, tab, sample, page, worker, onNavigate, action
   const [siteOpen, setSiteOpen] = useState(false);
   const [suggestions, setSuggestions] = useState<AddressSuggestion[]>([]);
   const [selectedSuggestion, setSelectedSuggestion] = useState(0);
-  const suggestRequestRef = useRef(0);
+  const [historyQuery, setHistoryQuery] = useState<{ text: string; first: AddressSuggestion[] } | null>(null);
   const [recent, setRecent] = useState<HistoryEntry[] | null>(null);
   /** The address the person asked for, shown while it loads; the page's own address returns when it arrives or the load stops. */
   const [pending, setPending] = useState<string | null>(null);
@@ -503,13 +503,11 @@ function BrowserPageView({ bridge, tab, sample, page, worker, onNavigate, action
   }
 
   /** What someone typed: Return's own row first (the address, or a search), then matching pages from history. */
-  function typed(value: string): void {
+  function typed(value: string, composing = false): void {
     setDraft(value);
-    setSelectedSuggestion(0);
     const text = value.trim();
-    const requestId = ++suggestRequestRef.current;
-    if (!text) {
-      setSuggestions([]);
+    if (!text || composing) {
+      closeSuggestions();
       return;
     }
     // An address the browser cannot show is searched for, so Return always leads somewhere.
@@ -517,18 +515,31 @@ function BrowserPageView({ bridge, tab, sample, page, worker, onNavigate, action
     const first: AddressSuggestion[] = target
       ? [target.search ? { key: "search", url: target.url, label: `Search Google for “${text}”` } : { key: "go", url: target.url, label: target.url }]
       : [];
+    setSelectedSuggestion(0);
     setSuggestions(first);
-    void bridge.suggest(text).then((entries) => {
-      if (requestId !== suggestRequestRef.current) return;
-      const found = entries
-        .filter((entry) => entry.url !== first[0]?.url)
-        .map((entry) => ({ key: entry.url, url: entry.url, label: entry.title || entry.url, ...(entry.title ? { detail: entry.url } : {}) }));
-      setSuggestions([...first, ...found]);
-    }).catch(() => undefined);
+    setHistoryQuery({ text, first });
   }
 
+  // The typed destination is ready immediately. Search the desktop's history
+  // after a short pause and drop its answer when the field changes or closes.
+  useEffect(() => {
+    if (!historyQuery) return;
+    const { text, first } = historyQuery;
+    let current = true;
+    const timer = window.setTimeout(() => {
+      void bridge.suggest(text).then((entries) => {
+        if (!current) return;
+        const found = entries
+          .filter((entry) => entry.url !== first[0]?.url)
+          .map((entry) => ({ key: entry.url, url: entry.url, label: entry.title || entry.url, ...(entry.title ? { detail: entry.url } : {}) }));
+        setSuggestions([...first, ...found]);
+      }).catch(() => undefined);
+    }, 120);
+    return () => { current = false; window.clearTimeout(timer); };
+  }, [bridge, historyQuery]);
+
   function closeSuggestions(): void {
-    suggestRequestRef.current += 1;
+    setHistoryQuery(null);
     setSuggestions([]);
     setSelectedSuggestion(0);
   }
@@ -566,6 +577,7 @@ function BrowserPageView({ bridge, tab, sample, page, worker, onNavigate, action
   }
 
   function addressKeyDown(event: ReactKeyboardEvent<HTMLInputElement>): void {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if ((event.key === "ArrowDown" || event.key === "ArrowUp") && suggestions.length) {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
@@ -585,6 +597,7 @@ function BrowserPageView({ bridge, tab, sample, page, worker, onNavigate, action
   }
 
   function findKeyDown(event: ReactKeyboardEvent<HTMLInputElement>): void {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === "Enter") {
       event.preventDefault();
       find(findText, { forward: !event.shiftKey, newSearch: false });
@@ -651,7 +664,9 @@ function BrowserPageView({ bridge, tab, sample, page, worker, onNavigate, action
             aria-controls={`fm-browser-suggestions-${tab.pageId}`}
             {...(suggestions[selectedSuggestion] ? { "aria-activedescendant": `fm-browser-suggestion-${tab.pageId}-${selectedSuggestion}` } : {})}
             value={address}
-            onChange={(event) => typed(event.target.value)}
+            onCompositionStart={closeSuggestions}
+            onCompositionEnd={(event) => { if (document.activeElement === event.currentTarget) typed(event.currentTarget.value); }}
+            onChange={(event) => typed(event.target.value, (event.nativeEvent as InputEvent).isComposing)}
             onMouseDown={(event) => { selectOnMouseUpRef.current = document.activeElement !== event.currentTarget; }}
             onMouseUp={(event) => {
               // The press that brings the keyboard here selects the whole address; its release must not undo that.
