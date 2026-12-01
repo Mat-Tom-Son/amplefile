@@ -465,7 +465,10 @@ meaning, its `cosine` (both additive in `--json` and the routes). A hit is
 `strong` when:
 
 - by meaning, its cosine stands 3.5 deviations or more above what unrelated
-  text scores for the same query, measured against all 56 reference texts:
+  text scores for the same query. The strength label uses the distance rounded
+  to one decimal place because stored vectors use eight-bit components and
+  CPU and GPU scores can differ slightly. Ranking weights use the full score.
+  The distance is measured against all 56 reference texts:
   the 32 ranking sentences and 24 more (`embedderStrengthReferenceTexts`):
   text that is not prose (a code line, a hash, numbers, identifiers, a list,
   a path, an emoji run, a URL, a log line) and prose in eight further

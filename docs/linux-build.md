@@ -120,12 +120,10 @@ probe for the worker, and the worker checks the model’s reference vectors
 before using the backend. The Linux x64 packages include CPU, Vulkan and CUDA
 backends. See [Index and recall](index-and-recall.md#the-embedder).
 
-In the [relevance fixture](../tests/fixtures/index-eval/relevance.json) on a
-Fedora 44 Ryzen 5 PRO 7540U CPU, the best relevant document was in the first
-three results for all 38 answerable queries. For “rent increase”, the Spanish
-lease scored 0.620 and ranked fifth by meaning. All five matches were weak;
-the four-result limit omitted the Spanish lease. The shared relevance test
-expects it to be returned.
+The shared [search relevance tests](../tests/connected-folder-relevance.test.ts)
+exercise multilingual matches, searches with no answer, and results across
+Connected Folders using the bundled model. Linux packaging also checks that the
+running app reads an image-only PDF and returns its text through Smart Search.
 
 ## Sidebar and desktop
 

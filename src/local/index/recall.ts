@@ -244,7 +244,7 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
     // Semantic candidates.
     let semantic: Array<{ chunkId: number; score: number }> = [];
     let semanticWeights: number[] = [];
-    let semanticZ: number[] = [];
+    let semanticStrong: boolean[] = [];
     const vectorCount = memoized(store, `vectors\0${embedder.id}`, () => store.countVectors(embedder.id));
     if (literal) coverage.ranking = "lexical";
     if (!literal && embedder.available() && vectorCount > 0) {
@@ -267,7 +267,13 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
         const references = embedder.calibration?.()?.filter((reference) => reference.length === queryVector.length) ?? [];
         const ranking = queryBaseline(queryVector, references.slice(0, embedderRankingReferenceCount));
         const strength = queryBaseline(queryVector, references);
-        semanticZ = semantic.map((item) => (item.score - strength.mean) / strength.deviation);
+        // Stored vectors use eight-bit components. Classify at the measured
+        // cutoff's precision so small backend differences need not change the
+        // strength label or spend another slot in the weak-result limit.
+        semanticStrong = semantic.map((item) => {
+          const z = (item.score - strength.mean) / strength.deviation;
+          return Math.round(z * 10) / 10 >= semanticStrongZ;
+        });
         semanticWeights = semantic.map((item) => evidenceWeight(((item.score - ranking.mean) / ranking.deviation - semanticNoiseZ) / (semanticFullZ - semanticNoiseZ)));
         coverage.ranking = "hybrid";
         delete coverage.lexicalOnlyReason;
@@ -297,7 +303,7 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
     });
     const shares = lexicalShares(store, lexical, rankingTerms, ranking.weights, ranking.rare);
     add(lexical, "lexical", (index) => evidenceWeight(shares[index]?.share ?? 0), (index) => (shares[index]?.share ?? 0) >= strongWordShare && shares[index]!.telling);
-    add(semantic, "semantic", (index) => semanticWeights[index] ?? evidenceFloor, (index) => (semanticZ[index] ?? 0) >= semanticStrongZ, (index) => semantic[index]!.score);
+    add(semantic, "semantic", (index) => semanticWeights[index] ?? evidenceFloor, (index) => semanticStrong[index] ?? false, (index) => semantic[index]!.score);
     // Resolve chunks to their sources, keeping each source's best chunk.
     const now = Date.now();
     const best = new Map<string, { hit: RecallHit; identity?: string | null; mtimeMs?: number; createdAt?: string; rows?: IndexedFileRow[] }>();

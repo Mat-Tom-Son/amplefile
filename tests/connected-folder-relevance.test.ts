@@ -75,6 +75,16 @@ test("every hit says how strong it is: a clear match is strong, near-unrelated m
   assert.ok(weak.every((hit) => hit.reasons.join() === "semantic" && typeof hit.cosine === "number"));
 });
 
+test("semantic strength uses the calibrated cutoff to one decimal place", async (t) => {
+  const { index, refs } = await indexedFolders(t, { one: {
+    "near.md": "An account, cos=0.6745.",
+    "below.md": "Another account, cos=0.6700.",
+  } }, cosineEmbedder());
+  const result = await index.recall(refs.one!, "xyzzy plugh", { refresh: "background" });
+  // The stored eight-bit scores are 3.487 and 3.444 deviations above the prior.
+  assert.deepEqual(result.hits.map((hit) => [hit.cosine, hit.strength]), [[0.674, "strong"], [0.672, "weak"]]);
+});
+
 test("a query with no answer returns only a few weak hits, never a full page of meaning-only matches", async (t) => {
   const documents: Record<string, string> = {};
   for (let index = 0; index < 10; index++) documents[`note-${index}.md`] = `A note about nothing in particular, cos=0.5${index}.`;
