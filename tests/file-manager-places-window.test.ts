@@ -220,6 +220,10 @@ test("Info measures a selected folder, saying Calculating… first, and the list
   const notes = await find(dom, () => dom.container.querySelector<HTMLElement>('[data-fm-path="Notes"]'));
   assert.equal(notes!.querySelector(".fm-col-size")!.textContent, "--", "nothing measures a folder the list merely shows");
   assert.ok(!requests.some((item) => item.path.includes("/folder-size")));
+  const sizeHeader = dom.container.querySelector<HTMLButtonElement>('[role="columnheader"].fm-col-size')!;
+  await dom.act(() => sizeHeader.click());
+  const firstPath = () => dom.container.querySelector<HTMLElement>("[data-fm-path]")?.dataset.fmPath;
+  assert.equal(firstPath(), "budget.txt", "an unmeasured folder sorts after a file in descending size order");
   await dom.act(() => { notes!.click(); });
   await dom.waitFor(() => (dom.container.querySelector(".fm-panel")?.textContent ?? "").includes("Calculating…"));
   await dom.waitFor(() => requests.some((item) => item.path === "/api/standard-folders/home/folder-size?path=Notes"));
@@ -230,6 +234,9 @@ test("Info measures a selected folder, saying Calculating… first, and the list
   assert.doesNotMatch(dom.container.querySelector(".fm-panel")!.textContent!, /counting stopped/i);
   assert.match([...dom.container.querySelectorAll<HTMLElement>(".fm-panel .fm-crow-v")].find((value) => value.textContent === "At least 2.0 KB")?.title ?? "", /counting stopped after 3 items, so the size is a minimum/);
   await dom.waitFor(() => dom.container.querySelector('[data-fm-path="Notes"] .fm-col-size')?.textContent === "≥ 2.0 KB");
+  assert.equal(firstPath(), "Notes", "sort uses the measured 2 KB shown for Notes");
+  await dom.act(() => sizeHeader.click());
+  assert.equal(firstPath(), "budget.txt", "the order reverses with the column");
 });
 
 test("icon view asks for thumbnails only for the tiles it draws, never for every item in a large folder", async (t) => {

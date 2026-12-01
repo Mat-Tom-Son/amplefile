@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { api, errorText } from "../../lib/api";
 import { formatCapacity } from "./file-manager-drives";
@@ -69,22 +69,21 @@ export function canMeasureFolder(place: FileManagerPlace, path: string): boolean
 
 // ---- Measurements kept for this session ----
 
-const measured = new Map<string, FolderSize>();
+const measured = new Map<string, ReadonlyMap<string, FolderSize>>();
 const listeners = new Set<() => void>();
-let version = 0;
 
 function sizeKey(place: FileManagerPlace, path: string): string {
   return `${placeKey(place)}\0${path}`;
 }
 
 export function rememberFolderSize(place: FileManagerPlace, path: string, size: FolderSize): void {
-  measured.set(sizeKey(place, path), size);
-  version += 1;
+  const key = placeKey(place);
+  measured.set(key, new Map(measured.get(key)).set(path, size));
   for (const listener of listeners) listener();
 }
 
 export function rememberedFolderSize(place: FileManagerPlace, path: string): FolderSize | undefined {
-  return measured.get(sizeKey(place, path));
+  return measured.get(placeKey(place))?.get(path);
 }
 
 function subscribe(listener: () => void): () => void {
@@ -92,19 +91,11 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** The Size column's text for folders measured in this session, among the paths a listing shows. */
-export function useRememberedFolderSizes(place: FileManagerPlace, paths: readonly string[]): ReadonlyMap<string, string> | null {
-  const current = useSyncExternalStore(subscribe, () => version, () => version);
+/** Each place has its own snapshot. Look up only the folder rows being drawn or sorted. */
+export function useRememberedFolderSizes(place: FileManagerPlace): ReadonlyMap<string, FolderSize> | null {
   const key = placeKey(place);
-  return useMemo(() => {
-    if (!measured.size) return null;
-    const shown = new Map<string, string>();
-    for (const path of paths) {
-      const size = measured.get(`${key}\0${path}`);
-      if (size) shown.set(path, folderSizeColumnText(size));
-    }
-    return shown.size ? shown : null;
-  }, [current, key, paths]); // eslint-disable-line react-hooks/exhaustive-deps
+  const snapshot = () => measured.get(key) ?? null;
+  return useSyncExternalStore(subscribe, snapshot, snapshot);
 }
 
 /**

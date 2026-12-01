@@ -424,3 +424,48 @@ test("Info measures the folder selected in Search and shows a link's original", 
     assert.ok(requests.some(r => r.path === "/api/connected-folders/lab/folder-size?path=Reports"));
   });
 });
+
+test("Down from the search field reaches the results and keyboard navigation reveals each active row", async t => {
+  const files = ["Tax 2026", "Tax_202026", "Tax notes"];
+  const { dom, module } = await createFileManagerHarness(t, answers(path => {
+    if (path.includes("/search?")) return { names: files.map(name => ({ name, path: name, kind: "file" })), files: [], truncated: false };
+  }));
+  await dom.render(view(module));
+  const field = dom.container.querySelector<HTMLInputElement>(".fm-search input")!;
+  const grid = dom.container.querySelector<HTMLElement>(".fm-content")!;
+  await dom.act(() => {
+    field.focus();
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(field, "Tax");
+    field.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  const results = () => [...grid.querySelectorAll<HTMLElement>("[data-fm-result]")];
+  await dom.waitFor(() => results().length === files.length);
+  const revealed: HTMLElement[] = [];
+  for (const item of results()) item.scrollIntoView = () => { revealed.push(item); };
+  await dom.press("ArrowDown");
+  assert.ok(document.activeElement === grid, "Down moves focus from the field to the results");
+  for (const [index, item] of results().entries()) {
+    if (index > 0) await dom.press("ArrowDown");
+    assert.equal(document.getElementById(grid.getAttribute("aria-activedescendant")!)?.dataset.fmResult, item.dataset.fmResult);
+    await dom.waitFor(() => revealed.at(-1) === item);
+    assert.equal(item.getAttribute("aria-rowindex"), String(index + 2));
+  }
+});
+
+test("keyboard navigation in Recents brings the chosen row into view", async t => {
+  const { dom, module } = await createFileManagerHarness(t, answers(path => path === "/api/recents" ? { recents: [
+    { place: { kind: "connected-folder", id: "lab" }, path: "tax", name: "tax", kind: "file", updatedAt: "2026-09-27T12:00:00Z", where: "Lab" }
+  ] } : undefined));
+  await dom.render(view(module));
+  const recents = [...dom.container.querySelectorAll<HTMLButtonElement>(".fm-sidebar-item")].find(item => item.textContent?.includes("Recents"))!;
+  await dom.act(() => recents.click());
+  const grid = dom.container.querySelector<HTMLElement>(".fm-content")!;
+  await dom.waitFor(() => !!grid.querySelector(".fm-rows [role=row]"));
+  const item = grid.querySelector<HTMLElement>(".fm-rows [role=row]")!;
+  let revealed = false;
+  item.scrollIntoView = () => { revealed = true; };
+  await dom.act(() => grid.focus());
+  await dom.press("ArrowDown");
+  assert.equal(item.getAttribute("aria-selected"), "true");
+  await dom.waitFor(() => revealed);
+});

@@ -208,6 +208,8 @@ other surface.
   (from the top of a place, the folder above it, down to the disk),
   Command-Delete, Return to rename, typing to jump to a name, and the
   Copy, Cut, Paste, and Duplicate keys under **Finder's file actions**).
+  Shift–Arrow extends or shrinks the selection from its starting item. Repeating
+  a letter cycles through matching names when no filename starts with the longer prefix.
   Double-click opens a folder here and a file in its default app; an
   archive opens in its default app too, and **Extract** is in its menu; a
   Mac package (see **Packages**) opens in its app. Dragging from empty
@@ -272,8 +274,9 @@ other surface.
   row for anyone who points at it; Info prints no note of its own under the
   list. Links are not followed, and
   AmpleFile's and Pi's hidden folders are left out. A folder measured this
-  session shows its size in the list's Size column too; the list never
-  measures the folders it merely shows. The disk itself is never measured.
+  session shows its size in the list’s Size column. Sorting by Size uses the
+  measured byte count, including a partial count marked ≥. Browsing the list
+  leaves unmeasured folders alone. The disk itself is never measured.
   [See a folder selected in Search.](images/search-folder-info.png)
 - **Big folders:** a folder lists completely up to 200,000 items; one that
   holds more shows 200,000 of them with a note that some items are not
@@ -601,7 +604,8 @@ other surface.
   says so with **Keep Searching**, and the path bar counts with a plus
   ("240+ items"). The note stays in view however far down the results go,
   and the list draws only the rows in view, so thousands of results scroll
-  quickly. Search says when something was skipped because it could not be
+  quickly. Down Arrow moves from the search field to the results. The arrow
+  keys keep the chosen result in view, and Return opens it. Search says when something was skipped because it could not be
   read or changed during the search.
   In a Connected Folder, Search also shows **Best Matches** above those
   results: the index's ranked hits, each with the file's name and folder (or
