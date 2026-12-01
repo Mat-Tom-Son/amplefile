@@ -44,7 +44,7 @@ interface HistoryRow { id: string; kind: "chat" | "change"; conversationId?: str
  * the selection is and History lists its Chats and changes. A Standard Folder's
  * top, and any folder shown in the computer place, offers to connect it.
  */
-export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeName, folderPath, folderName, folderColor, folderSymbol, receipt = null, infoRequest = 0, arriving = false, itemCount, selection, automations, fixture, chat, composer, chatStatuses, searchItem, historyRefreshKey, onPutToWork, onOpenChat, onShowFile, onCustomize, onRestored, onError, trashSelection = null, aiConnected = true, onSetUpAi }: {
+export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeName, folderPath, folderName, folderColor, folderSymbol, setUpOffer, workerReceipt, infoRequest = 0, arriving = false, itemCount, selection, automations, fixture, chat, composer, chatStatuses, searchItem, historyRefreshKey, onPutToWork, onOpenChat, onShowFile, onCustomize, onRestored, onError, trashSelection = null, aiConnected = true, onSetUpAi }: {
   indexEnabled: boolean;
   place: FileManagerPlace;
   connectedFolder: ConnectedFolderSummary | null;
@@ -56,8 +56,8 @@ export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeNa
   folderColor: string | null;
   /** The icon chosen in Customize Connected Folder, stamped on the folder. */
   folderSymbol?: ConnectedFolderIconOption["Icon"] | null;
-  /** What the Worker's last reply changed, or the Set Up for Me offer, at the top of Info. */
-  receipt?: ReactNode;
+  setUpOffer?: ReactNode;
+  workerReceipt?: ReactNode;
   /** Bumped to bring Info forward: a folder was just connected and its set-up card is there. */
   infoRequest?: number;
   itemCount: number;
@@ -172,8 +172,11 @@ export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeNa
     {chatShown ? null : <div className={`fm-panel-scroll${tabsShown ? "" : " is-untabbed"}`} role={tabsShown ? "tabpanel" : undefined}>
       <div key={tab} className="fm-pane" data-from={paneFromRef.current}>
         {tab === "info" || !connectedFolder
-          ? <>{receipt}{info}{connectCard}</>
-          : <HistoryList connectedFolder={connectedFolder} file={single?.kind === "file" && !single.link ? single : null} fixture={fixture} chatStatuses={chatStatuses} refreshKey={historyRefreshKey} onOpenChat={onOpenChat} onRestored={onRestored} onError={onError} />}
+          ? <>{setUpOffer}{info}{connectCard}</>
+          : <>
+            {workerReceipt}
+            <HistoryList connectedFolder={connectedFolder} file={single?.kind === "file" && !single.link ? single : null} fixture={fixture} chatStatuses={chatStatuses} refreshKey={historyRefreshKey} onOpenChat={onOpenChat} onRestored={onRestored} onError={onError} />
+          </>}
       </div>
     </div>}
     {chat ? <div className="fm-chat" hidden={!chatShown}>{chat.content}</div> : null}

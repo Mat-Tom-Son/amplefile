@@ -2694,7 +2694,7 @@
   height: 18px;
 }
 
-/* What the Worker changed: a dot after the name, as Finder marks what is new, and a receipt at the top of Info. */
+/* What the Worker changed: a dot after the name and a receipt at the top of History. */
 .fm-changed-dot {
   display: inline-block;
   flex: none;
@@ -2728,11 +2728,8 @@
 .fm-receipt-title {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
   font-size: calc(13px * var(--fm-scale));
   font-weight: 600;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .fm-receipt-time,
@@ -2740,7 +2737,6 @@
 .fm-receipt-more {
   color: var(--fm-text3);
   font-size: calc(12px * var(--fm-scale));
-  white-space: nowrap;
 }
 
 .fm-receipt-sum {
@@ -2749,6 +2745,7 @@
 
 .fm-receipt-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1px;
   margin: 0 -6px;
 }
@@ -3701,7 +3698,7 @@
   animation: fm-from-right var(--amplefile-motion-slow) var(--amplefile-ease-smooth);
 }
 
-/* What arrives in Info: the Worker's receipt, then suggestions one by one. */
+/* Panel cards rise in, as do Info suggestions one by one. */
 .fm-receipt {
   animation: fm-rise-in 240ms var(--amplefile-ease-smooth);
 }

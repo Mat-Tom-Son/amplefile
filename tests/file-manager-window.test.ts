@@ -34,6 +34,33 @@ function view(module: Awaited<ReturnType<typeof createFileManagerHarness>>["modu
   });
 }
 
+test("Worker changes appear only in History and Done clears the file markers", async (t) => {
+  const name = "Powerline-Max-Wallpaper-Yellow-Desktop-scaled.jpg";
+  const { dom, module } = await createFileManagerHarness(t, answers((path) => path.endsWith("/history/worker-changes") ? {
+    changes: { beforeCheckpointId: "before", afterCheckpointId: "after", settledAt: new Date().toISOString(),
+      added: [], changed: [], removed: [], moved: [{ fromPath: "wallpaper.jpg", toPath: name }] },
+  } : undefined, [file(name)]));
+  await dom.render(view(module));
+  const marked = () => dom.container.querySelector('[aria-label="Changed by the Worker"]');
+  const receipt = () => dom.container.querySelector('[aria-label="What the Worker changed"]');
+  const tab = (name: string) => [...dom.container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((button) => button.textContent === name)!;
+  await dom.waitFor(() => Boolean(marked()));
+  assert.equal(tab("Info").getAttribute("aria-selected"), "true");
+  assert.ok(!receipt(), "Info should not show the Worker receipt");
+  await dom.act(() => tab("History").click());
+  assert.equal(receipt()?.querySelector("button[title]")?.getAttribute("title"), name);
+  await dom.act(() => tab("Info").click());
+  assert.ok(!receipt(), "Info should not show the Worker receipt");
+  await dom.render(view(module, { setUpOffers: [lab.id] }));
+  assert.ok(dom.container.querySelector('[aria-label="Set up Lab"]'));
+  await dom.act(() => tab("History").click());
+  assert.ok(!dom.container.querySelector('[aria-label="Set up Lab"]'));
+  const done = [...receipt()!.querySelectorAll("button")].find((button) => button.textContent === "Done")!;
+  await dom.act(() => done.click());
+  await dom.waitFor(() => !marked() && !receipt());
+  assert.equal(tab("History").getAttribute("aria-selected"), "true");
+});
+
 test("a model change made in Settings re-reads the Worker's model row", async (t) => {
   const { dom, module, requests } = await createFileManagerHarness(t, answers());
   const statusReads = () => requests.filter((item) => item.path.startsWith("/api/agent/status")).length;
