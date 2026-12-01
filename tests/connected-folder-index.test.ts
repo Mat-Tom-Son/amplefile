@@ -150,6 +150,25 @@ function service(folder: IndexedConnectedFolder, embedder: ConnectedFolderIndexE
   });
 }
 
+test("opening a folder checks for new files after its native watch failed", async t => {
+  const { root } = await sandbox(t);
+  const folder = { id: "space-0000000000000001", connectedFolderRoot: join(root, "removable") };
+  const index = service(folder, noEmbedder);
+  try {
+    await index.follow([folder]);
+    assert.equal(index.status(folder).watchUnavailable, true);
+    await mkdir(folder.connectedFolderRoot);
+    await writeFile(join(folder.connectedFolderRoot, "first.txt"), "first note");
+    await index.sync(folder);
+    assert.equal(index.status(folder).scheduled, false);
+    await writeFile(join(folder.connectedFolderRoot, "second.txt"), "another note");
+    await index.recall(folder, "another note", { refresh: "background" });
+    assert.equal(index.status(folder).scheduled, true, "a finished scan cannot stand in for missing file events");
+  } finally {
+    await index.close();
+  }
+});
+
 test("the content policy follows Search's and History's rules and reports its bounds", async (t) => {
   const { root } = await sandbox(t);
   await writeFile(join(root, "notes.txt"), "kept\n");

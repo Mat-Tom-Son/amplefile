@@ -494,6 +494,8 @@ under `.amplefile/conversations/`.
 - Changing what a Connected Folder ignores updates what is watched.
 
 A change in an unwatched folder appears the next time that folder is opened.
+When the watch runs short, Smart Search reports incomplete monitoring and
+checks the folder again when it is shown or searched.
 Standard Folders watch only the folder shown.
 
 ## Computer Control

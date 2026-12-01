@@ -176,27 +176,34 @@ export class ConnectedFolderIndexService {
       old?.close?.();
       this.#watches.delete(folder.id);
       if (pref.mode === "off") return;
-      const watch: { root: string; close?: () => void; error?: boolean } = { root: folder.connectedFolderRoot };
+      let subscription: ReturnType<typeof subscribeFolderChanges> | undefined;
+      let failed = false;
+      const watch = {
+        root: folder.connectedFolderRoot,
+        get error() { return failed || subscription?.recursive === false; },
+        close: () => subscription?.close(),
+      };
       this.#watches.set(folder.id, watch);
       const physical = await canonicalConnectedFolderWatchRoot(watch.root);
       if (!this.enabled || this.#watches.get(folder.id) !== watch) return;
       try {
         let rules: { until: number; read: ReturnType<typeof readConnectedFolderIgnoreState> } | undefined;
-        const sub = subscribeFolderChanges(physical, folder, (_event, filename) => {
+        subscription = subscribeFolderChanges(physical, folder, (_event, filename) => {
           const path = String(filename ?? "").replaceAll("\\", "/");
           if (!mayAffectConnectedFolderIndex(path) && path !== ".amplefile/ignore.json" && path !== ".gitignore") return;
           if (!rules || rules.until < Date.now()) rules = { until: Date.now() + 1000, read: readConnectedFolderIgnoreState(watch.root) };
           void rules.read.then(({patterns}) => {
             if (this.#watches.get(folder.id) === watch && (mayAffectConnectedFolderIndex(path, patterns) || path === ".amplefile/ignore.json" || path === ".gitignore")) this.schedule(folder, "changed");
           }).catch(() => { rules = undefined; });
-        }, () => { watch.error = true; this.#onStart?.(folder.id); }, { index: true, rulesChanged: () => { rules = undefined; } });
-        watch.close = sub.close;
-      } catch { watch.error = true; }
+        }, () => { failed = true; this.#onStart?.(folder.id); }, { index: true, rulesChanged: () => { rules = undefined; } });
+        await subscription.ready;
+      } catch { failed = true; }
+      if (!this.enabled || this.#watches.get(folder.id) !== watch) return;
       if (pref.mode !== "on") return;
       const store = ConnectedFolderIndexStore.openReadOnly(folder.connectedFolderRoot);
       let ready = false;
       try { ready = store?.getMeta("passFinished") === this.embedder.id; } finally { store?.close(); }
-      if (ready && !this.#preferences.get(folder.id).dirty) this.#current.add(folder.id);
+      if (ready && !watch.error && !this.#preferences.get(folder.id).dirty) this.#current.add(folder.id);
       else this.schedule(folder, "shown");
     }));
   }
@@ -276,7 +283,7 @@ export class ConnectedFolderIndexService {
   schedule(folder: IndexedConnectedFolder, trigger: ConnectedFolderIndexTrigger, delayMs?: number): void {
     if (!this.enabled) return;
     const pref = this.#preferences.get(folder.id);
-    if (pref.mode === "off" || (trigger === "shown" && this.#current.has(folder.id))) return;
+    if (pref.mode === "off" || (trigger === "shown" && this.#current.has(folder.id) && !this.#watches.get(folder.id)?.error)) return;
     const wasCurrent = this.#current.delete(folder.id);
     // An unstarted or interrupted pass is already discoverable on disk. Persist
     // the first change to a finished, watched folder before its debounce expires.
@@ -541,7 +548,8 @@ export class ConnectedFolderIndexService {
           this.#stoppedFor.delete(id);
           if (outcome === "done" && !this.#queue.has(id) && !this.#timers.has(id) && !controller.signal.aborted) {
             this.#preferences.set(id, { dirty: false });
-            if (this.#watches.has(id)) this.#current.add(id);
+            const watch = this.#watches.get(id);
+            if (watch && !watch.error) this.#current.add(id);
           }
         }
       } catch (error) {
