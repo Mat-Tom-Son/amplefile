@@ -10,9 +10,12 @@ import "./info-tip.css";
  * button's description, so a screen reader reads it without opening it.
  */
 export function InfoTip({ label, children }: { label: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<"closed" | "preview" | "clicked">("closed");
+  const open = mode !== "closed";
+  const preview = () => setMode(current => current === "closed" ? "preview" : current);
+  const close = () => setMode("closed");
   const noteId = useId();
-  return <span className="info-tip" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
+  return <span className="info-tip" onMouseEnter={preview} onMouseLeave={close}>
     <button
       type="button"
       className="info-tip-button"
@@ -20,14 +23,14 @@ export function InfoTip({ label, children }: { label: string; children: ReactNod
       aria-describedby={noteId}
       aria-expanded={open}
       data-escape-cancels={open ? "" : undefined}
-      onFocus={() => setOpen(true)}
-      onBlur={() => setOpen(false)}
-      onClick={() => setOpen((shown) => !shown)}
+      onFocus={preview}
+      onBlur={close}
+      onClick={() => setMode(current => current === "clicked" ? "closed" : "clicked")}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !open) return;
         event.preventDefault();
         event.stopPropagation();
-        setOpen(false);
+        close();
       }}
     ><Info16Regular /></button>
     <span role="tooltip" id={noteId} className="info-tip-note" hidden={!open}>{children}</span>

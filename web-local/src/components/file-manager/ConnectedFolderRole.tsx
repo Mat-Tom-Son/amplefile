@@ -100,12 +100,12 @@ function RoleCard({ connectedFolderId, fixtureMode, fixtureRole = null }: RoleCa
   useEffect(() => {
     if (editing) purposeRef.current?.focus();
     else if (refocusStart.current) { refocusStart.current = false; startRef.current?.focus(); }
-  }, [editing]);
+  }, [editing, loaded]);
 
   if (!loaded) return readError ? <div className="fm-role customize-card">
     <div className="customize-row">
       <span className="customize-row-text customize-row-error" role="alert">{readError}</span>
-      <button type="button" className="fm-btn is-small" onClick={() => { setReadError(null); setReadAttempt(current => current + 1); }}>Try Again</button>
+      <button type="button" className="fm-btn is-small" onClick={() => { refocusStart.current = true; setReadAttempt(current => current + 1); }}>Try Again</button>
     </div>
   </div> : null;
   const role = loaded.role;

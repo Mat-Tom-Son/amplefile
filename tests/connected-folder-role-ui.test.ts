@@ -219,4 +219,22 @@ test("Customize explains a failed Role read and can retry it in place", async t 
   await view.dom.waitFor(() => !!view.button("Edit"));
   assert.match(view.role().textContent!, /Tax paperwork/);
   assert.equal(view.role().querySelector('[role="alert"]'), null);
+  assert.equal(view.container.ownerDocument.activeElement, view.button("Edit"));
+});
+
+test("the first click on Role help keeps the note open after pointer focus, and the next closes it", async t => {
+  const view = await mountWindow(t, { role: sampleRole, puts: [], refuse: null });
+  const button = view.container.querySelector<HTMLButtonElement>('[aria-label="About Role"]')!;
+  const note = view.container.ownerDocument.getElementById(button.getAttribute("aria-describedby")!)!;
+  await view.dom.act(() => { button.dispatchEvent(new window.MouseEvent("mouseover", { bubbles: true })); button.focus(); });
+  assert.equal(note.hidden, false);
+  await view.dom.act(() => button.click());
+  assert.equal(note.hidden, false);
+  await view.dom.act(() => button.click());
+  assert.equal(note.hidden, true);
+  await view.dom.act(() => button.click());
+  assert.equal(note.hidden, false);
+  await view.dom.press("Escape");
+  assert.equal(note.hidden, true);
+  assert.ok(view.container.querySelector('[role="dialog"]'));
 });
