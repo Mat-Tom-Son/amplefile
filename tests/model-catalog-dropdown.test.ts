@@ -136,3 +136,13 @@ test("connected-provider search and selection distinguish identical model ids", 
   assert.equal(ui.trigger().dataset.provider, "openai-chatgpt");
   assert.match(ui.trigger().textContent!, /GPT-5ChatGPT/);
 });
+
+test("a closed model picker only reads the selected model's label", async t => {
+  let labelReads = 0;
+  const models = catalog.map(item => ({ ...item, get name() { labelReads++; return item.name; } }));
+  const ui = await mount(t, models);
+  assert.match(ui.trigger().textContent ?? "", /DeepSeek/);
+  assert.ok(labelReads < models.length, `read ${labelReads} labels while the picker was closed`);
+  await ui.dom.act(() => ui.trigger().click());
+  assert.equal(ui.options().length, models.length);
+});

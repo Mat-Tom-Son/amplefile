@@ -43,8 +43,8 @@ function answerFor(backend: Backend): ApiAnswer {
   };
 }
 
-async function openWorker(t: Parameters<typeof createFileManagerHarness>[0], backend: Backend) {
-  const harness = await createFileManagerHarness(t, answerFor(backend));
+async function openWorker(t: Parameters<typeof createFileManagerHarness>[0], backend: Backend, answer = answerFor(backend)) {
+  const harness = await createFileManagerHarness(t, answer);
   const settings: unknown[][] = [];
   await harness.dom.render(createElement(harness.module.FileManagerView, {
     connectedFolder: lab, connectedFolders: [lab], agent: { ready: true, configured: true } as AgentStatus, fixture: null,
@@ -120,4 +120,42 @@ test("provider connections stay in Settings → AI Models, which the Worker sect
   await view.dom.act(() => link.click());
   assert.deepEqual(view.settings.map((args) => args.slice(0, 5)), [["ai-models", "connected-folder", false, "lab", false]]);
   assert.equal(typeof view.settings[0]![5], "function", "Settings offers Back to this dialog");
+});
+
+test("choosing the suggested model saves it when the Worker's previous model has left the catalog", async t => {
+  const state = backend({ status: { ready: true, configured: false, provider: "anthropic", model: "retired-model" } as AgentStatus });
+  const view = await openWorker(t, state);
+  const trigger = view.section.querySelector<HTMLButtonElement>(".model-catalog-trigger")!;
+  await view.dom.act(() => trigger.click());
+  await view.dom.act(() => view.section.querySelector<HTMLButtonElement>('[role="option"][data-model-id="claude-sonnet"]')!.click());
+  assert.equal(state.status.model, "claude-sonnet");
+  assert.equal(state.posts.length, 1);
+  await view.dom.act(() => trigger.click());
+  await view.dom.act(() => view.section.querySelector<HTMLButtonElement>('[role="option"][data-model-id="claude-sonnet"]')!.click());
+  assert.equal(state.posts.length, 1, "choosing the saved selection again needs no write");
+});
+
+test("a refresh started before a local save cannot restore the old model or instructions", async t => {
+  const state = backend();
+  const answer = answerFor(state);
+  let delay = false;
+  let finishRead: (() => void) | undefined;
+  const view = await openWorker(t, state, (path, options) => {
+    const snapshot = answer(path, options);
+    if (delay && path.startsWith("/api/agent/models?")) {
+      delay = false;
+      return new Promise(resolve => { finishRead = () => resolve(snapshot); });
+    }
+    return snapshot;
+  });
+  delay = true;
+  await view.dom.act(() => view.streams.get("/api/amplefile-agent/control-events")?.onmessage?.({ data: '{"type":"models"}' }));
+  assert.ok(finishRead);
+  await view.dom.act(() => view.section.querySelector<HTMLButtonElement>(".model-catalog-trigger")!.click());
+  await view.dom.act(() => view.section.querySelector<HTMLButtonElement>('[role="option"][data-model-id="claude-opus"]')!.click());
+  await view.type(view.textarea(), "Use metric units.");
+  await view.dom.act(() => view.section.querySelector<HTMLButtonElement>(".customize-instructions button[type=submit]")!.click());
+  await view.dom.act(finishRead);
+  assert.equal(view.textarea().value, state.instructions);
+  assert.equal(view.section.querySelector<HTMLElement>(".model-catalog-trigger")?.dataset.modelId, state.status.model);
 });

@@ -1059,7 +1059,8 @@ first ([Image generation](image-generation.md)).
 
 **Customize Connected Folder** shows the same This Worker model and Worker
 instructions in its **Worker** section, read and saved through the same routes
-and the same save lock, so either place shows what the other saved; provider
+and the same save lock. Choosing a suggested replacement for an unavailable
+model saves it for new Chats. A background refresh preserves a newer save. Provider
 connections, the AmpleFile Agent's model, and the Image Model stay in
 Settings → AI Models, which the section opens for that Connected Folder.
 

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { ModelCatalogList, modelCatalogKey } from "./ModelCatalogList";
 import { ImageModelSection, type ImageModelSettings } from "./ImageModelSection";
 import { ProviderAccountDetails } from "./ProviderAccountDetails";
@@ -302,7 +302,7 @@ function AiModelsScopeSettings({ connectedFolder, status, scope, fixtureMode = f
   const availableProviders = providerCatalog.filter((item) => !(item.configured && !foundryErrors[item.id]));
   const selectedProvider = providerCatalog.find((item) => item.id === provider);
   const providerModels = models.filter((item) => item.provider === provider);
-  const connectedModels = models.filter((item) => item.authConfigured);
+  const connectedModels = useMemo(() => models.filter((item) => item.authConfigured), [models]);
   const providerAuth = selectedProvider ? { ...selectedProvider, authConfigured: selectedProvider.configured } : providerModels.find((item) => item.authConfigured);
   const authConfigured = Boolean(providerAuth?.authConfigured);
   const removableAuth = providerAuth?.authSource === "stored";
@@ -321,10 +321,12 @@ function AiModelsScopeSettings({ connectedFolder, status, scope, fixtureMode = f
   const instructionsChanged = instructions.trim() !== savedInstructions;
   const operationBusy = mutationBusy || refreshing;
   const providerIsConnected = Boolean(selectedProvider && selectedProvider.configured && !foundryErrors[selectedProvider.id]);
+  const savedSnapshot = useMemo(() => settingsSnapshot({ models, providers: providerCatalog, catalogs, status: scopeStatus, instructions: savedInstructions, azure: savedFoundry.azure, foundry: savedFoundry, foundryModels, foundryErrors }),
+    [models, providerCatalog, catalogs, scopeStatus, savedInstructions, savedFoundry, foundryModels, foundryErrors]);
   currentForm.current = {
     dirty: instructionsChanged || editingApiKey || Boolean(apiKey) || azureChanged,
     loading: loading || Boolean(loadError),
-    snapshot: settingsSnapshot({ models, providers: providerCatalog, catalogs, status: scopeStatus, instructions: savedInstructions, azure: savedFoundry.azure, foundry: savedFoundry, foundryModels, foundryErrors }),
+    snapshot: savedSnapshot,
   };
 
   useEffect(() => {
