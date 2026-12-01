@@ -238,3 +238,18 @@ test("the first click on Role help keeps the note open after pointer focus, and 
   assert.equal(note.hidden, true);
   assert.ok(view.container.querySelector('[role="dialog"]'));
 });
+
+test("Escape dismisses a hovered Role note while focus stays elsewhere in Customize", async t => {
+  const view = await mountWindow(t, { role: sampleRole, puts: [], refuse: null });
+  const button = view.container.querySelector<HTMLButtonElement>('[aria-label="About Role"]')!;
+  const note = view.container.ownerDocument.getElementById(button.getAttribute("aria-describedby")!)!;
+  const edit = view.button("Edit");
+  await view.dom.act(() => { edit.focus(); button.dispatchEvent(new window.MouseEvent("mouseover", { bubbles: true })); });
+  assert.equal(note.hidden, false);
+  await view.dom.press("Escape");
+  assert.ok(view.container.querySelector('[role="dialog"]'), "the first Escape belongs to the open note");
+  assert.equal(note.hidden, true);
+  assert.equal(view.container.ownerDocument.activeElement, edit);
+  await view.dom.press("Escape");
+  assert.equal(view.container.querySelector('[role="dialog"]'), null);
+});

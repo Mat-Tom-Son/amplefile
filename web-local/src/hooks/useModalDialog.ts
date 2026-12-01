@@ -68,7 +68,7 @@ export function useModalDialog({ onClose, onBack, blocked = false, initialFocusR
 
     function handleKeyDown(event: KeyboardEvent): void {
       if (!isTopmostDialog()) return;
-      // A form being edited, or an open tip, takes Escape for itself before the dialog does.
+      // An active editor can handle Escape before the dialog does.
       if (event.key === "Escape" && event.target instanceof Element && event.target.closest("[data-escape-cancels]")) return;
       if (onBackRef.current && (event.key === "Escape" || (event.metaKey && event.key === "[") || (event.altKey && event.key === "ArrowLeft"))) {
         event.preventDefault();
