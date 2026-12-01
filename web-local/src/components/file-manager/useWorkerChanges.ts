@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { api } from "../../lib/api";
 import { queueHistoryRequest } from "../../lib/history-queue";
-import { readStoredJsonValue, writeStoredJsonValue } from "../../lib/storage";
+import { readStoredJsonValue, readStoredValue, writeStoredValue } from "../../lib/storage";
 import type { ConnectedFolderUiFixture } from "../../fixtures/connected-folder-fixture";
 import type { ConnectedFolderCheckpoint, ConnectedFolderSummary } from "../../types";
 import type { HistoryRestorePreview } from "../panes/connectedFolderPanes";
+import { parentPath } from "./file-manager-model";
 
 /**
  * What a Worker's last reply (or an Automation's Chat step) changed in a
@@ -21,8 +22,8 @@ export interface WorkerChanges {
   added: string[];
   moved: Array<{ from: string; to: string }>;
   changed: string[];
-  /** Every path that now holds something the Worker added, moved, or changed. */
-  paths: ReadonlySet<string>;
+  /** Paths of current items changed by the Worker and the folders containing them. */
+  markedPaths: ReadonlySet<string>;
 }
 
 const dismissedKey = "amplefile.file-manager.worker-changes-done.v1";
@@ -33,46 +34,63 @@ const freshForMs = 24 * 60 * 60 * 1_000;
 /**
  * Change markers and the Worker's receipt: after
  * a Worker reply or an Automation run, the files it added, moved, or changed
- * are marked in the list and summed up in Info, with Undo (History's restore)
+ * are marked in the list and summed up in History, with Undo (History's restore)
  * and Done (the receipt and markers go away, and stay away for that reply).
  */
 export function useWorkerChanges(connectedFolder: ConnectedFolderSummary | null, fixture: ConnectedFolderUiFixture | null, refreshKey: unknown) {
-  const [changes, setChanges] = useState<WorkerChanges | null>(null);
+  const [latest, setLatest] = useState<{ folderId: string; checkpointId: string; summarize: () => WorkerChanges | null } | null>(null);
   const [dismissed, setDismissed] = useState<Record<string, string>>(() => readStoredJsonValue(dismissedKey, (value) => value && typeof value === "object" ? value as Record<string, string> : {}, {}));
   const connectedFolderId = connectedFolder?.id ?? null;
 
+  // Each folder has its own key so simultaneous clicks in different windows cannot overwrite one another.
+  // The initial map above also honors receipts dismissed before the per-folder keys existed.
+  const folderKey = connectedFolderId ? `${dismissedKey}.${connectedFolderId}` : null;
+  useEffect(() => {
+    if (!connectedFolderId || !folderKey) return;
+    const refresh = () => {
+      const checkpoint = readStoredValue(folderKey);
+      if (checkpoint) setDismissed(previous => previous[connectedFolderId] === checkpoint ? previous : { ...previous, [connectedFolderId]: checkpoint });
+    };
+    refresh();
+    const changed = (event: StorageEvent) => { if (event.key === folderKey) refresh(); };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, [connectedFolderId, folderKey]);
+
   useEffect(() => {
     let cancelled = false;
-    setChanges(null);
+    setLatest(null);
     if (!connectedFolderId) return;
     void (async () => {
       if (!fixture) {
         // History requests wait their turn: the host turns away a second one while the first runs.
         const body = await queueHistoryRequest(connectedFolderId, () => api<{ changes: WorkerTurnChanges | null }>(`/api/connected-folders/${encodeURIComponent(connectedFolderId)}/history/worker-changes`)).catch(() => ({ changes: null }));
         const turn = body.changes;
-        if (cancelled || !turn || dismissed[connectedFolderId] === turn.beforeCheckpointId) return;
+        if (cancelled || !turn) return;
         if (Date.now() - Date.parse(turn.settledAt) > freshForMs) return;
-        const summary = workerChangesFromTurn(turn);
-        if (summary) setChanges(summary);
+        setLatest({ folderId: connectedFolderId, checkpointId: turn.beforeCheckpointId, summarize: () => workerChangesFromTurn(turn) });
         return;
       }
       const turn = (fixture.checkpoints[connectedFolderId] ?? []).find((checkpoint) => turnReasons.has(checkpoint.reason) || checkpoint.label === "Before turn");
-      if (!turn || dismissed[connectedFolderId] === turn.checkpointId) return;
+      if (!turn) return;
       const preview = fixture.restorePoints[turn.checkpointId]?.preview ?? null;
       if (cancelled || !preview) return;
-      const summary = workerChangesFrom(turn, preview);
-      if (summary) setChanges(summary);
+      setLatest({ folderId: connectedFolderId, checkpointId: turn.checkpointId, summarize: () => workerChangesFrom(turn, preview) });
     })();
     return () => { cancelled = true; };
-  }, [connectedFolderId, fixture, refreshKey, dismissed]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [connectedFolderId, fixture, refreshKey]);
 
+  const dismissedCheckpoint = connectedFolderId ? dismissed[connectedFolderId] : undefined;
+  const changes = useMemo(() => {
+    if (!latest || latest.folderId !== connectedFolderId || latest.checkpointId === dismissedCheckpoint) return null;
+    return latest.summarize();
+  }, [latest, connectedFolderId, dismissedCheckpoint]);
   const done = useCallback(() => {
-    if (!connectedFolderId || !changes) return;
-    const next = { ...dismissed, [connectedFolderId]: changes.checkpointId };
-    setDismissed(next);
-    writeStoredJsonValue(dismissedKey, next);
-    setChanges(null);
-  }, [changes, dismissed, connectedFolderId]);
+    if (!connectedFolderId || !folderKey || !changes) return;
+    setDismissed(previous => ({ ...previous, [connectedFolderId]: changes.checkpointId }));
+    writeStoredValue(folderKey, changes.checkpointId);
+    setLatest(null);
+  }, [changes, connectedFolderId, folderKey]);
 
   /** Undo puts back only what the turn changed and is still as it left; the host says what it kept. */
   const undo = useCallback(async (): Promise<WorkerChangesUndo> => {
@@ -115,7 +133,7 @@ export function workerChangesFromTurn(turn: WorkerTurnChanges): WorkerChanges | 
     added: turn.added,
     moved,
     changed,
-    paths: new Set([...turn.added, ...moved.map((move) => move.to), ...turn.changed]),
+    markedPaths: markChangedPaths([...turn.added, ...moved.map((move) => move.to), ...turn.changed]),
   };
 }
 
@@ -131,16 +149,17 @@ export function workerChangesFrom(checkpoint: Pick<ConnectedFolderCheckpoint, "c
     added,
     moved,
     changed,
-    paths: new Set([...added, ...moved.map((move) => move.to), ...changed]),
+    markedPaths: markChangedPaths([...added, ...moved.map((move) => move.to), ...changed]),
   };
 }
 
-/** A row is marked when it, or anything inside it, is one of the changed paths. */
-export function isMarkedPath(path: string, changedPaths: ReadonlySet<string>): boolean {
-  if (changedPaths.has(path)) return true;
-  const prefix = `${path}/`;
-  for (const changed of changedPaths) if (changed.startsWith(prefix)) return true;
-  return false;
+/** Build markers once per receipt. A previously marked path already has all its ancestors in the set. */
+function markChangedPaths(paths: readonly string[]): ReadonlySet<string> {
+  const marked = new Set<string>();
+  for (const path of paths) {
+    for (let item = path; item && !marked.has(item); item = parentPath(item)) marked.add(item);
+  }
+  return marked;
 }
 
 /** "3 added · 9 moved · 2 changed" */

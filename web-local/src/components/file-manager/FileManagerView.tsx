@@ -1589,7 +1589,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   const runningHere = connectedFolder ? activity.folderStatuses[connectedFolder.id] === "running" : false;
   const worker = useWorkerChanges(connectedFolder, fixture, `${turnsSettled}:${runningHere}`);
   const workerChanges = runningHere ? null : worker.changes;
-  const markedPaths = workerChanges?.paths ?? null;
+  const markedPaths = workerChanges?.markedPaths ?? null;
   // Rows are memoised on their entry; the day keeps "Today at…" true after midnight.
   const calendarDay = useCalendarDay();
 
@@ -1934,11 +1934,12 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       folderName={folderName}
       folderColor={!location.path && placeIdentity ? placeIdentity.color : null}
       folderSymbol={!location.path && connectedFolder ? folderLook(connectedFolder).symbol : null}
-      receipt={trashOpen ? null : setUpOffered && connectedFolder ? <SetUpOffer
+      setUpOffer={!trashOpen && setUpOffered && connectedFolder ? <SetUpOffer
         name={connectedFolder.name}
         onSetUp={() => setUp(connectedFolder)}
         onDismiss={() => onCloseSetUpOffer?.(connectedFolder.id)}
-      /> : workerChanges && connectedFolder && !searchMode && !recentsOpen && !selection.length ? <WorkerReceipt
+      /> : null}
+      workerReceipt={workerChanges && connectedFolder && !trashOpen && !searchMode && !recentsOpen && !selection.length ? <WorkerReceipt
         changes={workerChanges}
         onShow={(path) => { const folder = parentPath(path); if (folder !== location.path) navigate({ place: { kind: "connected-folder", id: connectedFolder.id }, path: folder }); window.setTimeout(() => select([path]), folder !== location.path ? 300 : 0); }}
         onUndo={() => void undoWorkerChanges()}
