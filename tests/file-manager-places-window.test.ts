@@ -261,3 +261,26 @@ test("icon view asks for thumbnails only for the tiles it draws, never for every
   assert.ok(asked.every((url) => url.includes("/api/standard-folders/home/thumbnail?") && /[?&]v=\d+-\d+/.test(url)));
   assert.ok(dom.container.querySelector('[data-fm-path="photo-0000.png"] .fm-ic'), "a refused thumbnail keeps the icon");
 });
+
+test("a document bundle in Standard Folder search opens in its app on Mac and as a folder on Linux", async t => {
+  for (const platform of ["darwin", "linux"] as const) await t.test(platform, async t => {
+    const name = "Budget.pages";
+    const { dom, module } = await createFileManagerHarness(t, answers(path => {
+      if (path.includes("/search?")) return { names: [folder(name)], files: [], connectedFolders: [], scannedFiles: 0, nextCursor: null, coverage: { complete: true, unreadable: 0 } };
+    }));
+    const scope = window as unknown as { ampleFileDesktop?: unknown };
+    const opened: string[][] = [];
+    scope.ampleFileDesktop = { app: { platform }, standardFolder: { openPath: async (...args: string[]) => { opened.push(args); } } };
+    t.after(() => { delete scope.ampleFileDesktop; });
+    await dom.render(view(module));
+    const field = dom.container.querySelector<HTMLInputElement>(".fm-search input")!;
+    await dom.act(() => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(field, "Budget");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const result = await find(dom, () => dom.container.querySelector<HTMLElement>("[data-fm-result]"));
+    await dom.act(() => result.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    assert.deepEqual(opened, platform === "darwin" ? [["home", name, "open"]] : []);
+    assert.equal(field.value, platform === "darwin" ? "Budget" : "");
+  });
+});

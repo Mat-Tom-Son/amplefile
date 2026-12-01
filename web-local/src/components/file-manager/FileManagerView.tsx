@@ -1396,30 +1396,25 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     });
   }
 
-  /** Open a search result: a folder here, a file in its default app. */
+  /** Open the row in its own place. Bundled apps and documents use the same native open as in the folder list. */
   async function openSearchResult(result: FileManagerSearchResult) {
-    // A result in a Standard Folder or the computer place: a folder opens there, a file in its default app.
-    if (result.place) {
-      if (result.kind === "folder") { setQuery(""); navigate({ place: result.place, path: result.path }); return; }
-      await openLocal(result.path, nativeOpenLabel({ name: result.name, path: result.path, kind: "file" }).office ? "open-native" : "open");
-      return;
-    }
-    const target = connectedFolders.find((item) => item.id === result.connectedFolderId);
-    if (!target) return;
+    const connected = result.place ? null : connectedFolders.find(item => item.id === result.connectedFolderId);
+    const resultPlace = result.place ?? (connected && { kind: "connected-folder" as const, id: connected.id });
+    if (!resultPlace) return;
     if (result.link) {
-      await openLink(result, { kind: "connected-folder", id: target.id }, target.connectedFolderRoot);
+      await openLink(result, resultPlace, connected?.connectedFolderRoot ?? placeRoot);
       return;
     }
-    if (result.kind === "folder") {
+    if (result.kind === "folder" && !result.package) {
       setQuery("");
-      navigate({ place: { kind: "connected-folder", id: target.id }, path: result.path });
+      navigate({ place: resultPlace, path: result.path });
       return;
     }
     if (fixtureMode) { showToast({ text: "Opening files is disabled in the preview", tone: "info" }); return; }
-    const files = window.ampleFileDesktop?.connectedFolder;
+    const files = placeFileBridge(resultPlace);
     if (!files) { showToast({ text: "Opening files is available in the Mac app", tone: "info" }); return; }
     try {
-      await files.openPath(target.id, result.path, nativeOpenLabel({ name: result.name, path: result.path, kind: "file" }).office ? "open-native" : "open");
+      await files.open(result.path, !result.package && nativeOpenLabel(result).office ? "open-native" : "open");
     } catch (caught) {
       onError(desktopErrorText(errorText(caught)));
     }

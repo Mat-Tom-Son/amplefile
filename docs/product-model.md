@@ -607,7 +607,9 @@ other surface.
   ("240+ items"). The note stays in view however far down the results go,
   and the list draws only the rows in view, so thousands of results scroll
   quickly. Down Arrow moves from the search field to the results. The arrow
-  keys keep the chosen result in view, and Return opens it. Search says when something was skipped because it could not be
+  keys keep the chosen result in view, and Return opens it. A Mac app or
+  document bundle opens the same way it does from its folder. A file whose
+  text matched first moves into the name matches when its name is found. Search says when something was skipped because it could not be
   read or changed during the search.
   In a Connected Folder, Search also shows **Best Matches** above those
   results: the index's ranked hits, each with the file's name and folder (or

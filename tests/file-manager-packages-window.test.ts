@@ -78,3 +78,38 @@ test("double-clicking a package opens it in its app, never inside, and Show Pack
   await dom.waitFor(() => Boolean(row(dom.container, "Sketch.app/Contents")));
   assert.equal(opened.length, 1, "Show Package Contents opens nothing");
 });
+
+test("opening a Mac app, document bundle, or link from Search uses the same native open as its folder row", async t => {
+  const answer = answers();
+  const named = [
+    { name: "Example.app", path: "Example.app", kind: "folder" },
+    { name: "Example notes.pages", path: "Example notes.pages", kind: "folder" },
+    { name: "Example alias", path: "Example alias", kind: "folder", link: { target: "folder", targetPath: "/Applications/Other.app" } },
+    { name: "Example ordinary", path: "Example ordinary", kind: "folder" },
+  ];
+  const { dom, module } = await createFileManagerHarness(t, (path, options) => path.includes("/search?") ? { names: named, files: [], truncated: false } : answer(path, options));
+  const opened: string[] = [];
+  const links: string[] = [];
+  const scope = window as unknown as { ampleFileDesktop?: unknown };
+  scope.ampleFileDesktop = { app: { platform: "darwin" }, connectedFolder: { openPath: async (_id: string, path: string) => { opened.push(path); } },
+    placeLink: { open: async (_place: unknown, path: string) => { links.push(path); } } };
+  t.after(() => { delete scope.ampleFileDesktop; });
+  await dom.render(createElement(module.FileManagerView, {
+    connectedFolder: lab, connectedFolders: [lab], agent: { ready: true, configured: true } as never, fixture: null,
+    onSwitchConnectedFolder() {}, onOpenSettings() {}, onRefreshBootstrap: async () => {}, onCreateConnectedFolder() {}, onOpenFolder() {}, onError() {},
+  }));
+  const field = dom.container.querySelector<HTMLInputElement>(".fm-search input")!;
+  await dom.act(() => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(field, "Example");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const rows = () => [...dom.container.querySelectorAll<HTMLElement>("[data-fm-result]")];
+  await dom.waitFor(() => rows().length === named.length);
+  for (const [index, name] of ["Example.app", "Example notes.pages", "Example alias"].entries()) {
+    await dom.act(() => rows()[index]!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    assert.deepEqual(index === 2 ? links : opened, index === 1 ? ["Example.app", name] : [name]);
+    assert.equal(field.value, "Example");
+  }
+  await dom.act(() => rows()[3]!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+  assert.equal(field.value, "");
+});

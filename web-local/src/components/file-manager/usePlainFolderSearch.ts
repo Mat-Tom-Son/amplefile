@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorText } from "../../lib/api";
 import type { TreeEntry } from "../../types";
 import { placeApiBase, placeKey, type FileManagerPlace } from "./file-manager-places";
-import { snippet, type FileManagerSearchResult } from "./useFileManagerSearch";
+import { mergeFolderSearchPage, type FileManagerSearchResult } from "./useFileManagerSearch";
 import { searchResultsPerRun, type SearchPause } from "./file-manager-search-progress";
 
 /**
@@ -50,38 +50,6 @@ export interface PlainFolderSearchState {
 }
 
 const debounceMs = 250;
-
-/** Folds one page into the results so far: every name match first, then text matches for files not already named. */
-export function mergeFolderSearchPage(place: FileManagerPlace, previous: { names: FileManagerSearchResult[]; texts: FileManagerSearchResult[] }, page: Pick<FolderSearchPage, "names" | "files">, needle: string): { names: FileManagerSearchResult[]; texts: FileManagerSearchResult[] } {
-  const names = [...previous.names];
-  const texts = [...previous.texts];
-  const seen = new Set([...names, ...texts].map((result) => result.path));
-  for (const match of page.names) {
-    if (seen.has(match.path)) continue;
-    seen.add(match.path);
-    names.push(plainResult(place, { name: match.name, path: match.path, kind: match.kind, ...(match.sizeBytes !== undefined ? { sizeBytes: match.sizeBytes } : {}), ...(match.updatedAt ? { updatedAt: match.updatedAt } : {}) }, { kind: "name" }));
-  }
-  for (const match of page.files) {
-    if (seen.has(match.path)) continue;
-    seen.add(match.path);
-    texts.push(plainResult(place, { name: match.path.slice(match.path.lastIndexOf("/") + 1), path: match.path, kind: "file", sizeBytes: match.sizeBytes, updatedAt: match.updatedAt }, { kind: "content", ...snippet(match.preview, needle) }));
-  }
-  return { names, texts };
-}
-
-function plainResult(place: FileManagerPlace, entry: Pick<TreeEntry, "name" | "path" | "kind" | "sizeBytes" | "updatedAt">, match: FileManagerSearchResult["match"]): FileManagerSearchResult {
-  return {
-    key: `${placeKey(place)}\0${entry.path}`,
-    connectedFolderId: "",
-    place,
-    path: entry.path,
-    name: entry.name,
-    kind: entry.kind,
-    ...(typeof entry.sizeBytes === "number" ? { sizeBytes: entry.sizeBytes } : {}),
-    ...(entry.updatedAt ? { updatedAt: entry.updatedAt } : {}),
-    match,
-  };
-}
 
 /** The sample window's search: names and text in its sample trees. */
 function fixturePage(tree: readonly TreeEntry[], path: string, needle: string): FolderSearchPage {
@@ -145,7 +113,8 @@ export function usePlainFolderSearch(input: {
         }
         if (controller.signal.aborted || keyRef.current !== key) return;
         // Everything this page says is read now, as it arrives: a state update can run later, after the next page.
-        accumulated.current = mergeFolderSearchPage(place, accumulated.current, page, needle);
+        const previous = accumulated.current;
+        const rows = accumulated.current = mergeFolderSearchPage(place, previous, page, needle);
         cursorRef.current = page.nextCursor;
         const more = page.nextCursor !== null;
         moreRef.current = more;
@@ -153,17 +122,16 @@ export function usePlainFolderSearch(input: {
         tally.scannedFiles += page.scannedFiles;
         tally.skipped += page.coverage.unreadable + (page.coverage.changed ?? 0);
         for (const item of page.connectedFolders) tally.connectedFolders.add(item.connectedFolderId);
-        const results = [...accumulated.current.names, ...accumulated.current.texts];
-        const limited = more && results.length >= until;
-        setState({
-          results,
+        const results = rows === previous ? null : [...rows.names, ...rows.texts];
+        const limited = more && rows.names.length + rows.texts.length >= until;
+        const progress = { scannedFiles: tally.scannedFiles, incomplete: tally.skipped > 0, connectedFoldersInside: [...tally.connectedFolders] };
+        setState(current => ({
+          ...progress,
+          results: results ?? current.results,
           status: more && !limited ? "searching" : "done",
           error: null,
           paused: limited ? "limit" : null,
-          scannedFiles: tally.scannedFiles,
-          incomplete: tally.skipped > 0,
-          connectedFoldersInside: [...tally.connectedFolders],
-        });
+        }));
         if (limited) return;
       } while (moreRef.current);
     } catch (caught) {
