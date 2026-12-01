@@ -6,6 +6,7 @@ import { execFile } from "node:child_process";
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { parseGVariantString } from "./linux-icon-theme.js";
 export function pauseForSystemPower(lowPower: boolean, discharging: boolean, percent?: number): boolean {
   return lowPower || (discharging && percent !== undefined && percent < 20);
 }
@@ -13,6 +14,18 @@ export function pauseForSystemPower(lowPower: boolean, discharging: boolean, per
 const execute = promisify(execFile);
 async function output(command: string, args: string[]) {
   return (await execute(command, args, { timeout: 3500, maxBuffer: 64 * 1024, windowsHide: true }).catch(() => ({ stdout: "" }))).stdout;
+}
+
+/** Fedora's tuned-ppd and power-profiles-daemon expose the same system-bus
+ * property, including on desktops without the optional command-line client. */
+export async function linuxPowerSaver(run = output): Promise<boolean> {
+  for (const service of ["org.freedesktop.UPower.PowerProfiles", "net.hadess.PowerProfiles"]) {
+    const reply = await run("gdbus", ["call", "--system", "--dest", service,
+      "--object-path", `/${service.replaceAll(".", "/")}`, "--method", "org.freedesktop.DBus.Properties.Get", service, "ActiveProfile"]);
+    const profile = parseGVariantString(reply);
+    if (profile) return profile === "power-saver";
+  }
+  return (await run("powerprofilesctl", ["get"])).trim() === "power-saver";
 }
 
 async function read(): Promise<boolean> {
@@ -28,7 +41,7 @@ async function read(): Promise<boolean> {
     return pauseForSystemPower(values[2] === 1, values[0] === 0, values[1]);
   }
   if (process.platform === "linux") {
-    if ((await output("powerprofilesctl", ["get"])).trim() === "power-saver") return true;
+    if (await linuxPowerSaver()) return true;
     const base = "/sys/class/power_supply";
     for (const device of await readdir(base).catch(() => [])) {
       const property = (name: string) => readFile(join(base, device, name), "utf8").catch(() => "");

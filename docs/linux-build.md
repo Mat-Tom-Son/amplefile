@@ -118,7 +118,10 @@ Smart Search uses the bundled Granite model and document reader for ranked
 file and Chat searches. The desktop host runs llama.cpp’s native compatibility
 probe for the worker, and the worker checks the model’s reference vectors
 before using the backend. The Linux x64 packages include CPU, Vulkan and CUDA
-backends. See [Index and recall](index-and-recall.md#the-embedder).
+backends. Background indexing pauses when the desktop power profile is Power
+Saver or a discharging battery is below 20%. Fedora’s tuned-ppd and
+power-profiles-daemon both expose the desktop profile on the system bus.
+See [Index and recall](index-and-recall.md#the-embedder).
 
 The shared [search relevance tests](../tests/connected-folder-relevance.test.ts)
 exercise multilingual matches, searches with no answer, and results across
