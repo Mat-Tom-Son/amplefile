@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement, Fragment } from "react";
 import { createFileManagerHarness } from "./support/file-manager.js";
-import type { BrowserDownload, BrowserOpenTabCommand, BrowserPageState, BrowserShortcut, BrowserTabsSync, BrowserViewRequest } from "../src/shared/browser.js";
+import type { BrowserDownload, BrowserHistoryEntry, BrowserOpenTabCommand, BrowserPageState, BrowserShortcut, BrowserTabsSync, BrowserViewRequest } from "../src/shared/browser.js";
 import type { ConnectedFolderSummary } from "../web-local/src/types.js";
 
 // The Browser pane in the real file manager window (jsdom, a mocked local API)
@@ -38,7 +38,7 @@ function page(pageId: string, extra: Partial<BrowserPageState> = {}): BrowserPag
 }
 
 /** A stand-in for the desktop's `browser` bridge that records every call and lets a test speak as the host. */
-function createBridge(initial: BrowserPageState[] = []) {
+function createBridge(initial: BrowserPageState[] = [], suggest: (text: string) => Promise<BrowserHistoryEntry[]> = async () => []) {
   const calls: Array<{ name: string; args: unknown[] }> = [];
   const listeners = { state: new Set<(value: BrowserPageState) => void>(), open: new Set<(value: BrowserOpenTabCommand) => void>(), close: new Set<(value: { pageId: string }) => void>(), shortcut: new Set<(value: BrowserShortcut) => void>(), download: new Set<(value: BrowserDownload) => void>() };
   /** What the next calls of one kind answer with, for a test that makes the desktop refuse. */
@@ -58,7 +58,7 @@ function createBridge(initial: BrowserPageState[] = []) {
     states: () => Promise.resolve(initial),
     showDownload: record("showDownload", Promise.resolve()),
     popupTabMenu: (...args: unknown[]) => { calls.push({ name: "popupTabMenu", args }); return Promise.resolve(menuAnswers.shift() ?? null); },
-    suggest: () => Promise.resolve([]),
+    suggest: (text: string) => { calls.push({ name: "suggest", args: [text] }); return suggest(text); },
     recent: () => Promise.resolve([{ url: "https://recent.example.com/", title: "Recent Page", visits: 1, lastVisitedAt: "2026-11-01T00:00:00Z" }]),
     clearHistory: record("clearHistory", Promise.resolve()),
     onState: subscribe(listeners.state),
@@ -910,4 +910,66 @@ test("a tab chosen by a key from a page gives its page the keyboard once, and a 
   t.after(() => { delete (page1 as unknown as Record<string, unknown>).visibilityState; });
   await view.dom.act(async () => { document.dispatchEvent(new window.Event("visibilitychange")); });
   assert.equal(host.lastSync()?.viewingPageId, null, "without waiting for a frame that never comes");
+});
+
+function typeBrowserText(input: HTMLInputElement, value: string, isComposing = false): void {
+  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(input, value);
+  input.dispatchEvent(new window.InputEvent("input", { bubbles: true, isComposing }));
+}
+
+test("accepting composed text in the address field keeps the draft until the person presses Return again", async t => {
+  const host = createBridge([page("first1")]);
+  const view = await mountWindow(t, host);
+  await view.dom.waitFor(() => view.tabs().length === 1);
+  await view.press("Show Browser");
+  const input = view.pane()!.querySelector<HTMLInputElement>('input[aria-label="Address"]')!;
+  await view.dom.act(() => { input.focus(); typeBrowserText(input, "東京", true); });
+  await view.dom.act(() => { input.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true })); });
+  assert.deepEqual(host.named("navigate"), []);
+  assert.equal(input.value, "東京");
+  assert.equal(view.pane()!.querySelector('[aria-label="Suggestions"]'), null);
+  assert.equal(document.activeElement, input);
+  assert.deepEqual(host.named("suggest"), []);
+  await view.dom.act(() => { input.dispatchEvent(new window.CompositionEvent("compositionend", { bubbles: true, data: "東京" })); });
+  await view.dom.waitFor(() => host.named("suggest").length === 1);
+  await view.dom.press("Enter");
+  await view.dom.waitFor(() => host.named("navigate").length === 1);
+  assert.equal(new URL(String(host.named("navigate")[0]!.args[1])).searchParams.get("q"), "東京");
+});
+
+test("Find in Page leaves composition keys available and still visits the next match on Return", async t => {
+  const host = createBridge([page("first1")]);
+  const view = await mountWindow(t, host);
+  await view.dom.waitFor(() => view.tabs().length === 1);
+  await view.press("Show Browser");
+  await view.press("Find in Page");
+  const input = view.pane()!.querySelector<HTMLInputElement>('input[aria-label="Find in Page"]')!;
+  await view.dom.act(() => { input.focus(); typeBrowserText(input, "東京"); });
+  const count = () => host.named("command").filter(call => (call.args[1] as { type: string }).type === "find").length;
+  const before = count();
+  await view.dom.press("Enter", { isComposing: true });
+  assert.equal(count(), before);
+  await view.dom.press("Escape", { keyCode: 229 });
+  assert.equal(document.activeElement, input);
+  await view.dom.press("Enter");
+  assert.equal(count(), before + 1);
+});
+
+test("the address field shows the typed target immediately and looks up history once typing settles", async t => {
+  let resolveHistory: ((entries: BrowserHistoryEntry[]) => void) | undefined;
+  const host = createBridge([page("first1")], () => new Promise(resolve => { resolveHistory = resolve; }));
+  const view = await mountWindow(t, host);
+  await view.dom.waitFor(() => view.tabs().length === 1);
+  await view.press("Show Browser");
+  const input = view.pane()!.querySelector<HTMLInputElement>('input[aria-label="Address"]')!;
+  await view.dom.act(() => {
+    input.focus();
+    for (const text of ["s", "st", "stu", "stud", "studio"]) typeBrowserText(input, text);
+  });
+  assert.match(view.pane()!.querySelector('[role="option"]')!.textContent ?? "", /studio/);
+  await view.dom.waitFor(() => !!resolveHistory);
+  assert.deepEqual(host.named("suggest").map(call => call.args[0]), ["studio"]);
+  await view.dom.press("Escape");
+  await view.dom.act(() => resolveHistory!([{ url: "https://studio.example/", title: "Studio", visits: 1, lastVisitedAt: "2026-11-10T12:00:00Z" }]));
+  assert.equal(view.pane()!.querySelector('[aria-label="Suggestions"]'), null);
 });
