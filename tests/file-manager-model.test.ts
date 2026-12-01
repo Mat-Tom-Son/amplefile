@@ -158,7 +158,7 @@ test("the enclosing folder and status line", () => {
 test("Shift-click selects a range and typing jumps to a name", () => {
   const order = ["a", "b", "c", "d"];
   assert.deepEqual(rangeSelection(order, "b", "d"), ["b", "c", "d"]);
-  assert.deepEqual(rangeSelection(order, "d", "a"), ["a", "b", "c", "d"]);
+  assert.deepEqual(rangeSelection(order, "d", "a"), ["d", "c", "b", "a"]);
   assert.deepEqual(rangeSelection(order, null, "c"), ["c"]);
   const rows = [file("apple.txt", 1, ""), file("banana.txt", 1, ""), file("blueberry.txt", 1, ""), file("cherry.txt", 1, "")];
   assert.equal(typeSelectMatch(rows, "bl", null), "blueberry.txt");

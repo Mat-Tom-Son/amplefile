@@ -192,7 +192,7 @@ export function useViewport(scrollRef: RefObject<HTMLDivElement | null>): { scro
 }
 
 export function rowDomId(path: string): string {
-  return `fm-item-${encodeURIComponent(path).replace(/%/g, "_")}`;
+  return `fm-item-${encodeURIComponent(path)}`;
 }
 
 function sizeText(entry: TreeEntry, folderSize?: string): string {

@@ -212,14 +212,13 @@ export function sharedParentPath(paths: readonly string[]): string | null {
   return parents.size === 1 ? [...parents][0]! : null;
 }
 
-/** Shift-click: every row between the anchor and the clicked row, in shown order. */
+/** Shift-click: every row from the anchor to the target. The last path is the keyboard focus. */
 export function rangeSelection(order: readonly string[], anchor: string | null, target: string): string[] {
   const end = order.indexOf(target);
   if (end < 0) return [];
   const start = anchor ? order.indexOf(anchor) : -1;
   if (start < 0) return [target];
-  const [low, high] = start <= end ? [start, end] : [end, start];
-  return order.slice(low, high + 1);
+  return start <= end ? order.slice(start, end + 1) : order.slice(end, start + 1).reverse();
 }
 
 /** Typing a name's first letters jumps to it, starting just after the current row. */

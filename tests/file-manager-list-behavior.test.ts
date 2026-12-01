@@ -403,3 +403,44 @@ test("in a Standard Folder, items from another app are copied into the folder or
   await dom.waitFor(() => transfers().length === 3);
   assert.deepEqual(transfers()[2], { mode: "move", sources: [{ place, path: "invoice.pdf" }, { place, path: "receipt.pdf" }], target: { place, path: "Taxes" } });
 });
+
+test("a backwards range follows its moving end and shrinks when the direction reverses", async t => {
+  const { dom, module } = await createFileManagerHarness(t, answers(() => ["a", "b", "c", "d"].map(name => file(name))));
+  await dom.render(view(module));
+  await dom.waitFor(() => !!row(dom.container, "d"));
+  await dom.act(() => row(dom.container, "d")!.click());
+  const active = () => document.getElementById(contents(dom.container).getAttribute("aria-activedescendant")!)?.dataset.fmPath;
+  await dom.press("ArrowUp", { shiftKey: true });
+  assert.equal(active(), "c");
+  await dom.press("ArrowUp", { shiftKey: true });
+  assert.equal(active(), "b");
+  await dom.press("ArrowDown", { shiftKey: true });
+  assert.equal(active(), "c");
+  assert.deepEqual(rows(dom.container).filter(item => item.getAttribute("aria-selected") === "true").map(item => item.dataset.fmPath), ["c", "d"]);
+});
+
+test("repeated letters cycle through matching files and longer typed names still work", async t => {
+  const { dom, module } = await createFileManagerHarness(t, answers(() => ["banana", "blueberry", "cherry"].map(name => file(name))));
+  await dom.render(view(module));
+  await dom.waitFor(() => !!row(dom.container, "banana"));
+  await dom.act(() => contents(dom.container).focus());
+  const chosen = () => rows(dom.container).find(item => item.getAttribute("aria-selected") === "true")?.dataset.fmPath;
+  await dom.press("b");
+  assert.equal(chosen(), "banana");
+  await dom.press("b");
+  assert.equal(chosen(), "blueberry");
+  await dom.press("b");
+  assert.equal(chosen(), "banana");
+  await dom.press("l");
+  assert.equal(chosen(), "blueberry");
+});
+
+test("file names with spaces and literal escape-like text have distinct active rows", async t => {
+  const { dom, module } = await createFileManagerHarness(t, answers(() => ["Tax 2026", "Tax_202026"].map(name => file(name))));
+  await dom.render(view(module));
+  await dom.waitFor(() => !!row(dom.container, "Tax 2026"));
+  for (const item of rows(dom.container)) {
+    await dom.act(() => item.click());
+    assert.equal(document.getElementById(contents(dom.container).getAttribute("aria-activedescendant")!)?.dataset.fmPath, item.dataset.fmPath);
+  }
+});
