@@ -1,3 +1,4 @@
+import { moveComposerOption } from "../lib/menu-navigation";
 import { ExtensionQuestions } from "../components/chat/ExtensionQuestions";
 import { WorkRequest } from "../components/chat/WorkRequest";
 import { useApplicationAppearance } from "../hooks/useApplicationAppearance";
@@ -1148,8 +1149,7 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
                 const plainKey = !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey;
                 if (mentionMenuOpen && plainKey && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
                   event.preventDefault();
-                  const step = event.key === "ArrowDown" ? 1 : -1;
-                  setActiveMentionIndex((current) => (current + step + mentionSuggestions.length) % mentionSuggestions.length);
+                  moveComposerOption("popover-mentions", activeMentionIndex, mentionSuggestions.length, event.key, setActiveMentionIndex);
                   return;
                 }
                 if (mentionMenuOpen && plainKey && (event.key === "Enter" || event.key === "Tab")) {

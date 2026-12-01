@@ -67,7 +67,7 @@ export function useModalDialog({ onClose, onBack, blocked = false, initialFocusR
     }
 
     function handleKeyDown(event: KeyboardEvent): void {
-      if (!isTopmostDialog()) return;
+      if (!isTopmostDialog() || event.isComposing || event.keyCode === 229) return;
       // An active editor can handle Escape before the dialog does.
       if (event.key === "Escape" && event.target instanceof Element && event.target.closest("[data-escape-cancels]")) return;
       if (onBackRef.current && (event.key === "Escape" || (event.metaKey && event.key === "[") || (event.altKey && event.key === "ArrowLeft"))) {

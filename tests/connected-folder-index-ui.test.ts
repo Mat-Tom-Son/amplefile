@@ -409,6 +409,12 @@ test("typing @ in the window's Chat offers Workers, nested ones first, each with
   assert.deepEqual(options.map((item) => item.querySelector(".composer-mention-name")?.textContent), ["Inner", "Garden"], "the folder inside first, then the others; never the folder itself");
   assert.equal(options[0]!.querySelector(".composer-mention-purpose")?.textContent, "Inner experiments.");
   assert.equal(options[1]!.querySelector(".composer-mention-purpose"), null);
+  let revealed = false;
+  options[1]!.scrollIntoView = () => { revealed = true; };
+  await view.dom.act(() => box.focus());
+  await view.dom.press("ArrowDown");
+  assert.equal(box.getAttribute("aria-activedescendant"), options[1]!.id);
+  await view.dom.waitFor(() => revealed);
 });
 
 test("a ranked half that misses the deadline shows Ranking… and then its Best Matches", async (t) => {

@@ -896,7 +896,8 @@ versioned apart from the portable append-only transcript.
 The composer's model label names the provider and model, never the product,
 and the reasoning level shares that chip and its menu (for example "GPT-6.1
 Sol High"). The menu pins the Connected Folder's saved model first and adds
-search when more than eight connected models are available. A selection
+search when more than eight connected models are available. While a change
+to provider settings refreshes the menu, its previous choices are hidden. A selection
 saves the Connected Folder's default for new Chats; existing Chat sessions
 keep their model. Its **Model Settings** link opens **Settings → AI Models**
 scoped to that Connected Folder. The Reasoning row lists only the levels the
@@ -972,7 +973,9 @@ attachments wait for the next message.
 
 **Addressing Workers.** Typing `@` in a Chat or in the AmpleFile Agent's
 popover offers Connected Folder Workers (nested Connected Folders first) and
-addresses each one named. See
+addresses each one named. In the Worker and command lists, the arrow keys
+keep the chosen option in view. Enter or Tab inserts it. Shift–Enter adds
+a line to the draft and Shift–Tab moves focus. See
 [the collaboration contract](collaboration-contract.md) for what each Worker
 hears.
 

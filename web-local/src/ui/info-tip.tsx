@@ -21,7 +21,7 @@ export function InfoTip({ label, children }: { label: string; children: ReactNod
     const dialog = buttonRef.current?.closest('[role="dialog"]');
     // Hover can leave focus on a different control. Handle Escape before the dialog does.
     function dismiss(event: KeyboardEvent) {
-      if (event.key !== "Escape" || event.defaultPrevented || !(event.target instanceof Element)) return;
+      if (event.key !== "Escape" || event.isComposing || event.keyCode === 229 || event.defaultPrevented || !(event.target instanceof Element)) return;
       if (event.target.closest('[role="dialog"]') !== dialog) return;
       event.preventDefault();
       event.stopPropagation();
