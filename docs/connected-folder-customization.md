@@ -39,6 +39,10 @@ live, even when the popup was opened for a Connected Folder other than the one s
 **Back** button on the left, Escape, or the Back shortcut returns to the same open Customize dialog.
 Its scroll position, fields and focus are preserved.
 **Role** shows and edits the portable Role described in the [product model](product-model.md#roles).
+If the Role cannot be read, the card shows the reason. **Try Again** reads it again in place.
+
+![Role read error with a Try Again button](images/customize-role-retry.png)
+
 An ⓘ beside **Role** and one beside **Instructions** tell the two apart: the Role says what the
 folder is for, for other Workers and the AmpleFile Agent to read, and travels with the folder;
 the instructions say how its own Worker works on every turn, and stay on this computer. Pointing

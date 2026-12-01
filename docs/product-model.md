@@ -1466,7 +1466,8 @@ Changes to other fields by a Worker or another window are preserved. If any
 edited field has since changed, the writer refuses the whole save. The form
 shows which field changed and keeps the draft. Cancel returns to the current
 Role. Other refusals, including a busy folder, also leave the draft in place.
-Customize refreshes the Role after Worker or CLI changes while the editor is closed. The
+Customize refreshes the Role after Worker or CLI changes while the editor is closed.
+If the read fails, the Role section shows the error and offers **Try Again**. The
 `@` menu in the Chat composer and the AmpleFile Agent's popover shows each
 Worker's Role purpose, truncated to one line, under its name; the
 registry-only `GET /api/connected-folders/outline` the menu reads carries
