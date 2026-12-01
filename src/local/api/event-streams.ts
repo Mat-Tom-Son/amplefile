@@ -244,10 +244,10 @@ export async function openConnectedFolderFileStream(
   const registered = await getConnectedFolder(connectedFolderId);
   if (registered.connectedFolderRoot !== connectedFolderRoot) throw notFound("Connected Folder changed while opening file monitoring.");
   if (res.closed) return;
-  const watcher = subscribeFolderChanges(watchRoot, onChange, error => sendEvent({ type: "error", message: errorMessage(error) }));
-  sendEvent({ type: "ready", recursive: watcher.recursive });
   // A Connected Folder shown in a window is brought up to date in the background.
   state.connectedFolderIndex?.schedule(indexedFolder, "shown");
+  const watcher = subscribeFolderChanges(watchRoot, onChange, error => sendEvent({ type: "error", message: errorMessage(error) }));
+  sendEvent({ type: "ready", recursive: watcher.recursive });
   const heartbeat = setInterval(() => {
     res.heartbeat();
   }, 15_000);

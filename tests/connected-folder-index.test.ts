@@ -22,6 +22,7 @@ import { chunkPlainText, extractIndexableFile, indexExtractionBounds } from "../
 import { ConnectedFolderIndexService, syncConnectedFolderIndex, type IndexedConnectedFolder } from "../src/local/index/indexer.js";
 import { ConnectedFolderIndexStore, connectedFolderIndexDir, connectedFolderIndexFile, connectedFolderIndexSchemaVersion, decodeVector, encodeVector, encodedVectorScore } from "../src/local/index/store.js";
 import { startLocalApi } from "../src/local/server.js";
+import { openConnectedFolderFileStream } from "../src/local/api/event-streams.js";
 import { createAmpleFileAgentRecallToolHost, createRecallToolHost, ampleFileAgentIndexScope, scheduleAmpleFileAgentChatIndex } from "../src/local/api/recall.js";
 import type { LocalApiState } from "../src/local/api/state.js";
 import { presentAgentRecallResult } from "../src/local/agent/amplefile-agent-recall-tool.js";
@@ -149,6 +150,76 @@ function service(folder: IndexedConnectedFolder, embedder: ConnectedFolderIndexE
     extract: { pdf: null },
   });
 }
+
+test("opening a folder checks for new files after its native watch failed", async t => {
+  const { root } = await sandbox(t);
+  const folder = { id: "space-0000000000000001", connectedFolderRoot: join(root, "removable") };
+  const index = service(folder, noEmbedder);
+  try {
+    await index.follow([folder]);
+    assert.equal(index.status(folder).watchUnavailable, true);
+    await mkdir(folder.connectedFolderRoot);
+    await writeFile(join(folder.connectedFolderRoot, "first.txt"), "first note");
+    await index.sync(folder);
+    assert.equal(index.status(folder).scheduled, false);
+    await writeFile(join(folder.connectedFolderRoot, "second.txt"), "another note");
+    await index.recall(folder, "another note", { refresh: "background" });
+    assert.equal(index.status(folder).scheduled, true, "a finished scan cannot stand in for missing file events");
+    await index.follow([folder]);
+    assert.equal(index.status(folder).watchUnavailable, undefined);
+    await index.sync(folder);
+    const result = await recallConnectedFolder(folder.connectedFolderRoot, "another note", { exact: true });
+    assert.ok(result.hits.some(hit => hit.source === "file" && hit.path === "second.txt" && hit.fresh));
+    index.schedule(folder, "shown");
+    assert.equal(index.status(folder).scheduled, false, "after recovery a healthy watch can keep the index current");
+  } finally {
+    await index.close();
+  }
+});
+
+test("opening a Connected Folder schedules its scan even when the window cannot start a watcher", async t => {
+  const { root } = await sandbox(t);
+  const folder = await registerLinkedConnectedFolder(root);
+  const nativeFs = (await import("node:fs")).default;
+  const intercepted = t.mock.method(nativeFs, "watch", () => { throw new Error("File monitoring unavailable"); });
+  syncBuiltinESMExports();
+  t.after(() => { intercepted.mock.restore(); syncBuiltinESMExports(); });
+  const index = service(folder, noEmbedder);
+  try {
+    await index.follow([folder]);
+    await index.sync(folder);
+    assert.equal(index.status(folder).scheduled, false);
+    const sink = { closed: false, queuedBytes: 0, send: () => true, heartbeat() {}, close() {}, onClose() {} };
+    await assert.rejects(openConnectedFolderFileStream({ connectedFolderIndex: index } as LocalApiState, sink, folder.connectedFolderRoot, folder.id), /File monitoring unavailable/);
+    assert.equal(index.status(folder).scheduled, true);
+  } finally { await index.close(); }
+});
+
+test("a root-only fallback keeps nested files discoverable on the next visit", async t => {
+  const { root } = await sandbox(t);
+  const folder = { id: "space-0000000000000002", connectedFolderRoot: root };
+  const nativeFs = (await import("node:fs")).default;
+  const watch = nativeFs.watch;
+  const intercepted = t.mock.method(nativeFs, "watch", (path: string, options: { recursive?: boolean }, listener: () => void) => {
+    if (options.recursive) throw new Error("Recursive monitoring unavailable");
+    return watch(path, options, listener);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { intercepted.mock.restore(); syncBuiltinESMExports(); });
+  const index = service(folder, noEmbedder);
+  try {
+    await mkdir(join(root, "nested"));
+    await index.follow([folder]);
+    assert.equal(index.status(folder).watchUnavailable, true);
+    await index.sync(folder);
+    await writeFile(join(root, "nested", "later.txt"), "late arrival");
+    index.schedule(folder, "shown");
+    assert.equal(index.status(folder).scheduled, true);
+    await index.sync(folder);
+    const result = await recallConnectedFolder(root, "late arrival", { exact: true });
+    assert.ok(result.hits.some(hit => hit.source === "file" && hit.path === "nested/later.txt"));
+  } finally { await index.close(); }
+});
 
 test("the content policy follows Search's and History's rules and reports its bounds", async (t) => {
   const { root } = await sandbox(t);
