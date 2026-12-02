@@ -22,7 +22,8 @@ import { lstat, opendir, readdir } from "node:fs/promises";
 import { extname, join } from "node:path";
 
 import { conversationsDir, isValidConversationId, type ChatMessage } from "../agent/chat-store.js";
-import { indexChatIdentity, readIndexChat } from "./chat-transcript.js";
+import { fileChangeIdentity } from "../file-version.js";
+import { readIndexChat } from "./chat-transcript.js";
 import { untitledConversationTitle } from "../../shared/chat-title.js";
 import { indexFilePolicy, listIndexableFiles, type IndexWalkOptions, type IndexWalkResult } from "./content-policy.js";
 import { createDefaultConnectedFolderIndexEmbedder, embeddedVector, isEmbedMiss, type ConnectedFolderIndexEmbedder } from "./embedder.js";
@@ -838,12 +839,12 @@ async function syncChats(root: string, store: ConnectedFolderIndexStore, stop: (
   const known = store.listConversationVersions();
   let complete = transcripts.length <= maxConversations;
   for (const { id, path } of transcripts.slice(0, maxConversations)) {
-    const info = await lstat(path).catch(() => null);
+    const info = await lstat(path, { bigint: true }).catch(() => null);
     const previous = known.get(id);
     known.delete(id);
     if (stop()) return "reserved";
     if (!info?.isFile()) { complete = false; continue; }
-    if (previous === indexChatIdentity(info)) continue;
+    if (previous === fileChangeIdentity(info)) continue;
 
     // Until the last slice commits, recall must verify every row against the transcript.
     store.setMeta("chatsComplete", "false");

@@ -200,8 +200,8 @@ up to 20 parts. Parsing, chunking and writing yield between slices. The
 index records when a transcript or message was cut or a malformed record was skipped. Coverage then reports
 `chatsComplete: false` and stays partial on later passes over the same bytes.
 
-The index saves the Chat list's change identity (size, modification time,
-change time, device and inode) after checking the transcript again at the
+The index saves the Chat list's change identity (size, nanosecond modification
+and change times, device and inode) after checking the transcript again at the
 end of the read. An unchanged transcript needs only a metadata check for
 indexing and recall. For a changed transcript, recall checks the live
 message's id and digest within the same bounds before releasing its excerpt.

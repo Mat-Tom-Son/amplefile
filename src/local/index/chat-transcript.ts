@@ -1,23 +1,23 @@
 // A bounded, read-only view of the JSONL transcript, shared by indexing and recall.
-import { constants, type Stats } from "node:fs";
+import { constants } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import { untitledConversationTitle } from "../../shared/chat-title.js";
-import { conversationFileIdentity, generatedConversationTitle, manualConversationTitle, parseChatMessage, type ChatMessage } from "../agent/chat-store.js";
-
-export const indexChatIdentity = (info: Stats) => JSON.stringify(conversationFileIdentity(info));
+import { generatedConversationTitle, manualConversationTitle, parseChatMessage, type ChatMessage } from "../agent/chat-store.js";
+import { fileChangeIdentity } from "../file-version.js";
 
 export async function readIndexChat(path: string, visit: (messages: ChatMessage[]) => boolean | Promise<boolean>) {
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => null);
   if (!file) return null;
   try {
-    const info = await file.stat().catch(() => null);
+    const info = await file.stat({ bigint: true }).catch(() => null);
     if (!info?.isFile()) return null;
-    const end = Math.min(info.size, 16 * 1024 * 1024);
+    const size = Number(info.size);
+    const end = Math.min(size, 16 * 1024 * 1024);
     const block = Buffer.allocUnsafe(16 * 1024);
     let parts: Buffer[] = [];
     let lineStart = 0;
     let seen = 0;
-    let truncated = end < info.size;
+    let truncated = end < size;
     let authored = false;
     let manual: string | null = null;
     let generated: string | null = null;
@@ -43,7 +43,7 @@ export async function readIndexChat(path: string, visit: (messages: ChatMessage[
           continue;
         }
         parts.push(bytes.subarray(at, next));
-        if (newline >= 0 || offset + next === info.size) {
+        if (newline >= 0 || offset + next === size) {
           const line = parts.length === 1 ? parts[0]! : Buffer.concat(parts);
           const raw = line.toString("utf8");
           const message = parseChatMessage(raw, "index");
@@ -62,9 +62,9 @@ export async function readIndexChat(path: string, visit: (messages: ChatMessage[
       if (stopped) { truncated = true; break; }
       offset += bytesRead;
     }
-    const identity = indexChatIdentity(info);
-    const current = await lstat(path).catch(() => null);
-    if (!current?.isFile() || indexChatIdentity(current) !== identity) return null;
+    const identity = fileChangeIdentity(info);
+    const current = await lstat(path, { bigint: true }).catch(() => null);
+    if (!current?.isFile() || fileChangeIdentity(current) !== identity) return null;
     return { identity, title: manual ?? generated ?? untitledConversationTitle, authored, truncated };
   } finally {
     await file.close();

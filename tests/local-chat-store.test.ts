@@ -531,26 +531,16 @@ test("chat listing ignores cache records that do not describe their own transcri
   await listConversations(connectedFolderRoot);
 
   const indexFile = join(connectedFolderStateDir(connectedFolderRoot), "conversation-index.json");
-  const transcript = await stat(join(conversationsDir(connectedFolderRoot), "chat-guarded.jsonl"));
-  await writeFile(indexFile, `${JSON.stringify({
-    version: 5,
-    entries: {
-      "chat-guarded": {
-        sizeBytes: transcript.size,
-        modifiedAt: transcript.mtime.toISOString(),
-        changedAt: transcript.ctime.toISOString(),
-        device: String(transcript.dev),
-        inode: String(transcript.ino),
-        // Claims to summarize a different conversation than its own key.
-        summary: { id: "chat-other", title: "injected", createdAt: "x", updatedAt: "x", archivedAt: null, snoozedUntil: null },
-      },
-    },
-  })}\n`, "utf8");
+  const cache = JSON.parse(await readFile(indexFile, "utf8"));
+  // Keep the real file identity but claim to summarize a different Chat.
+  cache.entries["chat-guarded"].summary.id = "chat-other";
+  cache.entries["chat-guarded"].summary.title = "injected";
+  await writeFile(indexFile, JSON.stringify(cache));
 
   assert.equal((await listConversations(connectedFolderRoot))[0]?.title, "New Chat", "a self-inconsistent cache record is discarded");
 });
 
-test("chat listing rebuilds a previous-version cache after title semantics change", async (t) => {
+test("chat listing rebuilds a previous-version cache after file identity changes", async (t) => {
   const connectedFolderRoot = await mkdtemp(join(tmpdir(), "amplefile-chat-store-index-version-"));
   t.after(() => rm(connectedFolderRoot, { recursive: true, force: true }));
   const created = await createConversation(connectedFolderRoot);
@@ -560,7 +550,7 @@ test("chat listing rebuilds a previous-version cache after title semantics chang
   const indexFile = join(connectedFolderStateDir(connectedFolderRoot), "conversation-index.json");
   await mkdir(connectedFolderStateDir(connectedFolderRoot), { recursive: true });
   await writeFile(indexFile, `${JSON.stringify({
-    version: 4,
+    version: 5,
     entries: {
       [created.id]: {
         sizeBytes: transcript.size,
@@ -570,7 +560,7 @@ test("chat listing rebuilds a previous-version cache after title semantics chang
         inode: String(transcript.ino),
         summary: {
           id: created.id,
-          title: "New Chat",
+          title: "Obsolete cached title",
           createdAt: "2026-01-01T00:00:00Z",
           updatedAt: "2026-01-01T00:00:01Z",
           archivedAt: null,
@@ -581,7 +571,7 @@ test("chat listing rebuilds a previous-version cache after title semantics chang
   })}\n`, "utf8");
 
   assert.equal((await listConversations(connectedFolderRoot))[0]?.title, "New Chat");
-  assert.equal(JSON.parse(await readFile(indexFile, "utf8")).version, 5);
+  assert.equal(JSON.parse(await readFile(indexFile, "utf8")).version, 6);
 });
 
 test("listing a Connected Folder never deletes a Chat that is still being started", async (t) => {

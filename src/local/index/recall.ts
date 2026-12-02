@@ -17,7 +17,8 @@ import { existsSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 
-import { indexChatIdentity, readIndexChat } from "./chat-transcript.js";
+import { fileChangeIdentity } from "../file-version.js";
+import { readIndexChat } from "./chat-transcript.js";
 import { conversationsDir } from "../agent/chat-store.js";
 import { indexFilePolicy } from "./content-policy.js";
 import { embedderRankingReferenceCount } from "./embedder-calibration.js";
@@ -312,9 +313,9 @@ export async function recallConnectedFolder(connectedFolderRoot: string, rawQuer
     const transcripts = new Map<string, { identity: string; digests: Map<string, string> }>();
     async function verifiedMessage(id: string, messageId: string, digest: string, indexedIdentity?: string | null) {
       const path = join(conversationsDir(connectedFolderRoot), id + ".jsonl");
-      const info = await lstat(path).catch(() => null);
+      const info = await lstat(path, { bigint: true }).catch(() => null);
       if (info?.isFile()) {
-        const identity = indexChatIdentity(info);
+        const identity = fileChangeIdentity(info);
         if (identity === indexedIdentity) return true;
         let cached = transcripts.get(id);
         if (cached?.identity !== identity) {
