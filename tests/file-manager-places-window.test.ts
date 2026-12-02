@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createElement } from "react";
+import { createElement, Profiler } from "react";
 
 import { createFileManagerHarness, type ApiAnswer } from "./support/file-manager.js";
 import type { FolderSize } from "../web-local/src/components/file-manager/file-manager-folder-size.js";
@@ -260,6 +260,111 @@ test("icon view asks for thumbnails only for the tiles it draws, never for every
   assert.ok(asked.length <= drawn, `thumbnails asked (${asked.length}) for drawn tiles only (${drawn})`);
   assert.ok(asked.every((url) => url.includes("/api/standard-folders/home/thumbnail?") && /[?&]v=\d+-\d+/.test(url)));
   assert.ok(dom.container.querySelector('[data-fm-path="photo-0000.png"] .fm-ic'), "a refused thumbnail keeps the icon");
+});
+
+test("an open built-in Preview follows edits at the same path and keeps keyboard focus", async t => {
+  let entry = file("draft.txt", 3);
+  let content = "one";
+  const pending = Promise.withResolvers<unknown>();
+  let superseded: AbortSignal | undefined;
+  const { dom, module, requests } = await createFileManagerHarness(t, answers((path, options) => {
+    if (path.includes("/tree?")) return { tree: [entry] };
+    if (!path.includes("/file-preview?")) return undefined;
+    if (content === "two") { superseded = options.signal; return pending.promise; }
+    return { preview: { kind: "text", sizeBytes: entry.sizeBytes, content } };
+  }));
+  Object.assign(window, { ampleFileDesktop: { app: { platform: "linux" }, api: {} } });
+  await dom.render(view(module));
+  const row = await find(dom, () => dom.container.querySelector<HTMLElement>('[data-fm-path="draft.txt"]'));
+  await dom.act(() => { row.click(); dom.container.querySelector<HTMLElement>('[role="grid"]')!.focus(); });
+  await dom.press(" ");
+  const shown = () => dom.container.querySelector(".fm-preview-text")?.textContent;
+  assert.equal(shown(), "one");
+  const close = dom.container.querySelector<HTMLButtonElement>('[aria-label="Close Preview"]')!;
+  await dom.act(() => close.focus());
+
+  const refresh = (id: number) => dom.render(view(module, { desktopAction: { id, command: "refresh" } }));
+  await refresh(1);
+  assert.equal(requests.filter(request => request.path.includes("/file-preview?")).length, 1, "an unchanged listing reuses the preview");
+  content = "two";
+  entry = { ...entry, updatedAt: "2026-09-27T12:00:01Z" };
+  await refresh(2);
+  assert.equal(shown(), undefined, "the previous text disappears while the same-size edit loads");
+  assert.ok(superseded);
+  content = "three";
+  entry = { ...entry, sizeBytes: 5 };
+  await refresh(3);
+  assert.equal(shown(), "three", "a size change also refreshes the contents");
+  assert.ok(superseded.aborted);
+  await dom.act(() => pending.resolve({ preview: { kind: "text", sizeBytes: 3, content: "two" } }));
+  assert.equal(shown(), "three", "a late read cannot replace the new version");
+  assert.equal(document.activeElement, close);
+  await dom.press("Escape");
+  assert.equal(dom.container.querySelector(".fm-preview"), null);
+});
+
+for (const extension of ["png", "svg"]) {
+  test(`Info shows only the selected ${extension.toUpperCase()} and reloads it after an edit`, async t => {
+    const first = file(`first.${extension}`);
+    let second = file(`second.${extension}`);
+    const { dom, module } = await createFileManagerHarness(t, answers(path =>
+      path.includes("/tree?") ? { tree: [first, second] } : undefined));
+    const reads: string[] = [];
+    const revoked: string[] = [];
+    const next = Promise.withResolvers<Response>();
+    t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
+      reads.push(String(input));
+      return reads.length === 2 ? next.promise : new Response("picture");
+    });
+    let created = 0;
+    t.mock.method(URL, "createObjectURL", () => `blob:picture-${++created}`);
+    t.mock.method(URL, "revokeObjectURL", (url: string) => { revoked.push(url); });
+    const image = () => dom.container.querySelector(".fm-pv-image")?.getAttribute("src") ?? null;
+    const frames: (string | null)[] = [];
+    const render = (id?: number) => dom.render(createElement(Profiler, {
+      id: "Info", onRender: () => {
+        if (dom.container.querySelector(".fm-pv-name")?.textContent === second.name) frames.push(image());
+      },
+    }, view(module, id ? { desktopAction: { id, command: "refresh" } } : {})));
+    await render();
+    const select = (name: string) => dom.act(() => dom.container.querySelector<HTMLElement>(`[data-fm-path="${name}"]`)!.click());
+    await select(first.name);
+    assert.equal(image(), "blob:picture-1");
+    await select(second.name);
+    assert.ok(frames.length && frames.every(url => url === null), `new selection showed ${JSON.stringify(frames)}`);
+    await dom.act(() => next.resolve(new Response("second")));
+    assert.equal(image(), "blob:picture-2");
+    second = { ...second, updatedAt: "2026-09-27T12:01:00Z" };
+    frames.length = 0;
+    await render(1);
+    assert.equal(image(), "blob:picture-3", "the same path and size with a new modification time needs new bytes");
+    await render(2);
+    assert.equal(reads.length, 3, "refreshing an unchanged image reuses it");
+    if (extension === "svg") {
+      await dom.render(null);
+      assert.deepEqual(revoked, ["blob:picture-1", "blob:picture-2", "blob:picture-3"]);
+    }
+  });
+}
+
+test("when an icon tile retries a busy thumbnail, Info also shows the recovered picture", async t => {
+  const entry = file("recovered.png");
+  const { dom, module } = await createFileManagerHarness(t, answers(path =>
+    path.includes("/tree?") ? { tree: [entry] } : undefined));
+  Object.defineProperty(window, "devicePixelRatio", { value: 2 });
+  const retry = Promise.withResolvers<Response>();
+  let reads = 0;
+  t.mock.method(globalThis, "fetch", () => ++reads === 1 ? Promise.resolve(new Response(null, { status: 503 })) : retry.promise);
+  await dom.render(view(module));
+  await dom.act(() => dom.container.querySelector<HTMLElement>('[data-fm-path="recovered.png"]')!.click());
+  assert.equal(reads, 1);
+  assert.equal(dom.container.querySelector(".fm-pv-image"), null);
+  await dom.act(() => dom.container.querySelector<HTMLButtonElement>('[aria-label="Icons"]')!.click());
+  assert.equal(reads, 2, "the tile asks again after the host was busy");
+  await dom.act(() => retry.resolve(new Response("picture")));
+  const thumbnail = dom.container.querySelector(".fm-tile-thumb")?.getAttribute("src");
+  assert.ok(thumbnail);
+  assert.equal(dom.container.querySelector(".fm-pv-image")?.getAttribute("src"), thumbnail, "both views use the one recovered image");
 });
 
 test("a document bundle in Standard Folder search opens in its app on Mac and as a folder on Linux", async t => {

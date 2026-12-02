@@ -218,6 +218,27 @@ test("the thumbnail cache never revokes a picture a tile still shows", () => {
 });
 
 
+test("a thumbnail that finishes while every cache slot is on screen stays available to its tiles", () => {
+  const revoked: string[] = [];
+  const cache = new ThumbnailCache(1, url => revoked.push(url));
+  cache.store("first", "blob:first");
+  const leaveFirst = cache.use("first");
+  const leaveTile = cache.use("second");
+  const leaveInfo = cache.use("second");
+  cache.store("second", "blob:second");
+  assert.equal(cache.peek("second"), "blob:second", "the new picture is already wanted on screen");
+  leaveTile();
+  assert.deepEqual(revoked, [], "Info still shows the same picture");
+  leaveFirst();
+  assert.deepEqual(revoked, ["blob:first"]);
+  assert.equal(cache.size, 1);
+  leaveInfo();
+
+  const cancel = cache.use("withdrawn");
+  cancel();
+  assert.equal(cache.size, 1, "a withdrawn request leaves no empty cache entry");
+});
+
 test("a folder size reads plainly, and says when the host's bound stopped it", () => {
   assert.deepEqual(folderSizeText(size()), { size: "3 GB", items: "1,234 items", detail: null });
   const partial = folderSizeText(size({ stoppedBy: "time-limit", complete: false }));

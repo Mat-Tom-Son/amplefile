@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 
 import { apiUrl } from "../../lib/api";
 import type { TreeEntry } from "../../types";
@@ -103,13 +103,15 @@ export class ThumbnailQueue {
   }
 }
 
+interface CachedThumbnail { url: string | null | undefined; users: Set<() => void> }
+
 /**
  * Thumbnails drawn so far, as `blob:` URLs, by address. One in use by a
  * tile on screen is never revoked; the least recently used of the rest go
  * once there are more than `limit`.
  */
 export class ThumbnailCache {
-  private readonly entries = new Map<string, { url: string | null; users: number }>();
+  private readonly entries = new Map<string, CachedThumbnail>();
 
   constructor(private readonly limit = 400, private readonly revoke: (url: string) => void = (url) => URL.revokeObjectURL(url)) {}
 
@@ -118,29 +120,38 @@ export class ThumbnailCache {
     return this.entries.get(path)?.url;
   }
 
-  /** Marks a picture in use until the returned function is called. */
-  use(path: string): () => void {
-    const entry = this.entries.get(path);
-    if (!entry) return () => undefined;
-    entry.users += 1;
+  private entry(path: string): CachedThumbnail {
+    const existing = this.entries.get(path);
+    if (existing) return existing;
+    const entry: CachedThumbnail = { url: undefined, users: new Set() };
+    this.entries.set(path, entry);
+    return entry;
+  }
+
+  /** Reserves an address while it loads or is shown. Release returns true when the last view leaves. */
+  use(path: string, changed: () => void = () => {}): () => boolean {
+    const entry = this.entry(path);
+    entry.users.add(changed);
     // Most recently used last.
     this.entries.delete(path);
     this.entries.set(path, entry);
-    let released = false;
     return () => {
-      if (released) return;
-      released = true;
-      entry.users = Math.max(0, entry.users - 1);
+      if (!entry.users.delete(changed) || entry.users.size) return false;
+      if (entry.url === undefined) this.entries.delete(path);
       this.trim();
+      return true;
     };
   }
 
   store(path: string, url: string | null): void {
-    const existing = this.entries.get(path);
-    if (existing?.url && existing.url !== url) this.revoke(existing.url);
-    this.entries.delete(path);
-    this.entries.set(path, { url, users: existing?.users ?? 0 });
+    const entry = this.entry(path);
+    if (entry.url !== undefined) {
+      if (url && url !== entry.url) this.revoke(url);
+      return;
+    }
+    entry.url = url;
     this.trim();
+    for (const changed of entry.users) changed();
   }
 
   get size(): number { return this.entries.size; }
@@ -149,7 +160,7 @@ export class ThumbnailCache {
     if (this.entries.size <= this.limit) return;
     for (const [path, entry] of this.entries) {
       if (this.entries.size <= this.limit) break;
-      if (entry.users > 0) continue;
+      if (entry.users.size) continue;
       this.entries.delete(path);
       if (entry.url) this.revoke(entry.url);
     }
@@ -166,55 +177,38 @@ async function fetchThumbnail(path: string, signal: AbortSignal): Promise<Thumbn
 
 let sharedQueue: ThumbnailQueue | null = null;
 let sharedCache: ThumbnailCache | null = null;
-const inFlight = new Map<string, { promise: Promise<ThumbnailOutcome>; cancel: () => void; waiters: number }>();
+const inFlight = new Map<string, ReturnType<ThumbnailQueue["request"]>>();
 
 function queue(): ThumbnailQueue { return sharedQueue ??= new ThumbnailQueue(fetchThumbnail, 3); }
 function cache(): ThumbnailCache { return sharedCache ??= new ThumbnailCache(); }
+
+/** Holds one address for as long as this tile or Info is showing it. */
+function subscribeThumbnail(path: string, changed: () => void): () => void {
+  const pictures = cache();
+  const release = pictures.use(path, changed);
+  if (pictures.peek(path) === undefined && !inFlight.has(path)) {
+    const request = queue().request(path);
+    inFlight.set(path, request);
+    void request.promise.then(outcome => {
+      if (inFlight.get(path) !== request) return;
+      inFlight.delete(path);
+      if (outcome.kind === "image") pictures.store(path, URL.createObjectURL(outcome.blob));
+      else if (outcome.kind === "refused") pictures.store(path, null);
+    });
+  }
+  return () => {
+    if (!release()) return;
+    inFlight.get(path)?.cancel();
+    inFlight.delete(path);
+  };
+}
 
 /**
  * A thumbnail for one item while it is drawn, or null (show the icon).
  * Disabled, or for a kind the host does not draw, nothing is asked.
  */
 export function useThumbnail(place: FileManagerPlace | string, entry: Pick<TreeEntry, "path" | "name" | "kind" | "link" | "sizeBytes" | "updatedAt">, size: ThumbnailSize, enabled: boolean): string | null {
-  const wanted = enabled && canThumbnail(entry);
-  const path = wanted ? thumbnailPath(place, entry, size) : null;
-  const [url, setUrl] = useState<string | null>(() => path ? cache().peek(path) ?? null : null);
-  useEffect(() => {
-    if (!path) { setUrl(null); return; }
-    const known = cache().peek(path);
-    if (known !== undefined) {
-      setUrl(known);
-      return known ? cache().use(path) : undefined;
-    }
-    setUrl(null);
-    let shared = inFlight.get(path);
-    if (!shared) {
-      const request = queue().request(path);
-      shared = { ...request, waiters: 0 };
-      inFlight.set(path, shared);
-      const settled = shared;
-      void request.promise.then((outcome) => {
-        if (inFlight.get(path) === settled) inFlight.delete(path);
-        if (outcome.kind === "image") cache().store(path, URL.createObjectURL(outcome.blob));
-        else if (outcome.kind === "refused") cache().store(path, null);
-      });
-    }
-    shared.waiters += 1;
-    const current = shared;
-    let release: (() => void) | null = null;
-    let done = false;
-    void current.promise.then(() => {
-      if (done) return;
-      const drawn = cache().peek(path);
-      if (drawn) { release = cache().use(path); setUrl(drawn); }
-    });
-    return () => {
-      done = true;
-      release?.();
-      current.waiters -= 1;
-      // The last tile that wanted it scrolled away: the request is withdrawn.
-      if (current.waiters <= 0 && inFlight.get(path) === current) { inFlight.delete(path); current.cancel(); }
-    };
-  }, [path]);
-  return path ? url : null;
+  const path = enabled && canThumbnail(entry) ? thumbnailPath(place, entry, size) : null;
+  const subscribe = useCallback((changed: () => void) => path ? subscribeThumbnail(path, changed) : () => {}, [path]);
+  return useSyncExternalStore(subscribe, () => path ? cache().peek(path) ?? null : null, () => null);
 }

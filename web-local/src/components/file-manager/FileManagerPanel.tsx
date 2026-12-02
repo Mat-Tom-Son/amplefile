@@ -22,6 +22,7 @@ import { linkKindLabel } from "./file-manager-layout";
 import { TintedFolder } from "./file-manager-folder";
 import { IndexStatusTile, RelatedFiles } from "./ConnectedFolderIndex";
 import type { ConnectedFolderIconOption } from "../../connected-folder-icons";
+import { filePreviewKey } from "./file-preview-model";
 import { canThumbnail, thumbnailSize, useThumbnail } from "./file-manager-thumbnails";
 import { folderSizeText, useFolderSize } from "./file-manager-folder-size";
 import { trashDifferenceText, trashLocationText, trashSizeText, type TrashItem } from "./file-manager-trash";
@@ -270,7 +271,7 @@ interface ItemDetails { modifiedAt: string; createdAt?: string | null; permissio
 function ItemInfo({ apiBase, place = null, entry, where, fixtureMode, itemCount }: { apiBase: string | null; place?: FileManagerPlace | null; entry: TreeEntry; where: string; fixtureMode: boolean; itemCount?: number }) {
   const [itemDetails, setItemDetails] = useState<{ url: string; details: ItemDetails } | null>(null);
   const [count, setCount] = useState<number | null>(null);
-  const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [rawImage, setRawImage] = useState<{ key: string; url: string } | null>(null);
   const link = entry.link ?? null;
   const linux = desktopPlatform() === "linux";
   const detailUrl = !fixtureMode && apiBase && (linux || !link)
@@ -297,20 +298,21 @@ function ItemInfo({ apiBase, place = null, entry, where, fixtureMode, itemCount 
   }, [apiBase, entry.kind, entry.path, fixtureMode, itemCount, link]);
   // A picture or PDF shows the host's larger thumbnail; a picture it cannot draw (SVG, say) shows itself as before.
   const thumbnail = useThumbnail(apiBase ?? "", entry, thumbnailSize("info"), Boolean(apiBase) && !fixtureMode && !link);
-  const thumbnailAsked = canThumbnail(entry) && Boolean(apiBase) && !fixtureMode && !link;
+  const rawKey = apiBase && !fixtureMode && !link && entry.kind === "file" && previewableImage.test(entry.name) && !canThumbnail(entry)
+    ? filePreviewKey(apiBase, entry) : null;
   const folderSize = useFolderSize(place, apiBase, entry.path, entry.kind === "folder" && !link && !fixtureMode && Boolean(place));
   useEffect(() => {
-    setImageUrl(null);
-    if (fixtureMode || !apiBase || link || entry.kind !== "file" || !previewableImage.test(entry.name) || thumbnailAsked) return;
+    setRawImage(null);
+    if (!apiBase || !rawKey) return;
     const controller = new AbortController();
     let url: string | null = null;
     void rawFileObjectUrlAt(apiBase, entry.path, controller.signal)
-      .then((created) => { url = created; if (!controller.signal.aborted) setImageUrl(created); else URL.revokeObjectURL(created); })
+      .then((created) => { url = created; if (!controller.signal.aborted) setRawImage({ key: rawKey, url: created }); else URL.revokeObjectURL(created); })
       .catch(() => undefined);
     return () => { controller.abort(); if (url) URL.revokeObjectURL(url); };
-  }, [apiBase, entry.kind, entry.name, entry.path, fixtureMode, link, thumbnailAsked]);
+  }, [apiBase, entry.path, rawKey]);
   const icon = fileManagerIcon(entry);
-  const shownImage = thumbnail ?? imageUrl;
+  const shownImage = thumbnail ?? (rawImage?.key === rawKey ? rawImage.url : null);
   const measured = folderSize.state.status === "done" ? folderSizeText(folderSize.state.size) : null;
   const modifiedAt = details?.modifiedAt ?? entry.updatedAt;
   const folderCount = itemCount ?? count;
