@@ -238,3 +238,12 @@ Chromium and Node TLS clients, as required by
 [GHSA-jr5w-w6x2-84p9](https://github.com/electron/electron/security/advisories/GHSA-jr5w-w6x2-84p9).
 The Pi dependency graph and reviewed document patches above remain unchanged;
 this is not a claim that the remaining upstream audit advisories are resolved.
+
+## Native build tools and tar 8
+
+The reviewed cmake-js 8.0.0 and node-gyp 12.4.0 patches pass downloaded Node
+headers to tar 8 through its async input interface. The tools still filter
+headers and calculate the checksum of the downloaded archive. Both wait for
+extraction to finish before reporting success. Electron Builder uses tar’s
+file-based API directly. node-gyp is a development dependency and its patch
+applies when the package is installed.

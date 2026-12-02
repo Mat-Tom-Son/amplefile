@@ -253,5 +253,36 @@
         "after": "c53ced84ddc7d0d1ae69f9a29af4efc5b65c846414c6e9ea6884d48e7b4e888d"
       }
     ]
+  },
+  {
+    "package": "cmake-js",
+    "version": "8.0.0",
+    "source": "https://www.npmjs.com/package/cmake-js/v/8.0.0",
+    "license": "MIT",
+    "patch": "cmake-js-8.0.0.patch",
+    "sha256": "43f0e0df7779deb7b4f76860c6caa04302a513c08ca7863ac179b0b3e477adc0",
+    "files": [
+      {
+        "path": "lib/downloader.js",
+        "before": "6b566bbe14501453e0e2c0693455fb4f77bf2cb85a771bbe4935141c8bdd8e39",
+        "after": "d2ed037428c3e2b4fde60fa99c394c23bc8ede86347f74938444c2f034941b8f"
+      }
+    ]
+  },
+  {
+    "package": "node-gyp",
+    "version": "12.4.0",
+    "source": "https://www.npmjs.com/package/node-gyp/v/12.4.0",
+    "license": "MIT",
+    "developmentOnly": true,
+    "patch": "node-gyp-12.4.0.patch",
+    "sha256": "74321726e4306177693a8ab2012e25bb302a2ef6d10c1af00bf63b9b2f816c68",
+    "files": [
+      {
+        "path": "lib/install.js",
+        "before": "f0a0017fec48692a8eb8922b6eaff8d12f4a4eb1af4e42f23efa3e8797dff2c3",
+        "after": "3fda0a2b9f289a75c5f76790537b6970a3d81107e284da5b46cf52591a1fea9f"
+      }
+    ]
   }
 ]

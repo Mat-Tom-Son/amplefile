@@ -1,0 +1,64 @@
+--- a/lib/downloader.js
++++ b/lib/downloader.js
+@@ -1,7 +1,7 @@
+ 'use strict'
+ const crypto = require('crypto')
+ const { Readable } = require('node:stream')
+-const zlib = require('zlib')
++const { pipeline } = require('node:stream/promises')
+ const tar = require('tar')
+ const fs = require('fs')
+ const CMLog = require('./cmLog')
+@@ -18,8 +18,10 @@
+ 			let length = 0
+ 			let done = 0
+ 			let lastPercent = 0
++			// A file stream can fail to open while fetch is still waiting for headers.
++			stream.once?.('error', reject)
+ 			fetch(url)
+-				.then(function (response) {
++				.then(async function (response) {
+ 					if (!response.ok) {
+ 						throw new Error(response.statusText || 'Request failed')
+ 					}
+@@ -44,22 +46,12 @@
+ 						}
+ 					})
+ 
+-					readable.pipe(stream)
+-					readable.on('error', function (err) {
+-						reject(err)
+-					})
++					await pipeline(readable, stream)
++					resolve(shasum ? shasum.digest('hex') : undefined)
+ 				})
+ 				.catch(function (err) {
+ 					reject(err)
+ 				})
+-
+-			stream.once('error', function (err) {
+-				reject(err)
+-			})
+-
+-			stream.once('finish', function () {
+-				resolve(shasum ? shasum.digest('hex') : undefined)
+-			})
+ 		})
+ 	}
+ 	async downloadString(url) {
+@@ -80,12 +72,10 @@
+ 	}
+ 	async downloadTgz(url, options) {
+ 		if (typeof options === 'string') {
+-			options.cwd = options
++			options = { cwd: options }
+ 		}
+-		const gunzip = zlib.createGunzip()
+-		const extractor = tar.extract(options)
+-		gunzip.pipe(extractor)
+-		const sum = await this.downloadToStream(url, gunzip, options.hash)
++		const extract = input => tar.extract({ ...options, input })
++		const sum = await this.downloadToStream(url, extract, options.hash)
+ 		this.testSum(url, sum, options)
+ 		return sum
+ 	}
