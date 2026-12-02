@@ -229,7 +229,7 @@ other surface.
   does. Each tab has its own folder, Back and Forward, selection, scroll
   position, search, and whether it shows the Trash or Recents; going to
   another folder in a tab starts that tab fresh there. **New Tab** (⌘T)
-  opens one right after the tab in front, at what it shows. **Open in
+  opens one right after the tab in front, at the top of the folder it shows. **Open in
   New Tab** (and **Open in New Window**) is in a folder's menu and in the sidebar's menus; ⌘-click
   a sidebar place, or ⌘-double-click a folder, opens it in a new tab in front, and a middle click opens it in a
   new tab behind. The next and previous tab are ⌃Tab and ⌃⇧Tab, or
@@ -241,11 +241,13 @@ other surface.
   top, **Trash**, or **Recents**); two tabs on different folders of the same
   name each add as few of the folders above as tell them apart, as **Notes —
   Lab** and **Notes — Work**, and the full path is its tooltip. Tabs reorder
-  by dragging; items dropped on a tab move or copy into its folder under the
+  by dragging within their own window. Items dropped on a tab move or copy into its folder under the
   same rules as dropping on the list, and items held over a tab bring it to
   the front. The tabs, their folders, Back and Forward, and the one in front
   come back when the window reopens, from this computer only, each window
-  with its own. The panel
+  with its own. A restored Recents tab reads the latest files as it opens.
+  Disconnecting a Connected Folder removes it from Back and Forward across tabs
+  and windows. The panel
   follows the tab in front: its Info, History, and message box are for that
   tab's folder, and each tab keeps its own open Chat. A Chat in a tab behind
   stays open out of sight, so its reply goes on and shows where it was;
@@ -764,7 +766,8 @@ from the start. **New Connected Folder** is ⌥⌘N.
   Folder, a finished copy, items cut) shows in the others.
 - **The front window:** the menus act on the window in front. A command goes
   to it, and the View menu's check marks and the items that need a Connected
-  Folder follow it. A dialog, a native menu, or a site's question opens over
+  Folder follow it. Opening another window keeps menus with the current window
+  until the new one receives focus. A dialog, a native menu, or a site's question opens over
   the window that asked.
 - **What windows share:** Icons or List and the sort remembered for each
   folder are one set for every window, so a folder looks the same in all of

@@ -65,6 +65,7 @@ export function FolderTabStrip({ tabs, activeId, onSelect, onClose, onNew, onMov
 
   function dragOver(id: string, event: DragEvent<HTMLElement>) {
     if (event.dataTransfer.types.includes(folderTabDragType)) {
+      if (!draggingRef.current) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = "move";
       const box = event.currentTarget.getBoundingClientRect();
@@ -92,8 +93,11 @@ export function FolderTabStrip({ tabs, activeId, onSelect, onClose, onNew, onMov
   function drop(id: string, event: DragEvent<HTMLElement>) {
     cancelSpring();
     setItemOver(null);
-    const moved = event.dataTransfer.types.includes(folderTabDragType) ? event.dataTransfer.getData(folderTabDragType) || draggingRef.current : null;
-    if (moved) {
+    if (event.dataTransfer.types.includes(folderTabDragType)) {
+      // Tab ids belong to this window. Only a drag started in this strip can reorder it.
+      const moved = draggingRef.current;
+      if (!moved) return;
+      draggingRef.current = null;
       event.preventDefault();
       const mark = dropMark;
       setDropMark(null);

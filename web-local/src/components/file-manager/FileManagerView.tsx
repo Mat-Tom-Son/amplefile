@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type DragEvent, type KeyboardEvent, type SetStateAction } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type DragEvent, type KeyboardEvent, type SetStateAction } from "react";
 import { ChevronDown16Regular, ChevronUp16Regular, FolderArrowRight16Regular, Globe20Regular, Sparkle16Regular, Grid20Regular, MoreHorizontal20Regular, PanelRight20Regular, TextBulletListLtr20Regular } from "@fluentui/react-icons";
 
 import "./file-manager.css";
@@ -225,7 +225,6 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   // Bound to the tab of this render: work that finishes after the person has gone to another tab lands in its own.
   const setHistory = (update: (current: FolderHistory) => FolderHistory) => folderTabs.update(tabId, (tab) => withTabHistory(tab, update(tab.history)));
   const location = history.location;
-  const setLocation = (next: FileManagerLocation) => setHistory((current) => ({ ...current, location: next }));
   // The desktop follows the tab in front: File → New Window opens at its folder, and the window's title and Open Recent name it.
   useEffect(() => { if (!fixtureMode) reportWindowLocation(location, activeTab.view); }, [fixtureMode, location.place.kind, location.place.id, location.path, activeTab.view]); // eslint-disable-line react-hooks/exhaustive-deps
   const place = location.place;
@@ -351,6 +350,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   const [goToOpen, setGoToOpen] = useState(false);
   // Recents: files changed lately across the Connected Folders and the top of Desktop, Documents, and Downloads.
   const recentsOpen = activeTab.view === "recents";
+  const [recentsRefresh, setRecentsRefresh] = useState(0);
   const [recents, setRecents] = useState<RecentItem[] | null>(null);
   const [recentSelection, setRecentSelection] = useState<string | null>(null);
   // The system Trash, shown in the list area like Recents; the items chosen there, for Info.
@@ -550,10 +550,11 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     if (panelChat && panelChat.connectedFolderId !== connectedFolder?.id) setPanelChat(null);
   }, [placeKey(place)]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // A Connected Folder removed elsewhere leaves nothing to show; fall back to the active one.
+  // A disconnect in another window also retires that place from background tabs and their histories.
   useEffect(() => {
-    if (place.kind === "connected-folder" && !connectedFolder) setLocation(startLocation());
-  }, [activeConnectedFolder?.id, place, connectedFolder]); // eslint-disable-line react-hooks/exhaustive-deps
+    const registered = new Set(connectedFolders.map(folder => folder.id));
+    folderTabs.relocate(where => where.place.kind === "connected-folder" && !registered.has(where.place.id), startLocation());
+  }, [connectedFolders, activeConnectedFolder?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Search names and contents (the design's search): in the folder shown, or every Connected Folder.
   const searching = Boolean(query.trim());
@@ -662,13 +663,12 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   // ---- Folder tabs ----
   // A tab brought to the front shows its list scrolled where it was left, once its folder is listed.
   const pendingScrollRef = useRef<string | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (pendingScrollRef.current !== tabId) return;
     if (activeTab.view !== "folder") { pendingScrollRef.current = null; return; }
     if (listing.key !== locationKey || listing.status === "loading") return;
     pendingScrollRef.current = null;
-    const top = activeTab.scrollTop;
-    window.requestAnimationFrame(() => { if (contentRef.current) contentRef.current.scrollTop = top; });
+    if (contentRef.current) contentRef.current.scrollTop = activeTab.scrollTop;
   }, [tabId, listing.key, listing.status]); // eslint-disable-line react-hooks/exhaustive-deps
   // What was chosen in search results, Recents, or the Trash belongs to the tab it was chosen in.
   const shownTabRef = useRef(tabId);
@@ -695,12 +695,11 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     rememberScroll();
     pendingScrollRef.current = id;
     folderTabs.select(id);
-    afterTabShown(target.history.location, target.view);
+    afterTabShown(target.history.location);
   }
 
-  /** A tab has come to the front: Recents is read again, a folder comes back from under a full browser, and a Connected Folder becomes the window's. */
-  function afterTabShown(where: FileManagerLocation, shows: FolderTabView) {
-    if (shows === "recents") void loadRecents();
+  /** A tab has come to the front: a folder comes back from under a full browser, and a Connected Folder becomes the window's. */
+  function afterTabShown(where: FileManagerLocation) {
     setBrowserLayout((current) => current === "full" ? "split" : current);
     followTabConnectedFolder(where.place);
   }
@@ -715,7 +714,8 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     const id = folderTabs.open(where, { view: shows, activate: !options.behind });
     if (!id) { showToast({ text: "This window has as many tabs as it can hold. Close one to open another.", tone: "info" }); return; }
     if (options.behind) return;
-    afterTabShown(where, shows);
+    pendingScrollRef.current = id;
+    afterTabShown(where);
     window.requestAnimationFrame(() => contentRef.current?.focus({ preventScroll: true }));
   }
 
@@ -734,7 +734,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     if (front === false) { window.ampleFileDesktop?.window?.control?.("close"); return; }
     if (!front) return;
     pendingScrollRef.current = front.id;
-    afterTabShown(front.history.location, front.view);
+    afterTabShown(front.history.location);
   }
 
   /** Next and previous tab, wrapping round. */
@@ -1245,24 +1245,28 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     return layout?.kind === "grid" ? layout.columns : 1;
   }
 
-  async function openRecents() {
+  function openRecents() {
     setQuery("");
+    if (recentsOpen) setRecentsRefresh(value => value + 1);
     setTabView("recents");
-    await loadRecents();
   }
 
-  /** Recents is read again each time a tab shows it. */
-  async function loadRecents() {
+  // Read on every entry, including a restored tab. A superseded read cannot update the new tab.
+  useEffect(() => {
+    if (!recentsOpen) return;
     setRecentSelection(null);
     if (fixtureMode) { setRecents(fixtureRecents(fixturePlaces())); return; }
+    const controller = new AbortController();
     setRecents(null);
-    try {
-      setRecents((await api<{ recents: RecentItem[] }>("/api/recents")).recents);
-    } catch (caught) {
-      setRecents([]);
-      onError(errorText(caught));
-    }
-  }
+    void api<{ recents: RecentItem[] }>("/api/recents", { signal: controller.signal })
+      .then(result => { if (!controller.signal.aborted) setRecents(result.recents); })
+      .catch(caught => {
+        if (controller.signal.aborted) return;
+        setRecents([]);
+        onError(errorText(caught));
+      });
+    return () => controller.abort();
+  }, [recentsOpen, tabId, recentsRefresh, fixtureMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** The sidebar's Trash: the system Trash in the list area, read again each time it is shown. */
   function openTrash() {
@@ -1669,7 +1673,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       mounting={mounting}
       onMountDrive={(volume) => void mountDrive(volume)}
       drop={{ over: drops.sidebarDrop, dragOver: drops.sidebarDragOver, dragLeave: () => drops.setSidebarDrop(null), drop: (target, name, event) => void drops.sidebarDropInto(target, name, event) }}
-      onOpenRecents={() => void openRecents()}
+      onOpenRecents={openRecents}
       onOpenTrash={openTrash}
       onAddStandardFolder={() => void addStandardFolder()}
       onOpenPlace={(target) => navigate({ place: target, path: "" })}
