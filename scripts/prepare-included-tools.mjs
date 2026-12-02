@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -9,6 +10,7 @@ const patches = join(root, "patches", "included-tools");
 const manifest = JSON.parse(await readFile(join(patches, "manifest.json"), "utf8"));
 for (const entry of manifest) {
   const target = join(root, "node_modules", entry.package);
+  if (entry.developmentOnly && !existsSync(target)) continue;
   const installed = JSON.parse(await readFile(join(target, "package.json"), "utf8"));
   if (installed.version !== entry.version) throw new Error(`Review ${entry.package} ${installed.version} before changing its integration patch.`);
   const patch = join(patches, entry.patch);
