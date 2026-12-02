@@ -19,7 +19,7 @@ import { open } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import { readerFormat } from "./document-formats.js";
 import { readSearchText } from "../binary-content.js";
-import { indexFileVersion } from "./file-version.js";
+import { indexFileVersion } from "../file-version.js";
 import { IndexReader, type IndexPdfReader } from "./reader.js";
 import { indexReaderBounds, type PdfNotReadReason } from "./reader-contract.js";
 import type { ChunkLocation, IndexedChunk, IndexedFileStatus } from "./store.js";
