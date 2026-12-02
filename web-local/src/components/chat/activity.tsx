@@ -24,7 +24,7 @@ import { rehypeSingleLineBreaks } from "../../lib/markdown-line-breaks";
 import type { AgentActivityPhase, RuntimePreviewEntry } from "../../types";
 import { FluentGlyph } from "../chrome/common";
 
-export type ConnectedFolderPathLinkResolver = (paths: string[]) => Promise<Map<string, string>>;
+export type ConnectedFolderPathLinkResolver = (paths: string[], signal?: AbortSignal) => Promise<Map<string, string>>;
 export type WorkStepsRunningView = "every-step" | "current-step";
 
 interface RuntimeContextPreviewProps {
@@ -296,16 +296,14 @@ function useConnectedFolderPathLinks(
   const skip = Boolean(override) || !resolver || !key;
   useEffect(() => {
     if (skip || !resolver) return;
-    let cancelled = false;
-    void resolver(key.split("\n"))
+    const controller = new AbortController();
+    void resolver(key.split("\n"), controller.signal)
       .then((resolved) => {
-        if (cancelled || !resolved.size) return;
+        if (controller.signal.aborted || !resolved.size) return;
         setLinks((current) => new Map([...(current ?? []), ...resolved]));
       })
       .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, [key, resolver, skip]);
   return override ?? links;
 }

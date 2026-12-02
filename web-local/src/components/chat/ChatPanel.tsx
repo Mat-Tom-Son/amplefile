@@ -1619,11 +1619,12 @@ export function ChatPanel({
     }
   }, []);
 
-  const resolveConnectedFolderPathLinks = useCallback(async (paths: string[]) => {
+  const resolveConnectedFolderPathLinks = useCallback(async (paths: string[], signal?: AbortSignal) => {
     if (fixtureMode) return resolveFixtureConnectedFolderPathCandidates(paths, fixtureTreeEntries);
     const result = await api<{ existing: string[] }>(`/api/connected-folders/${connectedFolder.id}/paths-exist`, {
       method: "POST",
       body: { paths },
+      signal,
     });
     const byCandidate = new Map<string, string>();
     for (const path of paths) {

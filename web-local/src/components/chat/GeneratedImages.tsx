@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Checkmark16Regular, Copy16Regular, FolderAdd16Regular, FolderOpen16Regular } from "@fluentui/react-icons";
 
 import type { ChatToolImage } from "../../../../src/shared/chat-presentation";
@@ -32,7 +32,7 @@ export function GeneratedImages({ images, connectedFolderId, onOpenConnectedFold
   if (!images.length) return null;
   return (
     <div className="generated-images">
-      {images.map((image) => <GeneratedImage key={image.id} image={image} connectedFolderId={connectedFolderId} onOpenConnectedFolderFile={onOpenConnectedFolderFile} />)}
+      {images.map((image) => <GeneratedImage key={`${connectedFolderId}:${image.id}`} image={image} connectedFolderId={connectedFolderId} onOpenConnectedFolderFile={onOpenConnectedFolderFile} />)}
     </div>
   );
 }
@@ -42,37 +42,62 @@ function GeneratedImage({ image, connectedFolderId, onOpenConnectedFolderFile }:
   connectedFolderId: string;
   onOpenConnectedFolderFile?: (path: string) => void;
 }) {
+  const figureRef = useRef<HTMLElement>(null);
+  const [nearby, setNearby] = useState(() => typeof window !== "undefined" && typeof window.IntersectionObserver !== "function");
+  const [naturalRatio, setNaturalRatio] = useState<number>();
   const [picture, setPicture] = useState<{ blob: Blob; url: string } | null>(null);
   const [missing, setMissing] = useState(false);
-  const [folderPath, setFolderPath] = useState<string | undefined>(image.path);
+  const [addedPath, setAddedPath] = useState<string>();
+  const folderPath = image.path ?? addedPath;
+  const addRevision = useRef(0);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
+    const figure = figureRef.current;
+    if (!figure || typeof window.IntersectionObserver !== "function") return;
+    const observer = new window.IntersectionObserver(entries => {
+      const latest = entries.at(-1);
+      if (latest) setNearby(latest.isIntersecting && latest.boundingClientRect.width > 0);
+    }, { root: figure.closest(".message-list"), rootMargin: "320px 0px" });
+    observer.observe(figure);
+    return () => observer.disconnect();
+  }, []);
+
+  // A copy already in progress still needs its source if the reader scrolls away.
+  const loadPicture = nearby || busy;
+  useEffect(() => {
+    setPicture(null);
+    if (!loadPicture) return;
     const controller = new AbortController();
+    const { signal } = controller;
     let objectUrl: string | null = null;
-    // The machine-local copy first; a picture saved in the folder also loads from there.
-    generatedImageBlob(image.id, controller.signal)
-      .catch((error) => {
-        if (controller.signal.aborted || !image.path) throw error;
-        return connectedFolderRawFileBlob(connectedFolderId, image.path, controller.signal);
+    const revision = addRevision.current;
+    const savedPath = image.path ? Promise.resolve(image.path) :
+      api<{ addedPath?: string }>(`/api/connected-folders/${encodeURIComponent(connectedFolderId)}/generated-images/${encodeURIComponent(image.id)}`, { signal })
+        .then(info => {
+          if (!signal.aborted && revision === addRevision.current) setAddedPath(info.addedPath);
+          return info.addedPath;
+        }).catch(() => undefined);
+
+    void generatedImageBlob(image.id, signal)
+      .catch(async error => {
+        const path = await savedPath;
+        if (signal.aborted || !path) throw error;
+        return connectedFolderRawFileBlob(connectedFolderId, path, signal);
       })
-      .then((blob) => {
-        if (controller.signal.aborted) return;
+      .then(blob => {
+        if (signal.aborted) return;
         objectUrl = URL.createObjectURL(blob);
         setPicture({ blob, url: objectUrl });
+        setMissing(false);
       })
-      .catch(() => { if (!controller.signal.aborted) setMissing(true); });
-    if (!image.path) {
-      api<{ addedPath?: string }>(`/api/connected-folders/${encodeURIComponent(connectedFolderId)}/generated-images/${encodeURIComponent(image.id)}`, { signal: controller.signal })
-        .then((info) => { if (info.addedPath) setFolderPath(info.addedPath); })
-        .catch(() => undefined);
-    }
+      .catch(() => { if (!signal.aborted) setMissing(true); });
     return () => {
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [image.id, image.path, connectedFolderId]);
+  }, [loadPicture, image.id, image.path, connectedFolderId]);
 
   async function copy() {
     if (!picture || busy) return;
@@ -93,7 +118,8 @@ function GeneratedImage({ image, connectedFolderId, onOpenConnectedFolderFile }:
     setBusy(true);
     try {
       const added = await api<{ path: string }>(`/api/connected-folders/${encodeURIComponent(connectedFolderId)}/generated-images/${encodeURIComponent(image.id)}/add`, { method: "POST", body: {} });
-      setFolderPath(added.path);
+      addRevision.current += 1;
+      setAddedPath(added.path);
       showToast({ text: `Added ${added.path} to the folder`, tone: "success" });
     } catch (error) {
       showToast({ text: `Could not add the picture: ${errorText(error)}`, tone: "error" });
@@ -102,11 +128,14 @@ function GeneratedImage({ image, connectedFolderId, onOpenConnectedFolderFile }:
     }
   }
 
-  const ratio = image.width && image.height ? image.width / image.height : undefined;
-  if (missing) return <p className="generated-image-missing">{image.name} is not on this computer.</p>;
+  const ratio = image.width && image.height ? image.width / image.height : naturalRatio;
+  if (missing) return <figure ref={figureRef} className="generated-image-missing">{image.name} is not on this computer.</figure>;
   return (
-    <figure className="generated-image" style={ratio ? { "--generated-image-ratio": ratio } as CSSProperties : undefined}>
-      {picture ? <img src={picture.url} alt={image.name} /> : <span className="generated-image-loading" role="status" aria-label={`Loading ${image.name}`} />}
+    <figure ref={figureRef} className="generated-image" style={ratio ? { "--generated-image-ratio": ratio } as CSSProperties : undefined}>
+      {picture ? <img src={picture.url} alt={image.name} onLoad={event => {
+        const element = event.currentTarget;
+        if (!ratio && element.naturalWidth && element.naturalHeight) setNaturalRatio(element.naturalWidth / element.naturalHeight);
+      }} /> : <span className="generated-image-loading" role={nearby ? "status" : undefined} aria-label={nearby ? `Loading ${image.name}` : undefined} />}
       <div className="generated-image-actions">
         <button className={copied ? "is-copied" : undefined} type="button" disabled={!picture || busy} onClick={() => void copy()}>
           {copied ? <Checkmark16Regular aria-hidden="true" /> : <Copy16Regular aria-hidden="true" />}{copied ? "Copied" : "Copy"}

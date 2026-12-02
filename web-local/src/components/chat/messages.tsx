@@ -20,12 +20,6 @@ import { SafeMarkdownAnchor } from "./SafeMarkdownAnchor";
 
 export type { ConnectedFolderPathLinkResolver };
 
-const assistantMessageConnectedFolderPathCache = new Map<string, {
-  content: string;
-  resolved: Map<string, string>;
-  promise: Promise<Map<string, string>> | null;
-}>();
-
 interface ChatMessageRowProps {
   message: ChatMessage;
   copied: boolean;
@@ -56,14 +50,13 @@ export const ChatMessageRow = memo(function ChatMessageRow({
   onCopyMessage,
   onContinue,
 }: ChatMessageRowProps) {
-  const connectedFolderLinkCacheKey = `${connectedFolderId}:${message.id}`;
-  // Links resolved for this exact reply text. Kept in state, so resolving
-  // them re-renders only the linked text instead of remounting the reply.
-  const [resolvedLinks, setResolvedLinks] = useState<{ cacheKey: string; content: string; links: Map<string, string> } | null>(null);
-  const cachedConnectedFolderLinks = assistantMessageConnectedFolderPathCache.get(connectedFolderLinkCacheKey);
-  const connectedFolderLinks = resolvedLinks?.cacheKey === connectedFolderLinkCacheKey && resolvedLinks.content === message.content
-    ? resolvedLinks.links
-    : cachedConnectedFolderLinks?.content === message.content && cachedConnectedFolderLinks.resolved.size ? cachedConnectedFolderLinks.resolved : null;
+  // A mounted reply owns its file links. Reopening a Chat checks the folder again.
+  const resolveLinks = message.role === "assistant" && onOpenConnectedFolderFile ? resolveConnectedFolderPathLinks : undefined;
+  const [resolvedLinks, setResolvedLinks] = useState<{
+    folderId: string; messageId: string; content: string; resolver: ConnectedFolderPathLinkResolver; links: Map<string, string>;
+  } | null>(null);
+  const connectedFolderLinks = resolvedLinks?.folderId === connectedFolderId && resolvedLinks.messageId === message.id
+    && resolvedLinks.content === message.content && resolvedLinks.resolver === resolveLinks ? resolvedLinks.links : null;
   const messageTime = message.createdAt ? formatDateTime(message.createdAt) : "";
   const savedRuntimePreviews = savedWorkTrailPreviews(message);
   const visibleRuntimePreviews = showRuntimePreview && runtimePreviews.length
@@ -75,24 +68,17 @@ export const ChatMessageRow = memo(function ChatMessageRow({
     ? turnChangedFiles(visibleRuntimePreviews, connectedFolderRoot)
     : [];
 
-  const opensFiles = Boolean(onOpenConnectedFolderFile);
   useEffect(() => {
-    if (message.role !== "assistant" || !resolveConnectedFolderPathLinks || !opensFiles) return;
+    if (!resolveLinks) return;
     const candidates = collectConnectedFolderPathCandidates(message.content);
     if (!candidates.length) return;
-    let cancelled = false;
-    const content = message.content;
-    void resolveMessageConnectedFolderLinks(connectedFolderLinkCacheKey, content, candidates, resolveConnectedFolderPathLinks)
-      .then((links) => {
-        if (cancelled) return;
-        setResolvedLinks((current) => current?.cacheKey === connectedFolderLinkCacheKey && current.content === content && sameLinks(current.links, links)
-          ? current
-          : { cacheKey: connectedFolderLinkCacheKey, content, links });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [message.content, message.id, message.role, opensFiles, resolveConnectedFolderPathLinks, connectedFolderLinkCacheKey]);
+    const controller = new AbortController();
+    const { id, content } = message;
+    void resolveLinks(candidates, controller.signal).then(links => {
+      if (!controller.signal.aborted) setResolvedLinks({ folderId: connectedFolderId, messageId: id, content, resolver: resolveLinks, links });
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [message.content, message.id, connectedFolderId, resolveLinks]);
 
   if (message.kind === "assistant_continuation") return <p className="work-continuation" role="note">Continuing with results or questions from delegated work.</p>;
   if (message.kind === "context_compaction") return <p className="work-continuation" role="note">{message.content}</p>;
@@ -191,11 +177,11 @@ function TurnFiles({ files, resolveConnectedFolderPathLinks, onOpenConnectedFold
   const [existing, setExisting] = useState<Map<string, string> | null>(null);
   const [showAll, setShowAll] = useState(false);
   useEffect(() => {
-    let cancelled = false;
-    void resolveConnectedFolderPathLinks(key.split("\n"))
-      .then((resolved) => { if (!cancelled) setExisting(resolved); })
+    const controller = new AbortController();
+    void resolveConnectedFolderPathLinks(key.split("\n"), controller.signal)
+      .then((resolved) => { if (!controller.signal.aborted) setExisting(resolved); })
       .catch(() => undefined);
-    return () => { cancelled = true; };
+    return () => controller.abort();
   }, [key, resolveConnectedFolderPathLinks]);
   if (!existing) return null;
   const present = files.flatMap((file) => {
@@ -408,13 +394,6 @@ export const MarkdownMessage = memo(function MarkdownMessage({
   );
 });
 
-function sameLinks(left: ReadonlyMap<string, string>, right: ReadonlyMap<string, string>): boolean {
-  if (left === right) return true;
-  if (left.size !== right.size) return false;
-  for (const [key, value] of left) if (right.get(key) !== value) return false;
-  return true;
-}
-
 /**
  * A table wider than the Chat scrolls sideways. `data-more` names the side
  * that still has columns out of view, which the styles fade.
@@ -475,33 +454,6 @@ function MarkdownCodeBlock({ children }: { children: ReactNode }) {
       <pre>{children}</pre>
     </div>
   );
-}
-
-async function resolveMessageConnectedFolderLinks(
-  cacheKey: string,
-  content: string,
-  candidates: string[],
-  resolver: ConnectedFolderPathLinkResolver,
-): Promise<Map<string, string>> {
-  const cached = assistantMessageConnectedFolderPathCache.get(cacheKey);
-  if (cached?.content === content) {
-    if (cached.promise) return cached.promise;
-    return cached.resolved;
-  }
-  const promise = resolver(candidates)
-    .then((resolved) => {
-      // Empty results are not cached: the tree (fixture mode) or the API may simply
-      // not be ready yet, and a poisoned empty entry would never be retried.
-      if (resolved.size) assistantMessageConnectedFolderPathCache.set(cacheKey, { content, resolved, promise: null });
-      else assistantMessageConnectedFolderPathCache.delete(cacheKey);
-      return resolved;
-    })
-    .catch(() => {
-      assistantMessageConnectedFolderPathCache.delete(cacheKey);
-      return new Map<string, string>();
-    });
-  assistantMessageConnectedFolderPathCache.set(cacheKey, { content, resolved: new Map(), promise });
-  return promise;
 }
 
 function linkConnectedFolderPathText(
