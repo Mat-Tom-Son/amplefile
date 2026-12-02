@@ -212,6 +212,25 @@ function IndexMark({ tone }: { tone: IndexTone }) {
 
 /** Every view of one folder's index in this window hears a change made in any of them at once. */
 const indexStatusChanged = "amplefile-index-status";
+type FolderIndexUpdate = { mode?: "on" | "paused" | "off"; pictures?: boolean };
+
+// Sample folders have no API. Keep the same choice as their Info and Settings views remount.
+const sampleIndexStatuses = new WeakMap<ConnectedFolderIndexStatus, ConnectedFolderIndexStatus>();
+function changeSampleIndex(sample: ConnectedFolderIndexStatus, update: FolderIndexUpdate) {
+  const current = sampleIndexStatuses.get(sample) ?? sample;
+  const next = { ...current, ...update,
+    pausedFor: update.mode === "paused" ? "person" as const : update.mode ? undefined : current.pausedFor,
+    disabledReason: update.mode ? undefined : current.disabledReason, running: false };
+  sampleIndexStatuses.set(sample, next);
+  window.dispatchEvent(new CustomEvent(indexStatusChanged, { detail: next }));
+}
+
+export function pauseOrResumeSampleIndexes(samples: Record<string, ConnectedFolderIndexStatus>, action: "pause" | "resume") {
+  for (const sample of Object.values(samples)) {
+    const mode = (sampleIndexStatuses.get(sample) ?? sample).mode ?? "on";
+    if (mode === (action === "pause" ? "on" : "paused")) changeSampleIndex(sample, { mode: action === "pause" ? "paused" : "on" });
+  }
+}
 
 /**
  * One folder's index status: read once, read again while a pass runs, on its
@@ -223,7 +242,7 @@ function useIndexStatus(connectedFolderId: string, fixtureMode: boolean, fixture
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const [revision, setRevision] = useState(0);
-  const status = loaded?.connectedFolderId === connectedFolderId ? loaded : fixtureMode ? fixtureStatus : null;
+  const status = loaded?.connectedFolderId === connectedFolderId ? loaded : fixtureMode && fixtureStatus ? sampleIndexStatuses.get(fixtureStatus) ?? fixtureStatus : null;
   const endpoint = `/api/connected-folders/${encodeURIComponent(connectedFolderId)}/index`;
   useEffect(() => { setFailure(""); }, [connectedFolderId]);
   useEffect(() => {
@@ -255,14 +274,16 @@ function useIndexStatus(connectedFolderId: string, fixtureMode: boolean, fixture
     });
     return () => { unsubscribe(); request?.abort(); window.clearTimeout(timer); };
   }, [endpoint, connectedFolderId, fixtureMode, revision]);
-  async function change(update: { mode?: "on" | "paused" | "off"; pictures?: boolean }) {
+  async function change(update: FolderIndexUpdate) {
     if (!status) return;
     setBusy(true); setFailure("");
     try {
-      const next = fixtureMode
-        ? { ...status, ...update, pausedFor: update.mode === "paused" ? "person" as const : update.mode ? undefined : status.pausedFor, running: false }
-        : (await api<{ index: ConnectedFolderIndexStatus }>(endpoint, { method: "PUT", body: update })).index;
-      window.dispatchEvent(new CustomEvent(indexStatusChanged, { detail: next }));
+      if (fixtureMode) {
+        if (fixtureStatus) changeSampleIndex(fixtureStatus, update);
+      } else {
+        const { index } = await api<{ index: ConnectedFolderIndexStatus }>(endpoint, { method: "PUT", body: update });
+        window.dispatchEvent(new CustomEvent(indexStatusChanged, { detail: index }));
+      }
     } catch (error) { setFailure(errorText(error)); }
     finally { setBusy(false); }
   }
@@ -271,18 +292,24 @@ function useIndexStatus(connectedFolderId: string, fixtureMode: boolean, fixture
 
 /**
  * Info's Smart Search tile: its name and a mark, with the phase in its accessible
- * name and on hover. Choosing it opens Customize at Smart Search, where the rest is.
+ * name and on hover. An off folder opts in here. An active folder opens its settings.
  */
 export function IndexStatusTile({ connectedFolderId, fixtureMode, fixtureStatus = null, onOpen }: {
   connectedFolderId: string; fixtureMode: boolean; fixtureStatus?: ConnectedFolderIndexStatus | null; onOpen: () => void;
 }) {
-  const { status } = useIndexStatus(connectedFolderId, fixtureMode, fixtureStatus);
+  const { status, busy, failure, change } = useIndexStatus(connectedFolderId, fixtureMode, fixtureStatus);
   if (!status || status.disabledReason && status.mode !== "off") return null;
   const phase = indexPhase(status);
-  return <button type="button" className={`fm-info-tile fm-index-tile is-${phase.tone}`} title={phase.text} aria-label={`Smart Search: ${phase.text}`} onClick={onOpen}>
-    <IndexMark tone={phase.tone} />
-    <span>Smart Search</span>
-  </button>;
+  const off = status.mode === "off";
+  const label = off ? "Turn On Smart Search" : "Smart Search";
+  return <>
+    <button type="button" className={`fm-info-tile fm-index-tile is-${phase.tone}`} title={off ? label : phase.text}
+      aria-label={off ? label : `Smart Search: ${phase.text}`} disabled={busy} onClick={off ? () => void change({ mode: "on" }) : onOpen}>
+      <IndexMark tone={phase.tone} />
+      <span>{label}</span>
+    </button>
+    {failure && <p className="smart-search-failure" role="alert">{failure}</p>}
+  </>;
 }
 
 const issueWords: Record<string, string> = {
@@ -335,10 +362,8 @@ export function IndexStatusRow({ connectedFolderId, fixtureMode, fixtureStatus =
   const off = status.mode === "off";
   const paused = status.mode === "paused" || status.pausedFor === "person";
   const reason = indexStatusText(status);
-  // In Customize the Smart Search switch turns a folder on, so the row offers no Turn On of its own.
-  const action = status.indexUnreadable || status.watchUnavailable ? { label: "Try Again", mode: "on" as const }
+  const action = off ? null : status.indexUnreadable || status.watchUnavailable ? { label: "Try Again", mode: "on" as const }
     : paused ? { label: "Resume", mode: "on" as const }
-    : off ? (customize ? null : { label: "Turn On", mode: "on" as const })
     : active || status.queued || status.scheduled ? { label: "Pause", mode: "paused" as const } : null;
   return <section className="fm-index" aria-label="Smart Search">
     <div className="smart-search-card">
@@ -361,15 +386,16 @@ export function IndexStatusRow({ connectedFolderId, fixtureMode, fixtureStatus =
         {reason?.reasons.length ? <details><summary>Technical Details</summary><ul className="fm-index-reasons">{reason.reasons.map(line => <li key={line}>{line}</li>)}</ul></details> : null}
         {!customize && <button type="button" className="fm-text-button" disabled={busy} onClick={() => void change({mode: "off"})}>{active || paused || status.queued ? "Stop" : "Turn Off"}</button>}
       </div>}
-      {customize ? <>
+      {off && <p>Turn on Smart Search in this Connected Folder’s Info tab.</p>}
+      {customize && !off ? <>
         <label className="smart-search-switch">
           <span className="smart-search-switch-text"><span>Smart Search for This Folder</span></span>
-          <input type="checkbox" role="switch" checked={!off} disabled={busy} onChange={(event) => void change({ mode: event.target.checked ? "on" : "off" })} />
+          <input type="checkbox" role="switch" checked disabled={busy} onChange={() => void change({ mode: "off" })} />
         </label>
-        {off ? null : <label className="smart-search-switch">
+        <label className="smart-search-switch">
           <span className="smart-search-switch-text"><span>Read Text in Pictures and Scans</span><small>Finds words in photos, screenshots, and scanned PDFs.</small></span>
           <input type="checkbox" role="switch" checked={status.pictures !== false} disabled={busy} onChange={(event) => void change({ pictures: event.target.checked })} />
-        </label>}
+        </label>
       </> : null}
       {failure && <p className="smart-search-failure" role="alert">{failure}</p>}
     </div>

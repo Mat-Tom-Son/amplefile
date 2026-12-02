@@ -1,3 +1,5 @@
+import { SearchPreferences } from "../src/local/index/preferences.js";
+import { optedInSearch, turnOnFolderSearch } from "./support/search-preferences.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, promises as fs } from "node:fs";
@@ -143,6 +145,7 @@ async function sandbox(t: { after: (fn: () => Promise<void>) => void }): Promise
 
 function service(folder: IndexedConnectedFolder, embedder: ConnectedFolderIndexEmbedder, extra: { isReserved?: () => boolean } = {}): ConnectedFolderIndexService {
   return new ConnectedFolderIndexService({
+    preferences: optedInSearch([folder.id]),
     embedder,
     resolve: async (id) => id === folder.id ? folder : null,
     ...(extra.isReserved ? { isReserved: extra.isReserved } : {}),
@@ -786,6 +789,7 @@ test("ranked search through the act lane, the index route, and the CLI flag", as
   await writeFile(join(root, "nested", "inside.md"), "The nested renewal contract belongs to the nested folder.\n");
   const facade = api.actFacade;
   const { connectedFolder } = await facade.registerConnectedFolder({ connectedFolderRoot: root });
+  await turnOnFolderSearch(api.origin, connectedFolder.id);
   await facade.registerConnectedFolder({ connectedFolderRoot: join(root, "nested") });
 
   const plain = await facade.search({ connectedFolder: connectedFolder.id, query: "renewal" });
@@ -1033,6 +1037,7 @@ test("a scheduled sync is reported, and quiesce waits out a running one", async 
   let release: () => void = () => undefined;
   const gate = new Promise<void>((resolve) => { release = resolve; });
   const index = new ConnectedFolderIndexService({
+    preferences: optedInSearch([folder.id]),
     embedder: noEmbedder,
     resolve: async (id) => { await gate; return id === folder.id ? folder : null; },
     delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 },
@@ -1086,6 +1091,7 @@ test("a slow ranked half never holds the live search", async (t) => {
   await mkdir(root, { recursive: true });
   await writeFile(join(root, "henderson.md"), "# Henderson\n\nThe renewal contract is still unsigned.\n");
   const { connectedFolder } = await api.actFacade.registerConnectedFolder({ connectedFolderRoot: root });
+  await turnOnFolderSearch(api.origin, connectedFolder.id);
   await api.actFacade.search({ connectedFolder: connectedFolder.id, query: "renewal", ranked: true });
   slow = true;
   const started = Date.now();
@@ -1240,6 +1246,7 @@ test("a sync stuck on a read that never returns does not hold forget or quiesce"
   let entered: () => void = () => undefined;
   const inRead = new Promise<void>((resolve) => { entered = resolve; });
   const index = new ConnectedFolderIndexService({
+    preferences: optedInSearch([folder.id]),
     embedder: noEmbedder,
     resolve: async (id) => id === folder.id ? folder : null,
     delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 },
@@ -1316,6 +1323,7 @@ test("the ranked follow-up joins the work already running, and a newer search st
   await mkdir(root, { recursive: true });
   await writeFile(join(root, "henderson.md"), "# Henderson\n\nThe renewal contract is still unsigned.\n");
   const { connectedFolder } = await api.actFacade.registerConnectedFolder({ connectedFolderRoot: root });
+  await turnOnFolderSearch(api.origin, connectedFolder.id);
   await api.actFacade.search({ connectedFolder: connectedFolder.id, query: "renewal", ranked: true });
   slow = true;
   const url = (q: string, extra = "") => `${api.origin}/api/connected-folders/${connectedFolder.id}/search?q=${encodeURIComponent(q)}&ranked=1${extra}`;
@@ -1338,7 +1346,7 @@ test("an Office document past its wall-clock limit counts as unreadable until th
   const folder = { id: "space-0000000000000013", connectedFolderRoot: root };
   const member = Buffer.from("<w:document><w:body><w:p><w:r><w:t>hello</w:t></w:r></w:p></w:body></w:document>");
   await writeFile(join(root, "memo.docx"), rawZip([{ name: "word/document.xml", data: deflateRawSync(member), size: member.length }]));
-  const index = new ConnectedFolderIndexService({ resolve: async () => folder, embedder: noEmbedder, extract: { deadline: 0 } });
+  const index = new ConnectedFolderIndexService({ preferences: optedInSearch([folder.id]), resolve: async () => folder, embedder: noEmbedder, extract: { deadline: 0 } });
   t.after(() => index.close());
   await index.sync(folder);
   assert.equal(index.status(folder).files?.unreadable, 1);
@@ -1441,6 +1449,7 @@ test("two windows searching one folder each keep their own ranked work", async (
   await mkdir(root, { recursive: true });
   await writeFile(join(root, "henderson.md"), "# Henderson\n\nThe renewal contract is still unsigned.\n");
   const { connectedFolder } = await api.actFacade.registerConnectedFolder({ connectedFolderRoot: root });
+  await turnOnFolderSearch(api.origin, connectedFolder.id);
   await api.actFacade.search({ connectedFolder: connectedFolder.id, query: "renewal", ranked: true });
   slow = true;
   const url = (q: string, session: string, extra = "") => `${api.origin}/api/connected-folders/${connectedFolder.id}/search?q=${encodeURIComponent(q)}&ranked=1&searchSession=${session}${extra}`;
@@ -1582,7 +1591,7 @@ test("recall releases only eligible excerpts and duplicate paths before a refres
 test("a partial walk evicts known exclusions and preserves unseen eligible rows", async (t) => {
   const { root, folder, index } = await indexedPolicyFixture(t);
   await index.close();
-  const bounded = new ConnectedFolderIndexService({ embedder: noEmbedder, resolve: async () => folder, walkBounds: { maxFiles: 1 } });
+  const bounded = new ConnectedFolderIndexService({ preferences: optedInSearch([folder.id]), embedder: noEmbedder, resolve: async () => folder, walkBounds: { maxFiles: 1 } });
   t.after(() => bounded.close());
   await bounded.sync(folder);
   assert.equal(bounded.status(folder).walk?.complete, false);
@@ -1675,6 +1684,15 @@ test("the machine switch forgets folder, orphan and Agent indexes and gates rank
   await writeFile(join(root, "renewal.md"), "renewal contract");
   const { connectedFolder } = await api.actFacade.registerConnectedFolder({ connectedFolderRoot: root });
   const query = { connectedFolder: connectedFolder.id, query: "renewal", ranked: true };
+  const resume = await fetch(api.origin + "/api/settings/search/folders", {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "resume" }),
+  });
+  assert.equal(resume.status, 200);
+  const before = await api.actFacade.search(query);
+  assert.ok(before.names.length && before.files.length, "ordinary search works before folder opt-in");
+  assert.match(before.ranked!.coverage.disabledReason!, /off for this Connected Folder/);
+  assert.equal(existsSync(connectedFolderIndexFile(root)), false);
+  await turnOnFolderSearch(api.origin, connectedFolder.id);
   assert.ok((await api.actFacade.search(query)).ranked!.hits.length);
   const dirs = [root, join(base, "disconnected"), join(options.stateBase, "management")].map(connectedFolderIndexDir);
   for (const dir of dirs) {
@@ -1726,7 +1744,7 @@ test("turning off drains a running pass and gates shown, changed, turn and recal
     await new Promise<void>((resolve) => signal!.addEventListener("abort", () => resolve(), { once: true }));
     return [];
   } };
-  const index = new ConnectedFolderIndexService({ embedder, extract: { pdf: { available: () => true, read: async () => ({ outcome: "stopped" }), close: closeReader } }, resolve: async () => folder });
+  const index = new ConnectedFolderIndexService({ preferences: optedInSearch([folder.id]), embedder, extract: { pdf: { available: () => true, read: async () => ({ outcome: "stopped" }), close: closeReader } }, resolve: async () => folder });
   t.after(() => index.close());
   const state = { connectedFolderIndex: index } as LocalApiState;
   const running = index.sync(folder);
@@ -1906,6 +1924,7 @@ test("a power change parks background work, preserves literal results and honors
   let low = false;
   let notify = () => {};
   const index = new ConnectedFolderIndexService({
+    preferences: optedInSearch([folder.id]),
     embedder: conceptEmbedder(),
     extract: { pdf: null },
     resolve: async id => id === folder.id ? folder : null,
@@ -2004,4 +2023,46 @@ test("a schema 15 index revalidates unchanged timestamps after reopening", async
   await index.sync(folder);
   assert.equal((await recallConnectedFolder(root, "rejected", { exact: true })).hits[0]?.fresh, true);
   assert.deepEqual((await recallConnectedFolder(root, "approved", { exact: true })).hits, []);
+});
+
+test("a Connected Folder starts off and ignores passive, sync and recall triggers until it opts in", async t => {
+  const { root } = await sandbox(t);
+  const folder = { id: "opt-in", connectedFolderRoot: root };
+  await writeFile(join(root, "invoice.txt"), "An invoice from the garden store.");
+  const index = new ConnectedFolderIndexService({ embedder: noEmbedder, extract: { pdf: null }, resolve: async () => folder });
+  t.after(() => index.close());
+  await index.follow([folder]);
+  for (const reason of ["shown", "changed", "turn", "query"] as const) index.schedule(folder, reason, 0);
+  await index.sync(folder);
+  assert.equal(index.status(folder).mode, "off");
+  assert.equal(index.status(folder).running, false);
+  const ranked = await index.recall(folder, "invoice");
+  assert.match(ranked.coverage.disabledReason!, /off for this Connected Folder/);
+  assert.deepEqual(ranked.hits, []);
+  assert.equal(existsSync(connectedFolderIndexFile(root)), false);
+  await index.configure(folder, { mode: "on" });
+  await index.sync(folder);
+  assert.equal(index.status(folder).mode, "on");
+  assert.ok((await index.recall(folder, "invoice")).hits.length);
+});
+
+test("explicit folder opt-ins survive completed work and restart; legacy background work never opts a folder in", async t => {
+  const { base } = await sandbox(t);
+  const file = join(base, "smart-search.json");
+  await writeFile(file, JSON.stringify({ automatic: { mode: "on", pictures: true, dirty: true },
+    explicit: { mode: "on", pictures: true, dirty: false }, paused: { mode: "paused", pictures: true }, textOnly: { mode: "on", pictures: false }, off: { mode: "off", pictures: false } }));
+  const preferences = new SearchPreferences(file);
+  for (const id of ["new", "automatic", "off"]) assert.equal(preferences.get(id).mode, "off");
+  assert.equal(preferences.get(ampleFileAgentScopeId).mode, "on");
+  assert.equal(preferences.get("paused").mode, "paused");
+  assert.equal(preferences.get("explicit").mode, "on");
+  assert.deepEqual(preferences.get("textOnly"), { mode: "on", pictures: false, dirty: false });
+  preferences.set("new", { mode: "on", dirty: true });
+  preferences.set("new", { dirty: false });
+  const reopened = new SearchPreferences(file);
+  assert.equal(reopened.get("new").mode, "on");
+  assert.equal(reopened.get("another").mode, "off");
+  assert.equal(reopened.get("automatic").mode, "off");
+  reopened.set("new", { mode: "off" });
+  assert.equal(new SearchPreferences(file).get("new").mode, "off");
 });

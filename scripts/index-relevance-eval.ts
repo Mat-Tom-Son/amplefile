@@ -44,6 +44,7 @@ configureAmpleFileStateRoot(join(base, "state"));
 for (const name of names) await writeFile(join(folderRoot, name), set.documents[name]!);
 const folder = { id: "space-00000000000000e1", connectedFolderRoot: folderRoot };
 const index = new ConnectedFolderIndexService({ embedder, resolve: async () => folder, delays: { shownMs: 600_000, changedMs: 600_000, turnMs: 600_000, retryMs: 600_000 }, extract: { pdf: null } });
+await index.configure(folder, { mode: "on" });
 await index.sync(folder);
 
 const relevantScores: number[] = [];
