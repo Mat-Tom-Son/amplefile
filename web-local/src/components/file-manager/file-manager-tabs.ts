@@ -148,9 +148,14 @@ export function showInFrontTab(state: FolderTabs, location: FileManagerLocation)
 export function relocateFolderTabs(state: FolderTabs, gone: (location: FileManagerLocation) => boolean, fallback: FileManagerLocation): FolderTabs {
   let changed = false;
   const tabs = state.tabs.map((tab) => {
-    if (!gone(tab.history.location)) return tab;
+    const { location, back, forward } = tab.history;
+    if (gone(location)) {
+      changed = true;
+      return withTabHistory(tab, { location: fallback, back: [], forward: [] });
+    }
+    if (!back.some(gone) && !forward.some(gone)) return tab;
     changed = true;
-    return withTabHistory(tab, { location: fallback, back: [], forward: [] });
+    return { ...tab, history: { location, back: back.filter(item => !gone(item)), forward: forward.filter(item => !gone(item)) } };
   });
   return changed ? { ...state, tabs } : state;
 }
@@ -196,14 +201,13 @@ export function restoreFolderTabs(parsed: unknown, makeId: () => string): { stat
   const showTabBar = record.showTabBar === true;
   if (!Array.isArray(record.tabs)) return null;
   const tabs: FolderTab[] = [];
-  let active = typeof record.active === "number" && Number.isInteger(record.active) ? record.active : 0;
+  const savedActive = typeof record.active === "number" && Number.isInteger(record.active) ? record.active : 0;
+  let active = 0;
   record.tabs.forEach((raw, index) => {
     const stored = raw as Partial<StoredFolderTab> | null;
     const location = readLocation(stored?.location);
-    if (!location || tabs.length >= folderTabLimit) {
-      if (index < active) active -= 1;
-      return;
-    }
+    if (!location || tabs.length >= folderTabLimit) return;
+    if (index < savedActive) active += 1;
     const tab = newFolderTab(makeId(), location, stored?.view === "trash" || stored?.view === "recents" ? stored.view : "folder");
     tab.history = {
       location,

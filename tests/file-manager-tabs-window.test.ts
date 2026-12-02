@@ -65,8 +65,9 @@ async function mountWindow(t: test.TestContext, options: { answer?: ApiAnswer; d
   const switched: string[] = [];
   let action: { id: number; command: string } | null = null;
   let mounted = true;
+  let folders = [lab, garden];
   const render = () => harness.dom.render(!mounted ? null : createElement(harness.module.FileManagerView, {
-    connectedFolder: lab, connectedFolders: [lab, garden], agent: { ready: true, configured: true } as never, fixture: null, desktopAction: action,
+    connectedFolder: lab, connectedFolders: folders, agent: { ready: true, configured: true } as never, fixture: null, desktopAction: action,
     onSwitchConnectedFolder(next: ConnectedFolderSummary) { switched.push(next.id); }, onOpenSettings() {}, onRefreshBootstrap: async () => {}, onCreateConnectedFolder() {}, onOpenFolder() {}, onError() {},
   }));
   await render();
@@ -87,6 +88,7 @@ async function mountWindow(t: test.TestContext, options: { answer?: ApiAnswer; d
       await render();
       await dom.waitFor(() => Boolean(container.querySelector("nav.fm-sidebar")));
     },
+    updateFolders: async (next: ConnectedFolderSummary[]) => { folders = next; await render(); },
     stripShown: () => Boolean(container.querySelector(".fm-folder-tabs")),
     tabs: () => [...container.querySelectorAll<HTMLElement>('.fm-folder-tabs [role="tab"]')].map((tab) => tab.textContent),
     activeTab: () => container.querySelector<HTMLElement>('.fm-folder-tabs [role="tab"][aria-selected="true"]')?.textContent ?? null,
@@ -137,6 +139,89 @@ test("New Tab opens at the folder shown, and each tab keeps its own folder, Back
   await view.dom.act(() => { window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "t", code: "KeyT", ctrlKey: true, bubbles: true, cancelable: true })); });
   await view.dom.waitFor(() => view.tabs().length === 3);
   assert.deepEqual(view.tabs(), ["Lab", "Lab", "Notes"], "right after the tab it was opened from");
+});
+
+test("a new tab in the same folder starts at the top and the original tab keeps its scroll", async t => {
+  const tree = Array.from({ length: 160 }, (_, i) => file(`report-${i}.md`));
+  const view = await mountWindow(t, { answer: path => path.includes("/tree?") ? { tree } : undefined });
+  await view.dom.act(() => {
+    view.contents().scrollTop = 720;
+    view.contents().dispatchEvent(new Event("scroll"));
+  });
+  await view.command("new-tab");
+  await view.dom.settle();
+  assert.equal(view.contents().scrollTop, 0);
+  await view.dom.act(() => view.tab(0).click());
+  await view.dom.settle();
+  assert.equal(view.contents().scrollTop, 720);
+});
+
+test("a restored Recents tab loads its rows without another click", async t => {
+  const view = await mountWindow(t, { storage: new Map(), answer: path => path === "/api/recents" ? {
+    recents: [{ place: { kind: "connected-folder", id: "lab" }, name: "report.md", path: "report.md", where: "Lab" }],
+  } : undefined });
+  const sidebar = [...view.container.querySelectorAll<HTMLButtonElement>(".fm-sidebar-item")];
+  await view.dom.act(() => sidebar.find(button => button.textContent === "Recents")!.click());
+  assert.match(view.contents().textContent!, /report\.md/);
+  await view.reopen();
+  assert.equal(view.title(), "Recents");
+  assert.match(view.contents().textContent!, /report\.md/);
+  assert.equal(view.requests.filter(request => request.path === "/api/recents").length, 2);
+});
+
+test("an older Recents read cannot replace the list after switching tabs", async t => {
+  const held = Promise.withResolvers<unknown>();
+  const recents = (name: string) => ({ recents: [{ place: { kind: "connected-folder", id: "lab" }, path: name, name, where: "Lab" }] });
+  let reads = 0;
+  const view = await mountWindow(t, { answer: path => path === "/api/recents" ? (++reads === 1 ? held.promise : recents("current.md")) : undefined });
+  const sidebar = [...view.container.querySelectorAll<HTMLButtonElement>(".fm-sidebar-item")];
+  await view.dom.act(() => sidebar.find(button => button.textContent === "Recents")!.click());
+  await view.command("new-tab");
+  assert.match(view.contents().textContent!, /current\.md/);
+  await view.dom.act(() => held.resolve(recents("older.md")));
+  assert.match(view.contents().textContent!, /current\.md/);
+  assert.doesNotMatch(view.contents().textContent!, /older\.md/);
+});
+
+test("dragging a tab between windows cannot reorder a different tab with the same local id", async t => {
+  const view = await mountWindow(t, { storage: new Map() });
+  await view.command("new-tab");
+  await view.dom.act(() => { view.row("Notes")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); });
+  const tabs = () => [...view.container.querySelectorAll<HTMLElement>("[data-folder-tab]")];
+  const data = new Map<string, string>();
+  const transfer = { get types() { return [...data.keys()]; }, setData: (type: string, value: string) => data.set(type, value), getData: (type: string) => data.get(type) ?? "" };
+  const drag = (type: string, tab: HTMLElement) => view.dom.act(() => {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 100 });
+    Object.defineProperty(event, "dataTransfer", { value: transfer });
+    tab.dispatchEvent(event);
+  });
+  await drag("dragstart", tabs()[0]!);
+  // A fresh renderer has its own drag state and allocates the same numeric tab ids.
+  await view.reopen();
+  assert.deepEqual(view.tabs(), ["Lab", "Notes"]);
+  await drag("dragover", tabs()[1]!);
+  await drag("drop", tabs()[1]!);
+  assert.deepEqual(view.tabs(), ["Lab", "Notes"], "a tab drag from another strip is ignored");
+  await drag("dragstart", tabs()[0]!);
+  await drag("dragover", tabs()[1]!);
+  await drag("drop", tabs()[1]!);
+  assert.deepEqual(view.tabs(), ["Notes", "Lab"], "dragging inside this strip still reorders it");
+});
+
+test("a Connected Folder disconnected in another window leaves every tab and its Back history", async t => {
+  const location = (id: string, path = "") => ({ place: { kind: "connected-folder", id }, path });
+  const key = "amplefile.file-manager.tabs.v1";
+  const storage = new Map([[key, JSON.stringify({
+    tabs: [{ location: location("lab"), back: [location("lab", "Notes"), location("garden")] }, { location: location("garden") }], active: 0,
+  })]]);
+  const view = await mountWindow(t, { storage });
+  assert.deepEqual(view.tabs(), ["Lab", "Garden"]);
+  await view.updateFolders([lab]);
+  assert.deepEqual(view.tabs(), ["Lab", "Lab"]);
+  assert.deepEqual(JSON.parse(storage.get(key)!).tabs[0].back, [location("lab", "Notes")]);
+  await view.dom.act(() => view.tab(1).click());
+  assert.equal(view.back().disabled, true);
+  assert.ok(!view.requests.some(request => request.path.startsWith("/api/connected-folders/garden/tree")));
 });
 
 test("Close Tab closes the folder tab in front, the last one closes the window, and the Browser pane keeps it for its own tab", async (t) => {

@@ -97,26 +97,27 @@ export function cascadeBounds(
   minimum: Pick<WindowBounds, "width" | "height">,
   step = windowCascadeStep,
 ): WindowBounds {
-  const size = fitWindowToWorkArea({ ...from }, workArea, minimum);
-  const occupied = (x: number, y: number) => taken.some((bounds) => Math.abs(bounds.x - x) < step / 2 && Math.abs(bounds.y - y) < step / 2);
-  let x = from.x + step;
-  let y = from.y + step;
-  for (let attempt = 0; attempt < 64; attempt += 1) {
-    if (x + size.width > workArea.x + workArea.width || y + size.height > workArea.y + workArea.height) {
-      // Start again at the work area's top left, one step further in each round.
-      const round = Math.floor(attempt / 8) + 1;
-      x = workArea.x + step * round;
-      y = workArea.y + step * round;
-      if (x + size.width > workArea.x + workArea.width || y + size.height > workArea.y + workArea.height) {
-        x = workArea.x;
-        y = workArea.y;
-      }
-    }
-    if (!occupied(x, y)) break;
-    x += step;
-    y += step;
+  const fitted = fitWindowToWorkArea(from, workArea, minimum);
+  if (!Number.isFinite(step) || step <= 0) return fitted;
+  const maxX = workArea.x + workArea.width - fitted.width;
+  const maxY = workArea.y + workArea.height - fitted.height;
+  const advance = (value: number, start: number, end: number) => value + step <= end ? value + step : Math.min(start + step, end);
+  let { x, y } = fitted;
+  // Step along each axis that has room. A full-height window can still move sideways.
+  for (let attempt = 0; attempt <= taken.length; attempt += 1) {
+    x = advance(x, workArea.x, maxX);
+    y = advance(y, workArea.y, maxY);
+    if (!taken.some(bounds => Math.abs(bounds.x - x) < step / 2 && Math.abs(bounds.y - y) < step / 2)) return { ...fitted, x, y };
   }
-  return fitWindowToWorkArea({ x, y, width: size.width, height: size.height }, workArea, minimum);
+  // A diagonal can wrap back onto itself. Try the rest of the display, including a narrow strip at its edge.
+  for (y = workArea.y; ; y = Math.min(y + step, maxY)) {
+    for (x = workArea.x; ; x = Math.min(x + step, maxX)) {
+      if (!taken.some(bounds => bounds.x === x && bounds.y === y)) return { ...fitted, x, y };
+      if (x === maxX) break;
+    }
+    if (y === maxY) break;
+  }
+  return fitted;
 }
 
 /**
