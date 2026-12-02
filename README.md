@@ -20,8 +20,8 @@ for its tag, and the metadata points there.
 
 The repository lists only the newest build:
 
-- amplefile-desktop 0.3.2-1 (x86_64), from [linux-0.3.2](https://github.com/Mat-Tom-Son/amplefile/releases/tag/linux-0.3.2)
-- `AmpleFile-0.3.2-1-linux-x86_64.rpm`, sha256 `c2df2c6b7807503d29cb81edbf672e8ebcd9bdd85980898432d7dc0fdf5e2da8`
+- amplefile-desktop 0.3.2-2 (x86_64), from [linux-0.3.2-2](https://github.com/Mat-Tom-Son/amplefile/releases/tag/linux-0.3.2-2)
+- `AmpleFile-0.3.2-2-linux-x86_64.rpm`, sha256 `e040bcbd765d7742a57f60a5869372873b49d117fc573b5201cf799ed6b2b21a`
 - signed with the key 315D9CFCD9A8B3E2338D06996457F0AAD7F8AAB1
 
 `npm run desktop:linux:repository -- prepare` in the source repository
