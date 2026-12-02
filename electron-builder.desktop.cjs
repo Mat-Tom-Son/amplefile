@@ -178,7 +178,7 @@ module.exports = {
     // The afterPack hook signs this Swift app without Electron JIT entitlements.
     signIgnore: ["/computer-helper/"],
     target: ["dmg", "zip"],
-    icon: path.join(root, "desktop", "assets", "icon.icns"),
+    icon: path.join(root, "desktop", "assets", "brand", "AmpleFile.icon"),
     category: "public.app-category.productivity",
     minimumSystemVersion: "12.0",
     darkModeSupport: true,

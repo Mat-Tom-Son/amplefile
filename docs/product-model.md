@@ -688,9 +688,8 @@ other surface.
   the person, red when search cannot open, gray when off) and **Customize**,
   followed by its Automations with their
   on/off switches, followed by the ready-made ones it has not turned on
-  ([Automations](automations.md)). A folder starts with **Turn On Smart Search**
-  in Info. Choosing it enables indexing for that folder. Once enabled, choosing
-  **Smart Search** opens its section in Customize.
+  ([Automations](automations.md)). Smart Search starts off. Choosing its tile enables indexing
+  for that folder. Once enabled, choosing the tile opens Smart Search in Customize.
   **History** lists the Connected Folder's changes, then its Chats, newest
   first, each row carrying its own day and time; each section shows its five
   newest until **Show More**. A Chat row opens that Chat in the panel. A
@@ -1096,7 +1095,7 @@ AmpleFile** (the default folder app). Each shows the system's real state and
 turns off from the same place, giving back what was there
 ([details](linux-build.md#amplefile-as-the-file-manager)).
 
-**Search** holds the computer-wide **Smart Search** switch, on by default. Each Connected Folder starts off until the person chooses **Turn On Smart Search** in Info. Turning it off removes this computer’s search indexes. Ordinary name and file-text search stays available.
+**Search** holds the computer-wide **Smart Search** switch, on by default. Each Connected Folder starts off until the person chooses **Smart Search** in Info. Turning it off removes this computer’s search indexes. Ordinary name and file-text search stays available.
 
 **AI Models** groups per-scope model and Worker instructions separately from
 shared provider connections. Its scope is chosen with two distinct cards,
@@ -1104,9 +1103,10 @@ shared provider connections. Its scope is chosen with two distinct cards,
 model is a dropdown: closed, it shows the chosen model; open, it starts with a
 search box and groups every connected provider's chat models by provider and
 vendor (for OpenRouter, the vendor prefix of the model name), and choosing a
-model closes it and saves immediately. **Provider Connections** sits below as a
-compact list of connected providers (each expandable to inspect or manage) with
-a **Connect Provider** drawer for available providers. Connection setup leaves
+model closes it and saves immediately. **Provider Connections** comes first under
+the scope selector in both views. Connected providers start collapsed. Choose a
+row to manage it or **+ Connect Provider** in the heading to add a connection.
+A saved Foundry connection that needs repair opens its setup form automatically. Connection setup leaves
 the active model selection alone, including Azure endpoint and deployment setup.
 Unsaved instruction and Foundry drafts survive page and scope changes while
 Settings stays open; credentials are not cached across scope changes. Accepted

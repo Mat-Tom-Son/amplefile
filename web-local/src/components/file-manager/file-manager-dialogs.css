@@ -270,13 +270,11 @@
 }
 
 /* A card's own heading sits above it, as the right panel's "Automations" does. */
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section:has(> :is(h3, h4, h5, .settings-section-heading, .ai-models-section-heading):first-child):not(.keyboard-shortcuts-group):not(.appearance-settings-section),
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section:has(> .ai-models-connection-panel:first-child) {
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section:has(> :is(h3, h4, h5, .settings-section-heading, .ai-models-section-heading):first-child):not(.keyboard-shortcuts-group):not(.appearance-settings-section) {
   margin-top: 22px;
 }
 
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section:not(.keyboard-shortcuts-group):not(.appearance-settings-section) > :is(h3, h4, h5, .settings-section-heading, .ai-models-section-heading):first-child,
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section > .ai-models-connection-panel:first-child > .ai-models-section-heading:first-child {
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section:not(.keyboard-shortcuts-group):not(.appearance-settings-section) > :is(h3, h4, h5, .settings-section-heading, .ai-models-section-heading):first-child {
   position: absolute;
   top: -21px;
   left: 4px;
@@ -360,7 +358,7 @@
 }
 
 /* A section built from its own fields rather than rows is one white card, its heading the first line. */
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section:not(:has(> :is([class$="-settings-row"], [class*="-settings-row "]))):not(:has(section)):not(.keyboard-shortcuts-group):not(.appearance-settings-section) {
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section:not(:has(> :is([class$="-settings-row"], [class*="-settings-row "]))):not(:has(section)):not(.keyboard-shortcuts-group):not(.appearance-settings-section, .ai-models-connection-section) {
   padding: 12px 14px 14px;
   border: 0.5px solid var(--fm-card-line);
   border-radius: 10px;
@@ -649,7 +647,7 @@
 
 /* AI Models inset cards: uniform edge-to-edge rows and clean section spacing. */
 :root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-scope-card,
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-connection-section,
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-connection-section > .ai-models-connection-panel,
 :root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-image-section {
   padding: 0;
   border: 0.5px solid var(--fm-card-line);
@@ -674,7 +672,7 @@
 }
 
 :root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-connection-section .ai-models-provider-item + .ai-models-provider-item,
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-connection-section .ai-models-provider-list + .ai-models-add-provider,
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-connection-section .ai-models-connection-panel > * + .ai-models-provider-list,
 :root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-connection-section .ai-models-provider-drawer {
   border-top: 0.5px solid var(--fm-card-line);
 }
@@ -686,10 +684,6 @@
 :root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-connection-section .ai-models-provider-row:first-child {
   border-top-left-radius: 10px;
   border-top-right-radius: 10px;
-}
-
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-connection-section .ai-models-add-provider-toggle {
-  color: var(--fm-link);
 }
 
 :root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .ai-models-text-link,

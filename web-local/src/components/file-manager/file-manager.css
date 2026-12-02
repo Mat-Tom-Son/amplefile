@@ -1049,7 +1049,7 @@
 /* Info's two tiles under a Connected Folder, side by side: Smart Search and Customize. */
 .fm-info-tiles {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, 1fr);
   gap: 8px;
   margin-top: 16px;
 }
@@ -1064,10 +1064,10 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
   height: calc(34px * var(--fm-scale) * var(--fm-density));
-  padding: 0 10px;
+  padding: 0 3px;
   border: 0.5px solid var(--fm-card-line);
   border-radius: 10px;
   background: var(--fm-card);
@@ -1088,18 +1088,6 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-/* Keep the opt-in action readable in a narrow Info panel or with larger text. */
-.fm-info-tiles:has(.fm-index-tile.is-off) > .fm-info-tile {
-  height: auto;
-  min-height: calc(34px * var(--fm-scale) * var(--fm-density));
-  padding-block: 4px;
-}
-
-.fm-index-tile.is-off > span:last-child {
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 
 .fm-info-tile:hover {
@@ -1636,6 +1624,10 @@
   padding: 0 10px;
   border-radius: 6px;
   font-size: calc(12px * var(--fm-scale));
+}
+
+.fm-history-action {
+  inline-size: calc(4em + 20px);
 }
 
 /* An open Chat: a back button and its title, as in the design. */

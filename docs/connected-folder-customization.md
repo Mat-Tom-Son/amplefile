@@ -49,7 +49,7 @@ the instructions say how its own Worker works on every turn, and stay on this co
 at an ⓘ, focusing it, or clicking it shows its note, and Escape hides the note before it closes
 the dialog.
 **Smart Search** shows the folder's status, with Pause, Resume, or Try Again and **Details**, then
-**Smart Search for This Folder** to turn it off and **Read Text in Pictures and Scans** to control picture reading. A folder starts off. Choose **Turn On Smart Search** in its **Info** tab to enable it.
+**Smart Search for This Folder** to turn it off and **Read Text in Pictures and Scans** to control picture reading. A folder starts off. Choose **Smart Search** in its **Info** tab to enable it.
 
 
 Every edit repaints that Connected Folder everywhere it appears in the window. Appearance is

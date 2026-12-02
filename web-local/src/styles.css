@@ -6936,7 +6936,8 @@ textarea:focus-visible,
   border-top: 1px solid var(--ui-border);
 }
 
-.professional-setup .ai-models-section-heading {
+.professional-setup .ai-models-section-heading,
+.professional-setup .ai-models-connections-header {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -6944,7 +6945,13 @@ textarea:focus-visible,
   margin-bottom: 10px;
 }
 
-.professional-setup .ai-models-section-heading h3 {
+.professional-setup .ai-models-connections-header {
+  align-items: center;
+  margin: 0 4px;
+}
+
+.professional-setup .ai-models-section-heading h3,
+.professional-setup .ai-models-connections-header h3 {
   margin: 0;
   font-family: var(--amplefile-ui-font);
   color: var(--ui-text);
@@ -7049,6 +7056,11 @@ textarea:focus-visible,
   color: var(--ui-danger);
 }
 
+.professional-setup .ai-models-connection-section {
+  display: grid;
+  gap: 6px;
+}
+
 .professional-setup .ai-models-connection-panel {
   display: grid;
   gap: 0;
@@ -7065,7 +7077,6 @@ textarea:focus-visible,
 }
 
 .professional-setup .ai-models-provider-row,
-.professional-setup .ai-models-add-provider-toggle,
 .professional-setup .ai-models-available-row {
   display: flex;
   align-items: center;
@@ -7084,7 +7095,6 @@ textarea:focus-visible,
 }
 
 .professional-setup .ai-models-provider-row:hover:not(:disabled),
-.professional-setup .ai-models-add-provider-toggle:hover:not(:disabled),
 .professional-setup .ai-models-available-row:hover:not(:disabled) {
   background: var(--ui-surface-hover);
 }
@@ -7230,34 +7240,10 @@ textarea:focus-visible,
   margin-top: 8px;
 }
 
-.professional-setup .ai-models-add-provider {
-  border-top: 1px solid var(--ui-border);
-}
-
-.professional-setup .ai-models-provider-list:empty + .ai-models-add-provider,
-.professional-setup .ai-models-add-provider:first-of-type {
-  border-top: 0;
-}
-
-.professional-setup .ai-models-provider-list + .ai-models-add-provider {
-  border-top: 1px solid var(--ui-border);
-}
-
-.professional-setup .ai-models-add-provider-toggle {
-  color: var(--ui-accent);
-  font-weight: 500;
-}
-
-.professional-setup .ai-models-add-provider-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
 .professional-setup .ai-models-available-picker {
   display: grid;
   gap: 8px;
-  padding: 0 14px 12px;
+  padding: 10px 14px 12px;
 }
 
 .professional-setup .ai-models-provider-search {

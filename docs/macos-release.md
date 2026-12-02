@@ -470,6 +470,50 @@ Apple submission.
   [image-size patch](../patches/included-tools/README.md) covers the advisories
   behind the high findings.
 
+- **0.3.2** was published for Apple-silicon Macs on December 2, 2026,
+  from annotated tag `v0.3.2` (commit `3f33e11`, PRs 96–113).
+  Smart Search is opt-in per Connected Folder. This release fixes stale
+  searches and missed Automation runs, moves the Worker change card to
+  History, and improves folder tabs, windows, previews, Chat, and navigation.
+  [Download and release notes](https://github.com/Mat-Tom-Son/amplefile/releases/tag/v0.3.2).
+
+  The exact-commit check passed 2,646 tests running one file at a time;
+  three platform- or mount-specific tests were skipped. The app and DMG
+  passed Developer ID, notarization, staple, and Gatekeeper checks. In a
+  fresh profile the signed app reported Smart Search off for a new Connected
+  Folder and found its sample document with ordinary text search.
+
+  The signed app contains the updated minimatch 11.0.10, tar 8.0.5, ws
+  8.23.1, and cross-spawn 7.1.0. The dependency audit reported no findings
+  for these packages. Two high package findings reflect the image-size
+  advisories covered by the [reviewed parser patch](../patches/included-tools/README.md),
+  and one moderate finding remains in the development dependency glob.
+
+  All eight public assets matched their local sizes and SHA-256 digests.
+  The public feed and a signed 0.3.1 copy on a disposable profile both
+  offered 0.3.2. The updater check ended at the offer.
+
+- **0.3.3** shipped for Apple-silicon Macs on December 2, 2026, from
+  annotated tag `v0.3.3` at `773fde1` (PR 115). The Dock uses the native
+  layered icon. In Info, Smart Search fits on one line and its icon shows
+  when it is off. Undo and Restore have equal widths in History. In AI Models,
+  Provider Connections appears first for This Worker and the AmpleFile Agent.
+  Providers start collapsed and Connect Provider sits in the section header.
+  [Download and release notes](https://github.com/Mat-Tom-Son/amplefile/releases/tag/v0.3.3).
+
+  The exact-commit check used Node 24.18.0 and npm 11.16.0. Dependency
+  installation took 11 seconds, repository and type checks 10 seconds, tests
+  89 seconds, and desktop preparation 45 seconds. The suite passed 2,647
+  tests and skipped three. The signed app's disposable-profile check covered
+  the single-line Smart Search label and off icon, History button sizing,
+  and the provider controls in both settings scopes.
+
+  The app passed Developer ID and hardened-runtime verification. Apple
+  notarized the app and DMG, and both passed stapling and Gatekeeper checks.
+  All eight public assets matched the local byte counts and SHA-256 digests.
+  The public feed in `Mat-Tom-Son/amplefile` offered 0.3.3, and the signed
+  0.3.2 app confirmed the offer using a disposable profile.
+
 ## Release procedure
 
 1. Complete review, fixes, versioning, and release notes, then merge and push

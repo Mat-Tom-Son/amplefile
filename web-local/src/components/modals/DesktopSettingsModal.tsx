@@ -297,7 +297,7 @@ function SearchSettings({ fixtureMode, folders, fixture }: { fixtureMode: boolea
       <strong>Smart Search</strong>
       <input type="checkbox" role="switch" checked={enabled === true} disabled={enabled === undefined || busy} onChange={(event) => void change(event.target.checked)} />
     </label>
-    <p>Choose Turn On Smart Search in a Connected Folder’s Info tab to find related files and earlier Chat messages. Turning this off deletes this computer’s search indexes. You can still search by name and file text.</p>
+    <p>Choose Smart Search in a Connected Folder’s Info tab to find related files and earlier Chat messages. Turning this off deletes this computer’s search indexes. You can still search by name and file text.</p>
     {enabled !== undefined && folders.length > 0 && <>
       {enabled && <div className="smart-search-actions"><button disabled={busy} onClick={() => void changeAll("pause")}>Pause All</button>
         <button disabled={busy} onClick={() => void changeAll("resume")}>Resume All</button></div>}

@@ -623,7 +623,18 @@ export function releaseNotes({ feed, target, productName, version, arch, teamId 
       "- **Keep Worker settings and Chat input current.** Customize saves replacement models, instructions, and Role edits reliably. Role reads can be retried, and keyboard focus returns to the editor. Chat suggestions respect Shift–Return and Shift–Tab, reveal the chosen command or Worker mention, and keep input-method composition intact in model pickers. Typing a draft skips unnecessary model catalog checks.",
       "- **Use less memory in image-heavy Chats.** Generated pictures load near the visible conversation and release preview memory when scrolled away or hidden. A picture saved to the folder can still be shown if its local preview is missing. Reopened Chat file links resolve against the current folder.",
       "- **Type naturally in the Browser pane.** Confirming composed text in the address bar or Find in Page keeps the text in the field. History suggestions wait for a pause in typing, and late results stay dismissed.",
+      "- **Updated dependencies.** This build includes security updates for file pattern matching, archive handling, WebSocket connections, and process launching.",
       "- **Lighter startup and tab switching.** Sample Connected Folders load only for the demo. File selections and search edits skip rebuilding saved tab histories.",
+    );
+  }
+  if (version === "0.3.3") {
+    lines.push(
+      "",
+      "## What’s new",
+      "",
+      "- **Dock icon.** On macOS Tahoe, AmpleFile uses its layered app icon. The manila folder fills the icon without the extra gray frame.",
+      "- **Info and History.** Smart Search fits on one line in Info. A gray minus shows when it’s off, and clicking it turns it on. Undo and Restore are the same size in History.",
+      "- **AI Models.** Provider Connections is at the top of both This Worker and AmpleFile Agent. Saved provider rows start collapsed, and **+ Connect Provider** is in the section heading.",
     );
   }
   if (feed.stage === "bridge" && sameRepository(target, feed.separate)) {

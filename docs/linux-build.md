@@ -114,7 +114,7 @@ using Chromium's plaintext fallback.
 
 ### Smart Search on Linux
 
-Choose **Turn On Smart Search** in a Connected Folder’s Info tab to index it.
+Choose **Smart Search** in a Connected Folder’s Info tab to start indexing it.
 Smart Search uses the bundled Granite model and document reader for ranked
 file and Chat searches. The desktop host runs llama.cpp’s native compatibility
 probe for the worker, and the worker checks the model’s reference vectors

@@ -528,7 +528,7 @@ function HistoryList({ connectedFolder, file, fixture, chatStatuses, refreshKey,
     <span className="fm-crow-glyph" aria-hidden="true"><History16Regular /></span>
     <span className="fm-crow-t"><span title={row.title}>{row.title}</span><span className="fm-crow-s">{historyTimeLabel(row.at)}{row.detail ? ` · ${row.detail}` : ""}</span></span>
     {row.action?.kind === "current" ? <span className="fm-crow-tag">Current</span> : null}
-    {row.action && row.action.kind !== "current" ? <button type="button" className="fm-btn is-small" disabled={busy !== null} onClick={() => void run(row)}>{row.action.kind === "undo" ? "Undo" : "Restore"}</button> : null}
+    {row.action && row.action.kind !== "current" ? <button type="button" className="fm-btn is-small fm-history-action" disabled={busy !== null} onClick={() => void run(row)}>{row.action.kind === "undo" ? "Undo" : "Restore"}</button> : null}
   </div>;
   const chatView = (row: HistoryRow) => {
     const status = chatStatuses[`${connectedFolder.id}:${row.conversationId}`];
