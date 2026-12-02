@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
@@ -55,7 +56,12 @@ assertPath(join(resourcesDir, "assets", "iconTemplate@2x.png"), "menu-bar templa
 assertPath(join(binDir, identity.cliCommand), `${identity.productName} CLI shell shim`);
 if (packagedPlatform === "darwin") {
   assertPath(join(binDir, `${identity.cliCommand}-cli.jxa.js`), `${identity.productName} CLI macOS helper`);
-  assertPath(join(resourcesDir, "icon.icns"), "macOS application icon");
+  assertPath(join(resourcesDir, "Assets.car"), "macOS Icon Composer asset catalog");
+  assertPath(join(resourcesDir, "icon.icns"), "legacy macOS application icon");
+  try {
+    const iconName = execFileSync("/usr/bin/plutil", ["-extract", "CFBundleIconName", "raw", join(appDir, "Contents", "Info.plist")], { encoding: "utf8" }).trim();
+    if (iconName !== "Icon") failures.push(`Unexpected macOS asset catalog icon name: ${iconName}.`);
+  } catch (error) { failures.push(`Could not verify the macOS asset catalog icon name: ${formatError(error)}`); }
   const computerHelper = join(resourcesDir, "computer-helper", "AmpleFile Computer.app", "Contents");
   assertPath(join(computerHelper, "MacOS", "bridge"), "included computer helper");
   assertPath(join(computerHelper, "Info.plist"), "computer helper identity");

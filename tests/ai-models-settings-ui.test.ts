@@ -113,6 +113,33 @@ async function setup(t: TestContext) {
   return { dom, requests, render, finish, select, selectProvider, type, submit, button, callbacks, changes, hint };
 }
 
+test("both AI Models scopes start with collapsed provider rows and Connect Provider in the heading above Model", async t => {
+  const ui = await setup(t);
+  await ui.render(connectedFolder("a"));
+  await ui.finish(ui.requests[0]!, modelResponse());
+  for (const scope of ["connected-folder", "agent", "connected-folder"]) {
+    const radio = ui.dom.container.querySelector<HTMLInputElement>(`input[value="${scope}"]`)!;
+    if (!radio.checked) {
+      await ui.dom.act(() => radio.click());
+      await ui.finish(ui.requests.at(-1)!, modelResponse());
+    }
+    const section = ui.dom.container.querySelector('[aria-labelledby="ai-models-connection-heading"]')!;
+    assert.equal(section.nextElementSibling?.getAttribute("aria-labelledby"), "ai-model-heading");
+    const row = section.querySelector<HTMLButtonElement>(".ai-models-provider-row")!;
+    const add = section.querySelector<HTMLButtonElement>("header button")!;
+    assert.equal(row.getAttribute("aria-expanded"), "false");
+    assert.equal(add.textContent, "Connect Provider");
+    assert.equal(add.getAttribute("aria-expanded"), "false");
+    await ui.dom.act(() => add.click());
+    assert.ok(section.querySelector(".ai-models-available-row"));
+    await ui.dom.act(() => add.click());
+    assert.equal(section.querySelector(".ai-models-available-row"), null);
+    assert.equal(row.getAttribute("aria-expanded"), "false");
+    await ui.dom.act(() => row.click());
+    assert.equal(row.getAttribute("aria-expanded"), "true");
+  }
+});
+
 test("OpenAI account Settings shows returned identity and usage link, hides API-key change on OAuth, and ignores an old profile after switching providers", async t => {
   const ui = await setup(t);
   const connected = [
@@ -121,6 +148,7 @@ test("OpenAI account Settings shows returned identity and usage link, hides API-
   ];
   await ui.render(connectedFolder("a"));
   await ui.finish(ui.requests[0]!, modelResponse({ models: connected, status: { ...status, provider: "openai" } }));
+  await ui.selectProvider("openai");
   await ui.dom.waitFor(() => ui.requests.some(request => request.path.startsWith("/api/agent/provider-account?")));
   const profileRead = ui.requests.find(request => request.path.startsWith("/api/agent/provider-account?"))!;
   const account = {
@@ -153,6 +181,7 @@ test("OpenAI account Settings omits fields not returned by the sign-in and keeps
   const connected = [{ ...models[0]!, provider: "openai", providerName: "OpenAI", name: "Account model", authType: "oauth" as const }];
   await ui.render(connectedFolder("a"));
   await ui.finish(ui.requests[0]!, modelResponse({ models: connected, status: { ...status, provider: "openai" } }));
+  await ui.selectProvider("openai");
   await ui.dom.waitFor(() => ui.requests.some(request => request.path.startsWith("/api/agent/provider-account?")));
   await ui.finish(ui.requests.find(request => request.path.startsWith("/api/agent/provider-account?"))!, {
     account: {
@@ -169,6 +198,7 @@ test("OpenAI account Settings omits fields not returned by the sign-in and keeps
   await ui.dom.render(null);
   await ui.render(connectedFolder("a"));
   await ui.finish(ui.requests.at(-1)!, modelResponse({ models: connected.map(model => ({ ...model, authType: "api_key" })), status: { ...status, provider: "openai" } }));
+  await ui.selectProvider("openai");
   assert.equal(ui.dom.container.querySelector('[aria-label="OpenAI account details"]'), null);
 });
 
@@ -177,6 +207,7 @@ test("Codex Settings renders actual zero usage, window length and reset time and
   const connected = [{ ...models[0]!, provider: "openai-codex", providerName: "OpenAI (Codex)", authType: "oauth" as const }];
   await ui.render(connectedFolder("a"));
   await ui.finish(ui.requests[0]!, modelResponse({ models: connected, status: { ...status, provider: "openai-codex" } }));
+  await ui.selectProvider("openai-codex");
   await ui.dom.waitFor(() => ui.requests.some(request => request.path.startsWith("/api/agent/provider-account?")));
   const account = {
     provider: "openai-codex", connected: true, email: "person@example.test", workspaceName: "Synthetic workspace", workspaceId: "selected", plan: "team", source: "provider", checkedAt: "2026-11-04T20:00:00Z", error: null,
@@ -208,6 +239,7 @@ test("a direct connection saved without identity offers its native reconnect act
   const connected = [{ ...models[0]!, provider: "openai", providerName: "OpenAI", authType: "oauth" as const, oauthSupported: true }];
   await ui.render(connectedFolder("a"));
   await ui.finish(ui.requests[0]!, modelResponse({ models: connected, status: { ...status, provider: "openai" } }));
+  await ui.selectProvider("openai");
   await ui.dom.waitFor(() => ui.requests.some(request => request.path.startsWith("/api/agent/provider-account?")));
   await ui.finish(ui.requests.find(request => request.path.startsWith("/api/agent/provider-account?"))!, {
     account: {
@@ -289,6 +321,7 @@ test("refresh is provider-owned and preserves edits made while the same provider
   const ui = await setup(t);
   await ui.render(connectedFolder("a"));
   await ui.finish(ui.requests[0]!, modelResponse());
+  await ui.selectProvider("openrouter");
   await ui.dom.act(() => { ui.button("Refresh").click(); ui.button("Refresh").click(); });
   const refresh = ui.requests.at(-1)!;
   assert.equal(ui.requests.filter((item) => item.path.endsWith("models/refresh")).length, 1);
@@ -329,6 +362,7 @@ test("saved credentials are readable status, with separate explicit connection a
   const ui = await setup(t);
   await ui.render(connectedFolder("a"));
   await ui.finish(ui.requests[0]!, modelResponse());
+  await ui.selectProvider("openrouter");
   assert.equal(ui.dom.container.querySelector('input[type="password"]'), null);
   assert.match(ui.dom.container.textContent!, /API key saved/);
   await ui.dom.act(() => ui.button("Remove").click());
@@ -388,6 +422,7 @@ test("Settings allows an API key for Copilot when Pi advertises it and reports d
     oauth: true, oauthLabel: "Sign in with GitHub", oauthAvailable: false, guidedSetup: false, modelCount: 1,
   }];
   await ui.finish(ui.requests[0]!, modelResponse({ providers, models: [{ ...models[0]!, provider: "github-copilot", authConfigured: false }], status: { ...status, provider: "github-copilot" } }));
+  await ui.selectProvider("github-copilot");
   assert.ok(ui.dom.container.querySelector("#ai-models-api-key"));
   assert.equal(ui.button("Sign in with GitHub"), undefined);
   await ui.type("#ai-models-api-key", "synthetic-copilot-key");
@@ -421,6 +456,7 @@ test("changing a saved API key keeps the old connection until an explicit save, 
   const ui = await setup(t);
   await ui.render(connectedFolder("a"));
   await ui.finish(ui.requests[0]!, modelResponse());
+  await ui.selectProvider("openrouter");
   await ui.dom.act(() => ui.button("Change Key").click());
   const key = () => ui.dom.container.querySelector<HTMLInputElement>("#ai-models-api-key")!;
   assert.equal(key().value, "", "saved keys are never read back into the editor");
@@ -452,6 +488,7 @@ test("a model-only save preserves an unsaved key replacement and never submits i
   const ui = await setup(t);
   await ui.render(connectedFolder("a"));
   await ui.finish(ui.requests[0]!, modelResponse());
+  await ui.selectProvider("openrouter");
   await ui.dom.act(() => ui.button("Change Key").click());
   await ui.type("#ai-models-api-key", "synthetic-unsaved-key");
   await ui.select("#ai-model", "model-b");
@@ -471,6 +508,7 @@ test("Azure setup starts with user-entered deployments, accepts multiple names, 
   await ui.render(connectedFolder("a"));
   await ui.finish(ui.requests[0]!, modelResponse({ status: azureStatus, models: azureModels, azure: { baseUrl: "", deployments: [] } }));
   assert.equal(ui.dom.container.querySelector("#ai-model"), null, "connection setup needs no catalog model");
+  await ui.selectProvider("azure");
   assert.equal(ui.button("Save Settings").disabled, true);
   await ui.type("#ai-models-azure-endpoint", "https://example.cognitiveservices.azure.com/openai/responses?api-version=2025-04-01-preview");
   await ui.type("#ai-models-api-key", "synthetic-key");
@@ -591,6 +629,7 @@ test("undoing base-model edits clears the connection's unsaved state", async (t)
     status: { ...status, provider: "azure-anthropic", model: "team" }, foundry: { "azure-anthropic": connection },
     foundryModels: { "azure-anthropic": [{ id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" }] },
   }));
+  await ui.selectProvider("azure-anthropic");
   assert.equal(ui.button("Save Settings").disabled, true);
   await ui.select("#ai-models-foundry-base-0", "claude-sonnet-4-6");
   assert.equal(ui.button("Save Settings").disabled, false);
@@ -695,6 +734,7 @@ test("scope round trips preserve instruction drafts, omit credentials and prune 
   await ui.dom.act(() => ui.dom.container.querySelector<HTMLInputElement>('input[value="connected-folder"]')!.click());
   await ui.finish(ui.requests.at(-1)!, modelResponse());
   assert.equal(ui.dom.container.querySelector<HTMLTextAreaElement>("textarea")?.value, "A draft to keep");
+  await ui.selectProvider("anthropic");
   assert.equal(ui.dom.container.querySelector<HTMLInputElement>("#ai-models-api-key")?.value, "");
   await ui.render(null);
   await ui.render(connectedFolder("a"));

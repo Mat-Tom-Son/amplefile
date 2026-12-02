@@ -14,7 +14,9 @@ per-dependency script controls keep the included computer helper's upstream
 installer from running; the checked-in packaging lane builds and signs it.
 The application's Node runtime minimum is 22.19.0. The included computer
 helper requires macOS 14 or later; other tools remain available on the app's
-supported systems.
+supported systems. Packaging the Mac app requires Xcode 26 or later. Electron
+Builder compiles the layered Icon Composer source into the app’s asset catalog
+and includes an ICNS fallback for earlier macOS versions.
 
 `desktop:prepare` builds the Computer app from reviewed source. The signing
 hook signs it with the app's Developer ID before the outer bundle is sealed.

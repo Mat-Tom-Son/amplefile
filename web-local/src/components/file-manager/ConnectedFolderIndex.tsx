@@ -301,12 +301,12 @@ export function IndexStatusTile({ connectedFolderId, fixtureMode, fixtureStatus 
   if (!status || status.disabledReason && status.mode !== "off") return null;
   const phase = indexPhase(status);
   const off = status.mode === "off";
-  const label = off ? "Turn On Smart Search" : "Smart Search";
+  const accessibleLabel = off ? "Turn On Smart Search" : `Smart Search: ${phase.text}`;
   return <>
-    <button type="button" className={`fm-info-tile fm-index-tile is-${phase.tone}`} title={off ? label : phase.text}
-      aria-label={off ? label : `Smart Search: ${phase.text}`} disabled={busy} onClick={off ? () => void change({ mode: "on" }) : onOpen}>
+    <button type="button" className={`fm-info-tile fm-index-tile is-${phase.tone}`} title={off ? accessibleLabel : phase.text}
+      aria-label={accessibleLabel} disabled={busy} onClick={off ? () => void change({ mode: "on" }) : onOpen}>
       <IndexMark tone={phase.tone} />
-      <span>{label}</span>
+      <span>Smart Search</span>
     </button>
     {failure && <p className="smart-search-failure" role="alert">{failure}</p>}
   </>;

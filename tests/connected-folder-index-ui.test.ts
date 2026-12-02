@@ -252,10 +252,13 @@ test("lexical-only ranking is not announced, and a host that cannot rank leaves 
 test("Info enables Smart Search for the shown folder with one click and then opens its status", async t => {
   const state = backend({ status: { connectedFolderId: "lab", ...coverage(), mode: "off", pictures: true } });
   const view = await mountWindow(t, state);
-  await view.dom.waitFor(() => view.tile()?.textContent === "Turn On Smart Search");
+  await view.dom.waitFor(() => view.tile()?.getAttribute("aria-label") === "Turn On Smart Search");
+  assert.equal(view.tile()!.textContent, "Smart Search");
+  assert.ok(view.tile()!.querySelector(".fm-index-mark.is-off"));
   assert.deepEqual(state.indexPuts, []);
   await view.click(view.tile()!);
-  await view.dom.waitFor(() => view.tile()?.textContent === "Smart Search");
+  await view.dom.waitFor(() => !!view.tile()?.querySelector(".fm-index-mark.is-ready"));
+  assert.equal(view.tile()!.textContent, "Smart Search");
   assert.deepEqual(state.indexPuts, [{ mode: "on" }]);
   assert.equal(view.container.querySelector('[role="dialog"]'), null);
   await view.openSmartSearch();
@@ -276,7 +279,7 @@ test("Info keeps the opt-in available after a failed attempt", async t => {
   assert.equal(view.tile()!.disabled, false);
   fail = false;
   await view.click(view.tile()!);
-  await view.dom.waitFor(() => view.tile()?.textContent === "Smart Search");
+  await view.dom.waitFor(() => !!view.tile()?.querySelector(".fm-index-mark.is-ready"));
   assert.equal(view.container.querySelector(".fm-info-tiles [role=alert]"), null);
 });
 

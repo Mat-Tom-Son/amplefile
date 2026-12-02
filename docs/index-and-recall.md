@@ -9,7 +9,7 @@ the recall tools explain that the setting is off. Turning it back on allows inde
 folders that opted in and for the AmpleFile Agent’s own Chats. [See the Search setting](images/search-index-setting.png).
 
 Connected Folders start with Smart Search off. At the top of a folder, choose
-**Turn On Smart Search** in **Info** to start its index, a machine-local record of the text in its
+**Smart Search** in **Info** to start its index, a machine-local record of the text in its
 files and Chats that answers a ranked search by words and by meaning. The
 index and embedding model stay on this computer. When a Worker or the AmpleFile
 Agent uses `recall`, file paths or Chat references, Role purposes when supplied,
@@ -834,7 +834,7 @@ none in a Standard Folder or other folder (a plain folder has no index):
   heading says **Nothing clearly matches. These are only possibly related.**
   A hit whose `fresh` is false is still shown, marked **Changed since
   indexed**. While Smart Search gets ready, a short note explains that more results may appear.
-- **Smart Search in Info.** At a Connected Folder's top level, Info shows a **Smart Search** tile beside its **Customize** tile. Its mark says how Smart Search stands: a green check when search is up to date; amber while it reads, waits, or is paused, or with a warning when something needs the person; red when search cannot open; gray when it is off for the folder. When off, the tile reads **Turn On Smart Search** and one click starts indexing this folder. Once enabled, its name and hover give the phase in words, and choosing it opens Customize Connected Folder at **Smart Search**.
+- **Smart Search in Info.** At a Connected Folder's top level, Info shows a **Smart Search** tile beside its **Customize** tile. Its mark says how Smart Search stands: a green check when search is up to date; amber while it reads, waits, or is paused, or with a warning when something needs the person; red when search cannot open; a gray minus when it is off for the folder. Choosing the tile while it is off starts indexing this folder. Once enabled, its name and hover give the phase in words, and choosing it opens Customize Connected Folder at **Smart Search**.
 - **Smart Search in Customize Connected Folder.** The folder's current phase beside the same mark, with a progress bar, a file count while reading, and an estimate once there is a measured rate. Pause keeps completed work and Resume continues it. Details lists searchable files and explains files needing attention. **Show Files** names them. Runtime diagnostics are under **Technical Details**. An enabled folder has switches for turning off **Smart Search for This Folder** and changing **Read Text in Pictures and Scans**. An off folder points to Info. A change shows at once in every view of that folder's Smart Search, Info's tile among them.
 - **Settings → Search** lists Connected Folders with their status, Details, and **Stop** or **Turn Off**, and offers **Pause All** and **Resume All**. The computer-wide switch takes precedence and erases the caches when turned off. A folder's switches, picture reading among them, live in **Customize Connected Folder**. Per-folder choices follow the portable identity on this computer. **Resume All** resumes paused folders and leaves off folders off.
 - **Related in Info.** With one file of a Connected Folder selected, Info
