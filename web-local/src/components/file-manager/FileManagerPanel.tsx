@@ -238,7 +238,7 @@ function ConnectedFolderInfo({ onCustomize, indexEnabled, connectedFolderId, nam
   return <>
     <FolderHeader name={name} color={color} symbol={symbol} itemCount={itemCount} />
     {onCustomize ? <div className="fm-info-tiles">
-      {indexEnabled && <IndexStatusTile connectedFolderId={connectedFolderId} fixtureMode={fixtureMode} fixtureStatus={fixtureIndex} onOpen={() => onCustomize("search")} />}
+      {indexEnabled && <IndexStatusTile key={connectedFolderId} connectedFolderId={connectedFolderId} fixtureMode={fixtureMode} fixtureStatus={fixtureIndex} onOpen={() => onCustomize("search")} />}
       <button type="button" className="fm-info-tile" onClick={() => onCustomize()}>
         <span className="fm-info-tile-icon" aria-hidden="true"><Options16Regular /></span>
         <span>Customize</span>

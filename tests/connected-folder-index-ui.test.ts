@@ -249,6 +249,37 @@ test("lexical-only ranking is not announced, and a host that cannot rank leaves 
   assert.deepEqual([...view.container.querySelectorAll("[data-fm-result] .fm-row-name")].map((item) => item.textContent), ["tax-notes.md", "a.md"]);
 });
 
+test("Info enables Smart Search for the shown folder with one click and then opens its status", async t => {
+  const state = backend({ status: { connectedFolderId: "lab", ...coverage(), mode: "off", pictures: true } });
+  const view = await mountWindow(t, state);
+  await view.dom.waitFor(() => view.tile()?.textContent === "Turn On Smart Search");
+  assert.deepEqual(state.indexPuts, []);
+  await view.click(view.tile()!);
+  await view.dom.waitFor(() => view.tile()?.textContent === "Smart Search");
+  assert.deepEqual(state.indexPuts, [{ mode: "on" }]);
+  assert.equal(view.container.querySelector('[role="dialog"]'), null);
+  await view.openSmartSearch();
+  assert.deepEqual(state.indexPuts, [{ mode: "on" }], "opening status does not restart the index");
+});
+
+test("Info keeps the opt-in available after a failed attempt", async t => {
+  const state = backend({ status: { connectedFolderId: "lab", ...coverage(), mode: "off" } });
+  const respond = answerFor(state);
+  let fail = true;
+  const view = await mountWindow(t, state, [lab], (path, options) => {
+    if (fail && path.endsWith("/lab/index") && options.method === "PUT") throw new Error("Could not save Smart Search.");
+    return respond(path, options);
+  });
+  await view.dom.waitFor(() => !!view.tile());
+  await view.click(view.tile()!);
+  await view.dom.waitFor(() => view.container.querySelector(".fm-info-tiles [role=alert]")?.textContent === "Could not save Smart Search.");
+  assert.equal(view.tile()!.disabled, false);
+  fail = false;
+  await view.click(view.tile()!);
+  await view.dom.waitFor(() => view.tile()?.textContent === "Smart Search");
+  assert.equal(view.container.querySelector(".fm-info-tiles [role=alert]"), null);
+});
+
 test("Info shows Smart Search and Customize side by side, and a never-indexed folder waits, in amber, with no count", async (t) => {
   const never = backend({ status: { connectedFolderId: "lab", ...coverage({ state: "not-indexed", complete: false, files: null, chatMessages: null, chunks: null, walk: null }) } });
   const first = await mountWindow(t, never);
@@ -320,8 +351,8 @@ test("Customize's Smart Search switches turn the folder off and picture reading 
   await view.dom.waitFor(() => state.indexPuts.length === 2);
   assert.deepEqual(state.indexPuts[1], { mode: "off" });
   await view.dom.waitFor(() => section.querySelector(".fm-index-text")?.textContent === "Smart Search Is Off for This Folder");
-  assert.equal(switches().length, 1, "picture reading is not offered while the folder is off");
-  await view.dom.waitFor(() => view.tile()?.getAttribute("aria-label") === "Smart Search: Smart Search Is Off for This Folder");
+  assert.equal(switches().length, 0, "only Info enables an off folder");
+  await view.dom.waitFor(() => view.tile()?.getAttribute("aria-label") === "Turn On Smart Search");
   assert.ok(view.tile()!.querySelector(".fm-index-mark.is-off"));
 });
 

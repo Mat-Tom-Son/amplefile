@@ -653,10 +653,11 @@ other surface.
   level, two tiles side by side, **Smart Search** (its state as one
   mark: a green check when up to date, amber while it works, waits, or needs
   the person, red when search cannot open, gray when off) and **Customize**,
-  each opening **Customize Connected Folder** (Smart Search at its own
-  section), then its Automations with their
+  followed by its Automations with their
   on/off switches, followed by the ready-made ones it has not turned on
-  ([Automations](automations.md)).
+  ([Automations](automations.md)). A folder starts with **Turn On Smart Search**
+  in Info. Choosing it enables indexing for that folder. Once enabled, choosing
+  **Smart Search** opens its section in Customize.
   **History** lists the Connected Folder's changes, then its Chats, newest
   first, each row carrying its own day and time; each section shows its five
   newest until **Show More**. A Chat row opens that Chat in the panel. A
@@ -1053,7 +1054,7 @@ Line** adds the `amplefile` command to Terminal and writes the Skill for
 Claude Code or Codex, so other AI agents can use AmpleFile
 ([details](amplefile-agent-and-cli.md#other-ai-agents-settings--command-line)).
 
-**Search** holds **Smart Search**, on by default. Turning it off removes this computer’s search indexes. Ordinary name and file-text search stays available.
+**Search** holds the computer-wide **Smart Search** switch, on by default. Each Connected Folder starts off until the person chooses **Turn On Smart Search** in Info. Turning it off removes this computer’s search indexes. Ordinary name and file-text search stays available.
 
 **AI Models** groups per-scope model and Worker instructions separately from
 shared provider connections. Its scope is chosen with two distinct cards,

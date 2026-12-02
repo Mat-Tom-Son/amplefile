@@ -1,3 +1,4 @@
+import { optedInSearch, turnOnFolderSearch } from "./support/search-preferences.js";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -54,7 +55,7 @@ async function until(condition: () => boolean | Promise<boolean>, ms = 5_000): P
 
 const has = (result: EmbedResult | undefined) => embeddedVector(result) !== null;
 const missOf = (result: EmbedResult | undefined) => isEmbedMiss(result) ? result.miss : null;
-const quietIndex = (embedder: LlamaIndexEmbedder, folder: { id: string; connectedFolderRoot: string }) => new ConnectedFolderIndexService({ embedder, resolve: async () => folder, delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 }, extract: { pdf: null } });
+const quietIndex = (embedder: LlamaIndexEmbedder, folder: { id: string; connectedFolderRoot: string }) => new ConnectedFolderIndexService({ preferences: optedInSearch([folder.id]), embedder, resolve: async () => folder, delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 }, extract: { pdf: null } });
 
 async function folderWith(base: string, files: Record<string, string>) {
   const root = join(base, "folder");
@@ -272,6 +273,7 @@ test("turning Search off and on keeps the helper's startup verdict until the app
   await mkdir(root);
   await writeFile(join(root, "memo.md"), "renewal contract");
   const { connectedFolder } = await api.actFacade.registerConnectedFolder({ connectedFolderRoot: root });
+  await turnOnFolderSearch(api.origin, connectedFolder.id);
   const search = () => api.actFacade.search({ connectedFolder: connectedFolder.id, query: "renewal", ranked: true });
   assert.equal((await search()).ranked?.coverage.embedderUnavailableReason, "no-runtime");
   const config = JSON.parse(await readFile(modelPath, "utf8"));

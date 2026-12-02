@@ -1,3 +1,4 @@
+import { optedInSearch } from "./support/search-preferences.js";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, truncate, utimes, writeFile } from "node:fs/promises";
@@ -236,6 +237,7 @@ function scripted(outcomes: PdfReadOutcome[], options: { available?: () => boole
 
 function indexWith(folder: { id: string; connectedFolderRoot: string }, pdfReader: IndexPdfReader | null) {
   return new ConnectedFolderIndexService({
+    preferences: optedInSearch([folder.id]),
     embedder: noEmbedder,
     resolve: async (id) => id === folder.id ? folder : null,
     delays: { shownMs: 60_000, changedMs: 60_000, turnMs: 60_000, retryMs: 60_000 },

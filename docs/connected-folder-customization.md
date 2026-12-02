@@ -20,7 +20,7 @@ with rows divided by hairlines, the label on the left and the control on the rig
 manager's own buttons, pop-up buttons, fields, and switches. A preview of the folder, the Connected
 Folder's name (editable in place), and the appearance's **Undo**, **Reset**, and **More** stay at the
 top; the **Icon**, **Color**, **Worker**, **Role**, and **Smart Search** sections below scroll. Info's
-**Customize** tile opens it at the top and its **Smart Search** tile at the Smart Search section; a section asked for
+**Customize** tile opens it at the top and its enabled **Smart Search** tile at the Smart Search section; a section asked for
 stays in view while the sections above it load. The file manager draws each Connected Folder as a
 folder in its color with its icon stamped on it, as macOS draws a symbol on a folder, so the preview
 shows exactly that. The editor keeps the common path direct:
@@ -49,7 +49,7 @@ the instructions say how its own Worker works on every turn, and stay on this co
 at an ⓘ, focusing it, or clicking it shows its note, and Escape hides the note before it closes
 the dialog.
 **Smart Search** shows the folder's status, with Pause, Resume, or Try Again and **Details**, then
-two switches: **Smart Search for This Folder** and **Read Text in Pictures and Scans**.
+**Smart Search for This Folder** to turn it off and **Read Text in Pictures and Scans** to control picture reading. A folder starts off. Choose **Turn On Smart Search** in its **Info** tab to enable it.
 
 
 Every edit repaints that Connected Folder everywhere it appears in the window. Appearance is
