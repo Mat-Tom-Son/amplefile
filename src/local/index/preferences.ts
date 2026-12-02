@@ -24,7 +24,7 @@ export class SearchPreferences {
         if (!value || (value.mode !== "on" && value.mode !== "off" && value.mode !== "paused")) continue;
         // In the old format even a background watcher could write an "on" row
         // just to mark it dirty. Only a person could pause or change picture reading.
-        if (legacy && id !== ampleFileAgentScopeId && value.mode === "on" && value.pictures !== false) continue;
+        if (legacy && id !== ampleFileAgentScopeId && value.mode === "on" && value.pictures !== false && value.dirty === true) continue;
         this.#folders.set(id, { mode: value.mode, pictures: value.pictures !== false, dirty: value.dirty === true });
       }
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }

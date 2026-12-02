@@ -2050,11 +2050,12 @@ test("explicit folder opt-ins survive completed work and restart; legacy backgro
   const { base } = await sandbox(t);
   const file = join(base, "smart-search.json");
   await writeFile(file, JSON.stringify({ automatic: { mode: "on", pictures: true, dirty: true },
-    paused: { mode: "paused", pictures: true }, textOnly: { mode: "on", pictures: false }, off: { mode: "off", pictures: false } }));
+    explicit: { mode: "on", pictures: true, dirty: false }, paused: { mode: "paused", pictures: true }, textOnly: { mode: "on", pictures: false }, off: { mode: "off", pictures: false } }));
   const preferences = new SearchPreferences(file);
   for (const id of ["new", "automatic", "off"]) assert.equal(preferences.get(id).mode, "off");
   assert.equal(preferences.get(ampleFileAgentScopeId).mode, "on");
   assert.equal(preferences.get("paused").mode, "paused");
+  assert.equal(preferences.get("explicit").mode, "on");
   assert.deepEqual(preferences.get("textOnly"), { mode: "on", pictures: false, dirty: false });
   preferences.set("new", { mode: "on", dirty: true });
   preferences.set("new", { dirty: false });
