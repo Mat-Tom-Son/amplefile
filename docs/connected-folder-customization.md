@@ -20,7 +20,7 @@ with rows divided by hairlines, the label on the left and the control on the rig
 manager's own buttons, pop-up buttons, fields, and switches. A preview of the folder, the Connected
 Folder's name (editable in place), and the appearance's **Undo**, **Reset**, and **More** stay at the
 top; the **Icon**, **Color**, **Worker**, **Role**, and **Smart Search** sections below scroll. Info's
-**Customize** tile opens it at the top and its **Smart Search** tile at the Smart Search section; a section asked for
+**Customize** tile opens it at the top and its enabled **Smart Search** tile at the Smart Search section; a section asked for
 stays in view while the sections above it load. The file manager draws each Connected Folder as a
 folder in its color with its icon stamped on it, as macOS draws a symbol on a folder, so the preview
 shows exactly that. The editor keeps the common path direct:
@@ -39,13 +39,17 @@ live, even when the popup was opened for a Connected Folder other than the one s
 **Back** button on the left, Escape, or the Back shortcut returns to the same open Customize dialog.
 Its scroll position, fields and focus are preserved.
 **Role** shows and edits the portable Role described in the [product model](product-model.md#roles).
+If the Role cannot be read, the card shows the reason. **Try Again** reads it again in place.
+
+![Role read error with a Try Again button](images/customize-role-retry.png)
+
 An ⓘ beside **Role** and one beside **Instructions** tell the two apart: the Role says what the
 folder is for, for other Workers and the AmpleFile Agent to read, and travels with the folder;
 the instructions say how its own Worker works on every turn, and stay on this computer. Pointing
 at an ⓘ, focusing it, or clicking it shows its note, and Escape hides the note before it closes
 the dialog.
 **Smart Search** shows the folder's status, with Pause, Resume, or Try Again and **Details**, then
-two switches: **Smart Search for This Folder** and **Read Text in Pictures and Scans**.
+**Smart Search for This Folder** to turn it off and **Read Text in Pictures and Scans** to control picture reading. A folder starts off. Choose **Turn On Smart Search** in its **Info** tab to enable it.
 
 
 Every edit repaints that Connected Folder everywhere it appears in the window. Appearance is

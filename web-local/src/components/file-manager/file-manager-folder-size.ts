@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { api, errorText } from "../../lib/api";
 import { formatCapacity } from "./file-manager-drives";
@@ -69,22 +69,21 @@ export function canMeasureFolder(place: FileManagerPlace, path: string): boolean
 
 // ---- Measurements kept for this session ----
 
-const measured = new Map<string, FolderSize>();
+const measured = new Map<string, ReadonlyMap<string, FolderSize>>();
 const listeners = new Set<() => void>();
-let version = 0;
 
 function sizeKey(place: FileManagerPlace, path: string): string {
   return `${placeKey(place)}\0${path}`;
 }
 
 export function rememberFolderSize(place: FileManagerPlace, path: string, size: FolderSize): void {
-  measured.set(sizeKey(place, path), size);
-  version += 1;
+  const key = placeKey(place);
+  measured.set(key, new Map(measured.get(key)).set(path, size));
   for (const listener of listeners) listener();
 }
 
 export function rememberedFolderSize(place: FileManagerPlace, path: string): FolderSize | undefined {
-  return measured.get(sizeKey(place, path));
+  return measured.get(placeKey(place))?.get(path);
 }
 
 function subscribe(listener: () => void): () => void {
@@ -92,19 +91,11 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** The Size column's text for folders measured in this session, among the paths a listing shows. */
-export function useRememberedFolderSizes(place: FileManagerPlace, paths: readonly string[]): ReadonlyMap<string, string> | null {
-  const current = useSyncExternalStore(subscribe, () => version, () => version);
+/** Each place has its own snapshot. Look up only the folder rows being drawn or sorted. */
+export function useRememberedFolderSizes(place: FileManagerPlace): ReadonlyMap<string, FolderSize> | null {
   const key = placeKey(place);
-  return useMemo(() => {
-    if (!measured.size) return null;
-    const shown = new Map<string, string>();
-    for (const path of paths) {
-      const size = measured.get(`${key}\0${path}`);
-      if (size) shown.set(path, folderSizeColumnText(size));
-    }
-    return shown.size ? shown : null;
-  }, [current, key, paths]); // eslint-disable-line react-hooks/exhaustive-deps
+  const snapshot = () => measured.get(key) ?? null;
+  return useSyncExternalStore(subscribe, snapshot, snapshot);
 }
 
 /**
@@ -113,10 +104,14 @@ export function useRememberedFolderSizes(place: FileManagerPlace, paths: readonl
  */
 export function useFolderSize(place: FileManagerPlace | null, apiBase: string | null, path: string, enabled: boolean): { state: FolderSizeState; recalculate: () => void } {
   const [state, setState] = useState<FolderSizeState>({ status: "idle" });
-  const [fresh, setFresh] = useState(0);
+  const [revision, setRevision] = useState(0);
+  const freshFor = useRef<string | null>(null);
+  const key = place ? sizeKey(place, path) : null;
   const base = apiBase ?? (place ? placeApiBase(place) : null);
   const allowed = Boolean(enabled && base && place && canMeasureFolder(place, path));
   useEffect(() => {
+    const fresh = key !== null && key === freshFor.current;
+    freshFor.current = null;
     if (!allowed || !base || !place) { setState({ status: "idle" }); return; }
     const known = fresh ? undefined : rememberedFolderSize(place, path);
     if (known) setState({ status: "done", size: known });
@@ -138,7 +133,10 @@ export function useFolderSize(place: FileManagerPlace | null, apiBase: string | 
         });
     }, known ? 0 : 250);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [allowed, base, path, fresh]); // eslint-disable-line react-hooks/exhaustive-deps
-  const recalculate = useCallback(() => setFresh((value) => value + 1), []);
+  }, [allowed, base, path, key, revision]); // eslint-disable-line react-hooks/exhaustive-deps
+  const recalculate = useCallback(() => {
+    freshFor.current = key;
+    setRevision(value => value + 1);
+  }, [key]);
   return { state, recalculate };
 }

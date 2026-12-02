@@ -21,7 +21,7 @@ const answer = (path: string) => {
     if (path.includes("/history/checkpoints")) return { checkpoints: [] };
     return undefined;
 };
-const counted = { "file-manager-model.ts": ["formatFileManagerDate"] };
+const counted = { "file-manager-model.ts": ["formatFileManagerDate", "sortFileManagerEntries"], "file-manager-tabs.ts": ["storedFolderTabs"] };
 const props = {
   connectedFolder: lab, connectedFolders: [lab], agent: { ready: true, configured: true } as never, fixture: null,
   onSwitchConnectedFolder() {}, onOpenSettings() {}, onRefreshBootstrap: async () => {}, onCreateConnectedFolder() {}, onOpenFolder() {}, onError() {},
@@ -62,4 +62,39 @@ test("a new day redraws every row's relative date", async (t) => {
   await dom.act(() => { window.dispatchEvent(new window.Event("focus")); });
   await dom.settle();
   assert.ok((calls.formatFileManagerDate ?? 0) - before >= tree.length, "every row re-reads its date on the new day");
+});
+
+test("searching does not sort the underlying folder again on every keystroke", async t => {
+  const { dom, module, calls } = await createFileManagerHarness(t, answer, counted);
+  await dom.render(createElement(module.FileManagerView, props));
+  await dom.waitFor(() => dom.container.querySelectorAll("[data-fm-path]").length === tree.length);
+  const field = dom.container.querySelector<HTMLInputElement>(".fm-search input")!;
+  const before = calls.sortFileManagerEntries ?? 0;
+  assert.ok(before > 0);
+  for (const value of ["f", "fi", "fil", ""]) {
+    await dom.act(() => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(field, value);
+      field.dispatchEvent(new window.Event("input", { bubbles: true }));
+    });
+  }
+  assert.equal(calls.sortFileManagerEntries, before);
+});
+
+test("file selection and typing a search leave the saved tab histories alone", async t => {
+  const { dom, module, calls } = await createFileManagerHarness(t, answer, counted);
+  await dom.render(createElement(module.FileManagerView, props));
+  await dom.waitFor(() => dom.container.querySelectorAll("[data-fm-path]").length === tree.length);
+  const before = calls.storedFolderTabs!;
+  assert.ok(before > 0);
+  await dom.act(() => dom.container.querySelector<HTMLElement>('[data-fm-path="file-10.md"]')!.click());
+  const field = dom.container.querySelector<HTMLInputElement>(".fm-search input")!;
+  for (const value of ["f", "fi", "fil", ""]) {
+    await dom.act(() => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+  assert.equal(calls.storedFolderTabs, before, "selection and search are kept only while the tab is open");
+  await dom.render(createElement(module.FileManagerView, { ...props, desktopAction: { id: 1, command: "new-tab" } }));
+  assert.ok(calls.storedFolderTabs! > before, "opening a tab still saves it");
 });

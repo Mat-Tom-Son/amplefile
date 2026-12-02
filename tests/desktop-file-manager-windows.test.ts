@@ -79,6 +79,24 @@ test("a command goes to the window it was given in, else the front window; nothi
   assert.equal(empty.mostRecent(), null);
 });
 
+test("registering a still-hidden window keeps commands and menu state with the last focused window", () => {
+  const windows = new FileManagerWindows<FakeWindow>();
+  const front = new FakeWindow(1);
+  const opening = new FakeWindow(2);
+  windows.add(front);
+  windows.focus(front);
+  windows.updateMenuState(front, { showHiddenFiles: true });
+  windows.add(opening);
+  assert.equal(windows.target()?.window, front);
+  assert.equal(windows.menuState().showHiddenFiles, true);
+  assert.equal(windows.target(opening)?.window, opening, "a request with an explicit window keeps its destination");
+  windows.focus(opening);
+  assert.equal(windows.target()?.window, opening);
+  assert.equal(windows.menuState().showHiddenFiles, false);
+  windows.remove(opening);
+  assert.equal(windows.target()?.window, front);
+});
+
 test("each window keeps its own menu state, and the application menu shows the front window's", () => {
   const windows = new FileManagerWindows<FakeWindow>();
   const one = new FakeWindow(1);
@@ -318,6 +336,21 @@ test("a new window opens a step from the window it came from, clear of every ope
   ], () => workArea, minimum);
   assert.notDeepEqual({ x: restored[1]!.x, y: restored[1]!.y }, { x: 100, y: 100 }, "two saved windows never open exactly on top of each other");
   assert.equal(restored[1]!.slot, 2);
+});
+
+test("new windows can cascade sideways or vertically when the other axis fills the display", () => {
+  const display = { x: -1600, y: 40, width: 1600, height: 1000 };
+  const minimum = { width: 1000, height: 750 };
+  for (const [width, height] of [[1200, 1000], [1600, 800]] as const) {
+    const from = { ...display, width, height };
+    const next = cascadeBounds(from, [from], display, minimum);
+    const third = cascadeBounds(next, [from, next], display, minimum);
+    assert.notDeepEqual(next, from, "the next window leaves the first visible");
+    assert.notDeepEqual(third, from);
+    assert.notDeepEqual(third, next);
+    assert.ok(third.x >= display.x && third.x + third.width <= display.x + display.width);
+    assert.ok(third.y >= display.y && third.y + third.height <= display.y + display.height);
+  }
 });
 
 // ── Browser pages and windows ───────────────────────────────────────────────

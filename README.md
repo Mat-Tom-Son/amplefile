@@ -95,8 +95,11 @@ native app, tests, and what to do when the toolchain is wrong.
 - **Other agents.** **Settings → Command Line** adds the `amplefile` command so
   Claude Code, Codex, and other shell agents can hand work to your Workers and
   follow it. Search covers file, folder, and link names, file text, and Chats.
+  Each Connected Folder starts with Smart Search off. Choose **Turn On Smart Search** in its **Info** tab to index it.
   In Settings → Search, turn off **Smart Search** to delete
   this computer’s search indexes and keep searching by name and file text.
+  When Smart Search is off for an individual Connected Folder, ranked search
+  across folders names the folder it skipped.
   See [the AmpleFile Agent and CLI](docs/amplefile-agent-and-cli.md).
 
 Built with Electron, React, TypeScript, and the [Pi agent runtime](https://pi.dev).

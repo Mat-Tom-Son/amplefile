@@ -1,3 +1,4 @@
+import { matchesFolderTargetExtension } from "../../shared/folder-target-path.js";
 import type { AmpleFileResultEnvelope } from "../requests/request-records.js";
 import {
   AmpleFileAutomationFileWatch,
@@ -1660,11 +1661,7 @@ export class AmpleFileAutomationService {
       const missing = !pre ? chat.preCheckpointId : chat.postCheckpointId;
       throw new Error(`Checkpoint ${missing} is missing from the source Connected Folder's History, so the created files cannot be resolved.`);
     }
-    const matches = (path: string): boolean => {
-      if (!extensions || extensions.length === 0) return true;
-      const lowered = path.toLocaleLowerCase("en-US");
-      return extensions.some((extension) => lowered.endsWith(extension));
-    };
+    const matches = (path: string) => !extensions?.length || matchesFolderTargetExtension(path, extensions);
     for (const [label, manifest] of [["pre-turn", pre], ["post-turn", post]] as const) {
       const skipped = manifest.skippedFilePaths.filter(matches);
       if (skipped.length) {

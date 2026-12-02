@@ -136,7 +136,8 @@ export interface RecallPresentation {
   scope?: "tree";
   hits?: RecallPointer[];
   folders?: Array<{ connectedFolder: string; name: string; path: string; role?: string; hits: RecallPointer[] }>;
-  notIndexed?: Array<{ connectedFolder: string; name: string; path: string; role?: string }>;
+  notIndexed?: Array<ReturnType<typeof folderFields>>;
+  disabledFolders?: Array<ReturnType<typeof folderFields>>;
   coverage: string;
 }
 
@@ -155,6 +156,7 @@ export function presentRecallResult(input: Pick<RecallToolInput, "scope">, resul
       hits: group.hits.map((hit) => pointer(hit, group.connectedFolder.path ?? "", now)),
     })),
     ...(named.length ? { notIndexed: named } : {}),
+    ...(result.disabledFolders?.length ? { disabledFolders: result.disabledFolders.slice(0, maxNamedFolders).map(folderFields) } : {}),
     coverage: coverageLine(input.scope, result),
   };
 }
@@ -222,7 +224,8 @@ export function coverageLine(scope: RecallToolScope, result: RecallAcrossResult)
   const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? "" : "s"}`;
   if (scope === "tree") {
     const nested = Math.max(0, result.searched - 1);
-    sentences.push(`Searched this Connected Folder and ${count(nested, "nested Connected Folder")}; nested Workers' Chats are not searched.`);
+    const action = result.disabledFolders?.length ? "Checked Smart Search for" : "Searched";
+    sentences.push(`${action} this Connected Folder and ${count(nested, "nested Connected Folder")}; nested Workers' Chats are not searched.`);
     if (result.notIndexed.length) {
       const names = result.notIndexed.slice(0, 5).map((folder) => folder.name).join(", ");
       sentences.push(`${count(result.notIndexed.length, "folder")} not indexed yet (${names}${result.notIndexed.length > 5 ? ", …" : ""}): this is not the same as empty, so search again shortly or grep there.`);
@@ -243,6 +246,12 @@ export function coverageTail(result: RecallAcrossResult, sentences: string[], op
   const { coverage } = result;
   if (coverage.disabledReason) return coverage.disabledReason;
   const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? "" : "s"}`;
+  const disabled = result.disabledFolders ?? [];
+  if (disabled.length) {
+    const names = disabled.slice(0, 5).map(folder => folder.name).join(", ");
+    sentences.push(`Smart Search is off for ${names}${disabled.length > 5 ? ` and ${disabled.length - 5} more` : ""}.`);
+    if (disabled.length === result.searched && !result.leftOut.beyondLimit && !result.leftOut.workingCopies) return sentences.join(" ");
+  }
   if (result.failed.length) sentences.push(`${count(result.failed.length, "index")} could not be read this time (${result.failed.slice(0, 5).map((folder) => folder.name).join(", ")}).`);
   if (options.workingCopies && result.leftOut.workingCopies) sentences.push(`${count(result.leftOut.workingCopies, "managed working copy")} left out.`);
   if (result.leftOut.beyondLimit) sentences.push(`${count(result.leftOut.beyondLimit, "folder")} left out by the bound on folders per search.`);

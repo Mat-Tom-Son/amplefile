@@ -1,3 +1,4 @@
+import { optedInSearch, turnOnFolderSearch } from "./support/search-preferences.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -98,7 +99,7 @@ test("a Worker's recall tool searches its folder, and with tree scope its nested
   await writeRole(kitchenRoot, "Recipes and meal plans");
 
   const byId = new Map([parent, henderson, kitchen, archive].map((folder) => [folder.id, { id: folder.id, connectedFolderRoot: folder.connectedFolderRoot }]));
-  const index = new ConnectedFolderIndexService({ embedder: conceptEmbedder(), extract: { pdf: null }, delays: quiet, resolve: async (id) => byId.get(id) ?? null });
+  const index = new ConnectedFolderIndexService({ preferences: optedInSearch(byId.keys()), embedder: conceptEmbedder(), extract: { pdf: null }, delays: quiet, resolve: async (id) => byId.get(id) ?? null });
   t.after(() => index.close());
   for (const folder of [parent, henderson, kitchen]) await index.sync(byId.get(folder.id)!);
   const scheduled: string[] = [];
@@ -174,6 +175,20 @@ test("a Worker's recall tool searches its folder, and with tree scope its nested
   const best = merged.groups.map((group) => group.hits[0]!.score);
   assert.deepEqual(best, [...best].sort((a, b) => b - a), "groups come best first");
 
+  // Disabled folders are reported separately from a new folder that really can catch up.
+  await index.configure(kitchen, { mode: "off" });
+  scheduled.length = 0;
+  const mixed = await call({ query: "contract", scope: "tree" });
+  assert.deepEqual(mixed.notIndexed.map((item: { name: string }) => item.name), [archive.name]);
+  assert.deepEqual(mixed.disabledFolders.map((item: { name: string }) => item.name), [kitchen.name]);
+  assert.match(mixed.coverage, /Smart Search is off.*Kitchen/);
+  assert.ok(!scheduled.includes(`${kitchen.id}:query`));
+  for (const path of ["", undefined]) {
+    const off = await recallAcrossConnectedFolders(watched, [{ ...kitchen, path }], "recipe");
+    assert.deepEqual(off.disabledFolders?.map(folder => folder.id), [kitchen.id]);
+    assert.deepEqual([off.notIndexed.length, off.withoutHits, off.coverage.complete, off.coverage.running], [0, 0, false, false]);
+  }
+
   // A path narrows to the folders that hold it, inside the nested one.
   const narrowed = await call({ query: "renewal contract", scope: "tree", path: "Clients/Henderson" });
   assert.deepEqual(narrowed.folders.map((folder: { name: string }) => folder.name), [henderson.name]);
@@ -243,7 +258,7 @@ test("the recall tool's input and output are bounded", async () => {
   assert.equal(tree.notIndexed?.length, 20, "at most 20 not-indexed folders are named");
 });
 
-test("everywhere search groups by Connected Folder with Roles, leaves out working copies, and names never-indexed folders", async (t) => {
+test("everywhere search groups by Connected Folder with Roles, leaves out working copies, and names folders that have not opted in", async (t) => {
   const base = await mkdtemp(join(tmpdir(), "amplefile-recall-everywhere-"));
   const api = await startLocalApi({
     port: 0, stateBase: join(base, "state"), connectedFolderBase: join(base, "content"), loadEnv: false,
@@ -267,7 +282,8 @@ test("everywhere search groups by Connected Folder with Roles, leaves out workin
   const archive = (await facade.registerConnectedFolder({ connectedFolderRoot: archiveRoot })).connectedFolder;
   const copy = (await facade.registerConnectedFolder({ connectedFolderRoot: copyRoot })).connectedFolder;
   await writeRole(clientsRoot, "Client contracts and renewals");
-  // Index three of them (the working copy too, to show it is left out, not just unindexed).
+  for (const folder of [clients, kitchen, copy]) await turnOnFolderSearch(api.origin, folder.id);
+  // Warm the opted-in folders, including the working copy to verify its exclusion.
   for (const folder of [clients, kitchen, copy]) await facade.search({ connectedFolder: folder.id, query: "warm up", ranked: true });
 
   const result = await facade.searchEverywhere({ query: "agreement awaiting signature" });
@@ -283,10 +299,10 @@ test("everywhere search groups by Connected Folder with Roles, leaves out workin
   assert.equal(hit.source === "file" && hit.path, "henderson.md");
   assert.equal(ranked.leftOut.workingCopies, 1);
   assert.ok(!ranked.groups.some((group) => group.connectedFolder.id === copy.id), "a managed working copy is left out");
-  assert.deepEqual(ranked.notIndexed.map((folder) => folder.id), [archive.id], "a never-indexed folder is named, not counted as empty");
+  assert.deepEqual(ranked.disabledFolders?.map(folder => folder.id), [archive.id]);
   assert.equal(ranked.searched, 3);
   assert.equal(ranked.withoutHits, 1);
-  assert.equal(ranked.coverage.folders.notIndexed, 1);
+  assert.equal(ranked.coverage.folders.disabled, 1);
   assert.equal(ranked.coverage.complete, false);
 
   // Through the act lane: words grouped by folder, and a receipt without a Connected Folder.
@@ -301,7 +317,7 @@ test("everywhere search groups by Connected Folder with Roles, leaves out workin
     createAmpleFileCliActRequest({ id: randomUUID(), argv, cwd: base, actToken: token }),
     { version: "0.0.0", getActFacade: () => ({ facade, token }), receipts },
   );
-  // The first everywhere search asked Archive to index, so by now it may answer too.
+  // Archive stays off across searches.
   const human = await run(["search", "--everywhere", "--ranked", "--query", "henderson"]);
   assert.equal(human.exitCode, 0, human.stderr);
   assert.match(human.stdout, new RegExp(`^Best matches for "henderson" across 3 Connected Folders \\(scope all\\):\\n${clients.name} \\[${clients.id}\\] — Client contracts and renewals\\n  - henderson\\.md:1 — `));
@@ -312,6 +328,17 @@ test("everywhere search groups by Connected Folder with Roles, leaves out workin
   const json = await run(["search", "--everywhere", "--ranked", "--query", "banana bread", "--scope", "files", "--json"]);
   const parsed = JSON.parse(json.stdout) as { data: { ranked: RecallAcrossResult } };
   assert.equal(parsed.data.ranked.groups[0]?.connectedFolder.id, kitchen.id);
+  const setting = await fetch(`${api.origin}/api/connected-folders/${kitchen.id}/index`, {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "off" }),
+  });
+  assert.equal(setting.status, 200);
+  const filtered = await run(["search", "--everywhere", "--ranked", "--query", "banana"]);
+  assert.match(filtered.stdout, /Smart Search is off for [^\n]*Kitchen/);
+  const filteredJson = await run(["search", "--everywhere", "--ranked", "--query", "banana", "--json"]);
+  const coverage = JSON.parse(filteredJson.stdout).data.ranked as RecallAcrossResult;
+  assert.deepEqual(coverage.disabledFolders?.map(folder => folder.id).sort(), [kitchen.id, archive.id].sort());
+  assert.equal(coverage.coverage.folders.disabled, 2);
+  assert.ok(!coverage.notIndexed.some(folder => folder.id === kitchen.id));
   const refused = await run(["search", "--everywhere", "--query", "banana"]);
   assert.notEqual(refused.exitCode, 0);
   assert.match(refused.stderr, /--everywhere needs --ranked/);

@@ -5,10 +5,11 @@ Turning it off stops pending and running index work, ends both helpers, and dele
 Connected Folder indexes and the AmpleFile Agent’s Chat index, including SQLite sidecars.
 Files, Chats, Roles, History, and ordinary search by name and file text stay available.
 The window hides Best Matches, Related, Info’s **Smart Search** tile, and Customize Connected Folder’s **Smart Search** section. Ranked CLI searches and
-the recall tools explain that the setting is off. Turning it on rebuilds indexes as
-their usual triggers occur. [See the Search setting](images/search-index-setting.png).
+the recall tools explain that the setting is off. Turning it back on allows indexing for
+folders that opted in and for the AmpleFile Agent’s own Chats. [See the Search setting](images/search-index-setting.png).
 
-With the setting on, each Connected Folder has an index: a machine-local record of the text in its
+Connected Folders start with Smart Search off. At the top of a folder, choose
+**Turn On Smart Search** in **Info** to start its index, a machine-local record of the text in its
 files and Chats that answers a ranked search by words and by meaning. The
 index and embedding model stay on this computer. When a Worker or the AmpleFile
 Agent uses `recall`, file paths or Chat references, Role purposes when supplied,
@@ -26,7 +27,6 @@ Source: `src/local/index/` (`content-policy.ts`, `store.ts`, `extract.ts`,
 
 ## Known limits
 
-- **File changes.** The walk detects changes by size and modification time. A replacement with both unchanged goes unnoticed until either changes.
 - **PDFs.** The reader skips PDFs over 64 MiB and reads at most 500 pages. It runs OCR on at most 300 pages per PDF, eight per request. After that it can still read selectable text and reports partial coverage when image text was skipped. Each request has 60 seconds. A request that times out or ends the reader loses its own pages, and two such requests in a row end the PDF's reading. If, twice for the same bytes and reader version, no request reads any page, the index records the PDF as unreadable.
 - **Pictures.** HEIC and HEIF pictures, iPhone photos among them, are not read. TIFF pages are searchable by page number, up to 300 pages per file. Reduced-resolution previews are skipped.
 - **Chats.** The index reads up to 5,000 messages or 16 MiB per transcript, whichever comes first. It skips a transcript line over 512 KiB and reports partial coverage.
@@ -95,6 +95,10 @@ time. Coverage counts them apart (`chunks.embeddable` is the prose part).
 
 Indexed text, live Connected Folder searches and ordinary folder searches use the same Unicode detection. A byte-order mark identifies UTF-16 even for entirely non-Latin text. Without a mark, the reader accepts UTF-16 only when enough ASCII characters show a consistent byte order. Malformed sequences, ambiguous binary data and unsupported encodings can fall outside text search. Unknown extensions can be read as text when their bytes support it.
 
+Live search validates a log across the whole file before returning text matches.
+For a log that spans several chunks, it carries the validation counts between
+pages and scans the validated text for matching lines.
+
 JSON, JSONL and NDJSON exports between 4 and 128 MiB are searchable by words in their first 4 MiB and marked partially searchable. The reader hashes the rest in small buffers so different exports with the same opening keep distinct identities.
 
 Bounds: 4 MiB of text indexed per plain-text file, 32 MiB for an Office document, 16 MiB
@@ -137,8 +141,9 @@ nothing to any input. Content failures never schedule a pass.
 An interruption leaves unfinished work pending. The next launch clears the in-progress mark and resumes from the committed rows. Closing the app or stopping a pass does not count as a file failure.
 
 A file that could not be opened or read, or an Office document past its
-wall-clock limit, counts as unreadable for its current size and modification
-time. A change to either, or the first pass on a later launch, tries it again.
+wall-clock limit, counts as unreadable for its current file version. A change
+to its identity, size, modification time, or change time makes it eligible
+for another try, as does the first pass on a later launch.
 A failed open preserves any PDF outcome for previously identified bytes.
 
 ### The PDF reader
@@ -207,8 +212,9 @@ A missing or unverifiable message is dropped and requests a sync.
 One SQLite database per Connected Folder, at `index/index.sqlite` in its
 machine-local state directory. Files with the same SHA-256 and extraction kind
 share chunks, full-text rows (FTS5, porter and unicode61), and vectors. A new
-path is still read and hashed. Reusing its indexed content saves passage storage
-and embedding work. For
+path is still read and hashed. A document with a completed extraction for the
+same bytes and reading mode reuses its passages and vectors, including their
+partial-coverage flag. An identical PDF copy therefore needs no further OCR. For
 example, code and Markdown with identical bytes keep their own locations and
 ranking. Chat messages share content by message digest. Each chunk's text is stored once,
 deflated; the full-text index is contentless and keeps no copy. Each embedded
@@ -219,7 +225,9 @@ none, so it is not offered again. Schemas 7 and 8 migrate in place. Schema 9 rem
 retry dates, folder holds and launch counts, preserving existing text, vectors
 and recorded outcomes. Schema 10 adds the Chat identity and partial coverage in place.
 Schema 11 preserves the chunks and vectors for each original extraction kind and
-queues paths previously indexed as a different kind for reading.
+queues paths previously indexed as a different kind for reading. Schema 16 adds
+file identity and change time. The next pass verifies old file rows against disk
+and retains compatible passages and vectors.
 
 Status, recall and vector loading open SQLite read-only. A reader can see the last
 committed rows while a pass writes. SQLite may create or update its WAL sidecars.
@@ -366,8 +374,10 @@ its GPU shaders).
 
 ## When the index updates
 
-A sync walks metadata, compares size and modification time with the index,
-hashes, extracts, and embeds what changed, and drops what is gone; then it
+A sync checks each file’s device, inode, size, and nanosecond modification and
+change times against the index. This detects replacements and in-place edits
+that preserve size and modification time. It
+hashes changed files, extracts and embeds new content, and drops what is gone. It then
 does the same for the folder's Chats. Only a complete walk drops anything: a
 walk a bound or an unreadable directory cut short leaves what it did not see
 in place, and a hit on it is checked against the disk when returned.
@@ -388,6 +398,10 @@ Embedding comes last, so words are searchable first (half a second for the
   file change, so a stale hit seen on every keystroke asks for one pass);
 - a few seconds after the folder's ignore rules change (that raises no file
   event of its own).
+
+If a native watch fails or can cover only the top level, showing or searching
+the Connected Folder asks for another scan. After a recursive watch is
+restored, one scan picks up changes made during the gap.
 
 The indexer works on one Connected Folder at a time, in small steps that can
 stop at any wait, and never holds a file open beyond one bounded read. While a
@@ -563,9 +577,10 @@ the hit is returned. Recall checks current ownership and file policy for the
 named path and each duplicate. It drops excluded paths and paths whose eligibility
 it cannot establish. Among eligible paths with the same bytes and extraction kind, the
 hit names a path that still matches when there is one, `duplicates` lists the
-other paths that still match (up to eight paths checked per hit), and a path whose size or modification time no
+other paths that still match (up to eight paths checked per hit), and a path whose file identity, size, modification time, or change time no
 longer matches is queued for re-indexing. If all checked paths are ineligible,
 the hit is dropped. An eligible path with changed file metadata has `fresh: false`.
+Related also checks the selected file’s version before using its passages to find neighbors.
 The source kinds, path restriction and current-Chat exclusion apply before the lexical and semantic candidate limits. Related requests files only.
 Read the original before relying on or quoting an excerpt.
 
@@ -664,7 +679,8 @@ hits changed since indexed, and, when there are no hits, that this does not
 prove absence. A folder never indexed is said to be not indexed yet, never
 empty. Both tools bound the query to 1,000 characters, each Chat title and
 heading label to 120, and each sheet name to 60. Tree and Agent results list
-up to 20 folders whose index has not been built under `notIndexed`. The
+up to 20 enabled folders awaiting their first index under `notIndexed` and up to
+20 folders with Smart Search turned off under `disabledFolders`. The
 serialized byte size varies with paths, folder metadata and UTF-8 encoding.
 
 The tool and the operations guide teach the same rules: use recall to find
@@ -679,7 +695,7 @@ every folder are merged (strong first, then by score), the best `limit` kept, an
 the folder that owns them, best group first, each with its id, name, path
 relative to the Worker's folder, and Role purpose. A `path` narrows the search
 to the folders that hold it or sit under it. A nested folder whose index was
-never built is asked to index and listed under `notIndexed`, not counted as
+never built and whose Smart Search is enabled is asked to index and listed under `notIndexed`, not counted as
 empty; one already indexed answers from its index as it stands and is asked
 for a sync shortly after, so a tree search never queues a pass per query.
 Tree scope reads nested folders' files only, never their Workers' Chats.
@@ -707,7 +723,7 @@ implies that scope), `kinds` (`files`, `chats`; not with `my-chats`), and
   Connected Folder, best group first, each with its `connectedFolder` id,
   `name`, `root` (the folder's absolute path), and `role` (its Role purpose,
   when it has one); a hit's path is relative to that folder's `root`. A folder
-  never indexed is listed under `notIndexed` (at most 20 named), asked to
+  with Smart Search enabled and never indexed is listed under `notIndexed` (at most 20 named), asked to
   index, and described as not indexed yet, never empty. Managed Git working
   copies are left out and counted. Each folder's Worker Chats are searched
   with its files, as in the command.
@@ -780,7 +796,9 @@ where `ranked` holds:
   `--limit`, default 10, at most 50), best first, each with `connectedFolder`
   (`id`, `name`, `connectedFolderRoot`, and `rolePurpose` when it has a Role),
   its `hits` (paths relative to that folder), and its `coverage`;
-- `notIndexed`: folders never indexed, now asked to index;
+- `notIndexed`: enabled folders awaiting their first index, now asked to index;
+- `disabledFolders` (when present) names folders where Smart Search is off.
+  Their count is in `coverage.folders.disabled`. They receive no indexing request.
 - `searched`, `withoutHits` (folders that answered with zero matches before the
   combined display limit), `failed` (indexes that could not be read this
   time), and `leftOut` (`workingCopies`, and `beyondLimit` past the bound of
@@ -817,9 +835,9 @@ none in a Standard Folder or other folder (a plain folder has no index):
   heading says **Nothing clearly matches. These are only possibly related.**
   A hit whose `fresh` is false is still shown, marked **Changed since
   indexed**. While Smart Search gets ready, a short note explains that more results may appear.
-- **Smart Search in Info.** At a Connected Folder's top level, Info shows a **Smart Search** tile beside its **Customize** tile. Its mark says how Smart Search stands: a green check when search is up to date; amber while it reads, waits, or is paused, or with a warning when something needs the person; red when search cannot open; gray when it is off for the folder. Its name and hover give the phase in words, and choosing it opens Customize Connected Folder at **Smart Search**.
-- **Smart Search in Customize Connected Folder.** The folder's current phase beside the same mark, with a progress bar, a file count while reading, and an estimate once there is a measured rate. Pause keeps completed work and Resume continues it. Details lists searchable files and explains files needing attention. **Show Files** names them. Runtime diagnostics are under **Technical Details**. Two switches follow: **Smart Search for This Folder**, and, while it is on, **Read Text in Pictures and Scans**. A change shows at once in every view of that folder's Smart Search, Info's tile among them.
-- **Settings → Search** lists Connected Folders with their status, Details, and **Stop** or **Turn Off**, and offers **Pause All** and **Resume All**. The computer-wide switch takes precedence and erases the caches when turned off. A folder's switches, picture reading among them, live in **Customize Connected Folder**. Per-folder choices follow the portable identity on this computer.
+- **Smart Search in Info.** At a Connected Folder's top level, Info shows a **Smart Search** tile beside its **Customize** tile. Its mark says how Smart Search stands: a green check when search is up to date; amber while it reads, waits, or is paused, or with a warning when something needs the person; red when search cannot open; gray when it is off for the folder. When off, the tile reads **Turn On Smart Search** and one click starts indexing this folder. Once enabled, its name and hover give the phase in words, and choosing it opens Customize Connected Folder at **Smart Search**.
+- **Smart Search in Customize Connected Folder.** The folder's current phase beside the same mark, with a progress bar, a file count while reading, and an estimate once there is a measured rate. Pause keeps completed work and Resume continues it. Details lists searchable files and explains files needing attention. **Show Files** names them. Runtime diagnostics are under **Technical Details**. An enabled folder has switches for turning off **Smart Search for This Folder** and changing **Read Text in Pictures and Scans**. An off folder points to Info. A change shows at once in every view of that folder's Smart Search, Info's tile among them.
+- **Settings → Search** lists Connected Folders with their status, Details, and **Stop** or **Turn Off**, and offers **Pause All** and **Resume All**. The computer-wide switch takes precedence and erases the caches when turned off. A folder's switches, picture reading among them, live in **Customize Connected Folder**. Per-folder choices follow the portable identity on this computer. **Resume All** resumes paused folders and leaves off folders off.
 - **Related in Info.** With one file of a Connected Folder selected, Info
   lists up to five **Related** files from `similarTo`, never the file
   itself, each showing the file in the list when clicked. The window asks

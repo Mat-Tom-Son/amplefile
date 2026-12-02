@@ -244,13 +244,13 @@ export async function openConnectedFolderFileStream(
   const registered = await getConnectedFolder(connectedFolderId);
   if (registered.connectedFolderRoot !== connectedFolderRoot) throw notFound("Connected Folder changed while opening file monitoring.");
   if (res.closed) return;
+  // A Connected Folder shown in a window is brought up to date in the background.
+  state.connectedFolderIndex?.schedule(indexedFolder, "shown");
   const watcher = subscribeFolderChanges(watchRoot, indexedFolder, onChange, error => sendEvent({ type: "error", message: errorMessage(error) }), { rulesChanged: () => { ignoreRead = null; } });
   res.onClose(watcher.close);
   await watcher.ready;
   if (res.closed) return;
   sendEvent({ type: "ready", recursive: watcher.recursive });
-  // A Connected Folder shown in a window is brought up to date in the background.
-  state.connectedFolderIndex?.schedule(indexedFolder, "shown");
   const heartbeat = setInterval(() => {
     res.heartbeat();
   }, 15_000);

@@ -18,7 +18,7 @@ import { draggedConnectedFolderPaths, hasNativeFiles } from "../../lib/file-acti
 import { displayModelLabel } from "../../lib/model-display";
 import { thinkingLevelLabel } from "../../lib/thinking-levels";
 import { composerModelFilterThreshold, composerModelListView } from "../../lib/composer-model-list";
-import { nextMenuItemIndex, type MenuNavigationKey } from "../../lib/menu-navigation";
+import { moveComposerOption, nextMenuItemIndex, type MenuNavigationKey } from "../../lib/menu-navigation";
 import {
   chatDisplayTitle,
   chatDraftStorageKey,
@@ -353,6 +353,8 @@ export function ChatPanel({
   const mentionKey = activeMention ? `${activeMention.start}:${draft}` : null;
   const mentionMenuOpen = !commandMenuOpen && mentionSuggestions.length > 0 && mentionKey !== dismissedMentionKey;
   const mentionMenuId = `composer-mentions-${surfaceDomIdSuffix(surfaceTabId)}`;
+  const commandMenuId = `composer-commands-${surfaceDomIdSuffix(surfaceTabId)}`;
+  const activeListId = mentionMenuOpen ? mentionMenuId : commandMenuOpen ? commandMenuId : undefined;
   useEffect(() => { setActiveMentionIndex(0); }, [activeMention?.start, activeMention?.query]);
   const composerModelPicker: ComposerModelPickerProps = {
     connectedFolderId: connectedFolder.id,
@@ -1617,11 +1619,12 @@ export function ChatPanel({
     }
   }, []);
 
-  const resolveConnectedFolderPathLinks = useCallback(async (paths: string[]) => {
+  const resolveConnectedFolderPathLinks = useCallback(async (paths: string[], signal?: AbortSignal) => {
     if (fixtureMode) return resolveFixtureConnectedFolderPathCandidates(paths, fixtureTreeEntries);
     const result = await api<{ existing: string[] }>(`/api/connected-folders/${connectedFolder.id}/paths-exist`, {
       method: "POST",
       body: { paths },
+      signal,
     });
     const byCandidate = new Map<string, string>();
     for (const path of paths) {
@@ -1892,7 +1895,7 @@ export function ChatPanel({
             <FolderMentionMenu id={mentionMenuId} folders={mentionSuggestions} activeIndex={activeMentionIndex} onHover={setActiveMentionIndex} onChoose={chooseMentionFolder} />
           ) : null}
           {commandMenuOpen ? (
-            <div className="composer-command-menu composer-command-list" role="listbox" aria-label="Commands and Skills">
+            <div className="composer-command-menu composer-command-list" role="listbox" aria-label="Commands and Skills" id={commandMenuId}>
               <div className="composer-command-menu-heading">
                 <span>Commands and Skills</span>
                 <kbd>Enter</kbd>
@@ -1902,6 +1905,8 @@ export function ChatPanel({
                   className={index === activeCommandIndex ? "active" : ""}
                   type="button"
                   role="option"
+                  id={`${commandMenuId}-${index}`}
+                  tabIndex={-1}
                   aria-selected={index === activeCommandIndex}
                   key={`${command.source}:${command.name}`}
                   onMouseEnter={() => setActiveCommandIndex(index)}
@@ -1919,9 +1924,9 @@ export function ChatPanel({
             ref={composerTextareaRef}
             aria-label="Message Worker"
             aria-autocomplete="list"
-            aria-expanded={mentionMenuOpen}
-            aria-controls={mentionMenuOpen ? mentionMenuId : undefined}
-            aria-activedescendant={mentionMenuOpen ? `${mentionMenuId}-${activeMentionIndex}` : undefined}
+            aria-expanded={Boolean(activeListId)}
+            aria-controls={activeListId}
+            aria-activedescendant={activeListId ? `${activeListId}-${mentionMenuOpen ? activeMentionIndex : activeCommandIndex}` : undefined}
             rows={1}
             value={draft}
             onChange={(event) => {
@@ -1945,8 +1950,7 @@ export function ChatPanel({
               const plainKey = !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey;
               if (mentionMenuOpen && plainKey && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
                 event.preventDefault();
-                const step = event.key === "ArrowDown" ? 1 : -1;
-                setActiveMentionIndex((current) => (current + step + mentionSuggestions.length) % mentionSuggestions.length);
+                moveComposerOption(mentionMenuId, activeMentionIndex, mentionSuggestions.length, event.key, setActiveMentionIndex);
                 return;
               }
               if (mentionMenuOpen && plainKey && (event.key === "Enter" || event.key === "Tab")) {
@@ -1960,17 +1964,12 @@ export function ChatPanel({
                 setDismissedMentionKey(mentionKey);
                 return;
               }
-              if (commandMenuOpen && event.key === "ArrowDown") {
+              if (commandMenuOpen && plainKey && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
                 event.preventDefault();
-                setActiveCommandIndex((current) => (current + 1) % commandSuggestions.length);
+                moveComposerOption(commandMenuId, activeCommandIndex, commandSuggestions.length, event.key, setActiveCommandIndex);
                 return;
               }
-              if (commandMenuOpen && event.key === "ArrowUp") {
-                event.preventDefault();
-                setActiveCommandIndex((current) => (current - 1 + commandSuggestions.length) % commandSuggestions.length);
-                return;
-              }
-              if (commandMenuOpen && (event.key === "Enter" || event.key === "Tab")) {
+              if (commandMenuOpen && plainKey && (event.key === "Enter" || event.key === "Tab")) {
                 event.preventDefault();
                 const command = commandSuggestions[activeCommandIndex];
                 if (command) chooseComposerCommand(command);
@@ -2180,7 +2179,7 @@ function useDismissOnOutsideInteraction(
       closeThis();
     }
     function handleKeyDown(event: KeyboardEvent): void {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
       // Escape inside the menu (such as its search field) returns focus to
       // the chip instead of dropping it on the page when the menu unmounts.
       if (triggerRef?.current && document.activeElement instanceof Node && containerRef.current?.contains(document.activeElement)) {
@@ -2266,6 +2265,8 @@ function ComposerModelPicker({
     if (!open || fixtureMode) return;
     const cached = composerModelLists.get(connectedFolderId);
     if (cached && cached.revision === revision) {
+      setLoading(false);
+      setError(null);
       setList(cached);
       return;
     }
@@ -2289,15 +2290,23 @@ function ComposerModelPicker({
     return () => controller.abort();
   }, [open, fixtureMode, connectedFolderId, revision]);
 
-  const currentList = list?.connectedFolderId === connectedFolderId ? list : null;
-  const models = fixtureMode
-    ? shownModel ? [{ ...shownModel, authConfigured: true, oauthSupported: false } satisfies AgentModel] : []
-    : (currentList?.models ?? []).filter((model) => model.authConfigured);
+  const currentList = list?.connectedFolderId === connectedFolderId && list.revision === revision ? list : null;
+  const fixtureModel = fixtureMode ? shownModel : null;
+  const catalog = fixtureMode ? undefined : currentList?.models;
+  const models = useMemo<AgentModel[]>(() => {
+    if (!open) return [];
+    if (fixtureModel) return [{ ...fixtureModel, authConfigured: true, oauthSupported: false }];
+    return catalog?.filter((model) => model.authConfigured) ?? [];
+  }, [open, catalog, fixtureModel]);
   const saved = !fixtureMode && currentList?.status.configured && currentList.status.provider && currentList.status.model
     ? { provider: currentList.status.provider, id: currentList.status.model }
     : shownModel;
   const filterable = models.length > composerModelFilterThreshold;
-  const view = composerModelListView(models, filterable ? query : "", saved);
+  const filter = filterable ? query : "";
+  const savedProvider = saved?.provider;
+  const savedId = saved?.id;
+  const view = useMemo(() => composerModelListView(models, filter, savedProvider && savedId ? { provider: savedProvider, id: savedId } : null),
+    [models, filter, savedProvider, savedId]);
   const heading = forNewChats ? "Model for New Chats" : "Model";
   const noMatches = filterable && query.trim() !== "" && !view.groups.length;
 
@@ -2435,6 +2444,7 @@ function ComposerModelPicker({
               autoComplete="off"
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
                 if (event.key === "Enter") {
                   // The composer is a form; Enter here picks, never sends.
                   event.preventDefault();

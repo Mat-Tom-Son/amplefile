@@ -35,26 +35,32 @@ export function nextFileManagerSort(current: FileManagerSort, key: FileManagerSo
 const nameCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 /** Finder order: folders and files mixed by name unless another column is chosen; name breaks ties. */
-export function sortFileManagerEntries(entries: readonly TreeEntry[], sort: FileManagerSort, kindLabel: (entry: TreeEntry) => string = fileKindLabel): TreeEntry[] {
+export function sortFileManagerEntries(
+  entries: readonly TreeEntry[],
+  sort: FileManagerSort,
+  kindLabel: (entry: TreeEntry) => string = fileKindLabel,
+  folderSizes: ReadonlyMap<string, { bytes: number }> | null = null,
+): TreeEntry[] {
   const direction = sort.ascending ? 1 : -1;
   const byName = (a: TreeEntry, b: TreeEntry) => nameCollator.compare(a.name, b.name);
-  return [...entries].sort((a, b) => {
-    let order = 0;
-    if (sort.key === "modified") order = timeValue(a.updatedAt) - timeValue(b.updatedAt);
-    else if (sort.key === "size") order = sizeValue(a) - sizeValue(b);
-    else if (sort.key === "kind") order = nameCollator.compare(kindLabel(a), kindLabel(b));
-    else order = byName(a, b);
-    return order !== 0 ? order * direction : byName(a, b);
-  });
+  if (sort.key === "name") return [...entries].sort((a, b) => byName(a, b) * direction);
+  // Parsing dates and classifying files inside the comparator repeats the work on every comparison.
+  if (sort.key === "kind") {
+    return entries.map(entry => ({ entry, kind: kindLabel(entry) }))
+      .sort((a, b) => nameCollator.compare(a.kind, b.kind) * direction || byName(a.entry, b.entry))
+      .map(row => row.entry);
+  }
+  const value = sort.key === "modified"
+    ? (entry: TreeEntry) => timeValue(entry.updatedAt)
+    : (entry: TreeEntry) => entry.kind === "folder" ? folderSizes?.get(entry.path)?.bytes ?? -1 : entry.sizeBytes ?? 0;
+  return entries.map(entry => ({ entry, value: value(entry) }))
+    .sort((a, b) => (a.value - b.value) * direction || byName(a.entry, b.entry))
+    .map(row => row.entry);
 }
 
 function timeValue(value: string | undefined): number {
   const time = value ? Date.parse(value) : Number.NaN;
   return Number.isFinite(time) ? time : 0;
-}
-
-function sizeValue(entry: TreeEntry): number {
-  return entry.kind === "folder" ? -1 : entry.sizeBytes ?? 0;
 }
 
 const kindByExtension: Record<string, string> = {
@@ -213,14 +219,13 @@ export function sharedParentPath(paths: readonly string[]): string | null {
   return parents.size === 1 ? [...parents][0]! : null;
 }
 
-/** Shift-click: every row between the anchor and the clicked row, in shown order. */
+/** Shift-click: every row from the anchor to the target. The last path is the keyboard focus. */
 export function rangeSelection(order: readonly string[], anchor: string | null, target: string): string[] {
   const end = order.indexOf(target);
   if (end < 0) return [];
   const start = anchor ? order.indexOf(anchor) : -1;
   if (start < 0) return [target];
-  const [low, high] = start <= end ? [start, end] : [end, start];
-  return order.slice(low, high + 1);
+  return start <= end ? order.slice(start, end + 1) : order.slice(end, start + 1).reverse();
 }
 
 /** Typing a name's first letters jumps to it, starting just after the current row. */

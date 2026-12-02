@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type DragEvent, type KeyboardEvent, type SetStateAction } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type DragEvent, type KeyboardEvent, type SetStateAction } from "react";
 import { ChevronDown16Regular, ChevronUp16Regular, FolderArrowRight16Regular, Globe20Regular, Sparkle16Regular, Grid20Regular, MoreHorizontal20Regular, PanelRight20Regular, TextBulletListLtr20Regular } from "@fluentui/react-icons";
 
 import "./file-manager.css";
@@ -128,7 +128,7 @@ import { ActionMenu, QuickMenu } from "./FileManagerMenus";
 import { FileManagerSidebar, RecentsGlyph } from "./FileManagerSidebar";
 import { SetUpOffer, SuggestingComposer, WorkerReceipt } from "./FileManagerPanelParts";
 import { fixtureLookup, fixtureRecents, type FixturePlaces } from "./file-manager-fixture-places";
-import { chatTitleOrNull, cssEscape, desktopErrorText, hiddenKey, joinNative, letterKey, listItemDomId, placeFileBridge, recentKey, sameFolder, type RecentItem } from "./file-manager-view-helpers";
+import { chatTitleOrNull, desktopErrorText, hiddenKey, joinNative, letterKey, listItemDomId, placeFileBridge, recentKey, sameFolder, type RecentItem } from "./file-manager-view-helpers";
 
 const viewStorageKey = "amplefile.file-manager.view.v1";
 const panelStorageKey = "amplefile.file-manager.panel.v1";
@@ -149,6 +149,7 @@ function readStoredBrowserPane(parsed: unknown): { layout: BrowserPaneLayout; ac
 }
 const typeSelectResetMs = 900;
 const noSetUpOffers: readonly string[] = [];
+const noFolderEntries: readonly TreeEntry[] = [];
 
 /**
  * The file manager layout (docs/product-model.md, "The file manager
@@ -224,7 +225,6 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   // Bound to the tab of this render: work that finishes after the person has gone to another tab lands in its own.
   const setHistory = (update: (current: FolderHistory) => FolderHistory) => folderTabs.update(tabId, (tab) => withTabHistory(tab, update(tab.history)));
   const location = history.location;
-  const setLocation = (next: FileManagerLocation) => setHistory((current) => ({ ...current, location: next }));
   // The desktop follows the tab in front: File → New Window opens at its folder, and the window's title and Open Recent name it.
   useEffect(() => { if (!fixtureMode) reportWindowLocation(location, activeTab.view); }, [fixtureMode, location.place.kind, location.place.id, location.path, activeTab.view]); // eslint-disable-line react-hooks/exhaustive-deps
   const place = location.place;
@@ -307,7 +307,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     setPanelOpen(true);
     setInfoRequest((value) => value + 1);
   }, [setUpOffers, connectedFolder?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const folderAutomations = useFolderAutomations(connectedFolder?.id ?? activeConnectedFolder?.id ?? "", fixtureMode);
+  const folderAutomations = useFolderAutomations(connectedFolder?.id ?? activeConnectedFolder?.id ?? "", fixture?.folderAutomations ?? null);
   // The search field, where it searches, and the selection belong to the tab.
   const query = activeTab.query;
   const setQuery = (next: string) => folderTabs.update(tabId, (tab) => tab.query === next ? tab : { ...tab, query: next });
@@ -350,6 +350,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   const [goToOpen, setGoToOpen] = useState(false);
   // Recents: files changed lately across the Connected Folders and the top of Desktop, Documents, and Downloads.
   const recentsOpen = activeTab.view === "recents";
+  const [recentsRefresh, setRecentsRefresh] = useState(0);
   const [recents, setRecents] = useState<RecentItem[] | null>(null);
   const [recentSelection, setRecentSelection] = useState<string | null>(null);
   // The system Trash, shown in the list area like Recents; the items chosen there, for Info.
@@ -549,28 +550,39 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     if (panelChat && panelChat.connectedFolderId !== connectedFolder?.id) setPanelChat(null);
   }, [placeKey(place)]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // A Connected Folder removed elsewhere leaves nothing to show; fall back to the active one.
+  // A disconnect in another window also retires that place from background tabs and their histories.
   useEffect(() => {
-    if (place.kind === "connected-folder" && !connectedFolder) setLocation(startLocation());
-  }, [activeConnectedFolder?.id, place, connectedFolder]); // eslint-disable-line react-hooks/exhaustive-deps
+    const registered = new Set(connectedFolders.map(folder => folder.id));
+    folderTabs.relocate(where => where.place.kind === "connected-folder" && !registered.has(where.place.id), startLocation());
+  }, [connectedFolders, activeConnectedFolder?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Search names and contents (the design's search): in the folder shown, or every Connected Folder.
+  const searching = Boolean(query.trim());
+  // A Standard Folder or the computer place searches names and text below it through the host's folder search.
+  const plainSearch = place.kind === "standard" && searchScope === "here";
+  const searchMode = searching && !trashOpen && (searchScope === "all" || place.kind === "connected-folder" || plainSearch);
   // Hidden items (dotfiles, and what the system file manager hides) only while Show Hidden Files is on.
   const entries = useMemo(() => shownEntries(listing.entries, showHidden), [listing.entries, showHidden]);
   // The Kind column names a Connected Folder nested here the way the rest of the window does, and says a link is one.
   const kindLabel = (entry: TreeEntry) => entry.link ? linkKindLabel(entry.link, entry.package) : entry.nestedFolder ? "Connected Folder" : fileKindLabel(entry);
-  const visible = useMemo(() => {
-    const needle = query.trim().toLocaleLowerCase();
-    const shown = entries.filter((entry) => !hiddenPaths.has(hiddenKey(place, entry.path)) && (!needle || entry.name.toLocaleLowerCase().includes(needle)));
-    return sortFileManagerEntries(shown, sort, kindLabel);
-  }, [entries, hiddenPaths, query, sort, placeKey(place)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const folderSizes = useRememberedFolderSizes(place);
+  const sortSizes = sort.key === "size" ? folderSizes : null;
+  const sortedEntries = useMemo(() => {
+    const shown = hiddenPaths.size ? entries.filter(entry => !hiddenPaths.has(hiddenKey(place, entry.path))) : entries;
+    return sortFileManagerEntries(shown, sort, kindLabel, sortSizes);
+  }, [entries, hiddenPaths, sort, sortSizes, placeKey(place)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const visible = searchMode ? noFolderEntries : sortedEntries;
   const order = useMemo(() => visible.map((entry) => entry.path), [visible]);
   const byPath = useMemo(() => new Map(visible.map((entry) => [entry.path, entry])), [visible]);
+  const indexByPath = useMemo(() => new Map(order.map((path, index) => [path, index])), [order]);
   const selected = useMemo(() => new Set(selection.filter((path) => byPath.has(path))), [byPath, selection]);
   // The selected items in shown order, read once per selection rather than on every render.
-  const selectedShown = useMemo(() => selected.size ? visible.filter((entry) => selected.has(entry.path)) : [], [visible, selected]);
+  const single = selected.size === 1 ? byPath.get(selected.values().next().value!) ?? null : null;
+  const selectedShown = useMemo(() => single ? [single] : selected.size ? visible.filter(entry => selected.has(entry.path)) : [], [single, visible, selected]);
   // Where the drawn items are (FileEntries publishes it), for scrolling one into view and for the selection rectangle.
   const entriesLayoutRef = useRef<EntriesLayout | null>(null);
   const focusPath = selection.length ? selection[selection.length - 1] ?? null : null;
+  const focusIndex = focusPath ? indexByPath.get(focusPath) ?? -1 : -1;
   // The built-in Preview follows the selected item, so the arrow keys move it.
   const [previewOpen, setPreviewOpen] = useState(false);
 
@@ -587,11 +599,6 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   }, [tabId, locationKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const folderName = location.path ? location.path.split("/").pop() ?? placeName : placeName;
-  // Search names and contents (the design's search): in the folder shown, or every Connected Folder.
-  const searching = Boolean(query.trim());
-  // A Standard Folder or the computer place searches names and text below it through the host's folder search.
-  const plainSearch = place.kind === "standard" && searchScope === "here";
-  const searchMode = searching && !trashOpen && (searchScope === "all" || place.kind === "connected-folder" || plainSearch);
   const terminalFolderOpen = activeTab.view === "folder" && !fixtureMode;
   useEffect(() => {
     const desktop = window.ampleFileDesktop;
@@ -602,7 +609,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
 
   // ---- The window's parts (their own files) ----
   const { anchorRef, select, clickEntry, bandRef, startBand, bandJustEnded } = useFileSelection({
-    mac, view, selection, setSelection, selected, order, byPath, contentRef, entriesLayoutRef,
+    mac, view, selection, setSelection, selected, order, byPath, indexByPath, contentRef, entriesLayoutRef,
     bandAllowed: !searchMode && !recentsOpen && listing.status === "ready" && visible.length > 0,
     folderKey: `${tabId}\0${placeKey(place)}\0${location.path}\0${view}`,
   });
@@ -656,13 +663,12 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   // ---- Folder tabs ----
   // A tab brought to the front shows its list scrolled where it was left, once its folder is listed.
   const pendingScrollRef = useRef<string | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (pendingScrollRef.current !== tabId) return;
     if (activeTab.view !== "folder") { pendingScrollRef.current = null; return; }
     if (listing.key !== locationKey || listing.status === "loading") return;
     pendingScrollRef.current = null;
-    const top = activeTab.scrollTop;
-    window.requestAnimationFrame(() => { if (contentRef.current) contentRef.current.scrollTop = top; });
+    if (contentRef.current) contentRef.current.scrollTop = activeTab.scrollTop;
   }, [tabId, listing.key, listing.status]); // eslint-disable-line react-hooks/exhaustive-deps
   // What was chosen in search results, Recents, or the Trash belongs to the tab it was chosen in.
   const shownTabRef = useRef(tabId);
@@ -689,12 +695,11 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     rememberScroll();
     pendingScrollRef.current = id;
     folderTabs.select(id);
-    afterTabShown(target.history.location, target.view);
+    afterTabShown(target.history.location);
   }
 
-  /** A tab has come to the front: Recents is read again, a folder comes back from under a full browser, and a Connected Folder becomes the window's. */
-  function afterTabShown(where: FileManagerLocation, shows: FolderTabView) {
-    if (shows === "recents") void loadRecents();
+  /** A tab has come to the front: a folder comes back from under a full browser, and a Connected Folder becomes the window's. */
+  function afterTabShown(where: FileManagerLocation) {
     setBrowserLayout((current) => current === "full" ? "split" : current);
     followTabConnectedFolder(where.place);
   }
@@ -709,7 +714,8 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     const id = folderTabs.open(where, { view: shows, activate: !options.behind });
     if (!id) { showToast({ text: "This window has as many tabs as it can hold. Close one to open another.", tone: "info" }); return; }
     if (options.behind) return;
-    afterTabShown(where, shows);
+    pendingScrollRef.current = id;
+    afterTabShown(where);
     window.requestAnimationFrame(() => contentRef.current?.focus({ preventScroll: true }));
   }
 
@@ -728,7 +734,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     if (front === false) { window.ampleFileDesktop?.window?.control?.("close"); return; }
     if (!front) return;
     pendingScrollRef.current = front.id;
-    afterTabShown(front.history.location, front.view);
+    afterTabShown(front.history.location);
   }
 
   /** Next and previous tab, wrapping round. */
@@ -1098,9 +1104,9 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   }
 
   /** Go to Folder's lookup: the host's, or the preview's sample folders. */
-  async function lookupPath(path: string): Promise<GoToFolderLookup> {
+  async function lookupPath(path: string, signal: AbortSignal): Promise<GoToFolderLookup> {
     if (fixtureMode) return fixtureLookup(path, fixturePlaces());
-    return api<GoToFolderLookup>(`/api/go-to-folder?path=${encodeURIComponent(path)}`);
+    return api<GoToFolderLookup>(`/api/go-to-folder?path=${encodeURIComponent(path)}`, { signal });
   }
 
 
@@ -1239,24 +1245,28 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     return layout?.kind === "grid" ? layout.columns : 1;
   }
 
-  async function openRecents() {
+  function openRecents() {
     setQuery("");
+    if (recentsOpen) setRecentsRefresh(value => value + 1);
     setTabView("recents");
-    await loadRecents();
   }
 
-  /** Recents is read again each time a tab shows it. */
-  async function loadRecents() {
+  // Read on every entry, including a restored tab. A superseded read cannot update the new tab.
+  useEffect(() => {
+    if (!recentsOpen) return;
     setRecentSelection(null);
     if (fixtureMode) { setRecents(fixtureRecents(fixturePlaces())); return; }
+    const controller = new AbortController();
     setRecents(null);
-    try {
-      setRecents((await api<{ recents: RecentItem[] }>("/api/recents")).recents);
-    } catch (caught) {
-      setRecents([]);
-      onError(errorText(caught));
-    }
-  }
+    void api<{ recents: RecentItem[] }>("/api/recents", { signal: controller.signal })
+      .then(result => { if (!controller.signal.aborted) setRecents(result.recents); })
+      .catch(caught => {
+        if (controller.signal.aborted) return;
+        setRecents([]);
+        onError(errorText(caught));
+      });
+    return () => controller.abort();
+  }, [recentsOpen, tabId, recentsRefresh, fixtureMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** The sidebar's Trash: the system Trash in the list area, read again each time it is shown. */
   function openTrash() {
@@ -1322,6 +1332,18 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     window.setTimeout(() => select([item.path]), 0);
   }
 
+  function chooseListRow(kind: "recent" | "result", key: string) {
+    if (kind === "recent") setRecentSelection(key);
+    else setSearchSelection(key);
+    const id = listItemDomId(kind, key);
+    window.requestAnimationFrame(() => {
+      const grid = contentRef.current;
+      if (grid?.getAttribute("aria-activedescendant") === id) {
+        grid.ownerDocument.getElementById(id)?.scrollIntoView({ block: "nearest" });
+      }
+    });
+  }
+
   function handleRecentsKey(event: KeyboardEvent<HTMLDivElement>) {
     const items = recents ?? [];
     const command = mac ? event.metaKey : event.ctrlKey;
@@ -1331,7 +1353,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       event.preventDefault();
       if (!items.length) return;
       const next = index < 0 ? 0 : Math.min(items.length - 1, Math.max(0, index + (event.key === "ArrowDown" ? 1 : -1)));
-      setRecentSelection(recentKey(items[next]!));
+      chooseListRow("recent", recentKey(items[next]!));
       return;
     }
     if (chosen && (event.key === "Enter" || (command && event.key === "ArrowDown"))) { event.preventDefault(); void openRecent(chosen); return; }
@@ -1378,30 +1400,25 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     });
   }
 
-  /** Open a search result: a folder here, a file in its default app. */
+  /** Open the row in its own place. Bundled apps and documents use the same native open as in the folder list. */
   async function openSearchResult(result: FileManagerSearchResult) {
-    // A result in a Standard Folder or the computer place: a folder opens there, a file in its default app.
-    if (result.place) {
-      if (result.kind === "folder") { setQuery(""); navigate({ place: result.place, path: result.path }); return; }
-      await openLocal(result.path, nativeOpenLabel({ name: result.name, path: result.path, kind: "file" }).office ? "open-native" : "open");
-      return;
-    }
-    const target = connectedFolders.find((item) => item.id === result.connectedFolderId);
-    if (!target) return;
+    const connected = result.place ? null : connectedFolders.find(item => item.id === result.connectedFolderId);
+    const resultPlace = result.place ?? (connected && { kind: "connected-folder" as const, id: connected.id });
+    if (!resultPlace) return;
     if (result.link) {
-      await openLink(result, { kind: "connected-folder", id: target.id }, target.connectedFolderRoot);
+      await openLink(result, resultPlace, connected?.connectedFolderRoot ?? placeRoot);
       return;
     }
-    if (result.kind === "folder") {
+    if (result.kind === "folder" && !result.package) {
       setQuery("");
-      navigate({ place: { kind: "connected-folder", id: target.id }, path: result.path });
+      navigate({ place: resultPlace, path: result.path });
       return;
     }
     if (fixtureMode) { showToast({ text: "Opening files is disabled in the preview", tone: "info" }); return; }
-    const files = window.ampleFileDesktop?.connectedFolder;
+    const files = placeFileBridge(resultPlace);
     if (!files) { showToast({ text: "Opening files is available in the Mac app", tone: "info" }); return; }
     try {
-      await files.openPath(target.id, result.path, nativeOpenLabel({ name: result.name, path: result.path, kind: "file" }).office ? "open-native" : "open");
+      await files.open(result.path, !result.package && nativeOpenLabel(result).office ? "open-native" : "open");
     } catch (caught) {
       onError(desktopErrorText(errorText(caught)));
     }
@@ -1426,9 +1443,9 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
 
   function handleSearchKey(event: KeyboardEvent<HTMLDivElement>) {
     const command = mac ? event.metaKey : event.ctrlKey;
-    const keys = search.results.map((result) => result.key);
-    const index = searchSelection ? keys.indexOf(searchSelection) : -1;
-    const chosen = index >= 0 ? search.results[index] : undefined;
+    const results = search.results;
+    const index = searchChosenIndex;
+    const chosen = results[index];
     if ((command && event.key === "ArrowDown") || event.key === "Enter") {
       event.preventDefault();
       if (chosen) void openSearchResult(chosen);
@@ -1438,10 +1455,9 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      if (!keys.length) return;
-      const next = index < 0 ? (event.key === "ArrowDown" ? 0 : keys.length - 1) : Math.min(keys.length - 1, Math.max(0, index + (event.key === "ArrowDown" ? 1 : -1)));
-      setSearchSelection(keys[next]!);
-      window.requestAnimationFrame(() => contentRef.current?.querySelector<HTMLElement>(`[data-fm-result="${cssEscape(keys[next]!)}"]`)?.scrollIntoView({ block: "nearest" }));
+      if (!results.length) return;
+      const next = index < 0 ? (event.key === "ArrowDown" ? 0 : results.length - 1) : Math.min(results.length - 1, Math.max(0, index + (event.key === "ArrowDown" ? 1 : -1)));
+      chooseListRow("result", results[next]!.key);
       return;
     }
     if (event.key === "Escape") { event.preventDefault(); if (searchSelection) setSearchSelection(null); else setQuery(""); }
@@ -1455,7 +1471,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     if (searchMode) { handleSearchKey(event); return; }
     if (recentsOpen) { handleRecentsKey(event); return; }
     const command = mac ? event.metaKey : event.ctrlKey;
-    const current = focusPath ? order.indexOf(focusPath) : -1;
+    const current = focusIndex;
     const move = (step: number) => {
       event.preventDefault();
       if (!order.length) return;
@@ -1493,7 +1509,12 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       typed.text += event.key;
       if (typed.timer !== null) window.clearTimeout(typed.timer);
       typed.timer = window.setTimeout(() => { typed.text = ""; typed.timer = null; }, typeSelectResetMs);
-      const match = typeSelectMatch(visible, typed.text, focusPath);
+      let match = typeSelectMatch(visible, typed.text, focusPath);
+      // A real prefix such as "aa" wins. Otherwise another "a" cycles to the next A name.
+      if (!match && typed.text.length > 1 && [...typed.text.toLocaleLowerCase()].every(letter => letter === event.key.toLocaleLowerCase())) {
+        typed.text = event.key;
+        match = typeSelectMatch(visible, typed.text, focusPath);
+      }
       if (match) { event.preventDefault(); select([match]); }
     }
   }
@@ -1511,7 +1532,6 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   }
 
   const placeIdentity = connectedFolder ? resolveIdentity(connectedFolder, customizations) : null;
-  const single = selected.size === 1 ? byPath.get([...selected][0]!) ?? null : null;
   // Search names and contents (the design's search): in the folder shown, or every Connected Folder.
   // Recents and search results take the list's place by settling in.
   const swapMotionRef = useRef({ recentsOpen, searching });
@@ -1544,7 +1564,9 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     : { ...connectedFolderSearch, status: connectedFolderSearch.status === "done" ? "done" as const : "searching" as const, scannedFiles: 0, incomplete: connectedFolderSearch.status === "done" && connectedFolderSearch.incomplete };
   const searchProgress = { status: search.status, paused: search.paused, found: search.results.length, scannedFiles: search.scannedFiles };
   const searchNote = searchProgressNote(searchProgress);
-  const searchChosen = searchMode && searchSelection ? search.results.find((result) => result.key === searchSelection) ?? null : null;
+  const searchChosenIndex = useMemo(() => searchMode && searchSelection
+    ? search.results.findIndex(result => result.key === searchSelection) : -1, [searchMode, searchSelection, search.results]);
+  const searchChosen = search.results[searchChosenIndex] ?? null;
   const searchChosenConnectedFolder = searchChosen ? connectedFolders.find((item) => item.id === searchChosen.connectedFolderId) ?? null : null;
   useEffect(() => { setSearchSelection(null); }, [query, searchScope]);
   const recentChosen = recentsOpen && recentSelection ? (recents ?? []).find((item) => recentKey(item) === recentSelection) ?? null : null;
@@ -1582,14 +1604,13 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   const statusLine = trashOpen || recentsOpen || searchMode || status !== "ready" ? statusText : statusWithSpace(statusText, volumeSpace);
   const sidebarDrives = useMemo(() => driveRows(drives.volumes, computerName()), [drives.volumes]);
   const currentDrive = recentsOpen || trashOpen ? null : currentDriveKey(sidebarDrives, location);
-  const folderSizes = useRememberedFolderSizes(place, order);
   const activity = useFileManagerActivity(connectedFolders, fixtureMode, panelChat?.open && panelChat.activeId ? chatActivityKey(panelChat.connectedFolderId, panelChat.activeId) : null);
   // Another Connected Folder's folder inside this one belongs to its own Worker.
   // A reply that ran in the background (an Automation, another window) settles here too.
   const runningHere = connectedFolder ? activity.folderStatuses[connectedFolder.id] === "running" : false;
   const worker = useWorkerChanges(connectedFolder, fixture, `${turnsSettled}:${runningHere}`);
   const workerChanges = runningHere ? null : worker.changes;
-  const markedPaths = workerChanges?.paths ?? null;
+  const markedPaths = workerChanges?.markedPaths ?? null;
   // Rows are memoised on their entry; the day keeps "Today at…" true after midnight.
   const calendarDay = useCalendarDay();
 
@@ -1652,7 +1673,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       mounting={mounting}
       onMountDrive={(volume) => void mountDrive(volume)}
       drop={{ over: drops.sidebarDrop, dragOver: drops.sidebarDragOver, dragLeave: () => drops.setSidebarDrop(null), drop: (target, name, event) => void drops.sidebarDropInto(target, name, event) }}
-      onOpenRecents={() => void openRecents()}
+      onOpenRecents={openRecents}
       onOpenTrash={openTrash}
       onAddStandardFolder={() => void addStandardFolder()}
       onOpenPlace={(target) => navigate({ place: target, path: "" })}
@@ -1690,7 +1711,14 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
         </div> : null}
         <label className="fm-search">
           <Search size={14} />
-          <input ref={searchFieldRef} type="search" value={query} placeholder="Search names and contents" aria-label={`Search ${folderName}`} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { setQuery(""); contentRef.current?.focus(); } }} />
+          <input ref={searchFieldRef} type="search" value={query} placeholder="Search names and contents" aria-label={`Search ${folderName}`} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => {
+            if (event.key === "Escape") { setQuery(""); contentRef.current?.focus(); }
+            if (event.key === "ArrowDown" && !event.nativeEvent.isComposing && searchMode && search.results.length) {
+              event.preventDefault();
+              contentRef.current?.focus({ preventScroll: true });
+              chooseListRow("result", searchChosen?.key ?? search.results[0]!.key);
+            }
+          }} />
           {query ? <button type="button" className="fm-search-clear" aria-label="Clear search" onClick={() => { setQuery(""); contentRef.current?.focus(); }}><X size={12} /></button> : null}
         </label>
         {/* The last control, nearest the panel it shows and hides. */}
@@ -1731,7 +1759,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
         aria-multiselectable="true"
         aria-activedescendant={recentsOpen && !searchMode ? (recentSelection ? listItemDomId("recent", recentSelection) : undefined)
           : searchMode ? (searchSelection ? listItemDomId("result", searchSelection) : undefined)
-          : focusPath ? rowDomId(focusPath) : undefined}
+          : focusPath && focusIndex >= 0 ? rowDomId(focusPath) : undefined}
         onKeyDown={handleKeyDown}
         onMouseDown={startBand}
         onClick={(event) => { if (!bandJustEnded() && !(event.target as HTMLElement).closest("[data-fm-path]")) select([]); }}
@@ -1791,7 +1819,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
           {plainSearch && plainFolderSearch.status === "error" ? <div className="fm-empty">
             <span className="fm-empty-text">{plainFolderSearch.error ?? "Couldn’t search this folder."}</span>
           </div> : search.status === "done" && !search.results.length && !search.paused && !search.incomplete ? <p className="fm-empty">No names or text match “{query.trim()}”</p> : null}
-          <FileManagerSearchRows results={search.results} chosenKey={searchSelection} scrollRef={contentRef} renderRow={(result, index, top) => {
+          <FileManagerSearchRows results={search.results} chosenIndex={searchChosenIndex} scrollRef={contentRef} renderRow={(result, index, top) => {
               const entry: TreeEntry = result;
               const where = result.place ? { name: [placeName, ...result.path.split("/").slice(0, -1)].join(" › ") } : connectedFolders.find((item) => item.id === result.connectedFolderId);
               return <div
@@ -1799,6 +1827,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
                 id={listItemDomId("result", result.key)}
                 role="row"
                 aria-selected={searchSelection === result.key}
+                aria-rowindex={index + 2}
                 data-fm-result={result.key}
                 className={`fm-row${index % 2 ? " is-odd" : ""}${searchSelection === result.key ? " is-selected" : ""}`}
                 onClick={(event) => { event.stopPropagation(); contentRef.current?.focus({ preventScroll: true }); setSearchSelection(result.key); }}
@@ -1863,7 +1892,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
           view={view}
           entries={visible}
           selected={selected}
-          focusPath={focusPath}
+          focusIndex={focusIndex}
           dropTarget={dropTarget !== location.path ? dropTarget : null}
           markedPaths={markedPaths}
           cutPaths={cutPaths}
@@ -1945,7 +1974,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
         onUndo={() => void undoWorkerChanges()}
         onDone={worker.done}
       /> : null}
-      itemCount={visible.length}
+      itemCount={sortedEntries.length}
       selection={selectedShown}
       automations={connectedFolder ? folderAutomations.byConnectedFolder[connectedFolder.id] ?? [] : []}
       fixture={fixture}
@@ -2011,16 +2040,16 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       aiConnected={fixtureMode || Boolean(agent?.configured)}
       onSetUpAi={() => requestConnectAi()}
       searchItem={trashOpen ? null : recentChosen && !searchMode ? {
-        apiBase: recentChosen.place.kind === "connected-folder" ? `/api/connected-folders/${encodeURIComponent(recentChosen.place.id)}` : `/api/standard-folders/${encodeURIComponent(recentChosen.place.id)}`,
+        place: recentChosen.place,
         entry: { name: recentChosen.name, path: recentChosen.path, kind: "file", ...(recentChosen.sizeBytes !== undefined ? { sizeBytes: recentChosen.sizeBytes } : {}), updatedAt: recentChosen.updatedAt },
         where: [recentChosen.where, ...recentChosen.path.split("/").slice(0, -1)].join(" › "),
       } : searchChosen && searchChosen.place ? {
-        apiBase: placeApiBase(searchChosen.place),
-        entry: { name: searchChosen.name, path: searchChosen.path, kind: searchChosen.kind, ...(searchChosen.sizeBytes !== undefined ? { sizeBytes: searchChosen.sizeBytes } : {}), ...(searchChosen.updatedAt ? { updatedAt: searchChosen.updatedAt } : {}) },
+        place: searchChosen.place,
+        entry: searchChosen,
         where: [placeName, ...searchChosen.path.split("/").slice(0, -1)].join(" › "),
       } : searchChosen && searchChosenConnectedFolder ? {
-        apiBase: `/api/connected-folders/${encodeURIComponent(searchChosenConnectedFolder.id)}`,
-        entry: { name: searchChosen.name, path: searchChosen.path, kind: searchChosen.kind, ...(searchChosen.sizeBytes !== undefined ? { sizeBytes: searchChosen.sizeBytes } : {}), ...(searchChosen.updatedAt ? { updatedAt: searchChosen.updatedAt } : {}) },
+        place: { kind: "connected-folder", id: searchChosenConnectedFolder.id },
+        entry: searchChosen,
         where: [searchChosenConnectedFolder.name, ...searchChosen.path.split("/").slice(0, -1)].join(" › "),
       } : null}
       composer={connectedFolder && !trashOpen ? ({ showSuggestions }) => <SuggestingComposer
@@ -2083,7 +2112,6 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       </CustomizeSection>}
     </ConnectedFolderAppearanceModal> : null}
     {previewEntry ? <FilePreview
-      key={`${placeKey(place)}:${previewEntry.path}`}
       apiBase={apiBase}
       entry={previewEntry}
       fixtureMode={fixtureMode}

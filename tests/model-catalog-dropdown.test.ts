@@ -85,6 +85,10 @@ test("typing filters the list and Enter picks the first match without saving the
     search.dispatchEvent(new Event("input", { bubbles: true }));
   });
   assert.deepEqual(ui.options().map((option) => option.dataset.modelId), ["google/gemini-2.5-flash", "google/gemini-2.5-pro"]);
+  await ui.dom.press("Enter", { isComposing: true });
+  assert.deepEqual(ui.chosen, [], "committing composed search text leaves the chooser open");
+  await ui.dom.press("Escape", { isComposing: true });
+  assert.equal(ui.trigger().getAttribute("aria-expanded"), "true", "Escape belongs to the input method during composition");
   await ui.dom.press("Enter");
   assert.deepEqual(ui.chosen, ["google/gemini-2.5-flash"]);
   assert.equal(ui.trigger().getAttribute("aria-expanded"), "false");
@@ -135,4 +139,14 @@ test("connected-provider search and selection distinguish identical model ids", 
   assert.deepEqual(ui.chosen, [modelCatalogKey(providers[1]!)]);
   assert.equal(ui.trigger().dataset.provider, "openai-chatgpt");
   assert.match(ui.trigger().textContent!, /GPT-5ChatGPT/);
+});
+
+test("a closed model picker only reads the selected model's label", async t => {
+  let labelReads = 0;
+  const models = catalog.map(item => ({ ...item, get name() { labelReads++; return item.name; } }));
+  const ui = await mount(t, models);
+  assert.match(ui.trigger().textContent ?? "", /DeepSeek/);
+  assert.ok(labelReads < models.length, `read ${labelReads} labels while the picker was closed`);
+  await ui.dom.act(() => ui.trigger().click());
+  assert.equal(ui.options().length, models.length);
 });

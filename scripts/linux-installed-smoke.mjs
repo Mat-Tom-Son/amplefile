@@ -250,6 +250,23 @@ export async function runInstalledSmoke(args = process.argv.slice(2)) {
   try {
     const fixture = await prepareFixture(root, phase);
     const state = join(root, "state"), folder = join(root, "Linux test folder"), agent = join(root, "pi");
+    if (values["verify-search"]) {
+      // The reader/model probe uses a folder whose owner already chose Smart Search.
+      // Set up only this disposable profile, before the app opens its preferences.
+      let folderId = fixture.connectedFolderId;
+      if (phase === "seed") {
+        folderId = "space-" + fixture.nonce.replaceAll("-", "").slice(0, 16);
+        const now = new Date().toISOString();
+        await mkdir(join(folder, ".amplefile"));
+        await writeFile(join(folder, ".amplefile/connected-folder.json"), JSON.stringify({
+          version: 1, id: folderId, name: "Linux test folder", createdAt: now, updatedAt: now,
+        }), { flag: "wx" });
+      }
+      await mkdir(state, { recursive: true });
+      const { tsImport } = await import("tsx/esm/api");
+      const { SearchPreferences } = await tsImport("../src/local/index/preferences.ts", import.meta.url);
+      new SearchPreferences(join(state, "smart-search.json")).set(folderId, { mode: "on" });
+    }
     const cli = values.development ? join(state, "development-cli/amplefile")
       : resolve(positionals[1] || join(dirname(executable), "bin/amplefile"));
     const modelsPath = join(agent, "models.json");

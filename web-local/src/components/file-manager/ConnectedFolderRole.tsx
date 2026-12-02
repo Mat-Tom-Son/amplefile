@@ -62,6 +62,8 @@ function RoleCard({ connectedFolderId, fixtureMode, fixtureRole = null }: RoleCa
   const [loaded, setLoaded] = useState<RoleRead | null>(fixtureMode ? { role: fixtureRole } : null);
   const [draft, setDraft] = useState<(Draft & { original: Draft }) | null>(null);
   const [saving, setSaving] = useState(false);
+  const [readError, setReadError] = useState<string | null>(null);
+  const [readAttempt, setReadAttempt] = useState(0);
   const [refusal, setRefusal] = useState<string | null>(null);
   const savingRef = useRef(false);
   const purposeRef = useRef<HTMLTextAreaElement>(null);
@@ -73,23 +75,39 @@ function RoleCard({ connectedFolderId, fixtureMode, fixtureRole = null }: RoleCa
   useEffect(() => {
     if (editing) return;
     if (fixtureMode) { setLoaded({ role: fixtureRole }); return; }
-    let cancelled = false;
+    let pending: AbortController | undefined;
     const read = () => {
-      void api<RoleRead>(rolePath(connectedFolderId))
-        .then((result) => { if (!cancelled) setLoaded(result); })
-        .catch(() => undefined);
+      pending?.abort();
+      const controller = new AbortController();
+      pending = controller;
+      void api<RoleRead>(rolePath(connectedFolderId), { signal: controller.signal })
+        .then(result => {
+          if (controller.signal.aborted) return;
+          setLoaded(result);
+          setReadError(null);
+        })
+        .catch(caught => {
+          if (controller.signal.aborted) return;
+          setLoaded(null);
+          setReadError(errorText(caught));
+        });
     };
     read();
     const unsubscribe = subscribeControlEvents((hint) => { if (hint === "connected-folders" || hint === "reset") read(); });
-    return () => { cancelled = true; unsubscribe(); };
-  }, [connectedFolderId, editing, fixtureMode, fixtureRole]);
+    return () => { unsubscribe(); pending?.abort(); };
+  }, [connectedFolderId, editing, fixtureMode, fixtureRole, readAttempt]);
 
   useEffect(() => {
     if (editing) purposeRef.current?.focus();
     else if (refocusStart.current) { refocusStart.current = false; startRef.current?.focus(); }
-  }, [editing]);
+  }, [editing, loaded]);
 
-  if (!loaded) return null;
+  if (!loaded) return readError ? <div className="fm-role customize-card">
+    <div className="customize-row">
+      <span className="customize-row-text customize-row-error" role="alert">{readError}</span>
+      <button type="button" className="fm-btn is-small" onClick={() => { refocusStart.current = true; setReadAttempt(current => current + 1); }}>Try Again</button>
+    </div>
+  </div> : null;
   const role = loaded.role;
 
   function begin() {

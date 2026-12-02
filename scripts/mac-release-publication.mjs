@@ -607,6 +607,25 @@ export function releaseNotes({ feed, target, productName, version, arch, teamId 
       "After updating from 0.3.0, Smart Search revisits affected files automatically. It keeps compatible embeddings, so you can leave your existing index in place.",
     );
   }
+  if (version === "0.3.2") {
+    lines.push(
+      "",
+      "## What’s new",
+      "",
+      "- **Choose which folders use Smart Search.** Open a Connected Folder’s Info tab and choose **Turn On Smart Search** to start indexing it. Folders indexed only under the old default start off. Explicit saved choices carry forward, and ordinary file search stays available.",
+      "- **Get current search results.** Smart Search notices replaced or edited files even when their size and modification time stay the same. It catches up after a gap in folder monitoring, reuses completed text extraction and OCR for identical documents, and identifies folders where indexing is off.",
+      "- **Find and open the right file.** Live search checks logs across page boundaries. Filename matches take priority as results arrive, each file appears once, and Mac apps and document bundles open correctly from search results.",
+      "- **Run folder Automations more reliably.** A new file at a name vacated during a run can trigger its follow-up even when the replacement has the same size and timestamp. Extension filters, including compound suffixes such as .tar.gz, work consistently at the top level and in watched subfolders.",
+      "- **Review Worker changes in History.** The change card lives above History when nothing is selected. Long filenames fit the card, and **Done** clears the card and change dots across windows. Marking files after a large change is faster.",
+      "- **Navigate large folders faster.** Date and Kind sorting do less work, measured folder sizes sort by the value shown, and typing a search skips redundant sorting. Shift–Arrow selection reverses cleanly, repeated letters cycle through names, and the keyboard keeps the active Search or Recents row in view. Go to Folder completes paths faster and respects Escape even while a request is running.",
+      "- **Get accurate Info and previews.** Folders and links in search results show their own details. Recalculate measures the selected folder, and partial sizes are labeled correctly. Info shows the selected picture immediately or a placeholder while it loads. Edited SVGs refresh, and visible tiles and Info share recovered thumbnails.",
+      "- **Keep your place across tabs and windows.** New folder tabs start at the top and the original tab remembers its scroll position. Reopened Recents tabs load immediately. Restoring tabs keeps the right one in front, disconnecting a folder clears stale navigation history, and menu commands follow the focused window while another opens. Tab dragging stays within its window, and new windows use available space beside an existing one.",
+      "- **Keep Worker settings and Chat input current.** Customize saves replacement models, instructions, and Role edits reliably. Role reads can be retried, and keyboard focus returns to the editor. Chat suggestions respect Shift–Return and Shift–Tab, reveal the chosen command or Worker mention, and keep input-method composition intact in model pickers. Typing a draft skips unnecessary model catalog checks.",
+      "- **Use less memory in image-heavy Chats.** Generated pictures load near the visible conversation and release preview memory when scrolled away or hidden. A picture saved to the folder can still be shown if its local preview is missing. Reopened Chat file links resolve against the current folder.",
+      "- **Type naturally in the Browser pane.** Confirming composed text in the address bar or Find in Page keeps the text in the field. History suggestions wait for a pause in typing, and late results stay dismissed.",
+      "- **Lighter startup and tab switching.** Sample Connected Folders load only for the demo. File selections and search edits skip rebuilding saved tab histories.",
+    );
+  }
   if (feed.stage === "bridge" && sameRepository(target, feed.separate)) {
     lines.push(
       "",

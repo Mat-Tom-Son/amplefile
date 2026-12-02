@@ -56,7 +56,7 @@ test("a Worker turn's changes come from its own before and after, and Undo keeps
   });
   const receipt = workerChangesFromTurn({ ...changes, beforeCheckpointId: before.checkpointId, afterCheckpointId: after.checkpointId, settledAt: after.createdAt });
   assert.ok(receipt);
-  assert.equal(receipt!.paths.has("from-downloads.pdf"), false, "the person's later arrival is not the Worker's change");
+  assert.equal(receipt!.markedPaths.has("from-downloads.pdf"), false, "the person's later arrival is not the Worker's change");
 
   const undone = await undoConnectedFolderTurnChanges(root, before.checkpointId, after.checkpointId);
   assert.deepEqual(undone.kept, ["notes.md"], "a file changed again since the turn is kept and named");

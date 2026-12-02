@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
+import { dumpCssFixture, findCssBrowser } from "./support/css-browser.js";
 import { createElement } from "react";
 import { createFileManagerHarness, type ApiAnswer } from "./support/file-manager.js";
 import type { ConnectedFolderSummary, TreeEntry } from "../web-local/src/types.js";
@@ -38,7 +43,7 @@ test("Worker changes appear only in History and Done clears the file markers", a
   const name = "Powerline-Max-Wallpaper-Yellow-Desktop-scaled.jpg";
   const { dom, module } = await createFileManagerHarness(t, answers((path) => path.endsWith("/history/worker-changes") ? {
     changes: { beforeCheckpointId: "before", afterCheckpointId: "after", settledAt: new Date().toISOString(),
-      added: [], changed: [], removed: [], moved: [{ fromPath: "wallpaper.jpg", toPath: name }] },
+      added: [], changed: ["a.md", "b.md", "c.md", "d.md", "e.md"], removed: [], moved: [{ fromPath: "wallpaper.jpg", toPath: name }] },
   } : undefined, [file(name)]));
   await dom.render(view(module));
   const marked = () => dom.container.querySelector('[aria-label="Changed by the Worker"]');
@@ -49,6 +54,44 @@ test("Worker changes appear only in History and Done clears the file markers", a
   assert.ok(!receipt(), "Info should not show the Worker receipt");
   await dom.act(() => tab("History").click());
   assert.equal(receipt()?.querySelector("button[title]")?.getAttribute("title"), name);
+  assert.deepEqual([...receipt()!.querySelectorAll("button[title]")].map(row => row.getAttribute("title")), [name, "a.md", "b.md", "c.md"]);
+  assert.match(receipt()!.textContent ?? "", /The Worker changed 6 items/);
+  assert.match(receipt()!.textContent ?? "", /and 2 more/);
+
+  await t.test("the long filename and its action fit the History card at both panel widths and text sizes", async (t) => {
+    const browser = await findCssBrowser();
+    if (!browser) { t.skip("This layout test needs Chromium."); return; }
+    const scratch = await mkdtemp(join(tmpdir(), "amplefile-history-card-"));
+    t.after(() => rm(scratch, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 }));
+    const sheet = pathToFileURL(resolve("web-local/src/components/file-manager/file-manager.css")).href;
+    const fixture = join(scratch, "card.html");
+    await writeFile(fixture, `<!doctype html><link rel="stylesheet" href="${sheet}"><style>*{box-sizing:border-box}</style>
+      <main class="app-shell layout-file-manager"><div class="fm-shell"><aside class="fm-panel">
+      <div class="fm-panel-scroll">${receipt()!.outerHTML}</div></aside></div></main>
+      <pre id="result">pending</pre><script>
+        const panel = document.querySelector(".fm-panel"), card = document.querySelector(".fm-receipt");
+        const name = card.querySelector(".fm-receipt-name"), results = [];
+        for (const width of [270, 320]) for (const size of ["standard", "large"]) {
+          panel.style.setProperty("--fm-panel-width", width + "px");
+          document.documentElement.dataset.amplefileTextSize = size;
+          const bounds = card.getBoundingClientRect();
+          const contained = [...card.querySelectorAll("button, span")].every(item => {
+            const rect = item.getBoundingClientRect();
+            return rect.left >= bounds.left && rect.right <= bounds.right;
+          });
+          results.push({ width, size, panelWidth: panel.offsetWidth, contained,
+            truncated: name.scrollWidth > name.clientWidth && getComputedStyle(name).textOverflow === "ellipsis" });
+        }
+        document.querySelector("#result").textContent = JSON.stringify(results);
+      </script>`);
+    const page = await dumpCssFixture(browser, fixture, { profile: join(scratch, "profile"), extraArgs: ["--window-size=1200,800"] });
+    const results = JSON.parse(/<pre id="result">([^<]*)<\/pre>/.exec(page)![1]!);
+    assert.equal(results.length, 4);
+    for (const sample of results) {
+      assert.equal(sample.panelWidth, sample.width);
+      assert.ok(sample.contained && sample.truncated, JSON.stringify(sample));
+    }
+  });
   await dom.act(() => tab("Info").click());
   assert.ok(!receipt(), "Info should not show the Worker receipt");
   await dom.render(view(module, { setUpOffers: [lab.id] }));
@@ -59,6 +102,50 @@ test("Worker changes appear only in History and Done clears the file markers", a
   await dom.act(() => done.click());
   await dom.waitFor(() => !marked() && !receipt());
   assert.equal(tab("History").getAttribute("aria-selected"), "true");
+});
+
+test("Done in a second window clears only that folder's Worker receipt and preserves older dismissals", async (t) => {
+  let checkpoint = "legacy";
+  const { dom, module, requests } = await createFileManagerHarness(t, answers(path => path.endsWith("/history/worker-changes") ? {
+    changes: { beforeCheckpointId: checkpoint, afterCheckpointId: "after", settledAt: new Date().toISOString(),
+      added: ["a.md"], changed: [], removed: [], moved: [] },
+  } : undefined));
+  const legacyKey = "amplefile.file-manager.worker-changes-done.v1";
+  const key = legacyKey + "." + lab.id;
+  const saved = new Map([[legacyKey, JSON.stringify({ [lab.id]: "legacy" })]]);
+  Object.defineProperty(window, "localStorage", { configurable: true, value: {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => saved.set(key, value), removeItem: (key: string) => saved.delete(key),
+  } });
+  await dom.render(view(module));
+  const marked = () => dom.container.querySelector('[aria-label="Changed by the Worker"]');
+  const reads = () => requests.filter(item => item.path.endsWith("/history/worker-changes")).length;
+  await dom.waitFor(() => reads() > 0);
+  assert.ok(!marked(), "receipts dismissed in an older version stay dismissed");
+
+  checkpoint = "current";
+  await dom.render(null);
+  await dom.render(view(module));
+  await dom.waitFor(() => Boolean(marked()));
+  const previousReads = reads();
+  saved.set(key, checkpoint);
+  await dom.act(() => { window.dispatchEvent(new window.StorageEvent("storage", { key, newValue: checkpoint })); });
+  assert.ok(!marked(), "another window's Done also removes the dots here");
+  assert.equal(reads(), previousReads);
+
+  checkpoint = "newer";
+  await dom.render(null);
+  await dom.render(view(module));
+  await dom.waitFor(() => Boolean(marked()));
+  const history = [...dom.container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(tab => tab.textContent === "History")!;
+  await dom.act(() => history.click());
+  const done = [...dom.container.querySelectorAll<HTMLButtonElement>(".fm-receipt button")].find(button => button.textContent === "Done")!;
+  const otherKey = legacyKey + ".another-folder";
+  saved.set(otherKey, "other-turn");
+  await dom.act(() => done.click());
+  assert.equal(saved.get(key), checkpoint);
+  assert.equal(saved.get(otherKey), "other-turn");
+  assert.ok(!marked());
 });
 
 test("a model change made in Settings re-reads the Worker's model row", async (t) => {
@@ -285,4 +372,100 @@ test("Connected Folder search keeps going until it has found everything, and say
   await dom.waitFor(() => dom.container.querySelector(".fm-empty")?.textContent === "No names or text match “Absent”");
   assert.ok(!dom.container.querySelector(".fm-search-note"), "Absent has no matches");
   assert.equal(requests.filter((item) => item.path.includes("/tree")).length, before);
+});
+
+test("Recalculate bypasses the size cache once for the selected folder", async t => {
+  const folders: TreeEntry[] = ["First", "Second"].map(name => ({ kind: "folder", name, path: name }));
+  const reads: string[] = [];
+  const { dom, module } = await createFileManagerHarness(t, answers(path => {
+    if (!path.includes("/folder-size?")) return undefined;
+    reads.push(new URL(path, "http://local").search);
+    return { folderSize: { bytes: 123, items: 1, stoppedBy: null, unreadable: 0, otherVolumes: 0 } };
+  }, folders));
+  await dom.render(view(module));
+  const row = (name: string) => dom.container.querySelector<HTMLElement>(`[data-fm-path="${name}"]`);
+  const recalculate = () => dom.container.querySelector<HTMLButtonElement>('button[title="Measure again"]');
+  await dom.waitFor(() => !!row("First"));
+  await dom.act(() => row("First")!.click());
+  await dom.waitFor(() => !!recalculate());
+  await dom.act(() => recalculate()!.click());
+  await dom.waitFor(() => reads.length === 2 && !!recalculate());
+  await dom.act(() => row("Second")!.click());
+  await dom.waitFor(() => reads.length === 3 && !!recalculate());
+  await dom.act(() => row("First")!.click());
+  await dom.waitFor(() => reads.length === 4);
+  assert.deepEqual(reads, ["?path=First", "?path=First&fresh=1", "?path=Second", "?path=First"]);
+});
+
+test("Info measures the folder selected in Search and shows a link's original", async t => {
+  const { dom, module, requests } = await createFileManagerHarness(t, answers(path => {
+    if (path.includes("/search?")) return { names: [
+      { kind: "folder", name: "Reports", path: "Reports" },
+      { kind: "file", name: "Reports link", path: "Reports link", link: { target: "file", targetPath: "/tmp/original.md" } },
+    ], files: [], truncated: false };
+    if (path.includes("/folder-size?")) return { folderSize: { bytes: 321, items: 3, stoppedBy: null, unreadable: 0, otherVolumes: 0 } };
+  }));
+  await dom.render(view(module));
+  const field = dom.container.querySelector<HTMLInputElement>(".fm-search input")!;
+  await dom.act(() => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(field, "Reports");
+    field.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  const rows = () => [...dom.container.querySelectorAll<HTMLElement>("[data-fm-result]")];
+  await dom.waitFor(() => rows().length === 2);
+  await t.test("a link keeps its original path in Info", async () => {
+    await dom.act(() => rows()[1]!.click());
+    assert.match(dom.container.querySelector("aside.fm-panel")?.textContent ?? "", /Original.*original\.md/);
+    assert.ok(!requests.some(r => r.path.includes("file-info?path=Reports%20link")));
+  });
+  await t.test("a folder gets its size from the place that supplied the result", async () => {
+    await dom.act(() => rows()[0]!.click());
+    await dom.waitFor(() => !!dom.container.querySelector('button[title="Measure again"]'));
+    assert.ok(requests.some(r => r.path === "/api/connected-folders/lab/folder-size?path=Reports"));
+  });
+});
+
+test("Down from the search field reaches the results and keyboard navigation reveals each active row", async t => {
+  const files = ["Tax 2026", "Tax_202026", "Tax notes"];
+  const { dom, module } = await createFileManagerHarness(t, answers(path => {
+    if (path.includes("/search?")) return { names: files.map(name => ({ name, path: name, kind: "file" })), files: [], truncated: false };
+  }));
+  await dom.render(view(module));
+  const field = dom.container.querySelector<HTMLInputElement>(".fm-search input")!;
+  const grid = dom.container.querySelector<HTMLElement>(".fm-content")!;
+  await dom.act(() => {
+    field.focus();
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(field, "Tax");
+    field.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  const results = () => [...grid.querySelectorAll<HTMLElement>("[data-fm-result]")];
+  await dom.waitFor(() => results().length === files.length);
+  const revealed: HTMLElement[] = [];
+  for (const item of results()) item.scrollIntoView = () => { revealed.push(item); };
+  await dom.press("ArrowDown");
+  assert.ok(document.activeElement === grid, "Down moves focus from the field to the results");
+  for (const [index, item] of results().entries()) {
+    if (index > 0) await dom.press("ArrowDown");
+    assert.equal(document.getElementById(grid.getAttribute("aria-activedescendant")!)?.dataset.fmResult, item.dataset.fmResult);
+    await dom.waitFor(() => revealed.at(-1) === item);
+    assert.equal(item.getAttribute("aria-rowindex"), String(index + 2));
+  }
+});
+
+test("keyboard navigation in Recents brings the chosen row into view", async t => {
+  const { dom, module } = await createFileManagerHarness(t, answers(path => path === "/api/recents" ? { recents: [
+    { place: { kind: "connected-folder", id: "lab" }, path: "tax", name: "tax", kind: "file", updatedAt: "2026-09-27T12:00:00Z", where: "Lab" }
+  ] } : undefined));
+  await dom.render(view(module));
+  const recents = [...dom.container.querySelectorAll<HTMLButtonElement>(".fm-sidebar-item")].find(item => item.textContent?.includes("Recents"))!;
+  await dom.act(() => recents.click());
+  const grid = dom.container.querySelector<HTMLElement>(".fm-content")!;
+  await dom.waitFor(() => !!grid.querySelector(".fm-rows [role=row]"));
+  const item = grid.querySelector<HTMLElement>(".fm-rows [role=row]")!;
+  let revealed = false;
+  item.scrollIntoView = () => { revealed = true; };
+  await dom.act(() => grid.focus());
+  await dom.press("ArrowDown");
+  assert.equal(item.getAttribute("aria-selected"), "true");
+  await dom.waitFor(() => revealed);
 });

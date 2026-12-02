@@ -1054,6 +1054,12 @@
   margin-top: 16px;
 }
 
+.fm-info-tiles > .smart-search-failure {
+  grid-column: 1 / -1;
+  order: 1;
+  overflow-wrap: anywhere;
+}
+
 .fm-info-tile {
   display: flex;
   align-items: center;
@@ -1082,6 +1088,18 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* Keep the opt-in action readable in a narrow Info panel or with larger text. */
+.fm-info-tiles:has(.fm-index-tile.is-off) > .fm-info-tile {
+  height: auto;
+  min-height: calc(34px * var(--fm-scale) * var(--fm-density));
+  padding-block: 4px;
+}
+
+.fm-index-tile.is-off > span:last-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .fm-info-tile:hover {

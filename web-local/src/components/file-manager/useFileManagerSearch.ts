@@ -5,7 +5,9 @@ import type { TreeEntry, ConnectedFolderSummary } from "../../types";
 import { orderRecallHits } from "../../../../src/local/index/hit-order";
 import type { RecallCoverage, RecallResult } from "../../../../src/local/index/recall";
 import type { BestMatch } from "./ConnectedFolderIndex";
-import type { FileManagerPlace } from "./file-manager-places";
+import { placeKey, type FileManagerPlace } from "./file-manager-places";
+import { isMacPackageName } from "../../../../src/shared/mac-packages";
+import { isMacOS } from "../../lib/platform";
 import { searchResultsPerRun, type SearchPause } from "./file-manager-search-progress";
 
 /** The wait before asking again for a ranked half that came back by words because ranking by meaning was not ready. */
@@ -26,6 +28,7 @@ export interface FileManagerSearchResult {
   sizeBytes?: number;
   updatedAt?: string;
   link?: TreeEntry["link"];
+  package?: true;
   match: { kind: "name" } | { kind: "content"; pre: string; hit: string; post: string };
 }
 
@@ -34,7 +37,7 @@ const debounceMs = 250;
 const bestMatchLimit = 8;
 interface SearchPage {
   names: TreeEntry[];
-  files: Array<{ path: string; line: number; preview: string }>;
+  files: Array<{ path: string; line: number; preview: string; sizeBytes?: number; updatedAt?: string }>;
   /** Set until the search reaches its end: the next page goes on from it. */
   nextCursor?: string | null;
   /** `complete` is false when something could not be read, or changed while being read. */
@@ -66,22 +69,41 @@ export interface ConnectedFolderSearchPages {
 
 /** Folds one page into a Connected Folder's results: name matches, then text matches for files not already listed. A page that could not be read ends that search, incomplete. */
 export function mergeConnectedFolderSearchPage(pages: ConnectedFolderSearchPages, page: SearchPage | null, needle: string): ConnectedFolderSearchPages {
-  const names = [...pages.names];
-  const texts = [...pages.texts];
-  const seen = new Set([...names, ...texts].map((result) => result.path));
-  for (const entry of page?.names ?? []) {
-    if (seen.has(entry.path)) continue;
-    seen.add(entry.path);
-    names.push(resultFor(pages.connectedFolderId, entry, { kind: "name" }));
-  }
-  for (const match of page?.files ?? []) {
-    if (seen.has(match.path)) continue;
-    seen.add(match.path);
-    const entry = { name: match.path.split("/").pop() ?? match.path, path: match.path, kind: "file" as const };
-    texts.push(resultFor(pages.connectedFolderId, entry, { kind: "content", ...snippet(match.preview, needle) }));
-  }
+  const rows = page ? mergeFolderSearchPage({ kind: "connected-folder", id: pages.connectedFolderId }, pages, page, needle) : pages;
   const cursor = page?.nextCursor ?? null;
-  return { ...pages, names, texts, cursor, incomplete: pages.incomplete || !page || (cursor === null && page.coverage?.complete === false) };
+  return { ...pages, names: rows.names, texts: rows.texts, cursor, incomplete: pages.incomplete || !page || (cursor === null && page.coverage?.complete === false) };
+}
+
+type SearchRows = Pick<ConnectedFolderSearchPages, "names" | "texts">;
+
+/** Keep one row per path. The name walk can discover a file after the text walk has already shown it. */
+export function mergeFolderSearchPage(place: FileManagerPlace, previous: SearchRows, page: Pick<SearchPage, "names" | "files">, needle: string): SearchRows {
+  const incomingNames = page.names ?? [];
+  const incomingFiles = page.files ?? [];
+  if (!incomingNames.length && !incomingFiles.length) return previous;
+  const names = new Map<string, FileManagerSearchResult>();
+  const texts = new Map<string, FileManagerSearchResult>();
+  for (const row of previous.names) names.set(row.path, row);
+  for (const row of previous.texts) texts.set(row.path, row);
+  const mac = isMacOS();
+  for (const entry of incomingNames) {
+    if (names.has(entry.path)) continue;
+    texts.delete(entry.path);
+    names.set(entry.path, resultFor(place, entry, { kind: "name" }, mac));
+  }
+  for (const match of incomingFiles) {
+    if (names.has(match.path) || texts.has(match.path)) continue;
+    const entry: TreeEntry = {
+      name: match.path.slice(match.path.lastIndexOf("/") + 1),
+      path: match.path,
+      kind: "file",
+      ...(match.sizeBytes !== undefined ? { sizeBytes: match.sizeBytes } : {}),
+      ...(match.updatedAt ? { updatedAt: match.updatedAt } : {}),
+    };
+    texts.set(match.path, resultFor(place, entry, { kind: "content", ...snippet(match.preview, needle) }, mac));
+  }
+  if (names.size === previous.names.length && texts.size === previous.texts.length) return previous;
+  return { names: [...names.values()], texts: [...texts.values()] };
 }
 
 export interface FileManagerSearchState {
@@ -259,12 +281,15 @@ export function useFileManagerSearch(input: {
       const more = pages.some((item) => item.cursor !== null);
       const limited = more && count(pages) >= until;
       // Every name match first, then every text match, as the design lists them.
-      setState({
-        results: [...pages.flatMap((item) => item.names), ...pages.flatMap((item) => item.texts)],
+      const changed = pages.some((page, i) => page.names !== asked[i]!.names || page.texts !== asked[i]!.texts);
+      const results = changed ? [...pages.flatMap(item => item.names), ...pages.flatMap(item => item.texts)] : null;
+      const incomplete = pages.some(item => item.incomplete);
+      setState(current => ({
+        results: results ?? current.results,
         status: more && !limited ? "searching" : "done",
         paused: limited ? "limit" : null,
-        incomplete: pages.some((item) => item.incomplete),
-      });
+        incomplete,
+      }));
       if (!more || limited) return;
     }
   }, [needle, indexEnabled]);
@@ -308,16 +333,21 @@ export function useFileManagerSearch(input: {
   return { ...state, best, stop, continueSearch };
 }
 
-function resultFor(connectedFolderId: string, entry: TreeEntry, match: FileManagerSearchResult["match"]): FileManagerSearchResult {
+function resultFor(place: FileManagerPlace, entry: TreeEntry, match: FileManagerSearchResult["match"], mac: boolean): FileManagerSearchResult {
+  const connected = place.kind === "connected-folder";
+  const packageName = entry.link ? entry.link.targetPath.slice(entry.link.targetPath.lastIndexOf("/") + 1) : entry.name;
+  const asPackage = entry.package || (mac && entry.kind === "folder" && isMacPackageName(packageName));
   return {
-    key: `${connectedFolderId}\0${entry.path}`,
-    connectedFolderId,
+    key: `${connected ? place.id : placeKey(place)}\0${entry.path}`,
+    connectedFolderId: connected ? place.id : "",
+    ...(!connected ? { place } : {}),
     path: entry.path,
     name: entry.name,
     kind: entry.kind,
     ...(typeof entry.sizeBytes === "number" ? { sizeBytes: entry.sizeBytes } : {}),
     ...(entry.updatedAt ? { updatedAt: entry.updatedAt } : {}),
     ...(entry.link ? { link: entry.link } : {}),
+    ...(asPackage ? { package: true } : {}),
     match,
   };
 }

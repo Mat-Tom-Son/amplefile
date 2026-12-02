@@ -72,12 +72,17 @@ export function useFolderTabs(startLocation: () => FileManagerLocation, openAt: 
   stateRef.current = state;
 
   // Kept on this computer: where each tab is and which is in front, written only when that changes.
-  const writtenRef = useRef<string | null>(null);
+  const previousSave = useRef<{ state: FolderTabs; showTabBar: boolean } | null>(null);
   useEffect(() => {
-    const stored = JSON.stringify(storedFolderTabs(state, showTabBar));
-    if (stored === writtenRef.current) return;
-    writtenRef.current = stored;
-    writeStoredJsonValue(folderTabsStorageKey(), JSON.parse(stored));
+    const previous = previousSave.current;
+    previousSave.current = { state, showTabBar };
+    // Selection, scroll and search change a tab without changing anything that survives a relaunch.
+    if (previous && previous.showTabBar === showTabBar && previous.state.activeId === state.activeId
+      && previous.state.tabs.length === state.tabs.length && state.tabs.every((tab, index) => {
+        const before = previous.state.tabs[index]!;
+        return tab.id === before.id && tab.history === before.history && tab.view === before.view;
+      })) return;
+    writeStoredJsonValue(folderTabsStorageKey(), storedFolderTabs(state, showTabBar));
   }, [state, showTabBar]);
 
   const activeTab = activeFolderTab(state);

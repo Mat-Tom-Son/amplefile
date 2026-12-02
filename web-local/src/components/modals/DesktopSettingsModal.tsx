@@ -17,7 +17,7 @@ import {
   Subtract20Regular,
   WindowConsole20Regular,
 } from "@fluentui/react-icons";
-import { IndexStatusRow } from "../file-manager/ConnectedFolderIndex";
+import { IndexStatusRow, pauseOrResumeSampleIndexes } from "../file-manager/ConnectedFolderIndex";
 import type { ConnectedFolderUiFixture } from "../../fixtures/connected-folder-fixture";
 import { useIndexSetting, saveIndexSetting } from "../../hooks/useIndexSetting";
 import { useModalDialog } from "../../hooks/useModalDialog";
@@ -273,12 +273,11 @@ function settingsRovingKeyDown(event: React.KeyboardEvent<HTMLElement>) {
 function SearchSettings({ fixtureMode, folders, fixture }: { fixtureMode: boolean; folders: ConnectedFolderSummary[]; fixture?: ConnectedFolderUiFixture | null }) {
   const enabled = useIndexSetting(fixtureMode);
   const [revision, setRevision] = useState(0);
-  const [previewMode, setPreviewMode] = useState<"on" | "paused">("on");
   async function changeAll(action: "pause" | "resume") {
     setBusy(true);
     setError("");
     try {
-      if (fixtureMode) setPreviewMode(action === "pause" ? "paused" : "on");
+      if (fixtureMode) pauseOrResumeSampleIndexes(fixture?.recall?.index ?? {}, action);
       else await api("/api/settings/search/folders", { method: "PUT", body: { action } });
       setRevision(value => value + 1);
     } catch (caught) { setError(errorText(caught)); }
@@ -298,14 +297,14 @@ function SearchSettings({ fixtureMode, folders, fixture }: { fixtureMode: boolea
       <strong>Smart Search</strong>
       <input type="checkbox" role="switch" checked={enabled === true} disabled={enabled === undefined || busy} onChange={(event) => void change(event.target.checked)} />
     </label>
-    <p>Find related files and earlier Chat messages on this computer. Turning this off deletes the search indexes. You can still search by name and file text.</p>
+    <p>Choose Turn On Smart Search in a Connected Folder’s Info tab to find related files and earlier Chat messages. Turning this off deletes this computer’s search indexes. You can still search by name and file text.</p>
     {enabled !== undefined && folders.length > 0 && <>
       {enabled && <div className="smart-search-actions"><button disabled={busy} onClick={() => void changeAll("pause")}>Pause All</button>
         <button disabled={busy} onClick={() => void changeAll("resume")}>Resume All</button></div>}
       {folders.map(folder => {
         const sample = fixture?.recall?.index[folder.id];
         return <section className="smart-search-setting-folder" key={folder.id}><h3>{folder.name}</h3>
-          {enabled ? <IndexStatusRow key={revision} connectedFolderId={folder.id} fixtureMode={fixtureMode} fixtureStatus={sample ? { ...sample, mode: previewMode } : null} /> : <p>Smart Search Is Off on This Computer</p>}</section>;
+          {enabled ? <IndexStatusRow key={revision} connectedFolderId={folder.id} fixtureMode={fixtureMode} fixtureStatus={sample ?? null} /> : <p>Smart Search Is Off on This Computer</p>}</section>;
       })}
     </>}
     {error && <p role="alert">{error}</p>}

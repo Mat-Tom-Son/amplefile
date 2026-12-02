@@ -1,3 +1,4 @@
+import { optedInSearch } from "./support/search-preferences.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -62,6 +63,7 @@ test("a deleted Agent Chat's text is never returned while the indexer is busy, a
   const embedder = slowEmbedder(0);
   let delay = 0;
   const index = new ConnectedFolderIndexService({
+    preferences: optedInSearch(folders.keys()),
     embedder: { ...embedder, embed: async (inputs: EmbedderInput[], signal?: AbortSignal) => { if (delay) await new Promise((done) => setTimeout(done, delay)); return embedder.embed(inputs, signal); } },
     resolve: async (id) => folders.get(id) ?? null, delays: { changedMs: 5_000 },
   });
@@ -103,7 +105,7 @@ test("a Worker's recall and Best Matches never return a Chat whose transcript is
   await mkdir(folderRoot, { recursive: true });
   const id = await chat(folderRoot, "Contracts", ["user", "The renewal contract is still unsigned."]);
   const folder: IndexedConnectedFolder = { id: "studio", connectedFolderRoot: folderRoot };
-  const index = new ConnectedFolderIndexService({ embedder: slowEmbedder(0), resolve: async () => folder, delays: { changedMs: 60_000, shownMs: 60_000 } });
+  const index = new ConnectedFolderIndexService({ preferences: optedInSearch([folder.id]), embedder: slowEmbedder(0), resolve: async () => folder, delays: { changedMs: 60_000, shownMs: 60_000 } });
   t.after(() => index.close());
   await index.sync(folder);
   const found = await index.recall(folder, "renewal contract", { refresh: "background" });
@@ -124,7 +126,7 @@ test("gone Chats ranked first take no place: the search gathers past them to the
   for (let index = 0; index < 5; index++) gone.push(await chat(folderRoot, `Contracts ${index}`, ["user", `The renewal contract number ${index} is still unsigned.`]));
   const live = await chat(folderRoot, "Later", ["user", "The renewal came through at last."]);
   const folder: IndexedConnectedFolder = { id: "studio", connectedFolderRoot: folderRoot };
-  const index = new ConnectedFolderIndexService({ embedder: slowEmbedder(0), resolve: async () => folder, delays: { changedMs: 60_000, shownMs: 60_000 } });
+  const index = new ConnectedFolderIndexService({ preferences: optedInSearch([folder.id]), embedder: slowEmbedder(0), resolve: async () => folder, delays: { changedMs: 60_000, shownMs: 60_000 } });
   t.after(() => index.close());
   await index.sync(folder);
   const before = await index.recall(folder, "renewal contract", { refresh: "background", limit: 1 });

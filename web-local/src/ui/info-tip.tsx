@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Info16Regular } from "@fluentui/react-icons";
 
 import "./info-tip.css";
@@ -10,25 +10,37 @@ import "./info-tip.css";
  * button's description, so a screen reader reads it without opening it.
  */
 export function InfoTip({ label, children }: { label: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<"closed" | "preview" | "clicked">("closed");
+  const open = mode !== "closed";
+  const preview = () => setMode(current => current === "closed" ? "preview" : current);
+  const close = () => setMode("closed");
   const noteId = useId();
-  return <span className="info-tip" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const dialog = buttonRef.current?.closest('[role="dialog"]');
+    // Hover can leave focus on a different control. Handle Escape before the dialog does.
+    function dismiss(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.isComposing || event.keyCode === 229 || event.defaultPrevented || !(event.target instanceof Element)) return;
+      if (event.target.closest('[role="dialog"]') !== dialog) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setMode("closed");
+    }
+    window.addEventListener("keydown", dismiss, true);
+    return () => window.removeEventListener("keydown", dismiss, true);
+  }, [open]);
+  return <span className="info-tip" onMouseEnter={preview} onMouseLeave={close}>
     <button
+      ref={buttonRef}
       type="button"
       className="info-tip-button"
       aria-label={label}
       aria-describedby={noteId}
       aria-expanded={open}
-      data-escape-cancels={open ? "" : undefined}
-      onFocus={() => setOpen(true)}
-      onBlur={() => setOpen(false)}
-      onClick={() => setOpen((shown) => !shown)}
-      onKeyDown={(event) => {
-        if (event.key !== "Escape" || !open) return;
-        event.preventDefault();
-        event.stopPropagation();
-        setOpen(false);
-      }}
+      onFocus={preview}
+      onBlur={close}
+      onClick={() => setMode(current => current === "clicked" ? "closed" : "clicked")}
     ><Info16Regular /></button>
     <span role="tooltip" id={noteId} className="info-tip-note" hidden={!open}>{children}</span>
   </span>;

@@ -68,7 +68,7 @@ export class FileManagerWindows<W extends FileManagerWindowLike, Location = Wind
     return this.live().length;
   }
 
-  /** Registers a new window, in front of the others; `slot` defaults to the smallest one free. */
+  /** Registers a window before it is shown. Its focus event brings it to the front. */
   add(window: W, slot = this.nextSlot()): FileManagerWindowEntry<W, Location> {
     if (!Number.isInteger(slot) || slot < 1) throw new Error("A window slot is a positive whole number.");
     if (this.live().some((entry) => entry.slot === slot && entry.window !== window)) throw new Error(`Window slot ${slot} is taken.`);
@@ -84,7 +84,6 @@ export class FileManagerWindows<W extends FileManagerWindowLike, Location = Wind
       openLocationTakes: [],
     };
     this.#entries.set(window.id, entry);
-    this.focus(window);
     return entry;
   }
 
@@ -123,7 +122,9 @@ export class FileManagerWindows<W extends FileManagerWindowLike, Location = Wind
   /** Live windows, most recently focused first. */
   live(): FileManagerWindowEntry<W, Location>[] {
     const result: FileManagerWindowEntry<W, Location>[] = [];
-    for (const id of this.#recent) {
+    // A loading window has no focus history. Use the newest of those only after the focused windows.
+    const orderedIds = new Set([...this.#recent, ...[...this.#entries.keys()].reverse()]);
+    for (const id of orderedIds) {
       const entry = this.#entries.get(id);
       if (entry && !entry.window.isDestroyed()) result.push(entry);
     }

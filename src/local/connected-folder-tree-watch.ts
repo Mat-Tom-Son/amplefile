@@ -123,8 +123,8 @@ export function watchConnectedFolderTree(root: string, options: ConnectedFolderT
     } catch (error) {
       // ENOSPC is the kernel's allowance; a folder that vanished or cannot be
       // read is simply not watched.
+      if (!relativePath) throw error;
       if (errorCode(error) === "ENOSPC" || errorCode(error) === "EMFILE") exhausted = true;
-      else if (!relativePath) throw error;
       return false;
     }
     watchers.set(relativePath, watcher);
@@ -188,7 +188,9 @@ export function watchConnectedFolderTree(root: string, options: ConnectedFolderT
     if (eventType === "rename") void reconcile(relativePath, changed);
   };
 
-  const ready = enqueue(async () => { await walk(""); });
+  // Opening the root must also report failure to subscribers awaiting readiness.
+  const ready = work.then(async () => { if (!closed) await walk(""); });
+  work = ready.catch(error => { if (!closed) options.onError(error); });
 
   return {
     ready,

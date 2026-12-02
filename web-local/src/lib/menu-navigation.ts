@@ -9,3 +9,11 @@ export function nextMenuItemIndex(currentIndex: number, itemCount: number, key: 
     ? (currentIndex - 1 + itemCount) % itemCount
     : (currentIndex + 1) % itemCount;
 }
+
+/** Move the active option while keyboard focus stays in the composer's text field. */
+export function moveComposerOption(listId: string, currentIndex: number, count: number, key: "ArrowUp" | "ArrowDown", select: (index: number) => void): void {
+  const next = nextMenuItemIndex(currentIndex, count, key);
+  if (next === null) return;
+  select(next);
+  document.getElementById(`${listId}-${next}`)?.scrollIntoView?.({ block: "nearest" });
+}

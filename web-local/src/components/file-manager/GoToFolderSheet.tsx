@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Dismiss12Regular } from "@fluentui/react-icons";
 
+import { useModalDialog } from "../../hooks/useModalDialog";
 import { errorText } from "../../lib/api";
 import { fileManagerIcon } from "./file-manager-model";
 import type { FileManagerPlace } from "./file-manager-places";
@@ -24,7 +25,7 @@ export function GoToFolderSheet({ initialPath, currentFolder, lookup, onGo, onCl
   initialPath: string;
   /** Where a name without a leading "/" or "~" is looked for. */
   currentFolder: string;
-  lookup: (path: string) => Promise<GoToFolderLookup>;
+  lookup: (path: string, signal: AbortSignal) => Promise<GoToFolderLookup>;
   onGo: (target: NonNullable<GoToFolderLookup["target"]>) => void;
   onClose: () => void;
 }) {
@@ -33,45 +34,70 @@ export function GoToFolderSheet({ initialPath, currentFolder, lookup, onGo, onCl
   const [active, setActive] = useState(-1);
   const [message, setMessage] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const requestRef = useRef(0);
-
-  useEffect(() => {
-    inputRef.current?.focus();
-    inputRef.current?.select();
-  }, []);
-
-  // Completions follow the typing, a moment after it pauses.
-  useEffect(() => {
-    const request = ++requestRef.current;
-    setMessage(null);
-    if (!value.trim()) { setResult(null); setActive(-1); return; }
-    const timer = window.setTimeout(() => {
-      void lookup(absolute(value, currentFolder)).then((found) => {
-        if (request !== requestRef.current) return;
-        setResult(found);
-        setActive(-1);
-      }).catch(() => undefined);
-    }, 90);
-    return () => window.clearTimeout(timer);
-  }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
-
+  const pending = useRef<AbortController | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const suggestions = result?.suggestions ?? [];
 
+  function dismiss() {
+    pending.current?.abort();
+    onClose();
+  }
+  const dialogRef = useModalDialog({ onClose: dismiss, initialFocusRef: inputRef, restoreFocus: false });
+  useEffect(() => { inputRef.current?.select(); }, []);
+
+  function beginLookup() {
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
+    return controller;
+  }
+
+  function changePath(next: string) {
+    if (next === value) return;
+    pending.current?.abort();
+    setResult(null);
+    setActive(-1);
+    setMessage(null);
+    setValue(next);
+  }
+
+  // The lookup belongs to this spelling of the path and this open sheet.
+  useEffect(() => {
+    const controller = beginLookup();
+    const timer = window.setTimeout(() => {
+      if (!value.trim() || controller.signal.aborted) return;
+      void lookup(absolute(value, currentFolder), controller.signal).then(found => {
+        if (!controller.signal.aborted) setResult(found);
+      }).catch(caught => {
+        if (!controller.signal.aborted) setMessage(errorText(caught));
+      });
+    }, 90);
+    return () => {
+      window.clearTimeout(timer);
+      pending.current?.abort();
+    };
+  }, [value, currentFolder]); // eslint-disable-line react-hooks/exhaustive-deps
+
   async function go(path: string) {
+    if (!path.trim()) return;
+    const controller = beginLookup();
+    setMessage("Opening…");
     try {
-      const found = await lookup(absolute(path, currentFolder));
+      const found = await lookup(absolute(path, currentFolder), controller.signal);
+      if (controller.signal.aborted) return;
       if (found.target) { onGo(found.target); return; }
       setResult(found);
+      setActive(-1);
       setMessage(found.message ?? "There’s no folder or file at that path.");
     } catch (caught) {
-      setMessage(errorText(caught));
+      if (!controller.signal.aborted) setMessage(errorText(caught));
     }
   }
 
   function complete(index: number) {
     const chosen = suggestions[index];
     if (!chosen) return;
-    setValue(`${chosen.path}${chosen.kind === "folder" ? "/" : ""}`);
+    changePath(`${chosen.path}${chosen.kind === "folder" ? "/" : ""}`);
     window.requestAnimationFrame(() => {
       const input = inputRef.current;
       if (input) input.setSelectionRange(input.value.length, input.value.length);
@@ -79,15 +105,17 @@ export function GoToFolderSheet({ initialPath, currentFolder, lookup, onGo, onCl
   }
 
   function keyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key === "Escape") { event.preventDefault(); onClose(); return; }
+    if (event.nativeEvent.isComposing) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       if (!suggestions.length) return;
       const step = event.key === "ArrowDown" ? 1 : -1;
-      setActive((current) => (current + step + suggestions.length) % suggestions.length);
+      const next = active < 0 ? (step > 0 ? 0 : suggestions.length - 1) : (active + step + suggestions.length) % suggestions.length;
+      setActive(next);
+      listRef.current?.children[next]?.scrollIntoView?.({ block: "nearest" });
       return;
     }
-    if (event.key === "Tab" && suggestions.length) {
+    if (event.key === "Tab" && !event.shiftKey && suggestions.length) {
       event.preventDefault();
       complete(active >= 0 ? active : 0);
       return;
@@ -99,9 +127,9 @@ export function GoToFolderSheet({ initialPath, currentFolder, lookup, onGo, onCl
     }
   }
 
-  return <>
-    <div className="fm-goto-back" onMouseDown={onClose} />
-    <section className="fm-goto" data-exit-motion="menu" role="dialog" aria-modal="true" aria-label="Go to Folder">
+  return <section ref={dialogRef} className="fm-goto-back" role="dialog" aria-modal="true" aria-label="Go to Folder"
+    onMouseDown={event => { if (event.target === event.currentTarget) dismiss(); }}>
+    <div className="fm-goto" data-exit-motion="menu">
       <div className="fm-goto-field">
         <input
           ref={inputRef}
@@ -110,16 +138,19 @@ export function GoToFolderSheet({ initialPath, currentFolder, lookup, onGo, onCl
           spellCheck={false}
           autoComplete="off"
           aria-label="Folder or file path"
+          role="combobox"
+          aria-expanded={suggestions.length > 0}
+          data-tab-completes={suggestions.length ? "" : undefined}
           aria-autocomplete="list"
           aria-controls="fm-goto-list"
           aria-activedescendant={active >= 0 ? `fm-goto-item-${active}` : undefined}
           placeholder="Type a path, like ~/Documents"
-          onChange={(event) => setValue(event.target.value)}
+          onChange={event => changePath(event.target.value)}
           onKeyDown={keyDown}
         />
-        {value ? <button type="button" className="fm-goto-clear" aria-label="Clear" onMouseDown={(event) => event.preventDefault()} onClick={() => { setValue(""); inputRef.current?.focus(); }}><Dismiss12Regular /></button> : null}
+        {value ? <button type="button" className="fm-goto-clear" aria-label="Clear" onMouseDown={(event) => event.preventDefault()} onClick={() => { changePath(""); inputRef.current?.focus(); }}><Dismiss12Regular /></button> : null}
       </div>
-      <div className="fm-goto-list" id="fm-goto-list" role="listbox" aria-label="Completions">
+      <div className="fm-goto-list" ref={listRef} id="fm-goto-list" role="listbox" aria-label="Completions">
         {suggestions.map((item, index) => {
           const icon = item.kind === "folder" ? { className: "fm-ic fm-ic-folder", label: "" } : fileManagerIcon({ name: item.name, kind: "file" });
           return <button
@@ -127,6 +158,7 @@ export function GoToFolderSheet({ initialPath, currentFolder, lookup, onGo, onCl
             key={item.path}
             id={`fm-goto-item-${index}`}
             role="option"
+            tabIndex={-1}
             aria-selected={index === active}
             className={`fm-goto-row${index === active ? " is-active" : ""}`}
             onMouseDown={(event) => event.preventDefault()}
@@ -142,8 +174,8 @@ export function GoToFolderSheet({ initialPath, currentFolder, lookup, onGo, onCl
         {message ? <p className="fm-goto-message" role="status">{message}</p> : null}
         {!suggestions.length && !message ? <p className="fm-goto-message">Tab completes a name · Return goes there</p> : null}
       </div>
-    </section>
-  </>;
+    </div>
+  </section>;
 }
 
 /** A name without "/" or "~" in front is inside the folder shown, as in Finder. */

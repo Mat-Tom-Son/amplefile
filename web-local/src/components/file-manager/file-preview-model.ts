@@ -14,6 +14,11 @@ export interface FilePreviewContent {
   sizeBytes: number;
 }
 
+/** Identifies the bytes shown by Preview or Info as the folder listing refreshes. */
+export function filePreviewKey(apiBase: string, entry: Pick<TreeEntry, "path" | "kind" | "sizeBytes" | "updatedAt">): string {
+  return JSON.stringify([apiBase, entry.path, entry.kind, entry.sizeBytes, entry.updatedAt]);
+}
+
 /** How much text the host reads for a preview; the note under a truncated one says so. */
 export const filePreviewTextLimitLabel = "256 KB";
 

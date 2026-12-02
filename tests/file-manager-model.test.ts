@@ -158,7 +158,7 @@ test("the enclosing folder and status line", () => {
 test("Shift-click selects a range and typing jumps to a name", () => {
   const order = ["a", "b", "c", "d"];
   assert.deepEqual(rangeSelection(order, "b", "d"), ["b", "c", "d"]);
-  assert.deepEqual(rangeSelection(order, "d", "a"), ["a", "b", "c", "d"]);
+  assert.deepEqual(rangeSelection(order, "d", "a"), ["d", "c", "b", "a"]);
   assert.deepEqual(rangeSelection(order, null, "c"), ["c"]);
   const rows = [file("apple.txt", 1, ""), file("banana.txt", 1, ""), file("blueberry.txt", 1, ""), file("cherry.txt", 1, "")];
   assert.equal(typeSelectMatch(rows, "bl", null), "blueberry.txt");
@@ -212,6 +212,19 @@ test("a folder you go to comes in from the side you went", () => {
   assert.equal(navigationSide(at("Garden"), at("Kitchen"), "forward"), "right");
 });
 
+
+test("a large folder computes each Date Modified and Kind sort key once per item", () => {
+  let dates = 0;
+  let labels = 0;
+  const entries = Array.from({ length: 300 }, (_, index) => ({
+    ...file(String(index), index, ""),
+    get updatedAt() { dates++; return String(1990 + index % 31); }
+  }));
+  sortFileManagerEntries(entries, { key: "modified", ascending: false });
+  assert.ok(dates <= entries.length, `read ${dates} dates for ${entries.length} rows`);
+  sortFileManagerEntries(entries, { key: "kind", ascending: true }, entry => { labels++; return String(entry.sizeBytes! % 5); });
+  assert.ok(labels <= entries.length, `computed ${labels} kinds for ${entries.length} rows`);
+});
 
 test("Linux breadcrumbs name the filesystem root", () => {
   assert.deepEqual(nativePathParts("/home/mat/Documents", "linux"), ["File System", "home", "mat", "Documents"]);

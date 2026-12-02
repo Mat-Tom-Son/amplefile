@@ -15,9 +15,9 @@ const fallbackViewport = 1_000;
  * chosen one, so results keep arriving and the list keeps scrolling quickly
  * however many there are.
  */
-export function FileManagerSearchRows({ results, chosenKey, scrollRef, renderRow }: {
+export function FileManagerSearchRows({ results, chosenIndex, scrollRef, renderRow }: {
   results: readonly FileManagerSearchResult[];
-  chosenKey: string | null;
+  chosenIndex: number;
   scrollRef: RefObject<HTMLDivElement | null>;
   /** One row, moved down to `top` within the list. */
   renderRow: (result: FileManagerSearchResult, index: number, top: number) => ReactNode;
@@ -27,9 +27,8 @@ export function FileManagerSearchRows({ results, chosenKey, scrollRef, renderRow
   const [rowHeight, setRowHeight] = useState(defaultRowHeight);
   const [offset, setOffset] = useState(4);
   const count = results.length;
-  const chosen = chosenKey ? results.findIndex((result) => result.key === chosenKey) : -1;
   const range = visibleRange({ count, itemSize: rowHeight, offset, scrollTop: viewport.scrollTop, viewport: viewport.height || fallbackViewport });
-  const drawn = drawnIndexes(count, range, [chosen]);
+  const drawn = drawnIndexes(count, range, [chosenIndex]);
 
   // Measure what the stylesheet made of a row and of the space above the first one.
   useLayoutEffect(() => {

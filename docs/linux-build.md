@@ -114,6 +114,7 @@ using Chromium's plaintext fallback.
 
 ### Smart Search on Linux
 
+Choose **Turn On Smart Search** in a Connected Folder’s Info tab to index it.
 Smart Search uses the bundled Granite model and document reader for ranked
 file and Chat searches. The desktop host runs llama.cpp’s native compatibility
 probe for the worker, and the worker checks the model’s reference vectors
@@ -722,7 +723,7 @@ The build runs its probes on a private X display with the person's Wayland
 socket removed, verifies packaged assets and fuses, rejects sandbox-disabling
 launches, and runs Pi through a synthetic loopback provider. That test checks
 the Worker-inherited CLI, exact output bytes, folder identity, Chat, History,
-model selection, durable request completion, and renderer sandbox state. The packaged Smart Search check writes a picture-only PDF and requires the recognized page text to come back through the installed CLI with hybrid ranking from the bundled embedding model.
+model selection, durable request completion, and renderer sandbox state. The packaged Smart Search check uses a disposable profile with the test folder opted in. It writes a picture-only PDF and requires the recognized page text to come back through the installed CLI with hybrid ranking from the bundled embedding model.
 It uses disposable app/Pi profiles, with no personal credentials or paid model.
 
 It then checks the installers themselves, without root or installation: the

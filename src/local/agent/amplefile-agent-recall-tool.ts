@@ -89,12 +89,17 @@ export function parseAgentRecallToolInput(params: unknown): AgentRecallToolInput
   return { query: shared.query, limit: shared.limit, scope, ...(value.includeThisChat === true ? { includeThisChat: true as const } : {}), ...(connectedFolder ? { connectedFolder } : {}), ...(shared.kinds ? { kinds: shared.kinds } : {}) };
 }
 
+function agentFolderFields(folder: RecallAcrossFolderRef) {
+  return { connectedFolder: folder.id, name: folder.name, root: folder.connectedFolderRoot, ...(folder.rolePurpose ? { role: folder.rolePurpose } : {}) };
+}
+
 export interface AgentRecallPresentation {
   query: string;
   scope: AgentRecallScope;
   /** Connected Folder scopes: hits grouped by owner; paths are relative to each folder's `root`. */
   folders?: Array<{ connectedFolder: string; name: string; root: string; role?: string; hits: RecallPointer[] }>;
-  notIndexed?: Array<{ connectedFolder: string; name: string; root: string; role?: string }>;
+  notIndexed?: Array<ReturnType<typeof agentFolderFields>>;
+  disabledFolders?: Array<ReturnType<typeof agentFolderFields>>;
   /** my-chats: the Chats' hits. */
   hits?: RecallPointer[];
   coverage: string;
@@ -108,15 +113,13 @@ export function presentAgentRecallResult(input: Pick<AgentRecallToolInput, "scop
   }
   const across = result.across;
   if (!across) throw new Error("Recall returned nothing for this scope.");
-  const fields = (folder: RecallAcrossFolderRef) => ({
-    connectedFolder: folder.id, name: folder.name, root: folder.connectedFolderRoot, ...(folder.rolePurpose ? { role: folder.rolePurpose } : {}),
-  });
-  const named = across.notIndexed.slice(0, maxNamedFolders).map(fields);
+  const named = across.notIndexed.slice(0, maxNamedFolders).map(agentFolderFields);
   return {
     query: across.query,
     scope: input.scope,
-    folders: across.groups.map((group) => ({ ...fields(group.connectedFolder), hits: group.hits.map((hit) => pointer(hit, "", now)) })),
+    folders: across.groups.map((group) => ({ ...agentFolderFields(group.connectedFolder), hits: group.hits.map((hit) => pointer(hit, "", now)) })),
     ...(named.length ? { notIndexed: named } : {}),
+    ...(across.disabledFolders?.length ? { disabledFolders: across.disabledFolders.slice(0, maxNamedFolders).map(agentFolderFields) } : {}),
     coverage: agentCoverageLine(input.scope, across, input.connectedFolder, input.kinds),
   };
 }
@@ -138,7 +141,7 @@ export function agentCoverageLine(scope: "everywhere" | "connected-folder", resu
     }
     return coverageTail(result, sentences, { workingCopies: true, noHits });
   }
-  const asked = result.groups[0]?.connectedFolder ?? result.notIndexed[0] ?? result.failed[0];
+  const asked = result.groups[0]?.connectedFolder ?? result.notIndexed[0] ?? result.disabledFolders?.[0] ?? result.failed[0];
   const name = asked?.name ?? requested ?? "that Connected Folder";
   if (result.leftOut.workingCopies) {
     sentences.push(`${name} is a managed working copy, which is never searched: search its source Connected Folder instead.`);

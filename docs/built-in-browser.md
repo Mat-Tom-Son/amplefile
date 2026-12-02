@@ -66,7 +66,10 @@ keeps the Connected Folder shown and its Chat.
   and the tab's own address again if the load is stopped. A page that did
   not load says why in plain words, with Chromium's name for the failure and
   the address beneath, and that message stays until another page arrives.
-  Typing lists matching pages from history. An address the browser cannot show (`chrome://…`, `data:…`,
+  The typed address or search is ready immediately. After a pause in typing, the field
+  also lists matching pages from history. When composing text with an input method,
+  Return accepts the text. Press Return again to open it or advance to the next
+  match in **Find in Page**. An address the browser cannot show (`chrome://…`, `data:…`,
   `mailto:…`) is searched for instead, so Return always leads somewhere.
   **Find in Page** and **Open in Your Web Browser** end the row.
 - **A Worker is using a page.** The tab carries the running dot, and beside

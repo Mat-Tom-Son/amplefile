@@ -70,7 +70,7 @@ export function hiddenKey(place: FileManagerPlace, path: string): string {
 
 /** A Recents or search row's id, for the list's aria-activedescendant. */
 export function listItemDomId(kind: "recent" | "result", key: string): string {
-  return `fm-${kind}-${encodeURIComponent(key).replace(/%/g, "_")}`;
+  return `fm-${kind}-${encodeURIComponent(key)}`;
 }
 
 export function cssEscape(value: string): string {

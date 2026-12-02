@@ -76,7 +76,8 @@ Version 6 also admits the Connected Folder's top level,
 `"watch": {"kind": "tree", "path": "", "recursive": false, …}`: the ordinary
 files directly in the Connected Folder with a watched extension, never a
 subfolder, so a nested Connected Folder is never read. A recursive top-level
-watch is refused.
+watch is refused. At either level, up to 256 declared suffixes match without
+regard to case, including compound suffixes such as `.tar.gz`.
 
 By default (no `ifMissed`, or `"ifMissed": "skip"`), a fresh enable, restart,
 wake, or recovered observer error first establishes a baseline without firing.
@@ -105,7 +106,8 @@ pause join it. Edits made during the pause are absorbed, including one a tool
 saved as a new file at the same path (`sed -i`, an app's safe-save), and so
 are renames, because either may be a run's own work. A name is vacated, and a
 new file there is owed, when the file before it now sits at another path the
-watch sees or a run's own verb moved or deleted it. When anything else removed
+watch sees or a run's own verb moved or deleted it. The replacement counts
+even when it has the same size and modification time. When anything else removed
 that file — a person deleting it in the window, a run's `history restore`, or
 something AmpleFile does not see — a new file at its name reads as an edit.
 The files a run placed itself are absorbed too, matched by device and inode as

@@ -69,7 +69,11 @@ export function subscribeFolderChanges(root: string, folder: { id: string; conne
     const subscribers = new Set<Subscriber>([subscriber]);
     const watcher = openFolderWatch(root, folder.connectedFolderRoot,
       (event, name) => { for (const subscriber of subscribers) subscriber.change(event, name); },
-      cause => { for (const subscriber of subscribers) subscriber.error(cause); },
+      cause => {
+        if (watches.get(root)?.watcher === watcher) watches.delete(root);
+        watcher.close();
+        for (const subscriber of subscribers) subscriber.error(cause);
+      },
       () => [...subscribers].some(item => item.index));
     entry = { folderId: folder.id, watcher, subscribers };
     watches.set(root, entry);

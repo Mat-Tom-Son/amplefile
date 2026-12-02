@@ -222,6 +222,10 @@ other surface.
   (from the top of a place, the folder above it, down to the disk),
   Command-Delete, Return to rename, typing to jump to a name, and the
   Copy, Cut, Paste, and Duplicate keys under **Finder's file actions**).
+  On desktops with the built-in Preview, it follows the selected file and
+  reloads when the listing reports a change in its size or modification time.
+  Shift–Arrow extends or shrinks the selection from its starting item. Repeating
+  a letter cycles through matching names when no filename starts with the longer prefix.
   Double-click opens a folder here and a file in its default app; an
   archive opens in its default app too, and **Extract** is in its menu; a
   Mac package (see **Packages**) opens in its app. Dragging from empty
@@ -239,7 +243,7 @@ other surface.
   do. Each tab has its own folder, Back and Forward, selection, scroll
   position, search, and whether it shows the Trash or Recents; going to
   another folder in a tab starts that tab fresh there. **New Tab** (⌘T,
-  Ctrl+T) opens one right after the tab in front, at what it shows. **Open in
+  Ctrl+T) opens one right after the tab in front, at the top of the folder it shows. **Open in
   New Tab** (and **Open in New Window**) is in a folder's menu and in the sidebar's menus; ⌘-click
   (Ctrl-click) a sidebar place, or ⌘-double-click (Ctrl-double-click) a
   folder, opens it in a new tab in front, and a middle click opens it in a
@@ -253,11 +257,13 @@ other surface.
   top, **Trash**, or **Recents**); two tabs on different folders of the same
   name each add as few of the folders above as tell them apart, as **Notes —
   Lab** and **Notes — Work**, and the full path is its tooltip. Tabs reorder
-  by dragging; items dropped on a tab move or copy into its folder under the
+  by dragging within their own window. Items dropped on a tab move or copy into its folder under the
   same rules as dropping on the list, and items held over a tab bring it to
   the front. The tabs, their folders, Back and Forward, and the one in front
   come back when the window reopens, from this computer only, each window
-  with its own. The panel
+  with its own. A restored Recents tab reads the latest files as it opens.
+  Disconnecting a Connected Folder removes it from Back and Forward across tabs
+  and windows. The panel
   follows the tab in front: its Info, History, and message box are for that
   tab's folder, and each tab keeps its own open Chat. A Chat in a tab behind
   stays open out of sight, so its reply goes on and shows where it was;
@@ -272,23 +278,27 @@ other surface.
   size and date, so a changed file gets a new one. Only the tiles near the
   view ask, a few at a time with the ones in view first, and a tile scrolled
   away withdraws its request; anything the host cannot draw keeps its icon.
-  The list keeps icons.
+  The list keeps icons. Info and a tile share a thumbnail when both ask for the
+  same size. Info follows the selected file, including edits to an open SVG.
 - **Get Info:** Info follows the selection, and **Get Info** (⌘I, or Ctrl+I
   on Linux; in File, an item's menu, and the folder background menu) asks for
   it outright: it opens the panel if it is hidden, leaves an open Chat's view
   (the Chat keeps running), and shows Info for that item, or for the folder
   shown when nothing is selected.
 - **Folder sizes:** Info measures the folder it describes (a selected folder,
-  or the folder shown) when it is shown, saying **Calculating…** meanwhile,
-  then its size and how many items it holds, with **Recalculate**. The host
+  a folder selected in Search, or the folder shown), saying **Calculating…** meanwhile,
+  then its size and how many items it holds. **Recalculate** measures that folder
+  again. Other selections can reuse a recent measurement. The host
   stops after 10 seconds or a million items; then Info says "At least …" and
   "More than … items". Why the figure is a minimum, and that some items could
   not be read or another drive attached inside is not counted, is on the Size
   row for anyone who points at it; Info prints no note of its own under the
   list. Links are not followed, and
   AmpleFile's and Pi's hidden folders are left out. A folder measured this
-  session shows its size in the list's Size column too; the list never
-  measures the folders it merely shows. The disk itself is never measured.
+  session shows its size in the list’s Size column. Sorting by Size uses the
+  measured byte count, including a partial count marked ≥. Browsing the list
+  leaves unmeasured folders alone. The disk itself is never measured.
+  [See a folder selected in Search.](images/search-folder-info.png)
 - **Big folders:** a folder lists completely up to 200,000 items; one that
   holds more shows 200,000 of them with a note that some items are not
   shown. Only the
@@ -605,7 +615,9 @@ other surface.
   last four items whole with "…" between. The button at the bar's start, or
   ⇧⌘G, opens Go to Folder as Finder has it: a path field (a full path, "~/…",
   or a name inside the folder shown) over the names that complete it; Tab
-  completes, the arrow keys choose, Return goes, and a file's path opens its
+  completes a suggestion, the arrow keys choose, and Return opens the chosen
+  path. Escape dismisses the sheet even during a lookup. Editing the path
+  discards its old suggestions. A file's path opens its
   folder with the file selected. It opens any folder or file on the
   computer, completes names in any folder, and says so plainly when nothing
   is at the path or it is hidden AmpleFile or Pi data.
@@ -626,7 +638,10 @@ other surface.
   says so with **Keep Searching**, and the path bar counts with a plus
   ("240+ items"). The note stays in view however far down the results go,
   and the list draws only the rows in view, so thousands of results scroll
-  quickly. Search says when something was skipped because it could not be
+  quickly. Down Arrow moves from the search field to the results. The arrow
+  keys keep the chosen result in view, and Return opens it. A Mac app or
+  document bundle opens the same way it does from its folder. A file whose
+  text matched first moves into the name matches when its name is found. Search says when something was skipped because it could not be
   read or changed during the search.
   In a Connected Folder, Search also shows **Best Matches** above those
   results: the index's ranked hits, each with the file's name and folder (or
@@ -671,10 +686,11 @@ other surface.
   level, two tiles side by side, **Smart Search** (its state as one
   mark: a green check when up to date, amber while it works, waits, or needs
   the person, red when search cannot open, gray when off) and **Customize**,
-  each opening **Customize Connected Folder** (Smart Search at its own
-  section), then its Automations with their
+  followed by its Automations with their
   on/off switches, followed by the ready-made ones it has not turned on
-  ([Automations](automations.md)).
+  ([Automations](automations.md)). A folder starts with **Turn On Smart Search**
+  in Info. Choosing it enables indexing for that folder. Once enabled, choosing
+  **Smart Search** opens its section in Customize.
   **History** lists the Connected Folder's changes, then its Chats, newest
   first, each row carrying its own day and time; each section shows its five
   newest until **Show More**. A Chat row opens that Chat in the panel. A
@@ -712,7 +728,9 @@ other surface.
   in, an edit) is counted as the Worker's. **Undo** puts back only those
   files, each only while it is still as the turn left it; a file changed
   again since stays as it is, and the notice says how many were kept. Undo
-  takes its own restore point first, so ⇧⌘Z redoes it.
+  takes its own restore point first, so ⇧⌘Z redoes it. **Done** clears this
+  receipt and its markers in every window showing the Connected Folder.
+  [See the Worker change receipt in History.](images/worker-changes-history.png)
 - **Set Up for Me:** right after a folder is first connected, Info opens with a
   card at its top, **Set Up This Folder**, with **Set Up for Me** and **No
   Thanks**. Either answer closes the card for good; the card is the only
@@ -776,7 +794,8 @@ from the start. **New Connected Folder** is ⌥⌘N (Ctrl+Alt+N).
   Folder, a finished copy, items cut) shows in the others.
 - **The front window:** the menus act on the window in front. A command goes
   to it, and the View menu's check marks and the items that need a Connected
-  Folder follow it. A dialog, a native menu, or a site's question opens over
+  Folder follow it. Opening another window keeps menus with the current window
+  until the new one receives focus. A dialog, a native menu, or a site's question opens over
   the window that asked.
 - **What windows share:** Icons or List and the sort remembered for each
   folder are one set for every window, so a folder looks the same in all of
@@ -896,6 +915,9 @@ with that Chat's history as of its last finished reply; the original is never
 changed. Snooze, archive, resume, rename, copy, and delete are act verbs
 ([the act ledger](act-ledger.md#chats)).
 
+When a Worker reply mentions a file, the Chat checks its path in the Connected Folder.
+Reopening the Chat checks again so a file moved within the folder can open from its new location when the name still matches.
+
 A new Chat begins as **New Chat**. After its first successful turn, AmpleFile asks that Chat's active Pi model for a short title
 based on the first request and reply, then saves it so it stays stable across
 restarts and machines. The title request uses the same authenticated Pi model
@@ -914,7 +936,8 @@ versioned apart from the portable append-only transcript.
 The composer's model label names the provider and model, never the product,
 and the reasoning level shares that chip and its menu (for example "GPT-6.1
 Sol High"). The menu pins the Connected Folder's saved model first and adds
-search when more than eight connected models are available. A selection
+search when more than eight connected models are available. While a change
+to provider settings refreshes the menu, its previous choices are hidden. A selection
 saves the Connected Folder's default for new Chats; existing Chat sessions
 keep their model. Its **Model Settings** link opens **Settings → AI Models**
 scoped to that Connected Folder. The Reasoning row lists only the levels the
@@ -990,7 +1013,9 @@ attachments wait for the next message.
 
 **Addressing Workers.** Typing `@` in a Chat or in the AmpleFile Agent's
 popover offers Connected Folder Workers (nested Connected Folders first) and
-addresses each one named. See
+addresses each one named. In the Worker and command lists, the arrow keys
+keep the chosen option in view. Enter or Tab inserts it. Shift–Enter adds
+a line to the draft and Shift–Tab moves focus. See
 [the collaboration contract](collaboration-contract.md) for what each Worker
 hears.
 
@@ -1071,7 +1096,7 @@ AmpleFile** (the default folder app). Each shows the system's real state and
 turns off from the same place, giving back what was there
 ([details](linux-build.md#amplefile-as-the-file-manager)).
 
-**Search** holds **Smart Search**, on by default. Turning it off removes this computer’s search indexes. Ordinary name and file-text search stays available.
+**Search** holds the computer-wide **Smart Search** switch, on by default. Each Connected Folder starts off until the person chooses **Turn On Smart Search** in Info. Turning it off removes this computer’s search indexes. Ordinary name and file-text search stays available.
 
 **AI Models** groups per-scope model and Worker instructions separately from
 shared provider connections. Its scope is chosen with two distinct cards,
@@ -1093,7 +1118,8 @@ first ([Image generation](image-generation.md)).
 
 **Customize Connected Folder** shows the same This Worker model and Worker
 instructions in its **Worker** section, read and saved through the same routes
-and the same save lock, so either place shows what the other saved; provider
+and the same save lock. Choosing a suggested replacement for an unavailable
+model saves it for new Chats. A background refresh preserves a newer save. Provider
 connections, the AmpleFile Agent's model, and the Image Model stay in
 Settings → AI Models, which the section opens for that Connected Folder.
 
@@ -1497,7 +1523,8 @@ Changes to other fields by a Worker or another window are preserved. If any
 edited field has since changed, the writer refuses the whole save. The form
 shows which field changed and keeps the draft. Cancel returns to the current
 Role. Other refusals, including a busy folder, also leave the draft in place.
-Customize refreshes the Role after Worker or CLI changes while the editor is closed. The
+Customize refreshes the Role after Worker or CLI changes while the editor is closed.
+If the read fails, the Role section shows the error and offers **Try Again**. The
 `@` menu in the Chat composer and the AmpleFile Agent's popover shows each
 Worker's Role purpose, truncated to one line, under its name; the
 registry-only `GET /api/connected-folders/outline` the menu reads carries
