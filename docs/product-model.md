@@ -878,6 +878,9 @@ with that Chat's history as of its last finished reply; the original is never
 changed. Snooze, archive, resume, rename, copy, and delete are act verbs
 ([the act ledger](act-ledger.md#chats)).
 
+When a Worker reply mentions a file, the Chat checks its path in the Connected Folder.
+Reopening the Chat checks again so a file moved within the folder can open from its new location when the name still matches.
+
 A new Chat begins as **New Chat**. After its first successful turn, AmpleFile asks that Chat's active Pi model for a short title
 based on the first request and reply, then saves it so it stays stable across
 restarts and machines. The title request uses the same authenticated Pi model

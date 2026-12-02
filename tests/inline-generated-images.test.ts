@@ -256,3 +256,74 @@ test("hovering a picture offers Copy and Add to folder, then Show in Files", asy
   assert.equal(document.querySelector(".generated-image-missing")!.textContent, "Elsewhere.png is not on this computer.");
   delete (window as unknown as Record<string, unknown>).ampleFileDesktop;
 });
+
+test("a Chat loads pictures near the reader and releases or cancels them as they leave", async (t) => {
+  const dom = await createDomHarness();
+  t.after(() => dom.cleanup());
+  const positions = new Map<Element, (visible: boolean) => void>();
+  class Observer {
+    constructor(private readonly callback: IntersectionObserverCallback) {}
+    observe(element: Element) {
+      positions.set(element, visible => this.callback([{ target: element, isIntersecting: visible, boundingClientRect: { width: 300 } } as IntersectionObserverEntry], this as unknown as IntersectionObserver));
+    }
+    disconnect() {}
+  }
+  Object.defineProperty(window, "IntersectionObserver", { configurable: true, value: Observer });
+  const images = Array.from({ length: 12 }, (_, i) => ({ id: String(i).padStart(32, "0"), name: `Picture ${i}.png`, mimeType: "image/png", width: 300, height: 200 }));
+  const reads: string[] = [];
+  let pending: AbortSignal | null | undefined;
+  let finish: (() => void) | undefined;
+  const success = () => new Response(new Blob([pictureBytes], { type: "image/png" }));
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, options?: RequestInit) => {
+    const path = new URL(String(input), "http://localhost").pathname;
+    reads.push(path);
+    if (path.startsWith("/api/connected-folders/")) return Response.json({});
+    if (path.endsWith(images[1]!.id)) {
+      pending = options?.signal;
+      return new Promise<Response>(resolve => { finish = () => resolve(success()); });
+    }
+    return success();
+  });
+  const revoked: string[] = [];
+  t.mock.method(URL, "revokeObjectURL", (url: string) => revoked.push(url));
+  await dom.render(createElement(GeneratedImages, { images, connectedFolderId: "gallery" }));
+  assert.equal(reads.length, 0, "opening a Chat must not read every picture and its metadata");
+  const [first, second] = [...dom.container.querySelectorAll("figure")];
+  assert.equal(positions.size, images.length);
+  await dom.act(() => positions.get(first!)!(true));
+  await dom.waitFor(() => !!first!.querySelector("img"));
+  const url = first!.querySelector("img")!.getAttribute("src")!;
+  assert.ok(reads.every(path => path.endsWith(images[0]!.id)));
+  await dom.act(() => { positions.get(first!)!(false); positions.get(second!)!(true); });
+  await dom.waitFor(() => !!finish);
+  assert.equal(first!.querySelector("img"), null);
+  assert.deepEqual(revoked, [url]);
+  assert.equal((first as HTMLElement).style.getPropertyValue("--generated-image-ratio"), "1.5");
+  await dom.act(() => positions.get(second!)!(false));
+  assert.equal(pending?.aborted, true);
+  await dom.act(() => finish!());
+  assert.equal(second!.querySelector("img"), null);
+  await dom.act(() => positions.get(first!)!(true));
+  await dom.waitFor(() => !!first!.querySelector("img"));
+  assert.notEqual(first!.querySelector("img")!.getAttribute("src"), url);
+});
+
+test("a picture previously added to the folder still opens when its local preview bytes are missing", async (t) => {
+  const dom = await createDomHarness();
+  t.after(() => dom.cleanup());
+  const requests: string[] = [];
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
+    const url = new URL(String(input), "http://localhost");
+    requests.push(url.pathname);
+    if (url.pathname === `/api/connected-folders/garden/generated-images/${imageId}`) return Response.json({ addedPath: "Pictures/Sage.png" });
+    if (url.pathname === "/api/connected-folders/garden/raw-file" && url.searchParams.get("path") === "Pictures/Sage.png") return new Response(new Blob([pictureBytes], { type: "image/png" }));
+    return new Response(null, { status: 404 });
+  });
+  const opened: string[] = [];
+  await dom.render(createElement(GeneratedImages, { images: [{ id: imageId, name: "Sage.png", mimeType: "image/png" }], connectedFolderId: "garden", onOpenConnectedFolderFile: path => opened.push(path) }));
+  await dom.waitFor(() => !!dom.container.querySelector("img, .generated-image-missing"));
+  assert.ok(dom.container.querySelector("img"), "show the verified copy from the Connected Folder");
+  assert.ok(requests.includes("/api/connected-folders/garden/raw-file"));
+  await dom.act(() => [...dom.container.querySelectorAll("button")].find(button => button.textContent === "Show in Files")!.click());
+  assert.deepEqual(opened, ["Pictures/Sage.png"]);
+});

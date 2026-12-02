@@ -19,7 +19,7 @@ icons.deregister();
 
 const reply = (id: string, content: string): ChatMessage => ({ id, role: "assistant", content, createdAt: "2026-09-27T12:00:00Z" });
 
-function rowProps(message: ChatMessage, resolver: (paths: string[]) => Promise<Map<string, string>>, onOpen: (path: string) => void) {
+function rowProps(message: ChatMessage, resolver: (paths: string[], signal?: AbortSignal) => Promise<Map<string, string>>, onOpen: (path: string) => void) {
   return {
     message, copied: false, showLanding: false, suppressEnterAnimation: true, showRuntimePreview: false, runtimePreviews: [],
     connectedFolderId: "folder", connectedFolderRoot: "/folder", onOpenConnectedFolderFile: onOpen,
@@ -60,4 +60,47 @@ test("a reply whose mentions resolve to nothing is not re-resolved when its pare
   await dom.render(createElement(ChatMessageRow, rowProps(message, resolver, () => {})));
   await dom.settle();
   assert.equal(asked, 1);
+});
+
+test("reopening a Chat resolves a file mention against the current folder contents", async t => {
+  const dom = await createDomHarness();
+  t.after(() => dom.cleanup());
+  const message = reply("reopened", "Open notes.md for the meeting.");
+  let path = "Drafts/notes.md";
+  const resolve = async () => new Map([["notes.md", path]]);
+  const opened: string[] = [];
+  const row = () => createElement(ChatMessageRow, rowProps(message, resolve, value => opened.push(value)));
+  const link = () => dom.container.querySelector<HTMLButtonElement>(".connected-folder-file-link");
+  await dom.render(row());
+  await dom.waitFor(() => link()?.title === path);
+  await dom.render(createElement("div"));
+  path = "Archive/notes.md";
+  await dom.render(row());
+  await dom.waitFor(() => !!link());
+  await dom.act(() => link()!.click());
+  assert.deepEqual(opened, [path], "a reopened reply should lead to the moved file");
+});
+
+test("an old link lookup finishing after a Chat closes cannot supply the links for the reopened Chat", async t => {
+  const dom = await createDomHarness();
+  t.after(() => dom.cleanup());
+  const message = reply("reopened-pending", "Check notes.md for details.");
+  let finish: ((links: Map<string, string>) => void) | undefined;
+  let firstSignal: AbortSignal | undefined;
+  let calls = 0;
+  const resolve = async (_paths: string[], signal?: AbortSignal) => {
+    calls++;
+    if (calls === 1) firstSignal = signal;
+    if (calls === 1) return new Promise<Map<string, string>>(done => { finish = done; });
+    return new Map([["notes.md", "Current/notes.md"]]);
+  };
+  const row = () => createElement(ChatMessageRow, rowProps(message, resolve, () => {}));
+  await dom.render(row());
+  await dom.waitFor(() => !!finish);
+  await dom.render(createElement("div"));
+  assert.equal(firstSignal?.aborted, true);
+  await dom.render(row());
+  await dom.act(() => finish!(new Map([["notes.md", "Old/notes.md"]])));
+  const link = dom.container.querySelector<HTMLButtonElement>(".connected-folder-file-link");
+  assert.equal(link?.title, "Current/notes.md");
 });

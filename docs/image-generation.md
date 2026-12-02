@@ -33,10 +33,12 @@ outside every Connected Folder, under a random id. The Chat log records only tha
 with the picture's name, type, and size on the finished `generate_image` step,
 never the bytes, so a Chat that travels with its folder shows "not on this
 computer" elsewhere instead of a broken image. A picture the Worker saved in the
-folder still loads from there.
+folder still loads from there. On the same computer, the Chat can also recover a
+picture from a verified copy previously added with **Add to Folder**.
 
 The pictures show under the Worker's reply whatever the Worker-steps setting
-is. Hovering one offers:
+is. The Chat loads pictures near the part of the conversation in view and releases
+their preview memory as they scroll away. Hovering one offers:
 
 - **Copy**, which puts the picture alone on the clipboard as PNG, so pasting
   gives the picture rather than its name;
