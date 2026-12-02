@@ -271,9 +271,9 @@ Results expose their source and link back to it. Search, type filters, and sorti
 The model picker searches every connected provider's chat models, grouped by
 provider and vendor. Its closed control shows the model and connection name;
 selection uses the provider/model pair so identical model IDs remain distinct
-and saves immediately on choice. Provider Connections lists saved connections
-above a **Connect Provider** drawer for available providers and shows each
-connection's credential badge and machine-wide scope. API-key entry is masked
+and saves immediately on choice. Provider Connections sits above Model in both scopes. Each saved connection
+shows its credential badge and expands on click. **+ Connect Provider** in the
+heading opens the available providers. API-key entry is masked
 with an explicit Show/Hide control. A saved API key can be replaced through
 **Change Key** without removing it first; Cancel clears the entered replacement
 and keeps the saved key. Provider connections are shared; connecting or

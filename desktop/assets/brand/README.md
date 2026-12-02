@@ -66,5 +66,7 @@ dot fades while work is running). It also refreshes the favicon data URIs in
 `tests/amplefile-brand.test.ts` checks that every output still matches these
 sources.
 
-The packaged app does not ship this folder; electron-builder leaves out
-`brand/` when it copies `desktop/assets`.
+For the Mac app, electron-builder compiles `AmpleFile.icon` with Xcode 26 or
+later, sets `CFBundleIconName`, and ships `Assets.car` plus an ICNS fallback.
+The disk image and Computer helper use the exported `desktop/assets/icon.icns`.
+The editable sources stay out of the packaged app.

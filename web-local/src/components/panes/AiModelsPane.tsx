@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { ModelCatalogList, modelCatalogKey } from "./ModelCatalogList";
 import { ImageModelSection, type ImageModelSettings } from "./ImageModelSection";
 import { ProviderAccountDetails } from "./ProviderAccountDetails";
-import { ConnectAi, featuredProviders } from "../onboarding/ConnectAi";
+import { ConnectAi } from "../onboarding/ConnectAi";
 import { ProviderSignInWaiting } from "../onboarding/ProviderSignInWaiting";
 import { RefreshCw } from "../chrome/icons";
 import {
@@ -72,7 +72,7 @@ export function beginAiModelsMutation(): (() => void) | null {
 
 type AzureConnectionDraft = { baseUrl: string; deployments: string; modelIds?: Record<string, string> };
 type FoundrySettings = { foundry?: Record<string, FoundryConnection>; foundryModels?: Record<string, Array<{ id: string; name: string }>>; foundryErrors?: Record<string, string> };
-export type AiModelsDraft = { model?: { provider: string; model: string }; connectionProvider?: string; instructions?: string; azure?: AzureConnectionDraft; foundry?: Record<string, AzureConnectionDraft> };
+export type AiModelsDraft = { model?: { provider: string; model: string }; instructions?: string; azure?: AzureConnectionDraft; foundry?: Record<string, AzureConnectionDraft> };
 
 export function AiModelsPane(props: AiModelsProps & {
   /** Unsaved edits per scope; a host that outlives this pane passes one so closing it keeps them. */
@@ -338,7 +338,7 @@ function AiModelsScopeSettings({ connectedFolder, status, scope, fixtureMode = f
     if (editingApiKey && active) apiKeyField.current?.focus();
   }, [editingApiKey, active]);
 
-  function applyLoadedSettings(result: AiModelsSettingsResponse, restoreDraft = false) {
+  const applyLoadedSettings = useEffectEvent((result: AiModelsSettingsResponse, restoreDraft = false) => {
     const draft = restoreDraft ? readDraft() : {};
     if (result.imageModels) setImageModels(result.imageModels);
     setModels(result.models);
@@ -356,18 +356,13 @@ function AiModelsScopeSettings({ connectedFolder, status, scope, fixtureMode = f
     const first = result.models.find((item) => item.provider === result.status.provider && item.id === result.status.model)
       ?? result.models.find((item) => item.authConfigured);
     const nextModelProvider = first?.provider ?? "";
-    const nextConnection = draft.connectionProvider ?? provider;
-    const erroredConnection = connections.find((item) => Boolean(nextFoundryErrors[item.id]))?.id;
-    const selectedConnection = connections.some((item) => item.id === nextConnection) ? nextConnection
-      : erroredConnection
-        ?? connections.find((item) => item.id === result.status.provider && item.configured)?.id
-        ?? connections.find((item) => item.configured)?.id
-        ?? featuredProviders.map((item) => connections.find((connection) => connection.id === item.provider)).find(Boolean)?.id
-        ?? connections[0]?.id ?? "";
-    const selectedEntry = connections.find((item) => item.id === selectedConnection);
-    const selectedIsAvailable = Boolean(selectedEntry && !(selectedEntry.configured && !nextFoundryErrors[selectedEntry.id]));
+    // Start collapsed, except when a saved connection needs repair. A refresh keeps the open drawer.
+    const selectedEntry = connections.find((item) => item.id === provider)
+      ?? connections.find((item) => nextFoundryErrors[item.id]);
+    const selectedConnection = selectedEntry?.id ?? "";
     setProvider(selectedConnection);
-    setAddingProvider(Boolean(selectedConnection && selectedIsAvailable));
+    setAddingProvider(selectedEntry ? !selectedEntry.configured || Boolean(nextFoundryErrors[selectedConnection])
+      : addingProvider && connections.some((item) => !item.configured));
     setAzure(draft.foundry?.[selectedConnection] ?? (selectedConnection === AZURE_OPENAI_PROVIDER ? draft.azure : undefined)
       ?? azureConnectionDraft(nextFoundry[selectedConnection] ?? emptyAzureConnection));
     setModelProvider(nextModelProvider);
@@ -384,7 +379,7 @@ function AiModelsScopeSettings({ connectedFolder, status, scope, fixtureMode = f
     setModelFeedback(null);
     setConnectionFeedback(null);
     setInstructionsFeedback(null);
-  }
+  });
 
   useEffect(() => {
     if (fixtureMode) return;
@@ -431,12 +426,10 @@ function AiModelsScopeSettings({ connectedFolder, status, scope, fixtureMode = f
     const targetConnected = Boolean(targetEntry && targetEntry.configured && !foundryErrors[targetEntry.id]);
     if (options.toggle && provider === next && !addingProvider) {
       setProvider("");
-      editDraft((draft) => ({ ...draft, connectionProvider: undefined }));
     } else {
       setProvider(next);
       setAddingProvider(options.openAdd ?? !targetConnected);
       setAzure(readDraft().foundry?.[next] ?? azureConnectionDraft(savedFoundry[next] ?? emptyAzureConnection));
-      editDraft((draft) => ({ ...draft, connectionProvider: next }));
     }
     setApiKey("");
     setEditingApiKey(false);
@@ -762,7 +755,7 @@ function AiModelsScopeSettings({ connectedFolder, status, scope, fixtureMode = f
       <div className="ai-models-provider-drawer ai-models-available-setup">
         <div className="ai-models-available-header">
           {availableProviders.length > 1 ? (
-            <button type="button" className="ai-models-text-action ai-models-back-link" disabled={mutationBusy} onClick={() => { setProvider(""); setApiKey(""); setConnectionFeedback(null); }}>
+            <button type="button" className="ai-models-text-action ai-models-back-link" disabled={mutationBusy} onClick={() => selectProvider("", { openAdd: true })}>
               <ChevronLeft16Regular aria-hidden="true" />All Providers
             </button>
           ) : null}
@@ -792,6 +785,55 @@ function AiModelsScopeSettings({ connectedFolder, status, scope, fixtureMode = f
 
   return <>
     {externalChange ? <div className="ai-models-external-change"><span>Saved settings changed.</span><button className="ui-control ai-models-refresh" type="button" disabled={operationBusy} onClick={() => { localRevision.current += 1; editDraft(() => ({})); setExternalChange(false); setLoading(true); setLoadAttempt((current) => current + 1); }}>Reload</button></div> : null}
+    {providerCatalog.length > 0 ? <section className="ai-models-connection-section" aria-labelledby="ai-models-connection-heading">
+      <header className="ai-models-connections-header">
+        <h3 id="ai-models-connection-heading">Provider Connections</h3>
+        {availableProviders.length > 0 ? <button
+          type="button"
+          className="ai-models-text-action ai-models-add-provider-toggle"
+          aria-expanded={addingProvider}
+          disabled={mutationBusy}
+          onClick={() => {
+            setProviderQuery("");
+            selectProvider("", { openAdd: !addingProvider });
+          }}
+        >
+          {addingProvider ? "Close" : <><Add16Regular aria-hidden="true" />Connect Provider</>}
+        </button> : null}
+      </header>
+      {connectedProviders.length || addingProvider ? <div className="ai-models-connection-panel">
+        {addingProvider ? renderAvailableSetup() : null}
+        {connectedProviders.length ? (
+          <div className="ai-models-provider-list">
+            {connectedProviders.map((item) => {
+              const isOpen = !addingProvider && provider === item.id;
+              return (
+                <div className="ai-models-provider-item" key={item.id}>
+                  <button
+                    type="button"
+                    className={isOpen ? "ai-models-provider-row open" : "ai-models-provider-row"}
+                    aria-expanded={isOpen}
+                    data-provider-id={item.id}
+                    disabled={mutationBusy}
+                    onClick={() => selectProvider(item.id, { toggle: true, openAdd: false })}
+                  >
+                    <span className="ai-models-provider-row-main">
+                      <span className="ai-models-status-dot connected" aria-hidden="true" />
+                      <span className="ai-models-provider-name">{providerDisplayName(item)}</span>
+                      <span className="ai-models-auth-badge">{providerAuthBadge(item)}</span>
+                    </span>
+                    <span className="ai-models-provider-chevron" aria-hidden="true">
+                      {isOpen ? <ChevronUp16Regular /> : <ChevronDown16Regular />}
+                    </span>
+                  </button>
+                  {isOpen ? renderConnectedDrawer(item) : null}
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
+      </div> : null}
+    </section> : null}
     {!connectedModels.length && providerCatalog.length ? <section className="ai-models-settings-section ai-models-connect" aria-labelledby="ai-models-connect-heading">
       <div className="ai-models-section-heading"><h3 id="ai-models-connect-heading">Connect Your AI</h3></div>
       <ConnectAi providers={providerCatalog} fixtureMode={fixtureMode} onConnected={() => { localRevision.current += 1; setLoadAttempt((current) => current + 1); }} />
@@ -843,72 +885,6 @@ function AiModelsScopeSettings({ connectedFolder, status, scope, fixtureMode = f
         </div>
       ) : null}
     </section> : null}
-    <section className="ai-models-settings-section ai-models-connection-section" aria-labelledby="ai-models-connection-heading">
-      <div className="ai-models-connection-panel">
-        <div className="ai-models-section-heading">
-          <h3 id="ai-models-connection-heading">Provider Connections</h3>
-          <span className="ai-models-section-meta">Shared</span>
-        </div>
-        {connectedProviders.length ? (
-          <div className="ai-models-provider-list">
-            {connectedProviders.map((item) => {
-              const isOpen = !addingProvider && provider === item.id;
-              return (
-                <div className="ai-models-provider-item" key={item.id}>
-                  <button
-                    type="button"
-                    className={isOpen ? "ai-models-provider-row open" : "ai-models-provider-row"}
-                    aria-expanded={isOpen}
-                    data-provider-id={item.id}
-                    disabled={mutationBusy}
-                    onClick={() => selectProvider(item.id, { toggle: true, openAdd: false })}
-                  >
-                    <span className="ai-models-provider-row-main">
-                      <span className="ai-models-status-dot connected" aria-hidden="true" />
-                      <span className="ai-models-provider-name">{providerDisplayName(item)}</span>
-                      <span className="ai-models-auth-badge">{providerAuthBadge(item)}</span>
-                    </span>
-                    <span className="ai-models-provider-chevron" aria-hidden="true">
-                      {isOpen ? <ChevronUp16Regular /> : <ChevronDown16Regular />}
-                    </span>
-                  </button>
-                  {isOpen ? renderConnectedDrawer(item) : null}
-                </div>
-              );
-            })}
-          </div>
-        ) : null}
-        {availableProviders.length ? (
-          <div className="ai-models-add-provider">
-            <button
-              type="button"
-              className="ai-models-add-provider-toggle"
-              aria-expanded={addingProvider}
-              disabled={mutationBusy}
-              onClick={() => {
-                if (addingProvider) {
-                  setAddingProvider(false);
-                  setProviderQuery("");
-                  setApiKey("");
-                  setConnectionFeedback(null);
-                  if (!providerIsConnected) setProvider(connectedProviders[0]?.id ?? "");
-                } else {
-                  setAddingProvider(true);
-                  setProviderQuery("");
-                  setApiKey("");
-                  setConnectionFeedback(null);
-                  if (providerIsConnected) setProvider("");
-                }
-              }}
-            >
-              <span className="ai-models-add-provider-label"><Add16Regular aria-hidden="true" />{addingProvider ? "Close" : "Connect Provider"}</span>
-              <span className="ai-models-provider-chevron" aria-hidden="true">{addingProvider ? <ChevronUp16Regular /> : <ChevronDown16Regular />}</span>
-            </button>
-            {addingProvider ? renderAvailableSetup() : null}
-          </div>
-        ) : null}
-      </div>
-    </section>
     {imageModels ? <ImageModelSection settings={imageModels} onChange={setImageModels} /> : null}
   </>;
 }

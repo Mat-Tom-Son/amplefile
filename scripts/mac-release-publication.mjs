@@ -627,6 +627,16 @@ export function releaseNotes({ feed, target, productName, version, arch, teamId 
       "- **Lighter startup and tab switching.** Sample Connected Folders load only for the demo. File selections and search edits skip rebuilding saved tab histories.",
     );
   }
+  if (version === "0.3.3") {
+    lines.push(
+      "",
+      "## What’s new",
+      "",
+      "- **Dock icon.** On macOS Tahoe, AmpleFile uses its layered app icon. The manila folder fills the icon without the extra gray frame.",
+      "- **Info and History.** Smart Search fits on one line in Info. A gray minus shows when it’s off, and clicking it turns it on. Undo and Restore are the same size in History.",
+      "- **AI Models.** Provider Connections is at the top of both This Worker and AmpleFile Agent. Saved provider rows start collapsed, and **+ Connect Provider** is in the section heading.",
+    );
+  }
   if (feed.stage === "bridge" && sameRepository(target, feed.separate)) {
     lines.push(
       "",
