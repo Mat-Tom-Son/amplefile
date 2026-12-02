@@ -2108,7 +2108,6 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       </CustomizeSection>}
     </ConnectedFolderAppearanceModal> : null}
     {previewEntry ? <FilePreview
-      key={`${placeKey(place)}:${previewEntry.path}`}
       apiBase={apiBase}
       entry={previewEntry}
       fixtureMode={fixtureMode}

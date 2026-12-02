@@ -208,6 +208,8 @@ other surface.
   (from the top of a place, the folder above it, down to the disk),
   Command-Delete, Return to rename, typing to jump to a name, and the
   Copy, Cut, Paste, and Duplicate keys under **Finder's file actions**).
+  On desktops with the built-in Preview, it follows the selected file and
+  reloads when the listing reports a change in its size or modification time.
   Shift–Arrow extends or shrinks the selection from its starting item. Repeating
   a letter cycles through matching names when no filename starts with the longer prefix.
   Double-click opens a folder here and a file in its default app; an
@@ -258,7 +260,8 @@ other surface.
   size and date, so a changed file gets a new one. Only the tiles near the
   view ask, a few at a time with the ones in view first, and a tile scrolled
   away withdraws its request; anything the host cannot draw keeps its icon.
-  The list keeps icons.
+  The list keeps icons. Info and a tile share a thumbnail when both ask for the
+  same size. Info follows the selected file, including edits to an open SVG.
 - **Get Info:** Info follows the selection, and **Get Info** (⌘I; in File,
   an item's menu, and the folder background menu) asks for
   it outright: it opens the panel if it is hidden, leaves an open Chat's view
