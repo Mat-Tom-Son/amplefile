@@ -1,6 +1,10 @@
 
-import { fileTreeFileIcon, type FileTreeIconSpec } from "../../file-tree-icons";
-import { FileIconFrame } from "./FileIconFrame";
+import { lazy, Suspense } from "react";
 
-export function FileTypeIcon({ path }: { path: string }) { return <FileTreeIconFrame iconSpec={fileTreeFileIcon(path)} />; }
-function FileTreeIconFrame({ iconSpec }: { iconSpec: FileTreeIconSpec }) { return <FileIconFrame iconSpec={iconSpec} />; }
+const FileIconFrame = lazy(() => import("./FileIconFrame"));
+
+export function FileTypeIcon({ path }: { path: string }) {
+  return <Suspense fallback={<span className="file-icon glyph-file-icon" aria-hidden="true" />}>
+    <FileIconFrame path={path} />
+  </Suspense>;
+}

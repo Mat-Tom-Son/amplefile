@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 
 import "./file-manager-places.css";
 import { ChevronDown16Regular, ChevronUp16Regular } from "@fluentui/react-icons";
@@ -7,6 +7,7 @@ import { api, errorText } from "../../lib/api";
 import { requestConfirm, showToast } from "../../ui/feedback";
 import type { TreeEntry } from "../../types";
 import { EntryIcon } from "./FileEntries";
+import { FileManagerRows } from "./FileManagerRows";
 import { formatFileManagerDate } from "./file-manager-model";
 import type { FileManagerLocation } from "./file-manager-places";
 import {
@@ -78,6 +79,7 @@ export function TrashView({ fixtureMode, query, onShow, onSelectionChange, onCou
   const anchorRef = useRef<string | null>(null);
   const [sort, setSort] = useState<TrashSort>(defaultTrashSort);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const rowPrefix = useId();
   const requestRef = useRef(0);
 
   const load = useCallback(async () => {
@@ -106,10 +108,9 @@ export function TrashView({ fixtureMode, query, onShow, onSelectionChange, onCou
 
   const shown = useMemo(() => sortTrashItems(filterTrashItems(listing?.items ?? [], query), sort), [listing, query, sort]);
   const order = useMemo(() => shown.map((item) => item.id), [shown]);
-  const chosen = useMemo(() => {
-    const ids = new Set(selection);
-    return shown.filter((item) => ids.has(item.id));
-  }, [selection, shown]);
+  const selectedIds = useMemo(() => new Set(selection), [selection]);
+  const chosen = useMemo(() => shown.filter((item) => selectedIds.has(item.id)), [selectedIds, shown]);
+  const chosenIndex = order.indexOf(selection.at(-1) ?? "");
   useEffect(() => { onSelectionChange?.(chosen); }, [chosen]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { onCount?.(listing ? listing.items.length : null); }, [listing]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onSelectionChange?.([]), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -118,16 +119,23 @@ export function TrashView({ fixtureMode, query, onShow, onSelectionChange, onCou
     setSelection(ids);
     anchorRef.current = anchor;
     const last = ids.at(-1);
-    if (last) window.requestAnimationFrame(() => [...(listRef.current?.querySelectorAll<HTMLElement>("[data-trash-id]") ?? [])].find((row) => row.dataset.trashId === last)?.scrollIntoView?.({ block: "nearest" }));
+    if (last) window.requestAnimationFrame(() => document.getElementById(rowPrefix + last)?.scrollIntoView?.({ block: "nearest" }));
+  }
+
+  function selectRange(id: string) {
+    const from = order.indexOf(anchorRef.current ?? "");
+    const to = order.indexOf(id);
+    if (from < 0 || to < 0) { select([id]); return; }
+    const range = order.slice(Math.min(from, to), Math.max(from, to) + 1);
+    select(from > to ? range.reverse() : range, anchorRef.current);
   }
 
   function clickItem(item: TrashItem, event: MouseEvent<HTMLElement>) {
     event.stopPropagation();
     listRef.current?.focus({ preventScroll: true });
     if (event.shiftKey && anchorRef.current) {
-      const from = order.indexOf(anchorRef.current);
-      const to = order.indexOf(item.id);
-      if (from >= 0 && to >= 0) { select(order.slice(Math.min(from, to), Math.max(from, to) + 1), anchorRef.current); return; }
+      selectRange(item.id);
+      return;
     }
     if (event.metaKey || event.ctrlKey) {
       select(selection.includes(item.id) ? selection.filter((id) => id !== item.id) : [...selection, item.id], item.id);
@@ -209,15 +217,13 @@ export function TrashView({ fixtureMode, query, onShow, onSelectionChange, onCou
 
   function handleKey(event: KeyboardEvent<HTMLDivElement>) {
     const command = event.metaKey || event.ctrlKey;
-    const index = selection.length ? order.indexOf(selection.at(-1)!) : -1;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       if (!order.length) return;
-      const next = index < 0 ? (event.key === "ArrowDown" ? 0 : order.length - 1) : Math.min(order.length - 1, Math.max(0, index + (event.key === "ArrowDown" ? 1 : -1)));
+      const next = chosenIndex < 0 ? (event.key === "ArrowDown" ? 0 : order.length - 1) : Math.min(order.length - 1, Math.max(0, chosenIndex + (event.key === "ArrowDown" ? 1 : -1)));
       const id = order[next]!;
       if (event.shiftKey && anchorRef.current) {
-        const from = order.indexOf(anchorRef.current);
-        select(order.slice(Math.min(from, next), Math.max(from, next) + 1), anchorRef.current);
+        selectRange(id);
       } else select([id]);
       return;
     }
@@ -250,7 +256,8 @@ export function TrashView({ fixtureMode, query, onShow, onSelectionChange, onCou
       {busy === "empty" ? "Emptying the Trash…" : busy === "delete" ? "Deleting…" : "Putting back…"}
     </div> : null}
     {blocker && chosen.length && listing?.putBackAvailable === false ? <p className="fm-trash-note" role="note">{blocker}</p> : null}
-    <div className="fm-content is-trash" ref={listRef} tabIndex={0} role="grid" aria-label="Trash contents" aria-multiselectable="true" onKeyDown={handleKey} onClick={() => select([])}>
+    <div className="fm-content is-trash" ref={listRef} tabIndex={0} role="grid" aria-label="Trash contents" aria-multiselectable="true"
+      aria-activedescendant={chosenIndex >= 0 ? rowPrefix + order[chosenIndex] : undefined} onKeyDown={handleKey} onClick={() => select([])}>
       <div className="fm-list-head" role="row">
         {columns.map((column) => <button
           key={column.key}
@@ -271,30 +278,31 @@ export function TrashView({ fixtureMode, query, onShow, onSelectionChange, onCou
       </div> : !listing ? <p className="fm-empty">Loading…</p>
         : empty ? <p className="fm-empty">{unavailable ? "No items found on the drives AmpleFile checked." : "The Trash is empty."}</p>
         : !shown.length ? <p className="fm-empty">No items in the Trash match “{query.trim()}”</p> : null}
-      <div className="fm-rows" role="rowgroup">
-        {shown.map((item, index) => {
-          const entry: TreeEntry = { name: item.name, path: item.name, kind: item.kind === "folder" ? "folder" : "file" };
-          const isSelected = selection.includes(item.id);
-          const where = trashLocationText(item);
-          return <div
-            key={item.id}
-            role="row"
-            data-trash-id={item.id}
-            aria-selected={isSelected}
-            className={`fm-row${index % 2 ? " is-odd" : ""}${isSelected ? " is-selected" : ""}`}
-            onClick={(event) => clickItem(item, event)}
-            onDoubleClick={() => { if (item.canPutBack && listing?.putBackAvailable !== false) void putBack([item]); }}
-          >
-            <span role="gridcell" className="fm-cell fm-col-name">
-              <span className="fm-row-icon"><EntryIcon entry={entry} /></span>
-              <span className="fm-row-name" title={item.name}>{item.name}</span>
-            </span>
-            <span role="gridcell" className="fm-cell fm-col-where" title={item.originalPath ?? where}>{where}</span>
-            <span role="gridcell" className="fm-cell fm-col-modified">{formatFileManagerDate(item.deletedAt ?? undefined)}</span>
-            <span role="gridcell" className="fm-cell fm-col-size">{trashSizeText(item)}</span>
-          </div>;
-        })}
-      </div>
+      <FileManagerRows items={shown} chosenIndex={chosenIndex} scrollRef={listRef} renderRow={(item, index, top) => {
+        const entry: TreeEntry = { name: item.name, path: item.name, kind: item.kind === "folder" ? "folder" : "file" };
+        const isSelected = selectedIds.has(item.id);
+        const where = trashLocationText(item);
+        return <div
+          key={item.id}
+          id={rowPrefix + item.id}
+          role="row"
+          aria-rowindex={index + 2}
+          style={{ transform: `translateY(${top}px)` }}
+          data-trash-id={item.id}
+          aria-selected={isSelected}
+          className={`fm-row${index % 2 ? " is-odd" : ""}${isSelected ? " is-selected" : ""}`}
+          onClick={(event) => clickItem(item, event)}
+          onDoubleClick={() => { if (item.canPutBack && listing?.putBackAvailable !== false) void putBack([item]); }}
+        >
+          <span role="gridcell" className="fm-cell fm-col-name">
+            <span className="fm-row-icon"><EntryIcon entry={entry} /></span>
+            <span className="fm-row-name" title={item.name}>{item.name}</span>
+          </span>
+          <span role="gridcell" className="fm-cell fm-col-where" title={item.originalPath ?? where}>{where}</span>
+          <span role="gridcell" className="fm-cell fm-col-modified">{formatFileManagerDate(item.deletedAt ?? undefined)}</span>
+          <span role="gridcell" className="fm-cell fm-col-size">{trashSizeText(item)}</span>
+        </div>;
+      }} />
       {unavailable ? <p className="fm-note" role="status">{unavailable} <button type="button" className="fm-text-button" onClick={() => void load()}>Try Again</button></p> : null}
       {listing?.truncated ? <p className="fm-note">The Trash holds more items than AmpleFile lists at once. Empty Trash also removes unlisted items on drives AmpleFile can check.</p> : null}
     </div>

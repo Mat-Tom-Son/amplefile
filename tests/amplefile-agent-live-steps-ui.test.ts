@@ -24,8 +24,7 @@ async function agentHarness(
     const overridden = overrideApi?.(path, options);
     if (overridden !== undefined) return overridden;
     const latest = typeof latestRequest === "function" ? latestRequest() : latestRequest;
-    if (path.startsWith("/api/amplefile-agent/summary")) return { available: true, conversation: { id: conversationId, title: "Plan the week" }, state: latest ? "running" : "idle", latestRequest: latest };
-    if (path === "/api/amplefile-agent/conversations") return { conversations: [{ id: conversationId, title: "Plan the week", updatedAt: "2026-10-11T12:00:00Z", requestState: "working" }] };
+    if (path.startsWith("/api/amplefile-agent/summary")) return { conversations: [{ id: conversationId, title: "Plan the week", updatedAt: "2026-10-11T12:00:00Z", requestState: "working" }], available: true, conversation: { id: conversationId, title: "Plan the week" }, state: latest ? "running" : "idle", latestRequest: latest };
     if (path === `/api/amplefile-agent/conversations/${conversationId}`) return { messages: transcript };
     if (path.endsWith("/runtime")) return { runtime: null };
     if (path.endsWith("/work")) return { work: null };
@@ -67,6 +66,56 @@ async function agentHarness(
   };
   return { dom, emit, controls, stream };
 }
+
+test("the visible Agent Chat reuses an unchanged transcript and catches up on return", async (t) => {
+  const messages = [{ id: "first", role: "user", content: "Before hiding", createdAt: "2026-10-11T12:00:00Z" }];
+  let revision = "first";
+  let summaryReads = 0;
+  let transcriptReads = 0;
+  let title = "Saved Chat";
+  const { dom, emit, controls } = await agentHarness(t, messages, null, (path) => {
+    if (path.startsWith("/api/amplefile-agent/summary?")) {
+      summaryReads++;
+      return { available: true, conversations: [], conversation: { id: conversationId, title }, transcriptRevision: revision, latestRequest: null };
+    }
+    if (path === `/api/amplefile-agent/conversations/${conversationId}`) {
+      transcriptReads++;
+      return { messages };
+    }
+  });
+  const firstReadCount = transcriptReads;
+  assert.ok(firstReadCount > 0);
+  title = "Updated Chat";
+  await dom.act(() => { window.dispatchEvent(new Event("focus")); });
+  await dom.waitFor(() => controls.querySelector('[aria-label="Chats"]')?.getAttribute("title") === `Chats · ${title}`);
+  assert.equal(transcriptReads, firstReadCount, "refreshing the summary can update the header on its own");
+
+  async function setVisibility(value: "visible" | "hidden") {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value });
+    await dom.act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+  }
+  await setVisibility("hidden");
+  revision = "second";
+  messages.push({ id: "second", role: "assistant", content: "Finished while hidden", createdAt: "2026-10-11T12:01:00Z" });
+  const before = summaryReads;
+  await emit({ type: "turn_state", running: false });
+  await dom.act(() => { window.dispatchEvent(new Event("focus")); });
+  assert.equal(summaryReads, before);
+  assert.equal(transcriptReads, firstReadCount);
+  const scheduled = t.mock.method(window, "setInterval");
+  const cleared = t.mock.method(window, "clearInterval");
+  await setVisibility("visible");
+  await dom.waitFor(() => dom.container.textContent?.includes("Finished while hidden") === true);
+  assert.equal(transcriptReads, firstReadCount + 1);
+  const idleTimer = scheduled.mock.calls.find((call) => call.arguments[1] === 5_000);
+  assert.ok(idleTimer, "returning to the popover resumes its idle poll");
+
+  // The stream's reconnect handshake includes the current turn state.
+  await emit({ type: "turn_state", running: false });
+  assert.equal(transcriptReads, firstReadCount + 1);
+  await setVisibility("hidden");
+  assert.ok(cleared.mock.calls.some((call) => call.arguments[0] === idleTimer.result), "hiding cancels the idle timer");
+});
 
 test("the AmpleFile Agent shows its thinking and tool steps as they stream, then folds them under the reply", async (t) => {
   const { dom, emit } = await agentHarness(t);
@@ -197,13 +246,14 @@ for (const phase of ["done", "needs_you", "failed", "stopped", "handed_off"] as 
     const stamp = "2026-10-11T12:00:00Z";
     const ended = { ...request, conversationId: "second", phase, endedAt: phase === "handed_off" ? null : stamp };
     const api = async (path: string) => {
-      if (path === "/api/amplefile-agent/summary") return { available: true, conversation: { id: "first", title: "First chat" }, state: "idle", latestRequest: null };
-      if (path === "/api/amplefile-agent/summary?conversationId=first") return { available: true, conversation: { id: "first", title: "First chat" }, state: "idle", latestRequest: null };
-      if (path === "/api/amplefile-agent/summary?conversationId=second") return { available: true, conversation: { id: "second", title: "Second chat" }, state: "idle", latestRequest: ended };
-      if (path === "/api/amplefile-agent/conversations") return { conversations: [
-        { id: "first", title: "First chat", updatedAt: stamp, requestState: null },
-        { id: "second", title: "Second chat", updatedAt: stamp, requestState: phase },
-      ] };
+      if (path.startsWith("/api/amplefile-agent/summary?")) {
+        const conversations = [
+          { id: "first", title: "First chat", updatedAt: stamp, requestState: null },
+          { id: "second", title: "Second chat", updatedAt: stamp, requestState: phase },
+        ];
+        const second = new URL(path, "http://localhost").searchParams.get("conversationId") === "second";
+        return { available: true, conversations, conversation: conversations[second ? 1 : 0], state: "idle", latestRequest: second ? ended : null };
+      }
       if (path === "/api/amplefile-agent/conversations/first") return { messages: [{ id: "a1", role: "assistant", content: "First reply", createdAt: stamp }] };
       if (path === "/api/amplefile-agent/conversations/second") return { messages: [{ id: "b1", role: "assistant", content: "Second reply", createdAt: stamp }] };
       if (path.endsWith("/runtime")) return { runtime: null };

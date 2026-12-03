@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync, type Stats } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { appendFile, mkdir, open, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { fileChangeIdentity } from "../file-version.js";
 import { connectedFolderConversationDir, connectedFolderStateDir } from "../state-paths.js";
 import { maxChatToolTitleLength, maxTurnToolEditDiffBytes, type AssistantPresentation, type ChatWorkTrailEntry } from "../../shared/chat-presentation.js";
 import { parseAssistantPresentation, parseChatToolEdit, parseChatToolImage } from "./turn-presentation.js";
@@ -97,6 +98,11 @@ export interface ChatMessageLanding {
 const abandonedConversationGraceMs = 60_000;
 
 export async function listConversations(connectedFolderRoot: string): Promise<ConversationSummary[]> {
+  return (await listConversationSnapshots(connectedFolderRoot)).map(({ summary }) => summary);
+}
+
+/** The summary and the transcript identity observed together. A missing identity requires a fresh read. */
+export async function listConversationSnapshots(connectedFolderRoot: string) {
   const files = new Set<string>();
   const dir = conversationsDir(connectedFolderRoot);
   if (existsSync(dir)) {
@@ -104,7 +110,7 @@ export async function listConversations(connectedFolderRoot: string): Promise<Co
   }
   const cachedIndex = await readConversationIndex(connectedFolderRoot);
   const nextIndex = new Map<string, ConversationIndexEntry>();
-  const summaries: ConversationSummary[] = [];
+  const snapshots: Array<{ summary: ConversationSummary; identity: string | null }> = [];
   let recomputed = 0;
   for (const file of files) {
     const conversationId = file.replace(/\.jsonl$/, "");
@@ -113,11 +119,12 @@ export async function listConversations(connectedFolderRoot: string): Promise<Co
     // that sync tools and editors may replace. Include filesystem change
     // identity as well as size and mtime so a metadata-preserving rewrite
     // cannot leave the Chat list indefinitely stale.
-    const info = await stat(existingConversationPath(connectedFolderRoot, conversationId)).catch(() => null);
-    const cached = info ? cachedIndex.get(conversationId) : undefined;
-    if (info && cached && conversationIndexMatches(cached, info)) {
+    const info = await stat(existingConversationPath(connectedFolderRoot, conversationId), { bigint: true }).catch(() => null);
+    const identity = info && fileChangeIdentity(info);
+    const cached = cachedIndex.get(conversationId);
+    if (cached && cached.identity === identity) {
       nextIndex.set(conversationId, cached);
-      summaries.push(cached.summary);
+      snapshots.push(cached);
       continue;
     }
     const { messages, malformedLineCount } = await readConversationFile(connectedFolderRoot, conversationId);
@@ -133,20 +140,20 @@ export async function listConversations(connectedFolderRoot: string): Promise<Co
       // handoff into another Connected Folder) would make that turn fail as
       // "Conversation not found." Either way the Chat is left out of the
       // listing below, so what a person sees is the same.
-      if (malformedLineCount === 0 && info && Date.now() - info.mtimeMs >= abandonedConversationGraceMs) {
+      if (malformedLineCount === 0 && info && Date.now() - Number(info.mtimeMs) >= abandonedConversationGraceMs) {
         await unlink(existingConversationPath(connectedFolderRoot, conversationId)).catch(() => undefined);
       }
       continue;
     }
     recomputed += 1;
     const summary = conversationSummary(conversationId, messages);
-    if (info) nextIndex.set(conversationId, { ...conversationFileIdentity(info), summary });
-    summaries.push(summary);
+    if (identity) nextIndex.set(conversationId, { identity, summary });
+    snapshots.push({ identity, summary });
   }
   // Rebuilding the map from scratch drops entries for transcripts that no
   // longer exist, so the cache cannot outgrow the Connected Folder it describes.
   if (recomputed || nextIndex.size !== cachedIndex.size) await writeConversationIndex(connectedFolderRoot, nextIndex);
-  return summaries.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+  return snapshots.sort((left, right) => right.summary.updatedAt.localeCompare(left.summary.updatedAt));
 }
 
 export async function createConversation(
@@ -325,17 +332,13 @@ export function conversationsDir(connectedFolderRoot: string): string {
 }
 
 interface ConversationIndexEntry {
-  sizeBytes: number;
-  modifiedAt: string;
-  changedAt: string;
-  device: string;
-  inode: string;
+  identity: string;
   summary: ConversationSummary;
 }
 
 // Bump whenever conversationSummary title or lifecycle semantics change so a
 // structurally valid cache cannot preserve an obsolete derived result.
-const conversationIndexVersion = 5;
+const conversationIndexVersion = 6;
 
 function conversationIndexFile(connectedFolderRoot: string): string {
   return join(connectedFolderStateDir(connectedFolderRoot), "conversation-index.json");
@@ -373,16 +376,10 @@ async function readConversationIndex(connectedFolderRoot: string): Promise<Map<s
 function parseConversationIndexEntry(conversationId: string, value: unknown): ConversationIndexEntry | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const record = value as {
-    sizeBytes?: unknown;
-    modifiedAt?: unknown;
-    changedAt?: unknown;
-    device?: unknown;
-    inode?: unknown;
+    identity?: unknown;
     summary?: unknown;
   };
-  if (typeof record.sizeBytes !== "number" || !Number.isInteger(record.sizeBytes) || record.sizeBytes < 0) return null;
-  if (typeof record.modifiedAt !== "string" || typeof record.changedAt !== "string"
-    || typeof record.device !== "string" || typeof record.inode !== "string") return null;
+  if (typeof record.identity !== "string") return null;
   if (!record.summary || typeof record.summary !== "object" || Array.isArray(record.summary)) return null;
   const summary = record.summary as Partial<ConversationSummary>;
   if (summary.id !== conversationId) return null;
@@ -390,11 +387,7 @@ function parseConversationIndexEntry(conversationId: string, value: unknown): Co
   if (summary.archivedAt !== null && typeof summary.archivedAt !== "string") return null;
   if (summary.snoozedUntil !== null && typeof summary.snoozedUntil !== "string") return null;
   return {
-    sizeBytes: record.sizeBytes,
-    modifiedAt: record.modifiedAt,
-    changedAt: record.changedAt,
-    device: record.device,
-    inode: record.inode,
+    identity: record.identity,
     summary: {
       id: conversationId,
       title: summary.title,
@@ -403,27 +396,6 @@ function parseConversationIndexEntry(conversationId: string, value: unknown): Co
       archivedAt: summary.archivedAt,
       snoozedUntil: summary.snoozedUntil,
     },
-  };
-}
-
-export function conversationIndexMatches(
-  entry: ReturnType<typeof conversationFileIdentity>,
-  info: Stats,
-): boolean {
-  return entry.sizeBytes === info.size
-    && entry.modifiedAt === info.mtime.toISOString()
-    && entry.changedAt === info.ctime.toISOString()
-    && entry.device === String(info.dev)
-    && entry.inode === String(info.ino);
-}
-
-export function conversationFileIdentity(info: Stats) {
-  return {
-    sizeBytes: info.size,
-    modifiedAt: info.mtime.toISOString(),
-    changedAt: info.ctime.toISOString(),
-    device: String(info.dev),
-    inode: String(info.ino),
   };
 }
 

@@ -30,7 +30,7 @@ import { isAlwaysHiddenConnectedFolderEntry, isConnectedFolderIgnored, readConne
 import { comparableRelative, nestedRegisteredConnectedFolderPaths } from "../connected-folder.js";
 import { createFullHistoryCapturePolicy, isHistoryAlwaysSkippedSegment } from "../history-capture-policy.js";
 import { isOfficeLockFileName } from "../office-lock-files.js";
-import { indexFileVersion } from "./file-version.js";
+import { indexFileVersion } from "../file-version.js";
 
 export const connectedFolderIndexWalkBounds = Object.freeze({
   maxFiles: 50_000,

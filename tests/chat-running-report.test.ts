@@ -21,7 +21,7 @@ test("a running Chat withdraws its running report when it unmounts or shows anot
     if (path.includes("/agent/catalog")) return { commands: [] };
     if (path.includes("/agent/status")) return { status: { ready: true, configured: true } };
     if (path.includes("/agent/composer")) return { composer: null };
-    if (path.includes("/paths-exist")) return { existing: [] };
+    if (path.includes("/paths-exist")) return { links: [] };
     throw new Error(`Unexpected UI request: ${path}`);
   };
   const mocked = { ...realApi, api, createEventSource(path: string) {
@@ -93,7 +93,7 @@ for (const state of ["done", "failed", "stopped", "partial", "waiting"] as const
       if (path.includes("/agent/catalog")) return { commands: [] };
       if (path.includes("/agent/status")) return { status: { ready: true, configured: true } };
       if (path.includes("/agent/composer")) return { composer: null };
-      if (path.includes("/paths-exist")) return { existing: [] };
+      if (path.includes("/paths-exist")) return { links: [] };
       throw new Error(`Unexpected UI request: ${path}`);
     };
     const scope = globalThis as unknown as Record<string, unknown>;

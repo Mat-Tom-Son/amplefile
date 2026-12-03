@@ -1,6 +1,6 @@
 import { readSearchText } from "./binary-content.js";
 import { createHash } from "node:crypto";
-import { constants, type Dirent, type Stats } from "node:fs";
+import { constants, type BigIntStats, type Dirent, type Stats } from "node:fs";
 import { lstat, open, readdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { extname, join, resolve } from "node:path";
@@ -8,6 +8,7 @@ import { extname, join, resolve } from "node:path";
 import { isAlwaysHiddenConnectedFolderEntry } from "./connected-folder-ignore.js";
 import { listConnectedFolders, resolveConnectedFolderPath } from "./connected-folder.js";
 import { isHomeFolder, isSystemHiddenEntry } from "./hidden-entries.js";
+import { fileChangeIdentity } from "./file-version.js";
 import { isInsideMacDataVolume } from "./mac-data-volume.js";
 import { directoryLooksGenerated, isHistoryAlwaysSkippedSegment } from "./history-capture-policy.js";
 import { isOfficeLockFileName } from "./office-lock-files.js";
@@ -147,6 +148,16 @@ interface FolderSearchCursor { scope: string; stack: Frame[] }
 
 const fileBatch = 32;
 
+interface DirectoryListing {
+  absolute: string;
+  entries: Dirent[];
+  version: string | null;
+}
+
+// One paused page can lend the next page its sorted names. Eviction or
+// another window taking the slot leaves the cursor's position intact.
+let continuationListing: { cursor: string; listing: DirectoryListing; expiry: NodeJS.Timeout } | undefined;
+
 export async function searchStandardFolder(id: StandardFolderId, rawQuery: string, options: FolderSearchOptions = {}): Promise<FolderSearchResult> {
   const query = rawQuery.trim();
   if (!query) throw retrievalError("Enter something to search for.");
@@ -232,7 +243,13 @@ export async function searchStandardFolder(id: StandardFolderId, rawQuery: strin
     return null;
   };
 
-  const listings = new Map<Frame, { entries: Dirent[]; index: number; absolute: string; atHome: boolean }>();
+  const listings = new Map<Frame, DirectoryListing & { index: number; atHome: boolean }>();
+  const previous = continuationListing;
+  const resumed = previous && previous.cursor === options.cursor ? previous.listing : undefined;
+  if (previous && resumed) {
+    clearTimeout(previous.expiry);
+    continuationListing = undefined;
+  }
   // Every page moves the walk forward: no budget stops it before its first
   // step, so a cursor always continues somewhere new.
   let steps = 0;
@@ -246,15 +263,19 @@ export async function searchStandardFolder(id: StandardFolderId, rawQuery: strin
       const absolute = frame.path ? join(start, ...frame.path.split("/")) : start;
       // A folder replaced since it was found (by a link, or by another
       // folder) is never entered: its identity is checked before reading.
-      const info = await lstat(absolute).catch(() => null);
+      const info = await lstat(absolute, { bigint: true }).catch(() => null);
       if (!info?.isDirectory() || identityOf(info) !== frame.identity) {
         coverage.changed++;
         stack.pop();
         continue;
       }
-      const entries = await readdir(absolute, { withFileTypes: true }).catch(() => null);
+      // Recently changed folders can share a timestamp with the next change
+      // on a disk with a coarse clock. Read them afresh until that tick is past.
+      const version = Math.max(Number(info.ctimeMs), Number(info.mtimeMs)) < Date.now() - 2_000 ? fileChangeIdentity(info) : null;
+      const saved = version && resumed?.absolute === absolute && resumed.version === version ? resumed.entries : undefined;
+      const entries = saved ?? await readdir(absolute, { withFileTypes: true }).catch(() => null);
       if (!entries) { coverage.unreadable++; stack.pop(); continue; }
-      entries.sort(compareEntries);
+      if (!saved) entries.sort(compareEntries);
       let index = 0;
       if (frame.after) {
         let end = entries.length;
@@ -264,7 +285,7 @@ export async function searchStandardFolder(id: StandardFolderId, rawQuery: strin
           else end = middle;
         }
       }
-      listing = { entries, index, absolute, atHome: isHomeFolder(absolute, home, platform) };
+      listing = { entries, index, absolute, version, atHome: isHomeFolder(absolute, home, platform) };
       listings.set(frame, listing);
     }
     const { entries, absolute, atHome } = listing;
@@ -337,6 +358,13 @@ export async function searchStandardFolder(id: StandardFolderId, rawQuery: strin
   coverage.complete = !more && coverage.unreadable === 0 && coverage.changed === 0;
   result.truncated = !coverage.complete;
   result.nextCursor = more ? encodeRetrievalCursor({ scope, stack } satisfies FolderSearchCursor) : null;
+  const frame = stack.at(-1);
+  const listing = frame && listings.get(frame);
+  if (result.nextCursor && listing?.version && listing.entries.length <= 50_000) {
+    clearTimeout(continuationListing?.expiry);
+    const expiry = setTimeout(() => { continuationListing = undefined; }, 30_000).unref();
+    continuationListing = { cursor: result.nextCursor, listing, expiry };
+  }
   if (!more) coverage.stoppedBy = null;
   return result;
 }
@@ -439,7 +467,12 @@ function compareEntries(left: Dirent, right: Dirent): number {
   return compareKeys(entryKey(left), entryKey(right));
 }
 
-function identityOf(info: Stats): string {
+function identityOf(info: Stats | BigIntStats): string {
+  // Old cursors use numeric Stats. Node's BigIntStats exposes the same unsigned
+  // device and inode fields through a signed 64-bit array.
+  if (typeof info.ino === "bigint" && typeof info.dev === "bigint") {
+    return `${Number(BigInt.asUintN(64, info.dev))}:${Number(BigInt.asUintN(64, info.ino))}`;
+  }
   return `${info.dev}:${info.ino}`;
 }
 

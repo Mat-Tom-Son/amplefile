@@ -663,7 +663,12 @@ path resolution, hide and show of the main window, opening AI Models settings
 The authenticated renderer lists saved AmpleFile Agent Chats at
 `GET /api/amplefile-agent/conversations` and pins
 `GET /api/amplefile-agent/summary?conversationId=<id>` to a selected Chat. The
-transcript and latest request always come from that same id.
+transcript and latest request always come from that same id. The popover asks
+for the summary with `view=popover`. The response includes the Chat list and
+the selected transcript’s revision. Reply text comes from the transcript.
+While visible, the popover fetches it when the selected Chat or its revision
+changes. Showing the popover again refreshes the summary and picks up work
+that settled while it was hidden.
 
 The AmpleFile Agent has one machine-local provider and model preference,
 separate from every Connected Folder's. Settings → AI Models labels that

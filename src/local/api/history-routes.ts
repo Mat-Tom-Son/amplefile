@@ -25,7 +25,11 @@ export async function handleHistoryRoutes({ state, req, res, url, method }: Loca
   const checkpointCollectionMatch = match(url.pathname, /^\/api\/connected-folders\/([^/]+)\/history\/checkpoints$/);
   if (checkpointCollectionMatch && method === "GET") {
     const connectedFolder = await getConnectedFolder(checkpointCollectionMatch[1]);
-    sendJson(res, await listConnectedFolderCheckpointPage(connectedFolder.connectedFolderRoot, { cursor: url.searchParams.get("cursor") ?? undefined, limit: optionalBoundedInteger(url.searchParams.get("limit"), "limit") }));
+    const page = await listConnectedFolderCheckpointPage(connectedFolder.connectedFolderRoot, { cursor: url.searchParams.get("cursor") ?? undefined, limit: optionalBoundedInteger(url.searchParams.get("limit"), "limit") });
+    const checkpoints = url.searchParams.get("view") === "panel"
+      ? page.checkpoints.map(({ checkpointId, createdAt, label, reason, fileCount }) => ({ checkpointId, createdAt, label, reason, fileCount }))
+      : page.checkpoints;
+    sendJson(res, { ...page, checkpoints });
     return true;
   }
   if (checkpointCollectionMatch && method === "POST") {

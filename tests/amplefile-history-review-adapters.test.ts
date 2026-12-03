@@ -235,7 +235,7 @@ test("CLI and HTTP expose working History pages/ranges and narrowed Search conti
   const {api,connectedFolder,request,execute}=await fixture(t);
   const saved="😀saved line\n".repeat(20000);
   await writeFile(join(connectedFolder.connectedFolderRoot,"large.txt"),saved);
-  const checkpoint=await createConnectedFolderCheckpoint(connectedFolder.connectedFolderRoot);
+  const checkpoint=await createConnectedFolderCheckpoint(connectedFolder.connectedFolderRoot, { label: "Before editing large.txt" });
   const first=JSON.parse((await execute(request(["history","list","--connected-folder",connectedFolder.id,"--limit","1","--json"]))).stdout).data;
   assert.equal(first.checkpoints.length,1); assert.ok(first.total>1); assert.ok(first.nextCursor);
   const next=JSON.parse((await execute(request(["history","list","--connected-folder",connectedFolder.id,"--limit","1","--cursor",first.nextCursor,"--json"]))).stdout).data;
@@ -248,6 +248,16 @@ test("CLI and HTTP expose working History pages/ranges and narrowed Search conti
   assert.equal(readResponse.status,200); const read=await readResponse.json() as any; assert.equal(read.review.range.offsetBytes,range.nextOffsetBytes);
   const listResponse=await fetch(`${api.origin}/api/connected-folders/${connectedFolder.id}/history/checkpoints?limit=1`,{headers:{"x-amplefile-session":sessionToken}});
   const listed=await listResponse.json() as any; assert.ok(listed.nextCursor); assert.equal(listed.total,first.total);
+  const panelUrl = new URL(listResponse.url);
+  panelUrl.searchParams.set("view", "panel");
+  const panelPage = async () => (await fetch(panelUrl, { headers: { "x-amplefile-session": sessionToken } })).json();
+  const panel = await panelPage();
+  const { checkpointId, createdAt, label, reason, fileCount } = listed.checkpoints[0];
+  assert.equal(label, "Before editing large.txt");
+  assert.ok(Array.isArray(listed.checkpoints[0].files));
+  assert.deepEqual(panel, { ...listed, checkpoints: [{ checkpointId, createdAt, label, reason, fileCount }] });
+  panelUrl.searchParams.set("cursor", listed.nextCursor);
+  assert.equal((await panelPage()).checkpoints[0].checkpointId, next.checkpoints[0].checkpointId);
   const searchArgs=["search","--connected-folder",connectedFolder.id,"--query","saved","--path","large.txt","--scope","files","--limit","1","--json"];
   const searchRun=await execute(request(searchArgs)); assert.equal(searchRun.exitCode,0,searchRun.stderr);
   const search=JSON.parse(searchRun.stdout).data; assert.equal(search.files[0].line,1); assert.ok(search.nextCursor);
