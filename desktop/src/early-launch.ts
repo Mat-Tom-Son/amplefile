@@ -10,6 +10,7 @@ import {
   ampleFileCliRequestIdFromArgv,
   ampleFileInspectContextFromArgv,
 } from "./launch-arguments.js";
+import { HeldEvents } from "./held-events.js";
 import { prepareLoginShellEnvironment, type PreparedLoginShellEnvironment } from "./shell-environment.js";
 import {
   ampleFileDesktopStateOverride,
@@ -52,14 +53,9 @@ export interface EarlyLaunch {
   loginShellEnvironment: PreparedLoginShellEnvironment | null;
 }
 
-type OpenFileListener = (path: string) => void;
-type SecondInstanceListener = (argv: string[], additionalData: unknown) => void;
-
 let launch: EarlyLaunch | null = null;
-let openFileListener: OpenFileListener | null = null;
-const heldOpenFiles: string[] = [];
-let secondInstanceListener: SecondInstanceListener | null = null;
-const heldSecondInstances: Array<{ argv: string[]; additionalData: unknown }> = [];
+const openFiles = new HeldEvents<[path: string]>();
+const secondInstances = new HeldEvents<[argv: string[], additionalData: unknown]>();
 
 /** Runs once per process; later calls return the same launch. */
 export function beginEarlyLaunch(): EarlyLaunch {
@@ -78,8 +74,9 @@ export function beginEarlyLaunch(): EarlyLaunch {
   const localMacSmokeBuild = process.platform === "darwin" && app.isPackaged && packagedBuildChannel() === "mac-local-smoke";
   const productName = localMacSmokeBuild ? productIdentity.macSmokeProductName : productIdentity.productName;
 
-  // The renderer's own scheme. `codeCache` keeps V8's compiled renderer
-  // scripts between launches; Electron allows it only on a standard scheme.
+  // The renderer's own scheme. It has no `codeCache`: V8 would then run
+  // compiled window code read back from userData, outside app.asar and the
+  // integrity fuse that covers the code both windows run (SECURITY.md).
   protocol.registerSchemesAsPrivileged([
     {
       scheme: productIdentity.internalProtocol,
@@ -89,7 +86,6 @@ export function beginEarlyLaunch(): EarlyLaunch {
         supportFetchAPI: true,
         corsEnabled: true,
         stream: true,
-        codeCache: true,
       },
     },
   ]);
@@ -128,13 +124,11 @@ export function beginEarlyLaunch(): EarlyLaunch {
     // macOS can deliver this before `ready`, and before main.ts has loaded.
     app.on("open-file", (event, path) => {
       event.preventDefault();
-      if (openFileListener) openFileListener(path);
-      else heldOpenFiles.push(path);
+      openFiles.deliver(path);
     });
   }
   app.on("second-instance", (_event, argv, _workingDirectory, additionalData) => {
-    if (secondInstanceListener) secondInstanceListener(argv, additionalData);
-    else heldSecondInstances.push({ argv, additionalData });
+    secondInstances.deliver(argv, additionalData);
   });
   // Dock, Finder, Spotlight, and `open` launches need the person's login-shell
   // environment before any Pi session starts. The shell starts now, so its
@@ -144,15 +138,13 @@ export function beginEarlyLaunch(): EarlyLaunch {
 }
 
 /** Takes over `open-file`; the paths that arrived before are handed over first, in order. */
-export function onOpenFile(listener: OpenFileListener): void {
-  openFileListener = listener;
-  for (const path of heldOpenFiles.splice(0)) listener(path);
+export function onOpenFile(listener: (path: string) => void): void {
+  openFiles.takeOver(listener);
 }
 
 /** Takes over `second-instance`; the launches that arrived before are handed over first, in order. */
-export function onSecondInstance(listener: SecondInstanceListener): void {
-  secondInstanceListener = listener;
-  for (const held of heldSecondInstances.splice(0)) listener(held.argv, held.additionalData);
+export function onSecondInstance(listener: (argv: string[], additionalData: unknown) => void): void {
+  secondInstances.takeOver(listener);
 }
 
 export function configureStableUserDataPath(productName: string): void {

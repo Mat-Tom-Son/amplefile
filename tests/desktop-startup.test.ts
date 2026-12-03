@@ -4,6 +4,8 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
+import { HeldEvents } from "../desktop/src/held-events.js";
+
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const read = (path: string) => readFile(join(repoRoot, path), "utf8");
 
@@ -38,6 +40,7 @@ test("a CLI launch that hands its request to the running app loads only the ligh
   assert.deepEqual([...files].sort(), [
     "desktop/src/bootstrap.ts",
     "desktop/src/early-launch.ts",
+    "desktop/src/held-events.ts",
     "desktop/src/launch-arguments.ts",
     "desktop/src/shell-environment.ts",
     "desktop/src/user-data-path.ts",
@@ -46,7 +49,9 @@ test("a CLI launch that hands its request to the running app loads only the ligh
     "src/shared/product-identity.ts",
   ]);
   const bootstrap = await read("desktop/src/bootstrap.ts");
-  assert.match(bootstrap, /if \(beginEarlyLaunch\(\)\.ownsInstance\) await import\("\.\/main\.js"\);/, "only the primary loads the app");
+  assert.match(bootstrap, /const launch = beginEarlyLaunch\(\);\s+if \(launch\.ownsInstance\) \{\s+try \{\s+await import\("\.\/main\.js"\);/, "only the primary loads the app");
+  // A primary whose app cannot load gives up the lock instead of swallowing every later launch.
+  assert.match(bootstrap, /\} catch \(error\) \{[\s\S]*?console\.error\([\s\S]*?if \(launch\.initialCliRequestId === null && launch\.initialCliArgumentError === null\) \{\s+dialog\.showErrorBox\([\s\S]*?\}\s+app\.exit\(1\);/);
   const packageJson = JSON.parse(await read("package.json")) as { main: string; scripts: Record<string, string> };
   assert.equal(packageJson.main, "dist/desktop/desktop/src/bootstrap.js");
   assert.match(packageJson.scripts["desktop:smoke"]!, /electron dist\/desktop\/desktop\/src\/bootstrap\.js$/);
@@ -55,8 +60,9 @@ test("a CLI launch that hands its request to the running app loads only the ligh
 test("everything that must precede ready happens in the early launch, once", async () => {
   const earlyLaunch = await read("desktop/src/early-launch.ts");
   const main = await read("desktop/src/main.ts");
-  // The renderer scheme keeps V8's code cache; Electron allows it only on a standard scheme.
-  assert.match(earlyLaunch, /protocol\.registerSchemesAsPrivileged\(\[[\s\S]*?scheme: productIdentity\.internalProtocol,[\s\S]*?standard: true,[\s\S]*?codeCache: true,[\s\S]*?\]\);/);
+  // No V8 code cache for the renderer scheme: it would run window code from userData, outside app.asar's integrity fuse.
+  assert.match(earlyLaunch, /protocol\.registerSchemesAsPrivileged\(\[[\s\S]*?scheme: productIdentity\.internalProtocol,[\s\S]*?standard: true,[\s\S]*?\]\);/);
+  assert.doesNotMatch(earlyLaunch, /codeCache:\s*true/);
   const order = [
     "loadLocalEnvironmentFile(",
     "registerSchemesAsPrivileged(",
@@ -96,4 +102,30 @@ test("startup opens independent stores together and keeps the recoveries in orde
   }
   assert.ok(at("await recoverPendingConnectedFolderRemovals(") < at("await Promise.all(["), "removals are recovered before the registry is read");
   assert.ok(at("await recoverDurableTurnState(state);") < at("state.requests.reconcile("), "turn recovery before the request reconcile");
+});
+
+test("events that arrive before main.ts loads are handed over once each, in order, then delivered live", () => {
+  const events = new HeldEvents<[argv: string[], additionalData: unknown]>();
+  events.deliver(["--amplefile-cli-request", "a"], { kind: "amplefile-cli", requestId: "a" });
+  events.deliver([], { kind: "amplefile-gui" });
+  const seen: unknown[] = [];
+  events.takeOver((argv, additionalData) => seen.push([argv, additionalData]));
+  assert.deepEqual(seen, [
+    [["--amplefile-cli-request", "a"], { kind: "amplefile-cli", requestId: "a" }],
+    [[], { kind: "amplefile-gui" }],
+  ]);
+  events.deliver(["--amplefile-inspect-context"], { kind: "amplefile-inspect-context" });
+  assert.equal(seen.length, 3, "a later event goes straight to the listener");
+  assert.deepEqual(seen[2], [["--amplefile-inspect-context"], { kind: "amplefile-inspect-context" }]);
+
+  const later: unknown[] = [];
+  events.takeOver((argv) => later.push(argv));
+  assert.deepEqual(later, [], "nothing held is replayed twice");
+
+  // Paths of one Finder request reach main.ts together, in the order Finder sent them.
+  const openFiles = new HeldEvents<[path: string]>();
+  for (const path of ["/a", "/b", "/c"]) openFiles.deliver(path);
+  const paths: string[] = [];
+  openFiles.takeOver((path) => paths.push(path));
+  assert.deepEqual(paths, ["/a", "/b", "/c"]);
 });

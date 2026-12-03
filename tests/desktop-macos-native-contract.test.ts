@@ -105,7 +105,7 @@ test("headless CLI relaunches never front the interactive window", () => {
     /onSecondInstance\(\(argv, additionalData\) => \{[\s\S]*?ampleFileSecondInstanceIntent\(argv, additionalData\)[\s\S]*?intent\.kind === "cli-invalid"[\s\S]*?return;[\s\S]*?intent\.kind === "cli"[\s\S]*?processAmpleFileCliRequest\(intent\.requestId\)[\s\S]*?return;[\s\S]*?interactiveRequested = true;[\s\S]*?startInteractiveApp\(\)\.then\(showFrontWindow\)/,
   );
   // Launches that arrive while main.ts loads are held, then handed over in order.
-  assert.match(earlyLaunch, /app\.on\("second-instance", \(_event, argv, _workingDirectory, additionalData\) => \{\s+if \(secondInstanceListener\) secondInstanceListener\(argv, additionalData\);\s+else heldSecondInstances\.push/);
+  assert.match(earlyLaunch, /app\.on\("second-instance", \(_event, argv, _workingDirectory, additionalData\) => \{\s+secondInstances\.deliver\(argv, additionalData\);/);
   // Parsing ids inline would fall through to showWindow whenever both
   // channels came back empty — CLI-shaped launches must not do that.
   assert.doesNotMatch(main, /ampleFileCliRequestIdFromInstanceData\(additionalData\)/);
