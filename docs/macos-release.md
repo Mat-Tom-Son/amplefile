@@ -534,13 +534,14 @@ Apple submission.
   The signed app was checked on a disposable profile with
   `AMPLEFILE_DESKTOP_STATE_DIR` and `AMPLEFILE_CLI_STATE_DIR` set, beside a
   running installed 0.3.3. Run without the app open, the packaged
-  `amplefile context --json` answered in 1.9 seconds the first time and
-  0.16 seconds after that; signed 0.3.3 took 0.5 seconds for the same repeat
-  call. With the candidate running, `context`, `requests list`, and
-  `connected-folders list` each answered in 0.16 to 0.21 seconds, and the
-  candidate quit cleanly. The first call or two on a new profile print
-  `Login shell environment imported` to standard output ahead of the JSON;
-  signed 0.3.3 does the same.
+  `amplefile context --json` answered in 1.9 seconds. Calls right after it
+  took 0.16 seconds, because the AmpleFile that the first call started was
+  still running and answered them; signed 0.3.3 took 0.5 seconds for the
+  same repeat call. With the candidate running, `context`, `requests list`,
+  and `connected-folders list` each answered in 0.16 to 0.21 seconds, and the
+  candidate quit cleanly. Every call that had to start AmpleFile printed
+  `Login shell environment imported` to standard output ahead of the JSON.
+  Signed 0.3.3 does the same, and 0.3.5 fixes it.
 
   The app passed Developer ID and hardened-runtime verification. Apple
   notarized the app and DMG, and both passed stapling and Gatekeeper checks.
@@ -551,6 +552,41 @@ Apple submission.
   `Mat-Tom-Son/amplefile` offered 0.3.4, and a signed 0.3.3 copy on a
   disposable profile found 0.3.4 in its startup check. The updater check
   ended at the offer.
+
+- **0.3.5** shipped for Apple-silicon Macs on December 3, 2026, from
+  annotated tag `v0.3.5` at `8229598` (PR 126). It carries PR 125. An
+  `amplefile` command that has to start AmpleFile gives the app none of its
+  standard streams, so the command's output is its answer alone and closes
+  when the command returns. If AmpleFile can't start for a command, it
+  answers with the reason, and the command stops as soon as the AmpleFile it
+  started exits with an error.
+  [Download and release notes](https://github.com/Mat-Tom-Son/amplefile/releases/tag/v0.3.5).
+
+  The exact-commit check used Node 24.18.0 and npm 11.16.0. Dependency
+  installation took 10 seconds, repository and type checks 10 seconds, tests
+  87 seconds, and desktop preparation 48 seconds. The suite passed 2,686 of
+  2,692 tests and skipped the same six as 0.3.4.
+
+  The signed app was checked on disposable profiles beside a running
+  installed 0.3.4. Read through a pipe, a cold `amplefile context --json`
+  returned valid JSON with nothing on standard error in 1.8 seconds, and the
+  next call took 0.17 seconds. On a profile whose
+  `connected-folder-registry.json` was malformed, the command exited 6 in
+  0.5 seconds. Its standard error carried the JSON error "AmpleFile could not
+  start: Connected Folder registry could not be read safely.", and no request
+  files were left behind. With the candidate running, `context`,
+  `requests list`, and `connected-folders list` each returned valid JSON in
+  0.17 to 0.23 seconds with nothing on standard error, and the candidate quit
+  cleanly.
+
+  The app passed Developer ID and hardened-runtime verification. Apple
+  notarized the app and DMG, and both passed stapling and Gatekeeper checks.
+  The dependency audit reported the same three findings as 0.3.4. All eight
+  public assets matched the local SHA-256 digests. The public feed in
+  `Mat-Tom-Son/amplefile` offered 0.3.5. A signed 0.3.4 copy on a disposable
+  profile first checked about 20 seconds after publication and was told
+  0.3.4 was the latest, because GitHub's releases feed did not list 0.3.5
+  yet. A minute later it found 0.3.5. The updater check ended at the offer.
 
 ## Release procedure
 
