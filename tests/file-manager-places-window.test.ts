@@ -102,6 +102,33 @@ test("the Trash view lists the system Trash, and a permanent action sends nothin
   await dom.waitFor(() => !dom.container.querySelector(".fm-trash"));
 });
 
+test("a large Trash keeps the active row mounted and selects items outside the viewport", async (t) => {
+  const items = Array.from({ length: 800 }, (_, i) => ({
+    id: `trash-${i}`, name: `Report ${String(i).padStart(3, "0")}.pdf`, deletedAt: at,
+    originalPath: null, kind: "file", sizeBytes: 1, trash: "home", volumePath: null, canPutBack: false,
+  }));
+  const { dom, module } = await createFileManagerHarness(t, answers(path =>
+    path === "/api/trash" ? { items, truncated: false, putBackAvailable: false } : undefined));
+  await dom.render(view(module));
+  const button = await find(dom, () => [...dom.container.querySelectorAll<HTMLButtonElement>(".fm-sidebar-item")].find(b => b.textContent === "Trash"));
+  await dom.act(() => button.click());
+  const grid = await find(dom, () => dom.container.querySelector<HTMLElement>('[aria-label="Trash contents"][aria-rowcount="801"]'));
+  assert.ok(grid.querySelectorAll("[data-trash-id]").length < 100);
+  const key = (key: string, options: KeyboardEventInit = {}) => dom.act(() => {
+    grid.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, ...options }));
+  });
+  const active = () => document.getElementById(grid.getAttribute("aria-activedescendant") ?? "");
+  await key("ArrowUp");
+  assert.equal(active()?.dataset.trashId, "trash-799");
+  await key("ArrowUp", { shiftKey: true });
+  await key("ArrowUp", { shiftKey: true });
+  assert.equal(active()?.dataset.trashId, "trash-797");
+  assert.match(dom.container.querySelector(".fm-status")!.textContent!, /3 of 800 selected/);
+  await key("a", { ctrlKey: true });
+  assert.match(dom.container.querySelector(".fm-status")!.textContent!, /800 of 800 selected/);
+  assert.ok(grid.querySelectorAll("[data-trash-id]").length < 100);
+});
+
 test("Search in a plain folder asks the host's folder search, shows where each match is, and keeps going until it has found everything", async (t) => {
   let pages = 0;
   let releaseHeld: (() => void) | null = null;
