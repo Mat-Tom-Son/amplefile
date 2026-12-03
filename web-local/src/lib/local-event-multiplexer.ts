@@ -13,6 +13,9 @@ type LocalEventFrame = LocalEventEnvelope | LocalEventConnectionFrame;
 type OpenConnection = (subscriptions: () => LocalEventSubscription[], receive: (frame: LocalEventFrame) => void, failed: (error: unknown) => void) => Connection;
 type UpdateConnection = (connectionId: string, change: LocalEventSubscriptionUpdate) => Promise<void>;
 
+/** How long a change waits for a new connection's first frame, which names it, before reopening it instead. */
+export const firstFrameWaitMs = 1_000;
+
 /**
  * One physical stream, explicit independent subscriptions and cursors.
  *
@@ -22,8 +25,11 @@ type UpdateConnection = (connectionId: string, change: LocalEventSubscriptionUpd
  * cannot replay what it missed, so `ready` makes its folder list again. Only
  * when the server names no id, or refuses the change, is the connection
  * closed and reopened with the whole set; that is a real reconnect, and every
- * subscription is sent `ready`. A change made before the first frame
- * reopens it too, at no cost: no subscription has had its `ready` yet.
+ * subscription is sent `ready`. A change made before the first frame waits
+ * for it, so watchers are not opened twice; a connection that sends nothing
+ * for `firstFrameWaitMs` is reopened instead. A subscription the server
+ * closed (it failed to open, or its Connected Folder went) is opened again by
+ * the next change, as a reopen would.
  */
 export function createLocalEventMultiplexer(openConnection: OpenConnection, updateConnection?: UpdateConnection) {
   const subscriptions = new Map<string, { path: string; stream: LocalEventStream; failed: boolean }>();
@@ -33,11 +39,11 @@ export function createLocalEventMultiplexer(openConnection: OpenConnection, upda
   // The subscription ids the open connection carries: those it was opened (or
   // last reconnected) with, and the changes sent to it since.
   let carried = new Set<string>();
-  // The id the server named this connection by in its first frame; null
-  // until then, or when it named none or failed. A change with no id reopens
-  // the connection, which before the first frame costs no subscription a
-  // second ready: none has had one yet.
-  let connectionId: string | null = null;
+  // The id the server named this connection by in its first frame:
+  // undefined until that frame arrives (a change waits for it, briefly), null
+  // when it named none or the connection failed (a change then reopens it).
+  let connectionId: string | null | undefined;
+  let firstFrameTimer: ReturnType<typeof setTimeout> | null = null;
   // Counts the physical connection's (re)connects; a change sent before one is moot.
   let epoch = 0;
   let pending = false;
@@ -51,6 +57,10 @@ export function createLocalEventMultiplexer(openConnection: OpenConnection, upda
     return { id, path, ...(stream.lastEventId ? { lastEventId: stream.lastEventId } : {}) };
   };
   const inSync = () => carried.size === subscriptions.size && [...subscriptions.keys()].every((id) => carried.has(id));
+  const awaitFirstFrame = (value: string | null | undefined) => {
+    connectionId = value;
+    if (firstFrameTimer !== null) { clearTimeout(firstFrameTimer); firstFrameTimer = null; }
+  };
   const schedule = () => {
     pending = true;
     if (reconciling) return;
@@ -63,7 +73,19 @@ export function createLocalEventMultiplexer(openConnection: OpenConnection, upda
         pending = false;
         if (connection && subscriptions.size) {
           if (inSync()) continue;
-          if (connectionId !== null && updateConnection) {
+          if (connectionId === undefined && updateConnection) {
+            // Its first frame says how to make the change, and is due at
+            // once; one that never comes cannot hold changes for long.
+            if (firstFrameTimer === null) {
+              const at = epoch;
+              firstFrameTimer = setTimeout(() => {
+                firstFrameTimer = null;
+                if (at === epoch && connectionId === undefined) { connectionId = null; schedule(); }
+              }, firstFrameWaitMs);
+            }
+            continue;
+          }
+          if (connectionId && updateConnection) {
             const add = [...subscriptions.keys()].filter((id) => !carried.has(id)).map(describe);
             const remove = [...carried].filter((id) => !subscriptions.has(id));
             const at = epoch;
@@ -81,7 +103,7 @@ export function createLocalEventMultiplexer(openConnection: OpenConnection, upda
         const previous = connection;
         connection = null;
         carried = new Set();
-        connectionId = null;
+        awaitFirstFrame(undefined);
         // The old stream is aborted and drained before the next opens, so this
         // renderer never holds two physical event requests at once.
         await previous?.close().catch(() => undefined);
@@ -92,7 +114,7 @@ export function createLocalEventMultiplexer(openConnection: OpenConnection, upda
             // Called for the first connect and every automatic reconnect.
             if (owner === generation) {
               epoch++;
-              connectionId = null;
+              awaitFirstFrame(undefined);
               carried = new Set(subscriptions.keys());
             }
             return [...subscriptions.keys()].map(describe);
@@ -100,10 +122,13 @@ export function createLocalEventMultiplexer(openConnection: OpenConnection, upda
           (frame) => {
             if (owner !== generation) return;
             if ("connection" in frame) {
-              connectionId = frame.connection.id;
+              awaitFirstFrame(frame.connection.id);
               schedule();
               return;
             }
+            if (connectionId === undefined) { awaitFirstFrame(null); schedule(); }
+            // The server closed this one: the next change opens it again, as a reopen would.
+            if (frame.error || frame.closed) carried.delete(frame.subscriptionId);
             const subscription = subscriptions.get(frame.subscriptionId);
             if (!subscription) return;
             const { stream } = subscription;
@@ -124,7 +149,7 @@ export function createLocalEventMultiplexer(openConnection: OpenConnection, upda
           (error) => {
             if (owner !== generation) return;
             // A failed connection is reopened by the next change rather than changed in place.
-            connectionId = null;
+            awaitFirstFrame(null);
             for (const { stream } of [...subscriptions.values()]) deliver(() => stream.onerror?.(error));
           },
         );

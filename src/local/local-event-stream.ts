@@ -8,7 +8,8 @@ export interface LocalEventSink {
   send(data: unknown, id?: number | string): boolean;
   heartbeat(): void;
   close(): void;
-  onClose(listener: () => void): void;
+  /** Calls `listener` once the sink closes (at once if it has); the returned function takes it back off. */
+  onClose(listener: () => void): () => void;
 }
 
 export function createLocalEventSink(response: ServerResponse): LocalEventSink {
@@ -39,7 +40,11 @@ export function createLocalEventSink(response: ServerResponse): LocalEventSink {
       try { response.write(": keepalive\n\n"); } catch { sink.close(); }
     },
     close() { dispose(); if (!response.writableEnded) response.end(); },
-    onClose(listener) { if (sink.closed) listener(); else listeners.add(listener); },
+    onClose(listener) {
+      if (sink.closed) { listener(); return () => {}; }
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
   };
   response.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache, no-transform", connection: "keep-alive", "x-accel-buffering": "no" });
   return sink;
@@ -48,13 +53,17 @@ export function createLocalEventSink(response: ServerResponse): LocalEventSink {
 export function createLocalEventChannel(parent: LocalEventSink, subscriptionId: string): LocalEventSink {
   let closed = false;
   const listeners = new Set<() => void>();
+  // Assigned below; a parent already closed calls `dispose` before it is.
+  let detach = () => {};
   const dispose = () => {
     if (closed) return;
     closed = true;
+    // A connection outlives its subscriptions; a closed channel leaves nothing on it.
+    detach();
     for (const listener of listeners) { try { listener(); } catch { /* independent cleanup */ } }
     listeners.clear();
   };
-  parent.onClose(dispose);
+  detach = parent.onClose(dispose);
   return {
     get closed() { return closed || parent.closed; },
     get queuedBytes() { return parent.queuedBytes; },
@@ -67,7 +76,11 @@ export function createLocalEventChannel(parent: LocalEventSink, subscriptionId: 
       if (!closed && !parent.closed) parent.send({ subscriptionId, closed: true } satisfies LocalEventEnvelope);
       dispose();
     },
-    onClose(listener) { if (closed || parent.closed) listener(); else listeners.add(listener); },
+    onClose(listener) {
+      if (closed || parent.closed) { listener(); return () => {}; }
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
   };
 }
 

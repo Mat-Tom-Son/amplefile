@@ -93,8 +93,9 @@ export function useFolderListing(place: FileManagerPlace, path: string, fixtureT
   const loadRef = useRef(load);
   loadRef.current = load;
 
-  // The watcher for the events URL shown, and whether its `ready` has come.
-  const watcherRef = useRef<{ url: string; ready: boolean } | null>(null);
+  // The watcher for the events URL shown, and whether it has answered: said
+  // `ready`, or failed (then nothing will come to wait for).
+  const watcherRef = useRef<{ url: string; answered: boolean } | null>(null);
   // A first listing waiting for a new watcher's `ready`, which lists the folder anyway.
   const firstListingRef = useRef<{ key: string; timer: number } | null>(null);
 
@@ -105,7 +106,7 @@ export function useFolderListing(place: FileManagerPlace, path: string, fixtureT
     // A watcher already running (navigating inside a Connected Folder) has
     // nothing to add: list now. A new one sends `ready` in a moment, and that
     // lists the folder; wait for it, briefly, so the folder is listed once.
-    if (fixtureTree || (watcherRef.current?.url === eventsUrl && watcherRef.current.ready)) {
+    if (fixtureTree || (watcherRef.current?.url === eventsUrl && watcherRef.current.answered)) {
       void load();
       return;
     }
@@ -127,8 +128,17 @@ export function useFolderListing(place: FileManagerPlace, path: string, fixtureT
   // File watchers have no replay cursor, so every "ready" requeries too.
   useEffect(() => {
     if (fixtureTree) return;
-    const watcher = { url: eventsUrl, ready: false };
+    const watcher = { url: eventsUrl, answered: false };
     watcherRef.current = watcher;
+    // A first listing still waiting lists now.
+    const listWaiting = () => {
+      const waiting = firstListingRef.current;
+      if (!waiting || waiting.key !== keyRef.current) return false;
+      window.clearTimeout(waiting.timer);
+      firstListingRef.current = null;
+      void loadRef.current();
+      return true;
+    };
     let timer: number | null = null;
     let changeTimer: number | null = null;
     const noteChange = () => {
@@ -148,13 +158,9 @@ export function useFolderListing(place: FileManagerPlace, path: string, fixtureT
       try {
         const parsed = JSON.parse(event.data) as ConnectedFolderFileEvent;
         if (parsed.type === "ready") {
-          watcher.ready = true;
-          const waiting = firstListingRef.current;
-          if (!waiting || waiting.key !== keyRef.current) return schedule();
+          watcher.answered = true;
           // The first listing was waiting for this: list once, now.
-          window.clearTimeout(waiting.timer);
-          firstListingRef.current = null;
-          void loadRef.current();
+          if (!listWaiting()) schedule();
           return;
         }
         if (parsed.type !== "file_event") return;
@@ -163,6 +169,12 @@ export function useFolderListing(place: FileManagerPlace, path: string, fixtureT
       } catch {
         schedule();
       }
+    };
+    // A watcher that failed to start will not say ready: list without waiting,
+    // and do not make later folders wait for it either.
+    source.onerror = () => {
+      watcher.answered = true;
+      listWaiting();
     };
     return () => {
       source.close();

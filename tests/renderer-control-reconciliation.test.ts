@@ -5,7 +5,7 @@ import { createRequire, registerHooks } from "node:module";
 import test from "node:test";
 import { useBootstrapRefresh } from "../web-local/src/hooks/useBootstrapRefresh.js";
 import { useModelConfigurationRevision } from "../web-local/src/hooks/useModelConfigurationRevision.js";
-import { useFolderListing } from "../web-local/src/components/file-manager/useFolderListing.js";
+import { firstListingWaitMs, useFolderListing } from "../web-local/src/components/file-manager/useFolderListing.js";
 import type { ConnectedFolderSummary } from "../web-local/src/types.js";
 import { createDomHarness } from "./support/dom.js";
 
@@ -374,4 +374,37 @@ test("each folder shown with a new watcher is listed once, waiting briefly for i
   await dom.waitFor(() => reads.length === 3);
   await pause(400);
   assert.deepEqual(reads, ["", "Documents", "Documents/Drafts"]);
+});
+
+test("a folder whose watcher fails to start is listed at once, and so is the next folder in it", async (t) => {
+  const dom = await createDomHarness(); const previousFetch = globalThis.fetch;
+  t.after(async () => { await dom.cleanup(); globalThis.fetch = previousFetch; });
+  const reads: string[] = [];
+  globalThis.fetch = (async (input, init) => {
+    const url = String(input);
+    if (url === "/api/events") return new Response(new ReadableStream({ start(controller) {
+      init?.signal?.addEventListener("abort", () => controller.close(), { once: true });
+      const write = (frame: unknown) => controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(frame)}\n\n`));
+      write({ connection: { id: "22222222-2222-4222-8222-222222222222" } });
+      // As the server answers a watcher that could not start: an error, then the channel closes.
+      for (const item of JSON.parse(String(init?.body)).subscriptions) {
+        write({ subscriptionId: item.id, error: { status: 404, message: "Connected Folder changed while opening file monitoring." } });
+        write({ subscriptionId: item.id, closed: true });
+      }
+    } }));
+    reads.push(new URL(url, "http://local").searchParams.get("path") ?? "");
+    return Response.json({ tree: [] });
+  }) as typeof fetch;
+  function Tree({ path }: { path: string }) { useFolderListing({ kind: "connected-folder", id: "moved" }, path); return null; }
+  const pause = (ms: number) => dom.act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
+  const started = Date.now();
+  await dom.render(createElement(Tree, { path: "" }));
+  await dom.waitFor(() => reads.length === 1);
+  assert.ok(Date.now() - started < firstListingWaitMs, "the first listing does not wait for a ready that will not come");
+  const navigated = Date.now();
+  await dom.render(createElement(Tree, { path: "Notes" }));
+  await dom.waitFor(() => reads.length === 2);
+  assert.ok(Date.now() - navigated < firstListingWaitMs, "nor does the next folder in it");
+  await pause(firstListingWaitMs + 100);
+  assert.deepEqual(reads, ["", "Notes"]);
 });

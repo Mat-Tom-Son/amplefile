@@ -184,8 +184,13 @@ is added or removed on it with `POST /api/events/<id>/subscriptions`
 and origin checks): only the added subscription is opened and sent `ready`,
 so the others are not reopened. A file watcher cannot replay what it missed,
 so its `ready` lists the folder again; that happens only on a real reconnect.
-When a change is refused or the connection is gone, the renderer aborts and
-drains the old connection before its replacement opens with the whole set;
+A change made before the connection's first frame waits for it, up to one
+second. A subscription the server closed, because it failed to open or its
+Connected Folder went, is opened again by the next change; a folder whose
+watcher failed is listed without waiting for a `ready`. Closed subscriptions
+leave nothing on the connection. When a change is refused or the connection
+is gone, the renderer aborts and drains the old connection before its
+replacement opens with the whole set;
 late frames cannot reach the new subscription generation. This keeps start,
 answer, and Stop requests clear of Chromium's HTTP/1.1 connection limit even
 with many background Chats.
