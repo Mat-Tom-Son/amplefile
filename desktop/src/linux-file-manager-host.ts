@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { IpcMainInvokeEvent } from "electron";
@@ -91,6 +93,18 @@ export function startLinuxFileManager(options: LinuxFileManagerHostOptions): Lin
     assertTrusted(event);
     if (typeof enabled !== "boolean") throw new Error("Choose on or off.");
     return integration.setOpenFoldersByDefault(enabled);
+  });
+  ipcMain.handle("amplefile:file-manager-integration:picker", async (event, action) => {
+    assertTrusted(event);
+    if (action !== "status" && action !== "enable" && action !== "disable") throw new Error("Unknown picker setting.");
+    const helper = options.isPackaged ? join(process.resourcesPath, "file-picker", "configure.py")
+      : join(options.appPath, "out", "linux-file-picker", "configure.py");
+    try {
+      const { stdout } = await promisify(execFile)("/usr/bin/python3", [helper, action], { timeout: 15_000 });
+      return stdout.trim() === "on";
+    } catch (caught) {
+      throw new Error((caught as { stderr?: string }).stderr?.trim() || "Couldn’t read the Linux file picker setting.");
+    }
   });
   void integration.startIfChosen().catch((error) => options.log(`could not start answering as the file manager: ${error instanceof Error ? error.message : String(error)}`));
   return integration;

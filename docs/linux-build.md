@@ -376,10 +376,8 @@ window is a whole file manager that opens at the home folder
 
 AmpleFile becomes the file manager other apps use only when the person
 chooses it, in **Settings → File Manager**, a page shown on Linux alone. It
-has two independent choices, each showing what the system says now (never a
-remembered flag), saying what it changes, turned off from the same place, and
-reporting a failure in plain words beside it. Installing a package changes
-neither.
+shows three choices that can be turned on and off independently. Installing a
+package leaves the choice of file manager and picker to the user.
 
 **Show Files from Other Apps** answers the freedesktop
 [file manager interface](https://www.freedesktop.org/wiki/Specifications/file-manager-interface/),
@@ -466,9 +464,33 @@ nothing. The choice needs AmpleFile's desktop entry,
 `amplefile-desktop.desktop`, which the DEB and RPM install and an AppImage
 does not, so on an AppImage without it the choice is unavailable and says why.
 
-Uninstalling changes neither choice. The packages install no system-wide
-service file, and their scripts, which run as root for every user, do not
-edit anyone's home folder, so turn both choices off before uninstalling. A
+**Choose Files in Other Apps** selects AmpleFile for applications that use
+the XDG FileChooser portal. Each request opens a separate AmpleFile window
+with the file manager’s list, standard places and Connected Folders. Open File
+supports multiple selection, file-type filters and options supplied by the
+caller. Select Folder accepts the current folder or a selected subfolder.
+Save As confirms replacement of an existing file. Batch saves return an
+available name for each file. The calling app writes the files. Closing the
+picker, pressing Escape or withdrawing the request cancels the selection.
+
+The Linux package includes a GTK 4 and WebKitGTK 6 helper. It serves the React
+file list from bundled assets and starts the browser view only when a request
+arrives. Settings adds the FileChooser preference to the current desktop’s
+portal configuration. Turning it off restores the previous chooser preference.
+Changes take effect when the desktop portal restarts, including at the next
+sign-in. Apps with their own chooser control their own dialogs.
+
+To exercise the feature from a Linux checkout, run `npm run desktop:linux-file-picker`
+and `/usr/bin/python3 tests/linux-file-picker/smoke.py`. The smoke test uses
+a private D-Bus session, Xvfb, the real XDG frontend and disposable files.
+For a per-user installation, copy the built `out/linux-file-picker` folder
+to a lasting location and run its `configure.py enable` with the system
+Python. Run `configure.py disable` from the same folder to restore the
+chooser. On desktops managed by systemd, `systemctl --user restart
+xdg-desktop-portal.service` applies the change in the current session.
+
+The package scripts run as root and leave users’ preferences in place. Turn
+the enabled choices off before uninstalling. A
 service file left behind keeps the system's file manager from being started
 on demand until it is removed (`~/.local/share/dbus-1/services/org.freedesktop.FileManager1.service`;
 a file it replaced is in its `# amplefile-replaced:` line, base64-encoded), and

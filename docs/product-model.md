@@ -1091,9 +1091,10 @@ Line** adds the `amplefile` command to Terminal and writes the Skill for
 Claude Code or Codex, so other AI agents can use AmpleFile
 ([details](amplefile-agent-and-cli.md#other-ai-agents-settings--command-line)).
 **File Manager** lets other Linux apps use AmpleFile as the file manager, as
-two separate choices: **Show Files from Other Apps** (AmpleFile answers
-"show in folder" requests and is started for them) and **Open Folders with
-AmpleFile** (the default folder app). Each shows the system's real state and
+three choices: **Show Files from Other Apps** (AmpleFile answers
+"show in folder" requests and is started for them), **Open Folders with
+AmpleFile** (the default folder app), and **Choose Files in Other Apps**
+(the file, folder and save dialogs for apps that use the desktop portal). Each shows the system's real state and
 turns off from the same place, giving back what was there
 ([details](linux-build.md#amplefile-as-the-file-manager)).
 

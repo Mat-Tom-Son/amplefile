@@ -306,6 +306,7 @@ contextBridge.exposeInMainWorld("ampleFileDesktop", {
   ...(process.platform === "linux" ? { fileManagerIntegration: {
     status: () => ipcRenderer.invoke("amplefile:file-manager-integration:status"),
     setShowFilesFromOtherApps: (enabled: boolean) => ipcRenderer.invoke("amplefile:file-manager-integration:set-show-files-from-other-apps", enabled),
+    picker: (action: "status" | "enable" | "disable") => ipcRenderer.invoke("amplefile:file-manager-integration:picker", action),
     setOpenFoldersByDefault: (enabled: boolean) => ipcRenderer.invoke("amplefile:file-manager-integration:set-open-folders-by-default", enabled),
   } } : {}),
   // Windows: which one this is, where it is (so File → New Window opens there), and new ones.

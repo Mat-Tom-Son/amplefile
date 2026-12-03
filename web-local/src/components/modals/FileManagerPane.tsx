@@ -21,6 +21,36 @@ function plainError(caught: unknown): string {
   return errorText(caught).replace(/^Error invoking remote method '[^']*': (?:Error: )?/, "");
 }
 
+function PickerSetting() {
+  const bridge = window.ampleFileDesktop?.fileManagerIntegration;
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [detail, setDetail] = useState("");
+  useEffect(() => {
+    let active = true;
+    void bridge?.picker?.("status").then(on => { if (active) setEnabled(on); }, error => { if (active) setDetail(plainError(error)); });
+    return () => { active = false; };
+  }, [bridge]);
+
+  async function change() {
+    if (!bridge || enabled === null) return;
+    setBusy(true);
+    try {
+      setEnabled(await bridge.picker(enabled ? "disable" : "enable"));
+      setDetail("Your choice takes effect at your next sign-in.");
+    } catch (error) { setDetail(plainError(error)); }
+    finally { setBusy(false); }
+  }
+
+  return <div className="settings-list-row">
+    <div><strong id="file-picker-label">Choose Files in Other Apps</strong>
+      <small>Use AmpleFile for Open File, Select Folder, and Save As in apps that use the desktop picker.</small>
+      {detail && <small role="status">{detail}</small>}</div>
+    <div className="settings-actions"><span className={`command-line-state${enabled ? " is-on" : ""}`}>{enabled === null ? "Checking" : enabled ? "On" : "Off"}</span>
+      <button className="ui-control" aria-describedby="file-picker-label" disabled={enabled === null || busy} onClick={() => void change()}>{enabled ? "Turn Off" : "Turn On"}</button></div>
+  </div>;
+}
+
 /**
  * Settings → File Manager (Linux): two independent choices, each showing
  * what the system says now and turned off from the same place.
@@ -98,6 +128,7 @@ export function FileManagerPane() {
               </div>
             );
           })}
+          <PickerSetting />
         </div>
       </section>
     </div>

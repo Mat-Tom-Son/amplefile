@@ -411,6 +411,7 @@ export interface DesktopInvokeChannels {
 
   "amplefile:file-manager-integration:status": () => LinuxFileManagerStatus;
   "amplefile:file-manager-integration:set-show-files-from-other-apps": (enabled: boolean) => LinuxFileManagerStatus;
+  "amplefile:file-manager-integration:picker": (action: "status" | "enable" | "disable") => boolean;
   "amplefile:file-manager-integration:set-open-folders-by-default": (enabled: boolean) => LinuxFileManagerStatus;
 }
 
@@ -670,6 +671,7 @@ export interface AmpleFileDesktopBridge {
   fileManagerIntegration?: {
     status: Invoke<"amplefile:file-manager-integration:status">;
     setShowFilesFromOtherApps: Invoke<"amplefile:file-manager-integration:set-show-files-from-other-apps">;
+    picker: Invoke<"amplefile:file-manager-integration:picker">;
     setOpenFoldersByDefault: Invoke<"amplefile:file-manager-integration:set-open-folders-by-default">;
   };
   /**
