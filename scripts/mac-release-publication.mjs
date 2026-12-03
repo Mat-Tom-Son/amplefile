@@ -652,6 +652,15 @@ export function releaseNotes({ feed, target, productName, version, arch, teamId 
       "- **Fixes.** Shift–Up and Shift–Down in the Trash extend a selection from its moving end. A bare file name in a Chat links to the right file.",
     );
   }
+  if (version === "0.3.5") {
+    lines.push(
+      "",
+      "## What’s fixed",
+      "",
+      "- **Clean `amplefile` output when AmpleFile isn’t running.** A command that has to start AmpleFile no longer prints the app’s own startup messages ahead of its answer, so `--json` output is always valid JSON. The command also returns as soon as it has its answer, instead of waiting for the AmpleFile it started to close.",
+      "- **A failed start answers the command.** If AmpleFile can’t start for a command, the command ends at once with the reason, instead of waiting up to 30 minutes.",
+    );
+  }
   if (feed.stage === "bridge" && sameRepository(target, feed.separate)) {
     lines.push(
       "",
