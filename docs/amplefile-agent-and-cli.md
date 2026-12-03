@@ -504,7 +504,8 @@ to the act lane, so the read lane carries no Chat text or results. When the inte
 app is not running, act commands fail fast with "Open AmpleFile…" and exit
 code 6. On macOS, local CLI errors with `--json` also use stderr for a single
 `{"ok":false,"error":{"code":"…","message":"…"}}` document. A usage error
-is `usage` (exit 2), a missing act token is `unavailable` (exit 6),
+is `usage` (exit 2), a missing act token, an app that could not start, and
+an app that exited before answering are `unavailable` (exit 6),
 and a wait timeout is `timeout` (exit 7 for a command wait, 124 for
 the shim's transport wait). Other local failures exit 1 with `failure`.
 
@@ -1036,7 +1037,13 @@ disabled. It uses a bounded protocol-v1 file handoff instead:
    executable gets none of the caller's standard streams, as from the Dock:
    it may be the app itself, printing its own diagnostics and running on
    after the command returns, so the command's output is the response's
-   alone and the caller's streams close when the shim exits.
+   alone and the caller's streams close when the shim exits. A launch that
+   hands the id over exits 0, and the shim waits on. One that exits non-zero
+   or is stopped by a signal before an answer arrives ends the wait at once
+   with `unavailable` (exit 6), naming the status; for an act it also names
+   `receipts show --id`, since the act may have run. A host that cannot start
+   answers each request it was handed with `AmpleFile could not start:
+   <reason>` (exit 6), then exits non-zero.
 3. The desktop host claims the request on arrival, executes it through
    `AmpleFileCliKernelAdapter` or the act executor in one serial queue, and
    atomically writes stdout, stderr, structured result, and exit code under
@@ -1197,7 +1204,7 @@ of reaching around it.
 | Act facade over route internals | `src/local/api/act-lane.ts`, `src/local/cli/act-facade.ts` | `tests/amplefile-act-facade.test.ts` |
 | Atomic bounded file broker | `src/local/cli/broker.ts` | `tests/amplefile-cli-broker.test.ts` |
 | Electron single-instance host | `desktop/src/bootstrap.ts`, `desktop/src/early-launch.ts`, `desktop/src/launch-arguments.ts`, `desktop/src/amplefile-cli-host.ts`, `desktop/src/main.ts` | `tests/desktop-amplefile-cli-host.test.ts`, `tests/desktop-startup.test.ts`, `tests/automation-run-cli-reentry.test.ts` |
-| CLI shims and child-process PATH | `desktop/cli/`, `desktop/src/main.ts` | `tests/desktop-cli-packaging.test.ts`, `tests/desktop-cli-request-id.test.ts`, `tests/desktop-cli-automation-wait.test.ts`, `tests/desktop-cli-launch-output.test.ts` |
+| CLI shims and child-process PATH | `desktop/cli/`, `desktop/src/main.ts` | `tests/desktop-cli-packaging.test.ts`, `tests/desktop-cli-request-id.test.ts`, `tests/desktop-cli-automation-wait.test.ts`, `tests/desktop-cli-launch-output.test.ts`, `tests/desktop-cli-launch-failure.test.ts` |
 | `--request-id` and `receipts show` | `src/local/cli/act-commands.ts`, `src/local/cli/act-receipts.ts`, `src/local/cli/broker.ts`, `desktop/cli/amplefile-cli.jxa.js` | `tests/amplefile-cli-receipts-show.test.ts`, `tests/amplefile-cli-act-receipts.test.ts`, `tests/desktop-amplefile-cli-host.test.ts`, `tests/desktop-cli-request-id.test.ts` |
 | Real Pi turn driver | `scripts/amplefile-drive.ts` | Run against the local API when provider credentials are available. |
 | Machine-wide Automation scheduling | `src/local/agent/amplefile-scheduler-service.ts` | `tests/amplefile-scheduler-service.test.ts` |

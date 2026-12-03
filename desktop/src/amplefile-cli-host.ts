@@ -1,6 +1,8 @@
+import { access } from "node:fs/promises";
+
 import type { AmpleFileCliKernel } from "../../src/local/cli/protocol.js";
 import { AMPLEFILE_CLI_REQUEST_MAX_AGE_MS, AmpleFileCliFileBroker } from "../../src/local/cli/broker.js";
-import { executeAmpleFileCliRequest } from "../../src/local/cli/commands.js";
+import { ampleFileCliFailureResponse, executeAmpleFileCliRequest } from "../../src/local/cli/commands.js";
 import {
   ampleFileCliActRequestIdOf,
   ampleFileCliActRunsOutsideQueue,
@@ -9,7 +11,7 @@ import {
 } from "../../src/local/cli/act-commands.js";
 import { isAmpleFileCliActRequest } from "../../src/local/cli/act-protocol.js";
 import { AmpleFileCliActReceipts } from "../../src/local/cli/act-receipts.js";
-import { normalizeAmpleFileCliRequestId } from "../../src/local/cli/protocol.js";
+import { AmpleFileCliError, normalizeAmpleFileCliRequestId } from "../../src/local/cli/protocol.js";
 
 // Launch-argument parsing lives in a module light enough for the entry bootstrap (desktop/src/bootstrap.ts).
 export {
@@ -167,4 +169,27 @@ export class AmpleFileDesktopCliHost {
     this.#queue = operation;
     return operation;
   }
+}
+
+/**
+ * Answers a request this process was handed but could not serve, because the
+ * app did not start. The command that sent it is waiting on that answer, and
+ * the app's own output never reaches it (desktop/cli/amplefile-cli.jxa.js).
+ * Only a request nothing has claimed is answered: a claimed one has its
+ * answer from the broker, and one whose command stopped waiting is gone.
+ * Says whether it answered.
+ */
+export async function answerAmpleFileCliRequestAfterFailedStart(options: {
+  stateRoot: string;
+  requestId: string;
+  productName: string;
+  reason: string;
+  now?: () => Date;
+}): Promise<boolean> {
+  const broker = new AmpleFileCliFileBroker({ stateRoot: options.stateRoot, ...(options.now ? { now: options.now } : {}) });
+  const id = normalizeAmpleFileCliRequestId(options.requestId);
+  if (!await access(broker.requestPaths(id).request).then(() => true, () => false)) return false;
+  const failure = new AmpleFileCliError("unavailable", `${options.productName} could not start: ${options.reason}`);
+  await broker.processRequest(id, async (request) => ampleFileCliFailureResponse(request, failure, (options.now?.() ?? new Date()).toISOString()));
+  return true;
 }

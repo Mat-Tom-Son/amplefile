@@ -68,7 +68,7 @@ import { configureAmpleFileStateRoot, managedConnectedFolderRoot, ampleFileAgent
 import { getConnectedFolder, listConnectedFolders, resolveConnectedFolderPath } from "../../src/local/connected-folder.js";
 import { AmpleFileCliKernelAdapter } from "../../src/local/amplefile-cli-adapter.js";
 import { AmpleFileKernel } from "../../src/local/amplefile-kernel.js";
-import { AmpleFileDesktopCliHost } from "./amplefile-cli-host.js";
+import { AmpleFileDesktopCliHost, answerAmpleFileCliRequestAfterFailedStart } from "./amplefile-cli-host.js";
 import { ampleFileSecondInstanceIntent } from "./launch-arguments.js";
 import { AmpleFileAgentPopover } from "./amplefile-agent-popover.js";
 import { ModelContextWindow } from "./model-context-window.js";
@@ -244,6 +244,8 @@ let interactiveStartupPromise: Promise<void> | null = null;
 let activateRegistered = false;
 let interactiveRequested = false;
 let cliRequestGeneration = 0;
+/** The request this launch carries from the `amplefile` CLI has its answer. */
+let initialCliRequestAnswered = false;
 // Folders the system asked AmpleFile to open (open-path-drain.ts). Strings open as given in the most recent window;
 // an entry can show a folder selected in its parent (`reveal`) or open in a window of its own (`newWindow`, the
 // further folders of one request).
@@ -336,6 +338,7 @@ if (ownsInstance) {
     if (initialCliArgumentError) throw initialCliArgumentError;
     if (initialCliRequestId) {
       await processAmpleFileCliRequest(initialCliRequestId);
+      initialCliRequestAnswered = true;
       if (!interactiveRequested) {
         await quitAfterCliRequest();
         return;
@@ -465,8 +468,21 @@ async function ensureDesktopHost(): Promise<DesktopHost> {
 
 async function processAmpleFileCliRequest(requestId: string): Promise<void> {
   cliRequestGeneration += 1;
-  const host = await ensureDesktopHost();
+  const host = await ensureDesktopHost().catch(async (error: unknown) => {
+    await answerCliRequestAfterFailedStart(requestId, errorMessage(error));
+    throw error;
+  });
   await host.cli.processRequest(requestId);
+}
+
+/**
+ * The command that sent a request waits on its answer, and the app's own
+ * output never reaches it (desktop/cli/amplefile-cli.jxa.js), so a request the
+ * app could not start to serve is answered with the reason.
+ */
+async function answerCliRequestAfterFailedStart(requestId: string, reason: string): Promise<void> {
+  await answerAmpleFileCliRequestAfterFailedStart({ stateRoot: app.getPath("userData"), requestId, productName, reason })
+    .catch((error) => console.warn(`${productName} could not answer CLI request ${requestId}: ${errorMessage(error)}`));
 }
 
 async function startInteractiveApp(): Promise<void> {
@@ -533,10 +549,20 @@ async function quitAfterCliRequest(): Promise<void> {
 }
 
 function reportStartupError(error: unknown): void {
-  console.error(`${productName} could not start: ${errorMessage(error)}`);
-  if (interactiveRequested) dialog.showErrorBox(`${productName} could not start`, errorMessage(error));
+  const reason = errorMessage(error);
+  console.error(`${productName} could not start: ${reason}`);
+  if (interactiveRequested) dialog.showErrorBox(`${productName} could not start`, reason);
   quitting = true;
-  app.quit();
+  if ((initialCliRequestId === null && initialCliArgumentError === null) || initialCliRequestAnswered) {
+    app.quit();
+    return;
+  }
+  // A CLI launch that fails before answering its request answers it with the
+  // reason, and exits non-zero after quitting as usual, so the waiting command
+  // stops at once even when no answer could be written. A launch that hands
+  // its request to the running app exits 0.
+  app.once("quit", () => app.exit(1));
+  void (initialCliRequestId ? answerCliRequestAfterFailedStart(initialCliRequestId, reason) : Promise.resolve()).finally(() => app.quit());
 }
 
 function ensureInteractiveLocalApi(): Promise<Awaited<ReturnType<typeof startLocalApi>>> {

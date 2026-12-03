@@ -127,19 +127,31 @@ export async function executeAmpleFileCliRequest(
       completedAt: completedAt(),
     });
   } catch (error) {
-    const normalized = normalizeCommandError(error);
-    const json = command?.output === "json" || request.argv.includes("--json");
-    return createAmpleFileCliResponse({
-      id: request.id,
-      exitCode: normalized.exitCode,
-      stdout: "",
-      stderr: json
-        ? `${JSON.stringify({ ok: false, error: { code: normalized.code, message: normalized.message } }, null, 2)}\n`
-        : `${humanErrorMessage(normalized)}\n`,
-      result: { ok: false, error: { code: normalized.code, message: normalized.message } },
-      completedAt: completedAt(),
-    });
+    return ampleFileCliFailureResponse(request, error, completedAt(), command?.output === "json" || request.argv.includes("--json"));
   }
+}
+
+/**
+ * The answer to a request that failed: with `--json`, one
+ * `{"ok":false,"error":{…}}` document on stderr; otherwise one plain line.
+ */
+export function ampleFileCliFailureResponse(
+  request: { id: string; argv: readonly string[] },
+  error: unknown,
+  completedAt: string,
+  json = request.argv.includes("--json"),
+): AmpleFileCliResponseV1 {
+  const normalized = normalizeCommandError(error);
+  return createAmpleFileCliResponse({
+    id: request.id,
+    exitCode: normalized.exitCode,
+    stdout: "",
+    stderr: json
+      ? `${JSON.stringify({ ok: false, error: { code: normalized.code, message: normalized.message } }, null, 2)}\n`
+      : `${humanErrorMessage(normalized)}\n`,
+    result: { ok: false, error: { code: normalized.code, message: normalized.message } },
+    completedAt,
+  });
 }
 
 export function ampleFileCliHelp(productName = "AmpleFile", topic?: string): string {
