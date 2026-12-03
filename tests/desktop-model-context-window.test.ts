@@ -140,7 +140,8 @@ test("focused inspector owns close and refresh menu commands and shortcuts", asy
 
 test("desktop wires both launch paths and excludes the inspector from general IPC", async () => {
   const main = await readFile(new URL("../desktop/src/main.ts", import.meta.url), "utf8");
-  assert.match(main, /initialInspectContext = interactiveRequested && ampleFileInspectContextFromArgv\(process.argv\)/);
+  const earlyLaunch = await readFile(new URL("../desktop/src/early-launch.ts", import.meta.url), "utf8");
+  assert.match(earlyLaunch, /initialInspectContext = initialCliRequestId === null && initialCliArgumentError === null\s+&& ampleFileInspectContextFromArgv\(process\.argv\)/);
   assert.match(main, /if \(initialInspectContext\) await openModelContextWindow\(\)/);
   assert.match(main, /intent.kind === "inspect-context"[\s\S]*?startInteractiveApp\(\).then\(openModelContextWindow\)[\s\S]*?return;/);
   assert.match(main, /function assertTrustedRenderer[\s\S]*?modelContextWindow\?\.owns\(event.sender\)[\s\S]*?throw/);

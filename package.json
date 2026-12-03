@@ -14,7 +14,7 @@
   "bugs": {
     "url": "https://github.com/Mat-Tom-Son/amplefile/issues"
   },
-  "main": "dist/desktop/desktop/src/main.js",
+  "main": "dist/desktop/desktop/src/bootstrap.js",
   "productName": "AmpleFile",
   "engines": {
     "node": ">=22.19.0"
@@ -56,7 +56,7 @@
     "desktop:reset:mac-safe-storage": "node scripts/reset-mac-safe-storage.mjs",
     "desktop:verify:installed:mac": "node scripts/verify-installed-mac-app.mjs",
     "desktop:verify:feed:mac": "node scripts/verify-mac-feed.mjs",
-    "desktop:smoke": "npm run desktop:prepare && electron dist/desktop/desktop/src/main.js",
+    "desktop:smoke": "npm run desktop:prepare && electron dist/desktop/desktop/src/bootstrap.js",
     "desktop:preflight": "node scripts/desktop-preflight.mjs",
     "desktop:preload:smoke": "electron scripts/desktop-preload-electron-smoke.mjs",
     "desktop:browser:smoke": "electron scripts/browser-electron-smoke.mjs",
