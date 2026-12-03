@@ -28,8 +28,7 @@ test("management history renames the selected chat and handles deletion failure 
   globalThis.fetch = async (input, init) => {
     const url = new URL(String(input), "http://localhost");
     if (url.pathname.endsWith("/events")) return new Response(new ReadableStream({ start(controller) { init?.signal?.addEventListener("abort", () => controller.close(), { once: true }); } }), { headers: { "content-type": "text/event-stream" } });
-    if (url.pathname === "/api/amplefile-agent/conversations") return json({ conversations: chats });
-    if (url.pathname === "/api/amplefile-agent/summary") return json({ available: true, conversation: chats[0] ?? null, state: "idle", latestRequest: null });
+    if (url.pathname === "/api/amplefile-agent/summary") return json({ available: true, conversations: chats, conversation: chats[0] ?? null, state: "idle", latestRequest: null });
     if (url.pathname.endsWith("/title")) {
       mutations.push("rename"); chats[0].title = JSON.parse(String(init?.body)).title;
       return json({ conversation: chats[0] });
