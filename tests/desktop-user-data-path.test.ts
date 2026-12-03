@@ -94,8 +94,9 @@ test("packaged non-Windows identities retain their configured data directory", (
 });
 
 test("desktop startup delegates installed-state selection to the fail-safe classifier", () => {
-  const main = readFileSync(new URL("../desktop/src/main.ts", import.meta.url), "utf8");
-  assert.match(main, /ampleFileDesktopUsesInstalledProductData\(\{[\s\S]*?executablePath:\s*process\.execPath/);
-  assert.match(main, /fileExists:\s*existsSync/);
-  assert.match(main, /ampleFileDesktopUserDataPath\(\{[\s\S]*?useInstalledProductData/);
+  // Every launch chooses its profile before it takes the single-instance lock (desktop/src/early-launch.ts).
+  const earlyLaunch = readFileSync(new URL("../desktop/src/early-launch.ts", import.meta.url), "utf8");
+  assert.match(earlyLaunch, /ampleFileDesktopUsesInstalledProductData\(\{[\s\S]*?executablePath:\s*process\.execPath/);
+  assert.match(earlyLaunch, /fileExists:\s*existsSync/);
+  assert.match(earlyLaunch, /ampleFileDesktopUserDataPath\(\{[\s\S]*?useInstalledProductData/);
 });

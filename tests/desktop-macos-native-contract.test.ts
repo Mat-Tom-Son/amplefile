@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const main = await readFile(new URL("../desktop/src/main.ts", import.meta.url), "utf8");
+const earlyLaunch = await readFile(new URL("../desktop/src/early-launch.ts", import.meta.url), "utf8");
 const preload = await readFile(new URL("../desktop/src/preload.cts", import.meta.url), "utf8");
 const openPathDrain = await readFile(new URL("../desktop/src/open-path-drain.ts", import.meta.url), "utf8");
 
@@ -82,9 +83,10 @@ test("the interactive local API is app-lifetime state rather than BrowserWindow 
 });
 
 test("ad hoc Mac smoke builds use a separate identity and never start the production updater", () => {
-  assert.match(main, /localMacSmokeProductName = productIdentity\.macSmokeProductName/);
-  assert.match(main, /localMacSmokeBuild[\s\S]*?packagedBuildChannel\(\) === "mac-local-smoke"/);
-  assert.match(main, /packagedBuildChannel[\s\S]*?ampleFileBuildChannel[\s\S]*?Historical production packages/);
+  assert.match(earlyLaunch, /localMacSmokeBuild \? productIdentity\.macSmokeProductName : productIdentity\.productName/);
+  assert.match(earlyLaunch, /localMacSmokeBuild[\s\S]*?packagedBuildChannel\(\) === "mac-local-smoke"/);
+  assert.match(earlyLaunch, /packagedBuildChannel[\s\S]*?ampleFileBuildChannel[\s\S]*?Historical production packages/);
+  assert.match(main, /const \{ localMacSmokeBuild, productName,[^}]*\} = earlyLaunch;/);
   assert.match(main, /configureUpdater[\s\S]*?desktopUpdater \|\| localMacSmokeBuild/);
 });
 
@@ -100,8 +102,10 @@ test("headless CLI relaunches never front the interactive window", () => {
   // interactive relaunch (person opened AmpleFile again) reaches showWindow.
   assert.match(
     main,
-    /app\.on\("second-instance", \(_event, argv, _workingDirectory, additionalData\) => \{[\s\S]*?ampleFileSecondInstanceIntent\(argv, additionalData\)[\s\S]*?intent\.kind === "cli-invalid"[\s\S]*?return;[\s\S]*?intent\.kind === "cli"[\s\S]*?processAmpleFileCliRequest\(intent\.requestId\)[\s\S]*?return;[\s\S]*?interactiveRequested = true;[\s\S]*?startInteractiveApp\(\)\.then\(showFrontWindow\)/,
+    /onSecondInstance\(\(argv, additionalData\) => \{[\s\S]*?ampleFileSecondInstanceIntent\(argv, additionalData\)[\s\S]*?intent\.kind === "cli-invalid"[\s\S]*?return;[\s\S]*?intent\.kind === "cli"[\s\S]*?processAmpleFileCliRequest\(intent\.requestId\)[\s\S]*?return;[\s\S]*?interactiveRequested = true;[\s\S]*?startInteractiveApp\(\)\.then\(showFrontWindow\)/,
   );
+  // Launches that arrive while main.ts loads are held, then handed over in order.
+  assert.match(earlyLaunch, /app\.on\("second-instance", \(_event, argv, _workingDirectory, additionalData\) => \{\s+secondInstances\.deliver\(argv, additionalData\);/);
   // Parsing ids inline would fall through to showWindow whenever both
   // channels came back empty — CLI-shaped launches must not do that.
   assert.doesNotMatch(main, /ampleFileCliRequestIdFromInstanceData\(additionalData\)/);

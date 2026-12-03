@@ -544,9 +544,11 @@ test("the renderer keeps the Connected Folder shown, the folder tabs, and the Br
 test("windows never wait on each other's event streams for a connection to the local API", async () => {
   // Every window shares one Chromium session, which allows six connections per host; two windows' streams once
   // left a third window's first request waiting forever.
-  assert.match(main, /const localApiHost = "127\.0\.0\.1";/);
-  assert.match(main, /app\.commandLine\.appendSwitch\("ignore-connections-limit", localApiHost\);/);
-  assert.ok(main.indexOf('appendSwitch("ignore-connections-limit"') < main.indexOf("app.whenReady()"), "set before the app is ready");
+  // Switches must be set before the app is ready, so the entry's early launch sets it (desktop/src/early-launch.ts).
+  const earlyLaunch = await readFile(new URL("../desktop/src/early-launch.ts", import.meta.url), "utf8");
+  assert.match(earlyLaunch, /export const localApiHost = "127\.0\.0\.1";/);
+  assert.match(earlyLaunch, /app\.commandLine\.appendSwitch\("ignore-connections-limit", localApiHost\);/);
+  assert.match(main, /import \{[^}]*\blocalApiHost\b[^}]*\} from "\.\/early-launch\.js";/);
   assert.match(main, /startLocalApi\(\{\s*appMode: "desktop",\s*host: localApiHost,/);
   const api = await readFile(new URL("../web-local/src/lib/api.ts", import.meta.url), "utf8");
   assert.match(api, /control-events\|file-transfer\\\/events\|volumes\\\/events\|/, "the drives list rides the window's one multiplexed connection");
