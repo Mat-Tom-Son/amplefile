@@ -1032,7 +1032,11 @@ disabled. It uses a bounded protocol-v1 file handoff instead:
    desktop host when the app is already open. That launch loads only the
    desktop entry (`desktop/src/bootstrap.ts` and `desktop/src/early-launch.ts`),
    which takes the single-instance lock and exits once it has handed the id
-   over; only a process that holds the lock loads the rest of the app.
+   over; only a process that holds the lock loads the rest of the app. The
+   executable gets none of the caller's standard streams, as from the Dock:
+   it may be the app itself, printing its own diagnostics and running on
+   after the command returns, so the command's output is the response's
+   alone and the caller's streams close when the shim exits.
 3. The desktop host claims the request on arrival, executes it through
    `AmpleFileCliKernelAdapter` or the act executor in one serial queue, and
    atomically writes stdout, stderr, structured result, and exit code under
@@ -1193,7 +1197,7 @@ of reaching around it.
 | Act facade over route internals | `src/local/api/act-lane.ts`, `src/local/cli/act-facade.ts` | `tests/amplefile-act-facade.test.ts` |
 | Atomic bounded file broker | `src/local/cli/broker.ts` | `tests/amplefile-cli-broker.test.ts` |
 | Electron single-instance host | `desktop/src/bootstrap.ts`, `desktop/src/early-launch.ts`, `desktop/src/launch-arguments.ts`, `desktop/src/amplefile-cli-host.ts`, `desktop/src/main.ts` | `tests/desktop-amplefile-cli-host.test.ts`, `tests/desktop-startup.test.ts`, `tests/automation-run-cli-reentry.test.ts` |
-| CLI shims and child-process PATH | `desktop/cli/`, `desktop/src/main.ts` | `tests/desktop-cli-packaging.test.ts`, `tests/desktop-cli-request-id.test.ts`, `tests/desktop-cli-automation-wait.test.ts` |
+| CLI shims and child-process PATH | `desktop/cli/`, `desktop/src/main.ts` | `tests/desktop-cli-packaging.test.ts`, `tests/desktop-cli-request-id.test.ts`, `tests/desktop-cli-automation-wait.test.ts`, `tests/desktop-cli-launch-output.test.ts` |
 | `--request-id` and `receipts show` | `src/local/cli/act-commands.ts`, `src/local/cli/act-receipts.ts`, `src/local/cli/broker.ts`, `desktop/cli/amplefile-cli.jxa.js` | `tests/amplefile-cli-receipts-show.test.ts`, `tests/amplefile-cli-act-receipts.test.ts`, `tests/desktop-amplefile-cli-host.test.ts`, `tests/desktop-cli-request-id.test.ts` |
 | Real Pi turn driver | `scripts/amplefile-drive.ts` | Run against the local API when provider credentials are available. |
 | Machine-wide Automation scheduling | `src/local/agent/amplefile-scheduler-service.ts` | `tests/amplefile-scheduler-service.test.ts` |

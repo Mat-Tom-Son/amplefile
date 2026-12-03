@@ -340,6 +340,14 @@ function awaitResponse(context, requestId, responsePath, actId) {
   const task = $.NSTask.alloc.init;
   task.executableURL = $.NSURL.fileURLWithPath($(context.appPath));
   task.arguments = $(["--amplefile-cli-request", requestId]);
+  // The command's output is the response's alone. The executable this starts
+  // can be the app itself, which prints its own diagnostics and may outlive
+  // the command (a headless host's idle grace, or the window opened
+  // meanwhile), so it gets none of the caller's streams, as from the Dock.
+  const nullDevice = $.NSFileHandle.fileHandleWithNullDevice;
+  task.standardInput = nullDevice;
+  task.standardOutput = nullDevice;
+  task.standardError = nullDevice;
   if (!task.launchAndReturnError(null)) throw new Error("AmpleFile executable could not be launched.");
 
   const deadline = Date.now() + context.timeoutMs;
