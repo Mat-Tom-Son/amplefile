@@ -514,6 +514,44 @@ Apple submission.
   The public feed in `Mat-Tom-Son/amplefile` offered 0.3.3, and the signed
   0.3.2 app confirmed the offer using a disposable profile.
 
+- **0.3.4** shipped for Apple-silicon Macs on December 3, 2026, from
+  annotated tag `v0.3.4` at `270263f` (PR 123). It carries PRs 118 to 122.
+  History's restore points read only the files that may have changed, and
+  online-only cloud files stay in the cloud. Panels, tabs, and file
+  operations no longer reload the folder or open Chats. A long Worker Chat
+  opens at its newest 50 messages. Background Chats and the popover check
+  less often. An `amplefile` command hands off to a running app without
+  loading the whole app.
+  [Download and release notes](https://github.com/Mat-Tom-Son/amplefile/releases/tag/v0.3.4).
+
+  The exact-commit check used Node 24.18.0 and npm 11.16.0. Dependency
+  installation took 11 seconds, repository and type checks 11 seconds, tests
+  87 seconds, and desktop preparation 48 seconds. The suite passed 2,679 of
+  2,685 tests. It skipped six: the three real-model tests, because the fresh
+  checkout had not prepared the index model, and three platform- or
+  mount-specific tests.
+
+  The signed app was checked on a disposable profile with
+  `AMPLEFILE_DESKTOP_STATE_DIR` and `AMPLEFILE_CLI_STATE_DIR` set, beside a
+  running installed 0.3.3. Run without the app open, the packaged
+  `amplefile context --json` answered in 1.9 seconds the first time and
+  0.16 seconds after that; signed 0.3.3 took 0.5 seconds for the same repeat
+  call. With the candidate running, `context`, `requests list`, and
+  `connected-folders list` each answered in 0.16 to 0.21 seconds, and the
+  candidate quit cleanly. The first call or two on a new profile print
+  `Login shell environment imported` to standard output ahead of the JSON;
+  signed 0.3.3 does the same.
+
+  The app passed Developer ID and hardened-runtime verification. Apple
+  notarized the app and DMG, and both passed stapling and Gatekeeper checks.
+  The dependency audit reported the same findings as 0.3.2: two high
+  image-size findings covered by the reviewed parser patch, and one moderate
+  finding in the development dependency glob. All eight public assets
+  matched the local byte counts and SHA-256 digests. The public feed in
+  `Mat-Tom-Son/amplefile` offered 0.3.4, and a signed 0.3.3 copy on a
+  disposable profile found 0.3.4 in its startup check. The updater check
+  ended at the offer.
+
 ## Release procedure
 
 1. Complete review, fixes, versioning, and release notes, then merge and push
