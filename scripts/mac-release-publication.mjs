@@ -637,6 +637,21 @@ export function releaseNotes({ feed, target, productName, version, arch, teamId 
       "- **AI Models.** Provider Connections is at the top of both This Worker and AmpleFile Agent. Saved provider rows start collapsed, and **+ Connect Provider** is in the section heading.",
     );
   }
+  if (version === "0.3.4") {
+    lines.push(
+      "",
+      "## What’s new",
+      "",
+      "- **Faster Worker replies in large folders.** The restore points History takes before and after each reply read only the files that may have changed, not every file in the Connected Folder. Restores and Undo still compare every file they touch.",
+      "- **Online-only files stay in the cloud.** History no longer downloads iCloud Drive or Google Drive files that are online-only. If a Worker changes one, the reply’s changes list it, but Undo leaves it as it is, since History never had its earlier version. Restoring an older restore point still downloads the files it needs.",
+      "- **Less reloading.** Opening or closing a panel, copying or moving files, switching tabs, and minimizing a window no longer reload the folder or the open Chats. A folder you open is listed once, and a Worker Chat is read again only when it has changed.",
+      "- **Long Chats open faster.** A long Worker Chat opens at its newest 50 messages. **Load Earlier Messages** shows more without losing your place.",
+      "- **Large folders and long lists.** Searching a very large folder reads it once, not once per page of results. A long Chat resolves its file links in one pass, and History and the Trash load faster when they hold many entries.",
+      "- **Quieter in the background.** A Chat in a tab behind checks its work every 45 seconds instead of every 2, and the AmpleFile Agent popover stops checking while it’s hidden. The main window starts with less code to load.",
+      "- **Faster `amplefile` commands.** A command sent while AmpleFile is running hands off to it without loading the whole app first.",
+      "- **Fixes.** Shift–Up and Shift–Down in the Trash extend a selection from its moving end. A bare file name in a Chat links to the right file.",
+    );
+  }
   if (feed.stage === "bridge" && sameRepository(target, feed.separate)) {
     lines.push(
       "",
