@@ -36,8 +36,16 @@ export async function createFileManagerHarness(t: { after: (cleanup: () => void 
   };
   const streams = new Map<string, { onmessage: ((event: { data: string }) => void) | null }>();
   const createEventSource = (path: string) => {
-    const stream = { onmessage: null, onopen: null, onerror: null, lastEventId: "", close() {} };
+    const stream: { onmessage: ((event: { data: string }) => void) | null; onopen: null; onerror: null; lastEventId: string; close(): void } = {
+      onmessage: null, onopen: null, onerror: null, lastEventId: "", close() { closed = true; },
+    };
+    let closed = false;
     streams.set(path, stream);
+    // As the host does, a folder's watcher says ready once it starts; the
+    // window lists a folder shown with a new watcher at that ready.
+    if (/\/file-events$|^\/api\/standard-folders\/[^/]+\/events(?:\?|$)/.test(path)) {
+      queueMicrotask(() => { if (!closed) stream.onmessage?.({ data: JSON.stringify({ type: "ready", recursive: true }) }); });
+    }
     return stream;
   };
   const mocked = { ...realApi, api, createEventSource };

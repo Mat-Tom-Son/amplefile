@@ -260,6 +260,7 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
     chatStreams: new Map(),
     controlStreams: new Set(),
     localEventStreams: new Set(),
+    localEventConnections: new Map(),
     chatEventListeners: new Map(),
     chatEventLogs: new Map(),
     activeTurnIdsByKey: new Map(),

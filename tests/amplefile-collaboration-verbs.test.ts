@@ -1416,7 +1416,12 @@ test("a reconnect during turn reservation waits for accepted-message persistence
       body: JSON.stringify({ subscriptions: [{ id: "chat", path: `/api/connected-folders/${connectedFolder.id}/conversations/${conversationId}/events` }] }),
     });
     reader = response.body!.getReader();
-    const first = new TextDecoder().decode((await reader.read()).value);
+    // The connection's own first frame names it; the Chat's snapshot follows.
+    let first = "";
+    while (!first.includes('"type":"turn_snapshot"')) {
+      const next = await reader.read(); assert.equal(next.done, false);
+      first += new TextDecoder().decode(next.value);
+    }
     assert.match(first, /"type":"turn_snapshot".*"running":false/);
     assert.doesNotMatch(first, /"running":true/);
     assert.deepEqual((await connectedFolderMessages(api, connectedFolder.id, conversationId)).filter((message) => message.role === "user"), []);

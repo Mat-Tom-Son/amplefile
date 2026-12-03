@@ -184,6 +184,8 @@ export interface LocalApiState {
   chatStreams: Map<string, Set<LocalEventSink>>;
   controlStreams: Set<LocalEventSink>;
   localEventStreams: Set<LocalEventSink>;
+  /** Open `/api/events` connections by the id their first frame named, with their open subscriptions. */
+  localEventConnections: Map<string, { sink: LocalEventSink; channels: Map<string, LocalEventSink> }>;
   /** In-process subscribers riding the same publish point as the SSE streams. */
   chatEventListeners: Map<string, Set<(event: unknown) => void>>;
   chatEventLogs: Map<string, ChatEventLog>;

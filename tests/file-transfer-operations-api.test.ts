@@ -143,10 +143,19 @@ test("a named copy streams its progress and answers as an unnamed one does", asy
     body: JSON.stringify({ subscriptions: [{ id: "transfers", path: "/api/file-transfer/events" }] }),
   });
   const reader = multiplexed.body!.getReader();
-  const { value } = await reader.read();
+  // The connection's own first frame names it; the subscription's follow.
+  const frames: unknown[] = [];
+  for (let text = ""; frames.length < 2;) {
+    const { value, done } = await reader.read();
+    assert.equal(done, false);
+    text += new TextDecoder().decode(value);
+    const complete = text.split("\n\n");
+    text = complete.pop()!;
+    for (const frame of complete) for (const line of frame.split("\n")) if (line.startsWith("data: ")) frames.push(JSON.parse(line.slice(6)));
+  }
   await reader.cancel();
-  const first = JSON.parse(new TextDecoder().decode(value).split("\n").find((line) => line.startsWith("data: "))!.slice(6));
-  assert.deepEqual(first, { subscriptionId: "transfers", event: { type: "operations", operations: [] } });
+  assert.match((frames[0] as { connection: { id: string } }).connection.id, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(frames[1], { subscriptionId: "transfers", event: { type: "operations", operations: [] } });
 });
 
 test("operation ids are checked, and a cancel names a running operation", async (t) => {
