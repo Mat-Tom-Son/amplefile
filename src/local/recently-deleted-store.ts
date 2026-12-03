@@ -116,7 +116,7 @@ export interface AmpleFileRecentlyDeletedUncoveredPath {
   /** Connected Folder–relative path inside the moved entry. */
   path: string;
   /** Mirrors `CheckpointSkippedFile.reason` in history.ts. */
-  reason: "too_large" | "unreadable" | "symbolic_link" | "excluded";
+  reason: "too_large" | "unreadable" | "symbolic_link" | "excluded" | "not_downloaded";
 }
 
 /** Read only: what an `app-storage`/`app-retained` entry from an older build names. */
@@ -310,7 +310,7 @@ const RECENTLY_DELETED_REASONS: readonly AmpleFileRecentlyDeletedReason[] = [
   "apps.storage.clear", "apps.retained.purge", "apps.uninstall.purge", "apps.release.delete",
 ];
 const SKILL_SCOPES: readonly AmpleFileRecentlyDeletedSkillPayload["scope"][] = ["everywhere", "connected-folder"];
-const UNCOVERED_REASONS: readonly AmpleFileRecentlyDeletedUncoveredPath["reason"][] = ["too_large", "unreadable", "symbolic_link", "excluded"];
+const UNCOVERED_REASONS: readonly AmpleFileRecentlyDeletedUncoveredPath["reason"][] = ["too_large", "unreadable", "symbolic_link", "excluded", "not_downloaded"];
 const MANIFEST_KEYS = new Set([
   "version", "id", "kind", "reason", "connectedFolderId", "connectedFolderName", "displayName", "originalPath", "sizeBytes", "sizeApproximate",
   "deletedAt", "restoreBy", "receiptId", "payload", "complete", "uncovered", "held", "stateDir",

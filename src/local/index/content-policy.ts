@@ -208,7 +208,7 @@ const sfDataless = 0x40000000;
  * `st_flags`. Null when that cannot be read; callers then treat every
  * candidate as not downloaded, which never opens a placeholder.
  */
-async function datalessPaths(root: string, paths: string[], signal?: AbortSignal): Promise<Set<string> | null> {
+export async function datalessPaths(root: string, paths: string[], signal?: AbortSignal): Promise<Set<string> | null> {
   const flagsOf = (batch: string[]) => new Promise<string[] | null>((resolve) => {
     execFile("/usr/bin/stat", ["-f", "%f", "--", ...batch.map((path) => join(root, path))], { timeout: 10_000, maxBuffer: 1024 * 1024, ...(signal ? { signal } : {}) }, (error, stdout) => {
       const lines = stdout.trim() ? stdout.trim().split("\n") : [];

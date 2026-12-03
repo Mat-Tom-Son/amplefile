@@ -69,7 +69,7 @@ export interface AmpleFileActRecentlyDeletedEntry {
   deletedAt: string;
   restoreBy: string;
   receiptId: string | null;
-  uncovered?: Array<{ path: string; reason: "too_large" | "unreadable" | "symbolic_link" | "excluded" }>;
+  uncovered?: Array<{ path: string; reason: "too_large" | "unreadable" | "symbolic_link" | "excluded" | "not_downloaded" }>;
   /** A tree AmpleFile could not fully look through; it is never erased. */
   held?: { reason: "unreadable"; noticedAt: string };
   /**
@@ -946,7 +946,7 @@ export interface AmpleFileActFacade {
         kind: "recently-deleted";
         entryId: string;
         restoreBy: string;
-        uncovered: Array<{ path: string; reason: "too_large" | "unreadable" | "symbolic_link" | "excluded" }>;
+        uncovered: Array<{ path: string; reason: "too_large" | "unreadable" | "symbolic_link" | "excluded" | "not_downloaded" }>;
       };
   }>;
   filesMkdir(input: { connectedFolder: string; path: string; parentTaskId?: string }): Promise<{
