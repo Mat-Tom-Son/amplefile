@@ -12,7 +12,8 @@ export interface AmpleFileTurnFileChanges {
 export function turnFileChanges(before: ConnectedFolderCheckpoint | null, after: ConnectedFolderCheckpoint | null): AmpleFileTurnFileChanges | undefined {
   if (!before || !after || before.scope !== "full" || after.scope !== "full") return undefined;
   const prior = new Map(before.files.map((file) => [file.path, file.hashSha256]));
-  const skipped = before.skippedFiles.map((file) => file.path);
+  // A file that was online-only when the turn began has no earlier hash; if the turn left it readable, it counts as changed.
+  const skipped = before.skippedFiles.filter((file) => file.reason !== "not_downloaded").map((file) => file.path);
   const changed = after.files.filter((file) => safeTurnFilePath(file.path) && !skipped.some((path) => file.path === path || file.path.startsWith(`${path}/`)) && prior.get(file.path) !== file.hashSha256)
     .sort((a, b) => a.path.localeCompare(b.path));
   return { beforeCheckpointId: before.checkpointId, afterCheckpointId: after.checkpointId,

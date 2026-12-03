@@ -11,8 +11,9 @@ import { isConnectedFolderIgnored, readConnectedFolderIgnoreState, readIndexPoli
  * device, inode, size, and nanosecond modification and change times on a
  * volume whose change times the kernel keeps, recorded well after the file's
  * last change, with the content still stored (history-capture-cache.ts) —
- * and otherwise reads and hashes real bytes. It never reads an online-only
- * placeholder. Walking still costs what is walked, which is why the walk
+ * and otherwise reads and hashes real bytes; a restore, undo, or preview
+ * always reads. Only a restore reads an online-only placeholder, and only one
+ * it must overwrite or remove. Walking still costs what is walked, which is why the walk
  * leaves out content that is provably not the person's work or that they
  * have said is not:
  *

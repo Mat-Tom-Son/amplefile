@@ -1369,8 +1369,13 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       changes.recordRedo(changes.restorePointsUndo("the Worker’s changes", [{ connectedFolderId: connectedFolder.id, checkpointId: undone.safetyCheckpointId }]));
       worker.done();
       await listing.refresh();
-      showToast(undone.kept.length
-        ? { text: `Undid the Worker’s changes. ${undone.kept.length === 1 ? "1 item that changed since was" : `${undone.kept.length} items that changed since were`} left as ${undone.kept.length === 1 ? "it is" : "they are"}.`, tone: "info", durationMs: 9000 }
+      const offline = undone.noEarlierVersion?.length ?? 0;
+      const notes = [
+        undone.kept.length ? `${undone.kept.length === 1 ? "1 item that changed since was" : `${undone.kept.length} items that changed since were`} left as ${undone.kept.length === 1 ? "it is" : "they are"}.` : "",
+        offline ? `${offline === 1 ? "1 item was" : `${offline} items were`} online-only before the reply, so History has no earlier version to put back.` : "",
+      ].filter(Boolean);
+      showToast(notes.length
+        ? { text: `Undid the Worker’s changes. ${notes.join(" ")}`, tone: "info", durationMs: 9000 }
         : { text: "Undid the Worker’s changes", tone: "success" });
     } catch (caught) {
       onError(errorText(caught));

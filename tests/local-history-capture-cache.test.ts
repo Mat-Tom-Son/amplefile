@@ -5,10 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 
+import { turnFileChanges } from "../src/local/agent/turn-file-changes.js";
 import {
+  compareConnectedFolderTurnCheckpoints,
   createConnectedFolderCheckpoint,
   createConnectedFolderMutationCheckpoint,
+  previewConnectedFolderCheckpointRestore,
   restoreConnectedFolderCheckpoint,
+  undoConnectedFolderTurnChanges,
   setCaptureHashObserverForTests,
   setDatalessPathsForTests,
 } from "../src/local/history.js";
@@ -205,4 +209,115 @@ test("an online-only placeholder is recorded as not downloaded and never read", 
     assert.deepEqual(unknown.skippedFiles.filter((file) => file.reason === "not_downloaded").map((file) => file.path), ["cloud.pdf", "sparse.img"]);
     assert.ok(!hashed.includes("cloud.pdf") && !hashed.includes("sparse.img"));
   }
+});
+
+test("a file on another device, or in a sync folder beneath a trusted root, is always read", async (t) => {
+  const { root, hashed } = await sandbox(t);
+  const cloud = join(root, "Library", "CloudStorage", "GoogleDrive-someone", "My Drive");
+  await mkdir(cloud, { recursive: true });
+  await writeFile(join(root, "plain.txt"), "plain");
+  await writeFile(join(cloud, "synced.txt"), "synced");
+  await settle();
+  await createConnectedFolderCheckpoint(root, { reason: "pre_turn" });
+  drain(hashed);
+  await createConnectedFolderCheckpoint(root, { reason: "post_turn" });
+  assert.deepEqual(drain(hashed), ["Library/CloudStorage/GoogleDrive-someone/My Drive/synced.txt"], "only the sync folder's file is read again");
+
+  // The root's volume is trusted but every file is on another device: a mount inside the folder.
+  setVolumeTrustForTests(() => ({ dev: -1n }));
+  await createConnectedFolderCheckpoint(root, { reason: "pre_turn" });
+  await createConnectedFolderCheckpoint(root, { reason: "post_turn" });
+  assert.equal(drain(hashed).length, 4, "nothing on another device is trusted");
+});
+
+test("a restore, an undo's check, and a restore preview read real bytes, not cached hashes", async (t) => {
+  const { root, hashed } = await sandbox(t);
+  await writeFile(join(root, "a.txt"), "alpha");
+  await writeFile(join(root, "b.txt"), "beta");
+  await settle();
+  const point = await createConnectedFolderCheckpoint(root, { reason: "pre_turn" });
+  await createConnectedFolderCheckpoint(root, { reason: "post_turn" });
+  drain(hashed);
+  await createConnectedFolderCheckpoint(root, { reason: "post_turn" });
+  assert.deepEqual(drain(hashed), [], "the cache is warm");
+
+  await previewConnectedFolderCheckpointRestore(root, point.checkpointId);
+  assert.deepEqual(drain(hashed), ["a.txt", "b.txt"], "a preview reads every file");
+  await restoreConnectedFolderCheckpoint(root, point.checkpointId);
+  assert.deepEqual(drain(hashed), ["a.txt", "b.txt"], "a restore's safety capture reads every file");
+
+  // A turn changes b.txt; once the cache vouches for it, Undo's check still reads it.
+  const before = await createConnectedFolderCheckpoint(root, { reason: "pre_turn" });
+  await writeFile(join(root, "b.txt"), "beta, changed");
+  await settle();
+  const after = await createConnectedFolderCheckpoint(root, { reason: "post_turn" });
+  await createConnectedFolderCheckpoint(root, { reason: "post_turn" });
+  drain(hashed);
+  await createConnectedFolderCheckpoint(root, { reason: "post_turn" });
+  assert.deepEqual(drain(hashed), [], "the cache vouches for b.txt");
+  await undoConnectedFolderTurnChanges(root, before.checkpointId, after.checkpointId);
+  assert.ok(hashed.includes("b.txt"), "Undo reads what it checks");
+  assert.equal(await readFile(join(root, "b.txt"), "utf8"), "beta");
+});
+
+test("a full restore reads an online-only file it must keep, change, or remove, and goes ahead", { skip: process.platform !== "darwin" }, async (t) => {
+  const { root, hashed } = await sandbox(t);
+  // A blockless file stands in for one the sync service evicted; its bytes are still readable here.
+  await writeFile(join(root, "evicted.bin"), "");
+  await truncate(join(root, "evicted.bin"), 4096);
+  await writeFile(join(root, "notes.txt"), "v1");
+  const point = await createConnectedFolderCheckpoint(root, { reason: "manual" });
+  assert.ok(point.files.some((file) => file.path === "evicted.bin"));
+
+  // Now online-only, and another online-only file arrived that the point never held.
+  setDatalessPathsForTests(async (_root, paths) => new Set(paths));
+  await writeFile(join(root, "arrived.bin"), "");
+  await truncate(join(root, "arrived.bin"), 2048);
+  await writeFile(join(root, "notes.txt"), "v2");
+  const turn = await createConnectedFolderCheckpoint(root, { reason: "pre_turn" });
+  assert.deepEqual(turn.skippedFiles.filter((file) => file.reason === "not_downloaded").map((file) => file.path), ["arrived.bin", "evicted.bin"], "a turn capture never reads them");
+
+  const preview = await previewConnectedFolderCheckpointRestore(root, point.checkpointId);
+  assert.deepEqual(preview.conflicts, []);
+  assert.deepEqual(preview.uncoveredPaths, []);
+  assert.ok(preview.removePaths.includes("arrived.bin"));
+  drain(hashed);
+  const restored = await restoreConnectedFolderCheckpoint(root, point.checkpointId);
+  assert.ok(hashed.includes("evicted.bin") && hashed.includes("arrived.bin"), "the restore reads the online-only files it touches");
+  assert.equal(restored.unchangedFiles, 1, "the unchanged online-only file is left as it is");
+  assert.deepEqual(restored.restoredFiles, ["notes.txt"]);
+  assert.deepEqual(restored.deletedFiles, ["arrived.bin"]);
+  assert.equal(await readFile(join(root, "notes.txt"), "utf8"), "v1");
+});
+
+test("a Worker change to a file that was online-only when the turn began is listed, and Undo leaves it and says why", { skip: process.platform !== "darwin" }, async (t) => {
+  const { root } = await sandbox(t);
+  await writeFile(join(root, "cloud.pdf"), "");
+  await truncate(join(root, "cloud.pdf"), 4096);
+  setDatalessPathsForTests(async (_root, paths) => new Set(paths));
+  const before = await createConnectedFolderCheckpoint(root, { reason: "pre_turn", label: "Before turn" });
+  assert.ok(before.skippedFiles.some((file) => file.path === "cloud.pdf" && file.reason === "not_downloaded"));
+
+  // The Worker's tools download and rewrite it, and add a file.
+  await writeFile(join(root, "cloud.pdf"), "rewritten by the Worker");
+  await writeFile(join(root, "summary.md"), "summary");
+  const after = await createConnectedFolderCheckpoint(root, { reason: "post_turn", label: "After turn" });
+
+  const changes = await compareConnectedFolderTurnCheckpoints(root, before.checkpointId, after.checkpointId);
+  assert.deepEqual(changes, { added: ["summary.md"], changed: ["cloud.pdf"], removed: [], moved: [], noEarlierVersion: ["cloud.pdf"] });
+  assert.deepEqual(turnFileChanges(before, after)?.files.map((file) => file.path), ["cloud.pdf", "summary.md"]);
+
+  const undone = await undoConnectedFolderTurnChanges(root, before.checkpointId, after.checkpointId);
+  assert.deepEqual(undone.undone, ["summary.md"]);
+  assert.deepEqual(undone.noEarlierVersion, ["cloud.pdf"]);
+  assert.equal(await readFile(join(root, "cloud.pdf"), "utf8"), "rewritten by the Worker", "left as it is");
+  assert.equal(existsSync(join(root, "summary.md")), false);
+
+  // With nothing else to undo, Undo refuses and says why.
+  await writeFile(join(root, "cloud.pdf"), "");
+  await truncate(join(root, "cloud.pdf"), 4096);
+  const second = await createConnectedFolderCheckpoint(root, { reason: "pre_turn" });
+  await writeFile(join(root, "cloud.pdf"), "again");
+  const third = await createConnectedFolderCheckpoint(root, { reason: "post_turn" });
+  await assert.rejects(undoConnectedFolderTurnChanges(root, second.checkpointId, third.checkpointId), /no earlier version/);
 });

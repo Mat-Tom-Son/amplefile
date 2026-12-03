@@ -1,5 +1,5 @@
 import type { BigIntStats } from "node:fs";
-import { mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { dirname, join, sep } from "node:path";
 
@@ -26,8 +26,10 @@ import { parseMacMountTable, parseMountInfo, readMacMountTable, readMountInfo } 
  *   landing in the same timestamp tick as the one recorded could otherwise
  *   leave every time unchanged (git's "racy" rule). Such a file is hashed
  *   again until a capture records it well after its last change;
- * - the volume keeps fine-grained, kernel-maintained change times
- *   ({@link volumeTrustsFileMetadata}). Anywhere else every file is hashed;
+ * - the file is on the Connected Folder root's own volume, that volume keeps
+ *   fine-grained, kernel-maintained change times ({@link trustedCaptureVolume}),
+ *   and the file is not inside a File Provider sync folder. A file on another
+ *   mount inside the folder, or in a sync folder beneath it, is always hashed;
  * - the blob for the hash is still in the object store, so a restore point
  *   never names content History no longer holds.
  *
@@ -128,13 +130,49 @@ const fileProviderSegments = [`${sep}Library${sep}CloudStorage${sep}`, `${sep}Li
 const volumeTrustTtlMs = 60_000;
 const volumeTrust = new Map<string, { trusted: boolean; at: number }>();
 
-type VolumeTrustOverride = (connectedFolderRoot: string) => boolean | Promise<boolean>;
+/** Whether a path is a File Provider sync folder or inside one. */
+export function isFileProviderPath(absolutePath: string): boolean {
+  return fileProviderSegments.some((segment) => `${absolutePath}${sep}`.includes(segment));
+}
+
+/**
+ * The volume a capture may trust file metadata on: the device the Connected
+ * Folder's root is on, and the root's real path (to place each file for the
+ * File Provider check). A file whose device differs is on another mount.
+ */
+export interface TrustedCaptureVolume {
+  dev: bigint;
+  realRoot: string;
+}
+
+/** Whether one file's metadata may stand for its content in this capture. */
+export function captureTrustsFile(volume: TrustedCaptureVolume | null, relativePath: string, identity: CaptureIdentity): boolean {
+  return volume !== null && identity.dev === volume.dev && !isFileProviderPath(join(volume.realRoot, relativePath));
+}
+
+/** true trusts the root's real device; a device number stands in for it; false trusts nothing. */
+type VolumeTrustOverride = (connectedFolderRoot: string) => boolean | { dev: bigint } | Promise<boolean | { dev: bigint }>;
 let volumeTrustForTests: VolumeTrustOverride | null = null;
 
 /** Tests decide whether a folder's volume is trusted; null restores the real check. */
 export function setVolumeTrustForTests(override: VolumeTrustOverride | null): void {
   volumeTrustForTests = override;
   volumeTrust.clear();
+}
+
+/** The trusted volume holding a Connected Folder's root, or null when its file times cannot be relied on. */
+export async function trustedCaptureVolume(connectedFolderRoot: string): Promise<TrustedCaptureVolume | null> {
+  let realRoot: string;
+  let dev: bigint;
+  try {
+    realRoot = await realpath(connectedFolderRoot);
+    dev = (await lstat(realRoot, { bigint: true })).dev;
+  } catch {
+    return null;
+  }
+  const trusted = volumeTrustForTests ? await volumeTrustForTests(connectedFolderRoot) : await volumeTrustsFileMetadata(realRoot);
+  if (trusted === false) return null;
+  return { dev: trusted === true ? dev : trusted.dev, realRoot };
 }
 
 /**
@@ -146,11 +184,11 @@ export function setVolumeTrustForTests(override: VolumeTrustOverride | null): vo
  * other platform always hash every file.
  */
 export async function volumeTrustsFileMetadata(connectedFolderRoot: string): Promise<boolean> {
-  if (volumeTrustForTests) return volumeTrustForTests(connectedFolderRoot);
+  if (volumeTrustForTests) return (await volumeTrustForTests(connectedFolderRoot)) !== false;
   if (process.platform !== "darwin" && process.platform !== "linux") return false;
   let real: string;
   try { real = await realpath(connectedFolderRoot); } catch { return false; }
-  if (fileProviderSegments.some((segment) => `${real}${sep}`.includes(segment))) return false;
+  if (isFileProviderPath(real)) return false;
   const known = volumeTrust.get(real);
   if (known && Date.now() - known.at < volumeTrustTtlMs) return known.trusted;
   let trusted = false;
