@@ -17,6 +17,8 @@ interface ListingState {
 }
 
 const refreshDelayMs = 200;
+/** How long a folder shown with a new watcher waits for its `ready` before listing anyway. */
+export const firstListingWaitMs = 300;
 
 /**
  * One folder's contents, one level deep, as the file manager shows them: the
@@ -91,18 +93,42 @@ export function useFolderListing(place: FileManagerPlace, path: string, fixtureT
   const loadRef = useRef(load);
   loadRef.current = load;
 
+  // The watcher for the events URL shown, and whether its `ready` has come.
+  const watcherRef = useRef<{ url: string; ready: boolean } | null>(null);
+  // A first listing waiting for a new watcher's `ready`, which lists the folder anyway.
+  const firstListingRef = useRef<{ key: string; timer: number } | null>(null);
+
   useEffect(() => {
     setState((current) => current.key === key ? current : { key, entries: [], status: "loading", truncated: false, error: null });
     queuedRef.current = false;
     if (shownRef.current?.key !== key) shownRef.current = null;
-    void load();
-  }, [key, load]);
+    // A watcher already running (navigating inside a Connected Folder) has
+    // nothing to add: list now. A new one sends `ready` in a moment, and that
+    // lists the folder; wait for it, briefly, so the folder is listed once.
+    if (fixtureTree || (watcherRef.current?.url === eventsUrl && watcherRef.current.ready)) {
+      void load();
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (firstListingRef.current?.timer !== timer) return;
+      firstListingRef.current = null;
+      void loadRef.current();
+    }, firstListingWaitMs);
+    firstListingRef.current = { key, timer };
+    return () => {
+      if (firstListingRef.current?.timer !== timer) return;
+      window.clearTimeout(timer);
+      firstListingRef.current = null;
+    };
+  }, [eventsUrl, fixtureTree, key, load]);
   const pathRef = useRef(path);
   pathRef.current = path;
 
   // File watchers have no replay cursor, so every "ready" requeries too.
   useEffect(() => {
     if (fixtureTree) return;
+    const watcher = { url: eventsUrl, ready: false };
+    watcherRef.current = watcher;
     let timer: number | null = null;
     let changeTimer: number | null = null;
     const noteChange = () => {
@@ -121,7 +147,16 @@ export function useFolderListing(place: FileManagerPlace, path: string, fixtureT
     source.onmessage = (event) => {
       try {
         const parsed = JSON.parse(event.data) as ConnectedFolderFileEvent;
-        if (parsed.type === "ready") return schedule();
+        if (parsed.type === "ready") {
+          watcher.ready = true;
+          const waiting = firstListingRef.current;
+          if (!waiting || waiting.key !== keyRef.current) return schedule();
+          // The first listing was waiting for this: list once, now.
+          window.clearTimeout(waiting.timer);
+          firstListingRef.current = null;
+          void loadRef.current();
+          return;
+        }
         if (parsed.type !== "file_event") return;
         noteChange();
         if (!parsed.path || eventPathTouchesFolder(parsed.path, pathRef.current)) schedule();
@@ -129,7 +164,12 @@ export function useFolderListing(place: FileManagerPlace, path: string, fixtureT
         schedule();
       }
     };
-    return () => { source.close(); if (timer !== null) window.clearTimeout(timer); if (changeTimer !== null) window.clearTimeout(changeTimer); };
+    return () => {
+      source.close();
+      if (watcherRef.current === watcher) watcherRef.current = null;
+      if (timer !== null) window.clearTimeout(timer);
+      if (changeTimer !== null) window.clearTimeout(changeTimer);
+    };
   }, [eventsUrl, fixtureTree]);
 
   const shown = state.key === key ? state : { key, entries: [], status: "loading" as const, truncated: false, error: null };

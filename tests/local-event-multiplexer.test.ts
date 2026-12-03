@@ -32,8 +32,9 @@ test("many independent consumers share one connection, retain separate cursors a
   first.receive({ subscriptionId: ids[0]!, event: "first snapshot", eventId: "21" });
   first.receive({ subscriptionId: ids[12]!, event: "new snapshot", eventId: "22" });
   assert.deepEqual(events, ['first:"first snapshot"', 'duplicate:"new snapshot"']);
-  assert.equal(first.descriptors()[0]!.lastEventId, "21");
-  assert.equal(first.descriptors()[12]!.lastEventId, "22");
+  // descriptors() is what a (re)connect sends, so the cursors are read from the streams here.
+  assert.equal(sources[0]!.lastEventId, "21");
+  assert.equal(duplicate.lastEventId, "22");
   sources[1]!.close();
   await settle();
   assert.equal(first.closing, true);
@@ -153,4 +154,100 @@ test("a subscription opened and closed before reconciling leaves the open connec
   kept.close();
   await settle();
   assert.equal(connections[0]!.closing, true, "closing the last consumer still closes the connection");
+});
+
+test("subscriptions opened and closed later change the open connection in place, never reopening the others", async () => {
+  type Frame = Parameters<Parameters<typeof createLocalEventMultiplexer>[0]>[1] extends (frame: infer F) => void ? F : never;
+  const connections: Array<{ descriptors: () => LocalEventSubscription[]; receive: (frame: Frame) => void; closing: boolean }> = [];
+  const updates: Array<{ connectionId: string; add: string[]; remove: string[]; settle: (ok: boolean) => void }> = [];
+  const pool = createLocalEventMultiplexer((descriptors, receive) => {
+    const connection = { descriptors, receive, closing: false };
+    connections.push(connection);
+    return { close: async () => { connection.closing = true; } };
+  }, (connectionId, change) => new Promise<void>((resolve, reject) => {
+    updates.push({ connectionId, add: change.add.map((item) => item.path), remove: change.remove, settle: (ok) => ok ? resolve() : reject(new Error("closed")) });
+  }));
+  const opening = pool.subscribe("/api/amplefile-agent/control-events");
+  await settle();
+  // Before the first frame no subscription has had its ready, so a change
+  // then reopens the connection at no cost.
+  const files = pool.subscribe("/api/connected-folders/lab/file-events");
+  await settle();
+  assert.equal(connections[0]!.closing, true);
+  assert.equal(updates.length, 0);
+  const first = connections[1]!;
+  const [, filesId] = first.descriptors().map((item) => item.id);
+  let reopened = 0;
+  files.onopen = () => { reopened++; };
+  first.receive({ connection: { id: "named" } });
+  first.receive({ subscriptionId: filesId!, ready: true });
+  assert.equal(reopened, 1);
+  opening.close();
+  await settle();
+  assert.deepEqual(updates.map(({ connectionId, add, remove }) => ({ connectionId, add, remove: remove.length })),
+    [{ connectionId: "named", add: [], remove: 1 }]);
+  updates.shift()!.settle(true);
+  await settle();
+
+  const chat = pool.subscribe("/api/connected-folders/lab/conversations/chat/events");
+  await settle();
+  assert.deepEqual(updates.map(({ connectionId, add, remove }) => ({ connectionId, add, remove })),
+    [{ connectionId: "named", add: ["/api/connected-folders/lab/conversations/chat/events"], remove: [] }]);
+  updates[0]!.settle(true);
+  await settle();
+
+  const transfers = pool.subscribe("/api/file-transfer/events");
+  chat.close();
+  await settle();
+  assert.equal(updates.length, 2);
+  assert.deepEqual(updates[1]!.add, ["/api/file-transfer/events"]);
+  assert.equal(updates[1]!.remove.length, 1, "one change carries what happened in the same moment");
+  updates[1]!.settle(true);
+  await settle();
+  assert.equal(connections.length, 2);
+  assert.equal(first.closing, false);
+  assert.equal(reopened, 1, "the file watcher is not sent ready again, so its folder is not listed again");
+
+  // A refused change is a real reconnect: the whole set, and every ready again.
+  transfers.close();
+  await settle();
+  updates[2]!.settle(false);
+  await settle();
+  assert.equal(first.closing, true);
+  assert.equal(connections.length, 3);
+  const second = connections[2]!;
+  assert.deepEqual(second.descriptors().map((item) => item.path), ["/api/connected-folders/lab/file-events"]);
+
+  // The physical stream reconnects by itself while a change is out: that
+  // reconnect already carries the current set, so the failed change reopens nothing.
+  second.receive({ connection: { id: "second" } });
+  await settle();
+  const late = pool.subscribe("/api/volumes/events");
+  await settle();
+  assert.equal(updates.length, 4);
+  assert.deepEqual(second.descriptors().map((item) => item.path), ["/api/connected-folders/lab/file-events", "/api/volumes/events"]);
+  updates[3]!.settle(false);
+  await settle();
+  assert.equal(connections.length, 3);
+  second.receive({ connection: { id: "second-again" } });
+  await settle();
+  assert.equal(updates.length, 4, "the reconnect carried the set; nothing to change");
+
+  // A server that names no connection is reopened for every change, as before.
+  late.close();
+  const legacy = createLocalEventMultiplexer((descriptors, receive) => {
+    const connection = { descriptors, receive, closing: false };
+    connections.push(connection);
+    return { close: async () => { connection.closing = true; } };
+  }, async () => { throw new Error("not called"); });
+  const kept = legacy.subscribe("/api/amplefile-agent/control-events");
+  await settle();
+  const legacyConnection = connections.at(-1)!;
+  legacyConnection.receive({ subscriptionId: legacyConnection.descriptors()[0]!.id, ready: true });
+  const added = legacy.subscribe("/api/volumes/events");
+  await settle();
+  assert.equal(legacyConnection.closing, true);
+  assert.equal(connections.at(-1)!.descriptors().length, 2);
+  for (const stream of [files, kept, added]) stream.close();
+  await settle();
 });

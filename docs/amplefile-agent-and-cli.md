@@ -177,11 +177,18 @@ The desktop and local browser renderer share one authenticated
 Chat, Connected Folder file-monitoring, and control subscriptions. The
 request carries at most 128 uniquely identified subscriptions to exact
 supported local stream paths, within a 64 KiB body. Each Chat consumer keeps
-its own replay cursor, including two consumers of the same Chat. Changing
-subscriptions aborts and drains the old connection before its replacement
-opens; late frames cannot reach the new subscription generation. This keeps
-start, answer, and Stop requests clear of Chromium's HTTP/1.1 connection
-limit even with many background Chats.
+its own replay cursor, including two consumers of the same Chat. The
+connection's first frame names it, and a subscription opened or closed later
+is added or removed on it with `POST /api/events/<id>/subscriptions`
+(`{ add, remove }`, the same exact paths and limits, under the same session
+and origin checks): only the added subscription is opened and sent `ready`,
+so the others are not reopened. A file watcher cannot replay what it missed,
+so its `ready` lists the folder again; that happens only on a real reconnect.
+When a change is refused or the connection is gone, the renderer aborts and
+drains the old connection before its replacement opens with the whole set;
+late frames cannot reach the new subscription generation. This keeps start,
+answer, and Stop requests clear of Chromium's HTTP/1.1 connection limit even
+with many background Chats.
 
 The direct GET streams remain available. The closed `reset`,
 `connected-folders`, `assistant`, and `activity` control hints contain no
@@ -192,7 +199,8 @@ window shows; the renderer uses it for activity dots and records unseen
 replies locally. `GET /api/connected-folders/outline` reads registered ids,
 names, and roots without rewriting portable manifests; composers use it to
 address Workers. File watchers have no replay log and refresh the file list
-after every ready signal, covering changes during reconnection. Chat replay
+after every ready signal, covering changes during reconnection; a folder shown
+with a new watcher waits up to 300 ms for that ready and is listed once. Chat replay
 keeps its event log and transient Extension interaction snapshots.
 
 A removed or failed subscription closes independently; removing a Connected

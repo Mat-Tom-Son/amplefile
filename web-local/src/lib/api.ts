@@ -1,6 +1,6 @@
 import { apiGetRetryDelaysMs, eventStreamReconnectDelaysMs } from "../constants";
 import type { LocalEventStream } from "../types";
-import type { LocalEventEnvelope } from "../../../src/shared/local-event-stream";
+import type { LocalEventConnectionFrame, LocalEventEnvelope } from "../../../src/shared/local-event-stream";
 import { createLocalEventMultiplexer } from "./local-event-multiplexer";
 
 export class ApiError extends Error {
@@ -60,11 +60,13 @@ export async function apiForm<T>(path: string, body: FormData): Promise<T> {
 const localEventMultiplexer = createLocalEventMultiplexer((subscriptions, receive, failed) => {
   const connection = createDirectEventSource("/api/events", () => ({ method: "POST", body: { subscriptions: subscriptions() } }));
   connection.source.onmessage = ({ data }) => {
-    try { receive(JSON.parse(data) as LocalEventEnvelope); }
+    try { receive(JSON.parse(data) as LocalEventEnvelope | LocalEventConnectionFrame); }
     catch (error) { failed(error); }
   };
   connection.source.onerror = failed;
   return { close: connection.closeAndWait };
+}, async (connectionId, change) => {
+  await api<void>(`/api/events/${encodeURIComponent(connectionId)}/subscriptions`, { method: "POST", body: change });
 });
 
 export function createEventSource(path: string): LocalEventStream {

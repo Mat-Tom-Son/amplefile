@@ -255,8 +255,8 @@ test("file monitoring re-queries edits made while a multiplex connection drains"
   }) as typeof fetch;
   function Tree() { const state = useFolderListing({ kind: "connected-folder", id: "lab" }, ""); return createElement("output", null, state.entries.map((item) => item.name).join(",")); }
   await dom.render(createElement(Tree));
-  // The first ready's requery has landed, so a later read can only come from the reconnect's ready.
-  await dom.waitFor(() => reads === 2 && dom.container.textContent === "before.txt");
+  // The first listing waited for the watcher's ready, so a later read can only come from the reconnect's ready.
+  await dom.waitFor(() => reads === 1 && dom.container.textContent === "before.txt");
   await dom.act(() => { extra = createEventSource("/api/connected-folders/lab/conversations/background/events"); });
   await dom.waitFor(() => connections === 2 && dom.container.textContent === "written-during-drain.txt");
 });
@@ -292,4 +292,86 @@ test("navigating inside a Connected Folder keeps its one file subscription and r
   await dom.act(() => send({ type: "file_event", path: "Notes/Drafts/new.txt" }));
   await dom.waitFor(() => reads.length === before + 1);
   assert.equal(reads.at(-1), "Notes/Drafts", "a change in the folder shown requeries that folder");
+});
+
+test("opening and closing a Chat beside a folder changes the event connection in place, so the folder is listed once", async (t) => {
+  const { createEventSource } = await import("../web-local/src/lib/api.js");
+  const dom = await createDomHarness(); const previousFetch = globalThis.fetch;
+  t.after(async () => { await dom.cleanup(); globalThis.fetch = previousFetch; });
+  let connections = 0; let reads = 0;
+  const updates: Array<{ add?: Array<{ path: string }>; remove?: string[] }> = [];
+  let open!: (item: { id: string; path: string }) => void;
+  globalThis.fetch = (async (input, init) => {
+    const url = String(input);
+    if (url === "/api/events") return new Response(new ReadableStream({ start(controller) {
+      connections++;
+      init?.signal?.addEventListener("abort", () => controller.close(), { once: true });
+      const write = (frame: unknown) => controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(frame)}\n\n`));
+      write({ connection: { id: "11111111-1111-4111-8111-111111111111" } });
+      // As the server does: a watcher takes a moment to start, then says ready.
+      open = (item) => setTimeout(() => {
+        if (item.path.endsWith("/file-events")) write({ subscriptionId: item.id, event: { type: "ready", recursive: true } });
+        write({ subscriptionId: item.id, ready: true });
+      }, 60);
+      for (const item of JSON.parse(String(init?.body)).subscriptions) open(item);
+    } }));
+    if (url === "/api/events/11111111-1111-4111-8111-111111111111/subscriptions") {
+      const change = JSON.parse(String(init?.body));
+      updates.push(change);
+      for (const item of change.add ?? []) open(item);
+      return new Response(null, { status: 204 });
+    }
+    reads++;
+    return Response.json({ tree: [] });
+  }) as typeof fetch;
+  function Tree() { useFolderListing({ kind: "connected-folder", id: "lab" }, ""); return null; }
+  await dom.render(createElement(Tree));
+  await dom.waitFor(() => reads === 1);
+  await dom.act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
+  assert.equal(reads, 1, "a new watcher's folder is listed once, when its ready arrives");
+  let chat!: ReturnType<typeof createEventSource>;
+  let chatOpened = false;
+  await dom.act(() => { chat = createEventSource("/api/connected-folders/lab/conversations/chat/events"); chat.onopen = () => { chatOpened = true; }; });
+  await dom.waitFor(() => chatOpened);
+  assert.deepEqual(updates.map((change) => change.add?.map((item) => item.path)), [["/api/connected-folders/lab/conversations/chat/events"]]);
+  await dom.act(() => chat.close());
+  await dom.waitFor(() => updates.length === 2);
+  assert.equal(updates[1]!.remove?.length, 1);
+  await dom.act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
+  assert.equal(connections, 1, "the connection stays open");
+  assert.equal(reads, 1, "the folder's watcher was not reopened, so it is not listed again");
+});
+
+test("each folder shown with a new watcher is listed once, waiting briefly for its ready", async (t) => {
+  const dom = await createDomHarness(); const previousFetch = globalThis.fetch;
+  t.after(async () => { await dom.cleanup(); globalThis.fetch = previousFetch; });
+  const reads: string[] = [];
+  let silent = false;
+  globalThis.fetch = (async (input, init) => {
+    const url = new URL(String(input), "http://local");
+    if (url.pathname.endsWith("/events")) return new Response(new ReadableStream({ start(controller) {
+      init?.signal?.addEventListener("abort", () => controller.close(), { once: true });
+      if (!silent) setTimeout(() => controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ type: "ready", recursive: false })}\n\n`)), 80);
+    } }), { headers: { "content-type": "text/event-stream" } });
+    reads.push(url.searchParams.get("path") ?? "");
+    return Response.json({ tree: [] });
+  }) as typeof fetch;
+  function Tree({ path }: { path: string }) { useFolderListing({ kind: "standard", id: "home" }, path); return null; }
+  const pause = (ms: number) => dom.act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
+  await dom.render(createElement(Tree, { path: "" }));
+  await pause(30);
+  assert.deepEqual(reads, [], "the first listing waits for the new watcher");
+  await dom.waitFor(() => reads.length === 1);
+  await dom.render(createElement(Tree, { path: "Documents" }));
+  await dom.waitFor(() => reads.length === 2);
+  await pause(400);
+  assert.deepEqual(reads, ["", "Documents"], "one listing per folder shown, not one now and another at ready");
+  // A watcher that never says ready holds the listing back only briefly.
+  silent = true;
+  await dom.render(createElement(Tree, { path: "Documents/Drafts" }));
+  await pause(150);
+  assert.equal(reads.length, 2);
+  await dom.waitFor(() => reads.length === 3);
+  await pause(400);
+  assert.deepEqual(reads, ["", "Documents", "Documents/Drafts"]);
 });
