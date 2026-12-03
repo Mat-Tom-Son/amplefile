@@ -106,3 +106,58 @@ test("slow work reads do not overlap or overwrite a newly selected conversation"
   assert.deepEqual(reads.map((read) => read.path), ["/work/one", "/work/one", "/work/two"]);
   window.setInterval = setInterval; window.clearInterval = clearInterval;
 });
+
+test("work is re-read every two seconds only while it can change and its Chat is shown", async (t) => {
+  const dom = await createDomHarness();
+  const originalFetch = globalThis.fetch;
+  const setInterval = window.setInterval;
+  const clearInterval = window.clearInterval;
+  const timers = new Map<number, { delay: number; tick: () => void }>();
+  let timerId = 9000;
+  window.setInterval = ((callback: () => void, delay: number) => { timers.set(++timerId, { delay, tick: callback }); return timerId; }) as typeof window.setInterval;
+  window.clearInterval = (id?: number) => { if (id !== undefined) timers.delete(id); };
+  let state: WorkRequestView["state"] = "done";
+  let reads = 0;
+  globalThis.fetch = async (input, options) => {
+    if (String(input).endsWith("/api/events")) return new Promise((_resolve, reject) => {
+      options?.signal?.addEventListener("abort", () => reject(new DOMException("Closed", "AbortError")), { once: true });
+    });
+    reads++;
+    return Response.json({ work: { ...waitingWork, state, label: state } });
+  };
+  t.after(async () => { window.setInterval = setInterval; window.clearInterval = clearInterval; await dom.cleanup(); globalThis.fetch = originalFetch; });
+  let current!: ReturnType<typeof useWorkRequest>;
+  function Probe({ shown }: { shown: boolean }) { current = useWorkRequest("/work/poll", { shown }); return createElement("span", {}, current.work?.label ?? "Loading"); }
+  const delays = () => [...timers.values()].map((timer) => timer.delay);
+  const tick = () => dom.act(async () => { for (const timer of [...timers.values()]) timer.tick(); });
+
+  await dom.render(createElement(Probe, { shown: true }));
+  await dom.waitFor(() => dom.container.textContent === "done");
+  assert.deepEqual(delays(), [45_000], "settled work has only the safety poll");
+
+  state = "working";
+  await dom.act(async () => { await current.refresh(); });
+  assert.equal(dom.container.textContent, "working");
+  assert.deepEqual(delays(), [2_000], "work that can change is followed closely while shown");
+
+  await dom.render(createElement(Probe, { shown: false }));
+  assert.deepEqual(delays(), [45_000], "a Chat in a tab behind is not polled every two seconds");
+  const behind = reads;
+  await tick();
+  assert.equal(reads, behind + 1, "its safety poll still reads");
+
+  state = "waiting";
+  await dom.render(createElement(Probe, { shown: true }));
+  await dom.waitFor(() => dom.container.textContent === "waiting");
+  assert.equal(reads, behind + 2, "brought to the front, it reads at once");
+  assert.deepEqual(delays(), [2_000], "a question waiting on an answer is followed closely too");
+
+  state = "handed_off";
+  await tick();
+  await dom.waitFor(() => dom.container.textContent === "handed_off");
+  assert.deepEqual(delays(), [2_000]);
+  state = "failed";
+  await tick();
+  await dom.waitFor(() => dom.container.textContent === "failed");
+  assert.deepEqual(delays(), [45_000]);
+});

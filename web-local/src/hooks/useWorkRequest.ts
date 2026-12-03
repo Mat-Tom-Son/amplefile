@@ -3,8 +3,23 @@ import type { WorkRequestView } from "../../../src/shared/request-presentation";
 import { api, errorText } from "../lib/api";
 import { subscribeControlEvents } from "../lib/control-events";
 
-/** One visible surface re-reads durable work; hints are never work triggers. */
-export function useWorkRequest(path: string | null) {
+/** How often a shown Chat re-reads work that can change at any moment. */
+export const workRequestActivePollMs = 2_000;
+/** The safety re-read otherwise; control hints, focus, and visibility cover the rest. */
+export const workRequestQuietPollMs = 45_000;
+const changingStates = new Set<WorkRequestView["state"]>(["working", "waiting", "handed_off"]);
+
+/**
+ * One visible surface re-reads durable work; hints are never work triggers.
+ *
+ * Work that is running, waiting on an answer, or handed off is re-read every
+ * two seconds while its Chat is `shown`. Otherwise control hints, focus,
+ * visibility, and a slow safety poll keep it current, so a Chat in a tab
+ * behind costs next to nothing. Reading less never touches the turn itself:
+ * a reply in a tab behind keeps running.
+ */
+export function useWorkRequest(path: string | null, options: { shown?: boolean } = {}) {
+  const shown = options.shown ?? true;
   const [work, setWork] = useState<WorkRequestView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -39,12 +54,23 @@ export function useWorkRequest(path: string | null) {
     if (!path) return;
     void refresh();
     const unsubscribe = subscribeControlEvents(() => void refresh());
-    const timer = window.setInterval(() => void refresh(), 2_000);
     const returned = () => void refresh();
     window.addEventListener("focus", returned);
     document.addEventListener("visibilitychange", returned);
-    return () => { scope.current++; generation.current++; unsubscribe(); window.clearInterval(timer); window.removeEventListener("focus", returned); document.removeEventListener("visibilitychange", returned); };
+    return () => { scope.current++; generation.current++; unsubscribe(); window.removeEventListener("focus", returned); document.removeEventListener("visibilitychange", returned); };
   }, [path, refresh]);
+  const changing = shown && Boolean(work && changingStates.has(work.state));
+  useEffect(() => {
+    if (!path) return;
+    const timer = window.setInterval(() => void refresh(), changing ? workRequestActivePollMs : workRequestQuietPollMs);
+    return () => window.clearInterval(timer);
+  }, [path, refresh, changing]);
+  // A Chat brought to the front reads its work at once rather than at the next poll.
+  const wasShown = useRef(shown);
+  useEffect(() => {
+    if (shown && !wasShown.current) void refresh();
+    wasShown.current = shown;
+  }, [shown, refresh]);
   const act = async (action: "answer" | "stop" | "continue", body: Record<string, unknown> = {}) => {
     if (!work || pending.current) return false;
     pending.current = true; setBusy(true); setActionError(null);

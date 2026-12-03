@@ -670,6 +670,13 @@ While visible, the popover fetches it when the selected Chat or its revision
 changes. Showing the popover again refreshes the summary and picks up work
 that settled while it was hidden.
 
+A Worker Chat reads its transcript at
+`GET /api/connected-folders/:connectedFolderId/conversations/:conversationId`,
+which carries the same `transcriptRevision`. A read that offers the revision
+it already shows (`?revision=<revision>`) is answered `{ unchanged: true }`
+instead of the whole transcript, so a reconnect, a tab brought to the front,
+or a turn start with nothing new costs one file check.
+
 The AmpleFile Agent has one machine-local provider and model preference,
 separate from every Connected Folder's. Settings → AI Models labels that
 scope **AmpleFile Agent**. Each registered Connected Folder may also keep
@@ -811,7 +818,12 @@ remaining count; answering reveals the next ones.
 The authenticated local API reads it through
 `GET /api/connected-folders/:connectedFolderId/conversations/:conversationId/work`,
 `GET /api/amplefile-agent/conversations/:conversationId/work`, and
-`GET /api/tasks/:taskId/work`. Journaled
+`GET /api/tasks/:taskId/work`. A Chat re-reads its work every two seconds
+only while that work is working, waiting on an answer, or handed off and the
+Chat is shown; otherwise control hints, focus, visibility, and a 45-second
+safety read keep it current, and a Chat brought to the front reads at once.
+Reading less never touches the turn: a reply in a tab behind keeps running.
+Journaled
 `POST /api/requests/:requestId/answer|stop|continue` uses the shared answer,
 Stop, and turn-admission paths. Answers carry `questionId` and `answer`;
 explicit continuations carry a stable `deliveryId`. A lost-response retry
