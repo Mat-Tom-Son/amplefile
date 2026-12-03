@@ -19,8 +19,7 @@ test("streaming a reply does not re-render the saved replies above it", async (t
   const realApi = await import("../web-local/src/lib/api.js");
   const streams = new Map<string, LocalEventStream>();
   const api = async (path: string) => {
-    if (path.startsWith("/api/amplefile-agent/summary")) return { available: true, conversation: { id: conversationId, title: "Plans" }, state: "running", latestRequest: request };
-    if (path === "/api/amplefile-agent/conversations") return { conversations: [{ id: conversationId, title: "Plans", updatedAt: "2026-10-11T12:00:00Z", requestState: "working" }] };
+    if (path.startsWith("/api/amplefile-agent/summary")) return { conversations: [{ id: conversationId, title: "Plans", updatedAt: "2026-10-11T12:00:00Z", requestState: "working" }], available: true, conversation: { id: conversationId, title: "Plans" }, state: "running", latestRequest: request };
     if (path === `/api/amplefile-agent/conversations/${conversationId}`) return { messages: transcript };
     if (path.endsWith("/runtime")) return { runtime: null };
     if (path.endsWith("/work")) return { work: null };

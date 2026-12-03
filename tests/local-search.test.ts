@@ -413,6 +413,29 @@ test("live search resumes UTF-16 at byte offsets across lines and a split surrog
   }
 });
 
+test("a complete encoding sample preserves the byte budget and matching lines across pages", async t => {
+  const { root, dispose } = await connectedFolder("small-unicode-pages");
+  t.after(dispose);
+  for (const encoding of ["utf8", "utf16le", "utf16be"] as const) {
+    const path = encoding + ".txt";
+    const bytes = Buffer.from("\uFEFF🍎 needle\r\nneedle again\n", encoding === "utf8" ? "utf8" : "utf16le");
+    await writeFile(join(root, path), encoding === "utf16be" ? bytes.swap16() : bytes);
+    const options = { path, includeChats: false, maxScannedBytes: bytes.length + 4, maxMatches: 1 };
+    let page = await searchConnectedFolder(root, "needle", options);
+    assert.deepEqual(page.files, []);
+    let scanned = page.coverage.scannedBytes;
+    const lines: number[] = [];
+    for (let pages = 1; page.nextCursor; pages++) {
+      assert.ok(pages < 5);
+      page = await searchConnectedFolder(root, "needle", { ...options, cursor: page.nextCursor });
+      scanned += page.coverage.scannedBytes;
+      lines.push(...page.files.map(hit => hit.line));
+    }
+    assert.equal(scanned, bytes.length * 2, encoding);
+    assert.deepEqual(lines, [1, 2], encoding);
+  }
+});
+
 test("a tiny live-search budget can identify an unmarked Unicode file over several continuations", async t => {
   const { root, dispose } = await connectedFolder("utf16-budget");
   t.after(dispose);

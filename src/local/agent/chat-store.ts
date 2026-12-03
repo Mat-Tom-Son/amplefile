@@ -98,6 +98,11 @@ export interface ChatMessageLanding {
 const abandonedConversationGraceMs = 60_000;
 
 export async function listConversations(connectedFolderRoot: string): Promise<ConversationSummary[]> {
+  return (await listConversationSnapshots(connectedFolderRoot)).map(({ summary }) => summary);
+}
+
+/** The summary and the transcript identity observed together. A missing identity requires a fresh read. */
+export async function listConversationSnapshots(connectedFolderRoot: string) {
   const files = new Set<string>();
   const dir = conversationsDir(connectedFolderRoot);
   if (existsSync(dir)) {
@@ -105,7 +110,7 @@ export async function listConversations(connectedFolderRoot: string): Promise<Co
   }
   const cachedIndex = await readConversationIndex(connectedFolderRoot);
   const nextIndex = new Map<string, ConversationIndexEntry>();
-  const summaries: ConversationSummary[] = [];
+  const snapshots: Array<{ summary: ConversationSummary; identity: string | null }> = [];
   let recomputed = 0;
   for (const file of files) {
     const conversationId = file.replace(/\.jsonl$/, "");
@@ -119,7 +124,7 @@ export async function listConversations(connectedFolderRoot: string): Promise<Co
     const cached = cachedIndex.get(conversationId);
     if (cached && cached.identity === identity) {
       nextIndex.set(conversationId, cached);
-      summaries.push(cached.summary);
+      snapshots.push(cached);
       continue;
     }
     const { messages, malformedLineCount } = await readConversationFile(connectedFolderRoot, conversationId);
@@ -143,12 +148,12 @@ export async function listConversations(connectedFolderRoot: string): Promise<Co
     recomputed += 1;
     const summary = conversationSummary(conversationId, messages);
     if (identity) nextIndex.set(conversationId, { identity, summary });
-    summaries.push(summary);
+    snapshots.push({ identity, summary });
   }
   // Rebuilding the map from scratch drops entries for transcripts that no
   // longer exist, so the cache cannot outgrow the Connected Folder it describes.
   if (recomputed || nextIndex.size !== cachedIndex.size) await writeConversationIndex(connectedFolderRoot, nextIndex);
-  return summaries.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+  return snapshots.sort((left, right) => right.summary.updatedAt.localeCompare(left.summary.updatedAt));
 }
 
 export async function createConversation(

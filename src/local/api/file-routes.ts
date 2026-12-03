@@ -22,7 +22,7 @@ import { isStandardFolderId } from "../standard-folders.js";
 import { readConnectedFolderIgnoreState, setConnectedFolderIgnoreState } from "../connected-folder-ignore.js";
 import {
   registeredConnectedFolderOutline,
-  findExistingConnectedFolderFilePaths,
+  resolveConnectedFolderFilePaths,
   getConnectedFolder,
   getConnectedFolderEntryInfo,
   getConnectedFolderFilePreview,
@@ -438,7 +438,17 @@ export async function handleFileRoutes({ state, req, res, url, method }: LocalAp
     if (!Array.isArray(body.paths) || body.paths.some((path) => typeof path !== "string")) {
       throw badRequest("Connected Folder paths must be an array of strings.");
     }
-    sendJson(res, { existing: await findExistingConnectedFolderFilePaths(connectedFolder.connectedFolderRoot, body.paths) });
+    const links = url.searchParams.get("view") === "links";
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    res.once("close", abort);
+    try {
+      if (res.destroyed) return true;
+      const resolved = await resolveConnectedFolderFilePaths(connectedFolder.connectedFolderRoot, body.paths, { bestEffort: links, signal: controller.signal });
+      if (!res.destroyed) sendJson(res, links ? { links: [...resolved] } : { existing: [...new Set(resolved.values())].sort((a, b) => a.localeCompare(b)) });
+    } finally {
+      res.off("close", abort);
+    }
     return true;
   }
 

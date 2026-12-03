@@ -3,7 +3,7 @@ import { ExtensionQuestions } from "../components/chat/ExtensionQuestions";
 import { WorkRequest } from "../components/chat/WorkRequest";
 import { useApplicationAppearance } from "../hooks/useApplicationAppearance";
 import { useWorkRequest } from "../hooks/useWorkRequest";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { Chat16Regular } from "@fluentui/react-icons";
 import { ArrowDown, ArrowLeft, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, File, Folder, History, Link2, MoreHorizontal, Search, Square, SquarePen, X } from "../components/chrome/icons";
@@ -76,6 +76,9 @@ interface AmpleFileAgentSummary {
   conversation: { id: string; title: string } | null;
   state: "idle" | "running" | "compacting";
   latestRequest: AmpleFileAgentRequestView | null;
+  conversations?: AmpleFileAgentChat[];
+  historyError?: string;
+  transcriptRevision?: string | null;
 }
 
 interface AmpleFileAgentMessage {
@@ -159,6 +162,15 @@ const popoverFixtureComposer: ComposerState = {
   thinkingLevels: ["low", "medium", "high"],
 };
 
+function subscribeVisibility(changed: () => void) {
+  document.addEventListener("visibilitychange", changed);
+  return () => document.removeEventListener("visibilitychange", changed);
+}
+
+function documentIsVisible() {
+  return document.visibilityState !== "hidden";
+}
+
 /** The menu-bar popover: its own window, so it owns the appearance preferences. */
 export function PopoverApp() {
   useApplicationAppearance({ fixtureMode: popoverFixtureRequested });
@@ -185,6 +197,8 @@ export interface AmpleFileAgentChatProps {
  * way, including each turn's thinking and tool steps as they happen.
  */
 export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget = null, visible = true, onOpenModelSettings, draftRequest = null }: AmpleFileAgentChatProps) {
+  const documentVisible = useSyncExternalStore(subscribeVisibility, documentIsVisible, () => true);
+  const shown = visible && documentVisible;
   const popoverFixtureRequested = fixtureMode;
   const extensionFixture = fixtureMode && extensionFixtureRequested;
   const bridge = window.ampleFileDesktop;
@@ -227,6 +241,8 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
   const searchRef = useRef<HTMLInputElement | null>(null);
   const selectionRef = useRef<string | null>(popoverFixtureRequested ? "fixture-agent" : null);
   const refreshGeneration = useRef(0);
+  const pendingRefresh = useRef<number | null>(null);
+  const displayedTranscript = useRef<{ id: string; revision: string } | null>(null);
   const runtimeUpdateRevision = useRef(0);
   const [extensionSnapshot, setExtensionSnapshot] = useState<{ conversationId: string; requests: ExtensionUiRequest[] } | null>(extensionFixture ? {
     conversationId: "fixture-agent", requests: [
@@ -280,54 +296,58 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
   const refreshConversation = useCallback(async () => {
     if (popoverFixtureRequested) return;
     const generation = ++refreshGeneration.current;
+    pendingRefresh.current = generation;
     const selectedId = selectionRef.current;
     try {
-      const [summary, history] = await Promise.all([
-        api<AmpleFileAgentSummary>(selectedId ? `/api/amplefile-agent/summary?conversationId=${encodeURIComponent(selectedId)}` : "/api/amplefile-agent/summary"),
-        api<{ conversations: AmpleFileAgentChat[] }>("/api/amplefile-agent/conversations").then(
-          (result) => ({ chats: result.conversations, error: "" }),
-          (error) => ({ chats: null, error: errorText(error) }),
-        ),
-      ]);
+      const query = new URLSearchParams({ view: "popover" });
+      if (selectedId) query.set("conversationId", selectedId);
+      const summary = await api<AmpleFileAgentSummary>(`/api/amplefile-agent/summary?${query}`);
       if (generation !== refreshGeneration.current) return;
-      if (history.chats) setChats(history.chats);
-      setHistoryError(history.error);
+      if (summary.conversations) setChats(summary.conversations);
+      setHistoryError(summary.historyError ?? "");
       setAvailable(summary.available);
       setUnavailableReason(summary.available ? "" : summary.reason ?? "");
-      if (startingNewChatRef.current) return;
+      if (!summary.available || startingNewChatRef.current) return;
       const nextConversationId = summary.conversation?.id ?? null;
       if (!nextConversationId) {
-        // An empty desktop is a new-chat draft too. Another surface creating
-        // a conversation later must not silently become this draft's target.
-        startingNewChatRef.current = true;
-        setStartingNewChat(true);
+        if (selectedId) {
+          setBanner("This chat is no longer available. Choose another chat or start a new one.");
+        } else {
+          // Another surface creating a Chat later must not become this empty draft's target.
+          startingNewChatRef.current = true;
+          setStartingNewChat(true);
+        }
+        displayedTranscript.current = null;
         setRequest(null);
         setMessages([]);
         clearReplyText();
         return;
       }
-      const transcript = await api<{ messages: AmpleFileAgentMessage[] }>(`/api/amplefile-agent/conversations/${encodeURIComponent(nextConversationId)}`);
-      if (generation !== refreshGeneration.current) return;
+      const revision = summary.transcriptRevision;
+      const displayed = displayedTranscript.current;
+      if (!revision || displayed?.id !== nextConversationId || displayed.revision !== revision) {
+        const transcript = await api<{ messages: AmpleFileAgentMessage[] }>(`/api/amplefile-agent/conversations/${encodeURIComponent(nextConversationId)}`);
+        if (generation !== refreshGeneration.current) return;
+        displayedTranscript.current = revision ? { id: nextConversationId, revision } : null;
+        const next = transcript.messages.filter((message) =>
+          message.kind === "context_compaction" || (message.role === "user" || message.role === "assistant") && (!message.kind || message.kind === "assistant_continuation"));
+        setMessages((current) => {
+          // A compaction notice can reach the live stream before the transcript read sees it.
+          const ids = new Set(next.map(message => message.id));
+          return [...next, ...current.filter(message => message.kind === "context_compaction" && !ids.has(message.id))];
+        });
+      }
       selectionRef.current = nextConversationId;
       setConversationId(nextConversationId);
       setChatTitle(summary.conversation?.title || "Untitled chat");
       setRequest(summary.latestRequest);
-      const next = transcript.messages.filter((message) =>
-        message.kind === "context_compaction" || (message.role === "user" || message.role === "assistant") && (!message.kind || message.kind === "assistant_continuation"));
-      // Polling refetches the same transcript most ticks; keeping the old
-      // array identity for identical content spares re-renders and the
-      // follow-scroll effect.
-      setMessages((current) => {
-        const ids = new Set(next.map(message => message.id));
-        const merged = [...next, ...current.filter(message => message.kind === "context_compaction" && !ids.has(message.id))];
-        return sameTranscript(current, merged) ? current : merged;
-      });
       if (!summary.latestRequest || !activePhases.has(summary.latestRequest.phase)) {
         clearLiveReply();
       }
     } catch (error) {
       if (generation !== refreshGeneration.current) return;
       if (error instanceof ApiError && error.status === 404) {
+        displayedTranscript.current = null;
         setRequest(null);
         setMessages([]);
         clearReplyText();
@@ -339,14 +359,10 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
       setAvailable(false);
       setUnavailableReason(message);
     } finally {
+      if (pendingRefresh.current === generation) pendingRefresh.current = null;
       if (generation === refreshGeneration.current) setLoadingChat(false);
     }
   }, [clearLiveReply, clearReplyText]);
-
-  useEffect(() => {
-    void refreshConversation();
-    void refreshAmpleFileAgentComposer();
-  }, [refreshConversation, refreshAmpleFileAgentComposer]);
 
   // Staged material handed over by the tray (macOS icon drops).
   useEffect(() => {
@@ -370,6 +386,7 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
   }, [draftRequest?.id]);
 
   // Live turn events for the active request's conversation.
+  const canRefreshFromStream = useEffectEvent(() => visible && documentIsVisible());
   useEffect(() => {
     if (!conversationId || popoverFixtureRequested) return;
     const stream = createEventSource(`/api/amplefile-agent/conversations/${encodeURIComponent(conversationId)}/events`);
@@ -406,7 +423,7 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
       // own rules (a snapshot replaces them at its cursor; an ended turn shows
       // its waiting text and closes its thinking).
       applyLiveEvent(event);
-      if (event.type === "turn_state" || event.type === "done" || event.type === "error") {
+      if ((event.type === "turn_state" || event.type === "done" || event.type === "error") && canRefreshFromStream()) {
         if (event.type === "done" || event.type === "error" || event.running === false) void refreshConversationRuntime(conversationId);
         void refreshConversation();
       }
@@ -427,20 +444,20 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
   // Refresh saved Chats without replacing the person's selected conversation.
   const phase = request?.phase ?? null;
   useEffect(() => {
-    if (popoverFixtureRequested) return;
+    if (popoverFixtureRequested || !shown) return;
     const timer = window.setInterval(() => {
-      void refreshConversation();
+      if (pendingRefresh.current !== refreshGeneration.current) void refreshConversation();
       setNow(Date.now());
-    }, request && phase && activePhases.has(phase) ? pollIntervalMs : idlePollIntervalMs);
+    }, phase && activePhases.has(phase) ? pollIntervalMs : idlePollIntervalMs);
     return () => window.clearInterval(timer);
-  }, [request?.taskId, phase, refreshConversation]);
+  }, [popoverFixtureRequested, shown, phase, refreshConversation]);
 
   // Electron keeps this renderer mounted while the popover is hidden. A turn
   // can settle while Chromium has throttled its timer and event stream, so a
   // newly shown/focused popover must reconcile the persisted request before it
   // renders the old Working state again.
   useEffect(() => {
-    if (popoverFixtureRequested) return;
+    if (popoverFixtureRequested || !shown) return;
     let lastMentionRefresh = 0;
     const refreshMentionFolders = (force = false) => {
       // Focus and visibility often fire together on one show; read once.
@@ -456,23 +473,22 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
         }))); })
         .catch(() => {});
     };
-    refreshMentionFolders(true);
     const unsubscribeControl = subscribeControlEvents((hint) => { if (hint === "connected-folders" || hint === "reset") refreshMentionFolders(true); });
     const refreshWhenVisible = () => {
       if (document.visibilityState !== "hidden") {
         void refreshConversation();
+        if (selectionRef.current) void refreshConversationRuntime(selectionRef.current);
         void refreshAmpleFileAgentComposer();
         refreshMentionFolders();
       }
     };
     window.addEventListener("focus", refreshWhenVisible);
-    document.addEventListener("visibilitychange", refreshWhenVisible);
+    refreshWhenVisible();
     return () => {
       unsubscribeControl();
       window.removeEventListener("focus", refreshWhenVisible);
-      document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
-  }, [refreshConversation, refreshAmpleFileAgentComposer]);
+  }, [popoverFixtureRequested, shown, refreshConversation, refreshConversationRuntime, refreshAmpleFileAgentComposer]);
 
   const setTranscriptPinned = useCallback((pinned: boolean) => {
     transcriptPinnedRef.current = pinned;
@@ -700,6 +716,7 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
     setStaged(draft?.staged ?? []);
     refreshGeneration.current++;
     selectionRef.current = id;
+    displayedTranscript.current = null;
     startingNewChatRef.current = id === null;
     pendingSendIdentityRef.current = null;
     setStartingNewChat(id === null);
@@ -738,6 +755,7 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
         draftsRef.current.delete(id);
         if (selectionRef.current === id) {
           selectionRef.current = null;
+          displayedTranscript.current = null;
           startingNewChatRef.current = true;
           setStartingNewChat(true);
           setConversationId(null);
@@ -1364,14 +1382,6 @@ function shortId(value: string): string {
 function timestampTitle(value: string): string | undefined {
   const at = Date.parse(value);
   return Number.isFinite(at) ? new Date(at).toLocaleString() : undefined;
-}
-
-function sameTranscript(current: AmpleFileAgentMessage[], next: AmpleFileAgentMessage[]): boolean {
-  if (current.length !== next.length) return false;
-  return current.every((message, index) => {
-    const candidate = next[index];
-    return candidate !== undefined && message.id === candidate.id && message.content === candidate.content;
-  });
 }
 
 function formatThinkingLevel(level: string): string {

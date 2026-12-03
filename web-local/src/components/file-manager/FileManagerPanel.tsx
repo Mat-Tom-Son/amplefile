@@ -471,7 +471,7 @@ function HistoryList({ connectedFolder, file, fixture, chatStatuses, refreshKey,
       }
       const [chats, checkpoints] = await Promise.all([
         api<{ conversations: ConversationSummary[] }>(`/api/connected-folders/${connectedFolder.id}/conversations`).then((body) => body.conversations).catch(() => [] as ConversationSummary[]),
-        queueHistoryRequest(connectedFolder.id, () => api<{ checkpoints: ConnectedFolderCheckpoint[] }>(`/api/connected-folders/${connectedFolder.id}/history/checkpoints`)).then((body) => body.checkpoints),
+        queueHistoryRequest(connectedFolder.id, () => api<{ checkpoints: ConnectedFolderCheckpoint[] }>(`/api/connected-folders/${connectedFolder.id}/history/checkpoints?view=panel`)).then((body) => body.checkpoints),
       ]);
       return [...chats.filter((chat) => !chat.archivedAt).map(chatRow), ...checkpoints.map(changeRow)];
     }

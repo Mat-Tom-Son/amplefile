@@ -26,6 +26,7 @@ export interface ChatToolEdit {
 }
 
 export const maxAssistantPresentationSegments = 256;
+export const maxChatFileLinkCandidates = 32;
 /** A readable tool name, with room to spare. */
 export const maxChatToolTitleLength = 200;
 export const maxChatToolEditDiffBytes = 16 * 1024;

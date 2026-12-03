@@ -250,7 +250,7 @@ test("when a Worker reply ends, the window re-reads its bootstrap so a look the 
     if (path.endsWith("/runtime")) return { runtime: null };
     if (path.endsWith("/work")) return { work: null };
     if (path.includes("/agent/catalog")) return { commands: [] };
-    if (path.includes("/paths-exist")) return { existing: [] };
+    if (path.includes("/paths-exist")) return { links: [] };
     return undefined;
   }));
   let refreshes = 0;

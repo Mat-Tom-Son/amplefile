@@ -47,11 +47,12 @@ test("fold history pins replies, preserves per-chat drafts, and ignores late rea
       } }), { headers: { "content-type": "text/event-stream" } });
     }
     if (url.pathname === "/api/connected-folders/outline") { outlineReads++; return json({ connectedFolders: outline }); }
-    if (url.pathname === "/api/amplefile-agent/conversations") return json({ conversations: emptyDesktop ? [] : chats.map((chat) => ({ ...chat, requestState: chat.id === "newer" && running ? "working" : "done" })) });
     if (url.pathname === "/api/amplefile-agent/summary") {
-      if (emptyDesktop && !url.searchParams.has("conversationId")) return json({ available: true, conversation: null, state: "idle", latestRequest: null });
+      assert.equal(url.searchParams.get("view"), "popover");
+      const conversations = emptyDesktop ? [] : chats.map((chat) => ({ ...chat, requestState: chat.id === "newer" && running ? "working" : "done" }));
+      if (emptyDesktop && !url.searchParams.has("conversationId")) return json({ available: true, conversations, conversation: null, state: "idle", latestRequest: null });
       const id = url.searchParams.get("conversationId") ?? "newer";
-      return json({ available: true, conversation: chats.find((chat) => chat.id === id), state: "idle", latestRequest: {
+      return json({ available: true, conversations, transcriptRevision: id, conversation: chats.find((chat) => chat.id === id), state: "idle", latestRequest: {
         taskId: `task-${id}`, conversationId: id, phase: id === "newer" && running ? "working" : "done",
         startedAt: new Date().toISOString(), endedAt: null, error: null, content: "Test", attachments: [], dispositions: [], actions: [], children: [], reply: null,
       } });

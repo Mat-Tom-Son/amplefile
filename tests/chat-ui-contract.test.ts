@@ -202,7 +202,7 @@ test("admitting a turn resets the Chat's event turn before anything awaits", () 
 });
 
 test("settlement prefers a persisted work trail over still-running live previews", () => {
-  assert.match(chatPanel, /const hasPersistedWorkTrail = \[\.\.\.transcript\]\.reverse\(\)/);
+  assert.match(chatPanel, /const hasPersistedWorkTrail = findLatestAssistantMessage\(transcript\)\?\.workTrail\?\.length/);
   assert.match(chatPanel, /if \(!keepSettledTurnArtifacts \|\| hasPersistedWorkTrail\) \{\s*\n\s*clearRuntimePreviews\(\)/);
   assert.match(piClient, /const preserveActiveTurnTrail = this\.promptInFlight/);
   assert.match(piClient, /if \(!preserveActiveTurnTrail\) this\.resetTurnState\(\)/);

@@ -9,6 +9,7 @@ import { isConnectedFolderFileVisible } from "../connected-folder-file-visibilit
 import { join } from "node:path";
 import {
   createConversation,
+  listConversationSnapshots,
   listConversations,
   readConversation,
   readConversationSummary,
@@ -53,28 +54,36 @@ export async function handleAmpleFileAgentRoutes({ state, req, res, url, method 
       return true;
     }
     const selectedId = url.searchParams.get("conversationId");
-    const conversation = selectedId
-      ? (await listConversations(ampleFileAgentRoot())).find((item) => item.id === selectedId)
-      : await resolveAmpleFileAgentConversation(false).catch(() => null);
-    if (selectedId && !conversation) throw notFound("This AmpleFile Agent chat is no longer available.");
+    const popover = url.searchParams.get("view") === "popover";
+    const listing = listConversationSnapshots(ampleFileAgentRoot());
+    const snapshots = selectedId || popover ? await listing : await listing.catch(() => []);
+    const selected = snapshots.find(({ summary }) => selectedId ? summary.id === selectedId : isActiveAgentConversation(summary));
+    const conversation = selected?.summary;
+    if (selectedId && !conversation && !popover) throw notFound("This AmpleFile Agent chat is no longer available.");
     // The selected transcript and its request must describe the same work,
     // even when another surface has started a newer AmpleFile Agent.
     const latest = conversation ? state.requests.latestForConversation(conversation.id) : null;
-    sendJson(res, {
+    const summary = {
       available: true,
       conversation: conversation ? toActConversationRef(conversation) : null,
       state: conversation ? conversationRuntimeState(state, ampleFileAgentScopeId, conversation.id) : "idle",
-      latestRequest: latest ? await ampleFileAgentRequestView(state, latest.turns.at(-1)!.taskId) : null,
-    });
+      latestRequest: latest ? await ampleFileAgentRequestView(state, latest.turns.at(-1)!.taskId, { includeReply: !popover }) : null,
+    };
+    if (popover) {
+      const history = await agentChatList(state, snapshots.map((item) => item.summary)).then(
+        (conversations) => ({ conversations }),
+        (error) => ({ historyError: errorMessage(error) }),
+      );
+      sendJson(res, { ...summary, transcriptRevision: selected?.identity ?? null, ...history });
+    } else {
+      sendJson(res, summary);
+    }
     return true;
   }
   if (url.pathname === "/api/amplefile-agent/conversations" && method === "GET") {
     assertAmpleFileAgentReadyForRoutes(state);
     const conversations = await listConversations(ampleFileAgentRoot());
-    sendJson(res, { conversations: await Promise.all(conversations.map(async (conversation) => ({
-      ...toActConversationRef(conversation),
-      ...await ampleFileAgentConversationAttention(state, conversation.id),
-    }))) });
+    sendJson(res, { conversations: await agentChatList(state, conversations) });
     return true;
   }
   if (url.pathname === "/api/amplefile-agent/messages" && method === "POST") {
@@ -289,11 +298,14 @@ export function ampleFileAgentScopeForRoutes(state: LocalApiState): { id: string
 export async function resolveAmpleFileAgentConversation(create: boolean): Promise<ConversationSummary> {
   const scope = ampleFileAgentScope();
   const conversations = await listConversations(scope.rootPath);
-  const active = conversations.find((item) =>
-    !item.archivedAt && (!item.snoozedUntil || Date.parse(item.snoozedUntil) <= Date.now()));
+  const active = conversations.find(isActiveAgentConversation);
   if (active) return active;
   if (!create) throw new AmpleFileCliError("notFound", "No AmpleFile Agent exists yet. Send a message to start one.");
   return createConversation(scope.rootPath);
+}
+
+function isActiveAgentConversation(conversation: ConversationSummary): boolean {
+  return !conversation.archivedAt && (!conversation.snoozedUntil || Date.parse(conversation.snoozedUntil) <= Date.now());
 }
 
 /**
@@ -401,6 +413,7 @@ async function renameAmpleFileAgentConversation(
 export async function ampleFileAgentRequestView(
   state: LocalApiState,
   taskId: string,
+  { includeReply = true } = {},
 ): Promise<AmpleFileActAgentRequest | null> {
   const record = state.requests.byTaskId(taskId);
   if (!record) return null;
@@ -453,7 +466,7 @@ export async function ampleFileAgentRequestView(
     : turn.state === "unknown" && (newestTurn.state === "succeeded" || newestTurn.state === "failed")
       ? newestTurn.messageId
       : null;
-  if (replyMessageId) {
+  if (includeReply && replyMessageId) {
     const transcriptRoot = record.owner.connectedFolderId
       ? await getConnectedFolder(record.owner.connectedFolderId).then((connectedFolder) => connectedFolder.connectedFolderRoot).catch(() => null)
       : ampleFileAgentRoot();
@@ -511,6 +524,13 @@ export function assertAmpleFileAgentParentAccepting(state: LocalApiState, parent
   if (!state.requests.isAccepting(parentTaskId)) {
     throw new AmpleFileCliError("conflict", "The AmpleFile Agent request is stopping or has already finished.");
   }
+}
+
+function agentChatList(state: LocalApiState, conversations: ConversationSummary[]) {
+  return Promise.all(conversations.map(async (conversation) => ({
+    ...toActConversationRef(conversation),
+    ...await ampleFileAgentConversationAttention(state, conversation.id),
+  })));
 }
 
 /** Person-facing work is scoped to one request and its deliberately linked work. */

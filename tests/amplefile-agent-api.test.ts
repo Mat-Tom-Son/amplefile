@@ -301,6 +301,15 @@ test("AmpleFile Agent requests carry attachments, record lineage, and expose hon
     assert.ok(savedChats.some((chat) => chat.id === send.conversationId));
     assert.ok(savedChats.some((chat) => chat.id === newerChat.conversationId));
     assert.ok(!savedChats.some((chat) => chat.id === changedConversationId), "Connected Folder transcripts do not appear in fold history");
+    const popoverUrl = `/api/amplefile-agent/summary?view=popover&conversationId=${send.conversationId}`;
+    const popover = await getJson(api.origin, popoverUrl);
+    assert.deepEqual(popover.conversations, history.conversations);
+    assert.equal((popover.conversation as { id: string }).id, send.conversationId);
+    assert.equal((popover.latestRequest as { reply: unknown }).reply, null, "the popover already has the saved reply in its transcript");
+    assert.equal(typeof popover.transcriptRevision, "string");
+    assert.equal((await getJson(api.origin, popoverUrl)).transcriptRevision, popover.transcriptRevision);
+    await postJson(api.origin, `/api/amplefile-agent/conversations/${send.conversationId}/title`, { title: "Filed notes" });
+    assert.notEqual((await getJson(api.origin, popoverUrl)).transcriptRevision, popover.transcriptRevision);
     const olderSummary = await getJson(api.origin, `/api/amplefile-agent/summary?conversationId=${send.conversationId}`);
     assert.equal((olderSummary.conversation as { id: string }).id, send.conversationId);
     assert.equal((olderSummary.latestRequest as { taskId: string }).taskId, send.taskId, "the selected Chat keeps its own request after a newer Chat starts");

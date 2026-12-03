@@ -1,4 +1,5 @@
 import type { TreeEntry } from "../types";
+import { maxChatFileLinkCandidates } from "../../../src/shared/chat-presentation";
 
 export interface ConnectedFolderPathMention {
   start: number;
@@ -71,7 +72,7 @@ const knownFileExtensions = new Set([
 const leadingPathPunctuation = /^[([{"'`<]+/;
 const trailingPathPunctuation = /[)\].,;:!?"'`>]+$/;
 
-export function collectConnectedFolderPathCandidates(markdown: string, limit = 32): string[] {
+export function collectConnectedFolderPathCandidates(markdown: string, limit = maxChatFileLinkCandidates): string[] {
   const candidates: string[] = [];
   const seen = new Set<string>();
   const addCandidate = (candidate: string | null) => {

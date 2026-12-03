@@ -664,8 +664,10 @@ other surface.
   for that folder. Once enabled, choosing the tile opens Smart Search in Customize.
   **History** lists the Connected Folder's changes, then its Chats, newest
   first, each row carrying its own day and time; each section shows its five
-  newest until **Show More**. A Chat row opens that Chat in the panel. A
-  change offers **Undo** (a "Before …" restore point) or **Restore**; with one
+  newest until **Show More**. A Chat row opens that Chat at its newest
+  messages. **Load Earlier Messages** shows another 50 at a time and
+  keeps the reader's place. A change offers **Undo** (a "Before …" restore
+  point) or **Restore**; with one
   file selected, History lists that file's versions, marks the **Current**
   one, and offers **Restore** on the others. Each runs at once and leaves its
   own restore point, which the notice's **Undo** goes back to. A deleted file
