@@ -129,6 +129,8 @@ export async function searchConnectedFolder(connectedFolderRoot: string, rawQuer
     if (info.isSymbolicLink()) throw retrievalError("Search source became a symbolic link. Start the search again.", 409);
     return info;
   };
+  // A newly discovered file already has its stat for this page. A continuation rechecks the path.
+  let discoveredInfo: BigIntStats | undefined;
   if (!cursor && !state.filesDone) {
     if (selected && excluded(selected)) {
       state.names = { stack: [], done: true, incomplete: false };
@@ -149,8 +151,10 @@ export async function searchConnectedFolder(connectedFolderRoot: string, rawQuer
             else state.names.incomplete = true;
           }
         }
-        if (info.isFile()) state.current = filePosition(selected, info);
-        else {
+        if (info.isFile()) {
+          state.current = filePosition(selected, info);
+          discoveredInfo = info;
+        } else {
           if (info.isSymbolicLink()) coverage.symbolicLink++;
           else coverage.nonRegular++;
           state.filesDone = true;
@@ -170,10 +174,11 @@ export async function searchConnectedFolder(connectedFolderRoot: string, rawQuer
     aborted(options.signal);
     if (state.current) {
       const current = state.current;
-      const initial = await safe(current.path).catch((error) => {
+      const initial = discoveredInfo ?? await safe(current.path).catch((error) => {
         if ((error as Error).name === "AbortError") throw error;
         return null;
       });
+      discoveredInfo = undefined;
       scannedFiles++;
       if (!initial || identity(initial) !== current.version) {
         if (initial || current === carriedFile) coverage.changed++;
@@ -206,8 +211,10 @@ export async function searchConnectedFolder(connectedFolderRoot: string, rawQuer
     frame.after = entry.name;
     if (!info) { coverage.unreadable++; state.incomplete = true; continue; }
     if (info.isDirectory()) state.stack.push({ path, after: null, version: folderIdentity(info) });
-    else if (info.isFile()) state.current = filePosition(path, info);
-    else coverage.nonRegular++;
+    else if (info.isFile()) {
+      state.current = filePosition(path, info);
+      discoveredInfo = info;
+    } else coverage.nonRegular++;
   }
   // Exhausted directory frames need no more search, even if the last file met a page limit.
   while (!state.current && state.stack.length) {
@@ -388,12 +395,15 @@ async function scanFile(root: string, current: FilePosition, initial: BigIntStat
     // A file that changed since its scan began is dropped from here on, counted as changed.
     if (identity(await handle.stat({ bigint: true })) !== current.version) { coverage.changed++; return true; }
     const log = /\.log$/i.test(current.path);
+    let wholeFile: Buffer | undefined;
     if (!current.encoding) {
       const sample = current.sample ??= encodingSample();
       const head = Buffer.alloc(Math.min(8192 - sample.bytes, maxBytes - coverage.scannedBytes));
       const { bytesRead } = await handle.read(head, 0, head.length, sample.bytes);
       coverage.scannedBytes += bytesRead;
-      sampleSearchBytes(sample, head.subarray(0, bytesRead));
+      const sampled = head.subarray(0, bytesRead);
+      if (sample.bytes === 0 && bytesRead === Number(initial.size)) wholeFile = sampled;
+      sampleSearchBytes(sample, sampled);
       if (sample.bytes < Math.min(8192, Number(initial.size)) && bytesRead === head.length) return false;
       const encoding = sampledSearchEncoding(sample, current.path);
       delete current.sample;
@@ -401,22 +411,25 @@ async function scanFile(root: string, current: FilePosition, initial: BigIntStat
       current.encoding = encoding;
       if (log) current.logCheck = logTextStats();
     }
-    const buffer = Buffer.alloc(64 * 1024 + 4);
+    const buffer = wholeFile ?? Buffer.alloc(64 * 1024 + 4);
     while (current.offset < Number(initial.size) && files.length < maxMatches && coverage.scannedBytes < maxBytes) {
       aborted(signal);
       const size = Math.min(64 * 1024, Math.max(4, maxBytes - coverage.scannedBytes), Number(initial.size) - current.offset);
-      const { bytesRead } = await handle.read(buffer, 0, Math.min(size + 3, buffer.length), current.offset);
+      // Searching a complete sample still consumes the page's normal decoding budget.
+      const chunk = wholeFile ? wholeFile.subarray(current.offset) : buffer;
+      const requested = Math.min(size + 3, chunk.length);
+      const bytesRead = wholeFile ? requested : (await handle.read(chunk, 0, requested, current.offset)).bytesRead;
       if (!bytesRead) break;
       let length = Math.min(size, bytesRead);
       if (length < bytesRead && current.encoding !== "utf-8") {
         length -= length % 2;
-        const last = current.encoding === "utf-16le" ? buffer.readUInt16LE(length - 2) : buffer.readUInt16BE(length - 2);
+        const last = current.encoding === "utf-16le" ? chunk.readUInt16LE(length - 2) : chunk.readUInt16BE(length - 2);
         if (last >= 0xd800 && last <= 0xdbff) length = Math.min(length + 2, bytesRead);
       } else if (current.encoding === "utf-8") {
-        while (length < bytesRead && length > 0 && (buffer[length]! & 0xc0) === 0x80) length--;
+        while (length < bytesRead && length > 0 && (chunk[length]! & 0xc0) === 0x80) length--;
         if (!length) { files.splice(resultStart); coverage.binary++; return true; }
       }
-      let text = decodeSearchChunk(buffer.subarray(0, length), current.encoding);
+      let text = decodeSearchChunk(chunk.subarray(0, length), current.encoding);
       if (text === null || (!log && text.includes("\0"))) { files.splice(resultStart); coverage.binary++; return true; }
       // Validate the whole log before emitting a match. The cursor carries the
       // counters and byte position when a page ends partway through this pass.
