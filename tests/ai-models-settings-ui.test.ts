@@ -39,6 +39,8 @@ async function setup(t: TestContext) {
       start(controller) {
         eventStreams.add(logicalEventController(controller, init));
         init.signal?.addEventListener("abort", () => { eventStreams.clear(); controller.close(); }, { once: true });
+        // As the host does, each subscription says ready at once (this one names no connection to change in place).
+        for (const { id } of JSON.parse(String(init.body)).subscriptions) controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ subscriptionId: id, ready: true })}\n\n`));
       },
     })));
     // The sign-in panel's status reads answer at once and stay out of the request log.

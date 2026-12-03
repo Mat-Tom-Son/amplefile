@@ -173,7 +173,7 @@ export function ChatPanel({
   mentionFolders?: readonly MentionFolderOption[];
 }) {
   const [conversation, setConversation] = useState<ConversationSummary | null>(null);
-  const workState = useWorkRequest(!fixtureMode && conversation ? `/api/connected-folders/${encodeURIComponent(connectedFolder.id)}/conversations/${encodeURIComponent(conversation.id)}/work` : null);
+  const workState = useWorkRequest(!fixtureMode && conversation ? `/api/connected-folders/${encodeURIComponent(connectedFolder.id)}/conversations/${encodeURIComponent(conversation.id)}/work` : null, { shown: active });
   const requestBusy = Boolean(workState.work?.canStop && workState.work.state !== "waiting");
   const activeRef = useRef(active);
   const onRunningChangeRef = useRef(onRunningChange);
@@ -318,6 +318,9 @@ export function ChatPanel({
   const userPinnedToBottomRef = useRef(true);
   const connectedFolderIdRef = useRef(connectedFolder.id);
   const messagesLoadGenerationRef = useRef(0);
+  // The transcript last read and its revision: a read the host answers
+  // "unchanged" reuses it instead of fetching the whole transcript again.
+  const transcriptReadRef = useRef<{ key: string; revision: string; messages: ChatMessage[] } | null>(null);
   const runtimeUpdateRevisionRef = useRef(0);
   const compactionNoticeOwnersRef = useRef(new Map<string, string>());
   const settlingTurnRef = useRef(false);
@@ -1147,8 +1150,18 @@ export function ChatPanel({
     let transcript: ChatMessage[] = [];
     try {
       if (fixtureMode) return [];
-      const result = await api<{ messages: ChatMessage[] }>(`/api/connected-folders/${connectedFolder.id}/conversations/${conversationId}`);
-      transcript = result.messages.filter((message) => message.role !== "system" || message.kind === "context_compaction");
+      const key = `${connectedFolder.id}:${conversationId}`;
+      const known = transcriptReadRef.current?.key === key ? transcriptReadRef.current : null;
+      const query = known ? `?${new URLSearchParams({ revision: known.revision })}` : "";
+      const result = await api<{ messages?: ChatMessage[]; unchanged?: boolean; transcriptRevision?: string | null }>(
+        `/api/connected-folders/${connectedFolder.id}/conversations/${conversationId}${query}`,
+      );
+      const unchanged = Boolean(result.unchanged && known && result.transcriptRevision === known.revision);
+      const persisted = unchanged ? known!.messages : result.messages ?? [];
+      if (!unchanged) {
+        transcriptReadRef.current = result.transcriptRevision ? { key, revision: result.transcriptRevision, messages: persisted } : null;
+      }
+      transcript = persisted.filter((message) => message.role !== "system" || message.kind === "context_compaction");
       if (generation !== messagesLoadGenerationRef.current) return transcript;
       if (settleStreamingTurn) {
         keepSettledTurnArtifacts = settledTurnHasNewAssistantMessage(
@@ -1170,10 +1183,12 @@ export function ChatPanel({
         // A read begun before a background compaction may arrive after its
         // saved notice event. Keep that notice until the next read includes it.
         const ids = new Set(transcript.map((message) => message.id));
-        return [...transcript, ...current.filter((message) => message.kind === "context_compaction" && !ids.has(message.id)
+        const next = [...transcript, ...current.filter((message) => message.kind === "context_compaction" && !ids.has(message.id)
           && compactionNoticeOwnersRef.current.get(message.id) === `${connectedFolder.id}:${conversationId}`)];
+        // An unchanged transcript is the same rows: keep the list as it is.
+        return next.length === current.length && next.every((message, index) => message === current[index]) ? current : next;
       });
-      applyModelConversationTitle(conversationId, result.messages);
+      applyModelConversationTitle(conversationId, persisted);
       if (pinToBottom) {
         userPinnedToBottomRef.current = true;
         setUserPinnedToBottom(true);

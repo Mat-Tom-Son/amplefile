@@ -146,6 +146,7 @@ for capture stages, coverage and bounds.
 | `src/shared/` | Shared types and the product identity contract |
 | `src/shared/desktop-ipc.ts`, `desktop/src/desktop-ipc-main.ts` | The [desktop IPC contract](#desktop-ipc): every channel between the main process, the preloads, and `window.ampleFileDesktop` |
 | `desktop/src/command-line-host.ts`, `desktop/src/linux-file-manager-host.ts` | IPC handler groups that register themselves with their dependencies passed in ([Desktop IPC](#desktop-ipc)) |
+| `desktop/src/bootstrap.ts`, `desktop/src/early-launch.ts` | The desktop entry: the work every launch does before `ready` and the single-instance lock; only the process that holds it loads `desktop/src/main.ts` |
 | `desktop/src/` | Electron windows, lifecycle, preloads, the built-in browser, and updater |
 | `desktop/cli/`, `desktop/assets/` | The installed `amplefile` command's shims; icons and brand artwork |
 | `resources/included-tools/`, `patches/included-tools/` | The four included tools and the reviewed patches to their dependencies ([Extensions and computer work](extension-foundation.md)) |

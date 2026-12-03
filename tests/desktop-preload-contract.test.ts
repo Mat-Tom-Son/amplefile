@@ -136,6 +136,10 @@ test("only the channels the AmpleFile Agent popover preload uses accept the popo
 });
 
 test("restarting from the recovery dialog uses the graceful quit path instead of app.exit", () => {
+  // Nothing exits around the graceful quit. The one app.exit sets the status
+  // of a quit already under way: a CLI launch that failed to start exits
+  // non-zero once the graceful path has run (Electron ignores process.exitCode).
+  assert.doesNotMatch(main.replace('app.once("quit", () => app.exit(1));', ""), /app\.exit\(/);
   const dialog = main.slice(main.indexOf("async function showRendererRecoveryFailedDialog"));
   const body = dialog.slice(0, dialog.indexOf("\n}\n"));
   assert.doesNotMatch(body, /app\.exit\(/);

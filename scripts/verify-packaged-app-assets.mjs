@@ -185,6 +185,7 @@ if (existsSync(asarPath)) {
   for (const required of [
     "/package.json",
     "/LICENSE",
+    "/dist/desktop/desktop/src/bootstrap.js",
     "/dist/desktop/desktop/src/main.js",
     "/dist/desktop/desktop/src/computer-helper-installation.js",
     "/dist/desktop/src/local/agent/included-tool-observations.js",

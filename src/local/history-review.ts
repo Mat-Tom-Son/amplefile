@@ -12,7 +12,7 @@ import {
   type HistoryFileRange,
   type HistoryTextDiff,
 } from "../shared/history-review.js";
-import { getConnectedFolderCheckpoint, type ConnectedFolderCheckpoint } from "./history.js";
+import { checkpointSkipReasons, getConnectedFolderCheckpoint, type ConnectedFolderCheckpoint } from "./history.js";
 import { pathHasAlwaysSkippedSegment } from "./history-capture-policy.js";
 import { isOfficeLockFileName } from "./office-lock-files.js";
 import { containsReservedConnectedFolderPathSegment } from "./connected-folder-path-policy.js";
@@ -198,7 +198,7 @@ function validCheckpoint(checkpoint: ConnectedFolderCheckpoint): boolean {
     && Array.isArray(checkpoint.deleteOnRestore) && checkpoint.deleteOnRestore.every((path) => validStoredPath(path, false))
     && Array.isArray(checkpoint.directories) && checkpoint.directories.every((path) => validStoredPath(path, false))
     && Array.isArray(checkpoint.skippedFiles) && checkpoint.skippedFiles.every((file) => file && validStoredPath(file.path, true)
-      && ["too_large", "unreadable", "symbolic_link", "excluded"].includes(file.reason) && validSize(file.sizeBytes))
+      && checkpointSkipReasons.includes(file.reason) && validSize(file.sizeBytes))
     && Array.isArray(checkpoint.files) && checkpoint.files.every((file) => file && validStoredPath(file.path, false)
       && !containsReservedConnectedFolderPathSegment(file.path) && typeof file.hashSha256 === "string" && /^[a-f0-9]{64}$/u.test(file.hashSha256) && validSize(file.sizeBytes));
 }

@@ -12,9 +12,11 @@ import {
   createLocalEventChannel,
   localEventTarget,
   parseLocalEventSubscriptions,
+  parseLocalEventSubscriptionUpdate,
   type LocalEventSink,
 } from "../local-event-stream.js";
-import { localEventStreamLimits, type LocalEventEnvelope } from "../../shared/local-event-stream.js";
+import { localEventStreamLimits, type LocalEventConnectionFrame, type LocalEventEnvelope, type LocalEventSubscription } from "../../shared/local-event-stream.js";
+import { randomUUID } from "node:crypto";
 import { watch } from "node:fs";
 import { subscribeFileOperations } from "../file-operations.js";
 import { subscribeVolumes } from "../volumes.js";
@@ -62,53 +64,44 @@ export async function handleEventStreamRoutes({ state, req, res, url, method }: 
     catch (error) { throw badRequest(errorMessage(error)); }
     if (state.localEventStreams.size >= 64) throw httpError(429, "Too many local event connections.");
     const connection = createLocalEventSink(res);
+    const connectionId = randomUUID();
+    const channels = new Map<string, LocalEventSink>();
     state.localEventStreams.add(connection);
+    state.localEventConnections.set(connectionId, { sink: connection, channels });
     const heartbeat = setInterval(() => connection.heartbeat(), 15_000);
     heartbeat.unref();
-    connection.onClose(() => { clearInterval(heartbeat); state.localEventStreams.delete(connection); });
-    await Promise.all(subscriptions.map(async (subscription) => {
-      const channel = createLocalEventChannel(connection, subscription.id);
-      try {
-        const target = localEventTarget(subscription.path)!;
-        if (target.kind === "control") {
-          if (state.controlStreams.size >= 64) throw httpError(429, "Too many control event connections.");
-          openControlEventStream(state, channel);
-        } else if (target.kind === "file-operations") {
-          // Copy, move, Compress, and Extract progress (src/local/file-operations.ts).
-          const stop = subscribeFileOperations((event) => { channel.send(event); });
-          channel.onClose(stop);
-        } else if (target.kind === "volumes") {
-          // The drives list, again whenever it changes (src/local/volumes.ts).
-          const stop = subscribeVolumes((event) => { channel.send(event); });
-          channel.onClose(stop);
-        } else if (target.kind === "agent") {
-          assertAmpleFileAgentReadyForRoutes(state);
-          if (!await readConversationSummary(ampleFileAgentRoot(), target.conversationId)) throw notFound("Conversation not found.");
-          if (channel.closed) return;
-          openChatStream(state, channel, ampleFileAgentScopeId, target.conversationId, subscription.lastEventId);
-        } else {
-          const connectedFolder = await getConnectedFolder(target.connectedFolderId);
-          if (channel.closed) return;
-          if (target.kind === "files") await openConnectedFolderFileStream(state, channel, connectedFolder.connectedFolderRoot, target.connectedFolderId);
-          else {
-            if (!await readConversationSummary(connectedFolder.connectedFolderRoot, target.conversationId)) throw notFound("Conversation not found.");
-            const registered = await getConnectedFolder(target.connectedFolderId);
-            if (registered.connectedFolderRoot !== connectedFolder.connectedFolderRoot) throw notFound("Connected Folder changed while opening this Chat.");
-            if (channel.closed) return;
-            rememberConnectedFolderRoot(state, registered.id, registered.connectedFolderRoot);
-            openChatStream(state, channel, target.connectedFolderId, target.conversationId, subscription.lastEventId);
-          }
-        }
-        if (!channel.closed) connection.send({ subscriptionId: subscription.id, ready: true } satisfies LocalEventEnvelope);
-      } catch (error) {
-        const code = (error as { statusCode?: unknown })?.statusCode;
-        const status = typeof code === "number" && code >= 400 && code <= 599 ? code : 500;
-        if (!channel.closed) connection.send({ subscriptionId: subscription.id, error: {
-          status, message: status < 500 ? errorMessage(error) : "This local event stream is unavailable. Refresh to reconnect.",
-        } } satisfies LocalEventEnvelope);
-        channel.close();
-      }
-    }));
+    connection.onClose(() => {
+      clearInterval(heartbeat);
+      state.localEventStreams.delete(connection);
+      state.localEventConnections.delete(connectionId);
+    });
+    // Named first, so later subscription changes ride this connection
+    // instead of reopening it and sending every subscription `ready` again.
+    connection.send({ connection: { id: connectionId } } satisfies LocalEventConnectionFrame);
+    await Promise.all(subscriptions.map((subscription) => openLocalEventSubscription(state, connection, channels, subscription)));
+    return true;
+  }
+
+  // Adds and removes subscriptions on an open connection. Only an added
+  // subscription is opened and sent `ready`; the others carry on untouched.
+  const update = /^\/api\/events\/([0-9a-f-]{36})\/subscriptions$/.exec(url.pathname);
+  if (update && method === "POST") {
+    const input = await readJsonBody<unknown>(state, req, localEventStreamLimits.bodyBytes);
+    let change: ReturnType<typeof parseLocalEventSubscriptionUpdate>;
+    try { change = parseLocalEventSubscriptionUpdate(input); }
+    catch (error) { throw badRequest(errorMessage(error)); }
+    const open = state.localEventConnections.get(update[1]!);
+    if (!open || open.sink.closed) throw notFound("This local event connection closed.");
+    // Checked before anything changes, so a refused change leaves the connection as it was.
+    const removed = new Set(change.remove);
+    const remaining = [...open.channels.keys()].filter((id) => !removed.has(id));
+    if (change.add.some((subscription) => open.channels.has(subscription.id))) throw badRequest("That local event subscription is already open.");
+    if (remaining.length + change.add.length > localEventStreamLimits.subscriptions) throw badRequest("Too many local event subscriptions.");
+    for (const id of removed) open.channels.get(id)?.close();
+    // Opening a watcher can take a moment; its `ready` or error arrives on the connection.
+    for (const subscription of change.add) void openLocalEventSubscription(state, open.sink, open.channels, subscription);
+    res.writeHead(204);
+    res.end();
     return true;
   }
 
@@ -120,6 +113,58 @@ export async function handleEventStreamRoutes({ state, req, res, url, method }: 
     return true;
   }
   return false;
+}
+
+/** Opens one subscription as a channel of the connection; its `ready` or error is its own frame. */
+async function openLocalEventSubscription(
+  state: LocalApiState,
+  connection: LocalEventSink,
+  channels: Map<string, LocalEventSink>,
+  subscription: LocalEventSubscription,
+): Promise<void> {
+  const channel = createLocalEventChannel(connection, subscription.id);
+  channels.set(subscription.id, channel);
+  channel.onClose(() => { if (channels.get(subscription.id) === channel) channels.delete(subscription.id); });
+  try {
+    const target = localEventTarget(subscription.path)!;
+    if (target.kind === "control") {
+      if (state.controlStreams.size >= 64) throw httpError(429, "Too many control event connections.");
+      openControlEventStream(state, channel);
+    } else if (target.kind === "file-operations") {
+      // Copy, move, Compress, and Extract progress (src/local/file-operations.ts).
+      const stop = subscribeFileOperations((event) => { channel.send(event); });
+      channel.onClose(stop);
+    } else if (target.kind === "volumes") {
+      // The drives list, again whenever it changes (src/local/volumes.ts).
+      const stop = subscribeVolumes((event) => { channel.send(event); });
+      channel.onClose(stop);
+    } else if (target.kind === "agent") {
+      assertAmpleFileAgentReadyForRoutes(state);
+      if (!await readConversationSummary(ampleFileAgentRoot(), target.conversationId)) throw notFound("Conversation not found.");
+      if (channel.closed) return;
+      openChatStream(state, channel, ampleFileAgentScopeId, target.conversationId, subscription.lastEventId);
+    } else {
+      const connectedFolder = await getConnectedFolder(target.connectedFolderId);
+      if (channel.closed) return;
+      if (target.kind === "files") await openConnectedFolderFileStream(state, channel, connectedFolder.connectedFolderRoot, target.connectedFolderId);
+      else {
+        if (!await readConversationSummary(connectedFolder.connectedFolderRoot, target.conversationId)) throw notFound("Conversation not found.");
+        const registered = await getConnectedFolder(target.connectedFolderId);
+        if (registered.connectedFolderRoot !== connectedFolder.connectedFolderRoot) throw notFound("Connected Folder changed while opening this Chat.");
+        if (channel.closed) return;
+        rememberConnectedFolderRoot(state, registered.id, registered.connectedFolderRoot);
+        openChatStream(state, channel, target.connectedFolderId, target.conversationId, subscription.lastEventId);
+      }
+    }
+    if (!channel.closed) connection.send({ subscriptionId: subscription.id, ready: true } satisfies LocalEventEnvelope);
+  } catch (error) {
+    const code = (error as { statusCode?: unknown })?.statusCode;
+    const status = typeof code === "number" && code >= 400 && code <= 599 ? code : 500;
+    if (!channel.closed) connection.send({ subscriptionId: subscription.id, error: {
+      status, message: status < 500 ? errorMessage(error) : "This local event stream is unavailable. Refresh to reconnect.",
+    } } satisfies LocalEventEnvelope);
+    channel.close();
+  }
 }
 
 export function closeConnectedFolderStreams(state: LocalApiState, connectedFolderId: string): void {

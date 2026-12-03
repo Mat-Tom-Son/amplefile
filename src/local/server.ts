@@ -188,12 +188,39 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
     recentlyDeleted,
   );
   const recoveredConnectedFolderRoots = recoveredRemovals.connectedFolderRoots;
-  const pendingConnectedFolderIds = (await listPendingConnectedFolderRemovals()).map((intent) => intent.connectedFolderId);
-  const appearance = options.appearanceStore ?? await ConnectedFolderAppearanceStore.create({
-    normalize: { allowedBannerNames: new Set(connectedFolderAppearanceBannerNames) },
-  });
+  // With removals recovered, the rest of startup's stores open together: each
+  // reads its own files, and none depends on another until the recoveries
+  // below (turn recovery before the request reconcile).
+  let ampleFileAgentInstructionsError: string | null = null;
+  const [
+    pendingConnectedFolderRemovals,
+    appearance,
+    registeredConnectedFolders,
+    turnStore,
+    requestStore,
+    jobStore,
+    automationStore,
+  ] = await Promise.all([
+    listPendingConnectedFolderRemovals(),
+    options.appearanceStore ?? ConnectedFolderAppearanceStore.create({
+      normalize: { allowedBannerNames: new Set(connectedFolderAppearanceBannerNames) },
+    }),
+    options.connectedFolderTrustAuthority ? null : listConnectedFolders(),
+    options.turnStore ?? AmpleFileTurnStore.create({ stateRoot: ampleFileStateRoot() }),
+    // The durable request graph beside the turn journal it aggregates. It is
+    // reconciled against that journal after startup recovery below.
+    options.requestStore ?? AmpleFileRequestStore.open({ rootPath: ampleFileRequestsRoot() }),
+    // Background jobs and their output live beside the requests they belong to.
+    options.jobStore ?? AmpleFileJobStore.open({ rootPath: ampleFileJobsRoot() }),
+    AmpleFileAutomationStore.create(),
+    ensureAmpleFileAgentInstructions().catch((error: unknown) => {
+      ampleFileAgentInstructionsError = errorMessage(error);
+      console.warn(`AmpleFile could not materialize the AmpleFile Agent instructions; the AmpleFile Agent is unavailable: ${ampleFileAgentInstructionsError}`);
+    }),
+  ]);
+  const pendingConnectedFolderIds = pendingConnectedFolderRemovals.map((intent) => intent.connectedFolderId);
   const connectedFolderTrustAuthority = options.connectedFolderTrustAuthority
-    ?? new RegisteredConnectedFolderTrustAuthority((await listConnectedFolders()).map((connectedFolder) => connectedFolder.connectedFolderRoot));
+    ?? new RegisteredConnectedFolderTrustAuthority((registeredConnectedFolders ?? []).map((connectedFolder) => connectedFolder.connectedFolderRoot));
   for (const rootPath of recoveredConnectedFolderRoots) connectedFolderTrustAuthority.revoke(rootPath);
   // The AmpleFile Agent scope's root is app-owned state, so authorizing its
   // runtime is an application decision rather than a registration ceremony.
@@ -201,26 +228,12 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
   // materializes here: the AmpleFile Agent's AGENTS.md context file and the
   // manage-connected-folders Skill.
   connectedFolderTrustAuthority.grant(ampleFileAgentRoot());
-  let ampleFileAgentInstructionsError: string | null = null;
-  try {
-    await ensureAmpleFileAgentInstructions();
-  } catch (error) {
-    ampleFileAgentInstructionsError = errorMessage(error);
-    console.warn(`AmpleFile could not materialize the AmpleFile Agent instructions; the AmpleFile Agent is unavailable: ${ampleFileAgentInstructionsError}`);
-  }
   const runtimeProvider = new RegisteredConnectedFolderRuntimeProvider(extensionRuntimeProvider, connectedFolderTrustAuthority);
   const kernel = options.kernel ?? new AmpleFileKernel({ runtimeProvider });
   // The AmpleFile Agent's one ledger: the same act-receipts journal the desktop CLI host
   // appends. Both instances write the identical state-root path, so prepared
   // acts land in the journal the act lane already audits.
   const actReceipts = options.actReceipts ?? new AmpleFileCliActReceipts({ stateRoot: ampleFileStateRoot() });
-  const turnStore = options.turnStore ?? await AmpleFileTurnStore.create({ stateRoot: ampleFileStateRoot() });
-  // The durable request graph beside the turn journal it aggregates. It is
-  // reconciled against that journal after startup recovery below.
-  const requestStore = options.requestStore ?? await AmpleFileRequestStore.open({ rootPath: ampleFileRequestsRoot() });
-  // Background jobs and their output live beside the requests they belong to.
-  const jobStore = options.jobStore ?? await AmpleFileJobStore.open({ rootPath: ampleFileJobsRoot() });
-  const automationStore = await AmpleFileAutomationStore.create();
   const overviewSeen = new AmpleFileOverviewSeenStore();
   const state: LocalApiState = {
     appMode,
@@ -261,6 +274,7 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
     chatStreams: new Map(),
     controlStreams: new Set(),
     localEventStreams: new Set(),
+    localEventConnections: new Map(),
     chatEventListeners: new Map(),
     chatEventLogs: new Map(),
     activeTurnIdsByKey: new Map(),

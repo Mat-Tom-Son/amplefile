@@ -278,6 +278,17 @@ export async function readConversation(connectedFolderRoot: string, conversation
   return (await readConversationFile(connectedFolderRoot, conversationId)).messages;
 }
 
+/**
+ * The transcript's change identity, the one `listConversationSnapshots`
+ * reports; null when there is no transcript. Taken before a read, it is never
+ * newer than what the read returns, so a reader that sees it unchanged has
+ * nothing new to read.
+ */
+export async function conversationTranscriptRevision(connectedFolderRoot: string, conversationId: string): Promise<string | null> {
+  const info = await stat(existingConversationPath(connectedFolderRoot, conversationId), { bigint: true }).catch(() => null);
+  return info ? fileChangeIdentity(info) : null;
+}
+
 export async function readConversationSummary(
   connectedFolderRoot: string,
   conversationId: string,

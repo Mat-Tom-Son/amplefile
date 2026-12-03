@@ -1,6 +1,8 @@
+import { access } from "node:fs/promises";
+
 import type { AmpleFileCliKernel } from "../../src/local/cli/protocol.js";
 import { AMPLEFILE_CLI_REQUEST_MAX_AGE_MS, AmpleFileCliFileBroker } from "../../src/local/cli/broker.js";
-import { executeAmpleFileCliRequest } from "../../src/local/cli/commands.js";
+import { ampleFileCliFailureResponse, executeAmpleFileCliRequest } from "../../src/local/cli/commands.js";
 import {
   ampleFileCliActRequestIdOf,
   ampleFileCliActRunsOutsideQueue,
@@ -9,14 +11,18 @@ import {
 } from "../../src/local/cli/act-commands.js";
 import { isAmpleFileCliActRequest } from "../../src/local/cli/act-protocol.js";
 import { AmpleFileCliActReceipts } from "../../src/local/cli/act-receipts.js";
-import { normalizeAmpleFileCliRequestId } from "../../src/local/cli/protocol.js";
+import { AmpleFileCliError, normalizeAmpleFileCliRequestId } from "../../src/local/cli/protocol.js";
 
-const cliRequestArgument = "--amplefile-cli-request";
-
-export interface AmpleFileCliInstanceData {
-  kind: "amplefile-cli";
-  requestId: string;
-}
+// Launch-argument parsing lives in a module light enough for the entry bootstrap (desktop/src/bootstrap.ts).
+export {
+  ampleFileCliInstanceData,
+  ampleFileCliRequestIdFromArgv,
+  ampleFileCliRequestIdFromInstanceData,
+  ampleFileInspectContextFromArgv,
+  ampleFileSecondInstanceIntent,
+  type AmpleFileCliInstanceData,
+  type AmpleFileSecondInstanceIntent,
+} from "./launch-arguments.js";
 
 export interface AmpleFileDesktopCliHostOptions {
   stateRoot: string;
@@ -165,80 +171,25 @@ export class AmpleFileDesktopCliHost {
   }
 }
 
-export type AmpleFileSecondInstanceIntent =
-  | { kind: "cli"; requestId: string }
-  | { kind: "cli-invalid"; reason: string }
-  | { kind: "inspect-context" }
-  | { kind: "gui" };
-
 /**
- * Classifies a second-instance launch by cause. Only a genuine interactive
- * relaunch may surface or focus the window — docs/product-model.md: a headless
- * CLI request must coexist with the running desktop app and avoid opening or
- * stealing focus from the interactive window. The shim relaunches this
- * executable for every request, so any launch that carries CLI shape —
- * instance data stamped "amplefile-cli", or the request argument in argv —
- * stays headless even when its request id is missing or mangled in transit.
+ * Answers a request this process was handed but could not serve, because the
+ * app did not start. The command that sent it is waiting on that answer, and
+ * the app's own output never reaches it (desktop/cli/amplefile-cli.jxa.js).
+ * Only a request nothing has claimed is answered: a claimed one has its
+ * answer from the broker, and one whose command stopped waiting is gone.
+ * Says whether it answered.
  */
-export function ampleFileSecondInstanceIntent(
-  argv: readonly string[],
-  additionalData: unknown,
-): AmpleFileSecondInstanceIntent {
-  try {
-    const requestId = ampleFileCliRequestIdFromInstanceData(additionalData) ?? ampleFileCliRequestIdFromArgv(argv);
-    if (requestId) return { kind: "cli", requestId };
-  } catch (error) {
-    return { kind: "cli-invalid", reason: error instanceof Error ? error.message : String(error) };
-  }
-  if (isCliShapedLaunch(argv, additionalData)) {
-    return { kind: "cli-invalid", reason: "The CLI launch carried no usable request id." };
-  }
-  if (ampleFileInspectContextFromArgv(argv) || (additionalData && typeof additionalData === "object"
-    && (additionalData as Record<string, unknown>).kind === "amplefile-inspect-context")) {
-    return { kind: "inspect-context" };
-  }
-  return { kind: "gui" };
-}
-
-export function ampleFileInspectContextFromArgv(argv: readonly string[]): boolean {
-  return argv.includes("--amplefile-inspect-context");
-}
-
-function isCliShapedLaunch(argv: readonly string[], additionalData: unknown): boolean {
-  if (additionalData && typeof additionalData === "object" && !Array.isArray(additionalData)
-    && (additionalData as Record<string, unknown>).kind === "amplefile-cli") {
-    return true;
-  }
-  return argv.some((argument) => argument === cliRequestArgument || argument.startsWith(`${cliRequestArgument}=`));
-}
-
-export function ampleFileCliRequestIdFromArgv(argv: readonly string[]): string | null {
-  let requestId: string | null = null;
-  for (let index = 0; index < argv.length; index += 1) {
-    const argument = argv[index] ?? "";
-    let candidate: string | null = null;
-    if (argument === cliRequestArgument) {
-      candidate = argv[index + 1] ?? "";
-      index += 1;
-    } else if (argument.startsWith(`${cliRequestArgument}=`)) {
-      candidate = argument.slice(cliRequestArgument.length + 1);
-    }
-    if (candidate === null) continue;
-    if (requestId !== null) throw new Error(`${cliRequestArgument} may be provided only once.`);
-    requestId = normalizeAmpleFileCliRequestId(candidate);
-  }
-  return requestId;
-}
-
-export function ampleFileCliRequestIdFromInstanceData(value: unknown): string | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const record = value as Record<string, unknown>;
-  if (record.kind !== "amplefile-cli" || typeof record.requestId !== "string") return null;
-  return normalizeAmpleFileCliRequestId(record.requestId);
-}
-
-export function ampleFileCliInstanceData(requestId: string | null, inspectContext = false): AmpleFileCliInstanceData | { kind: "amplefile-gui" | "amplefile-inspect-context" } {
-  return requestId
-    ? { kind: "amplefile-cli", requestId: normalizeAmpleFileCliRequestId(requestId) }
-    : { kind: inspectContext ? "amplefile-inspect-context" : "amplefile-gui" };
+export async function answerAmpleFileCliRequestAfterFailedStart(options: {
+  stateRoot: string;
+  requestId: string;
+  productName: string;
+  reason: string;
+  now?: () => Date;
+}): Promise<boolean> {
+  const broker = new AmpleFileCliFileBroker({ stateRoot: options.stateRoot, ...(options.now ? { now: options.now } : {}) });
+  const id = normalizeAmpleFileCliRequestId(options.requestId);
+  if (!await access(broker.requestPaths(id).request).then(() => true, () => false)) return false;
+  const failure = new AmpleFileCliError("unavailable", `${options.productName} could not start: ${options.reason}`);
+  await broker.processRequest(id, async (request) => ampleFileCliFailureResponse(request, failure, (options.now?.() ?? new Date()).toISOString()));
+  return true;
 }

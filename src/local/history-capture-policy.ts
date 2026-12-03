@@ -6,10 +6,16 @@ import { isConnectedFolderIgnored, readConnectedFolderIgnoreState, readIndexPoli
 /**
  * What a full History checkpoint captures.
  *
- * History is a recovery boundary for the person's own work, so a capture
- * walks real bytes rather than trusting metadata. That makes capture cost
- * proportional to what is walked, which is why the walk leaves out content
- * that is provably not the person's work or that they have said is not:
+ * History is a recovery boundary for the person's own work. A capture lets a
+ * file's metadata stand for its content only where that is provable — same
+ * device, inode, size, and nanosecond modification and change times on a
+ * volume whose change times the kernel keeps, recorded well after the file's
+ * last change, with the content still stored (history-capture-cache.ts) —
+ * and otherwise reads and hashes real bytes; a restore, undo, or preview
+ * always reads. Only a restore reads an online-only placeholder, and only one
+ * it must overwrite or remove. Walking still costs what is walked, which is why the walk
+ * leaves out content that is provably not the person's work or that they
+ * have said is not:
  *
  * - directories that are version-control internals, installed dependencies,
  *   Python virtual environments (`pyvenv.cfg`), or self-declared caches

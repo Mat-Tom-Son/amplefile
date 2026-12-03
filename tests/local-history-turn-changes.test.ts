@@ -53,6 +53,7 @@ test("a Worker turn's changes come from its own before and after, and Undo keeps
     changed: ["budget.md"],
     removed: ["old.txt"],
     moved: [{ fromPath: "scan.pdf", toPath: "Receipts/scan.pdf" }],
+    noEarlierVersion: [],
   });
   const receipt = workerChangesFromTurn({ ...changes, beforeCheckpointId: before.checkpointId, afterCheckpointId: after.checkpointId, settledAt: after.createdAt });
   assert.ok(receipt);

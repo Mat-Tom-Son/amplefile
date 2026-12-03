@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream, existsSync, lstatSync } from "node:fs";
+import { createReadStream, existsSync, lstatSync, type BigIntStats } from "node:fs";
 import { copyFile, lstat, mkdir, open, readFile, readdir, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
@@ -8,6 +8,19 @@ import {
   createTargetedHistoryCapturePolicy,
   type HistoryCapturePolicy,
 } from "./history-capture-policy.js";
+import {
+  captureIdentity,
+  captureStartNs,
+  captureTrustsFile,
+  readCaptureCache,
+  reusableCapturedHash,
+  sameCaptureIdentity,
+  trustedCaptureVolume,
+  writeCaptureCache,
+  type CaptureCacheEntry,
+  type CaptureIdentity,
+} from "./history-capture-cache.js";
+import { datalessPaths, isCloudPlaceholder } from "./index/content-policy.js";
 import type { HistoryPageInfo, HistoryPageOptions } from "../shared/history-review.js";
 import { decodeRetrievalCursor, encodeRetrievalCursor, retrievalError } from "./retrieval-cursor.js";
 import { isOfficeLockFileName } from "./office-lock-files.js";
@@ -29,8 +42,16 @@ export interface CheckpointMove {
 export interface CheckpointSkippedFile {
   path: string;
   sizeBytes: number;
-  reason: "too_large" | "unreadable" | "symbolic_link" | "excluded";
+  reason: CheckpointSkipReason;
 }
+
+/**
+ * Why a capture left a path out. `not_downloaded` is an online-only file a
+ * sync service has not downloaded: reading it would download it, so History
+ * never does.
+ */
+export type CheckpointSkipReason = "too_large" | "unreadable" | "symbolic_link" | "excluded" | "not_downloaded";
+export const checkpointSkipReasons: readonly CheckpointSkipReason[] = ["too_large", "unreadable", "symbolic_link", "excluded", "not_downloaded"];
 
 export interface ConnectedFolderCheckpoint {
   schemaVersion: "0.2.0";
@@ -79,6 +100,36 @@ export interface StoredBlobRef {
 }
 
 const checkpointIdPattern = /^cp-[A-Za-z0-9-]{10,80}$/;
+
+/**
+ * How one capture reads. A Worker turn's captures and ordinary mutation
+ * points use the capture cache; a restore, an undo, and a restore preview
+ * read real bytes, because a wrong hash there would silently skip or refuse
+ * the wrong file. A restore also reads the online-only files it must
+ * overwrite or remove (`readPlaceholder`), as it always has: it is explicit
+ * and rare, and without those bytes it could not be undone.
+ */
+interface CaptureOptions {
+  /** False compares without storing content (a preview, undo's check). */
+  persistBlobs?: boolean;
+  /** False ignores the capture cache and reads every file. */
+  useCache?: boolean;
+  /** Online-only files this capture reads (downloading them) instead of recording as not downloaded. */
+  readPlaceholder?: (path: string) => boolean;
+}
+
+let captureHashObserverForTests: ((path: string) => void) | null = null;
+let datalessPathsForTests: ((root: string, paths: string[]) => Promise<Set<string> | null>) | null = null;
+
+/** Tests see each file a capture reads and hashes; null stops. */
+export function setCaptureHashObserverForTests(observer: ((path: string) => void) | null): void {
+  captureHashObserverForTests = observer;
+}
+
+/** Tests say which files the file system marks dataless; null restores the real flag. */
+export function setDatalessPathsForTests(source: ((root: string, paths: string[]) => Promise<Set<string> | null>) | null): void {
+  datalessPathsForTests = source;
+}
 /** Files hashed concurrently during a capture; bounds memory for in-memory reads. */
 const captureHashConcurrency = 8;
 /** Files at or above this size are hashed from a stream instead of being read whole. */
@@ -251,10 +302,10 @@ async function discardDamagedBlob(blobPath: string, read: Awaited<ReturnType<typ
 
 async function createConnectedFolderCheckpointUnlocked(
   connectedFolderRoot: string,
-  options: { label?: string; reason?: string } = {},
+  options: { label?: string; reason?: string; capture?: CaptureOptions } = {},
 ): Promise<ConnectedFolderCheckpoint> {
   const root = ensureHistoryRoot(connectedFolderRoot);
-  const captured = await capturePaths(root, [""], await createFullHistoryCapturePolicy(root));
+  const captured = await capturePaths(root, [""], await createFullHistoryCapturePolicy(root), options.capture);
   return persistCheckpoint(root, {
     reason: options.reason?.trim() || "manual",
     label: options.label,
@@ -274,6 +325,7 @@ async function createConnectedFolderMutationCheckpointUnlocked(
     movesOnRestore?: CheckpointMove[];
     label?: string;
     reason?: string;
+    capture?: CaptureOptions;
   },
 ): Promise<ConnectedFolderCheckpoint> {
   const root = ensureHistoryRoot(connectedFolderRoot);
@@ -285,7 +337,7 @@ async function createConnectedFolderMutationCheckpointUnlocked(
     fromPath: canonicalPath(root, move.fromPath, true, true).path,
     toPath: canonicalPath(root, move.toPath, true, true).path,
   }));
-  const captured = await capturePaths(root, captureRoots, createTargetedHistoryCapturePolicy());
+  const captured = await capturePaths(root, captureRoots, createTargetedHistoryCapturePolicy(), options.capture);
   return persistCheckpoint(root, {
     reason: options.reason?.trim() || "mutation",
     label: options.label,
@@ -352,7 +404,8 @@ async function restoreConnectedFolderCheckpointUnlocked(connectedFolderRoot: str
     await assertRestoreOwnership(root, checkpoint);
 
     const safety = checkpoint.scope === "full"
-      ? await createConnectedFolderCheckpoint(root, { reason: "pre_restore", label: `Before restoring ${checkpointId}` })
+      ? await createConnectedFolderCheckpoint(root, { reason: "pre_restore", label: `Before restoring ${checkpointId}`,
+        capture: { useCache: false, readPlaceholder: restoreReadsPlaceholder(checkpoint) } })
       : await createTargetedRestoreSafety(root, checkpoint);
     assertRestoreCoverage(checkpoint, safety);
     await assertRestoreOwnership(root, checkpoint);
@@ -463,6 +516,8 @@ async function restoreFileVersionUnlocked(
     deleteOnRestore: currentBytes ? [] : [path],
     reason: "pre_file_restore",
     label: `Before restoring ${path}`,
+    // The file was just read whole above; the restore point keeps those bytes.
+    capture: { useCache: false, readPlaceholder: (item) => item === path },
   });
   assertRestoreCoverage({ ...safety, files: [{ path, hashSha256: normalizedHash, sizeBytes: bytes.length, modifiedAt: new Date().toISOString() }], deleteOnRestore: [] }, safety);
   await assertRestoreOwnership(root, safety);
@@ -476,7 +531,7 @@ async function restoreFileVersionUnlocked(
   };
 }
 
-async function capturePaths(root: string, requestedPaths: string[], policy: HistoryCapturePolicy, persistBlobs = true): Promise<{
+async function capturePaths(root: string, requestedPaths: string[], policy: HistoryCapturePolicy, options: CaptureOptions = {}): Promise<{
   directories: string[];
   files: CheckpointFileEntry[];
   skippedFiles: CheckpointSkippedFile[];
@@ -484,8 +539,16 @@ async function capturePaths(root: string, requestedPaths: string[], policy: Hist
   const directories = new Set<string>();
   const files = new Map<string, CheckpointFileEntry>();
   const skipped = new Map<string, CheckpointSkippedFile>();
+  const startedAtNs = captureStartNs();
+  const fullCapture = requestedPaths.includes("");
+  const persistBlobs = options.persistBlobs ?? true;
+  // Asked while the walk runs; an untrusted volume never reads or writes the cache.
+  const cacheReady = options.useCache === false ? Promise.resolve(null) : trustedCaptureVolume(root)
+    .then(async (volume) => volume ? { volume, entries: await readCaptureCache(root) } : null, () => null);
   const nestedPaths = await nestedRegisteredConnectedFolderPaths(root);
-  const pendingFiles: Array<{ path: string; absolutePath: string; sizeBytes: number; modifiedAt: string }> = [];
+  type PendingFile = { path: string; absolutePath: string; sizeBytes: number; modifiedAt: string; identity: CaptureIdentity };
+  const pendingFiles: PendingFile[] = [];
+  const placeholderCandidates: PendingFile[] = [];
   const flushBudget = newFlushBudget();
 
   const visit = async (absolutePath: string): Promise<void> => {
@@ -494,7 +557,7 @@ async function capturePaths(root: string, requestedPaths: string[], policy: Hist
       skipped.set(path, { path, sizeBytes: 0, reason: "excluded" });
       return;
     }
-    const info = await lstat(absolutePath).catch((error: NodeJS.ErrnoException) => {
+    const info: BigIntStats | null = await lstat(absolutePath, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== "ENOENT") skipped.set(path, { path, sizeBytes: 0, reason: "unreadable" });
       return null;
     });
@@ -521,41 +584,87 @@ async function capturePaths(root: string, requestedPaths: string[], policy: Hist
       return;
     }
     if (!info.isFile() || !path) return;
+    const sizeBytes = Number(info.size);
     if (policy.excludeFile(path)) {
-      skipped.set(path, { path, sizeBytes: info.size, reason: "excluded" });
+      skipped.set(path, { path, sizeBytes, reason: "excluded" });
       return;
     }
-    if (info.size > maxVersionedFileBytes()) {
-      skipped.set(path, { path, sizeBytes: info.size, reason: "too_large" });
+    if (sizeBytes > maxVersionedFileBytes()) {
+      skipped.set(path, { path, sizeBytes, reason: "too_large" });
       return;
     }
-    pendingFiles.push({ path, absolutePath, sizeBytes: info.size, modifiedAt: info.mtime.toISOString() });
+    const file = { path, absolutePath, sizeBytes, modifiedAt: info.mtime.toISOString(), identity: captureIdentity(info) };
+    (isCloudPlaceholder(info) ? placeholderCandidates : pendingFiles).push(file);
   };
 
-  if (requestedPaths.includes("")) await visit(root);
+  if (fullCapture) await visit(root);
   else for (const path of collapsePaths(requestedPaths)) await visit(canonicalPath(root, path, true, true).absolutePath);
 
-  // History is a recovery boundary, so metadata is never treated as proof of
-  // content identity. External tools can preserve both size and mtime while
-  // replacing bytes; every capture hashes what is actually on disk. The hashing
-  // itself runs a bounded number of files at a time.
+  // A non-empty file with no blocks on disk may be an online-only placeholder;
+  // the dataless flag decides. Reading one would download it, so a placeholder
+  // (or a file whose flag cannot be read) is recorded as not downloaded.
+  if (placeholderCandidates.length) {
+    const dataless = await (datalessPathsForTests ?? datalessPaths)(root, placeholderCandidates.map((file) => file.path));
+    for (const file of placeholderCandidates) {
+      if ((dataless === null || dataless.has(file.path)) && !options.readPlaceholder?.(file.path)) skipped.set(file.path, { path: file.path, sizeBytes: file.sizeBytes, reason: "not_downloaded" });
+      else pendingFiles.push(file);
+    }
+  }
+
+  // History is a recovery boundary, so a file's metadata stands for its
+  // content only when it provably can: on a volume with kernel-kept change
+  // times, the file's device, inode, size, modification and change times all
+  // match the capture that hashed it, that capture recorded it well after its
+  // last change, and the hashed content is still stored (history-capture-cache.ts).
+  // Anything else is read and hashed again. The hashing runs a bounded number
+  // of files at a time.
+  const cacheState = await cacheReady;
+  const cache = cacheState?.entries ?? null;
+  const recorded = new Map<string, CaptureCacheEntry>();
+  let cacheChanged = false;
   let next = 0;
   const worker = async (): Promise<void> => {
     while (next < pendingFiles.length) {
       const file = pendingFiles[next]!;
       next += 1;
+      // Only a file on the root's own trusted volume, outside any sync folder beneath it.
+      const trusted = captureTrustsFile(cacheState?.volume ?? null, file.path, file.identity);
+      const cached = trusted ? cache?.get(file.path) : undefined;
+      const known = reusableCapturedHash(cached, file.identity);
+      if (cached && known && await storedBlobIntact(connectedFolderBlobPath(root, known), file.sizeBytes)) {
+        files.set(file.path, { path: file.path, hashSha256: known, sizeBytes: file.sizeBytes, modifiedAt: file.modifiedAt });
+        recorded.set(file.path, cached);
+        continue;
+      }
       try {
+        captureHashObserverForTests?.(file.path);
         const blob = persistBlobs ? await storeConnectedFolderBlobFromFile(root, file.absolutePath, file.sizeBytes, flushBudget)
           : { hashSha256: await sha256File(file.absolutePath), sizeBytes: file.sizeBytes };
         files.set(file.path, { path: file.path, hashSha256: blob.hashSha256, sizeBytes: blob.sizeBytes, modifiedAt: file.modifiedAt });
+        if (!cache || !trusted) continue;
+        // Remembered only when nothing about the file changed while it was read.
+        const after = await lstat(file.absolutePath, { bigint: true }).catch(() => null);
+        if (after?.isFile() && sameCaptureIdentity(captureIdentity(after), file.identity) && blob.sizeBytes === file.sizeBytes) {
+          recorded.set(file.path, { ...file.identity, hashSha256: blob.hashSha256, capturedAtNs: startedAtNs });
+        }
+        cacheChanged = true;
       } catch {
         skipped.set(file.path, { path: file.path, sizeBytes: file.sizeBytes, reason: "unreadable" });
+        cacheChanged = true;
       }
     }
   };
   await Promise.all(Array.from({ length: Math.min(captureHashConcurrency, pendingFiles.length) }, () => worker()));
   // Once per capture that stored content, not once per file.
   if (persistBlobs && files.size) await ensureHistoryMeta(root);
+  if (cache) {
+    // A full capture keeps only what it saw; a targeted one replaces what it was asked about.
+    const roots = fullCapture ? [] : collapsePaths(requestedPaths);
+    const kept = fullCapture ? new Map<string, CaptureCacheEntry>() : new Map([...cache].filter(([path]) =>
+      !roots.some((item) => path === item || path.startsWith(`${item}/`))));
+    for (const [path, entry] of recorded) kept.set(path, entry);
+    if (cacheChanged || kept.size !== cache.size) await writeCaptureCache(root, kept);
+  }
 
   return {
     directories: [...directories].sort((left, right) => left.localeCompare(right)),
@@ -647,6 +756,23 @@ async function atomicRestoreFile(root: string, path: string, bytes: Buffer, budg
   } finally { await rm(temporary, { force: true }); }
 }
 
+/**
+ * The online-only files a restore must read before it changes them: every
+ * file it writes, and every file it removes — for a full restore, anything
+ * the restore point did not hold and did not skip; for a targeted one,
+ * anything under a path it deletes. Files under a path the restore point
+ * skipped are left as they are, so they are never read.
+ */
+function restoreReadsPlaceholder(checkpoint: ConnectedFolderCheckpoint): (path: string) => boolean {
+  const under = (path: string, roots: string[]) => roots.some((item) => path === item || path.startsWith(`${item}/`));
+  if (checkpoint.scope === "full") {
+    const kept = checkpoint.skippedFiles.map((file) => file.path);
+    return (path) => !under(path, kept);
+  }
+  const writes = new Set(checkpoint.files.map((file) => file.path));
+  return (path) => writes.has(path) || under(path, checkpoint.deleteOnRestore);
+}
+
 async function createTargetedRestoreSafety(root: string, checkpoint: ConnectedFolderCheckpoint): Promise<ConnectedFolderCheckpoint> {
   const affectedRoots = collapsePaths([...checkpoint.captureRoots, ...checkpoint.deleteOnRestore]);
   const existing: string[] = [];
@@ -661,6 +787,7 @@ async function createTargetedRestoreSafety(root: string, checkpoint: ConnectedFo
     movesOnRestore: checkpoint.movesOnRestore.map((move) => ({ fromPath: move.toPath, toPath: move.fromPath })),
     reason: "pre_restore",
     label: `Before restoring ${checkpoint.checkpointId}`,
+    capture: { useCache: false, readPlaceholder: restoreReadsPlaceholder(checkpoint) },
   });
 }
 
@@ -1003,12 +1130,21 @@ export async function restoreFileVersion(...args: Parameters<typeof restoreFileV
  * after the turn is not counted. A file is moved when its contents left one
  * path and arrived at exactly one other; paths either point skipped (too
  * large, a link, unreadable) are left out, since neither point holds them.
+ *
+ * A file that was online-only when the turn began (skipped as not
+ * downloaded) is the exception: if the turn changed it (a new size or
+ * modification time, {@link changedSinceOnlineOnly}) or removed it, it is
+ * listed as changed or removed, and named in `noEarlierVersion`, since
+ * History never held what it was before. One the turn only read, and so
+ * downloaded, is not listed.
  */
 export interface ConnectedFolderTurnChanges {
   added: string[];
   changed: string[];
   removed: string[];
   moved: CheckpointMove[];
+  /** Paths listed above that History holds no earlier version of; Undo leaves them as they are. */
+  noEarlierVersion: string[];
 }
 
 export async function compareConnectedFolderTurnCheckpoints(connectedFolderRoot: string, beforeCheckpointId: string, afterCheckpointId: string): Promise<ConnectedFolderTurnChanges> {
@@ -1026,14 +1162,35 @@ async function turnCheckpointPair(root: string, beforeCheckpointId: string, afte
   return { before, after };
 }
 
+/**
+ * Whether a file that was online-only when a turn began (recorded as skipped,
+ * not downloaded, at `onlineOnlySize`) was changed by the turn rather than
+ * merely downloaded. Downloading keeps a sync service's item at its size and
+ * modification time; an edit sets a new modification time. So it counts as
+ * changed when its size differs, or its modification time is at or after the
+ * turn's "Before turn" point. A tool that puts both back cannot be told apart.
+ */
+export function changedSinceOnlineOnly(before: Pick<ConnectedFolderCheckpoint, "createdAt">, onlineOnlySize: number, file: Pick<CheckpointFileEntry, "sizeBytes" | "modifiedAt">): boolean {
+  if (file.sizeBytes !== onlineOnlySize) return true;
+  const modified = Date.parse(file.modifiedAt);
+  const began = Date.parse(before.createdAt);
+  return !Number.isFinite(modified) || !Number.isFinite(began) || modified >= began;
+}
+
 function diffTurnCheckpoints(before: ConnectedFolderCheckpoint, after: ConnectedFolderCheckpoint): ConnectedFolderTurnChanges {
-  const skipped = [...before.skippedFiles, ...after.skippedFiles].map((file) => file.path);
+  // Online-only when the turn began: counted, but with no earlier version.
+  const offline = new Map(before.skippedFiles.filter((file) => file.reason === "not_downloaded").map((file) => [file.path, file.sizeBytes]));
+  const skipped = [...before.skippedFiles.filter((file) => !offline.has(file.path)), ...after.skippedFiles].map((file) => file.path);
   const counted = (path: string) => !skipped.some((item) => path === item || path.startsWith(`${item}/`));
   const prior = new Map(before.files.filter((file) => counted(file.path)).map((file) => [file.path, file.hashSha256]));
   const later = new Map(after.files.filter((file) => counted(file.path)).map((file) => [file.path, file.hashSha256]));
-  let added = [...later.keys()].filter((path) => !prior.has(path));
+  let added = [...later.keys()].filter((path) => !prior.has(path) && !offline.has(path));
   let removed = [...prior.keys()].filter((path) => !later.has(path));
   const changed = [...later.keys()].filter((path) => prior.has(path) && prior.get(path) !== later.get(path));
+  // Read (and so downloaded) is not changed: only a new size or modification time counts.
+  const afterFiles = new Map(after.files.map((file) => [file.path, file]));
+  const offlineChanged = [...later.keys()].filter((path) => offline.has(path) && changedSinceOnlineOnly(before, offline.get(path)!, afterFiles.get(path)!));
+  const offlineRemoved = [...offline.keys()].filter((path) => counted(path) && !later.has(path));
   const byHash = (paths: string[], hashes: Map<string, string>) => {
     const found = new Map<string, string[]>();
     for (const path of paths) found.set(hashes.get(path)!, [...(found.get(hashes.get(path)!) ?? []), path]);
@@ -1048,8 +1205,17 @@ function diffTurnCheckpoints(before: ConnectedFolderCheckpoint, after: Connected
   }
   added = added.filter((path) => !moved.some((move) => move.toPath === path));
   removed = removed.filter((path) => !moved.some((move) => move.fromPath === path));
+  // An online-only file the turn took away may have arrived as an added file of
+  // its size; since History cannot tell, such an addition is not undone either.
+  const goneSizes = new Set(offlineRemoved.map((path) => offline.get(path)));
+  const afterSizes = new Map(after.files.map((file) => [file.path, file.sizeBytes]));
+  const maybeArrived = added.filter((path) => goneSizes.has(afterSizes.get(path)));
   const sorted = (paths: string[]) => paths.sort((a, b) => a.localeCompare(b));
-  return { added: sorted(added), changed: sorted(changed), removed: sorted(removed), moved: moved.sort((a, b) => a.toPath.localeCompare(b.toPath)) };
+  return {
+    added: sorted(added), changed: sorted([...changed, ...offlineChanged]), removed: sorted([...removed, ...offlineRemoved]),
+    moved: moved.sort((a, b) => a.toPath.localeCompare(b.toPath)),
+    noEarlierVersion: sorted([...offlineChanged, ...offlineRemoved, ...maybeArrived]),
+  };
 }
 
 export interface ConnectedFolderTurnUndoResult {
@@ -1059,14 +1225,18 @@ export interface ConnectedFolderTurnUndoResult {
   undone: string[];
   /** Paths left as they are because they changed again after the turn. */
   kept: string[];
+  /** Paths left as they are because History holds no earlier version: they were online-only when the turn began. */
+  noEarlierVersion: string[];
 }
 
 /**
  * Undoes one Worker turn and nothing else: each path the turn changed goes
  * back to what its "Before turn" point holds, but only while it is still
  * what the turn left (a file the person edited, moved, or made again since
- * is kept and named). Folders the turn made are removed when empty. A
- * targeted restore point is taken first, so the undo can itself be undone.
+ * is kept and named). A path History holds no earlier version of (online-only
+ * when the turn began) is left as it is and named too. Folders the turn made
+ * are removed when empty. A targeted restore point is taken first, so the
+ * undo can itself be undone.
  */
 export async function undoConnectedFolderTurnChanges(connectedFolderRoot: string, beforeCheckpointId: string, afterCheckpointId: string): Promise<ConnectedFolderTurnUndoResult> {
   return withConnectedFolderHistoryOperation(connectedFolderRoot, async () => {
@@ -1075,8 +1245,9 @@ export async function undoConnectedFolderTurnChanges(connectedFolderRoot: string
     const changes = diffTurnCheckpoints(before, after);
     const leftByTurn = new Map(after.files.map((file) => [file.path, file.hashSha256]));
     const heldBefore = new Map(before.files.map((file) => [file.path, file]));
+    const noEarlierVersion = new Set(changes.noEarlierVersion);
     // What the turn left at a path (null: it left nothing there), and what to put back (null: nothing).
-    const steps = [
+    const steps = ([
       ...changes.added.map((path) => ({ path, left: leftByTurn.get(path)!, back: null })),
       ...changes.changed.map((path) => ({ path, left: leftByTurn.get(path)!, back: heldBefore.get(path)! })),
       ...changes.removed.map((path) => ({ path, left: null, back: heldBefore.get(path)! })),
@@ -1084,9 +1255,13 @@ export async function undoConnectedFolderTurnChanges(connectedFolderRoot: string
         { path: move.toPath, left: leftByTurn.get(move.toPath)!, back: null },
         { path: move.fromPath, left: null, back: heldBefore.get(move.fromPath)! },
       ]),
-    ];
+    ] as Array<{ path: string; left: string | null; back: CheckpointFileEntry | null }>).filter((step) => !noEarlierVersion.has(step.path));
+    const unrecoverable = [...noEarlierVersion];
+    if (!steps.length && unrecoverable.length) {
+      throw new Error(`History holds no earlier version of what the Worker changed, because it was online-only when the turn began, so nothing was undone: ${unrecoverable.join(", ")}.`);
+    }
     if (!steps.length) throw new Error("The Worker's turn changed nothing to undo.");
-    const present = await capturePaths(root, collapsePaths(steps.map((step) => step.path)), createTargetedHistoryCapturePolicy(), false);
+    const present = await capturePaths(root, collapsePaths(steps.map((step) => step.path)), createTargetedHistoryCapturePolicy(), { persistBlobs: false, useCache: false });
     const now = new Map(present.files.map((file) => [file.path, file.hashSha256]));
     const unreadable = new Set(present.skippedFiles.map((file) => file.path));
     const stillAsLeft = (step: (typeof steps)[number]) => !unreadable.has(step.path)
@@ -1106,6 +1281,7 @@ export async function undoConnectedFolderTurnChanges(connectedFolderRoot: string
         deleteOnRestore: absent,
         reason: "pre_restore",
         label: "Before undoing the Worker’s changes",
+        capture: { useCache: false },
       });
       const flushBudget = newFlushBudget();
       for (const step of go) {
@@ -1122,7 +1298,7 @@ export async function undoConnectedFolderTurnChanges(connectedFolderRoot: string
       for (const directory of after.directories.filter((item) => !hadBefore.has(item)).sort((a, b) => b.split("/").length - a.split("/").length)) {
         await rmdir(canonicalPath(root, directory, true).absolutePath).catch(() => undefined);
       }
-      return { safetyCheckpointId: safety.checkpointId, undone: go.map((step) => step.path).sort((a, b) => a.localeCompare(b)), kept };
+      return { safetyCheckpointId: safety.checkpointId, undone: go.map((step) => step.path).sort((a, b) => a.localeCompare(b)), kept, noEarlierVersion: unrecoverable };
     } finally {
       await rm(staged.root, { recursive: true, force: true }).catch(() => undefined);
     }
@@ -1150,8 +1326,13 @@ export async function previewConnectedFolderCheckpointRestore(connectedFolderRoo
     try { await preflightRestore(root, checkpoint); await assertRestoreOwnership(root, checkpoint); }
     catch (error) { conflicts.push(error instanceof Error ? error.message : "Restore is unavailable."); }
     if (conflicts.length) return { checkpointId, scope: checkpoint.scope, restoreFiles: [], removePaths: [], moves: [], excludedPaths: [], uncoveredPaths: [], conflicts };
-    const current = await capturePaths(root, checkpoint.scope === "full" ? [""] : collapsePaths([...checkpoint.captureRoots, ...checkpoint.deleteOnRestore]),
-      checkpoint.scope === "full" ? await createFullHistoryCapturePolicy(root) : createTargetedHistoryCapturePolicy(), false);
+    // A preview never downloads: an online-only file the restore would read
+    // first is shown as restored or removed, not as uncovered.
+    const captured = await capturePaths(root, checkpoint.scope === "full" ? [""] : collapsePaths([...checkpoint.captureRoots, ...checkpoint.deleteOnRestore]),
+      checkpoint.scope === "full" ? await createFullHistoryCapturePolicy(root) : createTargetedHistoryCapturePolicy(), { persistBlobs: false, useCache: false });
+    const reads = restoreReadsPlaceholder(checkpoint);
+    const willRead = captured.skippedFiles.filter((file) => file.reason === "not_downloaded" && reads(file.path));
+    const current = { ...captured, skippedFiles: captured.skippedFiles.filter((file) => !willRead.includes(file)) };
     try { assertRestoreCoverage(checkpoint, { ...checkpoint, ...current }); }
     catch (error) { conflicts.push(error instanceof Error ? error.message : "Current files cannot be recovered."); }
     const selected = new Set(checkpoint.files.map((file) => file.path));
@@ -1161,7 +1342,7 @@ export async function previewConnectedFolderCheckpointRestore(connectedFolderRoo
       checkpointId, scope: checkpoint.scope,
       restoreFiles: checkpoint.files.filter((file) => currentHashes.get(file.path) !== file.hashSha256).map((file) => file.path),
       removePaths: [...new Set([...checkpoint.deleteOnRestore.filter((path) => entryExists(resolveConnectedFolderPath(root, path, { finalLink: true }))),
-        ...(checkpoint.scope === "full" ? current.files.filter((file) => !selected.has(file.path) && !excluded.some((path) => file.path === path || file.path.startsWith(`${path}/`))).map((file) => file.path) : [])])],
+        ...(checkpoint.scope === "full" ? [...current.files, ...willRead].filter((file) => !selected.has(file.path) && !excluded.some((path) => file.path === path || file.path.startsWith(`${path}/`))).map((file) => file.path) : [])])],
       moves: checkpoint.movesOnRestore,
       excludedPaths: excluded,
       uncoveredPaths: current.skippedFiles.map((file) => file.path),

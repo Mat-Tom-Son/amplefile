@@ -49,7 +49,7 @@ export interface RecentlyDeletedEntry {
   deletedAt: string;
   restoreBy: string;
   receiptId: string | null;
-  uncovered?: Array<{ path: string; reason: "too_large" | "unreadable" | "symbolic_link" | "excluded" }>;
+  uncovered?: Array<{ path: string; reason: "too_large" | "unreadable" | "symbolic_link" | "excluded" | "not_downloaded" }>;
   held?: { reason: "unreadable"; noticedAt: string };
   restorable: "in-place" | "blocked";
   note?: string;
@@ -72,11 +72,12 @@ const kindLabels: Record<RecentlyDeletedKind, string> = {
   "app-studio": "App",
 };
 
-const uncoveredLabels: Record<"too_large" | "unreadable" | "symbolic_link" | "excluded", string> = {
+const uncoveredLabels: Record<"too_large" | "unreadable" | "symbolic_link" | "excluded" | "not_downloaded", string> = {
   too_large: "too large",
   unreadable: "unreadable",
   symbolic_link: "a link",
   excluded: "kept out of History",
+  not_downloaded: "not downloaded",
 };
 
 export function formatDeletedSize(bytes: number, approximate?: boolean): string {

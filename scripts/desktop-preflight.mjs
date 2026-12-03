@@ -20,6 +20,7 @@ assertSupportedNode();
 assertPath("package.json");
 assertPath("dist/web-local/index.html");
 assertPath("dist/web-local/popover.html");
+assertPath("dist/desktop/desktop/src/bootstrap.js");
 assertPath("dist/desktop/desktop/src/main.js");
 assertPath("dist/desktop/src/local/agent/included-tool-observations.js");
 assertPath("dist/desktop/resources/included-tools/readiness.js");

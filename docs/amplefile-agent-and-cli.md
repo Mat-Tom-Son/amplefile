@@ -185,11 +185,23 @@ The desktop and local browser renderer share one authenticated
 Chat, Connected Folder file-monitoring, and control subscriptions. The
 request carries at most 128 uniquely identified subscriptions to exact
 supported local stream paths, within a 64 KiB body. Each Chat consumer keeps
-its own replay cursor, including two consumers of the same Chat. Changing
-subscriptions aborts and drains the old connection before its replacement
-opens; late frames cannot reach the new subscription generation. This keeps
-start, answer, and Stop requests clear of Chromium's HTTP/1.1 connection
-limit even with many background Chats.
+its own replay cursor, including two consumers of the same Chat. The
+connection's first frame names it, and a subscription opened or closed later
+is added or removed on it with `POST /api/events/<id>/subscriptions`
+(`{ add, remove }`, the same exact paths and limits, under the same session
+and origin checks): only the added subscription is opened and sent `ready`,
+so the others are not reopened. A file watcher cannot replay what it missed,
+so its `ready` lists the folder again; that happens only on a real reconnect.
+A change made before the connection's first frame waits for it, up to one
+second. A subscription the server closed, because it failed to open or its
+Connected Folder went, is opened again by the next change; a folder whose
+watcher failed is listed without waiting for a `ready`. Closed subscriptions
+leave nothing on the connection. When a change is refused or the connection
+is gone, the renderer aborts and drains the old connection before its
+replacement opens with the whole set;
+late frames cannot reach the new subscription generation. This keeps start,
+answer, and Stop requests clear of Chromium's HTTP/1.1 connection limit even
+with many background Chats.
 
 The direct GET streams remain available. The closed `reset`,
 `connected-folders`, `assistant`, and `activity` control hints contain no
@@ -200,7 +212,8 @@ window shows; the renderer uses it for activity dots and records unseen
 replies locally. `GET /api/connected-folders/outline` reads registered ids,
 names, and roots without rewriting portable manifests; composers use it to
 address Workers. File watchers have no replay log and refresh the file list
-after every ready signal, covering changes during reconnection. Chat replay
+after every ready signal, covering changes during reconnection; a folder shown
+with a new watcher waits up to 300 ms for that ready and is listed once. Chat replay
 keeps its event log and transient Extension interaction snapshots.
 
 A removed or failed subscription closes independently; removing a Connected
@@ -499,7 +512,8 @@ to the act lane, so the read lane carries no Chat text or results. When the inte
 app is not running, act commands fail fast with "Open AmpleFile…" and exit
 code 6. On macOS, local CLI errors with `--json` also use stderr for a single
 `{"ok":false,"error":{"code":"…","message":"…"}}` document. A usage error
-is `usage` (exit 2), a missing act token is `unavailable` (exit 6),
+is `usage` (exit 2), a missing act token, an app that could not start, and
+an app that exited before answering are `unavailable` (exit 6),
 and a wait timeout is `timeout` (exit 7 for a command wait, 124 for
 the shim's transport wait). Other local failures exit 1 with `failure`.
 
@@ -678,6 +692,13 @@ While visible, the popover fetches it when the selected Chat or its revision
 changes. Showing the popover again refreshes the summary and picks up work
 that settled while it was hidden.
 
+A Worker Chat reads its transcript at
+`GET /api/connected-folders/:connectedFolderId/conversations/:conversationId`,
+which carries the same `transcriptRevision`. A read that offers the revision
+it already shows (`?revision=<revision>`) is answered `{ unchanged: true }`
+instead of the whole transcript, so a reconnect, a tab brought to the front,
+or a turn start with nothing new costs one file check.
+
 The AmpleFile Agent has one machine-local provider and model preference,
 separate from every Connected Folder's. Settings → AI Models labels that
 scope **AmpleFile Agent**. Each registered Connected Folder may also keep
@@ -819,7 +840,12 @@ remaining count; answering reveals the next ones.
 The authenticated local API reads it through
 `GET /api/connected-folders/:connectedFolderId/conversations/:conversationId/work`,
 `GET /api/amplefile-agent/conversations/:conversationId/work`, and
-`GET /api/tasks/:taskId/work`. Journaled
+`GET /api/tasks/:taskId/work`. A Chat re-reads its work every two seconds
+only while that work is working, waiting on an answer, or handed off and the
+Chat is shown; otherwise control hints, focus, visibility, and a 45-second
+safety read keep it current, and a Chat brought to the front reads at once.
+Reading less never touches the turn: a reply in a tab behind keeps running.
+Journaled
 `POST /api/requests/:requestId/answer|stop|continue` uses the shared answer,
 Stop, and turn-admission paths. Answers carry `questionId` and `answer`;
 explicit continuations carry a stable `deliveryId`. A lost-response retry
@@ -1012,7 +1038,20 @@ disabled. It uses a bounded protocol-v1 file handoff instead:
    `AMPLEFILE_CLI_STATE_DIR`; desktop state selection never reads it.
 2. It starts or contacts the exact installed app executable with that request
    id. Electron's single-instance handoff routes the request to the running
-   desktop host when the app is already open.
+   desktop host when the app is already open. That launch loads only the
+   desktop entry (`desktop/src/bootstrap.ts` and `desktop/src/early-launch.ts`),
+   which takes the single-instance lock and exits once it has handed the id
+   over; only a process that holds the lock loads the rest of the app. The
+   executable gets none of the caller's standard streams, as from the Dock:
+   it may be the app itself, printing its own diagnostics and running on
+   after the command returns, so the command's output is the response's
+   alone and the caller's streams close when the shim exits. A launch that
+   hands the id over exits 0, and the shim waits on. One that exits non-zero
+   or is stopped by a signal before an answer arrives ends the wait at once
+   with `unavailable` (exit 6), naming the status; for an act it also names
+   `receipts show --id`, since the act may have run. A host that cannot start
+   answers each request it was handed with `AmpleFile could not start:
+   <reason>` (exit 6), then exits non-zero.
 3. The desktop host claims the request on arrival, executes it through
    `AmpleFileCliKernelAdapter` or the act executor in one serial queue, and
    atomically writes stdout, stderr, structured result, and exit code under
@@ -1172,8 +1211,8 @@ of reaching around it.
 | Act argv parsing and executor | `src/local/cli/act-commands.ts` | `tests/amplefile-cli-act-protocol.test.ts`, `tests/desktop-amplefile-cli-host.test.ts` |
 | Act facade over route internals | `src/local/api/act-lane.ts`, `src/local/cli/act-facade.ts` | `tests/amplefile-act-facade.test.ts` |
 | Atomic bounded file broker | `src/local/cli/broker.ts` | `tests/amplefile-cli-broker.test.ts` |
-| Electron single-instance host | `desktop/src/amplefile-cli-host.ts`, `desktop/src/main.ts` | `tests/desktop-amplefile-cli-host.test.ts`, `tests/automation-run-cli-reentry.test.ts` |
-| CLI clients and child-process PATH | `desktop/cli/`, `desktop/native/linux/src/cli.rs`, `desktop/src/main.ts` | `tests/desktop-cli-packaging.test.ts`, `tests/desktop-cli-request-id.test.ts`, `tests/desktop-cli-chat-wait.test.ts`, `tests/desktop-cli-automation-wait.test.ts` (Linux via `node scripts/test-linux-native.mjs`) |
+| Electron single-instance host | `desktop/src/bootstrap.ts`, `desktop/src/early-launch.ts`, `desktop/src/launch-arguments.ts`, `desktop/src/amplefile-cli-host.ts`, `desktop/src/main.ts` | `tests/desktop-amplefile-cli-host.test.ts`, `tests/desktop-startup.test.ts`, `tests/automation-run-cli-reentry.test.ts` |
+| CLI clients and child-process PATH | `desktop/cli/`, `desktop/native/linux/src/cli.rs`, `desktop/src/main.ts` | `tests/desktop-cli-packaging.test.ts`, `tests/desktop-cli-request-id.test.ts`, `tests/desktop-cli-chat-wait.test.ts`, `tests/desktop-cli-automation-wait.test.ts`, `tests/desktop-cli-launch-output.test.ts`, `tests/desktop-cli-launch-failure.test.ts` (Linux via `node scripts/test-linux-native.mjs`) |
 | `--request-id` and `receipts show` | `src/local/cli/act-commands.ts`, `src/local/cli/act-receipts.ts`, `src/local/cli/broker.ts`, `desktop/cli/amplefile-cli.jxa.js` | `tests/amplefile-cli-receipts-show.test.ts`, `tests/amplefile-cli-act-receipts.test.ts`, `tests/desktop-amplefile-cli-host.test.ts`, `tests/desktop-cli-request-id.test.ts` |
 | Real Pi turn driver | `scripts/amplefile-drive.ts` | Run against the local API when provider credentials are available. |
 | Machine-wide Automation scheduling | `src/local/agent/amplefile-scheduler-service.ts` | `tests/amplefile-scheduler-service.test.ts` |

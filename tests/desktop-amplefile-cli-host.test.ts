@@ -7,12 +7,14 @@ import test from "node:test";
 
 import {
   AmpleFileDesktopCliHost,
+  answerAmpleFileCliRequestAfterFailedStart,
   ampleFileCliInstanceData,
   ampleFileCliRequestIdFromArgv,
   ampleFileCliRequestIdFromInstanceData,
   ampleFileSecondInstanceIntent,
 } from "../desktop/src/amplefile-cli-host.js";
 import {
+  AmpleFileCliFileBroker,
   createAmpleFileCliActRequest,
   createAmpleFileCliRequest,
   type AmpleFileActFacade,
@@ -677,6 +679,64 @@ test("desktop main wires one receipts ledger and automation sleep/wake beside th
 
   // Web Access is gone: no paired-browser client or bridge in the desktop host.
   assert.doesNotMatch(main, /ensureRemoteAccessClient|AMPLEFILE_REMOTE_BRIDGE_URL/);
+});
+
+test("a request the app could not start to serve is answered with the reason, and only once", async () => {
+  const { access } = await import("node:fs/promises");
+  const stateRoot = await mkdtemp(join(tmpdir(), "amplefile-desktop-cli-failed-start-"));
+  try {
+    const broker = new AmpleFileCliFileBroker({ stateRoot });
+    const answer = (requestId: string) => answerAmpleFileCliRequestAfterFailedStart({
+      stateRoot, requestId, productName: "AmpleFile", reason: "the Connected Folder registry is unreadable.",
+    });
+    const message = "AmpleFile could not start: the Connected Folder registry is unreadable.";
+
+    // With --json, one error document on stderr, as every failing command gives.
+    const json = createAmpleFileCliRequest({ id: randomUUID(), argv: ["context", "--json"], cwd: resolve(".") });
+    await broker.writeRequest(json);
+    assert.equal(await answer(json.id), true);
+    const jsonResponse = await broker.readResponse(json.id);
+    assert.equal(jsonResponse.exitCode, 6);
+    assert.equal(jsonResponse.stdout, "");
+    assert.deepEqual(JSON.parse(jsonResponse.stderr), { ok: false, error: { code: "unavailable", message } });
+
+    // Without it, one plain line; an act request is answered the same way.
+    const act = createAmpleFileCliActRequest({
+      id: randomUUID(), argv: ["files", "mkdir", "--connected-folder", "Inbox", "--path", "Sorted"], cwd: resolve("."), actToken: "t".repeat(32),
+    });
+    await broker.writeActRequest(act);
+    assert.equal(await answer(act.id), true);
+    const actResponse = await broker.readResponse(act.id);
+    assert.equal(actResponse.exitCode, 6);
+    assert.equal(actResponse.stderr, `${message}\n`);
+
+    // A request already answered, or one whose command stopped waiting and
+    // removed it, gets no second answer.
+    assert.equal(await answer(json.id), false);
+    assert.deepEqual(await broker.readResponse(json.id), jsonResponse);
+    const gone = randomUUID();
+    assert.equal(await answer(gone), false);
+    await assert.rejects(access(broker.requestPaths(gone).response));
+  } finally {
+    await rm(stateRoot, { recursive: true, force: true });
+  }
+});
+
+test("a CLI launch that fails to start answers its request and exits non-zero", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const main = await readFile(new URL("../desktop/src/main.ts", import.meta.url), "utf8");
+  // A request the host could not start to serve, the launch's own or a later
+  // one handed over, is answered with the reason before the error goes on.
+  assert.match(main, /async function processAmpleFileCliRequest\(requestId: string\): Promise<void> \{\s+cliRequestGeneration \+= 1;\s+const host = await ensureDesktopHost\(\)\.catch\(async \(error: unknown\) => \{\s+await answerCliRequestAfterFailedStart\(requestId, errorMessage\(error\)\);\s+throw error;/);
+  assert.match(main, /await processAmpleFileCliRequest\(initialCliRequestId\);\s+initialCliRequestAnswered = true;/);
+  // Whatever fails first, the launch's request is answered, and the process
+  // exits non-zero after quitting as usual, so the waiting command stops even
+  // when no answer could be written; an interactive launch quits as before.
+  const start = main.indexOf("function reportStartupError(error: unknown): void {");
+  const report = main.slice(start, main.indexOf("\n}\n", start));
+  assert.match(report, /if \(\(initialCliRequestId === null && initialCliArgumentError === null\) \|\| initialCliRequestAnswered\) \{\s+app\.quit\(\);\s+return;\s+\}/);
+  assert.match(report, /app\.once\("quit", \(\) => app\.exit\(1\)\);/);
+  assert.match(report, /answerCliRequestAfterFailedStart\(initialCliRequestId, reason\)[\s\S]*\.finally\(\(\) => app\.quit\(\)\)/);
 });
 
 function fixtureKernel(): AmpleFileCliKernel {

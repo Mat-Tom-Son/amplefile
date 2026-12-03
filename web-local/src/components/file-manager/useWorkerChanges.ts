@@ -112,6 +112,8 @@ export interface WorkerTurnChanges {
   changed: string[];
   removed: string[];
   moved: Array<{ fromPath: string; toPath: string }>;
+  /** Paths above History holds no earlier version of (online-only when the turn began); Undo leaves them. */
+  noEarlierVersion?: string[];
 }
 
 /** The Worker receipt's Undo: its own restore point (for redo), what it put back, and what it kept because it changed again. */
@@ -119,6 +121,8 @@ export interface WorkerChangesUndo {
   safetyCheckpointId: string;
   undone: string[];
   kept: string[];
+  /** Left as they are: online-only when the turn began, so History has no earlier version. */
+  noEarlierVersion?: string[];
 }
 
 /** The receipt for one turn: what it added, moved, and changed (a file it removed is listed as changed, as before). */

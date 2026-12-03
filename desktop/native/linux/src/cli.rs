@@ -3,8 +3,10 @@ use serde_json::{json, Value};
 use std::{
     env, fs,
     io::{self, Read, Write},
+    os::unix::process::ExitStatusExt,
     path::PathBuf,
     process::{Command, Stdio},
+    sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
@@ -93,11 +95,20 @@ impl Client {
                 .spawn()
                 .map_err(error)?;
             // Reap second-instance launchers without waiting for the interactive host.
+            let (ended, exit_status) = mpsc::channel();
             thread::spawn(move || {
-                let _ = child.wait();
+                if let Ok(status) = child.wait() {
+                    let _ = ended.send(status);
+                }
             });
             let deadline = Instant::now() + self.timeout;
             loop {
+                // Look for the response after observing exit: an answer written just
+                // before the host died wins. A successful handoff still waits.
+                let failed = exit_status
+                    .try_recv()
+                    .ok()
+                    .filter(|status| !status.success());
                 match private_json(&response_path, 256 * 1024 * 1024) {
                     Ok(response) => {
                         if response["protocolVersion"] != 1 || response["id"] != id {
@@ -116,6 +127,19 @@ impl Client {
                     }
                     Err(err) if err.kind() == io::ErrorKind::NotFound => {}
                     Err(err) => return Err(error(err)),
+                }
+                if let Some(status) = failed {
+                    let reason = match status.signal() {
+                        Some(signal) => format!("was stopped by signal {signal}"),
+                        None => format!("exited with status {}", status.code().unwrap_or(1)),
+                    };
+                    let message = if token.is_some() {
+                        let act_id = act_request_id.unwrap_or(&id);
+                        format!("AmpleFile {reason} before answering act {act_id}. 'amplefile receipts show --id {act_id}' tells whether it ran.")
+                    } else {
+                        format!("AmpleFile {reason} before answering CLI request {id}.")
+                    };
+                    return Err((6, message));
                 }
                 if Instant::now() >= deadline {
                     let timeout_ms = self.timeout.as_millis();

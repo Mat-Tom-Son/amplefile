@@ -12,8 +12,7 @@ import {
   type WindowBounds,
   type WindowPlacement,
 } from "./window-placements.js";
-import { configureLinuxPasswordStore } from "./linux-password-store.js";
-import { linuxX11RelaunchArguments, openPathArguments } from "./linux-launch.js";
+import { openPathArguments } from "./linux-launch.js";
 import { ComputerSessionService } from "../../src/local/agent/computer-session.js";
 import { NativeWaylandTransport } from "../../src/local/agent/wayland-transport.js";
 import { createEncryptedMcpCredentialBackend } from "./pi-mcp-credentials.js";
@@ -63,7 +62,6 @@ import { existsOnDisk, FileClipboard, parseCutItems } from "./file-clipboard.js"
 import { parseFileClipboardPasteRequest, pasteboardFileList, pasteboardFileText, readPasteboardFileList, type PasteboardFiles } from "./file-clipboard-paste.js";
 import { addSidebarFolder, assertStandardFolderPathUnowned, isStandardFolderId, resolveStandardFolderPath, standardFolderRoot } from "../../src/local/standard-folders.js";
 import { resolveFolderLocation, resolvePlaceSymbolicLink, type FolderLocation } from "../../src/local/folder-locations.js";
-import { loadLocalEnvironmentFile } from "../../src/local/server-dev-options.js";
 import type { AmpleFileActFacade } from "../../src/local/cli/act-facade.js";
 import {
   removeAmpleFileCliActTokenFile,
@@ -73,13 +71,8 @@ import { configureAmpleFileStateRoot, managedConnectedFolderRoot, ampleFileAgent
 import { getConnectedFolder, listConnectedFolders, resolveConnectedFolderPath } from "../../src/local/connected-folder.js";
 import { AmpleFileCliKernelAdapter } from "../../src/local/amplefile-cli-adapter.js";
 import { AmpleFileKernel } from "../../src/local/amplefile-kernel.js";
-import {
-  AmpleFileDesktopCliHost,
-  ampleFileCliInstanceData,
-  ampleFileCliRequestIdFromArgv,
-  ampleFileInspectContextFromArgv,
-  ampleFileSecondInstanceIntent,
-} from "./amplefile-cli-host.js";
+import { AmpleFileDesktopCliHost, answerAmpleFileCliRequestAfterFailedStart } from "./amplefile-cli-host.js";
+import { ampleFileSecondInstanceIntent } from "./launch-arguments.js";
 import { AmpleFileAgentPopover, type PopoverAnchor } from "./amplefile-agent-popover.js";
 import {
   pruneRecentConnectedFolders,
@@ -100,18 +93,14 @@ import { includedToolsRoot } from "../../src/local/agent/included-tools.js";
 import { prepareLinuxDevelopmentCli } from "./linux-development-cli.js";
 import { ComputerHelperInstallation } from "./computer-helper-installation.js";
 import { leftoverChromeCleanupApplies, removeLeftoverChromeRegistration } from "./chrome-registration-cleanup.js";
-import { applyLoginShellEnvironment, formatLoginShellEnvironmentResult, type LoginShellEnvironmentResult } from "./shell-environment.js";
+import { formatLoginShellEnvironmentResult, prepareLoginShellEnvironment, type LoginShellEnvironmentResult } from "./shell-environment.js";
 import { SecureSettingsStore } from "./settings.js";
 import { DesktopUpdater, hasPackagedDesktopUpdateFeed, type DesktopUpdates } from "./updater.js";
 import { createSystemPackageUpdates } from "./system-package-updates.js";
 import { HeadlessQuitSequence } from "./headless-quit.js";
 import { desktopIndexPower } from "./index-power.js";
 import { createDesktopIndexEmbedder, createDesktopIndexReader } from "./index-worker-launcher.js";
-import {
-  ampleFileDesktopUserDataPath,
-  ampleFileDesktopStateOverride,
-  ampleFileDesktopUsesInstalledProductData,
-} from "./user-data-path.js";
+import { beginEarlyLaunch, configureStableUserDataPath, localApiHost, onOpenFile, onSecondInstance } from "./early-launch.js";
 import { createDesktopPiOAuthHooks } from "./pi-oauth.js";
 import { AppLifetimeResource } from "./app-lifetime-resource.js";
 import {
@@ -166,41 +155,14 @@ import { handleRendererRequest, rendererBuildDirectory } from "./renderer-protoc
 /** Electron's ipcMain, typed by the desktop IPC contract (src/shared/desktop-ipc.ts): only its channels, with their answers. */
 const ipcMain: DesktopIpcMain = electronIpcMain;
 
-/** The local API's address; it listens on loopback only. */
-const localApiHost = "127.0.0.1";
-
-// AppImage launchers can fall back to --no-sandbox when namespaces are blocked.
-// Refuse before initializing user state rather than weaken renderer isolation.
-const refusedUnsandboxedLaunch = process.platform === "linux" && app.commandLine.hasSwitch("no-sandbox");
-if (refusedUnsandboxedLaunch) {
-  console.error("AmpleFile requires the Chromium sandbox. Install the DEB/RPM with the distribution's supported sandbox configuration.");
-  app.exit(1);
-}
-
-configureLinuxPasswordStore(app.commandLine, process.platform, process.env);
-// Every file manager window, the AmpleFile Agent popover, and the inspector share one Chromium session, which
-// allows six connections to a host at a time. Each window keeps an event stream open to the loopback local API,
-// so a third window's first request would wait forever behind two windows' streams. The limit is lifted for the
-// local API's loopback address alone (it never listens elsewhere; src/local/server.ts).
-app.commandLine.appendSwitch("ignore-connections-limit", localApiHost);
-// Hidden browser views need X11's native parent for trusted input and capture.
-// Desktop sharing still uses the Wayland portal in a Wayland login session.
-// Chromium has already chosen its platform here, so the instance that owns the
-// app starts again under X11 when it needs to (linuxX11RelaunchArguments).
-const linuxX11Relaunch = refusedUnsandboxedLaunch ? null : linuxX11RelaunchArguments({
-  platform: process.platform,
-  display: process.env.DISPLAY,
-  argv: process.argv,
-  selectedOzonePlatform: app.commandLine.getSwitchValue("ozone-platform"),
-  socketExists: existsSync,
-});
-
+// What this launch is, settled before the rest of the app loaded: its name,
+// the renderer scheme's privileges, the userData path, its CLI request, and
+// the single-instance lock (desktop/src/early-launch.ts). Running this file
+// directly instead of desktop/src/bootstrap.ts does the same work here.
+const earlyLaunch = beginEarlyLaunch();
+const { localMacSmokeBuild, productName, ownsInstance, initialCliRequestId, initialCliArgumentError, initialInspectContext } = earlyLaunch;
 const productionProductName = productIdentity.productName;
-const localMacSmokeProductName = productIdentity.macSmokeProductName;
-const localMacSmokeBuild = process.platform === "darwin" && app.isPackaged && packagedBuildChannel() === "mac-local-smoke";
-const productName = localMacSmokeBuild ? localMacSmokeProductName : productionProductName;
 const appProtocol = productIdentity.internalProtocol;
-const appUserModelId = productIdentity.productionAppId;
 const desktopTitleBarHeight = 40;
 const desktopTitleBarOverlayPalettes = {
   light: { color: "#f2f4ef", symbolColor: "#1c2530" },
@@ -236,10 +198,6 @@ function titleBarOverlayFor(theme: "light" | "dark"): Electron.TitleBarOverlay {
 }
 const currentFile = fileURLToPath(import.meta.url);
 const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
-// Development builds may override public service origins through the
-// repository's ignored local configuration. Packaged builds use the public
-// AmpleFile bridge and never depend on release-workstation credentials.
-if (!app.isPackaged) loadLocalEnvironmentFile(join(repoRoot, ".env"));
 const applicationVersion = resolveDesktopApplicationVersion({
   isPackaged: app.isPackaged,
   electronVersion: app.getVersion(),
@@ -317,6 +275,8 @@ let cliRequestGeneration = 0;
 let recentConnectedFolderEntries: RecentConnectedFolderEntry[] = [];
 let recentConnectedFoldersUpdate: Promise<void> = Promise.resolve();
 let linuxFileManager: ReturnType<typeof startLinuxFileManager> | null = null;
+/** The request this launch carries from the `amplefile` CLI has its answer. */
+let initialCliRequestAnswered = false;
 // Folders the system asked AmpleFile to open (open-path-drain.ts). Strings open as given in the most recent window;
 // an entry can show a folder selected in its parent (`reveal`) or open in a window of its own (`newWindow`, the
 // further folders of one request).
@@ -340,29 +300,6 @@ const quitCoordinator = new GracefulQuitCoordinator({
   },
 });
 
-protocol.registerSchemesAsPrivileged([
-  {
-    scheme: appProtocol,
-    privileges: {
-      standard: true,
-      secure: true,
-      supportFetchAPI: true,
-      corsEnabled: true,
-      stream: true,
-    },
-  },
-]);
-
-function packagedBuildChannel(): string {
-  try {
-    const metadata = JSON.parse(readFileSync(join(app.getAppPath(), "package.json"), "utf8")) as { ampleFileBuildChannel?: unknown };
-    return typeof metadata.ampleFileBuildChannel === "string" ? metadata.ampleFileBuildChannel : "production";
-  } catch {
-    // Historical production packages predate the explicit channel marker.
-    return "production";
-  }
-}
-
 function developmentPackageVersion(): string | undefined {
   if (app.isPackaged) return undefined;
   try {
@@ -373,42 +310,7 @@ function developmentPackageVersion(): string | undefined {
   }
 }
 
-app.setName(productName);
-if (process.platform === "win32") app.setAppUserModelId(appUserModelId);
-
-configureStableUserDataPath();
-let initialCliRequestId: string | null = null;
-let initialCliArgumentError: unknown = null;
-try {
-  initialCliRequestId = ampleFileCliRequestIdFromArgv(process.argv);
-} catch (error) {
-  initialCliArgumentError = error;
-}
 interactiveRequested = initialCliRequestId === null && initialCliArgumentError === null;
-const initialInspectContext = interactiveRequested && ampleFileInspectContextFromArgv(process.argv);
-// Only the instance that owns the app starts again under X11; a second launch
-// just hands its arguments to the owner, whichever platform it chose.
-const ownsInstance = app.requestSingleInstanceLock(ampleFileCliInstanceData(initialCliRequestId, initialInspectContext))
-  && !relaunchedUnderX11();
-// A forwarding or relaunched process owns no interactive work to drain.
-if (!ownsInstance) app.exit(0);
-
-function relaunchedUnderX11(): boolean {
-  if (!linuxX11Relaunch) return false;
-  app.releaseSingleInstanceLock();
-  // An AppImage's mount ends with this process, so start the image again.
-  const appImage = process.env.APPIMAGE;
-  const executable = appImage && isAbsolute(appImage) && existsSync(appImage) ? appImage : process.execPath;
-  // Chromium keeps some files open and inheritable (ICU data, the archive);
-  // close everything but stdio first, or the new instance holds them, and an
-  // AppImage's old mount, for its lifetime. Output stays on this launch's
-  // stdout and stderr, which Electron's own relauncher would discard.
-  const closeInheritedFiles = 'for fd in /proc/self/fd/*; do n=${fd##*/}; case $n in 0|1|2) ;; *) eval "exec $n>&-" 2>/dev/null;; esac; done; exec "$0" "$@"';
-  const child = spawn("/bin/sh", ["-c", closeInheritedFiles, executable, ...linuxX11Relaunch], { stdio: "inherit", env: process.env });
-  child.once("error", (error) => console.error(`${productName} could not start under X11: ${errorMessage(error)}`));
-  child.unref();
-  return true;
-}
 
 if (ownsInstance && process.platform === "linux" && interactiveRequested) {
   // A desktop launcher's %U: folders open like a Finder open-file below; a second folder and more each open a window.
@@ -416,14 +318,14 @@ if (ownsInstance && process.platform === "linux" && interactiveRequested) {
 }
 
 if (ownsInstance && process.platform === "darwin") {
-  // macOS can deliver this before `ready`. Queue the path so Finder and Dock
+  // macOS can deliver this before `ready`; early-launch.ts holds what came
+  // while this module loaded. Queue the path so Finder and Dock
   // launches can be resolved against the registered Connected Folder catalog once the
   // app host is available. Unknown folders are never registered implicitly.
   // One Finder request arrives as one open-file event per item, all in the
   // same turn; they are gathered and opened together (finder-open-paths.ts).
   let finderRequest: string[] | null = null;
-  app.on("open-file", (event, path) => {
-    event.preventDefault();
+  onOpenFile((path) => {
     interactiveRequested = true;
     if (finderRequest) { finderRequest.push(path); return; }
     finderRequest = [path];
@@ -441,7 +343,7 @@ if (ownsInstance && process.platform === "darwin") {
 }
 
 if (ownsInstance) {
-  app.on("second-instance", (_event, argv, workingDirectory, additionalData) => {
+  onSecondInstance((argv, workingDirectory, additionalData) => {
     // Route by cause: the shim relaunches this executable for every CLI
     // request, so anything CLI-shaped stays headless — even when the request
     // id was lost in transit — and only a genuine interactive relaunch (the
@@ -468,13 +370,14 @@ if (ownsInstance) {
     void startInteractiveApp().then(showFrontWindow).then(drainPendingOpenPaths).catch(reportStartupError);
   });
   app.whenReady().then(async () => {
-    configureStableUserDataPath();
+    configureStableUserDataPath(productName);
     configureAmpleFileStateRoot(app.getPath("userData"));
     await ensureLoginShellEnvironment();
     configureCliEnvironment();
     if (initialCliArgumentError) throw initialCliArgumentError;
     if (initialCliRequestId) {
       await processAmpleFileCliRequest(initialCliRequestId);
+      initialCliRequestAnswered = true;
       if (!interactiveRequested) {
         await quitAfterCliRequest();
         return;
@@ -533,7 +436,7 @@ let loginShellEnvironmentPromise: Promise<LoginShellEnvironmentResult> | null = 
  * CLI PATH pin can observe process.env; a terminal launch is left untouched.
  */
 function ensureLoginShellEnvironment(): Promise<LoginShellEnvironmentResult> {
-  loginShellEnvironmentPromise ??= applyLoginShellEnvironment().then((result) => {
+  loginShellEnvironmentPromise ??= (earlyLaunch.loginShellEnvironment ?? prepareLoginShellEnvironment()).apply().then((result) => {
     const line = formatLoginShellEnvironmentResult(result);
     if (result.status === "failed") console.warn(`${productName}: ${line}`);
     else console.log(`${productName}: ${line}`);
@@ -562,9 +465,13 @@ async function ensureDesktopHost(): Promise<DesktopHost> {
       : app.isPackaged
       ? join(process.resourcesPath, "computer-helper", "AmpleFile Computer.app")
       : join(app.getAppPath(), "out", "included-tools", "computer-helper", "AmpleFile Computer.app");
-    const computerHelper = process.platform === "darwin" && app.isPackaged
-      ? await ComputerHelperInstallation.create({ sourceAppPath: bundledComputerHelper, stateRoot: join(userData, "assistant-tools") })
-      : undefined;
+    // The helper bundle's digest and the Connected Folder registry are read together.
+    const [computerHelper, registeredConnectedFolders] = await Promise.all([
+      process.platform === "darwin" && app.isPackaged
+        ? ComputerHelperInstallation.create({ sourceAppPath: bundledComputerHelper, stateRoot: join(userData, "assistant-tools") })
+        : undefined,
+      listConnectedFolders(),
+    ]);
     const computerSession = process.platform === "linux" && process.env.XDG_SESSION_TYPE === "wayland"
       ? new ComputerSessionService({ launch: () => NativeWaylandTransport.launch(join(
         app.isPackaged ? process.resourcesPath : join(app.getAppPath(), "out", "included-tools"), "wayland-helper", "amplefile-wayland")) }) : undefined;
@@ -584,7 +491,7 @@ async function ensureDesktopHost(): Promise<DesktopHost> {
       ampleFileAgentRootPath: ampleFileAgentRoot(),
       extensionUi,
     });
-    const connectedFolderTrustAuthority = new RegisteredConnectedFolderTrustAuthority((await listConnectedFolders()).map((connectedFolder) => connectedFolder.connectedFolderRoot));
+    const connectedFolderTrustAuthority = new RegisteredConnectedFolderTrustAuthority(registeredConnectedFolders.map((connectedFolder) => connectedFolder.connectedFolderRoot));
     const runtimeProvider = new RegisteredConnectedFolderRuntimeProvider(runtime, connectedFolderTrustAuthority);
     const kernel = new AmpleFileKernel({ runtimeProvider });
     const cli = new AmpleFileDesktopCliHost({
@@ -607,8 +514,21 @@ async function ensureDesktopHost(): Promise<DesktopHost> {
 
 async function processAmpleFileCliRequest(requestId: string): Promise<void> {
   cliRequestGeneration += 1;
-  const host = await ensureDesktopHost();
+  const host = await ensureDesktopHost().catch(async (error: unknown) => {
+    await answerCliRequestAfterFailedStart(requestId, errorMessage(error));
+    throw error;
+  });
   await host.cli.processRequest(requestId);
+}
+
+/**
+ * The command that sent a request waits on its answer, and the app's own
+ * output never reaches it (desktop/cli/amplefile-cli.jxa.js), so a request the
+ * app could not start to serve is answered with the reason.
+ */
+async function answerCliRequestAfterFailedStart(requestId: string, reason: string): Promise<void> {
+  await answerAmpleFileCliRequestAfterFailedStart({ stateRoot: app.getPath("userData"), requestId, productName, reason })
+    .catch((error) => console.warn(`${productName} could not answer CLI request ${requestId}: ${errorMessage(error)}`));
 }
 
 async function startInteractiveApp(): Promise<void> {
@@ -689,10 +609,20 @@ async function quitAfterCliRequest(): Promise<void> {
 }
 
 function reportStartupError(error: unknown): void {
-  console.error(`${productName} could not start: ${errorMessage(error)}`);
-  if (interactiveRequested) dialog.showErrorBox(`${productName} could not start`, errorMessage(error));
+  const reason = errorMessage(error);
+  console.error(`${productName} could not start: ${reason}`);
+  if (interactiveRequested) dialog.showErrorBox(`${productName} could not start`, reason);
   quitting = true;
-  app.quit();
+  if ((initialCliRequestId === null && initialCliArgumentError === null) || initialCliRequestAnswered) {
+    app.quit();
+    return;
+  }
+  // A CLI launch that fails before answering its request answers it with the
+  // reason, and exits non-zero after quitting as usual, so the waiting command
+  // stops at once even when no answer could be written. A launch that hands
+  // its request to the running app exits 0.
+  app.once("quit", () => app.exit(1));
+  void (initialCliRequestId ? answerCliRequestAfterFailedStart(initialCliRequestId, reason) : Promise.resolve()).finally(() => app.quit());
 }
 
 function ensureInteractiveLocalApi(): Promise<Awaited<ReturnType<typeof startLocalApi>>> {
@@ -2006,22 +1936,6 @@ async function checkForUpdatesFromMenu(): Promise<void> {
   };
   if (window) await dialog.showMessageBox(window, options);
   else await dialog.showMessageBox(options);
-}
-
-function configureStableUserDataPath(): void {
-  const useInstalledProductData = ampleFileDesktopUsesInstalledProductData({
-    executablePath: process.execPath,
-    productName,
-    isPackaged: app.isPackaged,
-    fileExists: existsSync,
-  });
-  const target = ampleFileDesktopUserDataPath({
-    appDataPath: app.getPath("appData"),
-    productName,
-    useInstalledProductData,
-    override: ampleFileDesktopStateOverride(process.env),
-  });
-  if (app.getPath("userData") !== target) app.setPath("userData", target);
 }
 
 function configureCliEnvironment(): void {

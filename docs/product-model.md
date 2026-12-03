@@ -1574,13 +1574,46 @@ not a complete or transactional backup.
   saying when a bound stopped the search; search a Standard Folder or any
   other folder by name and file text, page by page.
 - Restore content-addressed History checkpoints made around file changes and
-  agent turns. A full checkpoint hashes real bytes and keeps that cost
-  proportional to the person's own work: it skips version-control internals,
-  installed dependencies, Python virtual environments, self-declared caches
-  (`CACHEDIR.TAG`), AmpleFile's hidden support directories, directories the
-  person ignored, and directories a `.gitignore` excludes, while every
-  individual file, including a gitignored `.env`, remains recovery material.
-  A targeted checkpoint captures exactly the paths it is asked about.
+  agent turns. A full checkpoint keeps its cost proportional to the person's
+  own work: it skips version-control internals, installed dependencies,
+  Python virtual environments, self-declared caches (`CACHEDIR.TAG`),
+  AmpleFile's hidden support directories, directories the person ignored, and
+  directories a `.gitignore` excludes, while every individual file, including
+  a gitignored `.env`, remains recovery material. A targeted checkpoint
+  captures exactly the paths it is asked about.
+- A Worker turn's captures, and the restore points taken before a file
+  change, read and hash a file only when it may have changed. History keeps a
+  machine-local capture cache beside its saved content (never in the folder)
+  and reuses a file's hash while its device, inode, size, and modification
+  and change times are exactly those of the capture that hashed it, that
+  capture started more than a second after the file's last change, and the
+  hashed content is still stored. A program can put back a file's size and
+  modification time after rewriting it, but not its change time, and
+  replacing a file gives it a new inode. The cache applies only to files on
+  the Connected Folder's own local APFS volume and outside File Provider sync
+  folders (`~/Library/CloudStorage`, iCloud Drive). A file on another mount
+  inside the folder, on FAT, exFAT, HFS+, a network share, or a FUSE volume,
+  in a sync folder, or anywhere the volume cannot be identified is hashed
+  every time. A restore, an undo of a Worker's changes, and a restore preview
+  never use the cache: they read every file they compare.
+- Taking a restore point never reads an online-only file that a sync service
+  has not downloaded, since reading it would download it. Such a file is
+  found as the Smart Search index finds one (no blocks on disk, confirmed by
+  the dataless flag) and recorded as skipped, `not_downloaded`. A restore
+  reads, and so downloads, the online-only files it must overwrite or
+  remove, as it always has, then goes ahead; a restore preview reads none
+  and lists them as restored or removed. Deleting an online-only file moves
+  it whole into Recently Deleted.
+- A file that was online-only when a Worker turn began has no earlier version
+  in History. Reading it downloads it, which keeps its size and modification
+  time, so a file the turn only read is not listed. If the turn changed it —
+  it has a new size, or a modification time at or after the turn began — or
+  removed it, the turn's changes list it as changed or removed, and **Undo**
+  leaves it as it is and says History has no earlier version to put back. A
+  tool that rewrites such a file and puts back both its size and its
+  modification time cannot be told apart from a download. A file the turn
+  added at the size of an online-only file it removed is treated the same
+  way, since it may be that file moved.
 - Configure a Pi provider and model with an API key or an advertised Pi
   provider sign-in and use Pi's built-in tools.
 - Discover installed Skills, prompts, Extension commands, and supported

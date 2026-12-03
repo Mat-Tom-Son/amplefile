@@ -14,6 +14,7 @@ import {
   conversationsDir,
   createConversation,
   listConversations,
+  conversationTranscriptRevision,
   readConversation,
   readConversationSummary,
   renameConversation,
@@ -271,7 +272,15 @@ export async function handleChatRoutes({ state, req, res, url, method }: LocalAp
   const messagesGetMatch = match(url.pathname, /^\/api\/connected-folders\/([^/]+)\/conversations\/([^/]+)$/);
   if (method === "GET" && messagesGetMatch) {
     const connectedFolder = await getConnectedFolder(messagesGetMatch[1]);
-    sendJson(res, { messages: await readConversation(connectedFolder.connectedFolderRoot, messagesGetMatch[2]) });
+    // The revision is taken first, so it is never newer than the messages
+    // read after it. A reader that already shows this revision is told so
+    // instead of sent the whole transcript again.
+    const transcriptRevision = await conversationTranscriptRevision(connectedFolder.connectedFolderRoot, messagesGetMatch[2]);
+    if (transcriptRevision && url.searchParams.get("revision") === transcriptRevision) {
+      sendJson(res, { unchanged: true, transcriptRevision });
+      return true;
+    }
+    sendJson(res, { messages: await readConversation(connectedFolder.connectedFolderRoot, messagesGetMatch[2]), transcriptRevision });
     return true;
   }
   return false;
