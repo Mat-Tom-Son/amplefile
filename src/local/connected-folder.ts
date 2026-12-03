@@ -635,7 +635,6 @@ export async function scanConnectedFolderTree(
     depthLimit,
     ignoreState.patterns,
     options.includeIgnored !== false,
-    createFilesystemLimiter(treeScanConcurrency),
     budget,
     boundaries,
     listing,
@@ -1845,6 +1844,7 @@ interface ScanCandidate {
   ignored: boolean;
   folder: boolean;
   link: ListedLink | null;
+  info: Stats | null;
 }
 
 interface ListedLink extends TreeEntryLink {
@@ -1861,7 +1861,6 @@ async function scanDirectory(
   maxDepth: number,
   ignorePatterns: string[],
   includeIgnored: boolean,
-  limit: FilesystemLimiter,
   budget: TreeScanBudget,
   boundaries: ReadonlySet<string> = new Set(),
   listing: TreeScanListing = { includeLinks: false, hidden: null },
@@ -1874,23 +1873,23 @@ async function scanDirectory(
   // per-entry path operation 100,000 times.
   const directoryRelative = relative(root, directory);
   const candidates: ScanCandidate[] = [];
-  for (const entry of await limit(() => readdir(directory, { withFileTypes: true }))) {
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
     if (isAlwaysHiddenConnectedFolderEntry(entry.name) || isOfficeLockFileName(entry.name)) continue;
     if (entry.isSymbolicLink() ? !listing.includeLinks : !entry.isDirectory() && !entry.isFile()) continue;
     const relativePath = normalizeRelative(directoryRelative ? `${directoryRelative}${sep}${entry.name}` : entry.name);
     const ignored = isConnectedFolderIgnored(relativePath, ignorePatterns);
     if (!includeIgnored && ignored) continue;
-    candidates.push({ entry, path: join(directory, entry.name), relativePath, ignored, folder: entry.isDirectory(), link: null });
+    candidates.push({ entry, path: join(directory, entry.name), relativePath, ignored, folder: entry.isDirectory(), link: null, info: null });
   }
   // A link sorts and lists by what it points to, so its target is looked at
   // before the folder is ordered. Links are few; a vanished link, or one to
   // something other than a file or folder, is left out like any such entry.
   const links = candidates.filter((item) => item.entry.isSymbolicLink());
   if (links.length) {
-    await Promise.all(links.map(async (item) => {
-      item.link = await inspectSymbolicLink(item.path, limit);
+    await inspectTreeEntries(links, async (item) => {
+      item.link = await inspectSymbolicLink(item.path);
       item.folder = item.link?.target === "folder";
-    }));
+    });
   }
   const entries = (links.length ? candidates.filter((item) => !item.entry.isSymbolicLink() || item.link) : candidates)
     .sort((left, right) => left.folder === right.folder
@@ -1903,23 +1902,16 @@ async function scanDirectory(
   const considered = entries.length > budget.remaining ? entries.slice(0, budget.remaining) : entries;
   if (considered.length < entries.length) budget.truncated = true;
 
-  // Every entry needs its own stat for size and modification time. Inspecting a
-  // folder's entries together turns one round trip per entry into one bounded
-  // batch per folder, which is what a Connected Folder with a large flat folder pays for.
-  const inspected = await Promise.all(considered.map(async (item) => {
-    if (item.link) return { ...item, info: item.link.linkInfo };
-    // A tree walk races ordinary file activity, so an entry that disappears
-    // between readdir and stat is skipped rather than failing the whole Connected Folder.
-    const info = await limit(() => stat(item.path).catch(() => null));
-    if (!info) return null;
-    return { ...item, info };
-  }));
+  // An entry that disappears between readdir and stat is skipped.
+  await inspectTreeEntries(considered, async (item) => {
+    item.info = item.link?.linkInfo ?? await stat(item.path).catch(() => null);
+  });
 
   const hidden = listing.hidden;
   const hiddenContext = hidden ? { platform: hidden.platform, atHomeFolder: isHomeFolder(directory, hidden.home, hidden.platform) } : null;
   const result: TreeEntry[] = [];
-  for (const item of inspected) {
-    if (!item) continue;
+  for (const item of considered) {
+    if (!item.info) continue;
     if (budget.remaining <= 0) {
       budget.truncated = true;
       break;
@@ -1962,7 +1954,7 @@ async function scanDirectory(
     if (item.entry.isDirectory()) {
       const childrenLoaded = depth < maxDepth;
       const children = childrenLoaded
-        ? await scanDirectory(root, item.path, depth + 1, maxDepth, ignorePatterns, includeIgnored, limit, budget, boundaries, listing)
+        ? await scanDirectory(root, item.path, depth + 1, maxDepth, ignorePatterns, includeIgnored, budget, boundaries, listing)
         : [];
       // An empty child list means "no children" only when the walk was free to
       // look. If the budget ran out first, the folder has to be probed, or a
@@ -1978,7 +1970,7 @@ async function scanDirectory(
         ...(descendantIgnoredCount ? { descendantIgnoredCount } : {}),
         hasChildren: childrenAreComplete
           ? children.length > 0
-          : children.length > 0 || await directoryHasVisibleEntries(root, item.path, ignorePatterns, includeIgnored, limit, listing.includeLinks),
+          : children.length > 0 || await directoryHasVisibleEntries(root, item.path, ignorePatterns, includeIgnored, listing.includeLinks),
         children,
         ...hiddenMark,
         ...(listing.packages && isMacPackageName(item.entry.name) ? { package: true as const } : {}),
@@ -2003,16 +1995,16 @@ async function scanDirectory(
  * target's: never its contents. Null when the link vanished or now names a
  * socket, device, or pipe, which a listing leaves out like any such entry.
  */
-export async function inspectSymbolicLink(path: string, limit: FilesystemLimiter = (operation) => operation()): Promise<ListedLink | null> {
-  const linkInfo = await limit(() => lstat(path).catch(() => null));
+export async function inspectSymbolicLink(path: string): Promise<ListedLink | null> {
+  const linkInfo = await lstat(path).catch(() => null);
   if (!linkInfo?.isSymbolicLink()) return null;
   // `stat` fails for a broken link and for a loop (ELOOP); both are missing.
-  const targetInfo = await limit(() => stat(path).catch(() => null));
+  const targetInfo = await stat(path).catch(() => null);
   if (targetInfo && !targetInfo.isFile() && !targetInfo.isDirectory()) return null;
-  const targetPath = await limit(() => realpath(path).catch(async () => {
+  const targetPath = await realpath(path).catch(async () => {
     const named = await readlink(path).catch(() => null);
     return named === null ? null : resolve(dirname(path), named);
-  }));
+  });
   if (targetPath === null) return null;
   return { target: targetInfo ? targetInfo.isDirectory() ? "folder" : "file" : "missing", targetPath, targetInfo, linkInfo };
 }
@@ -2022,10 +2014,9 @@ async function directoryHasVisibleEntries(
   directory: string,
   ignorePatterns: string[],
   includeIgnored: boolean,
-  limit: FilesystemLimiter,
   includeLinks = false,
 ): Promise<boolean> {
-  for (const entry of await limit(() => readdir(directory, { withFileTypes: true }).catch(() => []))) {
+  for (const entry of await readdir(directory, { withFileTypes: true }).catch(() => [])) {
     if (isAlwaysHiddenConnectedFolderEntry(entry.name) || isOfficeLockFileName(entry.name)) continue;
     if (entry.isSymbolicLink() ? !includeLinks : !entry.isDirectory() && !entry.isFile()) continue;
     const relativePath = normalizeRelative(relative(root, join(directory, entry.name)));
@@ -2035,39 +2026,16 @@ async function directoryHasVisibleEntries(
   return false;
 }
 
-type FilesystemLimiter = <T>(task: () => Promise<T>) => Promise<T>;
-
-/**
- * Caps how many filesystem calls the tree walk keeps in flight. Only leaf
- * operations pass through the limiter; recursion never holds a slot while
- * waiting for one, so a deep Connected Folder cannot deadlock its own walk.
- */
-function createFilesystemLimiter(limit: number): FilesystemLimiter {
-  let active = 0;
-  // A large flat folder queues one waiter per entry. Taking waiters from a
-  // moving head keeps each hand-off constant time; `Array.shift` on a queue of
-  // 100,000 waiters moves the whole array every time.
-  let waiting: Array<() => void> = [];
-  let head = 0;
-  return async <T>(task: () => Promise<T>): Promise<T> => {
-    // A finished task hands its slot directly to the next waiter instead of
-    // releasing it and waking one. Releasing first lets a fresh caller claim
-    // the free slot before the woken waiter resumes, so both proceed and the
-    // cap is exceeded.
-    if (active >= limit) await new Promise<void>((resolve) => waiting.push(resolve));
-    else active += 1;
-    try {
-      return await task();
-    } finally {
-      const next = head < waiting.length ? waiting[head++] : undefined;
-      if (head === waiting.length) {
-        waiting = [];
-        head = 0;
-      }
-      if (next) next();
-      else active -= 1;
+/** A wide folder keeps only this many inspections in flight. Results stay in listing order. */
+async function inspectTreeEntries(entries: ScanCandidate[], inspect: (item: ScanCandidate) => Promise<void>): Promise<void> {
+  let next = 0;
+  async function worker() {
+    while (next < entries.length) {
+      const entry = entries[next++]!;
+      await inspect(entry);
     }
-  };
+  }
+  await Promise.all(Array.from({ length: Math.min(treeScanConcurrency, entries.length) }, worker));
 }
 
 async function visitConnectedFolderFiles(root: string, directory: string, visitor: (relativePath: string, name: string) => void): Promise<void> {
