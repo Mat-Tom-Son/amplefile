@@ -31,7 +31,7 @@ async function chatHarness(t: TestContext, readTranscript = async () => ({ messa
     if (path.includes("/agent/catalog")) return { commands: [] };
     if (path.includes("/agent/status")) return { status: { ready: true, configured: true } };
     if (path.includes("/agent/composer")) return { composer: null };
-    if (path.includes("/paths-exist")) return { existing: [] };
+    if (path.includes("/paths-exist")) return { links: [] };
     throw new Error(`Unexpected UI request: ${path}`);
   };
   const mocked = { ...realApi, api, createEventSource(path: string) {

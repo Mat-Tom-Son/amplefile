@@ -151,6 +151,13 @@ test("local API exposes path-safe file operations, undo checkpoints, chat rename
     body: JSON.stringify({ paths: ["note.txt", "missing.txt"] }),
   }) as { existing: string[] };
   assert.deepEqual(existing.existing, ["Drafts/note.txt"]);
+  await writeFile(join(connectedFolderRoot, "Archive", "note.txt"), "other");
+  const links = await json(`${api.origin}/api/connected-folders/${id}/paths-exist?view=links`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ paths: ["note.txt", "Drafts/note.txt", "missing.txt", ".amplefile/connected-folder.json", ".keep"] }),
+  });
+  assert.deepEqual(links, { links: [["Drafts/note.txt", "Drafts/note.txt"], [".keep", "Archive/.keep"]] });
+  await rm(join(connectedFolderRoot, "Archive", "note.txt"));
 
   const edited = await json(`${api.origin}/api/connected-folders/${id}/file`, {
     method: "PUT",

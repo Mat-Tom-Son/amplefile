@@ -35,6 +35,7 @@ import { glideFrom } from "../../lib/motion";
 import { latestAssistantMessage as findLatestAssistantMessage, settledTurnHasNewAssistantMessage } from "../../lib/chat-turn-artifacts";
 import { assistantTurnView } from "../../lib/chat-work-trail";
 import { useLiveReply } from "./useLiveReply";
+import { batchChatFileLinks } from "../../lib/chat-file-link-batches";
 import { resolveFixtureConnectedFolderPathCandidates } from "../../lib/connected-folder-path-links";
 import { connectedFolderIdentityStyle, type ConnectedFolderIdentity } from "../../lib/connected-folder-identity";
 import type { AgentCatalog, AgentCommand, AgentModel, AgentStatus, ComposerState, ChatContextPathRequest,
@@ -1664,26 +1665,13 @@ export function ChatPanel({
     }
   }, []);
 
-  const resolveConnectedFolderPathLinks = useCallback(async (paths: string[], signal?: AbortSignal) => {
+  const resolveConnectedFolderPathLinks = useMemo(() => batchChatFileLinks(async (paths, signal) => {
     if (fixtureMode) return resolveFixtureConnectedFolderPathCandidates(paths, fixtureTreeEntries);
-    const result = await api<{ existing: string[] }>(`/api/connected-folders/${connectedFolder.id}/paths-exist`, {
-      method: "POST",
-      body: { paths },
-      signal,
+    const result = await api<{ links: Array<[string, string]> }>(`/api/connected-folders/${connectedFolder.id}/paths-exist?view=links`, {
+      method: "POST", body: { paths }, signal,
     });
-    const byCandidate = new Map<string, string>();
-    for (const path of paths) {
-      const direct = result.existing.find((existingPath) => existingPath === path);
-      if (direct) {
-        byCandidate.set(path, direct);
-        continue;
-      }
-      if (path.includes("/")) continue;
-      const bareNameMatches = result.existing.filter((existingPath) => (existingPath.split("/").pop() ?? "").toLocaleLowerCase() === path.toLocaleLowerCase());
-      if (bareNameMatches.length === 1 && bareNameMatches[0]) byCandidate.set(path, bareNameMatches[0]);
-    }
-    return byCandidate;
-  }, [fixtureMode, fixtureTreeEntries, connectedFolder.id]);
+    return new Map(result.links);
+  }), [fixtureMode, fixtureTreeEntries, connectedFolder.id]);
 
   function hasConnectedFolderPathDrag(event: React.DragEvent<HTMLElement>): boolean {
     return Array.from(event.dataTransfer.types).includes(connectedFolderPathDragType);

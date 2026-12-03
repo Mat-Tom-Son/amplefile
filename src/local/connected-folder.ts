@@ -29,6 +29,7 @@ import {
 } from "node:path";
 
 import { isOfficeDocumentPath, isOfficeLockFileName, officeDocumentLockPresent } from "./office-lock-files.js";
+import { maxChatFileLinkCandidates } from "../shared/chat-presentation.js";
 import {
   managedConnectedFolderRoot,
   connectedFolderStateDir,
@@ -775,30 +776,48 @@ function previewLooksBinary(bytes: Buffer): boolean {
   return sample.length > 0 && controls / sample.length > 0.1;
 }
 
-export async function findExistingConnectedFolderFilePaths(connectedFolderRoot: string, requestedPaths: string[]): Promise<string[]> {
+export async function resolveConnectedFolderFilePaths(
+  connectedFolderRoot: string, requestedPaths: string[], options: { bestEffort?: boolean; signal?: AbortSignal } = {},
+): Promise<Map<string, string>> {
   const root = ensureSafeConnectedFolderRoot(connectedFolderRoot);
-  const requests = [...new Set(requestedPaths.map(normalizeRelative).filter(Boolean))].slice(0, 32);
-  const existing = new Set<string>();
-  const unresolvedNames = new Set<string>();
+  const requests = [...new Set(requestedPaths.map(normalizeRelative).filter(Boolean))].slice(0, maxChatFileLinkCandidates);
+  const resolved = new Map<string, string>();
+  const unresolved: string[] = [];
   for (const request of requests) {
+    options.signal?.throwIfAborted();
     try {
       const path = resolveConnectedFolderPath(root, request);
       if ((await stat(path)).isFile()) {
-        existing.add(normalizeRelative(relative(root, path)));
+        resolved.set(request, normalizeRelative(relative(root, path)));
         continue;
       }
     } catch (error) {
-      if (!(error instanceof Error) || !("code" in error) || (error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        if (options.bestEffort) continue;
+        throw error;
+      }
     }
-    if (!request.includes("/")) unresolvedNames.add(request.toLocaleLowerCase());
+    if (!request.includes("/")) unresolved.push(request);
   }
-  if (unresolvedNames.size) {
-    const matches = new Map<string, string[]>();
-    for (const name of unresolvedNames) matches.set(name, []);
-    await visitConnectedFolderFiles(root, root, (path, name) => matches.get(name.toLocaleLowerCase())?.push(path));
-    for (const paths of matches.values()) if (paths.length === 1 && paths[0]) existing.add(paths[0]);
+  if (unresolved.length) {
+    // undefined means unseen, null means ambiguous. Only a complete walk can establish uniqueness.
+    const matches = new Map<string, string | null | undefined>(unresolved.map(name => [name.toLocaleLowerCase(), undefined]));
+    try {
+      await visitConnectedFolderFiles(root, root, (path, name) => {
+        const key = name.toLocaleLowerCase();
+        if (matches.has(key)) matches.set(key, matches.get(key) === undefined ? path : null);
+      }, options.signal);
+    } catch (error) {
+      options.signal?.throwIfAborted();
+      if (options.bestEffort) return resolved;
+      throw error;
+    }
+    for (const name of unresolved) {
+      const path = matches.get(name.toLocaleLowerCase());
+      if (path) resolved.set(name, path);
+    }
   }
-  return [...existing].sort((left, right) => left.localeCompare(right));
+  return resolved;
 }
 
 /** Every check a move makes before it renames anything; `moveConnectedFolderEntry` and a several-item move both run it. */
@@ -2038,11 +2057,12 @@ async function inspectTreeEntries(entries: ScanCandidate[], inspect: (item: Scan
   await Promise.all(Array.from({ length: Math.min(treeScanConcurrency, entries.length) }, worker));
 }
 
-async function visitConnectedFolderFiles(root: string, directory: string, visitor: (relativePath: string, name: string) => void): Promise<void> {
+async function visitConnectedFolderFiles(root: string, directory: string, visitor: (relativePath: string, name: string) => void, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     if (entry.isSymbolicLink() || isAlwaysHiddenConnectedFolderEntry(entry.name) || isOfficeLockFileName(entry.name)) continue;
     const path = join(directory, entry.name);
-    if (entry.isDirectory()) await visitConnectedFolderFiles(root, path, visitor);
+    if (entry.isDirectory()) await visitConnectedFolderFiles(root, path, visitor, signal);
     else if (entry.isFile()) visitor(normalizeRelative(relative(root, path)), entry.name);
   }
 }
