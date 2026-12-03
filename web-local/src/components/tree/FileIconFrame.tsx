@@ -1,12 +1,13 @@
 import { useId, useMemo } from "react";
-import { fileIconArtworkMarkup, fileTreeIconGlyph, type FileTreeIconSpec } from "../../file-tree-icons";
+import { fileIconArtworkMarkup, fileTreeFileIcon, fileTreeIconGlyph } from "../../file-tree-icons";
 import type { FileIconArtwork } from "../../file-icons-data";
 
 /**
  * One file or folder icon, drawn in vscode-icons' own colors. Icons with a
  * light-theme variant render both, and CSS shows the one for the theme.
  */
-export function FileIconFrame({ iconSpec }: { iconSpec: FileTreeIconSpec }) {
+export default function FileIconFrame({ path }: { path: string }) {
+  const iconSpec = fileTreeFileIcon(path);
   const glyph = fileTreeIconGlyph(iconSpec);
   const instanceId = `wf${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   return (
