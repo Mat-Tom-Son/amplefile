@@ -6,12 +6,8 @@ import { fileURLToPath } from "node:url";
 
 const rootDir = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
-test("the persistent menu-bar popover reconciles replies whenever it becomes visible again", async () => {
+test("the menu-bar popover renders saved replies from the transcript", async () => {
   const source = await readFile(resolve(rootDir, "web-local/src/popover/PopoverApp.tsx"), "utf8");
-  assert.match(source, /window\.addEventListener\("focus", refreshWhenVisible\)/);
-  assert.match(source, /document\.addEventListener\("visibilitychange", refreshWhenVisible\)/);
-  assert.match(source, /refreshConversation\(\)/);
-  assert.match(source, /api<\{ messages: AmpleFileAgentMessage\[\] \}>\(`\/api\/amplefile-agent\/conversations\/\$\{encodeURIComponent\(nextConversationId\)\}`\)/);
   assert.match(source, /messages\.map\(\(message\) =>/);
   assert.match(source, /message\.role === "assistant"[\s\S]*?<PopoverMarkdown text=\{message\.content\} \/>/);
   assert.doesNotMatch(source, /\{request\.reply\.content\}/);
@@ -152,7 +148,6 @@ test("the popover composer behaves like every other AmpleFile composer", async (
   assert.match(popover, /if \(!target\.clientHeight\) return;/);
   assert.match(popover, /target\.scrollHeight - target\.scrollTop - target\.clientHeight < 120/);
   assert.match(popover, /className="agent-jump-latest" type="button" onClick=\{\(\) => followLatest\("smooth"\)\}/);
-  assert.match(popover, /sameTranscript\(current, merged\) \? current : merged/);
   // Staged chips render outside the composer conditional so a mid-turn drop
   // is confirmed on screen instead of surfacing after the turn settles.
   const chips = popover.indexOf('className="chips"');

@@ -32,9 +32,10 @@ import {
   writeStoredPendingChatSend,
 } from "../../lib/format";
 import { glideFrom } from "../../lib/motion";
-import { latestAssistantMessageId as findLatestAssistantMessageId, settledTurnHasNewAssistantMessage } from "../../lib/chat-turn-artifacts";
+import { latestAssistantMessage as findLatestAssistantMessage, settledTurnHasNewAssistantMessage } from "../../lib/chat-turn-artifacts";
 import { assistantTurnView } from "../../lib/chat-work-trail";
 import { useLiveReply } from "./useLiveReply";
+import { batchChatFileLinks } from "../../lib/chat-file-link-batches";
 import { resolveFixtureConnectedFolderPathCandidates } from "../../lib/connected-folder-path-links";
 import { connectedFolderIdentityStyle, type ConnectedFolderIdentity } from "../../lib/connected-folder-identity";
 import type { AgentCatalog, AgentCommand, AgentModel, AgentStatus, ComposerState, ChatContextPathRequest,
@@ -110,6 +111,7 @@ function clientTurnIdentity(prefix: "request" | "message" | "chat"): string {
 }
 
 const emptyMentionFolders: readonly MentionFolderOption[] = [];
+const messageBatchSize = 50;
 
 export function ChatPanel({
   surfaceTabId,
@@ -184,6 +186,13 @@ export function ChatPanel({
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const conversationsRef = useRef<ConversationSummary[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [firstReadMessageId, setFirstReadMessageId] = useState<string | null>(null);
+  const firstShown = useMemo(() => {
+    const latest = Math.max(0, messages.length - messageBatchSize);
+    if (!firstReadMessageId) return latest;
+    const first = messages.findIndex((message) => message.id === firstReadMessageId);
+    return first < 0 ? latest : Math.min(first, latest);
+  }, [messages, firstReadMessageId]);
   // The past Chat whose messages are still on their way.
   const [openingConversationId, setOpeningConversationId] = useState<string | null>(null);
   const messagesRef = useRef<ChatMessage[]>([]);
@@ -300,6 +309,7 @@ export function ChatPanel({
   }, [active, running, workState.work?.canStop]);
   const [userPinnedToBottom, setUserPinnedToBottom] = useState(true);
   const messageListRef = useRef<HTMLDivElement | null>(null);
+  const prependAnchor = useRef<{ row: HTMLElement; top: number; restoreFocus: boolean } | null>(null);
   const messageEndRef = useRef<HTMLDivElement | null>(null);
   const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const composerRef = useRef<HTMLFormElement | null>(null);
@@ -385,7 +395,7 @@ export function ChatPanel({
 
   function beginTurnArtifactTracking(): void {
     if (turnPreviousAssistantMessageIdRef.current !== undefined) return;
-    turnPreviousAssistantMessageIdRef.current = findLatestAssistantMessageId(messagesRef.current);
+    turnPreviousAssistantMessageIdRef.current = findLatestAssistantMessage(messagesRef.current)?.id ?? null;
   }
 
   function resetTurnArtifactTracking(): void {
@@ -822,6 +832,42 @@ export function ChatPanel({
     if (userPinnedToBottomRef.current) scrollMessagesToBottom("auto");
   }, [messages, streamingAssistant, runtimePreviewScrollKey, running]);
 
+  useEffect(() => {
+    const list = messageListRef.current;
+    const lastRow = messageEndRef.current?.previousElementSibling;
+    if (!active || !list || !lastRow || typeof ResizeObserver === "undefined") return;
+    // A saved reply can grow after opening, for example when its file links resolve.
+    const observer = new ResizeObserver(() => {
+      if (userPinnedToBottomRef.current) list.scrollTop = list.scrollHeight;
+    });
+    observer.observe(lastRow);
+    return () => observer.disconnect();
+  }, [active, messages, running]);
+
+  useLayoutEffect(() => {
+    setFirstReadMessageId(null);
+    prependAnchor.current = null;
+  }, [connectedFolder.id, conversation?.id]);
+
+  useLayoutEffect(() => {
+    const anchor = prependAnchor.current;
+    const list = messageListRef.current;
+    if (!anchor || !list) return;
+    prependAnchor.current = null;
+    if (list.contains(anchor.row)) list.scrollTop += anchor.row.getBoundingClientRect().top - anchor.top;
+    if (anchor.restoreFocus && document.activeElement === document.body) list.focus({ preventScroll: true });
+  }, [firstReadMessageId]);
+
+  function showEarlierMessages(button: HTMLButtonElement) {
+    const row = button.nextElementSibling;
+    if (row instanceof HTMLElement) {
+      prependAnchor.current = { row, top: row.getBoundingClientRect().top, restoreFocus: document.activeElement === button };
+    }
+    userPinnedToBottomRef.current = false;
+    setUserPinnedToBottom(false);
+    setFirstReadMessageId(messages[Math.max(0, firstShown - messageBatchSize)]!.id);
+  }
+
   function scrollMessagesToBottom(behavior: ScrollBehavior = "smooth") {
     window.requestAnimationFrame(() => {
       const list = messageListRef.current;
@@ -838,6 +884,8 @@ export function ChatPanel({
     if (!list) return;
     const distanceFromBottom = list.scrollHeight - list.scrollTop - list.clientHeight;
     const isPinned = distanceFromBottom < 120;
+    // Keep the oldest row being read in place as more messages arrive.
+    if (!isPinned && !firstReadMessageId && messages[firstShown]) setFirstReadMessageId(messages[firstShown].id);
     userPinnedToBottomRef.current = isPinned;
     setUserPinnedToBottom(isPinned);
   }
@@ -1135,9 +1183,7 @@ export function ChatPanel({
         settlingTurnRef.current = false;
         setSettlementPending(false);
         setError(null);
-        const hasPersistedWorkTrail = [...transcript].reverse()
-          .find((message) => message.role === "assistant")
-          ?.workTrail?.length;
+        const hasPersistedWorkTrail = findLatestAssistantMessage(transcript)?.workTrail?.length;
         if (!keepSettledTurnArtifacts || hasPersistedWorkTrail) {
           clearRuntimePreviews();
         }
@@ -1619,26 +1665,13 @@ export function ChatPanel({
     }
   }, []);
 
-  const resolveConnectedFolderPathLinks = useCallback(async (paths: string[], signal?: AbortSignal) => {
+  const resolveConnectedFolderPathLinks = useMemo(() => batchChatFileLinks(async (paths, signal) => {
     if (fixtureMode) return resolveFixtureConnectedFolderPathCandidates(paths, fixtureTreeEntries);
-    const result = await api<{ existing: string[] }>(`/api/connected-folders/${connectedFolder.id}/paths-exist`, {
-      method: "POST",
-      body: { paths },
-      signal,
+    const result = await api<{ links: Array<[string, string]> }>(`/api/connected-folders/${connectedFolder.id}/paths-exist?view=links`, {
+      method: "POST", body: { paths }, signal,
     });
-    const byCandidate = new Map<string, string>();
-    for (const path of paths) {
-      const direct = result.existing.find((existingPath) => existingPath === path);
-      if (direct) {
-        byCandidate.set(path, direct);
-        continue;
-      }
-      if (path.includes("/")) continue;
-      const bareNameMatches = result.existing.filter((existingPath) => (existingPath.split("/").pop() ?? "").toLocaleLowerCase() === path.toLocaleLowerCase());
-      if (bareNameMatches.length === 1 && bareNameMatches[0]) byCandidate.set(path, bareNameMatches[0]);
-    }
-    return byCandidate;
-  }, [fixtureMode, fixtureTreeEntries, connectedFolder.id]);
+    return new Map(result.links);
+  }), [fixtureMode, fixtureTreeEntries, connectedFolder.id]);
 
   function hasConnectedFolderPathDrag(event: React.DragEvent<HTMLElement>): boolean {
     return Array.from(event.dataTransfer.types).includes(connectedFolderPathDragType);
@@ -1698,7 +1731,7 @@ export function ChatPanel({
     }
   }
 
-  const latestAssistantMessage = [...messages].reverse().find((message) => message.role === "assistant") ?? null;
+  const latestAssistantMessage = useMemo(() => findLatestAssistantMessage(messages), [messages]);
   const latestAssistantMessageId = latestAssistantMessage?.id ?? null;
   const suggestedNextPrompt = !running && !streamingAssistant
     ? latestAssistantMessage?.landing?.followUpPrompt?.trim() ?? ""
@@ -1759,8 +1792,9 @@ export function ChatPanel({
           status={openingConversationId || !workState.loaded ? null : chatTurnStatus(running || requestBusy || settlementPending, workState.work?.state, messages[messages.length - 1])}
           who="The Worker"
         />
-        <div className="message-list" ref={messageListRef} onScroll={updateScrollPosition}>
-          {messages.map((message) => {
+        <div className="message-list" ref={messageListRef} onScroll={updateScrollPosition} tabIndex={-1}>
+          {firstShown > 0 && <button type="button" className="fm-btn chat-earlier-messages" onClick={(event) => showEarlierMessages(event.currentTarget)}>Load Earlier Messages</button>}
+          {messages.slice(firstShown).map((message, index) => {
             const isLatestAssistantAtRest = message.role === "assistant" && message.id === latestAssistantMessageId && !running && !settlementPending && !streamingAssistant;
             const showRuntimePreview = isLatestAssistantAtRest && hasVisibleRuntimePreview;
             // Continue is offered only where it means something: the Chat's last
@@ -1772,7 +1806,7 @@ export function ChatPanel({
                 message={message}
                 copied={copiedMessageId === message.id}
                 showLanding={isLatestAssistantAtRest}
-                suppressEnterAnimation={suppressMessageEnterIdsRef.current.has(message.id)}
+                suppressEnterAnimation={firstShown + index < messages.length - messageBatchSize || suppressMessageEnterIdsRef.current.has(message.id)}
                 showRuntimePreview={showRuntimePreview}
                 runtimePreviews={runtimePreviews}
                 connectedFolderId={connectedFolder.id}

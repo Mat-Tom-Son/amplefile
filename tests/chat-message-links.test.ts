@@ -4,6 +4,7 @@ import { createRequire, registerHooks } from "node:module";
 import { createElement } from "react";
 import { createDomHarness } from "./support/dom.js";
 import type { ChatMessage } from "../web-local/src/types.js";
+import { batchChatFileLinks } from "../web-local/src/lib/chat-file-link-batches.js";
 
 const iconNames = Object.keys(createRequire(import.meta.url)("@fluentui/react-icons")).filter((name) => /^[A-Za-z_$][\w$]*$/.test(name));
 const icons = registerHooks({
@@ -18,6 +19,39 @@ const { ChatMessageRow } = await import("../web-local/src/components/chat/messag
 icons.deregister();
 
 const reply = (id: string, content: string): ChatMessage => ({ id, role: "assistant", content, createdAt: "2026-09-27T12:00:00Z" });
+
+test("Worker replies share a bounded lookup and receive only their own file links", async () => {
+  const calls: string[][] = [];
+  const resolve = batchChatFileLinks(async paths => {
+    calls.push(paths);
+    return new Map(paths.map(name => [name, `Docs/${name}`]));
+  });
+  const names = Array.from({ length: 36 }, (_, i) => `note-${i}.md`);
+  const results = await Promise.all(names.map(name => resolve([name, "shared.md"])));
+  assert.deepEqual(calls.map(paths => paths.length), [32, 6]);
+  for (const [i, links] of results.entries()) {
+    assert.deepEqual([...links], [[names[i], `Docs/${names[i]}`], ["shared.md", "Docs/shared.md"]]);
+  }
+  await resolve(["shared.md"]);
+  assert.equal(calls.length, 3, "a fresh mount checks the folder again");
+});
+
+test("a cancelled reply leaves the shared lookup running until its last reader leaves", async () => {
+  let active: AbortSignal | undefined;
+  const resolve = batchChatFileLinks(async (_paths, signal) => {
+    active = signal;
+    return new Promise((_ok, fail) => signal.addEventListener("abort", () => fail(signal.reason), { once: true }));
+  });
+  const a = new AbortController(), b = new AbortController();
+  const first = resolve(["a.md"], a.signal), second = resolve(["b.md"], b.signal);
+  await Promise.resolve();
+  a.abort();
+  await assert.rejects(first, { name: "AbortError" });
+  assert.equal(active?.aborted, false);
+  b.abort();
+  await assert.rejects(second, { name: "AbortError" });
+  assert.equal(active?.aborted, true);
+});
 
 function rowProps(message: ChatMessage, resolver: (paths: string[], signal?: AbortSignal) => Promise<Map<string, string>>, onOpen: (path: string) => void) {
   return {

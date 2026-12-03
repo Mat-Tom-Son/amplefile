@@ -109,7 +109,7 @@ import { TrashView } from "./TrashView";
 import { type TrashItem } from "./file-manager-trash";
 import { useRememberedFolderSizes } from "./file-manager-folder-size";
 import { usePlainFolderSearch } from "./usePlainFolderSearch";
-import { FileManagerSearchRows } from "./FileManagerSearchRows";
+import { FileManagerRows } from "./FileManagerRows";
 import { searchProgressNote, searchStatusText } from "./file-manager-search-progress";
 // The window's parts, each in its own file: navigation, selection, file changes, the clipboard, drops, menus, and the sidebar.
 import { type FolderHistory } from "./file-manager-navigation";
@@ -1819,7 +1819,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
           {plainSearch && plainFolderSearch.status === "error" ? <div className="fm-empty">
             <span className="fm-empty-text">{plainFolderSearch.error ?? "Couldn’t search this folder."}</span>
           </div> : search.status === "done" && !search.results.length && !search.paused && !search.incomplete ? <p className="fm-empty">No names or text match “{query.trim()}”</p> : null}
-          <FileManagerSearchRows results={search.results} chosenIndex={searchChosenIndex} scrollRef={contentRef} renderRow={(result, index, top) => {
+          <FileManagerRows items={search.results} chosenIndex={searchChosenIndex} scrollRef={contentRef} renderRow={(result, index, top) => {
               const entry: TreeEntry = result;
               const where = result.place ? { name: [placeName, ...result.path.split("/").slice(0, -1)].join(" › ") } : connectedFolders.find((item) => item.id === result.connectedFolderId);
               return <div
