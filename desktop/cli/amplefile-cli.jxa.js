@@ -340,10 +340,28 @@ function awaitResponse(context, requestId, responsePath, actId) {
   const task = $.NSTask.alloc.init;
   task.executableURL = $.NSURL.fileURLWithPath($(context.appPath));
   task.arguments = $(["--amplefile-cli-request", requestId]);
+  // The command's output is the response's alone. The executable this starts
+  // can be the app itself, which prints its own diagnostics and may outlive
+  // the command (a headless host's idle grace, or the window opened
+  // meanwhile), so it gets none of the caller's streams, as from the Dock.
+  const nullDevice = $.NSFileHandle.fileHandleWithNullDevice;
+  task.standardInput = nullDevice;
+  task.standardOutput = nullDevice;
+  task.standardError = nullDevice;
   if (!task.launchAndReturnError(null)) throw new Error("AmpleFile executable could not be launched.");
 
   const deadline = Date.now() + context.timeoutMs;
   while (!fileManager.fileExistsAtPath($(responsePath))) {
+    // A launch that hands the id to the running app exits 0, and the wait
+    // goes on. One that failed leaves no app to answer, so the wait ends,
+    // unless its answer landed just before it exited.
+    const failure = task.running ? "" : launchFailure(task);
+    if (failure) {
+      if (fileManager.fileExistsAtPath($(responsePath))) break;
+      throw cliFailure("unavailable", 6, actId
+        ? `AmpleFile ${failure} before answering act ${actId}. 'amplefile receipts show --id ${actId}' tells whether it ran.`
+        : `AmpleFile ${failure} before answering CLI request ${requestId}.`);
+    }
     if (Date.now() >= deadline) {
       // An act may still run after this wait ends; its receipt says whether it did.
       throw transportTimeout(actId
@@ -362,6 +380,14 @@ function awaitResponse(context, requestId, responsePath, actId) {
     stdout: typeof response.stdout === "string" ? response.stdout : "",
     stderr: typeof response.stderr === "string" ? response.stderr : "",
   };
+}
+
+/** How a launched executable that is no longer running failed, or "" when it exited 0. */
+function launchFailure(task) {
+  // NSTaskTerminationReasonUncaughtSignal (JXA reads the enum as a string):
+  // the status is the signal's number.
+  if (Number(task.terminationReason) === 2) return `was stopped by signal ${task.terminationStatus}`;
+  return task.terminationStatus === 0 ? "" : `exited with status ${task.terminationStatus}`;
 }
 
 function emitOutcome(outcome) {
