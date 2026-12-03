@@ -67,6 +67,31 @@ async function chatHarness(t: TestContext, readTranscript = async () => ({ messa
   return { dom, stream, streams, emit, render };
 }
 
+test("long Worker Chats open at the newest 50 messages and keep revealed history through a refresh", async t => {
+  const messages = Array.from({ length: 120 }, (_, index) => ({ ...userMessage, id: String(index), content: `Saved message ${index}.` }));
+  const { dom, stream, render } = await chatHarness(t, async () => ({ messages }), path => {
+    if (path.endsWith("/conversations/other")) return { messages: messages.map(message => ({ ...message, content: `Other ${message.content}` })) };
+    if (path.endsWith("/conversations")) return { conversations: ["chat", "other"].map(id => ({ id, title: id, updatedAt: userMessage.createdAt })) };
+  });
+  const rows = () => dom.container.querySelectorAll(".message-list article.message");
+  const earlier = () => dom.container.querySelector<HTMLButtonElement>(".chat-earlier-messages");
+  await dom.waitFor(() => rows().length === 50);
+  assert.match(rows()[0]!.textContent!, /Saved message 70\./);
+  await dom.act(() => earlier()!.click());
+  assert.equal(rows().length, 100);
+  assert.match(rows()[0]!.textContent!, /Saved message 20\./);
+  messages.push({ ...userMessage, id: "120", content: "Saved message 120." });
+  await dom.act(() => stream.onopen?.());
+  await dom.waitFor(() => rows().length === 101);
+  assert.match(rows()[0]!.textContent!, /Saved message 20\./);
+  await dom.act(() => earlier()!.click());
+  assert.equal(rows().length, 121);
+  assert.equal(earlier(), null);
+  await render("other");
+  await dom.waitFor(() => rows()[0]?.textContent?.includes("Other Saved message 71.") === true);
+  assert.equal(rows().length, 50);
+});
+
 test("reactivating an idle Chat reads a background compaction notice saved while its stream was closed", async t => {
   let messages: ChatMessage[] = [userMessage];
   const { dom, stream, streams, render } = await chatHarness(t, async () => ({ messages }));

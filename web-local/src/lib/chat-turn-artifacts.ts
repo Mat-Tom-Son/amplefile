@@ -1,11 +1,15 @@
 import type { ChatMessage } from "../types";
 
-export function latestAssistantMessageId(messages: ChatMessage[]): string | null {
+export function latestAssistantMessage(messages: ChatMessage[]): ChatMessage | null {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
-    if (message?.role === "assistant") return message.id;
+    if (message?.role === "assistant") return message;
   }
   return null;
+}
+
+export function latestAssistantMessageId(messages: ChatMessage[]): string | null {
+  return latestAssistantMessage(messages)?.id ?? null;
 }
 
 export function settledTurnHasNewAssistantMessage(

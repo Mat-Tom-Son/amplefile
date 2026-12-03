@@ -1853,6 +1853,11 @@
   scrollbar-gutter: auto;
 }
 
+.fm-chat .chat-earlier-messages {
+  align-self: center;
+  flex: none;
+}
+
 .fm-chat .message {
   max-width: 100%;
   line-height: 1.5;
