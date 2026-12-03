@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, realpath, rm, symlink, truncate, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rename, rm, symlink, truncate, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -190,6 +190,28 @@ test("a bounded page says what stopped it, and its cursor continues without repe
   await assert.rejects(searchStandardFolder("home", "other", { home, path: "Many", cursor: first.nextCursor! }), /different search/);
   await assert.rejects(searchStandardFolder("home", "ledger", { home, path: "Many", maxScannedFiles: 0 }), /between 1/);
   await assert.rejects(searchStandardFolder("home", "  ", { home }), /Enter something/);
+});
+
+test("resuming a directory search observes replacement names and fresh contents", async (t) => {
+  const { home } = await sandbox(t);
+  const folder = join(home, "Many");
+  await put(join(folder, "a-ledger.pdf"), "");
+  await put(join(folder, "b-ledger.pdf"), "");
+  await put(join(folder, "z.txt"), "ledger draft");
+  // The first page can retain even a newly built fixture's directory listing.
+  const now = Date.now;
+  t.mock.method(Date, "now", () => now() + 10_000);
+  const search = (cursor?: string) => searchStandardFolder("home", "ledger", { home, path: "Many", maxMatches: 1, cursor });
+  const first = await search();
+  assert.deepEqual(paths(first).names, ["Many/a-ledger.pdf"]);
+  await rename(join(folder, "b-ledger.pdf"), join(folder, "c-ledger.pdf"));
+  await utimes(folder, new Date(0), new Date(0));
+  const second = await search(first.nextCursor!);
+  assert.deepEqual(paths(second).names, ["Many/c-ledger.pdf"]);
+  await writeFile(join(folder, "z.txt"), "ledger updated");
+  const third = await search(second.nextCursor!);
+  assert.deepEqual(paths(third).files, ["Many/z.txt"]);
+  assert.equal(third.files[0]?.preview, "ledger updated");
 });
 
 test("a page stops at its time budget and still moves forward", async (t) => {
