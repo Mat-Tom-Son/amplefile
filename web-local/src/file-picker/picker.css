@@ -1,0 +1,30 @@
+:root { color-scheme: light dark; }
+* { box-sizing: border-box; }
+.picker .fm-sidebar { width: clamp(124px, 21vw, 200px); padding: 20px 12px; overflow: auto; gap: 16px; }
+.picker .amplefile-lockup { width: min(130px, 100%); align-self: flex-start; }
+.picker .amplefile-lockup-art { max-width: 100%; height: auto; }
+.picker .fm-sidebar h2 { font-size: 12px; margin: 8px; color: var(--fm-text2); }
+.picker .fm-sidebar button { display: block; text-align: left; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: transparent; border: 0; }
+.picker .fm-sidebar button:not(.fm-col) { background: transparent; border-color: transparent; }
+.picker .fm-sidebar button.active, .picker .fm-sidebar button:hover { background: var(--fm-hover); }
+.picker-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.picker header, .picker footer { padding: 12px; }
+.picker header, .picker-actions, .picker label { display: flex; gap: 8px; align-items: center; }
+.picker header > input, .picker .name { flex: 1; min-width: 0; }
+.picker :is(button:not(.fm-col), input:not([type=checkbox]), select) { border: 1px solid var(--fm-line); border-radius: 6px; padding: 6px 9px; background: var(--fm-cap); color: var(--fm-text); font: inherit; }
+.picker .fm-content { position: relative; flex: 1; min-height: 0; overflow: auto; }
+.picker .fm-content:focus-visible { outline: 2px solid var(--fm-accent); outline-offset: -2px; }
+.picker .fm-list-head, .picker .fm-row { --fm-columns: minmax(100px, 1fr) minmax(80px, 22%) 72px minmax(65px, 17%); }
+.picker footer { border-top: 1px solid var(--fm-line); display: grid; gap: 10px; }
+.picker .picker-actions { flex-wrap: wrap; }
+.picker .cancel { margin-left: auto; }
+.picker button.primary { background: var(--fm-accent); color: white; padding-inline: 18px; }
+.picker button:disabled { opacity: .45; }
+.picker-empty { margin: 12px 20px; color: var(--fm-text2); }
+.picker [role=alert] { color: var(--fm-text); }
+.batch-names { max-height: 4em; overflow: auto; }
+@media (max-width: 620px) {
+  .picker .fm-row, .picker .fm-list-head { --fm-columns: minmax(0, 1fr) 74px; }
+  .picker .fm-col-modified, .picker .fm-col-kind { display: none; }
+  .picker header { flex-wrap: wrap; }
+}

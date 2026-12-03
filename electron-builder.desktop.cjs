@@ -16,6 +16,9 @@ const outputDirectory = process.env.AMPLEFILE_DESKTOP_OUTPUT_DIR?.trim() || "out
 // Written by npm run desktop:icons (scripts/generate-desktop-icons.mjs).
 const linuxIconSet = path.join(root, "out", "generated-assets", "linux-icons");
 // fpm source=destination mapping for the scalable hicolor icon.
+const pickerService = "org.freedesktop.impl.portal.desktop.amplefile.service";
+const pickerServiceMapping = `${path.join(root, "desktop/linux/file-picker", pickerService)}=/usr/share/dbus-1/services/${pickerService}`;
+const pickerMapping = `${path.join(root, "desktop/linux/file-picker/amplefile.portal")}=/usr/share/xdg-desktop-portal/portals/amplefile.portal`;
 const scalableIconMapping = `${path.join(linuxIconSet, "scalable", `${identity.packageName}.svg`)}=/usr/share/icons/hicolor/scalable/apps/${identity.packageName}.svg`;
 // The RPM release: 1, or N for the Nth build of one version (tag
 // linux-VERSION-N). The DEB and AppImage do not carry it.
@@ -147,7 +150,8 @@ module.exports = {
     icon: linuxIconSet,
     publish: null,
     extraFiles: [{ from: "out/included-tools/linux-cli", to: "bin" }],
-    extraResources: [{ from: "out/included-tools/computer-helper", to: "computer-helper", filter: ["linux-bridge", "source.json", "LICENSE.pi-computer-use", "THIRD-PARTY-LICENSES.txt"] },
+    extraResources: [{ from: "out/linux-file-picker", to: "file-picker", filter: ["*.py", "ui/**/*"] },
+      { from: "out/included-tools/computer-helper", to: "computer-helper", filter: ["linux-bridge", "source.json", "LICENSE.pi-computer-use", "THIRD-PARTY-LICENSES.txt"] },
       { from: "out/included-tools/wayland-helper", to: "wayland-helper" },
       { from: "out/included-tools/clipboard-helper", to: "clipboard-helper" }],
     desktop: { entry: { GenericName: "File Manager", StartupWMClass: "amplefile-desktop", Keywords: "AI;Assistant;Folders;Files;" } },
@@ -159,19 +163,19 @@ module.exports = {
     // (libasound2t64 and others). On amd64 the new packages also provide the
     // old names; the alternatives keep resolution independent of that.
     depends: ["libc6 (>= 2.39)", "libgtk-3-0 | libgtk-3-0t64", "libnotify4", "libnss3", "libxss1", "libxtst6", "xdg-utils", "libglib2.0-bin", "libatspi2.0-0 | libatspi2.0-0t64", "libsecret-1-0", "libuuid1", "libgbm1", "libasound2 | libasound2t64", "expect",
-      "libei1 (>= 1.2)", "libxkbcommon0", "libgstreamer1.0-0", "libgstreamer-plugins-base1.0-0", "gstreamer1.0-plugins-base", "gstreamer1.0-pipewire", "xdg-desktop-portal"],
+      "libei1 (>= 1.2)", "libxkbcommon0", "libgstreamer1.0-0", "libgstreamer-plugins-base1.0-0", "gstreamer1.0-plugins-base", "gstreamer1.0-pipewire", "xdg-desktop-portal", "python3-gi", "gir1.2-webkit-6.0"],
     recommends: ["gnome-keyring"],
-    fpm: [scalableIconMapping],
+    fpm: [scalableIconMapping, pickerMapping, pickerServiceMapping],
   },
   rpm: {
     artifactName: rpmArtifactName(identity, "${version}", rpmRelease),
     afterInstall: "out/generated-linux-assets/after-install.sh",
     afterRemove: "out/generated-linux-assets/after-remove.sh",
     depends: ["glibc >= 2.39", "gtk3", "libnotify", "nss", "libXScrnSaver", "libXtst", "xdg-utils", "glib2", "at-spi2-core", "libsecret", "libuuid", "mesa-libgbm", "alsa-lib", "expect",
-      "libei >= 1.2", "libxkbcommon", "gstreamer1", "gstreamer1-plugins-base", "pipewire-gstreamer", "xdg-desktop-portal"],
+      "libei >= 1.2", "libxkbcommon", "gstreamer1", "gstreamer1-plugins-base", "pipewire-gstreamer", "xdg-desktop-portal", "python3-gobject", "webkitgtk6.0"],
     // Electron Builder has no RPM recommends option; fpm writes the weak
     // dependency into the spec, matching the DEB's keyring recommendation.
-    fpm: ["--rpm-tag", "Recommends: gnome-keyring", "--iteration", rpmRelease, ...rpmEnrolmentOptions, scalableIconMapping, ...rpmEnrolmentFiles],
+    fpm: ["--rpm-tag", "Recommends: gnome-keyring", "--iteration", rpmRelease, ...rpmEnrolmentOptions, scalableIconMapping, pickerMapping, pickerServiceMapping, ...rpmEnrolmentFiles],
   },
   mac: {
     extraResources: [{ from: "out/included-tools/computer-helper", to: "computer-helper" }],
