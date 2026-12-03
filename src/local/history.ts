@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream, existsSync, lstatSync } from "node:fs";
+import { createReadStream, existsSync, lstatSync, type BigIntStats } from "node:fs";
 import { copyFile, lstat, mkdir, open, readFile, readdir, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
@@ -8,6 +8,18 @@ import {
   createTargetedHistoryCapturePolicy,
   type HistoryCapturePolicy,
 } from "./history-capture-policy.js";
+import {
+  captureIdentity,
+  captureStartNs,
+  readCaptureCache,
+  reusableCapturedHash,
+  sameCaptureIdentity,
+  volumeTrustsFileMetadata,
+  writeCaptureCache,
+  type CaptureCacheEntry,
+  type CaptureIdentity,
+} from "./history-capture-cache.js";
+import { datalessPaths, isCloudPlaceholder } from "./index/content-policy.js";
 import type { HistoryPageInfo, HistoryPageOptions } from "../shared/history-review.js";
 import { decodeRetrievalCursor, encodeRetrievalCursor, retrievalError } from "./retrieval-cursor.js";
 import { isOfficeLockFileName } from "./office-lock-files.js";
@@ -29,8 +41,16 @@ export interface CheckpointMove {
 export interface CheckpointSkippedFile {
   path: string;
   sizeBytes: number;
-  reason: "too_large" | "unreadable" | "symbolic_link" | "excluded";
+  reason: CheckpointSkipReason;
 }
+
+/**
+ * Why a capture left a path out. `not_downloaded` is an online-only file a
+ * sync service has not downloaded: reading it would download it, so History
+ * never does.
+ */
+export type CheckpointSkipReason = "too_large" | "unreadable" | "symbolic_link" | "excluded" | "not_downloaded";
+export const checkpointSkipReasons: readonly CheckpointSkipReason[] = ["too_large", "unreadable", "symbolic_link", "excluded", "not_downloaded"];
 
 export interface ConnectedFolderCheckpoint {
   schemaVersion: "0.2.0";
@@ -79,6 +99,19 @@ export interface StoredBlobRef {
 }
 
 const checkpointIdPattern = /^cp-[A-Za-z0-9-]{10,80}$/;
+
+let captureHashObserverForTests: ((path: string) => void) | null = null;
+let datalessPathsForTests: ((root: string, paths: string[]) => Promise<Set<string> | null>) | null = null;
+
+/** Tests see each file a capture reads and hashes; null stops. */
+export function setCaptureHashObserverForTests(observer: ((path: string) => void) | null): void {
+  captureHashObserverForTests = observer;
+}
+
+/** Tests say which files the file system marks dataless; null restores the real flag. */
+export function setDatalessPathsForTests(source: ((root: string, paths: string[]) => Promise<Set<string> | null>) | null): void {
+  datalessPathsForTests = source;
+}
 /** Files hashed concurrently during a capture; bounds memory for in-memory reads. */
 const captureHashConcurrency = 8;
 /** Files at or above this size are hashed from a stream instead of being read whole. */
@@ -484,8 +517,14 @@ async function capturePaths(root: string, requestedPaths: string[], policy: Hist
   const directories = new Set<string>();
   const files = new Map<string, CheckpointFileEntry>();
   const skipped = new Map<string, CheckpointSkippedFile>();
+  const startedAtNs = captureStartNs();
+  const fullCapture = requestedPaths.includes("");
+  // Asked while the walk runs; an untrusted volume never reads or writes the cache.
+  const cacheReady = volumeTrustsFileMetadata(root).then((trusted) => trusted ? readCaptureCache(root) : null, () => null);
   const nestedPaths = await nestedRegisteredConnectedFolderPaths(root);
-  const pendingFiles: Array<{ path: string; absolutePath: string; sizeBytes: number; modifiedAt: string }> = [];
+  type PendingFile = { path: string; absolutePath: string; sizeBytes: number; modifiedAt: string; identity: CaptureIdentity };
+  const pendingFiles: PendingFile[] = [];
+  const placeholderCandidates: PendingFile[] = [];
   const flushBudget = newFlushBudget();
 
   const visit = async (absolutePath: string): Promise<void> => {
@@ -494,7 +533,7 @@ async function capturePaths(root: string, requestedPaths: string[], policy: Hist
       skipped.set(path, { path, sizeBytes: 0, reason: "excluded" });
       return;
     }
-    const info = await lstat(absolutePath).catch((error: NodeJS.ErrnoException) => {
+    const info: BigIntStats | null = await lstat(absolutePath, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== "ENOENT") skipped.set(path, { path, sizeBytes: 0, reason: "unreadable" });
       return null;
     });
@@ -521,41 +560,84 @@ async function capturePaths(root: string, requestedPaths: string[], policy: Hist
       return;
     }
     if (!info.isFile() || !path) return;
+    const sizeBytes = Number(info.size);
     if (policy.excludeFile(path)) {
-      skipped.set(path, { path, sizeBytes: info.size, reason: "excluded" });
+      skipped.set(path, { path, sizeBytes, reason: "excluded" });
       return;
     }
-    if (info.size > maxVersionedFileBytes()) {
-      skipped.set(path, { path, sizeBytes: info.size, reason: "too_large" });
+    if (sizeBytes > maxVersionedFileBytes()) {
+      skipped.set(path, { path, sizeBytes, reason: "too_large" });
       return;
     }
-    pendingFiles.push({ path, absolutePath, sizeBytes: info.size, modifiedAt: info.mtime.toISOString() });
+    const file = { path, absolutePath, sizeBytes, modifiedAt: info.mtime.toISOString(), identity: captureIdentity(info) };
+    (isCloudPlaceholder(info) ? placeholderCandidates : pendingFiles).push(file);
   };
 
-  if (requestedPaths.includes("")) await visit(root);
+  if (fullCapture) await visit(root);
   else for (const path of collapsePaths(requestedPaths)) await visit(canonicalPath(root, path, true, true).absolutePath);
 
-  // History is a recovery boundary, so metadata is never treated as proof of
-  // content identity. External tools can preserve both size and mtime while
-  // replacing bytes; every capture hashes what is actually on disk. The hashing
-  // itself runs a bounded number of files at a time.
+  // A non-empty file with no blocks on disk may be an online-only placeholder;
+  // the dataless flag decides. Reading one would download it, so a placeholder
+  // (or a file whose flag cannot be read) is recorded as not downloaded.
+  if (placeholderCandidates.length) {
+    const dataless = await (datalessPathsForTests ?? datalessPaths)(root, placeholderCandidates.map((file) => file.path));
+    for (const file of placeholderCandidates) {
+      if (dataless === null || dataless.has(file.path)) skipped.set(file.path, { path: file.path, sizeBytes: file.sizeBytes, reason: "not_downloaded" });
+      else pendingFiles.push(file);
+    }
+  }
+
+  // History is a recovery boundary, so a file's metadata stands for its
+  // content only when it provably can: on a volume with kernel-kept change
+  // times, the file's device, inode, size, modification and change times all
+  // match the capture that hashed it, that capture recorded it well after its
+  // last change, and the hashed content is still stored (history-capture-cache.ts).
+  // Anything else is read and hashed again. The hashing runs a bounded number
+  // of files at a time.
+  const cache = await cacheReady;
+  const recorded = new Map<string, CaptureCacheEntry>();
+  let cacheChanged = false;
   let next = 0;
   const worker = async (): Promise<void> => {
     while (next < pendingFiles.length) {
       const file = pendingFiles[next]!;
       next += 1;
+      const cached = cache?.get(file.path);
+      const known = reusableCapturedHash(cached, file.identity);
+      if (cached && known && await storedBlobIntact(connectedFolderBlobPath(root, known), file.sizeBytes)) {
+        files.set(file.path, { path: file.path, hashSha256: known, sizeBytes: file.sizeBytes, modifiedAt: file.modifiedAt });
+        recorded.set(file.path, cached);
+        continue;
+      }
       try {
+        captureHashObserverForTests?.(file.path);
         const blob = persistBlobs ? await storeConnectedFolderBlobFromFile(root, file.absolutePath, file.sizeBytes, flushBudget)
           : { hashSha256: await sha256File(file.absolutePath), sizeBytes: file.sizeBytes };
         files.set(file.path, { path: file.path, hashSha256: blob.hashSha256, sizeBytes: blob.sizeBytes, modifiedAt: file.modifiedAt });
+        if (!cache) continue;
+        // Remembered only when nothing about the file changed while it was read.
+        const after = await lstat(file.absolutePath, { bigint: true }).catch(() => null);
+        if (after?.isFile() && sameCaptureIdentity(captureIdentity(after), file.identity) && blob.sizeBytes === file.sizeBytes) {
+          recorded.set(file.path, { ...file.identity, hashSha256: blob.hashSha256, capturedAtNs: startedAtNs });
+        }
+        cacheChanged = true;
       } catch {
         skipped.set(file.path, { path: file.path, sizeBytes: file.sizeBytes, reason: "unreadable" });
+        cacheChanged = true;
       }
     }
   };
   await Promise.all(Array.from({ length: Math.min(captureHashConcurrency, pendingFiles.length) }, () => worker()));
   // Once per capture that stored content, not once per file.
   if (persistBlobs && files.size) await ensureHistoryMeta(root);
+  if (cache) {
+    // A full capture keeps only what it saw; a targeted one replaces what it was asked about.
+    const roots = fullCapture ? [] : collapsePaths(requestedPaths);
+    const kept = fullCapture ? new Map<string, CaptureCacheEntry>() : new Map([...cache].filter(([path]) =>
+      !roots.some((item) => path === item || path.startsWith(`${item}/`))));
+    for (const [path, entry] of recorded) kept.set(path, entry);
+    if (cacheChanged || kept.size !== cache.size) await writeCaptureCache(root, kept);
+  }
 
   return {
     directories: [...directories].sort((left, right) => left.localeCompare(right)),

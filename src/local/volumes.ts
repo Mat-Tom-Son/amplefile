@@ -370,7 +370,7 @@ export function parseMacMounts(text: string, folder = "/Volumes"): MacMount[] {
 const mountTableTimeoutMs = 5_000;
 
 /** The mount table as `mount` prints it from what the kernel already holds: it asks no file system, so no share can stall it. */
-async function readMacMountTable(run: ToolRunner): Promise<string> {
+export async function readMacMountTable(run: ToolRunner = runTool): Promise<string> {
   const result = await answerWithin(run({ command: "/sbin/mount", args: [] }, { timeoutMs: mountTableTimeoutMs, maxOutput: maxMountInfoBytes, readOnly: true }), mountTableTimeoutMs);
   if (!result || result.code !== 0) throw new Error("AmpleFile couldn’t read which drives are connected.");
   return result.stdout;
@@ -694,7 +694,7 @@ async function findLinuxVolumes(options: VolumeListOptions): Promise<FoundVolume
   }));
 }
 
-async function readMountInfo(): Promise<string> {
+export async function readMountInfo(): Promise<string> {
   const text = await readFile("/proc/self/mountinfo", "utf8").catch(() => "");
   return text.length > maxMountInfoBytes ? text.slice(0, maxMountInfoBytes) : text;
 }

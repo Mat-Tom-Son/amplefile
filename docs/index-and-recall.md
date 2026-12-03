@@ -67,6 +67,8 @@ expose it). The index never opens a placeholder and records it as
 of them vanished), each is asked alone, and one whose flag still cannot be
 read is treated as a placeholder for that pass. Once the walk finds its bytes locally,
 the index reads it even if its size and modification time stayed the same.
+History capture leaves placeholders unread the same way
+([product model](product-model.md#shipped)).
 
 Each file has one status: `indexed`, `pending`, `not-downloaded`, `binary`,
 `too-large`, `unsupported`, or `unreadable`.

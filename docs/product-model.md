@@ -1535,13 +1535,29 @@ not a complete or transactional backup.
   saying when a bound stopped the search; search a Standard Folder or any
   other folder by name and file text, page by page.
 - Restore content-addressed History checkpoints made around file changes and
-  agent turns. A full checkpoint hashes real bytes and keeps that cost
-  proportional to the person's own work: it skips version-control internals,
-  installed dependencies, Python virtual environments, self-declared caches
-  (`CACHEDIR.TAG`), AmpleFile's hidden support directories, directories the
-  person ignored, and directories a `.gitignore` excludes, while every
-  individual file, including a gitignored `.env`, remains recovery material.
-  A targeted checkpoint captures exactly the paths it is asked about.
+  agent turns. A full checkpoint keeps its cost proportional to the person's
+  own work: it skips version-control internals, installed dependencies,
+  Python virtual environments, self-declared caches (`CACHEDIR.TAG`),
+  AmpleFile's hidden support directories, directories the person ignored, and
+  directories a `.gitignore` excludes, while every individual file, including
+  a gitignored `.env`, remains recovery material. A targeted checkpoint
+  captures exactly the paths it is asked about.
+- A capture reads and hashes a file only when it may have changed. On a local
+  APFS volume, History keeps a machine-local capture cache beside its saved
+  content (never in the folder) and reuses a file's hash while its device,
+  inode, size, and modification and change times are exactly those of the
+  capture that hashed it, that capture started more than a second after the
+  file's last change, and the hashed content is still stored. A program can
+  put back a file's size and modification time after rewriting it, but not
+  its change time, and replacing a file gives it a new inode. On FAT, exFAT,
+  HFS+, network shares, FUSE volumes, and File Provider sync folders
+  (`~/Library/CloudStorage`, iCloud Drive), and wherever the volume cannot be
+  identified, every file is hashed every time.
+- History never reads an online-only file that a sync service has not
+  downloaded, since reading it would download it. Such a file is found as the
+  Smart Search index finds one (no blocks on disk, confirmed by the dataless
+  flag) and recorded as skipped, `not_downloaded`: a restore refuses to
+  overwrite it, and deleting it moves it whole into Recently Deleted.
 - Configure a Pi provider and model with an API key or an advertised Pi
   provider sign-in and use Pi's built-in tools.
 - Discover installed Skills, prompts, Extension commands, and supported

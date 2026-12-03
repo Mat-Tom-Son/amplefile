@@ -8,7 +8,7 @@ const reasons: Record<HistoryFileReason, string> = {
   file_size_limit: "Too large for text comparison.", invalid_utf8: "Not valid UTF-8 text.", binary_content: "Binary content; text comparison is unavailable.",
   outside_capture: "This path was outside the restore point's coverage.", skipped_too_large: "History did not capture this oversized file.",
   skipped_unreadable: "History could not read this file during capture.", skipped_symbolic_link: "History did not follow this symbolic link.",
-  skipped_excluded: "This path was excluded from capture.", not_regular_file: "This path is not an ordinary file.",
+  skipped_excluded: "This path was excluded from capture.", skipped_not_downloaded: "History did not download this online-only file.", not_regular_file: "This path is not an ordinary file.",
   missing_blob: "Saved content is no longer available.", corrupt_blob: "Saved content failed its integrity check.", unreadable: "This content could not be read.",
   changed_during_read: "The file changed while it was being read. Compare again for a fresh observation.", invalid_checkpoint: "This restore point could not be read.",
 };

@@ -23,7 +23,7 @@ export const HISTORY_REVIEW_LIMITS: Readonly<HistoryReviewLimits> = Object.freez
 export type HistoryFileStatus = "text" | "binary" | "too_large" | "absent" | "uncaptured" | "unavailable";
 export type HistoryFileReason =
   | "file_size_limit" | "invalid_utf8" | "binary_content"
-  | "outside_capture" | "skipped_too_large" | "skipped_unreadable" | "skipped_symbolic_link" | "skipped_excluded"
+  | "outside_capture" | "skipped_too_large" | "skipped_unreadable" | "skipped_symbolic_link" | "skipped_excluded" | "skipped_not_downloaded"
   | "not_regular_file" | "missing_blob" | "corrupt_blob" | "unreadable" | "changed_during_read" | "invalid_checkpoint";
 
 export interface HistoryFileObservation {

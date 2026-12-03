@@ -3284,6 +3284,7 @@ function recentlyDeletedUncoveredReasonLabel(reason: unknown): string {
     case "unreadable": return "unreadable";
     case "symbolic_link": return "a link";
     case "excluded": return "kept out of History";
+    case "not_downloaded": return "not downloaded";
     default: return "not covered";
   }
 }
