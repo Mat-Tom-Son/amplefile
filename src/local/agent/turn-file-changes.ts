@@ -1,4 +1,4 @@
-import type { ConnectedFolderCheckpoint } from "../history.js";
+import { changedSinceOnlineOnly, type ConnectedFolderCheckpoint } from "../history.js";
 
 export const maxTurnFileChanges = 64;
 export interface AmpleFileTurnFileChanges {
@@ -12,9 +12,11 @@ export interface AmpleFileTurnFileChanges {
 export function turnFileChanges(before: ConnectedFolderCheckpoint | null, after: ConnectedFolderCheckpoint | null): AmpleFileTurnFileChanges | undefined {
   if (!before || !after || before.scope !== "full" || after.scope !== "full") return undefined;
   const prior = new Map(before.files.map((file) => [file.path, file.hashSha256]));
-  // A file that was online-only when the turn began has no earlier hash; if the turn left it readable, it counts as changed.
-  const skipped = before.skippedFiles.filter((file) => file.reason !== "not_downloaded").map((file) => file.path);
-  const changed = after.files.filter((file) => safeTurnFilePath(file.path) && !skipped.some((path) => file.path === path || file.path.startsWith(`${path}/`)) && prior.get(file.path) !== file.hashSha256)
+  // A file that was online-only when the turn began has no earlier hash; it counts only if the turn changed it, not merely downloaded it.
+  const onlineOnly = new Map(before.skippedFiles.filter((file) => file.reason === "not_downloaded").map((file) => [file.path, file.sizeBytes]));
+  const skipped = before.skippedFiles.filter((file) => !onlineOnly.has(file.path)).map((file) => file.path);
+  const changed = after.files.filter((file) => safeTurnFilePath(file.path) && !skipped.some((path) => file.path === path || file.path.startsWith(`${path}/`))
+    && (onlineOnly.has(file.path) ? changedSinceOnlineOnly(before, onlineOnly.get(file.path)!, file) : prior.get(file.path) !== file.hashSha256))
     .sort((a, b) => a.path.localeCompare(b.path));
   return { beforeCheckpointId: before.checkpointId, afterCheckpointId: after.checkpointId,
     files: changed.slice(0, maxTurnFileChanges).map(({ path, hashSha256, sizeBytes }) => ({ path, hashSha256, sizeBytes })),

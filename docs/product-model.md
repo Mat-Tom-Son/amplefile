@@ -1566,9 +1566,13 @@ not a complete or transactional backup.
   and lists them as restored or removed. Deleting an online-only file moves
   it whole into Recently Deleted.
 - A file that was online-only when a Worker turn began has no earlier version
-  in History. If the turn downloads and changes it, or removes it, the turn's
-  changes still list it as changed or removed, and **Undo** leaves it as it
-  is and says History has no earlier version to put back. A file the turn
+  in History. Reading it downloads it, which keeps its size and modification
+  time, so a file the turn only read is not listed. If the turn changed it —
+  it has a new size, or a modification time at or after the turn began — or
+  removed it, the turn's changes list it as changed or removed, and **Undo**
+  leaves it as it is and says History has no earlier version to put back. A
+  tool that rewrites such a file and puts back both its size and its
+  modification time cannot be told apart from a download. A file the turn
   added at the size of an online-only file it removed is treated the same
   way, since it may be that file moved.
 - Configure a Pi provider and model with an API key or an advertised Pi

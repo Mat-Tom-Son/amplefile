@@ -321,3 +321,28 @@ test("a Worker change to a file that was online-only when the turn began is list
   const third = await createConnectedFolderCheckpoint(root, { reason: "post_turn" });
   await assert.rejects(undoConnectedFolderTurnChanges(root, second.checkpointId, third.checkpointId), /no earlier version/);
 });
+
+test("a file that was online-only when the turn began and was only downloaded is not a change", { skip: process.platform !== "darwin" }, async (t) => {
+  const { root } = await sandbox(t);
+  const stamp = Math.floor(Date.now() / 1000) - 3600;
+  await writeFile(join(root, "report.pdf"), "");
+  await truncate(join(root, "report.pdf"), 4096);
+  await utimes(join(root, "report.pdf"), stamp, stamp);
+  setDatalessPathsForTests(async (_root, paths) => new Set(paths));
+  const before = await createConnectedFolderCheckpoint(root, { reason: "pre_turn" });
+  assert.ok(before.skippedFiles.some((file) => file.path === "report.pdf" && file.reason === "not_downloaded"));
+
+  // The Worker reads it: the sync service brings its bytes, keeping its size and modification time.
+  await writeFile(join(root, "report.pdf"), Buffer.alloc(4096, 7));
+  await utimes(join(root, "report.pdf"), stamp, stamp);
+  await writeFile(join(root, "summary.md"), "summary");
+  const after = await createConnectedFolderCheckpoint(root, { reason: "post_turn" });
+  assert.ok(after.files.some((file) => file.path === "report.pdf"), "it is captured once downloaded");
+
+  const changes = await compareConnectedFolderTurnCheckpoints(root, before.checkpointId, after.checkpointId);
+  assert.deepEqual(changes, { added: ["summary.md"], changed: [], removed: [], moved: [], noEarlierVersion: [] });
+  assert.deepEqual(turnFileChanges(before, after)?.files.map((file) => file.path), ["summary.md"]);
+  const undone = await undoConnectedFolderTurnChanges(root, before.checkpointId, after.checkpointId);
+  assert.deepEqual(undone.noEarlierVersion, []);
+  assert.deepEqual(await readFile(join(root, "report.pdf")), Buffer.alloc(4096, 7), "left as it is");
+});

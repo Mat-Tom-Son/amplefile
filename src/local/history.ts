@@ -1132,9 +1132,11 @@ export async function restoreFileVersion(...args: Parameters<typeof restoreFileV
  * large, a link, unreadable) are left out, since neither point holds them.
  *
  * A file that was online-only when the turn began (skipped as not
- * downloaded) is the exception: if the turn left it downloaded and readable,
- * or removed it, it is listed as changed or removed, and named in
- * `noEarlierVersion`, since History never held what it was before.
+ * downloaded) is the exception: if the turn changed it (a new size or
+ * modification time, {@link changedSinceOnlineOnly}) or removed it, it is
+ * listed as changed or removed, and named in `noEarlierVersion`, since
+ * History never held what it was before. One the turn only read, and so
+ * downloaded, is not listed.
  */
 export interface ConnectedFolderTurnChanges {
   added: string[];
@@ -1160,6 +1162,21 @@ async function turnCheckpointPair(root: string, beforeCheckpointId: string, afte
   return { before, after };
 }
 
+/**
+ * Whether a file that was online-only when a turn began (recorded as skipped,
+ * not downloaded, at `onlineOnlySize`) was changed by the turn rather than
+ * merely downloaded. Downloading keeps a sync service's item at its size and
+ * modification time; an edit sets a new modification time. So it counts as
+ * changed when its size differs, or its modification time is at or after the
+ * turn's "Before turn" point. A tool that puts both back cannot be told apart.
+ */
+export function changedSinceOnlineOnly(before: Pick<ConnectedFolderCheckpoint, "createdAt">, onlineOnlySize: number, file: Pick<CheckpointFileEntry, "sizeBytes" | "modifiedAt">): boolean {
+  if (file.sizeBytes !== onlineOnlySize) return true;
+  const modified = Date.parse(file.modifiedAt);
+  const began = Date.parse(before.createdAt);
+  return !Number.isFinite(modified) || !Number.isFinite(began) || modified >= began;
+}
+
 function diffTurnCheckpoints(before: ConnectedFolderCheckpoint, after: ConnectedFolderCheckpoint): ConnectedFolderTurnChanges {
   // Online-only when the turn began: counted, but with no earlier version.
   const offline = new Map(before.skippedFiles.filter((file) => file.reason === "not_downloaded").map((file) => [file.path, file.sizeBytes]));
@@ -1170,7 +1187,9 @@ function diffTurnCheckpoints(before: ConnectedFolderCheckpoint, after: Connected
   let added = [...later.keys()].filter((path) => !prior.has(path) && !offline.has(path));
   let removed = [...prior.keys()].filter((path) => !later.has(path));
   const changed = [...later.keys()].filter((path) => prior.has(path) && prior.get(path) !== later.get(path));
-  const offlineChanged = [...later.keys()].filter((path) => offline.has(path));
+  // Read (and so downloaded) is not changed: only a new size or modification time counts.
+  const afterFiles = new Map(after.files.map((file) => [file.path, file]));
+  const offlineChanged = [...later.keys()].filter((path) => offline.has(path) && changedSinceOnlineOnly(before, offline.get(path)!, afterFiles.get(path)!));
   const offlineRemoved = [...offline.keys()].filter((path) => counted(path) && !later.has(path));
   const byHash = (paths: string[], hashes: Map<string, string>) => {
     const found = new Map<string, string[]>();
