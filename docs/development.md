@@ -54,7 +54,7 @@ share that development profile. Run one development host at a time against a
 given profile, and use disposable folders for tests that change files.
 An existing folder remains a real folder, even in a development build.
 
-Pi's personal capabilities and auth can still be shared with your normal Pi
+Pi's personal Skills, Extensions, and auth can still be shared with your normal Pi
 configuration. To use separate app and Pi data, choose an explicit temporary
 profile in your shell before launching either development surface:
 
@@ -70,7 +70,7 @@ Use `npm run desktop:smoke` in place of the last command for Electron. The
 variables apply to this shell and its children. Stop the host before removing
 its temporary profile; keep test folders you want to retain. A data-directory
 override does **not** isolate macOS Keychain. In an unpackaged build, opening
-**Settings → AI Models** can make macOS ask to let "Electron" use the
+**Settings → AI Providers** can make macOS ask to let "Electron" use the
 installed app's **AmpleFile Safe Storage** Keychain item, and the build stops
 responding until the dialog is answered. Choose **Deny**: Always Allow would
 give a development build the installed app's storage key. A signed Mac candidate uses the
@@ -143,7 +143,9 @@ for capture stages, coverage and bounds.
 | `desktop/src/bootstrap.ts`, `desktop/src/early-launch.ts` | The desktop entry: the work every launch does before `ready` and the single-instance lock; only the process that holds it loads `desktop/src/main.ts` |
 | `desktop/src/` | Electron windows, lifecycle, preloads, the built-in browser, and updater |
 | `desktop/cli/`, `desktop/assets/` | The installed `amplefile` command's shims; icons and brand artwork |
-| `resources/included-tools/`, `patches/included-tools/` | The four included tools and the reviewed patches to their dependencies ([Extensions and computer work](extension-foundation.md)) |
+| `resources/computer-control/`, `src/local/agent/computer-control.ts` | Computer Control's tools, loaded as written, and their one owner in the host ([Extensions and computer work](extension-foundation.md#computer-control)) |
+| `resources/guides/`, `src/local/agent/worker-guides.ts` | The guides AmpleFile writes for its Workers, and the code that installs them and names them in a Worker's instructions |
+| `patches/included-tools/` | The reviewed patches to dependencies, with their manifest and notes |
 | `examples/packages/` | Example Pi packages, not installed by default |
 | `tests/` | Application regression tests (`*.test.ts`; see [Verification](#verification)) |
 | `scripts/` | Shared development, validation, and release commands |
@@ -166,14 +168,14 @@ argument; none imports from `server.ts`.
 |---|---|
 | `state.ts`, `http.ts` | `LocalApiState`, `LocalApiOptions`, and `LocalApiRequest`; request authorization, body reading, and JSON and error responses |
 | `event-streams.ts`, `extension-ui.ts` | The event connection, control hints, Chat event logs, and file-change streams; an Extension's questions in a Chat |
-| `reservations.ts` | Capability and Connected Folder mutation reservations, the settled-deletion check, and the History restore and safety wrappers |
+| `reservations.ts` | The active-work and Connected Folder mutation reservations, the settled-deletion check, and the History restore and safety wrappers |
 | `conversation-clients.ts`, `turn-acceptance.ts`, `turn-run.ts`, `chat-routes.ts` | A Chat's Pi client, turn acceptance with steering and the queued message, running a turn to its settled record, and a Connected Folder's Chat routes |
 | `request-routes.ts`, `request-records.ts`, `background-jobs.ts` | Request routes, the request-level stop, and settle evaluation; the collaboration verbs' ownership rules, views, and results; the host side of background jobs |
 | `file-routes.ts`, `file-changes.ts`, `place-routes.ts` | A Connected Folder's file routes; renames, moves, New Folder, New File, deletes, and added files with their recovery, one function per verb that the routes and the CLI's act lane share; Standard Folders, transfers, Compress, Extract, their progress events and cancel, Recents, and Go to Folder (the file engine is `src/local/file-transfer.ts`, `file-conflicts.ts`, `archive-extract.ts`, `zip-writer.ts`, `disk-space.ts`, `move-to-system-trash.ts`, and `file-operations.ts`) |
 | `thumbnail-routes.ts` | Picture and PDF thumbnails and folder sizes in every kind of place (`src/local/thumbnails.ts` with its PDF worker, `image-header.ts`, and `folder-size.ts`) |
 | `history-routes.ts`, `recently-deleted-routes.ts` | History routes; Settings → Recently Deleted and its restores |
 | `connected-folder-routes.ts` | Health, the bootstrap read, and creating, connecting, renaming, removing, and customizing Connected Folders |
-| `ai-model-routes.ts`, `capability-routes.ts` | Settings → AI Models and Worker instructions; Skills & Extensions and the included tools |
+| `ai-model-routes.ts`, `model-defaults-routes.ts`, `computer-control-routes.ts` | Settings → AI Providers, the model pickers, and Worker instructions; Settings → AI Models' table (`GET` and `PUT /api/agent/model-defaults`); Settings → Computer Control's status and setup |
 | `amplefile-agent-routes.ts`, `overview-routes.ts` | The AmpleFile Agent's conversations and request view; the overview and its source readers |
 | `automation-settings.ts`, `automation-receipts.ts`, `automation-hops.ts` | The Automations settings facade and Connected Folder routes; run-receipt projection; the hop ports |
 | `act-lane.ts`, `act-support.ts`, `prepared-act-adapters.ts` | The act facade; what it shares with the routes; the prepared-act fence and adapters |
@@ -298,6 +300,192 @@ Async tests should wait on the owned completion signal and verify persistence
 separately. Avoid arbitrary sleeps or assuming a journal write appears within
 one event-loop turn. When using a fake clock, advance it as async continuations
 settle so newly armed timers can run.
+
+## AmpleFile Engine
+
+The **AmpleFile Engine** is a separate server process that runs agent harnesses
+(Claude Code, Codex, Antigravity, Pi) as outside processes behind one protocol.
+The packaged Mac app ships it and runs Chats on it. An unpackaged app and the
+browser development lane use it only with `AMPLEFILE_ENGINE=1`; without it,
+Workers and the AmpleFile Agent run on the in-process Pi runtime.
+
+The engine is [T3 Code](https://github.com/pingdotgg/t3code)'s server (MIT,
+T3 Tools Inc.) at one pinned commit. `scripts/build-engine.mjs` is the whole
+fork: it fetches that commit into the ignored `out/engine/upstream` and applies,
+in order,
+
+- the names in `scripts/engine-rename.mjs`, so no upstream product name reaches
+  a model, a harness's environment, a git ref, commit message or config key the
+  engine writes in a folder, or a file path it reads; upstream's own server
+  names become `amplefile-engine.invalid`, which never resolves. The build fails
+  if a built file still carries one of the names `forbiddenEngineNames` lists.
+  Upstream stays named where it is credited or a package is published under its
+  name: `pingdotgg/t3code`, `@t3tools/…`, "T3 Tools Inc.";
+- the whole-module replacements under `scripts/engine-overrides/`, which remove
+  the engine's own instructions to a model;
+- the few behaviour edits in `scripts/engine-edits.mjs`, each with its reason.
+  A model is offered none of the engine's own tools, and the engine forwards
+  each Chat session's tool traffic to the app. The engine takes the app's
+  tool-server address and token out of its environment before it starts
+  anything, so no harness process inherits them. It never fetches a model list
+  from upstream's repository and never reports usage. It stops itself when the
+  app that started it is gone.
+
+Then it builds the server with upstream's own package manager. To move to a
+newer upstream, change `UPSTREAM_COMMIT`; an edit whose text has moved fails the
+build instead of quietly leaving the old behaviour in.
+
+The build leaves the engine as it runs and ships in `out/engine/package/`: the
+built server without its source maps, the Node that runs it, both licenses, and
+`THIRD_PARTY_LICENSES.md`, the license of every package the server is built
+from as the package manager reads them. The folder is put together beside its
+place and moved in whole.
+The Node is the official build of the version upstream pins (`NODE` in the
+script), fetched from nodejs.org once, kept under `out/engine/`, and checked
+against its pinned SHA-256 on every build. The engine never runs on the app's
+own program: a packaged app's `runAsNode` fuse is off, and the engine starts
+Node for its own helpers. Two native libraries upstream loads at start, its
+terminal library and its file finder, are loaded only when asked for and are
+not shipped, so the engine's own terminals and file search fail when called;
+AmpleFile uses neither. `out/engine/build.json` records the entry, the Node,
+a digest of the build's inputs, and a digest of the folder's files
+(`scripts/engine-package.mjs`). A build whose inputs have not changed and whose
+folder still matches is kept; `desktop:preflight` and the packaged-app check
+compare the folder they are about to ship, and the one inside the app, against
+that record. The build runs on an Apple-silicon Mac only.
+
+With `AMPLEFILE_ENGINE=1`, a Chat's turns run on the engine:
+
+- `src/local/engine/engine-supervisor.ts` owns the engine's life: it listens on
+  loopback only, keeps its state in an `engine` folder under the app state root,
+  runs with usage reporting and update checks off, and gets a new access token
+  on every start, held in memory. It holds the engine's standard input open and
+  never writes to it; when the app ends, however it ends, that input ends and
+  the engine stops. `engine-rpc.ts` is one connection to it. `engine-chats.ts`
+  sets it up to run Chats and holds the app's standing line to it (`EngineLink`):
+  a closed connection is opened again, an engine that ended is started again
+  for the next request, and an engine that would not start at launch is tried
+  again when a Chat or Settings next needs it.
+- `engine-conversation-client.ts` is a Chat on the engine, behind the same
+  `ConversationClient` interface as the native Pi client
+  (`src/local/agent/conversation-client.ts`). A Chat is one engine thread whose
+  id is worked out from the Chat's folder and id. The Chat's instructions (who
+  the Worker is, the person's Worker instructions, the folder's Role, how
+  AmpleFile works) travel with the turn text on the first turn a client sends
+  and again after the harness compacts.
+- `engine-turn.ts` turns what the engine reports into the Chat's stream events,
+  saved work trail and reply segments, the same for every harness.
+- `host-tools.ts` is the Chat's tool server. Every harness gets the same
+  AmpleFile tools from it, run as the Chat's running turn: the collaboration
+  tools (`chat_handoff`, `chat_report`, `chat_ask`, `chat_wait`, …), `recall`,
+  `checklist`, `generate_image`, background jobs, managed worktrees, and in the
+  desktop app the built-in browser. Durable request records stay the one way
+  Workers and the AmpleFile Agent work together; the engine's own thread and
+  delegation tools are not offered. `generate_image` uses the image models
+  connected in Settings → AI Providers whichever harness runs the Chat, and the
+  picture it makes shows on the Chat's step.
+- `harness-choices.ts` keeps which harness and model run Chats. AmpleFile
+  bundles no harness: it uses the ones already installed, and the engine
+  reports which are installed and signed in. It offers them in the order
+  Claude Code, Codex, Antigravity, Pi, and with no choice made a Chat runs on
+  the first that is ready. Antigravity runs through the engine's Agent Client
+  Protocol driver as the `agy acp` command. There is a default, and a
+  Connected Folder or the AmpleFile Agent may have its own choice. Giving one
+  of them its own model leaves the others where they were: with no default
+  saved yet, what they were running on (the first ready harness's first
+  model) is saved as the default. The default changes only through Settings →
+  AI Models' Default Model row or Connect AI's one-click choice at first run.
+  The choices live in the engine's folder.
+  A Chat reads its choice before every message, so a change reaches the Chat's
+  next message, and the engine hands the session to the new harness.
+
+On the engine, a Chat also has:
+
+- **Reasoning levels.** The levels are the ones the chosen model offers. A level
+  set in Settings is saved with the choice; one set in a Chat holds for that
+  Chat until the app restarts.
+- **The context meter**, from what the harness reports after each step.
+- **Compaction by hand**, which sends the harness its own compact command. Pi
+  declines to compact a short session and says so. A Chat is told when its
+  session was compacted, by hand or by the harness, and the next turn carries
+  the Chat's instructions again.
+- **Generated titles.** The engine titles a new Chat from the person's first
+  message with the Chat's own harness and model.
+- **Attachments.** Files are admitted against the room the harness reports;
+  pictures are handed to the engine and sent with the message.
+
+With the engine running, the app's existing model routes answer for it
+(`src/local/api/engine-models.ts`): `/api/agent/models` lists every installed
+harness's models under the harness's name and adds `harnesses`, the status of
+each; `/api/agent/configure` with a harness and model saves the choice;
+`/api/agent/status`, `/api/agent/composer` and `/api/agent/thinking` describe
+and change it; `/api/agent/harness-default` makes a scope's choice the default
+or drops it. The composer's model picker and Customize Connected Folder read
+and save through those. **Settings → AI Providers** shows `harnesses` as **AI
+Agent Apps**: one status per harness (Ready, Sign In Needed, Not Installed,
+Not Ready), the command that installs it or signs in, a link
+to its setup page, and **Check Again**. Provider connections sit under it as
+**Image Providers**: on the engine they serve only `generate_image`.
+**Settings → AI Models** is the table `/api/agent/model-defaults` serves
+(`src/local/api/model-defaults-routes.ts`): `GET` returns the providers and
+their models, the default, the AmpleFile Agent's own choice, and every
+Connected Folder's (`own` is null while one follows the default); `PUT` with
+`{ target, choice }` sets the default (`{ kind: "default" }`), the AmpleFile
+Agent's (`{ kind: "agent" }`), or one Connected Folder's (`{ kind:
+"connected-folder", connectedFolderId }`), and a null `choice` follows the
+default again. Without the engine `GET` answers `{ available: false }`. The CLI's `connected-folders worker
+show` and `worker model` read and save the same choice, with the harness id as
+the provider.
+
+**Connect Your AI** (first run's step, the dialog **Set Up AI** opens, and the
+one a message sent with no AI opens first) asks for no provider and no key on
+the engine: it lists the same harnesses
+(`web-local/src/components/onboarding/ConnectHarness.tsx`). One that is ready
+is a single button, **Use Claude Code**, which saves it with its first model as
+the default for every Worker and the AmpleFile Agent. One that is not shows the
+same next step Settings does; with none ready the first harness's step is
+already open, and the list looks again when the window gets focus back, so
+installing or signing in in Terminal and returning is enough. AI counts as
+connected (`status.configured`) once someone has chosen. Until then a Chat
+started another way, such as from the CLI, still runs on the first harness that
+is ready.
+
+A harness runs a Chat without the person's own setup of it. Codex gets a home
+of its own that holds only a link to the person's sign-in; Claude Code reads
+only the folder's own settings and uses no tool server but the Chat's; Pi is
+told to load no extensions, skills or prompt templates. Each keeps its sign-in.
+`personalSetup: true` on `startEngineChats` turns this off.
+
+Computer Control's tools are offered to engine Chats only; a Chat on the
+in-process Pi runtime does not get them. Not on the engine lane: the `helper`
+and `progress` tools, background compaction, and suggestions that need a model call
+outside a Chat. The desktop app starts one engine for the app's life and stops
+it on quit (`desktop/src/desktop-engine.ts`): a packaged app runs
+`engine/bin.mjs` on `engine/node` from its resources, and an unpackaged app
+runs the built engine when `AMPLEFILE_ENGINE=1`. With no engine, or one that
+will not start, Chats run on the in-process Pi runtime and the app's log says
+why.
+Antigravity still loads the person's own setup of it. A harness uses its own sign-in, its own sub-agents and its own
+compaction. In a folder that is a Git repository the engine keeps checkpoint
+refs under `refs/amplefile-engine/`.
+
+- `npm run engine:build` builds the engine; `desktop:prepare` runs it. The first
+  build needs a network connection and Git, and downloads Node (58 MB); later
+  ones with the same inputs do nothing.
+- `npm run engine:smoke` runs real turns through the built engine the way a Chat
+  does, in a disposable folder: instructions, an AmpleFile tool, a file edit,
+  a title, a reasoning level, an attached picture, the context meter,
+  compaction, a rebuilt client, Stop, and Chat copy. Name a harness to choose
+  one: `npm run engine:smoke -- codex`. It uses that harness's own sign-in and
+  spends model usage.
+- `npm run engine:browser:smoke`, after `npm run desktop:compile`, has a real
+  harness open and read a page in the built-in browser in Electron.
+- `AMPLEFILE_ENGINE=1 npm run local:dev`,
+  `AMPLEFILE_ENGINE=1 npm run desktop:smoke` and
+  `AMPLEFILE_ENGINE=1 npm run amplefile:drive -- …` run Chats on the engine.
+  `AMPLEFILE_ENGINE_HARNESS` (`claudeAgent`, `codex`, `antigravity`, `pi`) and
+  `AMPLEFILE_ENGINE_MODEL` name what runs Chats until a choice is made in
+  Settings; otherwise the first ready harness and its first model do.
 
 ## Agent setup and shared Skills
 

@@ -38,14 +38,14 @@ import { useLiveReply } from "./useLiveReply";
 import { batchChatFileLinks } from "../../lib/chat-file-link-batches";
 import { resolveFixtureConnectedFolderPathCandidates } from "../../lib/connected-folder-path-links";
 import { connectedFolderIdentityStyle, type ConnectedFolderIdentity } from "../../lib/connected-folder-identity";
-import type { AgentCatalog, AgentCommand, AgentModel, AgentStatus, ComposerState, ChatContextPathRequest,
-  ChatLifecycleView, ChatSendFailure, ChatSendRequest, ChatMessage, ChatStreamEvent, ContextAttachment, ConversationRuntime, ConversationSummary, ExtensionUiRequest, PendingChatSend, RuntimePreviewEntry, TreeEntry, ConnectedFolderCustomizationMap, ConnectedFolderFixtureConversation, ConnectedFolderSummary } from "../../types";
+import type { AgentModel, AgentStatus, ComposerState, ChatContextPathRequest,
+  ChatLifecycleView, ChatSendFailure, ChatSendRequest, ChatMessage, ChatStreamEvent, ContextAttachment, ConversationRuntime, ConversationSummary, ExtensionUiRequest, PendingChatSend, RuntimePreviewEntry, TreeEntry, ConnectedFolderCustomizationMap, ConnectedFolderFixtureConversation, ConnectedFolderSummary, AgentHarness } from "../../types";
+import { harnessStatusLabel } from "../panes/HarnessSection";
 import type { WorkRequestView } from "../../../../src/shared/request-presentation";
 import { ExtensionQuestions } from "./ExtensionQuestions";
 import { AttachmentChip } from "./AttachmentChip";
 import { Banner, FluentGlyph, ConnectedFolderIconGlyph } from "../chrome/common";
 import { RuntimeContextPreview } from "./activity";
-import { composerCommandQuery, composerCommandValue, matchingComposerCommands } from "./command-menu";
 import { QueuedMessageSync } from "../../lib/queued-message-sync";
 import { desktopShortcutModifierKey, desktopShortcutText } from "../../lib/keyboard";
 import { desktopPlatform, isMacOS, type DesktopPlatform } from "../../lib/platform";
@@ -61,11 +61,6 @@ export function steerQueuePlaceholder(platform: DesktopPlatform = desktopPlatfor
   return `Steer (Enter) · Queue (${desktopShortcutText([desktopShortcutModifierKey(platform), "Enter"], platform)})`;
 }
 
-const fixtureComposerCommands: AgentCommand[] = [
-  { name: "skill:trip-planner", description: "Plan a trip from confirmed details and preferences", source: "skill" },
-  { name: "compact", description: "Compact this Chat's working context", source: "builtin" },
-  { name: "model", description: "Choose the model for this Chat", source: "builtin" },
-];
 const fixtureConversationRuntime: ConversationRuntime = {
   sessionId: "fixture-session",
   model: { provider: "openrouter", id: "anthropic/claude-sonnet-4", name: "Claude Sonnet" },
@@ -165,7 +160,7 @@ export function ChatPanel({
   lifecycleView?: ChatLifecycleView;
   onResumeConversation?: () => void | Promise<void>;
   onAgentFinished: () => void | Promise<void>;
-  onOpenModelSettings?: () => void;
+  onOpenModelSettings?: (page?: "providers") => void;
   fixtureMode?: boolean;
   fixtureConversations?: ConnectedFolderFixtureConversation[];
   fixtureTreeEntries?: TreeEntry[];
@@ -241,9 +236,6 @@ export function ChatPanel({
   const [attachingPath, setAttachingPath] = useState<string | null>(null);
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
-  const [commands, setCommands] = useState<AgentCommand[]>([]);
-  const [activeCommandIndex, setActiveCommandIndex] = useState(0);
-  const [dismissedCommandDraft, setDismissedCommandDraft] = useState<string | null>(null);
   const [composerCaret, setComposerCaret] = useState(0);
   const [activeMentionIndex, setActiveMentionIndex] = useState(0);
   const [dismissedMentionKey, setDismissedMentionKey] = useState<string | null>(null);
@@ -350,24 +342,15 @@ export function ChatPanel({
     () => runtimePreviews.map((entry) => `${entry.id}:${entry.phase ?? ""}:${entry.text.length}:${entry.detail?.length ?? 0}`).join("|"),
     [runtimePreviews],
   );
-  const commandQuery = useMemo(() => composerCommandQuery(draft), [draft]);
-  const commandSuggestions = useMemo(
-    () => commandQuery === null ? [] : matchingComposerCommands(commands, commandQuery),
-    [commandQuery, commands],
-  );
-  const commandMenuOpen = commandQuery !== null
-    && dismissedCommandDraft !== draft
-    && commandSuggestions.length > 0;
   const activeMention = useMemo(() => mentionFolders.length ? activeFolderMention(draft, composerCaret) : null, [composerCaret, draft, mentionFolders.length]);
   const mentionSuggestions = useMemo(
     () => activeMention ? matchingMentionFolders(mentionFolders, activeMention.query) : [],
     [activeMention, mentionFolders],
   );
   const mentionKey = activeMention ? `${activeMention.start}:${draft}` : null;
-  const mentionMenuOpen = !commandMenuOpen && mentionSuggestions.length > 0 && mentionKey !== dismissedMentionKey;
+  const mentionMenuOpen = mentionSuggestions.length > 0 && mentionKey !== dismissedMentionKey;
   const mentionMenuId = `composer-mentions-${surfaceDomIdSuffix(surfaceTabId)}`;
-  const commandMenuId = `composer-commands-${surfaceDomIdSuffix(surfaceTabId)}`;
-  const activeListId = mentionMenuOpen ? mentionMenuId : commandMenuOpen ? commandMenuId : undefined;
+  const activeListId = mentionMenuOpen ? mentionMenuId : undefined;
   useEffect(() => { setActiveMentionIndex(0); }, [activeMention?.start, activeMention?.query]);
   const composerModelPicker: ComposerModelPickerProps = {
     connectedFolderId: connectedFolder.id,
@@ -466,29 +449,6 @@ export function ChatPanel({
     if (fixtureMode) return;
     void loadConversationList();
   }, [connectedFolder.id, fixtureMode]);
-
-  useEffect(() => {
-    let cancelled = false;
-    setCommands([]);
-    if (fixtureMode) {
-      setCommands(fixtureComposerCommands);
-      return;
-    }
-    void api<AgentCatalog>(`/api/connected-folders/${connectedFolder.id}/agent/catalog`)
-      .then((catalog) => {
-        if (!cancelled) setCommands(catalog.commands ?? []);
-      })
-      .catch(() => {
-        if (!cancelled) setCommands([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [connectedFolder.id, fixtureMode]);
-
-  useEffect(() => {
-    setActiveCommandIndex(0);
-  }, [commandQuery, commands]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1770,16 +1730,6 @@ export function ChatPanel({
     });
   }
 
-  function chooseComposerCommand(command: AgentCommand): void {
-    const value = composerCommandValue(command);
-    setDraft(value);
-    setDismissedCommandDraft(value);
-    window.requestAnimationFrame(() => {
-      composerTextareaRef.current?.focus();
-      composerTextareaRef.current?.setSelectionRange(value.length, value.length);
-    });
-  }
-
   function chooseMentionFolder(folder: MentionFolderOption): void {
     if (!activeMention) return;
     const next = insertFolderMention(draft, activeMention, folder);
@@ -1943,45 +1893,18 @@ export function ChatPanel({
           {mentionMenuOpen ? (
             <FolderMentionMenu id={mentionMenuId} folders={mentionSuggestions} activeIndex={activeMentionIndex} onHover={setActiveMentionIndex} onChoose={chooseMentionFolder} />
           ) : null}
-          {commandMenuOpen ? (
-            <div className="composer-command-menu composer-command-list" role="listbox" aria-label="Commands and Skills" id={commandMenuId}>
-              <div className="composer-command-menu-heading">
-                <span>Commands and Skills</span>
-                <kbd>Enter</kbd>
-              </div>
-              {commandSuggestions.map((command, index) => (
-                <button
-                  className={index === activeCommandIndex ? "active" : ""}
-                  type="button"
-                  role="option"
-                  id={`${commandMenuId}-${index}`}
-                  tabIndex={-1}
-                  aria-selected={index === activeCommandIndex}
-                  key={`${command.source}:${command.name}`}
-                  onMouseEnter={() => setActiveCommandIndex(index)}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => chooseComposerCommand(command)}
-                >
-                  <span className="composer-command-name">/{command.name}</span>
-                  <span className="composer-command-description">{command.description || commandSourceLabel(command.source)}</span>
-                  <span className={`composer-command-source ${command.source}`}>{commandSourceLabel(command.source)}</span>
-                </button>
-              ))}
-            </div>
-          ) : null}
           <textarea
             ref={composerTextareaRef}
             aria-label="Message Worker"
             aria-autocomplete="list"
             aria-expanded={Boolean(activeListId)}
             aria-controls={activeListId}
-            aria-activedescendant={activeListId ? `${activeListId}-${mentionMenuOpen ? activeMentionIndex : activeCommandIndex}` : undefined}
+            aria-activedescendant={activeListId ? `${activeListId}-${activeMentionIndex}` : undefined}
             rows={1}
             value={draft}
             onChange={(event) => {
               setDraft(event.target.value);
               setComposerCaret(event.target.selectionStart ?? event.target.value.length);
-              if (event.target.value !== dismissedCommandDraft) setDismissedCommandDraft(null);
             }}
             onSelect={(event) => setComposerCaret(event.currentTarget.selectionStart ?? 0)}
             onPaste={(event) => {
@@ -2011,22 +1934,6 @@ export function ChatPanel({
               if (mentionMenuOpen && event.key === "Escape") {
                 event.preventDefault();
                 setDismissedMentionKey(mentionKey);
-                return;
-              }
-              if (commandMenuOpen && plainKey && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-                event.preventDefault();
-                moveComposerOption(commandMenuId, activeCommandIndex, commandSuggestions.length, event.key, setActiveCommandIndex);
-                return;
-              }
-              if (commandMenuOpen && plainKey && (event.key === "Enter" || event.key === "Tab")) {
-                event.preventDefault();
-                const command = commandSuggestions[activeCommandIndex];
-                if (command) chooseComposerCommand(command);
-                return;
-              }
-              if (commandMenuOpen && event.key === "Escape") {
-                event.preventDefault();
-                setDismissedCommandDraft(draft);
                 return;
               }
               if (event.key === "Enter" && !event.shiftKey) {
@@ -2255,7 +2162,8 @@ type ComposerModelPickerProps = {
   forNewChats: boolean;
   shownModel: { provider: string; id: string; name: string } | null;
   onSaved: (status: AgentStatus, model: AgentModel) => void;
-  onOpenModelSettings?: () => void;
+  /** Opens Settings → AI Models at this Worker, or Settings → AI Providers for one that needs a sign-in. */
+  onOpenModelSettings?: (page?: "providers") => void;
 };
 
 /** The reasoning choice shown beside the model; present only when the model offers a choice. */
@@ -2267,7 +2175,8 @@ type ComposerReasoning = {
   onChange: (level: string) => void | Promise<void>;
 };
 
-type ComposerModelList = { connectedFolderId: string; revision: number; models: AgentModel[]; status: AgentStatus };
+/** `harnesses` and `ownChoice` come only when Chats run on the AmpleFile Engine. */
+type ComposerModelList = { connectedFolderId: string; revision: number; models: AgentModel[]; status: AgentStatus; harnesses?: AgentHarness[]; ownChoice?: boolean };
 
 // One lazily read model list per Connected Folder, reused across Chat tabs until the
 // model configuration revision moves.
@@ -2323,10 +2232,10 @@ function ComposerModelPicker({
     setLoading(true);
     setError(null);
     const params = new URLSearchParams({ scope: "connected-folder", connectedFolderId });
-    void api<{ models: AgentModel[]; status: AgentStatus }>(`/api/agent/models?${params.toString()}`, { signal: controller.signal })
+    void api<{ models: AgentModel[]; status: AgentStatus; harnesses?: AgentHarness[]; harnessOwnChoice?: boolean }>(`/api/agent/models?${params.toString()}`, { signal: controller.signal })
       .then((result) => {
         if (controller.signal.aborted) return;
-        const next = { connectedFolderId, revision, models: result.models, status: result.status };
+        const next = { connectedFolderId, revision, models: result.models, status: result.status, harnesses: result.harnesses, ownChoice: result.harnessOwnChoice };
         composerModelLists.set(connectedFolderId, next);
         setList(next);
       })
@@ -2357,6 +2266,9 @@ function ComposerModelPicker({
   const view = useMemo(() => composerModelListView(models, filter, savedProvider && savedId ? { provider: savedProvider, id: savedId } : null),
     [models, filter, savedProvider, savedId]);
   const heading = forNewChats ? "Model for New Chats" : "Model";
+  // With the engine: whether this Worker follows the default, and the providers that cannot run a Chat yet.
+  const followsDefault = currentList?.ownChoice === false;
+  const waitingProviders = currentList?.harnesses?.filter((harness) => !harness.ready) ?? [];
   const noMatches = filterable && query.trim() !== "" && !view.groups.length;
 
   function focusOption(edge: "start" | "end"): boolean {
@@ -2432,19 +2344,44 @@ function ComposerModelPicker({
     setSaving(key);
     setError(null);
     try {
-      const result = await api<{ status: AgentStatus }>("/api/agent/configure", {
+      const result = await api<{ status: AgentStatus; harnessOwnChoice?: boolean }>("/api/agent/configure", {
         method: "POST",
         body: { scope: "connected-folder", connectedFolderId, provider: model.provider, model: model.id },
       });
       const cached = composerModelLists.get(connectedFolderId);
       if (cached) {
-        const next = { ...cached, status: result.status };
+        const next = { ...cached, status: result.status, ownChoice: result.harnessOwnChoice };
         composerModelLists.set(connectedFolderId, next);
         setList(next);
       }
       setOpen(false);
       onSaved(result.status, model);
       showToast({ text: `${heading}: ${model.name || model.id}`, tone: "success" });
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  /** Gives up this Worker's own model, so it runs on the default again. */
+  async function useDefault(): Promise<void> {
+    if (saving) return;
+    triggerRef.current?.focus({ preventScroll: true });
+    setSaving("default");
+    setError(null);
+    try {
+      const result = await api<{ models: AgentModel[]; status: AgentStatus; harnesses: AgentHarness[]; harnessOwnChoice: boolean }>("/api/agent/harness-default", {
+        method: "POST",
+        body: { scope: "connected-folder", connectedFolderId, action: "follow-default" },
+      });
+      const next = { connectedFolderId, revision, models: result.models, status: result.status, harnesses: result.harnesses, ownChoice: result.harnessOwnChoice };
+      composerModelLists.set(connectedFolderId, next);
+      setList(next);
+      setOpen(false);
+      const model = result.models.find((item) => item.provider === result.status.provider && item.id === result.status.model);
+      if (model) onSaved(result.status, model);
+      showToast({ text: `${heading}: ${model ? `${model.name || model.id} (Default)` : "Default"}`, tone: "success" });
     } catch (caught) {
       setError(errorText(caught));
     } finally {
@@ -2511,9 +2448,17 @@ function ComposerModelPicker({
           {models.length ? (
             <div className="composer-model-options" role="listbox" aria-label={heading} ref={optionsRef} onKeyDown={navigateOptions}>
               {view.current ? (
-                <div className="composer-model-group" role="group" aria-label="Current">
-                  {view.groups.length ? <div className="composer-model-provider" aria-hidden="true">Current</div> : null}
+                <div className="composer-model-group" role="group" aria-label={followsDefault ? "Default" : "Current"}>
+                  {view.groups.length || followsDefault ? <div className="composer-model-provider" aria-hidden="true">{followsDefault ? "Default" : "Current"}</div> : null}
                   {renderOption(view.current)}
+                </div>
+              ) : null}
+              {currentList?.ownChoice && !filter.trim() ? (
+                <div className="composer-model-group">
+                  <button type="button" role="option" aria-selected={false} disabled={Boolean(saving)} onClick={() => void useDefault()}>
+                    <span className="composer-model-name">Use Default</span>
+                    {saving === "default" ? <Loader2 className="spin" size={12} aria-hidden="true" /> : null}
+                  </button>
                 </div>
               ) : null}
               {view.groups.map((group) => (
@@ -2523,6 +2468,12 @@ function ComposerModelPicker({
                 </div>
               ))}
               {noMatches ? <div className="composer-model-status" role="status">No Matching Models</div> : null}
+              {filter.trim() ? null : waitingProviders.map((harness) => (
+                <button key={harness.id} type="button" role="option" aria-selected={false} className="composer-model-waiting" title={`Set up ${harness.name} in AI Providers`} onClick={() => { setOpen(false); onOpenModelSettings?.("providers"); }}>
+                  <span className="composer-model-name">{harness.name}</span>
+                  <span className="composer-model-waiting-status">{harnessStatusLabel(harness)}</span>
+                </button>
+              ))}
             </div>
           ) : loading ? (
             <div className="composer-model-status" role="status">Loading models</div>
@@ -2583,7 +2534,7 @@ function ComposerModelPicker({
 
 /** Set Up AI, where the model would be, when no AI provider is connected. */
 function SetUpAiButton({ then }: { then?: () => void }) {
-  return <button className="composer-connect-ai composer-set-up-ai" type="button" onClick={() => requestConnectAi(then)} title="Connect an AI provider so Workers can start">Set Up AI</button>;
+  return <button className="composer-connect-ai composer-set-up-ai" type="button" onClick={() => requestConnectAi(then)} title="Set up the AI your Workers run on">Set Up AI</button>;
 }
 
 /**
@@ -2596,7 +2547,7 @@ export function WorkerModelRow({ connectedFolder, fixtureMode, revision = 0, onO
   fixtureMode: boolean;
   /** Changes when AI is connected or the model configuration changes elsewhere. */
   revision?: number;
-  onOpenModelSettings?: () => void;
+  onOpenModelSettings?: (page?: "providers") => void;
 }) {
   const [modelStatus, setModelStatus] = useState<AgentStatus | null>(null);
   const [composerState, setComposerState] = useState<ComposerState | null>(null);
@@ -2667,13 +2618,6 @@ function ConfiguredModel({ model, connectedFolderName, picker, reasoning }: { mo
       <span className="conversation-context-model">{label}</span>
     </ComposerModelPicker>
   );
-}
-
-function commandSourceLabel(source: AgentCommand["source"]): string {
-  if (source === "skill") return "Skill";
-  if (source === "prompt") return "Prompt";
-  if (source === "extension") return "Extension";
-  return "Built-In";
 }
 
 function formatTokenCount(value: number | null): string {

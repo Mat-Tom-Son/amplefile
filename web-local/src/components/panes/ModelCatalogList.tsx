@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { nextMenuItemIndex, type MenuNavigationKey } from "../../lib/menu-navigation";
 import type { AgentModel } from "../../types";
 
-type VendorModel = Pick<AgentModel, "id" | "name" | "provider" | "providerName">;
+type VendorModel = Pick<AgentModel, "id" | "name" | "provider" | "providerName" | "group">;
 
 /**
  * The vendor a model belongs to, read from what the catalog gives us:
@@ -36,6 +36,8 @@ const modelNameOrder = new Intl.Collator(undefined, { numeric: true });
 export function modelCatalogGroups<T extends VendorModel>(models: T[], query: string, groupByProvider = false): Array<{ vendor: string; models: T[] }> {
   const groups = new Map<string, T[]>();
   const keyFor = (model: T) => {
+    // A heading the server names is used as it is.
+    if (model.group) return JSON.stringify(["group", model.group]);
     const slash = model.id.indexOf("/");
     const vendor = (slash > 0 ? model.id.slice(0, slash).replace(/^[^a-z0-9]+/i, "") : modelVendor(model)).toLowerCase();
     return groupByProvider ? JSON.stringify([model.provider, vendor]) : vendor;
@@ -45,12 +47,13 @@ export function modelCatalogGroups<T extends VendorModel>(models: T[], query: st
   const labels = new Map<string, string>();
   for (const model of models) {
     const key = keyFor(model), colon = model.name?.trim().indexOf(":") ?? -1;
-    if (!labels.has(key) || (colon > 0 && colon <= 40)) labels.set(key, modelVendor(model));
+    if (model.group) labels.set(key, model.group);
+    else if (!labels.has(key) || (colon > 0 && colon <= 40)) labels.set(key, modelVendor(model));
   }
   for (const model of models) {
     const modelVendorName = labels.get(keyFor(model))!;
     const provider = model.providerName || model.provider;
-    const vendor = groupByProvider ? (provider === modelVendorName ? provider : `${provider} · ${modelVendorName}`) : modelVendorName;
+    const vendor = model.group ?? (groupByProvider ? (provider === modelVendorName ? provider : `${provider} · ${modelVendorName}`) : modelVendorName);
     const list = groups.get(vendor) ?? [];
     list.push(model);
     groups.set(vendor, list);

@@ -144,9 +144,7 @@ SIGKILL (exit code 137)", rather than by the exit code alone.
   turns, and a job a Stop is still ending keeps it unfinished until it has.
   Removing the Connected Folder's registration and restoring the whole
   Connected Folder from History refuse while a job runs in it; the restore
-  refusal names the job. Installing, updating, or removing Skills & Extensions
-  does not wait for jobs: a shell process loads no Pi resources, and a dev
-  server would otherwise block installs for hours.
+  refusal names the job.
 
 ## Wake-up
 

@@ -16,7 +16,7 @@ export function interruptionCopy(
   const sentences = (...parts: Array<string | null | false>) => parts.filter(Boolean).join(" ");
   switch (interruption.reason) {
     case "setup_error":
-      return { heading: "Connect Your AI to Continue", text: "Sign in with ChatGPT, Claude, or OpenRouter, or paste an API key." };
+      return { heading: "Connect Your AI to Continue", text: "Set up the AI your Workers run on, then send your message again." };
     case "assistant_error":
       return { heading: "Request Stopped", text: sentences("The Worker stopped on an error before it finished.", kept, shown.canContinue && "Continue whenever you’re ready.") };
     case "cancelled":

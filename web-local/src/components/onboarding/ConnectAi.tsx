@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Check, ChevronRight, KeyRound, Loader2, Search } from "../chrome/icons";
 
 import { api, errorText } from "../../lib/api";
-import type { AgentModel, AgentProvider, AgentStatus } from "../../types";
+import type { AgentHarness, AgentModel, AgentProvider, AgentStatus } from "../../types";
+import { ConnectHarness } from "./ConnectHarness";
 import { FOUNDRY_PROVIDERS } from "../../../../src/shared/foundry";
 import { ProviderSignInWaiting } from "./ProviderSignInWaiting";
 
@@ -12,6 +13,10 @@ import { ProviderSignInWaiting } from "./ProviderSignInWaiting";
  * while nothing is connected. Three accounts most people already have come
  * first; every other provider is a search away. Connecting also gives every
  * Worker a model to start on (the server saves a recommended default).
+ *
+ * When Workers run on a harness on this Mac, there is no provider to connect:
+ * the same place shows the harnesses instead (ConnectHarness). Each says what
+ * it is for itself, so the surfaces around it add no introduction.
  */
 export interface FeaturedProvider {
   provider: string;
@@ -32,7 +37,7 @@ export const featuredProviders: FeaturedProvider[] = [
 const hiddenProviders = new Set(["openai-codex"]);
 const settingsOnlyProviders = new Set<string>(FOUNDRY_PROVIDERS.map((item) => item.id));
 
-type ModelsResponse = { models: AgentModel[]; providers?: AgentProvider[]; status: AgentStatus };
+type ModelsResponse = { models: AgentModel[]; providers?: AgentProvider[]; status: AgentStatus; harnesses?: AgentHarness[] };
 type ConnectResult = { status: AgentStatus; models?: AgentModel[]; providers?: AgentProvider[] };
 
 export interface ConnectedAi {
@@ -50,6 +55,7 @@ export function ConnectAi({ onConnected, onOpenSettings, providers: knownProvide
   fixtureMode?: boolean;
 }) {
   const [loadedProviders, setProviders] = useState<AgentProvider[] | null>(null);
+  const [harnesses, setHarnesses] = useState<AgentHarness[] | null>(null);
   const providers = knownProviders ?? loadedProviders;
   const [loadError, setLoadError] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -63,12 +69,13 @@ export function ConnectAi({ onConnected, onOpenSettings, providers: knownProvide
   const signInCancelled = useRef(false);
   const keyField = useRef<HTMLInputElement>(null);
   const live = useRef(true);
-  useEffect(() => () => { live.current = false; }, []);
+  // Set on every mount: development mounts a component twice.
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
 
   useEffect(() => {
     if (knownProviders) return;
     const controller = new AbortController();
-    (fixtureMode ? Promise.resolve(fixtureProviders()) : api<ModelsResponse>("/api/agent/models?scope=agent", { signal: controller.signal }).then((result) => result.providers ?? []))
+    (fixtureMode ? Promise.resolve(fixtureProviders()) : api<ModelsResponse>("/api/agent/models?scope=agent", { signal: controller.signal }).then((result) => { if (result.harnesses && !controller.signal.aborted) setHarnesses(result.harnesses); return result.providers ?? []; }))
       .then((next) => { if (!controller.signal.aborted) setProviders(next); })
       .catch((caught) => { if (!controller.signal.aborted) setLoadError(errorText(caught)); });
     return () => controller.abort();
@@ -130,7 +137,8 @@ export function ConnectAi({ onConnected, onOpenSettings, providers: knownProvide
   }
 
   if (loadError) return <div className="connect-ai"><p className="connect-ai-error" role="alert">{loadError}</p></div>;
-  if (!providers) return <div className="connect-ai"><p className="connect-ai-loading" role="status"><Loader2 className="spin" size={16} aria-hidden="true" />Loading providers…</p></div>;
+  if (harnesses) return <ConnectHarness harnesses={harnesses} onConnected={onConnected} />;
+  if (!providers) return <div className="connect-ai"><p className="connect-ai-loading" role="status"><Loader2 className="spin" size={16} aria-hidden="true" />Loading…</p></div>;
 
   if (mode === "key" && chosenProvider) {
     return (
@@ -200,6 +208,8 @@ export function ConnectAi({ onConnected, onOpenSettings, providers: knownProvide
 
   return (
     <div className="connect-ai">
+      {/* Settings shows this under its own heading, with the provider list around it. */}
+      {knownProviders ? null : <p className="connect-ai-hint">Your Workers think with an AI model from a provider you choose. Sign in with an account you already have, or paste an API key.</p>}
       <div className="connect-ai-cards">
         {featuredProviders.map((item) => {
           const provider = byId.get(item.provider);

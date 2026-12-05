@@ -52,11 +52,11 @@ async function mountWindow(t: Parameters<typeof createFileManagerHarness>[0], ex
   };
 }
 
-test("the Action menu reads Customize, Organize, Skills & Extensions, then Disconnect and Settings, and the toolbar has no Organize", async (t) => {
+test("the Action menu reads Customize and Organize, then Disconnect, and the toolbar has no Organize", async (t) => {
   const view = await mountWindow(t);
   assert.equal([...view.toolbar().querySelectorAll("button")].some((item) => /Organize/.test(item.textContent ?? "") || item.getAttribute("title") === "Organize"), false, "Organize left the toolbar");
   await view.dom.act(() => view.toolbar().querySelector<HTMLButtonElement>('[aria-label="Action"]')!.click());
-  assert.deepEqual(view.menuItems(), ["Customize Connected Folder", "Organize", "Skills & Extensions…", "—", "Disconnect…", "Settings…"]);
+  assert.deepEqual(view.menuItems(), ["Customize Connected Folder", "Organize", "—", "Disconnect…"]);
   assert.doesNotMatch(view.container.textContent ?? "", /Just the Look|Set Up for Me/);
 
   // Organize opens the panel's Chat with the message the toolbar button sent.
@@ -139,7 +139,7 @@ test("a Connected Folder's right-click menu offers the same, names a managed one
   const view = await mountWindow(t);
   await view.dom.act(() => { view.sidebarItem("Garden").dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 200 })); });
   // From the sidebar it starts with Open in New Tab.
-  assert.deepEqual(view.menuItems(), ["Open in New Tab", "—", "Customize Connected Folder", "Organize", "Skills & Extensions…", "—", "Delete Connected Folder…", "Settings…"]);
+  assert.deepEqual(view.menuItems(), ["Open in New Tab", "—", "Customize Connected Folder", "Organize", "—", "Delete Connected Folder…"]);
   await view.dom.act(async () => { view.menuItem("Organize").click(); });
   assert.deepEqual(view.switched, ["garden"], "the Chat belongs to the Connected Folder the menu was opened for");
 });
@@ -152,7 +152,7 @@ test("the native menu is asked for Organize, never for Set Up for Me or a look, 
   });
   await view.dom.act(async () => { view.toolbar().querySelector<HTMLButtonElement>('[aria-label="Action"]')!.click(); });
   assert.equal(requests.length, 1);
-  assert.deepEqual(requests[0]!.actions, { newChat: false, customize: true, organize: true, reveal: true, skills: true, settings: true, manage: false, remove: true, removeDeletes: false });
+  assert.deepEqual(requests[0]!.actions, { newChat: false, customize: true, organize: true, reveal: true, manage: false, remove: true, removeDeletes: false });
   assert.equal(view.container.querySelector(".fm-menu"), null, "the Mac shows its own menu");
   await view.dom.waitFor(() => view.chatTitle() === "Organize this folder.");
 });

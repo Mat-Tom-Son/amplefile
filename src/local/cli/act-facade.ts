@@ -1100,24 +1100,6 @@ export interface AmpleFileActFacade {
     changed: boolean;
   }>;
 
-  /** Remove an installed Pi package under the capability mutation fence. */
-  toolsRemove(input: { scope: "everywhere" | "connected-folder"; connectedFolder?: string; source: string; parentTaskId?: string }): Promise<{
-    scope: "everywhere" | "connected-folder";
-    connectedFolder?: AmpleFileActConnectedFolderRef;
-    source: string;
-    removed: true;
-  }>;
-
-  /** Move one imported Skill into Recently Deleted through the desktop removal path. */
-  toolsRemoveSkill(input: { scope: "everywhere" | "connected-folder"; connectedFolder?: string; path: string; requestId: string; parentTaskId?: string }): Promise<{
-    scope: "everywhere" | "connected-folder";
-    connectedFolder?: AmpleFileActConnectedFolderRef;
-    removed: true;
-    path: string;
-    skillName: string;
-    recentlyDeleted: { entryId: string; restoreBy: string };
-  }>;
-
   /**
    * The verbs that install code, widen a power, or destroy data
    * (docs/act-ledger.md). Each method
@@ -1139,68 +1121,6 @@ export interface AmpleFileActFacade {
     removed: true;
     cleanupPending: boolean;
     recentlyDeleted: { entryId: string; restoreBy: string } | null;
-  }>;
-  /** Imports one skill bundle, pinning the exact inspected bytes. */
-  toolsImportSkill(input: {
-    scope: "everywhere" | "connected-folder";
-    connectedFolder?: string;
-    from: string;
-    cwd: string;
-    parentTaskId?: string;
-    requestId?: string;
-  }): Promise<{
-    scope: "everywhere" | "connected-folder";
-    connectedFolder?: AmpleFileActConnectedFolderRef;
-    source: string;
-    contentDigest: string;
-    skillNames: string[];
-    bundlePath: string;
-  }>;
-  /**
-   * Installs one Pi package or Extension (or an official catalog skill
-   * bundle, which runs as a skills import). Pins the package id, the exact
-   * inspected version, and the inspected resource summary; a source whose
-   * exact version cannot be pinned is refused honestly.
-   */
-  toolsInstall(input: {
-    scope: "everywhere" | "connected-folder";
-    connectedFolder?: string;
-    catalogId?: string;
-    source?: string;
-    parentTaskId?: string;
-    requestId?: string;
-  }): Promise<{
-    scope: "everywhere" | "connected-folder";
-    connectedFolder?: AmpleFileActConnectedFolderRef;
-    source: string;
-    packageId?: string;
-    version?: string;
-    resourceSummary?: string;
-    installed?: true;
-    contentDigest?: string;
-    skillNames?: string[];
-    bundlePath?: string;
-  }>;
-  toolsSetEnabled(input: {
-    scope: "everywhere" | "connected-folder"; connectedFolder?: string; path: string;
-    kind: "extensions" | "skills" | "prompts" | "themes"; enabled: boolean;
-    parentTaskId?: string; requestId?: string;
-  }): Promise<{ scope: "everywhere" | "connected-folder"; connectedFolder?: AmpleFileActConnectedFolderRef; path: string; enabled: boolean }>;
-  /** Updates a Pi package to the exact inspected next version. */
-  toolsUpdate(input: {
-    scope: "everywhere" | "connected-folder";
-    connectedFolder?: string;
-    source: string;
-    parentTaskId?: string;
-    requestId?: string;
-  }): Promise<{
-    scope: "everywhere" | "connected-folder";
-    connectedFolder?: AmpleFileActConnectedFolderRef;
-    source: string;
-    packageId: string;
-    version: string;
-    resourceSummary: string;
-    updated: true;
   }>;
   /**
    * Recently deleted (docs/act-ledger.md). It sits above

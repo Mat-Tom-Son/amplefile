@@ -30,7 +30,7 @@ export const AmpleFileCliExitCode = {
 export type AmpleFileCliExitCode = typeof AmpleFileCliExitCode[keyof typeof AmpleFileCliExitCode];
 export type AmpleFileCliErrorCode = Exclude<keyof typeof AmpleFileCliExitCode, "success">;
 export type AmpleFileCliOutputMode = "human" | "json";
-export type AmpleFileCliCommandName = "help" | "version" | "skill" | "context" | "connected-folders.list" | "tasks.list" | "capabilities.list";
+export type AmpleFileCliCommandName = "help" | "version" | "skill" | "context" | "connected-folders.list" | "tasks.list";
 
 export type AmpleFileCliJson =
   | null
@@ -100,15 +100,6 @@ export interface AmpleFileCliTaskSummary {
   updatedAt?: string;
 }
 
-export interface AmpleFileCliCapabilitySummary {
-  id: string;
-  name: string;
-  kind: "skill" | "extension" | "tool" | "package" | "other";
-  scope: "everywhere" | "connected-folder" | string;
-  status?: string;
-  source?: string;
-}
-
 /**
  * The deliberately narrow adapter needed by the CLI executor. AmpleFileKernel
  * satisfies this interface through a compact projection without importing
@@ -118,7 +109,6 @@ export interface AmpleFileCliKernel {
   getContext(actor: AmpleFileCliActor, options: { connectedFolder?: string }): Promise<AmpleFileCliContextSnapshot>;
   listConnectedFolders(actor: AmpleFileCliActor, options: { connectedFolder?: string }): Promise<AmpleFileCliConnectedFolderSummary[]>;
   listTasks(actor: AmpleFileCliActor, options: { connectedFolder?: string }): Promise<AmpleFileCliTaskSummary[]>;
-  listCapabilities(actor: AmpleFileCliActor, options: { connectedFolder?: string }): Promise<AmpleFileCliCapabilitySummary[]>;
 }
 
 export class AmpleFileCliError extends Error {

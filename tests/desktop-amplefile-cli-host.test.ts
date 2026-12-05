@@ -750,8 +750,5 @@ function fixtureKernel(): AmpleFileCliKernel {
     async listTasks() {
       return [];
     },
-    async listCapabilities() {
-      return [];
-    },
   };
 }

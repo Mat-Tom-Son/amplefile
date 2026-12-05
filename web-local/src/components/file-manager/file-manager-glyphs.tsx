@@ -19,6 +19,11 @@ export function TrashGlyph() {
   return <svg {...lineGlyph}><path d="M2.5 4.25h11M6.25 4.25V2.75h3.5v1.5" /><path d="M3.75 4.25l.75 9.5h7l.75-9.5" /><path d="M6.5 6.75v4.5M9.5 6.75v4.5" /></svg>;
 }
 
+/** The sidebar's Settings: a gear. */
+export function SettingsGlyph() {
+  return <svg {...lineGlyph}><circle cx="8" cy="8" r="2.25" /><path d="M8 1.75v1.6M8 12.65v1.6M1.75 8h1.6M12.65 8h1.6M3.58 3.58l1.13 1.13M11.29 11.29l1.13 1.13M3.58 12.42l1.13-1.13M11.29 4.71l1.13-1.13" /><circle cx="8" cy="8" r="4.75" /></svg>;
+}
+
 /** A drive in the sidebar: the computer's own disk, or one mounted. */
 export function DriveGlyph({ removable = false }: { removable?: boolean }) {
   if (removable) return <svg {...lineGlyph}><rect x="3.25" y="1.75" width="9.5" height="12.5" rx="1.5" /><path d="M6 1.75v3M8 1.75v3M10 1.75v3" /><path d="M5.75 11.25h4.5" /></svg>;

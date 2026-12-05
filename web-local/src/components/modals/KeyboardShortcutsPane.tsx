@@ -98,7 +98,6 @@ export function fileManagerShortcutGroups(platform: DesktopPlatform, desktop: bo
         { keys: [modifier, "R"], action: "Refresh the folder." },
         { keys: [modifier, "I"], action: "Get Info on the selection, or on the folder shown." },
         ...(agentPopover ? [{ keys: [modifier, "J"], action: "Show or hide the AmpleFile Agent." }] : []),
-        { keys: [modifier, "Shift", "S"], action: "Open Skills & Extensions." },
         { keys: [modifier, ","], action: "Open Settings." },
         { keys: [modifier, "/"], action: "Open Shortcut Keys." },
       ],

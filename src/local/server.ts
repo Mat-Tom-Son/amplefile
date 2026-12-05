@@ -6,7 +6,8 @@
  */
 
 import { isAmpleFileRequestSettled } from "./requests/request-records.js";
-import { shutdownIncludedToolHost } from "./agent/included-tool-setup.js";
+import { createComputerControl } from "./agent/computer-control.js";
+import { installWorkerGuides } from "./agent/worker-guides.js";
 import { ModelContextInspector } from "./agent/model-context-inspector.js";
 import { observeAmpleFileAutomationFiles } from "./automations/automation-file-observer.js";
 import { lstat, rm, writeFile } from "node:fs/promises";
@@ -24,7 +25,6 @@ import {
   type PiExtensionUiRequest,
   type PiExtensionUiSettled,
 } from "./agent/extension-ui.js";
-import { RemoteCapabilityRegistry } from "./agent/capability-registry.js";
 import {
   RegisteredConnectedFolderRuntimeProvider,
   RegisteredConnectedFolderTrustAuthority,
@@ -73,7 +73,8 @@ import {
   handleConnectedFolderAutomationRoutes,
 } from "./api/automation-settings.js";
 import { createBackgroundJobService, settleBackgroundJobOnRequest } from "./api/background-jobs.js";
-import { closeMcpSetups, handleCapabilityRoutes } from "./api/capability-routes.js";
+import { handleComputerControlRoutes } from "./api/computer-control-routes.js";
+import { handleModelDefaultsRoutes } from "./api/model-defaults-routes.js";
 import { handleChatRoutes } from "./api/chat-routes.js";
 import {
   handleConnectedFolderAppearanceRoutes,
@@ -149,6 +150,8 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
     ? createLocalDevelopmentApiOptions()
     : null;
   configureAmpleFileStateRoot(options.stateBase ?? developmentDefaults?.stateBase);
+  // Written before any Chat can be told where they are.
+  await installWorkerGuides(ampleFileStateRoot());
   // Recently deleted opens before anything can destroy: an interrupted Connected Folder
   // deletion finished by startup recovery below must reach Recently deleted rather
   // than an erase (docs/act-ledger.md).
@@ -228,7 +231,7 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
   // manage-connected-folders Skill.
   connectedFolderTrustAuthority.grant(ampleFileAgentRoot());
   const runtimeProvider = new RegisteredConnectedFolderRuntimeProvider(extensionRuntimeProvider, connectedFolderTrustAuthority);
-  const kernel = options.kernel ?? new AmpleFileKernel({ runtimeProvider });
+  const kernel = options.kernel ?? new AmpleFileKernel();
   // The AmpleFile Agent's one ledger: the same act-receipts journal the desktop CLI host
   // appends. Both instances write the identical state-root path, so prepared
   // acts land in the journal the act lane already audits.
@@ -237,6 +240,8 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
   const state: LocalApiState = {
     appMode,
     ...(options.browser ? { browser: options.browser } : {}),
+    ...(options.computerControl ? { computerControl: createComputerControl(options.computerControl) } : {}),
+    ...(options.engine ? { engine: options.engine } : {}),
     connectedFolderBase: options.connectedFolderBase ? resolve(options.connectedFolderBase) : undefined,
     allowedOrigins: options.allowedOrigins ?? ["http://127.0.0.1:5173", "http://localhost:5173"],
     listenHost: host,
@@ -247,7 +252,6 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
     modelContextInspector,
     piOAuthHooks: options.piOAuthHooks,
     providerSignIns: new ProviderSignIns(),
-    capabilityRegistry: options.capabilityRegistry ?? new RemoteCapabilityRegistry(),
     appearance,
     kernel,
     actReceipts,
@@ -544,7 +548,6 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
       // cleanup remains owned until the close promise settles below.
       clearInterval(retentionTimer);
       state.modelContextInspector.setEnabled(false);
-      await closeMcpSetups(state);
       for (const response of state.localEventStreams) response.close();
       for (const response of state.controlStreams) response.close();
       extensionUi.off("request", requestListener);
@@ -570,7 +573,7 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
       await Promise.allSettled([...state.backgroundCompactions.keys()].map((key) => yieldBackgroundCompaction(state, key)));
       await Promise.allSettled([...state.clients.values()].map((client) => client.stop()));
       await Promise.allSettled([...state.activeTurnPromises]);
-      await shutdownIncludedToolHost(ampleFileAgentRoot(), state.runtimeProvider).catch((error) => console.warn("Computer helper shutdown:", errorMessage(error)));
+      await state.computerControl?.shutdown().catch((error) => console.warn("Computer helper shutdown:", errorMessage(error)));
       await state.requestSettleChain.catch(() => undefined);
       await flushAllTurnCheckpoints(state);
       await state.turnStore.flush();
@@ -607,8 +610,9 @@ async function handleRequest(state: LocalApiState, req: IncomingMessage, res: Se
   if (await handleVolumeAndTrashRoutes(request)) return;
   if (await handleFileRoutes(request)) return;
   if (await handleHistoryRoutes(request)) return;
+  if (await handleModelDefaultsRoutes(request)) return;
   if (await handleAiModelRoutes(request)) return;
-  if (await handleCapabilityRoutes(request)) return;
+  if (await handleComputerControlRoutes(request)) return;
   if (await handleChatRoutes(request)) return;
   if (await handleAmpleFileAgentRoutes(request)) return;
   if (await handleRequestRoutes(request)) return;

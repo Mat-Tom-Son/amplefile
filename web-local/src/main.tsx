@@ -14,6 +14,7 @@ import "./extension-questions.css";
 import "./components/chat/model-context-inspector.css";
 import "./popover/popover.css";
 import "./panels.css";
+import "./components/panes/computer-control-setup.css";
 import "./application-appearance.css";
 import "./motion.css";
 import { App } from "./App";

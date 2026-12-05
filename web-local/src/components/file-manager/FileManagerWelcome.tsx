@@ -8,7 +8,7 @@ import type { AgentStatus } from "../../types";
 import { AmpleFileLockup } from "../brand/AmpleFileBrand";
 import { ConnectAi, type ConnectedAi } from "../onboarding/ConnectAi";
 import { useComputerControlOffer } from "../onboarding/OnboardingFlow";
-import { IncludedComputerSetup } from "../panes/IncludedComputerSetup";
+import { ComputerControlSetup } from "../panes/ComputerControlSetup";
 import { CommandLinePane } from "../modals/CommandLinePane";
 import { productIdentity } from "../../../../src/shared/product-identity";
 import { StandardFolderGlyph } from "./file-manager-glyphs";
@@ -112,7 +112,6 @@ export function FileManagerWelcome({ agentConfigured, fixtureMode, onBrowse, onA
               <p className="fm-welcome-ok"><Checkmark16Regular aria-hidden="true" />Connected to {connected.providerName}{connected.modelName ? `. Your Workers will use ${connected.modelName}.` : "."}</p>
               <p className="fm-welcome-note">You can change the model anytime in Settings → AI Models.</p>
             </> : <>
-              <p>Your Workers think with an AI model from a provider you choose. Sign in with an account you already have, or paste an API key.</p>
               <div className="fm-welcome-connect">
                 <ConnectAi fixtureMode={fixtureMode} onOpenSettings={onOpenSettings} onConnected={(result) => { setConnected(result); onAiConnected(result.status); }} />
               </div>
@@ -121,7 +120,7 @@ export function FileManagerWelcome({ agentConfigured, fixtureMode, onBrowse, onA
 
           {step === "tools" ? <>
             <h2>Let Your Worker Use Your {computerName}</h2>
-            <p>Optional. When you ask, your Worker can see the screen and use apps on your {computerNoun}, and other AI agents can use {productIdentity.productName} too. You can set these up later in Skills &amp; Extensions and Settings → Command Line.</p>
+            <p>Optional. When you ask, your Worker can see the screen and use apps on your {computerNoun}, and other AI agents can use {productIdentity.productName} too. You can set these up later in Settings → Computer Control and Settings → Command Line.</p>
             <div className="fm-welcome-list">
               {offersComputerControl ? <div className={`fm-welcome-tool${openTool === "computer" ? " is-open" : ""}`}>
                 <button type="button" className="fm-welcome-row" aria-expanded={openTool === "computer"} onClick={() => setOpenTool((current) => current === "computer" ? null : "computer")}>
@@ -129,7 +128,7 @@ export function FileManagerWelcome({ agentConfigured, fixtureMode, onBrowse, onA
                   <span className="fm-welcome-row-text"><strong>Computer Control</strong><span>See the screen and use apps</span></span>
                   <ChevronRight16Regular className="fm-welcome-chev" aria-hidden="true" />
                 </button>
-                {openTool === "computer" ? <div className="fm-welcome-tool-body"><IncludedComputerSetup enabled /></div> : null}
+                {openTool === "computer" ? <div className="fm-welcome-tool-body"><ComputerControlSetup /></div> : null}
               </div> : null}
               {/* Other AI agents can use the app's command too. */}
               <div className={`fm-welcome-tool${openTool === "command-line" ? " is-open" : ""}`}>

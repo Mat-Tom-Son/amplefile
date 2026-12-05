@@ -53,7 +53,7 @@ module.exports = {
   // byte of code the windows run. Never list it under extraResources or
   // asarUnpack: both put it on disk as loose files the fuses do not check.
   files: [
-    "package.json", "LICENSE", "THIRD_PARTY_NOTICES.md", "dist/desktop/**/*", "dist/web-local/**/*", "resources/included-tools/**/*",
+    "package.json", "LICENSE", "THIRD_PARTY_NOTICES.md", "dist/desktop/**/*", "dist/web-local/**/*", "resources/computer-control/**/*", "resources/guides/**/*",
     // node-llama-cpp's source build kit (llama.cpp's sources as a Git bundle,
     // CMake files, the addon's C++) and project templates: the app loads the
     // prebuilt binary only (`build: "never"`) and never compiles or clones.
@@ -91,7 +91,7 @@ module.exports = {
   ],
   afterPack: require("./scripts/sign-computer-helper.cjs"),
   asar: true,
-  // Node worker entrypoints and native canvas bindings must be real files.
+  // Native canvas bindings must be real files.
   // PDF.js, its fonts and other JS libraries remain in the verified archive.
   // Electron Builder also unpacks, whole, every package that contains a
   // binary or an executable (docs/macos-build.md names them); unpacked files
@@ -100,11 +100,19 @@ module.exports = {
   // ggml loads by path) are unpacked: native code cannot read the archive.
   // node-llama-cpp finds them beside the archive itself. The index worker's
   // entry stays inside the archive; Electron starts it as a utility process.
-  asarUnpack: ["resources/included-tools/documents/worker.mjs", "node_modules/@napi-rs/**/*.node", "node_modules/@node-llama-cpp/**/*"],
+  asarUnpack: ["node_modules/@napi-rs/**/*.node", "node_modules/@node-llama-cpp/**/*"],
   compression: "normal",
   npmRebuild: false,
   mac: {
-    extraResources: [{ from: "out/included-tools/computer-helper", to: "computer-helper" }],
+    extraResources: [
+      { from: "out/included-tools/computer-helper", to: "computer-helper" },
+      // The AmpleFile Engine as `npm run engine:build` (scripts/build-engine.mjs)
+      // leaves it: the built server, the official Node that runs it, and their
+      // licenses. It is a separate program the app starts, so it sits outside
+      // the archive, covered by the bundle's signature. The app's own program
+      // cannot run it: the runAsNode fuse above is off.
+      { from: "out/engine/package", to: "engine" },
+    ],
     // The afterPack hook signs this Swift app without Electron JIT entitlements.
     signIgnore: ["/computer-helper/"],
     target: ["dmg", "zip"],

@@ -3,6 +3,8 @@ export interface ComposerModelOption {
   providerName?: string;
   id: string;
   name: string;
+  /** The heading this model is listed under, when its provider reaches models through several: "Pi · OpenRouter". */
+  group?: string;
 }
 
 export interface ComposerModelGroup<T extends ComposerModelOption> {
@@ -34,12 +36,13 @@ export function composerModelListView<T extends ComposerModelOption>(
   const groups = new Map<string, ComposerModelGroup<T>>();
   const providers = new Set<string>();
   for (const model of models) {
-    providers.add(model.provider);
+    providers.add(model.group ?? model.provider);
     if (model === current || !composerModelMatches(model, needle)) continue;
-    const group = groups.get(model.provider)
-      ?? { provider: model.provider, name: model.providerName || model.provider, models: [] };
+    const key = model.group ?? model.provider;
+    const group = groups.get(key)
+      ?? { provider: key, name: model.group || model.providerName || model.provider, models: [] };
     group.models.push(model);
-    groups.set(model.provider, group);
+    groups.set(key, group);
   }
   return {
     current,
@@ -50,6 +53,6 @@ export function composerModelListView<T extends ComposerModelOption>(
 
 function composerModelMatches(model: ComposerModelOption, needle: string): boolean {
   if (!needle) return true;
-  return [model.name, model.id, model.provider, model.providerName ?? ""]
+  return [model.name, model.id, model.provider, model.providerName ?? "", model.group ?? ""]
     .some((value) => value.toLowerCase().includes(needle));
 }

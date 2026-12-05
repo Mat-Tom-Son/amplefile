@@ -9,7 +9,7 @@ This document describes the behavior of the open-source AmpleFile application. M
 Direct OpenAI sign-in retains the validated ID token and selected identity metadata
 inside the Pi-managed protected credential, using the same encrypted desktop
 storage as its access and refresh tokens. Only the email and display metadata
-reach Settings → AI Models; raw tokens, subjects and claims do not. Opening a
+reach Settings → AI Providers; raw tokens, subjects and claims do not. Opening a
 direct OpenAI connection checks the published OIDC user-info endpoint. Its
 subject-only response does not erase the saved identity. Older credentials
 without identity require one explicit reconnect to capture it.
@@ -132,15 +132,17 @@ is an explicit action. The inspector distinguishes assembled context from
 observed provider payloads, which are not proof of network delivery; calls an
 Extension makes through its own independent transport are outside coverage.
 
-## Included native tools
+## Computer Control and the built-in browser
 
-Included tools are full-trust Pi Extensions. They observe during requested
-work, not through continuous desktop recording. Selected screenshots, page
-text and document renders can enter the selected model's context as ordinary
-native tool results. Pi's machine-local sessions can retain those results;
-the compact portable Chat trail and memory-only developer inspector are
-separate projections. Created documents and chosen page renders remain normal
-files where the script writes them until deliberately removed.
+Computer Control observes during requested work, not through continuous
+desktop recording. It captures the observations a Worker or the AmpleFile
+Agent asks for, using the macOS permissions granted to its helper,
+**AmpleFile Computer**. Selected screenshots and on-screen text can enter the
+selected model's context as ordinary tool results, and the harness that runs
+the Chat can keep those results in its own machine-local session. The compact
+portable Chat trail and memory-only developer inspector are separate
+projections. The status Settings → Computer Control shows is kept in memory
+only.
 
 The built-in browser's pages are ordinary web traffic to the sites the person or
 a Worker opens; an address-bar search goes to Google. A Worker can read and use
@@ -152,12 +154,6 @@ agent to use only the files and destination authorized by the task. Download
 observation reports source URLs, filenames, progress, and completed local paths
 to the model; the recent transfer records stay in memory for this app launch.
 
-Web sends search terms to DuckDuckGo by default, or Brave when that connection
-is selected by saved setup, and fetches explicitly requested URLs. The included
-baseline does not import browser cookies, initialize media services or call a
-second model. Computer control captures selected native
-observations using macOS permissions granted to its helper.
-
 An earlier AmpleFile could register a Native Messaging helper with Google
 Chrome. At launch, the installed app removes the helper copy and connection
 records from its own application-data directory, and removes Chrome's
@@ -165,19 +161,6 @@ registration file only when it names AmpleFile's host and points into that
 directory; any other file is left as it is. It reads no Chrome profile. You can
 remove the AmpleFile extension from Chrome; removing it deletes its local
 connection storage.
-
-Optional Brave credentials use the existing
-machine-local Pi CredentialStore. Native MCP definitions use the configured Pi
-agent directory's `mcp.json` and a registered Connected Folder's `.pi/mcp.json`; project
-configuration can travel with its folder. Host-entered bearer and OAuth
-credentials use encrypted desktop storage with identities bound to scope and
-endpoint (native Pi profile files in browser/CLI development), and are not returned by setup status. Manually authored native
-configuration may itself contain environment or header values: it remains
-executable, full-trust configuration, not a secret-free portable data format.
-Native MCP connects enabled configured servers in the background when a Chat
-session starts; catalog reads do not connect. HTTP sends their protocol
-messages and stdio launches the configured local command. Other applications'
-MCP settings are not automatically imported. Native MCP currently has no elicitation or sampling path.
 
 ## When data leaves this computer
 
@@ -206,19 +189,15 @@ Installed Mac builds check the public `Mat-Tom-Son/amplefile` feed, the source r
 
 Update checks do not download an installer. When an update is available, the user chooses **Download update**; AmpleFile downloads it, performs its update-specific shutdown, and asks the updater to relaunch the app. If an already-downloaded update becomes ready outside that immediate action, AmpleFile can offer **Restart now** or **Later**; a ready update deferred with Later installs on explicit application quit. The ad hoc Mac structural package retains updater metadata for verification but is named `AmpleFile Local Smoke`, has a separate bundle identity and application-data directory, and never starts the updater or contacts the production feed.
 
-### Packages and external capabilities
+### Harness and Pi configuration
 
-Installing or updating a Pi package can contact its npm, git, HTTPS, or other configured source. Package tools receive the normal network and repository metadata required for that operation.
-
-Skills may include scripts, and Extensions or packages can make their own network requests or open external sites. Their data handling is determined by their code and the services they contact, not by this document. Review the source and documentation before installing an unfamiliar capability.
-
-An Extension can contribute a local declarative surface through `surface.json`. AmpleFile reads that manifest only after Pi loads the Extension; the window does not draw it. Surface version 1 contains static text and data and has no direct account, network, or credential bridge. Do not put credentials or sensitive remote records in a surface manifest, especially when the Connected Folder is synchronized by another application.
+AmpleFile installs no Skills, Extensions, or packages. A harness's own configuration, and Skills or Extensions a person keeps in a Pi agent directory or a folder's `.pi`, can run scripts, make their own network requests, or open external sites. Their data handling is determined by their code and the services they contact, not by this document.
 
 ## Local CLI and development harness
 
 Settings → Command Line writes only on this computer, and only on a click: one line naming the app's command folder in `/etc/paths.d`, and a skill file in Claude Code's or Codex's skills folder. Nothing is sent anywhere. What another agent then does with the command, and what it sends to its own model provider, is up to that agent and its settings.
 
-The packaged `amplefile` command writes an atomic request beneath the owning app's production or isolated development profile containing its arguments, the terminal's current working directory, a random request id (an act command's own `--request-id`, when it gives one, is among its arguments), protocol version, and timestamp. The desktop host returns stdout, stderr, exit status, and a structured result. For read commands that result stays compact: local Connected Folder names and paths, each Connected Folder's Role purpose (a line a person or Worker wrote), running agent/compaction task metadata, and capability names, scope, source, and status — never file contents, conversation text, or credentials. A CLI-only environment value routes requests to that exact broker root but is not accepted as desktop-state authorization.
+The packaged `amplefile` command writes an atomic request beneath the owning app's production or isolated development profile containing its arguments, the terminal's current working directory, a random request id (an act command's own `--request-id`, when it gives one, is among its arguments), protocol version, and timestamp. The desktop host returns stdout, stderr, exit status, and a structured result. For read commands that result stays compact: local Connected Folder names and paths, each Connected Folder's Role purpose (a line a person or Worker wrote), and running agent/compaction task metadata — never file contents, conversation text, or credentials. A CLI-only environment value routes requests to that exact broker root but is not accepted as desktop-state authorization.
 
 Act commands carry more. A `chat send` or `agent send` request includes the message text (a `--message-file` is embedded into the bounded request payload by the shim), `agent send --attach` places the typed path or link strings in argv, `search` places its query in argv, and `connected-folders worker instructions` places the bounded instruction text in argv. Content-bearing act responses — chat results, search matches, Connected Folder instructions, overview, and History listings — travel through the same bounded, short-lived request/response files and are deleted after the command. A command stopped before it reads its answer leaves that answer behind until it is five minutes old: AmpleFile removes it then if it is running, whether or not it has restarted in between, or else when it next starts. Until then, the answer stays on this computer, under the app profile, and can hold whatever that command returned, such as Chat text, matching names, symbolic link target paths, or matching lines from files. Those files do not contain referenced local file contents beyond what the command itself returns. `chat`/`agent` status, result, wait, and list responses include Chat titles, states, and message content. Sending a message routes that prompt and its turn through the configured model provider exactly like an interactive desktop Chat, so treat CLI prompts, attachments, and Connected Folder instructions with the same privacy care. The AmpleFile Agent's transcript is machine-local application state under the app profile (`management/.amplefile/conversations/`), not portable Connected Folder data; it never moves with any folder. Act commands work only while the AmpleFile app is running: the app mints a per-launch token into `cli/act-token.json` (removed on quit), and every act command appends receipt records to the local `cli/receipts/act.jsonl` journal (status, list, show, and overview reads to `cli/receipts/act-reads.jsonl`) — timestamps, command names, connected-folder/Chat/task ids (including an explicit AmpleFile Agent parent task id when present), outcomes, error codes, restore-point ids, the initiating surface, and receipt, Recently deleted item, and typed undo references. A Role change stores the previous Role text in its undo reference. The journal excludes Worker instructions, Chat messages, indexed file content, search queries, and credentials. Both journals are size-rotated and stay on this computer; `receipts show --id` returns one request id's records through the same short-lived response files.
 
@@ -230,7 +209,7 @@ The shim removes its request and response after completion; for a command stoppe
 
 Creating or registering a Connected Folder authorizes AmpleFile to load project Skills, Extensions, packages, scripts, settings, and instructions from Pi-supported locations in that exact folder. This does not upload the whole folder and does not certify its code as safe. Removing the Connected Folder revokes AmpleFile's authorization; the folder and its portable `.amplefile/` data remain according to the linked-versus-managed removal rules above.
 
-The folder's executable configuration can later change through local edits, source control, or a desktop synchronization tool without another registration prompt. Review native Pi Extensions and package changes with the same care as other current-user code. See [Skills & Extensions](docs/skills-and-extensions.md) for the complete distinction.
+The folder's executable configuration can later change through local edits, source control, or a desktop synchronization tool without another registration prompt. Review native Pi Extensions and package changes with the same care as other current-user code.
 
 When the app is launched from the Dock, Finder, Spotlight, or `open` rather than a terminal, it runs the current user's login shell once at startup (`$SHELL -ilc`, so the same profile files a new terminal tab reads) to learn the environment those profiles define, and adopts it for the agent's shell tools: `PATH` entries for tools such as Homebrew or nvm, plus ordinary exported variables. The probe runs only on this computer, nothing it reads is sent anywhere by AmpleFile itself, and it is skipped entirely when `AMPLEFILE_DISABLE_LOGIN_SHELL_ENV=1` is set or the app was launched from a terminal. Pi's `httpProxy` setting and the `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` variables are honored for provider requests, exactly as in the Pi CLI; a proxy configured that way sees the provider traffic it relays.
 
@@ -242,7 +221,7 @@ AmpleFile does not currently connect to the Google Drive API or run its own clou
 
 ## User choices
 
-Users choose which folders become Connected Folders, which files are attached to Chats, which model provider receives Worker and AmpleFile Agent requests, and which Everywhere or This Connected Folder only capabilities are installed. Registering the folder is the local Pi authorization. Everything the AmpleFile Agent, a Worker, or the command line does runs at once and leaves a receipt; nothing waits for a further click. Deletions stay recoverable from Recently Deleted for the retention window. Enabling each automation and turning it off remain separately recorded effects. Revoking one authority does not imply revoking the others or invalidating a credential at its remote provider.
+Users choose which folders become Connected Folders, which files are attached to Chats, and which model provider receives Worker and AmpleFile Agent requests. Registering the folder is the local Pi authorization. Everything the AmpleFile Agent, a Worker, or the command line does runs at once and leaves a receipt; nothing waits for a further click. Deletions stay recoverable from Recently Deleted for the retention window. Enabling each automation and turning it off remain separately recorded effects. Revoking one authority does not imply revoking the others or invalidating a credential at its remote provider.
 
 Because this project is early stage, not every data-management action has a dedicated UI yet. Application and Pi data remain ordinary local files, but manual changes should be made only while AmpleFile is closed and after creating a backup.
 

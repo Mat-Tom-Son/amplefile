@@ -4,6 +4,7 @@
  * wrapper that refuses to change a busy Chat.
  */
 
+import { copyEngineConversation } from "../engine/engine-conversation-client.js";
 import { createLocalEventSink } from "../local-event-stream.js";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -400,7 +401,8 @@ export async function copyConversation(
     await appendMessage(connectedFolder.connectedFolderRoot, conversation.id, { ...content, id: randomUUID() });
   }
   if (carried.length) {
-    await copyPiConversationSession({
+    if (state.engine) await copyEngineConversation(state.engine, connectedFolder.connectedFolderRoot, sourceConversationId, conversation.id);
+    else await copyPiConversationSession({
       connectedFolderRoot: connectedFolder.connectedFolderRoot,
       runtimeProvider: state.runtimeProvider,
       sourceConversationId,

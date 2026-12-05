@@ -26,14 +26,11 @@ export function ConnectAiDialog({ onClose, onConnected, onOpenSettings, fixtureM
             <div className="connect-ai-key-actions"><button className="ui-control ui-control--primary" type="button" autoFocus onClick={onClose}>Done</button></div>
           </div>
         ) : (
-          <>
-            <p className="connect-ai-dialog-intro">Your Workers think with an AI model from a provider you choose. Sign in with an account you already have, or paste an API key.</p>
-            <ConnectAi
-              fixtureMode={fixtureMode}
-              onOpenSettings={onOpenSettings}
-              onConnected={(result) => { setConnected(result); onConnected(result); }}
-            />
-          </>
+          <ConnectAi
+            fixtureMode={fixtureMode}
+            onOpenSettings={onOpenSettings}
+            onConnected={(result) => { setConnected(result); onConnected(result); }}
+          />
         )}
       </section>
     </div>

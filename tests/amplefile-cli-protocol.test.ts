@@ -80,11 +80,7 @@ test("CLI argv parser supports every foundation command with global flags in eit
     connectedFolder: "space-1234567890abcdef",
   });
   assert.deepEqual(parseAmpleFileCliArgv(["tasks", "list"]), { name: "tasks.list", output: "human" });
-  assert.deepEqual(parseAmpleFileCliArgv(["capabilities", "list", "--connected-folder", "space-aaaaaaaaaaaaaaaa"]), {
-    name: "capabilities.list",
-    output: "human",
-    connectedFolder: "space-aaaaaaaaaaaaaaaa",
-  });
+  assert.throws(() => parseAmpleFileCliArgv(["capabilities", "list"]), /Unknown command: capabilities list/);
   assert.deepEqual(parseAmpleFileCliArgv(["version", "--json"]), { name: "version", output: "json" });
   assert.deepEqual(parseAmpleFileCliArgv(["--version", "--json"]), { name: "version", output: "json" });
   assert.deepEqual(parseAmpleFileCliArgv(["help", "tasks", "--json"]), { name: "help", output: "json", topic: "tasks" });
@@ -130,7 +126,6 @@ test("CLI help covers every landed act family and is honest about what it runs",
       "role show", "role set", "role clear",
       "worker show", "worker model", "worker instructions",
     ],
-    tools: ["import-skill", "install", "update", "remove"],
     automations: ["enable", "list", "show", "run", "status", "wait", "stop", "disable", "delete", "receipts"],
     "recently-deleted": ["list", "restore"],
     requests: ["list", "show"],
@@ -160,7 +155,9 @@ test("CLI help covers every landed act family and is honest about what it runs",
   // Pages: no family, no topic.
   assert.doesNotMatch(overview, /pages validate/);
   assert.equal(ampleFileCliHelp("AmpleFile", "pages"), overview);
-  assert.match(ampleFileCliHelp("AmpleFile", "tools"), /immediately with a receipt/);
+  // Skills & Extensions: no family, no topic.
+  assert.equal(ampleFileCliHelp("AmpleFile", "tools"), overview);
+  assert.doesNotMatch(overview, /capabilities list|import-skill/);
   // Connected Folder apps and App Studio: no family, no topic, and no
   // mention in the overview or the collaborate topic.
   assert.doesNotMatch(overview, /\bapps\b|App Studio|[Rr]estricted app/);
@@ -196,7 +193,6 @@ test("CLI executor passes actor cwd and Connected Folder scope through the narro
     ["context", "--connected-folder", "space-aaaaaaaaaaaaaaaa"],
     ["connected-folders", "list", "--connected-folder", "space-aaaaaaaaaaaaaaaa"],
     ["tasks", "list", "--connected-folder", "space-aaaaaaaaaaaaaaaa"],
-    ["capabilities", "list", "--connected-folder", "space-aaaaaaaaaaaaaaaa"],
   ];
   for (const argv of commands) {
     const response = await executeAmpleFileCliRequest(
@@ -212,7 +208,6 @@ test("CLI executor passes actor cwd and Connected Folder scope through the narro
     { method: "context", actor: { kind: "cli", cwd }, connectedFolder: "space-aaaaaaaaaaaaaaaa" },
     { method: "connected-folders", actor: { kind: "cli", cwd }, connectedFolder: "space-aaaaaaaaaaaaaaaa" },
     { method: "tasks", actor: { kind: "cli", cwd }, connectedFolder: "space-aaaaaaaaaaaaaaaa" },
-    { method: "capabilities", actor: { kind: "cli", cwd }, connectedFolder: "space-aaaaaaaaaaaaaaaa" },
   ]);
 });
 
@@ -229,15 +224,15 @@ test("CLI executor emits useful human output and a stable JSON envelope", async 
   assert.equal(human.stderr, "");
 
   const json = await executeAmpleFileCliRequest(
-    createAmpleFileCliRequest({ id: randomUUID(), argv: ["capabilities", "list", "--json"], cwd }),
+    createAmpleFileCliRequest({ id: randomUUID(), argv: ["tasks", "list", "--json"], cwd }),
     kernel,
     { version: "1.2.3" },
   );
   assert.deepEqual(JSON.parse(json.stdout), {
     ok: true,
-    command: "capabilities.list",
+    command: "tasks.list",
     data: {
-      capabilities: [{ id: "skill-a", name: "Example Skill", kind: "skill", scope: "connected-folder", status: "loaded", source: ".pi/skills/example" }],
+      tasks: [{ id: "task-a", label: "Index files", status: "running", connectedFolderId: "space-aaaaaaaaaaaaaaaa", updatedAt: "2026-07-11T12:00:00.000Z" }],
       total: 1,
     },
   });
@@ -256,12 +251,9 @@ test("CLI human output neutralizes terminal control sequences from host metadata
     async listTasks() {
       return [{ id: hostile, label: hostile, status: hostile, connectedFolderId: hostile }];
     },
-    async listCapabilities() {
-      return [{ id: hostile, name: hostile, kind: "other", scope: hostile, status: hostile, source: hostile }];
-    },
   };
   const cwd = resolve(".");
-  for (const argv of [["context"], ["connected-folders", "list"], ["tasks", "list"], ["capabilities", "list"]]) {
+  for (const argv of [["context"], ["connected-folders", "list"], ["tasks", "list"]]) {
     const response = await executeAmpleFileCliRequest(createAmpleFileCliRequest({ id: randomUUID(), argv, cwd }), kernel, { version: "1.2.3" });
     assert.equal(response.exitCode, 0);
     assert.doesNotMatch(response.stdout, /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/);
@@ -524,7 +516,6 @@ test("CLI help/version avoid kernel work and kernel failures map to stable exit 
     async getContext() { called = true; throw new AmpleFileCliError("permissionDenied", "Not allowed."); },
     async listConnectedFolders() { called = true; return []; },
     async listTasks() { called = true; return []; },
-    async listCapabilities() { called = true; return []; },
   };
   const cwd = resolve(".");
   const version = await executeAmpleFileCliRequest(createAmpleFileCliRequest({ id: randomUUID(), argv: ["--version"], cwd }), kernel, { version: "1.2.3" });
@@ -564,10 +555,6 @@ function fixtureKernel(calls: Array<{ method: string; actor: AmpleFileCliActor; 
     async listTasks(actor, options) {
       calls.push({ method: "tasks", actor, connectedFolder: options.connectedFolder });
       return [{ id: "task-a", label: "Index files", status: "running", connectedFolderId: "space-aaaaaaaaaaaaaaaa", updatedAt: "2026-07-11T12:00:00.000Z" }];
-    },
-    async listCapabilities(actor, options) {
-      calls.push({ method: "capabilities", actor, connectedFolder: options.connectedFolder });
-      return [{ id: "skill-a", name: "Example Skill", kind: "skill", scope: "connected-folder", status: "loaded", source: ".pi/skills/example" }];
     },
   };
 }

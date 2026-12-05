@@ -21,7 +21,6 @@ const [
   surfacesCss,
   customizationCss,
   desktopSettingsSource,
-  capabilitiesSource,
   fileManagerViewSource,
   fileManagerDialogsCss,
 ] = await Promise.all([
@@ -36,7 +35,6 @@ const [
   readRenderer("styles.css"),
   readRenderer("styles.css"),
   readRenderer("components/modals/DesktopSettingsModal.tsx"),
-  readRenderer("components/panes/CapabilitiesPane.tsx"),
   readRenderer("components/file-manager/FileManagerView.tsx"),
   readRenderer("components/file-manager/file-manager-dialogs.css"),
 ]);
@@ -45,88 +43,6 @@ test("the desktop has no Library", () => {
   assert.doesNotMatch(connectedFolderChromeSource, /Your Library|onOpenLibrary/);
   assert.doesNotMatch(appSource, /LibraryPane|openLibrary\(|libraryTree|migrateLegacyLibraryMode/);
   assert.doesNotMatch(connectedFolderPanesSource, /export function LibraryPane|From Library/);
-});
-
-test("Skills & Extensions opens as a popup from the Add button", () => {
-  // The rail's Add button opens one popup: Skills & Extensions. Discovery and
-  // management are the same place, and nothing here seeds a Chat.
-  assert.doesNotMatch(connectedFolderChromeSource, /Browse Skills &amp; Extensions|Manage agent tools|Build an app|Your Library|<strong>Apps<\/strong>/);
-  assert.match(fileManagerViewSource, /skillsFor \? <SkillsExtensionsModal[^>]*initialView="installed"/);
-  assert.doesNotMatch(appSource, /startAppBuildChat|onBuildApp=|<ConnectedFolderAppsPane|openConnectedFolderAppsSurfaceTab|openAssistantToolsSurfaceTab/);
-  assert.match(capabilitiesSource, /<h1>Skills &amp; Extensions<\/h1>/);
-  // Where a tool lives is one explicit decision in the review step, shown as
-  // the AmpleFile Agent above folders hierarchy rather than a bare Personal/This folder toggle.
-  assert.match(capabilitiesSource, /Where should it live\?/);
-  assert.match(capabilitiesSource, /function ScopeHierarchyGlyph/);
-  assert.match(capabilitiesSource, /"AmpleFile Agent"[\s\S]*"Here"/);
-  assert.match(capabilitiesSource, /"Everywhere"[\s\S]*This Connected Folder only/);
-  assert.doesNotMatch(capabilitiesSource, /Personal · everywhere|"Personal"/);
-  // Discover is text-only; installed rows use a neutral type glyph.
-  assert.doesNotMatch(capabilitiesSource, /CapabilityMonogram|monogramHue|Bookmark16Regular/);
-  assert.match(capabilitiesSource, /capabilities-kind-icon/);
-  assert.match(capabilitiesSource, /label="View Source" icon=\{false\}/);
-  assert.match(capabilitiesSource, /function GitHubMark/);
-  assert.doesNotMatch(capabilitiesSource, />Review<\/button>|Install…/);
-  assert.doesNotMatch(capabilitiesSource, /Installation location|Install to</);
-  assert.doesNotMatch(appSource, /activeMode === "capabilities"[\s\S]*?<CapabilitiesPane/);
-  assert.match(capabilitiesSource, /Installed[\s\S]*Discover/);
-  assert.match(capabilitiesSource, /Search installed tools/);
-  assert.match(capabilitiesSource, /Skills[\s\S]*Extensions/);
-  assert.match(capabilitiesSource, /Everywhere[\s\S]*This Connected Folder only/);
-  assert.match(capabilitiesSource, /capabilities\/details\?id=/);
-  assert.match(capabilitiesSource, /capabilities\/install/);
-  assert.match(capabilitiesSource, /capabilities-view-tabs[\s\S]*?view === "installed" \? \([\s\S]*?capabilities-installed-panel/);
-  assert.match(capabilitiesSource, /view === "installed" \? \([\s\S]*?capabilities-installed-panel[\s\S]*?: \([\s\S]*?capabilities-discover-panel/);
-  assert.match(capabilitiesSource, /addOpen \? \([\s\S]*?<AddCapabilityDialog/);
-  assert.doesNotMatch(capabilitiesSource, /<section className="professional-card capabilities-add-panel"/);
-  assert.match(capabilitiesSource, /<CoreToolsSection tools=\{catalog\.tools\} management=\{catalog\.toolManagement\}/);
-  assert.match(capabilitiesSource, /tool\.core === true \|\| tool\.kind === "core"/);
-  assert.match(capabilitiesSource, /On in New Chats/);
-  assert.match(capabilitiesSource, /Available to Chats/);
-  assert.match(capabilitiesSource, /On in New Chats[\s\S]*Available to Chats/);
-  assert.doesNotMatch(capabilitiesSource, /active\s*·[\s\S]*available tools/i);
-  assert.match(capabilitiesSource, /setTypeFilter\("all"\);[\s\S]*selectView\("installed"\)/);
-  // Installed tools are grouped by where they live instead of filtered by a
-  // scope dropdown; Everywhere comes first because it reaches the most.
-  assert.match(capabilitiesSource, /<IncludedToolsStrip[\s\S]*<ScopeGroup[\s\S]*scope="global"[\s\S]*<ScopeGroup[\s\S]*scope="project"/);
-  assert.match(capabilitiesSource, /Included with AmpleFile/);
-  assert.match(capabilitiesSource, /capabilities-scope-columns/);
-  assert.doesNotMatch(capabilitiesSource, /All scopes|installedSort|Add to this folder|Add for everywhere/);
-  // Skills & Extensions lists no apps.
-  assert.doesNotMatch(capabilitiesSource, /RestrictedAppsSection|restrictedApps|"Apps"/);
-  // Catalog listings keep provenance readable in text, including its limit.
-  assert.doesNotMatch(capabilitiesSource, /capabilities-external-host|"GitHub"|capabilities-official-badge/);
-  assert.match(capabilitiesSource, /safety-reviewed\."\>First-Party \/ Reference</);
-  assert.match(capabilitiesSource, /ArrowRight[\s\S]*ArrowLeft[\s\S]*Home[\s\S]*End/);
-  assert.doesNotMatch(capabilitiesSource, /from\s+["']lucide-react["']/);
-
-  for (const className of [
-    "capabilities-pane",
-    "skills-extensions-pane",
-    "skills-extensions-header",
-    "capabilities-view-tabs",
-    "capabilities-view-content",
-    "capabilities-add-panel",
-    "capabilities-toolbar",
-    "capabilities-search",
-    "capabilities-resource-card",
-    "capabilities-discover-card",
-    "capability-dialog",
-    "capability-review-facts",
-    "capability-code-warning",
-    "capabilities-core-tools",
-    "capabilities-panel",
-    "capabilities-scope-group",
-  ]) {
-    assert.equal(hasClassSelector(surfacesCss, className), true, `Capabilities class .${className} must be styled`);
-  }
-  // The dialog's file manager skin (one header row, one segmented control, chip, row and card) lives beside the other dialogs.
-  for (const className of [...staticClassTokens(capabilitiesSource)].filter((name) => /^capabilit(?:y|ies)-/.test(name))) {
-    assert.equal(hasClassSelector(surfacesCss + fileManagerDialogsCss, className), true, `Static Capabilities class .${className} must be styled`);
-  }
-  assert.match(surfacesCss, /\.skills-extensions-modal\s*\{[^}]*container-name: skills-and-extensions;[^}]*container-type: inline-size/);
-  assert.match(surfacesCss, /@container skills-and-extensions \(max-width: 540px\)[\s\S]*?\.capabilities-discover-card/);
-  assert.match(surfacesCss, /@media \(max-width: 600px\)[\s\S]*?\.capability-dialog/);
 });
 
 test("agent configuration lives in Settings instead of the rail", () => {
@@ -155,8 +71,8 @@ test("Connected Folder identity and typography keep the restrained defaults", ()
 
 test("every referenced elevation and radius token is defined", () => {
   // A var() whose token is undefined is a silent no-op declaration — the
-  // rail add menu and the needs-you flyout shipped shadowless, and the
-  // capability dialog shipped square-cornered, exactly this way — so every
+  // rail add menu and the needs-you flyout shipped shadowless exactly this
+  // way — so every
   // referenced --ui-shadow-* token must resolve in the light root and again
   // in the dark override, and every referenced --ui-radius-* token must
   // resolve in the root (radii are theme-invariant, so the dark override
@@ -169,7 +85,6 @@ test("every referenced elevation and radius token is defined", () => {
     for (const match of css.matchAll(/var\((--ui-radius-[a-z-]+)[,)]/g)) referencedRadii.add(match[1]!);
   }
   assert.ok(referencedShadows.has("--ui-shadow-lg"), "the elevated flyout shadow is in use");
-  assert.ok(referencedRadii.has("--ui-radius-xl"), "the capability-dialog radius is in use");
   const lightBlock = cssRuleBody(foundationCss, ":root");
   const darkBlock = cssRuleBody(foundationCss, ':root[data-theme="dark"]');
   for (const token of referencedShadows) {
@@ -273,7 +188,7 @@ function escapeRegExp(value: string): string {
 }
 
 test("controls keep the arrow pointer like a desktop app; only links in Chat show the hand", async () => {
-  const sheets = ["web-local/src/styles.css", "web-local/src/panels.css", "web-local/src/popover/popover.css", "web-local/src/components/chat/model-context-inspector.css", "web-local/src/components/chat/work-steps.css", "web-local/src/components/panes/included-tool-setup.css"];
+  const sheets = ["web-local/src/styles.css", "web-local/src/panels.css", "web-local/src/popover/popover.css", "web-local/src/components/chat/model-context-inspector.css", "web-local/src/components/chat/work-steps.css", "web-local/src/components/panes/computer-control-setup.css"];
   for (const sheet of sheets) {
     const root = postcss.parse(await readFile(join(process.cwd(), sheet), "utf8"));
     root.walkDecls("cursor", (declaration: { value: string; parent: { selector?: string } }) => {

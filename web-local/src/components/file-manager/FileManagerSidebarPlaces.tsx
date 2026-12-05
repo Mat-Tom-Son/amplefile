@@ -1,8 +1,8 @@
-import type { MouseEvent } from "react";
+import type { MouseEvent, ReactNode } from "react";
 
 import "./file-manager-places.css";
 import type { DriveRow, MountableVolume } from "./file-manager-drives";
-import { DriveGlyph, EjectGlyph, TrashGlyph } from "./file-manager-glyphs";
+import { DriveGlyph, EjectGlyph, SettingsGlyph, TrashGlyph } from "./file-manager-glyphs";
 
 /**
  * The sidebar's Trash row and Drives section (docs/product-model.md, "The
@@ -23,6 +23,17 @@ export function SidebarTrashRow({ current, openProps }: { current: boolean; open
     <span className="fm-sidebar-icon"><TrashGlyph /></span>
     <span className="fm-sidebar-name">Trash</span>
   </button></li>;
+}
+
+/** The sidebar's foot: the update indicator while an update needs the person, then Settings. */
+export function SidebarFoot({ update, onOpenSettings }: { update: ReactNode; onOpenSettings: () => void }) {
+  return <div className="fm-sidebar-foot">
+    {update}
+    <button type="button" className="fm-sidebar-item" onClick={onOpenSettings}>
+      <span className="fm-sidebar-icon"><SettingsGlyph /></span>
+      <span className="fm-sidebar-name">Settings</span>
+    </button>
+  </div>;
 }
 
 export function SidebarDrives({ rows, currentKey, ejecting, openProps, onEject, mountable, mounting, onMount }: {

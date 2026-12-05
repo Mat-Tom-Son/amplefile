@@ -220,6 +220,23 @@ export interface AgentModel {
   authType?: "api_key" | "oauth";
   oauthSupported: boolean;
   contextWindow?: number;
+  /** The heading the model picker lists this model under, when the server names one. */
+  group?: string;
+}
+
+/** A harness on this Mac that can run Chats, when Chats run on the AmpleFile Engine. */
+export interface AgentHarness {
+  id: string;
+  name: string;
+  installed: boolean;
+  ready: boolean;
+  signedIn: boolean | null;
+  version: string | null;
+  message: string | null;
+  setupUrl: string;
+  installCommand: string;
+  signInCommand: string;
+  models: Array<{ id: string; name: string; group?: string }>;
 }
 
 /** Non-secret connection metadata from Pi's complete provider catalog. */
@@ -253,12 +270,6 @@ export interface ComposerState {
   thinkingLevels: string[];
 }
 
-export interface AgentCommand {
-  name: string;
-  description?: string;
-  source: "builtin" | "extension" | "prompt" | "skill";
-}
-
 export interface ConversationRuntime {
   sessionId: string;
   model?: { provider: string; id: string; name: string };
@@ -275,177 +286,6 @@ export interface ConversationRuntime {
   activeTools: string[];
   isStreaming: boolean;
   isCompacting: boolean;
-}
-
-export interface AgentSkill {
-  id?: string;
-  name: string;
-  description: string;
-  path: string;
-  source: string | AgentCapabilitySource;
-  sourceInfo?: AgentCapabilitySource;
-  scope?: AgentCapabilityScope | "user";
-  origin?: AgentCapabilityOrigin;
-  packageSource?: string;
-  enabled?: boolean;
-  loaded?: boolean;
-  status?: AgentCapabilityStatus;
-  disableModelInvocation?: boolean;
-  content?: string;
-  diagnostics?: AgentDiagnostic[];
-}
-
-export interface AgentExtension {
-  id: string;
-  name: string;
-  path: string;
-  source: string | AgentCapabilitySource;
-  sourceInfo?: AgentCapabilitySource;
-  scope?: AgentCapabilityScope | "user";
-  origin?: AgentCapabilityOrigin;
-  packageSource?: string;
-  enabled?: boolean;
-  loaded?: boolean;
-  status?: AgentCapabilityStatus;
-  commands: string[];
-  tools: string[];
-  flags?: string[];
-  diagnostics?: AgentDiagnostic[];
-}
-
-export type AgentCapabilityScope = "global" | "project";
-export type AgentCapabilityOrigin = "package" | "top-level";
-export type AgentCapabilityStatus = "loaded" | "available" | "disabled" | "error" | "blocked" | "missing";
-export interface AgentCapabilitySource {
-  label?: string;
-  path?: string;
-  source: string;
-  scope: "user" | "project" | "temporary" | AgentCapabilityScope;
-  origin: AgentCapabilityOrigin;
-  baseDir?: string;
-  packageSource?: string;
-}
-export interface AgentProjectTrust {
-  required: boolean;
-  trusted: boolean;
-  savedDecision: boolean | null;
-  mutationTrusted?: boolean;
-}
-export interface AgentPackage {
-  source: string;
-  scope: AgentCapabilityScope;
-  enabled?: boolean;
-  installed?: boolean;
-  loaded?: boolean;
-  filtered?: boolean;
-  installedPath?: string;
-  updateAvailable?: boolean;
-  displayName?: string;
-  types?: Array<"skill" | "extension" | "prompt" | "theme">;
-}
-export interface AgentTool {
-  name: string;
-  label?: string;
-  description: string;
-  source: string;
-  active: boolean;
-  kind?: "core" | "extension";
-  core?: boolean;
-  configurable?: false;
-  configurationScope?: "chat";
-}
-export interface AgentToolManagement {
-  mode: "session-only";
-  persisted: false;
-  mutable: false;
-  scope: "chat";
-  reason: string;
-}
-export interface AgentDiagnostic { type: "info" | "warning" | "error"; message: string; path?: string }
-export type AgentSurfaceBlock =
-  | { type: "heading"; text: string; level: 1 | 2 | 3 }
-  | { type: "text"; text: string }
-  | { type: "callout"; tone: "info" | "success" | "warning"; title?: string; text: string }
-  | { type: "metrics"; items: Array<{ label: string; value: string; detail?: string }> }
-  | { type: "table"; columns: string[]; rows: string[][] }
-  | { type: "list"; items: Array<{ title: string; detail?: string; badge?: string }> };
-export interface AgentExtensionSurfaceView {
-  id: string;
-  title: string;
-  description?: string;
-  blocks: AgentSurfaceBlock[];
-}
-export interface AgentExtensionSurface {
-  id: string;
-  title: string;
-  description?: string;
-  icon?: string;
-  extensionPath: string;
-  manifestPath: string;
-  source: string | AgentCapabilitySource;
-  sourceInfo?: AgentCapabilitySource;
-  scope?: AgentCapabilityScope | "user" | "temporary";
-  origin?: AgentCapabilityOrigin;
-  packageSource?: string;
-  enabled?: boolean;
-  loaded?: boolean;
-  status?: AgentCapabilityStatus;
-  views: AgentExtensionSurfaceView[];
-}
-
-export interface AgentCatalog {
-  resources?: import("../../src/local/agent/resource-lifecycle").NativeResource[];
-  skills: AgentSkill[];
-  extensions: AgentExtension[];
-  packages: AgentPackage[];
-  tools: AgentTool[];
-  commands?: AgentCommand[];
-  toolManagement?: AgentToolManagement;
-  diagnostics: AgentDiagnostic[];
-  surfaces?: AgentExtensionSurface[];
-  trust?: AgentProjectTrust;
-  projectTrusted?: boolean;
-}
-
-export interface CapabilityDiscoverItem {
-  id: string;
-  name: string;
-  description: string;
-  types: Array<"skill" | "extension">;
-  sourceKind: string;
-  installSource?: string;
-  official: boolean;
-  author?: string;
-  version?: string;
-  downloads?: number;
-  publishedAt?: string;
-  repositoryUrl?: string;
-  homepageUrl?: string;
-  npmUrl?: string;
-  license?: string;
-}
-
-export interface CapabilityDiscoverResponse {
-  items: CapabilityDiscoverItem[];
-  total: number;
-  offset: number;
-  limit: number;
-  catalogUrl: string;
-  truncated?: boolean;
-  diagnostics?: string[];
-}
-
-export interface CapabilityDiscoverDetailsItem extends CapabilityDiscoverItem {
-  skills?: string[];
-  extensions?: string[];
-  prompts?: string[];
-  themes?: string[];
-  installScripts?: Array<{ name: "preinstall" | "install" | "postinstall"; command: string }>;
-  dependencyCount?: number;
-}
-
-export interface CapabilityDiscoverDetailsResponse {
-  item: CapabilityDiscoverDetailsItem;
 }
 
 export interface ConnectedFolderCheckpoint {
@@ -499,7 +339,7 @@ export interface ExtensionUiRequest {
 }
 
 export interface ChatStreamEvent {
-  type: "status" | "turn_state" | "turn_snapshot" | "assistant_delta" | "assistant_message" | "assistant_thinking" | "tool" | "resources_changed" | "error" | "done" | "extension_ui_request" | "extension_ui_snapshot" | "editor" | "queued_message" | "runtime" | "context_compacted";
+  type: "status" | "turn_state" | "turn_snapshot" | "assistant_delta" | "assistant_message" | "assistant_thinking" | "tool" | "error" | "done" | "extension_ui_request" | "extension_ui_snapshot" | "editor" | "queued_message" | "runtime" | "context_compacted";
   conversationId: string;
   runtime?: ConversationRuntime;
   chatMessage?: ChatMessage;

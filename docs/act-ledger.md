@@ -63,7 +63,7 @@ policy, mode, Reviewed, or Unrestricted.
 | Target | Meaning |
 |---|---|
 | **direct verb** | Performed through the act lane: explicit selection, journal-first receipt, at-most-once execution, the desktop's conflict rules. |
-| **prepared verb** | A direct verb whose execution shape is prepare → pin → journal-first → fenced execute → receipt, run on the call that asks. Covers Pi package and skill-bundle install, update, and enable/disable, Automation enablement, and managed Connected Folder deletion. |
+| **prepared verb** | A direct verb whose execution shape is prepare → pin → journal-first → fenced execute → receipt, run on the call that asks. Covers Automation enablement and managed Connected Folder deletion. |
 | **reversible deletion** | A delete whose undo is a History restore point or a Recently Deleted entry (`recently-deleted restore`). No product verb destroys permanently; retention does. |
 | **setup-only boundary** | Neither the AmpleFile Agent nor the CLI can perform or request it: act-token machinery, provider credentials, and settings administration. |
 | **deliberately absent** | Not a product verb: desktop-session mechanics, machine-local UI preference, or a surface whose meaning does not survive leaving the desktop. Listed so absence is a decision, not a gap. |
@@ -149,7 +149,7 @@ desktop's.
 | Clear a Role | — | direct verb | `connected-folders role clear --connected-folder <id>` | the previous Role (`role` undo ref) | `connected-folders role set` with the previous Role | removes `.amplefile/role.json`; a newer-version file is refused, not removed |
 | Inspect Worker preferences | Settings → AI Models | direct verb (content-bearing act read) | `connected-folders worker show --connected-folder <id>` | — | n/a | returns only connected model choices plus the current model and instruction text; provider credentials never enter the result |
 | Set the default model for new Chats | Settings → AI Models | direct verb | `connected-folders worker model --connected-folder <id> --provider <id> --model <id>` | provider and model ids | choose the prior model again | the model must exist and already have configured auth; fenced against active agent or compaction work; existing Chat sessions keep their session model |
-| Set or clear Worker instructions | Settings → AI Models | direct verb | `connected-folders worker instructions --connected-folder <id> (--instructions <text> \| --append <text> \| --clear)` | updated character count or cleared marker, never text | set the prior text again or clear | bounded validated text; applies to subsequent turns after scoped client invalidation |
+| Set or clear Worker instructions | Customize Connected Folder | direct verb | `connected-folders worker instructions --connected-folder <id> (--instructions <text> \| --append <text> \| --clear)` | updated character count or cleared marker, never text | set the prior text again or clear | bounded validated text; applies to subsequent turns after scoped client invalidation |
 
 Disconnecting and deleting are separate verbs. Disconnecting is recoverable
 and narrows authority, so it is a direct verb valid for both storage kinds.
@@ -184,7 +184,7 @@ chrome, Settings, or any trust surface.
 | Snooze Chat | — | direct verb | `chat snooze --connected-folder <id> --conversation <id> --until <ISO>` | prior lifecycle state | `chat resume` | a future time is required; one lifecycle change per act; refused while a turn or compaction runs; never rewrites the transcript |
 | Archive Chat | — | direct verb | `chat archive --connected-folder <id> --conversation <id>` | prior lifecycle state | `chat resume` | same as snooze |
 | Resume Chat | **Resume Now** or **Restore** on a snoozed or archived Chat | direct verb | `chat resume --connected-folder <id> --conversation <id>` | prior lifecycle state | archive or snooze again | refused while a turn or compaction runs |
-| Compact Chat | Context popover → **Compact Chat**, `/compact` | direct verb | `chat compact --connected-folder <id> --conversation <id>` | kernel task id | none; compaction summarizes and deletes nothing | refused while a turn runs; registers the same kernel `compaction` task and capability fence as the desktop |
+| Compact Chat | Context popover → **Compact Chat**, `/compact` | direct verb | `chat compact --connected-folder <id> --conversation <id>` | kernel task id | none; compaction summarizes and deletes nothing | refused while a turn runs; registers the same kernel `compaction` task and active-work reservation as the desktop |
 | Copy Chat | — | direct verb | `chat copy --connected-folder <id> --conversation <id> [--title <t>] [--task <own-task-id>] [--message <text>]` | copied-from Chat, message count, started task id | archive or delete the copy; the original is never written | a running turn is left out of the copy; refused while compacting; with `--task`, only the caller's own Chat or one it handed work to |
 | Steer a running Chat | **Reply** while a turn runs | direct verb | `chat steer --connected-folder <id> --conversation <id> [--task <own-task-id>] --message <text>` | running task id | n/a (delivered after the current step) | refused when no turn runs; with `--task`, only a Chat the caller's Chat handed work to |
 | Report a result | — | direct verb | `chat report --connected-folder <id> --task <own-task-id> --summary <text> [--data <json-or-@path>] [--file <path>]... [--outcome …]` | outcome and file count, never the summary or data | none; a report is a record | `--task` must be the caller's own running turn; summary ≤ 4 MiB and data ≤ 16 MiB; each file must be inside the Connected Folder |
@@ -376,11 +376,12 @@ What goes there:
   (an item renamed out on one disk is not erased, so it is not set aside);
 - `connected-folders delete`: the managed folder, together with its
   machine-local History;
-- deleting a Worker Chat or an AmpleFile Agent Chat: its transcript;
-- removing an imported Skill in Skills & Extensions: its whole folder, with
-  its scope (Everywhere or the Connected Folder) and its path inside that
-  scope's skills folder, because `.pi/` and Pi's own folder are outside
-  History.
+- deleting a Worker Chat or an AmpleFile Agent Chat: its transcript.
+
+A store may also hold `skill` entries from a build that could remove an
+imported Skill: the Skill's whole folder, with its scope (Everywhere or the
+Connected Folder) and its path inside that scope's skills folder. They restore
+like any other entry until their window ends.
 
 Each entry has a manifest: id (`trash-<timestamp>-<hex>`), source Connected
 Folder id, original Connected Folder–relative path or folder, kind (`file`,
@@ -423,27 +424,6 @@ Creating a Chat with an explicit id, title and lifecycle changes, deletion,
 and restoration share one Chat mutation fence through their final filesystem
 write, so overlapping operations cannot recreate or rename a deleted Chat.
 
-### Skills & Extensions
-
-The person's surface is the **Skills & Extensions** dialog. Its Add dialog
-asks **Where should it live?** and then offers Skill files or a package
-source.
-
-| Verb | In the window | Target | Command shape | Receipt adds | Undo | Conflicts |
-|---|---|---|---|---|---|---|
-| List capabilities | Skills & Extensions → Installed | read lane | `capabilities list --connected-folder <id>` | — | n/a | — |
-| Import a skill bundle | Add → Skill files | **prepared verb** | `tools import-skill --scope everywhere\|connected-folder [--connected-folder <id>] --from <path>` | source path, scope, content digest, skill names | Remove Skill (below) | executable content is named in the receipt; blocked while affected work is active |
-| Install a catalog capability | Discover → install | **prepared verb** | `tools install --id <catalog-id> --scope … [--connected-folder <id>]` | catalog id, scope, content digest | `tools remove` | the receipt embeds the inspected resource summary the person sees in Skills & Extensions |
-| Install a Pi package | Add → package source | **prepared verb** | `tools install --source <pkg> --scope … [--connected-folder <id>]` | source, scope, content digest | `tools remove` | a package with Extensions or install scripts can run code, and the receipt says so, as the desktop review does |
-| Update a Pi package | Installed → Update | **prepared verb** | `tools update --source <pkg> --scope … [--connected-folder <id>]` | source, scope, prior and new content digests | reinstall the prior pinned version | updates change runnable bytes; pinned versions stay pinned |
-| Turn a resource on or off | Installed → the resource's switch | **prepared verb** (`capability.resource.enabled`) | `tools enable\|disable --path <resource-path> --kind extensions\|skills\|prompts\|themes --scope everywhere\|connected-folder [--connected-folder <id>]` | resource path, kind, scope, enabled state, resource and settings digest | repeat with the opposite state | Pi filters stay authoritative; unrelated entries and scopes survive; refused while affected work runs or the identity changed; single-file package sources cannot be filtered and say so |
-| Remove a Pi package | Installed → Remove | direct verb | `tools remove --source <pkg> --scope … [--connected-folder <id>]` | source, scope | reinstall is a fresh prepared verb | blocked while affected work is active |
-| Remove an imported Skill | Installed → Skill details → Remove Skill | direct verb | `tools remove-skill --path <installed-skill-path> --scope … [--connected-folder <id>]` | scope, Skill name, the Recently Deleted entry id | the toast's **Undo**, Settings → Recently Deleted, or `recently-deleted restore --entry <id>` | only Skills in AmpleFile's own import roots; the whole folder moves to Recently Deleted; blocked while affected work is active |
-
-Scope is authority: `--scope everywhere` makes bytes runnable inside the
-AmpleFile Agent's own runtime on its next start, and the receipt names that
-scope.
-
 ### The AmpleFile Agent itself
 
 `agent send|ask|answer|status|result|wait|stop|abort|list` are direct verbs,
@@ -468,8 +448,8 @@ would amount to one is refused at parse time.
 
 | Verb | In the window | Target |
 |---|---|---|
-| Configure a provider connection, API key, or provider sign-in | Settings → AI Models | **setup-only** (provider credentials) |
-| Remove or replace a stored provider credential | Settings → AI Models | **setup-only** |
+| Configure a provider connection, API key, or provider sign-in | Settings → AI Providers | **setup-only** (provider credentials) |
+| Remove or replace a stored provider credential | Settings → AI Providers | **setup-only** |
 | Act-token machinery: minting, scope, lifetime | none (app-owned) | **setup-only** |
 | **Delete Now** on one Recently Deleted entry, retention, or Limits | Settings → Recently Deleted, Settings → Automations | **window only** (no act verb; nothing a task needs is behind it) |
 
@@ -504,8 +484,8 @@ would amount to one is refused at parse time.
    act.
 2. A send into an archived or future-snoozed Chat is refused until the Chat
    is resumed; resuming is its own receipted act, never a side effect.
-3. Capability mutations (`tools …`) are blocked while affected work is
-   active; a catalog reload never silently ends a background turn.
+3. Computer Control setup that asks macOS or restarts the helper is blocked
+   while accepted work is active; it never silently ends a background turn.
 4. Disconnecting a Connected Folder or deleting a managed one suspends the
    Automations that reference it and stops any active run
    ([Automations](automations.md)).

@@ -1,4 +1,4 @@
-import type { AgentExtensionSurface, AgentStatus, TreeEntry, ConnectedFolderCheckpoint, ConnectedFolderCustomizationMap, ConnectedFolderFixtureConversation, ConnectedFolderSummary } from "../types";
+import type { AgentStatus, TreeEntry, ConnectedFolderCheckpoint, ConnectedFolderCustomizationMap, ConnectedFolderFixtureConversation, ConnectedFolderSummary } from "../types";
 import { automationTriggerSummary, type FolderAutomationView } from "../../../src/shared/automation-presentation";
 import { buildFixtureFileContents, buildFixtureRestorePoints, type FixtureRestorePoint } from "./connected-folder-files";
 import type { ConnectedFolderRole } from "../../../src/shared/connected-folder-role";
@@ -17,7 +17,6 @@ export interface ConnectedFolderUiFixture {
   restorePoints: Record<string, FixtureRestorePoint>;
   /** Text a file tab shows, by Connected Folder and path. */
   fileContents: Record<string, Record<string, string>>;
-  surfaces: Record<string, AgentExtensionSurface[]>;
   /** Each Connected Folder's sample Role, by id; a folder without one shows the empty state. */
   roles?: Record<string, ConnectedFolderRole>;
   /** The sample index: ranked hits for Search, each folder's index status, and Related files. */
@@ -123,39 +122,6 @@ export function buildConnectedFolderFixture(): ConnectedFolderUiFixture {
     checkpoints: {
       [home.id]: [{ checkpointId: "cp-home-1", createdAt: now, label: "Before reorganizing project notes", reason: "before_turn", fileCount: 5 }],
       [trip.id]: [{ checkpointId: "cp-trip-1", createdAt: now, label: "Before itinerary edits", reason: "before_turn", fileCount: 2 }],
-    },
-    surfaces: {
-      [home.id]: [{
-        id: "connected-inbox",
-        title: "Connected inbox",
-        description: "Connected work that needs attention in this Connected Folder.",
-        icon: "mail",
-        extensionPath: "/Users/you/Documents/Home projects/.pi/npm/connected-inbox/index.ts",
-        manifestPath: "/Users/you/Documents/Home projects/.pi/npm/connected-inbox/surface.json",
-        source: "This Connected Folder · local Pi package",
-        scope: "project",
-        origin: "top-level",
-        enabled: true,
-        loaded: true,
-        status: "loaded",
-        views: [{
-          id: "inbox",
-          title: "Inbox",
-          description: "Messages and requests collected by the package.",
-          blocks: [
-            { type: "heading", text: "Connected inbox", level: 2 },
-            { type: "metrics", items: [{ label: "Needs reply", value: "4", detail: "Two from today" }, { label: "Waiting", value: "7", detail: "Oldest is 3 days" }, { label: "Last sync", value: "9:42 AM", detail: "Connected package" }] },
-            { type: "callout", tone: "warning", title: "Needs a reply", text: "Confirm whether the fixed-price quote includes cabinet hardware." },
-            { type: "table", columns: ["From", "Subject", "State"], rows: [["Avery", "Launch window", "Reply"], ["Procurement", "Vendor quote", "Review"]] },
-          ],
-        }, {
-          id: "follow-ups",
-          title: "Follow-ups",
-          description: "A compact connected-work queue.",
-          blocks: [{ type: "list", items: [{ title: "Confirm launch window", detail: "Avery · today", badge: "Reply" }, { title: "Review vendor quote", detail: "Procurement · yesterday", badge: "Review" }] }],
-        }],
-      }],
-      [trip.id]: [],
     },
   };
 }

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { describeModelContextDispatch, installModelContextInspection, installModelRuntimeInspection } from "./model-context-inspector.js";
-import { includedResourceOptions } from "./included-tools.js";
+import { sessionResourceOptions as ampleFileSessionResources } from "./session-resources.js";
 import type { AmpleFileSessionRole } from "./role-preamble.js";
 import { currentTurnEnvironment, describeTurnEnvironment, type PiTurnEnvironment } from "./turn-environment.js";
 import { promptTokensOf } from "./usage-tokens.js";
@@ -36,10 +36,6 @@ import {
   type PiExtensionUiBridge,
   type PiExtensionUiScope,
 } from "./extension-ui.js";
-import {
-  buildPiResourceCatalog,
-  type PiResourceCatalog,
-} from "./skill-catalog.js";
 import { configurePiHttpTransport } from "./pi-http.js";
 import {
   applyPiRuntimeDefaults,
@@ -427,7 +423,6 @@ export class PiConversationClient extends EventEmitter {
         const admission = await this.awaitCancellation(prepareAttachmentContext(attachments ?? [], budget,
           (attachment) => buildTurnContextMessage({ contextAttachments: [attachment] }), {
             cwd: this.connectedFolderRoot, conversationId: this.conversationId, taskId: owner.taskId,
-            stateRoot: this.resolvedRuntime?.config.includedTools?.stateRoot,
             sessionDir: this.resolvedRuntime?.sessionDir,
           }));
         context = { ...context, contextAttachments: admission.attachments, attachmentReferenceManifest: admission.referenceManifest };
@@ -564,27 +559,6 @@ export class PiConversationClient extends EventEmitter {
   /** Cancels a compaction in progress; the Chat keeps its uncompacted context. */
   abortCompaction(): void {
     this.runtimeHost?.session.abortCompaction();
-  }
-
-  async reloadResources(): Promise<PiResourceCatalog> {
-    if (this.promptInFlight) throw new Error("Wait for the current turn to finish before reloading Pi resources.");
-    this.assertNativePromptSettled();
-    const session = await this.ensureSession();
-    await this.withSessionLifetime(() => session.reload());
-    if (this.resolvedRuntime) configurePiHttpTransport(this.resolvedRuntime.settingsManager);
-    const catalog = await this.getCatalog();
-    this.emitEvent({ type: "resources_changed", message: "Pi extensions, skills, prompts, themes, and tools reloaded." });
-    return catalog;
-  }
-
-  async reload(): Promise<PiResourceCatalog> {
-    return this.reloadResources();
-  }
-
-  async getCatalog(): Promise<PiResourceCatalog> {
-    const session = await this.ensureSession();
-    if (!this.resolvedRuntime || !this.runtimeHost) throw new Error("Pi runtime is unavailable.");
-    return buildPiResourceCatalog(session, this.resolvedRuntime, [...this.runtimeHost.diagnostics]);
   }
 
   async getState(): Promise<PiConversationState> {
@@ -1812,7 +1786,7 @@ async function sessionResourceOptions(
   turnIdentity: () => AmpleFileTurnIdentity | null,
   recovery: ProgressRecovery,
 ) {
-  const included = await includedResourceOptions(cwd, runtime, "session", role);
+  const included = ampleFileSessionResources(runtime, role);
   return {
     ...included,
     extensionFactories: [

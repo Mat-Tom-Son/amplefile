@@ -11,7 +11,7 @@ import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
  *
  * It narrows search only. A deliberate `read` or `ls` of those folders still
  * works, and `.pi/` stays searchable because the person may ask a Worker to
- * work on this Connected Folder's own Skills & Extensions.
+ * work on this Connected Folder's own Pi configuration.
  */
 export const reservedSearchSegments = [".amplefile", ".work-fold"] as const;
 

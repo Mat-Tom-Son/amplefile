@@ -245,7 +245,8 @@ async function generateWithProviderCredential(
 
 export function createImageGenerationTool(input: {
   root: string;
-  models: ImageModelSource;
+  /** The connected image models, or how to reach them when a picture is asked for. */
+  models: ImageModelSource | (() => Promise<ImageModelSource>);
   /** Reads the person's image model choice at call time, so a change applies to the next picture. */
   preferredModel?: () => Promise<{ provider: string; id: string } | undefined>;
   /** Keeps every picture so the Chat can show it and the person can copy it or add it to the folder. */
@@ -300,7 +301,7 @@ export function createImageGenerationTool(input: {
       const preferred = model ? undefined : await input.preferredModel?.().catch(() => undefined);
       const made = await generateImageFile({
         root: input.root,
-        source: input.models,
+        source: typeof input.models === "function" ? await input.models() : input.models,
         prompt: typeof value.prompt === "string" ? value.prompt : "",
         ...(typeof value.path === "string" && value.path.trim() ? { path: value.path } : {}),
         ...(input.store ? { store: input.store } : {}),

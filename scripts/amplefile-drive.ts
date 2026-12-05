@@ -304,9 +304,14 @@ async function main(): Promise<void> {
       ? resolve(process.env.AMPLEFILE_STATE_DIR)
       : (temporaryStateRoot = await mkdtemp(join(tmpdir(), "amplefile-drive-state-")));
     const { startLocalApi } = await import("../src/local/server.js");
-    const handle = await startLocalApi({ port: args.port ?? 0, appMode: "dev", stateBase });
+    // AMPLEFILE_ENGINE=1 runs the turn on the AmpleFile Engine (see docs/development.md) instead of the native Pi client.
+    const engine = process.env.AMPLEFILE_ENGINE === "1"
+      ? await (await import("../src/local/engine/dev-engine.js")).startDevEngineChats(join(stateBase, "engine"))
+      : null;
+    if (engine) narrate(`amplefile-drive: AmpleFile Engine on ${await (await import("../src/local/engine/engine-chats.js")).describeChatHarness(engine.chats)}`);
+    const handle = await startLocalApi({ port: args.port ?? 0, appMode: "dev", stateBase, ...(engine ? { engine: engine.chats } : {}) });
     origin = handle.origin;
-    closeServer = handle.close;
+    closeServer = async () => { await handle.close(); await engine?.stop(); };
     narrate(`amplefile-drive: local API started at ${origin}`);
   }
 

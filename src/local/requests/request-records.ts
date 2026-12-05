@@ -257,6 +257,7 @@ export const ampleFileRequestActionCommands = [
   "connected-folders.appearance.undo",
   "connected-folders.role.set",
   "connected-folders.role.clear",
+  // No verb records these any more; they stay so records written before then still read.
   "tools.import-skill",
   "tools.install",
   "tools.update",

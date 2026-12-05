@@ -108,11 +108,10 @@ test("actual desktop and popover CSS honor appearance roles, reading, density an
         // In the popover a quiet message is the file manager's card, in the tokens the popover wears.
         result.popoverCard = ['--fm-card','--fm-text'].map((name) => color(popoverQuiet('.popover').getPropertyValue(name)));
         result.spacious.push(popoverQuiet('.agent-chat-row').minHeight);
-        const feedbackBody = '<div class="app-shell"><button id="neutral" class="ui-control">Open</button><button id="primary" class="ui-control ui-control--primary">Save</button><button id="icon" class="ui-control ui-control--icon">Icon</button><button id="disabled" class="ui-control" disabled>Disabled</button><button id="danger" class="ui-control danger">Delete</button><div class="context-menu"><button id="menu">Rename</button></div><button id="nameSave" class="connected-folder-name-save">Save</button><button id="upload" class="connected-folder-banner-upload-button">Upload</button><button id="modelTrigger" class="model-catalog-trigger">Model</button><button id="modelOption" class="model-catalog-option">Model option</button><div class="composer-menu"><button id="composerOption">Reasoning</button></div><button id="send" class="send-button">Send</button><div class="composer-command-menu"><button id="model">Model</button></div><button id="copy" class="message-copy-button">Copy</button><button id="included" class="capabilities-included-tile">Tool</button><button id="resource" class="capabilities-resource-card">Skill</button><button id="automation" class="automation-list-row">Automation</button><section class="settings-window"><button id="settingsTab" class="settings-tab">Appearance</button></section></div>';
+        const feedbackBody = '<div class="app-shell"><button id="neutral" class="ui-control">Open</button><button id="primary" class="ui-control ui-control--primary">Save</button><button id="icon" class="ui-control ui-control--icon">Icon</button><button id="disabled" class="ui-control" disabled>Disabled</button><button id="danger" class="ui-control danger">Delete</button><div class="context-menu"><button id="menu">Rename</button></div><button id="nameSave" class="connected-folder-name-save">Save</button><button id="upload" class="connected-folder-banner-upload-button">Upload</button><button id="modelTrigger" class="model-catalog-trigger">Model</button><button id="modelOption" class="model-catalog-option">Model option</button><div class="composer-menu"><button id="composerOption">Reasoning</button></div><button id="send" class="send-button">Send</button><div class="composer-command-menu"><button id="model">Model</button></div><button id="copy" class="message-copy-button">Copy</button><button id="automation" class="automation-list-row">Automation</button><section class="settings-window"><button id="settingsTab" class="settings-tab">Appearance</button></section></div>';
         const feedback = fixture(payload.chatStateCss,feedbackBody,scenario);
-        result.includedBoundary=[feedback('.capabilities-included-tile').borderTopWidth,feedback('.capabilities-included-tile').borderTopColor,color('var(--ui-border-strong)')];
         const feedbackDoc = frame.contentDocument;
-        const targets = ['neutral','primary','icon','disabled','danger','menu','nameSave','upload','modelTrigger','modelOption','composerOption','send','model','copy','included','resource','automation','settingsTab'];
+        const targets = ['neutral','primary','icon','disabled','danger','menu','nameSave','upload','modelTrigger','modelOption','composerOption','send','model','copy','automation','settingsTab'];
         result.feedback = targets.map(id=>{
           const el=feedbackDoc.getElementById(id), selector='#'+id;
           const sample=()=>{const c=feedback(selector),r=el.getBoundingClientRect();return {background:c.backgroundColor,color:c.color,outline:c.outlineStyle,shadow:c.boxShadow,transform:c.transform,width:r.width,height:r.height};};
@@ -182,14 +181,13 @@ test("actual desktop and popover CSS honor appearance roles, reading, density an
       assert.equal(item.design.shellOutline, "solid", item.name + " whole composer owns focus");
       assert.equal(item.design.shellColor, item.design.expectedShellColor, item.name + " composer focus uses its owning folder, independently of the application accent");
       assert.deepEqual(item.design.emptyColors, item.design.expectedEmptyColors, item.name + " empty chat keeps palette text and owning folder identity");
-      assert.equal(item.includedBoundary[0], "1px"); assert.equal(item.includedBoundary[1], item.includedBoundary[2], item.name + " included tools keep a visible palette border");
       assert.equal(item.design.shellOutlineWidth, "2px"); assert.equal(item.design.textareaOutline, "0px");
       assert.ok(Math.abs(item.design.copyRight - item.design.bubbleRight) <= 1, item.name + " copy aligns with the user bubble right edge");
       assert.ok(item.design.timeRight <= item.design.copyLeft - 7, item.name + " timestamp appears left of copy");
       assert.equal(item.design.restTime, "1", item.name + " higher contrast preserves timestamps"); assert.equal(item.design.hoverTime, "1"); assert.equal(item.design.regularTime, "0");
       assert.deepEqual(item.design.historyField, item.design.settingsField, item.name + " History uses the shared field style");
       const neutralControls = new Set(['neutral','icon','menu','nameSave','upload','modelTrigger','modelOption','composerOption','model','copy']);
-      const neutralRows = new Set(['included','resource','automation','settingsTab']);
+      const neutralRows = new Set(['automation','settingsTab']);
       for(const target of item.feedback) {
         const label=item.name+'/'+target.id;
         if(neutralControls.has(target.id)||neutralRows.has(target.id)) assert.equal(target.hover.background,item.feedbackExpected.hover,label+' receives the full demo hover fill');

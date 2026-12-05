@@ -135,45 +135,11 @@
     ]
   },
   {
-    "package": "pi-web-access",
-    "version": "0.29.0",
-    "source": "https://www.npmjs.com/package/pi-web-access/v/0.29.0",
-    "license": "MIT",
-    "patch": "pi-web-access-0.29.0.patch",
-    "sha256": "4cbd0d7ebf7ee7c0e35f5bf7c1b98f2b2be30befa50ab284557973855046ec8c",
-    "files": [
-      {
-        "path": "brave.ts",
-        "before": "e7afb66ef2a502af66a65363d23fa66ee39eb07712656a9c231f9bec66c84ea2",
-        "after": "a49744b1a4e9a1aac6e568a51d249a9b89d0a62428653db9e6e5da010d606f90"
-      },
-      {
-        "path": "duckduckgo.ts",
-        "before": "d1d2a22d4f56ce98573638acd149ded0b3e5f379fcbf8620a9c41dd858eb667d",
-        "after": "60fd3bf1af25c8ddbf46af4582aa284f7e74ebc6709f51eac4e063b35cdb8398"
-      },
-      {
-        "path": "utils.ts",
-        "before": "2b73d3b07494ee26a7c301439b001c375d9380f98e33817895620b17e61b9e26",
-        "after": "7793b416e1f5a40ec7b6e77e4e3cdb1c20d48cc6b18ebaf5cb64660ca069afd3"
-      },
-      {
-        "path": "extract.ts",
-        "before": "034ab96f0725adf29eefc395d5519841e13c0b6e4b4d12012ed49942ea8692c6",
-        "after": "34c5a9b0292517cb7651d634518ee1d14e2fa40d1858fbe9129f69fe497d3ccf"
-      },
-      {
-        "path": "embedded.ts",
-        "before": null,
-        "after": "b7659b60fb02b21d2b3454af34738f93b20b081a1df7644c829b7a98829f7c32"
-      }
-    ]
-  },
-  {
     "package": "image-size",
     "version": "1.2.1",
     "source": "https://www.npmjs.com/package/image-size/v/1.2.1",
     "license": "MIT",
+    "developmentOnly": true,
     "patch": "image-size-1.2.1.patch",
     "sha256": "af6ffb890342b17cd81849f317bd961851c708cd2198f7f80e1c6a4ea93d168c",
     "files": [

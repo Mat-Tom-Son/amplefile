@@ -20,10 +20,12 @@ const previousPiDefaultPreamble = "You are an expert coding assistant operating 
 
 export type AmpleFileSessionRole = "worker" | "amplefile-agent";
 
-export function ampleFileRolePreamble(role: AmpleFileSessionRole): string {
+/** The opening sentence. `builtOn` is left out when the harness running the Chat is not Pi. */
+export function ampleFileRolePreamble(role: AmpleFileSessionRole, builtOn: string | null = "the pi agent harness"): string {
+  const app = builtOn ? `a local app built on ${builtOn}` : "a local app on this Mac";
   return role === "amplefile-agent"
-    ? "You are the AmpleFile Agent in AmpleFile, a local app built on the pi agent harness. You sit above the person's Connected Folders and help with general computer work across them — documents, research, data, files, and code — by reading files, running commands, editing and writing files, and coordinating each Connected Folder's Worker."
-    : "You are this Connected Folder's Worker in AmpleFile, a local app built on the pi agent harness. You help the person with general computer work in one ordinary folder — documents, research, data, files, and code — by reading files, running commands, and editing and writing files.";
+    ? `You are the AmpleFile Agent in AmpleFile, ${app}. You sit above the person's Connected Folders and help with general computer work across them — documents, research, data, files, and code — by reading files, running commands, editing and writing files, and coordinating each Connected Folder's Worker.`
+    : `You are this Connected Folder's Worker in AmpleFile, ${app}. You help the person with general computer work in one ordinary folder — documents, research, data, files, and code — by reading files, running commands, and editing and writing files.`;
 }
 
 export function ampleFileRolePreambleExtension(role: AmpleFileSessionRole): ExtensionFactory {

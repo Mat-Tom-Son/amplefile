@@ -11,7 +11,6 @@ import { ChevronLeft, ChevronRight, Search, X } from "../chrome/icons";
 import { TextInputModal } from "../modals/TextInputModal";
 import { NewFolderModal, type NewFolderTarget } from "../modals/NewFolderModal";
 import { FileVersionHistoryModal } from "../modals/FileVersionHistoryModal";
-import { SkillsExtensionsModal } from "../modals/SkillsExtensionsModal";
 import { connectedFolderSetUpMessage } from "../../lib/connected-folder-setup";
 import { requestConnectAi } from "../../lib/connect-ai";
 import type { SettingsPage } from "../modals/DesktopSettingsModal";
@@ -126,6 +125,7 @@ import { useFileDrops } from "./useFileDrops";
 import { useFileManagerMenus } from "./useFileManagerMenus";
 import { ActionMenu, QuickMenu } from "./FileManagerMenus";
 import { FileManagerSidebar, RecentsGlyph } from "./FileManagerSidebar";
+import { SidebarFoot } from "./FileManagerSidebarPlaces";
 import { SetUpOffer, SuggestingComposer, WorkerReceipt } from "./FileManagerPanelParts";
 import { fixtureLookup, fixtureRecents, type FixturePlaces } from "./file-manager-fixture-places";
 import { chatTitleOrNull, desktopErrorText, hiddenKey, joinNative, letterKey, listItemDomId, placeFileBridge, recentKey, sameFolder, type RecentItem } from "./file-manager-view-helpers";
@@ -346,7 +346,6 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   const [newFolderTarget, setNewFolderTarget] = useState<NewFolderTarget | null>(null);
   const [newStandardFolderParent, setNewStandardFolderParent] = useState<string | null>(null);
   const [versionHistory, setVersionHistory] = useState<TreeEntry | null>(null);
-  const [skillsFor, setSkillsFor] = useState<ConnectedFolderSummary | null>(null);
   const [goToOpen, setGoToOpen] = useState(false);
   // Recents: files changed lately across the Connected Folders and the top of Desktop, Documents, and Downloads.
   const recentsOpen = activeTab.view === "recents";
@@ -643,9 +642,8 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       deletePaths, copySelection: clipboard.copySelection, cutSelection: clipboard.cutSelection, pasteInto: clipboard.pasteInto,
       duplicateSelection, compressSelection: changes.compressSelection, extractArchive: changes.extractArchive, groupSelection: changes.groupSelection,
       canPaste: clipboard.canPaste,
-      openSettings: () => onOpenSettings(),
       customize: (target) => setCustomizing({ connectedFolderId: target.id, section: "banner" }),
-      removeConnectedFolder, openSkills: setSkillsFor, organize, removeStandardFolder,
+      removeConnectedFolder, organize, removeStandardFolder,
       createConnectedFolder: onCreateConnectedFolder, connectFolder: onOpenFolder,
     },
   });
@@ -1044,19 +1042,12 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     setPanelChat({ key: Date.now(), connectedFolderId: connectedFolder.id, conversationId, activeId: conversationId, title, sendRequest: null, open: true });
   }
 
-  // The menu bar's commands that mean something here: Skills & Extensions
-  // (⌘⇧S) for the Connected Folder shown, New Chat (⌘⇧N) at the message box, and Refresh (⌘R), which reads
+  // The menu bar's commands that mean something here: New Chat (⌘⇧N) at the message box, and Refresh (⌘R), which reads
   // the folder shown again in any place, with the sidebar's Connected Folders and Standard Folders.
   useEffect(() => {
     if (!desktopAction) return;
     const { command } = desktopAction;
-    if (["open-capabilities", "open-skills", "open-extensions"].includes(command)) {
-      const target = connectedFolder ?? activeConnectedFolder;
-      // Skills & Extensions is pinned to a Connected Folder; with none, there is nothing to open it for yet.
-      if (target) setSkillsFor(target);
-      else showToast({ text: "Skills & Extensions belong to a Connected Folder. Connect a folder first.", tone: "info" });
-    }
-    else if (command === "new-chat" && connectedFolder) {
+    if (command === "new-chat" && connectedFolder) {
       setPanelOpen(true);
       setPanelChat((current) => current ? { ...current, open: false } : current);
       window.requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".fm-comp .fm-field input")?.focus());
@@ -1689,7 +1680,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       onOpenInNewTab={(target, options) => target === "recents" || target === "trash" ? openInNewTab(history.location, target, options) : openInNewTab(target, "folder", options)}
       onOpenDrive={openDrive}
       onEjectDrive={(row) => void ejectDrive(row)}
-      foot={onUpdateAction ? <UpdateIndicator status={updateStatus} onUpdateAction={onUpdateAction} onOpenAbout={() => onOpenSettings("about")} /> : null}
+      foot={<SidebarFoot onOpenSettings={() => onOpenSettings()} update={onUpdateAction ? <UpdateIndicator status={updateStatus} onUpdateAction={onUpdateAction} onOpenAbout={() => onOpenSettings("about")} /> : null} />}
     />
 
     <PaneResizer spec={sidebarWidthSpec} side="left" width={sidebarWidth} label="Resize the sidebar" shellRef={shellRef} otherPaneWidth={panelOpen ? panelWidth : 0} onCommit={setSidebarWidth} />
@@ -1708,9 +1699,10 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
           <button type="button" className={`fm-tool${view === "icons" ? " is-on" : ""}`} aria-pressed={view === "icons"} aria-label="Icons" title="Icons" onClick={() => setView("icons")}><Grid20Regular /></button>
           <button type="button" className={`fm-tool${view === "list" ? " is-on" : ""}`} aria-pressed={view === "list"} aria-label="List" title="List" onClick={() => setView("list")}><TextBulletListLtr20Regular /></button>
         </div>
-        <div className="fm-capsule">
+        {/* The menu holds a Connected Folder's commands; outside one, only the desktop app has something to offer (Show in Finder). */}
+        {connectedFolder || window.ampleFileDesktop ? <div className="fm-capsule">
           <button type="button" className="fm-tool" aria-label="Action" title="Action" aria-haspopup="menu" onClick={(event) => void openActionMenu(connectedFolder, event)}><MoreHorizontal20Regular /></button>
-        </div>
+        </div> : null}
         {browser.available ? <div className="fm-capsule">
           <button type="button" className={`fm-tool${browserShown ? " is-on" : ""}`} aria-pressed={browserShown} aria-label="Browser" title={browserShown ? "Hide Browser" : "Show Browser"} onClick={toggleBrowser}><Globe20Regular /></button>
         </div> : null}
@@ -2018,7 +2010,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
                   : current);
               }}
               // The composer's Model Settings opens AI Models for this Worker, with the model in focus.
-              onOpenModelSettings={() => onOpenSettings("ai-models", "connected-folder", true, folder.id)}
+              onOpenModelSettings={(page) => page === "providers" ? onOpenSettings("ai-providers") : onOpenSettings("ai-models", "connected-folder", true, folder.id)}
               fixtureMode={fixtureMode}
               mentionFolders={mentionFoldersFor(folder)}
               fixtureConversations={chat.conversationId ? fixture?.conversations[folder.id] : undefined}
@@ -2065,7 +2057,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
         automationsOn={(folderAutomations.byConnectedFolder[connectedFolder.id] ?? []).some((automation) => automation.state === "on" || automation.state === "running")}
         placeholder={composerPlaceholder}
         chips={references}
-        modelRow={<WorkerModelRow connectedFolder={connectedFolder} fixtureMode={fixtureMode} revision={modelConfigurationRevision * 2 + (agent?.configured ? 1 : 0)} onOpenModelSettings={() => onOpenSettings("ai-models", "connected-folder", true, connectedFolder.id)} />}
+        modelRow={<WorkerModelRow connectedFolder={connectedFolder} fixtureMode={fixtureMode} revision={modelConfigurationRevision * 2 + (agent?.configured ? 1 : 0)} onOpenModelSettings={(page) => page === "providers" ? onOpenSettings("ai-providers") : onOpenSettings("ai-models", "connected-folder", true, connectedFolder.id)} />}
         onRemoveChip={(path) => { setSelection((current) => current.filter((item) => item !== path)); setAttachedPaths((current) => current.filter((item) => item !== path)); }}
         dropActive={drops.composerDrop}
         onDragOverBox={(event) => { if (!connectedFolder || !isItemDrag(event)) return; event.preventDefault(); event.dataTransfer.dropEffect = "copy"; drops.setComposerDrop(true); }}
@@ -2132,7 +2124,6 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       onClose={() => { setGoToOpen(false); window.requestAnimationFrame(() => contentRef.current?.focus({ preventScroll: true })); }}
     /> : null}
     {quickMenu ? <QuickMenu menu={quickMenu} onClose={() => setQuickMenu(null)} /> : null}
-    {skillsFor ? <SkillsExtensionsModal connectedFolder={skillsFor} status={agent} initialView="installed" fixtureMode={fixtureMode} onError={onError} onClose={() => setSkillsFor(null)} /> : null}
     {conflictQuestion.element}
     {renaming ? <TextInputModal title="Rename" label="Name" initialValue={renaming.name} confirmLabel="Rename" onSubmit={(name) => renameEntry(renaming, name)} onClose={() => setRenaming(null)} /> : null}
     {newFolderTarget ? <NewFolderModal target={newFolderTarget} fixtureMode={fixtureMode} onCreated={(folder) => { setNewFolderTarget(null); void listing.refresh().then(() => select([folder.path])); }} onClose={() => setNewFolderTarget(null)} /> : null}

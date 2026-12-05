@@ -31,6 +31,7 @@ import { AZURE_OPENAI_PROVIDER, foundryProvider, normalizeFoundryConnection, typ
 import { ampleFileAgentRoot, ampleFileAgentScopeId } from "../state-paths.js";
 import { getConnectedFolder } from "../connected-folder.js";
 import { detachCachedClient } from "./conversation-clients.js";
+import { engineChoices, engineComposerState, engineModelSettings, isHarness } from "./engine-models.js";
 import { publishControlHint } from "./event-streams.js";
 import { badRequest, errorMessage, httpError, match, notFound, readJsonBody, sendJson, unavailable } from "./http.js";
 import { globalCapabilityMutationKey, runCapabilityMutation } from "./reservations.js";
@@ -112,7 +113,7 @@ export async function handleAiModelRoutes({ state, req, res, url, method }: Loca
     const scope = await modelScope(url.searchParams.get("scope"), connectedFolderId);
     const models = await listPiModels(scope.connectedFolderRoot, state.runtimeProvider);
     const status = await getPiSetupStatus(scope.connectedFolderRoot, state.runtimeProvider);
-    sendJson(res, {
+    sendJson(res, await onEngine(state, scope, {
       models: models.map((model) => ({
         ...model,
         oauthSupported: model.oauthSupported && Boolean(state.piOAuthHooks),
@@ -126,7 +127,7 @@ export async function handleAiModelRoutes({ state, req, res, url, method }: Loca
         : await getPiWorkerInstructions(scope.connectedFolderRoot, state.runtimeProvider),
       // The Image model section rides this load, so opening Settings costs no extra request.
       ...(await imageModelSettings(state).then((imageModels) => ({ imageModels }), () => ({}))),
-    });
+    }, { check: url.searchParams.get("check") === "1" }));
     return true;
   }
   if (method === "POST" && url.pathname === "/api/agent/models/refresh") {
@@ -134,24 +135,25 @@ export async function handleAiModelRoutes({ state, req, res, url, method }: Loca
     const scope = await modelScope(body.scope, body.connectedFolderId);
     if (!body.provider?.trim()) throw badRequest("A provider is required.");
     const refresh = await refreshPiModelCatalog(body.provider, state.runtimeProvider);
-    sendJson(res, {
+    sendJson(res, await onEngine(state, scope, {
       refresh,
       models: await listPiModels(scope.connectedFolderRoot, state.runtimeProvider),
       status: normalizeStatus(await getPiSetupStatus(scope.connectedFolderRoot, state.runtimeProvider)),
       catalogs: await listPiModelCatalogs(state.runtimeProvider),
-    });
+    }));
     return true;
   }
   if (method === "GET" && url.pathname === "/api/agent/status") {
     const connectedFolderId = url.searchParams.get("connectedFolderId");
     const scope = await modelScope(url.searchParams.get("scope"), connectedFolderId);
-    sendJson(res, { status: await safeAgentStatus(scope.connectedFolderRoot, state.runtimeProvider) });
+    sendJson(res, { status: await safeAgentStatus(state, scope) });
     return true;
   }
   if (method === "GET" && url.pathname === "/api/agent/composer") {
     const connectedFolderId = url.searchParams.get("connectedFolderId");
     const scope = await modelScope(url.searchParams.get("scope"), connectedFolderId);
-    sendJson(res, { composer: await getPiComposerState(scope.connectedFolderRoot, state.runtimeProvider) });
+    const choices = engineChoices(state);
+    sendJson(res, { composer: choices ? await engineComposerState(choices, scope.id) : await getPiComposerState(scope.connectedFolderRoot, state.runtimeProvider) });
     return true;
   }
   if (method === "POST" && url.pathname === "/api/agent/instructions") {
@@ -174,6 +176,13 @@ export async function handleAiModelRoutes({ state, req, res, url, method }: Loca
     const scope = await modelScope(body.scope, body.connectedFolderId);
     if (typeof body.level !== "string" || !body.level.trim()) throw badRequest("A thinking level is required.");
     try {
+      const choices = engineChoices(state);
+      if (choices) {
+        await choices.setThinking(scope.id, body.level.trim());
+        publishControlHint(state, "models");
+        sendJson(res, { composer: await engineComposerState(choices, scope.id) });
+        return true;
+      }
       sendJson(res, { composer: await setPiDefaultThinkingLevel(scope.connectedFolderRoot, body.level, state.runtimeProvider) });
     } catch (error) {
       throw badRequest(errorMessage(error));
@@ -185,6 +194,19 @@ export async function handleAiModelRoutes({ state, req, res, url, method }: Loca
     const scope = await modelScope(body.scope, body.connectedFolderId);
     if (!body.provider?.trim()) throw badRequest("A provider is required.");
     if (!body.model?.trim() && !body.apiKey?.trim() && body.azure === undefined && body.foundry === undefined) throw badRequest("A model or API key is required.");
+    const choices = engineChoices(state);
+    if (choices && body.model?.trim() && await isHarness(choices, body.provider)) {
+      // On the engine a Chat's model is a harness's model; choosing one enters no secret.
+      try {
+        await choices.choose(scope.id, { id: body.provider, model: body.model.trim() });
+      } catch (error) {
+        throw badRequest(errorMessage(error));
+      }
+      publishControlHint(state, "models");
+      const status = await getPiSetupStatus(scope.connectedFolderRoot, state.runtimeProvider);
+      sendJson(res, await onEngine(state, scope, { status: normalizeStatus(status), providers: providerSetupResponse(status, Boolean(state.piOAuthHooks)), models: [] }));
+      return true;
+    }
     if (body.azure !== undefined && body.foundry !== undefined) throw badRequest("Submit one Foundry connection at a time.");
     let azure: FoundryConnection | undefined;
     if (body.azure !== undefined) {
@@ -217,14 +239,33 @@ export async function handleAiModelRoutes({ state, req, res, url, method }: Loca
       if (body.model) await setPiDefaultModel(scope.connectedFolderRoot, { provider: body.provider!, id: body.model }, state.runtimeProvider);
     }, { requireProjectTrust: false });
     const status = await getPiSetupStatus(scope.connectedFolderRoot, state.runtimeProvider);
-    sendJson(res, {
+    sendJson(res, await onEngine(state, scope, {
       status: normalizeStatus(status),
       providers: providerSetupResponse(status, Boolean(state.piOAuthHooks)),
       models: (await listPiModels(scope.connectedFolderRoot, state.runtimeProvider)).map((model) => ({
         ...model, oauthSupported: model.oauthSupported && Boolean(state.piOAuthHooks),
       })),
       ...(azure ? await getFoundrySettings(scope.connectedFolderRoot, state.runtimeProvider) : {}),
-    });
+    }));
+    return true;
+  }
+  // Settings → AI Models → AI Agent Apps: make this scope's choice the default for every
+  // scope without its own, or drop this scope's choice so it follows the default.
+  if (method === "POST" && url.pathname === "/api/agent/harness-default") {
+    const body = await readJsonBody<{ connectedFolderId?: string; scope?: string; action?: unknown }>(state, req);
+    const scope = await modelScope(body.scope, body.connectedFolderId);
+    const choices = engineChoices(state);
+    if (!choices) throw badRequest("Chats are not running on a harness AmpleFile can choose.");
+    if (body.action !== "make-default" && body.action !== "follow-default") throw badRequest("Choose make-default or follow-default.");
+    try {
+      if (body.action === "make-default") await choices.choose(undefined, await choices.chosen(scope.id));
+      else await choices.choose(scope.id, null);
+    } catch (error) {
+      throw badRequest(errorMessage(error));
+    }
+    // Other windows showing AI Models read the choice again.
+    publishControlHint(state, "models");
+    sendJson(res, await engineModelSettings(choices, scope.id));
     return true;
   }
   if (method === "DELETE" && url.pathname === "/api/agent/auth") {
@@ -235,12 +276,12 @@ export async function handleAiModelRoutes({ state, req, res, url, method }: Loca
       await removePiProviderAuth(scope.connectedFolderRoot, body.provider!, state.runtimeProvider);
     }, { requireProjectTrust: false });
     const status = await getPiSetupStatus(scope.connectedFolderRoot, state.runtimeProvider);
-    sendJson(res, {
+    sendJson(res, await onEngine(state, scope, {
       models: await listPiModels(scope.connectedFolderRoot, state.runtimeProvider),
       status: normalizeStatus(status),
       providers: providerSetupResponse(status, Boolean(state.piOAuthHooks)),
       ...(foundryProvider(body.provider) ? await getFoundrySettings(scope.connectedFolderRoot, state.runtimeProvider) : {}),
-    });
+    }));
     return true;
   }
   if (method === "GET" && url.pathname === "/api/agent/oauth/pending") {
@@ -285,10 +326,10 @@ export async function handleAiModelRoutes({ state, req, res, url, method }: Loca
       signIn.finish();
     }
     const status = await getPiSetupStatus(scope.connectedFolderRoot, state.runtimeProvider);
-    sendJson(res, {
+    sendJson(res, await onEngine(state, scope, {
       status: normalizeStatus(status), providers: providerSetupResponse(status, true),
       models: await listPiModels(scope.connectedFolderRoot, state.runtimeProvider),
-    });
+    }));
     return true;
   }
   return false;
@@ -356,9 +397,17 @@ export function emptyAgentStatus(): Record<string, unknown> {
   return { ready: true, configured: false, provider: null, model: null, piVersion: null, projectTrusted: false, error: null };
 }
 
-export async function safeAgentStatus(connectedFolderRoot: string, provider: PiRuntimeProvider): Promise<Record<string, unknown>> {
+/** With Chats on the engine, the models to choose from are its harnesses' and the status is the chosen harness's. */
+async function onEngine<Body extends object>(state: LocalApiState, scope: ModelScope, body: Body, options: { check?: boolean } = {}): Promise<Body> {
+  const choices = engineChoices(state);
+  return choices ? { ...body, ...(await engineModelSettings(choices, scope.id, options)) } : body;
+}
+
+export async function safeAgentStatus(state: LocalApiState, scope: { id: string; connectedFolderRoot: string }): Promise<Record<string, unknown>> {
   try {
-    return normalizeStatus(await getPiSetupStatus(connectedFolderRoot, provider));
+    const choices = engineChoices(state);
+    if (choices) return (await engineModelSettings(choices, scope.id)).status;
+    return normalizeStatus(await getPiSetupStatus(scope.connectedFolderRoot, state.runtimeProvider));
   } catch (error) {
     return { ...emptyAgentStatus(), ready: false, error: errorMessage(error) };
   }

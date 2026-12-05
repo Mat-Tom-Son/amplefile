@@ -1,0 +1,189 @@
+/**
+ * The AmpleFile Engine set up to run Chats: the app's tool server started, the
+ * engine started knowing where it is, one connection open, and the harness to
+ * use chosen.
+ */
+import { access, mkdir, symlink } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import type { EngineChats } from "./engine-conversation-client.js";
+import { HarnessChoices } from "./harness-choices.js";
+import type { EngineConnection, EngineRpc, EngineStream } from "./engine-rpc.js";
+import { startEngine, type EngineLaunch, type RunningEngine } from "./engine-supervisor.js";
+import { startHostToolServer } from "./host-tools.js";
+
+export interface EngineChatsLaunch extends Omit<EngineLaunch, "hostTools"> {
+  /** The Pi command line the engine runs as its Pi harness. Without one the engine looks for `pi` itself. */
+  piBinaryPath?: string;
+  /** The harness (`claudeAgent`, `codex`, `antigravity`, `pi`) that runs Chats until the person chooses one in Settings. Defaults to the first one ready. */
+  harness?: string;
+  /** Defaults to the harness's first model. */
+  model?: string;
+  /**
+   * Whether a harness also loads what the person set up for their own use of it:
+   * their plugins, skills, tool servers and personal instructions. Off unless asked for,
+   * so a Chat has AmpleFile's tools and the folder's own files and nothing else.
+   */
+  personalSetup?: boolean;
+  /** Where the engine's troubles are reported. */
+  warn?: (message: string) => void;
+}
+
+export interface RunningEngineChats {
+  chats: EngineChats;
+  origin: string;
+  stop(): Promise<void>;
+}
+
+interface EngineProvider { instanceId: string; status?: string; message?: string | null; models?: Array<{ slug: string }> }
+
+// Pi keeps its sign-in beside its extensions, so it stays in its own folder and is told not to look for them.
+const piWithoutPersonalSetup = "--no-extensions --no-skills --no-prompt-templates";
+
+/**
+ * Codex and Claude Code set to run a Chat without the person's own setup, keeping their sign-in.
+ * Codex gets a home of its own that holds only a link to the person's sign-in. Claude Code keeps
+ * its home, where its sign-in lives, and is told to read only the folder's own settings and to
+ * use no tool server but the Chat's.
+ */
+async function withoutPersonalSetup(engineHome: string): Promise<Record<string, unknown>> {
+  const codexHome = join(engineHome, "codex-home");
+  await mkdir(codexHome, { recursive: true, mode: 0o700 });
+  await symlink(join(process.env.CODEX_HOME ?? join(homedir(), ".codex"), "auth.json"), join(codexHome, "auth.json")).catch(() => undefined);
+  return {
+    codex: { driver: "codex", config: { homePath: codexHome } },
+    claudeAgent: { driver: "claudeAgent", config: { launchArgs: "--setting-sources project,local --strict-mcp-config" } },
+  };
+}
+
+/** One line saying what runs Chats now, for a log. */
+export async function describeChatHarness(chats: EngineChats): Promise<string> {
+  const chosen = await chats.choices?.chosen().catch(() => undefined) ?? chats.harness;
+  if (!chosen) return "no harness yet; none is ready on this Mac";
+  const name = (await chats.choices?.list().catch(() => []))?.find(entry => entry.id === chosen.id)?.name ?? chosen.id;
+  return `${name} with ${chosen.model}`;
+}
+
+/** How long a failed start is remembered, so a broken engine is not started again for every request. */
+const RESTART_PAUSE_MS = 10_000;
+
+/**
+ * The app's standing line to the engine. It opens a connection when one is
+ * needed, opens another when that one has closed, and starts the engine again
+ * when the process itself has ended. A request in flight when the engine goes
+ * fails with the reason; the next one finds a running engine.
+ */
+export class EngineLink implements EngineConnection {
+  private engine: RunningEngine | undefined;
+  private engineEnded = true;
+  private rpc: EngineRpc | undefined;
+  private opening: Promise<EngineRpc> | undefined;
+  private failed: { at: number; error: unknown } | undefined;
+  private closed = false;
+
+  constructor(
+    private readonly start: () => Promise<RunningEngine>,
+    /** What a freshly started engine is told before anything else is asked of it. */
+    private readonly configure: (rpc: EngineRpc) => Promise<void>,
+    private readonly warn: (message: string) => void = console.warn,
+  ) {}
+
+  /** The origin of the engine running now. */
+  get origin(): string {
+    return this.engine?.origin ?? "";
+  }
+
+  private open(): Promise<EngineRpc> {
+    if (this.rpc?.connected) return Promise.resolve(this.rpc);
+    return this.opening ??= (async () => {
+      if (this.closed) throw new Error("AmpleFile is closing.");
+      if (this.failed && Date.now() - this.failed.at < RESTART_PAUSE_MS) throw this.failed.error;
+      try {
+        const fresh = this.engineEnded;
+        if (fresh) {
+          if (this.engine) this.warn("The AmpleFile Engine stopped; starting it again.");
+          const engine = await this.start();
+          this.engine = engine;
+          this.engineEnded = false;
+          void engine.exited.then(() => { if (this.engine === engine) this.engineEnded = true; });
+        }
+        const rpc = await this.engine!.connect();
+        if (fresh) await this.configure(rpc);
+        this.failed = undefined;
+        return (this.rpc = rpc);
+      } catch (error) {
+        this.failed = { at: Date.now(), error };
+        throw error;
+      }
+    })().finally(() => { this.opening = undefined; });
+  }
+
+  /** Starts the engine and opens the first connection, so a start that fails is known now. */
+  async ready(): Promise<void> {
+    await this.open();
+  }
+
+  async call<Result = unknown>(tag: string, payload: unknown = {}): Promise<Result> {
+    return (await this.open()).call<Result>(tag, payload);
+  }
+
+  stream(tag: string, payload: unknown, onValue: (value: unknown) => void): EngineStream {
+    let inner: EngineStream | undefined;
+    let cancelled = false;
+    const done = this.open().then(rpc => {
+      // Cancelled before the connection opened: the request is never made, and nobody waits for it.
+      if (cancelled) return new Promise<unknown>(() => undefined);
+      inner = rpc.stream(tag, payload, onValue);
+      return inner.done;
+    });
+    return { done, cancel: () => { cancelled = true; inner?.cancel(); } };
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+    await this.opening?.catch(() => undefined);
+    this.rpc?.close();
+    await this.engine?.stop();
+  }
+}
+
+export async function startEngineChats(launch: EngineChatsLaunch): Promise<RunningEngineChats> {
+  const { piBinaryPath, harness: wanted, model: wantedModel, personalSetup = false, warn = console.warn, ...engineLaunch } = launch;
+  const tools = await startHostToolServer();
+  const pi = piBinaryPath && await access(piBinaryPath).then(() => true, () => false) ? { binaryPath: piBinaryPath } : {};
+  const link = new EngineLink(
+    () => startEngine({ ...engineLaunch, hostTools: { url: tools.url, token: tools.token } }),
+    async rpc => {
+      await rpc.call("server.updateSettings", { patch: { providerInstances: {
+        // Antigravity speaks the Agent Client Protocol; the engine runs its command line as that kind of harness.
+        antigravity: { driver: "acpRegistry", displayName: "Antigravity", enabled: true, config: { source: "local", commandPath: "agy", commandArgs: ["acp"] } },
+        ...(personalSetup ? {} : await withoutPersonalSetup(engineLaunch.home)),
+        ...(personalSetup ? (pi.binaryPath ? { pi: { driver: "pi", enabled: true, config: pi } } : {}) : { pi: { driver: "pi", enabled: true, config: { ...pi, launchArgs: piWithoutPersonalSetup } } }),
+      } } });
+      // The engine checks each harness's install and sign-in after it starts; ask for that check now.
+      await rpc.call("server.refreshProviders");
+    },
+    warn,
+  );
+  const stop = async () => { await link.close(); await tools.close(); };
+  const choicesFile = join(engineLaunch.home, "harness-choices.json");
+  try {
+    if (!wanted) {
+      // With no harness named, a start that fails is not the end: the line starts the engine again
+      // when it is next needed, and Settings says what went wrong meanwhile.
+      await link.ready().catch(error => warn(`The AmpleFile Engine did not start; it is started again when it is next needed: ${error instanceof Error ? error.message : String(error)}`));
+      return { chats: { rpc: link, tools, choices: new HarnessChoices(link, choicesFile) }, get origin() { return link.origin; }, stop };
+    }
+    // A harness asked for by name must be ready, so a start that cannot give it fails now.
+    await link.ready();
+    const { providers = [] } = await link.call<{ providers?: EngineProvider[] }>("server.getConfig");
+    const harness = providers.find(entry => entry.instanceId === wanted);
+    if (harness?.status !== "ready") throw new Error(`The ${wanted} harness is not ready${harness?.message ? `: ${harness.message}` : "."}`);
+    const model = wantedModel ?? harness.models?.[0]?.slug;
+    if (!model) throw new Error(`The ${harness.instanceId} harness offers no model.`);
+    return { chats: { rpc: link, tools, choices: new HarnessChoices(link, choicesFile, { id: harness.instanceId, model }) }, get origin() { return link.origin; }, stop };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}

@@ -30,7 +30,7 @@ export interface SidebarDropHandlers {
 /**
  * The sidebar: Recents and Trash, the Standard Folders, the Connected Folders
  * (nested ones indented under their parent, behind a caret), and the drives,
- * with the update indicator at its foot.
+ * with Settings at its foot, under the update indicator while one shows.
  */
 export function FileManagerSidebar({ connectedFolders, shownConnectedFolder, standardFolders, recentsOpen, trashOpen, atPlaceTop, isCurrent, folderStatuses, folderLook, drives, currentDrive, ejecting, mountable, mounting, onMountDrive, drop, onOpenRecents, onOpenTrash, onAddStandardFolder, onOpenPlace, onStandardFolderMenu, onAddConnectedFolderMenu, onConnectedFolderMenu, onOpenDrive, onEjectDrive, isNewTabClick, onOpenInNewTab, foot }: {
   connectedFolders: readonly ConnectedFolderSummary[];

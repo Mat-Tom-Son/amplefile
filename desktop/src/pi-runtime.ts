@@ -1,10 +1,8 @@
 import {
   VERSION as PI_SDK_VERSION,
   ModelRuntime,
-  type ProgressEvent,
 } from "@earendil-works/pi-coding-agent";
 import { join } from "node:path";
-import type { IncludedToolsConfiguration } from "../../src/local/agent/included-tools.js";
 
 import {
   createPersistentPiAuthStorage,
@@ -17,22 +15,16 @@ import { OpenRouterModelCatalog } from "../../src/local/agent/openrouter-model-c
 import type { PiRuntimeHealth } from "../../src/shared/desktop-ipc.js";
 import {
   getPiSetupStatus,
-  installPiPackage,
   listPiModels,
-  listPiPackages,
   loginPiOAuth,
-  removePiPackage,
   removePiProviderAuth,
   savePiApiKey,
   setPiDefaultModel,
   setPiProjectTrust,
-  updatePiPackages,
-  type PiConfiguredPackage,
   type PiModelCatalogRefreshResult,
   type PiModelCatalogStatus,
   type PiModelSummary,
   type PiOAuthHooks,
-  type PiPackageMutationOptions,
   type PiPreferredModel,
   type PiProjectTrustPolicy,
   type PiRuntimeConfig,
@@ -41,12 +33,10 @@ import {
 } from "../../src/local/agent/pi-runtime-config.js";
 
 export interface PackagedPiRuntimeOptions {
-  includedTools?: IncludedToolsConfiguration;
   /** Pi config, packages, models, and session root outside registered Connected Folders. */
   agentDir: string;
   /** Optional Electron-safeStorage implementation; native auth.json is the fallback. */
   authStorageHost?: PiAuthStorageHost;
-  mcpCredentialBackend?: PiRuntimeConfig["mcpCredentialBackend"];
   /** Machine-local, non-secret Worker model preferences keyed by Connected Folder identity. */
   modelPreferencesPath?: string;
   /** Machine-local cache of OpenRouter's live model catalog. */
@@ -86,10 +76,8 @@ export class PackagedPiRuntimeProvider implements PiRuntimeProvider {
     const openRouterCatalog = await this.openRouterCatalog.load().catch(() => undefined);
     const preferredModel = this.options.preferredModel ?? scopedPreferredModel;
     return {
-      ...(this.options.includedTools ? { includedTools: this.options.includedTools } : {}),
       agentDir: this.options.agentDir,
       credentials: auth.credentials,
-      mcpCredentialBackend: this.options.mcpCredentialBackend,
       flushCredentials: () => auth.flush(),
       ...(openRouterCatalog ? { modelCatalogs: [openRouterCatalog] } : {}),
       ...(this.options.extensionUi ? { extensionUi: this.options.extensionUi } : {}),
@@ -186,34 +174,6 @@ export class PackagedPiRuntimeProvider implements PiRuntimeProvider {
 
   setProjectTrust(connectedFolderRoot: string, decision: boolean | null): Promise<void> {
     return setPiProjectTrust(connectedFolderRoot, decision, this);
-  }
-
-  listPackages(connectedFolderRoot: string): Promise<PiConfiguredPackage[]> {
-    return listPiPackages(connectedFolderRoot, this);
-  }
-
-  installPackage(
-    connectedFolderRoot: string,
-    source: string,
-    options: Omit<PiPackageMutationOptions, "runtimeProvider"> = {},
-  ): Promise<void> {
-    return installPiPackage(connectedFolderRoot, source, { ...options, runtimeProvider: this });
-  }
-
-  removePackage(
-    connectedFolderRoot: string,
-    source: string,
-    options: Omit<PiPackageMutationOptions, "runtimeProvider"> = {},
-  ): Promise<boolean> {
-    return removePiPackage(connectedFolderRoot, source, { ...options, runtimeProvider: this });
-  }
-
-  updatePackages(
-    connectedFolderRoot: string,
-    source?: string,
-    options: { onProgress?: (event: ProgressEvent) => void } = {},
-  ): Promise<void> {
-    return updatePiPackages(connectedFolderRoot, source, { ...options, runtimeProvider: this });
   }
 
   async flush(): Promise<void> {

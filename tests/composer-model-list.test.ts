@@ -46,3 +46,14 @@ test("a saved model that is not in the list pins nothing", () => {
 test("the filter field appears only past eight models", () => {
   assert.equal(composerModelFilterThreshold, 8);
 });
+
+test("a model with a heading of its own is listed under it, so one harness's models stay apart by where they come from", () => {
+  const view = composerModelListView([
+    { provider: "pi", providerName: "Pi", id: "sonnet", name: "Sonnet", group: "Pi · Anthropic" },
+    { provider: "pi", providerName: "Pi", id: "nova", name: "Nova", group: "Pi · OpenRouter" },
+    { provider: "codex", providerName: "Codex", id: "gpt", name: "GPT", group: "Codex" },
+  ], "", null);
+  assert.deepEqual(names(view), [["Codex", ["gpt"]], ["Pi · Anthropic", ["sonnet"]], ["Pi · OpenRouter", ["nova"]]]);
+  assert.equal(view.providerCount, 3);
+  assert.deepEqual(names(composerModelListView([{ provider: "pi", id: "nova", name: "Nova", group: "Pi · OpenRouter" }], "openrouter", null)), [["Pi · OpenRouter", ["nova"]]]);
+});

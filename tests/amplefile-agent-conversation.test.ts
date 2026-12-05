@@ -5,11 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import {
-  RegisteredConnectedFolderRuntimeProvider,
-  RegisteredConnectedFolderTrustAuthority,
-} from "../src/local/agent/registered-connected-folder-runtime.js";
-import { loadAgentSkillCatalog } from "../src/local/agent/skill-catalog.js";
 import { ampleFileAutomationContractVersion } from "../src/local/automations/automation-declarations.js";
 import { AmpleFileCliError } from "../src/local/cli/index.js";
 import { startLocalApi } from "../src/local/server.js";
@@ -46,24 +41,7 @@ test("the AmpleFile Agent runs above all Connected Folders on the shared turn ma
     const ampleFileAgentRootPath = ampleFileAgentRoot();
     assert.equal(existsSync(join(ampleFileAgentRootPath, "AGENTS.md")), true);
     assert.equal(existsSync(join(ampleFileAgentRootPath, ".pi", "skills", "manage-connected-folders", "SKILL.md")), true);
-    // Discovery uses the same trust wrapper the running API applies: the
-    // management root is app-granted, so its project resources load.
-    const catalog = await loadAgentSkillCatalog(ampleFileAgentRootPath, new RegisteredConnectedFolderRuntimeProvider(
-      {
-        async resolveRuntime() {
-          return { agentDir: join(sandbox, "agent") };
-        },
-      },
-      new RegisteredConnectedFolderTrustAuthority([ampleFileAgentRootPath]),
-    ));
-    const ampleFileAgentSkill = catalog.skills.find((skill) => skill.name === "manage-connected-folders");
-    assert.equal(ampleFileAgentSkill?.source.scope, "project", "the management skill must load at project scope");
-    assert.equal(
-      catalog.contextFiles.some((file) => file.path.endsWith("AGENTS.md") && file.content.includes("AmpleFile Agent")),
-      true,
-      "the management AGENTS.md must load as a Pi context file",
-    );
-    const ampleFileAgentContext = catalog.contextFiles.find((file) => file.path.endsWith("AGENTS.md"))?.content ?? "";
+    const ampleFileAgentContext = await readFile(join(ampleFileAgentRootPath, "AGENTS.md"), "utf8");
     // The identity line names the AmpleFile Agent while keeping "AmpleFile Agent"
     // as the contract phrase in the same sentence.
     assert.match(ampleFileAgentContext, /You are the AmpleFile Agent — the agent above all Connected Folders in this computer's AmpleFile app\./);
@@ -83,7 +61,7 @@ test("the AmpleFile Agent runs above all Connected Folders on the shared turn ma
     assert.match(ampleFileAgentContext, /connected-folders rename --connected-folder <id> --name/);
     assert.match(ampleFileAgentContext, /connected-folders unregister --connected-folder <id>/);
     assert.match(ampleFileAgentContext, /connected-folders appearance apply --connected-folder <id> --proposal/);
-    assert.match(ampleFileAgentContext, /tools import-skill --scope everywhere\|connected-folder/);
+    assert.doesNotMatch(ampleFileAgentContext, /capabilities list|tools (import-skill|install|update|remove|enable)|Skills & Extensions/);
     // Nothing teaches Connected Folder app or App Studio verbs.
     assert.doesNotMatch(ampleFileAgentContext, /\bapps (list|invoke|install|grant|revoke|release|uninstall)\b|App Studio|Settings → Apps/);
     // The AmpleFile Agent is never taught desktop-served sharing verbs or a

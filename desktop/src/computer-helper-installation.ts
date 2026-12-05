@@ -32,7 +32,7 @@ export class ComputerHelperInstallation {
     try { await pending; } finally { if (this.#pending === pending) this.#pending = undefined; }
   };
   async #verify(path: string) {
-    if (await bundleDigest(path) !== this.digest) throw new Error("The computer helper differs from the signed copy supplied by this AmpleFile build. Open Computer control in Skills & Extensions and choose Check setup to repair it.");
+    if (await bundleDigest(path) !== this.digest) throw new Error("The computer helper differs from the signed copy supplied by this AmpleFile build. Open Settings → Computer Control and choose Restart Helper to repair it.");
     if (this.options.verifySignature !== false) await run("/usr/bin/codesign", ["--verify", "--strict", path]);
   }
   async #prepare(beforeReplace?: () => Promise<void>) {

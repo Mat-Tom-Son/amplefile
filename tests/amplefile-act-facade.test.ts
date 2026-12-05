@@ -613,7 +613,7 @@ test("the act facade drives file and search families with ledger safety rules", 
   }
 });
 
-test("the act facade drives Connected Folder rename, appearance, and tools families with ledger rules", async () => {
+test("the act facade drives Connected Folder rename and appearance families with ledger rules", async () => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-act-studio-test-"));
   await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
   await writeFile(join(sandbox, "agent", "extensions", "hold.ts"), `export default function (pi) {
@@ -733,32 +733,6 @@ test("the act facade drives Connected Folder rename, appearance, and tools famil
         && /changed outside the act lane/.test(error.message),
     );
 
-    // Tools removal reuses the desktop capability fencing unchanged: personal
-    // scope is fenced against any running agent work, Connected Folder scope against
-    // that Connected Folder's work.
-    const conversation = await facade.createConversation({ connectedFolder: connectedFolder.id });
-    const holding = await facade.sendMessage({
-      connectedFolder: connectedFolder.id,
-      conversationId: conversation.conversation.id,
-      content: "/hold",
-    });
-    await assert.rejects(
-      () => facade.toolsRemove({ scope: "everywhere", source: "./missing-tool-pkg" }),
-      (error: unknown) => error instanceof AmpleFileCliError && error.code === "conflict",
-    );
-    await assert.rejects(
-      () => facade.toolsRemove({ scope: "connected-folder", connectedFolder: connectedFolder.id, source: "./missing-tool-pkg" }),
-      (error: unknown) => error instanceof AmpleFileCliError && error.code === "conflict",
-    );
-    await waitForAsync(async () =>
-      (await facade.turnStatus({ connectedFolder: connectedFolder.id, taskId: holding.taskId })).task.state !== "running");
-    for (const selection of [{ scope: "everywhere" }, { scope: "connected-folder", connectedFolder: connectedFolder.id }] as const) {
-      await assert.rejects(
-        () => facade.toolsRemove({ ...selection, source: "./missing-tool-pkg" }),
-        (error: unknown) => error instanceof AmpleFileCliError && error.code === "notFound" && /installed package/.test(error.message),
-      );
-    }
-
     // Unregistering removes the registration while the folder and its
     // portable identity remain; re-registering restores the same Connected Folder id.
     const linkedRoot = join(sandbox, "linked-fold");
@@ -862,16 +836,6 @@ test("the direct act path executes formerly gated verbs behind fences, receipts,
     await waitForAsync(async () =>
       (await facade.turnStatus({ connectedFolder: held.connectedFolder.id, taskId: heldTurn.taskId })).task.state !== "running");
     assert.deepEqual((await api.kernel.getTasks({ kind: "system" })).tasks, []);
-
-    // A skill import runs at once at Personal scope and reports where the
-    // bundle landed; the result is the effect, not a pending record.
-    await writeFile(join(sandbox, "SKILL.md"), "---\nname: notes\n---\n# Notes\n", "utf8");
-    const imported = await facade.toolsImportSkill({ scope: "everywhere", from: "SKILL.md", cwd: sandbox, requestId: "req-import-1" });
-    assert.deepEqual(imported.skillNames, ["notes"]);
-    assert.equal(imported.scope, "everywhere");
-    assert.ok(imported.bundlePath, "the effect names the imported bundle");
-    assert.equal(existsSync(imported.bundlePath), true);
-    assert.equal("staged" in imported, false);
 
     // Needs you means questions: the overview carries no decision items.
     const overview = await facade.agentOverview();

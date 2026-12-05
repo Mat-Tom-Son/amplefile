@@ -15,8 +15,8 @@ test("Claude Code imports the canonical Codex contributor contract", async () =>
   assert.match(claude, /^@AGENTS\.md$/m);
   assert.match(claude, /canonical contributor contract/i);
   assert.match(agents, /Harness parity/);
-  assert.match(agents, /Native full-trust Skills, Extensions, built-in tools, and their catalog\/runtime remain Pi-owned/);
-  assert.match(agents, /AmpleFile owns the product documentation, which remains harness-neutral/);
+  assert.match(agents, /Each harness that runs a Chat owns its own tools and configuration/);
+  assert.match(agents, /the product documentation, which remains harness-neutral/);
   assert.match(agents, /\.agents\/skills\//);
   assert.match(gitignore, /^\/\.claude\/\*$/m);
   assert.match(gitignore, /^!\/\.claude\/skills\/ship-macos-release$/m);
@@ -40,7 +40,7 @@ test("README local links and screenshots resolve without duplicating the docs", 
   assert.doesNotMatch(readme, /output\/playwright\/amplefile-/);
 });
 
-test("canonical product docs describe the Skills & Extensions popup", async () => {
+test("canonical product docs describe the window by Files, Chats and History", async () => {
   const files = [
     "AGENTS.md",
     "docs/product-model.md",
@@ -50,13 +50,9 @@ test("canonical product docs describe the Skills & Extensions popup", async () =
   const contents = await Promise.all(files.map((file) => readFile(join(root, file), "utf8")));
   for (const content of contents) {
     assert.match(content, /Files[\s\S]*Chats[\s\S]*History/);
-    assert.match(content, /Skills & Extensions/);
     assert.doesNotMatch(content, /one persistent Library tab/i);
     assert.doesNotMatch(content, /primary (?:rail )?(?:navigation|surfaces?)[^\n.]{0,80}Files[^\n.]{0,20}Chats[^\n.]{0,20}Library[^\n.]{0,20}History/i);
   }
-  const assistantCapabilities = await readFile(join(root, "docs/skills-and-extensions.md"), "utf8");
-  assert.match(assistantCapabilities, /popup/i);
-  assert.doesNotMatch(assistantCapabilities, /one persistent Library tab per (?:connected-folder|Connected Folder)/i);
 });
 test("public and contributor docs route management behavior to one guide", async () => {
   const files = ["docs/README.md", "AGENTS.md", "CONTRIBUTING.md", "docs/product-model.md", "docs/architecture.md"];

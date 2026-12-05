@@ -86,15 +86,11 @@ need the same answers:
 - Which Connected Folder applies to this actor and working directory?
 - Which Connected Folders are registered?
 - Which agent turns or Chat compactions are still running?
-- Which Skills, Extensions, tools, packages, prompts, themes, and commands
-  are available in this Connected Folder, and what are their scope, source,
-  trust, and load states?
 
 Those answers should not be reimplemented by every consumer. `AmpleFileKernel`
 is the shared in-process read authority that produces them. It is
 infrastructure, not another navigation item: **AmpleFile**, **Connected
-Folder**, **Files**, **Chats**, **History**, and **Skills & Extensions** stay
-the user-facing nouns.
+Folder**, **Files**, **Chats**, and **History** stay the user-facing nouns.
 
 ```mermaid
 flowchart LR
@@ -108,7 +104,7 @@ flowchart LR
 ```
 
 Domain services own writes. The kernel does not bypass registered Connected
-Folder authorization, capability-mutation locks, History behavior, or any
+Folder authorization, the active-work reservation, History behavior, or any
 other mutation policy.
 
 ## Kernel contract
@@ -139,7 +135,6 @@ The snapshot version is `1` and exposes four read models:
 | `amplefile.context` | Normalized actor, resolution method, and resolved Connected Folder or `null`. |
 | `amplefile.connected-folders` | Registered Connected Folder identities, roots, ownership and location metadata, and timestamps. |
 | `amplefile.tasks` | Running `assistant_turn` and `compaction` records, optionally scoped to one Connected Folder. |
-| `amplefile.capabilities` | Pi's authoritative capability catalog plus packages, project authorization, mutation eligibility, provenance, diagnostics, and validated Extension surfaces for one Connected Folder. |
 
 The local API and the desktop CLI share one kernel instance. Agent turns and
 Chat compactions register a task when work is accepted and finish it in
@@ -149,13 +144,9 @@ background about ten seconds after its reply, as a `compaction` task with a
 `system` actor. It runs only when Pi's automatic compaction is on, never
 refuses the person, and is cancelled by a new message, a manual compaction,
 Make a Copy, deletion, or Quit, after which Pi still compacts mid-turn if it
-must. Pi's own mid-turn compaction stays inside its turn's task. Capability
-mutations are blocked while affected work is active, so a catalog reload
-cannot silently end a background turn.
-
-Capability snapshots are projections of Pi's native catalog. They do not
-create a second full-trust registry, activate inactive tools, bypass the
-Connected Folder registry, or install anything.
+must. Pi's own mid-turn compaction stays inside its turn's task. Computer
+Control setup that asks macOS or restarts the helper is blocked while affected
+work is active, so it cannot silently end a background turn.
 
 Trusted Chat streams also carry throttled `runtime` snapshots during native
 Pi activity. Streaming text uses Pi's own token estimator until finalized
@@ -230,7 +221,7 @@ Folder equivalent return current live Pi questions;
 Chat. Chat SSE sends `extension_ui_snapshot` on connection and change without
 putting prompts or answers in its replay log. These session-local callbacks
 are not durable request questions and never start a continuation turn; see
-[Skills & Extensions](skills-and-extensions.md#live-extension-questions).
+[Extensions and computer work](extension-foundation.md#live-extension-interactions).
 
 ### Local context diagnostics
 
@@ -288,9 +279,8 @@ checks every command it cites against the help.
 amplefile context --json
 amplefile connected-folders list
 amplefile tasks list --connected-folder "Home"
-amplefile capabilities list --connected-folder "Home" --json
 amplefile version
-amplefile help capabilities
+amplefile help connected-folders
 ```
 
 `connected-folders list --json` adds `parentConnectedFolderId` to a Connected
@@ -309,15 +299,16 @@ context comes only from `--connected-folder` or the working directory.
 `--connected-folder <id-or-exact-name>` selects a Connected Folder
 explicitly. Without it, Connected Folder–aware read commands resolve the
 terminal's current working directory. Duplicate exact names are refused as
-ambiguous; use the stable id in scripts. `--json` emits the stable protocol
+ambiguous; use the stable id in scripts. An absolute path selects the
+Connected Folder whose own folder it names, and the collaboration tools accept
+the same three forms. `--json` emits the stable protocol
 projection and is the preferred interface for scripts and shell-capable
 agents.
 
 Read commands are read-only and carry no file contents, Chat text, or
 results: Connected Folder names, paths, and Role purposes (the one
-person-written line they carry), task metadata, and capability metadata; no
-credentials or provider tokens. The capability projection does not emit
-Extension surface block contents.
+person-written line they carry), and task metadata; no credentials or
+provider tokens.
 
 ### The act lane
 
@@ -351,24 +342,15 @@ amplefile requests show --request <request-id> --json
 amplefile jobs start --connected-folder "Home" --task <own-task-id> --command "npm run build" --name "Build" --json
 amplefile jobs output --connected-folder "Home" --job <job-id> --until "ready|listening" --wait 120 --json
 amplefile jobs stop --connected-folder "Home" --job <job-id> --json
-amplefile tools disable --path <resource-path> --kind extensions --scope everywhere --json
-amplefile tools enable --path <resource-path> --kind extensions --scope connected-folder --connected-folder "Home" --json
 amplefile recently-deleted list --json
 amplefile recently-deleted restore --entry <recently-deleted-id> --json
 amplefile files rename --connected-folder "Home" --path draft.md --name final.md --request-id "$(uuidgen)" --json
 amplefile receipts show --id <request-id> --json
 ```
 
-`tools enable|disable` uses Pi's resource filters for `extensions`, `skills`,
-`prompts`, and `themes`. The desktop and CLI share the prepared
-`capability.resource.enabled` operation: resolve the exact catalog resource
-and scope, pin resource bytes and settings, journal, recheck under the
-capability fence, then write one native filter. Included resources use this
-same path. Unrelated package defaults and filters are kept; active work
-refuses the change rather than being interrupted. Native single-file package
-sources do not support filtering and say so. Connection readiness is separate
-from enablement: setting up an included tool's secrets stays local and has no
-act operation. See [Extensions and computer work](extension-foundation.md).
+Computer Control has no act verb: its setup and macOS permissions stay with
+the person, in Settings → Computer Control. See
+[Extensions and computer work](extension-foundation.md#computer-control).
 
 The four collaboration verbs are Connected Folder–scoped, receipted, and
 delivered by the host: `chat report` attaches one result envelope to the
@@ -404,16 +386,7 @@ the next turn's context, or one follow-up turn. Stop on the request and
 quitting AmpleFile stop jobs; a restart records a running job `interrupted`
 and wakes nothing. Output lives under the state root's `jobs/` directory and
 follows the request retention window. Deletion, disconnecting, and
-whole–Connected Folder History restore wait for running jobs; Skills &
-Extensions changes do not.
-
-`tools remove-skill` moves one imported Skill to Recently Deleted. Give it
-the installed `SKILL.md` path at the end of the Skill id in
-`capabilities list --json` or the directory containing that file.
-Select the scope it is installed in. The reply
-and the receipt name the Recently Deleted entry for restore. Use
-`tools remove --source` with an installed Pi package's source. If no
-package in the selected scope matches the source, the command exits 3.
+whole–Connected Folder History restore wait for running jobs.
 
 `amplefile recently-deleted …` reads and restores
 [Recently Deleted](act-ledger.md#recently-deleted). Like `automations` it
@@ -421,10 +394,10 @@ sits above Connected Folders, so neither verb takes `--connected-folder`;
 each item names the Connected Folder it came from. `recently-deleted list` is
 content-free: ids, kinds, paths, sizes, and dates. `recently-deleted restore`
 puts one item back where it came from, renaming it when something else took
-the name; a Skill goes back to the same scope and path and loads with the
-next turn, and is refused while a Skill of the same name is installed there;
-an Everywhere Skill names the AmpleFile Agent's scope id as its Connected
-Folder. Nothing empties the store but the retention window set in
+the name. A Skill an earlier build removed goes back to the same scope and
+path, and is refused while a Skill of the same name is there; an Everywhere
+Skill names the AmpleFile Agent's scope id as its Connected Folder. Nothing
+empties the store but the retention window set in
 Settings → Recently Deleted.
 
 ### Act command behavior
@@ -662,7 +635,7 @@ respects deliberate scrollback. The header shows the current Chat title with
 `turn_snapshot`, incremental `assistant_delta`, and final
 `assistant_message` text in place; when the request settles, the persisted
 transcript replaces that projection. The model label opens
-**Settings → AI Models** scoped to **AmpleFile Agent**; the reasoning
+**Settings → AI Models** at the **AmpleFile Agent** row; the reasoning
 selector is filled from the AmpleFile Agent's selected model before the first
 send, saves Pi's default for a future session, and changes the live Pi
 session once the conversation has one. The send action becomes **Stop** while
@@ -692,8 +665,8 @@ instead of the whole transcript, so a reconnect, a tab brought to the front,
 or a turn start with nothing new costs one file check.
 
 The AmpleFile Agent has one machine-local provider and model preference,
-separate from every Connected Folder's. Settings → AI Models labels that
-scope **AmpleFile Agent**. Each registered Connected Folder may also keep
+separate from every Connected Folder's. Settings → AI Models shows it in the
+**AmpleFile Agent** row, following the default until it is given its own. Each registered Connected Folder may also keep
 bounded machine-local **Worker instructions**, keyed by its portable identity
 and appended to subsequent Pi turns without changing portable `.amplefile/`
 or `.pi/` content. Saving them never waits on or interrupts work: idle Chats
@@ -1129,14 +1102,14 @@ that is honest for a personal, local product:
   interrupted.
 - **Existing domain checks.** Act execution goes through an in-process facade
   the interactive local API exposes, reusing the same route internals as the
-  window: Connected Folder trust grants, capability-mutation locks,
+  window: Connected Folder trust grants, the active-work reservation,
   turn-conflict refusal, History checkpoints, and kernel task records.
   Without the running app there is no facade and nothing changes. Errors
   keep the window's meaning: a name another item already has is a conflict
   (exit 5), a disk refusal (locked, no permission, no room) reads as the
   window says it, naming the item but never its full path, and any other
   failed system call is a plain failure that names only its error code.
-- **Prepared acts.** Runnable-code, standing-power, and destruction acts
+- **Prepared acts.** Standing-power and destruction acts
   prepare a fully pinned record, recheck every pin at effect time, consume it
   journal-first, and execute at most once through a fenced kernel task,
   immediately on the call that asks. There is no pending state, card, expiry,
@@ -1148,8 +1121,8 @@ that is honest for a personal, local product:
 
 The management CLI inspects and operates the running product.
 `amplefile:drive` serves a different purpose: it runs one real Pi turn
-through the same local API, built-in tools, Skills, Extensions, persistence,
-and event stream as the app.
+through the same local API, built-in tools, persistence, and event stream as
+the app.
 
 ```sh
 npm run amplefile:drive -- --connected-folder-root /path/to/folder --prompt "Summarize the files in this Connected Folder"
@@ -1183,7 +1156,6 @@ This layer does **not** provide:
 - a tool-restricted or independently permissioned agent above Connected
   Folders beyond the full-trust, taught AmpleFile Agent;
 - event subscriptions for all state changes;
-- imperative APIs for Extensions to create or change window surfaces;
 - a verified registry that binds a Connected Folder–local service to a
   process AmpleFile launched.
 

@@ -1,0 +1,208 @@
+/**
+ * Which harness and model run a Connected Folder's Chats.
+ *
+ * AmpleFile bundles no harness: it uses the ones already on this Mac, and the
+ * AmpleFile Engine reports which are installed and signed in. A person picks a
+ * harness and one of its models as the default, and may pick another for one
+ * Connected Folder or for the AmpleFile Agent: each is a scope, named by its
+ * id. The choices are kept in the engine's own folder, outside every Connected
+ * Folder.
+ */
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
+import type { EngineConnection } from "./engine-rpc.js";
+
+export interface EngineHarness {
+  id: string;
+  model: string;
+  /** How deeply the model thinks, when the person chose a level. */
+  thinking?: string;
+}
+
+/** How deeply a model can think: the engine's name for the setting, the levels the model offers, and the one it starts on. */
+export interface Reasoning { id: string; levels: string[]; initial: string }
+
+/** The reasoning levels of a harness's model, read from the engine's description of it. Null when it offers no choice. */
+export function reasoningOf(config: any, harness: Pick<EngineHarness, "id" | "model">): Reasoning | null {
+  const provider = (config?.providers ?? []).find((entry: any) => entry.instanceId === harness.id);
+  const model = (provider?.models ?? []).find((entry: any) => entry.slug === harness.model || entry.aliases?.includes(harness.model));
+  const descriptors: any[] = model?.capabilities?.optionDescriptors ?? [];
+  const descriptor = descriptors.find(entry => entry.type === "select" && entry.role === "reasoning")
+    ?? descriptors.find(entry => entry.type === "select" && ["reasoningEffort", "effort", "thinking"].includes(entry.id));
+  const levels: string[] = (descriptor?.options ?? []).map((option: any) => String(option.id));
+  if (levels.length < 2) return null;
+  return { id: descriptor.id, levels, initial: String(descriptor.currentValue ?? descriptor.options.find((option: any) => option.isDefault)?.id ?? levels[0]) };
+}
+
+/** What Settings shows for one harness. */
+export interface HarnessStatus {
+  id: string;
+  name: string;
+  installed: boolean;
+  /** Installed, signed in and able to run a Chat now. */
+  ready: boolean;
+  /** Null when the harness cannot say. */
+  signedIn: boolean | null;
+  version: string | null;
+  /** The harness's own words for what is wrong, when something is. */
+  message: string | null;
+  /** Where to read how to install it or sign in. */
+  setupUrl: string;
+  /** The command that installs it; empty when its setup page is the way. */
+  installCommand: string;
+  /** The command that signs in. */
+  signInCommand: string;
+  /** `group` is the provider a model comes through, when a harness reaches several. */
+  models: Array<{ id: string; name: string; group?: string }>;
+}
+
+/**
+ * The harnesses AmpleFile knows how to point a person at, in the order it offers them and
+ * picks one when the person has not: the ones most people already have come first.
+ * The engine decides what is installed.
+ */
+const KNOWN: Record<string, Pick<HarnessStatus, "name" | "setupUrl" | "installCommand" | "signInCommand">> = {
+  claudeAgent: { name: "Claude Code", setupUrl: "https://code.claude.com/docs/en/setup", installCommand: "npm install -g @anthropic-ai/claude-code", signInCommand: "claude" },
+  codex: { name: "Codex", setupUrl: "https://developers.openai.com/codex/cli", installCommand: "npm install -g @openai/codex", signInCommand: "codex login" },
+  // Antigravity signs in the first time it is run; its page says how to install it.
+  antigravity: { name: "Antigravity", setupUrl: "https://antigravity.google", installCommand: "", signInCommand: "agy" },
+  pi: { name: "Pi", setupUrl: "https://pi.dev", installCommand: "npm install -g --ignore-scripts @earendil-works/pi-coding-agent", signInCommand: "pi" },
+};
+const ORDER = Object.keys(KNOWN);
+
+interface ChoicesFile { version: 1; default?: EngineHarness; scopes: Record<string, EngineHarness> }
+
+function harness(value: unknown): EngineHarness | undefined {
+  const candidate = value as { id?: unknown; model?: unknown } | null;
+  const thinking = (candidate as { thinking?: unknown } | null)?.thinking;
+  return candidate && typeof candidate.id === "string" && candidate.id.trim() && typeof candidate.model === "string" && candidate.model.trim()
+    ? { id: candidate.id.trim(), model: candidate.model.trim(), ...(typeof thinking === "string" && thinking.trim() ? { thinking: thinking.trim() } : {}) }
+    : undefined;
+}
+
+export class HarnessChoices {
+  private writing: Promise<void> = Promise.resolve();
+
+  constructor(
+    private readonly rpc: EngineConnection,
+    private readonly filePath: string,
+    /** What runs Chats until the person chooses; without one, the first harness that is ready. */
+    private readonly fallback?: EngineHarness,
+  ) {}
+
+  /** Every harness the engine knows, as it stands now. `check` asks the engine to look again first. */
+  async list(options: { check?: boolean } = {}): Promise<HarnessStatus[]> {
+    if (options.check) await this.rpc.call("server.refreshProviders").catch(() => undefined);
+    const { providers = [] } = await this.rpc.call<{ providers?: any[] }>("server.getConfig");
+    return providers.filter(provider => KNOWN[provider.instanceId]).sort((left, right) => ORDER.indexOf(left.instanceId) - ORDER.indexOf(right.instanceId)).map(provider => ({
+      id: provider.instanceId,
+      ...KNOWN[provider.instanceId]!,
+      ...(typeof provider.setup?.documentationUrl === "string" ? { setupUrl: provider.setup.documentationUrl } : {}),
+      installed: provider.installed === true,
+      ready: provider.status === "ready",
+      signedIn: provider.auth?.status === "authenticated" ? true : provider.auth?.status === "unauthenticated" ? false : null,
+      version: provider.version ?? null,
+      message: provider.status === "ready" ? null : provider.message ?? null,
+      models: (provider.models ?? []).map((model: any) => ({ id: String(model.slug), name: String(model.name ?? model.slug), ...(typeof model.subProvider === "string" ? { group: model.subProvider } : {}) })),
+    }));
+  }
+
+  /** The reasoning levels the chosen model offers, or null. */
+  async reasoning(harness: Pick<EngineHarness, "id" | "model">): Promise<Reasoning | null> {
+    return reasoningOf(await this.rpc.call("server.getConfig"), harness);
+  }
+
+  /** The harness and model for a scope: its own choice, else the default, else what was ready at start. */
+  async chosen(scope?: string): Promise<EngineHarness> {
+    const saved = await this.saved(scope);
+    if (saved) return saved;
+    const ready = (await this.list()).find(entry => entry.ready && entry.models.length);
+    if (!ready) throw new Error("No harness is ready on this Mac. Install and sign in to Claude Code, Codex, Antigravity or Pi, then choose it in Settings → AI Models.");
+    return { id: ready.id, model: ready.models[0]!.id };
+  }
+
+  /**
+   * The choice a person made for a scope or as the default, or the one the app was started with.
+   * Undefined until someone chooses: a Chat still runs on the first harness that is ready, and
+   * the window offers the choice first.
+   */
+  async saved(scope?: string): Promise<EngineHarness | undefined> {
+    const file = await this.read();
+    return (scope ? file.scopes[scope] : undefined) ?? file.default ?? this.fallback;
+  }
+
+  /** True when the Connected Folder has a choice of its own. */
+  async hasOwn(scope: string): Promise<boolean> {
+    return Boolean((await this.read()).scopes[scope]);
+  }
+
+  /**
+   * The level the chosen model thinks at from now on. It is saved with the choice the scope
+   * runs on: its own, or the default it follows, which stays the default for the others too.
+   */
+  async setThinking(scope: string, level: string): Promise<EngineHarness> {
+    const current = await this.chosen(scope);
+    const reasoning = await this.reasoning(current);
+    if (!reasoning?.levels.includes(level)) throw new Error(`This model has no "${level}" reasoning level.`);
+    const next = { id: current.id, model: current.model, thinking: level };
+    await this.save(file => {
+      if (file.scopes[scope]) file.scopes[scope] = next;
+      else file.default = next;
+    });
+    return next;
+  }
+
+  /**
+   * Saves a choice for one scope, or the default when none is named. A scope's first
+   * choice leaves the others where they were: with no default saved yet, what they were
+   * running on becomes the default. `null` drops a scope's own choice so it follows the
+   * default again.
+   */
+  async choose(scope: string | undefined, choice: EngineHarness | null): Promise<void> {
+    if (choice) {
+      const offered = (await this.list()).find(entry => entry.id === choice.id);
+      if (!offered) throw new Error(`AmpleFile does not know a harness named ${choice.id}.`);
+      if (!offered.ready) throw new Error(`${offered.name} is not ready on this Mac${offered.message ? `: ${offered.message}` : "."}`);
+      if (!offered.models.some(model => model.id === choice.model)) throw new Error(`${offered.name} has no model named ${choice.model}.`);
+    } else if (!scope) {
+      throw new Error("Choose a harness and model for the default.");
+    }
+    const running = scope && choice ? await this.chosen().catch(() => choice) : undefined;
+    await this.save(file => {
+      if (!scope) file.default = choice!;
+      else if (choice) file.scopes[scope] = choice;
+      else delete file.scopes[scope];
+      if (running) file.default ??= running;
+    });
+  }
+
+  private async save(change: (file: ChoicesFile) => void): Promise<void> {
+    const write = this.writing.then(async () => {
+      const file = await this.read();
+      change(file);
+      await mkdir(dirname(this.filePath), { recursive: true });
+      const temporary = `${this.filePath}.${process.pid}.tmp`;
+      await writeFile(temporary, `${JSON.stringify(file, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+      await rename(temporary, this.filePath);
+    });
+    this.writing = write.catch(() => undefined);
+    await write;
+  }
+
+  private async read(): Promise<ChoicesFile> {
+    let parsed: any;
+    try {
+      parsed = JSON.parse(await readFile(this.filePath, "utf8"));
+    } catch {
+      // No choice made yet, or a file that cannot be read: start from the default.
+      return { version: 1, scopes: {} };
+    }
+    const scopes: Record<string, EngineHarness> = {};
+    for (const [id, value] of Object.entries(parsed?.scopes ?? {})) {
+      const choice = harness(value);
+      if (choice) scopes[id] = choice;
+    }
+    const fallback = harness(parsed?.default);
+    return { version: 1, ...(fallback ? { default: fallback } : {}), scopes };
+  }
+}

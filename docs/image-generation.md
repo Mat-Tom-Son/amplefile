@@ -81,7 +81,7 @@ When Pi lists image models for a provider, AmpleFile uses Pi's and drops its own
 for that provider. A ChatGPT account sign-in (`openai-codex`) is a different
 provider and has no image models here.
 
-**Choosing the model.** Settings → AI Models → **Image model** holds one
+**Choosing the model.** Settings → AI Models → **Image Model** holds one
 machine-wide choice for every Worker and the AmpleFile Agent, saved as soon as
 it is picked (`image-model.json` in AmpleFile's app state, never in a
 Connected Folder). Its first entry, **Automatic**, shows the model Automatic would
@@ -94,7 +94,7 @@ preference list: Gemini 3.1 Flash Image, GPT Image 2, Gemini 2.5 Flash Image,
 GPT Image 1 Mini, then FLUX.2 Pro, matched with or without a vendor prefix so a
 provider's own copy of a model counts too. It never picks a router such as
 `openrouter/auto`, and when no image model is connected it says so and points
-to Settings → AI Models. OpenRouter receives the shape as its
+to Settings → AI Providers. OpenRouter receives the shape as its
 `image_config.aspect_ratio` option.
 
 ## Making a picture the Connected Folder's banner

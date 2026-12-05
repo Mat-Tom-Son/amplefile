@@ -58,7 +58,7 @@ async function chatHarness(t: TestContext, readTranscript = async () => ({ messa
   HTMLElement.prototype.scrollIntoView = () => {};
   HTMLElement.prototype.scrollTo = () => {};
   const { ChatPanel } = await import("../web-local/src/components/chat/ChatPanel.js");
-  const render = (target: string | null, active = true, modelConfigurationRevision = 0) => dom.render(createElement(ChatPanel, { surfaceTabId: "chat-tab", active, modelConfigurationRevision, connectedFolder: { id: "folder", name: "Notes", connectedFolderRoot: "/folder" } as ConnectedFolderSummary,
+  const render = (target: string | null, active = true, modelConfigurationRevision = 0, more: { onOpenModelSettings?: (page?: "providers") => void } = {}) => dom.render(createElement(ChatPanel, { ...more, surfaceTabId: "chat-tab", active, modelConfigurationRevision, connectedFolder: { id: "folder", name: "Notes", connectedFolderRoot: "/folder" } as ConnectedFolderSummary,
     connectedFolderCustomizations: {}, targetConversationId: target, contextPathRequest: null, selectedPath: null, onAgentFinished() {} }));
   await render(targetConversationId);
   if (targetConversationId) await dom.waitFor(() => streams.has("/api/connected-folders/folder/conversations/chat/events"));
@@ -488,49 +488,6 @@ test("a turn that ends without its done frame keeps the hidden reasoning's real 
   assert.match(thought[0]!, /^Thought for 3[0-2]s$/);
 });
 
-test("Shift–Return and backwards Tab stay with the draft while slash suggestions are open", async t => {
-  const commands = ["alpha", "beta", "gamma"].map(name => ({ name, source: "extension", description: name }));
-  const { dom } = await chatHarness(t, undefined, path => path.includes("/agent/catalog") ? { commands } : undefined);
-  const box = dom.container.querySelector<HTMLTextAreaElement>('[aria-label="Message Worker"]')!;
-  await dom.act(() => {
-    box.focus();
-    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(box, "/");
-    box.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  await dom.waitFor(() => !!dom.container.querySelector('[aria-label="Commands and Skills"]'));
-  for (const key of ["Tab", "Enter"]) {
-    const event = new KeyboardEvent("keydown", { key, shiftKey: true, bubbles: true, cancelable: true });
-    await dom.act(() => { box.dispatchEvent(event); });
-    assert.equal(event.defaultPrevented, false, key + " with Shift keeps its normal editing behavior");
-    assert.equal(box.value, "/");
-  }
-});
-
-test("the Worker composer identifies and reveals the active slash command before accepting it", async t => {
-  const commands = Array.from({ length: 12 }, (_, i) => ({ name: "note" + i, source: "extension", description: "Take notes" }));
-  const { dom } = await chatHarness(t, undefined, path => path.includes("/agent/catalog") ? { commands } : undefined);
-  const box = dom.container.querySelector<HTMLTextAreaElement>('[aria-label="Message Worker"]')!;
-  await dom.act(() => {
-    box.focus();
-    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(box, "/");
-    box.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  const menu = () => dom.container.querySelector<HTMLElement>('[aria-label="Commands and Skills"]');
-  await dom.waitFor(() => !!menu());
-  assert.equal(box.getAttribute("aria-expanded"), "true");
-  assert.ok(menu()!.id && box.getAttribute("aria-controls") === menu()!.id);
-  const last = [...menu()!.querySelectorAll<HTMLElement>('[role="option"]')].at(-1)!;
-  let revealed = false;
-  last.scrollIntoView = () => { revealed = true; };
-  await dom.press("ArrowUp");
-  assert.equal(box.getAttribute("aria-activedescendant"), last.id);
-  await dom.waitFor(() => revealed);
-  const expected = last.querySelector(".composer-command-name")!.textContent;
-  await dom.press("Tab");
-  assert.equal(box.value.trim(), expected);
-  assert.equal(document.activeElement?.getAttribute("aria-label"), "Message Worker");
-});
-
 test("a closed Worker model picker does no catalog work during drafting and composition cannot choose a model", async t => {
   let catalogReads = 0;
   let saves = 0;
@@ -591,4 +548,62 @@ test("a catalog refresh removes the previous model choices while the new provide
   assert.deepEqual(options(), [], "the old provider list cannot be chosen while it is being replaced");
   await dom.act(() => finish!());
   assert.deepEqual(options(), ["New choice"]);
+});
+
+test("on the engine the model picker names the default, offers Use Default to a Worker with its own model, and sends a provider that is not ready to AI Providers", async t => {
+  const model = (provider: string, providerName: string, id: string, name: string) => ({ provider, providerName, id, name, group: providerName, authConfigured: true, oauthSupported: false });
+  const harness = (id: string, name: string, state: "ready" | "signed-out" | "missing") => ({
+    id, name, installed: state !== "missing", ready: state === "ready", signedIn: state === "ready" ? true : state === "signed-out" ? false : null,
+    version: null, message: null, setupUrl: "https://example.test", installCommand: "install", signInCommand: "sign-in", models: [],
+  });
+  const models = [model("claudeAgent", "Claude Code", "sonnet", "Sonnet"), model("claudeAgent", "Claude Code", "opus", "Opus"), model("codex", "Codex", "deep", "Deep")];
+  const harnesses = [harness("claudeAgent", "Claude Code", "ready"), harness("codex", "Codex", "ready"), harness("antigravity", "Antigravity", "signed-out"), harness("pi", "Pi", "missing")];
+  // The Worker starts with its own model, Codex's; the default is Claude Code's Sonnet.
+  let own: { provider: string; model: string } | null = { provider: "codex", model: "deep" };
+  const settings = () => ({ models, harnesses, harnessOwnChoice: own !== null, status: { ready: true, configured: true, provider: own?.provider ?? "claudeAgent", model: own?.model ?? "sonnet" } });
+  const writes: Array<{ path: string; body: unknown }> = [];
+  const opened: unknown[] = [];
+  const { dom, render } = await chatHarness(t, undefined, (path, options) => {
+    if (path.endsWith("/runtime")) return { runtime: { ...runtime, model: { provider: "codex", id: "deep", name: "Deep" } } };
+    if (path.startsWith("/api/agent/models?")) return settings();
+    if (options.method === "POST" && path.startsWith("/api/agent/")) {
+      writes.push({ path, body: options.body });
+      if (path === "/api/agent/harness-default") own = null;
+      else { const body = options.body as { provider: string; model: string }; own = { provider: body.provider, model: body.model }; }
+      return settings();
+    }
+  });
+  await render("chat", true, 1, { onOpenModelSettings: page => { opened.push(page); } });
+  const trigger = () => dom.container.querySelector<HTMLButtonElement>(".composer-model-chip")!;
+  await dom.waitFor(() => !!trigger());
+  const open = async () => { await dom.act(() => trigger().click()); await dom.waitFor(() => !!dom.container.querySelector(".composer-model-options [role=option]")); };
+  const options = () => [...dom.container.querySelectorAll<HTMLElement>(".composer-model-options [role=option]")].map(option => option.textContent);
+  const headings = () => [...dom.container.querySelectorAll<HTMLElement>(".composer-model-options .composer-model-provider")].map(heading => heading.textContent);
+  const option = (text: string) => [...dom.container.querySelectorAll<HTMLButtonElement>(".composer-model-options [role=option]")].find(item => item.textContent === text)!;
+
+  await open();
+  assert.deepEqual(headings(), ["Current", "Claude Code"]);
+  assert.deepEqual(options(), ["Deep", "Use Default", "Sonnet", "Opus", "AntigravitySign In Needed", "PiNot Installed"]);
+
+  // A provider that cannot run a Chat is a way to its setup, never a choice.
+  await dom.act(() => option("AntigravitySign In Needed").click());
+  assert.deepEqual([opened, writes], [["providers"], []]);
+  assert.equal(dom.container.querySelector(".composer-model-menu"), null);
+
+  await open();
+  await dom.act(() => option("Use Default").click());
+  await dom.waitFor(() => writes.length === 1);
+  assert.deepEqual(writes, [{ path: "/api/agent/harness-default", body: { scope: "connected-folder", connectedFolderId: "folder", action: "follow-default" } }]);
+
+  // Following the default: the current model is headed Default, and there is nothing to give up.
+  await open();
+  assert.deepEqual(headings(), ["Default", "Claude Code", "Codex"]);
+  assert.deepEqual(options(), ["Sonnet", "Opus", "Deep", "AntigravitySign In Needed", "PiNot Installed"]);
+
+  // Choosing a model gives the Worker its own again.
+  await dom.act(() => option("Opus").click());
+  await dom.waitFor(() => writes.length === 2);
+  assert.deepEqual(writes[1], { path: "/api/agent/configure", body: { scope: "connected-folder", connectedFolderId: "folder", provider: "claudeAgent", model: "opus" } });
+  await open();
+  assert.ok(options().includes("Use Default"));
 });

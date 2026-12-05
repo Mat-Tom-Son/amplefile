@@ -150,3 +150,13 @@ test("a closed model picker only reads the selected model's label", async t => {
   await ui.dom.act(() => ui.trigger().click());
   assert.equal(ui.options().length, models.length);
 });
+
+test("a heading the server names is used as it is, whatever the model's id and name suggest", () => {
+  const model = (provider: string, id: string, name: string, group: string) => ({ provider, providerName: provider, id, name, group, authConfigured: true, oauthSupported: false }) as AgentModel;
+  const groups = modelCatalogGroups([
+    model("pi", "openrouter/anthropic/claude-haiku", "Anthropic: Claude Haiku", "Pi · openrouter"),
+    model("pi", "openrouter/xiaomi/mimo", "Xiaomi: MiMo", "Pi · openrouter"),
+    model("codex", "gpt-terra", "GPT Terra", "Codex"),
+  ], "", true);
+  assert.deepEqual(groups.map(group => [group.vendor, group.models.length]), [["Codex", 1], ["Pi · openrouter", 2]]);
+});

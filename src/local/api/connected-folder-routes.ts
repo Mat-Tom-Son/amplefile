@@ -48,7 +48,7 @@ export async function handleConnectedFolderRegistryRoutes({ state, req, res, url
 
   if (method === "GET" && url.pathname === "/api/bootstrap") {
     const connectedFolders = (await state.kernel.getConnectedFolders({ kind: "renderer" })).connectedFolders;
-    const agent = connectedFolders[0] ? await safeAgentStatus(connectedFolders[0].connectedFolderRoot, state.runtimeProvider) : emptyAgentStatus();
+    const agent = connectedFolders[0] ? await safeAgentStatus(state, connectedFolders[0]) : emptyAgentStatus();
     sendJson(res, { connectedFolders, agent, appearance: state.appearance.snapshot() });
     return true;
   }

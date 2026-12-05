@@ -9,23 +9,16 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { FileCredentialStore, ModelRuntime, ProjectTrustStore, SettingsManager } from "@earendil-works/pi-coding-agent";
-import JSZip from "jszip";
 
 import { createPersistentPiAuthStorage, type PiAuthStorageData } from "../src/local/agent/auth-storage.js";
 import { PiConversationClient, PiTurnFailure, type PiChatEvent } from "../src/local/agent/pi-client.js";
 import { RoutedPiExtensionUiBridge, type PiExtensionUiRequest } from "../src/local/agent/extension-ui.js";
-import { importPiSkillBundle, piSkillBundleContentDigest } from "../src/local/agent/skill-import.js";
-import { loadAgentSkillCatalog } from "../src/local/agent/skill-catalog.js";
 import {
   getPiComposerState,
-  installPiPackage,
   isPiProjectMutationTrusted,
   listPiModels,
-  listPiPackages,
   removePiProviderAuth,
-  removePiPackage,
   setPiDefaultThinkingLevel,
-  updatePiPackages,
   type PiRuntimeProvider,
 } from "../src/local/agent/pi-runtime-config.js";
 
@@ -291,117 +284,6 @@ test("routed extension UI bridge resolves host responses", async () => {
   assert.equal(bridge.respond(request.id, { confirmed: false }), false);
 });
 
-test("Anthropic-style ZIP skill bundles preserve complete skill directories", async (t) => {
-  const root = await mkdtemp(join(tmpdir(), "amplefile-skill-import-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const agentDir = join(root, "agent");
-  const connectedFolderRoot = join(root, "connected-folder");
-  await mkdir(connectedFolderRoot, { recursive: true });
-  const provider: PiRuntimeProvider = {
-    async resolveRuntime() {
-      return { agentDir };
-    },
-  };
-
-  const zip = new JSZip();
-  zip.file("skill-pack/.claude-plugin/marketplace.json", "{}");
-  zip.file("skill-pack/skills/reviewer/SKILL.md", "---\nname: reviewer\ndescription: Review files\n---\nReview carefully.\n");
-  zip.file("skill-pack/skills/reviewer/scripts/check.js", "console.log('ok');\n");
-  zip.file("skill-pack/skills/reviewer/references/rules.md", "# Rules\n");
-  const bytes = await zip.generateAsync({ type: "uint8array" });
-
-  const result = await importPiSkillBundle(connectedFolderRoot, {
-    fileName: "anthropic-review.skill",
-    bytes,
-    expectedContentDigest: null,
-  }, provider);
-  assert.equal(result.scope, "user");
-  assert.deepEqual(result.skills.map((item) => item.name), ["reviewer"]);
-  assert.match(await readFile(join(result.bundlePath, "skill-pack", "skills", "reviewer", "scripts", "check.js"), "utf8"), /console\.log/);
-  assert.match(await readFile(join(result.bundlePath, "skill-pack", "skills", "reviewer", "references", "rules.md"), "utf8"), /Rules/);
-  assert.equal(existsSync(join(result.bundlePath, "skill-pack", ".claude-plugin", "marketplace.json")), false);
-  const catalog = await loadAgentSkillCatalog(connectedFolderRoot, provider);
-  assert.equal(catalog.skills.some((skill) => skill.name === "reviewer"), true);
-});
-
-test("standalone SKILL.md imports use the declared skill name", async (t) => {
-  const root = await mkdtemp(join(tmpdir(), "amplefile-skill-markdown-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const agentDir = join(root, "agent");
-  const connectedFolderRoot = join(root, "connected-folder");
-  await mkdir(connectedFolderRoot, { recursive: true });
-  const provider: PiRuntimeProvider = { async resolveRuntime() { return { agentDir }; } };
-  const bytes = new TextEncoder().encode("---\nname: personal-helper\ndescription: A personal helper\n---\n\nHelp carefully.\n");
-
-  const result = await importPiSkillBundle(connectedFolderRoot, { fileName: "SKILL.md", bytes, expectedContentDigest: null }, provider);
-  assert.deepEqual(result.skills, [{ name: "personal-helper", relativePath: "SKILL.md" }]);
-  assert.match(await readFile(join(result.bundlePath, "SKILL.md"), "utf8"), /personal-helper/);
-});
-
-test("a Skill import given a pinned digest installs only those bytes", async (t) => {
-  const root = await mkdtemp(join(tmpdir(), "amplefile-skill-digest-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const agentDir = join(root, "agent");
-  const connectedFolderRoot = join(root, "connected-folder");
-  await mkdir(connectedFolderRoot, { recursive: true });
-  const provider: PiRuntimeProvider = { async resolveRuntime() { return { agentDir }; } };
-  const pinned = new TextEncoder().encode("---\nname: pinned-helper\ndescription: As inspected\n---\n\nAs inspected.\n");
-  const changed = new TextEncoder().encode("---\nname: pinned-helper\ndescription: Swapped\n---\n\nSwapped in.\n");
-
-  await assert.rejects(
-    importPiSkillBundle(connectedFolderRoot, { fileName: "SKILL.md", bytes: changed, expectedContentDigest: piSkillBundleContentDigest(pinned) }, provider),
-    /no longer matches the pinned digest/,
-  );
-  assert.equal(existsSync(join(agentDir, "skills", "pinned-helper")), false, "a refused import installs nothing");
-  const result = await importPiSkillBundle(connectedFolderRoot, { fileName: "SKILL.md", bytes: pinned, expectedContentDigest: piSkillBundleContentDigest(pinned) }, provider);
-  assert.match(await readFile(join(result.bundlePath, "SKILL.md"), "utf8"), /As inspected/);
-});
-
-test("project skill imports require an explicit trust decision", async (t) => {
-  const root = await mkdtemp(join(tmpdir(), "amplefile-skill-trust-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const agentDir = join(root, "agent");
-  const connectedFolderRoot = join(root, "connected-folder");
-  await mkdir(connectedFolderRoot, { recursive: true });
-  const provider: PiRuntimeProvider = { async resolveRuntime() { return { agentDir }; } };
-  const bytes = new TextEncoder().encode("---\nname: trusted-helper\ndescription: A trusted helper\n---\n\nHelp carefully.\n");
-
-  await assert.rejects(
-    importPiSkillBundle(connectedFolderRoot, { fileName: "SKILL.md", bytes, scope: "project", expectedContentDigest: null }, provider),
-    /Trust this Connected Folder/,
-  );
-  new ProjectTrustStore(agentDir).set(connectedFolderRoot, true);
-  const result = await importPiSkillBundle(connectedFolderRoot, { fileName: "SKILL.md", bytes, scope: "project", expectedContentDigest: null }, provider);
-  assert.match(result.bundlePath.replace(/\\/g, "/"), /\/\.pi\/skills\/trusted-helper$/);
-});
-
-test("project package lifecycle requires the same explicit trust decision as Skill import", async (t) => {
-  const root = await mkdtemp(join(tmpdir(), "amplefile-package-trust-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const agentDir = join(root, "agent");
-  const connectedFolderRoot = join(root, "connected-folder");
-  const packageRoot = join(root, "local-package");
-  await mkdir(connectedFolderRoot, { recursive: true });
-  await mkdir(packageRoot, { recursive: true });
-  await writeFile(join(packageRoot, "package.json"), JSON.stringify({ name: "local-capability", private: true }), "utf8");
-  const provider: PiRuntimeProvider = { async resolveRuntime() { return { agentDir }; } };
-
-  await assert.rejects(
-    installPiPackage(connectedFolderRoot, packageRoot, { scope: "project", runtimeProvider: provider }),
-    /Trust this Connected Folder/,
-  );
-
-  new ProjectTrustStore(agentDir).set(connectedFolderRoot, true);
-  await installPiPackage(connectedFolderRoot, packageRoot, { scope: "project", runtimeProvider: provider });
-  const configured = (await listPiPackages(connectedFolderRoot, provider)).find((item) => item.scope === "project");
-  assert.ok(configured);
-  assert.equal(configured.installedPath, packageRoot);
-
-  await updatePiPackages(connectedFolderRoot, configured.source, { scope: "project", runtimeProvider: provider });
-  assert.equal(await removePiPackage(connectedFolderRoot, configured.source, { scope: "project", runtimeProvider: provider }), true);
-  assert.equal((await listPiPackages(connectedFolderRoot, provider)).some((item) => item.scope === "project"), false);
-});
-
 test("project capability mutation trust honors negative policy precedence", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "amplefile-mutation-trust-precedence-"));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -432,7 +314,7 @@ test("project capability mutation trust honors negative policy precedence", asyn
   }), false, "a negative host override must win over a saved allow decision and default");
 });
 
-test("native Pi host discovers trusted project extensions, skills, context, commands, and built-ins", async (t) => {
+test("native Pi host loads a trusted project's extensions, their models and commands, and the built-in tools", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "amplefile-native-pi-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const agentDir = join(root, "agent");
@@ -475,41 +357,13 @@ test("native Pi host discovers trusted project extensions, skills, context, comm
       return { agentDir, extensionUi };
     },
   };
-  const untrustedCatalog = await loadAgentSkillCatalog(connectedFolderRoot, provider);
-  assert.equal(untrustedCatalog.projectTrust.trusted, false);
-  assert.equal(untrustedCatalog.skills.some((skill) => skill.name === "demo"), false);
-  assert.equal(untrustedCatalog.extensions.some((extension) => extension.resolvedPath.endsWith("ping.ts")), false);
-  assert.equal(untrustedCatalog.contextFiles.some((file) => file.path.endsWith("AGENTS.md")), true);
-
   new ProjectTrustStore(agentDir).set(connectedFolderRoot, true);
   const client = new PiConversationClient("native-test", connectedFolderRoot, provider);
   t.after(() => client.stop());
 
-  const catalog = await client.getCatalog();
-  for (const name of ["read", "bash", "edit", "write", "grep", "find", "ls"]) {
-    assert.equal(catalog.tools.some((tool) => tool.name === name), true, `missing built-in ${name}`);
-  }
-  assert.deepEqual(catalog.toolManagement, {
-    mode: "session-only",
-    persisted: false,
-    mutable: false,
-    scope: "chat",
-    reason: "Pi's defaultTools setting supplies startup tools; this view does not change them.",
-  });
-  const readTool = catalog.tools.find((tool) => tool.name === "read");
-  assert.equal(readTool?.label, "read");
-  assert.equal(readTool?.kind, "core");
-  assert.equal(readTool?.core, true);
-  assert.equal(readTool?.configurable, false);
-  assert.equal(readTool?.configurationScope, "chat");
-  assert.equal(catalog.extensions.some((extension) => extension.resolvedPath.endsWith("ping.ts")), true);
-  assert.equal(catalog.skills.some((skill) => skill.name === "demo"), true);
-  assert.equal(catalog.contextFiles.some((file) => file.path.endsWith("AGENTS.md")), true);
-  assert.equal(catalog.commands.find((command) => command.name === "trust")?.description, "Show Connected Folder trust status");
-  assert.equal(catalog.commands.some((command) => command.name === "ping" && command.source === "extension"), true);
-  assert.equal(catalog.projectTrust.trusted, true);
-  for (const unsupported of ["new", "resume", "fork", "clone", "tree", "import"]) {
-    assert.equal(catalog.commands.some((command) => command.name === unsupported), false);
+  const active = (await client.getState()).activeTools;
+  for (const name of ["read", "bash", "edit", "write"]) {
+    assert.equal(active.includes(name), true, `missing built-in ${name}`);
   }
   const models = await listPiModels(connectedFolderRoot, provider);
   assert.equal(models.some((model) => model.provider === "test-provider" && model.id === "test-model"), true);

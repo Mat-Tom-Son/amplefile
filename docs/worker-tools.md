@@ -188,7 +188,7 @@ Chat, request, or session file. Paths resolve inside this Connected Folder and
 refuse `.amplefile`, `.pi`, and links out. Traversal skips Git
 and dependency directories. Tools are read, grep, find and ls, plus `recall`
 over this Connected Folder's index (folder scope only) when the index is
-running, optionally narrowed further with `tools`. It has no shell, edits, browser, MCP or nested
+running, optionally narrowed further with `tools`. It has no shell, edits, browser or nested
 helper. Read-only helpers may run in parallel through native Pi scheduling.
 
 An optional `model: { provider, id }` selects an already-connected model;

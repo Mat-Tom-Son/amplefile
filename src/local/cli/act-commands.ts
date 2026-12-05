@@ -94,13 +94,6 @@ export type AmpleFileCliActCommandName =
   | "files.delete"
   | "files.mkdir"
   | "files.create"
-  | "tools.import-skill"
-  | "tools.install"
-  | "tools.update"
-  | "tools.enable"
-  | "tools.disable"
-  | "tools.remove"
-  | "tools.remove-skill"
   | "automations.enable"
   | "automations.list"
   | "automations.models"
@@ -173,7 +166,7 @@ export interface AmpleFileCliActParsedCommand {
   checkpoint?: string;
   fromCheckpoint?: string;
   toCheckpoint?: string;
-  /** Single Connected Folder–relative entry path for file, History, Skills & Extensions, and search verbs. */
+  /** Single Connected Folder–relative entry path for file, History, and search verbs. */
   path?: string;
   /** File-version hash for history.restore-file. */
   version?: string;
@@ -186,10 +179,6 @@ export interface AmpleFileCliActParsedCommand {
   everywhere?: boolean;
   /** New entry name for files.rename. */
   entryName?: string;
-  toolsScope?: "everywhere" | "connected-folder";
-  resourceKind?: "extensions" | "skills" | "prompts" | "themes";
-  catalogId?: string;
-  source?: string;
   /** An Automation id for `automations …`. */
   automation?: string;
   /** One run of that Automation, for `automations status`. */
@@ -432,8 +421,6 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
     "--cursor", "--limit", "--offset-bytes", "--length-bytes", "--expected-sha256",
     "--scope",
     "--id",
-    "--source",
-    "--kind",
     "--automation",
     "--provider",
     "--model",
@@ -546,7 +533,7 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
   flags.delete("--request-id");
 
   const command = positional.join(" ");
-  const fromCommands = new Set(["files add", "files move", "tools import-skill"]);
+  const fromCommands = new Set(["files add", "files move"]);
   if (!fromCommands.has(command) && fromPaths.length) {
     throw usageError(`--from cannot be used with '${command || "(none)"}'.`);
   }
@@ -554,7 +541,6 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
     throw usageError(`--attach cannot be used with '${command || "(none)"}'.`);
   }
   const pathCommands = new Set([
-    "tools enable", "tools disable", "tools remove-skill",
     "connected-folders register",
     "files rename",
     "files delete",
@@ -730,18 +716,6 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
     if (!Number.isFinite(Date.parse(rawUntil))) throw usageError("--until must be an ISO timestamp.");
     return new Date(rawUntil).toISOString();
   };
-  /**
-   * Scope is authority (docs/act-ledger.md): `connected-folder` scope must name its
-   * Connected Folder explicitly, and `everywhere` scope must not carry one.
-   */
-  const requireToolsScope = (): { toolsScope: "everywhere" | "connected-folder"; connectedFolder?: string } => {
-    const rawScope = requireBoundedFlag("--scope", "everywhere|connected-folder");
-    if (rawScope !== "everywhere" && rawScope !== "connected-folder") throw usageError("--scope must be everywhere or Connected Folder.");
-    const connectedFolder = stringFlag("--connected-folder")?.trim();
-    if (rawScope === "connected-folder" && !connectedFolder) throw usageError("--scope connected-folder requires an explicit --connected-folder <id-or-name>.");
-    if (rawScope === "everywhere" && connectedFolder) throw usageError("--connected-folder cannot be used with --scope everywhere.");
-    return { toolsScope: rawScope, ...(connectedFolder ? { connectedFolder } : {}) };
-  };
   const rawParentTaskId = stringFlag("--parent-task");
   // Every mutation family accepts explicit AmpleFile Agent lineage; content-bearing
   // act reads (status, result, list, versions, search) deliberately do not.
@@ -781,13 +755,6 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
     "connected-folders worker instructions",
     "connected-folders role set",
     "connected-folders role clear",
-    "tools import-skill",
-    "tools install",
-    "tools update",
-    "tools enable",
-    "tools disable",
-    "tools remove",
-    "tools remove-skill",
     "automations enable",
     "automations run",
     "automations stop",
@@ -1453,63 +1420,6 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
         output,
         connectedFolder: requireConnectedFolder(),
         path: requireSinglePath("connected-folder-path"),
-        ...(parentTaskId ? { parentTaskId } : {}),
-      };
-    case "tools import-skill":
-      allowOnlyFlags("--scope", "--connected-folder", "--parent-task");
-      return {
-        name: "tools.import-skill",
-        output,
-        ...requireToolsScope(),
-        fromPaths: [requireSingleFrom("skill-path")],
-        ...(parentTaskId ? { parentTaskId } : {}),
-      };
-    case "tools install": {
-      allowOnlyFlags("--id", "--source", "--scope", "--connected-folder", "--parent-task");
-      const catalogId = optionalBoundedFlag("--id", "catalog-id");
-      const source = optionalBoundedFlag("--source", "package-source", maxActPathLength);
-      if ((catalogId === undefined) === (source === undefined)) {
-        throw usageError("Provide exactly one of --id <catalog-id> or --source <package-source>.");
-      }
-      return {
-        name: "tools.install",
-        output,
-        ...requireToolsScope(),
-        ...(catalogId !== undefined ? { catalogId } : {}),
-        ...(source !== undefined ? { source } : {}),
-        ...(parentTaskId ? { parentTaskId } : {}),
-      };
-    }
-    case "tools enable":
-    case "tools disable": {
-      allowOnlyFlags("--path", "--kind", "--scope", "--connected-folder", "--parent-task");
-      const kind = requireBoundedFlag("--kind", "resource-kind");
-      if (!["extensions", "skills", "prompts", "themes"].includes(kind)) throw usageError("--kind must be extensions, skills, prompts, or themes.");
-      return { name: command === "tools enable" ? "tools.enable" : "tools.disable", output, ...requireToolsScope(), path: requireSinglePath("resource-path"), resourceKind: kind as AmpleFileCliActParsedCommand["resourceKind"], ...(parentTaskId ? { parentTaskId } : {}) };
-    }
-    case "tools update":
-      allowOnlyFlags("--source", "--scope", "--connected-folder", "--parent-task");
-      return {
-        name: "tools.update",
-        output,
-        ...requireToolsScope(),
-        source: requireBoundedFlag("--source", "package-source", maxActPathLength),
-        ...(parentTaskId ? { parentTaskId } : {}),
-      };
-    case "tools remove-skill":
-      allowOnlyFlags("--scope", "--connected-folder", "--parent-task");
-      return {
-        name: "tools.remove-skill", output, ...requireToolsScope(),
-        path: requireSinglePath("installed-skill-path"),
-        ...(parentTaskId ? { parentTaskId } : {}),
-      };
-    case "tools remove":
-      allowOnlyFlags("--source", "--scope", "--connected-folder", "--parent-task");
-      return {
-        name: "tools.remove",
-        output,
-        ...requireToolsScope(),
-        source: requireBoundedFlag("--source", "package-source", maxActPathLength),
         ...(parentTaskId ? { parentTaskId } : {}),
       };
     case "automations enable":
@@ -2409,21 +2319,6 @@ async function runActCommand(
         connectedFolder: command.connectedFolder!,
         ...(command.parentTaskId ? { parentTaskId: command.parentTaskId } : {}),
       }));
-    case "tools.remove-skill":
-      return toTerminalSafeJson(await facade.toolsRemoveSkill({
-        scope: command.toolsScope!,
-        ...(command.connectedFolder ? { connectedFolder: command.connectedFolder } : {}),
-        path: resolve(request.cwd, command.path!),
-        requestId: request.id,
-        ...(command.parentTaskId ? { parentTaskId: command.parentTaskId } : {}),
-      }));
-    case "tools.remove":
-      return toJson(await facade.toolsRemove({
-        scope: command.toolsScope!,
-        ...(command.connectedFolder ? { connectedFolder: command.connectedFolder } : {}),
-        source: command.source!,
-        ...(command.parentTaskId ? { parentTaskId: command.parentTaskId } : {}),
-      }));
     // The verbs that install code, widen a power, or destroy data
     // (docs/act-ledger.md): each runs at
     // once through the prepared-act path and returns its effect. Results
@@ -2433,39 +2328,6 @@ async function runActCommand(
     case "connected-folders.delete":
       return toTerminalSafeJson(await facade.connectedFoldersDelete({
         connectedFolder: command.connectedFolder!,
-        ...(command.parentTaskId ? { parentTaskId: command.parentTaskId } : {}),
-        requestId: request.id,
-      }));
-    case "tools.import-skill":
-      return toTerminalSafeJson(await facade.toolsImportSkill({
-        scope: command.toolsScope!,
-        ...(command.connectedFolder ? { connectedFolder: command.connectedFolder } : {}),
-        from: command.fromPaths![0]!,
-        cwd: request.cwd,
-        ...(command.parentTaskId ? { parentTaskId: command.parentTaskId } : {}),
-        requestId: request.id,
-      }));
-    case "tools.install":
-      return toTerminalSafeJson(await facade.toolsInstall({
-        scope: command.toolsScope!,
-        ...(command.connectedFolder ? { connectedFolder: command.connectedFolder } : {}),
-        ...(command.catalogId !== undefined ? { catalogId: command.catalogId } : {}),
-        ...(command.source !== undefined ? { source: command.source } : {}),
-        ...(command.parentTaskId ? { parentTaskId: command.parentTaskId } : {}),
-        requestId: request.id,
-      }));
-    case "tools.enable":
-    case "tools.disable":
-      return toTerminalSafeJson(await facade.toolsSetEnabled({
-        scope: command.toolsScope!, ...(command.connectedFolder ? { connectedFolder: command.connectedFolder } : {}),
-        path: command.path!, kind: command.resourceKind!, enabled: command.name === "tools.enable",
-        ...(command.parentTaskId ? { parentTaskId: command.parentTaskId } : {}), requestId: request.id,
-      }));
-    case "tools.update":
-      return toTerminalSafeJson(await facade.toolsUpdate({
-        scope: command.toolsScope!,
-        ...(command.connectedFolder ? { connectedFolder: command.connectedFolder } : {}),
-        source: command.source!,
         ...(command.parentTaskId ? { parentTaskId: command.parentTaskId } : {}),
         requestId: request.id,
       }));
@@ -2977,15 +2839,6 @@ function humanActOutput(name: AmpleFileCliActCommandName, data: AmpleFileCliJson
       return record.changed === false
         ? `${connectedFolderLabel} has no Role to clear.\n`
         : `Cleared the Role of ${connectedFolderLabel}. The receipt keeps the previous Role.\n`;
-    case "tools.remove": {
-      const where = record.scope === "connected-folder" ? `Connected Folder scope in ${connectedFolderLabel}` : "everywhere scope";
-      return `Removed package ${terminalText(record.source)} (${where}). Reinstalling it is a fresh receipted act.\n`;
-    }
-    case "tools.remove-skill": {
-      const entry = record.recentlyDeleted as { entryId?: unknown; restoreBy?: unknown };
-      return `Moved Skill ${terminalText(record.skillName)} to Recently Deleted until ${terminalText(entry.restoreBy)}. `
-        + `Put it back with 'recently-deleted restore --entry ${terminalText(entry.entryId)}'.\n`;
-    }
     case "connected-folders.delete": {
       const cleanup = record.cleanupPending === true ? " Final cleanup completes at the next start." : "";
       const recentlyDeleted = (record.recentlyDeleted ?? null) as { entryId?: unknown; restoreBy?: unknown } | null;
@@ -2993,17 +2846,6 @@ function humanActOutput(name: AmpleFileCliActCommandName, data: AmpleFileCliJson
       return `Deleted ${connectedFolderLabel}. Its folder is in Recently Deleted until ${terminalText(recentlyDeleted.restoreBy)}; `
         + `put it back with 'recently-deleted restore --entry ${terminalText(recentlyDeleted.entryId)}'.${cleanup}\n`;
     }
-    case "tools.import-skill":
-      return `Imported ${skillNameList(record.skillNames)} (${terminalText(record.scope)} scope).\n`;
-    case "tools.install":
-      return Array.isArray(record.skillNames)
-        ? `Imported ${skillNameList(record.skillNames)} (${terminalText(record.scope)} scope).\n`
-        : `Installed ${terminalText(record.packageId)} ${terminalText(record.version)} (${terminalText(record.scope)} scope).\n`;
-    case "tools.enable":
-    case "tools.disable":
-      return `Turned ${record.enabled ? "on" : "off"} ${terminalText(record.path)} (${terminalText(record.scope)} scope).\n`;
-    case "tools.update":
-      return `Updated ${terminalText(record.packageId)} to ${terminalText(record.version)} (${terminalText(record.scope)} scope).\n`;
     case "automations.enable":
       return record.alreadyEnabled === true
         ? `Automation "${terminalText(record.title)}" [${terminalText(record.automationId)}] is already on with this exact declaration; nothing changed.\n`
@@ -3255,10 +3097,6 @@ function humanActOutput(name: AmpleFileCliActCommandName, data: AmpleFileCliJson
     default:
       return `${terminalText(name)} completed.\n`;
   }
-}
-
-function skillNameList(names: unknown): string {
-  return Array.isArray(names) ? names.map((name) => terminalText(name)).join(", ") : terminalText(names);
 }
 
 /** Person-facing names for what is waiting in Recently Deleted. */
@@ -3622,17 +3460,6 @@ function actReceiptDetail(
         ))}`;
     case "connected-folders.delete":
       return `connected-folder.delete-folder${recentlyDeletedRef(record.recentlyDeleted) ? `; ${recentlyDeletedRef(record.recentlyDeleted)}` : ""}`;
-    case "tools.import-skill":
-      return `capability.skills.import; scope ${String(record.scope)}; source ${boundedReceiptText(String(record.source))}; digest ${String(record.contentDigest)}`;
-    case "tools.install":
-      return typeof record.contentDigest === "string"
-        ? `capability.skills.import; scope ${String(record.scope)}; source ${boundedReceiptText(String(record.source))}; digest ${record.contentDigest}`
-        : `capability.package.install; scope ${String(record.scope)}; source ${boundedReceiptText(String(record.source))}; version ${String(record.version)}`;
-    case "tools.enable":
-    case "tools.disable":
-      return `capability.resource.enabled; scope ${String(record.scope)}; enabled ${String(record.enabled)}; path ${boundedReceiptText(String(record.path))}`;
-    case "tools.update":
-      return `capability.package.update; scope ${String(record.scope)}; source ${boundedReceiptText(String(record.source))}; version ${String(record.version)}`;
     case "automations.enable":
       return `automation.enable; automation ${String(record.automationId)}; digest ${String(record.declarationDigest)}`
         + `${record.alreadyEnabled === true ? "; already enabled" : ""}`
@@ -3669,14 +3496,6 @@ function actReceiptDetail(
       return record.changed === false ? "unchanged" : "updated";
     case "connected-folders.role.clear":
       return record.changed === false ? "already none" : "cleared";
-    case "tools.remove":
-      return typeof record.scope === "string" && typeof record.source === "string"
-        ? `scope ${record.scope}; source ${boundedReceiptText(record.source)}`
-        : undefined;
-    case "tools.remove-skill": {
-      const entry = record.recentlyDeleted as { entryId?: unknown } | undefined;
-      return typeof entry?.entryId === "string" ? `scope ${String(record.scope)}; skill ${boundedReceiptText(String(record.skillName))}; trash ${entry.entryId}` : undefined;
-    }
     // Automation receipts carry identifiers and outcomes only, per the
     // automations five-questions table — the owning journal holds the per-hop
     // evidence.
@@ -3786,7 +3605,6 @@ function actUndoRef(
         return { kind: "recently-deleted-entry", value: record.recovery.entryId };
       }
       return safetyCheckpointId ? { kind: "safety-checkpoint", value: safetyCheckpointId } : undefined;
-    case "tools.remove-skill":
     case "connected-folders.delete": {
       const first = Array.isArray(record.recentlyDeleted) ? record.recentlyDeleted[0] : record.recentlyDeleted;
       const entryId = first && typeof first === "object" ? (first as { entryId?: unknown }).entryId : undefined;
@@ -3837,20 +3655,10 @@ function actUndoRef(
         value: typeof record.displacedAppearanceRef === "string" ? record.displacedAppearanceRef : "none",
       };
     // Verbs that make code runnable or widen a power (docs/act-ledger.md):
-    // each undo reference names the identifier its narrowing inverse takes —
-    // `automations disable`, `tools remove`.
+    // each undo reference names the identifier its narrowing inverse takes:
+    // `automations disable`.
     case "automations.enable":
       return typeof record.automationId === "string" ? { kind: "automation-id", value: record.automationId } : undefined;
-    case "tools.install":
-    case "tools.update":
-      // A catalog skill bundle installs as a skills import; its inverse is
-      // removing the bundle path, not a package source.
-      if (typeof record.contentDigest === "string" && typeof record.bundlePath === "string") {
-        return { kind: "skill-bundle-path", value: record.bundlePath };
-      }
-      return typeof record.source === "string" ? { kind: "package-source", value: record.source } : undefined;
-    case "tools.import-skill":
-      return typeof record.bundlePath === "string" ? { kind: "skill-bundle-path", value: record.bundlePath } : undefined;
     default:
       return undefined;
   }

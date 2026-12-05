@@ -26,7 +26,7 @@ function DesktopSettingsModal(props: Omit<Parameters<typeof SettingsModal>[0], "
 const status: AgentStatus = { configured: true, ready: true, provider: "openrouter", model: "deepseek/deepseek-v4.1-flash", error: null, piVersion: "fixture" };
 const connectedFolder = { id: "settings-test", name: "Workshop", connectedFolderRoot: "/synthetic/workshop" } as ConnectedFolderSummary;
 
-test("Settings navigation preserves agent edits, isolates tab groups and restores focus on close", async (t) => {
+test("Settings navigation keeps AI Providers as it was left, isolates tab groups and restores focus on close", async (t) => {
   const dom = await createDomHarness();
   t.after(() => dom.cleanup());
   HTMLElement.prototype.scrollIntoView = () => {};
@@ -49,18 +49,26 @@ test("Settings navigation preserves agent edits, isolates tab groups and restore
   assert.equal(nav.querySelectorAll('[tabindex="0"]').length, 1);
   document.getElementById("settings-tab-appearance")!.focus();
   await dom.press("ArrowDown");
-  assert.equal(document.activeElement?.id, "settings-tab-ai-models");
-  await dom.waitFor(() => Boolean(document.querySelector("textarea")));
-  await dom.act(() => {
-    const field = document.querySelector("textarea")!;
-    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(field, "Unsaved workshop guidance");
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-  });
+  assert.equal(document.activeElement?.id, "settings-tab-ai-providers");
+  // A provider being connected is half-done work: leaving the page and coming back finds it open.
+  const connect = () => document.querySelector<HTMLButtonElement>(".ai-models-add-provider-toggle");
+  await dom.waitFor(() => Boolean(connect()));
+  assert.match(document.getElementById("settings-panel-ai-providers")!.textContent!, /AI Agent Apps.*Claude Code.*Ready.*Image Providers/s);
+  assert.doesNotMatch(document.getElementById("settings-panel-ai-providers")!.textContent!, /This Worker|Worker Instructions|Make Default/, "which model runs what is the AI Models page");
+  await dom.act(() => connect()!.click());
+  assert.equal(connect()!.getAttribute("aria-expanded"), "true");
   await click("settings-tab-appearance");
-  assert.equal(document.getElementById("settings-panel-ai-models")?.hidden, true);
+  assert.equal(document.getElementById("settings-panel-ai-providers")?.hidden, true);
+  await click("settings-tab-ai-providers");
+  assert.equal(connect()!.getAttribute("aria-expanded"), "true");
+  assert.equal(document.getElementById("settings-panel-ai-providers")?.hidden, false);
+
+  // AI Models is one table: the default, the AmpleFile Agent, and each Connected Folder.
   await click("settings-tab-ai-models");
-  assert.equal(document.querySelector("textarea")?.value, "Unsaved workshop guidance");
-  assert.equal(document.getElementById("settings-panel-ai-models")?.hidden, false);
+  await dom.waitFor(() => Boolean(document.querySelector('[data-model-defaults-row="agent"]')));
+  assert.deepEqual([...document.querySelectorAll<HTMLElement>("[data-model-defaults-row]")].map((row) => row.dataset.modelDefaultsRow), ["default", "agent"]);
+  await dom.act(() => [...document.querySelectorAll("#settings-panel-ai-models button")].find((button) => button.textContent === "AI Providers")!.dispatchEvent(new window.MouseEvent("click", { bubbles: true })));
+  assert.equal(document.getElementById("settings-tab-ai-providers")?.getAttribute("aria-selected"), "true");
 
   const content = document.querySelector<HTMLElement>(".settings-content")!;
   content.scrollTop = 250;
@@ -92,6 +100,9 @@ test("an accepted Settings save retains its owner across page navigation", async
       writes += 1;
       return new Promise<Response>((resolve) => { finishSave = resolve; });
     }
+    // Chats here do not run on the AmpleFile Engine, so AI Models shows the model choice alone.
+    if (String(input).includes("/api/agent/model-defaults")) return Response.json({ available: false });
+    if (String(input).includes("/api/agent/image-models")) return Response.json({ selected: null, selectedAvailable: true, automatic: null, models: [] });
     if (!String(input).includes("scope=agent")) reads += 1; // the agent's scope is read ahead quietly
     return Response.json({ status, models: [{ provider: "openrouter", providerName: "OpenRouter", id: status.model, name: "DeepSeek Flash", authConfigured: true }], catalogs: [], instructions: "Original" });
   }) as typeof fetch;
@@ -127,10 +138,13 @@ test("opening Settings from a model label focuses the loaded selector only once"
     connectedFolder, agentStatus: status, fixtureMode: true, initialPage: "ai-models", focusAiModel: true,
     updateStatus: null, onAgentConfigured: () => {}, onClose: () => {},
   }));
-  await dom.waitFor(() => document.activeElement?.id === "ai-model");
+  const row = () => document.querySelector('[data-model-defaults-row="agent"]');
+  await dom.waitFor(() => Boolean(row()?.contains(document.activeElement)));
   await dom.act(() => { document.getElementById("settings-tab-appearance")!.focus(); document.getElementById("settings-tab-appearance")!.click(); });
-  await dom.press("ArrowDown");
-  assert.equal(document.activeElement?.id, "settings-tab-ai-models", "returning to agent does not reclaim focus");
+  await dom.act(() => { document.getElementById("settings-tab-ai-models")!.focus(); document.getElementById("settings-tab-ai-models")!.click(); });
+  await dom.waitFor(() => Boolean(row()));
+  await dom.settle();
+  assert.equal(document.activeElement?.id, "settings-tab-ai-models", "returning to the page does not reclaim focus");
 });
 
 

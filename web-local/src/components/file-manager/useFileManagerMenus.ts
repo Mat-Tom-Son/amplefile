@@ -45,10 +45,8 @@ export interface FileManagerMenuActions {
   groupSelection: (entries?: TreeEntry[]) => Promise<void>;
   canPaste: () => Promise<boolean>;
   // The Action menu and the sidebar's menus.
-  openSettings: () => void;
   customize: (target: ConnectedFolderSummary) => void;
   removeConnectedFolder: (target: ConnectedFolderSummary) => Promise<void>;
-  openSkills: (target: ConnectedFolderSummary) => void;
   organize: (target: ConnectedFolderSummary) => void;
   removeStandardFolder: (folder: StandardFolderSummary) => Promise<void>;
   createConnectedFolder: () => void;
@@ -135,7 +133,7 @@ export function useFileManagerMenus(context: FileManagerMenusContext) {
 
   /**
    * Finder's Action menu (the toolbar's ⋯, and right-clicking a Connected Folder in
-   * the sidebar): the Connected Folder's own commands, then Settings. From the
+   * the sidebar): the Connected Folder's own commands. From the
    * sidebar it starts with Open in New Tab.
    */
   async function openActionMenu(target: ConnectedFolderSummary | null, event: MouseEvent<HTMLElement>, options: { sidebar?: boolean } = {}) {
@@ -150,25 +148,23 @@ export function useFileManagerMenus(context: FileManagerMenusContext) {
     if (mac && popup) {
       try {
         const command = await popup({
-          actions: { ...(sidebar ? { openInNewTab: true, openInNewWindow: Boolean(actions.openInNewWindow), ...(terminal ? { openTerminal: true } : {}) } : {}), newChat: false, customize: Boolean(target), organize: Boolean(target) && !fixtureMode, reveal: Boolean(bridge) || Boolean(target), skills: Boolean(target), settings: true, manage: false, remove: Boolean(target), removeDeletes: target?.location.storage === "managed" },
+          actions: { ...(sidebar ? { openInNewTab: true, openInNewWindow: Boolean(actions.openInNewWindow), ...(terminal ? { openTerminal: true } : {}) } : {}), newChat: false, customize: Boolean(target), organize: Boolean(target) && !fixtureMode, reveal: Boolean(bridge) || Boolean(target), manage: false, remove: Boolean(target), removeDeletes: target?.location.storage === "managed" },
           point,
         });
         runActionCommand(command, target);
       } catch (caught) { onError(errorText(caught)); }
       return;
     }
-    const height = sidebar ? (terminal ? 248 : 224) : 200;
+    const height = sidebar ? (terminal ? 196 : 172) : 148;
     setActionMenu({ target, x: Math.min(point.x, window.innerWidth - 240), y: Math.min(point.y, window.innerHeight - height), terminal: sidebar && terminal, ...(sidebar ? { sidebar, newWindow: Boolean(actions.openInNewWindow) } : {}) });
   }
 
   function runActionCommand(command: string | null, target: ConnectedFolderSummary | null) {
-    if (command === "settings") actions.openSettings();
-    else if (command === "open-in-new-tab" && target) actions.openPlaceInNewTab({ kind: "connected-folder", id: target.id });
+    if (command === "open-in-new-tab" && target) actions.openPlaceInNewTab({ kind: "connected-folder", id: target.id });
     else if (command === "open-in-new-window" && target) actions.openInNewWindow?.({ place: { kind: "connected-folder", id: target.id }, path: "" });
     else if (command === "open-terminal" && target) void actions.openTerminal({ place: { kind: "connected-folder", id: target.id }, path: "" });
     else if (command === "customize" && target) actions.customize(target);
     else if (command === "remove-connected-folder" && target) void actions.removeConnectedFolder(target);
-    else if (command === "skills" && target) actions.openSkills(target);
     else if (command === "organize" && target) actions.organize(target);
     else if (command === "reveal") {
       if (target) void window.ampleFileDesktop?.connectedFolder.revealFolder(target.id).catch((caught) => onError(errorText(caught)));

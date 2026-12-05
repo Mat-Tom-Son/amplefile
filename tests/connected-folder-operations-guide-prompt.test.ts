@@ -37,7 +37,7 @@ test("a Connected Folder Chat's system prompt carries Connected Folder instructi
     operationsGuide: connectedFolderOperationsGuideForScope("connected-folder-1")!,
   });
   t.after(() => guided.stop());
-  await guided.getCatalog();
+  await guided.getState();
   const appended = sessionAppendix(guided);
   assert.equal(appended.length, 4, "Connected Folder instructions, operations, working files, and shared tool feedback guidance");
   assert.match(appended[0]!, /^## Worker instructions\n\nPrefer short answers\.$/);
@@ -47,7 +47,7 @@ test("a Connected Folder Chat's system prompt carries Connected Folder instructi
 
   const unguided = new PiConversationClient("plain", connectedFolderRoot, provider);
   t.after(() => unguided.stop());
-  await unguided.getCatalog();
+  await unguided.getState();
   const plain = sessionAppendix(unguided);
   assert.equal(plain.length, 2, "management also receives shared tool feedback guidance without Connected Folder operations");
   assert.match(plain[0]!, /^## Worker instructions/);
@@ -80,7 +80,7 @@ test("a Worker's system prompt carries its own Role after its instructions, and 
     operationsGuide: connectedFolderOperationsGuideForScope("connected-folder-1")!,
   });
   t.after(() => worker.stop());
-  await worker.getCatalog();
+  await worker.getState();
   const appended = sessionAppendix(worker);
   assert.equal(appended.length, 5, "instructions, Role, operations, working files, and tool feedback");
   assert.match(appended[0]!, /^## Worker instructions/);
@@ -93,14 +93,14 @@ test("a Worker's system prompt carries its own Role after its instructions, and 
 
   const agent = new PiConversationClient("agent", connectedFolderRoot, provider, undefined, { role: "amplefile-agent" });
   t.after(() => agent.stop());
-  await agent.getCatalog();
+  await agent.getState();
   assert.doesNotMatch(sessionAppendix(agent).join("\n"), /Role of this Connected Folder/);
 
   // A Role the app cannot read is simply not there, and reading it writes nothing.
   await writeFile(roleFile, "{ torn", "utf8");
   const torn = new PiConversationClient("torn", connectedFolderRoot, provider, undefined, {});
   t.after(() => torn.stop());
-  await torn.getCatalog();
+  await torn.getState();
   assert.doesNotMatch(sessionAppendix(torn).join("\n"), /Role of this Connected Folder/);
   assert.equal(await readFile(roleFile, "utf8"), "{ torn");
 });

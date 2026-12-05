@@ -89,6 +89,15 @@ test("desktop release configuration uses the isolated AmpleFile identities and f
   assert.match(packageJson.scripts["desktop:verify:installed:mac"], /verify-installed-mac-app/);
 });
 
+test("the Mac app ships the AmpleFile Engine with its own Node, and the app's program never acts as Node", () => {
+  const builder = createRequire(import.meta.url)(join(rootDir, "electron-builder.desktop.cjs"));
+  assert.deepEqual(builder.mac.extraResources.find((entry: { to: string }) => entry.to === "engine"), { from: "out/engine/package", to: "engine" });
+  assert.equal(builder.electronFuses.runAsNode, false);
+  assert.match(read("package.json"), /"desktop:prepare": "[^"]*npm run engine:build/);
+  for (const file of ["bin.mjs", "node", "LICENSE", "LICENSE-node"]) assert.match(read("scripts/desktop-preflight.mjs"), new RegExp(`out/engine/package/${file.replace(".", "\\.")}"`));
+  assert.doesNotMatch(read("src/local/engine/engine-supervisor.ts"), /ELECTRON_RUN_AS_NODE/);
+});
+
 test("Mac-only CI and publication keep credentials out of the application", () => {
   const updaterSource = read("desktop/src/updater.ts");
   const workflow = read(".github/workflows/ci.yml");

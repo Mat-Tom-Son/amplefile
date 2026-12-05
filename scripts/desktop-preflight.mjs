@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { enginePackageDigest } from "./engine-package.mjs";
 import {
   FileCredentialStore,
   DefaultResourceLoader,
@@ -22,9 +23,9 @@ assertPath("dist/web-local/index.html");
 assertPath("dist/web-local/popover.html");
 assertPath("dist/desktop/desktop/src/bootstrap.js");
 assertPath("dist/desktop/desktop/src/main.js");
-assertPath("dist/desktop/src/local/agent/included-tool-observations.js");
-assertPath("dist/desktop/resources/included-tools/readiness.js");
-assertPath("resources/included-tools/readiness.ts");
+assertPath("dist/desktop/src/local/agent/computer-control.js");
+assertPath("resources/computer-control/index.ts");
+assertPath("resources/guides/set-up-connected-folder.md");
 assertPath("dist/desktop/desktop/src/preload.cjs");
 assertPath("dist/desktop/desktop/src/model-context-preload.cjs");
 assertPath("dist/desktop/desktop/src/model-context-window.js");
@@ -39,6 +40,21 @@ if (desktopReleasePlatform() === "darwin") {
   assertPath("desktop/cli/amplefile-cli.jxa.js");
   assertPath("out/included-tools/computer-helper/amplefile Computer.app/Contents/MacOS/bridge");
   assertPath("out/included-tools/computer-helper/amplefile Computer.app/Contents/Resources/source.json");
+  // The AmpleFile Engine and the Node that runs it (npm run engine:build).
+  assertPath("out/engine/package/bin.mjs");
+  assertPath("out/engine/package/node");
+  assertPath("out/engine/package/LICENSE");
+  assertPath("out/engine/package/LICENSE-node");
+  assertPath("out/engine/package/THIRD_PARTY_LICENSES.md");
+  // The folder about to be shipped is the one the build finished and recorded.
+  try {
+    const built = JSON.parse(readFileSync(join(rootDir, "out", "engine", "build.json"), "utf8"));
+    if (built.packageDigest !== enginePackageDigest(join(rootDir, "out", "engine", "package"))) {
+      failures.push("out/engine/package is not the AmpleFile Engine its build recorded; run npm run engine:build.");
+    }
+  } catch (error) {
+    failures.push(`The AmpleFile Engine build record cannot be read; run npm run engine:build: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 verifyPiDependencyNormalization();

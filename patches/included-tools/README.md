@@ -1,6 +1,6 @@
 # Reviewed native integrations
 
-The manifest pins the upstream package version, source, license, every input/output file digest, and patch digest. `scripts/prepare-included-tools.mjs` refuses mixed or unknown source states and verifies the result. Integrations remain ordinary native Pi Extensions; `resources/included-tools` supplies the explicit host context through Pi's event bus. Narrow runtime/dependency corrections use the same reviewed patch lane. No separate Pi package format or tool registry is introduced.
+The manifest pins the upstream package version, source, license, every input/output file digest, and patch digest. `scripts/prepare-included-tools.mjs` refuses mixed or unknown source states and verifies the result. Computer Control is the one integration AmpleFile ships: `resources/computer-control` loads the patched package and the host hands its tools to whichever harness runs a Chat. Narrow runtime/dependency corrections use the same reviewed patch lane.
 
 ## Pi coding agent 1.6.0
 
@@ -135,45 +135,15 @@ invalid seals, cancellation and inspection failures without a helper restart.
 Packaged checks pin the verifier and caller
 bytes to this manifest.
 
-## Native MCP 1.6.0
-
-Service Connections uses `createMcpExtension` from Pi. The old adapter and its
-patch are removed. Catalog loaders supply an empty native server list and remain
-cold. Real sessions connect enabled servers in the background, register native
-`mcp__server__tool` names, and preserve codemode/deferred/direct/hidden exposure.
-Pi owns schemas, structured results, resources, spill files and cancellation.
-Native MCP currently has no elicitation or sampling path.
-
-Trusted setup reuses Pi's config parser, transport and PKCE loopback flow. It
-pins the defining file, name, URL and config revision; bearer credentials use
-the host CredentialStore. Explicit OAuth setup stages a fresh sign-in to avoid
-rotating existing credentials before a source recheck inside the capability
-fence. An explicit connection check lists advertised resources using the
-probe's time limit. Chat sessions let Pi list resources on demand. Project
-overrides narrow Everywhere exposure and enablement without replacing or
-revoking its credentials. Existing runtimes drain before auth changes. Their
-credential stores refuse late refresh writes after shutdown.
-OAuth starts are serialized and cancelled setup never resumes after restart.
-Only the configured agent root and authorized Connected Folder's `.pi` are loaded.
-Chat `/mcp` is status only; setup commands direct the person to the trusted UI.
-
-## Web 0.29.0
-
-The additive `createWebAccessExtension` factory uses upstream DuckDuckGo/Brave search and local HTTP/Readability extraction. DuckDuckGo is the explicit zero-setup default; Brave credentials are fetched from the trusted host only when a search needs them. This baseline does not initialize the monolithic curator UI, import browser cookies, replace global fetch, or call another model. Explicit extraction options prevent hosted/media fallback and ambient browser/profile configuration. Bounded results include source URLs, fetch time, text digest, and honest error/cancellation outcomes.
-
-## Verification
-
-`tests/included-toolkit-native.test.ts` starts isolated child fixtures with real native Pi loaders and local HTTP/stdio servers. It covers cold loading, credential and session isolation, schema validation, source-bearing web extraction, challenge/rate-limit/error handling, cancellation, OAuth PKCE and stale-configuration rejection, and readiness probes. Setup fixtures use isolated synthetic credentials; they never touch personal credentials. `tests/included-mcp-settings-api.test.ts` exercises real local HTTP setup-session binding and restart behavior. Native Extension UI callback coverage remains in the shared bridge suites.
-
-The optional `AMPLEFILE_LIVE_WEB_TEST=1` fixture runs an actual DuckDuckGo search. It is excluded from the normal network-free test lane. Packaged Electron, live model use, and OS permission setup still need the release acceptance lane; passing local fixtures does not certify those user paths.
-
 ## Document dependency review
+
+ExcelJS and PptxGenJS are development dependencies: tests use them to write
+real workbooks and presentations. Neither ships in the app, so the image-size
+patch below is applied at install and is not part of the packaged checks.
 
 ExcelJS 4.4.0 uses only the CommonJS `uuid.v4()` API in its extended conditional
 formatting writer. The narrowly scoped `exceljs → uuid@11.1.1` override retains
 that API and fixes the [buffer-bounds advisory](https://github.com/advisories/GHSA-w5hq-g745-h8pq).
-`tests/included-document-dependencies.test.ts` writes and reopens a real workbook
-with that extended format. No formula recalculation is implied by the test.
 
 PptxGenJS 4.0.1 depends on image-size 1.2.1. As of 2026-09-12, neither the
 legacy 1.2.1 nor latest 2.0.2 release fixes
@@ -195,12 +165,10 @@ are the patched ones above.
 
 The source patch replaces the former worker-only format disabling, so ordinary
 imports of the bundled dependency receive the fix as well. The normal install
-lane verifies patch, upstream version and before/after file hashes; packaged
-verification requires the same patched bytes in the archive. Regression tests
+lane verifies patch, upstream version and before/after file hashes. Regression tests
 run malformed entry/box lengths in a worker with a deadline and memory bound,
 verify real upstream ICNS, JXL container/codestream, AVIF and HEIC fixtures, and
-write a PowerPoint containing actual PNG/JPEG bytes. The document worker keeps
-its separate execution timeout and Stop cleanup.
+write a PowerPoint containing actual PNG/JPEG bytes.
 
 Package metadata is unchanged. Raw `npm audit` still reports the two upstream
 advisories and their PptxGenJS dependency path because it checks version ranges,

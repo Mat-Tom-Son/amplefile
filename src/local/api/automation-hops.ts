@@ -4,6 +4,7 @@
  * measuring them.
  */
 
+import { engineChoices } from "./engine-models.js";
 import { lstat, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { createConversation } from "../agent/chat-store.js";
@@ -107,10 +108,18 @@ export function createAutomationHopPorts(state: LocalApiState): AmpleFileAutomat
       };
     },
     async modelProblem(model, scope) {
+      const choices = engineChoices(state);
+      if (choices) {
+        // On the engine a step's model is one of an AI agent app's.
+        const provider = (await choices.list()).find((item) => item.id === model.provider);
+        const known = provider?.models.find((item) => item.id === model.id);
+        if (!provider || !known) return `AmpleFile does not know the model ${model.id} from ${model.provider}. Choose one Settings → AI Models lists.`;
+        return provider.ready ? null : `${known.name} needs ${provider.name} ready in Settings → AI Providers first.`;
+      }
       const root = "connectedFolder" in scope ? (await getConnectedFolder(scope.connectedFolder)).connectedFolderRoot : ampleFileAgentScopeForRoutes(state).rootPath;
       const known = (await listPiModels(root, state.runtimeProvider)).find((item) => item.provider === model.provider && item.id === model.id);
       if (!known) return `AmpleFile does not know the model ${model.id} from ${model.provider}. Choose one Settings → AI Models lists.`;
-      if (!known.configured) return `${known.name} needs ${known.providerName} connected in Settings → AI Models first.`;
+      if (!known.configured) return `${known.name} needs ${known.providerName} connected in Settings → AI Providers first.`;
       return null;
     },
     async files(step, source, context) {

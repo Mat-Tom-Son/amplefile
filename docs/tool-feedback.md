@@ -50,7 +50,7 @@ text, layout diagnostics and selected page renders. A UI action may return
 controls, changed text and a screenshot. No image is needed when a precise
 textual or structured observation answers the question.
 
-Each included integration must make the following facts understandable in its
+Each integration must make the following facts understandable in its
 normal result. These are semantic requirements, not a universal wire schema:
 
 - What was acted on or observed, and which version or moment it represents.
@@ -84,21 +84,13 @@ reported error, correct the inputs before another call, and inspect any
 possible effects before retrying. Native `tool_result` and finalized
 `message_end` hooks cover execution errors and validation failures respectively.
 They append guidance while preserving the original text, images, structured
-content, error state and usage. This covers built-ins, Extensions, MCP and
+content, error state and usage. This covers built-ins, Extensions and
 codemode; it neither retries a call nor supplies missing arguments. Codemode
 uses the same validation and authority as direct calls.
 
-The included integrations add reviewed input alternatives to their ordinary
-Pi schemas, with descriptions and example inputs. These declarations place
-parameters in a required `input` object so alternatives remain nested; OpenAI
-rejects alternatives at the function-schema root. The adapter forwards exactly
-that declared object and all native cancellation/update/context arguments to
-the original executor. It fills in no inputs. Documents requires source
-and output for render, recalculate and OCR; status needs neither. Computer
-Control, Web, built-ins and the native
-codemode/search tools already declare their required inputs. Service
-Connections keeps the server's MCP declarations unchanged. There is no second
-tool registry or inferred contract for third-party tools.
+Computer Control, the built-ins and the native codemode/search tools declare
+their required inputs in their ordinary schemas. There is no second tool
+registry or inferred contract for third-party tools.
 
 The Worker can repeat action, observation, and correction in its normal Pi
 turn. It can compose unrelated tools without AmpleFile inferring a workflow
@@ -139,16 +131,11 @@ shell output, or automatically open every artifact a tool mentions. An
 integration that can return an image directly should do so when useful; a
 standard tool that returns a path remains usable through Pi's built-in read.
 
-Each integration owns its capture and artifact lifetime. Included document
-helpers bound individual allocations and response size, with continuation and
-retained artifacts for larger work. They remove private render scratch after
-settlement, including failures; selected observations, emitted images and result
-artifacts remain in the run's stated artifact directory until deliberately removed.
-An explicitly supplied `outputDir` also keeps requested PNGs in that ordinary
-directory. Selected native tool results can persist in Pi's machine-local session
-history. Neither is an ambient screenshot archive. Do not invent a
-universal retention mechanism or claim a file is temporary without a cleanup
-owner. Cleanup must never delete a delivered artifact or another Chat's evidence.
+Each integration owns its capture and artifact lifetime. Selected tool
+results can persist in the harness's machine-local session history; that is
+not an ambient screenshot archive. Do not invent a universal retention
+mechanism or claim a file is temporary without a cleanup owner. Cleanup must
+never delete a delivered artifact or another Chat's evidence.
 
 Native Pi session evidence and AmpleFile's portable Chat are distinct. The
 existing compact tool trail is a presentation projection, not the source of
@@ -160,7 +147,7 @@ selected evidence can have different presentation detail for person and model.
 Consult Pi's model capability metadata and native `blockImages` preference
 before promising visual inspection. Preserve Pi's conversion behavior.
 If the chosen model cannot receive images, retain useful text and diagnostics
-and explain the limitation. Included image-producing integrations provide their
+and explain the limitation. Image-producing integrations provide their
 own useful text or limitation note; arbitrary native tools do not inherit the
 built-in reader's warning. Do not silently switch providers or introduce a
 paid secondary vision model. Third-party native code remains full trust; these
@@ -256,18 +243,9 @@ agent and Worker sessions. A stopped tool may drain, but late UI events cannot r
 turn or permit overlapping reuse. The local inspector observes Chat-turn,
 title, bounded inference, and compaction calls without changing their hooks.
 
-Included Computer and Web tools use native observations and source
-identities. Documents adds ordinary bundled libraries and a cancellable
-JavaScript worker, with PDF text/render helpers and deliberately selected PNG
-emission. Its render evidence pins captured source bytes, page, scale,
-renderer, dimensions and digests. Office files can be structurally inspected
-with those libraries; the optional installed-engine adapter renders Office files
-through LibreOffice, recalculates XLSX copies through Calc, and recognizes page-image
-text through Tesseract. Engine availability is explicit; those programs are not bundled. MCP keeps upstream transport,
-discovery, schemas and cancellation; configured servers follow their native lifecycle, with lazy connections
-starting on use. See [the integration contract](extension-foundation.md) and
-[document-work Skill](../resources/included-tools/documents/skills/documents/SKILL.md)
-for supported paths and exact limits.
+Computer Control uses native observations and source identities. See
+[the integration contract](extension-foundation.md#computer-control) for its
+supported paths and limits.
 
 Native provider fixtures, integration fixtures and actual Electron dependency
 fixtures cover these mechanisms. Live model judgment, real OS setup
@@ -363,20 +341,6 @@ source. They report exclusions and changed sources instead of claiming an incomp
 search or projection is complete. No generic result protocol, second model loop,
 automatic mutation replay, or new authority mode is introduced.
 
-Document scripts have no default deadline; optional deadlines and Stop terminate
-the owned worker. PDF handles reuse immutable source bytes, allow explicit page
-selection without a count ceiling, and provide text/render continuation. Cropped
-regions and fitting keep canvas allocations bounded. Image-response overflow becomes
-an artifact reference. A later exception preserves prior selected images, logs,
-observations and progress as a failed native result; progress is not a final return.
-Large structured returns remain valid JSON and point to full files. Retained run
-evidence lives under machine-local `document-artifacts/` or an explicit ordinary
-artifacts directory until deliberately removed. Temporary render scratch is separate.
-
-MCP retains accompanying structured results and cursors through its existing
-output guard; a cold undiscovered server is identified with its connect path. These
-changes live in the reviewed native patches, not a parallel tool implementation.
-
 Search streams ordinary text without a per-file size exclusion, exposes scope and
 coverage, and continues through page budgets. History lists and verified text ranges
 continue through the same CLI/HTTP domain services. See [the AmpleFile Agent and CLI](amplefile-agent-and-cli.md) for
@@ -403,5 +367,4 @@ retry count or ordinary output-length behavior.
 
 Native bash remains available for ordinary full-trust file/process work. It has no
 default command deadline and spills large output; long-running commands belong in
-[background jobs](background-jobs.md). The document worker and engine adapter own their own cancellation;
-arbitrary child processes created by a user script remain outside worker ownership.
+[background jobs](background-jobs.md).

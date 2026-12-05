@@ -11,7 +11,7 @@ Read [the visual system](visual-design.md) for the invariant shell rules.
 
 **Customize Connected Folder** opens a popup dialog from the toolbar's **Action** (⋯) menu, a Connected
 Folder's right-click menu in the sidebar, or **Customize This Connected Folder** in **Settings →
-Appearance**. Like Settings and Skills & Extensions, it contains keyboard focus and closes with Escape,
+Appearance**. Like Settings, it contains keyboard focus and closes with Escape,
 its close button, or a click outside. It stays pinned to the Connected Folder it was opened for and
 leaves the folder shown and any running Chat in place.
 
@@ -32,10 +32,11 @@ shows exactly that. The editor keeps the common path direct:
   **Export** a code-free appearance proposal.
 
 **Worker** holds this Worker's **Model**, used for new Chats (choosing one saves it), and its
-**Instructions** with **Save**. They are the This Worker settings of **Settings → AI Models**, saved
-through the same routes. A line under the card opens **Settings → AI Models** pinned to this
-Connected Folder, where provider connections, the AmpleFile Agent's model, and the Image Model
-live, even when the popup was opened for a Connected Folder other than the one shown. A labelled
+**Instructions** with **Save**. The model is the choice **Settings → AI Models** shows in this
+Connected Folder's row, saved through the same routes; Worker instructions are edited only here. A
+line under the card opens **Settings → AI Models** at this Connected Folder's row, where the
+default, the AmpleFile Agent's model, every other Connected Folder's, and the Image Model live,
+even when the popup was opened for a Connected Folder other than the one shown. A labelled
 **Back** button on the left, Escape, or the Back shortcut returns to the same open Customize dialog.
 Its scroll position, fields and focus are preserved.
 **Role** shows and edits the portable Role described in the [product model](product-model.md#roles).

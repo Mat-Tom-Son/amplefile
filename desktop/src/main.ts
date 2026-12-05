@@ -12,7 +12,6 @@ import {
   type WindowBounds,
   type WindowPlacement,
 } from "./window-placements.js";
-import { createEncryptedMcpCredentialBackend } from "./pi-mcp-credentials.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
@@ -35,7 +34,6 @@ import {
   powerSaveBlocker,
   protocol,
   screen,
-  safeStorage,
   shell,
   systemPreferences,
   Tray,
@@ -74,7 +72,7 @@ import { AmpleFileAgentPopover } from "./amplefile-agent-popover.js";
 import { ModelContextWindow } from "./model-context-window.js";
 import { writeDesktopClipboard } from "./clipboard.js";
 import { PackagedPiRuntimeProvider } from "./pi-runtime.js";
-import { includedToolsRoot } from "../../src/local/agent/included-tools.js";
+import type { ComputerControlConfiguration } from "../../src/local/agent/computer-control.js";
 import { ComputerHelperInstallation } from "./computer-helper-installation.js";
 import { leftoverChromeCleanupApplies, removeLeftoverChromeRegistration } from "./chrome-registration-cleanup.js";
 import { formatLoginShellEnvironmentResult, prepareLoginShellEnvironment, type LoginShellEnvironmentResult } from "./shell-environment.js";
@@ -86,6 +84,7 @@ import { createDesktopIndexEmbedder, createDesktopIndexReader } from "./index-wo
 import { beginEarlyLaunch, configureStableUserDataPath, localApiHost, onOpenFile, onSecondInstance } from "./early-launch.js";
 import { createDesktopPiOAuthHooks } from "./pi-oauth.js";
 import { AppLifetimeResource } from "./app-lifetime-resource.js";
+import { startDesktopEngine } from "./desktop-engine.js";
 import {
   nativeFileMenuItems,
   parseNativeFileMenuRequest,
@@ -211,6 +210,8 @@ let ampleFileAgentPopoverPromise: Promise<AmpleFileAgentPopover | null> | null =
 let trayWarmupTimer: NodeJS.Timeout | null = null;
 let modelContextWindow: ModelContextWindow | null = null;
 const localApiLifetime = new AppLifetimeResource<Awaited<ReturnType<typeof startLocalApi>>>();
+// The AmpleFile Engine, when this app runs one: the harness processes behind every Chat.
+const engineLifetime = new AppLifetimeResource<{ chats: NonNullable<Parameters<typeof startLocalApi>[0]>["engine"]; close: () => Promise<void> }>();
 let piRuntime: PackagedPiRuntimeProvider | null = null;
 let secureSettings: SecureSettingsStore | null = null;
 let apiSessionToken = "";
@@ -385,6 +386,7 @@ interface DesktopHost {
   connectedFolderTrustAuthority: RegisteredConnectedFolderTrustAuthority;
   kernel: AmpleFileKernel;
   cli: AmpleFileDesktopCliHost;
+  computerControl: ComputerControlConfiguration;
 }
 
 let loginShellEnvironmentPromise: Promise<LoginShellEnvironmentResult> | null = null;
@@ -430,16 +432,14 @@ async function ensureDesktopHost(): Promise<DesktopHost> {
         : undefined,
       listConnectedFolders(),
     ]);
+    const computerControl: ComputerControlConfiguration = {
+      stateRoot: join(userData, "assistant-tools"),
+      helperAppPath: computerHelper?.helperAppPath ?? bundledComputerHelper,
+      ...(computerHelper ? { prepareComputerHelper: computerHelper.prepare, repairComputerHelper: computerHelper.repair } : {}),
+    };
     const runtime = new PackagedPiRuntimeProvider({
-      includedTools: {
-        rootPath: includedToolsRoot(), stateRoot: join(userData, "assistant-tools"),
-        helperAppPath: computerHelper?.helperAppPath ?? bundledComputerHelper,
-        prepareComputerHelper: computerHelper?.prepare,
-        repairComputerHelper: computerHelper?.repair,
-      },
       agentDir: defaultAgentSdkDir(),
       authStorageHost: settings,
-      mcpCredentialBackend: createEncryptedMcpCredentialBackend(join(userData, "pi-mcp-credentials.bin"), safeStorage),
       modelPreferencesPath: join(userData, "model-preferences.json"),
       openRouterCatalogPath: join(userData, "model-catalogs", "openrouter.json"),
       ampleFileAgentRootPath: ampleFileAgentRoot(),
@@ -447,7 +447,7 @@ async function ensureDesktopHost(): Promise<DesktopHost> {
     });
     const connectedFolderTrustAuthority = new RegisteredConnectedFolderTrustAuthority(registeredConnectedFolders.map((connectedFolder) => connectedFolder.connectedFolderRoot));
     const runtimeProvider = new RegisteredConnectedFolderRuntimeProvider(runtime, connectedFolderTrustAuthority);
-    const kernel = new AmpleFileKernel({ runtimeProvider });
+    const kernel = new AmpleFileKernel();
     const cli = new AmpleFileDesktopCliHost({
     stateRoot: userData,
     kernel: new AmpleFileCliKernelAdapter(kernel),
@@ -460,7 +460,7 @@ async function ensureDesktopHost(): Promise<DesktopHost> {
     secureSettings = settings;
     piRuntime = runtime;
     return {
-      settings, extensionUi, runtime, runtimeProvider, connectedFolderTrustAuthority, kernel, cli,
+      settings, extensionUi, runtime, runtimeProvider, connectedFolderTrustAuthority, kernel, cli, computerControl,
     };
   })();
   return desktopHostPromise;
@@ -569,6 +569,10 @@ function ensureInteractiveLocalApi(): Promise<Awaited<ReturnType<typeof startLoc
   return localApiLifetime.ensure(async () => {
     const userData = app.getPath("userData");
     const host = await ensureDesktopHost();
+    const engine = await engineLifetime.ensure(async () => {
+      const running = await startDesktopEngine({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, userData });
+      return { chats: running?.chats, close: () => running?.stop() ?? Promise.resolve() };
+    });
     apiSessionToken = randomUUID();
     // An item a Replace takes out of a plain folder goes to the operating system's own Trash.
     setSystemTrashHandler((path) => shell.trashItem(path));
@@ -581,6 +585,9 @@ function ensureInteractiveLocalApi(): Promise<Awaited<ReturnType<typeof startLoc
       sessionToken: apiSessionToken,
       allowedOrigins: [`${appProtocol}://app`],
       piRuntimeProvider: host.runtime,
+      computerControl: host.computerControl,
+      // With an engine, Chats run on the harness chosen in Settings → AI Models.
+      ...(engine.chats ? { engine: engine.chats } : {}),
       piOAuthHooks: createDesktopPiOAuthHooks({
         openExternal,
         readClipboard: () => clipboard.readText(),
@@ -1545,7 +1552,6 @@ function buildApplicationSubmenuTemplate(menuId: ApplicationMenuId, state: Windo
     ];
   }
   const items: MenuItemConstructorOptions[] = [
-    { id: "open-capabilities", label: "Skills && Extensions", accelerator: "CommandOrControl+Shift+S", enabled: state.connectedFolderOpen, click: menuCommand("open-capabilities") },
     { label: "Shortcut Keys", accelerator: "CommandOrControl+/", click: menuCommand("open-keyboard-shortcuts") },
   ];
   if (process.platform !== "darwin") {
@@ -1677,7 +1683,6 @@ function refreshApplicationMenuState(): void {
   const showTabBar = menu?.getMenuItemById("show-tab-bar");
   if (showTabBar) showTabBar.checked = state.showTabBar;
   for (const id of ["new-tab", "show-tab-bar", "previous-tab", "next-tab"]) setMenuItemEnabled(menu, id, state.folderTabsOpen);
-  setMenuItemEnabled(menu, "open-capabilities", state.connectedFolderOpen);
 }
 
 function setMenuItemEnabled(menu: Menu | null, id: string, enabled: boolean): void {
@@ -2046,8 +2051,8 @@ function copyTextToClipboard(text: string): void {
 
 /**
  * A menu label as written, for Electron: it reads a single "&" as a keyboard
- * mnemonic and drops it, so "Skills & Extensions…" showed as "Skills
- * Extensions…". Doubling it shows the "&" itself, in file and tab names too.
+ * mnemonic and drops it, so "Notes & Plans" showed as "Notes Plans".
+ * Doubling it shows the "&" itself, in file and tab names too.
  */
 function nativeMenuLabel(label: string): string {
   return label.replace(/&/g, "&&");
@@ -2240,7 +2245,8 @@ async function shutdown(): Promise<void> {
   piRuntime = null;
   shutdownPromise = (async () => {
     const outcomes = await Promise.allSettled([
-      withShutdownTimeout(localApiLifetime.close(), "local API"),
+      // The engine stops after the local API has let go of its Chats.
+      withShutdownTimeout(localApiLifetime.close().finally(() => engineLifetime.close()), "local API and AmpleFile Engine"),
       withShutdownTimeout(runtime?.flush() ?? Promise.resolve(), "Pi state"),
       withShutdownTimeout(removeAmpleFileCliActTokenFile(app.getPath("userData")), "CLI act token"),
     ]);

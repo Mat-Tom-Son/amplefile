@@ -239,9 +239,8 @@ way**).
 
 Every Worker and the AmpleFile Agent in the desktop app carry the browser
 tools, registered beside the background job tools, and they are how an agent
-uses the web interactively. They are part of the app, not one of the four
-included tools, so the Skills & Extensions strip does not list them and there
-is nothing to set up. A development API without Electron
+uses the web interactively. They are part of the app, and there is nothing
+to set up. A development API without Electron
 has no browser and no browser tools.
 
 | Tool | What it does |

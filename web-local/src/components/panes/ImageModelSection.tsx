@@ -56,13 +56,10 @@ export function ImageModelSection({ settings, onChange }: {
 
   return (
     <section className="ai-models-settings-section ai-models-image-section" aria-labelledby="image-model-heading">
-      <div className="ai-models-section-heading">
-        <h3 id="image-model-heading">Image Model</h3>
-        <span className="ai-models-section-meta">Shared</span>
-      </div>
-      <div className="ai-models-row ai-models-model-row">
-        <span className="ai-models-row-title" id="image-model-label">Default</span>
-        <div className="ai-models-model-picker">
+      <div className="ai-models-section-heading"><h3 id="image-model-heading">Image Model</h3></div>
+      <div className="model-defaults-row">
+        <span className="model-defaults-name" id="image-model-label">Everything</span>
+        <div className="model-defaults-choice">
           <ModelCatalogList id="image-model" labelledBy="image-model-label" models={entries} value={value} groupByProvider disabled={saving} onChange={(key) => { void choose(key); }} />
         </div>
       </div>

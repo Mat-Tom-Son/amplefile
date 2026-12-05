@@ -5,11 +5,11 @@
  * of idle Chats.
  */
 
+import type { ConversationClient } from "../agent/conversation-client.js";
 import { turnFileChanges } from "../agent/turn-file-changes.js";
 import { randomUUID } from "node:crypto";
 import { childFolderPaths } from "../../shared/folder-nesting.js";
 import {
-  PiConversationClient,
   isPiTurnTimeoutError,
   PiTurnFailure,
   PiTurnDrainingError,
@@ -77,15 +77,15 @@ export async function runAgentTurn(
   const parentTaskId = request?.parentTaskId ?? options.parentTaskId;
   const assignment = request?.assignment ?? options.assignment;
   const key = clientKey(connectedFolderId, conversationId);
-  let client: PiConversationClient | null = null;
+  let client: ConversationClient | null = null;
   let promptStarted = false;
   let settledStatus: SettledTurnRecord["status"] = "succeeded";
   // Quitting mid-turn is recorded like a crash (interrupted), never as a Stop the person asked for.
   let closedByApp = false;
   let settledMessageId: string | undefined;
   let settledError: string | undefined;
-  let capturedWorkTrail: ReturnType<PiConversationClient["getTurnWorkTrail"]> = [];
-  let capturedPresentation: ReturnType<PiConversationClient["getTurnPresentation"]>;
+  let capturedWorkTrail: ReturnType<ConversationClient["getTurnWorkTrail"]> = [];
+  let capturedPresentation: ReturnType<ConversationClient["getTurnPresentation"]>;
   let beforeCheckpoint: import("../history.js").ConnectedFolderCheckpoint | null = null;
   let afterCheckpoint: import("../history.js").ConnectedFolderCheckpoint | null = null;
   changeTurnCount(state, 1);

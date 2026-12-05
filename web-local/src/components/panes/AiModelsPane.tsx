@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { ModelCatalogList, modelCatalogKey } from "./ModelCatalogList";
 import { ImageModelSection, type ImageModelSettings } from "./ImageModelSection";
+import { HarnessSection } from "./HarnessSection";
 import { ProviderAccountDetails } from "./ProviderAccountDetails";
 import { ConnectAi } from "../onboarding/ConnectAi";
 import { ProviderSignInWaiting } from "../onboarding/ProviderSignInWaiting";
@@ -21,7 +22,7 @@ import {
 import { api, errorText } from "../../lib/api";
 import { subscribeControlEvents } from "../../lib/control-events";
 import { resolveModelSelection } from "../../lib/model-selection";
-import type { AgentModel, AgentModelCatalog, AgentProvider, AgentStatus, ConnectedFolderSummary } from "../../types";
+import type { AgentHarness, AgentModel, AgentModelCatalog, AgentProvider, AgentStatus, ConnectedFolderSummary } from "../../types";
 import { AZURE_OPENAI_PROVIDER, foundryProvider, normalizeFoundryConnection, parseAzureDeploymentNames, type FoundryConnection } from "../../../../src/shared/foundry";
 
 const emptyAzureConnection: FoundryConnection = { baseUrl: "", deployments: [] };
@@ -35,6 +36,11 @@ type AiModelsProps = {
   embedded?: boolean;
   active?: boolean;
   initialScope?: ModelScope;
+  /**
+   * One half of the pane: `providers` is Settings → AI Providers (what can run Chats and make pictures);
+   * `models` is the model choice alone, shown where Chats do not run on the AmpleFile Engine.
+   */
+  part?: "providers" | "models";
   focusModelOnOpen?: boolean;
   focusInstructionsOnOpen?: boolean;
   onConfigured: (status: AgentStatus) => void;
@@ -79,7 +85,9 @@ export function AiModelsPane(props: AiModelsProps & {
   drafts?: Map<string, AiModelsDraft>;
 }) {
   const credentialsNeedReentry = useCredentialsNeedReentry();
-  const { connectedFolder, embedded = false, initialScope, active = true, focusModelOnOpen = false, focusInstructionsOnOpen = false } = props;
+  const { embedded = false, initialScope, active = true, focusModelOnOpen = false, focusInstructionsOnOpen = false } = props;
+  // Provider connections are the computer's, so that page has no scope to choose.
+  const connectedFolder = props.part === "providers" ? null : props.connectedFolder;
   const identity = JSON.stringify([connectedFolder?.id ?? null, initialScope ?? null]);
   const defaultScope = initialScope === "agent" || !connectedFolder ? "agent" : "connected-folder";
   const [selection, setSelection] = useState<{ identity: string; scope: ModelScope }>({ identity, scope: defaultScope });
@@ -180,7 +188,7 @@ export function AiModelsPane(props: AiModelsProps & {
             {scope === "agent" ? <CheckmarkCircle16Filled /> : null}
           </span>
         </label>
-      </fieldset> : <div className="ai-models-singleton-scope"><Sparkle20Filled aria-hidden="true" /><span>AmpleFile Agent</span></div>}
+      </fieldset> : props.part === "providers" ? null : <div className="ai-models-singleton-scope"><Sparkle20Filled aria-hidden="true" /><span>AmpleFile Agent</span></div>}
       <AiModelsScopeSettings
         {...props}
         key={JSON.stringify([scope, scope === "connected-folder" ? connectedFolder?.id : null])}
@@ -200,7 +208,7 @@ export function AiModelsPane(props: AiModelsProps & {
   );
 }
 
-function AiModelsScopeSettings({ connectedFolder, status, scope, fixtureMode = false, active = true, onConfigured, onModelChanged, mutationBusy, beginMutation, waitForMutation, isMutating, readDraft, editDraft, focusModelWhenReady, focusInstructionsOnOpen, initialResult, onSnapshot, onLoaded }: AiModelsProps & {
+function AiModelsScopeSettings({ connectedFolder, status, scope, part, fixtureMode = false, active = true, onConfigured, onModelChanged, mutationBusy, beginMutation, waitForMutation, isMutating, readDraft, editDraft, focusModelWhenReady, focusInstructionsOnOpen, initialResult, onSnapshot, onLoaded }: AiModelsProps & {
   scope: ModelScope;
   mutationBusy: boolean;
   beginMutation: () => (() => void) | null;
@@ -218,6 +226,9 @@ function AiModelsScopeSettings({ connectedFolder, status, scope, fixtureMode = f
 }) {
   const [scopeStatus, setScopeStatus] = useState(status);
   const [models, setModels] = useState<AgentModel[]>([]);
+  const [harnesses, setHarnesses] = useState<{ list: AgentHarness[]; ownChoice: boolean } | null>(null);
+  const [checkingHarnesses, setCheckingHarnesses] = useState(false);
+  const [harnessError, setHarnessError] = useState<string | null>(null);
   const [providerCatalog, setProviderCatalog] = useState<AgentProvider[]>([]);
   const [catalogs, setCatalogs] = useState<AgentModelCatalog[]>([]);
   const [provider, setProvider] = useState("");
@@ -342,6 +353,7 @@ function AiModelsScopeSettings({ connectedFolder, status, scope, fixtureMode = f
     const draft = restoreDraft ? readDraft() : {};
     if (result.imageModels) setImageModels(result.imageModels);
     setModels(result.models);
+    setHarnesses(result.harnesses ? { list: result.harnesses, ownChoice: Boolean(result.harnessOwnChoice) } : null);
     const connections = connectionProviders(result);
     setProviderCatalog(connections);
     setCatalogs(result.catalogs);
@@ -461,11 +473,12 @@ function AiModelsScopeSettings({ connectedFolder, status, scope, fixtureMode = f
     try {
       const result = fixtureMode
         ? { status: { ...scopeStatus, configured: true, provider: nextProvider, model: nextModel } }
-        : await api<{ status: AgentStatus }>("/api/agent/configure", {
+        : await api<{ status: AgentStatus; harnesses?: AgentHarness[]; harnessOwnChoice?: boolean }>("/api/agent/configure", {
           method: "POST",
           body: { ...modelScopeBody(scope, connectedFolder), provider: nextProvider, model: nextModel },
         });
       if (!live.current) return;
+      if ("harnesses" in result && result.harnesses) setHarnesses({ list: result.harnesses, ownChoice: Boolean(result.harnessOwnChoice) });
       reportConfigured(result.status);
       setModelFeedback({ text: "Saved" });
     } catch (caught) {
@@ -778,16 +791,34 @@ function AiModelsScopeSettings({ connectedFolder, status, scope, fixtureMode = f
     );
   }
 
+  // Looks again at what is installed and signed in, after the person ran a command in Terminal.
+  async function checkHarnesses() {
+    setCheckingHarnesses(true);
+    setHarnessError(null);
+    const revision = localRevision.current;
+    try {
+      const result = await api<AiModelsSettingsResponse>(`/api/agent/models?${modelScopeParams(scope, connectedFolder)}&check=1`);
+      // A choice saved while this look was under way is newer than what it found.
+      if (!live.current || revision !== localRevision.current) return;
+      setModels(result.models);
+      setHarnesses(result.harnesses ? { list: result.harnesses, ownChoice: Boolean(result.harnessOwnChoice) } : null);
+      reportConfigured(result.status);
+    } catch (caught) {
+      if (live.current) setHarnessError(errorText(caught));
+    } finally {
+      if (live.current) setCheckingHarnesses(false);
+    }
+  }
+
   if (loading) return <div className="professional-loading-row" role="status"><RefreshCw className="spin" />Loading AI Models…</div>;
   if (loadError) return <div className="ai-models-settings-section"><AiModelsOperationStatus feedback={{ error: true, text: loadError }} /><button className="ui-control" type="button" onClick={() => { localRevision.current += 1; setLoadAttempt((current) => current + 1); }}>Try Again</button></div>;
 
   const showScopedCard = connectedModels.length > 0 || !providerCatalog.length || scope === "connected-folder";
 
-  return <>
-    {externalChange ? <div className="ai-models-external-change"><span>Saved settings changed.</span><button className="ui-control ai-models-refresh" type="button" disabled={operationBusy} onClick={() => { localRevision.current += 1; editDraft(() => ({})); setExternalChange(false); setLoading(true); setLoadAttempt((current) => current + 1); }}>Reload</button></div> : null}
-    {providerCatalog.length > 0 ? <section className="ai-models-connection-section" aria-labelledby="ai-models-connection-heading">
+  // Provider connections run Chats on the built-in runtime. With Chats on a harness they serve only image generation, and sit beside it.
+  const providerConnections = providerCatalog.length > 0 ? <section className="ai-models-connection-section" aria-labelledby="ai-models-connection-heading">
       <header className="ai-models-connections-header">
-        <h3 id="ai-models-connection-heading">Provider Connections</h3>
+        <h3 id="ai-models-connection-heading">{harnesses ? "Image Providers" : "Provider Connections"}</h3>
         {availableProviders.length > 0 ? <button
           type="button"
           className="ai-models-text-action ai-models-add-provider-toggle"
@@ -801,6 +832,7 @@ function AiModelsScopeSettings({ connectedFolder, status, scope, fixtureMode = f
           {addingProvider ? "Close" : <><Add16Regular aria-hidden="true" />Connect Provider</>}
         </button> : null}
       </header>
+      {harnesses ? <p className="ai-models-row-note">Only for generating pictures. Connect one with a key or its own sign-in.</p> : null}
       {connectedProviders.length || addingProvider ? <div className="ai-models-connection-panel">
         {addingProvider ? renderAvailableSetup() : null}
         {connectedProviders.length ? (
@@ -833,12 +865,23 @@ function AiModelsScopeSettings({ connectedFolder, status, scope, fixtureMode = f
           </div>
         ) : null}
       </div> : null}
-    </section> : null}
-    {!connectedModels.length && providerCatalog.length ? <section className="ai-models-settings-section ai-models-connect" aria-labelledby="ai-models-connect-heading">
+    </section> : null;
+
+  return <>
+    {externalChange ? <div className="ai-models-external-change"><span>Saved settings changed.</span><button className="ui-control ai-models-refresh" type="button" disabled={operationBusy} onClick={() => { localRevision.current += 1; editDraft(() => ({})); setExternalChange(false); setLoading(true); setLoadAttempt((current) => current + 1); }}>Reload</button></div> : null}
+    {harnesses && part !== "models" ? <HarnessSection
+      harnesses={harnesses.list}
+      busy={mutationBusy}
+      checking={checkingHarnesses}
+      error={harnessError}
+      onCheck={() => void checkHarnesses()}
+    /> : null}
+    {part === "models" ? null : providerConnections}
+    {!connectedModels.length && providerCatalog.length && !harnesses && part !== "models" ? <section className="ai-models-settings-section ai-models-connect" aria-labelledby="ai-models-connect-heading">
       <div className="ai-models-section-heading"><h3 id="ai-models-connect-heading">Connect Your AI</h3></div>
       <ConnectAi providers={providerCatalog} fixtureMode={fixtureMode} onConnected={() => { localRevision.current += 1; setLoadAttempt((current) => current + 1); }} />
     </section> : null}
-    {showScopedCard ? <section className="ai-models-settings-section ai-models-scope-card" aria-labelledby="ai-model-heading">
+    {showScopedCard && part !== "providers" ? <section className="ai-models-settings-section ai-models-scope-card" aria-labelledby="ai-model-heading">
       <span className="sr-only" id="ai-model-heading">Model</span>
       {connectedModels.length || !providerCatalog.length ? (
         <div className="ai-models-row ai-models-model-row">
@@ -885,7 +928,7 @@ function AiModelsScopeSettings({ connectedFolder, status, scope, fixtureMode = f
         </div>
       ) : null}
     </section> : null}
-    {imageModels ? <ImageModelSection settings={imageModels} onChange={setImageModels} /> : null}
+    {imageModels && part !== "providers" ? <ImageModelSection settings={imageModels} onChange={setImageModels} /> : null}
   </>;
 }
 
@@ -912,6 +955,12 @@ export function fixtureAiModelsSettings(scope: ModelScope, status: AgentStatus):
     catalogs: [{ provider: "openrouter", refreshable: true, source: "live" as const, refreshedAt: new Date().toISOString(), modelCount: 11 }],
     status: { ...status, configured: true, provider: "openrouter", model: "deepseek/deepseek-v4.1-flash" },
     instructions: scope === "connected-folder" ? "Keep answers concise and test changes in this Connected Folder." : null,
+    harnesses: [
+      ["claudeAgent", "Claude Code", "ready", "2.4.1"], ["codex", "Codex", "ready", "0.61.0"], ["antigravity", "Antigravity", "signed-out", "1.3.0"], ["pi", "Pi", "missing", null],
+    ].map(([id, name, state, version]) => ({
+      id: id!, name: name!, installed: state !== "missing", ready: state === "ready", signedIn: state === "ready" ? true : state === "signed-out" ? false : null,
+      version, message: null, setupUrl: "https://amplefile.com", installCommand: `npm install -g ${id}`, signInCommand: `${id} login`, models: [],
+    })),
   };
 }
 
@@ -949,7 +998,7 @@ function serializeAzureConnection(draft: AzureConnectionDraft, providerId: strin
   return normalizeFoundryConnection({ baseUrl: draft.baseUrl, deployments, ...(Object.keys(modelIds).length ? { modelIds } : {}) }, providerId);
 }
 
-export type AiModelsSettingsResponse = FoundrySettings & { models: AgentModel[]; providers?: AgentProvider[]; status: AgentStatus; catalogs: AgentModelCatalog[]; instructions: string | null; azure?: FoundryConnection; imageModels?: ImageModelSettings };
+export type AiModelsSettingsResponse = FoundrySettings & { models: AgentModel[]; providers?: AgentProvider[]; status: AgentStatus; catalogs: AgentModelCatalog[]; instructions: string | null; azure?: FoundryConnection; imageModels?: ImageModelSettings; harnesses?: AgentHarness[]; harnessOwnChoice?: boolean };
 function loadedFoundry(result: FoundrySettings & { azure?: FoundryConnection }): Record<string, FoundryConnection> {
   return { ...result.foundry, [AZURE_OPENAI_PROVIDER]: result.azure ?? result.foundry?.[AZURE_OPENAI_PROVIDER] ?? emptyAzureConnection };
 }

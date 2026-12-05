@@ -85,12 +85,12 @@ test("a folder's native menu on a Mac offers Open Terminal Here before Show in F
 
 test("the sidebar's native menus offer Open Terminal Here when the window asks for it", () => {
   const request = parseNativeConnectedFolderMenuRequest({
-    actions: { openInNewTab: true, newChat: false, customize: true, organize: true, reveal: true, openTerminal: true, skills: true, settings: true, manage: false },
+    actions: { openInNewTab: true, newChat: false, customize: true, organize: true, reveal: true, openTerminal: true, manage: false },
     point,
   });
   assert.equal(request.actions.openTerminal, true);
-  assert.deepEqual(nativeConnectedFolderMenuItems(request).filter((item) => item.type === "item").map((item) => item.label).slice(0, 6), [
-    "Open in New Tab", "Customize Connected Folder", "Organize", "Open Terminal Here", "Show in Finder", "Skills & Extensions…",
+  assert.deepEqual(nativeConnectedFolderMenuItems(request).filter((item) => item.type === "item").map((item) => item.label).slice(0, 5), [
+    "Open in New Tab", "Customize Connected Folder", "Organize", "Open Terminal Here", "Show in Finder",
   ]);
   const without = parseNativeConnectedFolderMenuRequest({ actions: { newChat: false, customize: false, organize: false, reveal: true }, point });
   assert.ok(!nativeConnectedFolderMenuItems(without).some((item) => item.type === "item" && item.command === "open-terminal"));

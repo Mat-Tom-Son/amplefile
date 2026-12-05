@@ -15,7 +15,7 @@ AmpleFile uses a quiet desktop-tool aesthetic. The interface should feel native,
 - The window is the file manager; see the [product model](product-model.md#the-file-manager-window).
 - The sidebar lists **Standard Folders**, then **Connected Folders**; selecting one shows its contents. A **Connected Folder** is a root folder, not a peer navigation surface.
 - The contents list the folder's Files. The Worker panel beside them holds **Info**, the Chats a person opens from it, and **History**, with the message box for the folder or file shown.
-- Skills & Extensions and Settings open from the toolbar's Action (⋯) menu as dialogs; provider, model, and authentication controls live in Settings → AI Models.
+- Settings opens as a dialog from the **Settings** row at the sidebar's foot: a gear in the sidebar's icon style, at the section headings' inset, with no rule above it or above the update indicator over it. Sign-ins and keys live in Settings → AI Providers; model choices live in Settings → AI Models.
 
 ## Iconography
 
@@ -43,12 +43,10 @@ AmpleFile uses a quiet desktop-tool aesthetic. The interface should feel native,
 ## Layout
 
 - Color and icon identity follow the Connected Folder that owns the content. Content belonging to another Connected Folder carries that Connected Folder's own identity rather than the one shown.
-- The Skills & Extensions Installed view places the Included with AmpleFile strip above Everywhere and This Connected Folder only, which sit side by side and stack on narrow widths; rows open their details on click.
-- Skills & Extensions uses compact view tabs beside Add Custom and one aligned search/filter toolbar. Discover listings have text-only names, types, descriptions, provenance and source links, with the same gutters as their heading and search. Installed rows use neutral type glyphs; the four included tools keep their recognizable icons and palette-derived tile borders.
 - Hover fills the existing control or row hit area in 110ms without lifting, scaling, or adding an outline. Pressed fills are stronger, and a button settles to 96% while it is held; keyboard focus retains its independent outline. Selected rows deepen their Connected Folder tint on hover. Neutral and primary states resolve through the selected application palette and accent; Send retains its owning Connected Folder accent. Disabled controls do not react.
 - Floating menus have an opaque palette surface and one shared shadow. Settings groups use spacing instead of nested frames; editable fields and data tables keep their visible boundaries.
-- Settings → AI Models chooses its scope with two distinct icon cards (**This Worker**, naming the Connected Folder, and **AmpleFile Agent**) rather than radio circles; its model is a dropdown that shows the chosen model closed, opens with a search box at the top and vendor headings, closes again on a choice, and saves immediately. Settings → Automations keeps Limits collapsed under a disclosure by default.
-- Settings → Appearance starts with a labeled Preview, followed by Presets, without a reserved success-notice strip. AI Models places shared Provider Connections above Model in both scopes. Provider rows start collapsed, and **+ Connect Provider** sits at the right of the heading. Worker Instructions sit below Model in This Worker. Missing account fields are omitted.
+- Settings → AI Models is a table, a name on the left and its model on the right: **Everything** under Default Model, then the AmpleFile Agent and each Connected Folder, then the Image Model. A row following the default says **Default** beside its model in muted text; a row with its own model has **Use Default** there instead. Each model is a dropdown that shows the chosen model closed, opens with a search box at the top and provider headings, closes again on a choice, and saves immediately. Settings → Automations keeps Limits collapsed under a disclosure by default.
+- Settings → Appearance starts with a labeled Preview, followed by Presets, without a reserved success-notice strip. AI Providers places AI Agent Apps above Image Providers. An AI agent app's row is a status dot, its name, a status badge, and its version; one that is not ready opens its next step beneath. Image provider rows start collapsed, and **+ Connect Provider** sits at the right of the heading. Missing account fields are omitted.
 - In the panel and the menu-bar popover a person's Chat bubble is a soft tint of the accent (14 percent in light mode, 30 percent in dark) with the window's own text color on it; **Your Messages: Quiet** draws it as a neutral card with a hairline. Copy sits at the right edge beneath the user bubble, with its timestamp revealed to its left on hover or keyboard focus. Agent message headers are text-only and do not repeat a decorative agent avatar.
 - Forms use stacked labels and hints with an explicit action row.
 - Notices use `icon | copy | action` and stack only when their own pane becomes narrow.
@@ -101,8 +99,8 @@ For Electron-integrated changes, repeat a packaged-app pass that confirms sideba
   Icon, Color, Worker, Role, and Smart Search sections scroll. Color offers labeled accent swatches
   and a Custom Color row. Icons start with a small Popular selection and add Nature, Life, Creative,
   Travel, Work, and All filters. Keep utility copy short. The Worker section edits the Connected
-  Folder–scoped model and instructions in place and links to Settings → AI Models for provider
-  connections.
+  Folder–scoped model and instructions in place and links to Settings → AI Models for every other
+  model choice.
 - Malformed stored values are rejected.
 - Every Connected Folder appearance control updates the preview, saves immediately, and offers Undo and Reset. Import/export uses the same typed, code-free proposal format as the agent harness.
 - Layout order, native chrome, permission UI, target sizes, and non-colour state indicators are invariants, not customization options.

@@ -64,10 +64,6 @@ test("a mis-routed overview request answers usage and never touches the kernel",
       calls.push("tasks");
       return [];
     },
-    async listCapabilities() {
-      calls.push("capabilities");
-      return [];
-    },
   };
   const cwd = resolve(".");
 
@@ -109,10 +105,9 @@ test("protocol v1's stable command surface stays overview-free", () => {
     context: ["context"],
     "connected-folders.list": ["connected-folders", "list"],
     "tasks.list": ["tasks", "list"],
-    "capabilities.list": ["capabilities", "list"],
   } as const satisfies Record<AmpleFileCliCommandName, readonly string[]>;
   const names = Object.keys(stableReadCommands) as AmpleFileCliCommandName[];
-  assert.equal(names.length, 6);
+  assert.equal(names.length, 5);
   for (const name of names) {
     assert.doesNotMatch(name, /overview/i, name);
     assert.equal(parseAmpleFileCliArgv(stableReadCommands[name]).name, name);

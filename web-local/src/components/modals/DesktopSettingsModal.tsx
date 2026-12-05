@@ -6,12 +6,14 @@ import {
   Checkmark16Regular,
   Dismiss20Regular,
   Delete20Regular,
+  Desktop20Regular,
   Flash20Regular,
   Info20Regular,
   Keyboard20Regular,
   PaintBrush20Regular,
   Power20Regular,
   Search20Regular,
+  PlugConnected20Regular,
   Sparkle20Regular,
   Subtract20Regular,
   WindowConsole20Regular,
@@ -29,6 +31,7 @@ import { updateActionLabel, updateIsBusy } from "../../lib/update-status";
 import { showToast } from "../../ui/feedback";
 import { AmpleFileLockup } from "../brand/AmpleFileBrand";
 import { AiModelsPane, type AiModelsDraft, type ModelScope } from "../panes/AiModelsPane";
+import { ModelDefaultsPane } from "../panes/ModelDefaultsPane";
 import type { ApplicationAppearanceController } from "../../hooks/useApplicationAppearance";
 import { AppearanceSettingsPane } from "./AppearanceSettingsPane";
 import { AmpleFileLimitsPane } from "./AmpleFileLimitsPane";
@@ -37,10 +40,11 @@ import { IconCredits } from "./IconCredits";
 import { AutomationsPane } from "./AutomationsPane";
 import { RecentlyDeletedPane } from "./RecentlyDeletedPane";
 import { CommandLinePane } from "./CommandLinePane";
+import { ComputerControlSetup } from "../panes/ComputerControlSetup";
 
-export type SettingsPage = "appearance" | "search" | "ai-models" | "automations" | "command-line" | "recently-deleted" | "general" | "desktop" | "shortcuts" | "about";
+export type SettingsPage = "appearance" | "search" | "ai-providers" | "ai-models" | "computer-control" | "automations" | "command-line" | "recently-deleted" | "general" | "desktop" | "shortcuts" | "about";
 export type SettingsSection = "automations" | "deleted" | "limits";
-type SettingsTabId = "appearance" | "search" | "ai-models" | "automations" | "command-line" | "recently-deleted" | "shortcuts" | "about";
+type SettingsTabId = "appearance" | "search" | "ai-providers" | "ai-models" | "computer-control" | "automations" | "command-line" | "recently-deleted" | "shortcuts" | "about";
 // AI Models edits nobody saved yet: closing Settings and opening it again finds them as left.
 const unsavedAiModelsEdits = new Map<string, AiModelsDraft>();
 
@@ -77,6 +81,9 @@ export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, c
 }) {
   const [narrowNavigation, setNarrowNavigation] = useState(() => window.matchMedia("(max-width: 700px)").matches);
   const [page, setPage] = useState<SettingsTabId>(() => settingsTabForPage(initialPage, initialSection));
+  // AI Providers keeps a half-typed key while another page is shown, so it stays mounted once visited.
+  const [aiProvidersVisited, setAiProvidersVisited] = useState(initialPage === "ai-providers");
+  // AI Models stays mounted too: a save in flight keeps its owner, and coming back does not take the keyboard again.
   const [aiModelsVisited, setAiModelsVisited] = useState(initialPage === "ai-models");
   const contentRef = useRef<HTMLDivElement>(null);
   const [closeToTray, setCloseToTray] = useState<{ supported: boolean; enabled: boolean } | null>(null);
@@ -93,6 +100,7 @@ export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, c
 
   useEffect(() => { setPage(settingsTabForPage(initialPage, initialSection)); }, [initialPage, initialSection]);
   useEffect(() => {
+    if (page === "ai-providers") setAiProvidersVisited(true);
     if (page === "ai-models") setAiModelsVisited(true);
     if (contentRef.current) contentRef.current.scrollTop = 0;
   }, [page]);
@@ -133,7 +141,9 @@ export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, c
 
   const tabs: Array<{ id: SettingsTabId; label: string; icon: React.ReactNode }> = [
     { id: "appearance", label: "Appearance", icon: <PaintBrush20Regular /> },
+    { id: "ai-providers", label: "AI Providers", icon: <PlugConnected20Regular /> },
     { id: "ai-models", label: "AI Models", icon: <Sparkle20Regular /> },
+    { id: "computer-control", label: "Computer Control", icon: <Desktop20Regular /> },
     { id: "search", label: "Search", icon: <Search20Regular /> },
     { id: "automations", label: "Automations", icon: <Flash20Regular /> },
     { id: "command-line", label: "Command Line", icon: <WindowConsole20Regular /> },
@@ -198,9 +208,26 @@ export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, c
                 <AppearanceSettingsPane appearance={appearance} connectedFolder={connectedFolder} onCustomizeConnectedFolder={onCustomizeConnectedFolder} interfaceExtra={closeWindowControl} />
               </div>
             ) : null}
+            {page === "ai-providers" || aiProvidersVisited ? (
+              <div hidden={page !== "ai-providers"} className="settings-tab-panel" id="settings-panel-ai-providers" role="tabpanel" aria-labelledby="settings-tab-ai-providers">
+                <AiModelsPane part="providers" active={page === "ai-providers"} connectedFolder={connectedFolder} status={agentStatus} fixtureMode={fixtureMode} embedded drafts={unsavedAiModelsEdits} onConfigured={onAgentConfigured} onModelChanged={onModelChanged} />
+              </div>
+            ) : null}
             {page === "ai-models" || aiModelsVisited ? (
               <div hidden={page !== "ai-models"} className="settings-tab-panel" id="settings-panel-ai-models" role="tabpanel" aria-labelledby="settings-tab-ai-models">
-                <AiModelsPane active={page === "ai-models"} connectedFolder={connectedFolder} status={agentStatus} fixtureMode={fixtureMode} embedded drafts={unsavedAiModelsEdits} initialScope={initialModelScope} focusModelOnOpen={focusAiModel} focusInstructionsOnOpen={focusWorkerInstructions} onConfigured={onAgentConfigured} onModelChanged={onModelChanged} />
+                <ModelDefaultsPane
+                  fixtureMode={fixtureMode}
+                  connectedFolders={connectedFolders}
+                  focus={focusAiModel ? initialModelScope === "connected-folder" ? connectedFolder?.id : "agent" : undefined}
+                  onOpenProviders={() => setPage("ai-providers")}
+                  onChanged={() => onModelChanged?.("agent", agentStatus)}
+                  unavailable={<AiModelsPane part="models" active={page === "ai-models"} connectedFolder={connectedFolder} status={agentStatus} fixtureMode={fixtureMode} embedded drafts={unsavedAiModelsEdits} initialScope={initialModelScope} focusModelOnOpen={focusAiModel} focusInstructionsOnOpen={focusWorkerInstructions} onConfigured={onAgentConfigured} onModelChanged={onModelChanged} />}
+                />
+              </div>
+            ) : null}
+            {page === "computer-control" ? (
+              <div className="settings-tab-panel" id="settings-panel-computer-control" role="tabpanel" aria-labelledby="settings-tab-computer-control">
+                <section className="settings-section">{fixtureMode ? <p>Computer Control is set up in the desktop app.</p> : <ComputerControlSetup />}</section>
               </div>
             ) : null}
             {page === "automations" ? (

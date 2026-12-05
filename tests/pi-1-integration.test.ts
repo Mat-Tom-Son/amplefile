@@ -9,12 +9,8 @@ import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import { FileCredentialStore, ModelRuntime, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { HostCredentialStore } from "../src/local/agent/auth-storage.js";
 import { ensurePiDefaultModel, piAuthInteraction, getPiSetupStatus, listPiModels } from "../src/local/agent/pi-runtime-config.js";
-import { createIncludedMcpSetup, includedNativeMcpOptions } from "../src/local/agent/included-mcp-setup.js";
 import { PiConversationClient, type PiChatEvent } from "../src/local/agent/pi-client.js";
 import { ModelContextInspector } from "../src/local/agent/model-context-inspector.js";
-import { createEncryptedMcpCredentialBackend } from "../desktop/src/pi-mcp-credentials.js";
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { McpOAuthCredentialStore } from "@earendil-works/pi-coding-agent";
 
 test("ChatGPT sign-in offers GPT-6.2 and sends the selected starting reasoning effort", async t => {
   const root = await mkdtemp(join(tmpdir(), "amplefile-codex-catalog-"));
@@ -68,32 +64,6 @@ test("ChatGPT sign-in offers GPT-6.2 and sends the selected starting reasoning e
   }
 });
 
-test("desktop MCP credentials keep native locking and never fall back to plaintext", async t => {
-  const root = await mkdtemp(join(tmpdir(), "amplefile-mcp-encrypted-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const path = join(root, "credentials.bin"), key = randomBytes(32);
-  let available = true;
-  const encryption = {
-    isEncryptionAvailable: () => available,
-    encryptString(value: string) { const iv = randomBytes(12), cipher = createCipheriv("aes-256-gcm", key, iv);
-      const bytes = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]); return Buffer.concat([iv, cipher.getAuthTag(), bytes]); },
-    decryptString(value: Buffer) { const cipher = createDecipheriv("aes-256-gcm", key, value.subarray(0, 12));
-      cipher.setAuthTag(value.subarray(12, 28)); return Buffer.concat([cipher.update(value.subarray(28)), cipher.final()]).toString(); },
-  };
-  const backend = createEncryptedMcpCredentialBackend(path, encryption);
-  const store = new McpOAuthCredentialStore(backend, join(root, "locks"));
-  const server = store.forServer("scope-bound", "https://example.invalid/mcp");
-  await server.save({ tokens: { access_token: "synthetic-secret", token_type: "Bearer" } });
-  assert.equal((await server.load())!.tokens!.access_token, "synthetic-secret");
-  assert.ok(!(await readFile(path, "utf8")).includes("synthetic-secret"));
-  available = false;
-  await assert.rejects(async () => server.save({ tokens: { access_token: "must-not-write", token_type: "Bearer" } }), /unavailable/);
-  available = true;
-  assert.equal((await server.load())!.tokens!.access_token, "synthetic-secret");
-  await writeFile(path, "corrupt-private-content");
-  await assert.rejects(async () => server.load(), error => /could not be read/.test(String(error)) && !String(error).includes("private-content"));
-});
-
 test("host credentials serialize rotation across providers, publish only durable saves, and recover after failure", async () => {
   let fail = false;
   let saved: unknown;
@@ -133,36 +103,6 @@ test("native auth preserves secret prompts, cancels losing callback input, and p
   interaction.notify({ type: "auth_url", url: "https://example.invalid" });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(interaction.signal?.aborted, true);
-});
-
-test("native project MCP overrides narrow one folder without copying or revoking Everywhere credentials", async t => {
-  const root = await mkdtemp(join(tmpdir(), "amplefile-native-override-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const agentDir = join(root, "pi"), cwd = join(root, "folder");
-  await mkdir(agentDir); await mkdir(join(cwd, ".pi"), { recursive: true });
-  const global = { mcpServers: { shared: { url: "https://example.invalid/mcp", exposure: "direct" } } };
-  await writeFile(join(agentDir, "mcp.json"), JSON.stringify(global));
-  await writeFile(join(cwd, ".pi", "mcp.json"), JSON.stringify({ mcpServers: { shared: { enabled: false } } }));
-  const setup = createIncludedMcpSetup({ agentDir, cwd, credentials: FileCredentialStore.inMemory(), openAuthorizationUrl() {} });
-  t.after(() => setup.dispose());
-  const rows = await setup.list(); assert.equal(rows.length, 2);
-  const folder = rows.find(row => row.scope === "project")!;
-  assert.equal(folder.disabled, true); assert.equal(folder.exposure, "direct");
-  await setup.setEnabled({ ...folder, expectedRevision: folder.revision }, true);
-  assert.deepEqual(JSON.parse(await readFile(join(agentDir, "mcp.json"), "utf8")), global);
-  assert.deepEqual(JSON.parse(await readFile(join(cwd, ".pi", "mcp.json"), "utf8")), { mcpServers: { shared: { enabled: true } } });
-  await assert.rejects(setup.saveBearer({ scope: "project", name: "shared", token: "synthetic" }), /Everywhere/);
-  await assert.rejects(setup.disconnect({ scope: "project", name: "shared" }), /Everywhere/);
-});
-
-test("closing a native MCP runtime prevents an in-flight refresh from restoring revoked credentials", async t => {
-  const root = await mkdtemp(join(tmpdir(), "amplefile-native-revoke-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const options = await includedNativeMcpOptions({ agentDir: root }, FileCredentialStore.inMemory(), "session");
-  const pendingRefresh = options.credentials!.forServer("fixture", "https://example.invalid/mcp");
-  options.disposeCredentials();
-  await assert.rejects(async () => pendingRefresh.save({ tokens: { access_token: "stale-token", token_type: "Bearer" } }), /session has closed/);
-  assert.equal(await readFile(join(root, "mcp-auth.json"), "utf8").catch(() => undefined), undefined);
 });
 
 test("real codemode calls image and classifier models, returns file evidence and attributes usage to its accepted turn", async t => {

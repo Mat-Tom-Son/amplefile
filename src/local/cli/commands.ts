@@ -4,7 +4,6 @@ import {
   AmpleFileCliExitCode,
   createAmpleFileCliResponse,
   type AmpleFileCliActor,
-  type AmpleFileCliCapabilitySummary,
   type AmpleFileCliCommandName,
   type AmpleFileCliContextSnapshot,
   type AmpleFileCliJson,
@@ -34,7 +33,6 @@ const commandPatterns: Array<{ tokens: string[]; name: AmpleFileCliCommandName }
   { tokens: ["context"], name: "context" },
   { tokens: ["connected-folders", "list"], name: "connected-folders.list" },
   { tokens: ["tasks", "list"], name: "tasks.list" },
-  { tokens: ["capabilities", "list"], name: "capabilities.list" },
 ];
 
 export function parseAmpleFileCliArgv(argv: readonly string[]): AmpleFileCliParsedCommand {
@@ -87,7 +85,7 @@ export function parseAmpleFileCliArgv(argv: readonly string[]): AmpleFileCliPars
     return { name: "version", output };
   }
   if (!positional.length) {
-    if (connectedFolder !== undefined) throw usageError("--connected-folder must be used with context, connected-folders list, tasks list, or capabilities list.");
+    if (connectedFolder !== undefined) throw usageError("--connected-folder must be used with context, connected-folders list, or tasks list.");
     return { name: "help", output };
   }
   if (positional[0] === "help") {
@@ -160,7 +158,6 @@ export function ampleFileCliHelp(productName = "AmpleFile", topic?: string): str
   const header = `${terminalText(productName)} CLI`;
   if (normalizedTopic === "context") return `${header}\n\nUsage: ${executable} context [--connected-folder <id-or-name>] [--json]\n\nShow the resolved Connected Folder and host context for this working directory.\nselectedPath and activeSurface are always null: no command reports what a\nperson is looking at in AmpleFile's windows.\n`;
   if (normalizedTopic === "tasks" || normalizedTopic === "tasks list") return `${header}\n\nUsage: ${executable} tasks list [--connected-folder <id-or-name>] [--json]\n\nList host-managed tasks, optionally for one Connected Folder.\n`;
-  if (normalizedTopic === "capabilities" || normalizedTopic === "capabilities list") return `${header}\n\nUsage: ${executable} capabilities list [--connected-folder <id-or-name>] [--json]\n\nList Skills & Extensions, everywhere and for one Connected Folder.\n`;
   if (normalizedTopic === "chat" || normalizedTopic?.startsWith("chat ")) {
     return [
       header,
@@ -579,32 +576,6 @@ export function ampleFileCliHelp(productName = "AmpleFile", topic?: string): str
       "",
     ].join("\n");
   }
-  if (normalizedTopic === "tools" || normalizedTopic?.startsWith("tools ")) {
-    return [
-      header,
-      "",
-      `Usage: ${executable} tools import-skill --scope <everywhere|connected-folder> [--connected-folder <id-or-name>] --from <skill-path> [--json]`,
-      `       ${executable} tools install --scope <everywhere|connected-folder> [--connected-folder <id-or-name>] (--id <catalog-id> | --source <package-source>) [--json]`,
-      `       ${executable} tools enable|disable --scope <everywhere|connected-folder> [--connected-folder <id-or-name>] --kind <extensions|skills|prompts|themes> --path <resource-path> [--json]`,
-      `       ${executable} tools update --scope <everywhere|connected-folder> [--connected-folder <id-or-name>] --source <package-source> [--json]`,
-      `       ${executable} tools remove-skill --scope <everywhere|connected-folder> [--connected-folder <id-or-name>] --path <installed-skill-path> [--json]`,
-      `       ${executable} tools remove --scope <everywhere|connected-folder> [--connected-folder <id-or-name>] --source <package-source> [--json]`,
-      "",
-      "Manage Skills & Extensions. --scope everywhere puts them in every",
-      "Connected Folder and the AmpleFile Agent (Everywhere) and forbids",
-      "--connected-folder; --scope connected-folder keeps them in one Connected Folder (This",
-      "Connected Folder only) and requires an explicit --connected-folder. import-skill",
-      "copies in a Skill; install adds a package by catalog id or source;",
-      "enable and disable turn one installed extension, skill, prompt, or",
-      "theme on or off by its path without removing it; update refreshes a",
-      "package; remove uninstalls an installed package by source.",
-      "remove-skill moves one imported Skill to Recently Deleted. Use the installed",
-      "SKILL.md path at the end of the Skill id in capabilities list --json, or",
-      "the folder that contains that file.",
-      "Every verb runs immediately with a receipt. Needs the AmpleFile app running.",
-      "",
-    ].join("\n");
-  }
   if (normalizedTopic === "automations" || normalizedTopic?.startsWith("automations ")) {
     return [
       header,
@@ -707,7 +678,6 @@ export function ampleFileCliHelp(productName = "AmpleFile", topic?: string): str
     "  connected-folders list",
     "                      List Connected Folders",
     "  tasks list          List host-managed tasks",
-    "  capabilities list   List Skills & Extensions, everywhere and per Connected Folder",
     "  version             Show the installed AmpleFile version",
     "  skill               Print the skill file that teaches another AI agent this command",
     "  help [command]      Show command help",
@@ -730,8 +700,6 @@ export function ampleFileCliHelp(productName = "AmpleFile", topic?: string): str
     "  connected-folders role show|set|clear",
     "  connected-folders worker show|model|instructions",
     "                      Create, manage, restyle, or configure Connected Folders and their Workers",
-    "  tools import-skill|install|enable|disable|update|remove|remove-skill",
-    "                      Manage Skills & Extensions",
     "  automations enable|list|show|run|status|wait|stop|disable|delete|receipts",
     "                      Declared steps that run across Connected Folders on a trigger",
     "  recently-deleted list|restore",
@@ -795,8 +763,6 @@ async function runCommand(
       return { command: command.name, data: connectedFoldersJson(await kernel.listConnectedFolders(actor, { connectedFolder: command.connectedFolder })) };
     case "tasks.list":
       return { command: command.name, data: tasksJson(await kernel.listTasks(actor, { connectedFolder: command.connectedFolder })) };
-    case "capabilities.list":
-      return { command: command.name, data: capabilitiesJson(await kernel.listCapabilities(actor, { connectedFolder: command.connectedFolder })) };
   }
 }
 
@@ -816,8 +782,6 @@ function humanOutput(result: AmpleFileCliCommandResult, options: AmpleFileCliExe
       return humanConnectedFolders((result.data as unknown as { connectedFolders: AmpleFileCliConnectedFolderSummary[] }).connectedFolders);
     case "tasks.list":
       return humanTasks((result.data as unknown as { tasks: AmpleFileCliTaskSummary[] }).tasks);
-    case "capabilities.list":
-      return humanCapabilities((result.data as unknown as { capabilities: AmpleFileCliCapabilitySummary[] }).capabilities);
     default:
       return `${options.productName ?? "AmpleFile"}\n`;
   }
@@ -844,20 +808,6 @@ function tasksJson(values: AmpleFileCliTaskSummary[]): AmpleFileCliJson {
       status: item.status,
       connectedFolderId: item.connectedFolderId ?? null,
       updatedAt: item.updatedAt ?? null,
-    })),
-    total: values.length,
-  };
-}
-
-function capabilitiesJson(values: AmpleFileCliCapabilitySummary[]): AmpleFileCliJson {
-  return {
-    capabilities: values.map((item) => ({
-      id: item.id,
-      name: item.name,
-      kind: item.kind,
-      scope: item.scope,
-      status: item.status ?? null,
-      source: item.source ?? null,
     })),
     total: values.length,
   };
@@ -895,11 +845,6 @@ function humanConnectedFolders(values: AmpleFileCliConnectedFolderSummary[]): st
 function humanTasks(values: AmpleFileCliTaskSummary[]): string {
   if (!values.length) return "No tasks found.\n";
   return `${values.map((item) => `- ${terminalText(item.label)} [${terminalText(item.status)}] (${terminalText(item.id)})${item.connectedFolderId ? ` — Connected Folder ${terminalText(item.connectedFolderId)}` : ""}`).join("\n")}\n`;
-}
-
-function humanCapabilities(values: AmpleFileCliCapabilitySummary[]): string {
-  if (!values.length) return "No capabilities found.\n";
-  return `${values.map((item) => `- ${terminalText(item.name)} [${terminalText(item.kind)}, ${terminalText(item.scope)}${item.status ? `, ${terminalText(item.status)}` : ""}]${item.source ? ` — ${terminalText(item.source)}` : ""}`).join("\n")}\n`;
 }
 
 function terminalText(value: unknown): string {

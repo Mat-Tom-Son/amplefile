@@ -32,7 +32,7 @@ test("a scoped outline retains native incompleteness and unreadable-value eviden
 });
 
 test("Pi tools preserve contradictory observations and uncertain native delivery", { timeout: 30_000 }, async () => {
-  const child = spawn(process.execPath, ["--import", "tsx", fileURLToPath(new URL("./fixtures/included-tools/computer-semantics.mts", import.meta.url))], { stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, ["--import", "tsx", fileURLToPath(new URL("./fixtures/computer-control/computer-semantics.mts", import.meta.url))], { stdio: ["ignore", "pipe", "pipe"] });
   let output = "";
   child.stdout.on("data", data => { output += data; }); child.stderr.on("data", data => { output += data; });
   const timer = setTimeout(() => child.kill("SIGKILL"), 25_000);

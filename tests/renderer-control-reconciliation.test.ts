@@ -55,7 +55,6 @@ test("an external agent hint refreshes draft models while existing Chat sessions
       model = nextModel;
       return Response.json({ status: { configured: true, provider: model.provider, model: model.id } });
     }
-    if (path.endsWith("/agent/catalog")) return Response.json({ commands: [], skills: [], extensions: [], diagnostics: [] });
     if (path.endsWith("/conversations")) return Response.json({ conversations: [{ id: "saved", title: "Existing work", createdAt: "2026-09-12T12:00:00.000Z", updatedAt: "2026-09-12T12:00:00.000Z" }] });
     if (path.endsWith("/saved")) return Response.json({ messages: [{ id: "message", role: "assistant", content: "Saved response", createdAt: "2026-09-12T12:00:00.000Z" }] });
     if (path.endsWith("/saved/runtime")) return Response.json({ runtime: {
@@ -136,7 +135,6 @@ test("attached file references show only the file icon, name and removal control
       return Response.json({ attachment: { sourcePath: path, sourceFileName: "Review.pdf", mode: "path_only_reference", includedInPrompt: false, reason: null, warnings: [] } });
     }
     if (url.endsWith("/conversations")) return Response.json({ conversations: [] });
-    if (url.endsWith("/agent/catalog")) return Response.json({ commands: [], skills: [], extensions: [], diagnostics: [] });
     if (url.includes("/agent/status")) return Response.json({ status: { configured: true, provider: "test", model: "synthetic" } });
     if (url.includes("/agent/composer")) return Response.json({ composer: { thinkingLevel: "off", thinkingLevels: ["off"] } });
     throw new Error(`Unexpected request: ${url}`);
@@ -191,7 +189,6 @@ test("an externally accepted answer is visible during its continuation and an ol
     } }));
     if (path.includes("/agent/composer")) return Response.json({ composer: { thinkingLevel: "off", thinkingLevels: ["off"] } });
     if (path.includes("/agent/status")) return Response.json({ status: { configured: true, provider: "test", model: "synthetic" } });
-    if (path.endsWith("/agent/catalog")) return Response.json({ commands: [], skills: [], extensions: [], diagnostics: [] });
     if (path.endsWith("/conversations")) return Response.json({ conversations: [{ id: "saved", title: "Answers", createdAt: stamp, updatedAt: stamp }] });
     if (path.endsWith("/saved")) { if (holdNext) { holdNext = false; return new Promise<Response>((resolve) => { finishOld = resolve; }); } return Response.json({ messages }); }
     if (path.endsWith("/saved/runtime")) return Response.json({ runtime: { sessionId: "saved", usage: { contextTokens: 42, contextWindow: 4096, contextPercent: 1, totalTokens: 42, cost: 0 }, thinkingLevel: "off", thinkingLevels: ["off"], activeTools: [], isStreaming: false, isCompacting: false } });

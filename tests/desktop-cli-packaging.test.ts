@@ -147,7 +147,7 @@ test("desktop agent shells inherit the exact running profile in development and 
 function assertActLaneShimContract(shim: string): void {
   const routedFamilies = [
     "chat", "chats", "files", "agent", "connected-folders", "history", "search",
-    "tools", "automations", "recently-deleted", "requests", "jobs", "receipts",
+    "automations", "recently-deleted", "requests", "jobs", "receipts",
   ];
   for (const routed of [...routedFamilies, "list", "status", "wait", "result"]) {
     assert.match(shim, new RegExp(`["']${routed}["']`), `act routing must reference ${routed}`);

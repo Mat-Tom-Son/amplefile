@@ -10,9 +10,9 @@ contacts the production feed.
 ## Toolchain
 
 Use Node 24 and npm 11.16.0 or newer for contributor and release work. npm's
-per-dependency script controls keep the included computer helper's upstream
+per-dependency script controls keep the Computer Control helper's upstream
 installer from running; the checked-in packaging lane builds and signs it.
-The application's Node runtime minimum is 22.19.0. The included computer
+The application's Node runtime minimum is 22.19.0. The Computer Control
 helper requires macOS 14 or later; other tools remain available on the app's
 supported systems. Packaging the Mac app requires Xcode 26 or later. Electron
 Builder compiles the layered Icon Composer source into the app’s asset catalog
@@ -70,7 +70,7 @@ scripts and stylesheets by path inside the build, and fails on a link, an
 unpacked renderer file, or a loose copy beside the archive.
 
 What stays outside the archive is not window code, but some of it is code.
-`app.asar.unpacked` holds the document worker entrypoint and, because
+`app.asar.unpacked` holds, because
 Electron Builder unpacks any package that contains a binary or an executable
 as a whole, these packages with all their JavaScript: `@earendil-works/pi-tui`,
 `@injaneity/pi-computer-use`, `jszip`, `quickjs-wasi`, the `@napi-rs/canvas`
@@ -138,14 +138,11 @@ node-llama-cpp's install script is off (`allowScripts` in `package.json`):
 it would try to download or build llama.cpp. The app loads the prebuilt
 binary with `build: "never"`, so nothing is compiled or fetched at run time.
 
-Before signing or contacting Apple, the macOS packager also runs a bounded
-native-tool smoke against an isolated clone of the complete built archive.
-Development Electron loads that archive's compiled Chat runtime and its own Pi
-and Jiti dependencies, checks all four included tools in two Chats, invokes a
-local synthetic MCP service, and creates and renders documents through native
-tool calls. No model or credentials are used. Poisoned ancestor packages and
-reported library origins prove document runtime dependencies stay in the app;
-the smoke never launches the production app or changes the candidate bytes.
+Before signing or contacting Apple, the packager checks that the built
+archive carries both reviewed Pi patches byte for byte
+(`scripts/verify-packaged-native-tools.mjs`). After it signs the Computer
+Control helper it also copies that helper out of the built app the way first
+use does, without starting it or asking macOS for permission.
 
 The signed candidate uses the normal AmpleFile name, bundle identity, and
 application-data profile even outside `/Applications`. It looks like the
@@ -171,6 +168,29 @@ Expected Apple silicon outputs:
 
 Use `-- --arch x64` after a build command when an Intel candidate is required. An Intel artifact is not releasable until it receives a real Intel launch and updater smoke.
 
+## The AmpleFile Engine
+
+`npm run engine:build` (in `desktop:prepare`, after the index model) builds the
+[AmpleFile Engine](development.md#amplefile-engine) into the ignored
+`out/engine/package/`: the built server, the official Node that runs it, the
+upstream license (`LICENSE`), Node's (`LICENSE-node`), and the licenses of the
+packages built into the server (`THIRD_PARTY_LICENSES.md`). The Node archive is
+fetched from nodejs.org at the version pinned in `scripts/build-engine.mjs` and
+checked against its pinned SHA-256; a mismatch or a failed fetch fails the
+build. The build needs a network connection the first time and whenever its
+inputs change: it fetches the pinned upstream commit and upstream's pinned
+package manager through `npx`. `desktop:preflight` fails without the built
+engine, or when the folder is not the one the build recorded in
+`out/engine/build.json`. The builder copies the folder to
+`Contents/Resources/engine/`, outside the archive: it is a separate program the
+app starts, covered by the bundle's code signature and not by ASAR integrity.
+`node` is signed with the app, with the same entitlements as the app's other
+nested programs. The folder adds about 168 MB to the installed app, 147 MB of
+it Node. `scripts/verify-packaged-app-assets.mjs` checks that the packaged
+engine's files are exactly the ones the build recorded (all but `node`, which
+signing rewrites), that its Node is the pinned version, and that the engine
+starts on it from inside the bundle.
+
 ## Interactive packaged smoke
 
 Do not interactively launch an ad hoc candidate under a normal macOS account. An ad hoc app using the production identity can invalidate Keychain access control and cause password prompts even when `AMPLEFILE_DESKTOP_STATE_DIR` points at `/tmp`; the profile override does not isolate Keychain. The checked-in smoke lane's distinct name and bundle id prevent it from impersonating production, but routine ad hoc verification remains non-interactive.
@@ -182,7 +202,7 @@ AMPLEFILE_DESKTOP_STATE_DIR=/tmp/amplefile-macos-smoke \
   out/mac-rc/mac-arm64/AmpleFile.app/Contents/MacOS/AmpleFile
 ```
 
-That app-only path exists after `npm run desktop:rc:mac`; the complete distribution candidate remains at `out/builder/mac-arm64/AmpleFile.app`. The ad hoc executable is `out/builder/mac-arm64/AmpleFile Local Smoke.app/Contents/MacOS/AmpleFile Local Smoke`. Exercise first run, connecting and creating Connected Folders, the file manager's sidebar and contents, the Worker panel (Info, History, and its Chats), the Skills & Extensions dialog, Settings, native file actions, menus, window close and reopen, and sleep/wake continuity. The profile override isolates CLI requests, app files, and preferences, but it is not a Keychain boundary. A separate disposable macOS account is the alternative for interactive ad hoc testing.
+That app-only path exists after `npm run desktop:rc:mac`; the complete distribution candidate remains at `out/builder/mac-arm64/AmpleFile.app`. The ad hoc executable is `out/builder/mac-arm64/AmpleFile Local Smoke.app/Contents/MacOS/AmpleFile Local Smoke`. Exercise first run, connecting and creating Connected Folders, the file manager's sidebar and contents, the Worker panel (Info, History, and its Chats), Settings and its Computer Control page, native file actions, menus, window close and reopen, and sleep/wake continuity. The profile override isolates CLI requests, app files, and preferences, but it is not a Keychain boundary. A separate disposable macOS account is the alternative for interactive ad hoc testing.
 
 The packaged CLI can be tested directly:
 

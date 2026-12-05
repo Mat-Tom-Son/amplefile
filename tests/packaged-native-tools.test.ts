@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { createPackage } from "@electron/asar";
-import { verifyPackagedImageSize, verifyPackagedNativeTools, verifyPackagedPiRecovery, verifyPackagedPiIdentity, verifyPackagedReviewedPatches } from "../scripts/verify-packaged-native-tools.mjs";
+import { verifyPackagedPiRecovery, verifyPackagedPiIdentity, verifyPackagedReviewedPatches } from "../scripts/verify-packaged-native-tools.mjs";
 
-async function copyReviewedParser(source: string, packageName = "image-size") {
+async function copyReviewedParser(source: string, packageName: string) {
   const manifest = JSON.parse(await readFile(new URL("../patches/included-tools/manifest.json", import.meta.url), "utf8"));
   const entry = manifest.find((item: { package: string }) => item.package === packageName);
   for (const relative of ["package.json", ...entry.files.map((file: { path: string }) => file.path)]) {
@@ -15,34 +15,6 @@ async function copyReviewedParser(source: string, packageName = "image-size") {
     await copyFile(new URL(`../node_modules/${packageName}/${relative}`, import.meta.url), path);
   }
 }
-
-test("packaged parser guard accepts reviewed bytes and rejects omitted, replaced or wrong-version image-size", async t => {
-  const root = await mkdtemp(join(tmpdir(), "amplefile-packaged-parser-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  for (const state of ["reviewed", "missing", "replaced", "wrong-version"]) {
-    const source = join(root, state), archive = join(root, `${state}.asar`);
-    await mkdir(source); await copyReviewedParser(source);
-    if (state === "missing") await rm(join(source, "node_modules/image-size/dist/types/icns.js"));
-    if (state === "replaced") await writeFile(join(source, "node_modules/image-size/dist/types/utils.js"), "module.exports = {};\n");
-    if (state === "wrong-version") await writeFile(join(source, "node_modules/image-size/package.json"), JSON.stringify({ name: "image-size", version: "1.2.0" }));
-    await createPackage(source, archive);
-    if (state === "reviewed") assert.match(await verifyPackagedImageSize(archive), /PASS packaged image-size 1\.2\.1: 2 reviewed parser file hashes/);
-    else await assert.rejects(() => verifyPackagedImageSize(archive), /Packaged image-size security verification failed/);
-  }
-});
-
-test("full built-ASAR smoke rejects missing packaged dependencies without borrowing the contributor runtime", { skip: process.platform !== "darwin", timeout: 15_000 }, async t => {
-  const root = await mkdtemp(join(tmpdir(), "amplefile-incomplete-built-archive-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const source = join(root, "source"), archive = join(root, "app.asar");
-  await mkdir(source); await mkdir(`${archive}.unpacked`);
-  await writeFile(join(source, "package.json"), JSON.stringify({ name: "amplefile-desktop", type: "module" }));
-  await copyReviewedParser(source);
-  await copyReviewedParser(source, "@earendil-works/pi-coding-agent");
-  await copyReviewedParser(source, "@earendil-works/pi-ai");
-  await createPackage(source, archive);
-  await assert.rejects(() => verifyPackagedNativeTools(archive), error => error instanceof Error && /Packaged native tool smoke failed/.test(error.message) && /Cannot find module 'jiti'|Jiti must come from the built archive/.test(error.message));
-});
 
 test("packaged Pi AI rejects missing or replaced OAuth and reasoning runtime bytes", async t => {
   const root = await mkdtemp(join(tmpdir(), "amplefile-packaged-pi-identity-"));
@@ -82,19 +54,19 @@ test("packaged Pi recovery accepts pruned declarations and refuses unpatched or 
   }
 });
 
-test("every platform's package is checked for the reviewed Pi and parser bytes, Linux included", async t => {
+test("every platform's package is checked for the reviewed Pi bytes, Linux included", async t => {
   const root = await mkdtemp(join(tmpdir(), "amplefile-packaged-reviewed-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   for (const state of ["reviewed", "unpatched-pi-ai"]) {
     const source = join(root, state), archive = join(root, `${state}.asar`);
     await mkdir(source);
-    for (const name of ["image-size", "@earendil-works/pi-coding-agent", "@earendil-works/pi-ai"]) await copyReviewedParser(source, name);
+    for (const name of ["@earendil-works/pi-coding-agent", "@earendil-works/pi-ai"]) await copyReviewedParser(source, name);
     if (state === "unpatched-pi-ai") await writeFile(join(source, "node_modules/@earendil-works/pi-ai/dist/api/openai-codex-responses.js"), "export {};\n");
     await createPackage(source, archive);
-    if (state === "reviewed") assert.equal((await verifyPackagedReviewedPatches(archive)).length, 3);
+    if (state === "reviewed") assert.equal((await verifyPackagedReviewedPatches(archive)).length, 2);
     else await assert.rejects(() => verifyPackagedReviewedPatches(archive), /Packaged Pi identity verification failed/);
   }
   // The afterPack hook checks them before its Mac-only steps, so a Linux package cannot skip them.
   const hook = await readFile(new URL("../scripts/sign-computer-helper.cjs", import.meta.url), "utf8");
-  assert.match(hook, /if \(context\.electronPlatformName !== "darwin"\) \{[\s\S]*?verifyPackagedReviewedPatches\(join\(resources, "app\.asar"\)\)[\s\S]*?return;\s*\}/);
+  assert.match(hook, /verifyPackagedReviewedPatches\(join\(resources, "app\.asar"\)\)[\s\S]*?if \(context\.electronPlatformName !== "darwin"\) return;/);
 });

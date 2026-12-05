@@ -8,7 +8,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { PiConversationClient, isPiTurnNotRunningError } from "../agent/pi-client.js";
+import { isPiTurnNotRunningError } from "../agent/pi-client.js";
+import type { ConversationClient } from "../agent/conversation-client.js";
 import { AmpleFileTurnReplayConflictError, type AmpleFileDurableTurnRecord } from "../agent/turn-store.js";
 import {
   appendMessage,
@@ -476,7 +477,7 @@ async function deliverSteer(
   state: LocalApiState,
   connectedFolder: { id: string; connectedFolderRoot: string },
   conversationId: string,
-  client: PiConversationClient,
+  client: ConversationClient,
   taskId: string,
   requestId: string,
   replayKey: string,

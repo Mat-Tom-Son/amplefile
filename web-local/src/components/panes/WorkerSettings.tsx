@@ -18,7 +18,7 @@ export const workerInstructionsTip = "How this folder’s Worker should work. It
  * Chats and its Worker instructions. They are the same two settings Settings →
  * AI Models keeps under This Worker, read and saved through the same routes and
  * the same save lock, so either place shows what the other saved. Provider
- * connections stay in Settings → AI Models, which `onOpenAiModels` opens.
+ * sign-ins are Settings → AI Providers; `onOpenAiModels` opens Settings → AI Models.
  */
 export function WorkerSettings({ connectedFolder, status, fixtureMode, onOpenAiModels }: {
   connectedFolder: ConnectedFolderSummary;
@@ -185,7 +185,7 @@ export function WorkerSettings({ connectedFolder, status, fixtureMode, onOpenAiM
       </form>
     </div>
     {onOpenAiModels && connectedModels.length ? <p className="customize-footnote">
-      Provider connections and the AmpleFile Agent’s model are in <button type="button" className="fm-text-button" onClick={onOpenAiModels}>AI Models Settings</button>.
+      Every Worker’s model and the default are in <button type="button" className="fm-text-button" onClick={onOpenAiModels}>AI Models Settings</button>.
     </p> : null}
   </>;
 }

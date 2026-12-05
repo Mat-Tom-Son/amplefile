@@ -336,7 +336,8 @@ body:has(> #root > .desktop-chrome-shell) {
   color: var(--ui-success);
 }
 
-.connect-ai-link {
+.connect-ai-link,
+.connect-harness-help .ai-models-text-action {
   padding: 4px 6px;
   color: var(--ui-text-muted);
   background: none;
@@ -348,7 +349,8 @@ body:has(> #root > .desktop-chrome-shell) {
   cursor: default;
 }
 
-.connect-ai-link:hover {
+.connect-ai-link:hover,
+.connect-harness-help .ai-models-text-action:hover {
   color: var(--ui-text);
 }
 
@@ -628,11 +630,117 @@ body:has(> #root > .desktop-chrome-shell) {
   padding: 0;
 }
 
-.connect-ai-dialog-intro {
+.connect-harness-list {
+  display: grid;
   margin: 0;
-  color: var(--ui-text-muted);
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.connect-harness-item + .connect-harness-item {
+  border-top: 1px solid var(--ui-border);
+}
+
+.connect-harness-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+  color: var(--ui-text);
+  background: var(--ui-surface);
+  border: 0;
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+
+.connect-harness-row:hover:not(:disabled),
+.connect-harness-row:focus-visible {
+  background: var(--ui-surface-subtle);
+}
+
+.connect-harness-row:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: -2px;
+}
+
+.connect-harness-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.connect-harness-text strong {
   font-size: var(--amplefile-type-md);
-  line-height: 1.5;
+}
+
+.connect-harness-text > span {
+  color: var(--ui-text-muted);
+  font-size: var(--amplefile-type-sm);
+}
+
+.connect-harness-text > .connect-ai-connected {
+  color: var(--ui-success);
+}
+
+.connect-harness-row:disabled {
+  opacity: 0.55;
+}
+
+.connect-harness-row[aria-busy="true"]:disabled {
+  opacity: 1;
+}
+
+.connect-harness-help a,
+.professional-setup .ai-models-harness-help a {
+  color: var(--ui-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: default;
+}
+
+.connect-harness-action {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ui-accent);
+  font-size: var(--amplefile-type-sm);
+  font-weight: 600;
+}
+
+.connect-harness-chev {
+  flex: none;
+  color: var(--ui-text-muted);
+  transition: transform 0.15s ease;
+}
+
+.connect-harness-chev.is-open {
+  transform: rotate(90deg);
+}
+
+.connect-harness-help {
+  padding: 0 14px 11px;
+  color: var(--ui-text-muted);
+  font-size: var(--amplefile-type-sm);
+  background: var(--ui-surface);
+}
+
+.connect-harness-help p {
+  margin: 0 0 4px;
+}
+
+.connect-harness-help code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--ui-surface-subtle);
+  color: var(--ui-text);
+  user-select: all;
 }
 
 .connect-ai-dialog-done {
@@ -3665,75 +3773,6 @@ button.context-chip.message-attachment:focus-visible {
   text-align: left;
 }
 
-.composer-command-name {
-  overflow: hidden;
-  color: var(--ui-text, #253044);
-  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-  font-size: var(--amplefile-type-xs);
-  font-weight: 700;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.composer-command-description {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--ui-text-muted, #5c6460);
-  font-size: var(--amplefile-type-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.composer-command-source {
-  border-radius: 999px;
-  padding: 3px 6px;
-  color: var(--ui-text-muted, #5c6460);
-  background: rgba(100, 116, 139, 0.09);
-  font-size: var(--amplefile-type-2xs);
-  font-weight: 700;
-  /* One line even in the panel at its narrowest, where "Built-In" would break at its hyphen. */
-  white-space: nowrap;
-}
-
-.composer-command-source.skill {
-  color: #166534;
-  background: rgba(34, 197, 94, 0.11);
-}
-
-.composer-command-source.extension {
-  color: #5b21b6;
-  background: rgba(139, 92, 246, 0.11);
-}
-
-.composer-command-source.prompt {
-  color: #1d4ed8;
-  background: rgba(59, 130, 246, 0.11);
-}
-
-/* The command list is a width container: when it is narrow, as in the panel,
-   each command's description takes a line of its own under its name instead
-   of the sliver left between the name and its source. */
-.composer-command-list {
-  container: composer-command-list / inline-size;
-}
-
-@container composer-command-list (max-width: 420px) {
-  .composer-command-list > button {
-    grid-template-columns: minmax(0, 1fr) auto;
-    row-gap: 2px;
-  }
-
-  .composer-command-list .composer-command-description {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    /* With a line of its own, a long description wraps to a second line. */
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    white-space: normal;
-  }
-}
-
 .composer-capability-bar {
   position: static;
   padding: 0 60px 8px 10px;
@@ -3907,6 +3946,17 @@ button.context-chip.message-attachment:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A provider that cannot run a Chat yet: named, quiet, and a way to its setup. */
+.composer-model-options .composer-model-waiting {
+  color: var(--ui-text-muted, #5c6460);
+}
+
+.composer-model-waiting-status {
+  flex: none;
+  margin-left: auto;
+  font-size: var(--amplefile-type-2xs);
 }
 
 .composer-model-status {
@@ -4510,7 +4560,6 @@ to {
 }
 
 .app-shell[data-theme="dark"] .composer-command-menu-heading,
-.app-shell[data-theme="dark"] .composer-command-description,
 .app-shell[data-theme="dark"] .composer-model-chip {
   color: #94a3b8;
 }
@@ -4519,10 +4568,6 @@ to {
   color: #94a3b8;
   background: rgba(30, 41, 59, 0.88);
   border-color: rgba(148, 163, 184, 0.2);
-}
-
-.app-shell[data-theme="dark"] .composer-command-name {
-  color: #e5edf7;
 }
 
 .app-shell[data-theme="dark"] .composer-command-menu > button.active {
@@ -6914,6 +6959,35 @@ textarea:focus-visible,
   font-size: var(--amplefile-type-xs);
 }
 
+/* Settings → AI Models: a name on the left, its model on the right, one row each. */
+.model-defaults-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr);
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+}
+
+.model-defaults-name {
+  overflow: hidden;
+  font-size: var(--amplefile-type-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.model-defaults-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 88px;
+  align-items: center;
+  gap: 10px;
+}
+
+.model-defaults-following {
+  color: var(--ui-text-muted);
+  font-size: var(--amplefile-type-xs);
+}
+
 .professional-setup .ai-models-row-note.error {
   color: var(--ui-danger);
 }
@@ -7045,6 +7119,50 @@ textarea:focus-visible,
   color: var(--ui-text-muted);
   font-size: var(--amplefile-type-2xs);
   font-weight: 500;
+}
+
+/* Settings → AI Models → Harnesses: a row is a status, not a button. */
+.professional-setup .ai-models-harness-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  font-size: var(--amplefile-type-sm);
+}
+
+.professional-setup .ai-models-harness-version {
+  flex: none;
+  color: var(--ui-text-muted);
+  font-size: var(--amplefile-type-2xs);
+}
+
+.professional-setup .ai-models-harness-help,
+.professional-setup .ai-models-harness-default {
+  margin: 0;
+  padding: 0 14px 10px 29px;
+  color: var(--ui-text-muted);
+  font-size: var(--amplefile-type-xs);
+}
+
+.professional-setup .ai-models-harness-default {
+  padding: 10px 14px;
+}
+
+.professional-setup .ai-models-harness-error {
+  color: var(--ui-danger);
+}
+
+.professional-setup .ai-models-harness-help p {
+  margin: 0 0 4px;
+}
+
+.professional-setup .ai-models-harness-help code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--ui-surface-subtle);
+  color: var(--ui-text);
+  user-select: all;
 }
 
 .professional-setup .ai-models-provider-chevron {
@@ -7449,114 +7567,6 @@ textarea:focus-visible,
   border-color: color-mix(in srgb, var(--ui-danger) 34%, var(--ui-border));
 }
 
-/* Unified Pi capability management */
-
-/* Skills & Extensions: one aligned toolbar and quiet catalog rows. */
-:root[data-theme] .app-shell .connected-folder-pane-content.capabilities-pane.skills-extensions-pane {
-  display: grid;
-  align-content: start;
-  gap: 16px;
-  padding: 24px 28px 32px;
-}
-
-.skills-extensions-modal { container-name: skills-and-extensions; container-type: inline-size; }
-
-:root[data-theme] .app-shell .capabilities-view-tabs {
-  display: inline-flex;
-  width: fit-content;
-  gap: 4px;
-  padding: 3px;
-  background: var(--ui-surface-subtle);
-  border: 1px solid var(--ui-border-strong);
-  border-radius: 6px;
-}
-
-:root[data-theme] .app-shell .capabilities-view-tabs button {
-  min-height: 32px;
-  min-width: 96px;
-  margin: 0;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 4px;
-  box-shadow: none;
-  color: var(--ui-text-muted);
-  background: transparent;
-  font: 600 .85rem/1.3 var(--amplefile-ui-font);
-  cursor: default;
-  transition: background-color 120ms ease, color 120ms ease;
-}
-
-:root[data-theme] .app-shell .capabilities-view-tabs button[aria-selected="true"] {
-  color: var(--ui-accent-text-ui, var(--ui-text));
-  background: var(--ui-surface);
-  box-shadow: inset 0 0 0 1px var(--ui-border-strong);
-}
-
-:root[data-theme] .app-shell :is(.capabilities-view-tabs,.capabilities-type-chips) button:hover {
-  color: var(--ui-text);
-  background: var(--ui-surface-hover);
-}
-
-:root[data-theme] .app-shell :is(.capabilities-view-tabs,.capabilities-type-chips) button:focus-visible {
-  outline: 2px solid var(--ui-focus, var(--ui-accent));
-  outline-offset: 1px;
-}
-
-:root[data-theme] .app-shell .capabilities-add-trigger {
-  min-height: 36px;
-  padding: 0 12px;
-  border: 1px solid var(--ui-border-strong);
-  border-radius: 5px;
-  background: var(--ui-surface-subtle);
-  color: var(--ui-text);
-  font-size: var(--amplefile-type-xs);
-  white-space: nowrap;
-}
-
-:root[data-theme] .app-shell .capabilities-toolbar {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(200px, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-}
-
-:root[data-theme] .app-shell .capabilities-search {
-  min-width: 0;
-  min-height: 36px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 11px;
-  color: var(--ui-text-muted);
-  background: var(--ui-surface);
-  border: 1px solid var(--ui-border-strong);
-  border-radius: 5px;
-  box-shadow: none;
-}
-
-.capabilities-search > svg { flex: 0 0 18px; width: 18px; height: 18px; }
-:root[data-theme] .app-shell .capabilities-search input {
-  min-width: 0;
-  width: 100%;
-  height: 34px;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  outline: 0;
-  box-shadow: none;
-  color: var(--ui-text);
-  background: transparent;
-  font: .85rem/1.4 var(--amplefile-ui-font);
-}
-
-:root[data-theme] .app-shell .capabilities-search:hover { background: var(--ui-surface-hover); }
-:root[data-theme] .app-shell .capabilities-search:focus-within {
-  outline: 2px solid var(--ui-focus, var(--ui-accent));
-  outline-offset: 0;
-}
-:root[data-theme] .app-shell .capabilities-search input:focus-visible { outline: 0; }
-
 :root[data-theme] .app-shell .capabilities-type-chips {
   display: inline-flex;
   gap: 2px;
@@ -7586,918 +7596,27 @@ textarea:focus-visible,
   box-shadow: inset 0 0 0 1px var(--ui-border-strong);
 }
 
-:root[data-theme] .app-shell .capabilities-sort {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  color: var(--ui-text-muted);
-  font: .75rem/1.3 var(--amplefile-ui-font);
-}
-:root[data-theme] .app-shell .capabilities-sort select {
-  height: 36px;
-  min-width: 0;
-  padding: 0 28px 0 10px;
-  color: var(--ui-text);
-  background: var(--ui-surface);
-  border: 1px solid var(--ui-border-strong);
-  border-radius: 5px;
-  font: .8rem/1.3 var(--amplefile-ui-font);
-}
-
-:root[data-theme] .app-shell .capabilities-discover-list {
-  display: grid;
-  gap: 2px;
-  margin-inline: -10px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  overflow: visible;
-}
-:root[data-theme] .app-shell .capabilities-discover-card {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 16px;
-  padding: 14px 10px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  box-shadow: none;
-}
-:root[data-theme] .app-shell .capabilities-discover-card > .ui-control { align-self: center; min-height: 32px; font-size: var(--amplefile-type-xs); }
-:root[data-theme] .app-shell .capabilities-discover-card .capabilities-resource-copy { gap: 6px; }
-:root[data-theme] .app-shell .capabilities-discover-card .capabilities-resource-title strong { font-size: var(--amplefile-type-md); }
-:root[data-theme] .app-shell .capabilities-discover-card .capabilities-resource-title .capabilities-resource-kind {
-  padding: 0;
-  min-height: 0;
-  border: 0;
-  background: transparent;
-  color: var(--ui-text-muted);
-  font-size: var(--amplefile-type-2xs);
-  font-weight: 500;
-}
-:root[data-theme] .app-shell .capabilities-discover-card .capabilities-resource-copy > p { margin: 0; font-size: var(--amplefile-type-sm); line-height: 1.5; }
-:root[data-theme] .app-shell .capabilities-discover-card .capabilities-resource-meta { gap: 6px 16px; }
-:root[data-theme] .app-shell .capabilities-discover-card .capabilities-resource-meta > :is(span,a) { font-size: var(--amplefile-type-2xs); }
-
-:root[data-theme] .app-shell .capabilities-resource-card {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 10px;
-  padding: 12px 4px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  box-shadow: none;
-}
-.capabilities-kind-icon { display: grid; place-items: center; width: 24px; height: 24px; color: var(--ui-text-muted); }
-:root[data-theme] .app-shell :is(.capabilities-resource-card,.capabilities-discover-card):hover { background: var(--ui-surface-hover); }
-
-@container skills-and-extensions (max-width: 860px) {
-  :root[data-theme] .app-shell .capabilities-toolbar { grid-template-columns: minmax(0, 1fr); }
-}
-@container skills-and-extensions (max-width: 540px) {
-  :root[data-theme] .app-shell .connected-folder-pane-content.capabilities-pane.skills-extensions-pane { padding: 20px; }
-  :root[data-theme] .app-shell .capabilities-discover-card { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  :root[data-theme] .app-shell .capabilities-discover-card > .ui-control { justify-self: start; }
-}
-
-.connected-folder-pane-content.capabilities-pane.skills-extensions-pane {
-  width: 100%;
-  height: 100%;
-  align-content: start;
-  gap: 16px;
-  padding: clamp(24px, 3vw, 36px) max(24px, calc((100% - 1040px) / 2)) 72px;
-  overflow: auto;
-  scrollbar-gutter: stable;
-}
-
-.skills-extensions-header {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 24px;
-}
-
-.skills-extensions-header h1 {
-  margin: 0;
-  color: var(--ui-text);
-  font-size: clamp(24px, 2.6vw, 30px);
-  font-weight: 600;
-  letter-spacing: -0.025em;
-}
-
-.capabilities-scope-group {
-  min-width: 0;
-  display: grid;
-  gap: 10px;
-}
-
-.capabilities-scope-heading {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 16px;
-  padding: 0 2px;
-}
-
-.capabilities-scope-heading > div {
-  min-width: 0;
-  display: grid;
-  gap: 2px;
-}
-
-.capabilities-scope-heading h3 {
-  margin: 0;
-  color: var(--ui-text);
-  font-size: var(--amplefile-type-md);
-  font-weight: 600;
-}
-
-.capabilities-scope-heading p {
-  margin: 0;
-  color: var(--ui-text-muted);
-  font-size: var(--amplefile-type-xs);
-  line-height: 1.45;
-}
-
-.capabilities-scope-count {
-  min-width: 26px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 2px 8px;
-  color: var(--ui-text-muted);
-  background: var(--ui-surface-subtle);
-  border: 1px solid var(--ui-border);
-  border-radius: 999px;
-  font-size: var(--amplefile-type-2xs);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.capabilities-scope-empty {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 16px;
-  padding: 12px 14px;
-  background: var(--ui-surface);
-  border: 1px dashed var(--ui-border-strong);
-  border-radius: var(--ui-radius-lg);
-}
-
-.capabilities-scope-empty p {
-  min-width: 0;
-  flex: 1 1 260px;
-  margin: 0;
-  color: var(--ui-text-muted);
-  font-size: var(--amplefile-type-xs);
-  line-height: 1.45;
-}
-
-.capabilities-hierarchy-glyph {
-  flex: 0 0 auto;
-  display: block;
-  overflow: visible;
-}
-
-.capabilities-hierarchy-glyph .links path {
-  fill: none;
-  stroke: var(--ui-border-strong);
-  stroke-width: 1.5;
-}
-
-.capabilities-hierarchy-glyph rect {
-  fill: var(--ui-surface);
-  stroke: var(--ui-border-strong);
-  stroke-width: 1.5;
-}
-
-.capabilities-hierarchy-glyph text {
-  fill: var(--ui-text-muted);
-  font-family: var(--amplefile-ui-font);
-  font-size: 10px;
-  font-weight: 600;
-}
-
-.capabilities-hierarchy-glyph g.active rect {
-  fill: var(--ui-accent);
-  stroke: var(--ui-accent);
-}
-
-.capabilities-hierarchy-glyph g.active text {
-  fill: var(--ui-accent-contrast, #ffffff);
-}
-
-.capabilities-scope-chooser {
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.capabilities-scope-chooser legend {
-  padding: 0;
-  margin-bottom: 8px;
-  color: var(--ui-text);
-  font-size: var(--amplefile-type-sm);
-  font-weight: 600;
-}
-
-.capabilities-scope-options {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 10px;
-}
-
-.capabilities-scope-option {
-  position: relative;
-  min-width: 0;
-  display: grid;
-  gap: 10px;
-  padding: 12px;
-  cursor: default;
-}
-
-.capabilities-scope-option input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  opacity: 0;
-  cursor: default;
-}
-
-.capabilities-scope-option:focus-within {
-  outline: 2px solid var(--ui-accent);
-  outline-offset: 2px;
-}
-
-.capabilities-scope-option-copy {
-  min-width: 0;
-  display: grid;
-  gap: 4px;
-}
-
-.capabilities-scope-option-copy strong {
-  color: var(--ui-text);
-  font-size: var(--amplefile-type-sm);
-  font-weight: 600;
-}
-
-.capabilities-scope-option-copy span {
-  color: var(--ui-text-muted);
-  font-size: var(--amplefile-type-xs);
-  line-height: 1.45;
-}
-
-.capabilities-scope-chooser:disabled .capabilities-scope-option {
-  opacity: 0.7;
-  cursor: default;
-}
-
-.capabilities-view-content {
-  min-width: 0;
-  display: grid;
-  align-content: start;
-  gap: 16px;
-  scroll-margin-top: 12px;
-  outline: none;
-}
-
-/* One bounded panel per section so the eye can tell where each one ends. */
-
-.capabilities-panel {
-  min-width: 0;
-  display: grid;
-  gap: 16px;
-  padding: 16px;
-}
-
-.capabilities-window-note {
-  color: var(--ui-text-subtle);
-}
-
-.capabilities-panel .capabilities-resource-list,
-.capabilities-panel .capabilities-scope-empty,
-.capabilities-panel .capabilities-management-section {
-  background: var(--ui-surface);
-}
-
-.capabilities-view-content:focus-visible {
-  border-radius: var(--ui-radius-md);
-  box-shadow: 0 0 0 2px var(--ui-accent-soft);
-}
-
-.capabilities-add-panel {
-  display: grid;
-  gap: 16px;
-  padding: 16px;
-}
-
-.capability-add-dialog {
-  grid-template-rows: auto minmax(0, 1fr);
-}
-
-.capabilities-add-options {
-  display: grid;
-  gap: 8px;
-}
-
-.capabilities-add-option {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  padding: 12px;
-  border: 1px solid var(--ui-border);
-}
-
-.capabilities-add-option > div,
-.capabilities-add-option > label {
-  min-width: 0;
-  display: grid;
-  gap: 4px;
-}
-
-.capabilities-add-option strong {
-  color: var(--ui-text);
-  font-size: var(--amplefile-type-sm);
-  font-weight: 600;
-}
-
-.capabilities-add-option span,
-.capabilities-add-option label > span {
-  color: var(--ui-text-muted);
-  font-size: var(--amplefile-type-2xs);
-  line-height: 1.4;
-}
-
-.capabilities-package-option label input {
-  width: 100%;
-  height: 34px;
-  margin-top: 4px;
-  padding: 0 10px;
-  color: var(--ui-text);
-  background: var(--ui-surface);
-  border: 1px solid var(--ui-border-strong);
-  border-radius: var(--ui-radius-sm);
-  font-family: var(--amplefile-ui-font);
-  font-size: var(--amplefile-type-xs);
-}
-
-.capabilities-discover-stack {
-  min-width: 0;
-  display: grid;
-  gap: 10px;
-}
-
-.capabilities-results-summary {
-  margin: 0;
-  padding: 0 2px;
-  color: var(--ui-text-muted);
-  font-size: var(--amplefile-type-xs);
-}
-
-.capabilities-resource-list,
-.capabilities-package-list {
-  display: grid;
-}
-
-.capabilities-resource-list {
-  gap: 0;
-  overflow: hidden;
-  background: var(--ui-surface);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-lg);
-}
-
-.capabilities-external-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ui-accent);
-  font-size: var(--amplefile-type-xs);
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.capabilities-external-link:hover span:first-of-type {
-  text-decoration: underline;
-}
-
-.capabilities-external-link svg,
-.capabilities-github-mark {
-  flex: 0 0 auto;
-  width: 13px;
-  height: 13px;
-}
-
-.capabilities-resource-copy {
-  min-width: 0;
-  display: grid;
-  gap: 6px;
-}
-
-.capabilities-resource-title {
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.capabilities-resource-title strong {
-  min-width: 0;
-  color: var(--ui-text);
-  font-size: var(--amplefile-type-sm);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.capabilities-resource-title > span {
-  min-height: 20px;
-  display: inline-flex;
-  align-items: center;
-  padding: 0 6px;
-  color: var(--ui-text-muted);
-  background: var(--ui-surface-subtle);
-  border: 1px solid var(--ui-border);
-  border-radius: 999px;
-  font-size: var(--amplefile-type-2xs);
-  font-weight: 600;
-}
-
-.capabilities-resource-meta > span {
-  padding: 0;
-  background: transparent;
-}
-
-.capabilities-resource-copy > p {
-  color: var(--ui-text-muted);
-  font-size: var(--amplefile-type-xs);
-  line-height: 1.45;
-}
-
-.capabilities-resource-copy > small {
-  color: var(--ui-text-subtle);
-  font-size: var(--amplefile-type-2xs);
-}
-
-.capabilities-resource-meta > .capabilities-external-link {
-  font-size: var(--amplefile-type-2xs);
-}
-
-.capabilities-resource-meta {
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 16px;
-}
-
-.capabilities-resource-meta > span {
-  min-width: 0;
-  max-width: 100%;
-  color: var(--ui-text-subtle);
-  font-size: var(--amplefile-type-2xs);
-  overflow-wrap: anywhere;
-}
-
 .professional-status-badge.error {
   color: var(--ui-danger);
   background: color-mix(in srgb, var(--ui-danger) 8%, var(--ui-surface));
   border-color: color-mix(in srgb, var(--ui-danger) 30%, var(--ui-border));
 }
 
-.capabilities-management-section {
-  min-width: 0;
-  background: var(--ui-surface);
-}
-
-.capabilities-supporting-details {
-  min-width: 0;
-  display: grid;
-  gap: 12px;
-}
-
-.capabilities-supporting-list {
-  min-width: 0;
-  display: grid;
-  gap: 8px;
-}
-
-.capabilities-packages > summary > span,
-.capabilities-core-tools > summary > span {
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.capabilities-packages > summary > small,
-.capabilities-core-tools > summary > small {
-  color: var(--ui-text-subtle);
-  font-size: var(--amplefile-type-xs);
-  font-weight: 600;
-}
-
-.capabilities-package-list {
-  padding: 8px;
-}
-
-.capabilities-package-row {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 10px;
-  padding: 9px;
-  background: var(--ui-surface-subtle);
-  border-radius: var(--ui-radius-sm);
-}
-
-.capabilities-package-row > div:first-child {
-  min-width: 0;
-  display: grid;
-  gap: 4px;
-}
-
-.capabilities-package-row strong {
-  color: var(--ui-text);
-  font-size: var(--amplefile-type-xs);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.capabilities-package-row > div:first-child > span {
-  color: var(--ui-text-subtle);
-  font-size: var(--amplefile-type-xs);
-  overflow-wrap: anywhere;
-}
-
-.capabilities-package-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.capabilities-core-tools {
-  overflow: hidden;
-}
-
-.capabilities-packages {
-  overflow: hidden;
-}
-
-.capabilities-packages > summary,
-.capabilities-core-tools > summary {
-  min-height: 42px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0 12px;
-  color: var(--ui-text);
-  cursor: default;
-  list-style-position: inside;
-}
-
-.capabilities-packages > summary::marker,
-.capabilities-core-tools > summary::marker {
-  color: var(--ui-text-subtle);
-}
-
-.capabilities-packages > summary strong,
-.capabilities-core-tools > summary strong {
-  font-size: var(--amplefile-type-sm);
-  font-weight: 600;
-}
-
-.capabilities-core-tools-body {
-  display: grid;
-  gap: 8px;
-  padding: 0 8px 8px;
-  border-top: 1px solid var(--ui-border);
-}
-
-.capabilities-core-tool-list {
-  display: grid;
-  gap: 4px;
-}
-
-.capabilities-core-tool-row {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  padding: 9px;
-  background: var(--ui-surface-subtle);
-  border-radius: var(--ui-radius-sm);
-}
-
-.capabilities-core-tool-row > div {
-  min-width: 0;
-  display: grid;
-  gap: 4px;
-}
-
-.capabilities-core-tool-row strong {
-  color: var(--ui-text);
-  font-size: var(--amplefile-type-xs);
-  font-weight: 600;
-}
-
-.capabilities-core-tool-row p {
-  color: var(--ui-text-muted);
-  font-size: var(--amplefile-type-xs);
-  line-height: 1.4;
-}
-
-.capabilities-core-tool-row small {
-  line-height: 1.4;
-}
-
-.capabilities-core-tool-row small {
-  color: var(--ui-text-subtle);
-  font-size: var(--amplefile-type-xs);
-}
-
-.capabilities-empty-state {
-  min-height: 150px;
-}
-
-.capabilities-load-more {
-  justify-self: center;
-}
-
-.capability-dialog-backdrop {
-  z-index: 480;
-}
-
-.capability-dialog {
-  width: min(720px, calc(100vw - 32px));
-  max-height: min(820px, calc(100vh - 32px));
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.capability-details-dialog {
-  width: min(760px, calc(100vw - 32px));
-}
-
-.capability-dialog .modal-title {
-  flex: 0 0 auto;
-  flex-direction: row;
-  min-width: 0;
-  align-items: flex-start;
-}
-
-.capability-dialog .modal-title > div {
-  min-width: 0;
-}
-
-.capability-dialog .modal-title h2 {
-  overflow-wrap: anywhere;
-}
-
-.capability-dialog .modal-title .ui-control--icon {
-  flex: 0 0 auto;
-}
-
-.capability-add-dialog .modal-title .ui-control--icon {
-  align-self: center;
-}
-
-.capability-add-dialog .modal-title .ui-control--icon > svg {
-  display: block;
-  width: 20px;
-}
-
-.capability-dialog > form {
-  min-height: 0;
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-}
-
-.capability-dialog-body {
-  min-width: 0;
-  min-height: 0;
-  flex: 1 1 auto;
-  display: block;
-  padding: 18px;
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-
-.capability-dialog-body > * {
-  min-width: 0;
-}
-
-.capability-dialog-body > * + * {
-  margin-top: 18px;
-}
-
-.capability-dialog-footer {
-  flex: 0 0 auto;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 12px 18px;
-  border-top: 1px solid var(--ui-border);
-}
-
-.capability-details-remove {
-  margin-right: auto;
-}
-
-.capability-review-facts {
-  display: grid;
-  gap: 0;
-  margin: 0;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-md);
-  overflow: clip;
-  min-height: max-content;
-}
-
-.capability-review-facts > div {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: 130px minmax(0, 1fr);
-  gap: 12px;
-  padding: 9px 11px;
-  background: var(--ui-surface-subtle);
-}
-
-.capability-review-facts > div + div {
-  border-top: 1px solid var(--ui-border);
-}
-
-.capability-review-facts dt {
-  color: var(--ui-text-muted);
-  font-size: var(--amplefile-type-2xs);
-  font-weight: 600;
-}
-
-.capability-review-facts dd {
-  min-width: 0;
-  margin: 0;
-  color: var(--ui-text);
-  font-size: var(--amplefile-type-xs);
-  overflow-wrap: anywhere;
-}
-
-.capability-code-warning {
-  display: grid;
-  grid-template-columns: 22px minmax(0, 1fr);
-  align-items: start;
-  gap: 10px;
-  padding: 12px;
-  color: var(--ui-text);
-  background: var(--ui-surface-subtle);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-md);
-}
-
-.capability-code-warning.danger {
-  background: color-mix(in srgb, var(--ui-danger) 6%, var(--ui-surface));
-  border-color: color-mix(in srgb, var(--ui-danger) 28%, var(--ui-border));
-}
-
-.capability-code-warning > svg {
-  color: var(--ui-accent);
-}
-
-.capability-code-warning.danger > svg {
-  color: var(--ui-danger);
-}
-
-.capability-code-warning > div {
-  min-width: 0;
-  display: grid;
-  gap: 4px;
-}
-
-.capability-code-warning strong {
-  font-size: var(--amplefile-type-xs);
-  font-weight: 600;
-}
-
-.capability-code-warning p {
-  color: var(--ui-text-muted);
-  font-size: var(--amplefile-type-xs);
-  line-height: 1.5;
-}
-
-.capability-string-list > h3 {
-  margin: 0;
-  color: var(--ui-text);
-  font-size: var(--amplefile-type-xs);
-  font-weight: 600;
-}
-
-.capability-skill-content {
-  padding: 14px;
-  background: var(--ui-surface-subtle);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-md);
-}
-
-.capability-extension-details {
-  display: grid;
-  gap: 12px;
-}
-
-.capability-technical-details {
+.technical-details {
   min-width: 0;
   border-top: 1px solid var(--ui-border);
 }
 
-.capability-technical-details > summary {
+.technical-details > summary {
   padding: 14px 0;
   color: var(--ui-text-muted);
   font-size: var(--amplefile-type-md);
   cursor: default;
 }
 
-.capability-technical-details > summary:focus-visible {
+.technical-details > summary:focus-visible {
   outline: 2px solid var(--ui-focus, var(--ui-accent));
   outline-offset: 2px;
-}
-
-.capability-technical-body {
-  display: grid;
-  gap: 20px;
-  min-width: 0;
-}
-
-.capability-details-dialog .capability-review-facts {
-  border: 0;
-  border-radius: 0;
-  overflow: visible;
-  min-height: 0;
-}
-
-.capability-details-dialog .capability-review-facts > div {
-  padding: 10px 0;
-  background: transparent;
-}
-
-.capability-details-dialog .capability-review-facts :is(dt, dd) {
-  font-size: var(--amplefile-type-sm);
-  line-height: 1.5;
-}
-
-.capability-details-dialog .capability-review-facts code {
-  white-space: normal;
-  overflow-wrap: anywhere;
-  font-family: var(--amplefile-monospace-font, monospace);
-}
-
-.capability-string-list {
-  display: grid;
-  gap: 8px;
-}
-
-.capability-string-list > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.capability-string-list > div > code {
-  max-width: 100%;
-  padding: 2px 0;
-  color: var(--ui-text-muted);
-  font-family: var(--amplefile-monospace-font, monospace);
-  font-size: var(--amplefile-type-sm);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.capability-string-list > div {
-  flex-direction: column;
-}
-
-.capability-string-list > p {
-  color: var(--ui-text-subtle);
-  font-size: var(--amplefile-type-xs);
 }
 
 /* Shared empty and loading states */
@@ -8555,50 +7674,10 @@ textarea:focus-visible,
   font-size: var(--amplefile-type-sm);
 }
 
-@container space-pane (max-width: 620px) {
-
-.skills-extensions-header {
-  grid-template-columns: minmax(0, 1fr);
-  align-items: start;
-}
-}
-
 @container space-pane (max-width: 520px) {
 
 .professional-setup .inline-error {
   grid-column: 1;
-}
-
-.connected-folder-pane-content.capabilities-pane.skills-extensions-pane {
-  gap: 20px;
-  padding: 20px 18px 56px;
-}
-
-.capabilities-add-option {
-  grid-template-columns: 32px minmax(0, 1fr);
-}
-
-.capabilities-add-option > .ui-control {
-  grid-column: 2;
-  justify-self: start;
-}
-
-.capabilities-package-row {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-}
-
-.capabilities-package-actions {
-  grid-column: 1 / -1;
-  justify-self: start;
-}
-
-.capabilities-core-tool-row {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.capabilities-core-tool-row > .professional-status-badge {
-  justify-self: start;
 }
 }
 
@@ -8606,285 +7685,6 @@ textarea:focus-visible,
 
 .connected-folder-pane-content.professional-setup {
   padding: 12px;
-}
-
-.capabilities-add-option {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.capabilities-add-option > .professional-icon-tile {
-  display: none;
-}
-
-.capabilities-add-option > .ui-control {
-  grid-column: 1;
-}
-}
-
-@media (max-width: 600px) {
-
-.capability-dialog {
-  width: calc(100vw - 20px);
-  max-height: calc(100vh - 20px);
-}
-
-.capability-dialog-body {
-  padding: 14px;
-}
-
-.capability-review-facts > div {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
-}
-
-.capability-dialog-footer {
-  padding: 10px 14px;
-}
-}
-
-
-
-@container space-pane (max-width: 620px) {
-
-.capabilities-scope-heading {
-  grid-template-columns: auto minmax(0, 1fr);
-}
-
-.capabilities-scope-count {
-  grid-column: 2;
-  justify-self: start;
-}
-
-.capabilities-scope-options {
-  grid-template-columns: minmax(0, 1fr);
-}
-}
-
-/* Skills & Extensions as a popup: the pane keeps its own scroll inside a Settings-sized dialog. */
-
-.skills-extensions-modal {
-  position: relative;
-  width: min(1080px, calc(100vw - 48px));
-  height: min(920px, calc(100vh - 48px));
-  display: grid;
-  overflow: hidden;
-  color: var(--ui-text);
-  background: var(--ui-canvas);
-  border: 1px solid var(--ui-border-strong);
-  border-radius: var(--ui-radius-xl);
-  box-shadow: var(--ui-shadow-lg);
-}
-
-.skills-extensions-modal > .connected-folder-pane-content {
-  min-height: 0;
-  height: 100%;
-  overflow: auto;
-  padding: 24px 28px 28px;
-}
-
-/* Installed view: included tools first, then the two homes side by side. */
-
-.capabilities-included {
-  display: grid;
-  gap: 10px;
-}
-
-.capabilities-included-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-}
-
-/* The whole tile is the control. */
-
-.capabilities-included-tile {
-  min-width: 0;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 10px;
-  min-height: 124px;
-  padding: 14px;
-  color: var(--ui-text);
-  font: inherit;
-  text-align: left;
-  cursor: default;
-  transition: background-color 0.12s ease-out, border-color 0.12s ease-out;
-}
-
-.capabilities-included-tile:focus-visible {
-  outline: 2px solid var(--ui-accent);
-  outline-offset: 2px;
-}
-
-.capabilities-included-name {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  color: var(--ui-text);
-  font-size: var(--amplefile-type-md);
-  font-weight: 600;
-  line-height: 1.25;
-}
-
-.capabilities-included-name strong {
-  min-width: 0;
-  font-weight: 600;
-}
-
-.capabilities-included-status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--ui-text-muted);
-  font-size: var(--amplefile-type-sm);
-  line-height: 1.3;
-}
-
-.capabilities-status-dot {
-  width: 8px;
-  height: 8px;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background: var(--ui-text-subtle);
-}
-
-.capabilities-included-tile.tone-enabled .capabilities-status-dot {
-  background: var(--ui-success);
-}
-
-.capabilities-included-tile.tone-attention .capabilities-status-dot {
-  background: var(--ui-attention);
-}
-
-.capabilities-included-tile.tone-error .capabilities-status-dot {
-  background: var(--ui-danger);
-}
-
-.capabilities-included-setup {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  align-self: flex-start;
-  margin-top: auto;
-  color: var(--ui-accent);
-  font-size: var(--amplefile-type-sm);
-  font-weight: 600;
-}
-
-.capabilities-included-tile:hover .capabilities-included-setup {
-  text-decoration: underline;
-}
-
-.capabilities-scope-columns {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
-  align-items: start;
-}
-
-.capabilities-resource-detail {
-  display: block;
-  overflow: hidden;
-  color: var(--ui-text-muted);
-  font-size: var(--amplefile-type-sm);
-  line-height: 1.4;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.capabilities-resource-title > .capabilities-resource-state {
-  color: var(--ui-text-muted);
-  background: transparent;
-  border: 1px dashed var(--ui-border-strong);
-}
-
-.capabilities-resource-title > .capabilities-resource-state.error {
-  color: var(--ui-danger);
-  border-color: var(--ui-danger);
-}
-
-.capabilities-resource-chevron {
-  flex: 0 0 auto;
-  color: var(--ui-text-subtle);
-}
-
-/* Review dialog: what matters first, the developer facts folded away. */
-
-.capability-review-dialog .capability-dialog-body {
-  display: grid;
-  gap: 24px;
-  padding: 22px;
-}
-
-.capability-review-byline {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
-  margin: 4px 0 0;
-  color: var(--ui-text-muted);
-  font-size: var(--amplefile-type-sm);
-}
-
-.capability-review-byline > span + span::before,
-.capability-review-byline > span + a::before {
-  content: "·";
-  margin-right: 10px;
-  color: var(--ui-text-subtle);
-}
-
-.capability-review-description {
-  margin: 0;
-  color: var(--ui-text);
-  font-size: var(--amplefile-type-md);
-  line-height: 1.5;
-}
-
-.capability-review-inside {
-  display: grid;
-  gap: 10px;
-}
-
-.capability-review-group {
-  display: grid;
-  gap: 6px;
-}
-
-.capability-review-group-label {
-  color: var(--ui-text-muted);
-  font-size: var(--amplefile-type-xs);
-  font-weight: 600;
-}
-
-.capability-review-items {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.capability-review-item {
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 9px;
-  border-radius: 6px;
-  color: var(--ui-text);
-  background: var(--ui-surface-subtle);
-  font-size: var(--amplefile-type-sm);
-  font-weight: 500;
-  line-height: 1.3;
-}
-
-@media (max-width: 760px) {
-
-.capabilities-included-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.capabilities-scope-columns {
-  grid-template-columns: minmax(0, 1fr);
 }
 }
 
@@ -9055,18 +7855,6 @@ textarea:focus-visible,
   padding: 12px;
   color: var(--ui-text-muted);
   font-size: var(--amplefile-type-sm);
-}
-
-.capabilities-included-icon {
-  width: 32px;
-  height: 32px;
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  color: var(--ui-text);
-  background: var(--ui-surface-subtle);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-md);
 }
 
 .professional-setup .ai-models-azure-connection textarea {
@@ -11237,7 +10025,6 @@ textarea:focus-visible,
   color: var(--ui-text);
 }
 
-:root[data-theme] .app-shell :is(.capabilities-scope-option,.capabilities-add-option):hover,
 :root[data-theme] .app-shell .ai-models-scope-control label:not(.active):hover {
   background: var(--ui-surface-hover);
 }
@@ -11538,34 +10325,6 @@ textarea:focus-visible,
   background: var(--ui-surface);
 }
 
-:root[data-theme] .app-shell .skills-extensions-modal .skills-extensions-header h1 {
-  font: 600 22px/1.3 var(--amplefile-ui-font);
-  letter-spacing: -.025em;
-}
-
-:root[data-theme] .app-shell :is(.capabilities-panel,.capabilities-scope-group,.capabilities-scope-empty,.capabilities-resource-list) {
-  border: 0;
-  box-shadow: none;
-  background: transparent;
-}
-
-:root[data-theme] .app-shell .capabilities-included-tile {
-  border: 1px solid var(--ui-border-strong);
-  box-shadow: none;
-  background: var(--ui-surface-subtle);
-  border-radius: 6px;
-}
-
-:root[data-theme] .app-shell .capabilities-included-tile:hover {
-  background: var(--ui-surface-hover);
-}
-
-:root[data-theme] .app-shell :is(.capabilities-scope-count) {
-  border: 0;
-  box-shadow: none;
-  background: var(--ui-surface-subtle);
-}
-
 :root[data-theme] .app-shell .automation-health {
   border: 0;
   background: transparent;
@@ -11693,49 +10452,9 @@ textarea:focus-visible,
   padding: 10px;
 }
 
-:is(.capabilities-package-row,.capabilities-core-tool-row) {
-  border: 0;
-  box-shadow: none;
-  background: transparent;
-  border-radius: 5px;
-}
-
-.capability-dialog {
-  border: 0;
-  background: var(--ui-surface);
-  color: var(--ui-text);
-  box-shadow: 0 16px 65px rgb(0 0 0 / .23);
-  border-radius: 10px;
-}
-
-:is(.capability-dialog .modal-title,.capability-dialog-footer,.capability-technical-details,.capability-review-inside,.capability-review-facts,.capabilities-add-option,.capabilities-scope-chooser) {
-  border: 0;
-  box-shadow: none;
-}
-
-.capabilities-scope-option {
-  border: 0;
+.technical-details {
   background: var(--ui-surface-subtle);
   border-radius: 6px;
-  box-shadow: none;
-}
-
-.capabilities-scope-option.active {
-  background: var(--ui-accent-soft);
-}
-
-.capabilities-add-option {
-  background: var(--ui-surface-subtle);
-  border-radius: 6px;
-}
-
-.capability-technical-details {
-  background: var(--ui-surface-subtle);
-  border-radius: 6px;
-}
-
-.capabilities-management-section {
-  border: 0;
 }
 
 :is(.professional-connected-folders .professional-section-card,.connected-folder-card-shell,.professional-connected-folder-action,.connected-folder-name-form,.connected-folder-appearance-inner,.connected-folder-appearance-toolbar,.connected-folder-icon-browser,.connected-folder-icon-grid,.connected-folder-icon-picker) {
@@ -12447,27 +11166,10 @@ textarea:focus-visible,
   min-height: var(--amplefile-control-sm);
 }
 
-/* Skills & Extensions is a dialog: its search matches the filter and sort beside it. */
-:root[data-theme] .app-shell .capabilities-search {
-  min-height: var(--amplefile-control-lg);
-  height: var(--amplefile-control-lg);
-}
-
-:root[data-theme] .app-shell .capabilities-search input {
-  height: calc(var(--amplefile-control-lg) - 2px);
-  font-size: var(--amplefile-type-sm);
-}
-
 :root[data-theme] .app-shell :is(.composer-capability-bar .send-button, .surface-tab-new-chat > .surface-tab-action, .window-chrome .window-chrome-button) {
   width: var(--amplefile-control-md);
   height: var(--amplefile-control-md);
   min-height: var(--amplefile-control-md);
-}
-
-:root[data-theme] .app-shell :is(.history-pane-actions .ui-control, .capabilities-view-tabs button, .appearance-settings-actions button, .recently-deleted-retention .ui-control) {
-  height: var(--amplefile-control-md);
-  min-height: var(--amplefile-control-md);
-  padding-block: 0;
 }
 
 :root[data-theme] .app-shell .recently-deleted-retention input {
@@ -12608,11 +11310,6 @@ textarea:focus-visible,
 .conversation-context-meter circle.value {
   stroke-width: 7.5;
   stroke-linecap: butt;
-}
-
-/* An installed row is a button; its description reads left-aligned like the title. */
-.capabilities-resource-card {
-  text-align: left;
 }
 
 /* The context ring is its own button beside the model chip. Its popover shows
@@ -13066,25 +11763,6 @@ textarea:focus-visible,
   color: var(--ui-danger);
 }
 
-/* Skills & Extensions: the icon sits above the name, so long names like
-   Service Connections stay on one line at the minimum window width. A larger
-   Text Size or a wider App Font wraps the name onto a second line instead of
-   cutting it. */
-.capabilities-included-name {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-}
-
-.capabilities-included-name strong {
-  display: -webkit-box;
-  max-width: 100%;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-}
-
 /* Settings → Automations: each row is one line per fact; the full title is
    its tooltip. */
 .automation-list-heading strong,
@@ -13104,12 +11782,7 @@ textarea:focus-visible,
   flex: 1 1 auto;
 }
 
-/* Disclosure rows answer the pointer too. */
-:root[data-theme] .app-shell :is(.capabilities-packages, .capabilities-core-tools) > summary:hover {
-  background: var(--ui-surface-hover);
-}
-
-:root[data-theme] .app-shell .capability-technical-details > summary:hover {
+:root[data-theme] .app-shell .technical-details > summary:hover {
   color: var(--ui-text);
 }
 
@@ -13117,11 +11790,6 @@ textarea:focus-visible,
 /* History → Compare: the heading's text block and Compare Again share a center line. */
 :root[data-theme] .app-shell .history-comparison-heading {
   align-items: center;
-}
-
-/* Disclosure toggles brighten under the pointer. */
-:root[data-theme] .app-shell :is(.history-file-comparison, .included-tool-setup, .capability-dialog) details > summary:hover {
-  color: var(--ui-text);
 }
 
 /* Settings → Automations: the trigger line runs under the title and the

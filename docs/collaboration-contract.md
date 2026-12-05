@@ -13,7 +13,7 @@ request-wide progress and Stop, addressed questions, selected files, and explici
 across Chats and the AmpleFile Agent.
 
 Native Pi Extension dialogs are a separate mechanism: the
-[Extension UI adapter](skills-and-extensions.md#live-extension-questions)
+[Extension UI adapter](extension-foundation.md#live-extension-interactions)
 places live callbacks in the owning Chat and cancels them on Stop or session
 end. It cannot rebuild a callback after a restart and does not offer the
 durable answer and continuation described here. An Extension that needs those

@@ -7,7 +7,6 @@
 import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { basename, extname, resolve } from "node:path";
-import JSZip from "jszip";
 import type { ConversationSummary } from "../agent/chat-store.js";
 import { classifyAmpleFileAgentAttachments, type AmpleFileAgentAttachmentRef } from "../amplefile-agent-attachments.js";
 import type { AmpleFileRequestActionCommand } from "../requests/request-records.js";
@@ -237,77 +236,3 @@ export function toActFileVersionRef(version: ConnectedFolderFileVersion): AmpleF
   };
 }
 
-/**
- * Enumerates a skill bundle's SKILL.md names for the act's result and
- * receipt without installing anything, on the import path's own bounds.
- * Digest equality remains the whole identity recheck at effect time; these
- * names are derived from the exact inspected bytes.
- */
-export async function enumerateSkillBundleNames(fileName: string, bytes: Uint8Array): Promise<string[]> {
-  const extension = extname(fileName).toLowerCase();
-  if (extension === ".md") {
-    const markdown = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
-    const frontmatter = /^---\s*\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(markdown)?.[1] ?? "";
-    const rawName = /^name\s*:\s*(.+?)\s*$/im.exec(frontmatter)?.[1]?.trim();
-    const unquoted = rawName?.replace(/^(?:"([\s\S]*)"|'([\s\S]*)')$/, (_match, d, s) => (d ?? s ?? "")).trim();
-    if (!unquoted) throw new AmpleFileCliError("usage", "SKILL.md must declare a name in YAML frontmatter.");
-    return [unquoted];
-  }
-  if (extension !== ".zip" && extension !== ".skill") {
-    throw new AmpleFileCliError("usage", "Skills must be a SKILL.md file or use a .zip or .skill bundle.");
-  }
-  let archive: JSZip;
-  try {
-    archive = await JSZip.loadAsync(bytes);
-  } catch (error) {
-    throw new AmpleFileCliError("usage", `Could not read the skill bundle: ${errorMessage(error)}`, { cause: error });
-  }
-  const bundleStem = basename(fileName, extname(fileName));
-  const names = Object.values(archive.files)
-    .filter((entry) => !entry.dir && basename(entry.name.replace(/\\/g, "/")).toLowerCase() === "skill.md")
-    .map((entry) => {
-      const parent = entry.name.replace(/\\/g, "/").replace(/\/?skill\.md$/i, "").replace(/\/$/, "");
-      const segments = parent.split("/").filter((segment) => segment && segment !== ".");
-      return segments.length ? segments[segments.length - 1]! : bundleStem;
-    })
-    .slice(0, 256);
-  if (!names.length) throw new AmpleFileCliError("usage", "The bundle does not contain a SKILL.md file.");
-  return [...new Set(names)].sort();
-}
-
-/** Parses an npm package source into its identity; null for non-npm sources. */
-export function npmSourceIdentity(source: string): { packageName: string; pinnedVersion?: string } | null {
-  if (!source.startsWith("npm:")) return null;
-  const rest = source.slice("npm:".length);
-  const at = rest.indexOf("@", rest.startsWith("@") ? 1 : 0);
-  if (at === -1) return { packageName: rest };
-  const packageName = rest.slice(0, at);
-  const pinnedVersion = rest.slice(at + 1);
-  return pinnedVersion ? { packageName, pinnedVersion } : { packageName };
-}
-
-/**
- * The inspected resource summary a package install or update pins and
- * reports. Extensions and install scripts are named for what they are —
- * code that runs as you — exactly as the desktop review does.
- */
-export function capabilityResourceSummary(details: {
-  skills?: string[];
-  extensions?: string[];
-  prompts?: string[];
-  themes?: string[];
-  installScripts?: Array<{ name: string }>;
-  dependencyCount?: number;
-}): string {
-  const parts = [
-    `${details.skills?.length ?? 0} skill(s)`,
-    `${details.extensions?.length ?? 0} extension(s)${(details.extensions?.length ?? 0) > 0 ? " — executable Pi capability" : ""}`,
-  ];
-  if (details.prompts?.length) parts.push(`${details.prompts.length} prompt(s)`);
-  if (details.themes?.length) parts.push(`${details.themes.length} theme(s)`);
-  if (details.installScripts?.length) {
-    parts.push(`${details.installScripts.length} install script(s) — runs code at install (${details.installScripts.map((script) => script.name).join(", ")})`);
-  }
-  if (details.dependencyCount) parts.push(`${details.dependencyCount} runtime dependencies`);
-  return parts.join(", ").slice(0, 2000);
-}

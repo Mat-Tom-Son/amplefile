@@ -8,7 +8,7 @@ import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { basename, relative, resolve } from "node:path";
 import { conversationsDir } from "../agent/chat-store.js";
-import { PiSkillRestoreConflictError, restorePiSkill } from "../agent/skill-import.js";
+import { PiSkillRestoreConflictError, restorePiSkill } from "../agent/skill-restore.js";
 import { createConnectedFolderMutationCheckpoint } from "../history.js";
 import { connectedFolderStateDir, ampleFileAgentRoot, ampleFileAgentScopeId } from "../state-paths.js";
 import {
@@ -389,7 +389,7 @@ async function restoreRecentlyDeletedSkill(
     }
     target = connectedFolder;
   } else {
-    // The same resolution context `tools remove --scope everywhere` uses.
+    // An Everywhere Skill was kept under the AmpleFile Agent's scope.
     target = { id: ampleFileAgentScopeId, connectedFolderRoot: ampleFileAgentRoot() };
   }
   const restored = await runActOperation(() => runCapabilityMutation(state, target, payload.scope === "connected-folder" ? "project" : "global", async () => {

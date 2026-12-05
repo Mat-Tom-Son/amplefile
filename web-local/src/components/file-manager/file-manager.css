@@ -186,19 +186,25 @@
   flex-direction: column;
 }
 
-/* The update indicator: the sidebar's foot, below the scrolling lists, and
-   only while an update needs the person. It is the same band as the path bar
-   beside it (28px, flush with the window's bottom, one 1px rule on top), so
-   the two rules run as one line. Its dot and label line up with the rows above. */
-.fm-update {
+/* The sidebar's foot, below the scrolling lists: Settings, and above it the
+   update indicator while an update needs the person. No rule divides it from
+   the lists; its rows line up with the rows above. */
+.fm-sidebar-foot {
   flex: none;
+  padding-top: 6px;
+}
+
+/* The foot's rows start where the section headings do; nothing nests here, so they keep no caret gutter. */
+.fm-sidebar-foot .fm-sidebar-item,
+.fm-sidebar-foot .fm-update-button {
+  padding-left: 7px;
+}
+
+.fm-update {
   display: flex;
   align-items: center;
-  height: 28px;
-  margin: 0 -10px -12px;
-  padding: 0 10px;
+  height: calc(28px * var(--fm-scale) * var(--fm-density));
   box-sizing: border-box;
-  border-top: 1px solid var(--fm-line);
   /* Measured in the label's own size, so the narrow rule follows Text Size. */
   container-type: inline-size;
   font-size: calc(13px * var(--fm-scale));
@@ -209,19 +215,16 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  /* Leaves room inside the 28px band for the focus ring. */
-  height: 20px;
+  height: 100%;
   padding: 0 8px 0 var(--fm-sidebar-gutter, 21px);
   border: 0;
-  border-radius: 6px;
+  border-radius: 7px;
   background: transparent;
   color: var(--fm-text);
   font-size: calc(13px * var(--fm-scale));
   text-align: left;
 }
 
-/* The band is flush with the window's bottom; the ring hugs the button so it
-   is never cut off there. */
 :root[data-theme] .app-shell .fm-shell .fm-update-button:focus-visible {
   outline-offset: 0;
 }
@@ -3022,6 +3025,11 @@
 }
 
 /* Connect AI inside first run: the providers as one card of rows, as in the Connect AI sheet. */
+/* The welcome's own titles are centred; the line under them reads with them. */
+.fm-welcome-connect > .connect-ai > .connect-ai-hint {
+  text-align: center;
+}
+
 .fm-welcome-connect .connect-ai-cards {
   display: grid;
   grid-template-columns: 1fr;

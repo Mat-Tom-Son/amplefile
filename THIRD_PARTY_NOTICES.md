@@ -5,45 +5,6 @@ and the search index's model identified below retain their separate licenses;
 the MIT license does not replace these terms. These notices ship with the application, and the same credits are
 available in Settings → About → Icon Credits.
 
-## Arcticons
-
-The Computer Control, Web, and Documents artwork in
-`web-local/src/components/panes/IncludedToolIcon.tsx` is derived from
-[Arcticons](https://github.com/Arcticons-Team/Arcticons) by the **Arcticons Team
-and contributors**.
-
-The upstream project licenses its icons under **Creative Commons
-Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)**:
-
-- [Upstream license declaration](https://github.com/Arcticons-Team/Arcticons#license)
-- [License and attribution terms](https://creativecommons.org/licenses/by-sa/4.0/)
-- [Full legal code and warranty disclaimer](https://creativecommons.org/licenses/by-sa/4.0/legalcode.en)
-
-The original artwork collection is available in the upstream
-[icons directory](https://github.com/Arcticons-Team/Arcticons/tree/8866512cc4edbc2650a6478c6264d88db778fe8d/icons).
-The Computer Control and Documents originals are respectively
-`icons/white/emoji_desktop_computer.svg` and `icons/white/documents.svg`.
-
-Changes in AmpleFile: SVG markup was converted to React; stroke colors use
-`currentColor`; stroke width was increased to 2.6; and paths were combined,
-rounded, or simplified. **The adapted Arcticons artwork remains licensed under
-CC BY-SA 4.0**, including AmpleFile's modifications to that artwork.
-
-## Boxicons MCP icon
-
-The Service Connections artwork in
-`web-local/src/components/panes/IncludedToolIcon.tsx` is the
-[MCP icon by Boxicons](https://boxicons.com/icons/mcp), licensed under
-**Creative Commons Attribution 4.0 International (CC BY 4.0)**.
-
-- [Boxicons icon license declaration](https://docs.boxicons.com/license/free)
-- [License and attribution terms](https://creativecommons.org/licenses/by/4.0/)
-- [Full legal code and warranty disclaimer](https://creativecommons.org/licenses/by/4.0/legalcode.en)
-
-Changes in AmpleFile: SVG markup was converted to React and fill colors use
-`currentColor`. Boxicons licenses its icon artwork separately from its MIT
-software code; the icon remains under CC BY 4.0.
-
 ## File type icons
 
 The file and folder icons in Files, attachments, and file details are
@@ -111,6 +72,22 @@ into the public domain). Their licence texts ship in
 `Contents/Resources/index-model/licenses/`, taken from the llama.cpp source
 that node-llama-cpp 3.22.4 bundles; node-llama-cpp's own licence also ships
 with its package in the app.
+
+## AmpleFile Engine
+
+The AmpleFile Engine in `Contents/Resources/engine/` is built from
+[T3 Code](https://github.com/pingdotgg/t3code)'s server (**MIT License**,
+Copyright (c) 2026 T3 Tools Inc.) at the commit pinned in
+`scripts/build-engine.mjs`, renamed and changed as that script and
+`docs/development.md` describe. Its license ships beside it as `LICENSE`. The
+engine is not T3 Code and is not affiliated with or endorsed by T3 Tools Inc.
+The packages the server is built from are listed with their licenses in
+`THIRD_PARTY_LICENSES.md` in the same folder.
+
+The engine runs on [Node.js](https://nodejs.org) (**MIT License**, Copyright
+Node.js contributors), the official build for Apple-silicon Macs at the version
+pinned in the same script. Node's license, which also covers the libraries
+built into it, ships beside it as `LICENSE-node`.
 
 ## Document readers and English OCR
 

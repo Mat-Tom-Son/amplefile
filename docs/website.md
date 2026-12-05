@@ -87,8 +87,9 @@ page, and the Store listing first in the Download menu.
 
 The menu bar that arrives on scroll has two menus: **Download**, with the Mac
 release, the Windows Store listing, the Linux preview, and all releases, and **Help**, with the docs,
-Contributing, Privacy, and the license. The page shows the app's four
-included tools in the order the Skills & Extensions dialog lists them.
+Contributing, Privacy, and the license. The page shows Settings → AI
+Providers with the four AI agent apps in the order Settings lists them, and
+every window it draws has **Settings** at the sidebar's foot.
 
 The build takes the Mac repository from the checked-in update feed stage
 ([Update feed](macos-release.md#update-feed)), not from a constant: the

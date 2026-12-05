@@ -109,7 +109,7 @@ async function withRealHost(t: TestContext, createDelayMs: number) {
   const control = { authority: null as { facade: AmpleFileActFacade; token: string } | null };
   const host = new AmpleFileDesktopCliHost({
     stateRoot: state,
-    kernel: { getContext: async (actor) => ({ cwd: actor.cwd, connectedFolder: null }), listConnectedFolders: async () => [], listTasks: async () => [], listCapabilities: async () => [] },
+    kernel: { getContext: async (actor) => ({ cwd: actor.cwd, connectedFolder: null }), listConnectedFolders: async () => [], listTasks: async () => [] },
     version: "1.0.0",
     getActFacade: () => control.authority,
   });

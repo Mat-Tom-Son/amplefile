@@ -119,8 +119,7 @@ test("a Worker's recall tool searches its folder, and with tree scope its nested
     recall: createRecallToolHost(state, parent.id),
   });
   t.after(() => client.stop());
-  const catalog = await client.getCatalog();
-  assert.ok(catalog.tools.some((tool) => tool.name === "recall"), "the Worker session lists recall");
+  assert.ok((await client.getState()).activeTools.includes("recall"), "the Worker session lists recall");
   const session = (client as unknown as { session: { agent: { state: { tools: Array<{ name: string; description: string; execute(id: string, args: unknown, signal?: AbortSignal): Promise<{ content: Array<{ text: string }> }> }> } }; resourceLoader: { getAppendSystemPrompt(): string[] } } }).session;
   const tool = session.agent.state.tools.find((candidate) => candidate.name === "recall")!;
   assert.match(tool.description, /Indexing runs on this computer.*calling model.*excerpts.*Role purposes/);

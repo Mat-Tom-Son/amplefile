@@ -8,7 +8,6 @@ import { test } from "node:test";
 
 import { FileCredentialStore, ModelRuntime, SettingsManager } from "@earendil-works/pi-coding-agent";
 
-import type { CapabilityRegistryService } from "../src/local/agent/capability-registry.js";
 import { RoutedPiExtensionUiBridge } from "../src/local/agent/extension-ui.js";
 import {
   RegisteredConnectedFolderRuntimeProvider,
@@ -404,309 +403,17 @@ test("registered Connected Folder authorization overrides Pi's independent proje
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ name: "Default Trust Connected Folder" }),
     }) as { connectedFolder: { id: string } };
-    const catalog = await json(`${api.origin}/api/connected-folders/${created.connectedFolder.id}/agent/catalog`) as any;
-    assert.deepEqual(catalog.projectTrust, {
-      required: false,
-      trusted: true,
-      savedDecision: null,
-      mutationTrusted: true,
-    });
-    assert.deepEqual(catalog.trust, catalog.projectTrust);
-
+    const status = await json(`${api.origin}/api/agent/status?connectedFolderId=${created.connectedFolder.id}`) as { status: { projectTrusted: boolean } };
+    assert.equal(status.status.projectTrusted, true);
   } finally {
     await api.close();
     await rm(sandbox, { recursive: true, force: true });
   }
 });
 
-test("capability catalog and package lifecycle preserve native Pi state and provenance", async () => {
-  const sandbox = await mkdtemp(join(tmpdir(), "amplefile-capability-api-test-"));
-  const agentDir = join(sandbox, "agent");
-  const packageRoot = join(sandbox, "capability-package");
-  await mkdir(join(packageRoot, "extensions"), { recursive: true });
-  await mkdir(join(packageRoot, "skills", "catalog-skill"), { recursive: true });
-  await writeFile(join(packageRoot, "package.json"), JSON.stringify({
-    name: "capability-package",
-    private: true,
-    pi: { extensions: ["extensions"], skills: ["skills"] },
-  }), "utf8");
-  await writeFile(join(packageRoot, "skills", "catalog-skill", "SKILL.md"), [
-    "---",
-    "name: catalog-skill",
-    "description: Catalog Skill",
-    "---",
-    "Use the catalog.",
-  ].join("\n"), "utf8");
-  await writeFile(join(packageRoot, "extensions", "catalog.ts"), `export default function (pi) {
-    pi.registerFlag("catalog-flag", { description: "Catalog flag", type: "boolean" });
-    pi.registerCommand("catalog-command", { description: "Catalog command", handler: async () => undefined });
-  }\n`, "utf8");
-
-  const api = await startLocalApi({
-    port: 0,
-    stateBase: join(sandbox, "state"),
-    connectedFolderBase: join(sandbox, "content"),
-    loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return { agentDir }; } },
-  });
-  try {
-    const created = await json(`${api.origin}/api/connected-folders`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "Capability Connected Folder" }),
-    }) as { connectedFolder: { id: string } };
-    const connectedFolderId = created.connectedFolder.id;
-
-    const initialCatalog = await json(`${api.origin}/api/connected-folders/${connectedFolderId}/agent/catalog`) as any;
-    assert.deepEqual(initialCatalog.projectTrust, { required: false, trusted: true, savedDecision: null, mutationTrusted: true });
-    assert.equal(initialCatalog.projectTrusted, true, "a Connected Folder with no gated resources must not be mislabeled untrusted");
-
-    await ok(`${api.origin}/api/agent/packages/install`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ connectedFolderId, source: packageRoot, scope: "project" }),
-    });
-
-    const catalog = await json(`${api.origin}/api/connected-folders/${connectedFolderId}/agent/catalog`) as any;
-    assert.deepEqual(catalog.projectTrust, { required: true, trusted: true, savedDecision: null, mutationTrusted: true });
-    assert.deepEqual(catalog.trust, catalog.projectTrust);
-    assert.equal(catalog.projectTrusted, true);
-    assert.equal(catalog.packages.length, 1);
-    assert.equal(catalog.packages[0].scope, "project");
-    assert.equal(catalog.packages[0].filtered, false);
-    assert.equal(catalog.packages[0].installedPath, packageRoot);
-    assert.equal(catalog.packages[0].installed, true);
-    assert.equal(catalog.packages[0].loaded, true);
-
-    const skill = catalog.skills.find((item: any) => item.name === "catalog-skill");
-    assert.ok(skill);
-    assert.equal(skill.enabled, true);
-    assert.equal(skill.loaded, true);
-    assert.equal(skill.status, "loaded");
-    assert.equal(skill.scope, "project");
-    assert.equal(skill.origin, "package");
-    assert.equal(skill.packageSource, catalog.packages[0].source);
-    assert.equal(skill.sourceInfo.path.endsWith("SKILL.md"), true);
-    assert.equal(skill.sourceInfo.baseDir, packageRoot);
-    assert.match(skill.content, /Use the catalog/);
-
-    const extension = catalog.extensions.find((item: any) => item.name === "catalog");
-    assert.ok(extension);
-    assert.equal(extension.enabled, true);
-    assert.equal(extension.loaded, true);
-    assert.equal(extension.status, "loaded");
-    assert.deepEqual(extension.flags, ["catalog-flag"]);
-    assert.deepEqual(extension.commands, ["catalog-command"]);
-    assert.equal(extension.sourceInfo.scope, "project");
-
-    const tools = new Map(catalog.tools.map((tool: any) => [tool.name, tool]));
-    assert.deepEqual(catalog.toolManagement, {
-      mode: "session-only",
-      persisted: false,
-      mutable: false,
-      scope: "chat",
-      reason: "Pi's defaultTools setting supplies startup tools; this view does not change them.",
-    });
-    assert.equal(tools.get("read")?.active, true);
-    assert.equal(tools.get("read")?.label, "read");
-    assert.equal(tools.get("read")?.kind, "core");
-    assert.equal(tools.get("read")?.core, true);
-    assert.equal(tools.get("read")?.configurable, false);
-    assert.equal(tools.get("read")?.configurationScope, "chat");
-    assert.equal(tools.get("find")?.active, false);
-
-    await ok(`${api.origin}/api/agent/packages/update`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ connectedFolderId, source: catalog.packages[0].source, scope: "project" }),
-    });
-    const removal = await json(`${api.origin}/api/agent/packages/remove`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ connectedFolderId, source: catalog.packages[0].source, scope: "project" }),
-    }) as { removed: boolean };
-    assert.equal(removal.removed, true);
-    const after = await json(`${api.origin}/api/connected-folders/${connectedFolderId}/agent/catalog`) as any;
-    assert.deepEqual(after.packages, []);
-    assert.equal(after.skills.some((item: any) => item.name === "catalog-skill"), false);
-    assert.equal(after.extensions.some((item: any) => item.name === "catalog"), false);
-  } finally {
-    await api.close();
-    await rm(sandbox, { recursive: true, force: true });
-  }
-});
-
-test("registry discovery installs through guarded capability mutations without stopping active turns", async () => {
-  const sandbox = await mkdtemp(join(tmpdir(), "amplefile-capability-registry-test-"));
-  const agentDir = join(sandbox, "agent");
-  const packageRoot = join(sandbox, "registry-package");
-  await mkdir(join(agentDir, "extensions"), { recursive: true });
-  await mkdir(join(packageRoot, "skills", "registry-skill"), { recursive: true });
-  await writeFile(join(agentDir, "extensions", "hold.ts"), `export default function (pi) {
-    pi.registerCommand("hold", {
-      description: "Hold a test turn",
-      handler: async () => await new Promise((resolve) => setTimeout(resolve, 300)),
-    });
-  }\n`, "utf8");
-  await writeFile(join(packageRoot, "package.json"), JSON.stringify({
-    name: "registry-package",
-    private: true,
-    pi: { skills: ["skills"] },
-  }), "utf8");
-  await writeFile(join(packageRoot, "skills", "registry-skill", "SKILL.md"), [
-    "---",
-    "name: registry-skill",
-    "description: Registry Skill",
-    "---",
-    "Use the registry.",
-  ].join("\n"), "utf8");
-
-  const registryItem = {
-    id: "test:registry-package",
-    name: "Registry package",
-    description: "Controlled registry fixture",
-    types: ["skill" as const],
-    sourceKind: "reference" as const,
-    installSource: packageRoot,
-    official: true,
-  };
-  const bundleItem = {
-    id: "test:registry-bundle",
-    name: "Registry bundle",
-    description: "Controlled Skill bundle fixture",
-    types: ["skill" as const],
-    sourceKind: "bundle" as const,
-    official: true,
-  };
-  const capabilityRegistry: CapabilityRegistryService = {
-    async search(options = {}) {
-      return { items: [registryItem, bundleItem], total: 2, offset: options.offset ?? 0, limit: options.limit ?? 24, truncated: false, diagnostics: [] };
-    },
-    async details(id) {
-      if (id === registryItem.id) return registryItem;
-      if (id === bundleItem.id) return bundleItem;
-      throw new Error(`Unknown fixture capability: ${id}`);
-    },
-    async buildOfficialSkillBundle(id) {
-      assert.equal(id, bundleItem.id);
-      return {
-        fileName: "SKILL.md",
-        bytes: new TextEncoder().encode("---\nname: bundled-skill\ndescription: Bundled Skill\n---\nUse the bundle.\n"),
-        item: bundleItem,
-      };
-    },
-  };
-  const piRuntimeProvider = { async resolveRuntime() { return { agentDir }; } };
-  const connectedFolderTrustAuthority = new RegisteredConnectedFolderTrustAuthority();
-  const kernel = new AmpleFileKernel({
-    runtimeProvider: new RegisteredConnectedFolderRuntimeProvider(piRuntimeProvider, connectedFolderTrustAuthority),
-  });
-
-  const api = await startLocalApi({
-    port: 0,
-    stateBase: join(sandbox, "state"),
-    connectedFolderBase: join(sandbox, "content"),
-    loadEnv: false,
-    capabilityRegistry,
-    kernel,
-    piRuntimeProvider,
-    connectedFolderTrustAuthority,
-  });
-  try {
-    const discovered = await json(`${api.origin}/api/agent/capabilities/discover?type=skill&sort=name&limit=10`) as any;
-    assert.equal(discovered.items[0].id, registryItem.id);
-    assert.equal(discovered.catalogUrl, "https://pi.dev/packages");
-
-    const details = await json(`${api.origin}/api/agent/capabilities/details?id=${encodeURIComponent(registryItem.id)}`) as any;
-    assert.equal(details.item.installSource, packageRoot);
-
-    const created = await json(`${api.origin}/api/connected-folders`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "Registry Connected Folder" }),
-    }) as { connectedFolder: { id: string } };
-    const connectedFolderId = created.connectedFolder.id;
-    const createdConversation = await json(`${api.origin}/api/connected-folders/${connectedFolderId}/conversations`, { method: "POST" }) as { conversation: { id: string } };
-    const conversationId = createdConversation.conversation.id;
-
-    const activeTurn = await fetch(`${api.origin}/api/connected-folders/${connectedFolderId}/conversations/${conversationId}/messages`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ content: "/hold" }),
-    });
-    assert.equal(activeTurn.status, 202, await activeTurn.text());
-    const runningTasks = await kernel.getTasks({ kind: "system" });
-    assert.equal(runningTasks.tasks.some((task) => task.kind === "assistant_turn" && task.connectedFolderId === connectedFolderId && task.conversationId === conversationId), true);
-
-    const blockedRegistryInstall = await fetch(`${api.origin}/api/agent/capabilities/install`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ connectedFolderId, id: registryItem.id, scope: "global" }),
-    });
-    assert.equal(blockedRegistryInstall.status, 409, await blockedRegistryInstall.text());
-
-    for (const action of ["install", "update", "remove"] as const) {
-      const blockedPackageMutation = await fetch(`${api.origin}/api/agent/packages/${action}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ connectedFolderId, source: packageRoot, scope: "global" }),
-      });
-      assert.equal(blockedPackageMutation.status, 409, `${action}: ${await blockedPackageMutation.text()}`);
-    }
-
-    const skillImport = new FormData();
-    skillImport.set("connectedFolderId", connectedFolderId);
-    skillImport.set("scope", "global");
-    skillImport.append("files", new Blob(["---\nname: blocked-skill\ndescription: Blocked Skill\n---\nWait.\n"]), "SKILL.md");
-    const blockedSkillImport = await fetch(`${api.origin}/api/agent/skills/import`, { method: "POST", body: skillImport });
-    assert.equal(blockedSkillImport.status, 409, await blockedSkillImport.text());
-
-    await waitForAsync(async () => {
-      const transcript = await json(`${api.origin}/api/connected-folders/${connectedFolderId}/conversations/${conversationId}`) as any;
-      return transcript.messages.some((message: any) => message.role === "assistant" && message.content === "Command completed.");
-    });
-    await waitForAsync(async () => (await kernel.getTasks({ kind: "system" })).tasks.length === 0);
-    assert.deepEqual((await kernel.getTasks({ kind: "system" })).tasks, []);
-    const namedTranscript = await json(`${api.origin}/api/connected-folders/${connectedFolderId}/conversations/${conversationId}`) as any;
-    assert.equal(
-      namedTranscript.messages.filter((message: any) => (
-        message.kind === "conversation_title"
-        && message.titleSource === "attempted"
-      )).length,
-      1,
-    );
-    const namedConversations = await json(`${api.origin}/api/connected-folders/${connectedFolderId}/conversations`) as any;
-    assert.equal(namedConversations.conversations.find((item: any) => item.id === conversationId)?.title, "New Chat");
-
-    const installed = await json(`${api.origin}/api/agent/capabilities/install`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ connectedFolderId, id: registryItem.id, scope: "project" }),
-    }) as any;
-    assert.equal(installed.installed.kind, "package");
-    assert.equal(installed.installed.source, details.item.installSource, "installation must use the exact source returned by review");
-    const installedBundle = await json(`${api.origin}/api/agent/capabilities/install`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ connectedFolderId, id: bundleItem.id, scope: "project" }),
-    }) as any;
-    assert.equal(installedBundle.installed.kind, "skill");
-    const catalog = await json(`${api.origin}/api/connected-folders/${connectedFolderId}/agent/catalog`) as any;
-    assert.equal(catalog.skills.some((skill: any) => skill.name === "registry-skill" && skill.scope === "project"), true);
-    assert.equal(catalog.skills.some((skill: any) => skill.name === "bundled-skill" && skill.scope === "project"), true);
-  } finally {
-    await api.close();
-    await rm(sandbox, { recursive: true, force: true });
-  }
-});
-
-test("capability mutations and explicit Chat compaction are mutually exclusive", async () => {
+test("a change to shared setup and explicit Chat compaction are mutually exclusive", async () => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-capability-compaction-test-"));
   const agentDir = join(sandbox, "agent");
-  const packageRoot = join(sandbox, "local-package");
-  await mkdir(packageRoot, { recursive: true });
-  await writeFile(join(packageRoot, "package.json"), JSON.stringify({ name: "local-package", private: true }), "utf8");
-
   type RuntimeBlock = { signalEntered(): void; released: Promise<void> };
   let nextRuntimeBlock: RuntimeBlock | null = null;
   const blockNextRuntimeResolution = () => {
@@ -762,10 +469,10 @@ test("capability mutations and explicit Chat compaction are mutually exclusive",
       connectedFolderId,
       conversationId,
     }]);
-    const mutationDuringCompact = await fetch(`${api.origin}/api/agent/packages/install`, {
-      method: "POST",
+    const mutationDuringCompact = await fetch(`${api.origin}/api/agent/auth`, {
+      method: "DELETE",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ connectedFolderId, source: packageRoot, scope: "global" }),
+      body: JSON.stringify({ connectedFolderId, provider: "openrouter" }),
     });
     assert.equal(mutationDuringCompact.status, 409, await mutationDuringCompact.text());
     compactBlock.release();
@@ -773,10 +480,10 @@ test("capability mutations and explicit Chat compaction are mutually exclusive",
     assert.deepEqual((await kernel.getTasks({ kind: "system" })).tasks, []);
 
     const mutationBlock = blockNextRuntimeResolution();
-    const mutationPromise = fetch(`${api.origin}/api/agent/packages/install`, {
-      method: "POST",
+    const mutationPromise = fetch(`${api.origin}/api/agent/auth`, {
+      method: "DELETE",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ connectedFolderId, source: packageRoot, scope: "global" }),
+      body: JSON.stringify({ connectedFolderId, provider: "openrouter" }),
     });
     await mutationBlock.entered;
     const compactDuringMutation = await fetch(compactUrl, {
@@ -786,8 +493,8 @@ test("capability mutations and explicit Chat compaction are mutually exclusive",
     });
     assert.equal(compactDuringMutation.status, 409, await compactDuringMutation.text());
     mutationBlock.release();
-    const installed = await mutationPromise;
-    assert.equal(installed.status, 201, await installed.text());
+    const changed = await mutationPromise;
+    assert.equal(changed.status, 200, await changed.text());
   } finally {
     await api.close();
     await rm(sandbox, { recursive: true, force: true });

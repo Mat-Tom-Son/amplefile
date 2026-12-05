@@ -10,8 +10,7 @@ import { createConnectedFolderOperationGate } from "../web-local/src/lib/connect
 import { readFileManagerWindowSource } from "./support/file-manager-source.js";
 
 const root = process.cwd();
-const [capabilities, textInputModal, messages, connectedFolderChrome, indexHtml, app, _retiredNeedsYou, fileManager, ...desktopDialogs] = await Promise.all([
-  read("web-local/src/components/panes/CapabilitiesPane.tsx"),
+const [textInputModal, messages, connectedFolderChrome, indexHtml, app, _retiredNeedsYou, fileManager, ...desktopDialogs] = await Promise.all([
   read("web-local/src/components/modals/TextInputModal.tsx"),
   read("web-local/src/components/chat/messages.tsx"),
   read("web-local/src/components/panes/connectedFolderChrome.tsx"),
@@ -38,9 +37,6 @@ test("modal focus wrapping handles both boundaries and an escaped focus target",
 // is asserted against a real DOM in renderer-modal-dialog.test.ts. Matching the
 // hook's source here would pass whether or not that behaviour survives.
 test("in-tree dialogs are wired to the shared dialog contract", () => {
-  assert.equal((capabilities.match(/useModalDialog\(\{/g) ?? []).length, 3);
-  assert.equal((capabilities.match(/ref=\{dialogRef\}\s+tabIndex=\{-1\}/g) ?? []).length, 3);
-  assert.match(capabilities, /initialFocusRef:\s*cancelRef/);
   assert.match(textInputModal, /useModalDialog\(\{\s*onClose,\s*blocked:\s*saving,\s*initialFocusRef:\s*inputRef\s*\}\)/);
   assert.match(textInputModal, /ref=\{dialogRef\}\s+tabIndex=\{-1\}/);
   for (const dialog of desktopDialogs) {
@@ -156,14 +152,6 @@ test("Connected Folder operation tokens reject stale completions even after swit
   assert.equal(gate.isCurrent(firstA), false);
   assert.equal(gate.isCurrent(currentB), false);
   assert.equal(gate.isCurrent(gate.capture()), true);
-
-  assert.match(capabilities, /operationGateRef\.current\.activate\(connectedFolder\.id\)/);
-  assert.match(capabilities, /loadCatalog\(operation:\s*ConnectedFolderOperationToken/);
-  for (const functionName of ["reviewDiscoverItem", "installPending", "mutatePackage"]) {
-    const body = functionBody(capabilities, functionName);
-    assert.match(body, /operationGateRef\.current\.capture\(\)/, `${functionName} must capture the active Connected Folder generation`);
-    assert.match(body, /operationGateRef\.current\.isCurrent\(operation\)/, `${functionName} must reject stale completion work`);
-  }
 });
 
 test("menu roving keyboard navigation is deterministic", () => {

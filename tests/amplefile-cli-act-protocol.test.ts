@@ -353,32 +353,15 @@ test("ledger Chat, History, file, search, and Connected Folder commands parse wi
   );
 });
 
-test("ledger tools commands parse with strict shapes", () => {
-  assert.deepEqual(
-    parseAmpleFileCliActArgv(["tools", "import-skill", "--scope", "connected-folder", "--connected-folder", "connected-folder-1", "--from", "bundles/skill"]),
-    { name: "tools.import-skill", output: "human", toolsScope: "connected-folder", connectedFolder: "connected-folder-1", fromPaths: ["bundles/skill"] },
-  );
-  assert.deepEqual(
-    parseAmpleFileCliActArgv(["tools", "import-skill", "--scope", "everywhere", "--from", "bundles/skill"]),
-    { name: "tools.import-skill", output: "human", toolsScope: "everywhere", fromPaths: ["bundles/skill"] },
-  );
-  assert.deepEqual(
-    parseAmpleFileCliActArgv(["tools", "install", "--id", "catalog-1", "--scope", "everywhere"]),
-    { name: "tools.install", output: "human", toolsScope: "everywhere", catalogId: "catalog-1" },
-  );
-  assert.deepEqual(
-    parseAmpleFileCliActArgv(["tools", "install", "--source", "npm:example-pkg", "--scope", "connected-folder", "--connected-folder", "connected-folder-1"]),
-    { name: "tools.install", output: "human", toolsScope: "connected-folder", connectedFolder: "connected-folder-1", source: "npm:example-pkg" },
-  );
-  assert.deepEqual(
-    parseAmpleFileCliActArgv(["tools", "update", "--source", "npm:example-pkg", "--scope", "everywhere"]),
-    { name: "tools.update", output: "human", toolsScope: "everywhere", source: "npm:example-pkg" },
-  );
-  assert.deepEqual(
-    parseAmpleFileCliActArgv(["tools", "remove", "--source", "npm:example-pkg", "--scope", "connected-folder", "--connected-folder", "connected-folder-1"]),
-    { name: "tools.remove", output: "human", toolsScope: "connected-folder", connectedFolder: "connected-folder-1", source: "npm:example-pkg" },
-  );
-
+test("the tools family and the apps family are not act commands", () => {
+  // Skills & Extensions: the whole `tools` family is an ordinary unknown
+  // command, and its own flags are unknown options everywhere.
+  for (const verb of ["import-skill", "install", "update", "remove", "enable", "disable"]) {
+    assert.throws(() => parseAmpleFileCliActArgv(["tools", verb]), new RegExp(`Unknown command: tools ${verb}`), verb);
+  }
+  for (const flag of ["--source", "--kind"]) {
+    assert.throws(() => parseAmpleFileCliActArgv(["chats", "list", "--connected-folder", "connected-folder-1", flag, "x"]), new RegExp(`Unknown option: ${flag}`));
+  }
 
   // Connected Folder apps and App Studio: the whole `apps` family is an
   // ordinary unknown command, and its app-only flags are unknown
@@ -457,26 +440,6 @@ test("ledger command flag validation refuses malformed and misplaced shapes", ()
   assert.throws(
     () => parseAmpleFileCliActArgv(["files", "delete", "--connected-folder", "s", "--path", "a", "--path", "b"]),
     /--path may be provided only once/,
-  );
-  assert.throws(
-    () => parseAmpleFileCliActArgv(["tools", "install", "--id", "cat-1", "--source", "npm:pkg", "--scope", "everywhere"]),
-    /exactly one of --id <catalog-id> or --source <package-source>/,
-  );
-  assert.throws(
-    () => parseAmpleFileCliActArgv(["tools", "install", "--scope", "everywhere"]),
-    /exactly one of --id <catalog-id> or --source <package-source>/,
-  );
-  assert.throws(
-    () => parseAmpleFileCliActArgv(["tools", "import-skill", "--scope", "connected-folder", "--from", "bundle"]),
-    /--scope connected-folder requires an explicit --connected-folder/,
-  );
-  assert.throws(
-    () => parseAmpleFileCliActArgv(["tools", "import-skill", "--scope", "everywhere", "--connected-folder", "s", "--from", "bundle"]),
-    /--connected-folder cannot be used with --scope everywhere/,
-  );
-  assert.throws(
-    () => parseAmpleFileCliActArgv(["tools", "update", "--source", "npm:pkg", "--scope", "global"]),
-    /--scope must be everywhere or Connected Folder/,
   );
   assert.throws(
     () => parseAmpleFileCliActArgv(["connected-folders", "rename", "--connected-folder", "s", "--name", "bad\u0007name"]),
@@ -638,21 +601,6 @@ test("formerly gated verbs execute through the facade and receipt without a deci
       calls.push({ method: "connectedFoldersDelete", input });
       return { connectedFolder: connectedFolderRef, storage: "managed", removed: true, cleanupPending: true };
     },
-    toolsInstall: async (input: unknown) => {
-      calls.push({ method: "toolsInstall", input });
-      return {
-        scope: "everywhere",
-        source: "npm:@demo/toolkit@1.2.3",
-        packageId: "npm:@demo/toolkit",
-        version: "1.2.3",
-        resourceSummary: "1 skill(s), 1 extension(s) — executable Pi capability",
-        installed: true,
-      };
-    },
-    toolsImportSkill: async (input: unknown) => {
-      calls.push({ method: "toolsImportSkill", input });
-      return { scope: "connected-folder", connectedFolder: connectedFolderRef, source: "/tmp/notes.skill", contentDigest: "c".repeat(64), skillNames: ["notes", "todo"], bundlePath: "/tmp/fold/.pi/skills/notes.skill" };
-    },
     automationsEnable: async (input: unknown) => {
       calls.push({ method: "automationsEnable", input });
       return {
@@ -702,19 +650,6 @@ test("formerly gated verbs execute through the facade and receipt without a deci
   assert.equal(lastOk().detail, "connected-folder.delete-folder");
   const deletedHuman = await execute(["connected-folders", "delete", "--connected-folder", "connected-folder-1"]);
   assert.match(deletedHuman.stdout, /^Deleted the managed folder of Fold Connected Folder \[connected-folder-1\]\. Final cleanup completes at the next start\.\n$/);
-
-  const install = await execute(["tools", "install", "--source", "npm:@demo/toolkit", "--scope", "everywhere"]);
-  assert.equal(install.exitCode, 0);
-  assert.match(install.stdout, /^Installed npm:@demo\/toolkit 1\.2\.3 \(everywhere scope\)\.\n$/);
-  assert.doesNotMatch(install.stdout, /staged|approv|decision/i);
-  assert.equal(lastOk().detail, "capability.package.install; scope everywhere; source npm:@demo/toolkit@1.2.3; version 1.2.3");
-  assert.deepEqual(lastOk().undoRef, { kind: "package-source", value: "npm:@demo/toolkit@1.2.3" });
-
-  const imported = await execute(["tools", "import-skill", "--scope", "connected-folder", "--connected-folder", "connected-folder-1", "--from", "notes.skill"]);
-  assert.equal(imported.exitCode, 0);
-  assert.match(imported.stdout, /^Imported notes, todo \(connected-folder scope\)\.\n$/);
-  assert.equal(lastOk().detail, `capability.skills.import; scope connected-folder; source /tmp/notes.skill; digest ${"c".repeat(64)}`);
-  assert.deepEqual(lastOk().undoRef, { kind: "skill-bundle-path", value: "/tmp/fold/.pi/skills/notes.skill" });
 
   const automation = await execute(["automations", "enable", "--proposal", "fold/weekly.json"]);
   assert.equal(automation.exitCode, 0);
@@ -1341,7 +1276,7 @@ test("file and search acts dispatch to the facade, stamp receipts, and render be
   );
 });
 
-test("Connected Folder, appearance, and tools acts dispatch to the facade, stamp receipts, and render bespoke output", async () => {
+test("Connected Folder and appearance acts dispatch to the facade, stamp receipts, and render bespoke output", async () => {
   const connectedFolderRef = { id: "connected-folder-1", name: "Fold Connected Folder", connectedFolderRoot: "/tmp/fold" };
   const calls: Array<{ method: string; input?: unknown }> = [];
   const facade = {
@@ -1420,16 +1355,6 @@ test("Connected Folder, appearance, and tools acts dispatch to the facade, stamp
       calls.push({ method: "connectedFoldersRoleClear", input });
       const empty = (input as { connectedFolder: string }).connectedFolder === "connected-folder-none";
       return { connectedFolder: connectedFolderRef, role: null, previousRole: empty ? null : { version: 1, purpose: "Household paperwork", updatedAt: "2026-11-27T10:00:00.000Z" }, changed: !empty };
-    },
-    toolsRemove: async (input: unknown) => {
-      calls.push({ method: "toolsRemove", input });
-      const scoped = (input as { scope: "everywhere" | "connected-folder"; connectedFolder?: string; source: string });
-      return {
-        scope: scoped.scope,
-        ...(scoped.scope === "connected-folder" ? { connectedFolder: connectedFolderRef } : {}),
-        source: scoped.source,
-        removed: true,
-      };
     },
   } as unknown as AmpleFileActFacade;
   const records: Array<Record<string, unknown>> = [];
@@ -1538,18 +1463,6 @@ test("Connected Folder, appearance, and tools acts dispatch to the facade, stamp
   assert.match(roleAlreadyNone.stdout, /has no Role to clear/);
   assert.equal(lastOk().detail, "already none");
   assert.deepEqual(lastOk().undoRef, { kind: "role", value: "none" });
-
-  const removedEverywhere = await execute(["tools", "remove", "--scope", "everywhere", "--source", "@example/pkg"]);
-  assert.match(removedEverywhere.stdout, /Removed package @example\/pkg \(everywhere scope\)\. Reinstalling it is a fresh receipted act/);
-  assert.deepEqual(calls.at(-1)?.input, { scope: "everywhere", source: "@example/pkg" });
-  assert.equal(lastOk().detail, "scope everywhere; source @example/pkg");
-  assert.equal(lastOk().connectedFolderId, undefined);
-
-  const removedConnectedFolder = await execute(["tools", "remove", "--scope", "connected-folder", "--connected-folder", "connected-folder-1", "--source", "./tools/pkg"]);
-  assert.match(removedConnectedFolder.stdout, /Removed package \.\/tools\/pkg/);
-  assert.deepEqual(calls.at(-1)?.input, { scope: "connected-folder", connectedFolder: "connected-folder-1", source: "./tools/pkg" });
-  assert.equal(lastOk().detail, "scope connected-folder; source ./tools/pkg");
-  assert.equal(lastOk().connectedFolderId, "connected-folder-1");
 });
 
 test("the ledger families ride the act protocol v3 envelope", () => {
@@ -1579,14 +1492,6 @@ test("the ledger families ride the act protocol v3 envelope", () => {
     }),
     /unsupported field: decisionId/,
   );
-});
-
-test("resource enablement verbs require exact scope, kind and path", () => {
-  const args = ["--scope", "everywhere", "--kind", "extensions", "--path", "/tools/example.ts"];
-  assert.equal(parseAmpleFileCliActArgv(["tools", "enable", ...args]).name, "tools.enable");
-  assert.equal(parseAmpleFileCliActArgv(["tools", "disable", ...args]).name, "tools.disable");
-  assert.throws(() => parseAmpleFileCliActArgv(["tools", "enable", "--scope", "connected-folder", "--kind", "extensions", "--path", "/tools/example.ts"]), /connected-folder/i);
-  assert.throws(() => parseAmpleFileCliActArgv(["tools", "enable", "--scope", "everywhere", "--kind", "made-up", "--path", "/tools/example.ts"]), /kind/);
 });
 
 test("--summary-file, --question-file, --answer-file, and --instructions-file carry text longer than one argument", async () => {

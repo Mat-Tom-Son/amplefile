@@ -1,20 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { basename, isAbsolute, relative, resolve, sep } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 
-import {
-  loadAgentSkillCatalog,
-  type PiCatalogSource,
-  type PiResourceCatalog,
-} from "./agent/skill-catalog.js";
 import { folderParentIds } from "../shared/folder-nesting.js";
 import { readConnectedFolderRolePurpose } from "./connected-folder-role.js";
-import type { PiSurfaceBlock } from "./agent/surface-manifest.js";
-import {
-  isPiProjectMutationTrusted,
-  listPiPackages,
-  type PiConfiguredPackage,
-  type PiRuntimeProvider,
-} from "./agent/pi-runtime-config.js";
 import {
   getConnectedFolder,
   listConnectedFolders,
@@ -202,163 +190,12 @@ export interface AmpleFileHistoryRestoreFenceSources {
   automationRunFilesHopTargets?(automationId: string): Promise<string[] | null>;
 }
 
-export type AmpleFileCapabilityScope = "global" | "project" | "temporary";
-export type AmpleFileCapabilityOrigin = "package" | "top-level";
-export type AmpleFileCapabilityStatus = "loaded";
-
-export interface AmpleFileCapabilityProvenance {
-  label: string;
-  source: string;
-  path: string;
-  scope: AmpleFileCapabilityScope;
-  origin: AmpleFileCapabilityOrigin;
-  baseDir?: string;
-  packageSource?: string;
-}
-
-export interface AmpleFileCapabilityTrustSnapshot {
-  required: boolean;
-  trusted: boolean;
-  savedDecision: boolean | null;
-  mutationTrusted: boolean;
-}
-
-export interface AmpleFilePackageSnapshot {
-  source: string;
-  scope: "global" | "project";
-  filtered: boolean;
-  installedPath?: string;
-  installed: boolean;
-  loaded: boolean;
-}
-
-interface AmpleFileLoadedCapabilitySnapshot {
-  source: string;
-  scope: AmpleFileCapabilityScope;
-  origin: AmpleFileCapabilityOrigin;
-  packageSource?: string;
-  sourceInfo: AmpleFileCapabilityProvenance;
-  provenance: AmpleFileCapabilityProvenance;
-  enabled: true;
-  loaded: true;
-  status: AmpleFileCapabilityStatus;
-}
-
-export interface AmpleFileSkillSnapshot extends AmpleFileLoadedCapabilitySnapshot {
-  name: string;
-  description: string;
-  path: string;
-  content?: string;
-  disableModelInvocation?: true;
-}
-
-export interface AmpleFileExtensionSnapshot extends AmpleFileLoadedCapabilitySnapshot {
-  id: string;
-  name: string;
-  path: string;
-  commands: string[];
-  tools: string[];
-  flags: string[];
-}
-
-export interface AmpleFileExtensionSurfaceSnapshot extends AmpleFileLoadedCapabilitySnapshot {
-  id: string;
-  title: string;
-  description?: string;
-  icon?: string;
-  extensionPath: string;
-  manifestPath: string;
-  views: PiResourceCatalog["surfaces"][number]["views"];
-}
-
-export interface AmpleFileToolSnapshot extends AmpleFileLoadedCapabilitySnapshot {
-  name: string;
-  label: string;
-  description: string;
-  active: boolean;
-  kind: "core" | "extension";
-  core: boolean;
-  configurable: false;
-  configurationScope: "chat";
-}
-
-export interface AmpleFilePromptSnapshot extends AmpleFileLoadedCapabilitySnapshot {
-  name: string;
-  description: string;
-  argumentHint?: string;
-  path: string;
-}
-
-export interface AmpleFileThemeSnapshot {
-  name: string;
-  path?: string;
-  source?: string;
-  scope?: AmpleFileCapabilityScope;
-  origin?: AmpleFileCapabilityOrigin;
-  packageSource?: string;
-  sourceInfo?: AmpleFileCapabilityProvenance;
-  provenance?: AmpleFileCapabilityProvenance;
-  enabled: true;
-  loaded: true;
-  status: AmpleFileCapabilityStatus;
-}
-
-export interface AmpleFileCommandSnapshot {
-  name: string;
-  description?: string;
-  kind: "builtin" | "extension" | "prompt" | "skill";
-  source: string;
-  scope?: AmpleFileCapabilityScope;
-  origin?: AmpleFileCapabilityOrigin;
-  packageSource?: string;
-  sourceInfo?: AmpleFileCapabilityProvenance;
-  provenance?: AmpleFileCapabilityProvenance;
-  enabled: true;
-  loaded: true;
-  status: AmpleFileCapabilityStatus;
-}
-
-export interface AmpleFileCapabilityDiagnosticSnapshot {
-  type: "info" | "warning" | "error";
-  message: string;
-  path?: string;
-}
-
-export interface AmpleFileCapabilityCatalogSnapshot {
-  resources?: PiResourceCatalog["resources"];
-  projectTrust: AmpleFileCapabilityTrustSnapshot;
-  trust: AmpleFileCapabilityTrustSnapshot;
-  projectTrusted: boolean;
-  packages: AmpleFilePackageSnapshot[];
-  toolManagement: PiResourceCatalog["toolManagement"];
-  skills: AmpleFileSkillSnapshot[];
-  extensions: AmpleFileExtensionSnapshot[];
-  surfaces: AmpleFileExtensionSurfaceSnapshot[];
-  tools: AmpleFileToolSnapshot[];
-  prompts: AmpleFilePromptSnapshot[];
-  themes: AmpleFileThemeSnapshot[];
-  commands: AmpleFileCommandSnapshot[];
-  diagnostics: AmpleFileCapabilityDiagnosticSnapshot[];
-}
-
-export interface AmpleFileCapabilitiesSnapshot {
-  kind: "amplefile.capabilities";
-  version: typeof ampleFileKernelSnapshotVersion;
-  actor: AmpleFileActor;
-  connectedFolder: AmpleFileConnectedFolderSnapshot;
-  catalog: AmpleFileCapabilityCatalogSnapshot;
-}
-
 export interface AmpleFileKernelOptions {
-  runtimeProvider?: PiRuntimeProvider;
   listConnectedFolders?: () => Promise<ConnectedFolderSummary[]>;
   getConnectedFolder?: (connectedFolderId: string) => Promise<ConnectedFolderSummary>;
-  loadCapabilityCatalog?: (connectedFolderRoot: string, runtimeProvider?: PiRuntimeProvider) => Promise<PiResourceCatalog>;
-  listPackages?: (connectedFolderRoot: string, runtimeProvider?: PiRuntimeProvider) => Promise<PiConfiguredPackage[]>;
-  isProjectMutationTrusted?: (connectedFolderRoot: string, runtimeProvider?: PiRuntimeProvider) => Promise<boolean>;
   /**
-   * Injected overview source readers, exactly as `listConnectedFolders` and
-   * `loadCapabilityCatalog` are today. The kernel always supplies its own task
+   * Injected overview source readers, exactly as `listConnectedFolders` is
+   * today. The kernel always supplies its own task
    * registry as the running-task source; an absent reader renders its overview
    * kinds as absent.
    */
@@ -386,12 +223,8 @@ export class AmpleFileContextRequiredError extends Error {
  * mutation policy remains in the owning domain services.
  */
 export class AmpleFileKernel {
-  readonly #runtimeProvider?: PiRuntimeProvider;
   readonly #listConnectedFolders: () => Promise<ConnectedFolderSummary[]>;
   readonly #getConnectedFolder: (connectedFolderId: string) => Promise<ConnectedFolderSummary>;
-  readonly #loadCapabilityCatalog: AmpleFileKernelOptions["loadCapabilityCatalog"] & {};
-  readonly #listPackages: AmpleFileKernelOptions["listPackages"] & {};
-  readonly #isProjectMutationTrusted: AmpleFileKernelOptions["isProjectMutationTrusted"] & {};
   #overviewSources: AmpleFileOverviewSourceReaders;
   #readOverviewSeen?: () => Promise<Record<string, string>>;
   #historyRestoreFenceSources: AmpleFileHistoryRestoreFenceSources;
@@ -406,12 +239,8 @@ export class AmpleFileKernel {
   >();
 
   constructor(options: AmpleFileKernelOptions = {}) {
-    this.#runtimeProvider = options.runtimeProvider;
     this.#listConnectedFolders = options.listConnectedFolders ?? listConnectedFolders;
     this.#getConnectedFolder = options.getConnectedFolder ?? getConnectedFolder;
-    this.#loadCapabilityCatalog = options.loadCapabilityCatalog ?? loadAgentSkillCatalog;
-    this.#listPackages = options.listPackages ?? listPiPackages;
-    this.#isProjectMutationTrusted = options.isProjectMutationTrusted ?? isPiProjectMutationTrusted;
     this.#overviewSources = options.overviewSources ?? {};
     this.#readOverviewSeen = options.readOverviewSeen;
     this.#historyRestoreFenceSources = options.historyRestoreFenceSources ?? {};
@@ -493,23 +322,6 @@ export class AmpleFileKernel {
       actor: normalizedActor,
       connectedFolderId,
       tasks,
-    };
-  }
-
-  async getCapabilities(actor: AmpleFileActor): Promise<AmpleFileCapabilitiesSnapshot> {
-    const context = await this.getContext(actor);
-    if (!context.connectedFolder) throw new AmpleFileContextRequiredError();
-    const [catalog, packages, mutationTrusted] = await Promise.all([
-      this.#loadCapabilityCatalog(context.connectedFolder.connectedFolderRoot, this.#runtimeProvider),
-      this.#listPackages(context.connectedFolder.connectedFolderRoot, this.#runtimeProvider),
-      this.#isProjectMutationTrusted(context.connectedFolder.connectedFolderRoot, this.#runtimeProvider),
-    ]);
-    return {
-      kind: "amplefile.capabilities",
-      version: ampleFileKernelSnapshotVersion,
-      actor: context.actor,
-      connectedFolder: context.connectedFolder,
-      catalog: buildAmpleFileCapabilityCatalog(catalog, packages, mutationTrusted),
     };
   }
 
@@ -756,179 +568,6 @@ export class AmpleFileKernel {
   finishTask(taskId: string): boolean {
     return this.#tasks.delete(taskId);
   }
-}
-
-export function buildAmpleFileCapabilityCatalog(
-  catalog: PiResourceCatalog,
-  packages: PiConfiguredPackage[],
-  mutationTrusted: boolean,
-): AmpleFileCapabilityCatalogSnapshot {
-  const loadedPackageSources = new Set([
-    ...catalog.skills.map((item) => item.source),
-    ...catalog.extensions.map((item) => item.source),
-    ...catalog.surfaces.map((item) => item.source),
-    ...catalog.prompts.map((item) => item.source),
-    ...catalog.themes.flatMap((item) => item.source ? [item.source] : []),
-  ].filter((source) => source.origin === "package").map((source) => source.source));
-  const projectTrust = { ...catalog.projectTrust, mutationTrusted };
-
-  return {
-    ...(catalog.resources ? { resources: catalog.resources } : {}),
-    projectTrust: { ...projectTrust },
-    trust: { ...projectTrust },
-    // Compatibility for older renderers. A Connected Folder with no gated resources is
-    // runtime-trusted even when it has no saved mutation decision.
-    projectTrusted: catalog.projectTrust.trusted,
-    packages: packages.map((item) => ({
-      source: item.source,
-      scope: item.scope === "project" ? "project" : "global",
-      filtered: item.filtered,
-      ...(item.installedPath ? { installedPath: item.installedPath } : {}),
-      installed: Boolean(item.installedPath),
-      loaded: loadedPackageSources.has(item.source),
-    })),
-    toolManagement: { ...catalog.toolManagement },
-    skills: catalog.skills.map((skill) => ({
-      name: skill.name,
-      description: skill.description,
-      path: skill.path,
-      source: sourceLabel(skill.source),
-      ...capabilitySourceFields(skill.source),
-      enabled: true,
-      loaded: true,
-      status: "loaded",
-      ...(skill.content !== undefined ? { content: skill.content } : {}),
-      ...(skill.disableModelInvocation ? { disableModelInvocation: true } : {}),
-    })),
-    extensions: catalog.extensions.map((extension) => ({
-      id: extension.resolvedPath,
-      name: extension.name ?? basename(extension.resolvedPath).replace(/\.[^.]+$/, ""),
-      path: extension.path,
-      source: sourceLabel(extension.source),
-      ...capabilitySourceFields(extension.source),
-      enabled: true,
-      loaded: true,
-      status: "loaded",
-      commands: [...extension.commands],
-      tools: [...extension.tools],
-      flags: [...extension.flags],
-    })),
-    surfaces: catalog.surfaces.map((surface) => ({
-      id: surface.id,
-      title: surface.title,
-      ...(surface.description ? { description: surface.description } : {}),
-      ...(surface.icon ? { icon: surface.icon } : {}),
-      extensionPath: surface.extensionPath,
-      manifestPath: surface.manifestPath,
-      views: surface.views.map((view) => ({
-        id: view.id,
-        title: view.title,
-        ...(view.description ? { description: view.description } : {}),
-        blocks: view.blocks.map(copySurfaceBlock),
-      })),
-      source: sourceLabel(surface.source),
-      ...capabilitySourceFields(surface.source),
-      enabled: true,
-      loaded: true,
-      status: "loaded",
-    })),
-    tools: catalog.tools.map((tool) => ({
-      name: tool.name,
-      label: tool.label,
-      description: tool.description,
-      source: sourceLabel(tool.source),
-      ...capabilitySourceFields(tool.source),
-      enabled: true,
-      loaded: true,
-      status: "loaded",
-      active: tool.active,
-      kind: tool.kind,
-      core: tool.core,
-      configurable: tool.configurable,
-      configurationScope: tool.configurationScope,
-    })),
-    prompts: catalog.prompts.map((prompt) => ({
-      name: prompt.name,
-      description: prompt.description,
-      ...(prompt.argumentHint ? { argumentHint: prompt.argumentHint } : {}),
-      path: prompt.path,
-      source: sourceLabel(prompt.source),
-      ...capabilitySourceFields(prompt.source),
-      enabled: true,
-      loaded: true,
-      status: "loaded",
-    })),
-    themes: catalog.themes.map((theme) => ({
-      name: theme.name,
-      ...(theme.path ? { path: theme.path } : {}),
-      ...(theme.source ? {
-        source: sourceLabel(theme.source),
-        ...capabilitySourceFields(theme.source),
-      } : {}),
-      enabled: true,
-      loaded: true,
-      status: "loaded",
-    })),
-    commands: catalog.commands.map((command) => ({
-      name: command.name,
-      ...(command.description ? { description: command.description } : {}),
-      kind: command.source,
-      ...(command.sourceInfo ? {
-        source: sourceLabel(command.sourceInfo),
-        ...capabilitySourceFields(command.sourceInfo),
-      } : { source: command.source }),
-      enabled: true,
-      loaded: true,
-      status: "loaded",
-    })),
-    diagnostics: catalog.diagnostics.map((diagnostic) => ({
-      type: diagnostic.type === "collision" ? "warning" : diagnostic.type,
-      message: diagnostic.message,
-      ...(diagnostic.path ? { path: diagnostic.path } : {}),
-    })),
-  };
-}
-
-function copySurfaceBlock(block: PiSurfaceBlock): PiSurfaceBlock {
-  if (block.type === "heading" || block.type === "text") return { ...block };
-  if (block.type === "callout") return { ...block };
-  if (block.type === "metrics") return { ...block, items: block.items.map((item) => ({ ...item })) };
-  if (block.type === "table") return { ...block, columns: [...block.columns], rows: block.rows.map((row) => [...row]) };
-  return { ...block, items: block.items.map((item) => ({ ...item })) };
-}
-
-function sourceLabel(source: PiCatalogSource): string {
-  const scope = source.scope === "user" ? "Everywhere" : source.scope === "project" ? "This Connected Folder only" : "Temporary";
-  const origin = source.origin === "package"
-    ? source.source
-    : source.source === "auto" ? "standard Pi location" : source.source;
-  return [scope, origin].filter(Boolean).join(" · ");
-}
-
-function capabilitySourceFields(source: PiCatalogSource): {
-  scope: AmpleFileCapabilityScope;
-  origin: AmpleFileCapabilityOrigin;
-  packageSource?: string;
-  sourceInfo: AmpleFileCapabilityProvenance;
-  provenance: AmpleFileCapabilityProvenance;
-} {
-  const scope: AmpleFileCapabilityScope = source.scope === "user" ? "global" : source.scope;
-  const provenance: AmpleFileCapabilityProvenance = {
-    label: sourceLabel(source),
-    source: source.source,
-    path: source.path,
-    scope,
-    origin: source.origin,
-    ...(source.baseDir ? { baseDir: source.baseDir } : {}),
-    ...(source.origin === "package" ? { packageSource: source.source } : {}),
-  };
-  return {
-    scope,
-    origin: source.origin,
-    ...(source.origin === "package" ? { packageSource: source.source } : {}),
-    sourceInfo: { ...provenance },
-    provenance: { ...provenance },
-  };
 }
 
 function normalizeActor(actor: AmpleFileActor): AmpleFileActor {

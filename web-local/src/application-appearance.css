@@ -73,12 +73,6 @@
   filter: none;
 }
 
-:root[data-appearance-palette] .capabilities-hierarchy-glyph g.active rect {
-  fill: var(--ui-accent-solid);
-  stroke: var(--ui-accent-solid);
-}
-:root[data-appearance-palette] .capabilities-hierarchy-glyph g.active text { fill: var(--ui-on-accent); }
-
 :root[data-appearance-palette] .app-shell :is(.right-rail, .chat-panel, .file-details-pane, .connected-folder-surface-body-empty) {
   color: var(--ui-text);
   background: var(--ui-surface);

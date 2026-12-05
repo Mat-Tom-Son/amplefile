@@ -5,7 +5,6 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { isPiTurnNotRunningError, isPiTurnTimeoutError, piTurnTimeoutMs } from "../src/local/agent/pi-client.js";
-import { builtInPiCommands } from "../src/local/agent/skill-catalog.js";
 import { startLocalApi } from "../src/local/server.js";
 import type { AmpleFileKernel } from "../src/local/amplefile-kernel.js";
 
@@ -22,13 +21,6 @@ test("a turn has no wall-clock cap unless a host opts into one", () => {
   const notRunning = new Error("x");
   notRunning.name = "PiTurnNotRunningError";
   assert.equal(isPiTurnNotRunningError(notRunning), true);
-});
-
-test("the thinking level is a first-class Chat command alongside model selection", () => {
-  const names = builtInPiCommands.map((command) => command.name);
-  assert.ok(names.includes("model"));
-  assert.ok(names.includes("thinking"));
-  assert.equal(names.indexOf("thinking"), names.indexOf("model") + 1, "thinking sits next to model in the command menu");
 });
 
 test("steering requires a running agent turn and never appends a message it could not deliver", async () => {

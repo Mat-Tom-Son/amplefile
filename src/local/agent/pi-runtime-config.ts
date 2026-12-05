@@ -2,16 +2,13 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
-  DefaultPackageManager,
   ModelRuntime,
-  type McpOAuthCredentialStore,
   ProjectTrustStore,
   SettingsManager,
   VERSION as PI_SDK_VERSION,
   createAgentSessionServices,
   hasTrustRequiringProjectResources,
   type ProviderConfig,
-  type ProgressEvent,
 } from "@earendil-works/pi-coding-agent";
 import {
   clampThinkingLevel,
@@ -28,7 +25,7 @@ import { applyFoundryDeployments } from "./foundry-models.js";
 import { defaultAgentSdkDir, connectedFolderSessionDir } from "./agent-data-dir.js";
 import type { PiExtensionUiBridge } from "./extension-ui.js";
 import type { ModelContextInspector } from "./model-context-inspector.js";
-import { includedResourceOptions, type IncludedToolsConfiguration } from "./included-tools.js";
+import { sessionResourceOptions } from "./session-resources.js";
 import { chooseImageModel, listImageModels } from "./image-generation-tool.js";
 
 export interface PiPreferredModel {
@@ -68,11 +65,9 @@ export interface PiRuntimeMetadata {
  * model/settings services; otherwise Pi's native persistent files are used.
  */
 export interface PiRuntimeConfig {
-  includedTools?: IncludedToolsConfiguration;
   agentDir?: string;
   sessionDir?: string;
   credentials?: CredentialStore;
-  mcpCredentialBackend?: NonNullable<ConstructorParameters<typeof McpOAuthCredentialStore>[0]>;
   flushCredentials?: () => Promise<void>;
   settingsManager?: SettingsManager;
   modelRuntime?: ModelRuntime;
@@ -233,19 +228,6 @@ export interface PiOAuthHooks {
   info?(input: { message: string; links?: readonly { url: string; label?: string }[] }): Promise<void> | void;
   manualCodeInput?(signal?: AbortSignal, input?: { message: string; placeholder?: string }): Promise<string>;
   signal?: AbortSignal;
-}
-
-export interface PiPackageMutationOptions {
-  scope?: "user" | "project";
-  runtimeProvider?: PiRuntimeProvider;
-  onProgress?: (event: ProgressEvent) => void;
-}
-
-export interface PiConfiguredPackage {
-  source: string;
-  scope: "user" | "project";
-  filtered: boolean;
-  installedPath?: string;
 }
 
 /**
@@ -716,96 +698,6 @@ export async function setPiProjectTrust(
   new ProjectTrustStore(agentDir).set(connectedFolderRoot, decision);
 }
 
-export async function listPiPackages(
-  connectedFolderRoot: string,
-  runtimeProvider?: PiRuntimeProvider,
-): Promise<PiConfiguredPackage[]> {
-  const runtime = await resolvePiRuntime(connectedFolderRoot, runtimeProvider, { requestProjectTrust: false });
-  return createPackageManager(connectedFolderRoot, runtime).listConfiguredPackages();
-}
-
-export async function installPiPackage(
-  connectedFolderRoot: string,
-  source: string,
-  options: PiPackageMutationOptions = {},
-): Promise<void> {
-  const packageSource = source.trim();
-  if (!packageSource) throw new Error("Package source is required.");
-  const runtime = await resolvePiRuntime(connectedFolderRoot, options.runtimeProvider, { requestProjectTrust: false });
-  assertPiProjectMutationTrusted(runtime, options.scope);
-  const manager = createPackageManager(connectedFolderRoot, runtime, options.onProgress);
-  await manager.installAndPersist(packageSource, { local: options.scope === "project" });
-  await runtime.settingsManager.flush();
-}
-
-export async function removePiPackage(
-  connectedFolderRoot: string,
-  source: string,
-  options: PiPackageMutationOptions = {},
-): Promise<boolean> {
-  const packageSource = source.trim();
-  if (!packageSource) throw new Error("Package source is required.");
-  const runtime = await resolvePiRuntime(connectedFolderRoot, options.runtimeProvider, { requestProjectTrust: false });
-  assertPiProjectMutationTrusted(runtime, options.scope);
-  const manager = createPackageManager(connectedFolderRoot, runtime, options.onProgress);
-  const configured = manager.listConfiguredPackages().find((item) =>
-    item.source === packageSource && item.scope === (options.scope ?? "user"));
-  // Local project sources are persisted relative to `.pi/settings.json` while
-  // remove input is normally resolved from the Connected Folder root. Feed the resolved
-  // path back to Pi so a source copied directly from listPiPackages matches.
-  const removalSource = configured?.installedPath && !isManagedPackageSource(packageSource)
-    ? configured.installedPath
-    : packageSource;
-  const removed = await manager.removeAndPersist(removalSource, { local: options.scope === "project" });
-  await runtime.settingsManager.flush();
-  return removed;
-}
-
-export async function updatePiPackages(
-  connectedFolderRoot: string,
-  source: string | undefined,
-  options: PiPackageMutationOptions = {},
-): Promise<void> {
-  const runtime = await resolvePiRuntime(connectedFolderRoot, options.runtimeProvider, { requestProjectTrust: false });
-  assertPiProjectMutationTrusted(runtime, options.scope);
-  const manager = createPackageManager(connectedFolderRoot, runtime, options.onProgress);
-  const packageSource = source?.trim() || undefined;
-  if (!options.scope) {
-    await manager.update(packageSource);
-    return;
-  }
-
-  if (!packageSource) throw new Error("Package source is required for a scoped update.");
-  const configured = manager.listConfiguredPackages().find((item) =>
-    item.source === packageSource && item.scope === options.scope);
-  if (!configured) throw new Error(`Package is not configured in the requested scope: ${packageSource}`);
-
-  // A local source is a live reference rather than a managed checkout, so
-  // there is nothing to update after confirming it is still present.
-  if (!isManagedPackageSource(packageSource)) {
-    if (!configured.installedPath) throw new Error(`Package path does not exist: ${packageSource}`);
-    return;
-  }
-
-  // install() refreshes the exact npm/git source in the requested storage
-  // scope without changing settings. This avoids DefaultPackageManager's
-  // identity-based update() touching a same-name package in the other scope.
-  await manager.install(packageSource, { local: options.scope === "project" });
-}
-
-function assertPiProjectMutationTrusted(
-  runtime: ResolvedPiRuntime,
-  scope: PiPackageMutationOptions["scope"],
-): void {
-  if (scope === "project" && !hasExplicitPiProjectMutationTrust(runtime)) {
-    throw new Error("Trust this Connected Folder before changing its Skills & Extensions.");
-  }
-}
-
-function isManagedPackageSource(source: string): boolean {
-  return /^(?:npm:|git:|https?:\/\/|ssh:\/\/|git:\/\/)/i.test(source);
-}
-
 function preferredModelFromSettings(settings: SettingsManager): PiPreferredModel | undefined {
   const provider = settings.getDefaultProvider()?.trim();
   const id = settings.getDefaultModel()?.trim();
@@ -855,7 +747,7 @@ async function loadRuntimeProviders(
       additionalPromptTemplatePaths: runtime.config.additionalPromptTemplatePaths,
       additionalThemePaths: runtime.config.additionalThemePaths,
       appendSystemPromptOverride: (base) => appendWorkerInstructions(base, runtime.config.workerInstructions),
-      ...await includedResourceOptions(connectedFolderRoot, runtime, "catalog"),
+      ...sessionResourceOptions(runtime),
     },
   });
   applyPiRuntimeDefaults(runtime.settingsManager);
@@ -866,20 +758,6 @@ async function loadRuntimeProviders(
       message: `${item.path}: ${item.error}`,
     })),
   ];
-}
-
-function createPackageManager(
-  connectedFolderRoot: string,
-  runtime: ResolvedPiRuntime,
-  onProgress?: (event: ProgressEvent) => void,
-): DefaultPackageManager {
-  const manager = new DefaultPackageManager({
-    cwd: connectedFolderRoot,
-    agentDir: runtime.agentDir,
-    settingsManager: runtime.settingsManager,
-  });
-  manager.setProgressCallback(onProgress);
-  return manager;
 }
 
 async function resolveProjectTrust(

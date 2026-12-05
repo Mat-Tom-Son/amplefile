@@ -92,8 +92,8 @@ html.os-windows :is(.on-mac, .on-linux, .on-other):not(.on-windows) { display:no
   .shot.p-panel { --cx:960; --cy:0; --cw:320; --ch:620; }
   .shot.p-chat { --cx:960; --cy:0; --cw:320; --ch:540; }
   .shot.p-chat, .shot.p-panel { max-width:320px; }
-  /* The dialog's near half at a readable size: its header, two included tools, and what's installed everywhere. */
-  .shot.p-tools { --cx:88; --cy:12; --cw:552; --ch:480 !important; }
+  /* The Settings page at a readable size: its name, the AI agent apps, and the image providers. */
+  .shot.p-tools { --cx:270; --cy:12; --cw:552; --ch:480 !important; }
   .shot.p-tools :is(.mw-cursor, .mw-menu) { display:none !important; }
   /* The folder area at a readable size: the tabs, the list, the search results, and the thumbnails; on Linux, below the title bar. */
   .shot.p-fm { --cx:228; --cy:0; --cw:552; --ch:380 !important; }

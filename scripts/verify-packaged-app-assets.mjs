@@ -1,7 +1,8 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
+import { enginePackageDigest } from "./engine-package.mjs";
 import { fileURLToPath } from "node:url";
 import { extractFile, listPackage } from "@electron/asar";
 import electronFuses from "@electron/fuses";
@@ -102,6 +103,28 @@ if (packagedPlatform === "darwin") {
   }
 }
 
+// The AmpleFile Engine ships whole, as its build recorded it, beside the Node that runs it and
+// its licenses, and that Node is the pinned version and runs from inside the bundle.
+if (packagedPlatform === "darwin") {
+  const engineDir = join(resourcesDir, "engine");
+  for (const [file, label] of [["bin.mjs", "AmpleFile Engine entry"], ["node", "AmpleFile Engine Node"], ["LICENSE", "AmpleFile Engine upstream license"], ["LICENSE-node", "Node license"], ["THIRD_PARTY_LICENSES.md", "AmpleFile Engine package licenses"]]) {
+    assertPath(join(engineDir, file), label);
+  }
+  if (existsSync(join(engineDir, "node")) && existsSync(join(engineDir, "bin.mjs"))) {
+    const built = JSON.parse(readFileSync(join(rootDir, "out", "engine", "build.json"), "utf8"));
+    const ran = spawnSync(join(engineDir, "node"), ["--version"], { encoding: "utf8" });
+    if (ran.status !== 0 || ran.stdout.trim() !== `v${built.nodeVersion}`) {
+      failures.push(`The packaged AmpleFile Engine Node is not the pinned ${built.nodeVersion}: ${ran.error?.message ?? (ran.stdout.trim() || ran.stderr.trim())}.`);
+    }
+    if (spawnSync(join(engineDir, "node"), [join(engineDir, "bin.mjs"), "--version"], { encoding: "utf8" }).status !== 0) {
+      failures.push("The packaged AmpleFile Engine does not start on its own Node.");
+    }
+    if (built.packageDigest !== enginePackageDigest(engineDir)) {
+      failures.push("The packaged AmpleFile Engine is not the one its build recorded: a file was added, changed or left out.");
+    }
+  }
+}
+
 // The index's model ships outside the archive, beside its licence, and is
 // exactly the pinned file (docs/index-and-recall.md).
 {
@@ -166,8 +189,7 @@ if (existsSync(asarPath)) {
     "/dist/desktop/desktop/src/bootstrap.js",
     "/dist/desktop/desktop/src/main.js",
     "/dist/desktop/desktop/src/computer-helper-installation.js",
-    "/dist/desktop/src/local/agent/included-tool-observations.js",
-    "/dist/desktop/resources/included-tools/readiness.js",
+    "/dist/desktop/src/local/agent/computer-control.js",
     "/dist/desktop/desktop/src/preload.cjs",
     "/dist/desktop/desktop/src/model-context-preload.cjs",
     "/dist/desktop/desktop/src/model-context-window.js",
@@ -175,15 +197,9 @@ if (existsSync(asarPath)) {
     "/node_modules/@earendil-works/pi-coding-agent/package.json",
     "/node_modules/electron-updater/package.json",
     "/node_modules/jszip/package.json",
-    "/resources/included-tools/host.ts",
-    "/resources/included-tools/readiness.ts",
-    "/resources/included-tools/input-contracts.mjs",
-    ...["computer", "web", "mcp", "documents"].map((id) => `/resources/included-tools/${id}/index.ts`),
-    "/resources/included-tools/documents/runtime.mjs",
-    "/resources/included-tools/documents/worker.mjs",
-    "/resources/included-tools/documents/skills/documents/SKILL.md",
-    "/resources/included-tools/skills/set-up-connected-folder/SKILL.md",
-    ...["@injaneity/pi-computer-use", "pi-web-access", "@earendil-works/pi-mcp", "jiti", "typebox", "docx", "exceljs", "pptxgenjs", "pdf-lib", "pdfjs-dist", "@napi-rs/canvas"].map((name) => `/node_modules/${name}/package.json`),
+    "/resources/computer-control/index.ts",
+    "/resources/guides/set-up-connected-folder.md",
+    ...["@injaneity/pi-computer-use", "jiti", "pdf-lib", "pdfjs-dist", "@napi-rs/canvas"].map((name) => `/node_modules/${name}/package.json`),
     "/node_modules/@injaneity/pi-computer-use/src/platform/macos/helper-identity.mjs",
     // The index worker's and the PDF reader's entries run from the archive as utility processes, under the fuses.
     "/dist/desktop/src/local/index/index-worker.js",

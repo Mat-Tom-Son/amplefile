@@ -128,8 +128,8 @@ person, an outside agent, or a Chat no step started — is an ordinary change
 and can start a follow-up run. The one exception: a verb an outside caller
 aims at a folder where a step's work is running, while it runs, counts as that
 work. A file placed by anything AmpleFile does not record as the run's work —
-a raw shell command, an Extension's own tool such as the Documents tool's
-`document_run` scripts, or a built-in browser download, for example — counts
+a raw shell command, an Extension's own tool, or a built-in browser
+download, for example — counts
 as new: it can start one follow-up run of each Automation watching that
 folder, its own or another's. Whatever arrives while a follow-up run works is
 absorbed, so nothing chains beyond that one hop. A run that was stopped — by
@@ -578,7 +578,7 @@ execute it twice under one run id.
    *changed* declaration is a fresh receipt that first stops any run still
    executing the previous one, because revocation must stop stale work before
    the change reads as complete. The digest pins the declaration, not the
-   referenced Connected Folders' capabilities: a chat step runs with whatever
+   referenced Connected Folders' configuration: a chat step runs with whatever
    Worker authority its Connected Folder holds at run time. The declaration
    write and the enablement commit are one logical operation; a failure may
    leave an inert declaration, never undeclared or digest-mismatched
@@ -737,9 +737,9 @@ machine-wide count, step-count, or exact-path-count quota.
 - **A newer-than-last-successful-run filter on `files` steps.** Recopying
   unchanged selector matches is safe by construction (additive,
   collision-renamed, restore-pointed), just noisy.
-- **Re-enablement when a referenced Connected Folder's capabilities change.**
+- **Re-enablement when a referenced Connected Folder's configuration changes.**
   The enablement digest pins the declaration; the Connected Folders it names
-  govern their own capabilities. `automations show` and Settings → Automations
+  govern their own configuration. `automations show` and Settings → Automations
   state this rather than policing it with re-review machinery.
 - **Portable or shared automations.** Declarations never enter `.amplefile/`,
   sync, export, or any distribution lane.

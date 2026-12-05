@@ -103,7 +103,6 @@ test("Stop leaves native tool effects intact, suppresses late UI events and fenc
   const stoppedTrail = client.getTurnWorkTrail();
   await assert.rejects(client.prompt("Do something else.", { ampleFileAgentTaskId: "next-task" }), PiTurnDrainingError);
   await assert.rejects(client.compact(), PiTurnDrainingError);
-  await assert.rejects(client.reloadResources(), PiTurnDrainingError);
   assert.equal(providerRequests.length, 1, "a draining Chat never queues another provider call");
   assert.equal(await other.prompt("An independent request."), "Ready for the next request.");
   for (const [index, payload] of providerRequests.entries()) {

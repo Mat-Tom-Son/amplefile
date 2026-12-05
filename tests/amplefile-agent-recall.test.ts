@@ -132,8 +132,7 @@ test("the AmpleFile Agent's recall tool searches every Connected Folder grouped 
   const provider = { async resolveRuntime() { return { agentDir }; } };
   const client = new PiConversationClient("agent-recall", ampleFileAgentRoot(), provider, undefined, { role: "amplefile-agent", agentRecall: createAmpleFileAgentRecallToolHost(state, "agent-recall") });
   t.after(() => client.stop());
-  const catalog = await client.getCatalog();
-  assert.ok(catalog.tools.some((tool) => tool.name === "recall"), "the AmpleFile Agent session lists recall");
+  assert.ok((await client.getState()).activeTools.includes("recall"), "the AmpleFile Agent session lists recall");
   const session = (client as unknown as { session: { agent: { state: { tools: Array<{ name: string; description: string; execute(id: string, args: unknown, signal?: AbortSignal): Promise<{ content: Array<{ text: string }> }> }> } } } }).session;
   const tool = session.agent.state.tools.find((candidate) => candidate.name === "recall")!;
   assert.match(tool.description, /which Worker knows about something, or what was said in your own earlier Chats/);

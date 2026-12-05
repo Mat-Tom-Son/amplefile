@@ -30,7 +30,6 @@ test("connected-folders list --json names a nested Connected Folder's parent and
       ];
     },
     async listTasks() { return []; },
-    async listCapabilities() { return []; },
   };
   const result = await executeAmpleFileCliRequest(
     createAmpleFileCliRequest({ id: randomUUID(), argv: ["connected-folders", "list", "--json"], cwd: resolve(".") }),

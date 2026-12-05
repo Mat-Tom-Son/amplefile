@@ -1,0 +1,275 @@
+/**
+ * One turn as the AmpleFile Engine reports it, turned into what a Chat shows.
+ *
+ * The engine sends each item of a turn (a piece of reply text, a thought, a
+ * command, a file change, a tool call) whole and again whenever it changes.
+ * This is the one place those become the Chat's stream events, its saved work
+ * trail and the reply's segments, whichever harness ran the turn. It keeps the
+ * rules the Chat already relies on:
+ *  - one `order` counter shared by thinking rows, tool rows and text segments,
+ *    given at a row's first event;
+ *  - `assistant_delta` text joins up to the turn text, so a later segment's
+ *    first delta starts with a blank line;
+ *  - `assistant_message` carries the whole turn text so far and its segments;
+ *  - tool rows use the names the Chat has words for (read, write, edit, bash,
+ *    grep, and AmpleFile's own tool names).
+ */
+import { isAbsolute, relative, resolve } from "node:path";
+import type { AssistantPresentation, ChatLiveTurnPresentation, ChatToolEdit, ChatToolImage, ChatWorkTrailEntry } from "../../shared/chat-presentation.js";
+
+/** A Chat stream event without the Chat and turn it belongs to. */
+export interface EngineTurnEvent {
+  type: "assistant_delta" | "assistant_message" | "assistant_thinking" | "tool";
+  text?: string;
+  thinkingPhase?: "start" | "delta" | "end";
+  workTrailId?: string;
+  order?: number;
+  startedAt?: number;
+  durationMs?: number;
+  assistantPresentation?: AssistantPresentation;
+  toolCallId?: string;
+  toolName?: string;
+  toolTitle?: string;
+  phase?: "running" | "complete" | "error";
+  message?: string;
+  detail?: string;
+  edit?: ChatToolEdit;
+  image?: ChatToolImage;
+}
+
+interface Segment { itemId: string; order: number; text: string; final: boolean }
+interface Row { id: string; entry: ChatWorkTrailEntry; startedAt: number; done: boolean }
+interface ToolRow { id: string; toolName: string; toolTitle?: string; detail?: string; edit?: ChatToolEdit; writes?: string }
+
+const maxWorkTrailEntries = 64;
+// The names a harness gives a tool from the Chat's tool server: mcp__amplefile-engine__recall,
+// amplefile-engine.recall, "Run mcp_amplefile-engine_recall", …
+const hostToolPrefix = /^(?:Run )?(?:mcp_{1,2})?amplefile[-_]engine(?:[-_]direct)?(?:__|_|[./])/;
+
+const harnessToolNames: Record<string, string> = { read: "read", write: "write", edit: "edit", bash: "bash", grep: "grep", glob: "find", find: "find", ls: "ls" };
+
+function humanize(name: string): string {
+  const words = name.replace(/[_-]+/g, " ").trim();
+  return words ? words[0]!.toUpperCase() + words.slice(1) : "Tool";
+}
+
+function oneLine(value: unknown): string | undefined {
+  const text = typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+  return text ? text.slice(0, 160) : undefined;
+}
+
+function firstString(input: unknown): string | undefined {
+  if (typeof input === "string") return input;
+  if (!input || typeof input !== "object") return undefined;
+  const fields = input as Record<string, unknown>;
+  for (const key of ["path", "file", "command", "pattern", "query", "url", "message", "summary", "question"]) {
+    if (typeof fields[key] === "string" && fields[key]) return fields[key] as string;
+  }
+  return Object.values(fields).find((value): value is string => typeof value === "string" && value.length > 0);
+}
+
+function time(value: unknown): number | undefined {
+  const parsed = typeof value === "string" ? Date.parse(value) : NaN;
+  return Number.isNaN(parsed) ? undefined : parsed;
+}
+
+function ended(status: unknown): "running" | "complete" | "error" {
+  return status === "completed" ? "complete" : status === "failed" || status === "cancelled" || status === "interrupted" ? "error" : "running";
+}
+
+export class EngineTurn {
+  private nextOrder = 0;
+  private thinkingCount = 0;
+  private readonly segments: Segment[] = [];
+  private readonly rows = new Map<string, Row>();
+  private readonly written = new Set<string>();
+  private readonly images: ChatToolImage[] = [];
+
+  /** `cwd` is the Chat's folder; paths inside it are shown relative to it. */
+  constructor(private readonly cwd: string) {}
+
+  private folderPath(path: string): string {
+    if (!isAbsolute(path)) return path;
+    const inside = relative(this.cwd, path);
+    return inside.startsWith("..") ? path : inside;
+  }
+
+  /** The reply so far: every piece of text the turn wrote, in order. */
+  text(): string {
+    return this.segments.map(segment => segment.text.trim()).filter(Boolean).join("\n\n");
+  }
+
+  /** Where each piece of the reply starts and ends, and whether it is the answer or a note along the way. */
+  presentation(turnEnded = false): AssistantPresentation | undefined {
+    const written = this.segments.filter(segment => segment.text.trim());
+    if (!written.length) return undefined;
+    const lastRowOrder = Math.max(-1, ...[...this.rows.values()].map(row => row.entry.order ?? -1));
+    let offset = 0;
+    const segments = written.map((segment, index) => {
+      const length = segment.text.trim().length;
+      const answer = index === written.length - 1 && segment.order > lastRowOrder && (segment.final || turnEnded);
+      const entry = { start: offset, end: offset + length, kind: answer ? "final" as const : "progress" as const, order: segment.order };
+      offset = entry.end + 2;
+      return entry;
+    });
+    return { version: 1, segments, truncated: false };
+  }
+
+  /** The turn's thinking and tool rows as they are saved with the reply: nothing left running. */
+  workTrail(): ChatWorkTrailEntry[] {
+    return [...this.rows.values()].slice(-maxWorkTrailEntries).map(({ entry }) => ({ ...entry, phase: entry.phase === "error" ? "error" : "complete" }));
+  }
+
+  /** The turn as it stands now, for a window that starts watching midway. */
+  live(): ChatLiveTurnPresentation {
+    const presentation = this.presentation();
+    return {
+      text: this.text(),
+      ...(presentation ? { assistantPresentation: presentation } : {}),
+      workTrail: [...this.rows.values()].slice(-maxWorkTrailEntries).map(row => ({ ...row.entry, id: row.id, ...(row.done ? {} : { startedAt: row.startedAt }) })),
+      truncated: false,
+    };
+  }
+
+  /**
+   * A picture generate_image just made. The engine carries a tool's words, not
+   * what it made, so the Chat's client hands the picture over and the step that
+   * finishes next shows it.
+   */
+  keepImage(made: { image?: ChatToolImage; path?: string }): void {
+    if (made.image) this.images.push(made.image);
+    if (made.path) this.written.add(resolve(this.cwd, made.path));
+  }
+
+  /** Files this turn's own file tools wrote, each reported once, as absolute paths. */
+  takeWrittenFiles(): string[] {
+    const paths = [...this.written];
+    this.written.clear();
+    return paths;
+  }
+
+  private message(turnEnded = false): EngineTurnEvent {
+    const presentation = this.presentation(turnEnded);
+    return { type: "assistant_message", text: this.text(), ...(presentation ? { assistantPresentation: presentation } : {}) };
+  }
+
+  /** The event that closes a finished turn's reply, if it wrote one. */
+  finish(): EngineTurnEvent | undefined {
+    return this.text() ? this.message(true) : undefined;
+  }
+
+  private toolRows(item: any): ToolRow[] {
+    switch (item.type) {
+      case "command_execution": return [{ id: item.id, toolName: "bash", detail: oneLine(item.input) }];
+      case "file_search": return [{ id: item.id, toolName: "grep", detail: oneLine(item.pattern) }];
+      case "web_search": return [{ id: item.id, toolName: "web_search", toolTitle: "Web search", detail: oneLine((item.patterns ?? []).join(", ")) }];
+      case "todo_list": return [{ id: item.id, toolName: "checklist", toolTitle: "Checklist" }];
+      case "file_change": {
+        const changes: Array<{ path: string; operation?: string }> = item.changes?.length ? item.changes : item.fileName ? [{ path: item.fileName }] : [];
+        return changes.map((change, index) => {
+          const path = this.folderPath(change.path);
+          const toolName = /add|create|write/i.test(change.operation ?? "") ? "write" : "edit";
+          const diff = typeof item.diffStr === "string"
+            ? item.diffStr.split("\n").filter((line: string) => !/^(---|\+\+\+|diff |index |Index: |===)/.test(line)).join("\n")
+            : "";
+          return {
+            id: changes.length > 1 ? `${item.id}:${index}` : item.id,
+            toolName,
+            detail: path,
+            writes: isAbsolute(change.path) ? change.path : `${this.cwd}/${change.path}`,
+            ...(toolName === "edit" && diff && item.status === "completed" ? { edit: { path, diff, truncated: false } } : {}),
+          };
+        });
+      }
+      case "dynamic_tool": {
+        const given: string = item.toolName ?? item.title ?? "tool";
+        const own = hostToolPrefix.test(given);
+        // A harness's own file and shell tools go by the names the Chat already has words for.
+        const known = own ? undefined : harnessToolNames[given.toLowerCase()];
+        const name = known ?? given.replace(hostToolPrefix, "");
+        return [{ id: item.id, toolName: name, ...(own || known ? {} : { toolTitle: humanize(name) }), detail: oneLine(firstString(item.input)) }];
+      }
+      default: return [];
+    }
+  }
+
+  /** The Chat events one engine item update becomes, in order. */
+  apply(item: any, now = Date.now()): EngineTurnEvent[] {
+    // The engine's own note that the folder is ready is not the Worker's work.
+    if (item.title === "Workspace ready" || item.input === "Preparing workspace") return [];
+    const startedAt = time(item.startedAt) ?? now;
+    const out: EngineTurnEvent[] = [];
+
+    if (item.type === "assistant_message") {
+      const whole: string = item.text ?? "";
+      let segment = this.segments.find(entry => entry.itemId === item.id);
+      if (!segment) {
+        segment = { itemId: item.id, order: this.nextOrder++, text: "", final: false };
+        this.segments.push(segment);
+      }
+      if (item.phase) segment.final = item.phase === "final_answer";
+      // The engine sends the whole text so far; the Chat wants what is new.
+      const added = whole.startsWith(segment.text) ? whole.slice(segment.text.length) : "";
+      const lead = !segment.text && added && this.segments.some(other => other !== segment && other.text.trim()) ? "\n\n" : "";
+      const rewritten = !whole.startsWith(segment.text);
+      segment.text = whole;
+      if (added) out.push({ type: "assistant_delta", text: `${lead}${added}`, order: segment.order });
+      if ((!item.streaming || rewritten) && whole.trim()) out.push(this.message());
+      return out;
+    }
+
+    if (item.type === "reasoning") {
+      let row = this.rows.get(item.id);
+      const whole: string = item.text ?? "";
+      if (!row) {
+        row = { id: `thinking:${++this.thinkingCount}`, entry: { kind: "thinking", text: "", order: this.nextOrder++ }, startedAt, done: false };
+        this.rows.set(item.id, row);
+        out.push({ type: "assistant_thinking", thinkingPhase: "start", workTrailId: row.id, order: row.entry.order, startedAt });
+      }
+      if (row.done) return out;
+      const added = whole.startsWith(row.entry.text) ? whole.slice(row.entry.text.length) : "";
+      row.entry.text = whole;
+      if (added) out.push({ type: "assistant_thinking", thinkingPhase: "delta", text: added, workTrailId: row.id, order: row.entry.order, startedAt: row.startedAt });
+      if (!item.streaming && ended(item.status) !== "running") {
+        row.done = true;
+        row.entry.durationMs = Math.max(0, (time(item.completedAt) ?? now) - row.startedAt);
+        out.push({ type: "assistant_thinking", thinkingPhase: "end", workTrailId: row.id, order: row.entry.order, startedAt: row.startedAt, durationMs: row.entry.durationMs });
+      }
+      return out;
+    }
+
+    const phase = ended(item.status);
+    for (const tool of this.toolRows(item)) {
+      let row = this.rows.get(tool.id);
+      if (row?.done) continue;
+      if (!row) {
+        row = { id: `tool:${tool.id}`, entry: { kind: "tool", text: "", toolName: tool.toolName, order: this.nextOrder++ }, startedAt, done: false };
+        this.rows.set(tool.id, row);
+      }
+      const label = tool.toolTitle ?? humanize(tool.toolName);
+      const message = `${label} ${phase === "running" ? "running" : phase === "error" ? "failed" : "finished"}`;
+      row.entry = {
+        ...row.entry, text: message, phase,
+        ...(tool.toolTitle ? { toolTitle: tool.toolTitle } : {}),
+        ...(tool.detail ? { detail: tool.detail } : {}),
+        ...(tool.edit ? { edit: tool.edit } : {}),
+      };
+      const image = phase === "complete" && tool.toolName === "generate_image" ? this.images.shift() : undefined;
+      if (image) row.entry.image = image;
+      if (phase !== "running") {
+        row.done = true;
+        row.entry.durationMs = Math.max(0, (time(item.completedAt) ?? now) - row.startedAt);
+        if (phase === "complete" && tool.writes) this.written.add(tool.writes);
+      }
+      out.push({
+        type: "tool", toolCallId: tool.id, toolName: tool.toolName, message, phase, workTrailId: row.id, order: row.entry.order,
+        ...(tool.toolTitle ? { toolTitle: tool.toolTitle } : {}),
+        ...(tool.detail ? { detail: tool.detail } : {}),
+        ...(row.entry.durationMs !== undefined ? { durationMs: row.entry.durationMs } : {}),
+        ...(tool.edit ? { edit: tool.edit } : {}),
+        ...(image ? { image } : {}),
+      });
+    }
+    return out;
+  }
+}

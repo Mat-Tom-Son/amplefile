@@ -12,7 +12,7 @@ import JSZip from "jszip";
 const require = createRequire(import.meta.url);
 const consumer = createRequire(require.resolve("pptxgenjs"));
 const parserPath = consumer.resolve("image-size");
-const fixtureRoot = fileURLToPath(new URL("./fixtures/included-tools/documents/images/", import.meta.url));
+const fixtureRoot = fileURLToPath(new URL("./fixtures/image-size/", import.meta.url));
 
 function box(name: string, payload = Buffer.alloc(0), declaredSize = payload.length + 8) {
   const header = Buffer.alloc(8);

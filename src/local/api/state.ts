@@ -9,15 +9,17 @@
 
 import type { LocalEventSink } from "../local-event-stream.js";
 import type { BrowserToolHost } from "../../shared/browser.js";
+import type { ComputerControl, ComputerControlConfiguration } from "../agent/computer-control.js";
 import { ModelContextInspector } from "../agent/model-context-inspector.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { resolve } from "node:path";
-import { PiConversationClient, type PiRuntimeProvider } from "../agent/pi-client.js";
+import type { PiRuntimeProvider } from "../agent/pi-client.js";
+import type { ConversationClient } from "../agent/conversation-client.js";
+import type { EngineChats } from "../engine/engine-conversation-client.js";
 import { AmpleFileTurnStore } from "../agent/turn-store.js";
 import { TurnCheckpointWriter } from "../agent/turn-checkpoint-writer.js";
 import { RoutedPiExtensionUiBridge, type PiExtensionUiRequest } from "../agent/extension-ui.js";
 import type { ChatMessage } from "../agent/chat-store.js";
-import type { CapabilityRegistryService } from "../agent/capability-registry.js";
 import { RegisteredConnectedFolderTrustAuthority } from "../agent/registered-connected-folder-runtime.js";
 import type { PiOAuthHooks } from "../agent/pi-runtime-config.js";
 import { ProviderSignIns } from "../agent/provider-sign-in.js";
@@ -43,6 +45,8 @@ export interface LocalFolderGrantProvider {
 }
 
 export interface LocalApiOptions {
+  /** Runs Chats on the AmpleFile Engine instead of the native Pi client. */
+  engine?: EngineChats;
   host?: "127.0.0.1";
   port?: number;
   appMode?: "dev" | "desktop";
@@ -55,7 +59,6 @@ export interface LocalApiOptions {
   piRuntimeProvider?: PiRuntimeProvider;
   extensionUiBridge?: RoutedPiExtensionUiBridge;
   piOAuthHooks?: PiOAuthHooks;
-  capabilityRegistry?: CapabilityRegistryService;
   /** Machine-local Connected Folder appearance state, shared by the renderer and test harnesses. */
   appearanceStore?: ConnectedFolderAppearanceStore;
   /** A supplied kernel must use a provider wrapped by the same spaceTrustAuthority. */
@@ -86,6 +89,8 @@ export interface LocalApiOptions {
    * without Electron has none.
    */
   browser?: BrowserToolHost;
+  /** Where Computer Control's helper is. With it, every Worker and the AmpleFile Agent carry its tools. */
+  computerControl?: ComputerControlConfiguration;
   /** Failure-injection seam that runs immediately before mandatory post-reservation Connected Folder validation. */
   beforeConnectedFolderMutationRevalidation?: (connectedFolderId: string) => Promise<void>;
   /**
@@ -139,7 +144,6 @@ export interface LocalApiState {
   piOAuthHooks?: PiOAuthHooks;
   /** The provider sign-in a window may cancel or finish with a pasted link. */
   providerSignIns: ProviderSignIns;
-  capabilityRegistry: CapabilityRegistryService;
   appearance: ConnectedFolderAppearanceStore;
   kernel: AmpleFileKernel;
   actReceipts: AmpleFileCliActReceipts;
@@ -195,7 +199,9 @@ export interface LocalApiState {
   /** A steer still being delivered, so a concurrent retry with its request id waits for it instead of steering twice. */
   steeringInFlight: Map<string, Promise<ChatMessage>>;
   turnCheckpointWriter: TurnCheckpointWriter;
-  clients: Map<string, PiConversationClient>;
+  clients: Map<string, ConversationClient>;
+  /** Set while the AmpleFile Engine runs Chats; without it Chats run on the native Pi client. */
+  engine?: EngineChats;
   runningTurns: Set<string>;
   activeTurnPromises: Set<Promise<void>>;
   /** Acceptances past the closing check whose turns are not yet in activeTurnPromises; close() waits for them. */
@@ -240,6 +246,8 @@ export interface LocalApiState {
   generatedImages: GeneratedImageStore;
   /** The desktop's built-in browser, shared by every Worker and the AmpleFile Agent. */
   browser?: BrowserToolHost;
+  /** Computer Control, shared by every Worker and the AmpleFile Agent. */
+  computerControl?: ComputerControl;
   connectedFolderIdsByRoot: Map<string, string>;
   extensionRequests: Map<string, PiExtensionUiRequest>;
   fileStreams: Map<() => void, string>;
@@ -324,7 +332,7 @@ export interface QueuedChatMessage {
 export interface BackgroundCompaction {
   timer: NodeJS.Timeout | null;
   /** Present while the summary is being written. */
-  run: { client: PiConversationClient; done: Promise<void> } | null;
+  run: { client: ConversationClient; done: Promise<void> } | null;
   /** Set when something that needs the Chat cancelled it; that is not a failure. */
   yielded: boolean;
 }

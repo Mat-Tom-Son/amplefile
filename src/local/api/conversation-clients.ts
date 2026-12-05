@@ -7,11 +7,15 @@
 
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
-import { PiConversationClient, type PiChatEvent, type PiFileToolWrite } from "../agent/pi-client.js";
+import { PiConversationClient, type PiChatEvent, type PiConversationClientOptions, type PiFileToolWrite } from "../agent/pi-client.js";
+import type { ConversationClient } from "../agent/conversation-client.js";
+import { getPiWorkerInstructions, resolvePiRuntime } from "../agent/pi-runtime-config.js";
+import { EngineConversationClient } from "../engine/engine-conversation-client.js";
 import { notePiFileToolWrite } from "./automation-attribution.js";
 import { appendMessage, type ChatMessage } from "../agent/chat-store.js";
 import { AmpleFileRequestLimitError, AmpleFileRequestLineageError } from "../requests/request-records.js";
 import { connectedFolderOperationsGuideForScope } from "../agent/connected-folder-operations-guide.js";
+import { workerGuidesNote } from "../agent/worker-guides.js";
 import { ampleFileAgentScopeId, ampleFileStateRoot } from "../state-paths.js";
 import { ManagedWorktrees, managedWorkingCopiesRoot } from "../managed-worktrees.js";
 import { resolveAmpleFileCliConnectedFolderSelector } from "../amplefile-cli-adapter.js";
@@ -96,7 +100,7 @@ export async function getClient(
   connectedFolderId: string,
   connectedFolderRoot: string,
   conversationId: string,
-): Promise<PiConversationClient> {
+): Promise<ConversationClient> {
   if (connectedFolderId === ampleFileAgentScopeId) assertAmpleFileAgentInstructionsReady(state);
   const key = clientKey(connectedFolderId, conversationId);
   rememberConnectedFolderRoot(state, connectedFolderId, connectedFolderRoot);
@@ -109,8 +113,9 @@ export async function getClient(
     : { connectedFolderId };
   // Connected Folder scopes carry the compact operations guide after their own Connected Folder
   // instructions; the AmpleFile Agent scope has its own taught text.
-  const operationsGuide = connectedFolderOperationsGuideForScope(connectedFolderId);
-  const client = new PiConversationClient(conversationId, connectedFolderRoot, state.runtimeProvider, hostCapabilities, {
+  const operations = connectedFolderOperationsGuideForScope(connectedFolderId);
+  const operationsGuide = operations ? `${operations}\n\n${workerGuidesNote(ampleFileStateRoot())}` : operations;
+  const options: PiConversationClientOptions = {
     role: connectedFolderId === ampleFileAgentScopeId ? "amplefile-agent" : "worker",
     async onContextCompacted() {
       const chatMessage: ChatMessage = {
@@ -155,7 +160,18 @@ export async function getClient(
         }
       },
     },
-  });
+  };
+  // With the AmpleFile Engine running, a Chat's turns go to the harness it drives.
+  const client: ConversationClient = state.engine
+    ? new EngineConversationClient(conversationId, connectedFolderRoot, state.engine, {
+      ...options,
+      connectedFolderId,
+      ...(state.computerControl ? { computer: state.computerControl } : {}),
+      workerInstructions: () => getPiWorkerInstructions(connectedFolderRoot, state.runtimeProvider),
+      // Pictures come from the image models connected in Settings → AI Models, whichever harness runs the Chat.
+      imageModels: async () => (await resolvePiRuntime(connectedFolderRoot, state.runtimeProvider, { requestProjectTrust: false })).modelRuntime,
+    })
+    : new PiConversationClient(conversationId, connectedFolderRoot, state.runtimeProvider, hostCapabilities, options);
   client.on("event", (event: PiChatEvent) => {
     broadcast(state, streamKey(connectedFolderId, conversationId), assistantEventForRenderer(event));
   });
@@ -179,7 +195,7 @@ function assistantEventForRenderer(event: PiChatEvent): Omit<PiChatEvent, "raw">
 }
 
 /** Detach the selected instance before its asynchronous disposal can race another lookup. */
-export function detachCachedClient(state: LocalApiState, key: string, expected = state.clients.get(key)): PiConversationClient | undefined {
+export function detachCachedClient(state: LocalApiState, key: string, expected = state.clients.get(key)): ConversationClient | undefined {
   if (expected && state.clients.get(key) === expected) {
     state.clients.delete(key);
     return expected;
