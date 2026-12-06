@@ -1877,6 +1877,8 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
       /> : null}
       itemCount={listing.status === "ready" && !listing.truncated ? sortedEntries.length : null}
       selection={selectedShown}
+      suggestionsEnabled={!tour && folderPanel && !references.length && !infoDraft.text.trim()}
+      modelRevision={modelConfigurationRevision}
       automations={connectedFolder ? folderAutomations.byConnectedFolder[connectedFolder.id] ?? (fixtureMode ? [] : undefined) : undefined}
       automationError={connectedFolder ? folderAutomations.errors[connectedFolder.id] : undefined}
       onReloadAutomations={folderAutomations.refreshAll}
@@ -1976,7 +1978,8 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
         entry: searchChosen,
         where: [searchChosenConnectedFolder.name, ...searchChosen.path.split("/").slice(0, -1)].join(" › "),
       } : null}
-      composer={connectedFolder && folderPanel ? ({ showSuggestions }) => <FileManagerComposer
+      composer={connectedFolder && folderPanel ? ({ showSuggestions, written }) => <FileManagerComposer
+        written={written}
         draft={infoDraft.text}
         preparing={infoDraft.preparing}
         onDraftChange={(text) => updateInfoDraft((current) => ({ ...current, text }))}

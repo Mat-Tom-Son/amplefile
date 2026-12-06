@@ -119,3 +119,12 @@ test("a search snippet keeps whole words around the match", () => {
   assert.equal(readableLine("## Next `steps` for _the_ garden"), "Next steps for the garden");
   assert.equal(readableLine("- [x] Compare scope"), "Compare scope");
 });
+
+test("Info keeps existing switches even when the model chooses different templates", () => {
+  const existing = { automationId: automationTemplateAutomationId("weekly-tidy", connectedFolderId),
+    title: "Weekly Tidy-Up", state: "off" as const, triggerSummary: "Weekly", nextRunAt: null, lastRun: null, roles: [] };
+  const rows = automationCardRows(connectedFolderId, [existing], ["screenshots", "weekly-tidy", "name-new-files"]);
+  assert.deepEqual(rows.map(row => row.title), ["Weekly Tidy-Up", "Keep Screenshots Together", "Give New Files Clear Names"]);
+  assert.equal(rows[0]?.existing, existing);
+  assert.deepEqual(automationCardRows(connectedFolderId, [existing], []).map(row => row.automationId), [existing.automationId]);
+});

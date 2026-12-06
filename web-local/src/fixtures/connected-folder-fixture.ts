@@ -1,3 +1,4 @@
+import type { FolderSuggestions } from "../../../src/shared/folder-suggestions";
 import { fixtureChildLinks, fixtureChildRows } from "./chat-children";
 import type { AgentStatus, TreeEntry, ConnectedFolderCheckpoint, ConnectedFolderCustomizationMap, ConnectedFolderFixtureConversation, ConnectedFolderSummary } from "../types";
 import { automationTriggerSummary, type FolderAutomationView } from "../../../src/shared/automation-presentation";
@@ -12,6 +13,7 @@ export interface ConnectedFolderUiFixture {
   customizations: ConnectedFolderCustomizationMap;
   trees: Record<string, TreeEntry[]>;
   conversations: Record<string, ConnectedFolderFixtureConversation[]>;
+  suggestions?: Record<string, Record<string, FolderSuggestions>>;
   chatActivity?: { unread: string[]; questions: string[] };
   checkpoints: Record<string, ConnectedFolderCheckpoint[]>;
   folderAutomations: Record<string, FolderAutomationView[]>;
@@ -41,6 +43,18 @@ export function buildConnectedFolderFixture(): ConnectedFolderUiFixture {
   return {
     connectedFolders: [home, bathroom, trip], activeConnectedFolderId: home.id,
     folderAutomations: buildFixtureFolderAutomations(),
+    suggestions: {
+      [home.id]: {
+        "": { suggestions: ["Plan my Saturday", "Compare kitchen quotes", "Update the garden checklist"], templateIds: ["weekly-tidy", "organize-new-files"] },
+        "Kitchen refresh": { suggestions: ["Check the kitchen budget", "Price the cabinet ideas"], templateIds: [] },
+        Garden: { suggestions: ["List what to plant first", "Make a planting checklist"], templateIds: [] },
+      },
+      [bathroom.id]: { "": { suggestions: ["Compare the tile options", "Check the quote"], templateIds: ["name-new-files"] } },
+      [trip.id]: {
+        "": { suggestions: ["Check my JR Pass dates", "Find gaps in the itinerary"], templateIds: ["name-new-files", "organize-new-files"] },
+        Bookings: { suggestions: ["Find my hotel check-in time"], templateIds: [] },
+      },
+    },
     customizations: {
       [home.id]: { color: "#0d74ce", color2: "#5c7c2e", iconName: "home", bannerName: "horizon" },
       [trip.id]: { color: "#6550b9", color2: "#c2298a", bannerName: "aurora" },

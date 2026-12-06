@@ -13,6 +13,129 @@ const registrySupport = "packages/provider-acp-registry/src/server/AcpRegistrySu
 
 export const engineEdits = [
   {
+    why: "The desktop can ask for bounded Info suggestions through the Engine's authenticated RPC.",
+    file: "packages/contracts/src/rpc.ts",
+    pattern: /^import /,
+    replacement: 'import { FolderSuggestionsRpc } from "./folderSuggestions.ts";\nexport { FolderSuggestionsOutput } from "./folderSuggestions.ts";\nimport ',
+  },
+  {
+    why: "Register the suggestions method in the same RPC group as other provider operations.",
+    file: "packages/contracts/src/rpc.ts",
+    pattern: /  WsServerListTextGeneratorModelsRpc,/,
+    replacement: "  FolderSuggestionsRpc,\n  WsServerListTextGeneratorModelsRpc,",
+  },
+  {
+    why: "Generating suggestions uses a model under the same authority as sending a message.",
+    file: "apps/server/src/auth/RpcAuthorization.ts",
+    pattern: /  \.\.\.CLIENT_GUARDED_RPC_SCOPES,/,
+    replacement: '  ...CLIENT_GUARDED_RPC_SCOPES,\n  "server.generateFolderSuggestions": AuthOrchestrationOperateScope,',
+  },
+  {
+    why: "Attribute the suggestions RPC to the server's provider operations.",
+    file: "apps/server/src/observability/RpcInstrumentation.ts",
+    pattern: /  \[WS_METHODS.serverListTextGeneratorModels\]: "server",/,
+    replacement: '  "server.generateFolderSuggestions": "server",\n  [WS_METHODS.serverListTextGeneratorModels]: "server",',
+  },
+  {
+    why: "Providers with a structured text runner can write folder suggestions.",
+    file: "packages/provider-core/src/server/textGeneration.ts",
+    pattern: /export interface ProviderTextGeneration \{/,
+    replacement: `export interface ProviderTextGeneration {
+  readonly generateFolderSuggestions?: (
+    input: { cwd: string; prompt: string; modelSelection: ModelSelection },
+  ) => Effect.Effect<typeof import("@t3tools/contracts").FolderSuggestionsOutput.Type, TextGenerationError>;`,
+  },
+  {
+    why: "Run suggestions through each provider's ordinary one-off text generator and output decoder.",
+    file: "packages/provider-core/src/server/textGenerationOperations.ts",
+    pattern: /import \{ type ChatAttachment,/,
+    replacement: "import { FolderSuggestionsOutput, type ChatAttachment,",
+  },
+  {
+    why: "Supply the bounded suggestions schema without starting a thread.",
+    file: "packages/provider-core/src/server/textGenerationOperations.ts",
+    pattern: /    generateTranscriptionPostProcessing,/,
+    replacement: `    generateFolderSuggestions: (input) => run({
+      ...input, operation: "generateFolderSuggestions", outputSchema: FolderSuggestionsOutput,
+    }),
+    generateTranscriptionPostProcessing,`,
+  },
+  {
+    why: "Codex labels its ephemeral suggestions call as background text generation.",
+    file: "apps/server/src/textGeneration/CodexTextGeneration.ts",
+    pattern: /  generateThreadTitle: "thread_title",/,
+    replacement: '  generateFolderSuggestions: "folder_suggestions",\n  generateThreadTitle: "thread_title",',
+  },
+  {
+    why: "A Codex suggestions call always sends the selected model even if its catalog changes.",
+    file: "apps/server/src/textGeneration/CodexTextGeneration.ts",
+    pattern: /      const model =\n        matchedModel \?\?/,
+    replacement: '      const model = operation === "generateFolderSuggestions" ? requestedModel :\n        matchedModel ??',
+  },
+  {
+    why: "Managed Codex suggestions use the same signed-in runtime as title generation.",
+    file: "apps/server/src/provider/Drivers/CodexManagedProvider.ts",
+    pattern: /    generateThreadTitle: \(value\) =>/,
+    replacement: `    generateFolderSuggestions: (value) =>
+      protect("generateFolderSuggestions", nativeGeneration.generateFolderSuggestions!(value)),
+    generateThreadTitle: (value) =>`,
+  },
+  {
+    why: "Keep the structured generator's operation names valid for every adapter that shares it.",
+    file: "packages/provider-opencode/src/server/textGeneration.ts",
+    pattern: /  "generateTranscriptionPostProcessing",/,
+    replacement: '  "generateFolderSuggestions",\n  "generateTranscriptionPostProcessing",',
+  },
+  {
+    why: "A registry provider unable to select the exact suggestions model must decline before prompting.",
+    file: "packages/provider-acp-registry/src/server/textGeneration.ts",
+    pattern: /        if \(modelOption !== undefined\) \{/,
+    replacement: `        if (request.operation === "generateFolderSuggestions") {
+          const offered = modelOption ? flattenSelectChoices(modelOption.options).some(choice => choice.value === model)
+            : modelState?.currentModelId === model || modelState?.availableModels.some(choice => choice.modelId === model);
+          if (!offered && !(isCustomModel && (modelOption || modelState))) return yield* new TextGenerationError({
+            operation: request.operation, detail: "The chosen model is unavailable for suggestions.",
+          });
+        }
+        if (modelOption !== undefined) {`,
+  },
+  {
+    why: "Claude reuses its background working directory for Info, as it does for titles.",
+    file: "apps/server/src/textGeneration/ClaudeTextGeneration.ts",
+    pattern: /      operation === "generateThreadTitle"\n/,
+    replacement: '      (operation === "generateThreadTitle" || operation === "generateFolderSuggestions")\n',
+  },
+  {
+    why: "Bind the text-only suggestions operation alongside the Engine's other provider RPCs.",
+    file: "apps/server/src/ws.ts",
+    pattern: /import \* as TextGenerators from/,
+    replacement: 'import { makeFolderSuggestions } from "./textGeneration/FolderSuggestions.ts";\nimport * as TextGenerators from',
+  },
+  {
+    why: "Resolve the suggestions runner once when the RPC handlers are bound.",
+    file: "apps/server/src/ws.ts",
+    pattern: /      const textGenerators = yield\* TextGenerators.TextGenerators;/,
+    replacement: "      const generateFolderSuggestions = yield* makeFolderSuggestions;\n      const textGenerators = yield* TextGenerators.TextGenerators;",
+  },
+  {
+    why: "Info calls the provider directly without starting an orchestration thread.",
+    file: "apps/server/src/ws.ts",
+    pattern: /        \[WS_METHODS.serverListTextGeneratorModels\]:/,
+    replacement: '        "server.generateFolderSuggestions": generateFolderSuggestions,\n        [WS_METHODS.serverListTextGeneratorModels]:',
+  },
+  {
+    why: "Use the production provider installation gate in the Engine's RPC test layer.",
+    file: "apps/server/src/ws.test.ts",
+    pattern: /import \* as TextGenerators from/,
+    replacement: 'import { layer as suggestionGate } from "./provider/ProviderInstallationGate.ts";\nimport * as TextGenerators from',
+  },
+  {
+    why: "Supply the provider gate when upstream tests bind the full RPC group.",
+    file: "apps/server/src/ws.test.ts",
+    pattern: /  Layer.mock\(TextGenerators.TextGenerators\)\(\{\}\),/,
+    replacement: "  suggestionGate,\n  Layer.mock(TextGenerators.TextGenerators)({}),",
+  },
+  {
     why: "A refreshed login shell can add installed providers, but its npm must never displace the Engine’s npm.",
     file: "apps/server/src/os-jank.ts",
     pattern: /    env\.PATH = mergedPath;/,

@@ -4,6 +4,7 @@
  * the suggested messages written from the folder.
  */
 
+import { folderSuggestions } from "./folder-suggestions.js";
 import { createLocalEventSink } from "../local-event-stream.js";
 import { treeListingQuery } from "./tree-listing-query.js";
 import type { ServerResponse } from "node:http";
@@ -337,6 +338,24 @@ function searchBudget(params: URLSearchParams, name: string): number | undefined
 
 /** One Connected Folder's files: the tree, reading and saving, generated pictures, moves, renames, new folders, added files, deletes, ignore rules, file events, and uploads. */
 export async function handleFileRoutes({ state, req, res, url, method }: LocalApiRequest): Promise<boolean> {
+  const suggestionsMatch = match(url.pathname, /^\/api\/connected-folders\/([^/]+)\/suggestions$/);
+  if (method === "GET" && suggestionsMatch) {
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    res.once("close", abort);
+    try {
+      const folder = (await registeredConnectedFolderOutline()).find(entry => entry.id === suggestionsMatch[1]);
+      if (!folder) throw notFound("Connected Folder not found.");
+      const answer = await folderSuggestions(state, folder, url.searchParams.get("path") ?? "", controller.signal);
+      if (!controller.signal.aborted && !res.destroyed) sendJson(res, answer);
+    } catch (error) {
+      if (!controller.signal.aborted) throw error;
+    } finally {
+      res.off("close", abort);
+    }
+    return true;
+  }
+
   const treeMatch = match(url.pathname, /^\/api\/connected-folders\/([^/]+)\/tree$/);
   if (method === "GET" && treeMatch) {
     const connectedFolder = await getConnectedFolder(treeMatch[1]);

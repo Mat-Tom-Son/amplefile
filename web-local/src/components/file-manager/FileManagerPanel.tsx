@@ -10,6 +10,8 @@ import { showToast } from "../../ui/feedback";
 import type { ConnectedFolderUiFixture } from "../../fixtures/connected-folder-fixture";
 import type { ConnectedFolderIndexStatus } from "../../../../src/local/index/indexer";
 import type { FolderAutomationView } from "../../../../src/shared/automation-presentation";
+import type { FolderSuggestions } from "../../../../src/shared/folder-suggestions";
+import { useFolderSuggestions } from "./useFolderSuggestions";
 import { automationCardRows, type AutomationCardRow } from "./file-manager-automations";
 import type { TreeEntry, ConnectedFolderSummary } from "../../types";
 import { fileKindLabel, fileManagerIcon, fileManagerSuggestions, formatFileManagerDate } from "./file-manager-model";
@@ -37,7 +39,7 @@ const previewableImage = /\.(png|jpe?g|gif|webp|svg|bmp)$/i;
  * the selection is and History lists changes. A Standard Folder's
  * top, and any folder shown in the computer place, offers to connect it.
  */
-export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeName, folderPath, folderName, folderColor, folderSymbol, setUpOffer, workerReceipt, infoRequest = 0, arriving = false, itemCount, selection, automations, automationError, onReloadAutomations, fixture, chat, composer, searchItem, historyRefreshKey, onPutToWork, onShowFile, onCustomize, onRestored, onError, trashSelection = null, showRecents = false, aiConnected = true, onSetUpAi }: {
+export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeName, folderPath, folderName, folderColor, folderSymbol, setUpOffer, workerReceipt, infoRequest = 0, arriving = false, itemCount, selection, suggestionsEnabled = true, modelRevision = 0, automations, automationError, onReloadAutomations, fixture, chat, composer, searchItem, historyRefreshKey, onPutToWork, onShowFile, onCustomize, onRestored, onError, trashSelection = null, showRecents = false, aiConnected = true, onSetUpAi }: {
   indexEnabled: boolean;
   place: FileManagerPlace;
   connectedFolder: ConnectedFolderSummary | null;
@@ -54,6 +56,8 @@ export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeNa
   infoRequest?: number;
   itemCount: number | null;
   selection: TreeEntry[];
+  suggestionsEnabled?: boolean;
+  modelRevision?: number;
   automations: FolderAutomationView[] | undefined;
   automationError: string | undefined;
   onReloadAutomations: () => Promise<void>;
@@ -66,7 +70,7 @@ export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeNa
   /** The panel was just shown: it slides in. */
   arriving?: boolean;
   /** The message box at the panel's foot in a Connected Folder; its suggestions show on Info only. */
-  composer: ((options: { showSuggestions: boolean }) => ReactNode) | null;
+  composer: ((options: { showSuggestions: boolean; written?: string[] }) => ReactNode) | null;
   /** Changes whenever the Connected Folder's files change, so History reloads. */
   historyRefreshKey: number;
   /** A search result chosen in the list, which may be in another Connected Folder. */
@@ -101,6 +105,12 @@ export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeNa
   const computerFolder = !connectedFolder && isComputerPlace(place);
   const where = (path: string) => [placeName, ...path.split("/").filter(Boolean).slice(0, -1)].join(" › ");
 
+  const folderSuggestionsShown = Boolean(suggestionsEnabled && composer && tabsShown && tab === "info" && !chat?.open && !selection.length && !searchItem);
+  const liveSuggestions = useFolderSuggestions(connectedFolder?.id ?? null, folderPath, modelRevision, folderSuggestionsShown && !fixture);
+  const suggestions = fixture
+    ? (connectedFolder && aiConnected ? fixture.suggestions?.[connectedFolder.id]?.[folderPath] : undefined)
+    : liveSuggestions;
+
   let info;
   if (trashSelection) {
     info = <TrashInfo selection={trashSelection} />;
@@ -124,7 +134,7 @@ export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeNa
     info = <>
       <FolderHeader key={JSON.stringify([place.kind, place.id, folderPath])} place={place} path={folderPath} live={!fixtureMode}
         name={folderName} color={folderColor} symbol={folderSymbol ?? null} itemCount={itemCount} />
-      {connectedFolder ? <ConnectedFolderActions key={connectedFolder.id} automationError={automationError} onReloadAutomations={onReloadAutomations} onCustomize={onCustomize} indexEnabled={indexEnabled} connectedFolderId={connectedFolder.id} automations={automations} fixtureMode={fixtureMode} fixtureIndex={fixture?.recall?.index[connectedFolder.id] ?? null} onError={onError} /> : null}
+      {connectedFolder ? <ConnectedFolderActions templateIds={suggestions?.templateIds} key={connectedFolder.id} automationError={automationError} onReloadAutomations={onReloadAutomations} onCustomize={onCustomize} indexEnabled={indexEnabled} connectedFolderId={connectedFolder.id} automations={automations} fixtureMode={fixtureMode} fixtureIndex={fixture?.recall?.index[connectedFolder.id] ?? null} onError={onError} /> : null}
     </>;
   }
   // Outside a Connected Folder there is no Worker to message: under Info, a card offers to connect the folder shown
@@ -181,7 +191,7 @@ export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeNa
       </div>
     </div>}
     {chat ? <div className="fm-chat" hidden={!chatShown}>{chat.content}</div> : null}
-    {chatShown || !composer ? null : composer({ showSuggestions: tab === "info" })}
+    {chatShown || !composer ? null : composer({ showSuggestions: tab === "info", written: !selection.length && !searchItem ? suggestions?.suggestions : undefined })}
   </aside>;
 }
 
@@ -221,8 +231,9 @@ function FolderHeader({ name, color, symbol, itemCount, place, path, live }: {
 /** Automations start open; closing them is remembered on this computer for every folder. */
 const automationsClosedKey = "amplefile.file-manager.automations-closed.v1";
 
-function ConnectedFolderActions({ onCustomize, indexEnabled, connectedFolderId, automations, automationError, onReloadAutomations, fixtureMode, fixtureIndex, onError }: {
+function ConnectedFolderActions({ templateIds, onCustomize, indexEnabled, connectedFolderId, automations, automationError, onReloadAutomations, fixtureMode, fixtureIndex, onError }: {
   connectedFolderId: string;
+  templateIds?: FolderSuggestions["templateIds"];
   automations: FolderAutomationView[] | undefined;
   automationError: string | undefined;
   onReloadAutomations: () => Promise<void>;
@@ -235,7 +246,7 @@ function ConnectedFolderActions({ onCustomize, indexEnabled, connectedFolderId, 
 }) {
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(() => !readStoredJsonValue(automationsClosedKey, value => value === true, false));
-  const rows = automationCardRows(connectedFolderId, automations ?? []);
+  const rows = automationCardRows(connectedFolderId, automations ?? [], templateIds);
   function setShown(next: boolean) {
     setOpen(next);
     writeStoredJsonValue(automationsClosedKey, !next);
@@ -267,7 +278,7 @@ function ConnectedFolderActions({ onCustomize, indexEnabled, connectedFolderId, 
         <span>Customize</span>
       </button>
     </div> : null}
-    <section className="fm-automations" data-open={open}>
+    {(!automations || automationError || rows.length > 0) && <section className="fm-automations" data-open={open}>
       <h2 className="fm-automations-h"><button type="button" aria-expanded={open} aria-controls={`${connectedFolderId}-automations`} onClick={() => setShown(!open)}>
         <span>Automations</span>
         <ChevronRight16Regular aria-hidden="true" />
@@ -284,7 +295,7 @@ function ConnectedFolderActions({ onCustomize, indexEnabled, connectedFolderId, 
           <span className={`fm-sw${row.on ? " is-on" : ""}`} aria-hidden="true"><span className="fm-sw-knob" /></span>
         </button>)}</div>}
       </div></div>
-    </section>
+    </section>}
   </>;
 }
 
@@ -415,13 +426,14 @@ function SelectionInfo({ selection }: { selection: TreeEntry[] }) {
  * shown as a removable chip. The selection goes to the Worker as path
  * references it reads with its own tools.
  */
-export function FileManagerComposer({ placeholder, draft, preparing, chips, showSuggestions, modelRow, dropActive = false, onDragOverBox, onDragLeaveBox, onDropBox, onDraftChange, onRemoveChip, onSend }: {
+export function FileManagerComposer({ placeholder, draft, preparing, chips, showSuggestions, written, modelRow, dropActive = false, onDragOverBox, onDragLeaveBox, onDropBox, onDraftChange, onRemoveChip, onSend }: {
   placeholder: string;
   draft: string;
   preparing: boolean;
   chips: readonly TreeEntry[];
   /** Push buttons above the field that send at once; hidden while the person is typing. */
   showSuggestions: boolean;
+  written?: string[];
   /** The small row under the field: the Worker's model, or Set Up AI. */
   modelRow?: ReactNode;
   /** Files dragged onto the box join the message's references. */
@@ -434,10 +446,12 @@ export function FileManagerComposer({ placeholder, draft, preparing, chips, show
   onSend: (text: string) => void;
 }) {
   const first = chips[0];
+  const suggestions = !first && written?.length ? written : fileManagerSuggestions(chips);
   const firstIcon = first ? fileManagerIcon(first) : null;
   return <div className={`fm-comp${dropActive ? " is-drop-target" : ""}`} onDragOver={onDragOverBox} onDragLeave={onDragLeaveBox} onDrop={onDropBox}>
-    {showSuggestions && !draft.trim() ? <div className="fm-suggests">
-      {fileManagerSuggestions(chips).map((suggestion) => <button key={suggestion} type="button" className="fm-btn fm-suggest" disabled={preparing} onClick={() => onSend(suggestion)}>
+    {showSuggestions && !draft.trim() ? <div className="fm-suggests" data-folder={!first}>
+      {suggestions.map((suggestion) => <button key={suggestion} type="button" className="fm-btn fm-suggest" title={suggestion} disabled={preparing} onClick={() => onSend(suggestion)}>
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true"><path d="M2.5 3.25h11v7.5H6.5l-3 2.5v-2.5h-1z" /></svg>
         <span>{suggestion}</span>
       </button>)}
     </div> : null}

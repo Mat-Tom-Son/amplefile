@@ -477,11 +477,16 @@ checkpoint diff.
 
 ## Ready-made Automations
 
-The file manager's Info panel, at a Connected Folder's top level, lists a small
-fixed set a person can switch on for that Connected Folder: **Organize New
-Files**, **Give New Files Clear Names**, **Keep Screenshots Together**, and
-**Weekly Tidy-Up** (`src/shared/automation-templates.ts`; the host builds their
-declarations in `src/local/automations/automation-templates.ts`). Each is one
+At a Connected Folder’s top level, Info shows its existing Automations first,
+including any ready-made ones already added. Alongside the suggested requests,
+the folder’s model chooses which remaining templates fit and orders them by
+relevance. Until an answer arrives, or when the model is unavailable, Info
+offers the whole set. Choosing templates changes only which switches appear.
+
+The ready-made Automations are **Organize New Files**, **Give New Files Clear
+Names**, **Keep Screenshots Together**, and **Weekly Tidy-Up**. The catalog
+lives in `src/shared/automation-templates.ts` and the host builds their
+declarations in `src/local/automations/automation-templates.ts`. Each is one
 `chat` step to that Connected Folder's own Worker, in plain words that tell it
 never to delete anything, on a version 6 folder-change trigger over the
 Connected Folder's top level with `"ifMissed": "run"` (or, for the tidy-up, a

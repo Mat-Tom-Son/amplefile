@@ -121,6 +121,13 @@ request graph are not sent anywhere else by AmpleFile.
 
 The Engine reads the public ACP Registry to check GitHub Copilot availability. Choosing **Install** downloads the listed Copilot package from npm. **Sign In** opens the installed Copilot CLI in Terminal. The Engine checks installed AI agent apps for newer versions through their installers or vendors. Choosing **Update** uses the same installer. Pi installs through npm into the Engine’s state folder. npm uses the person’s registry configuration. Other apps contact their vendors for installation. Choosing **Sign In** for Codex or Antigravity opens the vendor’s sign-in page in your browser. The Engine keeps managed Codex sign-in data on this Mac. Antigravity keeps its sign-in in its Engine profile. If Google returns a one-time code, the setup row passes it to the active Antigravity sign-in. Setup data stays outside Chats and Connected Folders.
 
+When Info shows a Connected Folder with nothing selected, its chosen AI model
+can receive names and kinds from the folder shown, short excerpts from up to
+three text files, recent Chat titles and latest requests, the Role, and part
+of the Worker instructions. The AmpleFile Engine asks once for suggested
+requests and suitable ready-made Automations. AmpleFile keeps the answer in
+memory for the session.
+
 A delegated task sends its assignment and selected context to the child harness
 and model. The engine keeps its transcript on this Mac. The host stores its
 harness, model, status and result summary in the parent request’s graph.

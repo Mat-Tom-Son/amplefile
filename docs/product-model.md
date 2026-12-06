@@ -739,12 +739,16 @@ end. **Load Earlier Messages** reads the preceding page
   message box: a card under Info says so and offers **Connect This Folder** for the folder
   shown (never the disk itself, or the Trash) and, with no AI connected,
   **Set Up AI…**.
-- **Suggested messages:** push buttons above the message box, on Info only,
-  that send at once: up to four, or two when the folder already has an
-  Automation on. With AI connected, they are written by the Connected
-  Folder's own model from the names in the folder shown and its recent Chat
-  titles, kept for 30 minutes or until those change; plain ones cover a
-  selection and the wait.
+- **Suggested requests** appear above the message box on Info. With nothing
+  selected, the Connected Folder’s chosen model (or the Default Model) writes
+  up to four requests in the person’s words. The AmpleFile Engine gives it
+  names and kinds from the folder shown, short excerpts from up to three text
+  files, recent Chat titles and latest requests, the Role, and a bounded part
+  of the Worker instructions. The same call chooses ready-made Automations
+  for the card at the Connected Folder’s top level. Info waits briefly for
+  navigation to settle and keeps the answer for that folder path and model
+  during the session. Plain requests cover the wait, an unavailable model,
+  and a selection. Choosing a request sends it to the Worker.
 - **What the Worker changed:** after a Worker reply (an Automation's Chat
   step included), the files it added, moved, or changed carry a small dot in
   the list and icon view. With no selection, the Connected Folder's **History** tab shows a
@@ -765,7 +769,7 @@ end. **Load Earlier Messages** reads the preceding page
   sent. A folder
   connected while the window is open brings the panel to Info, so the card
   is in view.
-- **A message needs AI:** Info offers two short prompts above the message box, chosen for the current selection. With no AI connected, sending from the message box,
+- **A message needs AI:** With no AI connected, sending from the message box,
   a suggestion, Organize, or Set Up for Me opens Set Up AI first and then
   sends.
 - **Notices:** one card for everything the window says, errors included: an

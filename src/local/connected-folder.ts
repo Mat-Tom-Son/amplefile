@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import { homedir } from "node:os";
-import { createReadStream, existsSync, lstatSync, type Dirent, type Stats } from "node:fs";
+import { constants, createReadStream, existsSync, lstatSync, type Dirent, type Stats } from "node:fs";
 import {
   mkdir,
   lstat,
@@ -732,7 +732,7 @@ export interface ConnectedFolderFilePreview {
   sizeBytes: number;
 }
 
-export async function getConnectedFolderFilePreview(connectedFolderRoot: string, relativePath: string): Promise<ConnectedFolderFilePreview> {
+export async function getConnectedFolderFilePreview(connectedFolderRoot: string, relativePath: string, maxTextBytes = previewTextByteLimit): Promise<ConnectedFolderFilePreview> {
   const root = ensureSafeConnectedFolderRoot(connectedFolderRoot);
   const path = resolveConnectedFolderPath(root, relativePath);
   const info = await stat(path).catch(() => null);
@@ -751,17 +751,19 @@ export async function getConnectedFolderFilePreview(connectedFolderRoot: string,
       ? { kind: "pdf", sizeBytes: info.size }
       : { kind: "none", reason: "too-large", sizeBytes: info.size };
   }
-  const handle = await open(path, "r");
+  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
-    const bytes = Buffer.alloc(Math.min(info.size, previewTextByteLimit));
+    const opened = await handle.stat();
+    if (!opened.isFile()) return { kind: "none", reason: "binary", sizeBytes: 0 };
+    const bytes = Buffer.alloc(Math.min(opened.size, maxTextBytes, previewTextByteLimit));
     const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
     const head = bytes.subarray(0, bytesRead);
-    if (previewLooksBinary(head)) return { kind: "none", reason: "binary", sizeBytes: info.size };
-    const truncated = info.size > previewTextByteLimit;
+    if (previewLooksBinary(head)) return { kind: "none", reason: "binary", sizeBytes: opened.size };
+    const truncated = opened.size > bytesRead;
     // A bounded read can split a UTF-8 sequence; drop the dangling
     // replacement character rather than rendering it as content.
     const content = truncated ? head.toString("utf8").replace(/�+$/, "") : head.toString("utf8");
-    return { kind: "text", content, truncated, sizeBytes: info.size };
+    return { kind: "text", content, truncated, sizeBytes: opened.size };
   } finally {
     await handle.close();
   }
