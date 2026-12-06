@@ -45,6 +45,7 @@ export interface AutomationSummaryView {
   automationId: string;
   title: string;
   health: AutomationHealthState;
+  modelProblem?: string;
   trigger: AutomationTriggerView;
   fileWatch?: {
     state: "starting" | "watching" | "paused" | "error";

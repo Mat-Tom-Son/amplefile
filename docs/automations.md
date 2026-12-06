@@ -23,7 +23,12 @@ itself stays deterministic.
 Enabling an Automation is one receipted call that pins the declaration digest.
 **Settings → Automations** is the management surface. While the page is
 visible, it refreshes the list and the selected Automation's recent runs,
-including runs that start after the page opens.
+including runs that start after the page opens. An enabled Automation whose
+step names an unavailable model shows **Choose a Model** with the step and
+reason. Update the declaration and enable it again to change a pin. Manual
+and scheduled runs check all pins before the first step. The store leaves
+out individual declarations using a retired Check step, settled trigger, or
+findings placeholder and loads the remaining declarations normally.
 
 ## The rule this design enforces
 

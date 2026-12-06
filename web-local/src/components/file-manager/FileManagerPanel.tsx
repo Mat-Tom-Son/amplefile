@@ -167,7 +167,7 @@ export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeNa
       <div className="fm-seg has-thumb" role="tablist" aria-label="Panel" onKeyDown={navigateTabList} style={{ "--fm-seg-index": tab === "history" ? 1 : 0 } as CSSProperties}>
         <span className="fm-seg-thumb" aria-hidden="true" />
         <button type="button" role="tab" id={`${panelId}-info`} aria-controls={panelId} tabIndex={tab === "info" ? 0 : -1} aria-selected={tab === "info"} className={`fm-seg-b${tab === "info" ? " is-on" : ""}`} onClick={() => setTab("info")}>Info</button>
-        <button type="button" role="tab" id={`${panelId}-history`} aria-controls={panelId} tabIndex={tab === "history" ? 0 : -1} aria-selected={tab === "history"} className={`fm-seg-b${tab === "history" ? " is-on" : ""}`} onClick={() => setTab("history")}>History</button>
+        <button type="button" role="tab" data-tour-target="history" id={`${panelId}-history`} aria-controls={panelId} tabIndex={tab === "history" ? 0 : -1} aria-selected={tab === "history"} className={`fm-seg-b${tab === "history" ? " is-on" : ""}`} onClick={() => setTab("history")}>History</button>
       </div>
     </div> : null}
     {chatShown ? null : <div className={`fm-panel-scroll${tabsShown ? "" : " is-untabbed"}`} id={panelId} aria-labelledby={tabsShown ? `${panelId}-${tab}` : undefined} role={tabsShown ? "tabpanel" : undefined}>

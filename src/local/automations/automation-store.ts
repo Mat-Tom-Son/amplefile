@@ -1006,6 +1006,7 @@ async function loadAutomationStoreFile(
   const automations: AmpleFileAutomationRecord[] = [];
   const ids = new Set<string>();
   for (const [index, candidate] of record.automations.entries()) {
+    if (retiredDeclaration(candidate?.declaration)) continue;
     const issue = automationRecordIssue(candidate);
     if (issue) return damaged(`holds an invalid automation at index ${index}: ${issue}`);
     const automation = candidate as AmpleFileAutomationRecord;
@@ -1014,6 +1015,17 @@ async function loadAutomationStoreFile(
     automations.push(structuredClone(automation));
   }
   return { file: { schemaVersion: AMPLEFILE_AUTOMATION_STORE_SCHEMA_VERSION, automations }, damageReason: null };
+}
+
+/** These declarations lost their trigger, step, or input when Checks retired. */
+function retiredDeclaration(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const declaration = value as { trigger?: { kind?: unknown }; version?: unknown; steps?: unknown };
+  if (declaration.trigger?.kind === "on-settled") return true;
+  return Array.isArray(declaration.steps) && declaration.steps.some(step =>
+    step?.kind === "check" || (typeof declaration.version === "number" && declaration.version >= 4
+      && (step?.kind === "chat" || step?.kind === "agent") && typeof step.message === "string"
+      && /\{\{\s*trigger\.findings\s*\}\}/u.test(step.message)));
 }
 
 const AUTOMATION_RECORD_KEYS = [

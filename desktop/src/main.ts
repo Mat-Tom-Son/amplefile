@@ -1146,12 +1146,12 @@ function registerIpc(): void {
     else showFrontWindow();
     return true;
   });
-  ipcMain.handle("amplefile:agent:open-ai-models-settings", async (event) => {
+  ipcMain.handle("amplefile:agent:open-ai-models-settings", async (event, destination?: unknown) => {
     assertMainOrAgentPopoverRenderer(event);
     ampleFileAgentPopover?.hide();
     const window = senderWindow(event) ?? await ensureWindow();
     showFileManagerWindow(window);
-    sendToRenderer(window.webContents, "amplefile:agent:open-settings", "agent");
+    sendToRenderer(window.webContents, "amplefile:agent:open-settings", destination === "connect" ? "connect" : "agent");
     return true;
   });
   ipcMain.handle("amplefile:window:get-close-to-tray", (event) => {

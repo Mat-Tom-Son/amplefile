@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import type { ChatMessage, ConversationSummary } from "../src/local/agent/chat-store.js";
+import { appendMessage, createConversation, type ChatMessage, type ConversationSummary } from "../src/local/agent/chat-store.js";
+import { AmpleFileTurnStore } from "../src/local/agent/turn-store.js";
+import { createManagedConnectedFolder } from "../src/local/connected-folder.js";
 import { AmpleFileCliActReceipts, type AmpleFileCliActReceipt } from "../src/local/cli/act-receipts.js";
 import {
   composeAmpleFileOverview,
@@ -19,6 +21,7 @@ import {
   type AmpleFileOverviewConnectedFolderRef,
 } from "../src/local/overview.js";
 import { startLocalApi } from "../src/local/server.js";
+import { configureAmpleFileStateRoot } from "../src/local/state-paths.js";
 
 const composedAtIso = "2026-08-10T12:00:00.000Z";
 const alpha: AmpleFileOverviewConnectedFolderRef = { id: "connected-folder-a", name: "Alpha", connectedFolderRoot: "/connected-folders/alpha" };
@@ -590,19 +593,36 @@ function fullFixtureSources(): AmpleFileOverviewSourceReaders {
   };
 }
 
-test("the local API wires the overview's live-registry readers end to end", async () => {
+test("the local API wires the overview's live-registry readers end to end", async t => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-overview-server-"));
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  await writeFile(join(sandbox, "agent", "extensions", "hold.ts"), `export default function (pi) {
-    pi.registerCommand("hold", {
-      description: "Hold a test turn",
-      handler: async () => await new Promise((resolve) => setTimeout(resolve, 150)),
-    });
-  }\n`, "utf8");
+  const stateRoot = join(sandbox, "state");
+  configureAmpleFileStateRoot(stateRoot);
+  t.after(async () => {
+    configureAmpleFileStateRoot(undefined);
+    await rm(sandbox, { recursive: true, force: true });
+  });
+  // The Engine is offline at launch. Its last settled turn is already on disk.
+  const folder = await createManagedConnectedFolder("Glanced", join(sandbox, "content"));
+  const chat = await createConversation(folder.connectedFolderRoot);
+  const turns = await AmpleFileTurnStore.create({ stateRoot });
+  const { record } = await turns.accept({
+    connectedFolderId: folder.id, conversationId: chat.id, actorKind: "cli",
+    requestId: "overview-request", requestDigest: "a".repeat(64),
+    userMessageId: "overview-message", userMessageCreatedAt: new Date().toISOString(),
+  });
+  await appendMessage(folder.connectedFolderRoot, chat.id, {
+    id: record.userMessageId, role: "user", content: "Review the notes", createdAt: record.userMessageCreatedAt,
+    turnId: record.turnId, requestId: record.requestId,
+  });
+  await turns.markRunning(record.turnId);
+  await appendMessage(folder.connectedFolderRoot, chat.id, {
+    id: "overview-reply", role: "assistant", content: "Reviewed", createdAt: new Date().toISOString(),
+    turnId: record.turnId, requestId: record.requestId,
+  });
+  await turns.settle(record.turnId, { status: "succeeded", messageId: "overview-reply" });
   // State an older build left behind when desktop-served sharing existed: its
   // publication store and the receipts of a share. Both stay inert; the
   // receipts are ordinary ledger history.
-  const stateRoot = join(sandbox, "state");
   await mkdir(join(stateRoot, "shared-pages"), { recursive: true });
   await writeFile(join(stateRoot, "shared-pages", "publications.json"), JSON.stringify({
     version: 1,
@@ -634,18 +654,12 @@ test("the local API wires the overview's live-registry readers end to end", asyn
   });
   try {
     const facade = api.actFacade;
-    const connectedFolder = await facade.createConnectedFolder({ name: "Glanced" });
-
-    // Recorded chat activity: a settled turn, a rename, an archive.
-    const chat = await facade.createConversation({ connectedFolder: connectedFolder.connectedFolder.id });
-    const turn = await facade.sendMessage({ connectedFolder: connectedFolder.connectedFolder.id, conversationId: chat.conversation.id, content: "/hold" });
-    await waitForCondition(async () =>
-      (await facade.turnStatus({ connectedFolder: connectedFolder.connectedFolder.id, taskId: turn.taskId })).task.state !== "running");
-    await facade.chatRename({ connectedFolder: connectedFolder.connectedFolder.id, conversationId: chat.conversation.id, title: "Renamed by hand" });
-    await facade.chatArchive({ connectedFolder: connectedFolder.connectedFolder.id, conversationId: chat.conversation.id });
+    const scope = { connectedFolder: folder.id, conversationId: chat.id };
+    await facade.chatRename({ ...scope, title: "Renamed by hand" });
+    await facade.chatArchive(scope);
 
     // History leaves recorded state behind.
-    const saved = await facade.historySave({ connectedFolder: connectedFolder.connectedFolder.id, label: "Milestone" });
+    const saved = await facade.historySave({ connectedFolder: folder.id, label: "Milestone" });
     const pending = await api.kernel.getOverview({ kind: "system" });
     assert.equal(pending.kind, "amplefile.overview.experimental");
     assert.deepEqual(pending.unavailable, [], "every wired source reads cleanly");
@@ -656,13 +670,13 @@ test("the local API wires the overview's live-registry readers end to end", asyn
     const changeKinds = new Set(pending.changes.map((item) => item.kind));
     for (const expected of [
       "checkpoint-saved",
-      "turn-settled",
       "chat-renamed",
       "chat-lifecycle",
       "act-performed",
     ] as const) {
       assert.ok(changeKinds.has(expected), `changes include ${expected}`);
     }
+    assert.ok(pending.changes.some(item => item.kind === "turn-settled" && item.ref?.taskId === record.turnId));
     const checkpointItem = pending.changes.find((item) =>
       item.kind === "checkpoint-saved" && item.ref?.checkpointId === saved.checkpoint.checkpointId);
     assert.equal(checkpointItem?.connectedFolderName, "Glanced", "Connected Folder names resolve on per-connected-folder items");
@@ -685,15 +699,5 @@ test("the local API wires the overview's live-registry readers end to end", asyn
   } finally {
     await api.close();
     assert.equal(await readFile(oldCheckState, "utf8"), "{\"schemaVersion\":1,\"declarations\":[]}", "old Check state is left on disk untouched");
-    await rm(sandbox, { recursive: true, force: true });
   }
 });
-
-async function waitForCondition(predicate: () => Promise<boolean>, timeoutMs = 10_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    if (await predicate()) return;
-    if (Date.now() > deadline) throw new Error("Timed out waiting for condition.");
-    await new Promise((resolvePromise) => setTimeout(resolvePromise, 25));
-  }
-}

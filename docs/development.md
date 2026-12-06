@@ -393,7 +393,7 @@ A Chat's turns run on the engine:
   of them its own model leaves the others where they were: with no default
   saved yet, what they were running on (the first ready harness's first
   model) is saved as the default. The default changes only through Settings →
-  AI Models' Default Model row or Connect AI's one-click choice at first run.
+  AI Models, the tour's Default Model choice, or Connect Your AI.
   The choices live in the engine's folder. An Automation can pin a model to
   its Chat there, including for answers and continuations after restart.
   A Chat reads its choice before every message, so a change reaches the Chat's
@@ -451,8 +451,11 @@ read can still report a saved choice. The CLI's `connected-folders worker show`
 and `worker model` read and save the same choice, with the harness id as the
 provider.
 
-**Connect Your AI** (first run's step, the dialog **Set Up AI** opens, and the
-one a message sent with no AI opens first) asks for no provider and no key:
+Preview the tour at `/?fixture=connected-folder&tour=1`. Add `&folders=none`
+for the first folder choice or `&ai=none` for setup without a ready app.
+These switches can be combined. Folder choices use sample data in the preview.
+
+**Connect Your AI** opens from **Set Up AI** or a Send without a ready app:
 it lists the same harnesses
 (`web-local/src/components/onboarding/ConnectAi.tsx`). One that is ready
 is a single button, **Use Claude Code**, which saves it with its first model as

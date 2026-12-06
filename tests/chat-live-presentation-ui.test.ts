@@ -453,6 +453,34 @@ test("a follow-up entered while a new Chat is being created stays with that Chat
   assert.match(dom.container.querySelector(".queued-send-bubble")!.textContent!, /Check the dates/);
 });
 
+test("a refused first Send keeps the draft and the Engine recovery instructions in the Chat", async t => {
+  const { ApiError } = await import("../web-local/src/lib/api.js");
+  const recovery = "The AmpleFile Engine could not start. Quit and reopen AmpleFile, then send your message again. If it still fails, reinstall AmpleFile.";
+  const creation = Promise.withResolvers<unknown>();
+  const { dom, streams, render } = await chatHarness(t, async () => ({ messages: [] }), (path, options) => {
+    if (path.endsWith("/conversations") && options.method === "POST") return creation.promise;
+    if (path.endsWith("/messages")) throw new ApiError(503, recovery);
+  }, null);
+  const composer = dom.container.querySelector("textarea")!;
+  const draft = "Update my notes";
+  await dom.act(() => {
+    composer.focus();
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(composer, draft);
+    composer.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await dom.press("Enter");
+  await dom.act(async () => {
+    creation.resolve({ conversation: { id: "chat", title: "New Chat", updatedAt: userMessage.createdAt } });
+    await render("chat");
+  });
+  const stream = streams.get("/api/connected-folders/folder/conversations/chat/events")!;
+  await dom.act(() => stream.onopen?.());
+  await dom.settle();
+  assert.ok(dom.container.querySelector('[role="alert"]')?.textContent?.includes(recovery));
+  assert.equal(composer.value, draft);
+  assert.equal(dom.container.querySelector("article.message"), null);
+});
+
 test("a Worker steer names the displayed turn and a late refusal stays in the composer", async (t) => {
   const { ApiError } = await import("../web-local/src/lib/api.js");
   const writes: Array<{ path: string; body: unknown }> = [];

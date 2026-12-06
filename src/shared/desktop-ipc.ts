@@ -337,7 +337,7 @@ export interface DesktopInvokeChannels {
 
   "amplefile:agent:open-agent-draft": (text: string) => boolean;
   "amplefile:agent:open-main": () => boolean;
-  "amplefile:agent:open-ai-models-settings": () => boolean;
+  "amplefile:agent:open-ai-models-settings": (destination?: "connect") => boolean;
 
   "amplefile:automations:list": () => AutomationsResponse;
   "amplefile:automations:proposals": () => AutomationProposalsResponse;
@@ -401,7 +401,7 @@ export interface DesktopEventChannels {
   "amplefile:menu:open-folder": () => void;
   "amplefile:menu-command": (command: RendererMenuCommand) => void;
   "amplefile:file-clipboard:cut-changed": (cut: FileClipboardCut | null) => void;
-  "amplefile:agent:open-settings": (scope?: "agent") => void;
+  "amplefile:agent:open-settings": (scope?: "agent" | "connect") => void;
   "amplefile:agent:staged": (items: AmpleFileAgentStagedItem[]) => void;
   "amplefile:window:accent-color-changed": (accent: string | null) => void;
   "amplefile:updates:status-changed": (status: DesktopUpdateStatus) => void;

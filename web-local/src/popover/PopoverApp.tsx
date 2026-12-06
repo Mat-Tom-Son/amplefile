@@ -15,6 +15,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { AgentChatHistory, type AmpleFileAgentChat } from "./AgentChatHistory";
 import { ArrowDown, ChevronLeft, ChevronRight, File, Folder, History, SquarePen } from "../components/chrome/icons";
 
+import { connectAiRequired } from "../../../src/shared/model-defaults";
 import { ApiError, api, createEventSource, errorText } from "../lib/api";
 import { requestedFixture } from "../lib/fixture";
 import { subscribeControlEvents } from "../lib/control-events";
@@ -512,6 +513,7 @@ export function PopoverApp() {
       await refreshConversation();
     } catch (error) {
       setBanner(errorText(error));
+      if (error instanceof ApiError && error.code === connectAiRequired) void bridge?.ampleFileAgent?.openAiModelsSettings("connect");
     } finally {
       setSending(false);
     }
@@ -532,6 +534,7 @@ export function PopoverApp() {
       await refreshConversation();
     } catch (error) {
       setBanner(errorText(error));
+      if (error instanceof ApiError && error.code === connectAiRequired) void bridge?.ampleFileAgent?.openAiModelsSettings("connect");
     } finally {
       setSending(false);
     }
@@ -813,7 +816,7 @@ export function PopoverApp() {
           {loadingChat ? <p className="agent-chat-loading" role="status">Loading Chat…</p> : null}
           {displayedTranscript.current?.before != null && <EarlierMessages key={conversationId} load={loadEarlierMessages} />}
           <TranscriptRows key={conversationId} messages={messages} {...rows}>{message =>
-            <ChatMessageRow message={message} onOpenModels={bridge?.ampleFileAgent?.openAiModelsSettings}
+            <ChatMessageRow message={message} onOpenModels={bridge?.ampleFileAgent && (() => void bridge.ampleFileAgent?.openAiModelsSettings())}
               onContinue={message === resumable ? () => { composerRef.current?.focus(); void send(true); } : undefined} />
           }</TranscriptRows>
           <div className="popover-live-reply">
@@ -848,7 +851,7 @@ export function PopoverApp() {
             runtime={startingNewChat ? null : conversationRuntime} conversationId={startingNewChat ? null : conversationId}
             onComposerChange={state => { composerRead.current++; setAmpleFileAgentComposer(state); }} onError={setBanner}
             onRuntimeChange={runtime => { runtimeUpdateRevision.current++; setConversationRuntime(runtime); }}
-            onOpenModelSettings={bridge?.ampleFileAgent?.openAiModelsSettings}
+            onOpenModelSettings={page => void bridge?.ampleFileAgent?.openAiModelsSettings(page === "providers" ? "connect" : undefined)}
             onSaved={() => { void refreshAmpleFileAgentComposer(); if (conversationId) void refreshConversationRuntime(conversationId); }} />
         </div>
       </section>

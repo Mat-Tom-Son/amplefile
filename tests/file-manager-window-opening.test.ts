@@ -41,7 +41,7 @@ function answers(extra: ApiAnswer = () => undefined): ApiAnswer {
 }
 
 /** What the window keeps on this computer, as a plain map, read through `window.localStorage` and the bare global alike. */
-function keepStorage(t: test.TestContext, kept = new Map<string, string>()) {
+function keepStorage(t: test.TestContext, kept = new Map([["amplefile.file-manager.tour-done.v1", "true"]])) {
   const storage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); }, removeItem: (key: string) => { kept.delete(key); } };
   for (const target of [window, globalThis] as object[]) {
     const previous = Object.getOwnPropertyDescriptor(target, "localStorage");
@@ -117,7 +117,7 @@ const conversationPosts = (requests: Array<{ path: string; method: string }>) =>
 test("the file manager draws its first frame while the desktop API is still starting", async t => {
   const bootstrap = Promise.withResolvers<unknown>();
   const { dom } = await createFileManagerHarness(t, answers(path => path === "/api/bootstrap" ? bootstrap.promise : undefined));
-  keepStorage(t);
+  const storage = keepStorage(t, new Map([["amplefile.file-manager.welcome-done.v1", "true"]]));
   stubWindowBridge(t, (location, taken) => {
     location({ place: gardenPlace, path: "", select: null });
     taken?.();
@@ -128,6 +128,13 @@ test("the file manager draws its first frame while the desktop API is still star
   assert.match(dom.container.textContent ?? "", /Loading your Connected Folders and Workers/);
   await dom.act(() => bootstrap.resolve(bootstrapAnswer("/api/bootstrap", {})));
   await dom.waitFor(() => Boolean(dom.container.querySelector('[aria-label="Message the Worker"]')));
+  assert.equal(shown(dom.container).title, "Garden");
+  assert.equal(dom.container.querySelector("#fm-tour-title")?.textContent, "AmpleFile");
+  await dom.act(() => [...dom.container.querySelectorAll("button")].find(button => button.textContent === "Skip")!.click());
+  assert.equal(storage.get("amplefile.file-manager.tour-done.v1"), "true");
+  await dom.render(createElement(App, { key: "next-launch" }));
+  await dom.waitFor(() => shown(dom.container).title === "Garden");
+  assert.equal(dom.container.querySelector(".fm-tour"), null);
 });
 
 test("the Info draft survives an AI status failure and a dismissed setup dialog", async (t) => {
@@ -135,7 +142,7 @@ test("the Info draft survives an AI status failure and a dismissed setup dialog"
   const harness = await createFileManagerHarness(t, answers((path) => {
     if (path.startsWith("/api/agent/status")) {
       if (status === "offline") throw new Error("Couldn’t read AI status. Try again.");
-      return { status: { ready: true, configured: status === "configured", provider: "test", model: "synthetic" } };
+      return { status: { ready: status === "configured", configured: status === "configured", provider: "test", model: "synthetic" } };
     }
     if (path.startsWith("/api/agent/models")) return { harnesses: [] };
     return bootstrapAnswer(path, {});

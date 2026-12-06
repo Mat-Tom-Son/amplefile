@@ -29,7 +29,7 @@ export function SidebarTrashRow({ current, openProps }: { current: boolean; open
 export function SidebarFoot({ update, onOpenSettings }: { update: ReactNode; onOpenSettings: () => void }) {
   return <div className="fm-sidebar-foot">
     {update}
-    <button type="button" className="fm-sidebar-item" onClick={onOpenSettings}>
+    <button type="button" className="fm-sidebar-item" data-tour-target="settings" onClick={onOpenSettings}>
       <span className="fm-sidebar-icon"><SettingsGlyph /></span>
       <span className="fm-sidebar-name">Settings</span>
     </button>

@@ -467,3 +467,22 @@ test("suspension persists even when its journal line cannot be written: revocati
   );
   assert.equal((await store.get("automation-weekly-handoff"))?.health, "suspended");
 });
+
+test("a retired Check declaration leaves another enabled Automation available", async t => {
+  const { sandbox, store, statePath, receipts } = await createSandbox("amplefile-retired-check-");
+  t.after(() => rm(sandbox, { recursive: true, force: true }));
+  const valid = await store.enable(enableInput(declarationInput("automation-weekly-review"), "enable-weekly"));
+  const saved = JSON.parse(await readFile(statePath, "utf8"));
+  const retired = [
+    { steps: [{ kind: "check" }] },
+    { trigger: { kind: "on-settled" } },
+    { version: 4, steps: [{ kind: "agent", message: "Review {{trigger.findings}}." }] },
+  ];
+  saved.automations.unshift(...retired.map((fields, index) => ({
+    ...valid, declaration: { ...valid.declaration, id: `automation-retired-${index}`, ...fields },
+  })));
+  await writeFile(statePath, JSON.stringify(saved));
+  const reopened = await AmpleFileAutomationStore.create({ path: statePath, receipts });
+  assert.equal(reopened.status().damaged, false);
+  assert.deepEqual(await reopened.list(), [valid]);
+});

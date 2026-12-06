@@ -5,6 +5,7 @@
  * and the models offered are theirs, grouped by harness. `harnesses` says
  * whether each is installed and signed in, and how to get it.
  */
+import { providerStatusLabel } from "../../shared/model-defaults.js";
 import { catalogModel, type HarnessChoices, type HarnessStatus } from "../engine/harness-choices.js";
 import { EngineStartError } from "../engine/engine-supervisor.js";
 import type { LocalApiState } from "./state.js";
@@ -61,7 +62,7 @@ export async function engineModelSettings(choices: HarnessChoices, scope: string
       provider: harness.id, providerName: harness.name, id: model.id, name: model.name,
       group: model.group ? `${harness.name} · ${model.group}` : harness.name,
       configured: harness.id === chosen?.id && model.id === chosen.model,
-      authConfigured: harness.ready,
+      authConfigured: providerStatusLabel(harness) === "Ready",
     }))),
     status: {
       ready: Boolean(running?.ready), configured,
@@ -69,7 +70,7 @@ export async function engineModelSettings(choices: HarnessChoices, scope: string
       error: !chosen ? "No harness is ready on this Mac." : running?.ready ? null : running?.message ?? `${running?.name ?? chosen.id} is not ready on this Mac.`,
     },
     harnesses,
-    harnessOwnChoice: await choices.hasOwn(scope),
+    harnessOwnChoice: Boolean(await choices.own(scope)),
   };
 }
 

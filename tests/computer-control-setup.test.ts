@@ -13,7 +13,6 @@ const assets = registerHooks({
   },
 });
 const { ComputerControlSetup } = await import("../web-local/src/components/panes/ComputerControlSetup.js");
-const { FileManagerWelcome } = await import("../web-local/src/components/file-manager/FileManagerWelcome.js");
 assets.deregister();
 
 test("the window's word for a status: a passed check that has aged is shown as history", () => {
@@ -96,25 +95,7 @@ test("a failed status read clears once the next read succeeds", async (t) => {
   await dom.waitFor(() => !document.querySelector('[role="alert"]'));
 });
 
-test("first run offers Computer Control", async (t) => {
-  const dom = await createDomHarness();
-  t.after(() => dom.cleanup());
-  stubSetup(t, () => ({ state: "setup_required", detail: "", checkedAt: "" }), () => ({ state: "unknown", detail: "", checkedAt: "" }));
-  // The Mac app: the welcome says "Mac" there and "computer" in a plain browser.
-  Object.defineProperty(window, "ampleFileDesktop", { value: { app: { platform: "darwin" }, api: {} }, configurable: true });
-  await dom.render(createElement(FileManagerWelcome, { agentConfigured: true, fixtureMode: false, onAiConnected: () => {}, onPutToWork: async () => {}, onCreateConnectedFolder: () => {}, onOpenFolder: () => {} }));
-  const button = (text: RegExp) => [...document.querySelectorAll("button")].find((item) => text.test(item.textContent ?? ""));
-  const heading = () => document.querySelector("h1")?.textContent;
-  await dom.act(() => button(/^Get Started$/)!.click());
-  await dom.waitFor(() => heading() === "Let Your Worker Use Your Mac");
-  assert.equal(document.querySelector('header [role="status"]')?.textContent, "Step 2 of 3");
-  await dom.act(() => button(/^Computer Control/)!.click());
-  await dom.waitFor(() => Boolean(button(/^Allow Computer Control$/)));
-  await dom.act(() => button(/^Continue$/)!.click());
-  assert.equal(heading(), "Connect Your First Folder");
-});
-
-test("an unsupported Mac offers no Computer Control setup in the welcome or Settings", async (t) => {
+test("an unsupported Mac offers no Computer Control setup in Settings", async (t) => {
   const dom = await createDomHarness();
   t.after(() => dom.cleanup());
   const unsupported = (): ComputerControlStatus => ({
@@ -122,12 +103,6 @@ test("an unsupported Mac offers no Computer Control setup in the welcome or Sett
   });
   const posts = stubSetup(t, unsupported, unsupported);
   Object.defineProperty(window, "ampleFileDesktop", { value: { app: { platform: "darwin" }, api: {} }, configurable: true });
-  await dom.render(createElement(FileManagerWelcome, { agentConfigured: true, fixtureMode: false, onAiConnected() {}, async onPutToWork() {}, onCreateConnectedFolder() {}, onOpenFolder() {} }));
-  await dom.settle();
-  const start = [...document.querySelectorAll("button")].find((item) => item.textContent === "Get Started");
-  await dom.act(() => start!.click());
-  assert.equal(document.querySelector("h1")?.textContent, "Connect Your First Folder");
-
   await dom.render(createElement(ComputerControlSetup));
   await dom.waitFor(() => document.querySelector('[role="status"]')?.textContent === "Unavailable");
   assert.match(dom.container.textContent!, /Requires macOS 14 or later/i);

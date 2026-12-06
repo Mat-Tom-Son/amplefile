@@ -15,8 +15,8 @@ export interface ConnectedAi {
 }
 
 /**
- * Connect your AI: the one place a person chooses what their Workers run on,
- * used by first run and the Connect AI dialog. Workers run on an AI agent app
+ * Connect Your AI lets a person choose a default from the setup dialog.
+ * Workers run on an AI agent app
  * already on this Mac (Claude Code, Codex, Antigravity or Pi) with its own
  * sign-in; AmpleFile bundles none and asks for no key. One that is ready is
  * one click; one that is not shows the single next step, and the list looks

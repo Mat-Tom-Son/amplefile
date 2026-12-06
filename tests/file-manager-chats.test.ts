@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { dumpCssFixture, findCssBrowser } from "./support/css-browser.js";
 import { applicationAppearanceVariables, builtInAppearancePresets, defaultApplicationAppearance } from "../src/shared/application-appearance.js";
 import { wcagContrast } from "../src/shared/connected-folder-appearance.js";
+import { ApiError } from "../web-local/src/lib/api.js";
 import { createElement, Fragment } from "react";
 import { createFileManagerHarness, type ApiAnswer } from "./support/file-manager.js";
 import type { ConnectedFolderCustomizationMap, ConnectedFolderSummary, ConversationSummary } from "../web-local/src/types.js";
@@ -62,6 +63,32 @@ async function mount(t: test.TestContext, options: { api?: ApiAnswer; storage?: 
   const titleButton = () => dom.container.querySelector<HTMLButtonElement>('aside button[aria-haspopup="menu"]')!;
   const sendHint = (type: string) => dom.act(() => harness.streams.get("/api/amplefile-agent/control-events")!.onmessage?.({ data: JSON.stringify({ type }) }));
   return { ...harness, section, rows, row, button, click, titleButton, sendHint, reopen: async () => { await dom.render(null); await render(); } };
+}
+
+for (const fresh of [false, true]) {
+  test(`a refused Send in ${fresh ? "a new" : "an existing"} Chat opens AI setup and keeps the words in its composer`, async t => {
+    const view = await mount(t, { api(path, options) {
+      if (options.method === "POST" && path.endsWith("/conversations")) return { conversation: summary("new-chat", "New Chat", 12) };
+      if (options.method === "POST" && path.endsWith("/messages")) throw new ApiError(409, "Connect Your AI.", "connect_ai_required");
+    } });
+    let asked = 0;
+    const { onConnectAiRequested } = await import("../web-local/src/lib/connect-ai.js");
+    t.after(onConnectAiRequested(complete => { asked++; complete(false); }));
+    await view.click(fresh ? view.section()!.querySelector<HTMLButtonElement>('[aria-label="New Chat"]')! : view.row("Garden beds"));
+    const field = view.dom.container.querySelector(fresh ? 'input[aria-label="Message the Worker"]' : "textarea")!;
+    const prototype = fresh ? window.HTMLInputElement.prototype : window.HTMLTextAreaElement.prototype;
+    await view.dom.act(() => {
+      Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(field, "Keep these words.");
+      field.dispatchEvent(new window.Event("input", { bubbles: true }));
+    });
+    await view.click(view.dom.container.querySelector<HTMLButtonElement>(fresh ? "button.fm-send" : '[aria-label="Send Message"]')!);
+    const eventPath = base + (fresh ? "/studio/conversations/new-chat/events" : "/garden/conversations/shared/events");
+    await view.dom.waitFor(() => Boolean(view.streams.get(eventPath)?.onopen));
+    await view.dom.act(() => view.streams.get(eventPath)!.onopen!());
+    await view.dom.waitFor(() => asked === 1);
+    assert.equal(view.dom.container.querySelector("textarea")?.value, "Keep these words.");
+    assert.ok(!view.dom.container.textContent?.includes("Response Failed"));
+  });
 }
 
 test("the sidebar orders and labels attention, expands in place, and remembers a folded section", async t => {

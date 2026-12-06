@@ -102,7 +102,8 @@ function anchorMenu(event: MouseEvent<HTMLButtonElement>, items: QuickMenuState[
   show({ trigger, x: pointer ? event.clientX : bounds.left, y: pointer ? event.clientY : bounds.bottom + 3, items, run });
 }
 
-export function SidebarChats({ rows, selectedKey, folderLook, onNew, onOpen, onRename, onDelete, showMenu }: {
+export function SidebarChats({ touring = false, rows, selectedKey, folderLook, onNew, onOpen, onRename, onDelete, showMenu }: {
+  touring?: boolean;
   rows: WorkerChatRow[];
   selectedKey: string | null;
   folderLook: (folder: ConnectedFolderSummary) => FolderLook;
@@ -112,7 +113,7 @@ export function SidebarChats({ rows, selectedKey, folderLook, onNew, onOpen, onR
   onDelete: (row: WorkerChatRow) => void;
   showMenu: ShowMenu;
 }) {
-  const [folded, setFolded] = useState(() => readStoredJsonValue(foldedKey, value => value === true, false));
+  const [storedFolded, setFolded] = useState(() => readStoredJsonValue(foldedKey, value => value === true, false));
   const [expanded, setExpanded] = useState(false);
   const [opened, setOpened] = useState(new Set<string>());
   const section = useRef<HTMLElement>(null);
@@ -148,7 +149,8 @@ export function SidebarChats({ rows, selectedKey, folderLook, onNew, onOpen, onR
   const visible = visibleBranches(chatBranches(expanded ? ordered : ordered.slice(0, 6)), opened);
   const selectedIndex = visible.findIndex(({row}) => row.key === selectedKey);
   useChildRowHeights(list, JSON.stringify([selectedKey, ...visible.map(branch => branch.row.key)]));
-  if (!rows.length) return null;
+  const folded = storedFolded && !touring;
+  if (!rows.length && !touring) return null;
   const attention = rows.filter(row => row.status === "question" || row.status === "attention").length;
   function actions(event: MouseEvent<HTMLButtonElement>, row: WorkerChatRow) {
     anchorMenu(event, [{ label: "Rename…", command: "rename" }, { label: "Delete…", command: "delete" }], command => {

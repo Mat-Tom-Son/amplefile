@@ -40,3 +40,7 @@ export function providerStatusLabel(provider: { installed: boolean; ready: boole
   if (provider.signedIn === false) return "Sign In Needed";
   return provider.ready && provider.models.length ? "Ready" : "Not Ready";
 }
+
+/** The same refusal reaches a Worker, the AmpleFile Agent and CLI callers. */
+export const connectAiRequired = "connect_ai_required";
+export const connectAiMessage = "Connect Your AI. Install an AI agent app and sign in under Settings → AI Providers.";

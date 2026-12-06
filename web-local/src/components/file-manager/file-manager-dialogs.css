@@ -1460,13 +1460,6 @@
   white-space: pre-wrap;
 }
 
-:root[data-theme] .app-shell.layout-file-manager .command-line-pane.is-compact {
-  gap: 26px;
-  padding-top: 18px;
-  text-align: left;
-}
-
-
 /* Settings' sidebar: the selection eases between pages. */
 :root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab {
   transition: background-color 140ms ease-out, color 140ms ease-out;

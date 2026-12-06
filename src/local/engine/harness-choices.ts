@@ -8,6 +8,7 @@
  * id. The choices are kept in the engine's own folder, outside every Connected
  * Folder.
  */
+import { connectAiMessage, connectAiRequired, providerStatusLabel } from "../../shared/model-defaults.js";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { EngineTimeout, type EngineConnection } from "./engine-rpc.js";
@@ -117,11 +118,11 @@ function harness(value: unknown): EngineHarness | undefined {
     : undefined;
 }
 
-function hasReadyModel(entry: HarnessStatus): boolean { return entry.ready && entry.models.length > 0; }
+function hasReadyModel(entry: HarnessStatus): boolean { return providerStatusLabel(entry) === "Ready"; }
 
 function firstReady(harnesses: HarnessStatus[]): EngineHarness {
   const ready = harnesses.find(hasReadyModel);
-  if (!ready) throw new Error("No harness is ready on this Mac. Install and sign in to Claude Code, Codex, Antigravity or Pi in Settings → AI Providers, then choose its model in Settings → AI Models.");
+  if (!ready) throw Object.assign(new Error(connectAiMessage), { apiCode: connectAiRequired, statusCode: 409 });
   return { id: ready.id, model: ready.models[0]!.id };
 }
 
@@ -141,25 +142,25 @@ export class HarnessChoices {
     return this.checking ??= harnessCatalog(this.rpc, true).finally(() => { this.checking = undefined; });
   }
 
-  /** Only a Chat without a selected model needs discovery. A cold snapshot
-   * can have some providers still missing while their first checks run. */
-  private async discoverModel(): Promise<EngineHarness> {
+  /** A cold snapshot can still be waiting for sign-in checks to finish. */
+  private async readyCatalog(): Promise<HarnessStatus[]> {
     const snapshot = await this.list();
-    if (snapshot.some(hasReadyModel)) return firstReady(snapshot);
+    if (snapshot.some(hasReadyModel)) return snapshot;
     try {
-      return firstReady(await this.list({ check: true }));
+      return await this.list({ check: true });
     } catch (error) {
-      // A full refresh can time out after an individual harness became ready.
       if (!(error instanceof EngineTimeout)) throw error;
-      return firstReady(await this.list());
+      return this.list();
     }
   }
 
-  /** The harness and model for a scope: its own choice, else the default, else what was ready at start. */
+  /** The composer and the next turn resolve against the same available models. */
   async chosen(scope?: string, chat?: string, catalog?: HarnessStatus[]): Promise<EngineHarness> {
     const file = await this.read();
-    if (chat && file.chats[chat]) return file.chats[chat]!;
-    const model = (scope && file.scopes[scope]) || file.default || this.fallback || (catalog ? firstReady(catalog) : await this.discoverModel());
+    const ready = (catalog ?? await this.readyCatalog()).filter(hasReadyModel);
+    const local = (chat && file.chats[chat]) || (scope && file.scopes[scope]);
+    const choices = [local, file.default, this.fallback];
+    const model = choices.find((choice): choice is EngineHarness => Boolean(choice && catalogModel(ready, choice))) ?? firstReady(ready);
     const preference = scope && file.reasoning[scope];
     return preference && preference.id === model.id && preference.model === model.model ? preference : model;
   }
@@ -179,9 +180,9 @@ export class HarnessChoices {
     return (scope ? file.scopes[scope] : undefined) ?? file.default ?? this.fallback;
   }
 
-  /** True when the Connected Folder has a choice of its own. */
-  async hasOwn(scope: string): Promise<boolean> {
-    return Boolean((await this.read()).scopes[scope]);
+  /** The model saved for this scope alone. */
+  async own(scope: string): Promise<EngineHarness | undefined> {
+    return (await this.read()).scopes[scope];
   }
 
   /** A reasoning choice follows this scope and applies only to the model it was chosen for. */
@@ -191,7 +192,8 @@ export class HarnessChoices {
     if (!reasoning?.levels.includes(level)) throw new Error(`This model has no "${level}" reasoning level.`);
     const next = { id: current.id, model: current.model, thinking: level };
     await this.save(async file => {
-      const now = file.scopes[scope] ?? file.default ?? this.fallback ?? firstReady(await this.list());
+      const ready = (await this.list()).filter(hasReadyModel);
+      const now = [file.scopes[scope], file.default, this.fallback].find(choice => choice && catalogModel(ready, choice)) ?? firstReady(ready);
       if (current.id !== now.id || current.model !== now.model) {
         throw Object.assign(new Error("The model changed. Choose the reasoning level again for the current model."), { statusCode: 409 });
       }
@@ -211,7 +213,7 @@ export class HarnessChoices {
     if (choice) {
       const offered = harnesses.find(entry => entry.id === choice.id);
       if (!offered) throw new Error(`AmpleFile does not know a harness named ${choice.id}.`);
-      if (!offered.ready) throw new Error(`${offered.name} is not ready on this Mac${offered.message ? `: ${offered.message}` : "."}`);
+      if (!hasReadyModel(offered)) throw new Error(`${offered.name} is not ready on this Mac${offered.message ? `: ${offered.message}` : "."}`);
       if (!offered.models.some(model => model.id === choice.model)) throw new Error(`${offered.name} has no model named ${choice.model}.`);
     } else if (!scope) {
       throw new Error("Choose a harness and model for the default.");

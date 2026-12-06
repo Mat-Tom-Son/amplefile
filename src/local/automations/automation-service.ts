@@ -252,6 +252,7 @@ export interface AmpleFileAutomationServiceOptions {
 }
 
 export interface AmpleFileAutomationProjection extends AmpleFileAutomationRecord {
+  modelProblem?: string;
   fileWatch?: AmpleFileAutomationFileWatchStatus;
   nextScheduledAt?: string;
   /** Present only while a hop-bearing run is genuinely active. */
@@ -387,7 +388,7 @@ export class AmpleFileAutomationService {
   }
 
   async listAutomations(): Promise<AmpleFileAutomationProjection[]> {
-    return (await this.#store.list()).map((record) => this.#project(record));
+    return Promise.all((await this.#store.list()).map((record) => this.#project(record)));
   }
 
   async getAutomation(automationId: string): Promise<AmpleFileAutomationProjection | undefined> {
@@ -416,11 +417,8 @@ export class AmpleFileAutomationService {
       if (!this.#observeFiles) throw new Error("folder-change triggers are unavailable in this runtime.");
       await this.#observeFiles(declaration.trigger);
     }
-    for (const step of declaration.steps) {
-      if ((step.kind !== "chat" && step.kind !== "agent") || !step.model || !this.#ports.modelProblem) continue;
-      const problem = await this.#ports.modelProblem(step.model);
-      if (problem) throw new Error(`Step "${step.id}": ${problem}`);
-    }
+    const problem = await this.#modelProblem(declaration);
+    if (problem) throw new Error(problem);
     const record = await this.#store.enable(input);
     const automationId = record.declaration.id;
     const trigger = record.declaration.trigger;
@@ -526,6 +524,8 @@ export class AmpleFileAutomationService {
         { health: record.health },
       );
     }
+    const problem = await this.#modelProblem(record.declaration);
+    if (problem) throw new AmpleFileAutomationServiceError("HEALTH_INVALID", problem);
     const cause: AmpleFileAutomationRunCause = {
       kind: "run-now",
       ...(options.requestId !== undefined ? { requestId: options.requestId } : {}),
@@ -724,11 +724,26 @@ export class AmpleFileAutomationService {
     }
   }
 
-  #project(record: AmpleFileAutomationRecord): AmpleFileAutomationProjection {
+  async #modelProblem(declaration: AmpleFileAutomationDeclaration): Promise<string | null> {
+    for (const step of declaration.steps) {
+      if ((step.kind !== "chat" && step.kind !== "agent") || !step.model || !this.#ports.modelProblem) continue;
+      try {
+        const problem = await this.#ports.modelProblem(step.model);
+        if (problem) return `Choose a Model. Step "${step.id}": ${problem}`;
+      } catch (error) {
+        return `Could not check the model for step "${step.id}". ${error instanceof Error ? error.message : String(error)}`;
+      }
+    }
+    return null;
+  }
+
+  async #project(record: AmpleFileAutomationRecord): Promise<AmpleFileAutomationProjection> {
+    const modelProblem = record.health === "enabled" ? await this.#modelProblem(record.declaration) : null;
     const next = this.#automation.nextScheduledAt(this.#jobKey(record.declaration.id));
     const active = [...this.#activeRuns.values()].find((run) => run.automationId === record.declaration.id);
     return {
       ...record,
+      ...(modelProblem ? { modelProblem } : {}),
       ...(this.#fileWatches.has(record.declaration.id) ? { fileWatch: this.#fileWatches.get(record.declaration.id)!.view() } : {}),
       ...(next !== undefined ? { nextScheduledAt: next } : {}),
       ...(active !== undefined ? { activeRunId: active.runId } : {}),
@@ -1113,6 +1128,7 @@ export class AmpleFileAutomationService {
     let refusal: string | null = null;
     try {
       record = await this.#store.get(automationId);
+      if (record?.health === "enabled") refusal = await this.#modelProblem(record.declaration);
     } catch (error) {
       refusal = error instanceof Error ? error.message : String(error);
     }

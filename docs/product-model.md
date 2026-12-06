@@ -841,16 +841,20 @@ from the start. **New Connected Folder** is ⌥⌘N.
 
 ### First run
 
-A fresh profile opens on a short first run: a
-welcome that says what AmpleFile is, **Connect Your AI**, **Let Your Worker
-Use Your Mac** when Computer Control is supported on this Mac or the command line
-is available and setup is still needed, and **Connect Your First Folder**,
-which offers Desktop, Documents, Downloads, and Pictures in one
-click beside Connect Folder and New Connected Folder. Every step has
-**Browse Files**, which leaves the welcome for good and opens the file
-manager at the home folder with nothing connected. Connecting a folder ends
-it too. A folder handed to AmpleFile (from Finder or the Dock) is shown at once,
-first run or not.
+The product tour opens once per profile over the file manager, including on
+the first launch after an update from a build without the tour. A folder
+handed to the app opens beneath it. **Skip**, Escape, or **Done** records
+completion on this computer. **Settings → About → Take the Tour** replays it.
+
+The tour starts with **AmpleFile**, then highlights **Connected Folders**.
+With none connected, choose a Standard Folder, **Choose a Folder…**, or
+**New Folder…**. The tour continues in that folder. **AI Agent App** shows
+the ready apps and a searchable **Default Model** chooser. **Other AI Agent
+Apps** opens the remaining apps’ setup rows. When none is ready, each row shows
+its status and setup action. Expand a row to read its command, choose **Check
+Again** after setup, or continue with **Set Up Later**. At **Message the Worker**,
+clicking a suggestion ends the tour and sends the request if an app is ready.
+The last four stops show **Chats**, **History**, **Browser**, and **Settings**.
 
 With no Connected Folder the window is still a whole file manager: the
 sidebar's Recents, Trash, Standard Folders, and Drives, every other folder,
@@ -868,11 +872,9 @@ until given a model of their own. One that is not
 ready shows the same recovery step as Settings, with **Copy** for a Terminal
 command; with none ready the first app's step is already open, and
 the list looks again when the window gets focus back. **Check Again** retries
-a failed check. The step is skipped when a default model is already saved
-and can be skipped by the person. A Connected Folder
-is still a useful folder without AI. The same list opens as a dialog from
-**Set Up AI** under the message box and before Set Up for Me, which then
-carries on once an app is chosen.
+a failed check. **Set Up AI** under the message box opens this dialog.
+Sending with no ready AI agent app opens the same setup and keeps the draft.
+The CLI returns the setup instruction before accepting a turn.
 Computer Control's setup works with or without a Connected Folder.
 
 ### Set Up for Me
@@ -945,7 +947,8 @@ Next Message** lists the Connected Folder's saved model first among matching mod
 when more than eight models are available. The menu refreshes after AI
 settings change. A selection
 saves the Connected Folder's choice, and a Chat reads it before every
-message, so a change reaches the Chat's next message. A Worker that follows the default shows its model under
+message. When a Chat's saved model is gone, the model chip shows the available
+default that will run its next message. A Worker that follows the default shows its model under
 **Default**; one with a model of its own is offered **Use Default**, which
 gives it up. AI agent apps that are not ready are listed quietly below the
 models with their status, and choosing one opens **Settings → AI Providers**.
@@ -1139,7 +1142,7 @@ Agent and each Connected Folder have a row below it. A row that follows
 the default shows the default's model and the word **Default**; choosing a
 model gives that row its own, and **Use Default** gives it up. Giving one row
 its own model leaves every other row where it was; the default changes only
-in its own row, or through the one-click choice at first run. Each model is
+in its own row, the tour, or Connect Your AI. Each model is
 a dropdown: closed, it shows the chosen model; open, it starts with a search
 box and lists the models of every AI agent app that is ready under the app's
 name, and choosing one closes it and saves immediately. A row whose app has
@@ -1213,7 +1216,7 @@ loop to verify or correct its result.
 
 **Computer Control.** A Worker or the AmpleFile Agent can see the screen and
 use the mouse and keyboard once the person allows it. Setup is in
-**Settings → Computer Control** and the welcome's step: one **Allow Computer
+**Settings → Computer Control** with one **Allow Computer
 Control** button, a checklist for Accessibility and Screen Recording that
 names **AmpleFile Computer**, and **Check**. Its status is one word (Ready,
 Setup Needed, Unavailable, Not Checked, or Last Check Passed), drawn from what

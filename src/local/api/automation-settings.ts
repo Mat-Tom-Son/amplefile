@@ -97,6 +97,7 @@ export interface AmpleFileAutomationSettingsSummary {
   automationId: string;
   title: string;
   health: "enabled" | "disabled" | "suspended" | "completed";
+  modelProblem?: string;
   trigger: AmpleFileActAutomationTriggerRef;
   fileWatch?: import("../automations/automation-file-observer.js").AmpleFileAutomationFileWatchStatus;
   stepCount: number;
@@ -557,6 +558,7 @@ async function automationSettingsSummary(
     automationId: projection.declaration.id,
     title: projection.declaration.title,
     health: projection.health,
+    ...(projection.modelProblem ? { modelProblem: projection.modelProblem } : {}),
     trigger: toActAutomationTriggerRef(projection.declaration.trigger),
     ...(projection.fileWatch ? { fileWatch: projection.fileWatch } : {}),
     stepCount: projection.declaration.steps.length,

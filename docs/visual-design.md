@@ -63,9 +63,18 @@ Motion confirms what happened and where things went; it never decorates. Entranc
 - Dialogs: the backdrop fades in while the window rises 8px and scales up from 97%; on close the window settles back as it fades in 150ms. Menus and popovers grow from the side of the control they open from in 150ms and fade out in 110ms.
 - Notices slide out to the right and the stack closes the gap.
 - A Worker's dot pops in when its turn starts; when the reply lands it pops once and sends out one ring. Copied checks pop once. Settings pages fade up as they open.
-- The file manager says where things came from: nested Connected Folders grow in under their parent one after another and collapse away; the Info/History thumb slides to the chosen tab and the pane comes in from that side; a Chat pushes in from the right and Back slides the panel in from the left; a folder you go to slides in from the right going deeper or forward and from the left going up or back, once its items are loaded; first-run steps slide the same way; the Worker's receipt rises in and collapses away on Done; suggestions rise one after another; the Go to Folder sheet drops in and fades out; dots pop in; buttons answer a press. Each uses the motion tokens and both reduce-motion switches remove it.
+- The file manager says where things came from: nested Connected Folders grow in under their parent one after another and collapse away; the Info/History thumb slides to the chosen tab and the pane comes in from that side; a Chat pushes in from the right and Back slides the panel in from the left; a folder you go to slides in from the right going deeper or forward and from the left going up or back, once its items are loaded; the Worker's receipt rises in and collapses away on Done; suggestions rise one after another; the Go to Folder sheet drops in and fades out; dots pop in; buttons answer a press. Each uses the motion tokens and both reduce-motion switches remove it.
 - The Chats disclosure, its child branches, and Show All resize in place. A child disclosure rotates as its rows fade. Opening a child or returning to its parent uses the Chat cross-fade. Rows and their selection highlight glide to their new positions, status changes fade, and opening a different Chat cross-fades the panel content.
-- Streamed replies and unchanged background refreshes never animate. A leaving element is an inert copy excluded from focus, clicks, and the shell's live-element queries, and a replacement (such as the next confirmation) swaps at once. Application Reduce Motion and the operating system preference both remove every animation, including scripted effects already running, and remove existing leaving copies; no new leaving copy is made.
+- The product tour overlays the file manager. One cutout and an accent ring
+  identify the real control. A small card points to it with the control’s name,
+  a literal description, progress dots, Skip, and the next action. Its opening
+  card uses the AmpleFile lockup. The AI setup card fits within half the window
+  height. The ring glides and resizes with the layout. Each card takes its new
+  size and position as the previous contents fade. Either Reduce Motion setting
+  makes the change instant. Keyboard focus starts in the card and Escape skips.
+  Edit the card text, action labels, and suggestion chips in
+  [product-tour-copy.ts](../web-local/src/components/file-manager/product-tour-copy.ts).
+- Streamed replies and unchanged background refreshes never animate. A leaving element is an inert copy excluded from focus, clicks, and the shell's live-element queries, and a replacement (such as the next confirmation) swaps at once. Application Reduce Motion and the operating system preference both stop spatial movement and scripted effects already running, and remove existing leaving copies; no new leaving copy is made.
 
 ## macOS chrome
 

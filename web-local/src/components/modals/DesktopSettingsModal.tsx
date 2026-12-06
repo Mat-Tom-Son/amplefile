@@ -41,6 +41,8 @@ import { RecentlyDeletedPane } from "./RecentlyDeletedPane";
 import { CommandLinePane } from "./CommandLinePane";
 import { ComputerControlSetup } from "../panes/ComputerControlSetup";
 
+import { tourCopy } from "../file-manager/product-tour-copy";
+
 export type SettingsPage = "appearance" | "search" | "ai-providers" | "ai-models" | "computer-control" | "automations" | "command-line" | "recently-deleted" | "shortcuts" | "about";
 
 export interface SettingsDestination {
@@ -50,7 +52,8 @@ export interface SettingsDestination {
 
 const noFolders: ConnectedFolderSummary[] = [];
 
-export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, connectedFolders = noFolders, fixture, connectedFolder, fixtureMode = false, destination, onClose, updateStatus, updateReadFailure, onUpdateAction }: {
+
+export function DesktopSettingsModal({ onTakeTour, appearance, onCustomizeConnectedFolder, connectedFolders = noFolders, fixture, connectedFolder, fixtureMode = false, destination, onClose, updateStatus, updateReadFailure, onUpdateAction }: {
   appearance: ApplicationAppearanceController;
   connectedFolders?: ConnectedFolderSummary[];
   fixture?: ConnectedFolderUiFixture | null;
@@ -58,6 +61,7 @@ export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, c
   connectedFolder: ConnectedFolderSummary | null;
   fixtureMode?: boolean;
   destination?: SettingsDestination;
+  onTakeTour?: () => void;
   onClose: () => void;
   updateStatus: DesktopUpdateStatus | null;
   updateReadFailure?: { message: string; retry: () => void };
@@ -243,6 +247,7 @@ export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, c
                 <section className="settings-section">
                   <AmpleFileLockup className="about-amplefile-brand" />
                   <dl className="context-meta-grid"><div><dt>Version</dt><dd>{window.ampleFileDesktop?.app.version ?? (fixtureMode ? fixtureAppVersion : "Development")}</dd></div><div><dt>License</dt><dd>MIT</dd></div></dl>
+                  {onTakeTour && <button type="button" className="ui-control" onClick={onTakeTour}>{tourCopy.replay}</button>}
                   <IconCredits />
                 </section>
                 <section className="settings-section update-settings-section" aria-labelledby="desktop-update-settings-title">

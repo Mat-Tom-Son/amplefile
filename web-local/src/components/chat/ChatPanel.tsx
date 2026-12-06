@@ -17,6 +17,8 @@ import { Archive, Clock3, Loader2 } from "../chrome/icons";
 import { chatDraftDebounceMs } from "../../constants";
 import { fixtureConversationSummary } from "../../fixtures/shared";
 import { ChatQueueConflict, ApiError, api, createEventSource, errorText, isTransientNetworkError, rawErrorMessage } from "../../lib/api";
+import { fixtureAiReady, fixtureDefaultModel } from "../../fixtures/settings-fixture";
+import { connectAiRequired } from "../../../../src/shared/model-defaults";
 import { requestConnectAi } from "../../lib/connect-ai";
 import { createChatTurnStateGate, observeChatTurnState } from "../../lib/chat-turn-state";
 import { useWorkerAttachments } from "./useWorkerAttachments";
@@ -310,12 +312,12 @@ export function ChatPanel({
       setConversationRuntime(null);
       return;
     }
-    if (!modelStatus || !modelStatus.configured) {
+    if (!modelStatus || !modelStatus.ready) {
       setConversationRuntime(null);
       return;
     }
     if (fixtureMode) {
-      setConversationRuntime(fixtureConversationRuntime);
+      setConversationRuntime({ ...fixtureConversationRuntime, model: fixtureDefaultModel() });
       return;
     }
     const revision = runtimeUpdateRevisionRef.current;
@@ -325,7 +327,7 @@ export function ChatPanel({
     return () => {
       cancelled = true;
     };
-  }, [connectedFolder.id, conversation?.id, messages.length, running, fixtureMode, modelStatus?.configured, modelConfigurationRevision, composerModelRevision]);
+  }, [connectedFolder.id, conversation?.id, messages.length, running, fixtureMode, modelStatus?.ready, modelConfigurationRevision, composerModelRevision]);
 
   useEffect(() => {
     if (!fixtureMode) return;
@@ -880,6 +882,7 @@ export function ChatPanel({
     if (!content || running || compacting) return;
     // While a fixture script is replaying, the composer belongs to the playback — ignore manual sends.
     if (fixtureMode && scriptPlaybackStateRef.current === "playing") return;
+    if (fixtureMode && !fixtureAiReady()) { void requestConnectAi(); return; }
     // A typed `/compact` takes this Chat's compaction route, as `chat compact`
     // does (docs/act-ledger.md): the kernel compaction task and the capability
     // fence, not a turn. A Chat not created yet has nothing to compact.
@@ -1067,14 +1070,13 @@ export function ChatPanel({
       setRunning(false);
       clearRuntimePreviews();
       resetTurnArtifactTracking();
-      setError(errorText(sendError));
+      const setupNeeded = sendError instanceof ApiError && sendError.code === connectAiRequired;
+      if (!setupNeeded) setError(errorText(sendError));
+      // The first Send already gave this Chat an id. Keep it open with its draft and refusal.
       setDraft((current) => (current.trim() ? current : pending.content));
-      window.requestAnimationFrame(() => composerTextareaRef.current?.focus());
+      if (setupNeeded) void requestConnectAi();
+      else window.requestAnimationFrame(() => composerTextareaRef.current?.focus());
       setMessages((current) => current.filter((message) => message.id !== pending.localUserMessage.id));
-      if (pending.transientConversation) {
-        transientConversationIdsRef.current.delete(pending.conversation.id);
-        setConversation(null);
-      }
     } finally {
       postingPendingSendRef.current = false;
     }
@@ -1385,7 +1387,7 @@ export function ChatPanel({
           onSteer={steerTurnId ? () => { setDraft(""); void steerMessage(draft.trim(), steerTurnId); } : undefined}
           onPaste={onPaste} />
         <div className="composer-panel-meta">
-          {modelStatus?.configured ? <>
+          {modelStatus?.ready ? <>
             <ComposerModelPicker connectedFolderId={connectedFolder.id} ownerName={connectedFolder.name} fixtureMode={fixtureMode}
               revision={modelConfigurationRevision} disabled={compacting || running || requestBusy} composer={composerState} runtime={conversationRuntime}
               conversationId={conversation?.id} onComposerChange={setComposerState} onError={setError}

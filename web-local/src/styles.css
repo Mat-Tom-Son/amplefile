@@ -337,7 +337,7 @@ body:has(> #root > .desktop-chrome-shell) {
   color: var(--ui-text);
 }
 
-/* Connect your AI: first run, the Connect AI dialog, and AI Models while nothing is connected. */
+/* Connect Your AI setup dialog. */
 .connect-ai {
   width: 100%;
   display: grid;

@@ -71,7 +71,7 @@ task-authorized files and destinations. See
 
 Computer Control setup names the actual helper identity, **AmpleFile
 Computer**, for macOS's Accessibility and Screen Recording permissions, and
-happens only in Settings → Computer Control or the welcome, never in a turn.
+runs in Settings → Computer Control.
 The actions that ask macOS or restart the helper refuse while accepted work
 runs. Computer Control returns requested observations and provides no
 continuous screen recording. External effects may survive Stop and are not made

@@ -58,8 +58,7 @@ about macOS's permissions, and runs setup for the window. Every Chat is
 offered the tools through the host tool server as plain JSON Schema. If the
 tools cannot load, the Chat still runs without them. When the person takes the computer back, the Chat's turn stops.
 
-Setup lives in **Settings → Computer Control** and in the welcome's Computer
-Control step, and never enters a turn. The window reads
+Setup lives in **Settings → Computer Control**. The window reads
 `GET /api/computer-control` and acts through
 `POST /api/computer-control/setup`. Setup is one **Allow Computer Control**
 button: it asks macOS for Accessibility and Screen Recording, then watches every
@@ -77,8 +76,7 @@ permission evidence after use or an explicit **Check**. A System Settings toggle
 alone does not prove capture works. After five minutes a successful observation
 becomes the neutral **Last Check Passed**, keeping its timestamp, until another
 observation replaces it. An idle helper is unverified. On macOS earlier than
-14, the initial status is **Unavailable** and the welcome skips Computer
-Control setup. Reading this status uses the OS version.
+14, the initial status is **Unavailable**. Reading this status uses the OS version.
 A check that started earlier never replaces a later one, and starting a check
 drops earlier evidence even when the check fails. **Check** never starts,
 repairs, or restarts the helper; the actions that ask macOS or restart the

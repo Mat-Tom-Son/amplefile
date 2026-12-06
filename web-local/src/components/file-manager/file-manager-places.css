@@ -173,8 +173,3 @@
 .fm-content[hidden] {
   display: none;
 }
-
-/* First run's Browse Files sits at the far left, before Back; the welcome can always be left for the file manager. */
-.fm-welcome-browse:not(:has(+ .fm-welcome-back)) {
-  margin-right: auto;
-}

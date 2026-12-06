@@ -1,3 +1,4 @@
+import { tourCopy } from "./product-tour-copy";
 import type { TreeEntry } from "../../types";
 import { macPackageKind } from "../../../../src/shared/mac-packages";
 import { descendantFolders, folderAncestors, folderTreeRows, type NestableFolder } from "../../../../src/shared/folder-nesting";
@@ -284,9 +285,9 @@ export function fileManagerStatusText(total: number, selected: number, options: 
 
 /** Two short prompts for the items the message will carry. */
 export function fileManagerSuggestions(selection: ReadonlyArray<{ kind: "file" | "folder" }>): string[] {
-  if (selection.length > 1) return ["Summarize each", "Put these in a folder"];
-  if (selection[0]?.kind === "file") return ["Summarize", "Suggest a name"];
-  return ["What’s in here?", "Organize this folder"];
+  if (selection.length > 1) return [...tourCopy.suggestions.multiple];
+  if (selection[0]?.kind === "file") return [...tourCopy.suggestions.file];
+  return [...tourCopy.suggestions.folder];
 }
 
 /** One Connected Folder row in the sidebar's tree. */

@@ -4,6 +4,7 @@
  * measuring them.
  */
 
+import { providerStatusLabel } from "../../shared/model-defaults.js";
 import { engineChoices } from "./engine-models.js";
 import { lstat, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
@@ -107,7 +108,7 @@ export function createAutomationHopPorts(state: LocalApiState): AmpleFileAutomat
       const provider = (await choices.list()).find((item) => item.id === model.provider);
       const known = provider?.models.find((item) => item.id === model.id);
       if (!provider || !known) return `AmpleFile does not know the model ${model.id} from ${model.provider}. Choose one Settings → AI Models lists.`;
-      return provider.ready ? null : `${known.name} needs ${provider.name} ready in Settings → AI Providers first.`;
+      return providerStatusLabel(provider) === "Ready" ? null : `${known.name} needs ${provider.name} ready in Settings → AI Providers first.`;
     },
     async files(step, source, context) {
       // Both folders' History is claimed at once before either is reserved,

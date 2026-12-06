@@ -568,7 +568,7 @@ function providerCreditFailureDetail(error: unknown): string | null {
 }
 
 export function isModelSetupError(error: unknown): boolean {
-  return /api[- ]?key|credential|auth(?:entication|orization)?|no (?:available |configured )?models?|model (?:was )?not (?:found|available|configured)|select (?:a )?model|choose (?:a )?(?:provider|model)|provider .{0,40}(?:not configured|unavailable)/i
+  return /Connect Your AI|No harness is ready|api[- ]?key|credential|auth(?:entication|orization)?|no (?:available |configured )?models?|model (?:was )?not (?:found|available|configured)|select (?:a )?model|choose (?:a )?(?:provider|model)|provider .{0,40}(?:not configured|unavailable)/i
     .test(errorMessage(error));
 }
 

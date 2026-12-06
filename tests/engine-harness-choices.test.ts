@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 
 import { engineComposerState, engineModelSettings } from "../src/local/api/engine-models.js";
+import { EngineConversationClient } from "../src/local/engine/engine-conversation-client.js";
 import { EngineTimeout, type EngineRpc } from "../src/local/engine/engine-rpc.js";
 import { HarnessChoices } from "../src/local/engine/harness-choices.js";
 import { startLocalApi } from "../src/local/server.js";
@@ -50,7 +51,7 @@ test("with nothing chosen a Chat runs on the first ready harness; a Connected Fo
     assert.deepEqual(await choices.chosen("folder-b"), { id: "codex", model: "fast" }, "everything else stays on what it was running on");
     assert.deepEqual(await choices.chosen(), { id: "codex", model: "fast" }, "which is now the saved default");
     await choices.choose(undefined, { id: "codex", model: "fast" });
-    assert.deepEqual([await choices.chosen("folder-a"), await choices.chosen("folder-b"), await choices.hasOwn("folder-a"), await choices.hasOwn("folder-b")],
+    assert.deepEqual([await choices.chosen("folder-a"), await choices.chosen("folder-b"), Boolean(await choices.own("folder-a")), Boolean(await choices.own("folder-b"))],
       [{ id: "codex", model: "deep" }, { id: "codex", model: "fast" }, true, false]);
     await choices.choose("folder-a", null);
     assert.deepEqual(await choices.chosen("folder-a"), { id: "codex", model: "fast" });
@@ -224,7 +225,7 @@ test("reasoning in an inherited composer stays in its scope while the model foll
   await withChoices(async choices => {
     await choices.choose(undefined, { id: "codex", model: "deep" });
     await choices.setThinking("folder-a", "low");
-    assert.equal(await choices.hasOwn("folder-a"), false);
+    assert.equal(await choices.own("folder-a"), undefined);
     assert.equal((await choices.chosen("folder-b")).thinking, undefined);
     assert.equal((await choices.chosen("folder-a")).thinking, "low");
     await choices.choose(undefined, { id: "codex", model: "fast" });
@@ -239,6 +240,21 @@ test("an unreadable choices file survives an edit", async () => {
       await writeFile(path, contents);
       await assert.rejects(choices.choose("folder-b", { id: "codex", model: "deep" }), /restore.*try again/i);
       assert.equal(await readFile(path, "utf8"), contents);
+    }
+  });
+});
+
+test("a missing model in an existing Chat resolves to the same Default Model shown in the composer", async () => {
+  await withChoices(async (choices, file) => {
+    await choices.choose(undefined, { id: "codex", model: "deep" });
+    const chat = new EngineConversationClient("existing-chat", dirname(file), { choices, rpc: rpc(), tools: {} as never }, { connectedFolderId: "folder" });
+    await chat.setModel("codex", "fast");
+    const saved = JSON.parse(await readFile(file, "utf8"));
+    const key = Object.keys(saved.chats)[0]!;
+    for (const stale of [{ id: "openai", model: "older" }, { id: "codex", model: "removed" }]) {
+      await choices.pinChat(key, stale);
+      assert.deepEqual((await chat.getState()).model, { provider: "codex", id: "deep", name: "Deep" });
+      assert.deepEqual((await engineComposerState(choices, "folder")).model, (await chat.getState()).model);
     }
   });
 });

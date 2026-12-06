@@ -3,6 +3,7 @@ import { ChevronDown16Regular } from "@fluentui/react-icons";
 import { providerStatusLabel, type ModelChoice } from "../../../../src/shared/model-defaults";
 import { api, errorText } from "../../lib/api";
 import { composerModelFilterThreshold, composerModelListView } from "../../lib/composer-model-list";
+import { fixtureAiReady, fixtureDefaultModel } from "../../fixtures/settings-fixture";
 import { requestConnectAi } from "../../lib/connect-ai";
 import { nextMenuItemIndex, type MenuNavigationKey } from "../../lib/menu-navigation";
 import { saveModelChoice } from "../../lib/model-choice";
@@ -535,8 +536,9 @@ export function useWorkerModel(connectedFolderId: string, fixtureMode: boolean, 
   useEffect(() => {
     let cancelled = false;
     if (fixtureMode) {
-      setModelStatus({ ready: true, configured: true, provider: fixtureConversationRuntime.model?.provider ?? null, model: fixtureConversationRuntime.model?.id ?? null, error: null });
-      setComposerState({ model: fixtureConversationRuntime.model, thinkingLevel: fixtureConversationRuntime.thinkingLevel, thinkingLevels: fixtureConversationRuntime.thinkingLevels ?? [] });
+      const model = fixtureDefaultModel();
+      setModelStatus({ ready: fixtureAiReady(), configured: fixtureAiReady(), provider: model.provider, model: model.id, error: null });
+      setComposerState({ model, thinkingLevel: fixtureConversationRuntime.thinkingLevel, thinkingLevels: fixtureConversationRuntime.thinkingLevels ?? [] });
       return;
     }
     void Promise.allSettled([
@@ -552,7 +554,7 @@ export function useWorkerModel(connectedFolderId: string, fixtureMode: boolean, 
   return { modelStatus, composerState, setComposerState };
 }
 
-/** Set Up AI, where the model would be, when no default or Worker model is saved. */
+/** Set Up AI, where the model would be, when no AI agent app can run a model. */
 export function SetUpAiButton({ then }: { then?: () => void }) {
   return <button className="composer-connect-ai composer-set-up-ai" type="button" onClick={async () => { if (await requestConnectAi()) then?.(); }} title="Choose a default AI agent app">Set Up AI</button>;
 }
@@ -573,7 +575,7 @@ export function WorkerModelRow({ connectedFolder, fixtureMode, revision = 0, onO
   const { modelStatus, composerState, setComposerState } = useWorkerModel(connectedFolder.id, fixtureMode, revision + localRevision);
   const reload = () => setLocalRevision((value) => value + 1);
   if (!modelStatus) return null;
-  if (!modelStatus.configured) return <div className="composer-panel-meta"><SetUpAiButton then={reload} /></div>;
+  if (!modelStatus.ready) return <div className="composer-panel-meta"><SetUpAiButton then={reload} /></div>;
   return <div className="composer-panel-meta">
     <ComposerModelPicker connectedFolderId={connectedFolder.id} ownerName={connectedFolder.name} fixtureMode={fixtureMode}
       revision={revision} composer={composerState} onComposerChange={setComposerState} onError={text => showToast({ text, tone: "error" })}

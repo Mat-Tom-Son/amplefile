@@ -31,7 +31,6 @@ import { canMeasureFolder, folderSizeColumnText, folderSizeText, type FolderSize
 import { mergeConnectedFolderSearchPage, mergeFolderSearchPage } from "../web-local/src/components/file-manager/useFileManagerSearch.js";
 import { searchProgressNote, searchResultsPerRun, searchStatusText } from "../web-local/src/components/file-manager/file-manager-search-progress.js";
 import type { TreeEntry } from "../web-local/src/types.js";
-import { showsFileManager } from "../web-local/src/components/file-manager/file-manager-welcome-model.js";
 
 // Drives and the system Trash in the file manager window (docs/product-model.md, "The file manager window").
 
@@ -150,12 +149,7 @@ test("results say what went and plainly what did not; Put Back says why not, as 
   assert.equal(putBackBlocker({ putBackAvailable: true }, []), null);
 });
 
-test("the welcome is for a fresh profile and never holds back a folder handed to AmpleFile", () => {
-  assert.equal(showsFileManager({ connectedFolders: 0, welcomeDone: false, locationHanded: false }), false);
-  assert.equal(showsFileManager({ connectedFolders: 0, welcomeDone: true, locationHanded: false }), true, "Browse Files leaves it");
-  assert.equal(showsFileManager({ connectedFolders: 0, welcomeDone: false, locationHanded: true }), true, "a folder handed over is shown");
-  assert.equal(showsFileManager({ connectedFolders: 2, welcomeDone: false, locationHanded: false }), true);
-});
+
 
 const home = { kind: "standard" as const, id: "home" };
 const at = "2026-09-27T12:00:00.000Z";
@@ -275,4 +269,3 @@ test("a later name match promotes a previous text hit and supplies its metadata 
     assert.equal(result.texts.length, 0);
   }
 });
-

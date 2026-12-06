@@ -21,7 +21,8 @@ test("fold history pins replies, preserves per-chat drafts, and ignores late rea
   });
   t.after(async () => { await dom.cleanup(); globalThis.fetch = originalFetch; assets.deregister(); });
   let hidden = 0;
-  Object.assign(window, { ampleFileDesktop: { api: {}, ampleFileAgent: { hide: () => { hidden++; }, onStaged: () => () => {} } } });
+  const setup: string[] = [];
+  Object.assign(window, { ampleFileDesktop: { api: {}, ampleFileAgent: { openAiModelsSettings: (destination: string) => setup.push(destination), hide: () => { hidden++; }, onStaged: () => () => {} } } });
   let running = false;
   let delayOld = false;
   let finishOld: (() => void) | null = null;
@@ -67,7 +68,7 @@ test("fold history pins replies, preserves per-chat drafts, and ignores late rea
     if (url.pathname === "/api/agent/composer") return json({ composer: { model: { id: "model", name: "Test model" }, thinkingLevel: "medium", thinkingLevels: ["low", "medium"] } });
     if (url.pathname === "/api/amplefile-agent/messages") {
       const body = JSON.parse(String(init?.body)); sent.push(body);
-      if (failSend) return json({ error: "Please try again." }, 400);
+      if (failSend) return json({ error: "Connect Your AI.", code: "connect_ai_required" }, 409);
       if (body.newConversation) chats.unshift({ id: "created", title: "First chat", updatedAt: new Date().toISOString() });
       return json({ conversationId: body.conversationId ?? "created", taskId: "sent-task" });
     }
@@ -125,6 +126,7 @@ test("fold history pins replies, preserves per-chat drafts, and ignores late rea
   failSend = true;
   await click(".composer-action");
   assert.equal(dom.container.querySelector("textarea")?.value, "@Writing, reply to old notes");
+  assert.deepEqual(setup, ["connect"]);
   assert.deepEqual(sent[0].addressedConnectedFolderIds, ["worker"]);
   // A registry change between an uncertain send and its retry changes only
   // the context hint; it must never create a second acceptance identity.

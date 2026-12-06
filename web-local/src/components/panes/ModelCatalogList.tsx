@@ -48,12 +48,14 @@ type FocusTarget = "search" | "start" | "end";
 /**
  * A searchable dropdown grouped by AI agent app or image provider.
  */
-export function ModelCatalogList({ id, labelledBy, models, value, disabled = false, onChange }: {
+export function ModelCatalogList({ id, labelledBy, models, value, disabled = false, floatInWindow = false, onChange }: {
   id: string;
   labelledBy: string;
   models: CatalogModel[];
   value: string;
   disabled?: boolean;
+  /** Let the menu extend beyond a small, scrollable dialog. */
+  floatInWindow?: boolean;
   onChange: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -63,10 +65,38 @@ export function ModelCatalogList({ id, labelledBy, models, value, disabled = fal
   const selected = useMemo(() => models.find(model => modelCatalogKey(model) === value) ?? null, [models, value]);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const pendingFocus = useRef<FocusTarget | null>(null);
   const listId = `${id}-options`;
+
+  useLayoutEffect(() => {
+    if (!open || !floatInWindow) return;
+    const trigger = triggerRef.current!, menu = popoverRef.current!;
+    const place = () => {
+      const rect = trigger.getBoundingClientRect();
+      const above = rect.top > window.innerHeight - rect.bottom;
+      Object.assign(menu.style, {
+        position: "fixed", width: `${rect.width}px`, left: `${rect.left}px`, right: "auto",
+        top: above ? "auto" : `${rect.bottom + 4}px`,
+        bottom: above ? `${window.innerHeight - rect.top + 4}px` : "auto",
+        maxHeight: `${Math.max(0, (above ? rect.top : window.innerHeight - rect.bottom) - 12)}px`,
+      });
+    };
+    place();
+    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+    sizes?.observe(trigger);
+    const dialog = trigger.closest('[role="dialog"]');
+    if (dialog) sizes?.observe(dialog);
+    window.addEventListener("resize", place);
+    document.addEventListener("scroll", place, true);
+    return () => {
+      sizes?.disconnect();
+      window.removeEventListener("resize", place);
+      document.removeEventListener("scroll", place, true);
+    };
+  }, [open, floatInWindow]);
 
   useEffect(() => {
     if (disabled) setOpen(false);
@@ -201,7 +231,7 @@ export function ModelCatalogList({ id, labelledBy, models, value, disabled = fal
         <svg className="model-catalog-chevron" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" /></svg>
       </button>
       {open ? (
-        <div className="model-catalog-popover">
+        <div className="model-catalog-popover" ref={popoverRef}>
           <label className="model-catalog-search">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true" focusable="false"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" strokeLinecap="round" /></svg>
             <input ref={searchRef} type="search" value={query} placeholder="Search models" aria-label="Search models" autoComplete="off" spellCheck={false} onChange={(event) => setQuery(event.target.value)} onKeyDown={searchKeys} />

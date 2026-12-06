@@ -21,6 +21,13 @@ starts its single continuation only when the Chat is idle.
 
 ## The rules
 
+- **Send readiness.** Worker and AmpleFile Agent messages from the window,
+  popover, and CLI require a ready AI agent app before turn acceptance.
+  The window keeps the draft. If the Engine cannot start, the refusal asks
+  the person to quit and reopen AmpleFile, then reinstall it if the retry fails.
+  If no AI agent app is ready, the window opens **Connect Your AI**. A refusal
+  creates no user message, turn, or request. An Automation also checks every
+  explicit model pin before starting any step, as described in [Automations](automations.md).
 - **Durable requests.** Every accepted agent turn belongs to a machine-local
   request record. An AmpleFile Agent turn creates a root request; a
   `chat send --parent-task` creates a child request under it; a Connected

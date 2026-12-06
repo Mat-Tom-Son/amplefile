@@ -54,7 +54,7 @@ contextBridge.exposeInMainWorld("ampleFileDesktop", {
     },
     hide: () => ipcRenderer.send("amplefile:agent:hide"),
     openMainWindow: () => ipcRenderer.invoke("amplefile:agent:open-main"),
-    openAiModelsSettings: () => ipcRenderer.invoke("amplefile:agent:open-ai-models-settings"),
+    openAiModelsSettings: (destination?: "connect") => ipcRenderer.invoke("amplefile:agent:open-ai-models-settings", destination),
     onStaged: (callback: (items: AmpleFileAgentStagedItem[]) => void) => {
       const listener = (_event: unknown, items: unknown) => {
         if (!Array.isArray(items)) return;

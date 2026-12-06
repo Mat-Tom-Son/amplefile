@@ -30,11 +30,13 @@ import {
 import { ampleFileRequestLimits } from "../../shared/amplefile-limits.js";
 import { ampleFileAgentScopeId } from "../state-paths.js";
 import { resolveConnectedFolderPath } from "../connected-folder.js";
+import { EngineStartError } from "../engine/engine-supervisor.js";
+import { engineNotRunning } from "./engine-models.js";
 import { broadcast, publishControlHint, resetChatEventTurn, turnStateEvent } from "./event-streams.js";
-import { badRequest, errorMessage, httpError, notFound } from "./http.js";
+import { badRequest, errorMessage, httpError, notFound, unavailable } from "./http.js";
 import { assertNoCapabilityMutationForTurn } from "./reservations.js";
 import { clientKey, type LocalApiState, type QueuedChatMessage, streamKey } from "./state.js";
-import { runAgentTurn } from "./turn-run.js";
+import { assistantFailurePublicDetail, runAgentTurn } from "./turn-run.js";
 
 /**
  * Shared turn-acceptance path for the renderer route and the CLI act facade.
@@ -118,8 +120,17 @@ async function admitConversationTurn(
   const requestDigest = assistantTurnRequestDigest(input);
   const prior = state.turnStore.findRequest(connectedFolder.id, conversationId, requestId);
   let durable: AmpleFileDurableTurnRecord | null = null;
+  if (prior && prior.requestDigest !== requestDigest) throw httpError(409, "This turn request id was already used for different input.");
+  if (!prior?.userMessagePersisted) {
+    try {
+      if (!state.engine) throw engineNotRunning();
+      await state.engine.choices?.chosen(connectedFolder.id);
+    } catch (error) {
+      if (error instanceof EngineStartError) throw unavailable(assistantFailurePublicDetail(error));
+      throw error;
+    }
+  }
   if (prior) {
-    if (prior.requestDigest !== requestDigest) throw httpError(409, "This turn request id was already used for different input.");
     if (!prior.userMessagePersisted) {
       if (state.runningTurns.has(turnKey)) throw httpError(409, "This turn is still being accepted.");
       durable = await state.turnStore.resumeUnpersisted(prior.turnId);

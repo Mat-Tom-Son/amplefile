@@ -1,6 +1,5 @@
 /**
- * Computer Control setup for the window (Settings → Computer Control and the
- * welcome). It is machine-wide, so it names no Connected Folder.
+ * Computer Control setup for Settings → Computer Control. It is machine-wide, so it names no Connected Folder.
  *
  *   GET  /api/computer-control         the last check's result; never starts the helper
  *   POST /api/computer-control/setup   { action }: look again, ask macOS, or restart the helper

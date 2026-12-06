@@ -139,6 +139,7 @@ export function FileManagerSidebar({ connectedFolders, shownConnectedFolder, sta
           })}
         </ul>
       </> : null}
+      <section data-tour-target="folders">
       <div className="fm-sidebar-heading"><span id="fm-connected-folders-heading">Connected Folders</span><button type="button" className="fm-heading-add" aria-label="Add a Connected Folder" title="Add a Connected Folder" aria-haspopup="menu" onClick={onAddConnectedFolderMenu}><Add16Regular /></button></div>
       <ul className="fm-sidebar-list" aria-labelledby="fm-connected-folders-heading">
         {sidebarRows.map(({ connectedFolder: item, depth, inside, open }) => {
@@ -175,6 +176,7 @@ export function FileManagerSidebar({ connectedFolders, shownConnectedFolder, sta
           </li>;
         })}
       </ul>
+      </section>
       <SidebarDrives rows={drives} currentKey={currentDrive} ejecting={ejecting} onEject={onEjectDrive} mountable={mountable} mounting={mounting} onMount={onMountDrive} openProps={(row) => newTabProps(row.location, () => onOpenDrive(row))} />
       {chats}
     </div>

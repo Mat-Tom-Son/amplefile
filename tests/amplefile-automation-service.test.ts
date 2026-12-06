@@ -2245,3 +2245,23 @@ test("stopping one Automation's run absorbs only its own watch; another watch st
   assert.deepEqual((causes[0] as { changedPaths?: string[] }).changedPaths, ["Inbox/note.md"]);
   assert.deepEqual((causes[0] as { followUp?: unknown }).followUp, { count: 1 });
 });
+
+test("a missing pin blocks a whole enabled Automation before its first step", async t => {
+  const harness = await createHarness(t);
+  const id = "automation-model-removed";
+  await harness.enable(declarationInput(id, {
+    trigger: { kind: "interval", intervalMinutes: 60 },
+    steps: [
+      { id: "plain", kind: "chat", connectedFolder: connectedFolderA, message: "Read the folder." },
+      { id: "review", kind: "chat", connectedFolder: connectedFolderA, message: "Review it.", model: { provider: "example", id: "removed" } },
+    ],
+  }));
+  (harness.ports as AmpleFileAutomationHopPorts).modelProblem = async () => "The model removed is unavailable.";
+  const expected = 'Choose a Model. Step "review": The model removed is unavailable.';
+  assert.equal((await harness.service.listAutomations()).find(row => row.declaration.id === id)?.modelProblem, expected);
+  await assert.rejects(harness.service.runNow(id), { message: expected });
+  harness.clock.advance(60 * minute);
+  await waitForCondition(async () => (await harness.journal()).some(line =>
+    line.scope === "run" && line.outcome === "skipped" && line.detail === expected), "the scheduled refusal");
+  assert.deepEqual(harness.ports.calls, []);
+});

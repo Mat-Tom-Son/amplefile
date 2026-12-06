@@ -41,6 +41,7 @@ import {
   fileManagerStatusText,
   formatFileManagerDate,
   nextFileManagerSort,
+  fileManagerSuggestions,
   normalizeFileManagerSort,
   normalizeFileManagerView,
   parentPath,
@@ -126,6 +127,8 @@ import { useFileDrops } from "./useFileDrops";
 import { useFileManagerMenus } from "./useFileManagerMenus";
 import { ChatTitleMenu, SidebarChats, workerChatRows, type WorkerChatRow } from "./WorkerChats";
 import { QuickMenu } from "./FileManagerMenus";
+import { fixtureAiReady } from "../../fixtures/settings-fixture";
+import { FileManagerTour, type TourControls } from "./FileManagerTour";
 import { FileManagerSidebar } from "./FileManagerSidebar";
 import { SidebarFoot } from "./FileManagerSidebarPlaces";
 import { SetUpOffer, WorkerReceipt } from "./FileManagerPanelParts";
@@ -144,7 +147,7 @@ const noSetUpOffers: readonly string[] = [];
 const noTrashIds: readonly string[] = [];
 const noRecentItems: readonly RecentItem[] = [];
 const searchResultKey = (item: FileManagerSearchResult) => item.key;
-const noFolderEntries: readonly TreeEntry[] = [];
+const noFolderEntries: TreeEntry[] = [];
 const emptyInfoDraft: InfoDraft = { text: "", attachedPaths: [], preparing: false };
 
 /**
@@ -154,9 +157,11 @@ const emptyInfoDraft: InfoDraft = { text: "", attachedPaths: [], preparing: fals
  * any other folder opens in the computer place (Go to Folder, the path bar,
  * Command-Up, or a folder handed to AmpleFile).
  */
-export function FileManagerView({ connectedFolder: activeConnectedFolder, connectedFolders, appearance, agent, fixture, desktopAction, modelConfigurationRevision = 0, onSwitchConnectedFolder, openLocationRequest = null, onOpenedLocation, onOpenSettings, updateStatus = null, onUpdateAction, onRefreshBootstrap, onCreateConnectedFolder, onOpenFolder, setUpOffers = noSetUpOffers, newSetUpOffers = noSetUpOffers, onOfferSetUp, onCloseSetUpOffer, onError }: {
+export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: activeConnectedFolder, connectedFolders, appearance, agent, fixture, desktopAction, modelConfigurationRevision = 0, onSwitchConnectedFolder, openLocationRequest = null, onOpenedLocation, onOpenSettings, updateStatus = null, onUpdateAction, onRefreshBootstrap, onCreateConnectedFolder, onOpenFolder, setUpOffers = noSetUpOffers, newSetUpOffers = noSetUpOffers, onOfferSetUp, onCloseSetUpOffer, onError }: {
   /** The Connected Folder the window opened in; null when none is registered (the window opens at the home folder). */
   connectedFolder: ConnectedFolderSummary | null;
+  tour?: TourControls;
+  onConnectSampleFolder?: (name: string) => void;
   connectedFolders: ConnectedFolderSummary[];
   agent: Pick<AgentStatus, "configured">;
   /** Menu-bar commands meant for the window in front, and Settings' Customize button. */
@@ -239,7 +244,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     : isComputerPlace(target) ? computerName() : standard.folders.find((item) => item.id === target.id)?.name ?? standardFolderNames[target.id] ?? target.id;
   const apiBase = placeApiBase(place);
   const fixtureTree = fixture
-    ? place.kind === "connected-folder" ? fixture.trees[place.id] ?? [] : place.kind === "standard" ? standard.fixtureTrees?.[place.id] ?? [] : []
+    ? place.kind === "connected-folder" ? fixture.trees[place.id] ?? noFolderEntries : place.kind === "standard" ? standard.fixtureTrees?.[place.id] ?? noFolderEntries : noFolderEntries
     : undefined;
   const [showHidden, setShowHiddenState] = useState<boolean>(() => readStoredJsonValue(showHiddenStorageKey, (value) => value === true, false));
   const setShowHidden = (next: boolean) => { setShowHiddenState(next); writeStoredJsonValue(showHiddenStorageKey, next); };
@@ -292,8 +297,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   useEffect(() => { panelSeenOpenRef.current = panelOpen; }, [panelOpen]);
   const setPanelOpen = (next: boolean) => { setPanelOpenState(next); writeStoredJsonValue(panelStorageKey, next); };
   // A folder connected while the window is open brings its Set Up for Me card into view: the panel opens on Info.
-  // An offer left from an earlier day waits quietly where it is. One made just now is shown, including the first
-  // folder connected from the welcome, when this window appears with the offer already made.
+  // An offer left from an earlier day waits quietly where it is.
   const seenSetUpOffersRef = useRef(new Set(setUpOffers.filter((id) => !newSetUpOffers.includes(id))));
   const [infoRequest, setInfoRequest] = useState(0);
   useEffect(() => {
@@ -921,10 +925,9 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   /** Before a message goes to a Worker, AI must be connected; Set Up AI comes first, then the message goes. */
   async function withAi(target: ConnectedFolderSummary, send: () => void | false): Promise<boolean> {
     try {
-      if (!fixtureMode) {
-        const { status } = await api<{ status: AgentStatus }>(`/api/agent/status?connectedFolderId=${encodeURIComponent(target.id)}`);
-        if (!status.configured && !await requestConnectAi()) return false;
-      }
+      const ready = fixtureMode ? fixtureAiReady()
+        : (await api<{ status: AgentStatus }>(`/api/agent/status?connectedFolderId=${encodeURIComponent(target.id)}`)).status.ready;
+      if (!ready && !await requestConnectAi()) return false;
       return send() !== false;
     } catch (caught) {
       onError(errorText(caught));
@@ -945,6 +948,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       const id = Date.now();
       setPanelChat({ key: id, connectedFolderId: connectedFolder.id, conversationId: null, activeId: null, title: text.length > 42 ? `${text.slice(0, 40)}…` : text, sendRequest: { id, text, paths }, open: true });
     });
+    if (handedOff && tour?.step === "message") tour.finish();
     updateInfoDraft((current) => handedOff
       ? { ...emptyInfoDraft, attachedPaths: current.attachedPaths.filter((path) => !paths.includes(path)) }
       : { ...current, preparing: false });
@@ -1538,7 +1542,25 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   const tabTitles = folderTabTitles(tabNamings);
   const tabItems: FolderTabItem[] = folderTabs.tabs.map((tab, index) => ({ id: tab.id, title: tabTitles[index]!, detail: tabNamings[index]!.detail, takesDrop: tab.view === "folder" }));
 
+  useEffect(() => {
+    if (tour?.step !== "model" && tour?.step !== "message" && tour?.step !== "history") return;
+    const folder = connectedFolder ?? activeConnectedFolder ?? connectedFolders[0];
+    if (!folder) { tour.advance("folders"); return; }
+    if (!connectedFolder || !folderPanel) navigate({ place: { kind: "connected-folder", id: folder.id }, path: "" }, "push", folder);
+    setPanelOpenState(true);
+    if (panelChat?.open) setPanelChat({ ...panelChat, open: false });
+    if (tour.step !== "history") setInfoRequest(value => value + 1);
+  }, [tour?.step, connectedFolder?.id, folderPanel]);
+
   return <div className="fm-shell" data-view={view} ref={shellRef} style={{ [sidebarWidthSpec.property]: `${sidebarWidth}px`, [panelWidthSpec.property]: `${panelWidth}px` } as CSSProperties}>
+    {tour && <FileManagerTour tour={tour} fixture={fixtureMode} folders={connectedFolders.length} hasChats={chatRows.length > 0}
+      standard={standard.folders.filter(f => ["documents", "desktop", "downloads", "pictures"].includes(f.id) && !f.connectedFolderId)}
+      connect={async id => {
+        if (fixtureMode) onConnectSampleFolder?.(standard.folders.find(f => f.id === id)!.name);
+        else await putToWork("", { kind: "standard", id });
+      }}
+      choose={onOpenFolder} create={onCreateConnectedFolder} suggestions={fileManagerSuggestions(references)}
+      send={text => void startChat(text, references)} />}
     <FileManagerSidebar
       connectedFolders={connectedFolders}
       shownConnectedFolder={connectedFolder}
@@ -1568,10 +1590,10 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       onPlaceTabMenu={menus.openPlaceTabMenu}
       onOpenDrive={openDrive}
       onEjectDrive={(row) => void ejectDrive(row)}
-      chats={<SidebarChats rows={chatRows} selectedKey={selectedChildKey ?? watchedKey} folderLook={folderLook}
+      chats={<SidebarChats touring={tour?.step === "chats"} rows={chatRows} selectedKey={selectedChildKey ?? watchedKey} folderLook={folderLook}
         onOpen={openChatRow} onNew={folderPanel && connectedFolder ? newChat : undefined}
         onRename={setRenamingChat} onDelete={row => void deleteChat(row)} showMenu={menus.showMenu} />}
-      foot={<SidebarFoot onOpenSettings={() => onOpenSettings()} update={onUpdateAction ? <UpdateIndicator status={updateStatus} onUpdateAction={onUpdateAction} onOpenAbout={() => onOpenSettings("about")} /> : null} />}
+      foot={<SidebarFoot onOpenSettings={() => { if (tour?.step === "settings") tour.finish(); onOpenSettings(); }} update={onUpdateAction ? <UpdateIndicator status={updateStatus} onUpdateAction={onUpdateAction} onOpenAbout={() => onOpenSettings("about")} /> : null} />}
     />
 
     <PaneResizer spec={sidebarWidthSpec} side="left" width={sidebarWidth} label="Resize the sidebar" shellRef={shellRef} otherPaneWidth={panelOpen ? panelWidth : 0} onCommit={setSidebarWidth} />
@@ -1594,7 +1616,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
           <button type="button" className="fm-tool" aria-label="Action" title="Action" aria-haspopup="menu" onClick={(event) => void openActionMenu(connectedFolder, event)}><MoreHorizontal20Regular /></button>
         </div> : null}
         {browser.available ? <div className="fm-capsule">
-          <button type="button" className={`fm-tool${browserShown ? " is-on" : ""}`} aria-pressed={browserShown} aria-label="Browser" title={browserShown ? "Hide Browser" : "Show Browser"} onClick={toggleBrowser}><Globe20Regular /></button>
+          <button type="button" className={`fm-tool${browserShown ? " is-on" : ""}`} aria-pressed={browserShown} data-tour-target="browser" aria-label="Browser" title={browserShown ? "Hide Browser" : "Show Browser"} onClick={toggleBrowser}><Globe20Regular /></button>
         </div> : null}
         <label className="fm-search">
           <Search size={14} />
@@ -1902,7 +1924,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       } : null}
       showRecents={recentsOpen}
       trashSelection={trashOpen ? trashSelection : null}
-      aiConnected={fixtureMode || Boolean(agent?.configured)}
+      aiConnected={fixtureMode ? fixtureAiReady() : Boolean(agent?.configured)}
       onSetUpAi={() => requestConnectAi()}
       searchItem={trashOpen ? null : recentChosen && !searchMode ? {
         place: recentChosen.place,
@@ -1921,7 +1943,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
         draft={infoDraft.text}
         preparing={infoDraft.preparing}
         onDraftChange={(text) => updateInfoDraft((current) => ({ ...current, text }))}
-        showSuggestions={showSuggestions}
+        showSuggestions={!tour && showSuggestions}
         placeholder={composerPlaceholder}
         chips={references}
         modelRow={<WorkerModelRow key={connectedFolder.id} connectedFolder={connectedFolder} fixtureMode={fixtureMode} revision={modelConfigurationRevision} onOpenModelSettings={(page) => page === "providers" ? onOpenSettings("ai-providers") : onOpenSettings("ai-models", connectedFolder.id)} />}
@@ -1935,7 +1957,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
         onDropBox={(event) => void drops.composerDropFiles(event, (paths) => updateInfoDraft((current) => ({
           ...current, attachedPaths: [...new Set([...current.attachedPaths, ...paths])],
         })))}
-        onSend={(text) => startChat(text, references)}
+        onSend={(text) => void startChat(text, references)}
       /> : null}
       onPutToWork={() => void putToWork(location.path)}
       historyRefreshKey={listing.changeCount}

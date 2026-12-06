@@ -338,11 +338,11 @@ function AutomationManagement({ fixtureMode }: { fixtureMode: boolean }) {
               >
                 <span className="automation-list-heading">
                   <strong>{automation.title}</strong>
-                  <AutomationHealth
+                  {automation.modelProblem ? <SettingsStatus>Choose a Model</SettingsStatus> : <AutomationHealth
                     health={automation.health}
                     running={Boolean(automation.activeRun)}
                     starting={Boolean(runWatches[automation.automationId]) && !automation.activeRun}
-                  />
+                  />}
                 </span>
                 <small>{triggerSummary(automation.trigger)}</small>
                 <small>{automation.activeRun
@@ -406,12 +406,13 @@ function AutomationActions({ automation, fixtureMode, pending, storeUnavailable,
 
   return (
     <section className="automation-actions" aria-label="Automation actions">
+      {automation.modelProblem && <p>{automation.modelProblem}</p>}
       <div className="settings-actions">
         {automation.health === "enabled" ? (
           <button
             className="ui-control ui-control--primary"
             type="button"
-            disabled={wideningUnavailable || anyPending || isRunning || runQueued}
+            disabled={wideningUnavailable || anyPending || isRunning || runQueued || Boolean(automation.modelProblem)}
             onClick={() => onRun(`run:${automation.automationId}`, async () => {
               const requested = await automationBridge().run(automation.automationId);
               onRunAdmitted(automation.automationId, requested.runId);

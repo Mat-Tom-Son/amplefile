@@ -31,13 +31,13 @@ function fixtureStatus(): CommandLineStatus {
 }
 
 /**
- * Settings → Command Line, and the same rows in first run: let other AI
+ * Settings → Command Line: let other AI
  * agents use this app. One row adds the command to
  * Terminal (macOS asks for the person's password once); the others put the
  * skill file into Claude Code and Codex, or copy it for any other agent.
  * Nothing changes until the person clicks.
  */
-export function CommandLinePane({ fixtureMode = false, compact = false }: { fixtureMode?: boolean; compact?: boolean }) {
+export function CommandLinePane({ fixtureMode = false }: { fixtureMode?: boolean }) {
   const bridge = window.ampleFileDesktop?.commandLine;
   const [status, setStatus] = useState<CommandLineStatus | null>(() => fixtureMode ? fixtureStatus() : null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -79,7 +79,7 @@ export function CommandLinePane({ fixtureMode = false, compact = false }: { fixt
   const desktop = Boolean(bridge) || fixtureMode;
   const path = status?.path;
   return (
-    <div className={`command-line-pane${compact ? " is-compact" : ""}`}>
+    <div className="command-line-pane">
       {!desktop && <SettingsEmpty>Open Settings → Command Line in {product} on your Mac to add the command to Terminal.</SettingsEmpty>}
       {error && <SettingsError onRetry={desktop && !status ? () => retry(n => n + 1) : undefined}>{error}</SettingsError>}
       {desktop && !status && !error && <span role="status">Checking Command Line Setup…</span>}

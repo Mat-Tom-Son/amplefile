@@ -56,6 +56,17 @@ test("an active run exposes Stop and prevents conflicting actions", async (t) =>
   assert.ok(!buttonLabels(dom.container).includes("Delete"), "an active completed occurrence cannot be deleted");
 });
 
+test("an enabled Automation with a missing model names the step and disables Run", async t => {
+  const dom = await createDomHarness();
+  t.after(() => dom.cleanup());
+  const reason = 'Choose a Model. Step "handoff": The model removed is unavailable.';
+  installAutomationBridge("enabled", false, false, { kind: "manual" }, reason);
+  await dom.render(createElement(AutomationsPane));
+  await dom.waitFor(() => dom.container.textContent?.includes(reason) === true);
+  assert.equal([...dom.container.querySelectorAll("button")].find(button => button.textContent === "Run a Copy Now")?.disabled, true);
+  assert.match(dom.container.querySelector(".automation-list")?.textContent ?? dom.container.textContent!, /Choose a Model/);
+});
+
 test("an idle scheduled Automation shows Stop and then its receipt without reopening Settings", async (t) => {
   const dom = await createDomHarness();
   t.after(() => dom.cleanup());
@@ -271,7 +282,7 @@ test("a folder automation that catches up says so, shows a waiting catch-up, and
   assert.doesNotMatch(text, /changes during sleep or restart/);
 });
 
-function installAutomationBridge(health: AutomationHealthState, running = false, journalDamaged = false, trigger: AutomationsResponse["automations"][number]["trigger"] = { kind: "manual" }): {
+function installAutomationBridge(health: AutomationHealthState, running = false, journalDamaged = false, trigger: AutomationsResponse["automations"][number]["trigger"] = { kind: "manual" }, modelProblem?: string): {
   run: number;
   completeRun: () => void;
 } {
@@ -284,6 +295,7 @@ function installAutomationBridge(health: AutomationHealthState, running = false,
   const summary = {
     automationId: "automation-ui-test",
     title: "Prepare the handoff",
+    modelProblem,
     health,
     trigger,
     stepCount: 1,

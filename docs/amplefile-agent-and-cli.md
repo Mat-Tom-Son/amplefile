@@ -221,7 +221,7 @@ person's Terminal profile.
 ### Other AI agents (Settings → Command Line)
 
 Claude Code, Codex, or any agent that runs shell commands can drive AmpleFile
-through this command. **Settings → Command Line**, also offered in first run,
+through this command. **Settings → Command Line**
 has two parts, and nothing changes until the person clicks:
 
 - **Add to Terminal** writes one line, the app's own `Contents/bin`, to

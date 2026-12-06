@@ -19,13 +19,12 @@ import type { LocalApiRequest } from "./state.js";
 async function modelDefaults(choices: HarnessChoices, options: { check?: boolean } = {}): Promise<ModelDefaults> {
   const [harnesses, connectedFolders] = await Promise.all([choices.list(options), listConnectedFolders()]);
   const own = async (scope: string): Promise<ModelChoice | null> => {
-    if (!await choices.hasOwn(scope)) return null;
-    const choice = await choices.chosen(scope);
-    return { provider: choice.id, model: choice.model };
+    const choice = await choices.own(scope);
+    return choice ? { provider: choice.id, model: choice.model } : null;
   };
-  const followed = await choices.chosen(undefined, undefined, harnesses).catch(() => null);
+  const followed = await choices.saved() ?? await choices.chosen(undefined, undefined, harnesses).catch(() => null);
   return {
-    providers: harnesses.map(harness => ({ id: harness.id, name: harness.name, ready: harness.ready && harness.models.length > 0, status: providerStatusLabel(harness), models: harness.models })),
+    providers: harnesses.map(harness => ({ id: harness.id, name: harness.name, ready: providerStatusLabel(harness) === "Ready", status: providerStatusLabel(harness), models: harness.models })),
     default: followed ? { provider: followed.id, model: followed.model } : null,
     agent: { name: "AmpleFile Agent", own: await own(ampleFileAgentScopeId) },
     connectedFolders: await Promise.all(connectedFolders.map(async folder => ({ connectedFolderId: folder.id, name: folder.name, own: await own(folder.id) }))),

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { fileURLToPath } from "node:url";
+import { AmpleFileTurnStore } from "../src/local/agent/turn-store.js";
 import { startEngineChats } from "../src/local/engine/engine-chats.js";
 import { startLocalApi } from "../src/local/server.js";
 import { builtEngine } from "../src/local/engine/dev-engine.js";
@@ -43,7 +44,7 @@ test("a moved checkout runs the Engine in its own completed package", async t =>
   assert.deepEqual(await builtEngine(moved), { entry: join(pkg, "bin.mjs"), nodePath: join(pkg, "node") });
 });
 
-test("a packaged Engine start failure reaches the Chat and its turn record with recovery instructions", async t => {
+test("a packaged Engine start failure refuses Send with recovery instructions before recording the turn", async () => {
   const resources = await mkdtemp(join(tmpdir(), "amplefile-desktop-engine-"));
   const warnings: string[] = [];
   try {
@@ -58,13 +59,19 @@ test("a packaged Engine start failure reaches the Chat and its turn record with 
       assert.match(warnings.join("\n"), /missing-engine-dependency/);
       const { connectedFolder } = await api.actFacade.createConnectedFolder({ name: "Engine test" });
       const scope = { connectedFolder: connectedFolder.id };
-      const turn = await api.actFacade.sendMessage({ ...scope, newConversation: true, content: "Hello" });
-      await t.waitFor(async () => assert.equal((await api.actFacade.turnStatus({ ...scope, taskId: turn.taskId })).task.state, "failed"));
-      const { task } = await api.actFacade.turnStatus({ ...scope, taskId: turn.taskId });
-      const transcript = await api.actFacade.conversationResult({ ...scope, conversationId: turn.conversationId });
-      assert.match(task.error ?? "", /AmpleFile Engine could not start.*reopen AmpleFile.*reinstall AmpleFile/);
-      assert.equal(transcript.lastAssistant, task.error);
-      assert.doesNotMatch(task.error!, /missing-engine-dependency/);
+      const { conversation } = await api.actFacade.createConversation(scope);
+      const chat = { ...scope, conversationId: conversation.id };
+      const response = await fetch(`${api.origin}/api/connected-folders/${connectedFolder.id}/conversations/${conversation.id}/messages`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ content: "Hello" }),
+      });
+      assert.equal(response.status, 503);
+      const { error } = await response.json();
+      assert.match(error, /^The AmpleFile Engine could not start\..*reopen AmpleFile.*reinstall AmpleFile/);
+      assert.doesNotMatch(error, /missing-engine-dependency/);
+      await assert.rejects(api.actFacade.sendMessage({ ...chat, content: "Hello" }), { code: "unavailable", message: error });
+      assert.equal((await api.actFacade.conversationResult(chat)).total, 0);
+      assert.deepEqual(api.requests.list(), []);
+      assert.deepEqual((await AmpleFileTurnStore.create({ stateRoot: join(resources, "state") })).list(), []);
     } finally {
       await closeApiAndEngine(api.close, engine.stop);
     }

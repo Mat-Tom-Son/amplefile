@@ -258,6 +258,17 @@ export function createFixtureAutomationReads(): FixtureAutomationReads {
 }
 
 /** The AI agent apps the browser preview shows: two ready, one signed out, one not installed. */
+export function fixtureAiReady(): boolean {
+  return new URLSearchParams(typeof window === "undefined" ? "" : window.location.search).get("ai") !== "none";
+}
+
+let defaultModel = { provider: "claudeAgent", id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" };
+export function fixtureDefaultModel() { return defaultModel; }
+export function setFixtureDefaultModel(provider: string, id: string) {
+  const model = fixtureHarnesses().find(app => app.id === provider && app.ready)?.models.find(item => item.id === id);
+  if (model) defaultModel = { provider, id, name: model.name };
+}
+
 export function fixtureHarnesses(): AgentHarness[] {
   const models: Record<string, Array<[string, string]>> = {
     claudeAgent: [["claude-opus-5-5", "Claude Opus 5.5"], ["claude-sonnet-5-5", "Claude Sonnet 5.5"], ["claude-haiku-5-5", "Claude Haiku 5.5"]],
@@ -269,8 +280,9 @@ export function fixtureHarnesses(): AgentHarness[] {
     ["antigravity", "Antigravity", "signed-out", "1.3.0", "https://antigravity.google", "", "agy"],
     ["pi", "Pi", "missing", null, "https://pi.dev", "npm install -g --ignore-scripts @earendil-works/pi-coding-agent", "pi"],
   ] as const;
+  const ready = fixtureAiReady();
   return apps.map(([id, name, state, version, setupUrl, installCommand, signInCommand]) => ({
-    id, name, installed: state !== "missing", ready: state === "ready", signedIn: state === "ready" ? true : state === "signed-out" ? false : null,
+    id, name, installed: state !== "missing", ready: ready && state === "ready", signedIn: state === "ready" ? ready : state === "signed-out" ? false : null,
     version, message: null, setupUrl, installCommand, signInCommand,
     models: (models[id] ?? []).map(([id, name]) => ({ id, name })),
   }));

@@ -132,7 +132,7 @@
 
 /* A leaving copy plays only the exit it was given. */
 
-[data-exit-ghost],
+[data-exit-ghost]:not([data-exit-ghost="css"]),
 [data-exit-ghost] * {
   animation: none !important;
   transition: none !important;

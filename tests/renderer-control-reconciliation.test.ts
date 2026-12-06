@@ -48,8 +48,9 @@ test("an external agent hint refreshes draft models while existing Chat sessions
     const path = String(input);
     if (path.endsWith("/api/events")) return new Response(new ReadableStream({ start(controller) { stream = logicalEventController(controller, init); init?.signal?.addEventListener("abort", () => controller.close(), { once: true }); } }), { headers: { "content-type": "text/event-stream" } });
     if (path.includes("/agent/composer")) return Response.json({ composer: { model, thinkingLevel: "off", thinkingLevels: ["off"] } });
-    if (path.includes("/agent/status")) return Response.json({ status: { configured: true, provider: model.provider, model: model.id } });
-    if (path.includes("/agent/models")) return Response.json({ models: [model, nextModel].map((item) => ({ ...item, authConfigured: true })), status: { configured: true, provider: model.provider, model: model.id } });
+    const status = { ready: true, configured: true, provider: model.provider, model: model.id };
+    if (path.includes("/agent/status")) return Response.json({ status });
+    if (path.includes("/agent/models")) return Response.json({ models: [model, nextModel].map((item) => ({ ...item, authConfigured: true })), status });
     if (path.endsWith("/agent/model-defaults") && init?.method === "PUT") {
       configured = JSON.parse(String(init?.body));
       model = nextModel;

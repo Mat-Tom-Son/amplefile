@@ -103,7 +103,7 @@ test("a one-shot send that cannot create its Chat comes back as a draft after re
 
 test("a Connected Folder's right-click menu offers the same, names a managed one's deletion, and Organize goes to that Connected Folder first", async (t) => {
   const view = await mountWindow(t, { agent: { configured: false } }, undefined, undefined, (path) => {
-    if (path.startsWith("/api/agent/status")) return { status: { ready: true, configured: path.endsWith("=garden") } };
+    if (path.startsWith("/api/agent/status")) return { status: { ready: path.endsWith("=garden"), configured: path.endsWith("=garden") } };
     return answer(path);
   });
   await view.dom.act(() => { view.sidebarItem("Garden").dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 200 })); });
@@ -148,7 +148,7 @@ test("Set Up for Me is offered once, on a card after a folder is connected, with
 
 test("with no AI connected, Set Up for Me asks for it first and the card stays until the message goes", async (t) => {
   const closed: string[] = [];
-  const view = await mountWindow(t, { setUpOffers: ["lab"], onCloseSetUpOffer: (id: string) => { closed.push(id); }, agent: { configured: false } }, undefined, undefined, (path) => path.startsWith("/api/agent/status") ? { status: { ready: true, configured: false } } : answer(path));
+  const view = await mountWindow(t, { setUpOffers: ["lab"], onCloseSetUpOffer: (id: string) => { closed.push(id); }, agent: { configured: false } }, undefined, undefined, (path) => path.startsWith("/api/agent/status") ? { status: { ready: false, configured: false } } : answer(path));
   const { onConnectAiRequested } = await import("../web-local/src/lib/connect-ai.js");
   const asked: Array<(connected: boolean) => void> = [];
   const stop = onConnectAiRequested((then) => { if (then) asked.push(then); });
@@ -183,7 +183,7 @@ test("No Thanks closes the offer, and a folder connected while the window is ope
   assert.equal(view.container.querySelector(".fm-panel.is-chat"), null, "declining sends nothing to the Worker");
 });
 
-test("the first folder connected from the welcome shows its card even when the panel was hidden or left on History", async (t) => {
+test("a newly connected folder shows its card even when the panel was hidden or left on History", async (t) => {
   // The window appears with the offer already made, moments after the folder was connected.
   const hidden = await mountWindow(t, { setUpOffers: ["lab"], newSetUpOffers: ["lab"] }, undefined, { "amplefile.file-manager.panel.v1": "false", "amplefile.file-manager.panel-tab.v1": '"history"' });
   await hidden.dom.waitFor(() => Boolean(hidden.container.querySelector("aside.fm-panel .fm-setup-offer")));

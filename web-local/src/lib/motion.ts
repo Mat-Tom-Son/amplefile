@@ -44,7 +44,7 @@ function motionReduced(doc: Document = document): boolean {
     || Boolean(doc.defaultView?.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 }
 
-type ExitKind = "dialog" | "menu" | "fade" | "toast" | "collapse" | "collapse-inline";
+type ExitKind = "dialog" | "menu" | "fade" | "css" | "toast" | "collapse" | "collapse-inline";
 
 // What leaves with an exit when React removes it. A component can name its
 // own kind with data-exit-motion; only the removed element itself counts, so
@@ -185,6 +185,8 @@ export function crossfadeChat(previous: HTMLElement | null): void {
 
 function exitAnimations(kind: ExitKind, ghost: HTMLElement): Animation[] {
   switch (kind) {
+    case "css":
+      return ghost.getAnimations();
     case "dialog":
       return [
         animate(ghost, [{ opacity: 1 }, { opacity: 0 }], { duration: 150, easing: "ease-out", fill: "forwards" }),
