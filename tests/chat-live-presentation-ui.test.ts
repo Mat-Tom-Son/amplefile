@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { createRequire, registerHooks } from "node:module";
 import { createElement } from "react";
+import { measureTranscript } from "./support/transcript-layout.js";
 import { createDomHarness } from "./support/dom.js";
 import type { ChatMessage, ChatStreamEvent, ConversationRuntime, LocalEventStream, ConnectedFolderSummary } from "../web-local/src/types.js";
 
@@ -98,7 +99,7 @@ test("selecting an unavailable Chat clears the previous reply and gives a way ba
 test("long Worker Chats open at the newest 50 messages and keep revealed history through a refresh", async t => {
   const messages = Array.from({ length: 120 }, (_, index) => ({ ...userMessage, id: String(index), content: `Saved message ${index}.` }));
   const pages: string[] = [];
-  const { dom, stream, render } = await chatHarness(t, undefined, path => {
+  const { dom, streams, render } = await chatHarness(t, undefined, path => {
     const url = new URL(path, "http://local");
     if (url.searchParams.has("page")) {
       const cursor = url.searchParams.get("page")!;
@@ -109,32 +110,64 @@ test("long Worker Chats open at the newest 50 messages and keep revealed history
         before: first || null, transcriptRevision: String(messages.length) };
     }
     if (path.endsWith("/conversations")) return { conversations: ["chat", "other"].map(id => ({ id, title: id, updatedAt: userMessage.createdAt })) };
-  });
+  }, null);
   const list = dom.container.querySelector<HTMLElement>(".message-list")!;
-  const rows = () => list.querySelectorAll("article.message");
-  const earlier = () => list.querySelector<HTMLButtonElement>(".chat-earlier-messages");
-  await dom.waitFor(() => rows().length === 50);
-  assert.match(rows()[0]!.textContent!, /Saved message 70\./);
+  const resize = measureTranscript(t, list);
+  const latest = () => [...dom.container.querySelectorAll("button")].find(button => button.textContent?.trim() === "Latest");
+  const row = (id: number) => list.querySelector<HTMLElement>(`[data-chat-message="${id}"]`);
+  const atBottom = () => list.scrollTop + list.clientHeight === list.scrollHeight;
+  const scrollTo = (top: number) => dom.act(() => { list.scrollTop = top; list.dispatchEvent(new Event("scroll")); });
+
+  await render("chat");
+  await dom.waitFor(() => !!row(119));
+  assert.ok(atBottom());
+  assert.equal(latest(), undefined);
   assert.ok(pages.every(page => page === "latest"));
-  await dom.act(() => earlier()!.click());
-  await dom.waitFor(() => rows().length === 100);
-  assert.match(rows()[0]!.textContent!, /Saved message 20\./);
+  assert.ok(list.querySelectorAll("article.message").length < 20);
+  await dom.act(() => resize(row(119)!, 420)); // A picture acquired its natural height.
+  assert.ok(atBottom());
+  assert.equal(latest(), undefined);
+
+  await scrollTo(17);
+  const anchorTop = row(70)!.getBoundingClientRect().top;
+  assert.ok(latest());
+  await dom.act(() => [...list.querySelectorAll("button")].find(button => button.textContent === "Load Earlier Messages")!.click());
+  await dom.waitFor(() => pages.includes("70") && !!row(69));
+  assert.equal(row(70)!.getBoundingClientRect().top, anchorTop);
+  await dom.act(() => resize(row(69)!, 240));
+  assert.equal(row(70)!.getBoundingClientRect().top, anchorTop, "an earlier picture settling keeps the visible message in place");
+
   messages.push({ ...userMessage, id: "120", content: "Saved message 120." });
+  const readsBeforeRefresh = pages.length;
+  const stream = streams.get("/api/connected-folders/folder/conversations/chat/events")!;
   await dom.act(() => stream.onopen?.());
-  await dom.waitFor(() => list.textContent!.includes("Saved message 120."));
-  assert.equal(rows().length, 101);
-  assert.match(rows()[0]!.textContent!, /Saved message 20\./);
-  // A measured viewport mounts just its nearby replies, even after the history was loaded.
-  Object.defineProperty(list, "clientHeight", { value: 300 });
-  await dom.act(() => list.dispatchEvent(new Event("scroll")));
-  assert.ok(rows().length < 20);
-  const group = list.querySelector("[data-chat-message]")!.parentElement!;
-  group.getBoundingClientRect = () => ({ top: -4_800 } as DOMRect);
-  await dom.act(() => list.dispatchEvent(new Event("scroll")));
-  assert.match(list.textContent!, /Saved message 70\./);
-  assert.doesNotMatch(list.textContent!, /Saved message 20\./);
+  await dom.waitFor(() => pages.length > readsBeforeRefresh);
+  assert.equal(row(70)!.getBoundingClientRect().top, anchorTop);
+  await scrollTo(0);
+  assert.match(row(20)!.textContent!, /Saved message 20\./);
+  await dom.act(() => latest()!.click());
+  assert.ok(atBottom());
+  assert.match(row(120)!.textContent!, /Saved message 120\./);
+  assert.equal(latest(), undefined);
+
+  await scrollTo(0);
+  await dom.act(() => stream.onmessage?.({ data: JSON.stringify({ type: "turn_snapshot", conversationId: "chat",
+    turnId: "current", running: true, text: "", presentation: { text: "", truncated: false,
+      workTrail: [{ id: "sleep", kind: "tool", toolName: "bash", detail: "sleep 60", text: "Running", phase: "running" }] } }) }));
+  assert.ok(latest(), "incoming work leaves the reader in history");
+  await render("chat", false);
+  assert.ok(row(120), "the background Chat keeps its newest saved message mounted");
+  assert.ok(list.querySelectorAll("[data-chat-message]").length < 20, "the background Chat mounts only a slice of its history");
+  await render("chat");
+  assert.ok(atBottom(), "returning to the running Chat shows the current step");
+  assert.ok(row(120));
+  assert.ok(list.querySelector('button[aria-label="Running sleep 60"]'));
+  assert.equal(latest(), undefined);
+  await scrollTo(0);
   await render("other");
-  await dom.waitFor(() => rows()[0]?.textContent?.includes("Other Saved message") === true);
+  await dom.waitFor(() => !!row(120)?.textContent?.includes("Other Saved message 120."));
+  assert.ok(atBottom(), "switching Chats opens the other Chat at its end");
+  assert.equal(latest(), undefined);
 });
 
 test("reactivating an idle Chat reads a background compaction notice saved while its stream was closed", async t => {
@@ -427,6 +460,7 @@ test("a Worker steer names the displayed turn and a late refusal stays in the co
   viewport.scrollTop = 100;
   await dom.act(() => viewport.dispatchEvent(new Event("scroll")));
   await emit({ type: "assistant_delta", conversationId: "chat", turnId: "turn-one", text: "Checking." });
+  assert.equal(dom.container.querySelector(".streaming")?.textContent, "Checking.");
   assert.equal(viewport.scrollTop, 100);
   assert.ok([...dom.container.querySelectorAll("button")].some(button => button.textContent?.trim() === "Latest"));
   const composer = dom.container.querySelector<HTMLTextAreaElement>(".composer textarea")!;
@@ -758,4 +792,18 @@ test("when another window changes the queue, a stale edit keeps the new words an
   await dom.waitFor(() => !!dom.container.querySelector(".queued-send-bubble")?.textContent?.includes("Newest draft 2"));
   assert.deepEqual(changes[1], { method: "DELETE", body: { expectedRevision: 8 } });
   assert.equal(textarea.value, "My addition");
+});
+
+test("Cancel Queued Message returns the queued words to the focused Worker composer", async t => {
+  const content = "Review the remaining notes.";
+  const { dom, emit } = await chatHarness(t, undefined, (path, options) => {
+    if (path.endsWith("/queue") && options.method === "DELETE") return { revision: 2, queued: { content } };
+  });
+  await emit({ type: "turn_state", running: true, turnId: "current" });
+  await emit({ type: "queued_message", revision: 1, queued: { content, updatedAt: userMessage.createdAt } });
+  assert.equal(dom.container.querySelector(".queued-send-bubble")?.textContent, content);
+  await dom.act(() => dom.container.querySelector<HTMLButtonElement>('[aria-label="Cancel Queued Message"]')!.click());
+  const composer = dom.container.querySelector<HTMLTextAreaElement>('[aria-label="Message Worker"]')!;
+  await dom.waitFor(() => composer.value === content && document.activeElement === composer);
+  assert.equal(dom.container.querySelector('[aria-label="Cancel Queued Message"]'), null);
 });

@@ -222,8 +222,8 @@ export function ChatPanel({
     }, 0);
     return () => window.clearTimeout(timer);
   }, [active, conversation?.id, lifecycleView]);
-  const { attach: attachTranscript, pinned: userPinnedToBottom, setPinned, onScroll: updateScrollPosition, followLatest: scrollMessagesToBottom } =
-    useTranscriptScroll(conversation?.id ?? null, active);
+  const { viewportRef, rows, pinned: userPinnedToBottom, pauseFollowing, followLatest: scrollMessagesToBottom } =
+    useTranscriptScroll(conversation?.id ?? null, active, messages);
   const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const connectedFolderIdRef = useRef(connectedFolder.id);
   const messagesLoadGenerationRef = useRef(0);
@@ -427,7 +427,6 @@ export function ChatPanel({
     setRunning(false);
     clearRuntimePreviews();
     setContextAttachments([]);
-    setPinned(true);
     onConversationActivated?.(null);
   }, [targetConversationId, conversations, conversation?.id, fixtureMode, listedFolderId, connectedFolder.id]);
 
@@ -455,7 +454,7 @@ export function ChatPanel({
         // A newly reopened stream may belong to an inactive tab, not just a
         // reconnect. Reconcile saved compaction notices in both
         // cases. Runtime previews remain intact while a turn is active.
-        void loadMessages(conversationId, false).catch(() => undefined);
+        void loadMessages(conversationId).catch(() => undefined);
       }
       if (pendingSendRef.current?.conversation.id === conversationId) void postPendingMessage();
     };
@@ -514,7 +513,7 @@ export function ChatPanel({
           liveReply.clearText();
           clearRuntimePreviews();
           resetTurnArtifactTracking();
-          if (!sendTransitioning) void loadMessages(conversationId, false).catch(() => undefined);
+          if (!sendTransitioning) void loadMessages(conversationId).catch(() => undefined);
         }
         if (data.running && data.turnId) activeStreamTurnIdRef.current = data.turnId;
         const decision = observeChatTurnState(turnStateGate, data.running === true, sendTransitioning);
@@ -529,7 +528,7 @@ export function ChatPanel({
           // A reconnect can miss the terminal `done` frame. The server's
           // snapshot is authoritative, so settle from the persisted transcript.
           runningRef.current = false;
-          void loadMessages(conversationId, false, { settleStreamingTurn: true }).catch(() => undefined);
+          void loadMessages(conversationId, { settleStreamingTurn: true }).catch(() => undefined);
           void onAgentFinished();
           reportChatSettled(conversationId);
         }
@@ -564,7 +563,7 @@ export function ChatPanel({
         setError(data.message ?? "The Worker stopped because of an error.");
         runningRef.current = false;
         setRunning(false);
-        void loadMessages(conversationId, false, { settleStreamingTurn: true })
+        void loadMessages(conversationId, { settleStreamingTurn: true })
           .catch(() => undefined);
         reportChatSettled(conversationId);
       }
@@ -572,7 +571,7 @@ export function ChatPanel({
         runningRef.current = false;
         // Keep the streamed bubble on screen until the persisted transcript
         // arrives, then swap in one commit so the reply never blinks out.
-        void loadMessages(conversationId, false, { settleStreamingTurn: true }).catch(() => undefined);
+        void loadMessages(conversationId, { settleStreamingTurn: true }).catch(() => undefined);
         void onAgentFinished();
         reportChatSettled(conversationId);
       }
@@ -627,8 +626,8 @@ export function ChatPanel({
 
   async function showEarlierMessages() {
     if (!conversation) return;
-    setPinned(false);
-    try { await loadMessages(conversation.id, false, { earlier: true }); }
+    pauseFollowing();
+    try { await loadMessages(conversation.id, { earlier: true }); }
     catch { /* loadMessages shows the error. */ }
   }
 
@@ -676,7 +675,6 @@ export function ChatPanel({
     liveReply.show({ steps: [] });
     setContextAttachments(conversation.contextAttachments ?? []);
     setDraft("");
-    setPinned(true);
     composerTextareaRef.current?.focus();
     const firstUser = conversation.messages.find((message) => message.role === "user");
     const firstAssistant = conversation.messages.find((message) => message.role === "assistant");
@@ -757,7 +755,6 @@ export function ChatPanel({
     setConversation(null);
     setMessages([]);
     onConversationActivated?.(null);
-    setPinned(true);
     setListedFolderId(null);
     try {
       const result = await api<{ conversations: ConversationSummary[] }>(`/api/connected-folders/${connectedFolder.id}/conversations`);
@@ -780,12 +777,11 @@ export function ChatPanel({
     liveReply.clearText();
     clearRuntimePreviews();
     setContextAttachments([]);
-    setPinned(true);
     setMessages([]);
     setOpeningConversationId(selected.id);
     let transcript: ChatMessage[];
     try {
-      transcript = await loadMessages(selected.id, true);
+      transcript = await loadMessages(selected.id);
     } catch (caught) {
       if (connectedFolderIdRef.current === connectedFolder.id && targetIdRef.current === selected.id) {
         setError(errorText(caught), () => void switchConversation(selected));
@@ -846,7 +842,6 @@ export function ChatPanel({
 
   async function loadMessages(
     conversationId: string,
-    pinToBottom = false,
     options: { settleStreamingTurn?: boolean; earlier?: boolean } = {},
   ): Promise<ChatMessage[]> {
     // Reconnection may replace a pending settlement read. Its newer read
@@ -899,9 +894,6 @@ export function ChatPanel({
       });
       setNotice(current => current?.retry ? null : current);
       applyModelConversationTitle(conversationId, persisted);
-      if (pinToBottom) {
-        scrollMessagesToBottom();
-      }
       if (settleStreamingTurn) {
         settlingTurnRef.current = false;
         setSettlementPending(false);
@@ -917,7 +909,7 @@ export function ChatPanel({
     } catch (error) {
       if (generation === messagesLoadGenerationRef.current) {
         setError(errorText(error), () => {
-          void loadMessages(conversationId, pinToBottom, options).catch(() => undefined);
+          void loadMessages(conversationId, options).catch(() => undefined);
         });
         if (settleStreamingTurn && (isTransientNetworkError(rawErrorMessage(error)) || error instanceof ApiError && error.status >= 500)) {
           // Retain the last visible reply and steps until an authoritative
@@ -925,7 +917,7 @@ export function ChatPanel({
           settlementRetryTimerRef.current = window.setTimeout(() => {
             settlementRetryTimerRef.current = null;
             if (generation !== messagesLoadGenerationRef.current || !settlingTurnRef.current) return;
-            void loadMessages(conversationId, false, { settleStreamingTurn: true }).catch(() => undefined);
+            void loadMessages(conversationId, { settleStreamingTurn: true }).catch(() => undefined);
           }, 1_500);
         }
       }
@@ -1448,9 +1440,9 @@ export function ChatPanel({
           who="The Worker"
         />
         <TranscriptPath.Provider value={conversation ? `/api/connected-folders/${connectedFolder.id}/conversations/${conversation.id}` : ""}>
-        <div className="message-list" ref={attachTranscript} onScroll={updateScrollPosition} tabIndex={-1}>
+        <div className="message-list" ref={viewportRef} tabIndex={-1}>
           {transcriptReadRef.current?.before != null && <EarlierMessages key={conversation?.id} load={showEarlierMessages} />}
-          <TranscriptRows key={conversation?.id} messages={messages}>{(message, index) => {
+          <TranscriptRows key={conversation?.id} messages={messages} {...rows}>{(message, index) => {
             const isLatestAssistantAtRest = message.role === "assistant" && message.id === latestAssistantMessageId && !running && !settlementPending && !streamingAssistant;
             // Continue is offered only where it means something: the Chat's last
             // message, interrupted, with nothing running or queued behind it.

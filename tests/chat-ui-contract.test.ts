@@ -61,7 +61,7 @@ test("settlement prefers a persisted work trail over still-running live previews
   assert.match(localServer, /const finalText = await client\.prompt[\s\S]*?capturedWorkTrail = client\.getTurnWorkTrail\(\);\s*\n\s*promptStarted = false;/);
 });
 
-test("step rows read at the panel's text contrast, the summary shows its whole sentence, and a command opens wrapped", () => {
+test("step rows read at the panel's text contrast and a command opens wrapped", () => {
   // File names, commands, thought previews, and the timer take the panel's
   // text tokens (4.5:1 or better on the panel), with a fallback for a surface
   // that has no file-manager tokens.
@@ -79,13 +79,6 @@ test("step rows read at the panel's text contrast, the summary shows its whole s
   // The window's rows use 16px glyphs; only the two glyphs drawn at 20px alone stay scaled down.
   assert.deepEqual([...new Set(activity.match(/\b\w+20Regular\b/g))].sort(), ["Thinking20Regular", "WindowConsole20Regular"]);
   assert.doesNotMatch(styles, /\.work-step-(?:target|timer)[^{]*\{[^}]*color: #/);
-  assert.match(styles, /\.work-steps-label \{[^}]*-webkit-line-clamp: 2;/);
-  assert.doesNotMatch(styles, /\.work-steps-label \{[^}]*white-space: nowrap/);
-  for (const sheet of [panelStyles, popoverStyles]) {
-    assert.doesNotMatch(sheet, /\.work-steps-label \{[^}]*white-space: nowrap/, "no surface cuts the summary to one line");
-    assert.match(sheet, /\.work-steps-summary \{[^}]*min-height: 24px;/);
-    assert.doesNotMatch(sheet, /\.work-steps-summary \{[^}]*[^-]height: 24px;/);
-  }
   assert.match(styles, /\.work-step-command pre \{[^}]*white-space: pre-wrap;[^}]*overflow-wrap: anywhere;/);
 });
 

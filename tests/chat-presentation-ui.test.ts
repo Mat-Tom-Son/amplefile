@@ -200,3 +200,40 @@ test("a Markdown hard line break is one line, not a break plus a blank line", ()
   assert.match(html, /<blockquote>\s*<p>“Peter\.”<br\/>“Where ARE you\?”<br\/>“Here\.”<\/p>\s*<\/blockquote>/);
   assert.match(html, /<p>After\.\nSoft break\.<\/p>/, "a soft break keeps its newline");
 });
+
+test("progress without a final reply stays visible, with one disclosure per recorded command in both Chats", async t => {
+  const dom = await createDomHarness();
+  t.after(dom.cleanup);
+  const input = text(["progress", 1, "I found the notes."]);
+  const recorded = `/bin/zsh -lc "bash -c ' set -e [[ -f notes.txt && "'! -L notes.txt`;
+  for (const connectedFolderId of ["notes", undefined]) {
+    const saved = (workTrail: ChatMessage["workTrail"]) => dom.render(createElement(ChatMessageRow, {
+      key: connectedFolderId ?? "agent", connectedFolderId, message: { id: "reply", createdAt: "2026-09-27T12:00:00Z",
+        role: "assistant", content: input.content, assistantPresentation: input.presentation, workTrail },
+    }));
+    await saved([]);
+    assert.equal(dom.container.textContent, input.content);
+    for (const [phase, label] of [["interrupted", "Stopped a shell script"], ["error", "Failed to run a shell script"],
+      ["complete", "Ran a shell script"], ["running", "Running a shell script"]] as const) {
+      await saved([{ kind: "tool", toolName: "bash", text: "Bash", phase, order: 2, detail: recorded }]);
+      const buttons = [...dom.container.querySelectorAll("button")];
+      assert.equal(buttons.length, 1, dom.container.textContent!);
+      assert.equal(buttons[0]!.getAttribute("aria-label"), label);
+      assert.doesNotMatch(dom.container.textContent!, /zsh/);
+      await dom.act(() => buttons[0]!.click());
+      assert.equal(dom.container.querySelector("pre")?.textContent, recorded);
+      await dom.act(() => buttons[0]!.click());
+    }
+    await dom.render(createElement(ChatMessageRow, { connectedFolderId, message: {
+      id: "finished", role: "assistant", createdAt: "2026-09-27T12:01:00Z", content: "Done.",
+      workTrail: Array.from({ length: 7 }, (_, index) => ({
+        kind: "tool", toolName: "bash", text: "Bash finished", phase: "complete", detail: `echo ${index}`,
+      })),
+    } }));
+    const group = [...dom.container.querySelectorAll("button")].find(b => b.textContent === "Ran 7 commands")!;
+    assert.equal(group.getAttribute("aria-expanded"), "false");
+    await dom.act(() => group.click());
+    assert.deepEqual([...dom.container.querySelectorAll('button[aria-label^="Ran echo"]')].map(b => b.getAttribute("aria-label")),
+      ["Ran echo 0", "Ran echo 1", "Ran echo 2", "Ran echo 3", "Ran echo 4", "Ran echo 5", "Ran echo 6"]);
+  }
+});

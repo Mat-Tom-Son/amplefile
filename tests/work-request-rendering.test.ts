@@ -3,6 +3,8 @@ import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { WorkRequestView } from "../src/shared/request-presentation.js";
+import { AgentRequestDetails } from "../web-local/src/popover/AgentRequestDetails.js";
+import { createDomHarness } from "./support/dom.js";
 import { WorkRequest } from "../web-local/src/components/chat/WorkRequest.js";
 
 function view(): WorkRequestView {
@@ -49,4 +51,28 @@ test("the checklist an agent keeps shows on the desktop", () => {
   assert.match(html, /class="work-checklist-item is-done"/);
   assert.match(html, /Compare &lt;totals&gt;/);
   assert.match(html, /\(in progress\)/);
+});
+
+test("a waiting question labels the answer field and delivers the chosen answer once", async t => {
+  const dom = await createDomHarness();
+  t.after(dom.cleanup);
+  const work = view();
+  work.questions[0] = { ...work.questions[0], text: "Which currency?", options: ["US dollars", "Canadian dollars"] };
+  for (const popover of [false, true]) {
+    const answers: unknown[] = [];
+    const workState = { work, busy: false, loaded: true, error: null, refresh: async () => {},
+      act: async (action: string, body?: Record<string, unknown>) => { answers.push([action, body]); return true; } };
+    await dom.render(popover ? React.createElement(AgentRequestDetails, { workState, interruptedReply: false,
+      request: { taskId: work.taskId, conversationId: "chat-one", phase: "needs_you", error: null, dispositions: [], actions: [], children: [] },
+    }) : React.createElement(WorkRequest, workState));
+    const fields = dom.container.querySelectorAll("textarea");
+    assert.equal(fields.length, 1);
+    assert.equal(fields[0]!.labels?.[0]?.textContent, "Which currency?");
+    const button = (name: string) => [...dom.container.querySelectorAll("button")].find(b => b.textContent === name)!;
+    assert.equal(button("Send Answer").disabled, true);
+    await dom.act(() => button("Canadian dollars").click());
+    assert.deepEqual(answers, [["answer", { questionId: "question-one", answer: "Canadian dollars" }]]);
+    assert.equal(button("Canadian dollars").disabled, true);
+    assert.equal(button("Answer Sent").disabled, true);
+  }
 });

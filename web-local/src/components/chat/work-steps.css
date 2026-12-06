@@ -43,16 +43,12 @@
   border-radius: 4px;
 }
 
-/* The whole sentence, on two lines when one is too narrow for it. */
 .work-steps-label {
-  display: -webkit-box;
   min-width: 0;
   overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   line-height: 1.3;
-  overflow-wrap: anywhere;
 }
 
 .work-steps-icon,

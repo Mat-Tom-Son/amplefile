@@ -680,7 +680,9 @@ other surface.
   switch between Info and History. A section that couldn't be read offers **Try Again**
   while the other section remains available. A Chat row opens that Chat at its newest
   messages. Both the Worker Chat and the AmpleFile Agent popover read the newest
-  50 messages first. **Load Earlier Messages** reads the preceding page
+  50 messages first. Opening or returning to either Chat follows the latest message
+while rows finish loading. Scrolling back reveals **Latest** to return to the
+end. **Load Earlier Messages** reads the preceding page
   and keeps the reader's place. A change offers **Undo** (a "Before …" restore
   point) or **Restore**; with one
   file selected, History lists that file's versions, marks the **Current**
@@ -949,8 +951,9 @@ the active one shimmering and live reasoning in a short panel; once the reply
 starts, they fold into one plain line such as "Read a file, edited a file,
 ran commands" that opens on click, and a "Thought" row opens its reasoning.
 The folded line names completed effects and reports failed or stopped steps.
-A command label shows the command inside a recognized shell launcher. Expand
-the step to read the command as recorded. With no final answer, progress
+A single step appears once. A command label shows the command inside a
+recognized shell launcher, or “a shell script” when its quoting is ambiguous.
+Expand the step to read the command as recorded. With no final answer, progress
 text stays visible with the steps. A stopped reply ends with **Response Stopped**.
 Reasoning a model keeps hidden still shows as "Thought for 3s". Successful
 and interrupted Worker messages save their bounded tool trail with terminal

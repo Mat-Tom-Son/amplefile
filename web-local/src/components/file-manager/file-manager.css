@@ -3256,7 +3256,6 @@
   min-height: 24px;
   padding: 3px 9px;
   border: 0;
-  /* Half the one-line height: a pill on one line, a rounded card on two. */
   border-radius: 12px;
   background: var(--fm-cap);
   color: var(--fm-text2);

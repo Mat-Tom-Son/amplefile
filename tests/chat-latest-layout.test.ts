@@ -26,3 +26,43 @@ test("Latest occupies its own row instead of covering the scrollable transcript"
   assert.equal(results.length, 4);
   for (const result of results) { assert.equal(result.scrollable, true); assert.ok(result.buttonTop >= result.viewportBottom, JSON.stringify(result)); }
 });
+
+test("long step summaries fit one line in the Worker panel and Agent popover", { timeout: 30_000 }, async t => {
+  const browser = await findCssBrowser();
+  if (!browser) { t.skip("Chromium is required to measure step labels."); return; }
+  const scratch = await mkdtemp(join(tmpdir(), "amplefile-step-label-"));
+  t.after(() => rm(scratch, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 }));
+  const sheets = ["brand.css", "styles.css", "components/file-manager/file-manager-tokens.css",
+    "components/file-manager/file-manager.css", "popover/popover.css", "components/chat/work-steps.css", "application-appearance.css"];
+  const css = (await Promise.all(sheets.map(name => readFile(resolve("web-local/src", name), "utf8")))).join("\n");
+  const summary = `<button class="work-steps-summary"><svg></svg><span class="work-steps-label">Ran ${"a long command with several arguments ".repeat(8)}</span><svg></svg></button>`;
+  const path = join(scratch, "fixture.html");
+  await writeFile(path, `<!doctype html><html data-theme="light"><style>${css}</style>
+    <div class="app-shell" style="display:block"><div class="fm-chat"><section class="chat-panel is-in-panel">${summary}</section></div></div>
+    <div class="popover"><section class="popover-transcript">${summary}</section></div>
+    <script>
+      const results = [];
+      for (const label of document.querySelectorAll('.work-steps-label')) {
+        for (const width of [240, 420, 650]) {
+          label.parentElement.style.width = width + 'px';
+          const style = getComputedStyle(label);
+          results.push({ width, buttonHeight: label.parentElement.getBoundingClientRect().height,
+            lines: label.scrollHeight / parseFloat(style.lineHeight),
+            clipped: label.scrollWidth > label.clientWidth, overflow: style.textOverflow });
+        }
+      }
+      document.body.innerHTML = '<pre id="result"></pre>';
+      document.querySelector('#result').textContent = JSON.stringify(results);
+    </script></html>`);
+  const output = await dumpCssFixture(browser, path, { profile: join(scratch, "profile"), timeoutMs: 20_000 });
+  const data = /<pre id="result">([^<]+)<\/pre>/u.exec(output);
+  assert.ok(data);
+  const results = JSON.parse(data[1]!.replaceAll("&quot;", '"'));
+  assert.equal(results.length, 6);
+  for (const result of results) {
+    assert.ok(result.buttonHeight >= 24, JSON.stringify(result));
+    assert.ok(Math.abs(result.lines - 1) < 0.1, JSON.stringify(result));
+    assert.equal(result.clipped, true);
+    assert.equal(result.overflow, "ellipsis");
+  }
+});

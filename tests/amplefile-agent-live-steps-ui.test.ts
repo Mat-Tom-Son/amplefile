@@ -153,7 +153,25 @@ test("stopped progress remains readable on reopening a Chat that has no final an
   }], { ...request, phase: "stopped", endedAt: "2026-10-11T12:01:00Z" });
   await dom.waitFor(() => dom.container.textContent!.includes("Response Stopped"));
   assert.ok(dom.container.textContent!.includes(content));
-  assert.equal(dom.container.querySelector('button[aria-expanded="true"]')?.textContent, "Stopped while reading schedule.md");
+  assert.equal(dom.container.textContent!.split("schedule.md").length - 1, 1);
+});
+
+test("returning from Chats follows the current running step", async t => {
+  const { dom, emit } = await agentHarness(t);
+  await emit({ type: "turn_snapshot", turnId: request.taskId, running: true, text: "", presentation: {
+    text: "", truncated: false, workTrail: [{ id: "sleep", kind: "tool", toolName: "bash", text: "Running", detail: "/bin/zsh -lc 'sleep 60'", phase: "running" }],
+  } });
+  const list = dom.container.querySelector<HTMLElement>(".popover-transcript")!;
+  Object.defineProperties(list, { clientHeight: { value: 590 }, scrollHeight: { value: 1180 } });
+  const button = (name: string) => [...dom.container.querySelectorAll("button")].find(b => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name);
+  await dom.act(() => { list.scrollTop = 12; list.dispatchEvent(new Event("scroll")); });
+  assert.ok(button("Latest"));
+  await dom.act(() => button("Chats")!.click());
+  await dom.act(() => button("Back to Chat")!.click());
+  assert.ok(list.scrollTop + list.clientHeight >= list.scrollHeight);
+  assert.equal(button("Latest"), undefined);
+  await dom.act(() => button("Running sleep 60")!.click());
+  assert.equal(list.querySelector("pre")?.textContent, "/bin/zsh -lc 'sleep 60'");
 });
 
 test("a recorded handoff with no child outcome does not claim the Worker finished", async t => {

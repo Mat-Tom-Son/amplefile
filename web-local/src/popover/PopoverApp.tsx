@@ -157,8 +157,8 @@ export function PopoverApp() {
   const runtimeUpdateRevision = useRef(0);
   const draftsRef = useRef(new Map<string, { text: string; staged: StagedItem[] }>());
   const fixtureTranscripts = useRef(new Map<string, ChatMessage[]>());
-  const { attach: attachTranscript, pinned: transcriptPinned, setPinned, onScroll, followLatest } =
-    useTranscriptScroll(conversationId, shown && !historyOpen);
+  const { viewportRef, rows, pinned: transcriptPinned, pauseFollowing, followLatest } =
+    useTranscriptScroll(conversationId, shown && !historyOpen, messages);
   const dragDepthRef = useRef(0);
   const requestRef = useRef<AmpleFileAgentRequestView | null>(null);
   const pendingSendIdentityRef = useRef<{
@@ -384,7 +384,7 @@ export function PopoverApp() {
   async function loadEarlierMessages() {
     const displayed = displayedTranscript.current;
     if (!displayed || displayed.before == null) return;
-    setPinned(false);
+    pauseFollowing();
     try {
       const view = await readChatTranscript(displayed.path, displayed, true);
       if (displayedTranscript.current !== displayed) return;
@@ -848,14 +848,13 @@ export function PopoverApp() {
         <section
           className="popover-transcript"
           id="popover-conversation"
-          ref={attachTranscript}
+          ref={viewportRef}
           aria-label="AmpleFile Agent chat"
           tabIndex={-1}
-          onScroll={onScroll}
         >
           {loadingChat ? <p className="agent-chat-loading" role="status">Loading Chat…</p> : null}
           {displayedTranscript.current?.before != null && <EarlierMessages key={conversationId} load={loadEarlierMessages} />}
-          <TranscriptRows key={conversationId} messages={messages}>{message =>
+          <TranscriptRows key={conversationId} messages={messages} {...rows}>{message =>
             <ChatMessageRow message={message} onSetUp={bridge?.ampleFileAgent?.openAiModelsSettings} setupLabel="Open AI Models" />
           }</TranscriptRows>
           <div className="popover-live-reply">

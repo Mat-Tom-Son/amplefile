@@ -138,10 +138,10 @@ export function LiveReplyRow({ reply, running, connectedFolderRoot, onOpenConnec
     canonicalText: reply.canonical.text, pendingOrder: reply.pendingOrder,
   });
   return <>
-    <RuntimeContextPreview entries={view.steps} running={running} replyStarted={view.hasFinal}
+    {(!view.answer || view.steps.length > 0) && <RuntimeContextPreview entries={view.steps} running={running} replyStarted={view.hasFinal}
       connectedFolderRoot={connectedFolderRoot} onOpenConnectedFolderFile={onOpenConnectedFolderFile}
       resolveConnectedFolderPathLinks={resolveConnectedFolderPathLinks}
-      renderText={(content, links) => <MarkdownMessage content={content} connectedFolderLinks={links} onOpenConnectedFolderFile={onOpenConnectedFolderFile} />} />
+      renderText={(content, links) => <MarkdownMessage content={content} connectedFolderLinks={links} onOpenConnectedFolderFile={onOpenConnectedFolderFile} />} />}
     {reply.truncated && <p className="work-step-evidence-note" role="note">Earlier activity will appear in the saved reply.</p>}
     {view.answer && <MarkdownMessage content={view.answer} />}
   </>;

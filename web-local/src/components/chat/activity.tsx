@@ -54,13 +54,16 @@ export function RuntimeContextPreview({ entries, running = false, replyStarted =
   // folding animates and an opened command or edit keeps its place.
   const [expanded, setExpanded] = useState<boolean | null>(null);
   const steps = entries.filter(isVisibleStep);
-  // A turn that ended with only progress may have no answer outside this section.
-  const single = steps.length === 1 && steps[0]!.kind !== "progress" && steps[0]!.kind !== "command";
-  const open = single || working || (expanded ?? (!replyStarted && steps.some(step => step.kind === "progress" || step.kind === "command")));
+  const toolCount = steps.filter(step => step.kind === "tool").length;
+  // With no final answer the progress is the reply. Keep it beside the work
+  // in order, and use the row's own disclosure for a lone command.
+  const showProgress = !replyStarted && steps.some(step => step.kind === "progress" || step.kind === "command");
+  const grouped = !working && steps.length > 1 && !(showProgress && toolCount <= 1);
+  const open = !grouped || (expanded ?? showProgress);
   const wasOpen = useRef(false);
-  if (open) wasOpen.current = true;
+  if (open && (steps.length || working)) wasOpen.current = true;
   if (!steps.length && !working) return null;
-  const summary = single || working ? "" : workStepsSummary(steps);
+  const summary = grouped ? workStepsSummary(steps) : "";
   return (
     <section className={`work-steps ${working ? "running" : "settled"}${open ? " open" : ""}`} aria-label="Turn Steps">
       {summary ? (
@@ -162,7 +165,7 @@ function ToolStep({
           <button type="button" className="work-step-line work-step-toggle" aria-label={command ? `${verb} ${display}` : undefined}
             aria-expanded={open} onClick={onToggle}>
             <span className={`work-step-verb${shimmer}`}>{verb}</span>
-            {open || checklist ? null : <span className={`work-step-target command${shimmer}`} title={target}>{display}</span>}
+            {open || checklist ? null : <span className={`work-step-target command${shimmer}`} title={display}>{display}</span>}
             <FluentGlyph icon={open ? ChevronDown16Regular : ChevronRight16Regular} size={12} filled={false} />
           </button>
         ) : (
@@ -440,19 +443,22 @@ function stepTarget(key: string, target: string): string {
 function commandLabel(command: string): string {
   let text = command.trim();
   for (;;) {
+    // The bounded record folds newlines into spaces, including the one after set -e.
+    text = text.replace(/^set -e(?:\s*;\s*|\s+(?![-+;|&]))(?=\S)/u, "") || text;
     const match = /^(?:\/(?:usr\/)?bin\/)?(?:ba|z|da|k)?sh\s+-(?:l?c|cl)\s+(['"])([\s\S]*)$/u.exec(text);
     if (!match) {
-      // The turn record folds newlines into spaces, including the one after set -e.
-      return text.replace(/^set -e(?:\s*;\s*|\s+(?![-+;|&]))(?=\S)/u, "") || text;
+      // Only the quoted -c forms above have an inner script we can identify.
+      const launcher = /^(?:(?:\/usr\/bin\/)?env\s+)?['"]?(?:[^\s]*\/)?(?:sh|bash|dash|zsh|ksh|fish|csh|tcsh)['"]?(?=\s|$)/u;
+      return launcher.test(text) ? "a shell script" : text;
     }
     const [, quote, body] = match;
     const complete = body!.endsWith(quote!);
     // Saved command records can end mid-script, without a closing quote or ellipsis.
     const script = complete ? body!.slice(0, -1) : body!;
     // An interior closing quote could introduce another argument or command.
-    if (quote === "'" ? script.replaceAll("'\\''", "").includes("'") : /(?:^|[^\\])(?:\\\\)*"/u.test(script)) return text;
+    if (quote === "'" ? script.replaceAll("'\\''", "").includes("'") : /(?:^|[^\\])(?:\\\\)*"/u.test(script)) return "a shell script";
     const decoded = quote === "'" ? script.replaceAll("'\\''", "'") : script.replace(/\\(["\\`$])/gu, "$1");
-    if (!decoded.trim()) return text;
+    if (!decoded.trim()) return "a shell script";
     text = decoded.trim();
   }
 }

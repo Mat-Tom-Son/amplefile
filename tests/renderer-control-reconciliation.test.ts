@@ -182,13 +182,16 @@ test("an externally accepted answer is visible during its continuation and an ol
   const { createEventSource } = await import("../web-local/src/lib/api.js");
   let extra!: ReturnType<typeof createEventSource>;
   await dom.act(async () => { extra = createEventSource("/api/connected-folders/workshop/file-events"); });
-  await dom.waitFor(() => dom.container.textContent?.includes("Persisted second continuation") === true && !dom.container.querySelector('[aria-label="Stop Worker"]'));
-  await dom.act(async () => finishSettlement(Response.json({ messages: [{ id: "stale-final", role: "assistant", content: "Late settlement", createdAt: stamp }] })));
-  assert.doesNotMatch(dom.container.textContent ?? "", /Late settlement/);
-  assert.equal(dom.container.querySelector('[aria-label="Stop Worker"]'), null);
-  await dom.waitFor(() => !lastSubscriptions.some((item) => item.path.endsWith("/saved/events")));
-  await dom.act(async () => extra.close());
-  await dom.settle();
+  try {
+    await dom.waitFor(() => dom.container.textContent?.includes("Persisted second continuation") === true && !dom.container.querySelector('[aria-label="Stop Worker"]'));
+    await dom.act(async () => finishSettlement(Response.json({ messages: [{ id: "stale-final", role: "assistant", content: "Late settlement", createdAt: stamp }] })));
+    assert.doesNotMatch(dom.container.textContent ?? "", /Late settlement/);
+    assert.equal(dom.container.querySelector('[aria-label="Stop Worker"]'), null);
+    await dom.waitFor(() => !lastSubscriptions.some((item) => item.path.endsWith("/saved/events")));
+  } finally {
+    await dom.act(async () => extra.close());
+    await dom.settle();
+  }
 });
 
 test("file monitoring re-queries edits made while a multiplex connection drains", async (t) => {
