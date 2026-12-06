@@ -77,7 +77,7 @@ import { forgetOpenLocalApi, handlePlaceRoutes, rememberOpenLocalApi } from "./a
 import { createPreparedActAdapters, createPreparedActFence } from "./api/prepared-act-adapters.js";
 import { handleSettingsRoutes } from "./api/recently-deleted-routes.js";
 import { handleRequestRoutes } from "./api/request-routes.js";
-import { ampleFileAgentIndexScope, removeLegacyAmpleFileAgentIndex, scheduleAmpleFileAgentChatIndex } from "./api/recall.js";
+import { ampleFileAgentIndexScope, scheduleAmpleFileAgentChatIndex } from "./api/recall.js";
 import { handleThumbnailRoutes } from "./api/thumbnail-routes.js";
 import { handleVolumeAndTrashRoutes } from "./api/volume-trash-routes.js";
 import type { LocalApiOptions, LocalApiRequest, LocalApiState } from "./api/state.js";
@@ -98,7 +98,7 @@ export type {
   AmpleFileBatchMoveResult,
 } from "./api/file-changes.js";
 export { transferFileEntries } from "./api/place-routes.js";
-export type { AmpleFileRecentlyDeletedEntryView, AmpleFileRecentlyDeletedRestoreResult } from "./api/recently-deleted-routes.js";
+export type { AmpleFileRecentlyDeletedRestoreResult } from "./api/recently-deleted-routes.js";
 export type { LocalFolderGrantProvider, LocalApiOptions } from "./api/state.js";
 
 export interface LocalApiHandle {
@@ -361,7 +361,7 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
   state.refreshIndexFolders();
   // The AmpleFile Agent's Chat index catches up with the Chats as they are now (a Chat deleted or
   // removed while the app was not running leaves it), when that index exists.
-  void removeLegacyAmpleFileAgentIndex().then(() => scheduleAmpleFileAgentChatIndex(state));
+  scheduleAmpleFileAgentChatIndex(state);
   // A settled turn may have changed files and added Chat messages.
   state.turnCheckpointListeners.add((event) => {
     if (event.reason !== "post_turn") return;

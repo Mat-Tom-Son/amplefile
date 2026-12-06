@@ -4,6 +4,7 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { createDomHarness } from "./support/dom.js";
 import { savedWorkTrailPreviews } from "../web-local/src/lib/chat-work-trail.js";
 import type { RuntimePreviewEntry } from "../web-local/src/types.js";
 
@@ -24,7 +25,7 @@ icons.deregister();
 const read = (id: string, detail: string): RuntimePreviewEntry => ({ id, kind: "tool", toolName: "read", text: "Read finished", detail, phase: "complete" });
 const bash = (id: string, detail: string): RuntimePreviewEntry => ({ id, kind: "tool", toolName: "bash", text: "Bash finished", detail, phase: "complete" });
 const thought = (id: string, text: string, extra: Partial<RuntimePreviewEntry> = {}): RuntimePreviewEntry => ({ id, kind: "thinking", text, phase: "complete", ...extra });
-const render = (props: Parameters<typeof RuntimeContextPreview>[0]) => renderToStaticMarkup(createElement(RuntimeContextPreview, props));
+const render = (props: Omit<Parameters<typeof RuntimeContextPreview>[0], "renderText">) => renderToStaticMarkup(createElement(RuntimeContextPreview, { ...props, renderText: text => text }));
 
 test("reasoning cleanup removes orphan emphasis without damaging valid Markdown or code", () => {
   const html = render({
@@ -109,7 +110,7 @@ test("hidden reasoning shows its time while running and stays as a timed thought
   assert.match(live, /class="work-step-timer">3s</);
   assert.doesNotMatch(live, /Working…/);
 
-  const kept = render({ entries: [thought("t1", "", { durationMs: 2_600 }), read("r1", "a.md")] });
+  const kept = render({ running: true, entries: [thought("t1", "", { durationMs: 2_600 }), read("r1", "a.md")] });
   assert.match(kept, />Thought for 3s</);
   assert.match(kept, /class="work-step thinking silent"/);
 
@@ -118,25 +119,34 @@ test("hidden reasoning shows its time while running and stays as a timed thought
   assert.equal(render({ running: true, replyStarted: true, entries: [] }), "");
 });
 
-test("a finished thought shows its first sentence until opened, and file targets link only inside the Connected Folder", () => {
-  const html = render({
+test("opening saved steps resolves their file links and shows the finished thought's preview", async t => {
+  const dom = await createDomHarness();
+  t.after(dom.cleanup);
+  const calls: string[][] = [];
+  await dom.render(createElement(RuntimeContextPreview, {
     entries: [
-      thought("t1", "**Checking the files.** I'm matching the notes against the budget.\n\n```\nlong code line\n```"),
+      thought("t1", "**Checking the files.** I'm matching the notes against the budget."),
       read("r1", "/Users/mat/Folder/Kitchen refresh/ideas.md"),
       read("r2", "/elsewhere/secret.txt"),
     ],
     connectedFolderRoot: "/Users/mat/Folder",
-    resolvedConnectedFolderPaths: new Map([["Kitchen refresh/ideas.md", "Kitchen refresh/ideas.md"]]),
+    resolveConnectedFolderPathLinks: async paths => {
+      calls.push(paths);
+      return new Map(paths.map(path => [path, path]));
+    },
     onOpenConnectedFolderFile: () => undefined,
-  });
-  assert.match(html, /aria-expanded="false"><span class="work-step-verb">Thought<\/span><span class="work-step-target">Checking the files\.<\/span>/);
-  assert.doesNotMatch(html, /long code line/);
-  assert.match(html, /<button type="button" class="work-step-target file" title="Kitchen refresh\/ideas\.md">ideas\.md<\/button>/);
-  assert.match(html, /<span class="work-step-target" title="\/elsewhere\/secret\.txt">secret\.txt<\/span>/);
+    renderText: text => text,
+  }));
+  assert.deepEqual(calls, [], "a folded trail makes no file lookups");
+  await dom.act(() => dom.container.querySelector<HTMLButtonElement>(".work-steps-summary")!.click());
+  assert.deepEqual(calls, [["Kitchen refresh/ideas.md"]]);
+  assert.equal(dom.container.querySelector(".work-step.thinking .work-step-target")?.textContent, "Checking the files.");
+  assert.equal(dom.container.querySelector("button.work-step-target.file")?.textContent, "ideas.md");
+  assert.equal(dom.container.querySelector('span[title="/elsewhere/secret.txt"]')?.textContent, "secret.txt");
 });
 
 test("a command step is a closed row that can open; a step with nothing more to show is plain text", () => {
-  const html = render({ entries: [bash("b1", "rg -n total budget.csv"), read("r1", "/elsewhere/a.md"), { id: "b2", kind: "tool", toolName: "bash", text: "Bash finished", detail: "", phase: "complete" }] });
+  const html = render({ running: true, entries: [bash("b1", "rg -n total budget.csv"), read("r1", "/elsewhere/a.md"), { id: "b2", kind: "tool", toolName: "bash", text: "Bash finished", detail: "", phase: "complete" }] });
   assert.match(html, /<button type="button" class="work-step-line work-step-toggle" aria-expanded="false"><span class="work-step-verb">Ran<\/span><span class="work-step-target command" title="rg -n total budget\.csv">rg -n total budget\.csv<\/span><\/button>/);
   assert.doesNotMatch(html, /work-step-command"/, "the whole command stays out of the closed row");
   assert.match(html, /<div class="work-step-line"><span class="work-step-verb">Read<\/span>/);
@@ -144,7 +154,7 @@ test("a command step is a closed row that can open; a step with nothing more to 
 });
 
 test("a step the turn was stopped in says Stopped, and a failed one Failed", () => {
-  const html = render({ entries: [{ ...bash("b1", "sleep 600"), phase: "interrupted" }, { ...read("r1", "/elsewhere/a.md"), phase: "error" }] });
+  const html = render({ running: true, entries: [{ ...bash("b1", "sleep 600"), phase: "interrupted" }, { ...read("r1", "/elsewhere/a.md"), phase: "error" }] });
   assert.match(html, /class="work-step tool interrupted[^"]*">.*?<span class="work-step-status">Stopped<\/span>/s);
   assert.equal(workStepsSummary([{ ...bash("b1", "sleep 600"), phase: "interrupted" }]), "Stopped: Running sleep 600");
   const failedWrite = { ...read("write", "draft.md"), toolName: "write", phase: "error" } as const;

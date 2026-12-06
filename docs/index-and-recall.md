@@ -45,7 +45,7 @@ own rules rather than a new set:
 
 - always-hidden entries (`.amplefile/`, `.pi/`, and the rest of the built-in
   hidden set) and Office lock files are left out, as Search leaves them out;
-- the folder's ignore rules apply, as in Files and Search;
+- the folder’s ignore rules apply. A rule file over 1 MiB leaves the affected scan incomplete and its files out of results;
 - a nested registered Connected Folder is left out of its parent's index and
   keeps its own;
 - the walk skips symbolic links and opens rule files without following links.
@@ -180,14 +180,6 @@ that fail in a row make the reader unavailable until AmpleFile is opened
 again: PDFs stay pending and coverage says `pdfReader: "unavailable"`. After a
 good start, every failure is the file's.
 
-An index from before the reader (schema 7) is migrated in place: the two
-columns are added and PDFs not indexed are read again. Nothing is rebuilt or
-embedded again, and PDFs already indexed keep their text. A migration that
-cannot finish (the database busy) is rolled back and the index left exactly
-as it was; that pass ends, and a later one migrates it.
-
-An index from 0.2.9 migrates in place. It keeps existing text, Chat messages and vectors, invalidates results that the new format readers can improve, and resumes unfinished work on launch. An upgrade from 0.3.0 retries empty Office documents and pictures, previously cut text passages, binary classifications and eligible large exports. Earlier indexes did not record which PDF pages contained images. With picture reading on, each previously indexed PDF is checked once. Unaffected files keep their indexes, and the same model’s stored PDF embeddings can be reused for identical passages at the same position.
-
 ### Chat transcripts
 
 The index enumerates the transcript directory read-only. The window's Chat
@@ -223,19 +215,12 @@ deflated; the full-text index is contentless and keeps no copy. Each embedded
 chunk has one vector, stored under the embedder's id (so another embedder
 re-embeds lazily) as 8-bit integers with one scale: 390 bytes for the model's
 384 dimensions. A chunk the embedder saw but gave no vector is recorded with
-none, so it is not offered again. Schemas 7 and 8 migrate in place. Schema 9 removes old
-retry dates, folder holds and launch counts, preserving existing text, vectors
-and recorded outcomes. Schema 10 adds the Chat identity and partial coverage in place.
-Schema 11 preserves the chunks and vectors for each original extraction kind and
-queues paths previously indexed as a different kind for reading. Schema 16 adds
-file identity and change time. The next pass verifies old file rows against disk
-and retains compatible passages and vectors.
+none, so it is not offered again.
 
 Status, recall and vector loading open SQLite read-only. A reader can see the last
 committed rows while a pass writes. SQLite may create or update its WAL sidecars.
 An absent index stays absent on a read. A missing, exclusively locked, older or
-damaged index returns unknown coverage and no ranked hits. An ordinary indexing
-pass migrates a supported schema in place. The writer checks the required tables. A missing
+damaged index returns unknown coverage and no ranked hits. The writer checks the required tables. A missing
 table, an unsupported schema, an unversioned populated database, or corruption
 identified by SQLite causes the writer to rebuild the index. A lock leaves it in place.
 
@@ -741,10 +726,7 @@ how hits were ranked, and that deleted Chats are not searched. It says "up to da
 application-data `management/` root. Their index is a scope with Chats and no
 files: the same store, the same Chat sync, the same recall and coverage code as
 a Connected Folder's index, in one fixed machine-local folder under the state
-root (`state/amplefile-agent/index/index.sqlite`, beside the transcript cache,
-not keyed by a hash of the state path, so a moved profile leaves nothing
-orphaned; the old hashed folder of an earlier build is removed at startup when it holds only the transcript cache and the index, and left alone, with one log line, when it holds anything else), with the same schema-version
-rules and in-place migrations as a Connected Folder.
+root (`state/amplefile-agent/index/index.sqlite`, beside the transcript cache).
 `IndexedConnectedFolder.chatsOnly` (always true for the Agent's scope id) skips
 the file walk, so the Agent's working folder is never walked as if it were a
 Connected Folder, nothing is read from it as a file, and nothing of the index is

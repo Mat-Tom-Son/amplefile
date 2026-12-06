@@ -88,7 +88,7 @@ import {
   toActAutomationSummary,
 } from "./automation-receipts.js";
 import { connectedFolderFileIds, isAutomationRunWork, noteAutomationRunFiles } from "./automation-attribution.js";
-import { enableStoredAutomationDeclaration, readAutomationStagingFile } from "./automation-settings.js";
+import { enableStoredAutomationDeclaration, readAutomationStagingFile, requireAutomation } from "./automation-settings.js";
 import {
   createBackgroundJobToolHost,
   deliverBackgroundJobs,
@@ -135,6 +135,7 @@ import {
   toActRequestRefForConnectedFolder,
   turnResultForScope,
   turnStatusFor,
+  turnWaitState,
   waitingRefForTask,
 } from "./request-records.js";
 import { canQueueAnswerWhileBusy, queueConversationRequestEvaluation, stopAmpleFileAgentRequest } from "./request-routes.js";
@@ -185,7 +186,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
     conversationId: string,
   ): Promise<ConversationSummary> => {
     const summary = await runActOperation(() => readConversationSummary(connectedFolderRoot, conversationId));
-    if (!summary) throw new AmpleFileCliError("notFound", "Conversation not found.");
+    if (!summary) throw new AmpleFileCliError("notFound", "Conversation not found. Use 'chats list --connected-folder <id>' to find the Chat.");
     return summary;
   };
   const chatAsk = async (connectedFolder: Pick<ConnectedFolderSummary, "id" | "name" | "connectedFolderRoot">, input: Omit<Parameters<AmpleFileActFacade["chatAsk"]>[0], "connectedFolder">) => {
@@ -225,7 +226,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
     return runActOperation(async () => {
       const question = state.requests.question(questionId);
       if (!question) {
-        throw new AmpleFileCliError("notFound", `Question not found. Requests are kept for ${state.requests.retentionDays()} days.`);
+        throw new AmpleFileCliError("notFound", `Question not found. Use the question id from the waiting task’s status. Requests are kept for ${state.requests.retentionDays()} days.`);
       }
       const record = state.requests.get(question.requestId);
       if (!record) throw new AmpleFileCliError("notFound", "The request that asked this question is no longer on record.");
@@ -496,7 +497,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
     async conversationStatus(input) {
       const connectedFolder = await resolveConnectedFolder(input.connectedFolder);
       const summary = await runActOperation(() => readConversationSummary(connectedFolder.connectedFolderRoot, input.conversationId));
-      if (!summary) throw new AmpleFileCliError("notFound", "Conversation not found.");
+      if (!summary) throw new AmpleFileCliError("notFound", "Conversation not found. Use 'chats list --connected-folder <id>' to find the Chat.");
       return {
         connectedFolder: toActConnectedFolderRef(connectedFolder),
         conversation: toActConversationRef(summary),
@@ -535,6 +536,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       return {
         connectedFolder: toActConnectedFolderRef(connectedFolder),
         task,
+        waitState: turnWaitState(state, task, owned ? record : null, waiting),
         waiting,
         request: owned ? toActRequestRefForConnectedFolder(state, record) : null,
       };
@@ -637,7 +639,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
         // that Worker keeps everything it learned.
         const followUpId = input.toConversationId?.trim();
         if (followUpId) {
-          if (!(await readConversationSummary(destination.connectedFolderRoot, followUpId))) throw new AmpleFileCliError("notFound", "Conversation not found.");
+          if (!(await readConversationSummary(destination.connectedFolderRoot, followUpId))) throw new AmpleFileCliError("notFound", "Conversation not found. Use 'chats list --connected-folder <id>' to find the Chat.");
           assertCallerHandedWorkTo(state, taskId, { connectedFolderId: destination.id, conversationId: followUpId });
           const key = clientKey(destination.id, followUpId);
           if (state.runningTurns.has(key) || state.compactingConversations.has(key)) {
@@ -762,7 +764,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       const requestId = input.request.trim();
       const record = requestId ? state.requests.get(requestId) : null;
       if (!record) {
-        throw new AmpleFileCliError("notFound", `Request not found. Requests are kept for ${state.requests.retentionDays()} days.`);
+        throw new AmpleFileCliError("notFound", `Request not found. Use 'amplefile requests list' to find a retained request. Requests are kept for ${state.requests.retentionDays()} days.`);
       }
       return { request: await requestDetailView(state, record) };
     },
@@ -935,7 +937,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
         // `compaction` task lifecycle — started before the compaction and
         // finished on every outcome, so no ghost task survives a failure.
         if (!(await readConversation(connectedFolder.connectedFolderRoot, input.conversationId)).length) {
-          throw new AmpleFileCliError("notFound", "Conversation not found.");
+          throw new AmpleFileCliError("notFound", "Conversation not found. Use 'chats list --connected-folder <id>' to find the Chat.");
         }
         const key = clientKey(connectedFolder.id, input.conversationId);
         assertNoCapabilityMutationForTurn(state, connectedFolder.id);
@@ -1486,21 +1488,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       // back, with the entry it came from alongside.
       const effect = restored.kind === "connected-folder"
         ? { kind: restored.kind, connectedFolder: restored.connectedFolder, connectedFolderRoot: restored.connectedFolderRoot, renamed: restored.renamed }
-        : restored.kind === "skill"
-          ? {
-            kind: restored.kind,
-            scope: restored.scope,
-            ...(restored.connectedFolder ? { connectedFolder: restored.connectedFolder } : {}),
-            name: restored.name,
-            path: restored.path,
-          }
-          : {
-            kind: restored.kind,
-            connectedFolder: restored.connectedFolder,
-            path: restored.path,
-            renamed: restored.renamed,
-            safetyCheckpointId: restored.safetyCheckpointId,
-          };
+        : { kind: restored.kind, connectedFolder: restored.connectedFolder, path: restored.path, renamed: restored.renamed, safetyCheckpointId: restored.safetyCheckpointId };
       return {
         entry: before ? await recentlyDeletedEntryView(before) : null,
         restored: effect,
@@ -1521,8 +1509,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
     },
     async automationsShow(input) {
       const automationId = input.automation.trim();
-      const projection = await runActOperation(() => state.automations.getAutomation(automationId));
-      if (!projection) throw new AmpleFileCliError("notFound", "No automation has this id on this machine.");
+      const projection = await requireAutomation(state, automationId);
       const connectedFolderNames = new Map<string, string>();
       for (const connectedFolderId of ampleFileAutomationReferencedConnectedFolderIds(projection.declaration)) {
         const registered = await getConnectedFolder(connectedFolderId).catch(() => null);
@@ -1558,8 +1545,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
     async automationsRun(input) {
       assertAmpleFileAgentParentAccepting(state, input.parentTaskId);
       const automationId = input.automation.trim();
-      const projection = await runActOperation(() => state.automations.getAutomation(automationId));
-      if (!projection) throw new AmpleFileCliError("notFound", "No automation has this id on this machine.");
+      const projection = await requireAutomation(state, automationId);
       // Admission only, as Settings does: the run's steps may start turns
       // that call these same act verbs, so this request must not wait on them.
       const admission = await runActOperation(() => state.automations.runNowAdmission(automationId, {
@@ -1582,8 +1568,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
     async automationsStatus(input) {
       const automationId = input.automation.trim();
       const runId = input.run.trim();
-      const projection = await runActOperation(() => state.automations.getAutomation(automationId));
-      if (!projection) throw new AmpleFileCliError("notFound", "No automation has this id on this machine.");
+      const projection = await requireAutomation(state, automationId);
       const status = state.automations.runStatus(automationId, runId);
       if (!status) {
         throw new AmpleFileCliError(
@@ -1599,7 +1584,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       const automationId = input.automation.trim();
       const stopped = state.automations.stopRun(automationId);
       if (!stopped) {
-        throw new AmpleFileCliError("conflict", "This automation has no active run; its settled state already stands.");
+        throw new AmpleFileCliError("conflict", "This Automation has no active run. Use 'automations receipts' to see how it finished.");
       }
       return { automationId, stopped: true as const, runId: stopped.runId };
     },
@@ -1659,7 +1644,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       if (!conversation) {
         throw new AmpleFileCliError(
           "notFound",
-          input.conversationId ? "Conversation not found." : "No AmpleFile Agent exists yet. Send a message to start one.",
+          input.conversationId ? "Conversation not found. Use 'chats list --connected-folder <id>' to find the Chat." : "No AmpleFile Agent exists yet. Send a message to start one.",
         );
       }
       return {
@@ -1675,8 +1660,10 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       const waiting = waitingRefForTask(state, taskId);
       // A parent's own running turn that sees its child waiting on the person has seen those questions.
       if (waiting && input.parentTaskId) await noteChildQuestionsSeenByRunningParent(state, taskId, input.parentTaskId);
+      const task = turnStatusFor(state, ampleFileAgentScopeId, taskId);
       return {
-        task: turnStatusFor(state, ampleFileAgentScopeId, taskId),
+        task,
+        waitState: turnWaitState(state, task, record?.owner.connectedFolderId === undefined ? record : null, waiting),
         request: await ampleFileAgentRequestView(state, taskId),
         waiting,
         requestGraph: record ? toActRequestRef(state, record) : null,

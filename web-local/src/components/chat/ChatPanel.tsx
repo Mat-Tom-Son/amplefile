@@ -45,7 +45,7 @@ import { saveModelChoice } from "../../lib/model-choice";
 import type { WorkRequestView } from "../../../../src/shared/request-presentation";
 import { AttachmentChip } from "./AttachmentChip";
 import { Banner, FluentGlyph, ConnectedFolderIconGlyph } from "../chrome/common";
-import { RuntimeContextPreview } from "./activity";
+import { isVisibleStep, RuntimeContextPreview } from "./activity";
 import { QueuedMessageSync } from "../../lib/queued-message-sync";
 import { desktopShortcutModifierKey, desktopShortcutText } from "../../lib/keyboard";
 import { desktopPlatform, isMacOS, type DesktopPlatform } from "../../lib/platform";
@@ -1026,14 +1026,7 @@ export function ChatPanel({
   const liveTurnView = assistantTurnView(streamingAssistant, streamingPresentation.metadata, runtimePreviews, {
     canonicalText: streamingPresentation.text, pendingOrder: pendingTextOrder,
   });
-  const hasVisibleRuntimePreview = runtimePreviews.some((entry) => (
-    entry.kind === "tool"
-    || Boolean(entry.text.trim())
-    || (entry.durationMs ?? 0) > 0
-    || entry.phase === "queued"
-    || entry.phase === "running"
-    || entry.phase === "streaming"
-  ));
+  const hasVisibleRuntimePreview = runtimePreviews.some(isVisibleStep);
   const hasTranscript = messages.length > 0 || Boolean(streamingAssistant) || hasVisibleRuntimePreview || running;
   // A past Chat stays blank until its messages arrive rather than flashing the
   // new-Chat greeting; that covers the wait for the Chat list as well.
@@ -1715,7 +1708,6 @@ export function ChatPanel({
           {firstShown > 0 && <button type="button" className="fm-btn chat-earlier-messages" onClick={(event) => showEarlierMessages(event.currentTarget)}>Load Earlier Messages</button>}
           {messages.slice(firstShown).map((message, index) => {
             const isLatestAssistantAtRest = message.role === "assistant" && message.id === latestAssistantMessageId && !running && !settlementPending && !streamingAssistant;
-            const showRuntimePreview = isLatestAssistantAtRest && hasVisibleRuntimePreview;
             // Continue is offered only where it means something: the Chat's last
             // message, interrupted, with nothing running or queued behind it.
             const canContinue = isLatestAssistantAtRest && !!message.interruption && message.id === messages[messages.length - 1]?.id
@@ -1726,8 +1718,7 @@ export function ChatPanel({
                 copied={copiedMessageId === message.id}
                 showLanding={isLatestAssistantAtRest}
                 suppressEnterAnimation={firstShown + index < messages.length - messageBatchSize || suppressMessageEnterIdsRef.current.has(message.id)}
-                showRuntimePreview={showRuntimePreview}
-                runtimePreviews={runtimePreviews}
+                runtimePreviews={isLatestAssistantAtRest && hasVisibleRuntimePreview ? runtimePreviews : undefined}
                 connectedFolderId={connectedFolder.id}
                 connectedFolderRoot={connectedFolder.connectedFolderRoot}
                 onOpenConnectedFolderFile={onOpenConnectedFolderFile}

@@ -4,9 +4,9 @@
  * browser profile, written atomically. A decision applies to one origin and
  * one kind of access, and the person can forget it from the browser toolbar.
  */
-import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
+import { writeFileAtomic } from "../../src/local/agent/turn-store.js";
 import { dirname } from "node:path";
 
 import { browserSitePermissions, type BrowserSitePermission, type BrowserSiteDecision } from "../../src/shared/browser.js";
@@ -15,7 +15,7 @@ type Decisions = Map<string, Map<BrowserSitePermission, BrowserSiteDecision>>;
 
 export class BrowserSitePermissionStore {
   readonly #path: string;
-  readonly #decisions: Decisions;
+  #decisions: Decisions;
   #writing: Promise<void> = Promise.resolve();
 
   constructor(path: string) {
@@ -39,32 +39,28 @@ export class BrowserSitePermissionStore {
 
   set(origin: string, kinds: BrowserSitePermission[], decision: BrowserSiteDecision): Promise<void> {
     if (!isSiteOrigin(origin) || !kinds.length) return this.#writing;
-    const site = this.#decisions.get(origin) ?? new Map<BrowserSitePermission, BrowserSiteDecision>();
-    for (const kind of kinds) site.set(kind, decision);
-    this.#decisions.set(origin, site);
-    return this.#save();
+    return this.#update(origin, site => { for (const kind of kinds) site.set(kind, decision); });
   }
 
   forget(origin: string, kind: BrowserSitePermission): Promise<void> {
-    const site = this.#decisions.get(origin);
-    if (!site?.delete(kind)) return this.#writing;
-    if (!site.size) this.#decisions.delete(origin);
-    return this.#save();
+    return this.#update(origin, site => { site.delete(kind); });
   }
 
-  /** Writes are queued so the file always holds the latest decisions. */
-  #save(): Promise<void> {
-    const snapshot = {
-      version: 1,
-      sites: Object.fromEntries([...this.#decisions].map(([origin, site]) => [origin, Object.fromEntries(site)])),
-    };
+  /** Publish each change in memory only once it is durable, in the order requested. */
+  #update(origin: string, change: (site: Map<BrowserSitePermission, BrowserSiteDecision>) => void): Promise<void> {
     const write = async () => {
+      const next = new Map(this.#decisions);
+      const site = new Map(next.get(origin));
+      change(site);
+      if (site.size) next.set(origin, site); else next.delete(origin);
+      const sites = Object.fromEntries([...next].map(([key, values]) => [key, Object.fromEntries(values)]));
       await mkdir(dirname(this.#path), { recursive: true });
-      const temporary = `${this.#path}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-      await writeFile(temporary, `${JSON.stringify(snapshot, null, 2)}\n`, { mode: 0o600 });
-      await rename(temporary, this.#path);
+      await writeFileAtomic(this.#path, JSON.stringify({ version: 1, sites }) + "\n");
+      this.#decisions = next;
     };
-    this.#writing = this.#writing.then(write, write);
+    this.#writing = this.#writing.then(write, write).catch(cause => {
+      throw new Error("The site permission could not be saved. Check that AmpleFile can write to its data folder and try again.", { cause });
+    });
     return this.#writing;
   }
 }

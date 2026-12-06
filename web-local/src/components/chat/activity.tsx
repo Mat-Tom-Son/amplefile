@@ -19,7 +19,6 @@ import {
 } from "@fluentui/react-icons";
 
 import { collectConnectedFolderPathCandidates, connectedFolderPathCandidate } from "../../lib/connected-folder-path-links";
-import { safeExternalHref } from "../../lib/api";
 import { rehypeSingleLineBreaks } from "../../lib/markdown-line-breaks";
 import type { AgentActivityPhase, RuntimePreviewEntry } from "../../types";
 import { FluentGlyph } from "../chrome/common";
@@ -35,10 +34,8 @@ interface RuntimeContextPreviewProps {
   connectedFolderRoot?: string;
   onOpenConnectedFolderFile?: (path: string) => void;
   resolveConnectedFolderPathLinks?: ConnectedFolderPathLinkResolver;
-  /** Already-resolved Connected Folder paths (candidate → existing path); skips the resolver. */
-  resolvedConnectedFolderPaths?: Map<string, string>;
   /** The Chat supplies its existing Markdown renderer without a module cycle. */
-  renderText?: (text: string, links: Map<string, string> | null) => ReactNode;
+  renderText: (text: string, links: Map<string, string> | null) => ReactNode;
 }
 
 /**
@@ -48,76 +45,78 @@ interface RuntimeContextPreviewProps {
  * active one shimmers; once reply text starts they fold into one plain
  * summary line that opens on click.
  */
-export function RuntimeContextPreview({
-  entries,
-  running = false,
-  replyStarted = false,
-  connectedFolderRoot,
-  onOpenConnectedFolderFile,
-  resolveConnectedFolderPathLinks,
-  resolvedConnectedFolderPaths,
-  renderText,
-}: RuntimeContextPreviewProps) {
-  const settled = !running || replyStarted;
+export function RuntimeContextPreview({ entries, running = false, replyStarted = false, ...targets }: RuntimeContextPreviewProps) {
   const working = running && !replyStarted;
-  const [expanded, setExpanded] = useState(false);
-  const [openSteps, setOpenSteps] = useState<ReadonlySet<string>>(() => new Set());
+  // A saved reply starts with just its summary. Once shown, keep the rows so
+  // folding animates and an opened command or edit keeps its place.
+  const [disclosure, setDisclosure] = useState<"unseen" | "closed" | "open">(working ? "closed" : "unseen");
+  if (working && disclosure === "unseen") setDisclosure("closed");
   const steps = entries.filter(isVisibleStep);
-  const timerRunning = working && steps.some((entry) => entry.kind === "thinking" && isActivePhase(entry.phase) && !entry.text.trim());
-  const now = useClock(timerRunning);
-  const connectedFolderLinks = useConnectedFolderPathLinks(steps, connectedFolderRoot, resolveConnectedFolderPathLinks, resolvedConnectedFolderPaths);
   if (!steps.length && !working) return null;
-  const summary = workStepsSummary(steps);
-  const open = !settled || expanded;
+  const open = working || disclosure === "open";
+  const summary = working ? "" : workStepsSummary(steps);
+  return (
+    <section className={`work-steps ${working ? "running" : "settled"}${open ? " open" : ""}`} aria-label="Worker steps">
+      {summary ? (
+        <button type="button" className="work-steps-summary" aria-expanded={open} onClick={() => setDisclosure(open ? "closed" : "open")}>
+          <FluentGlyph icon={summaryIcon(steps)} size={16} filled={false} className="work-steps-icon" />
+          <span className="work-steps-label">{summary}</span>
+          <FluentGlyph icon={ChevronRight16Regular} size={14} filled={false} className="work-steps-chevron" />
+        </button>
+      ) : null}
+      <div className="work-steps-rows" inert={!open || undefined}>
+        <div className="work-steps-list">
+          {disclosure !== "unseen" && <WorkStepRows entries={steps} working={working} {...targets} />}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function WorkStepRows({ entries, working, connectedFolderRoot, onOpenConnectedFolderFile, resolveConnectedFolderPathLinks, renderText }:
+  Omit<RuntimeContextPreviewProps, "running" | "replyStarted"> & { working: boolean }) {
+  const [openSteps, setOpenSteps] = useState<ReadonlySet<string>>(() => new Set());
+  const now = useClock(working && entries.some(entry => entry.kind === "thinking" && isActivePhase(entry.phase) && !entry.text.trim()));
+  const connectedFolderLinks = useConnectedFolderPathLinks(entries, connectedFolderRoot, resolveConnectedFolderPathLinks);
   const toggleStep = (id: string) => setOpenSteps((current) => {
     const next = new Set(current);
     if (next.has(id)) next.delete(id);
     else next.add(id);
     return next;
   });
-  return (
-    <section className={`work-steps ${settled ? "settled" : "running"}${open ? " open" : ""}`} aria-label="Worker steps">
-      {settled && summary ? (
-        <button type="button" className="work-steps-summary" aria-expanded={expanded} onClick={() => setExpanded((current) => !current)}>
-          <FluentGlyph icon={summaryIcon(steps)} size={16} filled={false} className="work-steps-icon" />
-          <span className="work-steps-label">{summary}</span>
-          <FluentGlyph icon={ChevronRight16Regular} size={14} filled={false} className="work-steps-chevron" />
-        </button>
-      ) : null}
-      <div className="work-steps-rows" inert={settled && !expanded ? true : undefined}>
-        <div className="work-steps-list">
-          {working && !steps.length ? (
-            <div className="work-step working active">
-              <FluentGlyph icon={Thinking20Regular} size={16} filled={false} className="work-step-icon" />
-              <div className="work-step-line"><span className="work-step-verb work-step-shimmer">Working…</span></div>
-            </div>
-          ) : null}
-          {steps.map((entry) => (entry.kind === "tool" ? (
-            <ToolStep
-              entry={entry}
-              open={openSteps.has(entry.id)}
-              onToggle={() => toggleStep(entry.id)}
-              connectedFolderRoot={connectedFolderRoot}
-              connectedFolderLinks={connectedFolderLinks}
-              onOpenConnectedFolderFile={onOpenConnectedFolderFile}
-              key={entry.id}
-            />
-          ) : entry.kind === "progress" || entry.kind === "command" ? (
-            <TextStep entry={entry} rendered={renderText?.(entry.text, connectedFolderLinks)} key={entry.id} />
-          ) : (
-            <ThoughtStep
-              entry={entry}
-              live={working && isActivePhase(entry.phase)}
-              now={now}
-              open={openSteps.has(entry.id)}
-              onToggle={() => toggleStep(entry.id)}
-              key={entry.id}
-            />
-          )))}
-        </div>
+  return <>
+    {working && !entries.length ? (
+      <div className="work-step working active">
+        <FluentGlyph icon={Thinking20Regular} size={16} filled={false} className="work-step-icon" />
+        <div className="work-step-line"><span className="work-step-verb work-step-shimmer">Working…</span></div>
       </div>
-    </section>
-  );
+    ) : null}
+    {entries.map((entry) => (entry.kind === "tool" ? (
+      <ToolStep
+        entry={entry}
+        open={openSteps.has(entry.id)}
+        onToggle={() => toggleStep(entry.id)}
+        connectedFolderRoot={connectedFolderRoot}
+        connectedFolderLinks={connectedFolderLinks}
+        onOpenConnectedFolderFile={onOpenConnectedFolderFile}
+        key={entry.id}
+      />
+    ) : entry.kind === "progress" || entry.kind === "command" ? (
+      <div className={`work-step progress${isActivePhase(entry.phase) ? " active" : ""}`} key={entry.id}>
+        <FluentGlyph icon={Chat16Regular} size={16} filled={false} className="work-step-icon" />
+        <div className="work-step-body work-step-progress">{renderText(entry.text, connectedFolderLinks)}</div>
+      </div>
+    ) : (
+      <ThoughtStep
+        entry={entry}
+        live={working && isActivePhase(entry.phase)}
+        now={now}
+        open={openSteps.has(entry.id)}
+        onToggle={() => toggleStep(entry.id)}
+        key={entry.id}
+      />
+    )))}
+  </>;
 }
 
 function ToolStep({
@@ -201,20 +200,6 @@ function StepCommand({ command }: { command: string }) {
   );
 }
 
-function TextStep({ entry, rendered }: { entry: RuntimePreviewEntry; rendered?: ReactNode }) {
-  return (
-    <div className={`work-step progress${isActivePhase(entry.phase) ? " active" : ""}`}>
-      <FluentGlyph icon={Chat16Regular} size={16} filled={false} className="work-step-icon" />
-      <div className="work-step-body work-step-progress">
-        {rendered ?? <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSingleLineBreaks]} components={{
-          a: ({ href, children }) => { const safe = safeExternalHref(href); return safe ? <a href={safe} target="_blank" rel="noreferrer">{children}</a> : <>{children}</>; },
-          img: ({ alt }) => <span>{alt ?? ""}</span>,
-        }}>{entry.text}</ReactMarkdown>}
-      </div>
-    </div>
-  );
-}
-
 function ThoughtStep({
   entry,
   live,
@@ -284,14 +269,11 @@ function useConnectedFolderPathLinks(
   steps: RuntimePreviewEntry[],
   connectedFolderRoot: string | undefined,
   resolver: ConnectedFolderPathLinkResolver | undefined,
-  override: Map<string, string> | undefined,
 ): Map<string, string> | null {
-  const candidates = toolPathCandidates(steps, connectedFolderRoot);
-  const key = candidates.join("\n");
+  const key = resolver ? toolPathCandidates(steps, connectedFolderRoot).join("\n") : "";
   const [links, setLinks] = useState<Map<string, string> | null>(null);
-  const skip = Boolean(override) || !resolver || !key;
   useEffect(() => {
-    if (skip || !resolver) return;
+    if (!key || !resolver) return;
     const controller = new AbortController();
     void resolver(key.split("\n"), controller.signal)
       .then((resolved) => {
@@ -300,8 +282,8 @@ function useConnectedFolderPathLinks(
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [key, resolver, skip]);
-  return override ?? links;
+  }, [key, resolver]);
+  return links;
 }
 
 /** A Connected Folder file a turn changed: "saved" when a write tool wrote it whole, else "edited". */
@@ -556,7 +538,7 @@ function isActivePhase(phase: AgentActivityPhase | undefined): boolean {
 }
 
 /** Tool rows always show; a thinking row needs text, a live phase, or a recorded duration. */
-function isVisibleStep(entry: RuntimePreviewEntry): boolean {
+export function isVisibleStep(entry: RuntimePreviewEntry): boolean {
   if (entry.kind === "tool") return true;
   return Boolean(entry.text.trim()) || isActivePhase(entry.phase) || (entry.durationMs ?? 0) > 0;
 }

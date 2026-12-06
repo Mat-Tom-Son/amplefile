@@ -13,19 +13,19 @@ import { getConnectedFolderCheckpoint, readConnectedFolderBlob } from "../histor
 import { resolveFolderTargets } from "../automations/folder-targets.js";
 import { ampleFileAutomationPlacedFileIds } from "../automations/automation-file-observer.js";
 import { ampleFileAutomationBounds } from "../automations/automation-declarations.js";
-import type { AmpleFileAutomationHopPorts } from "../automations/automation-service.js";
+import type { AmpleFileAutomationCheckpointManifestEntry, AmpleFileAutomationHopPorts } from "../automations/automation-service.js";
 import {
-  copyPathIntoConnectedFolder,
+  assertOutsideNestedFolders,
   getConnectedFolder,
   resolveConnectedFolderPath,
   withConnectedFolderHistoryOperations,
-  withConnectedFolderTouchBatch,
 } from "../connected-folder.js";
 import { ampleFileAgentScopeForRoutes } from "./amplefile-agent-routes.js";
 import { getClient } from "./conversation-clients.js";
 import { httpError } from "./http.js";
 import { waitForSettledRequest } from "./request-records.js";
-import { checkpointAdditiveWritesOrUndo, reserveCapabilityMutation } from "./reservations.js";
+import { copyFilesWithHistory } from "./file-changes.js";
+import { reserveCapabilityMutation } from "./reservations.js";
 import type { LocalApiState, TurnCheckpointEvent } from "./state.js";
 import { acceptConversationTurn } from "./turn-acceptance.js";
 
@@ -129,43 +129,13 @@ export function createAutomationHopPorts(state: LocalApiState): AmpleFileAutomat
           if (from.connectedFolderRoot !== claimed[0]!.connectedFolderRoot || to.connectedFolderRoot !== claimed[1]!.connectedFolderRoot) {
             throw httpError(409, "A Connected Folder in this hop moved while it waited. Try again in a moment.");
           }
-          const copied: string[] = [];
-          try {
-            await withConnectedFolderTouchBatch(async () => {
-              const copy = async (path: string) => {
-                copied.push(await copyPathIntoConnectedFolder(path, to.connectedFolderRoot, step.to));
-              };
-              if (source.kind === "checkpoint") {
-                const stage = await mkdtemp(join(tmpdir(), "amplefile-handoff-"));
-                try {
-                  for (const file of source.files) {
-                    const bytes = await readConnectedFolderBlob(from.connectedFolderRoot, file.hashSha256);
-                    if (!bytes || bytes.length !== file.sizeBytes) throw new Error(`History could not recover ${file.path} for this handoff.`);
-                    const path = join(stage, basename(file.path));
-                    await writeFile(path, bytes, { flag: "wx", mode: 0o600 });
-                    await copy(path);
-                    await rm(path);
-                  }
-                } finally { await rm(stage, { recursive: true, force: true }); }
-              } else {
-                for (const path of await resolveAutomationFilesSources(from.connectedFolderRoot, source)) await copy(path);
-              }
-            });
-          } catch (error) {
-            // A mid-batch failure must not strand earlier copies without a
-            // restore point: undo them best-effort, then surface the failure.
-            await Promise.all(copied.map((path) =>
-              rm(resolveConnectedFolderPath(to.connectedFolderRoot, path), { recursive: true, force: true }).catch(() => undefined)));
-            throw error;
-          }
-          const safety = await checkpointAdditiveWritesOrUndo(to.connectedFolderRoot, copied, {
-            reason: "pre_add",
-            label: `Before automation hop ${step.id} added ${copied.length} item${copied.length === 1 ? "" : "s"}`,
-          });
+          const sources = source.kind === "checkpoint" ? checkpointSources(from.connectedFolderRoot, source.files)
+            : await resolveAutomationFilesSources(from.connectedFolderRoot, source);
+          const { copied, checkpointId } = await copyFilesWithHistory(to, step.to, sources);
           const measured = await measureConnectedFolderEntries(to.connectedFolderRoot, copied);
           const placedFileIds = await ampleFileAutomationPlacedFileIds(copied.map((path) => resolveConnectedFolderPath(to.connectedFolderRoot, path))).catch(() => []);
           return {
-            ...(safety ? { restorePointId: safety.checkpointId } : {}),
+            ...(checkpointId ? { restorePointId: checkpointId } : {}),
             copiedPaths: copied,
             fileCount: measured.fileCount,
             totalBytes: measured.totalBytes,
@@ -191,6 +161,23 @@ export function createAutomationHopPorts(state: LocalApiState): AmpleFileAutomat
   };
 }
 
+/** Yield verified History bytes under their original names, including distinct files with the same basename. */
+async function* checkpointSources(root: string, files: AmpleFileAutomationCheckpointManifestEntry[]): AsyncGenerator<string> {
+  const stage = await mkdtemp(join(tmpdir(), "amplefile-handoff-"));
+  try {
+    for (const file of files) {
+      const bytes = await readConnectedFolderBlob(root, file.hashSha256);
+      if (!bytes || bytes.length !== file.sizeBytes) throw new Error(`History could not recover ${file.path} for this handoff. Check the source Chat's post-turn restore point.`);
+      const path = join(stage, basename(file.path));
+      await writeFile(path, bytes, { flag: "wx", mode: 0o600 });
+      yield path;
+      await rm(path);
+    }
+  } finally {
+    await rm(stage, { recursive: true, force: true });
+  }
+}
+
 /**
  * Resolves an automation files hop's source selection inside the source Connected Folder:
  * exact paths under the ordinary Connected Folder path policy (no symbolic links, no
@@ -208,6 +195,7 @@ async function resolveAutomationFilesSources(
     }
     const absolute: string[] = [];
     for (const raw of source.paths) {
+      await assertOutsideNestedFolders(fromConnectedFolderRoot, raw);
       const path = resolveConnectedFolderPath(fromConnectedFolderRoot, raw);
       const info = await lstat(path).catch(() => null);
       if (!info) throw new Error(`Source not found in the source Connected Folder: ${raw}.`);
@@ -217,6 +205,7 @@ async function resolveAutomationFilesSources(
     }
     return absolute;
   }
+  await assertOutsideNestedFolders(fromConnectedFolderRoot, source.path);
   const resolution = await resolveFolderTargets(fromConnectedFolderRoot, [{
     kind: "tree",
     role: "primary",

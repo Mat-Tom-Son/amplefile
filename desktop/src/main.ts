@@ -8,7 +8,7 @@ import {
   placementsAfterClose,
   savePlacement,
   separateRestoredPlacements,
-  serializeWindowPlacements,
+  writeWindowPlacements,
   type WindowBounds,
   type WindowPlacement,
 } from "./window-placements.js";
@@ -1259,7 +1259,7 @@ function registerIpc(): void {
   ipcMain.handle("amplefile:browser:command", (event, pageId: unknown, command: unknown) => {
     assertTrustedMainRenderer(event);
     if (!isBrowserPageId(pageId)) throw new Error("The browser tab id is invalid.");
-    ensureBuiltInBrowser().command(pageId, parseBrowserCommand(command), requireSenderWindow(event));
+    return ensureBuiltInBrowser().command(pageId, parseBrowserCommand(command), requireSenderWindow(event));
   });
   ipcMain.handle("amplefile:browser:respond-permission", (event, pageId: unknown, requestId: unknown, decision: unknown) => {
     assertTrustedMainRenderer(event);
@@ -2825,7 +2825,7 @@ function currentWindowPlacements(): WindowPlacement[] {
 function storeWindowPlacements(next: WindowPlacement[]): void {
   windowPlacements = next;
   try {
-    writeFileSync(windowStatePath(), serializeWindowPlacements(next), "utf8");
+    writeWindowPlacements(windowStatePath(), next);
   } catch {
     // Window placement is a convenience; startup should not fail if it cannot be saved.
   }

@@ -348,53 +348,6 @@ export function ampleFileAutomationDigest(value: unknown): string {
 }
 
 /**
- * Retired features a stored automation may still name (Checks and Connected
- * Folder apps, from an earlier build). The parser refuses them;
- * the automation store drops a stored automation that uses one on its own
- * instead of treating the whole store as damaged
- * (src/local/automations/automation-store.ts).
- */
-const retiredAutomationFeatureReasons = Object.freeze({
-  checkStep: "it runs a Check, and AmpleFile no longer has Checks",
-  checkRunTrigger: "it waits for a Check run, and AmpleFile no longer has Checks",
-  findingsPlaceholder: "its message fills in {{trigger.findings}} from a Check run, and AmpleFile no longer has Checks",
-  appAutomationRunTrigger: "it waits for a Connected Folder app's automation, and AmpleFile no longer has Connected Folder apps",
-  settledTrigger: "it waits for other work to settle, and AmpleFile no longer has that trigger",
-});
-
-/**
- * Why a stored declaration names a retired feature, or null. It reads the
- * raw stored JSON and validates nothing else, so a declaration that is
- * invalid for any other reason still reports as invalid. Versions 1–3 send
- * their messages as literal text, so only version 4 and later can carry the
- * retired placeholder.
- */
-export function ampleFileAutomationRetiredFeature(value: unknown): string | null {
-  if (!isJsonObject(value)) return null;
-  const trigger = value.trigger;
-  if (isJsonObject(trigger) && trigger.kind === "on-settled") {
-    const source = isJsonObject(trigger.source) ? trigger.source.kind : undefined;
-    if (source === "check-run") return retiredAutomationFeatureReasons.checkRunTrigger;
-    if (source === "app-automation-run") return retiredAutomationFeatureReasons.appAutomationRunTrigger;
-    return retiredAutomationFeatureReasons.settledTrigger;
-  }
-  const steps = Array.isArray(value.steps) ? value.steps.filter(isJsonObject) : [];
-  if (steps.some((step) => step.kind === "check")) return retiredAutomationFeatureReasons.checkStep;
-  if (typeof value.version !== "number" || value.version < 4) return null;
-  for (const step of steps) {
-    if ((step.kind !== "chat" && step.kind !== "agent") || typeof step.message !== "string") continue;
-    for (const match of step.message.matchAll(placeholderOccurrencePattern)) {
-      if ((match[1] ?? "").trim() === "trigger.findings") return retiredAutomationFeatureReasons.findingsPlaceholder;
-    }
-  }
-  return null;
-}
-
-function isJsonObject(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-
-/**
  * Every Connected Folder an automation names, across its trigger source and all steps,
  * sorted and deduplicated. Removing any of them revokes the enablement grant
  * and suspends the automation.
@@ -576,9 +529,6 @@ function normalizeTrigger(value: unknown, version: AmpleFileAutomationContractVe
       cooldownMinutes: boundedInteger(record.cooldownMinutes, "folder-change cooldown minutes", 0, 10_080),
       ...(record.ifMissed !== undefined ? { ifMissed: record.ifMissed as "run" | "skip" } : {}) };
   }
-  if (record.kind === "on-settled") {
-    throw new Error(`Automation trigger kind on-settled is retired: ${ampleFileAutomationRetiredFeature({ trigger: record })}.`);
-  }
   throw new Error(version >= 3 ? "Automation trigger kind must be manual, interval, at, or files-changed." : version >= 2
     ? "Automation trigger kind must be manual, interval, or at."
     : "Automation trigger kind must be manual or interval.");
@@ -607,9 +557,6 @@ function normalizeStep(value: unknown, index: number, version: AmpleFileAutomati
       toConnectedFolder: connectedFolderId(record.toConnectedFolder, `${label} toConnectedFolder`),
       to: normalizeFolderTargetPath(record.to, `${label} destination`),
     };
-  }
-  if (record.kind === "check") {
-    throw new Error(`${label} kind check is retired: ${retiredAutomationFeatureReasons.checkStep}.`);
   }
   if (record.kind === "agent") {
     if (version < 4) throw new Error("Agent steps require contract version 4.");

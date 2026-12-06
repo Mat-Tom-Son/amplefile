@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import test from "node:test";
 
@@ -6,6 +7,7 @@ import {
   AmpleFileCliError,
   AmpleFileCliExitCode,
 } from "../src/local/cli/protocol.js";
+import { ampleFileCliHelp, createAmpleFileCliRequest, executeAmpleFileCliRequest } from "../src/local/cli/index.js";
 import { AmpleFileCliKernelAdapter } from "../src/local/amplefile-cli-adapter.js";
 import { AmpleFileKernel } from "../src/local/amplefile-kernel.js";
 import type { ConnectedFolderSummary } from "../src/local/connected-folder.js";
@@ -81,11 +83,19 @@ test("AmpleFileCliKernelAdapter flattens scoped kernel tasks", async () => {
   kernel.startTask({ id: "compact-beta", kind: "compaction", connectedFolderId: betaId, actor: { kind: "assistant" } });
   const adapter = new AmpleFileCliKernelAdapter(kernel);
 
+  const outside = await adapter.listTasks({ kind: "cli", cwd: process.cwd() }, {});
+  assert.deepEqual(outside, { connectedFolderId: null, tasks: [] });
+  const human = await executeAmpleFileCliRequest(createAmpleFileCliRequest({
+    id: randomUUID(), cwd: process.cwd(), argv: ["tasks", "list"],
+  }), adapter, { version: "test" });
+  assert.match(human.stdout, /outside every Connected Folder.*--connected-folder/);
+  assert.match(ampleFileCliHelp("AmpleFile", "tasks"), /Outside every Connected Folder, pass --connected-folder/);
   const tasks = await adapter.listTasks(
     { kind: "cli", cwd: join(alphaRoot, "documents") },
     { connectedFolder: "beta" },
   );
-  assert.deepEqual(tasks, [{
+  assert.equal(tasks.connectedFolderId, betaId);
+  assert.deepEqual(tasks.tasks, [{
     id: "compact-beta",
     label: "Chat compaction",
     status: "running",
@@ -113,22 +123,6 @@ function connectedFolder(id: string, name: string, connectedFolderRoot: string):
     location: { kind: "local", storage: "linked" },
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-07-11T00:00:00.000Z",
-  };
-}
-
-function source(
-  path: string,
-  sourceName: string,
-  scope: "user" | "project" | "temporary",
-  origin: "package" | "top-level",
-  baseDir?: string,
-) {
-  return {
-    path,
-    source: sourceName,
-    scope,
-    origin,
-    ...(baseDir ? { baseDir } : {}),
   };
 }
 

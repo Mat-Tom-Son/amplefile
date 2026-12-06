@@ -1,3 +1,6 @@
+import { mkdtemp, open, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -11,6 +14,7 @@ import {
   savePlacement,
   separateRestoredPlacements,
   serializeWindowPlacements,
+  writeWindowPlacements,
   windowCascadeStep,
   type WindowPlacement,
 } from "../desktop/src/window-placements.js";
@@ -244,8 +248,7 @@ test("a location from a renderer is a place and a relative folder, never an abso
 
 // ── Where windows open and come back ────────────────────────────────────────
 
-test("the one-window state file reads as window 1, and the list keeps one entry per slot", () => {
-  assert.deepEqual(parseWindowPlacements({ x: 10.4, y: 20, width: 1440, height: 960, isMaximized: true }), [{ slot: 1, x: 10, y: 20, width: 1440, height: 960, isMaximized: true }]);
+test("saved windows keep one placement per slot", () => {
   assert.deepEqual(parseWindowPlacements({ windows: [
     { slot: 2, x: 5, y: 5, width: 100, height: 100 },
     { slot: 2, x: 9, y: 9, width: 100, height: 100 },
@@ -315,4 +318,19 @@ test("a closing window's pages: a Worker's page moves, the person's closes, and 
   assert.equal(pageFateOnWindowClose({ openedBy: "person", workerUsing: false }, 1), "close");
   assert.equal(pageFateOnWindowClose({ openedBy: "person", workerUsing: false }, 0), "keep-unseen", "the last window: as before, nothing closes");
   assert.equal(pageFateOnWindowClose({ openedBy: "agent", workerUsing: true }, 0), "keep-unseen");
+});
+
+test("a reader of the last saved window layout keeps a complete layout while a new one is saved", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "amplefile-window-layout-"));
+  t.after(() => rm(dir, { force: true, recursive: true }));
+  const path = join(dir, "window-state.json");
+  const original = [{ slot: 1, x: 1, y: 2, width: 800, height: 600, isMaximized: false }];
+  writeWindowPlacements(path, original);
+  const previous = await open(path);
+  try {
+    const updated = [{ ...original[0]!, x: 90 }];
+    writeWindowPlacements(path, updated);
+    assert.deepEqual(parseWindowPlacements(JSON.parse(await previous.readFile("utf8"))), original);
+    assert.deepEqual(parseWindowPlacements(JSON.parse(await readFile(path, "utf8"))), updated);
+  } finally { await previous.close(); }
 });

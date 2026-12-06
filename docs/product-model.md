@@ -486,7 +486,8 @@ other surface.
       checked, nothing is in two places, and nothing is set aside in
       Recently Deleted. An item that cannot leave its folder (the folder,
       or the item when it is a folder, cannot be changed) stays where it
-      was, whole, and the others still move.
+      was, whole, and the others still move. A drive that cannot claim the
+      destination name safely leaves the original in place.
     - **Across disks, it is copied, and then the original goes.** An item
       History could not keep all of, where the copy did not carry the rest
       or the rest is a Connected Folder's identity, leaves its Connected

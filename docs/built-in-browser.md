@@ -83,7 +83,8 @@ keeps the Connected Folder shown and its Chat.
   and its buttons take no press for half a second after it appears, so the
   second press of a double-click, or a press aimed at what was there a moment
   before, never answers a question the person has not read; the answer is
-  kept for the site. The page moves down in the same frame the bar appears.
+  kept for the site. If a choice cannot be saved, the window reports the write failure.
+  Forget removes a saved permission once the change reaches disk. The page moves down in the same frame the bar appears.
   When the page is not in view, the window's notice says the site is
   waiting, with **Show Page**, once for each question, and the notice goes
   when the question is answered, dropped by the page, or brought into view. A
@@ -192,7 +193,7 @@ way**).
   open local files: a web page's links, redirects, and pop-ups never reach a
   file on this computer, though a local page may link to other local files.
 - History keeps every web page the browser reaches, Workers' visits included,
-  in machine-local app data.
+  in machine-local app data. Saved addresses omit embedded usernames, passwords, and fragments.
 - A site opens a new page or window only within five seconds of a press in the
   page, and one press opens one, as in Chrome. A sized pop-up such as "Sign in
   with…" opens as its own small window that keeps its link to the page that
@@ -201,7 +202,8 @@ way**).
   non-web addresses are refused.
 - Downloads go to the Downloads folder and never replace a file there, even
   when two with the same name arrive at once. The window's notice names each
-  file as it was saved.
+  file as it was saved. If its final name cannot be written, Show in Finder
+  reveals the completed file in its working folder under Downloads.
 - A page may ask to be confirmed before it is left, as one with unsaved
   changes does. When the person leaves it from the window (a typed address,
   Reload, Back, Forward, or closing its tab), the page stays and the window

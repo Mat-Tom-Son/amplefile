@@ -38,7 +38,7 @@ test("Worker replies share a bounded lookup and receive only their own file link
 
 function rowProps(message: ChatMessage, resolver: (paths: string[], signal?: AbortSignal) => Promise<Map<string, string>>, onOpen: (path: string) => void) {
   return {
-    message, copied: false, showLanding: false, suppressEnterAnimation: true, showRuntimePreview: false, runtimePreviews: [],
+    message, copied: false, showLanding: false, suppressEnterAnimation: true,
     connectedFolderId: "folder", connectedFolderRoot: "/folder", onOpenConnectedFolderFile: onOpen,
     resolveConnectedFolderPathLinks: resolver, onCopyMessage() {},
   };

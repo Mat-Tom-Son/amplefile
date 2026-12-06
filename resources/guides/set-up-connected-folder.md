@@ -57,7 +57,7 @@ what it is for.
 
   ```bash
   amplefile files mkdir --connected-folder <id> --path "Receipts" --json
-  amplefile files move --connected-folder <id> --from "scan 1.pdf" --to "Receipts" --json
+  amplefile files move --connected-folder <id> --path "scan 1.pdf" --to "Receipts" --json
   amplefile files rename --connected-folder <id> --path "Receipts/IMG_2034.png" --name "2026-03-02 Hardware store receipt.png" --json
   ```
 

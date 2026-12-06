@@ -612,13 +612,13 @@ export class EngineConversationClient extends EventEmitter implements Conversati
     if (outcome.status === "completed") {
       if (turn.silent && compactions.size === 0) throw new Error("The harness did not confirm that it compacted this Chat.");
       turn.completed = true;
-      const closing = turn.view.finish();
-      if (closing) this.show(turn, [closing]);
-      return turn.view.text();
+      const closing = turn.view.message(true);
+      if (closing.text) this.show(turn, [closing]);
+      return closing.text;
     }
     throw new TurnFailure({ kind: outcome.status === "failed" ? "provider" : "interrupted", message: outcome.message ?? failure ?? (outcome.status === "failed"
       ? "The harness could not finish this turn." : "The harness interrupted this turn. Continue to pick up where it stopped."),
-      partialText: turn.view.text(), retryAttempts: 0, provider: this.harness.id, model: this.harness.model, activities: [] });
+      partialText: turn.view.message().text, retryAttempts: 0, provider: this.harness.id, model: this.harness.model, activities: [] });
   }
 
   async abort(): Promise<boolean> {
@@ -705,7 +705,7 @@ export class EngineConversationClient extends EventEmitter implements Conversati
 
   getTurnWorkTrail() { return this.lastTurn?.view.workTrail() ?? []; }
   /** A turn that was stopped or failed left no answer: what it wrote stays a note along the way. */
-  getTurnPresentation() { return this.lastTurn?.view.presentation(this.lastTurn.completed === true); }
+  getTurnPresentation() { return this.lastTurn?.view.message(this.lastTurn.completed === true).assistantPresentation; }
   getTurnLivePresentation(taskId?: string) {
     if (!this.lastTurn || (taskId !== undefined && taskId !== this.lastTurn.taskId)) return undefined;
     return this.lastTurn.view.live();

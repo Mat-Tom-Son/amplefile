@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { existsSync, renameSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { createConnectedFolderCheckpoint, createConnectedFolderMutationCheckpoint, restoreConnectedFolderCheckpoint, restoreFileVersion, listConnectedFolderCheckpoints, previewConnectedFolderCheckpointRestore } from "../src/local/history.js";
+import { createConnectedFolderCheckpoint, createConnectedFolderMutationCheckpoint, restoreConnectedFolderCheckpoint, restoreFileVersion, listConnectedFolderCheckpoints, previewConnectedFolderCheckpointRestore, setCaptureHashObserverForTests } from "../src/local/history.js";
 import { configureAmpleFileStateRoot } from "../src/local/state-paths.js";
 import { registerLinkedConnectedFolder, withConnectedFolderHistoryOperation, withConnectedFolderHistoryOperations } from "../src/local/connected-folder.js";
 
@@ -163,8 +163,10 @@ test("History on two roots is claimed together, so a registration queued over bo
   await mkdir(left); await mkdir(right);
   await writeFile(join(left, "l.txt"), "l"); await writeFile(join(right, "r.txt"), "r");
   const order: string[] = [];
-  let release!: () => void;
-  const held = withConnectedFolderHistoryOperation(left, () => new Promise<void>((resolve) => { release = resolve; }));
+  const entered = Promise.withResolvers<void>();
+  const { promise, resolve: release } = Promise.withResolvers<void>();
+  const held = withConnectedFolderHistoryOperation(left, () => { entered.resolve(); return promise; });
+  await entered.promise;
   // Waits for Left without holding Right meanwhile.
   const both = withConnectedFolderHistoryOperations([right, left], async () => {
     // History on either root is reentrant inside.
@@ -181,4 +183,62 @@ test("History on two roots is claimed together, so a registration queued over bo
   release();
   await Promise.all([held, both, registration]);
   assert.deepEqual(order, ["both", "registered"], "the pair runs first, then the registration over both");
+});
+
+test("a full restore keeps a file that now has another spelling on the same disk", async (t) => {
+  const { root } = await fixture(t);
+  const old = join(root, "Minutes.txt");
+  const now = join(root, "minutes.txt");
+  await writeFile(old, "original minutes");
+  await rename(old, now);
+  if (!existsSync(old)) return t.skip("requires a case-insensitive disk");
+  await rename(now, old);
+  const checkpoint = await createConnectedFolderCheckpoint(root);
+  await rename(old, now);
+  await writeFile(now, "later minutes");
+  const preview = await previewConnectedFolderCheckpointRestore(root, checkpoint.checkpointId);
+  assert.deepEqual(preview.removePaths, []);
+  await restoreConnectedFolderCheckpoint(root, checkpoint.checkpointId);
+  assert.equal(await readFile(old, "utf8"), "original minutes");
+});
+
+test("a parent cannot restore its file version into a newly registered child", async (t) => {
+  const { root } = await fixture(t);
+  const child = join(root, "Child");
+  await mkdir(child);
+  await writeFile(join(root, "outside.txt"), "old version");
+  const checkpoint = await createConnectedFolderCheckpoint(root);
+  await registerLinkedConnectedFolder(child);
+  await assert.rejects(restoreFileVersion(root, "Child/missing.txt", checkpoint.files[0]!.hashSha256), /belongs to/);
+  assert.equal(existsSync(join(child, "missing.txt")), false);
+});
+
+test("linked ignore rules cannot keep a folder out of its safety checkpoint", async (t) => {
+  const { root, sandbox } = await fixture(t);
+  await mkdir(join(root, "Notes"));
+  await writeFile(join(root, "Notes", "draft.md"), "draft");
+  await writeFile(join(sandbox, "rules"), "Notes/\n");
+  await symlink(join(sandbox, "rules"), join(root, ".gitignore"));
+  const checkpoint = await createConnectedFolderCheckpoint(root);
+  assert.ok(checkpoint.files.some(file => file.path === "Notes/draft.md"));
+});
+
+test("History excludes a file replaced between discovery and capture", async (t) => {
+  const { root, sandbox } = await fixture(t);
+  await writeFile(join(root, "notes"), "working notes");
+  await writeFile(join(sandbox, "replacement"), "different file");
+  setCaptureHashObserverForTests(path => { if (path === "notes") renameSync(join(sandbox, "replacement"), join(root, path)); });
+  t.after(() => setCaptureHashObserverForTests(null));
+  const checkpoint = await createConnectedFolderCheckpoint(root);
+  assert.deepEqual(checkpoint.files, []);
+  assert.equal(checkpoint.skippedFiles.find(file => file.path === "notes")?.reason, "unreadable");
+});
+
+test("a stored version can only be restored to the file it belongs to", async (t) => {
+  const { root } = await fixture(t);
+  await writeFile(join(root, "source"), "saved version");
+  const checkpoint = await createConnectedFolderCheckpoint(root);
+  await writeFile(join(root, "other"), "keep these notes");
+  await assert.rejects(restoreFileVersion(root, "other", checkpoint.files[0]!.hashSha256), /selected file/);
+  assert.equal(await readFile(join(root, "other"), "utf8"), "keep these notes");
 });

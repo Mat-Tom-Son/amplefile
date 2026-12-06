@@ -5,10 +5,9 @@
  * the last window closed is kept, so the next one opens where it was. A new
  * window opens a step down and to the right of the window it came from, so
  * two windows never sit exactly on top of each other.
- *
- * The file used to hold one window's bounds as a plain object; that reads as
- * window 1.
  */
+import { randomUUID } from "node:crypto";
+import { renameSync, rmSync, writeFileSync } from "node:fs";
 import { fitWindowToWorkArea } from "./window-bounds.js";
 
 export interface WindowBounds { x: number; y: number; width: number; height: number }
@@ -40,20 +39,25 @@ function placementFrom(value: unknown, fallbackSlot: number): WindowPlacement | 
   };
 }
 
-/** The saved windows, by slot, from the file's parsed JSON; the one-window form is window 1. */
+/** The saved windows, by slot, from the file's parsed JSON. */
 export function parseWindowPlacements(value: unknown): WindowPlacement[] {
   if (typeof value !== "object" || value === null) return [];
   const windows = (value as { windows?: unknown }).windows;
-  if (!Array.isArray(windows)) {
-    const single = placementFrom(value, 1);
-    return single ? [{ ...single, slot: 1 }] : [];
-  }
+  if (!Array.isArray(windows)) return [];
   const bySlot = new Map<number, WindowPlacement>();
   windows.forEach((entry, index) => {
     const placement = placementFrom(entry, index + 1);
     if (placement && !bySlot.has(placement.slot)) bySlot.set(placement.slot, placement);
   });
   return [...bySlot.values()].sort((a, b) => a.slot - b.slot).slice(0, maximumRestoredWindows);
+}
+
+export function writeWindowPlacements(path: string, placements: readonly WindowPlacement[]): void {
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(temporary, serializeWindowPlacements(placements), { flag: "wx", flush: true, mode: 0o600 });
+    renameSync(temporary, path);
+  } finally { rmSync(temporary, { force: true }); }
 }
 
 export function serializeWindowPlacements(placements: readonly WindowPlacement[]): string {

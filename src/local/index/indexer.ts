@@ -347,7 +347,7 @@ export class ConnectedFolderIndexService {
     const { waitMs = 1_500, refresh = "wait", ...recallOptions } = options;
     if (!this.enabled || this.#preferences.get(folder.id).mode === "off") return disabledRecall(query, options.similarTo, this.enabled ? "Smart Search is off for this Connected Folder." : undefined);
     // A ranked request is an ordinary trigger: it asks the writer for a pass, which is
-    // also what migrates an older index or rebuilds a damaged one. The read below never does.
+    // also what rebuilds an outdated or damaged index. The read below never does.
     if (refresh === "background") {
       // An explicit first search also catches changes made while the app was closed.
       const firstSearch = this.#current.has(folder.id) && !this.#syncedThisRun.has(folder.id);

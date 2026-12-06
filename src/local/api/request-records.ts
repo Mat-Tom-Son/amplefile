@@ -45,6 +45,23 @@ import { stopAmpleFileAgentRequest } from "./request-routes.js";
 import { requestHasUnsettledWork } from "./reservations.js";
 import { conversationRuntimeState, type LocalApiState } from "./state.js";
 
+/** A stopped request can still have a turn draining or a job stopping in its subtree. */
+function requestIsDraining(state: LocalApiState, request: AmpleFileRequestRecord): boolean {
+  return [request, ...state.requests.subtree(request.requestId)].some(item => item.turns.some(turn => state.activeTurnTasks.has(turn.taskId)))
+    || (request.state === "stopped" && requestHasUnsettledWork(state, request));
+}
+
+export function turnWaitState(
+  state: LocalApiState,
+  task: AmpleFileActTurnStatus,
+  request: AmpleFileRequestRecord | null,
+  waiting: AmpleFileActWaitingRef | null,
+): "running" | "waiting" | "settled" {
+  if (waiting || request?.state === "waiting") return "waiting";
+  if (task.state === "running" || (request && (!isAmpleFileRequestTerminalState(request.state) || requestIsDraining(state, request)))) return "running";
+  return "settled";
+}
+
 export async function turnResultForScope(
   state: LocalApiState,
   scopeId: string,
@@ -53,24 +70,24 @@ export async function turnResultForScope(
   /** The reading turn, when the read names one (`--parent-task`). */
   readerTaskId?: string,
 ): ReturnType<AmpleFileActFacade["agentTurnResult"]> {
-  const request = state.requests.byTaskId(taskId);
-  if (request && (request.owner.connectedFolderId ?? ampleFileAgentScopeId) === scopeId) {
-    if (!isAmpleFileRequestTerminalState(request.state)) throw new AmpleFileCliError("conflict", "The request is still outstanding. Use chat wait or chat status --task.");
-    taskId = request.turns.at(-1)!.taskId;
-  }
+  const record = state.requests.byTaskId(taskId);
+  const request = record && (record.owner.connectedFolderId ?? ampleFileAgentScopeId) === scopeId ? record : null;
+  taskId = request?.turns.at(-1)?.taskId ?? taskId;
   const task = turnStatusFor(state, scopeId, taskId);
-  if (task.state === "running") {
-    throw new AmpleFileCliError("conflict", "The turn is still running. Use chat wait or chat status --task.");
+  if (turnWaitState(state, task, request, null) !== "settled") {
+    const group = scopeId === ampleFileAgentScopeId ? "agent" : "chat";
+    throw new AmpleFileCliError("conflict", `The request is still outstanding. Use ${group} wait or ${group} status --task.`);
   }
   if (task.state === "unknown") {
-    throw new AmpleFileCliError("notFound", "Task not found. Recent turn outcomes are kept in a bounded durable journal.");
+    throw new AmpleFileCliError("notFound", "Task not found. Use the task id returned by send in the same Chat scope. Only recent turn outcomes are kept.");
   }
-  if (task.state === "aborted" || task.state === "failed") {
+  if (task.state === "aborted" || task.state === "failed" || request?.state === "stopped") {
     // A turn that ended without an answer still says why, and hands back
     // whatever it left: the report it filed before failing, or the start of
     // the reply it was writing.
-    const reason = task.error ?? (task.state === "aborted" ? "The turn was stopped before it finished." : "The turn failed.");
-    throw new AmpleFileCliError(task.state === "aborted" ? "conflict" : "failure", `${reason}${await unfinishedTurnLeftovers(state, taskId)}`);
+    const stopped = task.state === "aborted" || request?.state === "stopped";
+    const reason = task.error ?? (stopped ? "The turn was stopped before it finished." : "The turn failed.");
+    throw new AmpleFileCliError(stopped ? "conflict" : "failure", `${reason}${await unfinishedTurnLeftovers(state, taskId)}`);
   }
   const conversationId = task.conversationId!;
   const messages = await runActOperation(() => readConversation(rootPath, conversationId));
@@ -567,9 +584,7 @@ export async function waitForSettledRequest(
       await state.requestSettleChain;
       const request = state.requests.byTaskId(taskId);
       if (request && (request.state === "waiting" || isAmpleFileRequestTerminalState(request.state))) {
-        const turnsDraining = [request, ...state.requests.subtree(request.requestId)]
-          .some(item => item.turns.some(turn => state.activeTurnTasks.has(turn.taskId)));
-        if (turnsDraining || (request.state === "stopped" && requestHasUnsettledWork(state, request))) {
+        if (requestIsDraining(state, request)) {
           await settleDelay(25);
           continue;
         }

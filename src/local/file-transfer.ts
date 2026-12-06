@@ -1,11 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { constants as fsConstants, lstatSync, type Stats } from "node:fs";
-import { access, chmod, copyFile, link, lstat, mkdir, open, readdir, readlink, rename, rm, rmdir, symlink, unlink, utimes } from "node:fs/promises";
+import { access, chmod, copyFile, lstat, mkdir, open, readdir, readlink, rm, rmdir, symlink, unlink, utimes } from "node:fs/promises";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 
+import { renameWithoutReplacing } from "./exclusive-rename.js";
 import { assertDiskSpace, watchDiskSpace } from "./disk-space.js";
 import { untrackedFileOperation, type FileOperationControl } from "./file-operations.js";
 import { extrasCopyLacks } from "./extended-attributes.js";
+import { foldedName } from "./connected-folder-path-policy.js";
 import { comparableContains, comparablePath } from "./path-comparison.js";
 import { writeZip, type ZipWriterEntry } from "./zip-writer.js";
 
@@ -28,7 +30,9 @@ import { writeZip, type ZipWriterEntry } from "./zip-writer.js";
  */
 
 /** Folders a copy or archive leaves behind: a Connected Folder's identity and History stay with the Connected Folder. */
-const identityFolders = new Set([".amplefile"]);
+function isIdentityFolder(name: string): boolean {
+  return foldedName(name) === ".amplefile";
+}
 
 /**
  * Finder's own note about a folder's window (icon places, the view), which
@@ -227,33 +231,14 @@ async function readFully(file: Awaited<ReturnType<typeof open>>, buffer: Buffer)
  */
 export async function renameInto(source: string, folder: string, name: string): Promise<string> {
   const info = await lstat(source);
-  if (info.isDirectory()) return placeFolderWithoutReplacing(source, folder, name);
   for (let attempt = 0; attempt < 100; attempt += 1) {
     const destination = await freeDestination(folder, name);
-    if (!info.isFile()) {
-      // A link is renamed as the link it is; the name was free a moment ago.
-      await rename(source, destination);
-      return destination;
-    }
     try {
-      // A second name for the file claims the destination without replacing anything; then the old name goes.
-      await link(source, destination);
-    } catch (error) {
-      const code = (error as { code?: string }).code;
-      if (code === "EEXIST") continue;
-      if (code === "EXDEV") throw error;
-      // A disk without hard links, or a file that cannot have another: the name was free a moment ago.
-      await rename(source, destination);
+      await renameWithoutReplacing(source, destination, info);
       return destination;
-    }
-    try {
-      await unlink(source);
     } catch (error) {
-      // The item could not leave its folder, so it does not stay in the other one too.
-      await unlink(destination).catch(() => undefined);
-      throw error;
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     }
-    return destination;
   }
   throw Object.assign(new Error(`There are too many copies of “${name}” here already.`), { status: 409, statusCode: 409 });
 }
@@ -316,7 +301,7 @@ function canTakeEntriesOut(folder: string): Promise<boolean> {
 
 /** What a copy of `source` leaves behind: every `.amplefile` folder unless it carries the identity. */
 function copyFilter(source: string, options: { withIdentity?: boolean }): ((path: string) => boolean) | undefined {
-  return options.withIdentity ? undefined : (path) => path === source || !identityFolders.has(basename(path));
+  return options.withIdentity ? undefined : (path) => path === source || !isIdentityFolder(basename(path));
 }
 
 /**
@@ -364,6 +349,17 @@ export async function copyHoldsAll(source: string, copy: string, options: { with
 export async function verifyMoveCopyContents(source: string, copy: string): Promise<Map<string, Stats> | null> {
   const checked = new Map<string, Stats>();
   return await treeHeld(source, copy, { identity: true, verifyContents: [], checkMode: false, checked }) ? checked : null;
+}
+
+/** Before Recently Deleted releases an original on another disk, verify the entire staged tree and pin the source entries. */
+export async function verifyRecoveryCopy(source: string, copy: string): Promise<Map<string, Stats>> {
+  const entries: string[] = [];
+  const originals = new Map<string, Stats>();
+  if (!await treeHeld(source, copy, { identity: true, verifyContents: entries, originals })
+    || await extrasCopyLacks(source, copy, entries)) {
+    throw new Error("The copy could not be verified. Keep the original and try again when it is no longer changing.");
+  }
+  return originals;
 }
 
 /** Whether the destination entries compared by a move still have the same identities, contents, and metadata. */
@@ -419,7 +415,7 @@ export async function removeIdentityFoldersKeptAt(copy: string, source: string):
   for (const entry of entries) {
     const copied = join(copy, entry);
     const original = join(source, entry);
-    if (!identityFolders.has(entry)) { left.push(...await removeIdentityFoldersKeptAt(copied, original)); continue; }
+    if (!isIdentityFolder(entry)) { left.push(...await removeIdentityFoldersKeptAt(copied, original)); continue; }
     try {
       const originalInfo = await lstat(original).catch(() => null);
       if (!originalInfo?.isDirectory() || !await treeHeld(copied, original, { identity: true })) continue;
@@ -461,11 +457,12 @@ async function makeFoldersWritable(path: string, widened: Array<{ path: string; 
 }
 
 /** Whether everything at `from` is also at `into`, the same. An `.amplefile` folder counts as held when carried whole (`identity`), never (`false`), or is not asked about (`"ignore"`). */
-async function treeHeld(from: string, into: string, options: { identity: boolean | "ignore"; verifyContents?: string[]; checkMode?: boolean; checked?: Map<string, Stats> }): Promise<boolean> {
+async function treeHeld(from: string, into: string, options: { identity: boolean | "ignore"; verifyContents?: string[]; checkMode?: boolean; checked?: Map<string, Stats>; originals?: Map<string, Stats> }): Promise<boolean> {
   const [original, other] = await Promise.all([lstat(from).catch(() => null), lstat(into).catch(() => null)]);
   if (!original) return !options.verifyContents;
   if (!other) return false;
   options.checked?.set(into, other);
+  options.originals?.set(from, original);
   if (options.verifyContents) {
     if (options.checkMode !== false && (original.mode & 0o7777) !== (other.mode & 0o7777)) return false;
     options.verifyContents.push(from);
@@ -482,9 +479,9 @@ async function treeHeld(from: string, into: string, options: { identity: boolean
   }
   if (!original.isDirectory() || !other.isDirectory()) return false;
   for (const entry of await readdir(from)) {
-    if (entry === finderNote) continue;
-    if (identityFolders.has(entry) && options.identity === "ignore") continue;
-    if (!options.identity && identityFolders.has(entry)) return false;
+    if (entry === finderNote && !options.originals) continue;
+    if (isIdentityFolder(entry) && options.identity === "ignore") continue;
+    if (!options.identity && isIdentityFolder(entry)) return false;
     if (!await treeHeld(join(from, entry), join(into, entry), options)) return false;
   }
   return true;
@@ -672,7 +669,7 @@ export async function compressInto(
       await output.close();
     }
     operation.stage("finishing");
-    return await placeWithoutReplacing(working.path, targetFolder, name);
+    return await renameInto(working.path, targetFolder, name);
   } finally {
     working.release();
     await rm(working.path, { force: true }).catch(() => undefined);
@@ -703,11 +700,11 @@ export function claimWorkingPath(folder: string, prefix: string): { path: string
 export async function removeAbandonedWorkingItems(folder: string, prefix: string): Promise<void> {
   const names = await readdir(folder).catch(() => [] as string[]);
   for (const name of names) {
-    if (!name.startsWith(prefix) || !name.endsWith(workingSuffix)) continue;
+    if (!name.startsWith(prefix) || !name.endsWith(workingSuffix) || !/^[a-f0-9]{16}$/.test(name.slice(prefix.length, -workingSuffix.length))) continue;
     const path = join(folder, name);
     if (writingNow.has(resolve(path))) continue;
     const info = await lstat(path).catch(() => null);
-    if (!info || (!info.isFile() && !info.isDirectory()) || Date.now() - info.mtimeMs < abandonedCompressAfterMs) continue;
+    if (!info || (prefix === compressWorkingPrefix ? !info.isFile() : !info.isDirectory()) || Date.now() - info.mtimeMs < abandonedCompressAfterMs) continue;
     await removeOwnedItem(path).catch(() => undefined);
   }
 }
@@ -730,61 +727,13 @@ async function collectArchiveEntries(
     entries.push({ kind: "folder", name, date: info.mtime, mode: info.mode & 0o7777 });
     await operation.boundary("item");
     for (const entry of (await readdir(path)).sort()) {
-      if (identityFolders.has(entry) || entry === finderNote) continue;
+      if (isIdentityFolder(entry) || entry === finderNote) continue;
       await collectArchiveEntries(join(path, entry), `${name}/${entry}`, entries, total, operation);
     }
     return;
   }
   total.bytes += info.size;
   entries.push({ kind: "file", name, path, date: info.mtime, mode: info.mode & 0o7777, size: info.size });
-}
-
-/** Gives a finished file its name, the first free one, never replacing an item that took it meanwhile. */
-export async function placeWithoutReplacing(file: string, folder: string, name: string): Promise<string> {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    const destination = await freeDestination(folder, name);
-    try {
-      await link(file, destination);
-      return destination;
-    } catch (error) {
-      const code = (error as { code?: string }).code;
-      if (code === "EEXIST") continue;
-      // A disk without hard links: the name was free a moment ago.
-      if (code !== "EPERM" && code !== "ENOTSUP" && code !== "EOPNOTSUPP" && code !== "EXDEV") throw error;
-      await rename(file, destination);
-      return destination;
-    }
-  }
-  throw Object.assign(new Error(`There are too many copies of “${name}” here already.`), { status: 409, statusCode: 409 });
-}
-
-/**
- * Gives a finished folder its name, the first free one, never replacing an
- * item that took it meanwhile: the name is claimed with an empty folder
- * first, which only this rename then replaces. A claim someone wrote into
- * meanwhile is theirs; the next name is tried.
- */
-export async function placeFolderWithoutReplacing(folderPath: string, parent: string, name: string): Promise<string> {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    const destination = await freeDestination(parent, name);
-    try {
-      await mkdir(destination);
-    } catch (error) {
-      if ((error as { code?: string }).code === "EEXIST") continue;
-      throw error;
-    }
-    try {
-      await rename(folderPath, destination);
-      return destination;
-    } catch (error) {
-      const code = (error as { code?: string }).code;
-      if (code !== "ENOTEMPTY" && code !== "EEXIST") {
-        await rmdir(destination).catch(() => undefined);
-        throw error;
-      }
-    }
-  }
-  throw Object.assign(new Error(`There are too many copies of “${name}” here already.`), { status: 409, statusCode: 409 });
 }
 
 export function formatBytes(bytes: number): string {

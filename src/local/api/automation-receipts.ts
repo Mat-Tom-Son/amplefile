@@ -298,8 +298,6 @@ function projectAutomationReceiptCause(value: unknown): unknown {
       ...(surface ? { surface } : {}),
     };
   }
-  // An `on-settled` cause older builds wrote (a Check run or a Connected
-  // Folder app's automation settling) is not projected.
   return undefined;
 }
 

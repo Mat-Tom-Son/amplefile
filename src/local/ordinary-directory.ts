@@ -1,6 +1,14 @@
-import { constants } from "node:fs";
-import { mkdir, open, realpath } from "node:fs/promises";
+import { constants, type BigIntStats } from "node:fs";
+import { mkdir, open, realpath, type FileHandle } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+
+/** Darwin's O_NOFOLLOW_ANY rejects links in every component, including the final one. */
+export const ordinaryPathOpenFlag = process.platform === "darwin" ? 0x20000000 : constants.O_NOFOLLOW;
+
+/** The opened object stays alive at this path until its descriptor closes. */
+export function pinnedFilePath(handle: Pick<FileHandle, "fd">, id: BigIntStats): string {
+  return process.platform === "darwin" ? `/.vol/${id.dev}/${id.ino}` : `/proc/self/fd/${handle.fd}`;
+}
 
 /** Resolve aliases above the working folder (such as /var on macOS), keeping the root itself subject to no-follow. */
 export async function ordinaryDirectoryRoot(root: string): Promise<string> {
@@ -13,19 +21,16 @@ export async function withOrdinaryDirectory<T>(
   root: string, segments: readonly string[],
   use: (directory: string, checkLocation: () => Promise<void>) => Promise<T>,
 ): Promise<T> {
-  // O_NOFOLLOW_ANY on Darwin also checks ancestors on the way to the registered root.
   const flags = constants.O_DIRECTORY | constants.O_RDONLY;
-  const rootFlags = process.platform === "darwin" ? 0x20000000 : constants.O_NOFOLLOW;
-  let handle = await open(root, flags | rootFlags);
+  let handle = await open(root, flags | ordinaryPathOpenFlag);
   let named = root;
   try {
     for (let i = 0; ; i++) {
       const id = await handle.stat({ bigint: true });
-      // Darwin's volume directory resolves a file ID while the descriptor holds it alive.
-      const pinned = process.platform === "darwin" ? `/.vol/${id.dev}/${id.ino}` : `/proc/self/fd/${handle.fd}`;
+      const pinned = pinnedFilePath(handle, id);
       const checkLocation = async () => {
         if (process.platform !== "darwin" && await realpath(named) !== named) throw new Error("The folder now goes through a symbolic link. Choose an ordinary folder and try again.");
-        const current = await open(named, flags | rootFlags);
+        const current = await open(named, flags | ordinaryPathOpenFlag);
         try {
           const now = await current.stat({ bigint: true });
           if (id.dev !== now.dev || id.ino !== now.ino) throw new Error("The destination folder moved. Choose its current location and try again.");

@@ -280,3 +280,21 @@ test("retention purge runs at startup and keeps what has not expired", async () 
     await rm(sandbox, { recursive: true, force: true });
   }
 });
+
+test("an uncovered item waits in Recently Deleted if its parent now belongs to another Connected Folder", async () => {
+  await withApi(async ({ api }) => {
+    const { connectedFolder } = await api.actFacade.createConnectedFolder({ name: "Projects" });
+    const child = join(connectedFolder.connectedFolderRoot, "Notes");
+    await mkdir(join(child, "Drafts"), { recursive: true });
+    await writeFile(join(child, "Drafts", "~$draft.docx"), "editing record");
+    const deletion = await send(api.origin, `/api/connected-folders/${connectedFolder.id}/local-file`, "DELETE", { path: "Notes/Drafts" });
+    assert.equal(deletion.status, 200);
+    const { entryId } = deletion.body.recentlyDeleted as { entryId: string };
+    await api.actFacade.registerConnectedFolder({ connectedFolderRoot: child });
+    const result = await send(api.origin, `/api/settings/recently-deleted/${entryId}/restore`, "POST", {});
+    assert.match(String(result.body.error), /belongs to/);
+    assert.equal(existsSync(join(child, "Drafts")), false);
+    const listing = await getJson(api.origin, "/api/settings/recently-deleted");
+    assert.deepEqual((listing.entries as Array<{ id: string }>).map(entry => entry.id), [entryId]);
+  });
+});

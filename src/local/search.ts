@@ -2,12 +2,13 @@ import { countLogText, decodeSearchChunk, encodingSample, logTextStats, readable
 export { looksBinary } from "./binary-content.js";
 import { createHash } from "node:crypto";
 import { constants, type BigIntStats } from "node:fs";
-import { lstat, open, readdir, realpath } from "node:fs/promises";
+import { lstat, open, realpath } from "node:fs/promises";
 import { basename, dirname, join, relative, sep } from "node:path";
 
 import type { FolderSearchNameMatch } from "./folder-search.js";
 import { isOfficeLockFileName } from "./office-lock-files.js";
-import { listConversations, readConversation } from "./agent/chat-store.js";
+import { compareEntryNames, searchDirectoryPage } from "./search-directory.js";
+import { searchChatTranscripts, type ChatSearchPosition } from "./search-chat-transcripts.js";
 import { decodeRetrievalCursor, encodeRetrievalCursor, retrievalError } from "./retrieval-cursor.js";
 import { isAlwaysHiddenConnectedFolderEntry, isConnectedFolderIgnored, readConnectedFolderIgnoreState } from "./connected-folder-ignore.js";
 import { assertConnectedFolderDoesNotContainState, comparableRelative, ensureSafeConnectedFolderRoot, inspectSymbolicLink, nestedRegisteredConnectedFolderPaths, resolveConnectedFolderPath, type TreeEntryLink } from "./connected-folder.js";
@@ -39,8 +40,6 @@ export interface ConnectedFolderSearchResult {
 }
 export interface ConnectedFolderSearchOptions {
   includeFiles?: boolean; includeChats?: boolean; maxMatches?: number; maxScannedFiles?: number;
-  /** Deprecated spelling, now a resumable page byte budget; never excludes a large file. */
-  maxFileBytes?: number;
   maxScannedBytes?: number;
   path?: string; cursor?: string; signal?: AbortSignal;
 }
@@ -59,9 +58,7 @@ interface FilePosition {
 }
 /** The name walk, carried page to page until it has visited the whole selection. */
 interface NameWalk { stack: DirectoryPosition[]; done: boolean; incomplete: boolean; }
-/** Chats are searched in id order: every Chat up to `after` is finished, and `current` is one partly searched. */
-interface ChatPosition { after: string | null; current: { id: string; messageIndex: number } | null; }
-interface SearchCursor { scope: string; names: NameWalk | null; stack: DirectoryPosition[]; current?: FilePosition; filesDone: boolean; chats: ChatPosition; incomplete: boolean; }
+interface SearchCursor { scope: string; names: NameWalk | null; stack: DirectoryPosition[]; current?: FilePosition; filesDone: boolean; chats: ChatSearchPosition; incomplete: boolean; }
 
 /**
  * Search one Connected Folder's names, file text, and Chats, a bounded page
@@ -105,9 +102,9 @@ export async function searchConnectedFolder(connectedFolderRoot: string, rawQuer
   const coverage: ConnectedFolderSearchCoverage = { ignored: 0, internal: 0, symbolicLink: 0, binary: 0, unreadable: 0, changed: 0, nonRegular: 0, scannedBytes: 0, names: null, textComplete: false, consistency: "live", complete: false };
   const maxMatches = count(options.maxMatches, 200, 1000);
   const maxFiles = count(options.maxScannedFiles, 5000, 50000);
-  const maxBytes = count(options.maxScannedBytes ?? options.maxFileBytes, 8 * 1024 * 1024, 64 * 1024 * 1024);
+  const maxBytes = count(options.maxScannedBytes, 8 * 1024 * 1024, 64 * 1024 * 1024);
   let scannedFiles = 0; let visited = 0;
-  const directoryEntries = new Map<string, { entries: import("node:fs").Dirent[]; index: number }>();
+  const directoryEntries = new Map<string, { entries: import("node:fs").Dirent[]; index: number; more: boolean }>();
   const exclusion = (path: string): "internal" | "ignored" | null => {
     if (path.split("/").some((name) => isAlwaysHiddenConnectedFolderEntry(name) || isOfficeLockFileName(name))) return "internal";
     if (nested.length) {
@@ -193,13 +190,13 @@ export async function searchConnectedFolder(connectedFolderRoot: string, rawQuer
     if (!frame) { state.filesDone = true; break; }
     let listing = directoryEntries.get(frame.path);
     if (!listing) {
-      const entries = await openFolder(root, frame);
+      const entries = await openFolder(root, frame, options.signal);
       if (entries === "changed") { coverage.changed++; state.incomplete = true; state.stack.pop(); continue; }
       if (!entries) { coverage.unreadable++; state.incomplete = true; state.stack.pop(); continue; }
-      listing = { entries, index: resumeIndex(entries, frame.after) }; directoryEntries.set(frame.path, listing);
+      listing = { ...entries, index: 0 }; directoryEntries.set(frame.path, listing);
     }
     const entry = listing.entries[listing.index++];
-    if (!entry) { state.stack.pop(); directoryEntries.delete(frame.path); continue; }
+    if (!entry) { if (!listing.more) state.stack.pop(); directoryEntries.delete(frame.path); continue; }
     visited++;
     const path = frame.path ? `${frame.path}/${entry.name}` : entry.name;
     if (excluded(path)) { frame.after = entry.name; continue; }
@@ -219,49 +216,30 @@ export async function searchConnectedFolder(connectedFolderRoot: string, rawQuer
   // Exhausted directory frames need no more search, even if the last file met a page limit.
   while (!state.current && state.stack.length) {
     const listing = directoryEntries.get(state.stack.at(-1)!.path);
-    if (!listing || listing.index < listing.entries.length) break;
+    if (!listing || listing.more || listing.index < listing.entries.length) break;
     state.stack.pop();
   }
   if (!state.current && !state.stack.length) state.filesDone = true;
   let chatsDone = options.includeChats === false;
   if (state.filesDone && !chatsDone) {
-    // Chats in id order, resumed after the last one finished: a Chat added or
-    // a transcript that grew between pages never ends the search.
-    const conversations = (await listConversations(root)).sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
-    const position = state.chats;
-    if (position.current && !conversations.some((conversation) => conversation.id === position.current!.id)) {
-      coverage.changed++; state.incomplete = true;
-      position.after = position.current.id; position.current = null;
-    }
-    let index = position.current
-      ? conversations.findIndex((conversation) => conversation.id === position.current!.id)
-      : conversations.findIndex((conversation) => position.after === null || conversation.id > position.after);
-    if (index < 0) index = conversations.length;
-    let inspected = 0;
-    while (index < conversations.length && !resultBudgetReached && matchCount() < maxMatches && inspected < maxFiles) {
-      aborted(options.signal);
-      const conversation = conversations[index]!;
-      const messages = await readConversation(root, conversation.id);
-      let messageIndex = position.current?.id === conversation.id ? position.current.messageIndex : 0;
-      // A transcript is appended to; one that shrank since was rewritten, and the rest of it is skipped.
-      if (messageIndex > messages.length) { coverage.changed++; state.incomplete = true; messageIndex = messages.length; }
-      const current = { id: conversation.id, messageIndex };
-      position.current = current; inspected++;
-      while (current.messageIndex < messages.length && matchCount() < maxMatches) {
-        const message = messages[current.messageIndex++]!;
-        if (["conversation_lifecycle", "conversation_title", "assistant_continuation", "context_compaction"].includes(message.kind ?? "")) continue;
-        const text = message.content.replace(/\s+/g, " ");
-        const at = text.toLocaleLowerCase().indexOf(needle);
-        if (at >= 0) {
-          const match = { conversationId: conversation.id, title: conversation.title, role: message.role, createdAt: message.createdAt, preview: preview(text, at, query.length) };
-          if (!admit(match)) { current.messageIndex--; break; }
+    if (matchCount() < maxMatches && !resultBudgetReached) {
+      const page = await searchChatTranscripts(root, state.chats, {
+        maxFiles, maxBytes: maxBytes - coverage.scannedBytes, signal: options.signal,
+        visit(id, title, message) {
+          const text = message.content.replace(/\s+/g, " ");
+          const at = text.toLocaleLowerCase().indexOf(needle);
+          if (at < 0) return "continue";
+          const match = { conversationId: id, title, role: message.role, createdAt: message.createdAt, preview: preview(text, at, query.length) };
+          if (!admit(match)) return "retry";
           chats.push(match);
-        }
-      }
-      if (current.messageIndex < messages.length) break;
-      position.after = conversation.id; position.current = null; index++;
+          return matchCount() === maxMatches ? "stop" : "continue";
+        },
+      });
+      chatsDone = page.done;
+      coverage.scannedBytes += page.scanned;
+      coverage.changed += page.changed;
+      coverage.unreadable += page.unreadable;
     }
-    chatsDone = index >= conversations.length;
   }
   aborted(options.signal);
   state.incomplete ||= coverage.unreadable > 0 || coverage.changed > 0;
@@ -290,28 +268,13 @@ async function selectedSearchPath(root: string, path?: string): Promise<string> 
  * into a link anywhere on its path. A changed folder is never entered. Null
  * when it cannot be listed.
  */
-async function openFolder(root: string, frame: DirectoryPosition): Promise<import("node:fs").Dirent[] | "changed" | null> {
+async function openFolder(root: string, frame: DirectoryPosition, signal?: AbortSignal) {
   let absolute: string;
-  try { absolute = resolveConnectedFolderPath(root, frame.path); } catch { return "changed"; }
+  try { absolute = resolveConnectedFolderPath(root, frame.path); } catch { return "changed" as const; }
   const info = await lstat(absolute, { bigint: true }).catch(() => null);
-  if (!info?.isDirectory() || folderIdentity(info) !== frame.version) return "changed";
-  const entries = await readdir(absolute, { withFileTypes: true }).catch(() => null);
-  // Sort once per directory/page, then advance by index. A wide directory
-  // must not be sorted or searched again for every individual entry.
-  return entries?.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0) ?? null;
-}
-
-/** Where a folder's listing resumes: the first entry after the last one finished. */
-function resumeIndex(entries: readonly import("node:fs").Dirent[], after: string | null): number {
-  if (after === null) return 0;
-  let index = 0;
-  let end = entries.length;
-  while (index < end) {
-    const middle = Math.floor((index + end) / 2);
-    if (entries[middle]!.name <= after) index = middle + 1;
-    else end = middle;
-  }
-  return index;
+  if (!info?.isDirectory() || folderIdentity(info) !== frame.version) return "changed" as const;
+  return searchDirectoryPage(absolute, maxNameEntries, entry => frame.after === null || entry.name > frame.after,
+    compareEntryNames, signal).catch(() => { aborted(signal); return null; });
 }
 
 /**
@@ -327,19 +290,19 @@ async function continueNameWalk(
 ): Promise<{ names: ConnectedFolderNameMatch[]; visited: number }> {
   const names: ConnectedFolderNameMatch[] = [];
   let visited = 0;
-  const listings = new Map<DirectoryPosition, { entries: import("node:fs").Dirent[]; index: number }>();
+  const listings = new Map<DirectoryPosition, { entries: import("node:fs").Dirent[]; index: number; more: boolean }>();
   while (walk.stack.length) {
     aborted(signal);
     const frame = walk.stack.at(-1)!;
     let listing = listings.get(frame);
     if (!listing) {
-      const entries = await openFolder(root, frame);
-      if (!Array.isArray(entries)) { walk.incomplete = true; walk.stack.pop(); continue; }
-      listing = { entries, index: resumeIndex(entries, frame.after) };
+      const entries = await openFolder(root, frame, signal);
+      if (!entries || entries === "changed") { walk.incomplete = true; walk.stack.pop(); continue; }
+      listing = { ...entries, index: 0 };
       listings.set(frame, listing);
     }
     const entry = listing.entries[listing.index];
-    if (!entry) { walk.stack.pop(); continue; }
+    if (!entry) { if (!listing.more) walk.stack.pop(); listings.delete(frame); continue; }
     const child = frame.path ? `${frame.path}/${entry.name}` : entry.name;
     if ((!entry.isDirectory() && !entry.isFile() && !entry.isSymbolicLink()) || exclusion(child)) {
       listing.index++; frame.after = entry.name;

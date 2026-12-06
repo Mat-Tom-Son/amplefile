@@ -204,6 +204,9 @@ test("a failed system call at the act boundary names a file refusal plainly and 
     () => assert.fail("expected a refusal"),
     (thrown: unknown) => thrown as AmpleFileCliError,
   );
+  const unavailable = await refusal(Object.assign(new Error("Start the engine and try again."), { statusCode: 503 }));
+  assert.equal(unavailable.exitCode, 6);
+  assert.equal(unavailable.message, "Start the engine and try again.");
   const locked = await refusal(failedCall("EACCES", "open", "/Users/someone/Private/report.txt"));
   assert.equal(locked.code, "permissionDenied");
   assert.match(locked.message, /“report\.txt” can’t be changed/);

@@ -92,6 +92,11 @@ export interface AmpleFileCliContextSnapshot {
   activeSurface?: string | null;
 }
 
+export interface AmpleFileCliTasksSnapshot {
+  connectedFolderId: string | null;
+  tasks: AmpleFileCliTaskSummary[];
+}
+
 export interface AmpleFileCliTaskSummary {
   id: string;
   label: string;
@@ -108,7 +113,7 @@ export interface AmpleFileCliTaskSummary {
 export interface AmpleFileCliKernel {
   getContext(actor: AmpleFileCliActor, options: { connectedFolder?: string }): Promise<AmpleFileCliContextSnapshot>;
   listConnectedFolders(actor: AmpleFileCliActor, options: { connectedFolder?: string }): Promise<AmpleFileCliConnectedFolderSummary[]>;
-  listTasks(actor: AmpleFileCliActor, options: { connectedFolder?: string }): Promise<AmpleFileCliTaskSummary[]>;
+  listTasks(actor: AmpleFileCliActor, options: { connectedFolder?: string }): Promise<AmpleFileCliTasksSnapshot>;
 }
 
 export class AmpleFileCliError extends Error {

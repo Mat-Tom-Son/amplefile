@@ -13,9 +13,9 @@
  * take input as if it were in front; it detaches after a quiet period.
  */
 import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
-import { stat, writeFile } from "node:fs/promises";
-import { extname, isAbsolute, join } from "node:path";
+import { availableDownloadPath, safeFileName, stageBrowserDownload } from "./browser-downloads.js";
+import { rename, rm, stat, writeFile } from "node:fs/promises";
+import { isAbsolute } from "node:path";
 import {
   BrowserWindow,
   Menu,
@@ -205,8 +205,6 @@ export class BuiltInBrowser {
   /** Files this browser downloaded during this run: the only paths it shows in the file manager. */
   readonly #downloads = new Set<string>();
   readonly #downloadRecords = new Map<string, BrowserDownloadRecord>();
-  /** Paths downloads are still writing to, so two downloads never share one. */
-  readonly #pendingDownloads = new Set<string>();
   readonly #sitePermissions: BrowserSitePermissionStore;
   readonly #history: BrowserHistoryStore;
   readonly #bubble = new BrowserStatusBubble();
@@ -259,7 +257,7 @@ export class BuiltInBrowser {
     return this.#state(existing);
   }
 
-  command(pageId: string, command: BrowserCommand, window?: BrowserWindow): void {
+  async command(pageId: string, command: BrowserCommand, window?: BrowserWindow): Promise<void> {
     const page = this.#pages.get(pageId);
     if (!page || page.closed || (window && this.#home(page) !== window)) return;
     const contents = page.view.webContents;
@@ -305,9 +303,12 @@ export class BuiltInBrowser {
       case "open-blocked-popup":
       case "allow-popups": {
         const blocked = page.blockedPopup;
-        page.blockedPopup = null;
         const origin = blocked?.origin ?? null;
-        if (command.type === "allow-popups" && origin) void this.#sitePermissions.set(origin, ["popups"], "allow").then(() => this.#emitSite(origin));
+        if (command.type === "allow-popups" && origin) {
+          await this.#sitePermissions.set(origin, ["popups"], "allow");
+          this.#emitSite(origin);
+        }
+        page.blockedPopup = null;
         if (blocked) this.#openTab(blocked.url, true, page.openedBy, page.owner, this.#home(page));
         this.#emit(page);
         break;
@@ -322,7 +323,7 @@ export class BuiltInBrowser {
         break;
       case "forget-permission": {
         const origin = siteOrigin(contents.getURL());
-        if (origin) void this.#sitePermissions.forget(origin, command.kind).then(() => this.#emitSite(origin));
+        if (origin) { await this.#sitePermissions.forget(origin, command.kind); this.#emitSite(origin); }
         break;
       }
       case "open-privacy-settings": void this.#openPrivacySettings(command.kind); break;
@@ -520,7 +521,7 @@ export class BuiltInBrowser {
   dispose(): void {
     for (const page of [...this.#pages.values()]) this.#destroy(page, { announce: false });
     this.#bubble.close();
-    void this.#history.flush();
+    void this.#history.flush().catch((error) => console.warn("Could not save browsing history.", error));
   }
 
   // ── Pages ─────────────────────────────────────────────────────────────────
@@ -1086,9 +1087,6 @@ export class BuiltInBrowser {
     session.setDisplayMediaRequestHandler((_request, callback) => callback({}), { useSystemPicker: true });
     session.on("will-download", (_event, item, contents) => {
       const directory = this.#options.downloadsPath();
-      const path = uniquePath(directory, safeFileName(item.getFilename()), this.#pendingDownloads);
-      this.#pendingDownloads.add(path);
-      item.setSavePath(path);
       const page = contents && this.#pageForContentsId(contents.id);
       const record: BrowserDownloadRecord | null = page ? {
         id: randomBytes(8).toString("hex"), tab: page.pageId, url: item.getURL(),
@@ -1103,13 +1101,29 @@ export class BuiltInBrowser {
           if (entry.state !== "progressing") this.#downloadRecords.delete(id);
         }
       }
+      let staged;
+      try {
+        staged = stageBrowserDownload(directory, item.getFilename());
+        item.setSavePath(staged.path);
+      } catch {
+        void staged?.discard();
+        if (record) record.state = "interrupted";
+        item.cancel();
+        this.#send(page ?? null, browserChannels.download, { filename: item.getFilename(), path: directory, state: "interrupted" } satisfies BrowserDownload);
+        return;
+      }
       item.on("updated", () => {
         if (!record) return;
         record.receivedBytes = item.getReceivedBytes();
         record.totalBytes = item.getTotalBytes();
       });
-      item.once("done", (_doneEvent, state) => {
-        this.#pendingDownloads.delete(path);
+      item.once("done", async (_doneEvent, state) => {
+        let path = directory;
+        try {
+          if (state === "completed") path = await staged.publish();
+        } catch {
+          state = "interrupted";
+        } finally { await staged.discard(); }
         if (state === "completed") this.#downloads.add(path);
         if (record) {
           record.state = state;
@@ -1147,7 +1161,9 @@ export class BuiltInBrowser {
     if (saved.every((decision) => decision === "allow")) return await this.#systemAllows(kinds, page);
     const decision = page ? await this.#askOnPage(page, origin, kinds) : await this.#askInDialog(contents, origin, kinds);
     if (!decision) return false;
-    await this.#sitePermissions.set(origin, kinds, decision).catch(() => undefined);
+    await this.#sitePermissions.set(origin, kinds, decision).catch((error: Error) => {
+      if (page) page.notice = { kind: kinds[0]!, text: error.message };
+    });
     this.#emitSite(origin);
     return decision === "allow" && await this.#systemAllows(kinds, page);
   }
@@ -1253,16 +1269,18 @@ export class BuiltInBrowser {
     if (contents.isDestroyed()) return;
     const window = page.attachedTo ?? this.#home(page) ?? this.#front();
     const name = `${safeFileName(contents.getTitle() || displayHost(contents.getURL()) || "page")}.pdf`;
-    const options = { defaultPath: uniquePath(this.#options.downloadsPath(), name, this.#pendingDownloads), filters: [{ name: "PDF", extensions: ["pdf"] }] };
+    const options = { defaultPath: availableDownloadPath(this.#options.downloadsPath(), name), filters: [{ name: "PDF", extensions: ["pdf"] }] };
     const choice = window && !window.isDestroyed() ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);
     if (choice.canceled || !choice.filePath || contents.isDestroyed()) return;
+    const temporary = `${choice.filePath}.${randomBytes(8).toString("hex")}.tmp`;
     try {
-      await writeFile(choice.filePath, await contents.printToPDF({ printBackground: true }));
+      await writeFile(temporary, await contents.printToPDF({ printBackground: true }), { flag: "wx" });
+      await rename(temporary, choice.filePath);
       this.#downloads.add(choice.filePath);
       this.#send(page, browserChannels.download, { filename: choice.filePath.split(/[\\/]/).pop() ?? name, path: choice.filePath, state: "completed" } satisfies BrowserDownload);
     } catch {
       this.#send(page, browserChannels.download, { filename: name, path: choice.filePath, state: "interrupted" } satisfies BrowserDownload);
-    }
+    } finally { await rm(temporary, { force: true }).catch(() => undefined); }
   }
 
   /** The address of the link under the pointer, over the page in front. */
@@ -2116,20 +2134,6 @@ function displayHost(url: string): string {
 function pushBounded(list: string[], entry: string): void {
   list.push(entry.length > 2_000 ? `${entry.slice(0, 1_999)}…` : entry);
   if (list.length > consoleLimit) list.splice(0, list.length - consoleLimit);
-}
-
-function safeFileName(name: string): string {
-  const cleaned = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").replace(/^\.+/, "").trim();
-  return cleaned.slice(0, 200) || "download";
-}
-
-/** A path in the folder no file and no unfinished download uses: "name (1).ext" after "name.ext". */
-function uniquePath(directory: string, name: string, pending: ReadonlySet<string>): string {
-  const extension = extname(name);
-  const stem = extension ? name.slice(0, -extension.length) : name;
-  let candidate = join(directory, name);
-  for (let index = 1; existsSync(candidate) || pending.has(candidate); index += 1) candidate = join(directory, `${stem} (${index})${extension}`);
-  return candidate;
 }
 
 function refNodeId(ref: string): number {

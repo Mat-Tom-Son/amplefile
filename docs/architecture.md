@@ -285,7 +285,8 @@ opaque id its listing minted; the host finds it again for every act.
 - `POST /api/trash/delete` (Delete Immediately) and `POST /api/trash/empty`
   (Empty Trash) remove items from the system Trash for good. They are
   irreversible, so the window asks first. Delete Immediately acts only on ids a
-  current listing minted. Empty Trash takes everything in the home and drive
+  current listing minted for that disk item. A later item with the same name
+  has its own id. Empty Trash takes everything in the home and drive
   trashes, recorded or not, plus leftover records and the folder-size cache.
   At the moment of each removal the host checks again that the item's trash
   folder is a real folder that resolves where it did, so a link swapped in is

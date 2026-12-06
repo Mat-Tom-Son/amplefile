@@ -11,8 +11,7 @@ import { assertDiskSpace, watchDiskSpace } from "./disk-space.js";
 import {
   claimWorkingPath,
   extractWorkingPrefix,
-  placeFolderWithoutReplacing,
-  placeWithoutReplacing,
+  renameInto,
   removeAbandonedWorkingItems,
   removeOwnedItem,
 } from "./file-transfer.js";
@@ -160,9 +159,7 @@ export async function extractArchive(archive: string, operation: FileOperationCo
   const staged = await stageExtract(archive, operation);
   try {
     operation.stage("finishing");
-    const path = staged.kind === "file"
-      ? await placeWithoutReplacing(staged.path, staged.parent, staged.name)
-      : await placeFolderWithoutReplacing(staged.path, staged.parent, staged.name);
+    const path = await renameInto(staged.path, staged.parent, staged.name);
     const { discard: _discard, name: _name, parent: _parent, single: _single, restrictLinksForMerge: _restrict, ...result } = staged;
     return { ...result, path };
   } finally {

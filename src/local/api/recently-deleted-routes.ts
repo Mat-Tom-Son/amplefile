@@ -4,24 +4,21 @@
  * under Settings → Automations → Limits.
  */
 
-import { existsSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
-import { basename, relative, resolve } from "node:path";
-import { conversationsDir } from "../agent/chat-store.js";
-import { PiSkillRestoreConflictError, restorePiSkill } from "../agent/skill-restore.js";
+import type { RecentlyDeletedEntry } from "../../shared/recently-deleted.js";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { ordinaryDirectoryRoot, withOrdinaryDirectory } from "../ordinary-directory.js";
 import { createConnectedFolderMutationCheckpoint } from "../history.js";
-import { connectedFolderStateDir, ampleFileAgentRoot, ampleFileAgentScopeId } from "../state-paths.js";
+import { managedConnectedFolderRoot, connectedFolderStateDir, ampleFileAgentRoot, ampleFileAgentScopeId } from "../state-paths.js";
 import {
   AmpleFileRecentlyDeletedError,
   ampleFileRecentlyDeletedEntryIdPattern,
   type AmpleFileRecentlyDeletedEntry,
-  type AmpleFileRecentlyDeletedKind,
-  type AmpleFileRecentlyDeletedReason,
-  type AmpleFileRecentlyDeletedUncoveredPath,
 } from "../recently-deleted-store.js";
 import { AmpleFileCliError } from "../cli/protocol.js";
 import type { AmpleFileActConnectedFolderRef } from "../cli/act-facade.js";
 import {
+  assertOutsideNestedFolders,
+  withConnectedFolderHistoryOperation,
   getConnectedFolder,
   listConnectedFolders,
   registerManagedConnectedFolder,
@@ -32,11 +29,10 @@ import {
 import { runActOperation, toActConnectedFolderRef } from "./act-support.js";
 import { runConversationMutation } from "./chat-routes.js";
 import { publishControlHint } from "./event-streams.js";
-import { normalizeConnectedFolderRelativePath, pathContainsPath } from "./file-changes.js";
+import { normalizeConnectedFolderRelativePath } from "./file-changes.js";
 import { badRequest, errorMessage, match, notFound, readJsonBody, sendJson } from "./http.js";
 import { runDesktopSettingsAct } from "./prepared-act-adapters.js";
 import { scheduleAmpleFileAgentChatIndex } from "./recall.js";
-import { runCapabilityMutation } from "./reservations.js";
 import type { LocalApiRequest, LocalApiState } from "./state.js";
 
 /** Settings → Recently Deleted, and the request setting under Settings → Automations → Limits. */
@@ -116,33 +112,6 @@ export async function handleSettingsRoutes({ state, req, res, url, method }: Loc
   return false;
 }
 
-/** What a Recently deleted entry can still do, and why when it cannot go back. */
-export interface AmpleFileRecentlyDeletedEntryView {
-  id: string;
-  kind: AmpleFileRecentlyDeletedKind;
-  reason: AmpleFileRecentlyDeletedReason;
-  connectedFolderId: string;
-  connectedFolderName?: string;
-  /** skill only: the scope it goes back into. */
-  scope?: "everywhere" | "connected-folder";
-  originalPath: string;
-  name: string;
-  sizeBytes: number;
-  sizeApproximate?: true;
-  deletedAt: string;
-  restoreBy: string;
-  receiptId: string | null;
-  uncovered?: AmpleFileRecentlyDeletedUncoveredPath[];
-  held?: { reason: "unreadable"; noticedAt: string };
-  /**
-   * `in-place` goes back where it came from; `blocked` cannot be brought back
-   * right now (or ever, for what older builds kept for Connected Folder
-   * apps), and `note` says why.
-   */
-  restorable: "in-place" | "blocked";
-  note?: string;
-}
-
 export type AmpleFileRecentlyDeletedRestoreResult =
   /**
    * `safetyCheckpointId` is null when History could not record the restore
@@ -151,34 +120,24 @@ export type AmpleFileRecentlyDeletedRestoreResult =
    * thing the person would retry from.
    */
   | { kind: "file" | "folder"; entryId: string; connectedFolder: AmpleFileActConnectedFolderRef; path: string; renamed: boolean; safetyCheckpointId: string | null }
-  | { kind: "connected-folder"; entryId: string; connectedFolder: AmpleFileActConnectedFolderRef; connectedFolderRoot: string; renamed: boolean }
-  /** `workFolder` names the Connected Folder for that scope only; `path` is the restored Skill folder. */
-  | { kind: "skill"; entryId: string; scope: "everywhere" | "connected-folder"; connectedFolder?: AmpleFileActConnectedFolderRef; name: string; path: string };
+  | { kind: "connected-folder"; entryId: string; connectedFolder: AmpleFileActConnectedFolderRef; connectedFolderRoot: string; renamed: boolean };
 
 /**
  * Whether an entry can go back where it came from, and the plain reason when
- * it cannot. What older builds kept for Connected Folder apps never goes back:
- * AmpleFile has no apps, so those entries only wait to expire.
+ * it cannot.
  */
 export async function recentlyDeletedEntryView(
   entry: AmpleFileRecentlyDeletedEntry,
   registered?: ReadonlySet<string>,
-): Promise<AmpleFileRecentlyDeletedEntryView> {
-  const base: AmpleFileRecentlyDeletedEntryView = {
+): Promise<RecentlyDeletedEntry> {
+  const base: RecentlyDeletedEntry = {
     id: entry.id,
     kind: entry.kind,
     reason: entry.reason,
     connectedFolderId: entry.connectedFolderId,
     ...(entry.connectedFolderName === undefined ? {} : { connectedFolderName: entry.connectedFolderName }),
-    ...(entry.payload.kind === "skill" ? { scope: entry.payload.scope } : {}),
     originalPath: entry.originalPath,
-    name: entry.displayName ?? (entry.payload.kind === "tree"
-      ? entry.payload.name
-      : entry.payload.kind === "skill"
-        ? entry.payload.skillName
-      : entry.payload.kind === "app-release"
-        ? `Release ${entry.payload.displayVersion}`
-        : entry.payload.kind === "app-studio" ? "App Studio history" : entry.payload.appId),
+    name: entry.displayName ?? entry.payload.name,
     sizeBytes: entry.sizeBytes,
     ...(entry.sizeApproximate ? { sizeApproximate: true as const } : {}),
     deletedAt: entry.deletedAt,
@@ -197,31 +156,15 @@ export async function recentlyDeletedEntryView(
       ? base
       : { ...base, restorable: "blocked", note: "The Connected Folder this came from is no longer registered." };
   }
-  if (entry.kind === "connected-folder") return base;
-  if (entry.kind === "skill") {
-    // A Connected Folder Skill goes back only into its own Connected Folder's .pi/skills.
-    if (entry.payload.kind !== "skill") return { ...base, restorable: "blocked" };
-    if (entry.payload.scope === "everywhere") return base;
-    const present = registered ? registered.has(entry.connectedFolderId) : Boolean(await getConnectedFolder(entry.connectedFolderId).catch(() => null));
-    return present
-      ? base
-      : { ...base, restorable: "blocked", note: "The Connected Folder this Skill came from is no longer registered." };
-  }
-  // Data, Releases, and App Studio history older builds kept for Connected
-  // Folder apps: listed until they expire, never restored.
-  return { ...base, restorable: "blocked", note: retiredAppEntryNote };
+  return base;
 }
-
-/** Why an entry an older build kept for a Connected Folder app cannot come back. */
-const retiredAppEntryNote = "AmpleFile no longer has Connected Folder apps, so this cannot be restored. It is deleted when it expires.";
 
 /**
  * Brings one Recently deleted entry back (docs/act-ledger.md).
  * A file or folder returns to its Connected Folder at its original path, renamed when
  * something else took the name, and the restore itself is History-undoable.
  * A Connected Folder's folder returns to the managed base and is re-registered with its
- * portable identity, so its Chats and History come with it. What older
- * builds kept for Connected Folder apps never comes back.
+ * portable identity, so its Chats and History come with it.
  */
 export async function restoreRecentlyDeletedEntry(
   state: LocalApiState,
@@ -234,10 +177,6 @@ export async function restoreRecentlyDeletedEntry(
     throw recentlyDeletedCliError(error);
   });
   if (!entry) throw new AmpleFileCliError("notFound", "That item is no longer in Recently deleted.");
-  if (entry.kind === "app-storage" || entry.kind === "app-retained" || entry.kind === "app-release" || entry.kind === "app-studio") {
-    throw new AmpleFileCliError("conflict", retiredAppEntryNote);
-  }
-  if (entry.kind === "skill") return restoreRecentlyDeletedSkill(state, entry);
   if (entry.kind === "connected-folder") return restoreRecentlyDeletedConnectedFolder(state, entry);
   if (isAmpleFileAgentConversationRecentlyDeletedEntry(entry)) return restoreAmpleFileAgentConversationRecentlyDeletedEntry(state, entry);
   if (isConnectedFolderConversationRecentlyDeletedEntry(entry)) return restoreConnectedFolderConversationRecentlyDeletedEntry(state, entry);
@@ -248,32 +187,59 @@ export async function restoreRecentlyDeletedEntry(
       "The Connected Folder this came from is no longer registered, so there is nowhere to put it back. Register that Connected Folder again first.",
     );
   }
-  const destination = resolveConnectedFolderPath(connectedFolder.connectedFolderRoot, entry.originalPath);
-  const restored = await state.recentlyDeleted.restoreTree(id, { absolutePath: destination }).catch((error: unknown) => {
-    throw recentlyDeletedCliError(error);
+  const kind = entry.kind;
+  const root = connectedFolder.connectedFolderRoot;
+  return withConnectedFolderHistoryOperation(root, async () => {
+    if ((await getConnectedFolder(entry.connectedFolderId)).connectedFolderRoot !== root) {
+      throw new AmpleFileCliError("conflict", "The Connected Folder moved. Try restoring this item again.");
+    }
+    const destination = resolveConnectedFolderPath(root, entry.originalPath, { finalLink: true });
+    await assertOutsideNestedFolders(root, entry.originalPath);
+    const restored = await restoreUnder(state, entry, root, destination);
+    const relativePath = normalizeConnectedFolderRelativePath(relative(connectedFolder.connectedFolderRoot, restored.restoredPath));
+    // Restoring is additive, so its own undo is a restore point that removes
+    // what came back — the same shape `files add` records. The tree is already
+    // back and the entry is already gone by now, so a History failure here is
+    // reported as a missing undo point, never as a failed restore: the
+    // additive-write rollback helper is the wrong shape, because its rollback
+    // would delete exactly the content just restored.
+    const safety = await createConnectedFolderMutationCheckpoint(connectedFolder.connectedFolderRoot, {
+      deleteOnRestore: [relativePath],
+      reason: "post_restore",
+      label: `Before restoring ${basename(restored.restoredPath)} from Recently deleted`,
+    }).catch(() => null);
+    await touchConnectedFolderRoot(connectedFolder.connectedFolderRoot).catch(() => undefined);
+    publishControlHint(state, "connected-folders");
+    return {
+      kind,
+      entryId: entry.id,
+      connectedFolder: toActConnectedFolderRef(connectedFolder),
+      path: relativePath,
+      renamed: restored.renamed,
+      safetyCheckpointId: safety?.checkpointId ?? null,
+    };
   });
-  const relativePath = normalizeConnectedFolderRelativePath(relative(connectedFolder.connectedFolderRoot, restored.restoredPath));
-  // Restoring is additive, so its own undo is a restore point that removes
-  // what came back — the same shape `files add` records. The tree is already
-  // back and the entry is already gone by now, so a History failure here is
-  // reported as a missing undo point, never as a failed restore: the
-  // additive-write rollback helper is the wrong shape, because its rollback
-  // would delete exactly the content just restored.
-  const safety = await createConnectedFolderMutationCheckpoint(connectedFolder.connectedFolderRoot, {
-    deleteOnRestore: [relativePath],
-    reason: "post_restore",
-    label: `Before restoring ${basename(restored.restoredPath)} from Recently deleted`,
-  }).catch(() => null);
-  await touchConnectedFolderRoot(connectedFolder.connectedFolderRoot).catch(() => undefined);
-  publishControlHint(state, "connected-folders");
-  return {
-    kind: entry.kind,
-    entryId: entry.id,
-    connectedFolder: toActConnectedFolderRef(connectedFolder),
-    path: relativePath,
-    renamed: restored.renamed,
-    safetyCheckpointId: safety?.checkpointId ?? null,
-  };
+}
+
+/** Place the item relative to an open ordinary directory. Keep the public path for History and the receipt. */
+async function restoreUnder(state: LocalApiState, entry: AmpleFileRecentlyDeletedEntry, root: string, desired: string, exactName = false) {
+  const path = relative(root, desired);
+  const parts = path.split(sep);
+  if (!path || isAbsolute(path) || parts.includes("..")) throw new AmpleFileCliError("conflict", "The original path is outside its folder. The item is still in Recently Deleted.");
+  const name = parts.pop()!;
+  return withOrdinaryDirectory(await ordinaryDirectoryRoot(root), parts, async (directory, checkLocation) => {
+    const namedPath = (pinned: string) => join(dirname(desired), basename(pinned));
+    await checkLocation();
+    const restored = await state.recentlyDeleted.restoreTree(entry.id, {
+      absolutePath: join(directory, name),
+      ...(exactName ? { onConflict: "error" as const } : {}),
+      ...(entry.stateDir ? { stateDirFor: (pinned: string) => connectedFolderStateDir(namedPath(pinned)) } : {}),
+    });
+    return { ...restored, restoredPath: namedPath(restored.restoredPath) };
+  }).catch((error: unknown) => {
+    if (error instanceof AmpleFileRecentlyDeletedError) throw recentlyDeletedCliError(error);
+    throw new AmpleFileCliError("conflict", "The destination folder changed or cannot be opened. Choose an ordinary folder at the original path and try restoring again.", { cause: error });
+  });
 }
 
 function isAmpleFileAgentConversationRecentlyDeletedEntry(entry: AmpleFileRecentlyDeletedEntry): boolean {
@@ -308,17 +274,8 @@ async function restoreConnectedFolderConversationRecentlyDeletedEntry(
   }
   const conversationId = basename(entry.originalPath, ".jsonl");
   return runActOperation(() => runConversationMutation(state, connectedFolder.id, conversationId, async () => {
-    const destination = resolve(connectedFolder.connectedFolderRoot, entry.originalPath);
-    if (!pathContainsPath(conversationsDir(connectedFolder.connectedFolderRoot), destination)) {
-      throw new AmpleFileCliError("failure", "This Chat recovery item has an invalid destination.");
-    }
-    if (existsSync(destination)) {
-      throw new AmpleFileCliError("conflict", "A Chat with this identity already exists. Remove that Chat before restoring this one.");
-    }
-    await mkdir(conversationsDir(connectedFolder.connectedFolderRoot), { recursive: true });
-    const restored = await state.recentlyDeleted.restoreTree(entry.id, { absolutePath: destination, onConflict: "error" }).catch((error: unknown) => {
-      throw recentlyDeletedCliError(error);
-    });
+    const root = connectedFolder.connectedFolderRoot;
+    const restored = await restoreUnder(state, entry, root, join(root, entry.originalPath), true);
     publishControlHint(state, "connected-folders");
     return {
       kind: "file",
@@ -337,19 +294,7 @@ async function restoreAmpleFileAgentConversationRecentlyDeletedEntry(
   entry: AmpleFileRecentlyDeletedEntry,
 ): Promise<AmpleFileRecentlyDeletedRestoreResult> {
   const root = ampleFileAgentRoot();
-  const destination = resolve(root, entry.originalPath);
-  if (!pathContainsPath(root, destination)) {
-    throw new AmpleFileCliError("failure", "This AmpleFile Agent Chat recovery item has an invalid destination.");
-  }
-  // A transcript filename is the Chat identity. Unlike ordinary Connected Folder files,
-  // collision-renaming it would create an invalid or different conversation,
-  // so leave the recovery item intact until the current Chat is removed.
-  if (existsSync(destination)) {
-    throw new AmpleFileCliError("conflict", "A Chat with this identity already exists. Remove that Chat before restoring this one.");
-  }
-  const restored = await state.recentlyDeleted.restoreTree(entry.id, { absolutePath: destination, onConflict: "error" }).catch((error: unknown) => {
-    throw recentlyDeletedCliError(error);
-  });
+  const restored = await restoreUnder(state, entry, root, join(root, entry.originalPath), true);
   // A restored Chat is searched again.
   scheduleAmpleFileAgentChatIndex(state, "now");
   return {
@@ -363,58 +308,6 @@ async function restoreAmpleFileAgentConversationRecentlyDeletedEntry(
   };
 }
 
-/**
- * A removed Skill goes back into the same scope's skills folder at the same
- * path, under the same capability fence and client reload as an install, so
- * the next turn loads it. It never lands beside a Skill Pi already loads under
- * the same name, or over an existing folder: the item stays in Recently
- * deleted until that one is removed.
- */
-async function restoreRecentlyDeletedSkill(
-  state: LocalApiState,
-  entry: AmpleFileRecentlyDeletedEntry,
-): Promise<AmpleFileRecentlyDeletedRestoreResult> {
-  const payload = entry.payload;
-  if (payload.kind !== "skill") throw new AmpleFileCliError("failure", "This Skill recovery item is damaged.");
-  let target: { id: string; connectedFolderRoot: string };
-  let connectedFolder: ConnectedFolderSummary | null = null;
-  if (payload.scope === "connected-folder") {
-    connectedFolder = await getConnectedFolder(entry.connectedFolderId).catch(() => null);
-    if (!connectedFolder) {
-      throw new AmpleFileCliError(
-        "conflict",
-        "The Connected Folder this Skill came from is no longer registered, so there is nowhere to put it back. Register that Connected Folder again first.",
-      );
-    }
-    target = connectedFolder;
-  } else {
-    // An Everywhere Skill was kept under the AmpleFile Agent's scope.
-    target = { id: ampleFileAgentScopeId, connectedFolderRoot: ampleFileAgentRoot() };
-  }
-  const restored = await runActOperation(() => runCapabilityMutation(state, target, payload.scope === "connected-folder" ? "project" : "global", async () => {
-    try {
-      return await restorePiSkill(target.connectedFolderRoot, {
-        scope: payload.scope === "connected-folder" ? "project" : "user",
-        relativePath: entry.originalPath,
-        skillName: payload.skillName,
-        putBack: (destination) => state.recentlyDeleted.restoreTree(entry.id, { absolutePath: destination, onConflict: "error" }),
-      });
-    } catch (error) {
-      if (error instanceof PiSkillRestoreConflictError) throw new AmpleFileCliError("conflict", error.message, { cause: error });
-      if (error instanceof AmpleFileRecentlyDeletedError) throw recentlyDeletedCliError(error);
-      throw error;
-    }
-  }));
-  return {
-    kind: "skill",
-    entryId: entry.id,
-    scope: payload.scope,
-    ...(connectedFolder ? { connectedFolder: toActConnectedFolderRef(connectedFolder) } : {}),
-    name: payload.skillName,
-    path: restored,
-  };
-}
-
 async function restoreRecentlyDeletedConnectedFolder(state: LocalApiState, entry: AmpleFileRecentlyDeletedEntry): Promise<AmpleFileRecentlyDeletedRestoreResult> {
   // A portable identity that is registered somewhere else is a real conflict:
   // AmpleFile never adopts one Connected Folder's records into another folder.
@@ -424,12 +317,7 @@ async function restoreRecentlyDeletedConnectedFolder(state: LocalApiState, entry
       `A Connected Folder with this identity is already registered. Remove that registration before restoring "${entry.connectedFolderName ?? entry.originalPath}".`,
     );
   }
-  const restored = await state.recentlyDeleted.restoreTree(entry.id, {
-    absolutePath: entry.originalPath,
-    stateDirFor: (finalPath) => connectedFolderStateDir(finalPath),
-  }).catch((error: unknown) => {
-    throw recentlyDeletedCliError(error);
-  });
+  const restored = await restoreUnder(state, entry, state.connectedFolderBase ?? managedConnectedFolderRoot(), entry.originalPath);
   let connectedFolder: ConnectedFolderSummary;
   try {
     connectedFolder = await registerManagedConnectedFolder(
@@ -467,7 +355,7 @@ function recentlyDeletedCliError(error: unknown): AmpleFileCliError {
     ? "notFound"
     : error.code === "INPUT_INVALID"
       ? "usage"
-      : error.code === "HELD"
+      : (error.code === "HELD" || (error.cause as NodeJS.ErrnoException | undefined)?.code === "EEXIST")
         ? "conflict"
         : "failure";
   return new AmpleFileCliError(code, error.message, { cause: error });

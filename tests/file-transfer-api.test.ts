@@ -7,6 +7,7 @@ import test from "node:test";
 
 import { ampleFileCliBrokerPaths } from "../src/local/cli/broker.js";
 import { AmpleFileRecentlyDeletedStore } from "../src/local/recently-deleted-store.js";
+import { reply, startFakeEngineChats } from "./support/engine.js";
 import { startLocalApi } from "../src/local/server.js";
 import { setCrossPlaceMoveRenameForTests } from "../src/local/api/place-routes.js";
 
@@ -313,23 +314,19 @@ async function makeWritable(root: string): Promise<void> {
 
 test("a move out of a Connected Folder waits for that Connected Folder's outstanding work, as a delete does", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-file-transfer-busy-"));
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  const released = join(sandbox, "released");
-  await writeFile(join(sandbox, "agent", "extensions", "hold.ts"), `import { existsSync } from "node:fs";
-export default function (pi) {
-  pi.registerCommand("hold", {
-    description: "Hold a test turn",
-    handler: async () => { while (!existsSync(${JSON.stringify(released)})) await new Promise((resolve) => setTimeout(resolve, 25)); },
+  const turnMayFinish = Promise.withResolvers<void>();
+  const { engine } = await startFakeEngineChats((id, send, turn) => {
+    void turnMayFinish.promise.then(() => reply("Done.")(id, send, turn));
   });
-}\n`, "utf8");
   const api = await startLocalApi({
+    engine,
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
   });
   t.after(async () => {
-    await writeFile(released, "").catch(() => undefined);
+    turnMayFinish.resolve();
     await api.close();
     await rm(sandbox, { recursive: true, force: true });
   });
@@ -337,7 +334,7 @@ export default function (pi) {
   const source = (await api.actFacade.createConnectedFolder({ name: "Busy source" })).connectedFolder;
   const target = (await api.actFacade.createConnectedFolder({ name: "Quiet target" })).connectedFolder;
   await writeFile(join(source.connectedFolderRoot, "notes.md"), "notes");
-  const sent = await api.actFacade.sendMessage({ connectedFolder: source.id, newConversation: true, content: "/hold" });
+  const sent = await api.actFacade.sendMessage({ connectedFolder: source.id, newConversation: true, content: "Review the notes." });
   const running = () => api.actFacade.conversationStatus({ connectedFolder: source.id, conversationId: sent.conversationId });
   await waitFor(async () => (await running()).state === "running");
   const body = { mode: "move", sources: [{ place: { kind: "connected-folder", id: source.id }, path: "notes.md" }], target: { place: { kind: "connected-folder", id: target.id }, path: "" } };
@@ -350,7 +347,7 @@ export default function (pi) {
   // The Worker asks a question and its turn ends: its request is waiting on
   // an answer, which is unfinished work, so the move is still refused.
   await api.actFacade.chatAsk({ connectedFolder: source.id, taskId: sent.taskId, question: "Which notes?", respondent: "person" });
-  await writeFile(released, "");
+  turnMayFinish.resolve();
   await waitFor(async () => (await running()).state !== "running");
   assert.equal(api.requests.byTaskId(sent.taskId)?.state, "waiting");
   const waiting = await call("/api/file-transfer", { method: "POST", body });

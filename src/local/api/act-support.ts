@@ -183,6 +183,7 @@ export async function runActOperation<T>(operation: () => Promise<T>): Promise<T
     if (statusCode === 400) throw new AmpleFileCliError("usage", message, { cause: error });
     if (statusCode === 403) throw new AmpleFileCliError("permissionDenied", message, { cause: error });
     if (statusCode === 404) throw new AmpleFileCliError("notFound", message, { cause: error });
+    if (statusCode === 503) throw new AmpleFileCliError("unavailable", message, { cause: error });
     if (statusCode === 409) throw new AmpleFileCliError("conflict", message, { cause: error });
     throw new AmpleFileCliError("failure", message, { cause: error });
   }

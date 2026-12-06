@@ -44,7 +44,6 @@ test("the AmpleFile Agent runs above all Connected Folders on the shared turn ma
     assert.match(ampleFileAgentContext, /`chat compact`/);
     assert.match(ampleFileAgentContext, /history restore --connected-folder <id> --checkpoint <id>/);
     assert.match(ampleFileAgentContext, /history restore-file --connected-folder <id> --path "<p>" --version <sha256>/);
-    assert.match(ampleFileAgentContext, /files move --connected-folder <id> --from "<connected-folder-path>" --to "<connected-folder-folder>"/);
     assert.match(ampleFileAgentContext, /files mkdir --connected-folder <id> --path/);
     assert.match(ampleFileAgentContext, /search --connected-folder <id> --query "<text>" \[--scope files\|chats\|all\]/);
     assert.match(ampleFileAgentContext, /connected-folders rename --connected-folder <id> --name/);

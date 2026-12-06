@@ -67,7 +67,7 @@ test("raw progress stays open until canonical final classification; stopped prog
   const input = text(["progress", 1, "Checking."]);
   const continued = assistantTurnView(input.content + "\n\nNext step", input.presentation, [tool], { canonicalText: input.content, pendingOrder: 3 });
   assert.deepEqual(continued.steps.map((entry) => entry.order), [1, 2, 3]); assert.equal(continued.hasFinal, false);
-  const html = renderToStaticMarkup(createElement(RuntimeContextPreview, { entries: continued.steps, running: true, replyStarted: continued.hasFinal }));
+  const html = renderToStaticMarkup(createElement(RuntimeContextPreview, { renderText: text => text, entries: continued.steps, running: true, replyStarted: continued.hasFinal }));
   assert.match(html, /work-steps running open/); assert.doesNotMatch(html, /work-steps-summary/);
   const stopped = assistantTurnView(input.content, input.presentation, [tool]);
   assert.equal(stopped.steps[0]?.text, "Checking."); assert.equal(stopped.hasFinal, false);
@@ -77,24 +77,34 @@ test("raw progress stays open until canonical final classification; stopped prog
 
 test("saved rows expose captured edit text safely, and Copy retains progress plus the final reply", async (t) => {
   const dom = await createDomHarness(); t.after(dom.cleanup);
-  const input = text(["progress", 1, "Checking [the notes](notes.txt)."], ["final", 3, "The notes are ready."]);
+  const input = text(["progress", 1, "Checking [the source](source.txt)."], ["final", 3, "The notes are ready."]);
   const message: ChatMessage = { id: "reply", role: "assistant", createdAt: "2026-09-27T12:00:00Z", content: input.content,
     assistantPresentation: input.presentation, workTrail: [{ ...tool, kind: "tool" }] };
   const copies: string[] = [];
   const opened: string[] = [];
+  const lookedUp: string[] = [];
   await dom.render(createElement(ChatMessageRow, { message, copied: false, showLanding: true, suppressEnterAnimation: true,
-    showRuntimePreview: false, runtimePreviews: [], connectedFolderId: "folder", connectedFolderRoot: "/folder", onCopyMessage: (_id, value) => { copies.push(value); },
-    onOpenConnectedFolderFile: (path) => { opened.push(path); }, resolveConnectedFolderPathLinks: async () => new Map([["notes.txt", "notes.txt"]]) }));
+    connectedFolderId: "folder", connectedFolderRoot: "/folder", onCopyMessage: (_id, value) => { copies.push(value); },
+    onOpenConnectedFolderFile: (path) => { opened.push(path); }, resolveConnectedFolderPathLinks: async paths => {
+      lookedUp.push(...paths);
+      return new Map(paths.map(path => [path, path]));
+    } }));
   assert.equal(dom.container.querySelector(".message-surface > .message-body")?.textContent, "The notes are ready.");
   const summary = dom.container.querySelector<HTMLButtonElement>(".work-steps-summary")!;
+  assert.equal(dom.container.querySelector(".work-step-progress"), null, "opening a Chat only mounts the folded summary");
+  assert.equal(lookedUp.filter(path => path === "source.txt").length, 0, "the folded progress note waits to resolve its link");
   await dom.act(() => summary.click()); assert.equal(summary.getAttribute("aria-expanded"), "true");
   const details = dom.container.querySelector<HTMLDetailsElement>(".work-step-edit")!;
+  details.open = true;
+  await dom.act(() => summary.click());
+  await dom.act(() => summary.click());
+  assert.ok(dom.container.querySelector<HTMLDetailsElement>(".work-step-edit")?.open, "folding and reopening keeps the edit open");
   assert.ok(details.querySelector("summary")?.textContent?.includes("Line 4"));
   assert.match(details.textContent!, /preview is incomplete/);
   assert.match(details.querySelector("pre")!.textContent!, /<script>old\(\)<\/script>/);
   assert.equal(dom.container.querySelector("script"), null);
   await dom.act(() => dom.container.querySelector<HTMLButtonElement>(".work-step-progress .connected-folder-file-link")!.click());
-  assert.deepEqual(opened, ["notes.txt"], "progress keeps ordinary Connected Folder file links");
+  assert.deepEqual(opened, ["source.txt"], "progress keeps ordinary Connected Folder file links");
   await dom.act(() => dom.container.querySelector<HTMLButtonElement>('[aria-label="Copy Message"]')!.click());
   assert.deepEqual(copies, [input.content]);
 });
@@ -102,7 +112,7 @@ test("saved rows expose captured edit text safely, and Copy retains progress plu
 test("a command step opens to its recorded command, which is not offered to copy, and an opened thought drops its preview", async (t) => {
   const dom = await createDomHarness(); t.after(dom.cleanup);
   const command = "python3 -c \"import openpyxl; print(sum(c.value or 0 for c in openpyxl.load_workbook('budget.xlsx').active['C'][1:]))\"";
-  await dom.render(createElement(RuntimeContextPreview, { running: true, entries: [
+  await dom.render(createElement(RuntimeContextPreview, { renderText: text => text, running: true, entries: [
     { id: "t1", kind: "thinking", text: "Checking the budget. The cabinetry line is the whole difference.", phase: "complete" },
     { id: "b1", kind: "tool", toolName: "bash", text: "Bash finished", detail: command, phase: "complete" },
   ] }));
@@ -131,7 +141,7 @@ test("a command step opens to its recorded command, which is not offered to copy
 
 test("a person's own message has the footer a reply has, and a failed reply's notice names its button", () => {
   const row = (message: ChatMessage, onContinue?: () => void) => renderToStaticMarkup(createElement(ChatMessageRow, { message, copied: false, showLanding: false,
-    suppressEnterAnimation: true, showRuntimePreview: false, runtimePreviews: [], connectedFolderId: "folder", connectedFolderRoot: "/folder",
+    suppressEnterAnimation: true, connectedFolderId: "folder", connectedFolderRoot: "/folder",
     onCopyMessage: () => undefined, onContinue }));
   const own = row({ id: "u", role: "user", createdAt: "2026-10-11T12:00:00Z", content: "Compare the quotes." });
   assert.match(own, /<footer class="message-footer">[\s\S]*?aria-label="Copy Message"[\s\S]*?<time class="message-time" dateTime="2026-10-11T12:00:00Z"/);

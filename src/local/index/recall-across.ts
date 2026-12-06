@@ -188,7 +188,7 @@ export async function recallAcrossConnectedFolders(
         const status = !own && index.status(target);
         if (status && status.mode === "off") { answers.push({ ref, state: "disabled" }); continue; }
         if (status && status.state === "not-indexed") {
-          // Either way the writer is asked for a pass: it migrates or rebuilds an index this read could not use.
+          // Either way the writer is asked for a pass: it rebuilds an index this read could not use.
           index.schedule(target, "query");
           if (status.indexUnreadable) { answers.push({ ref, state: "failed" }); continue; }
           answers.push({ ref, state: "not-indexed", running: index.status(target).running });

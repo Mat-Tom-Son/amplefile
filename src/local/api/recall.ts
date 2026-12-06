@@ -8,8 +8,6 @@
  * managed Git working copies out.
  */
 import { existsSync } from "node:fs";
-import { readdir, rm } from "node:fs/promises";
-import { join } from "node:path";
 
 import type { AgentRecallToolHost } from "../agent/amplefile-agent-recall-tool.js";
 import type { RecallToolHost } from "../agent/recall-tool.js";
@@ -17,7 +15,7 @@ import { resolveAmpleFileCliConnectedFolderSelector } from "../amplefile-cli-ada
 import { getConnectedFolder, listConnectedFolders } from "../connected-folder.js";
 import type { IndexedConnectedFolder } from "../index/indexer.js";
 import { ConnectedFolderIndexStore, connectedFolderIndexFile } from "../index/store.js";
-import { ampleFileAgentRoot, ampleFileAgentScopeId, ampleFileStateRoot, connectedFolderStateKey } from "../state-paths.js";
+import { ampleFileAgentRoot, ampleFileAgentScopeId } from "../state-paths.js";
 import { readConnectedFolderRolePurpose } from "../connected-folder-role.js";
 import { recallAcrossConnectedFolders, type RecallAcrossFolder, type RecallAcrossResult } from "../index/recall-across.js";
 import type { RecallKind } from "../index/recall.js";
@@ -136,25 +134,6 @@ export async function forgetAmpleFileAgentChatInIndex(conversationId: string): P
   } catch (error) {
     console.warn(`AmpleFile could not update the AmpleFile Agent's Chat index: ${(error as Error).message}`);
   }
-}
-
-/**
- * An earlier build kept the Agent's index, and still its transcript cache, in a
- * folder keyed by a hash of the state path. That folder is removed when, and
- * only when, it holds nothing but what this code owns (the cache file, its
- * temporary files, and the index folder); anything else is left, with one log line.
- */
-export async function removeLegacyAmpleFileAgentIndex(): Promise<void> {
-  const legacy = join(ampleFileStateRoot(), "state", "connected-folders", connectedFolderStateKey(ampleFileAgentRoot()));
-  const entries = await readdir(legacy).catch(() => null);
-  if (!entries) return;
-  const owned = (name: string) => name === "index" || name === "conversation-index.json" || /^conversation-index\.json\.\d+\.[0-9a-f]{8}\.tmp$/.test(name);
-  const other = entries.filter((name) => !owned(name));
-  if (other.length) {
-    console.warn(`AmpleFile left ${legacy} in place: it holds files it did not make (${other.slice(0, 3).join(", ")}).`);
-    return;
-  }
-  await rm(legacy, { recursive: true, force: true }).catch(() => undefined);
 }
 
 /**

@@ -664,9 +664,13 @@ test("file and Connected Folder deletion refuse running, waiting, and stopped-bu
     const stopped = await fetch(`${api.origin}/api/connected-folders/${connectedFolder.id}/conversations/${first.conversationId}/abort`, { method: "POST" });
     assert.equal(stopped.status, 200);
     assert.equal(api.requests.byTaskId(first.taskId)!.state, "stopped");
+    const followed = { connectedFolder: connectedFolder.id, taskId: first.taskId };
+    assert.equal((await api.actFacade.turnStatus(followed)).waitState, "running", "the original task follows its draining continuation");
     await assertRefused();
     await h.release(answer.continuation.taskId);
     await settled(api, connectedFolder.id, answer.continuation.taskId);
+    assert.equal((await api.actFacade.turnStatus(followed)).waitState, "settled");
+    await assert.rejects(api.actFacade.turnResult(followed), conflict(/stopped/i));
     assert.equal((await api.actFacade.filesDelete({ connectedFolder: connectedFolder.id, path: "keep.txt" })).deleted, true);
     const removed = await fetch(`${api.origin}/api/connected-folders/${connectedFolder.id}`, { method: "DELETE" });
     assert.equal(removed.status, 200, await removed.text());

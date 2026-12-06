@@ -61,7 +61,7 @@ test("a mis-routed overview request answers usage and never touches the kernel",
     },
     async listTasks() {
       calls.push("tasks");
-      return [];
+      return { connectedFolderId: null, tasks: [] };
     },
   };
   const cwd = resolve(".");

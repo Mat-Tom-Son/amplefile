@@ -39,7 +39,7 @@ test("an interrupted reply's row shows Continue as soon as it is offered, and ca
     interruption: { reason: "app_interrupted", message: "AmpleFile closed before this turn finished.", retryAttempts: 0, provider: null, model: null, activities: [] },
   } as ChatMessage;
   const props = {
-    message, copied: false, showLanding: false, suppressEnterAnimation: true, showRuntimePreview: false, runtimePreviews: [],
+    message, copied: false, showLanding: false, suppressEnterAnimation: true,
     connectedFolderId: "space-0123456789abcdef", connectedFolderRoot: "/tmp/connected-folder", onCopyMessage: () => {},
   };
   const continueButton = () => [...dom.container.querySelectorAll("button")].find((button) => button.textContent === "Continue");
@@ -62,7 +62,7 @@ test("a stopped reply's card claims a saved reply only when the record marks one
   const stopped = { reason: "cancelled" as const, message: "The agent was stopped before it completed this response.", retryAttempts: 0, provider: null, model: null, activities: [] };
   const row = (message: Partial<ChatMessage>) => createElement(ChatMessageRow, {
     message: { id: "stopped-1", role: "assistant", content: "The agent was stopped before it completed a response.", createdAt: "2026-10-27T12:00:00.000Z", interruption: stopped, ...message } as ChatMessage,
-    copied: false, showLanding: false, suppressEnterAnimation: true, showRuntimePreview: false, runtimePreviews: [],
+    copied: false, showLanding: false, suppressEnterAnimation: true,
     connectedFolderId: "space-0123456789abcdef", connectedFolderRoot: "/tmp/connected-folder", onCopyMessage: () => {},
   });
   const card = () => dom.container.querySelector(".turn-interruption")!.textContent!;

@@ -442,7 +442,9 @@ source (`{"kind": "step-created-files", "step": "<id>"}` plus mandatory bounds
 — `maxFiles` and `maxTotalBytes` required, extension filters optional). It
 resolves host-side and deterministically as the manifest diff between that
 turn's own pre/post checkpoints. It copies the selected bytes from History
-by their post-turn hashes, even if the source paths subsequently change. Fail-closed edges: a missing checkpoint of the pair, or a
+by their post-turn hashes, even if the source paths subsequently change. Both the
+copy and the message placeholder exclude reserved Connected Folder metadata
+such as `.amplefile/` and `.pi/` from their file selection. Fail-closed edges: a missing checkpoint of the pair, or a
 filter-matching file the capture skipped (oversized or unreadable), fails the
 hop with a typed error naming the gap — a partial handoff is never silently
 delivered.
@@ -492,6 +494,9 @@ the same Automation, and Settings → Automations lists it like any other.
 | Automation-run and hop receipts | AmpleFile application state, append-only journal with rotation | Contains Connected Folder names, paths, and ids across Connected Folders |
 | Saved folder snapshot and running marker (`"ifMissed": "run"` only) | AmpleFile application state (`automations/folder-snapshots/`), one file per automation | File metadata from a Connected Folder, kept so a catch-up has something to compare with; never portable and never file contents |
 | Effects inside Connected Folders | Ordinary Connected Folder records: a new Chat transcript, copied files, a History restore point | The only portable traces are in a single Connected Folder, ordinary, and restorable |
+
+AmpleFile validates each stored declaration before arming any trigger. An
+invalid record leaves the store disabled and available for inspection.
 
 ## The executor
 

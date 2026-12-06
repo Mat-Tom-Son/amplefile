@@ -19,41 +19,8 @@ import { recentlyDeletedSettings } from "../../ui-contract";
  * nothing.
  */
 
-/** The `app-*` kinds are items an earlier build kept for Connected Folder apps: listed, never restorable. */
-export type RecentlyDeletedKind = "file" | "folder" | "connected-folder" | "skill" | "app-storage" | "app-retained" | "app-release" | "app-studio";
-
-export interface RecentlyDeletedEntry {
-  id: string;
-  kind: RecentlyDeletedKind;
-  reason:
-    | "files.delete"
-    | "agent.chat.delete"
-    | "chats.delete"
-    | "connected-folders.delete"
-    | "skills.remove"
-    // Items an earlier build kept for Connected Folder apps.
-    | "apps.remove"
-    | "apps.connected-folder.removed"
-    | "apps.storage.clear"
-    | "apps.retained.purge"
-    | "apps.uninstall.purge"
-    | "apps.release.delete";
-  connectedFolderId: string;
-  connectedFolderName?: string;
-  /** skill only: the scope it goes back into. */
-  scope?: "everywhere" | "connected-folder";
-  originalPath: string;
-  name: string;
-  sizeBytes: number;
-  sizeApproximate?: true;
-  deletedAt: string;
-  restoreBy: string;
-  receiptId: string | null;
-  uncovered?: Array<{ path: string; reason: "too_large" | "unreadable" | "symbolic_link" | "excluded" | "not_downloaded" }>;
-  held?: { reason: "unreadable"; noticedAt: string };
-  restorable: "in-place" | "blocked";
-  note?: string;
-}
+import type { RecentlyDeletedEntry } from "../../../../src/shared/recently-deleted.js";
+export type { RecentlyDeletedEntry } from "../../../../src/shared/recently-deleted.js";
 
 export interface RecentlyDeletedResponse {
   entries: RecentlyDeletedEntry[];
@@ -61,15 +28,10 @@ export interface RecentlyDeletedResponse {
   retentionDays: number;
 }
 
-const kindLabels: Record<RecentlyDeletedKind, string> = {
+const kindLabels: Record<RecentlyDeletedEntry["kind"], string> = {
   file: "File",
   folder: "Folder",
   "connected-folder": "Connected Folder",
-  skill: "Skill",
-  "app-storage": "App Data",
-  "app-retained": "App Data",
-  "app-release": "App",
-  "app-studio": "App",
 };
 
 const uncoveredLabels: Record<"too_large" | "unreadable" | "symbolic_link" | "excluded" | "not_downloaded", string> = {
@@ -86,9 +48,8 @@ export function formatDeletedSize(bytes: number, approximate?: boolean): string 
   return `${approximate ? "at least " : ""}${size}`;
 }
 
-/** What the item was and where it came from, such as "Chat from Notes" or "Everywhere Skill". */
+/** What the item was and where it came from, such as "Chat from Notes". */
 export function describeOrigin(entry: RecentlyDeletedEntry): string {
-  if (entry.kind === "skill" && entry.scope === "everywhere") return "Everywhere Skill";
   const label = entry.reason === "agent.chat.delete" || entry.reason === "chats.delete" ? "Chat" : kindLabels[entry.kind];
   return `${label} from ${entry.connectedFolderName ?? entry.connectedFolderId}`;
 }

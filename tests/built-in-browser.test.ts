@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -7,6 +7,7 @@ import test from "node:test";
 import { createBrowserTools, describeBrowserTab } from "../src/local/agent/browser-tools.js";
 import { parseBrowserKey, parseBrowserKeys } from "../src/shared/browser-keys.js";
 import { backendNodeIdForRef, findInSnapshot, formatAccessibilitySnapshot, type AccessibilityNode } from "../src/shared/browser-snapshot.js";
+import { stageBrowserDownload } from "../desktop/src/browser-downloads.js";
 import { BrowserHistoryStore, historyUrl } from "../desktop/src/browser-history.js";
 import { BrowserSitePermissionStore, isSiteOrigin } from "../desktop/src/browser-site-permissions.js";
 import { macSpellingGuesses } from "../desktop/src/mac-spelling.js";
@@ -395,4 +396,60 @@ test("a pop-up window's title always leads with the site it shows, not what the 
   assert.equal(browserPopupWindowTitle("https://example.com/", ""), "example.com");
   assert.equal(browserPopupWindowTitle("about:blank", ""), "about:blank");
   assert.equal(browserPopupWindowTitle("not a url", "Hi"), "Pop-up — Hi");
+});
+
+test("completed downloads keep both files when another writer takes their requested name", async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), "browser-downloads-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const one = stageBrowserDownload(folder, "Report.pdf");
+  const two = stageBrowserDownload(folder, "Report.pdf");
+  await writeFile(one.path, "first");
+  await writeFile(two.path, "second");
+  await writeFile(join(folder, "Report.pdf"), "mine");
+  const [first, second] = await Promise.all([one.publish(), two.publish()]);
+  await Promise.all([one.discard(), two.discard()]);
+  assert.equal(await readFile(first, "utf8"), "first");
+  assert.equal(await readFile(second, "utf8"), "second");
+  assert.equal(await readFile(join(folder, "Report.pdf"), "utf8"), "mine");
+  assert.equal((await readdir(folder)).length, 3);
+});
+
+test("browsing history omits address credentials and reports a failed Clear", async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), "browser-history-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const path = join(folder, "history");
+  const history = new BrowserHistoryStore(path);
+  history.record("https://reader:password@example.org/report");
+  await history.flush();
+  assert.equal(new BrowserHistoryStore(path).recent()[0]?.url, "https://example.org/report");
+  await rm(path);
+  await mkdir(path);
+  await assert.rejects(history.clear(), /could not be cleared/);
+});
+
+test("a failed Forget leaves the saved permission visible and a retry removes it on disk", async t => {
+  const folder = await mkdtemp(join(tmpdir(), "browser-permissions-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const path = join(folder, "permissions");
+  const store = new BrowserSitePermissionStore(path);
+  const site = "https://example.org";
+  await store.set(site, ["camera"], "allow");
+  await rm(path);
+  await mkdir(path);
+  await assert.rejects(store.forget(site, "camera"), /could not be saved/);
+  assert.equal(store.get(site, "camera"), "allow");
+  await rm(path, { recursive: true });
+  await store.forget(site, "camera");
+  assert.equal(new BrowserSitePermissionStore(path).get(site, "camera"), null);
+});
+
+test("a completed download can still be revealed when its final name cannot be written", { skip: process.getuid?.() === 0 }, async t => {
+  const folder = await mkdtemp(join(tmpdir(), "browser-completed-download-"));
+  t.after(async () => { await chmod(folder, 0o700); await rm(folder, { recursive: true, force: true }); });
+  const download = stageBrowserDownload(folder, "report.txt");
+  await writeFile(download.path, "completed report");
+  await chmod(folder, 0o500);
+  const saved = await download.publish();
+  await download.discard();
+  assert.equal(await readFile(saved, "utf8"), "completed report");
 });

@@ -237,7 +237,7 @@ follow-up ([Background jobs](background-jobs.md)).
 | Restore a restore point | History tab → **Undo** or **Restore** | direct verb | `history restore --connected-folder <id> --checkpoint <id>` | restored checkpoint id and the pre-restore safety checkpoint id | restore the safety checkpoint the act recorded | **refused while any agent turn or compaction is active in that Connected Folder, or while an Automation run with a files hop targeting it is active**; the desktop uses the same reservation |
 | List file versions | Version History, or the History tab with one file selected | direct verb (content-bearing act read) | `history versions --connected-folder <id> --path <p>` | — | n/a | — |
 | Read or compare saved text | Version History → Compare | direct verb (content-bearing act read) | `history read …`, `history diff …` ([details](amplefile-agent-and-cli.md#bounded-history-review-and-durable-turn-evidence)) | metadata only | n/a | — |
-| Restore a file version | Version History → **Restore** | direct verb | `history restore-file --connected-folder <id> --path <p> --version <sha256>` | safety checkpoint id | restore the safety checkpoint | a missing version is not found; a folder at the path is refused |
+| Restore a file version | Version History → **Restore** | direct verb | `history restore-file --connected-folder <id> --path <p> --version <sha256>` | safety checkpoint id | restore the safety checkpoint | requires a version recorded for that file and refuses a folder at the path |
 
 A whole–Connected Folder restore records a `pre_restore` safety checkpoint
 and a file-version restore records a mutation checkpoint
@@ -251,7 +251,7 @@ confirmation.
 | Verb | In the window | Target | Command shape | Receipt adds | Undo | Conflicts |
 |---|---|---|---|---|---|---|
 | Add outside material | Drag in from Finder, ⌘V, a drop on the message box | direct verb | `files add --connected-folder <id> --from <p>… [--to <folder>]` | checkpoint id, copied path count | restore the checkpoint | copy and restore point succeed or fail together; copies as the window's Copy does (links kept, `.amplefile/` left behind, a taken name gets " copy"); a link given as the source is refused, and so is a source whose name is longer than 240 characters |
-| Move an item | Drag onto a folder row, ⌘X then ⌘V, ⌥⌘V | direct verb | `files move --connected-folder <id> --from <path> --to <folder>` | safety checkpoint id, moved path | restore the safety checkpoint | moving into its own subtree is refused; reserved metadata folders such as `.amplefile/` and `.pi/` are never valid endpoints |
+| Move an item | Drag onto a folder row, ⌘X then ⌘V, ⌥⌘V | direct verb | `files move --connected-folder <id> --path <path> --to <folder>` | safety checkpoint id, moved path | restore the safety checkpoint | moving into its own subtree is refused; reserved metadata folders such as `.amplefile/` and `.pi/` are never valid endpoints |
 | Rename an item | Right-click → Rename…, Return | direct verb | `files rename --connected-folder <id> --path <p> --name <n>` | safety checkpoint id, prior name | restore the safety checkpoint or rename back | names longer than 240 characters are refused; same path policy |
 | Delete an item | Right-click → Delete, ⌘⌫ | direct verb | `files delete --connected-folder <id> --path <p>` | safety checkpoint id; the Recently Deleted entry id when the checkpoint could not cover every matched file | the safety checkpoint, or `recently-deleted restore --entry <id>` when the receipt names one | never refuses for coverage reasons; same path policy |
 | New folder | Right-click → New Folder Here… | direct verb | `files mkdir --connected-folder <id> --path <folder>` | safety checkpoint id, created path | restore the safety checkpoint, which removes the folder, or `files delete` | an existing name is refused; names longer than 240 characters are refused; same path policy |
@@ -315,7 +315,7 @@ How the item leaves depends on the disk:
   Folder's restore point is taken before the first rename, naming where each
   item is to land. An item that is to replace one has that one taken away
   first, as a Replace takes it (`files.delete`, or the system Trash in a
-  plain folder).
+  plain folder). A drive that cannot claim the destination safely refuses the move.
 - **Across disks** it is copied first; the copy keeps what it read of each
   entry of the source as it read it (which file it was, a file's size,
   modification time, and change time, where a link pointed, how many entries
@@ -379,16 +379,9 @@ What goes there:
   machine-local History;
 - deleting a Worker Chat or an AmpleFile Agent Chat: its transcript.
 
-A store may also hold `skill` entries from a build that could remove an
-imported Skill: the Skill's whole folder, with its scope (Everywhere or the
-Connected Folder) and its path inside that scope's skills folder. They restore
-to their original scope until their window ends. Put Back requires ordinary folders
-from the Connected Folder through `.pi/skills` to the destination. A link there
-leaves the Skill in Recently Deleted.
-
 Each entry has a manifest: id (`trash-<timestamp>-<hex>`), source Connected
 Folder id, original Connected Folder–relative path or folder, kind (`file`,
-`folder`, `connected-folder`, or `skill`), a Skill's scope, size, deleted-at,
+`folder`, or `connected-folder`), size, deleted-at,
 restore-by, and the receipt id that produced it. The manifest is the commit
 marker: a crash leaves either nothing (the source untouched) or a listable
 entry whose payload exists.
@@ -396,7 +389,7 @@ entry whose payload exists.
 | Verb | In the window | Target | Command shape | Receipt adds | Undo | Conflicts |
 |---|---|---|---|---|---|---|
 | List Recently Deleted | Settings → Recently Deleted | direct verb (content-bearing act read) | `recently-deleted list --json` | — | n/a | entries carry the manifest fields above |
-| Restore an entry | Settings → Recently Deleted → Restore, the toast's **Undo** | direct verb | `recently-deleted restore --entry <id>` | entry id, kind, restored path or Connected Folder id; the additive restore point for a file or folder | file or folder: its restore point; Connected Folder: `connected-folders delete`; Skill: remove it again | an occupied destination is renamed, never overwritten (`stem (2).ext` / `name-2`), except that a Skill goes back only to its own scope and path, and is refused while a Skill of the same name is installed there, the path is taken, or affected work runs; refused when the source Connected Folder is no longer registered and the entry is not itself a Connected Folder, or when the entry's portable Connected Folder identity is registered elsewhere |
+| Restore an entry | Settings → Recently Deleted → Restore, the toast's **Undo** | direct verb | `recently-deleted restore --entry <id>` | entry id, kind, restored path or Connected Folder id; the additive restore point for a file or folder | file or folder: its restore point; Connected Folder: `connected-folders delete` | an occupied destination is renamed, never overwritten (`stem (2).ext` / `name-2`); refused when the source Connected Folder is no longer registered and the entry is not itself a Connected Folder, or when the entry's portable Connected Folder identity is registered elsewhere |
 
 No verb empties Recently Deleted. **Delete Now** in Settings is the only way
 to remove one entry early. Retention (default 30 days, 1 to 365, set in
@@ -420,6 +413,8 @@ manifest's final write, startup recovery reconstructs the carried-state
 marker or finishes moving the remaining History before clearing the removal
 intent. Missing, damaged, or ambiguous destinations keep the state instead of
 erasing it; competing History copies are never merged or replaced.
+
+Across disks, Recently Deleted checks the copy’s contents and metadata before releasing the original. An unverifiable copy leaves the original in place. A file or folder whose original location now belongs to a nested Connected Folder stays in Recently Deleted until its original Connected Folder owns that location again.
 
 A restored Chat keeps its transcript file name, is refused when that identity
 is already taken, and needs its Connected Folder to still be registered.

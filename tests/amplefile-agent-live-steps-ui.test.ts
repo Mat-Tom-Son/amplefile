@@ -93,6 +93,24 @@ test("the AmpleFile Agent keeps live progress open and folds it when the final r
   assert.ok(dom.container.querySelector(".work-steps.settled"));
 });
 
+test("streaming with Chats closed does no date grouping, and opening Chats groups the saved conversations", async t => {
+  let dateReads = 0;
+  const conversations = Array.from({ length: 100 }, (_, i) => ({
+    id: i ? `saved-${i}` : conversationId, title: `Saved Chat ${i}`,
+    get updatedAt() { dateReads++; return "2020-01-02T12:00:00Z"; },
+  }));
+  const { dom, emit } = await agentHarness(t, undefined, request, path => {
+    if (path.startsWith("/api/amplefile-agent/summary")) return {
+      available: true, conversations, conversation: { id: conversationId, title: "Current Chat" }, latestRequest: request,
+    };
+  });
+  dateReads = 0;
+  for (let i = 0; i < 10; i++) await emit({ type: "assistant_delta", text: " words", order: 0 });
+  assert.equal(dateReads, 0, "streaming ten frames leaves the closed Chat list alone");
+  await dom.act(() => dom.container.querySelector<HTMLButtonElement>('[aria-controls="agent-chat-history"]')!.click());
+  assert.equal(dom.container.querySelectorAll('[aria-label="Older"] .agent-chat-row').length, 100);
+});
+
 test("a saved reply keeps its progress with the folded tools and displays its final answer once", async (t) => {
   const progress = "Checking the files.";
   const answer = "Here is the plan.";
@@ -331,6 +349,7 @@ test("sending from the popover clears the last turn's steps and returns to the n
   const scrolls: unknown[] = [];
   transcript.scrollTo = ((options: ScrollToOptions) => { scrolls.push(options.top); }) as typeof transcript.scrollTo;
   await emit({ type: "tool", workTrailId: "tool:left-over", toolName: "read", message: "Read", phase: "complete", order: 0 });
+  await dom.act(() => dom.container.querySelector<HTMLButtonElement>(".work-steps-summary")!.click());
   assert.equal(dom.container.querySelectorAll(".work-step.tool").length, 1);
   const composer = dom.container.querySelector<HTMLTextAreaElement>(".composer-input textarea")!;
   await dom.act(() => {

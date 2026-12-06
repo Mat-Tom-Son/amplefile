@@ -18,7 +18,7 @@ if (process.env.FAKE_SILENT) process.exit(0);
 const id = process.argv[process.argv.indexOf("--amplefile-cli-request") + 1];
 const root = path.join(process.env.FAKE_STATE, "cli");
 const stdout = JSON.stringify({ ok: true, data: { automationId: "automation-1", run: { runId: "run-1", state: "running" } } }) + "\\n";
-const response = { protocolVersion: 1, id, exitCode: 0, stdout, stderr: "" };
+const response = { protocolVersion: 1, id, exitCode: 0, stdout, stderr: "", ...JSON.parse(process.env.FAKE_REPLY_FIELDS || "{}") };
 const temporary = path.join(root, "responses", id + ".tmp");
 fs.writeFileSync(temporary, JSON.stringify(response), { mode: 0o600 });
 fs.renameSync(temporary, path.join(root, "responses", id + ".json"));
@@ -76,6 +76,17 @@ test("with --json, the command's own failures are one JSON object on stderr and 
 test("with --json, a missing app is reported as unavailable", desktopCliTest, async (t) => {
   const state = await stateFolder(t, { actToken: false });
   assertJsonFailure(await runCli(state, ["files", "mkdir", "--connected-folder", "Inbox", "--path", "Sorted", "--json"]), 6, "unavailable", /Open AmpleFile/);
+});
+
+test("an absent executable and an incompatible app reply give distinct exit codes and recovery", desktopCliTest, async (t) => {
+  const state = await stateFolder(t, { actToken: true });
+  const args = ["version", "--json"];
+  assertJsonFailure(await runCli(state, args, { AMPLEFILE_CLI_APP: join(state, "missing") }), 6, "unavailable", /Settings → Command Line/);
+  await writeFile(join(state, "cannot-launch"), "not an executable", { mode: 0o600 });
+  assertJsonFailure(await runCli(state, args, { AMPLEFILE_CLI_APP: join(state, "cannot-launch") }), 6, "unavailable", /Settings → Command Line/);
+  for (const fields of [{ protocolVersion: 17 }, { id: "other-request" }, { exitCode: 100 }, { stdout: null }]) {
+    assertJsonFailure(await runCli(state, args, { FAKE_REPLY_FIELDS: JSON.stringify(fields) }), 8, "protocolError", /Settings → Command Line/);
+  }
 });
 
 test("without --json, the command's own failures stay one plain line", desktopCliTest, async (t) => {

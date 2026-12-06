@@ -1637,9 +1637,7 @@ test("automation declarations accept more than the former sixteen-step default",
 
 test("a step's own model is checked when the automation is enabled and reaches only that step's port", async (t) => {
   const harness = await createHarness(t);
-  const checked: Array<{ model: { provider: string; id: string }; scope: unknown }> = [];
-  (harness.ports as AmpleFileAutomationHopPorts).modelProblem = async (model, scope) => {
-    checked.push({ model, scope });
+  (harness.ports as AmpleFileAutomationHopPorts).modelProblem = async (model) => {
     return model.id === "not-connected" ? "Vision Model needs Example connected in Settings → AI Models first." : null;
   };
   await assert.rejects(
@@ -1659,7 +1657,6 @@ test("a step's own model is checked when the automation is enabled and reaches o
       { id: "plain", kind: "chat", connectedFolder: connectedFolderA, message: "Summarize what moved." },
     ],
   }));
-  assert.deepEqual(checked.at(-1), { model: { provider: "example", id: "vision-1" }, scope: { connectedFolder: connectedFolderA } });
   await harness.service.runNow("automation-model-chosen", { requestId: "request-model" });
   await waitForCondition(() => models.length === 2, "both chat hops");
   assert.deepEqual(models, [{ provider: "example", id: "vision-1" }, undefined], "a step without a model keeps the Connected Folder's own");

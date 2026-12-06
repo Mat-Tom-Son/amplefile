@@ -25,8 +25,7 @@ interface ChatMessageRowProps {
   copied: boolean;
   showLanding: boolean;
   suppressEnterAnimation: boolean;
-  showRuntimePreview: boolean;
-  runtimePreviews: RuntimePreviewEntry[];
+  runtimePreviews?: RuntimePreviewEntry[];
   connectedFolderId: string;
   connectedFolderRoot: string;
   onOpenConnectedFolderFile?: (path: string) => void;
@@ -41,7 +40,6 @@ export const ChatMessageRow = memo(function ChatMessageRow({
   copied,
   showLanding,
   suppressEnterAnimation,
-  showRuntimePreview,
   runtimePreviews,
   connectedFolderId,
   connectedFolderRoot,
@@ -55,14 +53,13 @@ export const ChatMessageRow = memo(function ChatMessageRow({
   const [resolvedLinks, setResolvedLinks] = useState<{
     folderId: string; messageId: string; content: string; resolver: ConnectedFolderPathLinkResolver; links: Map<string, string>;
   } | null>(null);
-  const connectedFolderLinks = resolvedLinks?.folderId === connectedFolderId && resolvedLinks.messageId === message.id
-    && resolvedLinks.content === message.content && resolvedLinks.resolver === resolveLinks ? resolvedLinks.links : null;
   const messageTime = message.createdAt ? formatDateTime(message.createdAt) : "";
   const savedRuntimePreviews = savedWorkTrailPreviews(message);
-  const visibleRuntimePreviews = showRuntimePreview && runtimePreviews.length
-    ? runtimePreviews
-    : savedRuntimePreviews;
+  const visibleRuntimePreviews = runtimePreviews ?? savedRuntimePreviews;
   const turnView = assistantTurnView(message.content, message.role === "assistant" ? message.assistantPresentation : undefined, visibleRuntimePreviews);
+  const answer = replyContent(turnView.answer, message.interruption);
+  const connectedFolderLinks = resolvedLinks?.folderId === connectedFolderId && resolvedLinks.messageId === message.id
+    && resolvedLinks.content === answer && resolvedLinks.resolver === resolveLinks ? resolvedLinks.links : null;
   const generatedImages = message.role === "assistant" ? turnGeneratedImages(visibleRuntimePreviews) : [];
   const changedFiles = message.role === "assistant" && onOpenConnectedFolderFile && resolveConnectedFolderPathLinks
     ? turnChangedFiles(visibleRuntimePreviews, connectedFolderRoot)
@@ -70,15 +67,14 @@ export const ChatMessageRow = memo(function ChatMessageRow({
 
   useEffect(() => {
     if (!resolveLinks) return;
-    const candidates = collectConnectedFolderPathCandidates(message.content);
+    const candidates = collectConnectedFolderPathCandidates(answer);
     if (!candidates.length) return;
     const controller = new AbortController();
-    const { id, content } = message;
     void resolveLinks(candidates, controller.signal).then(links => {
-      if (!controller.signal.aborted) setResolvedLinks({ folderId: connectedFolderId, messageId: id, content, resolver: resolveLinks, links });
+      if (!controller.signal.aborted) setResolvedLinks({ folderId: connectedFolderId, messageId: message.id, content: answer, resolver: resolveLinks, links });
     }).catch(() => undefined);
     return () => controller.abort();
-  }, [message.content, message.id, connectedFolderId, resolveLinks]);
+  }, [answer, message.id, connectedFolderId, resolveLinks]);
 
   if (message.kind === "assistant_continuation") return <p className="work-continuation" role="note">Continuing with results or questions from delegated work.</p>;
   if (message.kind === "context_compaction") return <p className="work-continuation" role="note">{message.content}</p>;
@@ -96,8 +92,8 @@ export const ChatMessageRow = memo(function ChatMessageRow({
             renderText={(content, links) => <MarkdownMessage content={content} connectedFolderLinks={links} onOpenConnectedFolderFile={onOpenConnectedFolderFile} />}
           />
         ) : null}
-        {replyContent(turnView.answer, message.interruption) ? <MarkdownMessage
-          content={turnView.answer}
+        {answer ? <MarkdownMessage
+          content={answer}
           connectedFolderLinks={message.role === "assistant" ? connectedFolderLinks : null}
           onOpenConnectedFolderFile={message.role === "assistant" ? onOpenConnectedFolderFile : undefined}
         /> : null}
@@ -115,7 +111,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
             onCopy={() => void onCopyMessage(message.id, message.content)}
           />
           {message.createdAt && messageTime ? (
-            <time className="message-time" dateTime={message.createdAt} title={formatDateTime(message.createdAt)}>
+            <time className="message-time" dateTime={message.createdAt} title={messageTime}>
               {messageTime}
             </time>
           ) : null}
@@ -144,15 +140,11 @@ function areChatMessageRowPropsEqual(previous: ChatMessageRowProps, next: ChatMe
     && previousMessage.attachments === nextMessage.attachments
     && previousMessage.delivery === nextMessage.delivery
   );
-  const sameRuntimePreview = !previous.showRuntimePreview && !next.showRuntimePreview
-    ? true
-    : previous.runtimePreviews === next.runtimePreviews;
   return sameMessage
     && previous.copied === next.copied
     && previous.showLanding === next.showLanding
     && previous.suppressEnterAnimation === next.suppressEnterAnimation
-    && previous.showRuntimePreview === next.showRuntimePreview
-    && sameRuntimePreview
+    && previous.runtimePreviews === next.runtimePreviews
     && previous.connectedFolderId === next.connectedFolderId
     && previous.connectedFolderRoot === next.connectedFolderRoot
     && previous.onOpenConnectedFolderFile === next.onOpenConnectedFolderFile

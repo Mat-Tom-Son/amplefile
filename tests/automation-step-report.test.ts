@@ -7,6 +7,8 @@ import { fail, hold, startFakeEngineChats } from "./support/engine.js";
 
 import { buildTurnContextMessage } from "../src/local/agent/chat-turn.js";
 import { buildConnectedFolderTurnContext } from "../src/local/agent/connected-folder-turn-context.js";
+import { readConversation } from "../src/local/agent/chat-store.js";
+import { ampleFileAgentRoot } from "../src/local/state-paths.js";
 import { startLocalApi } from "../src/local/server.js";
 
 test("an Automation's turn is told nobody is watching and how to report; a person's turn is not", () => {
@@ -98,7 +100,7 @@ test("an Automation's chat step names itself to its turn, and the Worker's repor
   }
 });
 
-test("a created-files step copies the captured bytes when a later step replaces the path with a directory", async t => {
+test("a manual Automation copies the captured bytes and reports the created files after the source path changes", async t => {
   const root = await mkdtemp(join(tmpdir(), "amplefile-checkpoint-handoff-"));
   const chats = await startFakeEngineChats();
   let sourcePath = "";
@@ -113,7 +115,7 @@ test("a created-files step copies the captured bytes when a later step replaces 
         return;
       }
       if (++turn === 1) await writeFile(sourcePath, "captured");
-      else {
+      else if (turn === 2) {
         await rm(sourcePath);
         await mkdir(sourcePath);
         await writeFile(join(sourcePath, "unexpected.txt"), "too large for the declared bound");
@@ -123,22 +125,29 @@ test("a created-files step copies the captured bytes when a later step replaces 
   t.after(async () => { await api.close(); await chats.close(); await rm(root, { recursive: true, force: true }); });
   const source = (await api.actFacade.createConnectedFolder({ name: "Source" })).connectedFolder;
   const target = (await api.actFacade.createConnectedFolder({ name: "Destination" })).connectedFolder;
-  sourcePath = join(source.connectedFolderRoot, "result.txt");
+  sourcePath = join(source.connectedFolderRoot, "summary.md");
   await mkdir(join(target.connectedFolderRoot, "Incoming"));
   const proposalPath = join(root, "handoff.amplefile-automation.json");
   await writeFile(proposalPath, JSON.stringify({
-    kind: "amplefile.automation-proposal", version: 2, name: "Handoff", createdBy: "assistant", createdAt: new Date().toISOString(),
+    kind: "amplefile.automation-proposal", version: 4, name: "Handoff", createdBy: "assistant", createdAt: new Date().toISOString(),
     automation: { title: "Handoff", trigger: { kind: "manual" }, steps: [
       { id: "write", kind: "chat", connectedFolder: source.id, message: "Write a result." },
       { id: "replace", kind: "chat", connectedFolder: source.id, message: "Replace the result." },
       { id: "copy", kind: "files", fromConnectedFolder: source.id, toConnectedFolder: target.id, to: "Incoming",
-        from: { kind: "step-created-files", step: "write", extensions: ["txt"], maxFiles: 1, maxTotalBytes: 8 } },
+        from: { kind: "step-created-files", step: "write", extensions: [".md"], maxFiles: 1, maxTotalBytes: 8 } },
+      { id: "report", kind: "agent", message: "{{trigger.summary}} Deliverables: {{steps.write.createdFiles}}" },
     ] },
   }));
   const { automationId } = await api.actFacade.automationsEnable({ proposalPath, cwd: root, requestId: "enable-handoff" });
   const run = await api.automations.runNow(automationId);
   assert.equal(run.outcome, "success", run.error);
-  assert.equal(await readFile(join(target.connectedFolderRoot, "Incoming", "result.txt"), "utf8"), "captured");
+  assert.equal(await readFile(join(target.connectedFolderRoot, "Incoming", "summary.md"), "utf8"), "captured");
+
+  const journal = await api.actFacade.automationsReceipts({ automation: automationId });
+  const report = journal.receipts.find(hop => hop.runId === run.runId && hop.hopId === "report" && hop.outcome === "succeeded");
+  assert.ok(report?.conversationId, "the agent received the report");
+  const transcript = await readConversation(ampleFileAgentRoot(), report.conversationId);
+  assert.equal(transcript.find(message => message.role === "user")?.content, "Started by hand. Deliverables: summary.md");
 
   failAfterReport = true;
   chats.play(fail("The harness stopped."));

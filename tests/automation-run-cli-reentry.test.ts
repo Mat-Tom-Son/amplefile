@@ -37,8 +37,6 @@ async function within(work: Promise<unknown>, ms: number): Promise<boolean> {
  */
 test("a run started from the CLI never holds up its own steps' amplefile commands", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-run-cli-reentry-"));
-  // A Pi extension command ends the step's turn without a model call.
-
   const token = "c".repeat(64);
   let host: AmpleFileDesktopCliHost | null = null;
   const cli = async (argv: string[], withinMs = 20_000) => {

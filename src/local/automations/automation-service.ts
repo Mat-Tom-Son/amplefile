@@ -1,3 +1,4 @@
+import { containsReservedConnectedFolderPathSegment } from "../connected-folder-path-policy.js";
 import { matchesFolderTargetExtension } from "../../shared/folder-target-path.js";
 import {
   AmpleFileAutomationFileWatch,
@@ -50,8 +51,8 @@ import {
   type AmpleFileAutomationRecord,
   type AmpleFileAutomationRunCause,
   type AmpleFileAutomationStore,
-  type AmpleFileRetiredAutomation,
   ampleFileAutomationAtOccurrenceId,
+  automationNotFoundMessage,
 } from "./automation-store.js";
 
 /**
@@ -178,10 +179,7 @@ export interface AmpleFileAutomationHopPorts {
    * it must exist and its provider must be connected. Checked when an
    * automation is enabled, so an unattended run never meets it first.
    */
-  modelProblem?(
-    model: { provider: string; id: string },
-    scope: { connectedFolder: string } | { ampleFileAgent: true },
-  ): Promise<string | null>;
+  modelProblem?(model: { provider: string; id: string }): Promise<string | null>;
 }
 
 /**
@@ -225,8 +223,6 @@ export interface AmpleFileAutomationServiceStatus {
   activeRunCount: number;
   /** Runs found accepted-without-terminal at startup and recorded interrupted, never replayed. */
   recoveredInterruptedRunIds: string[];
-  /** Stored automations left out on load because they use a retired feature. */
-  retiredAutomations?: AmpleFileRetiredAutomation[];
 }
 
 export interface AmpleFileAutomationServiceOptions {
@@ -387,7 +383,6 @@ export class AmpleFileAutomationService {
       armedAutomationCount: this.#armed.size,
       activeRunCount: this.#activeRuns.size,
       recoveredInterruptedRunIds: [...this.#recoveredRunIds],
-      ...(store.retiredAutomations ? { retiredAutomations: store.retiredAutomations } : {}),
     };
   }
 
@@ -423,7 +418,7 @@ export class AmpleFileAutomationService {
     }
     for (const step of declaration.steps) {
       if ((step.kind !== "chat" && step.kind !== "agent") || !step.model || !this.#ports.modelProblem) continue;
-      const problem = await this.#ports.modelProblem(step.model, step.kind === "chat" ? { connectedFolder: step.connectedFolder } : { ampleFileAgent: true });
+      const problem = await this.#ports.modelProblem(step.model);
       if (problem) throw new Error(`Step "${step.id}": ${problem}`);
     }
     const record = await this.#store.enable(input);
@@ -517,7 +512,7 @@ export class AmpleFileAutomationService {
     if (!record) {
       throw new AmpleFileAutomationServiceError(
         "NOT_FOUND",
-        "No automation has this id. A proposal holds no authority; enabling pins the exact declaration before anything runs.",
+        automationNotFoundMessage,
       );
     }
     if (record.health !== "enabled") {
@@ -877,7 +872,7 @@ export class AmpleFileAutomationService {
 
   /**
    * Whether an act or a file write counts as an automation run's own work
-   * right now. `taskId` is the turn it belongs to: the turn whose Pi tool
+   * right now. `taskId` is the turn it belongs to: the turn whose harness
    * wrote, or the turn an act names as `--parent-task`. It counts when a
    * running step's work is there: in the Connected Folder a running chat
    * step's Worker works in, or anywhere in the step's request lineage — any
@@ -1626,13 +1621,14 @@ export class AmpleFileAutomationService {
       const missing = !pre ? chat.preCheckpointId : chat.postCheckpointId;
       throw new Error(`Checkpoint ${missing} is missing from the source Connected Folder's History, so the created files cannot be resolved.`);
     }
-    const matches = (path: string) => !extensions?.length || matchesFolderTargetExtension(path, extensions);
+    const matches = (path: string) => !containsReservedConnectedFolderPathSegment(path)
+      && (!extensions?.length || matchesFolderTargetExtension(path, extensions));
     for (const [label, manifest] of [["pre-turn", pre], ["post-turn", post]] as const) {
       const skipped = manifest.skippedFilePaths.filter(matches);
       if (skipped.length) {
         throw new Error(
           `The ${label} checkpoint skipped ${skipped.length} file(s) matching this handoff (first: ${skipped[0]}), `
-            + "so the created files cannot be proven complete.",
+            + "so the created files cannot be proven complete. Check that path in History or select the source paths explicitly.",
         );
       }
     }

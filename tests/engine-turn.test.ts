@@ -10,7 +10,7 @@ test("reply text arrives as what is new, and the whole reply closes the turn as 
   assert.deepEqual(turn.apply({ id: "m1", type: "assistant_message", text: "Hello", streaming: true }), [{ type: "assistant_delta", text: "Hello", order: 0 }]);
   assert.deepEqual(turn.apply({ id: "m1", type: "assistant_message", text: "Hello there", streaming: true }), [{ type: "assistant_delta", text: " there", order: 0 }]);
   assert.deepEqual(turn.apply({ id: "m1", type: "assistant_message", text: "Hello there", streaming: false }).map(event => event.type), ["assistant_message"]);
-  assert.deepEqual(turn.finish(), {
+  assert.deepEqual(turn.message(true), {
     type: "assistant_message", text: "Hello there",
     assistantPresentation: { version: 1, truncated: false, segments: [{ start: 0, end: 11, kind: "final", order: 0 }] },
   });
@@ -24,8 +24,8 @@ test("a note before the work and the answer after it are two pieces of one reply
   assert.equal(delta?.text, "\n\nTwo files.", "a later piece starts on its own paragraph");
   turn.apply({ id: "m2", type: "assistant_message", text: "Two files.", streaming: false });
 
-  assert.equal(turn.text(), "Looking.\n\nTwo files.");
-  assert.deepEqual(turn.presentation(true)?.segments, [
+  assert.equal(turn.message().text, "Looking.\n\nTwo files.");
+  assert.deepEqual(turn.message(true).assistantPresentation?.segments, [
     { start: 0, end: 8, kind: "progress", order: 0 },
     { start: 10, end: 20, kind: "final", order: 2 },
   ]);
@@ -43,6 +43,19 @@ test("a thought opens, grows and closes as one row", () => {
     ["start", undefined, "thinking:r1"], ["delta", "Hm", "thinking:r1"], ["delta", ", yes", "thinking:r1"], ["end", undefined, "thinking:r1"],
   ]);
   assert.equal(events.at(-1)?.durationMs, 3000);
+});
+
+test("a paragraph break precedes a new streamed segment only while another segment has words", () => {
+  const turn = new EngineTurn("/folder");
+  const write = (id: string, text: string) => turn.apply({ id, text, type: "assistant_message", streaming: true });
+  write("a", "First draft");
+  write("b", "Second draft");
+  write("b", " ");
+  assert.equal(write("c", "Third")[0]?.text, "\n\nThird");
+  write("c", "");
+  write("a", "");
+  assert.equal(write("d", "Answer")[0]?.text, "Answer");
+  assert.equal(turn.message(true).text, "Answer");
 });
 
 test("a changed file is an edit with its diff and a path inside the folder, and is reported as written once", () => {
@@ -99,9 +112,9 @@ test("a changed ordinal gives the same reply, final segment and trail as the syn
   const revised = live.apply(answer, 100).find(event => event.type === "turn_snapshot");
   for (const item of [note, tool, answer]) snapshot.apply(item, 100);
   assert.deepEqual(revised?.presentation, snapshot.live());
-  assert.deepEqual(live.finish(), snapshot.finish());
+  assert.deepEqual(live.message(true), snapshot.message(true));
   assert.deepEqual(live.workTrail(), snapshot.workTrail());
-  assert.equal(live.presentation(true)?.segments.at(-1)?.kind, "final");
+  assert.equal(live.message(true).assistantPresentation?.segments.at(-1)?.kind, "final");
 });
 
 test("a multi-file edit keeps and bounds each file's own diff", () => {
@@ -114,4 +127,23 @@ test("a multi-file edit keeps and bounds each file's own diff", () => {
   assert.equal(small.truncated, false);
   assert.equal(large?.truncated, true);
   assert.ok(!large.diff.includes("small") && !large.diff.includes("�") && Buffer.byteLength(large.diff) <= 16 * 1024);
+});
+
+test("a reconnect shows the latest 64 steps in engine order when a multi-file item changes size", () => {
+  const turn = new EngineTurn("/folder");
+  for (let ordinal = 0; ordinal < 70; ordinal++) {
+    const events = turn.apply({ id: `cmd-${ordinal}`, type: "command_execution", ordinal, status: "completed" });
+    assert.deepEqual(events.map(event => [event.type, event.order]), [["tool", ordinal]]);
+  }
+  turn.apply({ id: "reply", type: "assistant_message", ordinal: 70, text: "Done.", phase: "final_answer" });
+  const files = { id: "edits", type: "file_change", ordinal: 70, status: "completed" };
+  for (const names of [["a.md", "b.md", "c.md"], ["a.md"], ["a.md", "d.md"]]) {
+    const events = turn.apply({ ...files, changes: names.map(path => ({ path })) });
+    const snapshot = events.find(event => event.type === "turn_snapshot")?.presentation;
+    assert.deepEqual(snapshot, turn.live());
+    const order = 70 + names.length;
+    assert.deepEqual(snapshot?.assistantPresentation?.segments, [{ start: 0, end: 5, kind: "final", order }]);
+    assert.deepEqual(snapshot?.workTrail.map(row => row.order), Array.from({ length: 64 }, (_, i) => order - 64 + i));
+    assert.deepEqual(turn.workTrail().slice(-names.length).map(row => row.detail), names);
+  }
 });

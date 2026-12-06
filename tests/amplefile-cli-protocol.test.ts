@@ -153,6 +153,7 @@ test("CLI executor emits useful human output and a stable JSON envelope", async 
     ok: true,
     command: "tasks.list",
     data: {
+      connectedFolderId: "space-aaaaaaaaaaaaaaaa",
       tasks: [{ id: "task-a", label: "Index files", status: "running", connectedFolderId: "space-aaaaaaaaaaaaaaaa", updatedAt: "2026-07-11T12:00:00.000Z" }],
       total: 1,
     },
@@ -170,7 +171,7 @@ test("CLI human output neutralizes terminal control sequences from host metadata
       return [{ id: hostile, name: hostile, connectedFolderRoot: hostile }];
     },
     async listTasks() {
-      return [{ id: hostile, label: hostile, status: hostile, connectedFolderId: hostile }];
+      return { connectedFolderId: hostile, tasks: [{ id: hostile, label: hostile, status: hostile, connectedFolderId: hostile }] };
     },
   };
   const cwd = resolve(".");
@@ -214,10 +215,26 @@ test("Automation help's complete authoring example passes the real proposal vali
     ["trigger.summary", "steps.adopt.createdFiles"],
   );
   const help = ampleFileCliHelp("AmpleFile", "automations");
+  assert.match(help, /file edits the harness\s+reports/);
   assert.match(help, /never a backlog of missed events/);
   assert.match(help, /Debounce: 1–3600 seconds\. Cooldown: 0–10080 minutes\. Up to 64 runs may/);
   assert.doesNotMatch(help, /Up to 16 steps/);
   assert.doesNotMatch(help, /staged|approve|policy|Reviewed|Unrestricted|\bcard\b|\bmode\b/i);
+});
+
+test("subcommand help describes the selected command and the required working-copy selectors", () => {
+  for (const topic of ["agent stop", "recently-deleted restore", "version", "skill"]) {
+    assert.ok(ampleFileCliHelp("AmpleFile", topic).includes(`amplefile ${topic} `), topic);
+  }
+  const base = ["worktrees", "manage", "--connected-folder", "source", "--task", "turn"];
+  for (const action of ["archive", "restore"]) {
+    const usage = ampleFileCliHelp("AmpleFile", "worktrees manage").split("\n").find(line => line.includes(`--action ${action} `));
+    assert.ok(usage?.includes("--id <copy-id>"));
+    assert.throws(() => parseAmpleFileCliActArgv([...base, "--action", action]), /--id/);
+    assert.equal(parseAmpleFileCliActArgv([...base, "--action", action, "--id", "copy"]).worktreeId, "copy");
+  }
+  assert.throws(() => parseAmpleFileCliActArgv([...base, "--action", "list", "--ref", "HEAD"]), /--ref/);
+  assert.throws(() => parseAmpleFileCliActArgv(["files", "move", "--connected-folder", "source", "--from", "old", "--to", "new"]), /Use --path/);
 });
 
 test("help collaborate's worked example parses through the real act parser", () => {
@@ -436,7 +453,7 @@ test("CLI help/version avoid kernel work and kernel failures map to stable exit 
   const kernel: AmpleFileCliKernel = {
     async getContext() { called = true; throw new AmpleFileCliError("permissionDenied", "Not allowed."); },
     async listConnectedFolders() { called = true; return []; },
-    async listTasks() { called = true; return []; },
+    async listTasks() { called = true; return { connectedFolderId: null, tasks: [] }; },
   };
   const cwd = resolve(".");
   const version = await executeAmpleFileCliRequest(createAmpleFileCliRequest({ id: randomUUID(), argv: ["--version"], cwd }), kernel, { version: "1.2.3" });
@@ -475,7 +492,7 @@ function fixtureKernel(calls: Array<{ method: string; actor: AmpleFileCliActor; 
     },
     async listTasks(actor, options) {
       calls.push({ method: "tasks", actor, connectedFolder: options.connectedFolder });
-      return [{ id: "task-a", label: "Index files", status: "running", connectedFolderId: "space-aaaaaaaaaaaaaaaa", updatedAt: "2026-07-11T12:00:00.000Z" }];
+      return { connectedFolderId: "space-aaaaaaaaaaaaaaaa", tasks: [{ id: "task-a", label: "Index files", status: "running", connectedFolderId: "space-aaaaaaaaaaaaaaaa", updatedAt: "2026-07-11T12:00:00.000Z" }] };
     },
   };
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -393,7 +393,6 @@ test("Empty Trash removes every item in the home and drive trashes, recorded or 
   await writeFile(join(box.trash, "files", "unrecorded.bin"), "?");
   await trashFile(box.trash, "gone.txt", join(box.home, "gone.txt"), null);
   await writeFile(join(box.trash, "directorysizes"), "1 2 Folder\n");
-  await mkdir(join(box.trash, "files", ".AmpleFile-put-back-0123456789ab"));
   const volumeTrash = join(box.volume, `.Trash-${uid}`);
   await mkdir(join(volumeTrash, "files"), { recursive: true });
   await mkdir(join(volumeTrash, "info"), { recursive: true });
@@ -408,7 +407,6 @@ test("Empty Trash removes every item in the home and drive trashes, recorded or 
   assert.deepEqual(await readdir(join(box.trash, "info")), []);
   assert.deepEqual(await readdir(join(volumeTrash, "files")), []);
   assert.ok(!existsSync(join(box.trash, "directorysizes")));
-  assert.ok(existsSync(join(box.trash, "files", ".AmpleFile-put-back-0123456789ab")), "a Put Back in progress is left alone");
   assert.ok(existsSync(join(box.trash, "files")) && existsSync(join(volumeTrash, "info")), "the trash folders themselves stay");
 });
 
@@ -478,4 +476,19 @@ test("macOS takes a drive's Trash only from real folders on that drive, never th
   const emptied = await emptySystemTrash(options);
   assert.deepEqual(emptied.removed.map((item) => item.name), ["clip.mov"]);
   assert.equal(await readFile(join(elsewhere, String(uid), "precious.txt"), "utf8"), "keep me", "nothing behind a link is touched");
+});
+
+test("Delete Immediately leaves a replacement at the same Trash name alone", async t => {
+  const box = await sandbox(t);
+  const folder = join(box.home, ".Trash");
+  await mkdir(folder);
+  const path = join(folder, "invoice.pdf");
+  await writeFile(path, "first invoice");
+  const options: TrashOptions = { platform: "darwin", home: box.home, macVolumeTops: [] };
+  const [listed] = (await listSystemTrash(options)).items;
+  await rename(path, join(box.home, "retrieved.pdf"));
+  await writeFile(path, "later invoice");
+  assert.deepEqual((await deleteTrashItemsImmediately([listed!.id], options)).notFound, [listed!.id]);
+  assert.equal(await readFile(path, "utf8"), "later invoice");
+  assert.notEqual((await listSystemTrash(options)).items[0]!.id, listed!.id);
 });

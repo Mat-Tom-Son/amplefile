@@ -696,7 +696,7 @@ function fixtureKernel(): AmpleFileCliKernel {
       return [];
     },
     async listTasks() {
-      return [];
+      return { connectedFolderId: null, tasks: [] };
     },
   };
 }

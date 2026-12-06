@@ -29,7 +29,7 @@ test("a turn that stopped for want of a model offers Connect AI instead of repea
       content: "The Worker couldn’t reach an AI model. Check the selected app in Settings → AI Models, then try again.",
       interruption: { reason: "setup_error", message: "The Worker couldn’t reach an AI model. Check the selected app in Settings → AI Models, then try again." },
     } as never,
-    copied: false, showLanding: false, suppressEnterAnimation: true, showRuntimePreview: false, runtimePreviews: [],
+    copied: false, showLanding: false, suppressEnterAnimation: true,
     connectedFolderId: "w", connectedFolderRoot: "/synthetic/w", onCopyMessage: () => {},
   }));
   const card = document.querySelector<HTMLElement>('[aria-label="Connect Your AI to Continue"]')!;

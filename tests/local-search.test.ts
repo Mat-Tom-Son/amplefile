@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { appendMessage } from "../src/local/agent/chat-store.js";
+import { appendMessage, conversationsDir, createConversation } from "../src/local/agent/chat-store.js";
 import { readSearchText } from "../src/local/binary-content.js";
 import { searchConnectedFolder } from "../src/local/search.js";
 import { configureAmpleFileStateRoot } from "../src/local/state-paths.js";
@@ -377,4 +377,44 @@ test("paged log search applies the whole-file sparse NUL policy across chunks an
       assert.equal(binary, expected.length ? 0 : 1, path);
     }
   }
+});
+
+test("Chat search pages through transcript bytes, keeps the saved title and leaves abandoned Chats in place", async t => {
+  const { root, dispose } = await connectedFolder("chat-pages");
+  t.after(dispose);
+  await createConversation(root, "Empty", "empty");
+  const empty = join(conversationsDir(root), "empty.jsonl");
+  await utimes(empty, new Date(0), new Date(0));
+  const original = await readFile(empty);
+  await createConversation(root, "Saved title", "notes");
+  for (let i = 0; i < 5; i++) await appendMessage(root, "notes", {
+    id: String(i), role: "user", content: "x".repeat(6000) + " needle " + i, createdAt: "2026-07-01T00:00:00Z",
+  });
+  let cursor: string | undefined;
+  const matches = [];
+  let pages = 0;
+  do {
+    const page = await searchConnectedFolder(root, "needle", { includeFiles: false, maxScannedBytes: 4096, maxMatches: 1, cursor });
+    assert.ok(page.coverage.scannedBytes <= 4096);
+    matches.push(...page.chats);
+    cursor = page.nextCursor ?? undefined;
+    assert.ok(++pages < 40);
+    if (!cursor) assert.equal(page.coverage.complete, true);
+  } while (cursor);
+  assert.ok(pages > 5);
+  assert.deepEqual(matches.map(match => [match.title, match.preview.slice(-1)]), [0,1,2,3,4].map(i => ["Saved title", String(i)]));
+  assert.deepEqual(await readFile(empty), original);
+});
+
+test("a Chat record beyond the decode limit leaves coverage incomplete and later messages searchable", async t => {
+  const { root, dispose } = await connectedFolder("long-chat-record");
+  t.after(dispose);
+  await createConversation(root, "Notes", "notes");
+  await appendMessage(root, "notes", { id: "large", role: "user", content: "x".repeat(16 * 1024 * 1024), createdAt: "2026-07-01T00:00:00Z" });
+  await appendMessage(root, "notes", { id: "small", role: "user", content: "find this note", createdAt: "2026-07-01T00:01:00Z" });
+  const page = await searchConnectedFolder(root, "find this note", { includeFiles: false, maxScannedBytes: 64 * 1024 * 1024 });
+  assert.deepEqual(page.chats.map(hit => hit.preview), ["find this note"]);
+  assert.equal(page.nextCursor, null);
+  assert.equal(page.coverage.unreadable, 1);
+  assert.equal(page.coverage.complete, false);
 });

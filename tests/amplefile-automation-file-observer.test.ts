@@ -161,7 +161,7 @@ test("after automation runs, only new files that no run placed are owed one foll
   watch.pauseForRun();
   assert.equal(watch.view().state, "paused");
   // What the runs placed, by device and inode: an act's file, a copied
-  // folder's files, and a file Pi's write tool made then renamed by a shell.
+  // folder's files, and a file the harness wrote then renamed by a shell.
   watch.resumeAfterRuns({ placed: ["1:13", "1:14", "1:17"], vacated: [] }, false);
   assert.equal(watch.lookDueAfterRuns, true);
   const after = look({

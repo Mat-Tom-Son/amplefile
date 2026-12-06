@@ -92,7 +92,9 @@ native app, tests, and what to do when the toolchain is wrong.
   keyboard ([details](docs/extension-foundation.md#computer-control)).
 - **Other agents.** **Settings → Command Line** adds the `amplefile` command so
   Claude Code, Codex, and other shell agents can hand work to your Workers and
-  follow it. A correction can be sent to the running turn by its task ID.
+  follow it. Use `amplefile tasks list --connected-folder <id>` to see running work
+  in one Connected Folder. A correction can be sent to the running turn by its task ID.
+  Each accepted act returns a receipt id for `amplefile receipts show --id <id>`.
   Search covers file, folder, and link names, file text, and Chats.
   Each Connected Folder starts with Smart Search off. Choose **Smart Search** in its **Info** tab to index it.
   In Settings → Search, turn off **Smart Search** to delete

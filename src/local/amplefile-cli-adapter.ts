@@ -6,14 +6,13 @@ import {
   type AmpleFileCliContextSnapshot,
   type AmpleFileCliKernel,
   type AmpleFileCliConnectedFolderSummary,
-  type AmpleFileCliTaskSummary,
+  type AmpleFileCliTasksSnapshot,
 } from "./cli/protocol.js";
 import {
   type AmpleFileActor,
   type AmpleFileConnectedFolderSnapshot,
   AmpleFileKernel,
 } from "./amplefile-kernel.js";
-import { ampleFileAgentScopeId } from "./state-paths.js";
 
 interface AmpleFileCliOptions {
   connectedFolder?: string;
@@ -58,18 +57,19 @@ export class AmpleFileCliKernelAdapter implements AmpleFileCliKernel {
   async listTasks(
     actor: AmpleFileCliActor,
     options: AmpleFileCliOptions,
-  ): Promise<AmpleFileCliTaskSummary[]> {
+  ): Promise<AmpleFileCliTasksSnapshot> {
     const selected = await this.#selectConnectedFolder(actor, options.connectedFolder);
     const snapshot = await this.kernel.getTasks(selected ? scopedActor(actor, selected.id) : actor);
-    return snapshot.tasks.map((task) => ({
-      id: task.id,
-      label: task.kind !== "assistant_turn"
-        ? "Chat compaction"
-        : task.connectedFolderId === ampleFileAgentScopeId ? "AmpleFile Agent turn" : "Worker turn",
-      status: task.status,
-      connectedFolderId: task.connectedFolderId,
-      updatedAt: task.startedAt,
-    }));
+    return {
+      connectedFolderId: snapshot.connectedFolderId,
+      tasks: snapshot.tasks.map((task) => ({
+        id: task.id,
+        label: task.kind === "assistant_turn" ? "Worker turn" : "Chat compaction",
+        status: task.status,
+        connectedFolderId: task.connectedFolderId,
+        updatedAt: task.startedAt,
+      })),
+    };
   }
 
   async #selectConnectedFolder(actor: AmpleFileCliActor, selector: string | undefined): Promise<AmpleFileConnectedFolderSnapshot | undefined> {
@@ -119,7 +119,7 @@ export function resolveAmpleFileCliConnectedFolderSelector<T extends { id: strin
     if (pathMatch) return pathMatch;
     throw new AmpleFileCliError("notFound", `No Connected Folder is connected at ${normalized}. Name one by its id, its exact name, or its own folder's path.`);
   }
-  throw new AmpleFileCliError("notFound", `Connected Folder not found: ${normalized || "(empty)"}.`);
+  throw new AmpleFileCliError("notFound", `Connected Folder not found: ${normalized || "(empty)"}. Use 'amplefile connected-folders list' to find its name or id.`);
 }
 
 function scopedActor(actor: AmpleFileCliActor, connectedFolderId: string): AmpleFileActor {

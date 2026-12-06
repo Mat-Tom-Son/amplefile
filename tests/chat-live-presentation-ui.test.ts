@@ -384,6 +384,7 @@ test("a failed settlement read preserves the reply and steps, ends running state
   };
   await emit({ type: "done", turnId: "turn-one" });
   assert.equal(dom.container.querySelector(".streaming > .message-body")?.textContent, "Ready.");
+  await dom.act(() => dom.container.querySelector<HTMLButtonElement>(".streaming .work-steps-summary")!.click());
   assert.equal(dom.container.querySelectorAll(".work-step.tool").length, 1, "live steps survive a failed read");
   assert.equal(dom.container.querySelector(".work-steps.running"), null);
   assert.equal(dom.container.querySelector('[aria-label="Stop Worker"]'), null, "a settled Worker is no longer running");
@@ -392,6 +393,7 @@ test("a failed settlement read preserves the reply and steps, ends running state
   await dom.act(() => { resolveRecovery({ messages: [userMessage, savedReply("Ready.")] }); });
   await dom.waitFor(() => dom.container.querySelector(".streaming") === null);
   assert.equal([...dom.container.querySelectorAll(".message-body")].filter((item) => item.textContent === "Ready.").length, 1);
+  await dom.act(() => dom.container.querySelector<HTMLButtonElement>(".work-steps-summary")!.click());
   assert.equal(dom.container.querySelectorAll(".work-step.tool").length, 1, "the saved trail replaces the live trail");
   assert.equal(dom.container.querySelector('[aria-label="Stop Worker"]'), null);
   assert.doesNotMatch(dom.container.textContent!, /still reconnecting/);
@@ -490,6 +492,7 @@ test("a turn that ends without its done frame keeps the hidden reasoning's real 
   messages = [userMessage, { id: "reply", role: "assistant", content: "Done.", createdAt: "2026-09-27T12:00:05Z" }];
   await emit({ type: "turn_state", running: false, turnId: "turn-one" });
   await dom.waitFor(() => dom.container.querySelectorAll('[aria-label="Stop Worker"]').length === 0 && /Done\./.test(dom.container.textContent!));
+  await dom.act(() => dom.container.querySelector<HTMLButtonElement>(".work-steps-summary")!.click());
   const thought = [...dom.container.querySelectorAll(".work-step.thinking")].map((row) => row.textContent);
   assert.equal(thought.length, 1);
   assert.match(thought[0]!, /^Thought for 3[0-2]s$/);

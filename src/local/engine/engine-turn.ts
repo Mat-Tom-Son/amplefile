@@ -40,9 +40,22 @@ export interface EngineTurnEvent {
   image?: ChatToolImage;
 }
 
-interface Segment { itemId: string; order: number; text: string; final: boolean }
+interface TurnItem {
+  id: string;
+  ordinal: number;
+  /** The first display order this item occupies. A multi-file edit occupies one per file. */
+  order: number;
+  width: number;
+  rows: Row[];
+  segment?: { text: string; final: boolean };
+}
+
 interface Row { id: string; entry: ChatWorkTrailEntry; startedAt: number; done: boolean }
 interface ToolRow { id: string; toolName: string; toolTitle?: string; detail?: string; edit?: ChatToolEdit; writes?: string }
+
+function compareItems(a: TurnItem, b: TurnItem): number {
+  return a.ordinal - b.ordinal || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
 
 const maxWorkTrailEntries = 64;
 // The names a harness gives a tool from the Chat's tool server: mcp__amplefile-engine__recall,
@@ -99,10 +112,10 @@ function ended(status: unknown) {
 
 export class EngineTurn {
   private reordered = false;
-  private readonly positions = new Map<string, { ordinal: number; parts: string[] }>();
-  private readonly orders = new Map<string, number>();
-  private readonly segments: Segment[] = [];
-  private readonly rows = new Map<string, Row>();
+  private readonly byId = new Map<string, TurnItem>();
+  private readonly items: TurnItem[] = [];
+  private lastTextItem?: TurnItem;
+  private nonblankSegments = 0;
   private readonly written = new Set<string>();
   private readonly images = new Map<string, ChatToolImage>();
 
@@ -116,73 +129,81 @@ export class EngineTurn {
   }
 
   /** Engine ordinals may change. Equal ordinals sort by item id, with one place per file. */
-  private place(item: { id: string; ordinal?: number }, parts: string[]): void {
-    const prior = this.positions.get(item.id);
-    const ordinal = item.ordinal ?? prior?.ordinal ?? this.positions.size;
-    if (prior && prior.ordinal === ordinal && prior.parts.length === parts.length && prior.parts.every((id, i) => id === parts[i])) return;
-    for (const id of prior?.parts ?? []) {
-      if (parts.includes(id)) continue;
-      this.orders.delete(id);
-      this.rows.delete(id);
+  private place(item: { id: string; ordinal?: number }, width = 1): TurnItem {
+    const prior = this.byId.get(item.id);
+    const ordinal = item.ordinal ?? prior?.ordinal ?? this.items.length;
+    if (prior && prior.ordinal === ordinal && prior.width === width) return prior;
+
+    const last = this.items.at(-1);
+    const position = prior ?? { id: item.id, ordinal, order: last ? last.order + last.width : 0, width, rows: [] };
+    if (!prior) {
+      this.byId.set(item.id, position);
+      this.items.push(position);
+      if (!last || compareItems(last, position) < 0) return position;
+    }
+    if (width < position.rows.length) {
+      position.rows.length = width;
       this.reordered = true;
     }
-    this.positions.set(item.id, { ordinal, parts });
-    const sorted = [...this.positions].sort(([a, left], [b, right]) => left.ordinal - right.ordinal || (a < b ? -1 : a > b ? 1 : 0));
+    position.ordinal = ordinal;
+    position.width = width;
+    this.items.sort(compareItems);
     let order = 0;
-    for (const [, position] of sorted) {
-      for (const part of position.parts) {
-        const previous = this.orders.get(part);
-        if (previous !== undefined && previous !== order) this.reordered = true;
-        this.orders.set(part, order);
-        const row = this.rows.get(part);
-        if (row) row.entry.order = order;
-        order++;
+    for (const placed of this.items) {
+      if (placed.order !== order) this.reordered = true;
+      placed.order = order;
+      if (placed.segment) this.lastTextItem = placed;
+      order += placed.width;
+    }
+    return position;
+  }
+
+  private recentRows<T>(project: (row: Row, order: number) => T): T[] {
+    const rows: T[] = [];
+    for (let i = this.items.length - 1; i >= 0 && rows.length < maxWorkTrailEntries; i--) {
+      const item = this.items[i]!;
+      for (let j = item.rows.length - 1; j >= 0 && rows.length < maxWorkTrailEntries; j--) {
+        rows.push(project(item.rows[j]!, item.order + j));
       }
     }
-    for (const segment of this.segments) segment.order = this.orders.get(segment.itemId)!;
-    this.segments.sort((a, b) => a.order - b.order);
+    return rows.reverse();
   }
 
-  private orderedRows() {
-    return [...this.rows.values()].sort((a, b) => a.entry.order! - b.entry.order!).slice(-maxWorkTrailEntries);
-  }
-
-  /** The reply so far: every piece of text the turn wrote, in order. */
-  text(): string {
-    return this.segments.map(segment => segment.text.trim()).filter(Boolean).join("\n\n");
-  }
-
-  /** Where each piece of the reply starts and ends, and whether it is the answer or a note along the way. */
-  presentation(turnEnded = false): AssistantPresentation | undefined {
-    const written = this.segments.filter(segment => segment.text.trim());
-    if (!written.length) return undefined;
-    const lastRowOrder = Math.max(-1, ...[...this.rows.values()].map(row => row.entry.order ?? -1));
+  /** The whole reply and its segment offsets are built together, in engine order. */
+  message(turnEnded = false) {
+    const pieces: string[] = [];
+    const segments: AssistantPresentation["segments"] = [];
     let offset = 0;
-    const segments = written.map((segment, index) => {
-      const length = segment.text.trim().length;
-      const answer = index === written.length - 1 && segment.order > lastRowOrder && (segment.final || turnEnded);
-      const entry = { start: offset, end: offset + length, kind: answer ? "final" as const : "progress" as const, order: segment.order };
-      offset = entry.end + 2;
-      return entry;
-    });
-    return { version: 1, segments, truncated: false };
+    let final = false;
+    for (const item of this.items) {
+      const text = item.segment?.text.trim();
+      if (text) {
+        pieces.push(text);
+        segments.push({ start: offset, end: offset + text.length, kind: "progress", order: item.order });
+        offset += text.length + 2;
+        final = turnEnded || item.segment!.final;
+      }
+      if (item.rows.length) final = false;
+    }
+    if (final) segments[segments.length - 1]!.kind = "final";
+    const assistantPresentation: AssistantPresentation | undefined = segments.length ? { version: 1, segments, truncated: false } : undefined;
+    return { type: "assistant_message" as const, text: pieces.join("\n\n"), ...(assistantPresentation ? { assistantPresentation } : {}) };
   }
 
   /** The turn's thinking and tool rows as they are saved with the reply: nothing left running. */
   workTrail(): ChatWorkTrailEntry[] {
-    return this.orderedRows().map(({ entry, done, startedAt }) => ({
-      ...entry, phase: done ? entry.phase ?? "complete" : "interrupted",
+    return this.recentRows(({ entry, done, startedAt }, order) => ({
+      ...entry, order, phase: done ? entry.phase ?? "complete" : "interrupted",
       durationMs: entry.durationMs ?? Math.max(0, Date.now() - startedAt),
     }));
   }
 
   /** The turn as it stands now, for a window that starts watching midway. */
-  live(): ChatLiveTurnPresentation {
-    const presentation = this.presentation();
+  live({ text, assistantPresentation } = this.message()): ChatLiveTurnPresentation {
     return boundedLiveTurnPresentation({
-      text: this.text(),
-      ...(presentation ? { assistantPresentation: presentation } : {}),
-      workTrail: this.orderedRows().map(row => ({ ...row.entry, id: row.id, ...(row.done ? {} : { startedAt: row.startedAt }) })),
+      text,
+      ...(assistantPresentation ? { assistantPresentation } : {}),
+      workTrail: this.recentRows((row, order) => ({ ...row.entry, order, id: row.id, ...(row.done ? {} : { startedAt: row.startedAt }) })),
       truncated: false,
     });
   }
@@ -208,16 +229,6 @@ export class EngineTurn {
     const paths = [...this.written];
     this.written.clear();
     return paths;
-  }
-
-  private message(turnEnded = false): EngineTurnEvent {
-    const presentation = this.presentation(turnEnded);
-    return { type: "assistant_message", text: this.text(), ...(presentation ? { assistantPresentation: presentation } : {}) };
-  }
-
-  /** The event that closes a finished turn's reply, if it wrote one. */
-  finish(): EngineTurnEvent | undefined {
-    return this.text() ? this.message(true) : undefined;
   }
 
   private toolRows(item: any): ToolRow[] {
@@ -268,8 +279,9 @@ export class EngineTurn {
     this.reordered = false;
     const events = this.applyItem(item, now);
     if (this.reordered) {
-      const presentation = this.live();
-      if (presentation.text && !events.some(event => event.type === "assistant_message")) events.push(this.message());
+      const message = this.message();
+      const presentation = this.live(message);
+      if (message.text) events.push(message);
       events.push({ type: "turn_snapshot", running: true, text: presentation.text, presentation });
     }
     return events;
@@ -282,56 +294,56 @@ export class EngineTurn {
     const out: EngineTurnEvent[] = [];
 
     if (item.type === "assistant_message") {
-      this.place(item, [item.id]);
+      const position = this.place(item);
+      const segment = position.segment ??= { text: "", final: false };
       const whole: string = item.text ?? "";
-      let segment = this.segments.find(entry => entry.itemId === item.id);
-      if (!segment) {
-        segment = { itemId: item.id, order: this.orders.get(item.id)!, text: "", final: false };
-        this.segments.push(segment);
-        this.segments.sort((a, b) => a.order - b.order);
-      }
       if (item.phase) segment.final = item.phase === "final_answer";
-      // The engine sends the whole text so far; the Chat wants what is new.
-      const added = whole.startsWith(segment.text) ? whole.slice(segment.text.length) : "";
-      const lead = !segment.text && added && this.segments.some(other => other !== segment && other.text.trim()) ? "\n\n" : "";
       const rewritten = !whole.startsWith(segment.text);
+      const added = rewritten ? "" : whole.slice(segment.text.length);
+      if (added) {
+        const lead = !segment.text && this.nonblankSegments ? "\n\n" : "";
+        out.push({ type: "assistant_delta", text: lead + added, order: position.order });
+      }
+      const hasText = /\S/.test(whole);
+      if (hasText !== /\S/.test(segment.text)) this.nonblankSegments += hasText ? 1 : -1;
       segment.text = whole;
-      if (added) out.push({ type: "assistant_delta", text: `${lead}${added}`, order: segment.order });
-      if ((!item.streaming || rewritten || segment !== this.segments.at(-1)) && whole.trim()) out.push(this.message());
+      if (!this.lastTextItem || position.order > this.lastTextItem.order) this.lastTextItem = position;
+      if (!this.reordered && (!item.streaming || rewritten || position !== this.lastTextItem) && hasText) out.push(this.message());
       return out;
     }
 
     if (item.type === "reasoning") {
-      this.place(item, [item.id]);
-      let row = this.rows.get(item.id);
+      const position = this.place(item);
+      let row = position.rows[0];
       const whole: string = item.text ?? "";
       if (!row) {
-        row = { id: `thinking:${item.id}`, entry: { kind: "thinking", text: "", order: this.orders.get(item.id)! }, startedAt, done: false };
-        this.rows.set(item.id, row);
-        out.push({ type: "assistant_thinking", thinkingPhase: "start", workTrailId: row.id, order: row.entry.order, startedAt });
+        row = { id: `thinking:${item.id}`, entry: { kind: "thinking", text: "" }, startedAt, done: false };
+        position.rows.push(row);
+        out.push({ type: "assistant_thinking", thinkingPhase: "start", workTrailId: row.id, order: position.order, startedAt });
       }
       if (row.done) return out;
       const added = whole.startsWith(row.entry.text) ? whole.slice(row.entry.text.length) : "";
       row.entry.text = whole;
-      if (added) out.push({ type: "assistant_thinking", thinkingPhase: "delta", text: added, workTrailId: row.id, order: row.entry.order, startedAt: row.startedAt });
+      if (added) out.push({ type: "assistant_thinking", thinkingPhase: "delta", text: added, workTrailId: row.id, order: position.order, startedAt: row.startedAt });
       if (!item.streaming && ended(item.status) !== "running") {
         row.done = true;
         row.entry.phase = ended(item.status);
         row.entry.durationMs = Math.max(0, (time(item.completedAt) ?? now) - row.startedAt);
-        out.push({ type: "assistant_thinking", thinkingPhase: "end", workTrailId: row.id, order: row.entry.order, startedAt: row.startedAt, durationMs: row.entry.durationMs });
+        out.push({ type: "assistant_thinking", thinkingPhase: "end", workTrailId: row.id, order: position.order, startedAt: row.startedAt, durationMs: row.entry.durationMs });
       }
       return out;
     }
 
     const phase = ended(item.status);
     const tools = this.toolRows(item);
-    if (tools.length) this.place(item, tools.map(tool => tool.id));
-    for (const tool of tools) {
-      let row = this.rows.get(tool.id);
+    if (!tools.length) return out;
+    const position = this.place(item, tools.length);
+    for (const [index, tool] of tools.entries()) {
+      let row = position.rows[index];
       if (row?.done) continue;
       if (!row) {
-        row = { id: `tool:${tool.id}`, entry: { kind: "tool", text: "", toolName: tool.toolName, order: this.orders.get(tool.id)! }, startedAt, done: false };
-        this.rows.set(tool.id, row);
+        row = { id: `tool:${tool.id}`, entry: { kind: "tool", text: "", toolName: tool.toolName }, startedAt, done: false };
+        position.rows[index] = row;
       }
       const label = tool.toolTitle ?? humanize(tool.toolName);
       const message = `${label} ${phase === "running" ? "running" : phase === "error" ? "failed" : phase === "interrupted" ? "interrupted" : "finished"}`;
@@ -341,22 +353,26 @@ export class EngineTurn {
         ...(tool.detail ? { detail: tool.detail } : {}),
         ...(tool.edit ? { edit: tool.edit } : {}),
       };
-      const imageKey = item.toolName === harnessImageTool ? item.id : imageCallId(item.input);
-      const image = phase === "complete" && tool.toolName === "generate_image" && imageKey ? this.images.get(imageKey) : undefined;
-      if (image && imageKey) this.images.delete(imageKey);
-      if (image) row.entry.image = image;
+      if (phase === "complete" && tool.toolName === "generate_image" && this.images.size) {
+        const key = item.toolName === harnessImageTool ? item.id : imageCallId(item.input);
+        const image = key && this.images.get(key);
+        if (image) {
+          row.entry.image = image;
+          this.images.delete(key);
+        }
+      }
       if (phase !== "running") {
         row.done = true;
         row.entry.durationMs = Math.max(0, (time(item.completedAt) ?? now) - row.startedAt);
         if (phase === "complete" && tool.writes) this.written.add(tool.writes);
       }
       out.push({
-        type: "tool", toolCallId: tool.id, toolName: tool.toolName, message, phase, workTrailId: row.id, order: row.entry.order,
+        type: "tool", toolCallId: tool.id, toolName: tool.toolName, message, phase, workTrailId: row.id, order: position.order + index,
         ...(tool.toolTitle ? { toolTitle: tool.toolTitle } : {}),
         ...(tool.detail ? { detail: tool.detail } : {}),
         ...(row.entry.durationMs !== undefined ? { durationMs: row.entry.durationMs } : {}),
         ...(tool.edit ? { edit: tool.edit } : {}),
-        ...(image ? { image } : {}),
+        ...(row.entry.image ? { image: row.entry.image } : {}),
       });
     }
     return out;

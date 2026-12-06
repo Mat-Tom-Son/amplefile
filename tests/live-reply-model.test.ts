@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createElement } from "react";
 
 import { emptyLiveReply, liveReplyReducer, type LiveReply } from "../web-local/src/components/chat/live-reply-model.js";
+import { useLiveReply } from "../web-local/src/components/chat/useLiveReply.js";
 import type { ChatStreamEvent } from "../web-local/src/types.js";
+import { createDomHarness } from "./support/dom.js";
 
 /** Plays stream events into a reply the way a Chat surface does, at the given clock. */
 function play(events: Array<Omit<ChatStreamEvent, "conversationId"> | "flush">, reply: LiveReply = emptyLiveReply, now = 1_000): LiveReply {
@@ -12,6 +15,34 @@ function play(events: Array<Omit<ChatStreamEvent, "conversationId"> | "flush">, 
 }
 
 const visibleSteps = (reply: LiveReply) => reply.steps.map(({ id, kind, text, phase, durationMs }) => ({ id, kind, text, phase, durationMs }));
+
+test("a burst of thinking renders once per frame and finishing shows the last words immediately", async t => {
+  const dom = await createDomHarness();
+  t.after(dom.cleanup);
+  let frame!: FrameRequestCallback;
+  window.requestAnimationFrame = callback => { frame = callback; return 1; };
+  let renders = 0;
+  let send!: (event: Omit<ChatStreamEvent, "conversationId">) => void;
+  function Reply() {
+    const { reply, apply } = useLiveReply();
+    send = event => apply({ ...event, conversationId: "chat" });
+    renders++;
+    return createElement("p", null, reply.steps[0]?.text);
+  }
+  await dom.render(createElement(Reply));
+  await dom.act(() => send({ type: "assistant_thinking", thinkingPhase: "start" }));
+  renders = 0;
+  for (let i = 0; i < 20; i++) {
+    await dom.act(() => send({ type: "assistant_thinking", thinkingPhase: "delta", text: "a" }));
+  }
+  assert.equal(renders, 0);
+  await dom.act(() => frame(0));
+  assert.equal(renders, 1);
+  assert.equal(dom.container.textContent, "a".repeat(20));
+  await dom.act(() => send({ type: "assistant_thinking", text: "!" }));
+  await dom.act(() => send({ type: "assistant_thinking", thinkingPhase: "end" }));
+  assert.equal(dom.container.textContent, "a".repeat(20) + "!");
+});
 
 test("streamed text shows on the next frame, in order, and an empty delta changes nothing", () => {
   const streamed = play([

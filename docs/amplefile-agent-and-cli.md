@@ -132,7 +132,7 @@ Connected Folder resolution is deterministic:
    contains `cwd` wins. This matters when Connected Folders are nested.
 3. Otherwise, the result has no Connected Folder context.
 
-The snapshot version is `1` and exposes four read models:
+The kernel exposes three version 1 read models.
 
 | Snapshot | What it contains |
 |---|---|
@@ -269,6 +269,11 @@ v1 shape for compatibility. The kernel knows nothing of the windows, their
 tabs, or their selection, so no command reports what a person is looking at;
 context comes only from `--connected-folder` or the working directory.
 
+`tasks list` shows running Worker turns and Chat compactions in the resolved
+Connected Folder. Its JSON includes `connectedFolderId` alongside `tasks` and
+`total`. Outside every Connected Folder the id is `null` and the list is empty.
+Pass `--connected-folder <id-or-name>` to select the folder from there.
+
 `--connected-folder <id-or-exact-name>` selects a Connected Folder
 explicitly. Without it, Connected Folder–aware read commands resolve the
 terminal's current working directory. Duplicate exact names are refused as
@@ -370,9 +375,7 @@ sits above Connected Folders, so neither verb takes `--connected-folder`;
 each item names the Connected Folder it came from. `recently-deleted list` is
 content-free: ids, kinds, paths, sizes, and dates. `recently-deleted restore`
 puts one item back where it came from, renaming it when something else took
-the name. A Skill an earlier build removed goes back to the same scope and
-path, and is refused while a Skill of the same name is there; an Everywhere
-Skill names the AmpleFile Agent's scope id as its Connected Folder. Nothing
+the name. Nothing
 empties the store but the retention window set in
 Settings → Recently Deleted.
 
@@ -401,6 +404,10 @@ rebuilds the Connected Folder's Chats at their next turn the way Worker
 instructions do. Each Worker is told its own Role in its system prompt; the
 AmpleFile Agent's snapshot carries each folder's `rolePurpose`.
 
+`files move`, `files rename`, and `files delete` take the item inside the
+Connected Folder as `--path`. Move takes its destination folder as `--to`.
+`files add` takes one or more outside sources as `--from`.
+
 CLI file and History paths preserve spaces anywhere in an item name. Quote
 paths and new names with spaces so the shell passes them as a single argument.
 
@@ -422,6 +429,8 @@ journal across restarts. `chat status --task` and `chat result --task` read
 it, and `chat wait --task` is a poll in the shim that finishes with that
 turn's own result: a failed or aborted turn exits non-zero instead of
 presenting an older transcript message as success (a wait timeout exits 7).
+Task status includes `waitState` (`running`, `waiting`, or `settled`). After Stop,
+wait follows the request through its final turn's cleanup and reports the stop (exit 5).
 The failure message names its cause in fixed words, never the provider's own
 text, and is followed by the report the turn filed before it ended or the
 start of its unfinished reply ([collaboration contract](collaboration-contract.md#host-environment-and-role)).
@@ -457,7 +466,8 @@ code 6. On macOS, local CLI errors with `--json` also use stderr for a single
 is `usage` (exit 2), a missing act token, an app that could not start, and
 an app that exited before answering are `unavailable` (exit 6),
 and a wait timeout is `timeout` (exit 7 for a command wait, 124 for
-the shim's transport wait). Other local failures exit 1 with `failure`.
+the shim's transport wait). A malformed or incompatible app reply is
+`protocolError` (exit 8). Other local failures exit 1 with `failure`.
 
 Deleting a Worker Chat moves its portable transcript into Recently Deleted
 and records the Connected Folder, Chat, and Recently Deleted entry identities
@@ -472,10 +482,9 @@ and can still run it after the shim is gone, as late as the five-minute
 freshness window allows behind other commands in its queue. So the caller
 names the id: every act command takes `--request-id <uuid>` (`uuidgen` makes
 one), and the host journals the act under it. Without the flag, the act's id
-is the request's own. The caller chooses the id, rather than the shim
-printing one, because then the caller holds it before anything can cut the
-command off: a harness that kills a command on timeout often drops or
-truncates its output, and the id would go with it.
+is the request's own. The top-level `receiptId` JSON field or the terminal's
+`Receipt` line identifies the journal entry for a success, an accepted act
+that failed, or a refusal recorded by the host. Supply the id in advance if a timeout could cut off the response.
 
 The id names the act, not the request file. The shim checks it, lowercases
 it, and leaves it in argv, where the host reads it, whichever shim sent it.
@@ -545,8 +554,7 @@ is instruction, not an enforced boundary.
 
 Without `--conversation`, agent commands target the most recent active
 AmpleFile Agent Chat, `agent send` creates it on first use, and `--new`
-starts another thread; AmpleFile Agent turns appear in `amplefile tasks list`
-under its scope id. The popover offers the same choice as **New Chat**: the
+starts another thread. Use `agent status --task <id>` to follow an AmpleFile Agent turn. The popover offers the same choice as **New Chat**: the
 view becomes a clean slate at once, the first send creates the new
 machine-local transcript, and the previous transcript stays saved. A person
 can rename or delete an idle AmpleFile Agent Chat there; deletion moves its
@@ -885,9 +893,11 @@ items, nested Connected Folders, Office lock files, and internal metadata.
 
 `files` contains text line matches and `chats` contains Chat matches.
 Their page budgets are 200 matches by default (`--limit`), 5,000 visited
-entries or files, 8 MiB of file reads, and 512 KiB of match payload.
-A page can advance through a large file without returning a match. Chats
-are searched in id order.
+entries or files, 8 MiB of file or transcript scanning, and 512 KiB of match payload.
+A page can advance without returning a match. Chat search reads transcripts
+in id order, first to identify authored Chats and their saved titles, then to
+find messages. A JSONL record spanning pages is decoded when its end is found.
+A record over 16 MiB counts as unreadable, and the search continues with the next record.
 
 Search reflects live observations. A folder resumes by name after the last
 entry a page finished, so items added or removed between pages never end the

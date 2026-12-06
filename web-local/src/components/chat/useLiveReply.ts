@@ -5,7 +5,7 @@ import { emptyLiveReply, liveReplyReducer, type LiveReply, type LiveReplyAction 
 export interface LiveReplyHandle {
   /** The reply as it is on screen. */
   reply: LiveReply;
-  /** Applies one stream event. Streamed text shows on the next animation frame, so a burst renders once. */
+  /** Streamed reply and thinking text show on the next animation frame. */
   apply: (event: ChatStreamEvent) => void;
   clear: () => void;
   clearText: () => void;
@@ -26,11 +26,15 @@ export function useLiveReply(): LiveReplyHandle {
       const next = liveReplyReducer(replyRef.current, action);
       if (next === replyRef.current) return;
       replyRef.current = next;
-      if (action.type === "event" && action.event.type === "assistant_delta") {
+      const event = action.type === "event" ? action.event : undefined;
+      const streamingText = event?.type === "assistant_delta"
+        || (event?.type === "assistant_thinking" && (event.thinkingPhase ?? "delta") === "delta");
+      if (streamingText) {
         if (frameRef.current === null) {
           frameRef.current = window.requestAnimationFrame(() => {
             frameRef.current = null;
-            dispatch({ type: "flush" });
+            replyRef.current = liveReplyReducer(replyRef.current, { type: "flush" });
+            setReply(replyRef.current);
           });
         }
         return;

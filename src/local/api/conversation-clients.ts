@@ -90,10 +90,8 @@ function createCollaborationToolHost(state: LocalApiState, connectedFolderId: st
             signal.throwIfAborted();
             const read = { connectedFolder: followed.owner.connectedFolderId, taskId: required("task"), parentTaskId: taskId };
             const status = await facade.turnStatus(read);
-            if (status.waiting) return status;
-            if (status.task.state !== "running" || Date.now() >= deadline) {
-              return status.task.state === "succeeded" ? facade.turnResult(read) : status;
-            }
+            if (status.waitState === "settled" && status.task.state === "succeeded") return facade.turnResult(read);
+            if (status.waitState !== "running" || Date.now() >= deadline) return status;
             await new Promise(done => setTimeout(done, 100));
           }
         }

@@ -102,9 +102,9 @@ test("CLI file mutations preserve spaced sources and destinations", async (t) =>
   const renamed = await facade.filesRename({ connectedFolder: id, path: rename.path!, newName: rename.entryName! });
   assert.equal(renamed.path, "right.txt ");
   await writeFile(join(root, "right.txt"), "other twin");
-  const move = parseAmpleFileCliActArgv(["files", "move", "--connected-folder", id, "--from", renamed.path, "--to", " archive "]);
+  const move = parseAmpleFileCliActArgv(["files", "move", "--connected-folder", id, "--path", renamed.path, "--to", " archive "]);
   assert.equal(move.toDir, " archive ");
-  const moved = await facade.filesMove({ connectedFolder: id, fromPath: move.fromPaths![0]!, toDir: move.toDir! });
+  const moved = await facade.filesMove({ connectedFolder: id, fromPath: move.path!, toDir: move.toDir! });
   assert.equal(moved.path, " archive /right.txt ");
   const twin = join(root, " archive ", "right.txt");
   await writeFile(twin, "nested twin");

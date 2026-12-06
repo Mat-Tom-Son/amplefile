@@ -71,7 +71,6 @@ const keptUntil = (deletedAt: string, retentionDays = 30) => new Date(Date.parse
 export function buildFixtureRecentlyDeleted(): RecentlyDeletedResponse {
   const chatDeletedAt = "2026-11-03T21:14:00.000Z";
   const fileDeletedAt = "2026-11-01T16:42:00.000Z";
-  const skillDeletedAt = "2026-10-27T09:05:00.000Z";
   const connectedFolderDeletedAt = "2026-10-02T14:20:00.000Z";
   return {
     retentionDays: 30,
@@ -104,21 +103,6 @@ export function buildFixtureRecentlyDeleted(): RecentlyDeletedResponse {
         restoreBy: keptUntil(fileDeletedAt),
         receiptId: null,
         uncovered: [{ path: "Kitchen refresh/walkthrough.mov", reason: "too_large" }],
-        restorable: "in-place",
-      },
-      {
-        id: "trash-20261027090500-0c9b4f63",
-        kind: "skill",
-        reason: "skills.remove",
-        connectedFolderId: "amplefile-agent",
-        connectedFolderName: "Everywhere",
-        scope: "everywhere",
-        originalPath: "skills/meal-planner",
-        name: "meal-planner",
-        sizeBytes: 12_288,
-        deletedAt: skillDeletedAt,
-        restoreBy: keptUntil(skillDeletedAt),
-        receiptId: null,
         restorable: "in-place",
       },
       {

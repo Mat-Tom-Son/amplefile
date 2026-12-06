@@ -98,6 +98,7 @@ async function withRealHost(t: TestContext, createDelayMs: number) {
   const created: string[] = [];
   const facade = {
     async createConversation(input: { connectedFolder: string }) {
+      if (input.connectedFolder === "unavailable") throw new Error("Start the engine and try again.");
       created.push(input.connectedFolder);
       if (createDelayMs) await new Promise<void>((resolveDelay) => setTimeout(resolveDelay, createDelayMs));
       return {
@@ -109,7 +110,7 @@ async function withRealHost(t: TestContext, createDelayMs: number) {
   const control = { authority: null as { facade: AmpleFileActFacade; token: string } | null };
   const host = new AmpleFileDesktopCliHost({
     stateRoot: state,
-    kernel: { getContext: async (actor) => ({ cwd: actor.cwd, connectedFolder: null }), listConnectedFolders: async () => [], listTasks: async () => [] },
+    kernel: { getContext: async (actor) => ({ cwd: actor.cwd, connectedFolder: null }), listConnectedFolders: async () => [], listTasks: async () => ({ connectedFolderId: null, tasks: [] }) },
     version: "1.0.0",
     getActFacade: () => control.authority,
   });
@@ -174,6 +175,30 @@ test("through the real CLI and host, every try under an id gets the answer decid
   assert.deepEqual(lines.filter((line) => line.requestId === retried).map((line) => line.outcome), ["rejected", "accepted", "ok", "rejected", "rejected"]);
   assert.deepEqual(lines.filter((line) => line.requestId === corrected).map((line) => line.outcome), ["accepted", "ok"]);
   assert.deepEqual(await readdir(join(state, "cli", "responses")), [], "every caller removed its own answer");
+});
+
+test("the caller can look up the receipt printed for success, failure, and refusal", desktopCliTest, async (t) => {
+  const { run, control, facade, token } = await withRealHost(t, 0);
+  const refused = await run(["chat", "create", "--connected-folder", "cf"]);
+  assert.equal(refused.code, 6);
+  const refusalId = /Receipt: ([0-9a-f-]+)/.exec(refused.stderr)?.[1];
+  assert.ok(refusalId, refused.stderr);
+  control.authority = { facade, token };
+  const supplied = randomUUID();
+  const success = await run(["chat", "create", "--connected-folder", "cf", "--request-id", supplied, "--json"]);
+  assert.equal(success.code, 0, success.stderr);
+  assert.equal(JSON.parse(success.stdout).receiptId, supplied);
+  const failed = await run(["chat", "create", "--connected-folder", "unavailable", "--json"]);
+  assert.equal(failed.code, 1, failed.stderr);
+  const failureId = JSON.parse(failed.stderr).receiptId;
+  for (const [id, expected] of [[refusalId, "rejected"], [supplied, "ok"], [failureId, "error"]]) {
+    const shown = await run(["receipts", "show", "--id", id, "--json"]);
+    assert.equal(shown.code, 0, shown.stderr);
+    const { data } = JSON.parse(shown.stdout);
+    assert.equal(data.state, expected);
+    assert.equal(data.receipt.requestId, id);
+    assert.equal(data.receipt.command, "chat.create");
+  }
 });
 
 test("through the real CLI and host, two callers waiting under one id each get an answer at once, and it runs once", desktopCliTest, async (t) => {

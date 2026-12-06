@@ -37,10 +37,10 @@ ${product} gives folders on this computer their own AI Worker. A **Connected Fol
 ## Rules
 
 - Add \`--json\` to every command and read the result. Exit code 0 means it worked.
-- Name the Connected Folder on every command that acts inside one: \`--connected-folder <id or exact name>\`. The commands act on Connected Folders only; a folder outside every Connected Folder has no Worker, History, or \`${cli}\` command, and none reaches the computer's Trash.
+- Name the Connected Folder on every command that acts inside one: \`--connected-folder <id or exact name>\`. Worker and History commands need a Connected Folder. No command reaches the computer's Trash.
 - Every command that changes something runs at once and leaves a receipt. Prefer these commands to your own file tools inside a Connected Folder: they keep History restore points and Recently Deleted, and raw edits do not. When one is refused, report the refusal instead of working around it.
 - Never enter, read, or pass on API keys or passwords. The person sets those up in ${product}'s Settings.
-- A command cut off before it answers (a shell timeout, say) may still run. Give an act you may need to trace its own id, \`--request-id "$(uuidgen)"\`; then \`${cli} receipts show --id <that id> --json\` says whether it ran. To retry, send the same command under the same id: it never runs twice while the receipt journal still holds that id (at least five minutes; \`journalSince\` says how far back). Never use a new id while it may still run.
+- A command cut off before it answers (a shell timeout, say) may still run. Give an act you may need to trace its own id. Save it with \`id=$(uuidgen)\` and pass \`--request-id "$id"\`; then \`${cli} receipts show --id <that id> --json\` says whether it ran. To retry, send the same command under the same id: it never runs twice while the receipt journal still holds that id (at least five minutes; \`journalSince\` says how far back). Never use a new id while it may still run.
 - Don't loop, poll, or sleep. Wait once with the wait commands below.
 - \`${cli} help <command>\` has exact usage, for example \`${cli} help chat\`, \`${cli} help collaborate\`, \`${cli} help automations\`.
 
@@ -68,7 +68,7 @@ If the Worker asked a question, \`${cli} chat answer --connected-folder <id> --q
 
 ## Files, History, and undo
 
-- \`${cli} files add --connected-folder <id> --from "<absolute path>" --to "<folder>" --json\` copies material in with a restore point. \`files move\`, \`files rename\`, \`files delete\`, \`files mkdir\`, and \`files create\` organize inside one; see \`${cli} help files\`.
+- \`${cli} files add --connected-folder <id> --from "<absolute path>" --to "<folder>" --json\` copies material in with a restore point. \`${cli} files move --connected-folder <id> --path "<item>" --to "<folder>" --json\` moves an item inside the Connected Folder. Rename and delete also select the item with \`--path\`; see \`${cli} help files\`.
 - \`${cli} search --connected-folder <id> --query "<text>" --json\` searches a Connected Folder's files and Chats.
 - \`${cli} history list --connected-folder <id> --json\` lists restore points, and \`${cli} history restore --connected-folder <id> --checkpoint <id> --json\` goes back to one.
 - \`${cli} recently-deleted list --json\` and \`${cli} recently-deleted restore --entry <id> --json\` bring back what was deleted.

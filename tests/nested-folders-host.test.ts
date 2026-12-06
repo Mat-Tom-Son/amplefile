@@ -29,7 +29,7 @@ test("connected-folders list --json names a nested Connected Folder's parent and
         { id: "connected-folder-api", name: "api", connectedFolderRoot: "/work/repo/packages/api", active: false, parentConnectedFolderId: "connected-folder-repo" },
       ];
     },
-    async listTasks() { return []; },
+    async listTasks() { return { connectedFolderId: null, tasks: [] }; },
   };
   const result = await executeAmpleFileCliRequest(
     createAmpleFileCliRequest({ id: randomUUID(), argv: ["connected-folders", "list", "--json"], cwd: resolve(".") }),

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { appendFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -11,6 +11,7 @@ import {
   ampleFileAutomationDigest,
 } from "../src/local/automations/automation-declarations.js";
 import type { AmpleFileAutomationReceiptV1 } from "../src/local/automations/automation-store.js";
+import { startFakeEngineChats } from "./support/engine.js";
 import { startLocalApi } from "../src/local/server.js";
 import { automationTriggerSummary, type AutomationTriggerView } from "../src/shared/automation-presentation.js";
 import { ampleFileAgentRoot } from "../src/local/state-paths.js";
@@ -142,27 +143,93 @@ test("trusted Settings manages automations with receipted enablement, bounded ru
 });
 
 
-test("automations enable is direct and an agent step opens a new management thread", async (t) => {
+test("the scheduled interval and one-time slots copy files between Connected Folders", async (t) => {
+  const sandbox = await mkdtemp(join(tmpdir(), "amplefile-scheduled-handoff-"));
+  const api = await startLocalApi({ port: 0, stateBase: join(sandbox, "state"), connectedFolderBase: join(sandbox, "folders"), loadEnv: false });
+  t.after(async () => {
+    t.mock.timers.reset();
+    await api.close();
+    await rm(sandbox, { recursive: true, force: true });
+  });
+  const { connectedFolder: source } = await api.actFacade.createConnectedFolder({ name: "Source" });
+  const { connectedFolder: target } = await api.actFacade.createConnectedFolder({ name: "Target" });
+  await writeFile(join(source.connectedFolderRoot, "notes.txt"), "scheduled notes");
+  const start = Date.now();
+  const minute = 60_000;
+  const realDelay = setTimeout;
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: start });
+  for (const trigger of [
+    { kind: "at", at: new Date(start + minute).toISOString(), ifMissed: "skip" },
+    { kind: "interval", intervalMinutes: 60 },
+  ] as const) {
+    const declaration = normalizeAmpleFileAutomationDeclaration({
+      kind: "amplefile.automation", version: 2, id: `automation-scheduled-${trigger.kind}`, title: trigger.kind,
+      createdAt: new Date().toISOString(), createdBy: "human", trigger,
+      steps: [{ id: "copy", kind: "files", fromConnectedFolder: source.id,
+        from: { kind: "paths", paths: ["notes.txt"] }, toConnectedFolder: target.id, to: trigger.kind }],
+    });
+    await api.automations.enable({ declaration, expectedDigest: ampleFileAutomationDigest(declaration),
+      grant: { requestId: `enable-${trigger.kind}`, surface: "main-window" } });
+  }
+  for (const [kind, advance] of [["at", minute], ["interval", 59 * minute]] as const) {
+    t.mock.timers.tick(advance);
+    const id = `automation-scheduled-${kind}`;
+    const deadline = performance.now() + 15_000;
+    while (!(await api.actFacade.automationsReceipts({ automation: id })).receipts.some(row => row.scope === "run" && row.outcome === "succeeded")) {
+      if (performance.now() >= deadline) assert.fail(`The scheduled ${kind} run did not succeed`);
+      await new Promise(resolve => realDelay(resolve, 10));
+    }
+    assert.equal(await readFile(join(target.connectedFolderRoot, kind, "notes.txt"), "utf8"), "scheduled notes");
+    const runs = (await api.actFacade.automationsReceipts({ automation: id })).receipts.filter(row => row.scope === "run" && row.outcome === "accepted");
+    assert.deepEqual(runs.map(row => row.cause), [{ kind: "scheduled", slotAt: new Date().toISOString() }]);
+  }
+  assert.equal((await api.automations.getAutomation("automation-scheduled-at"))?.health, "completed");
+  assert.equal((await api.automationSettings.history("automation-scheduled-at")).runs.length, 1);
+});
+
+test("a files step refuses selections in a nested Connected Folder before placing any file", async (t) => {
+  const sandbox = await mkdtemp(join(tmpdir(), "amplefile-nested-handoff-"));
+  const api = await startLocalApi({ port: 0, stateBase: join(sandbox, "state"), connectedFolderBase: join(sandbox, "folders"), loadEnv: false });
+  t.after(async () => { await api.close(); await rm(sandbox, { recursive: true, force: true }); });
+  const { connectedFolder: source } = await api.actFacade.createConnectedFolder({ name: "Parent" });
+  const { connectedFolder: target } = await api.actFacade.createConnectedFolder({ name: "Inbox" });
+  const child = join(source.connectedFolderRoot, "Child");
+  await mkdir(child);
+  await api.actFacade.registerConnectedFolder({ connectedFolderRoot: child });
+  await writeFile(join(child, "private.txt"), "child");
+  await writeFile(join(source.connectedFolderRoot, "public.txt"), "parent");
+  for (const from of [
+    { kind: "paths", paths: ["public.txt", "Child/private.txt"] },
+    { kind: "tree", path: "Child", recursive: true, extensions: [".txt"] },
+  ]) {
+    const declaration = normalizeAmpleFileAutomationDeclaration({
+      kind: "amplefile.automation", version: 3, id: `automation-nested-${from.kind}`, title: "Copy", createdBy: "human",
+      createdAt: new Date().toISOString(), trigger: { kind: "manual" },
+      steps: [{ id: "copy", kind: "files", fromConnectedFolder: source.id, from, toConnectedFolder: target.id, to: "Delivery" }],
+    });
+    await api.automations.enable({ declaration, expectedDigest: ampleFileAutomationDigest(declaration),
+      grant: { requestId: `enable-${from.kind}`, surface: "main-window" } });
+    await api.automationSettings.run(declaration.id);
+    await waitFor(async () => (await api.automationSettings.history(declaration.id)).runs[0]?.outcome === "failed", "the nested selection to be refused");
+    const receipts = (await api.actFacade.automationsReceipts({ automation: declaration.id })).receipts;
+    assert.match(receipts.find(row => row.hopId === "copy" && row.outcome === "failed")?.detail ?? "", /Child Connected Folder/);
+    assert.deepEqual((await readdir(target.connectedFolderRoot)).filter(name => name !== ".amplefile"), []);
+  }
+});
+
+test("automations enable is direct and an agent step opens a new AmpleFile Agent Chat", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-automation-agent-step-"));
-  const stateRoot = join(sandbox, "state");
+  const chats = await startFakeEngineChats();
   const api = await startLocalApi({
     port: 0,
-    stateBase: stateRoot,
+    stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "connected-folders"),
     loadEnv: false,
+    engine: chats.engine,
   });
   t.after(async () => {
     await api.close();
-    // The AmpleFile Agent hop's own turn may still be flushing a best-effort receipt as
-    // the API closes; retry so a racing write never fails the test.
-    for (let attempt = 0; attempt < 20; attempt += 1) {
-      try {
-        await rm(sandbox, { recursive: true, force: true });
-        return;
-      } catch {
-        await new Promise<void>((resolve) => setTimeout(resolve, 25));
-      }
-    }
+    await chats.close();
     await rm(sandbox, { recursive: true, force: true });
   });
 
@@ -192,13 +259,7 @@ test("automations enable is direct and an agent step opens a new management thre
   assert.equal((await api.automations.getAutomation(enabled.automationId))?.grants.length, 1);
 
   await api.automationSettings.run(enabled.automationId);
-  // An agent hop opens a real AmpleFile Agent Chat and starts a real Pi turn
-  // against it. The budget is generous on purpose: it bounds a hang, not a
-  // slow start while the rest of the suite shares the machine.
-  await waitFor(async () => {
-    const history = await api.automationSettings.history(enabled.automationId);
-    return history.runs[0]?.hops[0]?.outcome !== undefined && history.runs[0]?.hops[0]?.outcome !== "accepted";
-  }, "the AmpleFile Agent hop to settle", 120_000);
+  await waitFor(async () => (await api.automationSettings.history(enabled.automationId)).runs[0]?.outcome === "succeeded", "the Agent step to succeed");
   const hop = (await api.automationSettings.history(enabled.automationId)).runs[0]?.hops[0];
   assert.equal(hop?.kind, "agent");
 
@@ -213,25 +274,10 @@ test("automations enable is direct and an agent step opens a new management thre
   }], "the receipt records exactly what AmpleFile filled in");
   assert.equal(terminal?.messageBytes, "Started by hand. Say hello.".length);
 
-  // The runner's temporary Pi folder has no provider credentials, so the turn
-  // itself ends failed and the hop reports that with its real conversation id.
-  // Without prepared management instructions there would be no conversation
-  // at all, so both branches are asserted; what must hold either way is that a
-  // *new* management thread carries the filled-in message as its first
-  // person-visible message.
-  if (terminal?.conversationId) {
-    const transcript = await readFile(
-      join(ampleFileAgentRoot(), ".amplefile", "conversations", `${terminal.conversationId}.jsonl`),
-      "utf8",
-    );
-    const first = transcript.split("\n").filter((line) => line.trim()).map((line) => JSON.parse(line) as {
-      role?: string;
-      content?: string;
-    }).find((entry) => entry.role === "user");
-    assert.equal(first?.content, "Started by hand. Say hello.");
-  } else {
-    assert.match(terminal?.detail ?? "", /management conversation is unavailable/);
-  }
+  assert.ok(terminal?.conversationId);
+  const transcript = await readFile(join(ampleFileAgentRoot(), ".amplefile", "conversations", `${terminal.conversationId}.jsonl`), "utf8");
+  const first = transcript.trim().split("\n").map(line => JSON.parse(line)).find(message => message.role === "user");
+  assert.equal(first?.content, "Started by hand. Say hello.");
 });
 
 test("Settings lists pending proposal files and turns one on by path through the CLI enable path", async (t) => {
@@ -379,15 +425,18 @@ test("a folder automation that declares ifMissed run catches up after a restart,
   const stateRoot = join(sandbox, "state");
   // The desktop's state root always exists before the first launch; mirror that.
   await mkdir(stateRoot, { recursive: true });
+  const chats = await startFakeEngineChats();
   const launch = async () => await startLocalApi({
     port: 0,
     stateBase: stateRoot,
     connectedFolderBase: join(sandbox, "connected-folders"),
     loadEnv: false,
+    engine: chats.engine,
   });
   let api = await launch();
   t.after(async () => {
     await api.close();
+    await chats.close();
     for (let attempt = 0; attempt < 20; attempt += 1) {
       try {
         await rm(sandbox, { recursive: true, force: true });
@@ -424,7 +473,7 @@ test("a folder automation that declares ifMissed run catches up after a restart,
       from: { kind: "tree", path: "Screenshots", recursive: false, extensions: [".png"] },
       toConnectedFolder: filed.connectedFolder.id,
       to: "Inbox",
-    }],
+    }, { id: "report", kind: "agent", message: "{{trigger.changedFiles}}" }],
   });
   await api.automations.enable({
     declaration,
@@ -463,7 +512,9 @@ test("a folder automation that declares ifMissed run catches up after a restart,
     count: 1,
     reason: "closed",
   });
-  const receipts = await api.actFacade.automationsReceipts({ automationId: declaration.id });
+  const receipts = await api.actFacade.automationsReceipts({ automation: declaration.id });
+  const report = receipts.receipts.find(row => row.hopId === "report" && row.outcome === "succeeded");
+  assert.deepEqual(report?.placeholders?.map(value => value.text), ["Screenshots/while-closed.png"]);
   const accepted = receipts.receipts.find((receipt) => receipt.scope === "run" && receipt.outcome === "accepted");
   assert.deepEqual((accepted?.cause as { catchUp?: unknown; changedPaths?: unknown }).catchUp, { reason: "closed", count: 1 });
   assert.deepEqual((accepted?.cause as { changedPaths?: unknown }).changedPaths, ["Screenshots/while-closed.png"]);

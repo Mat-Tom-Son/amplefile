@@ -1,18 +1,17 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
 import { createAgentRecallTool } from "../src/local/agent/amplefile-agent-recall-tool.js";
 import { appendMessage, createConversation } from "../src/local/agent/chat-store.js";
-import { ampleFileAgentIndexScope, createAmpleFileAgentRecallToolHost, removeLegacyAmpleFileAgentIndex } from "../src/local/api/recall.js";
+import { ampleFileAgentIndexScope, createAmpleFileAgentRecallToolHost } from "../src/local/api/recall.js";
 import { clientKey, type LocalApiState } from "../src/local/api/state.js";
 import type { ConnectedFolderIndexEmbedder } from "../src/local/index/embedder.js";
 import { ConnectedFolderIndexService } from "../src/local/index/indexer.js";
-import { ampleFileAgentRoot, configureAmpleFileStateRoot, connectedFolderStateKey } from "../src/local/state-paths.js";
+import { ampleFileAgentRoot, configureAmpleFileStateRoot } from "../src/local/state-paths.js";
 
 /** Words-only: no vectors, so ranking is by words and the test needs no embedder. */
 const wordsOnly: ConnectedFolderIndexEmbedder = {
@@ -77,22 +76,4 @@ test("the Agent's recall takes includeThisChat only for my-chats", async () => {
   assert.deepEqual(asked, [{ query: "x", limit: 8, scope: "my-chats", includeThisChat: true }, { query: "x", limit: 8, scope: "my-chats" }]);
   await assert.rejects(call({ query: "x", includeThisChat: true }), /goes with scope my-chats/);
   await assert.rejects(call({ query: "x", scope: "my-chats", includeThisChat: "yes" }), /true or false/);
-});
-
-test("the startup clean-up removes the old hashed state folder only when it holds nothing but what this code made", async (t) => {
-  const base = await mkdtemp(join(tmpdir(), "amplefile-agent-recall-legacy-"));
-  t.after(() => rm(base, { recursive: true, force: true }));
-  configureAmpleFileStateRoot(join(base, "state"));
-  const legacy = join(base, "state", "state", "connected-folders", connectedFolderStateKey(ampleFileAgentRoot()));
-  await mkdir(join(legacy, "index"), { recursive: true });
-  await writeFile(join(legacy, "index", "index.sqlite"), "old");
-  await writeFile(join(legacy, "conversation-index.json"), "{}");
-  await removeLegacyAmpleFileAgentIndex();
-  assert.equal(existsSync(legacy), false, "the old folder, its cache with Chat titles included, is gone");
-  await mkdir(join(legacy, "index"), { recursive: true });
-  await writeFile(join(legacy, "conversation-index.json"), "{}");
-  await writeFile(join(legacy, "mine.txt"), "someone else's");
-  await removeLegacyAmpleFileAgentIndex();
-  assert.equal(existsSync(join(legacy, "mine.txt")), true, "a folder with anything else in it is left alone");
-  assert.equal(existsSync(join(legacy, "conversation-index.json")), true);
 });

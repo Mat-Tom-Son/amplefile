@@ -206,8 +206,8 @@ test("ledger Chat, History, file, search, and Connected Folder commands parse wi
   );
 
   assert.deepEqual(
-    parseAmpleFileCliActArgv(["files", "move", "--connected-folder", "connected-folder-1", "--from", "docs/plan.md", "--to", "archive"]),
-    { name: "files.move", output: "human", connectedFolder: "connected-folder-1", fromPaths: ["docs/plan.md"], toDir: "archive" },
+    parseAmpleFileCliActArgv(["files", "move", "--connected-folder", "connected-folder-1", "--path", "docs/plan.md", "--to", "archive"]),
+    { name: "files.move", output: "human", connectedFolder: "connected-folder-1", path: "docs/plan.md", toDir: "archive" },
   );
   assert.deepEqual(
     parseAmpleFileCliActArgv(["files", "rename", "--connected-folder", "connected-folder-1", "--path", "docs/plan.md", "--name", "plan-2026.md"]),
@@ -382,11 +382,11 @@ test("ledger command flag validation refuses malformed and misplaced shapes", ()
     "without --everywhere a search still names its Connected Folder",
   );
   assert.throws(
-    () => parseAmpleFileCliActArgv(["files", "move", "--connected-folder", "s", "--from", "a", "--from", "b", "--to", "dir"]),
-    /exactly one --from/,
+    () => parseAmpleFileCliActArgv(["files", "move", "--connected-folder", "s", "--path", "a", "--path", "b", "--to", "dir"]),
+    /--path may be provided only once/,
   );
   assert.throws(
-    () => parseAmpleFileCliActArgv(["files", "move", "--connected-folder", "s", "--from", "a"]),
+    () => parseAmpleFileCliActArgv(["files", "move", "--connected-folder", "s", "--path", "a"]),
     /Provide --to <folder-in-connected-folder>/,
   );
   assert.throws(
@@ -601,12 +601,12 @@ test("formerly gated verbs execute through the facade and receipt without a deci
   assert.equal(lastOk().decisionId, undefined, "receipts carry no decision id");
   assert.equal(lastOk().detail, "connected-folder.delete-folder");
   const deletedHuman = await execute(["connected-folders", "delete", "--connected-folder", "connected-folder-1"]);
-  assert.match(deletedHuman.stdout, /^Deleted the managed folder of Fold Connected Folder \[connected-folder-1\]\. Final cleanup completes at the next start\.\n$/);
+  assert.match(deletedHuman.stdout, /^Deleted the managed folder of Fold Connected Folder \[connected-folder-1\]\. Final cleanup completes at the next start\.\n/);
 
   const automation = await execute(["automations", "enable", "--proposal", "fold/weekly.json"]);
   assert.equal(automation.exitCode, 0);
   assert.match(automation.stdout, /^Enabled automation "Weekly glue" \[automation-weekly\]\. It now runs on its trigger; /);
-  assert.match(automation.stdout, /'automations disable --automation automation-weekly' turns it off\.\n$/);
+  assert.match(automation.stdout, /'automations disable --automation automation-weekly' turns it off\.\n/);
   assert.equal(calls.at(-1)?.method, "automationsEnable");
   assert.equal((calls.at(-1)?.input as { proposalPath: string }).proposalPath, "fold/weekly.json");
   assert.equal((calls.at(-1)?.input as { cwd: string }).cwd, cwd);
@@ -617,7 +617,7 @@ test("formerly gated verbs execute through the facade and receipt without a deci
   automationsEnableAlready = true;
   const again = await execute(["automations", "enable", "--proposal", "fold/weekly.json"]);
   assert.equal(again.exitCode, 0);
-  assert.match(again.stdout, /^Automation "Weekly glue" \[automation-weekly\] is already on with this exact declaration; nothing changed\.\n$/);
+  assert.match(again.stdout, /^Automation "Weekly glue" \[automation-weekly\] is already on with this exact declaration; nothing changed\.\n/);
   assert.equal(lastOk().detail, `automation.enable; automation automation-weekly; digest ${"e".repeat(64)}; already enabled`);
   automationsEnableAlready = false;
 
@@ -1078,7 +1078,7 @@ test("file and search acts dispatch to the facade, stamp receipts, and render be
   );
   const lastOk = () => records.filter((record) => record.outcome === "ok").at(-1)!;
 
-  const moved = await execute(["files", "move", "--connected-folder", "connected-folder-1", "--from", "docs/plan.md", "--to", "archive"]);
+  const moved = await execute(["files", "move", "--connected-folder", "connected-folder-1", "--path", "docs/plan.md", "--to", "archive"]);
   assert.equal(moved.exitCode, 0);
   assert.match(moved.stdout, /Moved docs\/plan\.md to archive\/plan\.md in Fold Connected Folder \[connected-folder-1\]\./);
   assert.match(moved.stdout, /Safety restore point: cp-20260810130000-aaaaaaaa/);
@@ -1219,7 +1219,7 @@ test("file and search acts dispatch to the facade, stamp receipts, and render be
   assert.equal(parsedEverywhere.data.ranked.groups.length, 2);
   assert.deepEqual(calls.at(-1)?.input, { query: "henderson renewal", scope: "files" });
   searchResult = { everywhere: true, scope: "all", query: "nothing", ranked: { query: "nothing", groups: [], notIndexed: [], searched: 2, withoutHits: 2, failed: [], leftOut: { workingCopies: 0, beyondLimit: 0 }, coverage: { complete: true, folders: { complete: 2, partial: 0, notIndexed: 0, failed: 0 }, files: {}, ranking: "hybrid", staleHits: 0, running: false } } };
-  assert.match((await execute(["search", "--everywhere", "--ranked", "--query", "nothing"])).stdout, /^No ranked matches for "nothing" across 2 Connected Folders \(scope all\)\.\n$/);
+  assert.match((await execute(["search", "--everywhere", "--ranked", "--query", "nothing"])).stdout, /^No ranked matches for "nothing" across 2 Connected Folders \(scope all\)\.\n/);
 
   // Permanent deletion left the vocabulary (docs/act-ledger.md).
   assert.throws(
@@ -1460,6 +1460,10 @@ test("--summary-file, --question-file, --answer-file, and --instructions-file ca
     const both = await execute(["chat", "report", "--connected-folder", "connected-folder-1", "--task", "task-1", "--summary", "x", "--summary-file", "summary.md"]);
     assert.match(both.stderr, /Use either --summary <text> or --summary-file <path>, not both\./);
     const missing = await execute(["chat", "report", "--connected-folder", "connected-folder-1", "--task", "task-1", "--summary-file", "absent.md"]);
+    assert.equal(missing.exitCode, 3);
+    const directoryInput = await execute(["chat", "report", "--connected-folder", "connected-folder-1", "--task", "task-1", "--summary-file", "."]);
+    assert.equal(directoryInput.exitCode, 2);
+    assert.match(directoryInput.stderr, /Choose a UTF-8 text file/);
     assert.match(missing.stderr, /--summary-file absent\.md: the file could not be read\./);
     const empty = await execute(["chat", "ask", "--connected-folder", "connected-folder-1", "--task", "task-1", "--question-file", "empty.md"]);
     assert.match(empty.stderr, /--question-file empty\.md is empty\./);

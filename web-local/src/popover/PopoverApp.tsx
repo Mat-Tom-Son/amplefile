@@ -887,8 +887,10 @@ export function PopoverApp() {
   const ampleFileAgentModelLabel = composerThinking?.model?.name || composerThinking?.model?.id || "Choose Model";
   const visibleBanner = banner || (available === false ? unavailableReason : "");
   const backgroundChats = chats.filter((chat) => chat.id !== conversationId && (chat.requestState === "working" || chat.requestState === "handed_off"));
-  const filteredChats = chats.filter((chat) => chat.title.toLocaleLowerCase().includes(historyQuery.trim().toLocaleLowerCase()));
-  const chatsByRecency = groupChatsByRecency(filteredChats);
+  const query = historyQuery.trim().toLocaleLowerCase();
+  const chatsByRecency = historyOpen
+    ? groupChatsByRecency(query ? chats.filter(chat => chat.title.toLocaleLowerCase().includes(query)) : chats)
+    : [];
   const navigationBusy = sending || stopping || workState.busy || savingChat;
 
   const closeHistory = () => {
@@ -1003,7 +1005,7 @@ export function PopoverApp() {
               })}
               </div>
             </section>)}
-            {!filteredChats.length ? <p className="agent-history-empty">{historyQuery ? "No chats match your search." : "Your chats will appear here after you send a message."}</p> : null}
+            {!chatsByRecency.length ? <p className="agent-history-empty">{historyQuery ? "No chats match your search." : "Your chats will appear here after you send a message."}</p> : null}
           </div>
         </section>
       ) : null}

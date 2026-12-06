@@ -4,7 +4,6 @@ import { spawnSync } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, truncate, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
 import { coverageLine } from "../src/local/agent/recall-tool.js";
@@ -13,7 +12,7 @@ import { nodeIndexWorkerLauncher, type IndexWorkerLauncher, type IndexWorkerProc
 import { ConnectedFolderIndexService } from "../src/local/index/indexer.js";
 import { IndexReader, type IndexPdfReader, type PdfReadOutcome } from "../src/local/index/reader.js";
 import { indexReaderBounds } from "../src/local/index/reader-contract.js";
-import { connectedFolderIndexSchemaVersion, ConnectedFolderIndexStore, connectedFolderIndexDir, connectedFolderIndexFile } from "../src/local/index/store.js";
+import { ConnectedFolderIndexStore, connectedFolderIndexDir } from "../src/local/index/store.js";
 import { configureAmpleFileStateRoot } from "../src/local/state-paths.js";
 
 /** A one-font PDF with one line of text per page; `locked` adds a password no one knows; a `null` page is one PDF.js cannot read. */
@@ -187,20 +186,23 @@ process.send({ type: "ready" });
   reader.close();
 });
 
-test("the reader process ends with the app, even one that dies", { skip: process.platform === "win32" ? "uses pgrep" : false }, async (t) => {
+test("the reader process ends with the app, even one that dies", { skip: process.platform === "win32" }, async (t) => {
   const base = await mkdtemp(join(tmpdir(), "amplefile-reader-host-"));
   t.after(() => rm(base, { recursive: true, force: true }));
+  const entry = join(base, "reader.mjs");
+  await writeFile(entry, `import { writeFileSync } from "node:fs";
+writeFileSync(${JSON.stringify(join(base, "pid"))}, String(process.pid));
+await import(${JSON.stringify(join(process.cwd(), "src/local/index/reader-process.ts"))});
+`);
   const script = join(base, "host.mts");
   await writeFile(script, `
-const { execFileSync } = await import("node:child_process");
 const { IndexReader } = await import(${JSON.stringify(join(process.cwd(), "src/local/index/reader.ts"))});
-const reader = new IndexReader({ idleMs: 60_000 });
+const reader = new IndexReader({ idleMs: 60_000, entry: ${JSON.stringify(entry)} });
 await reader.read(Buffer.from("not a PDF"));
-console.log(execFileSync("/usr/bin/pgrep", ["-P", String(process.pid), "-f", "reader-process"]).toString().trim());
 process.kill(process.pid, "SIGKILL");
 `);
   const run = spawnSync(process.execPath, ["--import", "tsx", script], { encoding: "utf8" });
-  const pid = Number(run.stdout.trim());
+  const pid = Number(await readFile(join(base, "pid"), "utf8").catch(() => ""));
   assert.ok(pid > 0, run.stderr.slice(0, 300));
   const gone = () => { try { process.kill(pid, 0); return false; } catch { return true; } };
   for (let wait = 0; wait < 50 && !gone(); wait++) await new Promise((resolve) => setTimeout(resolve, 100));
@@ -365,96 +367,6 @@ test("a failed open preserves a PDF's recorded hash, reader version, reason and 
   assert.equal(relaunched.status(folder).pdfsNotRead?.["timed-out"], 1);
 });
 
-function legacySchema(db: DatabaseSync, version: 7 | 8) {
-  db.exec(`ALTER TABLE conversations DROP COLUMN identity;
-    ALTER TABLE conversations DROP COLUMN truncated;
-    ALTER TABLE conversations ADD COLUMN size INTEGER NOT NULL DEFAULT 0;
-    ALTER TABLE conversations ADD COLUMN mtime_ms REAL NOT NULL DEFAULT 0;
-    ALTER TABLE files RENAME COLUMN unfinished_reads TO crashes;
-    ALTER TABLE files ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
-    ALTER TABLE files ADD COLUMN retry_after REAL;
-    ALTER TABLE files ADD COLUMN attempt_launch INTEGER NOT NULL DEFAULT 0;
-    ALTER TABLE files ADD COLUMN slow_retries INTEGER NOT NULL DEFAULT 0;
-    DROP TABLE embedding_tries;
-    CREATE TABLE embed_strikes (chunk_id INTEGER NOT NULL, embedder TEXT NOT NULL, strikes INTEGER NOT NULL, pass INTEGER NOT NULL,
-      retry_after REAL, slow_retries INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(chunk_id, embedder)) WITHOUT ROWID;
-    UPDATE files SET sha256 = substr(sha256, 1, 64);
-    UPDATE contents SET sha256 = substr(sha256, 1, 64);
-    UPDATE chunks SET sha256 = substr(sha256, 1, 64);
-    ALTER TABLE files DROP COLUMN identity;
-    PRAGMA user_version = ${version}`);
-  if (version === 7) db.exec("ALTER TABLE files DROP COLUMN reader_version; ALTER TABLE files DROP COLUMN reader_tries");
-}
-
-test("schema 8 retry state migrates in place with the same FTS rows and vector bytes", async (t) => {
-  const { root, folder } = await sandbox(t);
-  for (const path of ["one.md", "two.md", "three.md"]) await writeFile(join(root, path), path + " renewal");
-  const index = indexWith(folder, null);
-  t.after(() => index.close());
-  await index.sync(folder);
-  let store = ConnectedFolderIndexStore.open(root)!;
-  const [one, two, three] = store.chunksToEmbed("model", 3);
-  store.putVector(one!.chunkId, "model", new Float32Array([1, 0]));
-  store.putVector(two!.chunkId, "model", null);
-  const hits = store.lexical('"renewal"', 3);
-  store.close();
-  const file = connectedFolderIndexFile(root);
-  const inode = (await stat(file)).ino;
-  const db = new DatabaseSync(file);
-  legacySchema(db, 8);
-  const vectors = db.prepare("SELECT chunk_id, hex(encoded) AS bytes FROM vectors ORDER BY chunk_id").all();
-  db.exec(`INSERT INTO embed_strikes VALUES (${two!.chunkId}, 'model', 0, 9, 1, 1), (${three!.chunkId}, 'model', 1, 9, NULL, 0);
-    INSERT INTO meta VALUES ('launch','4'), ('embedPass','9'), ('embedHoldPasses','2'), ('embedHoldUntil','80000');
-    UPDATE files SET status='pending', attempts=1, retry_after=90000 WHERE path='one.md';
-    UPDATE files SET status='unreadable', reason='stopped-the-app', crashes=5 WHERE path='two.md'`);
-  db.close();
-  store = ConnectedFolderIndexStore.open(root)!;
-  assert.equal((await stat(file)).ino, inode);
-  assert.deepEqual(store.lexical('"renewal"', 3), hits);
-  assert.equal(store.getFile("one.md")?.status, "read-failed");
-  assert.equal(store.getFile("two.md")?.unfinishedReads, 2);
-  assert.deepEqual(store.chunksToEmbed("model", 3), [three]);
-  store.recordHelperEnding(three!.chunkId, "model");
-  assert.deepEqual(store.chunksToEmbed("model", 3), []);
-  store.close();
-  const after = new DatabaseSync(file);
-  assert.deepEqual(after.prepare("SELECT chunk_id, hex(encoded) AS bytes FROM vectors WHERE chunk_id <> ? ORDER BY chunk_id").all(three!.chunkId), vectors);
-  assert.deepEqual(after.prepare("SELECT key FROM meta WHERE key IN ('launch','embedPass','embedHoldPasses','embedHoldUntil')").all(), []);
-  assert.equal(after.prepare("PRAGMA user_version").get()?.user_version, connectedFolderIndexSchemaVersion);
-  after.close();
-});
-
-test("a version-7 index is migrated in place: PDFs are checked for scanned pages, and other text is preserved", async (t) => {
-  const { root, folder } = await sandbox(t);
-  for (const name of ["failed.pdf", "kept.pdf", "crashed.PDF", "notes.md"]) await writeFile(join(root, name), `${name} text\n`);
-  const reader = scripted([]);
-  const first = indexWith(folder, scripted([]));
-  await first.sync(folder);
-  await first.close();
-  let store = ConnectedFolderIndexStore.open(root)!;
-  const chunks = store.countChunks();
-  store.close();
-  const raw = new DatabaseSync(connectedFolderIndexFile(root));
-  legacySchema(raw, 7);
-  raw.exec(`UPDATE files SET status='unreadable', reason='failed', attempts=3, slow_retries=1, retry_after=90000 WHERE path='failed.pdf';
-    UPDATE files SET status='unreadable', reason='stopped-the-app', crashes=5 WHERE path='crashed.PDF'`);
-  raw.close();
-  store = ConnectedFolderIndexStore.open(root)!;
-  assert.equal(store.countChunks(), chunks, "nothing is rebuilt");
-  assert.deepEqual([store.getFile("failed.pdf")!.status, store.getFile("failed.pdf")!.reason], ["pending", null]);
-  assert.deepEqual([store.getFile("crashed.PDF")!.status, store.getFile("crashed.PDF")!.unfinishedReads], ["pending", 0]);
-  assert.equal(store.getFile("kept.pdf")!.status, "pending");
-  store.close();
-  const index = indexWith(folder, reader);
-  t.after(() => index.close());
-  await index.sync(folder);
-  assert.equal(reader.reads, 3, "PDFs are checked for image-only pages and other content is preserved");
-  assert.equal(row(root, "failed.pdf").status, "indexed");
-  const version = new DatabaseSync(connectedFolderIndexFile(root));
-  assert.equal((version.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, connectedFolderIndexSchemaVersion);
-  version.close();
-});
-
 test("PDFs left pending schedule nothing, and the words never say indexing is under way", async (t) => {
   const { root, folder } = await sandbox(t);
   await writeFile(join(root, "notes.md"), "Plain notes.\n");
@@ -514,47 +426,6 @@ test("PDFs left pending schedule nothing, and the words never say indexing is un
 // ---------------------------------------------------------------------------
 // Review fixes
 
-test("a migration that cannot finish leaves the index exactly as it was, and a later pass migrates it", async (t) => {
-  const { root, folder } = await sandbox(t);
-  await writeFile(join(root, "notes.md"), "Kept notes.\n");
-  const first = indexWith(folder, null);
-  await first.sync(folder);
-  await first.close();
-  const file = connectedFolderIndexFile(root);
-  const raw = new DatabaseSync(file);
-  legacySchema(raw, 7);
-  raw.close();
-  const inode = (await stat(file)).ino;
-  const exclusive = new DatabaseSync(file);
-  try {
-    exclusive.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE");
-    assert.throws(() => ConnectedFolderIndexStore.open(root), /locked|busy/i);
-    assert.equal((await stat(file)).ino, inode);
-    assert.equal(exclusive.prepare("SELECT path FROM files").get()?.path, "notes.md");
-  } finally { exclusive.close(); }
-  const holder = new DatabaseSync(file);
-  holder.exec("BEGIN IMMEDIATE");
-  assert.throws(() => ConnectedFolderIndexStore.open(root), /locked|busy/i, "busy: not openable for now");
-  const index = indexWith(folder, null);
-  t.after(() => index.close());
-  await index.sync(folder);
-  holder.exec("ROLLBACK");
-  const rows = holder.prepare("SELECT path, status FROM files").all();
-  const version = (holder.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
-  holder.close();
-  assert.equal((await stat(file)).ino, inode, "the same file");
-  assert.deepEqual(rows.map((row) => ({ ...row })), [{ path: "notes.md", status: "indexed" }], "with the same rows");
-  assert.equal(version, 7);
-  assert.equal(index.status(folder).scheduled, false, "the failed pass schedules nothing");
-  await index.sync(folder);
-  const store = ConnectedFolderIndexStore.open(root)!;
-  assert.equal(store.getFile("notes.md")?.status, "indexed");
-  store.close();
-  const after = new DatabaseSync(file);
-  assert.equal((after.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, connectedFolderIndexSchemaVersion, "the next ordinary pass migrates it");
-  after.close();
-});
-
 test("a parent watch that cannot start leaves the reader unavailable and the child exits", async (t) => {
   const { root } = await sandbox(t);
   const entry = join(root, "failed-watch.mjs");
@@ -575,26 +446,26 @@ await import(${JSON.stringify(join(process.cwd(), "src/local/index/reader-proces
   } finally { reader.close(); }
 });
 
-test("the reader ends with its host even while its main thread is blocked", { skip: process.platform === "win32" ? "uses pgrep" : false }, async (t) => {
+test("the reader ends with its host even while its main thread is blocked", { skip: process.platform === "win32" }, async (t) => {
   const base = await mkdtemp(join(tmpdir(), "amplefile-reader-blocked-"));
   t.after(() => rm(base, { recursive: true, force: true }));
   // The real reader, with a stand-in for PDF.js holding its main thread for a minute.
   const entry = join(base, "blocked-reader.mjs");
-  await writeFile(entry, `await import(${JSON.stringify(join(process.cwd(), "src/local/index/reader-process.ts"))});
+  await writeFile(entry, `import { writeFileSync } from "node:fs";
+writeFileSync(${JSON.stringify(join(base, "pid"))}, String(process.pid));
+await import(${JSON.stringify(join(process.cwd(), "src/local/index/reader-process.ts"))});
 process.on("message", () => { const end = Date.now() + 60_000; while (Date.now() < end) { /* PDF.js stuck */ } });
 `);
   const script = join(base, "host.mts");
   await writeFile(script, `
-const { execFileSync } = await import("node:child_process");
 const { IndexReader } = await import(${JSON.stringify(join(process.cwd(), "src/local/index/reader.ts"))});
 const reader = new IndexReader({ entry: ${JSON.stringify(entry)} });
 void reader.read(Buffer.from("not a PDF"));
 await new Promise((resolve) => setTimeout(resolve, 1_500));
-console.log(execFileSync("/usr/bin/pgrep", ["-P", String(process.pid), "-f", "blocked-reader"]).toString().trim());
 process.kill(process.pid, "SIGKILL");
 `);
   const run = spawnSync(process.execPath, ["--import", "tsx", script], { encoding: "utf8" });
-  const pid = Number(run.stdout.trim());
+  const pid = Number(await readFile(join(base, "pid"), "utf8").catch(() => ""));
   assert.ok(pid > 0, run.stderr.slice(0, 300));
   const gone = () => { try { process.kill(pid, 0); return false; } catch { return true; } };
   for (let wait = 0; wait < 50 && !gone(); wait++) await new Promise((resolve) => setTimeout(resolve, 100));
@@ -916,78 +787,6 @@ test("a three-page Group 4 TIFF retains a searchable location for every page", a
   }
 });
 
-test("an upgrade checks previously complete PDFs for mixed content and schedules partial scans, TIFFs and email", async t => {
-  const { root } = await sandbox(t);
-  const seed = ConnectedFolderIndexStore.open(root)!;
-  const db = new DatabaseSync(connectedFolderIndexFile(root));
-  for (const [path, key, partial] of [
-    ["complete.pdf", "a:pdf:ocr2", false], ["partial.pdf", "b:pdf:ocr2", true],
-    ["old.eml", "c:email:2", false], ["book.tif", "d:picture:2", false],
-  ] as const) {
-    seed.putContent(key, path.endsWith(".pdf") ? "pdf" : "document", [{ ordinal: 0, location: {}, text: "Stored phrase" }], partial);
-    db.prepare("INSERT INTO files (path, sha256, size, mtime_ms, status, indexed_at) VALUES (?, ?, 100, 1, 'indexed', 'then')").run(path, key);
-  }
-  seed.close();
-  db.exec("ALTER TABLE files DROP COLUMN identity; PRAGMA user_version = 12");
-  db.close();
-  const store = ConnectedFolderIndexStore.open(root)!;
-  try {
-    assert.equal(store.getFile("complete.pdf")?.status, "pending");
-    assert.equal(store.fileContentKey("a", "complete.pdf"), "a:pdf:ocr5");
-    for (const [path, digest, expected] of [
-      ["partial.pdf", "b", "b:pdf:ocr5"], ["old.eml", "c", "c:email:3"], ["book.tif", "d", "d:tiff:3"],
-    ] as const) {
-      assert.equal(store.getFile(path)?.status, "pending");
-      assert.equal(store.fileContentKey(digest, path), expected);
-    }
-  } finally { store.close(); }
-});
-
-test("a schema 13 upgrade replaces partial cached results and preserves healthy search rows", async t => {
-  const { root, folder } = await sandbox(t);
-  const path = "Long links.md";
-  const { createHash } = await import("node:crypto");
-  const body = "a".repeat(8192) + " recovered phrase";
-  await writeFile(join(root, path), body);
-  const info = await stat(join(root, path));
-  const digest = createHash("sha256").update(body).digest("hex");
-  const seed = ConnectedFolderIndexStore.open(root)!;
-  const key = seed.fileContentKey(digest, path);
-  seed.putContent(key, "markdown", [{ ordinal: 0, text: "obsolete", location: {} }], true);
-  seed.putFile({ path, sha256: digest, size: info.size, mtimeMs: info.mtimeMs, status: "indexed", indexedAt: "old" });
-  const healthy = "Healthy.md";
-  await writeFile(join(root, healthy), "previously searchable");
-  const healthyInfo = await stat(join(root, healthy));
-  const good = createHash("sha256").update("previously searchable").digest("hex");
-  seed.putContent(seed.fileContentKey(good, healthy), "markdown", [{ ordinal: 0, text: "previously searchable", location: {} }], false);
-  seed.putFile({ path: healthy, sha256: good, size: healthyInfo.size, mtimeMs: healthyInfo.mtimeMs, status: "indexed", indexedAt: "old" });
-  const chunk = seed.chunksToEmbed("original", 2).find(c => c.text === "previously searchable")!;
-  seed.putVector(chunk.chunkId, "original", new Float32Array([1, 0]));
-  seed.setMeta("passFinished", "none");
-  seed.close();
-  const db = new DatabaseSync(connectedFolderIndexFile(root));
-  t.after(() => db.close());
-  const savedVector = () => db.prepare("SELECT chunk_id,hex(encoded) AS bytes FROM vectors WHERE embedder='original'").all();
-  const before = savedVector();
-  db.exec("ALTER TABLE files DROP COLUMN identity; PRAGMA user_version = 13");
-  const upgraded = ConnectedFolderIndexStore.open(root)!;
-  assert.equal(upgraded.getFile(path)?.status, "pending");
-  assert.equal(upgraded.lexical("obsolete", 1).length, 0);
-  assert.deepEqual(savedVector(), before);
-  upgraded.close();
-  const index = indexWith(folder, new IndexReader());
-  t.after(() => index.close());
-  await index.sync(folder);
-  assert.deepEqual(savedVector(), before);
-  assert.equal(db.prepare("SELECT indexed_at FROM files WHERE path=?").get(healthy)!.indexed_at, "old");
-  assert.ok((await index.recall(folder, "recovered phrase")).hits.some(hit => hit.source === "file" && hit.path === path));
-  assert.equal(db.prepare("SELECT count(*) AS n FROM chunk_text WHERE chunk_text MATCH 'obsolete'").get()!.n, 0);
-  assert.equal(index.status(folder).partlyIndexed, 0);
-  const first = db.prepare("SELECT indexed_at FROM files WHERE path=?").get(path);
-  await index.sync(folder);
-  assert.deepEqual(db.prepare("SELECT indexed_at FROM files WHERE path=?").get(path), first);
-});
-
 test("the offline picture label reader recognizes a tilted sign and leaves a plain graphic empty", async () => {
   const { createCanvas } = await import("@napi-rs/canvas");
   const { pictureLabels } = await import("../src/local/index/picture-labels.js");
@@ -1031,34 +830,6 @@ test("a mixed PDF keeps native text, reads a scanned body and a screenshot, and 
     assert.ok(text.includes(native.pages[i]!));
     assert.equal(text.match(/ORCHARD HARVEST REPORT/gi)?.length, 1, "one copy of the words with the right page");
   }
-});
-
-test("a schema 14 upgrade rechecks mixed PDF pages and binary exports, reusing only identical PDF passage vectors", async t => {
-  const { root, folder } = await sandbox(t);
-  await writeFile(join(root, "mixed.pdf"), pdf(["First unchanged paragraph", "New visible text on the second page"]));
-  await writeFile(join(root, "export.csv"), Buffer.from("\uFEFFwinter sales", "utf16le"));
-  const { createHash } = await import("node:crypto");
-  const store = ConnectedFolderIndexStore.open(root)!;
-  const file = connectedFolderIndexFile(root);
-  const raw = new DatabaseSync(file);
-  t.after(() => raw.close());
-  const digest = createHash("sha256").update(await readFile(join(root, "mixed.pdf"))).digest("hex");
-  const old = digest + ":pdf:ocr3";
-  store.putContent(old, "pdf", ["First unchanged paragraph", "Page 2"].map((text, i) => ({ text, ordinal: i, location: { page: i + 1 } })), false);
-  for (const chunk of store.chunksToEmbed("old-model", 2)) store.putVector(chunk.chunkId, "old-model", new Float32Array([1, 0]));
-  for (const [path, key, status] of [["mixed.pdf", old, "indexed"], ["export.csv", null, "binary"]] as const) {
-    const info = await stat(join(root, path));
-    raw.prepare("INSERT INTO files(path,sha256,size,mtime_ms,status) VALUES (?,?,?,?,?)").run(path, key, info.size, info.mtimeMs, status);
-  }
-  raw.exec("ALTER TABLE files DROP COLUMN identity; PRAGMA user_version = 14");
-  store.close();
-  const index = indexWith(folder, new IndexReader());
-  t.after(() => index.close());
-  await index.sync(folder);
-  assert.equal((await index.recall(folder, "winter sales")).hits[0]?.source, "file");
-  assert.ok((await index.recall(folder, "visible text")).hits.some(hit => hit.source === "file" && hit.location.page === 2));
-  const vectors = raw.prepare("SELECT k.ordinal FROM chunks k JOIN vectors v ON k.id=v.chunk_id WHERE v.embedder='old-model'").all();
-  assert.deepEqual(vectors.map(v => v.ordinal), [0]);
 });
 
 test("an identical PDF reuses completed passages for its reading mode", async (t) => {
