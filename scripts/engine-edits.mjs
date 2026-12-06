@@ -9,6 +9,36 @@
  */
 export const engineEdits = [
   {
+    why: "An installed agy keeps its own sign-in and uses its dedicated adapter's version check and prompt boundary when steering.",
+    file: "packages/provider-acp-registry/src/server/adapter.ts",
+    pattern: /import \{ prefersHttpMcpTransport \} from "\.\/mcpTransport\.ts";/,
+    replacement: `import { prefersHttpMcpTransport } from "./mcpTransport.ts";
+import { antigravitySteersWithPrompt } from "../../../../apps/server/src/provider/acp/AntigravityAcpSupport.ts";
+import { createAntigravityPromptSteerBoundary } from "../../../../apps/server/src/provider/acp/AntigravityProtocol.ts";`,
+  },
+  {
+    why: "A native agy prompt preserves the running tools and background work.",
+    file: "packages/provider-acp-registry/src/server/adapter.ts",
+    pattern: /\? \{ wakeOnDetachedRequest: true, replyEndsWithUsageUpdate: true, deferMcpTools: "proxy" \}/,
+    replacement: `? {
+          wakeOnDetachedRequest: true, replyEndsWithUsageUpdate: true, deferMcpTools: "proxy",
+          preserveRuntimeOnSettledInterrupt: true,
+          steersWithPrompt: antigravitySteersWithPrompt,
+          promptSteerBoundary: createAntigravityPromptSteerBoundary,
+        }`,
+  },
+  {
+    why: "A person's steer must reach the named live run. Interrupting it would discard active work and start another turn.",
+    file: "apps/server/src/orchestration-v2/Orchestrator.ts",
+    pattern: /    if \(steeringPolicy === "active_steering"\) \{/,
+    replacement: `    if (steeringPolicy === "interrupt_restart" && input.command.type === "message.dispatch" &&
+        input.command.dispatchMode.type === "steer_active" && input.command.createdBy === "user") {
+      return yield* new OrchestratorDispatchError({ commandId: input.command.commandId, commandType: input.command.type,
+        cause: "This harness cannot steer the running turn. Wait for it to finish and send a new message." });
+    }
+    if (steeringPolicy === "active_steering") {`,
+  },
+  {
     why: "A steer is addressed to one run. Refuse it under the dispatch lock if the engine would start or queue another.",
     file: "apps/server/src/orchestration-v2/Orchestrator.ts",
     pattern: /    const activeProviderThread = dispatchProviderThread\(\n      projection,\n      \{ \.\.\.command, delegatedCompletion \},/,
@@ -74,6 +104,12 @@ export const engineEdits = [
     replacement: "    if (command.receiptOnly) {\n      return yield* new OrchestratorDispatchError({ commandId: command.commandId, commandType: command.type,\n        cause: \"The turn was stopped before the engine accepted it.\" });\n    }\n    yield* ensureWithinTurnInputLimit(command, command.text);\n    const keepRunIds",
   },
   {
+    why: "Use the upstream bundled-only catalog, including when settings or the disk cache cannot be read.",
+    file: "apps/server/src/provider/ModelManifest.ts",
+    pattern: /export const layer = Layer\.effect\(ModelManifest, make\);/,
+    replacement: "export const layer = layerBundledOnly;",
+  },
+  {
     why: "Carry the model's reported image capability through the catalog.",
     file: "packages/contracts/src/model.ts",
     pattern: /export const ModelCapabilities = Schema\.Struct\(\{\n/,
@@ -114,12 +150,6 @@ export const engineEdits = [
     replacement: "  const input = recordField(model, \"input\");\n  return { ...createModelCapabilities({ optionDescriptors }),\n    ...(Array.isArray(input) ? { seesImages: input.includes(\"image\") } : {}) };",
   },
   {
-    why: "A model is offered none of the engine's own tools: no thread, delegate, preview-browser, HTML or settings tools. AmpleFile's tools come from the app.",
-    file: "apps/server/src/mcp/McpHttpServer.ts",
-    pattern: /if \(method !== "tools\/list"\) return true;\n/,
-    replacement: 'if (method !== "tools/list") return true;\n      return false;\n',
-  },
-  {
     why: "The one line a model is told about where it runs names AmpleFile and promises nothing about what the Chat can draw.",
     file: "packages/provider-core/src/server/runtimeInstructions.ts",
     pattern: /const runtimeInfo = `<runtime_info>[^\n]*\n/,
@@ -133,56 +163,39 @@ export const engineEdits = [
     replacement: 'export const PULL_REQUEST_LINKING_INSTRUCTIONS = "";\n',
   },
   {
-    why: "With no linking instructions, the runtime line stands alone.",
-    file: "packages/provider-core/src/server/runtimeInstructions.ts",
-    pattern: /: `\$\{runtimeInfo\}\\n\\n\$\{PULL_REQUEST_LINKING_INSTRUCTIONS\}`;\n/,
-    replacement: ": runtimeInfo;\n",
-  },
-  {
-    why: "Claude Code is not told to wait on background work with an engine tool it no longer has.",
+    why: "Claude Code receives the app's tool instructions. Its engine-only background and message tools are absent.",
     file: "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts",
-    pattern: /const CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS = `[\s\S]*?`;\n/,
-    replacement: 'const CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS = "";\n',
-  },
-  {
-    why: "Claude Code is not told to send mid-turn text with an engine tool it no longer has.",
-    file: "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts",
-    pattern: /const CLAUDE_SEND_TO_USER_INSTRUCTIONS = `[\s\S]*?`;\n/,
-    replacement: 'const CLAUDE_SEND_TO_USER_INSTRUCTIONS = "";\n',
+    pattern: /              CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS \+\n              CLAUDE_SEND_TO_USER_INSTRUCTIONS \+\n/,
+    replacement: "",
   },
   {
     why: "A Chat's tool server is the app's: the engine forwards a session's tool traffic to AmpleFile with the session's thread id, so every harness gets the same tools and the app knows which Chat called.",
     file: "apps/server/src/mcp/McpHttpServer.ts",
-    pattern: /    if \(HttpServerResponse\.isHttpServerResponse\(admitted\)\) return admitted;\n/,
+    pattern: /    if \(HttpServerResponse\.isHttpServerResponse\(admitted\)\) return admitted;[\s\S]*?(?=  \}\) satisfies McpAuthMiddleware;)/,
     replacement: `    if (HttpServerResponse.isHttpServerResponse(admitted)) return admitted;
     const host = (globalThis as { amplefileHostTools?: { url?: string; token?: string } }).amplefileHostTools;
-    const hostTools = host?.url;
-    if (hostTools !== undefined && admitted.thread !== undefined) {
-      const threadId = admitted.thread.threadId;
-      const body =
-        request.method === "POST"
-          ? yield* request.text.pipe(Effect.orElseSucceed(() => ""))
-          : undefined;
-      const answer = yield* Effect.promise((signal) =>
-        fetch(hostTools, {
-          method: request.method,
-          headers: {
-            "content-type": "application/json",
-            authorization: "Bearer " + (host?.token ?? ""),
-            "x-amplefile-thread": threadId,
-          },
-          ...(body === undefined ? {} : { body }),
-          signal,
-        })
-          .then(async (response) => ({ status: response.status, text: await response.text() }))
-          .catch(() => ({ status: 502, text: "" })),
-      );
-      return HttpServerResponse.text(answer.text, {
-        status: answer.status,
-        contentType: "application/json",
-        headers: { "cache-control": "no-store" },
-      });
-    }
+    if (!host?.url || !host.token || !admitted.thread) return HttpServerResponse.empty({ status: 403 });
+    const { url, token } = host;
+    const threadId = admitted.thread.threadId;
+    const body = request.method === "POST"
+      ? yield* request.text.pipe(Effect.orElseSucceed(() => ""))
+      : undefined;
+    const answer = yield* Effect.promise(signal =>
+      fetch(url, {
+        method: request.method,
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer " + token,
+          "x-amplefile-thread": threadId,
+        },
+        ...(body === undefined ? {} : { body }), signal,
+      })
+        .then(async response => ({ status: response.status, text: await response.text() }))
+        .catch(() => ({ status: 502, text: "" })),
+    );
+    return HttpServerResponse.text(answer.text, {
+      status: answer.status, contentType: "application/json", headers: { "cache-control": "no-store" },
+    });
 `,
   },
   {
@@ -255,7 +268,7 @@ export const engineEdits = [
 `,
   },
   {
-    why: "What AmpleFile hands the engine alone leaves the environment before anything is started, so no harness or tool the engine runs can read the app's tool-server address and token. And the engine follows the app: AmpleFile holds the engine's standard input open, so when the app is gone, however it went, the engine stops itself.",
+    why: "What AmpleFile hands the engine alone leaves the environment before anything is started, so no harness or tool the engine runs can read the app's tool-server address and token.",
     file: "apps/server/src/bin.ts",
     pattern: /import \{ isEntrypoint \} from "\.\/entrypoint\.ts";\n/,
     replacement: `import { isEntrypoint } from "./entrypoint.ts";
@@ -266,24 +279,7 @@ export const engineEdits = [
 };
 delete process.env.AMPLEFILE_ENGINE_HOST_TOOLS_URL;
 delete process.env.AMPLEFILE_ENGINE_HOST_TOOLS_TOKEN;
-if (process.env.AMPLEFILE_ENGINE_FOLLOWS_APP === "1") {
-  delete process.env.AMPLEFILE_ENGINE_FOLLOWS_APP;
-  const stop = () => process.kill(process.pid, "SIGTERM");
-  process.stdin.on("end", stop).on("error", stop).resume();
-}
 `,
-  },
-  {
-    why: "The engine uses the model list it was built with and never fetches a newer one from upstream's repository.",
-    file: "apps/server/src/provider/ModelManifest.ts",
-    pattern: /    lastAttemptMs = now;\n    const fetched = yield\* httpClient\.get\(MODEL_MANIFEST_URL\)\.pipe\(\n/,
-    replacement: "    return manifest;\n    lastAttemptMs = now;\n    const fetched = yield* httpClient.get(MODEL_MANIFEST_URL).pipe(\n",
-  },
-  {
-    why: "Usage reporting has nowhere to go. AmpleFile also starts the engine with reporting off.",
-    file: "apps/server/src/telemetry/AnalyticsService.ts",
-    pattern: /const enabledAtStartup = Option\.getOrElse\(telemetryConfig\.enabled, \(\) => enabledByDefault\);\n/,
-    replacement: "const enabledAtStartup = false as boolean;\n",
   },
 ];
 

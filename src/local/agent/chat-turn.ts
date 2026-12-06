@@ -77,6 +77,7 @@ export type TurnFailureKind = "interrupted" | "provider" | "length" | "context_o
 
 export class TurnFailure extends Error {
   readonly kind: TurnFailureKind;
+  readonly providerFailure?: { class: string; code?: string | null };
   readonly partialText: string;
   readonly retryAttempts: number;
   readonly provider: string | null;
@@ -86,6 +87,7 @@ export class TurnFailure extends Error {
   constructor(input: {
     message: string;
     kind?: TurnFailureKind;
+    providerFailure?: TurnFailure["providerFailure"];
     partialText: string;
     retryAttempts: number;
     provider: string | null;
@@ -95,6 +97,7 @@ export class TurnFailure extends Error {
     super(input.message);
     this.name = "TurnFailure";
     this.kind = input.kind ?? "provider";
+    this.providerFailure = input.providerFailure;
     this.partialText = input.partialText;
     this.retryAttempts = input.retryAttempts;
     this.provider = input.provider;
@@ -191,13 +194,14 @@ export interface ConversationState {
     contextTokens: number | null;
     contextWindow: number | null;
     contextPercent: number | null;
-    totalTokens: number;
+    totalTokens: number | null;
   };
   thinkingLevel: string;
   /** Levels the current model supports, in ascending order. */
   thinkingLevels: string[];
   isStreaming: boolean;
   isCompacting: boolean;
+  canCompact: boolean;
 }
 
 export function isTurnCancelledError(error: unknown): boolean {

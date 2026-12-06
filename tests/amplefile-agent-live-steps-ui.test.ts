@@ -25,7 +25,7 @@ async function agentHarness(
     if (overridden !== undefined) return overridden;
     const latest = typeof latestRequest === "function" ? latestRequest() : latestRequest;
     if (path.startsWith("/api/amplefile-agent/summary")) return { conversations: [{ id: conversationId, title: "Plan the week", updatedAt: "2026-10-11T12:00:00Z", requestState: "working" }], available: true, conversation: { id: conversationId, title: "Plan the week" }, state: latest ? "running" : "idle", latestRequest: latest };
-    if (path === `/api/amplefile-agent/conversations/${conversationId}`) return { messages: transcript };
+    if (path.split("?")[0] === `/api/amplefile-agent/conversations/${conversationId}`) return { messages: transcript };
     if (path.endsWith("/runtime")) return { runtime: null };
     if (path.endsWith("/work")) return { work: null };
     if (path.startsWith("/api/agent/composer")) return { composer: null };
@@ -248,8 +248,8 @@ for (const phase of ["done", "needs_you", "failed", "stopped", "handed_off"] as 
         const second = new URL(path, "http://localhost").searchParams.get("conversationId") === "second";
         return { available: true, conversations, conversation: conversations[second ? 1 : 0], state: "idle", latestRequest: second ? ended : null };
       }
-      if (path === "/api/amplefile-agent/conversations/first") return { messages: [{ id: "a1", role: "assistant", content: "First reply", createdAt: stamp }] };
-      if (path === "/api/amplefile-agent/conversations/second") return { messages: [{ id: "b1", role: "assistant", content: "Second reply", createdAt: stamp }] };
+      if (path.split("?")[0] === "/api/amplefile-agent/conversations/first") return { messages: [{ id: "a1", role: "assistant", content: "First reply", createdAt: stamp }] };
+      if (path.split("?")[0] === "/api/amplefile-agent/conversations/second") return { messages: [{ id: "b1", role: "assistant", content: "Second reply", createdAt: stamp }] };
       if (path.endsWith("/runtime")) return { runtime: null };
       if (path.endsWith("/work")) return { work: null };
       if (path.startsWith("/api/agent/composer")) return { composer: null };

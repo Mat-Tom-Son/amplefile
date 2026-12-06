@@ -1,6 +1,6 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { constants, existsSync, lstatSync } from "node:fs";
-import { mkdir, open, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, rename, stat, unlink, writeFile, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 
 import { fileChangeIdentity } from "../file-version.js";
@@ -119,7 +119,7 @@ export async function listConversationSnapshots(connectedFolderRoot: string) {
     // that sync tools and editors may replace. Include filesystem change
     // identity as well as size and mtime so a metadata-preserving rewrite
     // cannot leave the Chat list indefinitely stale.
-    const info = await stat(existingConversationPath(connectedFolderRoot, conversationId), { bigint: true }).catch(() => null);
+    const info = await stat(conversationPath(connectedFolderRoot, conversationId), { bigint: true }).catch(() => null);
     const identity = info && fileChangeIdentity(info);
     const cached = cachedIndex.get(conversationId);
     if (cached && cached.identity === identity) {
@@ -141,7 +141,7 @@ export async function listConversationSnapshots(connectedFolderRoot: string) {
       // "Conversation not found." Either way the Chat is left out of the
       // listing below, so what a person sees is the same.
       if (malformedLineCount === 0 && info && Date.now() - Number(info.mtimeMs) >= abandonedConversationGraceMs) {
-        await unlink(existingConversationPath(connectedFolderRoot, conversationId)).catch(() => undefined);
+        await unlink(conversationPath(connectedFolderRoot, conversationId)).catch(() => undefined);
       }
       continue;
     }
@@ -303,6 +303,91 @@ export async function readConversation(connectedFolderRoot: string, conversation
   return (await readConversationFile(connectedFolderRoot, conversationId)).messages;
 }
 
+/** Newest first. Each position is the exclusive byte end of a whole JSONL record. */
+async function* conversationLines(file: FileHandle, end: number) {
+  let position = end, lineEnd = end;
+  const pieces: Buffer[] = [];
+  const record = (bytes: Buffer, start: number) => {
+    pieces.push(bytes);
+    const message = parseChatMessage(Buffer.concat(pieces.reverse()).toString("utf8"));
+    pieces.length = 0;
+    return { message, start, end: lineEnd };
+  };
+  while (position > 0) {
+    const size = Math.min(position, 64 * 1024);
+    position -= size;
+    const chunk = Buffer.allocUnsafe(size);
+    const { bytesRead } = await file.read(chunk, 0, size, position);
+    if (bytesRead !== size) return;
+    let right = size;
+    for (let nl = chunk.lastIndexOf(10); nl >= 0; nl = nl ? chunk.lastIndexOf(10, nl - 1) : -1) {
+      yield record(chunk.subarray(nl + 1, right), position + nl + 1);
+      lineEnd = position + nl;
+      right = nl;
+    }
+    pieces.push(chunk.subarray(0, right));
+  }
+  yield record(Buffer.alloc(0), 0);
+}
+
+function openTranscript(root: string, id: string) {
+  return open(conversationPath(root, id), constants.O_RDONLY | constants.O_NOFOLLOW).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+}
+
+function editDigest(messageId: string, step: number, edit: NonNullable<ChatWorkTrailEntry["edit"]>) {
+  return createHash("sha256").update(JSON.stringify([messageId, step, edit])).digest("hex");
+}
+
+/** Paging sends a reference to each saved diff. Its bytes stay in the portable Chat. */
+function pageMessage(message: ChatMessage, end: number) {
+  if (!message.workTrail?.some(entry => entry.edit)) return message;
+  return { ...message, workTrail: message.workTrail.map(({ edit, ...entry }, index) => edit ? {
+    ...entry, editDetail: { path: edit.path, firstChangedLine: edit.firstChangedLine, query: new URLSearchParams({
+      edit: String(end), step: String(index), digest: editDigest(message.id, index, edit),
+    }).toString() },
+  } : entry) };
+}
+
+/** A later append leaves the evidence readable. A rewrite cannot substitute another edit. */
+export async function readConversationEdit(root: string, id: string, end: number, step: number, digest: string) {
+  const file = await openTranscript(root, id);
+  if (!file) return null;
+  try {
+    if (end > (await file.stat()).size) return null;
+    for await (const { message } of conversationLines(file, end)) {
+      const edit = message?.workTrail?.[step]?.edit;
+      return message && edit && editDigest(message.id, step, edit) === digest ? edit : null;
+    }
+    return null;
+  } finally { await file.close(); }
+}
+
+export async function readConversationPage(root: string, id: string, before?: number, at?: string, known?: string | null) {
+  const file = await openTranscript(root, id);
+  if (!file) return before === undefined ? { messages: [], transcriptRevision: null, before: null } : { stale: true } as const;
+  try {
+    const info = await file.stat({ bigint: true });
+    const transcriptRevision = fileChangeIdentity(info);
+    if (before !== undefined && (at !== transcriptRevision || before > info.size)) return { stale: true } as const;
+    if (before === undefined && known === transcriptRevision) return { unchanged: true, transcriptRevision } as const;
+    const messages = [];
+    let visible = 0, next: number | null = null;
+    for await (const { message, start, end } of conversationLines(file, before ?? Number(info.size))) {
+      if (!message) continue;
+      if (message.role !== "system" || message.kind === "context_compaction") {
+        if (visible === 50) { next = end; break; }
+        visible++;
+      }
+      messages.push({ ...pageMessage(message, end), byteOffset: start });
+    }
+    if (fileChangeIdentity(await file.stat({ bigint: true })) !== transcriptRevision) return { stale: true } as const;
+    return { messages: messages.reverse(), transcriptRevision, before: next };
+  } finally { await file.close(); }
+}
+
 /**
  * The transcript's change identity, the one `listConversationSnapshots`
  * reports; null when there is no transcript. Taken before a read, it is never
@@ -310,7 +395,7 @@ export async function readConversation(connectedFolderRoot: string, conversation
  * nothing new to read.
  */
 export async function conversationTranscriptRevision(connectedFolderRoot: string, conversationId: string): Promise<string | null> {
-  const info = await stat(existingConversationPath(connectedFolderRoot, conversationId), { bigint: true }).catch(() => null);
+  const info = await stat(conversationPath(connectedFolderRoot, conversationId), { bigint: true }).catch(() => null);
   return info ? fileChangeIdentity(info) : null;
 }
 
@@ -323,7 +408,7 @@ export async function readConversationSummary(
 }
 
 async function readConversationFile(connectedFolderRoot: string, conversationId: string): Promise<{ messages: ChatMessage[]; malformedLineCount: number }> {
-  const path = existingConversationPath(connectedFolderRoot, conversationId);
+  const path = conversationPath(connectedFolderRoot, conversationId);
   if (!existsSync(path)) return { messages: [], malformedLineCount: 0 };
   const messages: ChatMessage[] = [];
   let malformedLineCount = 0;
@@ -460,10 +545,6 @@ function conversationPath(connectedFolderRoot: string, conversationId: string): 
     throw new Error("Conversation logs cannot be symbolic links or junctions.");
   }
   return path;
-}
-
-function existingConversationPath(connectedFolderRoot: string, conversationId: string): string {
-  return conversationPath(connectedFolderRoot, conversationId);
 }
 
 export function parseChatMessage(line: string, projection?: "index"): ChatMessage | null {

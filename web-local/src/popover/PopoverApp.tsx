@@ -1,3 +1,5 @@
+import { readChatTranscript, type ChatTranscript } from "../lib/chat-transcript";
+import { TranscriptPath, TranscriptRows } from "../components/chat/TranscriptRows";
 import { moveComposerOption } from "../lib/menu-navigation";
 import { WorkRequest } from "../components/chat/WorkRequest";
 import { InterruptedTurn, replyContent } from "../components/chat/InterruptedTurn";
@@ -205,7 +207,8 @@ export function PopoverApp() {
   const selectionRef = useRef<string | null>(popoverFixtureRequested ? "fixture-agent" : null);
   const refreshGeneration = useRef(0);
   const pendingRefresh = useRef<number | null>(null);
-  const displayedTranscript = useRef<{ id: string; revision: string } | null>(null);
+  const displayedTranscript = useRef<ChatTranscript | null>(null);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
   const runtimeUpdateRevision = useRef(0);
   const draftsRef = useRef(new Map<string, { text: string; staged: StagedItem[] }>());
   const fixtureTranscripts = useRef(new Map<string, ChatMessage[]>());
@@ -285,12 +288,12 @@ export function PopoverApp() {
       }
       const revision = summary.transcriptRevision;
       const displayed = displayedTranscript.current;
-      if (!revision || displayed?.id !== nextConversationId || displayed.revision !== revision) {
-        const transcript = await api<{ messages: ChatMessage[] }>(`/api/amplefile-agent/conversations/${encodeURIComponent(nextConversationId)}`);
+      const path = `/api/amplefile-agent/conversations/${encodeURIComponent(nextConversationId)}`;
+      if (!revision || displayed?.path !== path || displayed.transcriptRevision !== revision) {
+        const transcript = await readChatTranscript(path, displayed);
         if (generation !== refreshGeneration.current) return;
-        displayedTranscript.current = revision ? { id: nextConversationId, revision } : null;
-        const next = transcript.messages.filter((message) =>
-          message.kind === "context_compaction" || (message.role === "user" || message.role === "assistant") && (!message.kind || message.kind === "assistant_continuation"));
+        displayedTranscript.current = transcript;
+        const next = transcript.messages.filter(visiblePopoverMessage);
         setMessages((current) => {
           // A compaction notice can reach the live stream before the transcript read sees it.
           const ids = new Set(next.map(message => message.id));
@@ -447,6 +450,26 @@ export function PopoverApp() {
     transcriptPinnedRef.current = pinned;
     setTranscriptPinnedState(pinned);
   }, []);
+
+  async function loadEarlierMessages() {
+    const displayed = displayedTranscript.current;
+    if (loadingEarlier || !displayed || displayed.before == null) return;
+    setLoadingEarlier(true);
+    setTranscriptPinned(false);
+    try {
+      const view = await readChatTranscript(displayed.path, displayed, true);
+      if (displayedTranscript.current !== displayed) return;
+      displayedTranscript.current = view;
+      setMessages(current => {
+        const seen = new Set(current.map(message => message.id));
+        return view.transcriptRevision === displayed.transcriptRevision
+          ? [...view.messages.filter(message => visiblePopoverMessage(message) && !seen.has(message.id)), ...current]
+          : view.messages.filter(visiblePopoverMessage);
+      });
+    } catch (error) {
+      if (displayedTranscript.current === displayed) setBanner(errorText(error));
+    } finally { setLoadingEarlier(false); }
+  }
 
   // Sending, opening a chat, and Latest all return to the newest entry.
   const followLatest = useCallback((behavior: ScrollBehavior = "auto") => {
@@ -1012,6 +1035,7 @@ export function PopoverApp() {
 
       {backgroundChats.length ? <button type="button" className="agent-background-work" onClick={() => selectChat(backgroundChats[0].id)} disabled={navigationBusy}><span className="popover-dot is-run" aria-hidden="true" /><span>{backgroundChats.length === 1 ? backgroundChats[0].title : `${backgroundChats.length} chats`} · Working</span><ChevronRight aria-hidden="true" size={14} /></button> : null}
 
+      <TranscriptPath.Provider value={conversationId ? `/api/amplefile-agent/conversations/${encodeURIComponent(conversationId)}` : ""}>
       <div className="popover-chat" hidden={historyOpen}>
       <section className="agent-section agent-section-conversation">
         <section
@@ -1029,7 +1053,8 @@ export function PopoverApp() {
           }}
         >
           {loadingChat ? <p className="agent-chat-loading" role="status">Loading chat…</p> : !messages.length && !streamingAssistant && !request ? <div className="agent-chat-empty"><p>What would you like to work on?</p><span>Pick up a saved chat, or start here.</span></div> : null}
-          {messages.map((message) => <SavedPopoverMessage message={message} key={message.id} />)}
+          {displayedTranscript.current?.before != null && <button type="button" className="fm-btn" disabled={loadingEarlier} onClick={() => void loadEarlierMessages()}>Load Earlier Messages</button>}
+          <TranscriptRows key={conversationId} messages={messages}>{message => <SavedPopoverMessage message={message} />}</TranscriptRows>
           <RuntimeContextPreview entries={liveTurnView.steps} running={request?.phase === "working"} replyStarted={liveTurnView.hasFinal} renderText={renderStepText} />
           {liveTurnView.answer ? (
             <article className="popover-message assistant streaming" aria-label="amplefile is replying">
@@ -1173,6 +1198,7 @@ export function PopoverApp() {
         </div>
       </section>
       </div>
+      </TranscriptPath.Provider>
       {dropActive ? (
         <div className="drop-overlay" role="status" aria-live="polite">
           <File aria-hidden="true" />
@@ -1201,6 +1227,10 @@ const PopoverMarkdown = memo(function PopoverMarkdown({ text }: { text: string }
  * One saved message. Memoised: a streamed frame or a keystroke in the
  * composer re-renders the popover, but never re-parses a saved reply.
  */
+function visiblePopoverMessage(message: ChatMessage) {
+  return message.kind === "context_compaction" || message.role !== "system" && (!message.kind || message.kind === "assistant_continuation");
+}
+
 const SavedPopoverMessage = memo(function SavedPopoverMessage({ message }: { message: ChatMessage }) {
   const turnView = message.role === "assistant" && message.kind !== "assistant_continuation"
     ? assistantTurnView(message.content, message.assistantPresentation, savedWorkTrailPreviews(message))

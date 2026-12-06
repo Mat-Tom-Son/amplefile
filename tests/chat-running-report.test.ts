@@ -15,7 +15,7 @@ test("a running Chat withdraws its running report when it unmounts or shows anot
   const stamp = "2026-09-27T12:00:00Z";
   const api = async (path: string) => {
     if (path === "/api/connected-folders/folder/conversations") return { conversations: [{ id: "first", title: "First", updatedAt: stamp }, { id: "second", title: "Second", updatedAt: stamp }] };
-    if (/\/conversations\/(first|second)$/.test(path)) return { messages: [] };
+    if (/\/conversations\/(first|second)$/.test(path.split("?")[0])) return { messages: [] };
     if (path.endsWith("/runtime")) return { runtime: null };
     if (path.endsWith("/work")) return { work: null };
     if (path.includes("/agent/catalog")) return { commands: [] };
@@ -87,7 +87,7 @@ for (const state of ["done", "failed", "stopped", "partial", "waiting"] as const
       canStop: false, canContinue: false, questions: [], questionCount: 0, children: [], result: null };
     const api = async (path: string) => {
       if (path === "/api/connected-folders/folder/conversations") return { conversations: [{ id: "saved", title: "Saved", updatedAt: stamp }] };
-      if (path.endsWith("/conversations/saved")) return { messages: [{ id: "m", role: "assistant", content: "Earlier reply", createdAt: stamp }] };
+      if (path.split("?")[0].endsWith("/conversations/saved")) return { messages: [{ id: "m", role: "assistant", content: "Earlier reply", createdAt: stamp }] };
       if (path.endsWith("/runtime")) return { runtime: null };
       if (path.endsWith("/work")) { await workRead; return { work }; }
       if (path.includes("/agent/catalog")) return { commands: [] };

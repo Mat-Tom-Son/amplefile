@@ -36,13 +36,13 @@ test("a tight budget keeps every file reference and leaves image bodies out", as
     sourcePath: "image.png", sourceFileName: "image.png", sourceSizeBytes: 100,
     mode: "image", includedInPrompt: true, reason: null, estimatedTokens: 500,
     budgetTokens: 1000, provenance: [], warnings: [], userLabel: "Image", detail: "", text: null,
-    image: { data: "AA==", mimeType: "image/png", width: 600, height: 600, originalWidth: 600, originalHeight: 600 },
+    image: { bytes: Buffer.from([0]), mimeType: "image/png", width: 600, height: 600, originalWidth: 600, originalHeight: 600 },
   };
   const limited = (await prepareAttachmentContext([attachment, { ...attachment, sourcePath: "second.png" }], 600, render, where)).attachments;
   assert.equal(limited.length, 2);
   assert.equal(limited.filter((item) => item.image).length, 0, "reference overhead is reserved before admitting image bodies");
   const admitted = (await prepareAttachmentContext([attachment], 1000, render, where)).attachments;
-  assert.equal(admitted[0]!.image?.data, "AA==");
+  assert.deepEqual(admitted[0]!.image?.bytes, Buffer.from([0]));
 });
 
 test("reference overflow preserves every selected path in a body-free ordinary manifest", async (t) => {

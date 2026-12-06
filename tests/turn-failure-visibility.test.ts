@@ -23,8 +23,8 @@ test("provider failures are sorted into fixed causes that say what helps, withou
   const cases: Array<[string, string, RegExp]> = [
     [`402 {"error":{"message":"needs credits ${privateBody}"}}`, "billing", /credit or billing limit \(HTTP 402\)/],
     [`400 {"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the API. ${privateBody}"}}`, "billing", /credit or billing limit \(HTTP 400\)/],
-    [`Summarization failed: 401 Incorrect API key provided ${privateBody}`, "credentials", /did not accept AmpleFile's API key or sign-in \(HTTP 401\)/],
-    [`401 {"error":{"message":"bad key ${privateBody}"}}`, "credentials", /did not accept AmpleFile's API key or sign-in \(HTTP 401\)/],
+    [`Summarization failed: 401 Incorrect API key provided ${privateBody}`, "credentials", /rejected the harness’s sign-in \(HTTP 401\)/],
+    [`401 {"error":{"message":"bad key ${privateBody}"}}`, "credentials", /rejected the harness’s sign-in \(HTTP 401\)/],
     [`404: {"message":"The model \`x\` does not exist or you do not have access to it. ${privateBody}","code":"model_not_found"}`, "model_access", /says the model "probe-model" does not exist or this account cannot use it \(HTTP 404\)/],
     [`403 status code (no body)`, "model_access", /refused this request for this account \(HTTP 403\)/],
     [`429 {"error":{"message":"Rate limit reached ${privateBody}"}}`, "rate_limit", /limiting requests .* \(HTTP 429\) after 2 automatic retries/],
@@ -42,6 +42,8 @@ test("provider failures are sorted into fixed causes that say what helps, withou
   }
   assert.equal(describeProviderFailure({ message: "Context overflow recovery failed after one compact-and-retry attempt.", kind: "context_overflow" }).cause, "context_overflow");
   assert.equal(describeProviderFailure({ message: "anything", kind: "length" }).cause, "response_length");
+  assert.equal(describeProviderFailure({ message: "Denied", providerFailure: { class: "usage_limit" } }).cause, "rate_limit");
+  assert.equal(describeProviderFailure({ message: "Request failed", providerFailure: { class: "provider_error", code: "contextWindowExceeded" } }).cause, "context_overflow");
   // A rate limit that points at billing details is still a rate limit.
   assert.equal(describeProviderFailure({ message: "429 Quota exceeded for requests per minute. Please check your plan and billing details." }).cause, "rate_limit");
   assert.equal(describeProviderFailure({ message: `429 {"error":{"message":"You exceeded your current quota","type":"insufficient_quota"}}` }).cause, "billing");
@@ -64,7 +66,7 @@ test("a provider that refuses the model says so to agents, and the next turn hea
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-turn-failure-"));
   // The harness's first turn fails the way a provider's refusal reaches it; later turns answer.
   const chats = await startFakeEngineChats((_messageId, send) => {
-    send("turn-item.updated", { id: "e1", type: "error", failure: { message: `404: {"message":"The model \`some-model\` does not exist or you do not have access to it. ${privateBody}","code":"model_not_found"}` } });
+    send("turn-item.updated", { id: "e1", type: "error", status: "failed", failure: { class: "provider_error", code: "404", retryable: false, message: `Request failed. ${privateBody}` } });
     send("run.updated", { status: "failed" }, false);
   });
   const api = await startLocalApi({ port: 0, stateBase: join(sandbox, "state"), connectedFolderBase: join(sandbox, "content"), loadEnv: false, engine: chats.engine });

@@ -11,6 +11,7 @@ import { startLocalApi } from "../src/local/server.js";
 function memoryKeys(initial: Partial<Record<ImageProviderId, string>> = {}) {
   const keys = new Map(Object.entries(initial) as Array<[ImageProviderId, string]>);
   return {
+    configured: async () => [...keys.keys()],
     get: async (provider: ImageProviderId) => keys.get(provider),
     set: async (provider: ImageProviderId, key: string) => { keys.set(provider, key); },
     remove: async (provider: ImageProviderId) => { keys.delete(provider); },

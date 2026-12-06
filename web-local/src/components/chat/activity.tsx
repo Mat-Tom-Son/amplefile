@@ -1,4 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { api, errorText } from "../../lib/api";
+import { TranscriptPath } from "./TranscriptRows";
+import { useContext, useEffect, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 // The window's rows use the 16px glyphs, so the steps do too. Thinking and
@@ -141,13 +143,13 @@ function ToolStep({
   const status = toolStepStatus(entry);
   const target = entry.edit?.path ?? entry.detail?.trim() ?? "";
   const command = commandTools.has(key);
-  const candidate = !command && target ? connectedFolderRelativeToolPath(target, connectedFolderRoot) : null;
+  const checklist = key === "todo_list";
+  const candidate = !command && !checklist && target ? connectedFolderRelativeToolPath(target, connectedFolderRoot) : null;
   const resolved = candidate ? connectedFolderLinks?.get(candidate) ?? null : null;
   const display = stepTarget(key, target);
   const shimmer = active ? " work-step-shimmer" : "";
-  const diffLines = entry.edit?.diff.split("\n") ?? [];
-  const canOpen = command && Boolean(display);
-  const showCommand = canOpen && open;
+  const canOpen = command && Boolean(display) || checklist && Boolean(target);
+  const showCommand = command && open;
   return (
     <div className={`work-step tool ${entry.phase ?? "running"}${active ? " active" : ""}${showCommand ? " open" : ""}`}>
       <FluentGlyph icon={toolIcon(key)} size={16} filled={false} className="work-step-icon" />
@@ -155,7 +157,7 @@ function ToolStep({
         {canOpen ? (
           <button type="button" className="work-step-line work-step-toggle" aria-expanded={open} onClick={onToggle}>
             <span className={`work-step-verb${shimmer}`}>{toolVerb(key, active, toolTitle(entry))}</span>
-            {open ? null : <span className={`work-step-target command${shimmer}`} title={target}>{display}</span>}
+            {open || checklist ? null : <span className={`work-step-target command${shimmer}`} title={target}>{display}</span>}
             {status ? <span className="work-step-status">{status}</span> : null}
           </button>
         ) : (
@@ -171,19 +173,40 @@ function ToolStep({
             {status ? <span className="work-step-status">{status}</span> : null}
           </div>
         )}
+        {checklist && open ? <ul className="work-step-checklist">{target.split("\n").map((line, index) => <li key={index}>{line}</li>)}</ul> : null}
         {showCommand ? <StepCommand command={target} /> : null}
-        {entry.edit && entry.toolName === "edit" && entry.phase === "complete" ? (
-          <details className="work-step-edit">
-            <summary>View Edit{entry.edit.firstChangedLine ? ` at Line ${entry.edit.firstChangedLine}` : ""}</summary>
-            <p className="work-step-evidence-note">Captured when this edit completed.{entry.edit.truncated ? " This edit preview is incomplete." : ""}</p>
-            <pre aria-label={`Captured edit to ${entry.edit.path}`}><code>{diffLines.map((line, index) => (
-              <span className={line.startsWith("+") ? "added" : line.startsWith("-") ? "removed" : undefined} key={index}>{line}{index < diffLines.length - 1 ? "\n" : ""}</span>
-            ))}</code></pre>
-          </details>
-        ) : null}
+        {(entry.edit || entry.editDetail) && entry.toolName === "edit" && entry.phase === "complete"
+          ? <EditPreview key={entry.editDetail?.query} entry={entry} /> : null}
       </div>
     </div>
   );
+}
+
+function EditPreview({ entry }: { entry: RuntimePreviewEntry }) {
+  const transcript = useContext(TranscriptPath);
+  const [open, setOpen] = useState(false);
+  const [saved, setSaved] = useState<RuntimePreviewEntry["edit"]>();
+  const [error, setError] = useState("");
+  const edit = entry.edit ?? saved;
+  const query = entry.editDetail?.query;
+  useEffect(() => {
+    if (!open || edit || !query || !transcript) return;
+    const controller = new AbortController();
+    setError("");
+    void api<{ edit: NonNullable<typeof entry.edit> }>(`${transcript}?${query}`, { signal: controller.signal })
+      .then(result => { if (!controller.signal.aborted) setSaved(result.edit); })
+      .catch(reason => { if (!controller.signal.aborted) setError(errorText(reason)); });
+    return () => controller.abort();
+  }, [open, edit, query, transcript]);
+  const line = (edit ?? entry.editDetail)?.firstChangedLine;
+  return <details className="work-step-edit" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>View Edit{line ? ` at Line ${line}` : ""}</summary>
+    {open && (edit ? <>
+      <p className="work-step-evidence-note">Captured when this edit completed.{edit.truncated ? " This edit preview is incomplete." : ""}</p>
+      <pre aria-label={`Captured edit to ${edit.path}`}><code>{edit.diff.split("\n").map((text, index) =>
+        <span className={text.startsWith("+") ? "added" : text.startsWith("-") ? "removed" : undefined} key={index}>{index > 0 && "\n"}{text}</span>)}</code></pre>
+    </> : <p role="status">{error || "Loading edit…"}</p>)}
+  </details>;
 }
 
 /**
@@ -315,7 +338,9 @@ function toolPathCandidates(steps: RuntimePreviewEntry[], connectedFolderRoot: s
       for (const path of collectConnectedFolderPathCandidates(entry.text)) candidates.add(path);
       continue;
     }
-    if (entry.kind !== "tool" || commandTools.has(toolKey(entry)) || !entry.detail?.trim()) continue;
+    if (entry.kind !== "tool" || !entry.detail?.trim()) continue;
+    const key = toolKey(entry);
+    if (commandTools.has(key) || key === "todo_list") continue;
     const candidate = connectedFolderRelativeToolPath(entry.detail, connectedFolderRoot);
     if (candidate) candidates.add(candidate);
   }
@@ -399,7 +424,7 @@ export function toolKey(entry: RuntimePreviewEntry): string {
 
 /** What a step names after its verb: a command, a web address, or a file's name; nothing for clicks and typing in a page. */
 function stepTarget(key: string, target: string): string {
-  if (!target) return "";
+  if (!target || key === "todo_list") return "";
   if (commandTools.has(key)) return target;
   if (addressTools.has(key)) return compactAddress(target);
   if (key.startsWith("browser")) return "";
@@ -429,21 +454,8 @@ function humanizeTool(key: string): string {
   return key.replace(/[_-]+/g, " ").replace(/\b\w/g, (character) => character.toUpperCase());
 }
 
-/** Chats from an earlier build can hold steps from a Connected Folder app's tool, registered as `app_<16 hex>_<name>`; the hash is never shown. */
-const appToolName = /^app_[0-9a-f]{16}_(.+)$/i;
-
-/**
- * The name a step shows for a tool without its own verb: its recorded title
- * when it has one ("Inbox: Search"). A removed app's step saved before titles
- * were recorded falls back to the tool's own name, marked as an app's.
- */
 export function toolTitle(entry: RuntimePreviewEntry): string {
-  const title = entry.toolTitle?.trim();
-  if (title) return title;
-  const key = toolKey(entry);
-  const app = appToolName.exec(key)?.[1]?.replace(/[_-]+/g, " ").trim();
-  if (app) return `${app.charAt(0).toUpperCase()}${app.slice(1)} (app)`;
-  return humanizeTool(key);
+  return entry.toolTitle?.trim() || humanizeTool(toolKey(entry));
 }
 
 export function toolVerb(key: string, active: boolean, title = humanizeTool(key)): string {

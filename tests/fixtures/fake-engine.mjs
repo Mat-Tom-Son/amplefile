@@ -1,9 +1,9 @@
 /**
- * A stand-in for the AmpleFile Engine's entry file: the two commands the
- * supervisor runs, and the frames the app's connection speaks. It records each
+ * A stand-in for the AmpleFile Engine's entry file: desktop bootstrap, and the frames the app's connection speaks. It records each
  * settings patch and the environment it was started with in FAKE_ENGINE_RECORD.
  */
-import { appendFileSync, readFileSync, existsSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
+import { createHmac } from "node:crypto";
 import { createServer } from "node:http";
 import { WebSocketServer } from "ws";
 
@@ -11,34 +11,44 @@ const TOKEN = "fake-engine-token";
 const args = process.argv.slice(2);
 const record = entry => appendFileSync(process.env.FAKE_ENGINE_RECORD, `${JSON.stringify(entry)}\n`);
 
-// A starting engine refuses the token command while it still owns its database, and says so where the token would be.
-const refusedOnce = `${process.env.FAKE_ENGINE_RECORD}.token-refused`;
-if (args[0] === "auth" && (process.env.FAKE_ENGINE_NO_TOKEN || (process.env.FAKE_ENGINE_WARMING_UP && !existsSync(refusedOnce)))) {
-  writeFileSync(refusedOnce, "");
-  record({ tokenRefused: true });
-  process.stdout.write(process.env.FAKE_ENGINE_NO_TOKEN ? TOKEN : "ERROR: the server owns its database\n");
-  process.exit(1);
-} else if (args[0] === "auth") {
-  process.stdout.write(`${TOKEN}\n`);
-} else if (process.env.FAKE_ENGINE_FAILS) {
+if (process.env.FAKE_ENGINE_FAILS) {
   process.stderr.write("the engine could not open its database\n");
   process.exit(3);
 } else {
+  const envelope = JSON.parse(readFileSync(Number(args[args.indexOf("--bootstrap-fd") + 1]), "utf8"));
   const settings = JSON.parse(readFileSync(`${process.env.AMPLEFILE_ENGINE_HOME}/userdata/settings.json`, "utf8"));
   const project = settings.projectSettingsOverrides?.existing;
   const resumesThreads = project?.continueThreadsAfterServerUpdate ?? settings.continueThreadsAfterServerUpdate ?? true;
-  record({ started: { args, project, resumesThreads, telemetry: process.env.AMPLEFILE_ENGINE_TELEMETRY_ENABLED, cliState: process.env.AMPLEFILE_CLI_STATE_DIR, home: process.env.AMPLEFILE_ENGINE_HOME, hostTools: process.env.AMPLEFILE_ENGINE_HOST_TOOLS_URL, hostToolsToken: process.env.AMPLEFILE_ENGINE_HOST_TOOLS_TOKEN } });
+  record({ started: { mode: envelope.mode, host: envelope.host, tailscale: envelope.tailscaleServeEnabled, updates: settings.enableProviderUpdateChecks, project, resumesThreads, telemetry: process.env.AMPLEFILE_ENGINE_TELEMETRY_ENABLED, cliState: process.env.AMPLEFILE_CLI_STATE_DIR, home: process.env.AMPLEFILE_ENGINE_HOME, hostTools: process.env.AMPLEFILE_ENGINE_HOST_TOOLS_URL, hostToolsToken: process.env.AMPLEFILE_ENGINE_HOST_TOOLS_TOKEN } });
   let warmedUp = false;
-  const http = createServer();
-  const sockets = new WebSocketServer({ noServer: true });
-  http.on("upgrade", (request, socket, head) => {
-    if (process.env.FAKE_ENGINE_WARMING_UP && !warmedUp) {
-      warmedUp = true;
-      record({ refusedWhileWarmingUp: true });
-      socket.end("HTTP/1.1 503 Service Unavailable\r\n\r\n");
+  let accessToken;
+  let exchangeCount = 0;
+  const http = createServer(async (request, response) => {
+    const url = new URL(request.url, "http://localhost");
+    if (url.pathname === "/.well-known/t3/desktop-readiness") {
+      const secret = process.env.FAKE_ENGINE_WRONG_LAUNCH ? "different launch" : envelope.desktopReadinessSecret;
+      response.end(createHmac("sha256", secret).update("amplefile_engine-desktop-readiness:" + url.searchParams.get("challenge")).digest("hex"));
       return;
     }
-    if (request.headers.authorization !== `Bearer ${TOKEN}`) {
+    if (url.pathname !== "/oauth/token" || request.method !== "POST") { response.writeHead(404).end(); return; }
+    record({ exchange: true });
+    if (process.env.FAKE_ENGINE_WARMING_UP && !warmedUp) { warmedUp = true; response.writeHead(503).end(); return; }
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    const form = new URLSearchParams(body);
+    const expected = createHmac("sha256", envelope.desktopBootstrapSecret)
+      .update("amplefile_engine-desktop-bootstrap:" + Math.floor(Date.now() / 43_200_000)).digest("hex");
+    if (form.get("subject_token") !== expected || form.get("grant_type") !== "urn:ietf:params:oauth:grant-type:token-exchange" ||
+        form.get("subject_token_type") !== "urn:t3:params:oauth:token-type:environment-bootstrap" ||
+        form.get("requested_token_type") !== "urn:ietf:params:oauth:token-type:access_token" || process.env.FAKE_ENGINE_NO_TOKEN) {
+      response.writeHead(401).end(TOKEN); return;
+    }
+    accessToken = TOKEN + ++exchangeCount;
+    response.end(JSON.stringify({ token_type: "Bearer", access_token: accessToken, expires_in: process.env.FAKE_ENGINE_SHORT_SESSION ? 1 : 3600 }));
+  });
+  const sockets = new WebSocketServer({ noServer: true });
+  http.on("upgrade", (request, socket, head) => {
+    if (!accessToken || request.headers.authorization !== `Bearer ${accessToken}`) {
       socket.end("HTTP/1.1 401 Unauthorized\r\n\r\n");
       return;
     }
@@ -64,6 +74,6 @@ if (args[0] === "auth" && (process.env.FAKE_ENGINE_NO_TOKEN || (process.env.FAKE
       });
     });
   });
-  http.listen(Number(args[args.indexOf("--port") + 1]), "127.0.0.1");
+  http.listen(envelope.port, envelope.host);
   process.on("SIGTERM", () => { record({ stopped: true }); process.exit(0); });
 }

@@ -13,6 +13,7 @@ import {
   listConversations,
   readConversation,
   readConversationSummary,
+  conversationTranscriptRevision,
   renameConversation,
   type ConversationSummary,
 } from "../agent/chat-store.js";
@@ -30,7 +31,7 @@ import { AmpleFileCliError } from "../cli/protocol.js";
 import type { AmpleFileActAgentRequest, AmpleFileActTurnState } from "../cli/act-facade.js";
 import { getConnectedFolder } from "../connected-folder.js";
 import { toActConversationRef } from "./act-support.js";
-import { normalizeAddressedConnectedFolderIds } from "./chat-routes.js";
+import { chatTranscriptPage, normalizeAddressedConnectedFolderIds } from "./chat-routes.js";
 import { detachCachedClient, getClient } from "./conversation-clients.js";
 import { openChatStream } from "./event-streams.js";
 import { badRequest, boundedOptionalId, errorMessage, httpError, match, notFound, readJsonBody, sendJson } from "./http.js";
@@ -203,7 +204,9 @@ export async function handleAmpleFileAgentRoutes({ state, req, res, url, method 
   const ampleFileAgentConversationMatch = match(url.pathname, /^\/api\/amplefile-agent\/conversations\/([^/]+)$/);
   if (ampleFileAgentConversationMatch && method === "GET") {
     assertAmpleFileAgentReadyForRoutes(state);
-    sendJson(res, { messages: await readConversation(ampleFileAgentRoot(), ampleFileAgentConversationMatch[1]) });
+    sendJson(res, url.searchParams.has("page") || url.searchParams.has("edit") || url.searchParams.has("liveEdit")
+      ? await chatTranscriptPage(ampleFileAgentRoot(), ampleFileAgentConversationMatch[1], url, state.clients.get(clientKey(ampleFileAgentScopeId, ampleFileAgentConversationMatch[1])))
+      : { messages: await readConversation(ampleFileAgentRoot(), ampleFileAgentConversationMatch[1]) });
     return true;
   }
   const ampleFileAgentConversationTitleMatch = match(url.pathname, /^\/api\/amplefile-agent\/conversations\/([^/]+)\/title$/);
@@ -231,7 +234,7 @@ export async function handleAmpleFileAgentRoutes({ state, req, res, url, method 
   if (ampleFileAgentRuntimeMatch && method === "GET") {
     assertAmpleFileAgentReadyForRoutes(state);
     const conversationId = ampleFileAgentRuntimeMatch[1];
-    if (!(await readConversation(ampleFileAgentRoot(), conversationId)).length) throw notFound("Conversation not found.");
+    if (!await conversationTranscriptRevision(ampleFileAgentRoot(), conversationId)) throw notFound("Conversation not found.");
     const client = await getClient(state, ampleFileAgentScopeId, ampleFileAgentRoot(), conversationId);
     sendJson(res, { runtime: await client.getState() });
     return true;

@@ -130,7 +130,7 @@ test("Change Key keeps the saved key until an explicit save, and Cancel discards
 
 test("AI Providers asks the person to connect again when saved credentials could not be read", async t => {
   const ui = await setup(t);
-  let status: { encryptionAvailable: boolean; configuredProviders: string[]; credentialsNeedReentry?: boolean } = { encryptionAvailable: true, configuredProviders: [], credentialsNeedReentry: true };
+  let status = { credentialsNeedReentry: true };
   const desktop = window as unknown as { ampleFileDesktop?: unknown };
   desktop.ampleFileDesktop = { api: { getSessionHeaders: async () => ({}) }, settings: { getStatus: async () => status } };
   t.after(() => { delete desktop.ampleFileDesktop; });
@@ -139,7 +139,7 @@ test("AI Providers asks the person to connect again when saved credentials could
   await ui.finish(ui.requests[0]!, imageProviderResponse());
   await ui.dom.waitFor(() => /Add your keys again/i.test(ui.dom.container.textContent ?? ""));
   assert.equal(ui.dom.container.querySelector(".ai-models-credentials-notice")?.getAttribute("role"), "status");
-  status = { encryptionAvailable: true, configuredProviders: ["google"] };
+  status = { credentialsNeedReentry: false };
   await ui.dom.act(() => { window.dispatchEvent(new window.Event("focus")); });
   await ui.dom.waitFor(() => !ui.dom.container.querySelector(".ai-models-credentials-notice"));
 });

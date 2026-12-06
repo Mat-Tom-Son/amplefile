@@ -72,12 +72,14 @@ npm run local:dev
 
 Use `npm run desktop:smoke` in place of the last command for Electron. The
 variables apply to this shell and its children. Stop the host before removing
-its temporary profile; keep test folders you want to retain. A data-directory
-override does **not** isolate macOS Keychain. In an unpackaged build, opening
-**Settings → AI Providers** can make macOS ask to let "Electron" use the
-installed app's **AmpleFile Safe Storage** Keychain item, and the build stops
-responding until the dialog is answered. Choose **Deny**: Always Allow would
-give a development build the installed app's storage key. A signed Mac candidate uses the
+its temporary profile and keep test folders you want to retain. A data-directory
+override shares the same macOS Keychain. The desktop lists configured Image Providers
+from file names. Reading or saving a key uses asynchronous secure storage, and
+the built-in browser creates its persistent partition when its first page opens.
+Electron 42 with the packaged cookie-encryption fuse also requests a Keychain key
+when Chromium starts its network service. This can block an ad hoc build on a
+fresh profile. Choose **Deny** if a development build asks for access to the
+installed app's **AmpleFile Safe Storage** item. A signed Mac candidate uses the
 production identity by default—follow the [candidate guidance](macos-build.md#interactive-packaged-smoke)
 before launching one.
 
@@ -336,18 +338,21 @@ A Chat's turns run on the engine:
 - `src/local/engine/engine-supervisor.ts` owns the engine's life: it listens on
   loopback only, keeps its state in an `engine` folder under the app state root,
   starts with automatic continuation disabled globally and for every project.
-  Usage reporting and update checks are off. Each launch gets a fresh access
-  token held in memory. It holds the engine's standard input open and
-  never writes to it; when the app ends, however it ends, that input ends and
-  the engine stops. `engine-rpc.ts` is one connection to it. `engine-chats.ts`
+  Usage reporting and update checks are off. The app passes per-launch secrets
+  through a private bootstrap pipe. It verifies the Engine's readiness challenge
+  on loopback and exchanges a desktop bootstrap token for an expiring access token
+  held in memory. The Engine watches its parent and stops when the app exits. `engine-rpc.ts` is one connection to it. `engine-chats.ts`
   sets it up to run Chats and holds the app's standing line to it (`EngineLink`):
   a closed connection is opened again, an engine that ended is started again
   for the next request, and an engine that would not start at launch is tried
   again when a Chat or Settings next needs it. An accepted turn follows its
-  original process across a socket loss, replaying the same command ID to
-  recover its admission receipt. Stop can establish that a missing command
-  was never admitted. An admitted turn holds its reservation until the run
-  ends or the process exits, and its host tools and file attribution drain.
+  original process across a socket loss. The client checks socket liveness
+  with a ping. It resends a lost dispatch at most twice with its original
+  command ID. After that, on a deadline, or after Stop, the Engine checks the
+  admission receipt and fences a command it never received. An admitted turn
+  keeps its reservation and tools through the provider's foreground run,
+  subagents and awaited background work, or until that process exits.
+  The host finishes outstanding tool calls and file attribution before releasing the Chat.
 - `engine-conversation-client.ts` is a Chat on the engine, behind the
   `ConversationClient` interface
   (`src/local/agent/conversation-client.ts`). A Chat is one engine thread whose
@@ -358,7 +363,14 @@ A Chat's turns run on the engine:
   for the last reply in the copied transcript. When the app cannot identify
   that run, it seeds the new session from the copied messages.
 - `engine-turn.ts` turns what the engine reports into the Chat's stream events,
-  saved work trail and reply segments, the same for every harness.
+  saved work trail and reply segments, the same for every harness. At a bounded
+  snapshot the client pages back to the turn's starting message and applies
+  local rows in order. It verifies the ending at the Engine's synchronization
+  marker. An incomplete history leaves a partial reply and a recorded failure.
+  The root node's latest failed error item or the provider session's last error
+  supplies the failure reason. Native approval requests are declined and native
+  questions are cancelled. A harness that cannot resume the request is stopped,
+  and the Chat directs the Worker to ask through `chat ask`.
 - `host-tools.ts` is the Chat's tool server. Every harness gets the same
   AmpleFile tools from it, run as the Chat's running turn: the collaboration
   tools (`chat_handoff`, `chat_report`, `chat_ask`, `chat_wait`, …), `recall`,
@@ -373,7 +385,9 @@ A Chat's turns run on the engine:
   reports which are installed and signed in. It offers them in the order
   Claude Code, Codex, Antigravity, Pi, and with no choice made a Chat runs on
   the first that is ready. Antigravity runs through the engine's Agent Client
-  Protocol driver as the `agy acp` command. There is a default, and a
+  Protocol driver as the installed `agy acp` command. It keeps the person's
+  sign-in and uses Antigravity's native prompt steering when its version supports
+  it. A steer that would interrupt and restart a run is refused. There is a default, and a
   Connected Folder or the AmpleFile Agent may have its own choice. Giving one
   of them its own model leaves the others where they were: with no default
   saved yet, what they were running on (the first ready harness's first
@@ -390,15 +404,22 @@ A Chat also has:
   set before a Chat starts belongs to that Connected Folder or the AmpleFile
   Agent and applies while its model matches. A level set in an existing Chat
   holds for that Chat until the app restarts.
-- **The context meter**, from what the harness reports after each step.
-- **Compaction by hand**, which sends the exact `/compact` command and succeeds when the harness confirms compaction. Custom instructions are refused before dispatch. Pi
+- **The context meter** uses provider turn usage and completed compactions.
+  The provider thread supplies cumulative processed tokens when available.
+  A turn receipt counts complete usage ledgers for the root node once per
+  provider turn. Missing or incomplete usage stays unknown.
+- **Compaction by hand** is available when the Engine advertises the harness's
+  `compact` command and succeeds when the harness confirms compaction. Pi
+  accepts optional instructions when its command advertises input. Pi
   declines to compact a short session and says so. A Chat is told when its
   session was compacted, by hand or by the harness, and the next turn carries
   the Chat's instructions again.
 - **Generated titles.** The engine titles a new Chat from the person's first
-  message with the Chat's own harness and model.
+  message with the Chat's own harness and model. The client reads the title
+  from thread metadata while the next turn can run.
 - **Attachments.** Files are admitted against the room the harness reports;
-  pictures are handed to the engine and sent with the message.
+  the client posts each admitted picture's bytes to its Engine upload URL
+  and sends the resulting attachment ID with the message.
 
 The app's model routes answer for the engine
 (`src/local/api/engine-models.ts`): `/api/agent/models` lists every installed

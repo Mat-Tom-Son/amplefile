@@ -12,7 +12,7 @@
  * one told "this account cannot use that model" chooses another.
  */
 
-import type { TurnFailureKind } from "./chat-turn.js";
+import type { TurnFailure, TurnFailureKind } from "./chat-turn.js";
 
 /** How providers say a request was larger than the model's context window. */
 const contextOverflowPatterns = [
@@ -70,6 +70,7 @@ interface ProviderFailureInput {
   /** The provider's or harness's error text. Read to classify, never echoed. */
   message: string;
   kind?: TurnFailureKind;
+  providerFailure?: TurnFailure["providerFailure"];
   model?: string | null;
   retryAttempts?: number;
 }
@@ -106,7 +107,9 @@ function retries(count = 0): string {
 /** Sorts a failed turn's provider or harness error into a fixed cause and sentence. */
 export function describeProviderFailure(input: ProviderFailureInput): TurnFailureDescription {
   if (input.kind === "interrupted") return { cause: "interrupted", text: "The harness interrupted this turn. Continue to pick up where it stopped." };
-  const message = input.message;
+  const failure = input.providerFailure;
+  const code = failure?.code?.replace(/([a-z])([A-Z])/g, "$1 $2") ?? "";
+  const message = [code, input.message].filter(Boolean).join(" ");
   if (input.kind === "length") {
     return {
       cause: "response_length",
@@ -117,10 +120,10 @@ export function describeProviderFailure(input: ProviderFailureInput): TurnFailur
   if (overflow) {
     return {
       cause: "context_overflow",
-      text: "The conversation is too long for this model's context window, even after AmpleFile compacted it once. Start a new Chat with a short summary of the work, or choose a model with a larger context window.",
+      text: "The conversation is too long for this model's context window. Start a new Chat with a short summary of the work, or choose a model with a larger context window.",
     };
   }
-  const status = providerHttpStatus(message);
+  const status = providerHttpStatus(code) ?? providerHttpStatus(input.message);
   const at = status !== undefined ? ` (HTTP ${status})` : "";
   const withStatus = status !== undefined ? { status } : {};
   // Billing is recognised by its words too: some providers answer an empty
@@ -136,7 +139,7 @@ export function describeProviderFailure(input: ProviderFailureInput): TurnFailur
     return {
       cause: "credentials",
       status,
-      text: "The model provider did not accept AmpleFile's API key or sign-in (HTTP 401). Check the provider in Settings → AI Providers; trying again will fail the same way.",
+      text: "The model provider rejected the harness’s sign-in (HTTP 401). Check the AI agent app in Settings → AI Providers, then try again.",
     };
   }
   if (status === 404 || /model[_ ]not[_ ]found|model\b.{0,120}\b(?:does not exist|not found|not available)/i.test(message)) {
@@ -146,14 +149,14 @@ export function describeProviderFailure(input: ProviderFailureInput): TurnFailur
       text: `The model provider says ${modelName(input)} does not exist or this account cannot use it${at}. Choose another model in Settings → AI Models, or give the step its own model; trying again with the same model will fail the same way.`,
     };
   }
-  if (status === 403) {
+  if (status === 403 || failure?.class === "permission_error") {
     return {
       cause: "model_access",
       status,
       text: `The model provider refused this request for this account${at}; the account or key may not have access to ${modelName(input)}. Choose another model, or check the account's access with the provider.`,
     };
   }
-  if (status === 429 || /rate[_ -]?limit|too many requests|quota/i.test(message)) {
+  if (status === 429 || failure?.class === "usage_limit" || /rate[_ -]?limit|too many requests|quota/i.test(message)) {
     return {
       cause: "rate_limit",
       ...withStatus,
@@ -167,14 +170,14 @@ export function describeProviderFailure(input: ProviderFailureInput): TurnFailur
       text: `The model provider rejected an image in this request for ${modelName(input)}${at}. If the work needs to look at pictures, choose a model that accepts images (\`amplefile automations models\` and Settings → AI Models say which do); otherwise leave images out.`,
     };
   }
-  if (status !== undefined && status >= 400 && status < 500 && status !== 408) {
+  if (failure?.class === "validation_error" || (status !== undefined && status >= 400 && status < 500 && status !== 408)) {
     return {
       cause: "invalid_request",
       status,
       text: `The model provider rejected the request as invalid${at} for ${modelName(input)}. Sending the same request again will fail the same way; a different model, or a shorter or simpler request, may succeed.`,
     };
   }
-  if ((status !== undefined && (status >= 500 || status === 408))
+  if (failure?.class === "transport_error" || (status !== undefined && (status >= 500 || status === 408))
     || /overloaded|unavailable|timed? ?out|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|fetch failed|network|socket hang up|stream (?:ended|closed)/i.test(message)) {
     return {
       cause: "provider_unavailable",

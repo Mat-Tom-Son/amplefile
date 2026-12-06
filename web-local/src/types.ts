@@ -115,7 +115,8 @@ export interface ChatMessageInterruptionActivity {
   phase?: AgentActivityPhase;
 }
 
-export type ChatMessageWorkTrailEntry = import("../../src/shared/chat-presentation").ChatWorkTrailEntry;
+type ChatEditDetail = import("../../src/shared/chat-presentation").ChatEditDetail;
+export type ChatMessageWorkTrailEntry = import("../../src/shared/chat-presentation").ChatWorkTrailEntry & { editDetail?: ChatEditDetail };
 
 export type AgentActivityPhase = NonNullable<ChatMessageWorkTrailEntry["phase"]>;
 export interface RuntimePreviewEntry extends Omit<import("../../src/shared/chat-presentation").ChatLiveWorkTrailEntry, "kind"> {
@@ -224,13 +225,14 @@ export interface ConversationRuntime {
     contextTokens: number | null;
     contextWindow: number | null;
     contextPercent: number | null;
-    totalTokens: number;
+    totalTokens: number | null;
   };
   thinkingLevel: string;
   /** Levels the current model supports, in ascending order. */
   thinkingLevels?: string[];
   isStreaming: boolean;
   isCompacting: boolean;
+  canCompact: boolean;
 }
 
 export interface ConnectedFolderCheckpoint {
@@ -293,6 +295,8 @@ export interface ChatStreamEvent {
   startedAt?: number;
   durationMs?: number;
   edit?: import("../../src/shared/chat-presentation").ChatToolEdit;
+  editDetail?: ChatEditDetail;
+  image?: import("../../src/shared/chat-presentation").ChatToolImage;
   assistantPresentation?: import("../../src/shared/chat-presentation").AssistantPresentation;
   presentation?: import("../../src/shared/chat-presentation").ChatLiveTurnPresentation;
   /** The Chat's queued message, held by the app for every window. */

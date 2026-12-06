@@ -46,7 +46,7 @@ test("an attached image is loaded as image content and described in the turn con
   assert.equal(image.image?.mimeType, "image/png");
   assert.equal(image.image?.width, 1);
   assert.equal(image.image?.height, 1);
-  assert.ok(image.image?.data && Buffer.from(image.image.data, "base64").length > 0);
+  assert.deepEqual(image.image?.bytes, onePixelPng);
   assert.match(image.detail, /Image attached to this turn \(1×1/);
 
   const fake = loaded[1]!;

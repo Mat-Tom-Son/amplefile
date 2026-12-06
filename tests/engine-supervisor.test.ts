@@ -19,6 +19,8 @@ async function withEngineHome<Result>(body: (home: string, recorded: () => Promi
   } finally {
     delete process.env.FAKE_ENGINE_RECORD;
     delete process.env.FAKE_ENGINE_FAILS;
+    delete process.env.FAKE_ENGINE_SHORT_SESSION;
+    delete process.env.FAKE_ENGINE_WRONG_LAUNCH;
     delete process.env.FAKE_ENGINE_WARMING_UP;
     delete process.env.FAKE_ENGINE_NO_TOKEN;
     await rm(folder, { recursive: true, force: true });
@@ -36,14 +38,13 @@ test("the engine starts on loopback with its own home, reporting off, and update
     const engine = await startEngine({ entry: fakeEngine, home });
     try {
       assert.match(engine.origin, /^http:\/\/127\.0\.0\.1:\d+$/);
-      const [start, settings] = await recorded();
+      const [start] = await recorded();
       assert.equal(start.started.home, home);
       assert.equal(start.started.cliState, dirname(home));
       assert.equal(start.started.resumesThreads, false);
       assert.deepEqual(start.started.project, { threadTitleInstructions: "Use short titles." });
       assert.equal(start.started.telemetry, "false");
-      assert.deepEqual(start.started.args.slice(0, 3), ["serve", "--host", "127.0.0.1"]);
-      assert.deepEqual(settings, { settings: { enableProviderUpdateChecks: false } });
+      assert.deepEqual([start.started.mode, start.started.host, start.started.tailscale, start.started.updates], ["desktop", "127.0.0.1", false, false]);
     } finally {
       await engine.stop();
     }
@@ -107,10 +108,9 @@ test("an engine whose port is open before it serves is waited for", async () => 
     process.env.FAKE_ENGINE_WARMING_UP = "1";
     const engine = await startEngine({ entry: fakeEngine, home });
     try {
-      const entries = await recorded();
-      assert.ok(entries.some(entry => entry.refusedWhileWarmingUp));
-      assert.ok(entries.some(entry => entry.tokenRefused), "the token is asked for again after a starting engine refuses it");
-      assert.ok(entries.some(entry => entry.settings));
+      const rpc = await engine.connect();
+      try { assert.deepEqual(await rpc.call("server.getConfig"), { tag: "server.getConfig" }); }
+      finally { rpc.close(); }
     } finally {
       await engine.stop();
     }
@@ -127,7 +127,29 @@ test("an engine that exits before it is ready fails the start with what it said"
 test("an engine that never gives a token fails the start with its reason, and is stopped", async () => {
   await withEngineHome(async (home, recorded) => {
     process.env.FAKE_ENGINE_NO_TOKEN = "1";
-    await assert.rejects(startEngine({ entry: fakeEngine, home, readyTimeoutMs: 1_500 }), /^Error: The AmpleFile Engine could not issue an access token \(exit 1\)\. Restart AmpleFile to try again\.$/);
+    await assert.rejects(startEngine({ entry: fakeEngine, home, readyTimeoutMs: 1_500 }), /^Error: The AmpleFile Engine refused desktop sign-in \(HTTP 401\)\. Restart AmpleFile\.$/);
     assert.ok((await recorded()).some(entry => entry.stopped));
+  });
+});
+
+test("a different listener at the chosen port never receives the desktop credential", async () => {
+  await withEngineHome(async (home, recorded) => {
+    process.env.FAKE_ENGINE_WRONG_LAUNCH = "1";
+    await assert.rejects(startEngine({ entry: fakeEngine, home, readyTimeoutMs: 1000 }), /did not become ready/);
+    assert.ok(!(await recorded()).some(entry => entry.exchange));
+  });
+});
+
+test("concurrent connections after bearer expiry both receive a working desktop session", async () => {
+  await withEngineHome(async home => {
+    process.env.FAKE_ENGINE_SHORT_SESSION = "1";
+    const engine = await startEngine({ entry: fakeEngine, home });
+    try {
+      await new Promise(resolve => setTimeout(resolve, 1100));
+      const connections = await Promise.all([engine.connect(), engine.connect()]);
+      try {
+        for (const rpc of connections) assert.deepEqual(await rpc.call("server.getConfig"), { tag: "server.getConfig" });
+      } finally { for (const rpc of connections) rpc.close(); }
+    } finally { await engine.stop(); }
   });
 });

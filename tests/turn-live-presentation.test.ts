@@ -59,7 +59,8 @@ test("reconnect snapshots restore live steps and edit evidence without replay or
   assert.equal(second.running, true);
   assert.equal(second.presentation.text, second.text);
   const edit = second.presentation.workTrail.find((entry: any) => entry.id === "tool:live-edit");
-  assert.equal(edit.phase, "complete"); assert.equal(edit.edit.path, "notes.txt"); assert.match(edit.edit.diff, /\+after/);
+  assert.equal(edit.phase, "complete"); assert.equal(edit.editDetail.path, "notes.txt"); assert.equal(edit.edit, undefined, "the diff is read on request, not carried in the snapshot");
+  const detail = await json(api.origin, `${base}?${edit.editDetail.query}`); assert.match(detail.edit.diff, /\+after/);
   assert.equal(first.presentation.workTrail.find((entry: any) => entry.id === edit.id).order, edit.order);
   const thought = second.presentation.workTrail.find((entry: any) => entry.kind === "thinking");
   assert.ok(thought, "reasoning remains active in the reconnect snapshot");

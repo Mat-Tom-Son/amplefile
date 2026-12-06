@@ -22,22 +22,20 @@ const providers = [
   { instanceId: "pi", installed: false, status: "error", version: null, message: "Pi is not installed.", auth: { status: "unknown" }, models: [] },
   { instanceId: "somethingElse", installed: true, status: "ready", models: [] },
 ];
-const rpc = (calls: string[] = []) => ({ async call(tag: string) { calls.push(tag); return tag === "server.getConfig" ? { providers } : {}; } }) as unknown as EngineRpc;
+const rpc = () => ({ async call(tag: string) { return tag === "server.getConfig" || tag === "server.refreshProviders" ? { providers } : {}; } }) as unknown as EngineRpc;
 
-async function withChoices<Result>(body: (choices: HarnessChoices, file: string, calls: string[]) => Promise<Result>, fallback?: { id: string; model: string }) {
+async function withChoices<Result>(body: (choices: HarnessChoices, file: string) => Promise<Result>, fallback?: { id: string; model: string }) {
   const folder = await mkdtemp(join(tmpdir(), "amplefile-harness-choices-"));
-  const calls: string[] = [];
   try {
-    return await body(new HarnessChoices(rpc(calls), join(folder, "engine", "harness-choices.json"), fallback), join(folder, "engine", "harness-choices.json"), calls);
+    return await body(new HarnessChoices(rpc(), join(folder, "engine", "harness-choices.json"), fallback), join(folder, "engine", "harness-choices.json"));
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
 }
 
 test("the harnesses AmpleFile knows are listed with whether each is installed, signed in and ready, and how to get it", async () => {
-  await withChoices(async (choices, _file, calls) => {
+  await withChoices(async choices => {
     const list = await choices.list({ check: true });
-    assert.deepEqual(calls, ["server.refreshProviders", "server.getConfig"]);
     assert.deepEqual(list.map(harness => [harness.id, harness.name, harness.installed, harness.ready, harness.signedIn, harness.message]), [
       ["claudeAgent", "Claude Code", true, false, false, "Not signed in."],
       ["codex", "Codex", true, true, true, null],

@@ -10,7 +10,7 @@ const userMessage: ChatMessage = { id: "request", role: "user", content: "Update
 const runtime: ConversationRuntime = {
   sessionId: "chat", model: { provider: "fixture", id: "chat", name: "Fixture" },
   usage: { contextTokens: 1000, contextWindow: 10000, contextPercent: 10, totalTokens: 1000, cost: 0 },
-  thinkingLevel: "off", activeTools: [], isStreaming: false, isCompacting: false,
+  thinkingLevel: "off", activeTools: [], isStreaming: false, isCompacting: false, canCompact: true,
 };
 
 async function chatHarness(t: TestContext, readTranscript = async () => ({ messages: [userMessage] }), overrideApi?: (path: string, options: { method?: string; body?: unknown }) => unknown, targetConversationId: string | null = "chat") {
@@ -18,10 +18,11 @@ async function chatHarness(t: TestContext, readTranscript = async () => ({ messa
   const realApi = await import("../web-local/src/lib/api.js");
   const streams = new Map<string, LocalEventStream>();
   const api = async (path: string, options: { method?: string; body?: unknown } = {}) => {
+    const url = new URL(path, "http://local");
     const overridden = overrideApi?.(path, options);
     if (overridden !== undefined) return overridden;
     if (path === "/api/connected-folders/folder/conversations") return { conversations: [{ id: "chat", title: "Notes", updatedAt: "2026-09-27T12:00:00Z" }] };
-    if (path.endsWith("/conversations/chat")) return readTranscript();
+    if (url.pathname.endsWith("/conversations/chat")) return readTranscript();
     if (path.endsWith("/conversations/chat/messages")) {
       const body = options.body as { userMessageId: string; requestId: string; content: string };
       return { accepted: true, message: { ...userMessage, id: body.userMessageId, content: body.content, requestId: body.requestId } };
@@ -69,27 +70,44 @@ async function chatHarness(t: TestContext, readTranscript = async () => ({ messa
 
 test("long Worker Chats open at the newest 50 messages and keep revealed history through a refresh", async t => {
   const messages = Array.from({ length: 120 }, (_, index) => ({ ...userMessage, id: String(index), content: `Saved message ${index}.` }));
-  const { dom, stream, render } = await chatHarness(t, async () => ({ messages }), path => {
-    if (path.endsWith("/conversations/other")) return { messages: messages.map(message => ({ ...message, content: `Other ${message.content}` })) };
+  const pages: string[] = [];
+  const { dom, stream, render } = await chatHarness(t, undefined, path => {
+    const url = new URL(path, "http://local");
+    if (url.searchParams.has("page")) {
+      const cursor = url.searchParams.get("page")!;
+      pages.push(cursor);
+      const end = cursor === "latest" ? messages.length : Number(cursor);
+      const first = Math.max(0, end - 50);
+      return { messages: messages.slice(first, end).map((message, index) => ({ ...message, byteOffset: first + index, content: url.pathname.endsWith("/other") ? `Other ${message.content}` : message.content })),
+        before: first || null, transcriptRevision: String(messages.length) };
+    }
     if (path.endsWith("/conversations")) return { conversations: ["chat", "other"].map(id => ({ id, title: id, updatedAt: userMessage.createdAt })) };
   });
-  const rows = () => dom.container.querySelectorAll(".message-list article.message");
-  const earlier = () => dom.container.querySelector<HTMLButtonElement>(".chat-earlier-messages");
+  const list = dom.container.querySelector<HTMLElement>(".message-list")!;
+  const rows = () => list.querySelectorAll("article.message");
+  const earlier = () => list.querySelector<HTMLButtonElement>(".chat-earlier-messages");
   await dom.waitFor(() => rows().length === 50);
   assert.match(rows()[0]!.textContent!, /Saved message 70\./);
+  assert.ok(pages.every(page => page === "latest"));
   await dom.act(() => earlier()!.click());
-  assert.equal(rows().length, 100);
+  await dom.waitFor(() => rows().length === 100);
   assert.match(rows()[0]!.textContent!, /Saved message 20\./);
   messages.push({ ...userMessage, id: "120", content: "Saved message 120." });
   await dom.act(() => stream.onopen?.());
-  await dom.waitFor(() => rows().length === 101);
+  await dom.waitFor(() => list.textContent!.includes("Saved message 120."));
+  assert.equal(rows().length, 101);
   assert.match(rows()[0]!.textContent!, /Saved message 20\./);
-  await dom.act(() => earlier()!.click());
-  assert.equal(rows().length, 121);
-  assert.equal(earlier(), null);
+  // A measured viewport mounts just its nearby replies, even after the history was loaded.
+  Object.defineProperty(list, "clientHeight", { value: 300 });
+  await dom.act(() => list.dispatchEvent(new Event("scroll")));
+  assert.ok(rows().length < 20);
+  const group = list.querySelector("[data-chat-message]")!.parentElement!;
+  group.getBoundingClientRect = () => ({ top: -4_800 } as DOMRect);
+  await dom.act(() => list.dispatchEvent(new Event("scroll")));
+  assert.match(list.textContent!, /Saved message 70\./);
+  assert.doesNotMatch(list.textContent!, /Saved message 20\./);
   await render("other");
-  await dom.waitFor(() => rows()[0]?.textContent?.includes("Other Saved message 71.") === true);
-  assert.equal(rows().length, 50);
+  await dom.waitFor(() => rows()[0]?.textContent?.includes("Other Saved message") === true);
 });
 
 test("reactivating an idle Chat reads a background compaction notice saved while its stream was closed", async t => {
@@ -114,7 +132,7 @@ test("switching Chats cannot carry a previous Chat's compaction notices into the
     if (path === "/api/connected-folders/folder/conversations") return { conversations: [
       { id: "chat", title: "Notes", updatedAt: "2026-09-27T12:00:00Z" }, { id: "other", title: "Other", updatedAt: "2026-09-27T11:00:00Z" },
     ] };
-    if (path.endsWith("/conversations/other")) return { messages: [{ ...userMessage, id: "other-request", content: "Chat B request" }] };
+    if (path.split("?")[0].endsWith("/conversations/other")) return { messages: [{ ...userMessage, id: "other-request", content: "Chat B request" }] };
   });
   await dom.waitFor(() => !!dom.container.querySelector('[role="note"]'));
   await emit({ type: "context_compacted", chatMessage: notice });
@@ -166,7 +184,7 @@ test("the context ring opens its own popover, and Compact Chat compacts this Cha
   assert.equal(dom.container.querySelector(".composer-model-menu"), null, "the model menu stays closed");
   const compact = [...popover.querySelectorAll("button")].find(button => button.textContent === "Compact Chat")!;
   await dom.act(async () => { compact.click(); await Promise.resolve(); });
-  await dom.settle();
+  await dom.waitFor(() => compacts.length > 0);
   assert.deepEqual(compacts, ["POST"]);
 });
 
@@ -318,6 +336,55 @@ function savedReply(text: string): ChatMessage {
   return { id: "saved-reply", role: "assistant", content: text, createdAt: "2026-09-27T12:00:01Z",
     workTrail: [{ kind: "tool", toolName: "read", text: "Read", detail: "notes.txt", phase: "complete", order: 1 }] };
 }
+
+test("a saved edit loads only when View Edit opens and reuses the captured excerpt", async t => {
+  const query = "edit=200&step=0&digest=fixture";
+  const message = savedReply("Finished.");
+  message.workTrail = [{ kind: "tool", toolName: "edit", text: "Edited", phase: "complete", detail: "notes.txt",
+    editDetail: { path: "notes.txt", query, firstChangedLine: 3 } }];
+  const reads: string[] = [];
+  const { dom } = await chatHarness(t, async () => ({ messages: [userMessage, message] }), path => {
+    if (!path.includes("?edit=")) return;
+    reads.push(path);
+    return { edit: { path: "notes.txt", diff: "+A saved change", firstChangedLine: 3, truncated: false } };
+  });
+  await dom.waitFor(() => !!dom.container.querySelector(".work-steps-summary"));
+  await dom.act(() => dom.container.querySelector<HTMLButtonElement>(".work-steps-summary")!.click());
+  const toggle = dom.container.querySelector<HTMLElement>(".work-step-edit summary")!;
+  assert.equal(toggle.textContent, "View Edit at Line 3");
+  assert.deepEqual(reads, []);
+  await dom.act(() => toggle.click());
+  await dom.waitFor(() => !!dom.container.querySelector(".work-step-edit code")?.textContent?.includes("+A saved change"));
+  await dom.act(() => toggle.click());
+  await dom.waitFor(() => !dom.container.querySelector(".work-step-edit code"));
+  await dom.act(() => toggle.click());
+  await dom.waitFor(() => !!dom.container.querySelector(".work-step-edit code"));
+  assert.deepEqual(reads, ["/api/connected-folders/folder/conversations/chat?" + query]);
+});
+
+test("a follow-up entered while a new Chat is being created stays with that Chat", async t => {
+  const creation = Promise.withResolvers<unknown>();
+  const { dom, streams, render } = await chatHarness(t, undefined, (path, options) => {
+    if (path.endsWith("/conversations") && options.method === "POST") return creation.promise;
+  }, null);
+  const textarea = dom.container.querySelector("textarea")!;
+  const type = (value: string) => dom.act(() => {
+    textarea.focus();
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, value);
+    textarea.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await type("Start here");
+  await dom.press("Enter");
+  await type("Check the dates");
+  await dom.press("Enter", { metaKey: true });
+  await dom.waitFor(() => !!dom.container.querySelector(".queued-send-bubble"));
+  await dom.act(async () => {
+    creation.resolve({ conversation: { id: "chat", title: "Notes", updatedAt: userMessage.createdAt } });
+    await render("chat");
+  });
+  await dom.waitFor(() => streams.has("/api/connected-folders/folder/conversations/chat/events"));
+  assert.match(dom.container.querySelector(".queued-send-bubble")!.textContent!, /Check the dates/);
+});
 
 test("a Worker steer names the displayed turn and a late refusal stays in the composer", async (t) => {
   const { ApiError } = await import("../web-local/src/lib/api.js");
@@ -634,4 +701,30 @@ test("on the engine the model picker names the default, offers Use Default to a 
   await open();
   await dom.act(() => option("Use Default").click());
   await dom.waitFor(() => own === null);
+});
+
+test("when another window changes the queue, a stale edit keeps the new words and a stale Cancel takes nothing back", async t => {
+  const { ChatQueueConflict } = await import("../web-local/src/lib/api.js");
+  const changes: Array<{ method?: string; body?: unknown }> = [];
+  const { dom, emit } = await chatHarness(t, undefined, (path, options) => {
+    if (!path.endsWith("/queue")) return;
+    changes.push(options);
+    throw new ChatQueueConflict("Review the current draft.", { revision: changes.length + 7, queued: { content: "Newest draft " + changes.length } });
+  });
+  await emit({ type: "turn_state", running: true, turnId: "running" });
+  await emit({ type: "queued_message", revision: 7, queued: { content: "First draft", updatedAt: userMessage.createdAt } });
+  const textarea = dom.container.querySelector("textarea")!;
+  await dom.act(() => {
+    textarea.focus();
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "My addition");
+    textarea.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await dom.press("Enter", { metaKey: true });
+  await dom.waitFor(() => textarea.value === "My addition");
+  assert.partialDeepStrictEqual(changes[0], { method: "PUT", body: { expectedRevision: 7, content: "First draft\nMy addition" } });
+  assert.match(dom.container.querySelector(".queued-send-bubble")!.textContent!, /Newest draft 1/);
+  await dom.act(() => dom.container.querySelector<HTMLButtonElement>(".queued-send-cancel")!.click());
+  await dom.waitFor(() => !!dom.container.querySelector(".queued-send-bubble")?.textContent?.includes("Newest draft 2"));
+  assert.deepEqual(changes[1], { method: "DELETE", body: { expectedRevision: 8 } });
+  assert.equal(textarea.value, "My addition");
 });

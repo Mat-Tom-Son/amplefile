@@ -187,6 +187,13 @@
 }
 
 /* An opened command step: the step's recorded command, wrapped, under its label. */
+.work-step-checklist {
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
 .work-step-command {
   min-width: 0;
   margin: 5px 0 3px;

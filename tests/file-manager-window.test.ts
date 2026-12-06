@@ -212,7 +212,7 @@ test("when a Worker reply ends, the window re-reads its bootstrap so a look the 
   const stamp = "2026-09-27T12:00:00Z";
   const { dom, module, streams } = await createFileManagerHarness(t, answers((path) => {
     if (path.endsWith("/conversations")) return { conversations: [{ id: "chat", title: "Make it look nice", createdAt: stamp, updatedAt: stamp }] };
-    if (path.endsWith("/conversations/chat")) return { messages: [] };
+    if (path.split("?")[0].endsWith("/conversations/chat")) return { messages: [] };
     if (path.endsWith("/runtime")) return { runtime: null };
     if (path.endsWith("/work")) return { work: null };
     if (path.includes("/agent/catalog")) return { commands: [] };

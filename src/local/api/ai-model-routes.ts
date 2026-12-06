@@ -170,7 +170,8 @@ async function imageModelSettings(state: LocalApiState) {
 
 /** The image providers and whether each has a key; never the key itself. */
 async function imageProviders(state: LocalApiState): Promise<Array<{ id: string; name: string; configured: boolean }>> {
-  return Promise.all(imageProviderList.map(async ({ id, name }) => ({ id, name, configured: Boolean(await state.imageKeys.get(id)) })));
+  const configured = await state.imageKeys.configured();
+  return imageProviderList.map(({ id, name }) => ({ id, name, configured: configured.includes(id) }));
 }
 
 /** A Connected Folder's Worker instructions; none where the host keeps none. */

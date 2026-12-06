@@ -1,3 +1,5 @@
+import { readChatTranscript, type ChatTranscript } from "../../lib/chat-transcript";
+import { TranscriptPath, TranscriptRows } from "./TranscriptRows";
 import { surfaceDomIdSuffix } from "../../lib/connected-folder-ui";
 import { FolderMentionMenu, type MentionFolderOption } from "./FolderMentionMenu";
 import { activeFolderMention, addressedFolderIds, insertFolderMention, matchingMentionFolders } from "../../lib/folder-mentions";
@@ -11,7 +13,7 @@ import { Archive, Clock3, Loader2, Square, X } from "../chrome/icons";
 
 import { chatDraftDebounceMs, genericChatEmptyGreetings, connectedFolderPathDragType } from "../../constants";
 import { createFixtureContextAttachment, fixtureConversationSummary } from "../../fixtures/shared";
-import { ApiError, api, createEventSource, errorText, isTransientNetworkError, rawErrorMessage } from "../../lib/api";
+import { ChatQueueConflict, ApiError, api, createEventSource, errorText, isTransientNetworkError, rawErrorMessage } from "../../lib/api";
 import { requestConnectAi } from "../../lib/connect-ai";
 import { createChatTurnStateGate, observeChatTurnState } from "../../lib/chat-turn-state";
 import { draggedConnectedFolderPaths, hasNativeFiles } from "../../lib/file-actions";
@@ -46,7 +48,7 @@ import type { WorkRequestView } from "../../../../src/shared/request-presentatio
 import { AttachmentChip } from "./AttachmentChip";
 import { Banner, FluentGlyph, ConnectedFolderIconGlyph } from "../chrome/common";
 import { isVisibleStep, RuntimeContextPreview } from "./activity";
-import { QueuedMessageSync } from "../../lib/queued-message-sync";
+import { QueuedMessageSync, type ChatQueueState } from "../../lib/queued-message-sync";
 import { desktopShortcutModifierKey, desktopShortcutText } from "../../lib/keyboard";
 import { desktopPlatform, isMacOS, type DesktopPlatform } from "../../lib/platform";
 import { ChatMessageRow, MarkdownMessage, continueInterruptedTurnMessage, copyMarkdownToClipboard } from "./messages";
@@ -73,6 +75,7 @@ const fixtureConversationRuntime: ConversationRuntime = {
   thinkingLevels: ["off", "minimal", "low", "medium", "high"],
   isStreaming: false,
   isCompacting: false,
+  canCompact: false,
 };
 
 /**
@@ -103,7 +106,7 @@ function clientTurnIdentity(prefix: "request" | "message" | "chat"): string {
 }
 
 const emptyMentionFolders: readonly MentionFolderOption[] = [];
-const messageBatchSize = 50;
+
 
 export function ChatPanel({
   surfaceTabId,
@@ -176,43 +179,21 @@ export function ChatPanel({
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const conversationsRef = useRef<ConversationSummary[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [firstReadMessageId, setFirstReadMessageId] = useState<string | null>(null);
-  const firstShown = useMemo(() => {
-    const latest = Math.max(0, messages.length - messageBatchSize);
-    if (!firstReadMessageId) return latest;
-    const first = messages.findIndex((message) => message.id === firstReadMessageId);
-    return first < 0 ? latest : Math.min(first, latest);
-  }, [messages, firstReadMessageId]);
   // The past Chat whose messages are still on their way.
   const [openingConversationId, setOpeningConversationId] = useState<string | null>(null);
   const messagesRef = useRef<ChatMessage[]>([]);
   const conversationIdRef = useRef<string | null>(null);
   const turnPreviousAssistantMessageIdRef = useRef<string | null | undefined>(undefined);
   const [draft, setDraft] = useState("");
-  // One draft queued behind the running turn: Enter mid-turn holds it as a
-  // visible, cancellable bubble and it sends when the turn settles. Further
-  // Enters append to it; Stop and cancel return it to the composer.
-  const [queuedSend, setQueuedSend] = useState<string | null>(null);
-  // True once the app holds the queued message (every window shows it and the
-  // app sends it when the turn ends); false while it is only this window's.
-  const [queuedOnServer, setQueuedOnServer] = useState(false);
-  // A Stop held the app's queued message: it waits for the person, unsent.
-  const [queuedHeld, setQueuedHeld] = useState(false);
-  // The queue's truth for event handlers lives in queueSync, written at once;
-  // React state only mirrors it (lib/queued-message-sync.ts).
-  const queueSync = useRef(new QueuedMessageSync()).current;
-  // True while this window's queue writes or Cancel are unanswered: the app may
-  // already own the message, so this window must not send it itself.
-  const [queueUnsettled, setQueueUnsettled] = useState(false);
-  const publishQueue = () => {
-    setQueuedSend(queueSync.content);
-    setQueuedOnServer(queueSync.onServer);
-    setQueuedHeld(queueSync.held);
-    setQueueUnsettled(queueSync.unsettled);
-  };
-  // Queue writes go out one after another, and Cancel goes after the last of
-  // them, so a write still in flight can never re-queue a cancelled message.
-  const queueWritesRef = useRef<Promise<unknown>>(Promise.resolve());
+  const queueOwner = useRef<{ folderId: string; chatId?: string; sync: QueuedMessageSync } | null>(null);
+  if (!queueOwner.current || queueOwner.current.folderId !== connectedFolder.id || queueOwner.current.chatId !== conversation?.id) {
+    queueOwner.current = { folderId: connectedFolder.id, chatId: conversation?.id, sync: new QueuedMessageSync() };
+  }
+  const queueSync = queueOwner.current.sync;
+  const [, refreshQueue] = useState(0);
+  const publishQueue = () => refreshQueue(count => count + 1);
+  const queuedSend = queueSync.content;
+  const queuedHeld = queueSync.held;
   const [running, setRunning] = useState(false);
   const runningRef = useRef(false);
   const [settlementPending, setSettlementPending] = useState(false);
@@ -294,7 +275,7 @@ export function ChatPanel({
   }, [active, running, workState.work?.canStop]);
   const [userPinnedToBottom, setUserPinnedToBottom] = useState(true);
   const messageListRef = useRef<HTMLDivElement | null>(null);
-  const prependAnchor = useRef<{ row: HTMLElement; top: number; restoreFocus: boolean } | null>(null);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
   const messageEndRef = useRef<HTMLDivElement | null>(null);
   const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const composerRef = useRef<HTMLFormElement | null>(null);
@@ -305,7 +286,7 @@ export function ChatPanel({
   const messagesLoadGenerationRef = useRef(0);
   // The transcript last read and its revision: a read the host answers
   // "unchanged" reuses it instead of fetching the whole transcript again.
-  const transcriptReadRef = useRef<{ key: string; revision: string; messages: ChatMessage[] } | null>(null);
+  const transcriptReadRef = useRef<ChatTranscript | null>(null);
   const runtimeUpdateRevisionRef = useRef(0);
   const compactionNoticeOwnersRef = useRef(new Map<string, string>());
   const settlingTurnRef = useRef(false);
@@ -403,6 +384,7 @@ export function ChatPanel({
 
   useEffect(() => () => {
     if (!fixtureMode && activeDraftStorageKeyRef.current) writeStoredChatDraft(activeDraftStorageKeyRef.current, draftRef.current);
+    activeDraftStorageKeyRef.current = null;
     releaseScriptPlayback();
   }, []);
 
@@ -585,7 +567,7 @@ export function ChatPanel({
     const turnStateGate = createChatTurnStateGate();
     eventStreamReadyConversationIdRef.current = null;
     // Queue numbers belong to one Chat's stream; a new Chat starts from its own.
-    queueSync.resetRevision();
+    let queueSnapshot = true;
     const source = createEventSource(`/api/connected-folders/${connectedFolder.id}/conversations/${conversationId}/events`);
     source.onopen = () => {
       eventStreamReadyConversationIdRef.current = conversationId;
@@ -603,6 +585,7 @@ export function ChatPanel({
       if (pendingSendRef.current?.conversation.id === conversationId) void postPendingMessage();
     };
     source.onerror = (streamError) => {
+      queueSnapshot = true;
       if (eventStreamReadyConversationIdRef.current === conversationId) eventStreamReadyConversationIdRef.current = null;
       const pending = pendingSendRef.current;
       if (pending?.conversation.id === conversationId) {
@@ -696,7 +679,11 @@ export function ChatPanel({
           const sent = new Set(data.sentContextPaths);
           setContextAttachments((current) => current.filter((attachment) => !sent.has(attachment.sourcePath)));
         }
-        if (queueSync.applyEvent(data)) publishQueue();
+        if (data.revision !== undefined) {
+          queueSync.observe({ revision: data.revision, queued: data.queued ?? null }, queueSnapshot);
+          queueSnapshot = false;
+          publishQueue();
+        }
       }
       if (data.type === "error") {
         setError(data.message ?? "The Worker stopped because of an error.");
@@ -779,28 +766,14 @@ export function ChatPanel({
     return () => observer.disconnect();
   }, [active, messages, running]);
 
-  useLayoutEffect(() => {
-    setFirstReadMessageId(null);
-    prependAnchor.current = null;
-  }, [connectedFolder.id, conversation?.id]);
-
-  useLayoutEffect(() => {
-    const anchor = prependAnchor.current;
-    const list = messageListRef.current;
-    if (!anchor || !list) return;
-    prependAnchor.current = null;
-    if (list.contains(anchor.row)) list.scrollTop += anchor.row.getBoundingClientRect().top - anchor.top;
-    if (anchor.restoreFocus && document.activeElement === document.body) list.focus({ preventScroll: true });
-  }, [firstReadMessageId]);
-
-  function showEarlierMessages(button: HTMLButtonElement) {
-    const row = button.nextElementSibling;
-    if (row instanceof HTMLElement) {
-      prependAnchor.current = { row, top: row.getBoundingClientRect().top, restoreFocus: document.activeElement === button };
-    }
+  async function showEarlierMessages() {
+    if (!conversation || loadingEarlier) return;
     userPinnedToBottomRef.current = false;
     setUserPinnedToBottom(false);
-    setFirstReadMessageId(messages[Math.max(0, firstShown - messageBatchSize)]!.id);
+    setLoadingEarlier(true);
+    try { await loadMessages(conversation.id, false, { earlier: true }); }
+    catch { /* loadMessages shows the error. */ }
+    finally { setLoadingEarlier(false); }
   }
 
   function scrollMessagesToBottom(behavior: ScrollBehavior = "smooth") {
@@ -819,8 +792,6 @@ export function ChatPanel({
     if (!list) return;
     const distanceFromBottom = list.scrollHeight - list.scrollTop - list.clientHeight;
     const isPinned = distanceFromBottom < 120;
-    // Keep the oldest row being read in place as more messages arrive.
-    if (!isPinned && !firstReadMessageId && messages[firstShown]) setFirstReadMessageId(messages[firstShown].id);
     userPinnedToBottomRef.current = isPinned;
     setUserPinnedToBottom(isPinned);
   }
@@ -1056,7 +1027,7 @@ export function ChatPanel({
   async function loadMessages(
     conversationId: string,
     pinToBottom = false,
-    options: { settleStreamingTurn?: boolean } = {},
+    options: { settleStreamingTurn?: boolean; earlier?: boolean } = {},
   ): Promise<ChatMessage[]> {
     // Reconnection may replace a pending settlement read. Its newer read
     // must carry the same settlement until an actual new turn cancels it.
@@ -1075,19 +1046,12 @@ export function ChatPanel({
     let transcript: ChatMessage[] = [];
     try {
       if (fixtureMode) return [];
-      const key = `${connectedFolder.id}:${conversationId}`;
-      const known = transcriptReadRef.current?.key === key ? transcriptReadRef.current : null;
-      const query = known ? `?${new URLSearchParams({ revision: known.revision })}` : "";
-      const result = await api<{ messages?: ChatMessage[]; unchanged?: boolean; transcriptRevision?: string | null }>(
-        `/api/connected-folders/${connectedFolder.id}/conversations/${conversationId}${query}`,
-      );
-      const unchanged = Boolean(result.unchanged && known && result.transcriptRevision === known.revision);
-      const persisted = unchanged ? known!.messages : result.messages ?? [];
-      if (!unchanged) {
-        transcriptReadRef.current = result.transcriptRevision ? { key, revision: result.transcriptRevision, messages: persisted } : null;
-      }
+      const path = `/api/connected-folders/${connectedFolder.id}/conversations/${conversationId}`;
+      const page = await readChatTranscript(path, transcriptReadRef.current, options.earlier);
+      const persisted = page.messages;
       transcript = persisted.filter((message) => message.role !== "system" || message.kind === "context_compaction");
       if (generation !== messagesLoadGenerationRef.current) return transcript;
+      transcriptReadRef.current = page;
       if (settleStreamingTurn) {
         keepSettledTurnArtifacts = settledTurnHasNewAssistantMessage(
           turnPreviousAssistantMessageIdRef.current,
@@ -1247,6 +1211,8 @@ export function ChatPanel({
         : activeConversation;
       if (!conversation) {
         transientConversationIdsRef.current.add(activeConversation.id);
+        // The first send gives this draft Chat its id. Keep follow-ups entered during creation.
+        if (queueOwner.current?.sync === queueSync) queueOwner.current.chatId = activeConversation.id;
       }
       if (shouldActivateConversation) {
         setConversation(activatedConversation);
@@ -1384,17 +1350,15 @@ export function ChatPanel({
     }
   }
 
-  // The queued draft fires through the ordinary send path the moment the
-  // turn settles; the Enter that queued it was the explicit act.
   // A message the app holds is sent by the app when the turn ends; only one
   // this window still holds (its turn was not accepted yet) is sent from here.
   useEffect(() => {
-    if (running || workState.work?.canStop || !queuedSend || queuedOnServer || queueUnsettled || lifecycleView !== "active") return;
-    const content = queuedSend;
-    queueSync.clear();
+    if (running || workState.work?.canStop || !queueSync.local || lifecycleView !== "active") return;
+    const content = queueSync.local;
+    queueSync.local = null;
     publishQueue();
     void sendMessage(content);
-  }, [running, queuedSend, queuedOnServer, queueUnsettled, lifecycleView, workState.work?.canStop]);
+  }, [running, queuedSend, queueSync, lifecycleView, workState.work?.canStop]);
 
   // One stable Continue handler, so a message row re-renders only when Continue appears or goes.
   const sendMessageRef = useRef(sendMessage);
@@ -1405,46 +1369,45 @@ export function ChatPanel({
 
   /** Adds to the Chat's queued message and hands it to the app while a turn runs. */
   function queueFollowUp(content: string) {
-    const next = queueSync.append(content);
+    const next = queueSync.content ? `${queueSync.content}\n${content}` : content;
+    if (queueSync.local || !conversation || fixtureMode || pendingSendRef.current) {
+      queueSync.local = next;
+      publishQueue();
+      return;
+    }
+    void editQueue(next, content);
+  }
+
+  function recoverQueuedText(text: string) {
+    const prepend = (current: string) => current.trim() ? `${text}\n${current}` : text;
+    if (activeDraftStorageKeyRef.current === draftStorageKey || fixtureMode) setDraft(prepend);
+    else writeStoredChatDraft(draftStorageKey, prepend(readStoredChatDraft(draftStorageKey)));
+  }
+
+  async function editQueue(content: string | null, addition?: string) {
+    const path = `/api/connected-folders/${connectedFolder.id}/conversations/${conversation!.id}/queue`;
+    const draft = content === null ? {} : { content, contextPaths: contextAttachments.map(attachment => attachment.sourcePath),
+      addressedConnectedFolderIds: addressedFolderIds(content, mentionFolders) };
+    const edit = queueSync.edit(content, expectedRevision => api<ChatQueueState>(path, {
+      method: content === null ? "DELETE" : "PUT", body: { ...draft, expectedRevision },
+    }));
     publishQueue();
-    if (!conversation || fixtureMode || pendingSendRef.current) return;
-    const conversationId = conversation.id;
-    const body = {
-      content: next,
-      contextPaths: contextAttachments.map((attachment) => attachment.sourcePath),
-      addressedConnectedFolderIds: addressedFolderIds(next, mentionFolders),
-    };
-    queueSync.writeStarted();
-    setQueueUnsettled(true);
-    const write = queueWritesRef.current.catch(() => undefined)
-      .then(() => api<{ queued: { content: string }; revision: number }>(`/api/connected-folders/${connectedFolder.id}/conversations/${conversationId}/queue`, { method: "PUT", body }));
-    queueWritesRef.current = write;
-    void write.then((result) => {
-      // The text stays this window's newest; the app now holds a copy of it.
-      queueSync.writeSettled(result.revision ?? 0);
-      publishQueue();
-    }, (caught) => {
-      queueSync.writeSettled();
-      publishQueue();
-      // 409: the turn already ended, so this window sends it (the effect above).
-      if (!(caught instanceof ApiError && caught.status === 409)) setError(errorText(caught));
-    });
+    try {
+      const result = await edit;
+      if (content === null && result.queued) recoverQueuedText(result.queued.content);
+    } catch (error) {
+      if (error instanceof ChatQueueConflict) queueSync.observe(error.current);
+      if (addition) recoverQueuedText(addition);
+      if (activeDraftStorageKeyRef.current === draftStorageKey) setError(errorText(error));
+    } finally { publishQueue(); }
   }
 
   function returnQueuedSendToComposer() {
-    const { content, needsDelete } = queueSync.cancel();
-    if (!content) return;
-    publishQueue();
-    if (needsDelete && conversation && !fixtureMode) {
-      const path = `/api/connected-folders/${connectedFolder.id}/conversations/${conversation.id}/queue`;
-      const cancel = queueWritesRef.current.catch(() => undefined)
-        .then(() => api<{ revision: number }>(path, { method: "DELETE" }));
-      queueWritesRef.current = cancel;
-      void cancel.then((result) => queueSync.cancelSettled(result.revision ?? 0), () => queueSync.cancelSettled()).then(publishQueue);
-    } else if (needsDelete) {
-      queueSync.cancelSettled();
-    }
-    setDraft((current) => (current.trim() ? `${content}\n${current}` : content));
+    if (queueSync.local) {
+      recoverQueuedText(queueSync.local);
+      queueSync.local = null;
+      publishQueue();
+    } else if (conversation && queueSync.content) void editQueue(null);
     window.requestAnimationFrame(() => composerTextareaRef.current?.focus());
   }
 
@@ -1704,9 +1667,10 @@ export function ChatPanel({
           status={openingConversationId || !workState.loaded ? null : chatTurnStatus(running || requestBusy || settlementPending, workState.work?.state, messages[messages.length - 1])}
           who="The Worker"
         />
+        <TranscriptPath.Provider value={conversation ? `/api/connected-folders/${connectedFolder.id}/conversations/${conversation.id}` : ""}>
         <div className="message-list" ref={messageListRef} onScroll={updateScrollPosition} tabIndex={-1}>
-          {firstShown > 0 && <button type="button" className="fm-btn chat-earlier-messages" onClick={(event) => showEarlierMessages(event.currentTarget)}>Load Earlier Messages</button>}
-          {messages.slice(firstShown).map((message, index) => {
+          {transcriptReadRef.current?.before != null && <button type="button" className="fm-btn chat-earlier-messages" disabled={loadingEarlier} onClick={() => void showEarlierMessages()}>Load Earlier Messages</button>}
+          <TranscriptRows key={conversation?.id} messages={messages}>{(message, index) => {
             const isLatestAssistantAtRest = message.role === "assistant" && message.id === latestAssistantMessageId && !running && !settlementPending && !streamingAssistant;
             // Continue is offered only where it means something: the Chat's last
             // message, interrupted, with nothing running or queued behind it.
@@ -1717,7 +1681,7 @@ export function ChatPanel({
                 message={message}
                 copied={copiedMessageId === message.id}
                 showLanding={isLatestAssistantAtRest}
-                suppressEnterAnimation={firstShown + index < messages.length - messageBatchSize || suppressMessageEnterIdsRef.current.has(message.id)}
+                suppressEnterAnimation={index < messages.length - 1 || suppressMessageEnterIdsRef.current.has(message.id)}
                 runtimePreviews={isLatestAssistantAtRest && hasVisibleRuntimePreview ? runtimePreviews : undefined}
                 connectedFolderId={connectedFolder.id}
                 connectedFolderRoot={connectedFolder.connectedFolderRoot}
@@ -1728,7 +1692,7 @@ export function ChatPanel({
                 key={message.id}
               />
             );
-          })}
+          }}</TranscriptRows>
           {running || settlementPending ? (
             <article className="message assistant streaming">
               <RuntimeContextPreview
@@ -1763,6 +1727,7 @@ export function ChatPanel({
           }} />}
           <div className="message-end-sentinel" ref={messageEndRef} aria-hidden="true" />
         </div>
+        </TranscriptPath.Provider>
         {!userPinnedToBottom ? (
           <button className="jump-to-latest" type="button" onClick={() => scrollMessagesToBottom()}>
             <FluentGlyph icon={ArrowDown20Regular} size={15} />
@@ -1949,10 +1914,10 @@ function ConversationContextControl({ runtime, busy, compacting, onCompact }: { 
     : Math.max(0, Math.min(100, runtime.usage.contextPercent));
   const warning = percent !== null && percent >= 85;
   const contextLabel = compacting ? "Compacting conversation context"
-    : contextTokens === null
+    : contextTokens === null || contextWindow === null
       ? "Context recalculates after the next model reply"
       : `Estimated ${formatTokenCount(contextTokens)} of ${formatTokenCount(contextWindow)} context`;
-  const processed = `${formatTokenCount(totalTokens)} tokens processed in this Chat`;
+  const processed = totalTokens === null ? null : `${formatTokenCount(totalTokens)} tokens processed in this Chat`;
   return (
     <div className="composer-context-control" ref={containerRef} onBlurCapture={(event) => {
       if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
@@ -1964,7 +1929,7 @@ function ConversationContextControl({ runtime, busy, compacting, onCompact }: { 
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         aria-label={`Context. ${contextLabel}`}
-        title={`${contextLabel} · ${processed}`}
+        title={processed ? `${contextLabel} · ${processed}` : contextLabel}
         onClick={() => setOpen((current) => !current)}
       >
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -1989,13 +1954,13 @@ function ConversationContextControl({ runtime, busy, compacting, onCompact }: { 
             ) : (
               <p className="composer-context-summary pending">{compacting ? "Compacting…" : "Updates after the next reply"}</p>
             )}
-            <p className="composer-context-detail">{processed}</p>
+            {processed && <p className="composer-context-detail">{processed}</p>}
           </div>
           <button
             className="composer-context-compact"
             type="button"
-            disabled={busy || compacting}
-            title={compacting ? undefined : busy ? "Compact between turns" : "Summarize earlier messages to free up context"}
+            disabled={!runtime.canCompact || busy || compacting}
+            title={!runtime.canCompact ? "This harness does not offer compaction" : compacting ? undefined : busy ? "Compact between turns" : "Summarize earlier messages to free up context"}
             onClick={onCompact}
           >
             {compacting ? <Loader2 className="spin" size={13} aria-hidden="true" /> : null}

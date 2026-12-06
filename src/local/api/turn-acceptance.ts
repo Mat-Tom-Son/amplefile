@@ -99,6 +99,8 @@ async function admitConversationTurn(
     requestId?: string;
     /** Stable optimistic message identity supplied by renderer clients. */
     userMessageId?: string;
+    /** Claims the queued draft synchronously with the Chat reservation, after asynchronous reads. */
+    claimQueuedDraft?: () => void;
     /** Host-composed selected reports already present in this continuation message. */
     releasedChildTaskIds?: string[];
     /** Which durable request this turn creates or joins (docs/collaboration-contract.md). */
@@ -162,6 +164,7 @@ async function admitConversationTurn(
   if (!existsSync(join(conversationsDir(connectedFolder.connectedFolderRoot), `${conversationId}.jsonl`))) {
     throw notFound("Conversation not found.");
   }
+  input.claimQueuedDraft?.();
   state.runningTurns.add(turnKey);
   // Clear the settled turn's retained stream state in the same synchronous
   // admission step that marks this Chat running. A reconnect can never observe
@@ -546,21 +549,23 @@ export function holdQueuedMessage(state: LocalApiState, connectedFolderId: strin
   broadcast(state, streamKey(connectedFolderId, conversationId), queuedMessageEvent(state, connectedFolderId, conversationId));
 }
 
-/**
- * Replaces a Chat's queued message while its turn runs. A Chat with no running
- * turn is refused (409) so the caller sends the message now instead.
- */
-export function queueChatMessage(
-  state: LocalApiState,
-  connectedFolderId: string,
-  conversationId: string,
-  input: { content: string; contextPaths: string[]; addressedConnectedFolderIds: string[] },
-): { queued: { content: string; updatedAt: string }; revision: number } {
+/** A window can replace or take back only the draft it saw. */
+export function editQueuedMessage(state: LocalApiState, connectedFolderId: string, conversationId: string,
+  expectedRevision: unknown, input: { content: string; contextPaths: string[]; addressedConnectedFolderIds: string[] } | null) {
   const key = clientKey(connectedFolderId, conversationId);
-  if (!state.runningTurns.has(key)) throw httpError(409, "No turn is running in this Chat; send the message now.");
+  const current = queuedMessageEvent(state, connectedFolderId, conversationId);
+  if (!Number.isSafeInteger(expectedRevision) || (expectedRevision as number) < 0) {
+    throw badRequest("Include the queued draft’s expectedRevision and try again.");
+  }
+  if (expectedRevision !== current.revision) return {
+    error: "The queued message changed. Review the current draft before editing it again.",
+    code: "queue_conflict", revision: current.revision, queued: current.queued,
+  };
+  if (!input) return cancelQueuedMessage(state, connectedFolderId, conversationId);
+  if (!state.runningTurns.has(key)) throw httpError(409, "No turn is running in this Chat. Send the message now.");
   const queued: QueuedChatMessage = { ...input, updatedAt: new Date().toISOString() };
   const revision = changeQueuedMessage(state, key, queued);
-  broadcast(state, streamKey(connectedFolderId, conversationId), queuedMessageEvent(state, connectedFolderId, conversationId));
+  broadcast(state, key, queuedMessageEvent(state, connectedFolderId, conversationId));
   return { queued: { content: queued.content, updatedAt: queued.updatedAt }, revision };
 }
 
@@ -582,24 +587,27 @@ export function cancelQueuedMessage(state: LocalApiState, connectedFolderId: str
 export async function sendQueuedMessage(state: LocalApiState, connectedFolderId: string, connectedFolderRoot: string, conversationId: string, queued: QueuedChatMessage): Promise<void> {
   const key = clientKey(connectedFolderId, conversationId);
   if (!state.acceptingTurns || state.queuedMessages.get(key) !== queued) return;
-  // Leaves the queue as it becomes the Chat's message, so no window shows both.
-  changeQueuedMessage(state, key, null);
-  broadcast(state, streamKey(connectedFolderId, conversationId), queuedMessageEvent(state, connectedFolderId, conversationId, queued));
+  let claimedRevision: number | undefined;
   try {
     const agentScope = connectedFolderId === ampleFileAgentScopeId;
     await acceptConversationTurn(state, { id: connectedFolderId, connectedFolderRoot }, conversationId, {
+      claimQueuedDraft() {
+        if (state.queuedMessages.get(key) !== queued) throw httpError(409, "The queued message changed before it could be sent.");
+        claimedRevision = changeQueuedMessage(state, key, null);
+      },
       content: queued.content,
       contextPaths: agentScope ? [] : queued.contextPaths,
       actorKind: agentScope ? "renderer" : "assistant",
       ...(agentScope ? { ampleFileAgentAttachments: [] } : {}),
       ...(queued.addressedConnectedFolderIds.length ? { addressedConnectedFolderIds: queued.addressedConnectedFolderIds } : {}),
     });
+    broadcast(state, key, queuedMessageEvent(state, connectedFolderId, conversationId, queued));
   } catch (error) {
-    console.warn(`A queued message stays queued: ${errorMessage(error)}`);
-    if (!state.queuedMessages.has(key)) {
+    if (claimedRevision !== undefined && state.queueRevisions.get(key) === claimedRevision) {
       changeQueuedMessage(state, key, queued);
-      broadcast(state, streamKey(connectedFolderId, conversationId), queuedMessageEvent(state, connectedFolderId, conversationId));
+      broadcast(state, key, queuedMessageEvent(state, connectedFolderId, conversationId));
     }
+    if (state.queuedMessages.get(key) === queued) console.warn(`A queued message stays queued: ${errorMessage(error)}`);
   }
 }
 

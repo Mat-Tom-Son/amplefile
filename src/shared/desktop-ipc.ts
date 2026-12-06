@@ -63,17 +63,8 @@ export interface DesktopUpdateStatus {
   updatesFrom?: "app" | "system";
 }
 
-/** Saved provider credentials, as far as the window may know: whether they are there, never what they are. */
+/** Settings asks for a provider's key again if its encrypted copies were set aside. */
 export interface SecureSettingsStatus {
-  encryptionAvailable: boolean;
-  configuredProviders: string[];
-  /**
-   * Saved provider credentials could not be decrypted (for example after the
-   * Safe Storage key was reset). They were set aside next to the settings file,
-   * never deleted, and the person needs to re-enter their credentials. Derived
-   * from the set-aside files, so it survives a restart; it clears once
-   * credentials are saved again.
-   */
   credentialsNeedReentry: boolean;
 }
 

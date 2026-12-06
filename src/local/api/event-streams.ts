@@ -26,7 +26,7 @@ import {
 import { stat } from "node:fs/promises";
 import { basename } from "node:path";
 import { maxDurableTurnTextChars } from "../agent/turn-store.js";
-import { readConversationSummary } from "../agent/chat-store.js";
+import { conversationTranscriptRevision } from "../agent/chat-store.js";
 import { ampleFileAgentRoot, ampleFileAgentScopeId } from "../state-paths.js";
 import {
   isAlwaysHiddenConnectedFolderEntry,
@@ -134,7 +134,7 @@ async function openLocalEventSubscription(
       channel.onClose(stop);
     } else if (target.kind === "agent") {
       assertAmpleFileAgentReadyForRoutes(state);
-      if (!await readConversationSummary(ampleFileAgentRoot(), target.conversationId)) throw notFound("Conversation not found.");
+      if (!await conversationTranscriptRevision(ampleFileAgentRoot(), target.conversationId)) throw notFound("Conversation not found.");
       if (channel.closed) return;
       openChatStream(state, channel, ampleFileAgentScopeId, target.conversationId);
     } else {
@@ -142,7 +142,7 @@ async function openLocalEventSubscription(
       if (channel.closed) return;
       if (target.kind === "files") await openConnectedFolderFileStream(state, channel, connectedFolder.connectedFolderRoot, target.connectedFolderId);
       else {
-        if (!await readConversationSummary(connectedFolder.connectedFolderRoot, target.conversationId)) throw notFound("Conversation not found.");
+        if (!await conversationTranscriptRevision(connectedFolder.connectedFolderRoot, target.conversationId)) throw notFound("Conversation not found.");
         const registered = await getConnectedFolder(target.connectedFolderId);
         if (registered.connectedFolderRoot !== connectedFolder.connectedFolderRoot) throw notFound("Connected Folder changed while opening this Chat.");
         if (channel.closed) return;

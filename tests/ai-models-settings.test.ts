@@ -50,7 +50,7 @@ test("the agent API saves a model for a Connected Folder and for the AmpleFile A
     { slug: "connected-folder-model", name: "Connected Folder Model", capabilities: null },
     { slug: "agent-model", name: "Agent Model", capabilities: null },
   ] }];
-  const rpc = { async call(tag: string) { return tag === "server.getConfig" ? { providers } : {}; } } as unknown as EngineRpc;
+  const rpc = { async call(tag: string) { return tag === "server.getConfig" || tag === "server.refreshProviders" ? { providers } : {}; } } as unknown as EngineRpc;
   const choices = new HarnessChoices(rpc, join(root, "engine", "harness-choices.json"));
   const instructions = new WorkerInstructions(join(root, "model-preferences.json"));
   const api = await startLocalApi({

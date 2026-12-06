@@ -1,3 +1,4 @@
+import type { ChatQueueState } from "./queued-message-sync";
 import { apiGetRetryDelaysMs, eventStreamReconnectDelaysMs } from "../constants";
 import type { LocalEventStream } from "../types";
 import type { LocalEventConnectionFrame, LocalEventEnvelope } from "../../../src/shared/local-event-stream";
@@ -11,6 +12,10 @@ export class ApiError extends Error {
     super(message);
     this.name = "ApiError";
   }
+}
+
+export class ChatQueueConflict extends ApiError {
+  constructor(message: string, readonly current: ChatQueueState) { super(409, message, "queue_conflict"); }
 }
 
 export async function api<T>(
@@ -249,9 +254,13 @@ export async function fetchApi(path: string, init: ApiRequestInit = {}): Promise
 
 async function readApiError(response: Response): Promise<ApiError> {
   try {
-    const body = await response.json() as { error?: string | { message?: string; code?: string }; code?: string };
+    const body = await response.json() as { error?: string | { message?: string; code?: string }; code?: string } & Partial<ChatQueueState>;
     const nested = typeof body.error === "object" && body.error ? body.error : null;
     const message = typeof body.error === "string" ? body.error : nested?.message;
+    if (response.status === 409 && body.code === "queue_conflict" && typeof body.revision === "number"
+      && (body.queued === null || typeof body.queued?.content === "string")) {
+      return new ChatQueueConflict(message || "The queued message changed. Review it and try again.", { revision: body.revision, queued: body.queued });
+    }
     return new ApiError(response.status, message || response.statusText || `Request failed (${response.status}).`, body.code || nested?.code);
   } catch {
     return new ApiError(response.status, response.statusText || `Request failed (${response.status}).`);

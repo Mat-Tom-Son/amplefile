@@ -6,8 +6,7 @@
 import { createRequire } from "node:module";
 
 export interface ResizedImage {
-  /** Base64-encoded bytes. */
-  data: string;
+  bytes: Buffer;
   mimeType: string;
   width: number;
   height: number;
@@ -55,7 +54,7 @@ export async function resizeImage(bytes: Buffer, mimeType: string, options: Resi
     const originalWidth = image.width, originalHeight = image.height;
     if (!originalWidth || !originalHeight) return null;
     if (originalWidth <= maxWidth && originalHeight <= maxHeight && base64Size(bytes.byteLength) < maxBytes) {
-      return { data: bytes.toString("base64"), mimeType, width: originalWidth, height: originalHeight, originalWidth, originalHeight, wasResized: false };
+      return { bytes, mimeType, width: originalWidth, height: originalHeight, originalWidth, originalHeight, wasResized: false };
     }
     const scale = Math.min(1, maxWidth / originalWidth, maxHeight / originalHeight);
     let width = Math.max(1, Math.round(originalWidth * scale));
@@ -73,7 +72,7 @@ export async function resizeImage(bytes: Buffer, mimeType: string, options: Resi
         ...jpegs.slice(1).map((jpeg) => ({ bytes: jpeg, type: "image/jpeg" })),
       ];
       const fits = candidates.find((candidate) => base64Size(candidate.bytes.byteLength) < maxBytes);
-      if (fits) return { data: fits.bytes.toString("base64"), mimeType: fits.type, width, height, originalWidth, originalHeight, wasResized: true };
+      if (fits) return { bytes: fits.bytes, mimeType: fits.type, width, height, originalWidth, originalHeight, wasResized: true };
       if (width === 1 && height === 1) return null;
       width = Math.max(1, Math.floor(width * 0.75));
       height = Math.max(1, Math.floor(height * 0.75));

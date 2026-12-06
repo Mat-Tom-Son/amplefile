@@ -22,16 +22,25 @@ export interface EngineHarness {
 /** How deeply a model can think: the engine's name for the setting, the levels the model offers, and the one it starts on. */
 export interface Reasoning { id: string; levels: string[]; initial: string }
 
-/** The reasoning levels of a harness's model, read from the engine's description of it. Null when it offers no choice. */
-export function reasoningOf(config: any, harness: Pick<EngineHarness, "id" | "model">): Reasoning | null {
-  const provider = (config?.providers ?? []).find((entry: any) => entry.instanceId === harness.id);
-  const model = (provider?.models ?? []).find((entry: any) => entry.slug === harness.model || entry.aliases?.includes(harness.model));
-  const descriptors: any[] = model?.capabilities?.optionDescriptors ?? [];
+interface CatalogOption {
+  id: string; type: string; role?: string; currentValue?: string;
+  options?: { id: string; isDefault?: boolean }[];
+}
+
+interface ProviderSnapshot {
+  instanceId: string; installed: boolean; status: string; message?: string;
+  auth?: { status: string }; version?: string; setup?: { documentationUrl?: string };
+  models: { slug: string; aliases?: string[]; name?: string; subProvider?: string;
+    capabilities?: { seesImages?: boolean; optionDescriptors?: CatalogOption[] } | null }[];
+  slashCommands?: { name: string; input?: { hint: string } }[];
+}
+
+function reasoningOf(descriptors: CatalogOption[] = []): Reasoning | null {
   const descriptor = descriptors.find(entry => entry.type === "select" && entry.role === "reasoning")
     ?? descriptors.find(entry => entry.type === "select" && ["reasoningEffort", "effort", "thinking"].includes(entry.id));
-  const levels: string[] = (descriptor?.options ?? []).map((option: any) => String(option.id));
-  if (levels.length < 2) return null;
-  return { id: descriptor.id, levels, initial: String(descriptor.currentValue ?? descriptor.options.find((option: any) => option.isDefault)?.id ?? levels[0]) };
+  if (!descriptor?.options || descriptor.options.length < 2) return null;
+  const levels = descriptor.options.map(option => option.id);
+  return { id: descriptor.id, levels, initial: descriptor.currentValue ?? descriptor.options.find(option => option.isDefault)?.id ?? levels[0]! };
 }
 
 /** What Settings shows for one harness. */
@@ -53,7 +62,8 @@ export interface HarnessStatus {
   /** The command that signs in. */
   signInCommand: string;
   /** `group` is the provider a model comes through, when a harness reaches several. */
-  models: Array<{ id: string; name: string; group?: string; seesImages: boolean | null }>;
+  models: Array<{ id: string; name: string; aliases?: string[]; group?: string; seesImages: boolean | null; reasoning: Reasoning | null }>;
+  compaction: "unavailable" | "command" | "instructions";
 }
 
 /**
@@ -69,6 +79,32 @@ const KNOWN: Record<string, Pick<HarnessStatus, "name" | "setupUrl" | "installCo
   pi: { name: "Pi", setupUrl: "https://pi.dev", installCommand: "npm install -g --ignore-scripts @earendil-works/pi-coding-agent", signInCommand: "pi" },
 };
 const ORDER = Object.keys(KNOWN);
+
+/** One projection of the Engine's provider snapshot for Settings, the CLI and running Chats. */
+export async function harnessCatalog(rpc: EngineConnection, check = false, timeoutMs?: number): Promise<HarnessStatus[]> {
+  const { providers } = await rpc.call<{ providers: ProviderSnapshot[] }>(
+    check ? "server.refreshProviders" : "server.getConfig", {}, timeoutMs);
+  return providers.filter(provider => Object.hasOwn(KNOWN, provider.instanceId))
+    .sort((a, b) => ORDER.indexOf(a.instanceId) - ORDER.indexOf(b.instanceId))
+    .map(provider => {
+      const compact = provider.slashCommands?.find(command => command.name === "compact");
+      return {
+        id: provider.instanceId, ...KNOWN[provider.instanceId]!,
+        ...(provider.setup?.documentationUrl ? { setupUrl: provider.setup.documentationUrl } : {}),
+        installed: provider.installed === true, ready: provider.status === "ready",
+        signedIn: provider.auth?.status === "authenticated" ? true : provider.auth?.status === "unauthenticated" ? false : null,
+        version: provider.version ?? null, message: provider.status === "ready" ? null : provider.message ?? null,
+        compaction: !compact ? "unavailable" : compact.input && provider.instanceId === "pi" ? "instructions" : "command",
+        models: provider.models.map(model => ({ id: model.slug, name: model.name ?? model.slug,
+          seesImages: model.capabilities?.seesImages ?? null, reasoning: reasoningOf(model.capabilities?.optionDescriptors),
+          ...(model.aliases ? { aliases: model.aliases } : {}), ...(model.subProvider ? { group: model.subProvider } : {}) })),
+      };
+    });
+}
+
+export function catalogModel(catalog: HarnessStatus[], harness: Pick<EngineHarness, "id" | "model">) {
+  return catalog.find(entry => entry.id === harness.id)?.models.find(model => model.id === harness.model || model.aliases?.includes(harness.model));
+}
 
 interface ChoicesFile { version: 1; default?: EngineHarness; scopes: Record<string, EngineHarness>; reasoning: Record<string, EngineHarness>; chats: Record<string, EngineHarness> }
 
@@ -97,33 +133,15 @@ export class HarnessChoices {
     private readonly fallback?: EngineHarness,
   ) {}
 
-  /** Every harness the engine knows, as it stands now. `check` asks the engine to look again first. */
-  async list(options: { check?: boolean } = {}): Promise<HarnessStatus[]> {
-    if (options.check) await this.rpc.call("server.refreshProviders").catch(() => undefined);
-    const { providers = [] } = await this.rpc.call<{ providers?: any[] }>("server.getConfig");
-    return providers.filter(provider => KNOWN[provider.instanceId]).sort((left, right) => ORDER.indexOf(left.instanceId) - ORDER.indexOf(right.instanceId)).map(provider => ({
-      id: provider.instanceId,
-      ...KNOWN[provider.instanceId]!,
-      ...(typeof provider.setup?.documentationUrl === "string" ? { setupUrl: provider.setup.documentationUrl } : {}),
-      installed: provider.installed === true,
-      ready: provider.status === "ready",
-      signedIn: provider.auth?.status === "authenticated" ? true : provider.auth?.status === "unauthenticated" ? false : null,
-      version: provider.version ?? null,
-      message: provider.status === "ready" ? null : provider.message ?? null,
-      models: (provider.models ?? []).map((model: any) => ({ id: String(model.slug), name: String(model.name ?? model.slug), seesImages: model.capabilities?.seesImages ?? null, ...(typeof model.subProvider === "string" ? { group: model.subProvider } : {}) })),
-    }));
-  }
-
-  /** The reasoning levels the chosen model offers, or null. */
-  async reasoning(harness: Pick<EngineHarness, "id" | "model">): Promise<Reasoning | null> {
-    return reasoningOf(await this.rpc.call("server.getConfig"), harness);
+  list(options: { check?: boolean } = {}): Promise<HarnessStatus[]> {
+    return harnessCatalog(this.rpc, options.check);
   }
 
   /** The harness and model for a scope: its own choice, else the default, else what was ready at start. */
-  async chosen(scope?: string, chat?: string): Promise<EngineHarness> {
+  async chosen(scope?: string, chat?: string, catalog?: HarnessStatus[]): Promise<EngineHarness> {
     const file = await this.read();
     if (chat && file.chats[chat]) return file.chats[chat]!;
-    const model = (scope && file.scopes[scope]) || file.default || this.fallback || firstReady(await this.list());
+    const model = (scope && file.scopes[scope]) || file.default || this.fallback || firstReady(catalog ?? await this.list());
     const preference = scope && file.reasoning[scope];
     return preference && preference.id === model.id && preference.model === model.model ? preference : model;
   }
@@ -151,7 +169,7 @@ export class HarnessChoices {
   /** A reasoning choice follows this scope and applies only to the model it was chosen for. */
   async setThinking(scope: string, level: string): Promise<EngineHarness> {
     const current = await this.chosen(scope);
-    const reasoning = await this.reasoning(current);
+    const reasoning = catalogModel(await this.list(), current)?.reasoning;
     if (!reasoning?.levels.includes(level)) throw new Error(`This model has no "${level}" reasoning level.`);
     const next = { id: current.id, model: current.model, thinking: level };
     await this.save(async file => {

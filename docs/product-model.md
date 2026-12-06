@@ -669,8 +669,9 @@ other surface.
   **History** lists the Connected Folder's changes, then its Chats, newest
   first, each row carrying its own day and time; each section shows its five
   newest until **Show More**. A Chat row opens that Chat at its newest
-  messages. **Load Earlier Messages** shows another 50 at a time and
-  keeps the reader's place. A change offers **Undo** (a "Before …" restore
+  messages. Both the Worker Chat and the AmpleFile Agent popover read the newest
+  50 messages first. **Load Earlier Messages** reads the preceding page
+  and keeps the reader's place. A change offers **Undo** (a "Before …" restore
   point) or **Restore**; with one
   file selected, History lists that file's versions, marks the **Current**
   one, and offers **Restore** on the others. Each runs at once and leaves its
@@ -926,7 +927,8 @@ The context circle updates from what the harness reports after each step.
 Choosing another model clears the meter until that model reports its usage. It opens a
 **Context** popover with the share used, tokens of the window, tokens
 processed in the Chat, and **Compact Chat**, which takes the same route as
-`/compact` and waits for the harness to confirm compaction. Custom compaction instructions are refused before the command runs. After a compaction, asked for by hand or made by
+`/compact`. It is available when the harness advertises compaction and waits for the
+harness to confirm it. Pi accepts optional instructions when its command offers them. After a compaction, asked for by hand or made by
 the harness, a quiet saved notice says that earlier
 messages were summarized and the Chat history is still available. Cancelled
 or failed compactions never claim success. An unknown count is never shown
@@ -981,9 +983,11 @@ the window that queued it, and the app sends it as an ordinary turn when the
 running turn ends, with the files staged when it was queued and the Workers
 it addresses with @. A Stop from any surface holds it instead (shown as not
 sent); no later turn sends a held message, and Cancel hands it back to the
-composer. The app numbers every queue change, and a window applies only a
-change newer than any it has applied or made, so an echo can neither erase
-newer text nor restore a cancelled message. Quitting AmpleFile drops it. The
+composer. The app numbers every queue change. A window sends the revision it
+saw as `expectedRevision` when it replaces or cancels a draft. If another
+window or the running turn changed the draft first, the host returns HTTP 409
+with the current draft and revision. Windows also use the revision to discard
+older events. Quitting AmpleFile drops it. The
 AmpleFile Agent's running turn takes steering the same way in the popover;
 attachments wait for the next message.
 

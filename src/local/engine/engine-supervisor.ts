@@ -5,18 +5,17 @@
  * The app owns the engine's whole life. It listens on loopback only, keeps its
  * state under the app's own state root, and is told not to report usage or
  * check for updates. Its access token is minted per start and held in memory.
- * The app holds the engine's standard input open and never writes to it: when
- * the app is gone, however it went, that input ends and the engine stops.
+ * Desktop bootstrap binds the loopback listener to this launch. In desktop
+ * mode the Engine watches its parent and stops if the app exits.
  */
-import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile, rm } from "node:fs/promises";
-import { createServer, connect as connectSocket } from "node:net";
-import { promisify } from "node:util";
+import { createServer } from "node:net";
+import type { Writable } from "node:stream";
+import { setTimeout as delay } from "node:timers/promises";
 import { EngineRpc } from "./engine-rpc.js";
-
-const run = promisify(execFile);
 
 export interface EngineLaunch {
   /** The built engine's entry file (see `npm run engine:build`). */
@@ -65,14 +64,6 @@ async function freeLoopbackPort(): Promise<number> {
   });
 }
 
-function accepts(port: number): Promise<boolean> {
-  return new Promise(resolve => {
-    const socket = connectSocket(port, "127.0.0.1");
-    socket.once("connect", () => { socket.destroy(); resolve(true); });
-    socket.once("error", () => resolve(false));
-  });
-}
-
 function stopProcess(child: ChildProcess, exited: Promise<number | null>): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
   child.kill("SIGTERM");
@@ -82,7 +73,7 @@ function stopProcess(child: ChildProcess, exited: Promise<number | null>): Promi
 
 // Recovery reads these settings before the RPC server opens. A project can
 // override the global setting, including in a profile written by an older engine.
-async function disableRestartContinuation(home: string): Promise<void> {
+async function prepareStartupSettings(home: string): Promise<void> {
   const directory = join(home, "userdata");
   const path = join(directory, "settings.json");
   await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -92,7 +83,8 @@ async function disableRestartContinuation(home: string): Promise<void> {
   });
   const settings = JSON.parse(raw);
   const projects = Object.values(settings.projectSettingsOverrides ?? {}) as Record<string, unknown>[];
-  if (settings.continueThreadsAfterServerUpdate === false && projects.every(project => project.continueThreadsAfterServerUpdate !== true)) return;
+  if (settings.enableProviderUpdateChecks === false && settings.continueThreadsAfterServerUpdate === false && projects.every(project => project.continueThreadsAfterServerUpdate !== true)) return;
+  settings.enableProviderUpdateChecks = false;
   settings.continueThreadsAfterServerUpdate = false;
   for (const project of projects) {
     delete project.continueThreadsAfterServerUpdate;
@@ -110,70 +102,90 @@ export async function startEngine(launch: EngineLaunch): Promise<RunningEngine> 
   const node = launch.nodePath ?? process.execPath;
   const env = engineEnvironment(launch);
   await mkdir(launch.home, { recursive: true, mode: 0o700 });
-  await disableRestartContinuation(launch.home);
+  await prepareStartupSettings(launch.home);
   const port = await freeLoopbackPort();
 
-  const child = spawn(node, [launch.entry, "serve", "--host", "127.0.0.1", "--port", String(port), "--base-dir", launch.home, "--no-browser", launch.home], { cwd: launch.home, env: { ...env, AMPLEFILE_ENGINE_FOLLOWS_APP: "1" }, stdio: ["pipe", "ignore", "pipe"] });
-  // A write to an engine that has gone is not an error worth throwing.
-  child.stdin?.on("error", () => undefined);
-  let lastErrorOutput = "";
-  child.stderr?.on("data", chunk => { lastErrorOutput = `${lastErrorOutput}${chunk}`.slice(-2_000); });
-  const exited = new Promise<number | null>(resolve => {
-    child.once("exit", code => resolve(code));
-    child.once("error", error => { lastErrorOutput = error.message; resolve(null); });
+  const origin = `http://127.0.0.1:${port}`;
+  const desktopBootstrapSecret = randomBytes(32).toString("hex");
+  const desktopReadinessSecret = randomBytes(32).toString("hex");
+  const bootstrapToken = () => createHmac("sha256", desktopBootstrapSecret)
+    .update(`amplefile_engine-desktop-bootstrap:${Math.floor(Date.now() / (12 * 60 * 60_000))}`).digest("hex");
+  const envelope = {
+    mode: "desktop", host: "127.0.0.1", port, noBrowser: true, t3Home: launch.home,
+    desktopBootstrapToken: bootstrapToken(), desktopBootstrapSecret, desktopReadinessSecret,
+    shellEnvironmentPrepared: true, tailscaleServeEnabled: false, tailscaleServePort: 443,
+  };
+  const child = spawn(node, [launch.entry, "serve", "--bootstrap-fd", "3"], {
+    cwd: launch.home,
+    env: { ...env, AMPLEFILE_ENGINE_MODE: "desktop", AMPLEFILE_ENGINE_PORT: String(port),
+      AMPLEFILE_ENGINE_HOST: envelope.host, AMPLEFILE_ENGINE_TAILSCALE_SERVE: "false" },
+    stdio: ["ignore", "ignore", "pipe", "pipe"],
   });
+  const bootstrap = child.stdio[3] as Writable;
+  bootstrap.on("error", () => {}); // Early exit is reported below.
+  bootstrap.end(JSON.stringify(envelope) + "\n");
+  let diagnostic = "";
+  child.stderr?.on("data", chunk => { diagnostic = (diagnostic + chunk).slice(-2000); });
+  const gone = new AbortController();
+  const exited = new Promise<number | null>(resolve => {
+    child.once("exit", resolve);
+    child.once("error", error => { diagnostic = error.message; resolve(null); });
+  });
+  void exited.then(() => gone.abort());
+  const timeout = launch.readyTimeoutMs ?? 30_000;
 
-  let ended = false;
-  void exited.then(() => { ended = true; });
-  const deadline = Date.now() + (launch.readyTimeoutMs ?? 30_000);
-  while (!(await accepts(port))) {
-    if (ended) throw new Error(`The AmpleFile Engine stopped before it was ready.${lastErrorOutput.trim() ? ` ${lastErrorOutput.trim()}` : ""}`);
-    if (Date.now() > deadline) {
-      await stopProcess(child, exited);
-      throw new Error("The AmpleFile Engine did not become ready in time.");
+  async function authenticate(): Promise<{ token: string; expires: number }> {
+    const limit = AbortSignal.timeout(timeout);
+    const signal = AbortSignal.any([limit, gone.signal]);
+    const challenge = randomUUID();
+    const proof = createHmac("sha256", desktopReadinessSecret)
+      .update(`amplefile_engine-desktop-readiness:${challenge}`).digest("hex");
+    while (!signal.aborted) {
+      try {
+        const ready = await fetch(`${origin}/.well-known/t3/desktop-readiness?challenge=${challenge}`, { signal, redirect: "error" });
+        if (ready.ok && (await ready.text()).trim() === proof) {
+          const response = await fetch(origin + "/oauth/token", {
+            method: "POST", signal, redirect: "error", body: new URLSearchParams({
+              grant_type: "urn:ietf:params:oauth:grant-type:token-exchange", subject_token: bootstrapToken(),
+              subject_token_type: "urn:t3:params:oauth:token-type:environment-bootstrap",
+              requested_token_type: "urn:ietf:params:oauth:token-type:access_token",
+              client_label: "AmpleFile", client_device_type: "desktop",
+            }),
+          });
+          if (response.ok) {
+            const data = await response.json();
+            if (data.token_type !== "Bearer" || typeof data.access_token !== "string" || !data.access_token ||
+                !(Number.isFinite(data.expires_in) && data.expires_in > 0)) {
+              throw new Error("The AmpleFile Engine returned an invalid desktop session. Restart AmpleFile.");
+            }
+            return { token: data.access_token, expires: Date.now() + data.expires_in * 1000 };
+          }
+          await response.body?.cancel();
+          if (![502, 503, 504].includes(response.status)) {
+            throw new Error(`The AmpleFile Engine refused desktop sign-in (HTTP ${response.status}). Restart AmpleFile.`);
+          }
+        } else if (!ready.bodyUsed) {
+          await ready.body?.cancel();
+        }
+      } catch (error) {
+        if (!signal.aborted && !(error instanceof TypeError)) throw error;
+      }
+      await delay(100, undefined, { signal }).catch(() => {});
     }
-    await new Promise(resolve => setTimeout(resolve, 100));
+    if (gone.signal.aborted) throw new Error(`The AmpleFile Engine stopped before it was ready. ${diagnostic.trim() || "Restart AmpleFile to try again."}`);
+    throw new Error("The AmpleFile Engine did not become ready in time. Restart AmpleFile to try again.");
   }
 
-  const origin = `http://127.0.0.1:${port}`;
   try {
-    // A starting engine owns its database until it has brought it up to date, and refuses the
-    // token command meanwhile. The command is asked again until it answers or the engine is given up on.
-    let stdout = "";
-    for (;;) {
-      try {
-        ({ stdout } = await run(node, [launch.entry, "auth", "session", "issue", "--base-dir", launch.home, "--token-only"], { cwd: launch.home, env, timeout: 20_000 }));
-        break;
-      } catch (error) {
-        if (!ended && Date.now() <= deadline) {
-          await new Promise(resolve => setTimeout(resolve, 250));
-          continue;
-        }
-        // Either output stream can contain the credential.
-        const failure = error as { code?: unknown; signal?: unknown };
-        const status = typeof failure.code === "number" ? `exit ${failure.code}` : failure.signal ? "interrupted" : "command failed";
-        throw new Error(`The AmpleFile Engine could not issue an access token (${status}). Restart AmpleFile to try again.`);
+    let session = await authenticate();
+    let renewing: Promise<void> | undefined;
+    const connect = async () => {
+      if (Date.now() >= session.expires) {
+        renewing ??= authenticate().then(next => { session = next; }).finally(() => { renewing = undefined; });
+        await renewing;
       }
-    }
-    const token = stdout.trim();
-    if (!token) throw new Error("The AmpleFile Engine issued no access token.");
-    const connect = () => EngineRpc.connect(origin, token);
-    // The port opens before the engine serves; it answers 503 until it does.
-    let settings: EngineRpc | undefined;
-    while (!settings) {
-      try {
-        settings = await connect();
-      } catch (error) {
-        if (ended || Date.now() > deadline || !/HTTP 503/.test(String(error))) throw error;
-        await new Promise(resolve => setTimeout(resolve, 200));
-      }
-    }
-    // No calls home: this one setting also stops the hourly model-list fetch.
-    try {
-      await settings.call("server.updateSettings", { patch: { enableProviderUpdateChecks: false } }, Math.max(1, deadline - Date.now()));
-    } finally {
-      settings.close();
-    }
+      return EngineRpc.connect(origin, session.token);
+    };
     return { origin, connect, exited, stop: () => stopProcess(child, exited) };
   } catch (error) {
     await stopProcess(child, exited);

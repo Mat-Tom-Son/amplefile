@@ -7,7 +7,7 @@ import { mkdir, symlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { EngineChats } from "./engine-conversation-client.js";
-import { HarnessChoices } from "./harness-choices.js";
+import { HarnessChoices, harnessCatalog } from "./harness-choices.js";
 import type { EngineConnection, EngineRpc, EngineStream, EngineTurnConnection } from "./engine-rpc.js";
 import { startEngine, type EngineLaunch, type RunningEngine } from "./engine-supervisor.js";
 import { startHostToolServer } from "./host-tools.js";
@@ -25,8 +25,6 @@ export interface RunningEngineChats {
   chats: EngineChats;
   stop(): Promise<void>;
 }
-
-interface EngineProvider { instanceId: string; status?: string; message?: string | null; models?: Array<{ slug: string }> }
 
 // Pi keeps its sign-in beside its extensions, so it stays in its own folder and is told not to look for them.
 const piWithoutPersonalSetup = "--no-extensions --no-skills --no-prompt-templates";
@@ -140,12 +138,20 @@ export class EngineLink implements EngineConnection {
     return (await this.open()).call<Result>(tag, payload, timeoutMs);
   }
 
+  async historyPage(threadId: string, cursor: string) {
+    return (await this.open()).historyPage(threadId, cursor);
+  }
+
+  async uploadPicture(...args: Parameters<EngineRpc["uploadPicture"]>) {
+    return (await this.open()).uploadPicture(...args);
+  }
+
   stream(tag: string, payload: unknown, onValue: (value: unknown) => void): EngineStream {
     let inner: EngineStream | undefined;
     let cancelled = false;
     const done = this.open().then(rpc => {
       // Cancelled before the connection opened: the request is never made, and nobody waits for it.
-      if (cancelled) return new Promise<unknown>(() => undefined);
+      if (cancelled) return;
       inner = rpc.stream(tag, payload, onValue);
       return inner.done;
     });
@@ -188,12 +194,14 @@ export async function startEngineChats(launch: EngineChatsLaunch): Promise<Runni
     }
     // A harness asked for by name must be ready, so a start that cannot give it fails now.
     await link.ready();
-    const { providers = [] } = await link.call<{ providers?: EngineProvider[] }>("server.getConfig", {}, engineLaunch.readyTimeoutMs ?? 30_000);
-    const harness = providers.find(entry => entry.instanceId === wanted);
-    if (harness?.status !== "ready") throw new Error(`The ${wanted} harness is not ready${harness?.message ? `: ${harness.message}` : "."}`);
-    const model = wantedModel ?? harness.models?.[0]?.slug;
-    if (!model) throw new Error(`The ${harness.instanceId} harness offers no model.`);
-    return { chats: { rpc: link, tools, choices: new HarnessChoices(link, choicesFile, { id: harness.instanceId, model }) }, stop };
+    const catalog = await harnessCatalog(link, false, engineLaunch.readyTimeoutMs ?? 30_000);
+    const harness = catalog.find(entry => entry.id === wanted);
+    if (!harness?.ready) throw new Error(`The ${harness?.name ?? wanted} harness is not ready${harness?.message ? `: ${harness.message}` : "."}`);
+    const model = wantedModel ?? harness.models[0]?.id;
+    if (!model || !harness.models.some(entry => entry.id === model || entry.aliases?.includes(model))) {
+      throw new Error(`${harness.name} does not offer ${model ?? "a model"}. Check its models in Settings → AI Models.`);
+    }
+    return { chats: { rpc: link, tools, choices: new HarnessChoices(link, choicesFile, { id: harness.id, model }) }, stop };
   } catch (error) {
     await stop();
     throw error;

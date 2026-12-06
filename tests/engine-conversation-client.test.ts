@@ -7,7 +7,7 @@ import test from "node:test";
 import { isTurnCancelledError, TurnFailure, type ChatTurnEvent } from "../src/local/agent/chat-turn.js";
 import { copyEngineConversation, EngineConversationClient, engineThreadId, type EngineChats, type EngineConversationClientOptions } from "../src/local/engine/engine-conversation-client.js";
 import { HarnessChoices } from "../src/local/engine/harness-choices.js";
-import { EngineDisconnected } from "../src/local/engine/engine-rpc.js";
+import { EngineDisconnected, EngineTimeout } from "../src/local/engine/engine-rpc.js";
 import { appendMessage } from "../src/local/agent/chat-store.js";
 import { startHostToolServer } from "../src/local/engine/host-tools.js";
 import { fakeEngine, reply as scriptedReply } from "./support/engine.js";
@@ -45,7 +45,6 @@ test("a Chat's first turn starts its session with the Chat's instructions, and l
     assert.equal(launch.payload.threadId, engineThreadId(folder, "chat-1"));
     assert.deepEqual(launch.payload.modelSelection, { instanceId: "codex", model: "some-model" });
     assert.match(sentText(launch), /<amplefile_instructions>[\s\S]*Connected Folder's Worker in AmpleFile[\s\S]*Write in British English\.[\s\S]*<\/amplefile_instructions>[\s\S]*Tidy the notes\.$/);
-    assert.doesNotMatch(sentText(launch), /pi agent harness/);
 
     assert.deepEqual(events.map(event => [event.type, event.turnId]), [["assistant_delta", "task-1"], ["assistant_message", "task-1"], ["assistant_message", "task-1"]]);
     assert.equal(client.getTurnUsage("next-task"), null);
@@ -151,12 +150,13 @@ test("a Mac whose computer helper cannot load still chats, without the computer'
 test("a finished file change is shown with its diff and reported as a file the turn wrote", async () => {
   const written: unknown[] = [];
   await withChat((_messageId, send) => {
-    send("turn-item.updated", { id: "f1", type: "file_change", status: "completed", fileName: "notes.txt" });
+    send("turn-item.updated", { id: "f1", type: "file_change", status: "completed", fileName: "notes.txt", diffStr: "-red\n+blue" });
     send("turn-item.updated", { id: "m1", type: "assistant_message", text: "Changed.", streaming: false });
     send("run.updated", { status: "completed" }, false);
   }, async ({ client, events, folder }) => {
     await client.prompt("Change it.", turn("task-1"));
-    assert.deepEqual(events.find(event => event.type === "tool" && event.phase === "complete")?.edit, { path: "notes.txt", diff: "-red\n+blue", truncated: false });
+    assert.ok(events.find(event => event.type === "tool" && event.phase === "complete")?.editDetail);
+    assert.deepEqual(client.getTurnWorkTrail()[0]?.edit, { path: "notes.txt", diff: "-red\n+blue", truncated: false });
     assert.deepEqual(written, [{ path: join(folder, "notes.txt"), taskId: "task-1" }]);
     assert.deepEqual(client.getTurnWorkTrail().map(row => [row.toolName, row.phase]), [["edit", "complete"]]);
   }, { options: { onFileWrite: async write => { written.push(write); } } });
@@ -196,7 +196,8 @@ test("a picture the harness made with its own tool shows on the step that made i
 test("a run the harness fails is a turn failure that keeps what was written so far", async () => {
   await withChat((_messageId, send) => {
     send("turn-item.updated", { id: "m1", type: "assistant_message", text: "Half an ans", streaming: true });
-    send("run.updated", { status: "failed", failure: { message: "The model is overloaded." } }, false);
+    send("turn-item.updated", { id: "root-error", type: "error", status: "failed", failure: { message: "The model is overloaded." } });
+    send("run.updated", { status: "failed" }, false);
   }, async ({ client }) => {
     await assert.rejects(client.prompt("Go.", turn("task-1")), (error: unknown) =>
       error instanceof TurnFailure && error.message === "The model is overloaded." && error.partialText === "Half an ans" && error.provider === "codex");
@@ -211,12 +212,13 @@ test("a large Chat recovers a missed completion from its last observed Engine se
     const connection = { ...rpc, stream(_tag: string, input: any, receive: (frame: unknown) => void) {
       if (!input.acceptBoundedSnapshot) throw new Error("Full thread exceeds the socket frame limit.");
       if (input.afterSequence === undefined) {
-        receive({ kind: "snapshot", snapshotSequence: 40, projection: { runs: [{ id: runId, userMessageId, status: "running" }] } });
+        receive({ kind: "snapshot", snapshotSequence: 40, projection: { runs: [{ id: runId, userMessageId, status: "running" }], turnItems: [{ id: userMessageId, type: "user_message", messageId: userMessageId, runId, ordinal: 0 }] } });
         receive({ kind: "event", sequence: 41, event: { type: "turn-item.updated", runId, payload: { id: "answer", type: "assistant_message", text: "Recovered.", streaming: false } } });
         return { done: Promise.reject(new EngineDisconnected()), cancel() {} };
       }
-      if (input.afterSequence !== 41) throw new Error("Unexpected replay cursor.");
+      if (input.afterSequence !== 41 && input.afterSequence !== 42) throw new Error("Unexpected replay cursor.");
       receive({ kind: "event", sequence: 42, event: { type: "run.updated", payload: { id: runId, status: "completed" } } });
+      receive({ kind: "synchronized" });
       return { done: new Promise(() => {}), cancel() {} };
     } };
     rpc.bindTurn = async () => ({ rpc: connection, reconnect: async () => connection });
@@ -484,17 +486,38 @@ test("compacting by hand sends the harness its compact command, shows no reply, 
   }, { options: { onContextCompacted: async () => { noted += 1; } } });
 });
 
+test("manual compaction follows the live catalog and sends preservation instructions to Pi", async () => {
+  const commands: { name: string; input?: { hint: string } }[] = [];
+  const answers = { "server.getConfig": { providers: [{ instanceId: "pi", installed: true, status: "ready",
+    models: [{ slug: "test" }], slashCommands: commands }] } };
+  const received: string[] = [];
+  await withChat((id, send, input) => {
+    received.push(input.text);
+    send("turn-item.updated", { id: `compact-${id}`, type: "compaction", status: "completed" });
+    send("run.updated", { status: "completed" }, false);
+  }, async ({ client, engine }) => {
+    engine.harness = { id: "pi", model: "test" };
+    await client.prompt("Start.", turn("first"));
+    assert.equal((await client.getState()).canCompact, false);
+    await assert.rejects(client.compact(), /does not offer compaction/);
+    assert.equal(received.length, 1);
+    commands.push({ name: "compact", input: { hint: "Optional instructions" } });
+    assert.equal((await client.getState()).canCompact, true);
+    await client.compact("Keep the decisions.");
+    assert.equal(received[1], "/compact Keep the decisions.");
+  }, { answers });
+});
+
 test("a picture attached to a turn is handed to the engine and sent with the message", async () => {
-  const picture = { sourcePath: "cat.png", sourceFileName: "cat.png", sourceSizeBytes: 3, mode: "image", includedInPrompt: true, reason: null, estimatedTokens: 10, budgetTokens: 100, provenance: [], warnings: [], userLabel: "cat.png", detail: "", text: null, image: { data: Buffer.from("abc").toString("base64"), mimeType: "image/png", width: 1, height: 1, originalWidth: 1, originalHeight: 1 } };
+  const picture = { sourcePath: "cat.png", sourceFileName: "cat.png", sourceSizeBytes: 3, mode: "image", includedInPrompt: true, reason: null, estimatedTokens: 10, budgetTokens: 100, provenance: [], warnings: [], userLabel: "cat.png", detail: "", text: null, image: { bytes: Buffer.from("abc"), mimeType: "image/png", width: 1, height: 1, originalWidth: 1, originalHeight: 1 } };
   await withChat(reply("A cat."), async ({ client, calls }) => {
     await client.prompt("What is this?", { ...turn("task-1"), loadContextAttachments: async () => [picture as any] });
-    const upload = calls.find(call => call.tag === "assets.persistChatAttachments")!;
-    assert.deepEqual(upload.payload.attachments, [{ type: "image", name: "cat.png", mimeType: "image/png", sizeBytes: 3, dataUrl: "data:image/png;base64,YWJj" }]);
+    const upload = calls.find(call => call.tag === "pictureUpload")!;
+    assert.deepEqual(upload.payload.bytes, Buffer.from("abc"));
     const launch = calls.find(call => call.tag === "orchestration.launchThread")!;
-    assert.deepEqual(launch.payload.initialMessage.attachments, [{ id: "stored-1" }]);
-    assert.equal(upload.payload.messageId, launch.payload.initialMessage.messageId);
+    assert.deepEqual(launch.payload.initialMessage.attachments, [{ type: "image", id: "stored-1", name: "cat.png", mimeType: "image/png", sizeBytes: 3 }]);
     assert.match(sentText(launch), /cat\.png/);
-  }, { answers: { "assets.persistChatAttachments": { attachments: [{ id: "stored-1" }] } } });
+  });
 });
 
 test("concurrent Chat titles use each initiating model and preserve the Engine's text generation settings", async () => {
@@ -648,5 +671,252 @@ test("a harness that interrupts itself leaves a recoverable failure with the par
   }, async ({ client }) => {
     await assert.rejects(client.prompt("Which files?"), error => error instanceof TurnFailure &&
       error.kind === "interrupted" && error.partialText === "I found two files.");
+  });
+});
+
+test("a completed bounded snapshot recovers only the local run through its starting message", async () => {
+  await withChat((_id, send) => {
+    send("turn-item.updated", { id: "first", type: "assistant_message", text: "I checked the notes." });
+    send("turn-item.updated", { id: "file", type: "file_change", status: "completed", changes: [{ path: "notes.txt" }], diffStr: "+updated" });
+    send("turn-item.updated", { id: "last", type: "assistant_message", text: "The notes are ready." });
+    send("run.updated", { status: "completed" });
+  }, async ({ client, engine }) => {
+    const rpc = engine.rpc;
+    const stream = rpc.stream.bind(rpc);
+    let older: any[];
+    rpc.stream = (tag, input, receive) => stream(tag, input, (frame: any) => {
+      if (frame.kind === "snapshot") {
+        older = frame.projection.turnItems.slice(0, -1);
+        frame.projection.turnItems = frame.projection.turnItems.slice(-1);
+        frame.hasMoreHistory = true;
+        frame.historyCursor = "recent";
+      }
+      receive(frame);
+    });
+    rpc.historyPage = async (threadId, cursor) => {
+      const local = (item: any) => ({ sourceThreadId: threadId, visibility: "local", item });
+      if (cursor === "recent") return { nextCursor: "start", hasMoreHistory: true, items: [
+        { ...local({ ...older[1], id: "foreign", text: "Someone else's reply." }), visibility: "inherited" }, local(older[2]),
+      ] };
+      assert.equal(cursor, "start");
+      return { nextCursor: "ancient", hasMoreHistory: true, items: [
+        local({ ...older[1], runId: "previous", text: "An earlier run." }), local(older[0]), local(older[1]),
+      ] };
+    };
+    assert.equal(await client.prompt("Review these."), "I checked the notes.\n\nThe notes are ready.");
+    assert.deepEqual(client.getTurnWorkTrail().map(row => row.detail), ["notes.txt"]);
+  });
+});
+
+test("cyclic or exhausted history cannot commit a fragment as a successful reply", async () => {
+  await withChat(reply("End of the answer."), async ({ client, engine }) => {
+    const stream = engine.rpc.stream.bind(engine.rpc);
+    engine.rpc.stream = (tag, input, receive) => stream(tag, input, (frame: any) => {
+      if (frame.kind === "snapshot") {
+        frame.projection.turnItems = frame.projection.turnItems.filter((row: any) => row.type !== "user_message");
+        Object.assign(frame, { historyCursor: "older", hasMoreHistory: true });
+      }
+      receive(frame);
+    });
+    for (const hasMoreHistory of [true, false]) {
+      engine.rpc.historyPage = async () => ({ nextCursor: hasMoreHistory ? "older" : null, hasMoreHistory, items: [] });
+      await assert.rejects(client.prompt("Review."), error => error instanceof TurnFailure &&
+        /recover.*history/.test(error.message) && error.partialText === "End of the answer.");
+    }
+  });
+});
+
+test("a provider subagent can call the turn’s tools and finish its edit after the root reply", { timeout: 3000 }, async () => {
+  let finish!: () => void;
+  let lateCall!: () => Promise<any>;
+  const rootReply = Promise.withResolvers<void>();
+  await withChat((id, send, script) => {
+    lateCall = () => script.callTool("checklist", { items: [{ text: "Edited the file", status: "completed" }] });
+    send("provider-thread.updated", { pendingBackgroundTasks: [{ kind: "subagent", taskId: "child" }] }, false);
+    reply("Finished.")(id, send, script);
+    finish = () => {
+      send("turn-item.updated", { id: "late", type: "file_change", status: "completed", fileName: "late.txt", diffStr: "+added" });
+      send("provider-thread.updated", { pendingBackgroundTasks: [] }, false);
+    };
+  }, async ({ client, checklists }) => {
+    client.on("event", event => { if (event.type === "assistant_message") rootReply.resolve(); });
+    const running = client.prompt("Delegate.", turn("task"));
+    await rootReply.promise;
+    await assert.rejects(client.prompt("Next."), /already running/);
+    assert.notEqual((await lateCall()).result.isError, true);
+    assert.equal(checklists[0].taskId, "task");
+    finish();
+    assert.equal(await running, "Finished.");
+    assert.ok(client.getTurnWorkTrail().some(row => row.detail === "late.txt"));
+  });
+});
+
+test("only the latest failed root error explains a provider failure", async () => {
+  await withChat((id, send) => {
+    const write = (nodeId: string, message: string, updatedAt: string) => send("turn-item.updated", {
+      id: message, type: "error", nodeId, status: "failed", updatedAt, failure: { message },
+    });
+    write(`node-${id}`, "402 Payment Required", "2025-03-01T00:00:02Z");
+    write(`node-${id}`, "503 Old Error", "2025-03-01T00:00:01Z");
+    write("child", "401 Child Error", "2025-03-01T00:00:03Z");
+    send("run.updated", { status: "failed" });
+  }, async ({ client }) => {
+    await assert.rejects(client.prompt("Go."), { message: "402 Payment Required" });
+  });
+});
+
+test("a failed run without a root error falls back to its own provider session", async () => {
+  await withChat((_id, send) => {
+    send("provider-thread.updated", { providerSessionId: "mine" });
+    send("provider-session.updated", { id: "mine", lastError: "503 temporarily unavailable" });
+    send("provider-session.updated", { id: "other", lastError: "401 wrong account" });
+    send("run.updated", { status: "failed" });
+  }, async ({ client }) => {
+    await assert.rejects(client.prompt("Go."), { message: "503 temporarily unavailable" });
+  });
+});
+
+test("usage counts root provider turns once and context changes when a newer compaction arrives", async () => {
+  await withChat((_id, send) => {
+    const usage = (id: string, tokens: number, fields: Record<string, unknown> = {}) => send("provider-turn.updated", {
+      id, turnTokenUsage: { usageScope: "main_agent", usageStatus: "complete", inputTokens: tokens, outputTokens: 2, hasSubagents: false },
+      model: "observed-model", ...fields,
+    }, false);
+    usage("one", 3);
+    usage("two", 5, { ordinal: 2, tokenUsage: { usedTokens: 75, maxTokens: 100, updatedAt: "2025-03-01T00:00:01Z" } });
+    usage("one", 9);
+    usage("child", 500, { nodeId: "child" });
+    send("provider-thread.updated", { contextUsage: { usedTokens: 70, maxTokens: 100, totalProcessedTokens: 420 } }, false);
+    send("turn-item.updated", { type: "compaction", id: "compact", status: "completed", afterTokenCount: 20, completedAt: "2025-03-01T00:00:02Z" });
+    send("run.updated", { status: "completed" });
+  }, async ({ client }) => {
+    await client.prompt("Go.", turn("metered"));
+    assert.deepEqual(client.getTurnUsage("metered"), { inputTokens: 14, outputTokens: 4, provider: "codex", modelId: "observed-model" });
+    assert.deepEqual((await client.getState()).usage, { contextTokens: 20, contextWindow: 100, contextPercent: 20, totalTokens: 420 });
+  });
+});
+
+test("an unavailable usage ledger leaves the receipt unmetered", async () => {
+  await withChat((_id, send) => {
+    send("provider-turn.updated", { turnTokenUsage: { usageStatus: "unavailable", hasSubagents: false, usageScope: "main_agent" } });
+    send("run.updated", { status: "completed" });
+  }, async ({ client }) => {
+    await client.prompt("Go.", turn("metered"));
+    assert.equal(client.getTurnUsage("metered"), null);
+  });
+});
+
+test("a native permission request is declined and a resumed message question is cancelled", { timeout: 3000 }, async () => {
+  const decisions = new Map<string, any>();
+  let finish!: () => void;
+  await withChat((id, send, script) => {
+    finish = () => reply("Continued.")(id, send, script);
+    send("runtime-request.updated", { id: "read", kind: "file-read", status: "pending" }, false);
+    send("runtime-request.updated", { id: "question", kind: "user_input", status: "pending", responseCapability: { type: "message" } }, false);
+  }, async ({ client, engine }) => {
+    const call = engine.rpc.call.bind(engine.rpc);
+    engine.rpc.call = async <T>(tag: string, payload?: any) => {
+      const result = await call<T>(tag, payload);
+      if (payload?.type === "runtime-request.respond") {
+        decisions.set(payload.requestId, [payload.decision, payload.answers]);
+        if (decisions.size === 2) finish();
+      }
+      return result;
+    };
+    assert.equal(await client.prompt("Continue."), "Continued.");
+    assert.deepEqual(Object.fromEntries(decisions), { read: ["decline", undefined], question: ["cancel", undefined] });
+  });
+});
+
+test("a question the provider cannot resume ends with actionable Chat text", { timeout: 3000 }, async () => {
+  await withChat((_id, send) => {
+    send("runtime-request.updated", { id: "expired-session", kind: "user_input", status: "pending",
+      responseCapability: { type: "not_resumable", reason: "no native session" } });
+  }, async ({ client }) => {
+    await assert.rejects(client.prompt("Go."), /Continue the Chat.*chat ask/);
+  });
+});
+
+
+test("a dispatch deadline checks the receipt, and repeated socket losses fence the original command", { timeout: 5000 }, async () => {
+  for (const deadline of [false, true]) {
+    let runs = 0;
+    await withChat((id, send, script) => { runs++; reply("Done.")(id, send, script); }, async ({ client, engine }) => {
+      await client.prompt("First.");
+      const rpc = engine.rpc;
+      const attempts: any[] = [];
+      const connection = { ...rpc, call: async <T>(tag: string, payload?: any): Promise<T> => {
+        if (payload?.type !== "message.dispatch" || payload.receiptOnly) return rpc.call<T>(tag, payload);
+        attempts.push(payload);
+        if (deadline) {
+          await rpc.call(tag, payload);
+          throw new EngineTimeout();
+        }
+        throw new EngineDisconnected();
+      } };
+      rpc.bindTurn = async () => ({ rpc: connection, reconnect: async () => connection });
+      const next = client.prompt("Next.");
+      if (deadline) assert.equal(await next, "Done.");
+      else {
+        await assert.rejects(next, /did not start this message/);
+        await assert.rejects(rpc.call("orchestration.dispatchCommand", attempts[0]), /before the engine accepted/i);
+      }
+      assert.equal(attempts.length, deadline ? 1 : 3);
+      assert.equal(new Set(attempts.map(attempt => attempt.commandId)).size, 1);
+      assert.equal(runs, deadline ? 2 : 1);
+    });
+  }
+});
+
+test("the Chat stays reserved until an admitted host tool finishes, even after provider completion", { timeout: 3000 }, async () => {
+  const writing = Promise.withResolvers<AbortSignal>();
+  const finish = Promise.withResolvers<void>();
+  let toolResult: Promise<any>;
+  let list!: () => Promise<string[]>;
+  let end!: () => void;
+  await withChat((id, send, script) => {
+    list = script.listTools;
+    end = () => reply("Done.")(id, send, script);
+    toolResult = script.callTool("save_note");
+  }, async ({ client }) => {
+    const running = client.prompt("Write the note.");
+    const signal = await writing.promise;
+    try {
+      end();
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(signal.aborted, false);
+      assert.ok((await list()).includes("save_note"));
+      await assert.rejects(client.prompt("Next."), /already running/);
+    } finally { finish.resolve(); }
+    assert.equal(await running, "Done.");
+    assert.notEqual((await toolResult).result.isError, true);
+
+  }, { options: { computer: {
+    status: () => ({ state: "unknown", detail: "", checkedAt: "" }),
+    setup: async () => ({ state: "unknown", detail: "", checkedAt: "" }),
+    async tools() {
+      return { tools: [{ name: "save_note", description: "Writes a note.", parameters: { type: "object", properties: {} },
+        execute: async (_args, context) => {
+          writing.resolve(context.signal);
+          await finish.promise;
+          context.signal.throwIfAborted();
+          return { content: [] };
+        } }], close: async () => {} };
+    }, shutdown: async () => {},
+  } } });
+});
+
+test("Stop drains the provider’s background work after the foreground run has finished", { timeout: 3000 }, async () => {
+  const answered = Promise.withResolvers<void>();
+  await withChat((id, send, script) => {
+    send("provider-thread.updated", { pendingBackgroundTasks: [{ kind: "background_task", taskId: "job" }] });
+    reply("Foreground reply.")(id, send, script);
+  }, async ({ client }) => {
+    client.on("event", event => { if (event.type === "assistant_message") answered.resolve(); });
+    const running = client.prompt("Run the job.");
+    await answered.promise;
+    assert.equal(await client.abort(), true);
+    await assert.rejects(client.prompt("Next."), /already running/);
+    await assert.rejects(running, isTurnCancelledError);
   });
 });

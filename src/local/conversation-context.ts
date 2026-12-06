@@ -12,8 +12,7 @@ export type ConversationContextMode = "full_original_text" | "full_extracted_tex
 
 /** An image attachment prepared for the model, resized to stay within provider limits. */
 export interface ConversationContextImage {
-  /** Base64-encoded image bytes. */
-  data: string;
+  bytes: Buffer;
   mimeType: string;
   width: number;
   height: number;
@@ -216,7 +215,7 @@ async function resizedImageAttachment(input: {
     detail: `Image attached to this turn (${resized.width}×${resized.height}, about ${estimatedTokens.toLocaleString()} tokens).`,
     text: null,
     image: {
-      data: resized.data,
+      bytes: resized.bytes,
       mimeType: resized.mimeType,
       width: resized.width,
       height: resized.height,

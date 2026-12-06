@@ -93,12 +93,17 @@ test("a queued message is held by the app, replaced as it grows, and sent when t
   await waitFor(() => h.requests.length === 1, "the held turn");
   const queuePath = `/api/connected-folders/${connectedFolder.id}/conversations/${sent.conversationId}/queue`;
 
-  const first = await call(h.api, queuePath, { method: "PUT", body: { content: "Then this." } });
+  const first = await call(h.api, queuePath, { method: "PUT", body: { content: "Then this.", expectedRevision: 0 } });
   assert.equal(first.status, 200);
-  const grown = await call(h.api, queuePath, { method: "PUT", body: { content: "Then this.\nAnd that." } });
+  const grown = await call(h.api, queuePath, { method: "PUT", body: { content: "Then this.\nAnd that.", expectedRevision: first.body.revision } });
   assert.equal(grown.body.queued.content, "Then this.\nAnd that.", "the window's latest draft replaces the app's copy");
   assert.ok(grown.body.revision > first.body.revision, "every queue change gets a higher number");
 
+  for (const method of ["PUT", "DELETE"]) {
+    const stale = await call(h.api, queuePath, { method, body: { expectedRevision: first.body.revision, content: "Stale draft" } });
+    assert.equal(stale.status, 409);
+    assert.deepEqual([stale.body.code, stale.body.revision, stale.body.queued.content], ["queue_conflict", grown.body.revision, grown.body.queued.content]);
+  }
   h.release();
   await waitFor(async () => (await transcript(h.api, connectedFolder.id, sent.conversationId)).some((message) => message.role === "assistant" && message.content === "Second answer."), "the queued message's turn");
   const messages = await transcript(h.api, connectedFolder.id, sent.conversationId);
@@ -107,8 +112,8 @@ test("a queued message is held by the app, replaced as it grows, and sent when t
 
   const idle = await h.api.actFacade.createConversation({ connectedFolder: connectedFolder.id });
   const idlePath = `/api/connected-folders/${connectedFolder.id}/conversations/${idle.conversation.id}/queue`;
-  assert.equal((await call(h.api, idlePath, { method: "PUT", body: { content: "Now." } })).status, 409, "an idle Chat sends instead");
-  assert.equal((await call(h.api, idlePath, { method: "DELETE" })).body.queued, null, "an idle Chat holds nothing");
+  assert.equal((await call(h.api, idlePath, { method: "PUT", body: { content: "Now.", expectedRevision: 0 } })).status, 409, "an idle Chat sends instead");
+  assert.equal((await call(h.api, idlePath, { method: "DELETE", body: { expectedRevision: 0 } })).body.queued, null, "an idle Chat holds nothing");
 });
 
 test("Stop holds the queued message for the person, and no later turn sends it", { timeout: 60_000 }, async (t) => {
@@ -119,7 +124,7 @@ test("Stop holds the queued message for the person, and no later turn sends it",
   const sent = await h.api.actFacade.sendMessage({ connectedFolder: connectedFolder.id, newConversation: true, content: "Start." });
   await waitFor(() => h.requests.length === 1, "the held turn");
   const queuePath = `/api/connected-folders/${connectedFolder.id}/conversations/${sent.conversationId}/queue`;
-  await call(h.api, queuePath, { method: "PUT", body: { content: "Not after a stop." } });
+  await call(h.api, queuePath, { method: "PUT", body: { content: "Not after a stop.", expectedRevision: 0 } });
   const chatPath = `/api/connected-folders/${connectedFolder.id}/conversations/${sent.conversationId}`;
   assert.equal((await call(h.api, chatPath, { method: "DELETE" })).status, 409, "the active Chat refuses deletion");
 
@@ -140,7 +145,9 @@ test("Stop holds the queued message for the person, and no later turn sends it",
   await new Promise((resolve) => setTimeout(resolve, 200));
   const users = (await transcript(h.api, connectedFolder.id, sent.conversationId)).filter((message) => message.role === "user");
   assert.deepEqual(users.map((message) => message.content), ["Start.", "Something else."], "the held message never ran");
-  assert.deepEqual((await call(h.api, queuePath, { method: "DELETE" })).body.queued?.content, "Not after a stop.", "Cancel hands it back");
+  const held = await call(h.api, queuePath, { method: "DELETE", body: { expectedRevision: 0 } });
+  assert.equal(held.body.queued.held, true);
+  assert.deepEqual((await call(h.api, queuePath, { method: "DELETE", body: { expectedRevision: held.body.revision } })).body.queued?.content, "Not after a stop.", "Cancel hands it back");
 });
 
 test("a queued message keeps the Workers it addresses with @", { timeout: 60_000 }, async (t) => {
@@ -153,7 +160,7 @@ test("a queued message keeps the Workers it addresses with @", { timeout: 60_000
   await waitFor(() => h.requests.length === 1, "the held turn");
   const queued = await call(h.api, `/api/connected-folders/${connectedFolder.id}/conversations/${sent.conversationId}/queue`, {
     method: "PUT",
-    body: { content: "Then ask @Research for sources.", addressedConnectedFolderIds: [research.id] },
+    body: { expectedRevision: 0, content: "Then ask @Research for sources.", addressedConnectedFolderIds: [research.id] },
   });
   assert.equal(queued.status, 200);
   h.release();

@@ -26,6 +26,7 @@ export function imageProviderName(id: ImageProviderId): string {
 }
 
 export interface ImageProviderKeys {
+  configured(): Promise<ImageProviderId[]>;
   get(provider: ImageProviderId): Promise<string | undefined>;
   set(provider: ImageProviderId, key: string): Promise<void>;
   remove(provider: ImageProviderId): Promise<void>;
@@ -47,6 +48,11 @@ export class ImageProviderKeyFile implements ImageProviderKeys {
 
   constructor(filePath: string) {
     this.#filePath = filePath;
+  }
+
+  async configured(): Promise<ImageProviderId[]> {
+    const { keys } = await this.#read();
+    return imageProviderList.map(provider => provider.id).filter(id => keys[id]);
   }
 
   async get(provider: ImageProviderId): Promise<string | undefined> {

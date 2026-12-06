@@ -23,7 +23,7 @@ async function modelDefaults(choices: HarnessChoices, options: { check?: boolean
     const choice = await choices.chosen(scope);
     return { provider: choice.id, model: choice.model };
   };
-  const followed = await choices.chosen().catch(() => null);
+  const followed = await choices.chosen(undefined, undefined, harnesses).catch(() => null);
   return {
     providers: harnesses.map(harness => ({ id: harness.id, name: harness.name, ready: harness.ready && harness.models.length > 0, status: providerStatusLabel(harness), models: harness.models })),
     default: followed ? { provider: followed.id, model: followed.model } : null,

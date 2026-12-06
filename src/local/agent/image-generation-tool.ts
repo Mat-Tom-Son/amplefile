@@ -28,8 +28,7 @@ const maxPromptCharacters = 32_000;
 
 /** The image models of every provider with a saved key. */
 export async function listImageModels(keys: ImageProviderKeys): Promise<DirectImageModel[]> {
-  const withKey = new Set<string>();
-  for (const provider of ["openai", "google"] as const) if (await keys.get(provider)) withKey.add(provider);
+  const withKey = new Set(await keys.configured());
   return directImageModels.filter((model) => withKey.has(model.provider));
 }
 

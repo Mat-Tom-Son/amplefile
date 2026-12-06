@@ -4,6 +4,7 @@ import type { ImageProviderId, ImageProviderKeys } from "../../src/local/agent/i
 export function memoryImageKeys(initial: Partial<Record<ImageProviderId, string>> = {}): ImageProviderKeys {
   const keys = new Map(Object.entries(initial) as Array<[ImageProviderId, string]>);
   return {
+    configured: async () => [...keys.keys()],
     get: async (provider) => keys.get(provider),
     set: async (provider, key) => { keys.set(provider, key); },
     remove: async (provider) => { keys.delete(provider); },

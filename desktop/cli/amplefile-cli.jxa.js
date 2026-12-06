@@ -277,7 +277,7 @@ function performRequest(context, argv, actToken, payload, actRequestId) {
       throw new Error("AmpleFile CLI request could not be committed. Check that AmpleFile’s profile is writable, then try again.");
     }
     temporaryRequestPath = "";
-    return awaitResponse(context, requestId, responsePath, actToken ? actRequestId || requestId : null);
+    return awaitResponse(context, requestId, requestPath, responsePath, actToken ? actRequestId || requestId : null);
   } finally {
     for (const path of [temporaryRequestPath, requestPath, responsePath]) {
       if (path && fileManager.fileExistsAtPath($(path))) fileManager.removeItemAtPathError($(path), null);
@@ -289,7 +289,7 @@ function performRequest(context, argv, actToken, payload, actRequestId) {
  * Hands the committed request id to the app and waits for its answer.
  * `actId` is the id an act is journaled under, named when the wait runs out.
  */
-function awaitResponse(context, requestId, responsePath, actId) {
+function awaitResponse(context, requestId, requestPath, responsePath, actId) {
   const fileManager = context.fileManager;
   const task = $.NSTask.alloc.init;
   task.executableURL = $.NSURL.fileURLWithPath($(context.appPath));
@@ -304,7 +304,10 @@ function awaitResponse(context, requestId, responsePath, actId) {
   task.standardError = nullDevice;
   if (!task.launchAndReturnError(null)) throw cliFailure("unavailable", 6, "AmpleFile could not launch. Open the app and add the command again in Settings → Command Line.");
 
-  const deadline = Date.now() + context.timeoutMs;
+  const started = Date.now();
+  // The broker moves the request as soon as it accepts it. Long-running acts
+  // keep their full response deadline after that point.
+  const pickupMs = Math.min(10000, context.timeoutMs);
   while (!fileManager.fileExistsAtPath($(responsePath))) {
     // A launch that hands the id to the running app exits 0, and the wait
     // goes on. One that failed leaves no app to answer, so the wait ends,
@@ -316,11 +319,13 @@ function awaitResponse(context, requestId, responsePath, actId) {
         ? `AmpleFile ${failure} before answering act ${actId}. 'amplefile receipts show --id ${actId}' tells whether it ran.`
         : `AmpleFile ${failure} before answering CLI request ${requestId}.`);
     }
-    if (Date.now() >= deadline) {
+    const elapsed = Date.now() - started;
+    if ((elapsed >= pickupMs && fileManager.fileExistsAtPath($(requestPath))) || elapsed >= context.timeoutMs) {
+      const waited = elapsed >= context.timeoutMs ? context.timeoutMs : pickupMs;
       // An act may still run after this wait ends; its receipt says whether it did.
       throw transportTimeout(actId
-        ? `AmpleFile did not answer act ${actId} within ${context.timeoutMs} ms. 'amplefile receipts show --id ${actId}' tells whether it ran.`
-        : `AmpleFile did not answer CLI request ${requestId} within ${context.timeoutMs} ms.`);
+        ? `AmpleFile did not answer act ${actId} within ${waited} ms. 'amplefile receipts show --id ${actId}' tells whether it ran.`
+        : `AmpleFile did not answer CLI request ${requestId} within ${waited} ms. Open AmpleFile and check for a dialog, then try again.`);
     }
     $.NSThread.sleepForTimeInterval(0.05);
   }

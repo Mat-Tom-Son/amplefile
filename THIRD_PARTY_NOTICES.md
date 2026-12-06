@@ -113,7 +113,10 @@ Copyright (c) 2026 T3 Tools Inc.) at the commit pinned in
 `docs/development.md` describe. Its license ships beside it as `LICENSE`. The
 engine is not T3 Code and is not affiliated with or endorsed by T3 Tools Inc.
 The packages the server is built from are listed with their licenses in
-`THIRD_PARTY_LICENSES.md` in the same folder.
+`THIRD_PARTY_LICENSES.md` in the same folder. AmpleFile's Engine client also
+adapts T3 Code's desktop readiness proof and rotating bootstrap token algorithm.
+The installed Antigravity integration uses T3 Code's native prompt-steering and
+turn-boundary implementations.
 
 The engine reaches each AI agent app the way T3 Code does. That includes the
 vendors' own client libraries built into T3 Code's server, such as Anthropic's

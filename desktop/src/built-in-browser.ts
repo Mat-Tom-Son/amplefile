@@ -198,7 +198,7 @@ const gestureInputTypes = new Set(["mouseDown", "keyDown", "rawKeyDown", "touchS
 const silentPermissions = new Set(["fullscreen", "clipboard-sanitized-write", "pointerLock", "keyboardLock", "fileSystem", "mediaKeySystem", "speaker-selection", "storage-access", "top-level-storage-access", "display-capture"]);
 
 export class BuiltInBrowser {
-  readonly session: Session;
+  #session?: Session;
   readonly toolHost: BrowserToolHost;
   readonly #options: BuiltInBrowserOptions;
   readonly #pages = new Map<string, BrowserPage>();
@@ -215,9 +215,17 @@ export class BuiltInBrowser {
     this.#options = options;
     this.#sitePermissions = new BrowserSitePermissionStore(options.sitePermissionsPath);
     this.#history = new BrowserHistoryStore(options.historyPath);
-    this.session = electronSession.fromPartition(options.partition ?? browserPartition);
-    this.#configureSession();
     this.toolHost = this.#createToolHost();
+  }
+
+  /** Creating the persistent cookie store may ask macOS for its encryption key. */
+  get session(): Session {
+    if (!this.#session) {
+      const session = electronSession.fromPartition(this.#options.partition ?? browserPartition);
+      this.#configureSession(session);
+      this.#session = session;
+    }
+    return this.#session;
   }
 
   // ── Renderer-facing operations ────────────────────────────────────────────
@@ -1071,8 +1079,7 @@ export class BuiltInBrowser {
 
   // ── Session ───────────────────────────────────────────────────────────────
 
-  #configureSession(): void {
-    const session = this.session;
+  #configureSession(session: Session): void {
     session.setUserAgent(browserUserAgent(this.#options.userAgentProduct));
     session.setPermissionRequestHandler((contents, permission, callback, details) => {
       void this.#requestPermission(contents, permission, details).then(callback, () => callback(false));

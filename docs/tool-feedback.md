@@ -128,12 +128,19 @@ supported paths and limits.
 
 ## Selected edit evidence and presentation
 
-The host projects a completed file edit's display diff and path, as the
-harness reports them, into its tool event and the portable Chat work trail.
-Other tools keep the generic activity row. Evidence is limited to 16 KiB per
-edit and 64 KiB per turn; raw results and runnable patches are not copied. A
-display diff describes that tool's observation, not a live file preview or
-proof of the entire task's correctness.
+**View Edit** shows the excerpt the harness captured for a successful edit.
+While a turn runs, opening it reads the matching Engine item revision. When
+the turn settles, the host collects the excerpts for the rows retained in its
+portable work trail. Each saved excerpt carries a relative path and up to
+16 KiB of diff, with a 64 KiB budget per turn. Opening a saved Chat reads
+the diff text only when **View Edit** opens. Later changes to the file leave
+the captured evidence intact.
+
+A harness checklist shows its reported steps and their status. When the
+harness corrects a thought, tool call, checklist or reply, the same row
+shows its revised content. A completed command shows failure for a nonzero
+exit code. When the harness omits the exit code, the Chat uses the Engine's
+reported failure status.
 
 Optional saved `assistantPresentation` metadata preserves the reply's message boundaries
 without changing aggregate message content, transcripts without it, or live text events.

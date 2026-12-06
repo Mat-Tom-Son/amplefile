@@ -56,7 +56,7 @@ test("an external agent hint refreshes draft models while existing Chat sessions
       return Response.json({});
     }
     if (path.endsWith("/conversations")) return Response.json({ conversations: [{ id: "saved", title: "Existing work", createdAt: "2026-09-12T12:00:00.000Z", updatedAt: "2026-09-12T12:00:00.000Z" }] });
-    if (path.endsWith("/saved")) return Response.json({ messages: [{ id: "message", role: "assistant", content: "Saved response", createdAt: "2026-09-12T12:00:00.000Z" }] });
+    if (path.split("?")[0].endsWith("/saved")) return Response.json({ messages: [{ id: "message", role: "assistant", content: "Saved response", createdAt: "2026-09-12T12:00:00.000Z" }] });
     if (path.endsWith("/saved/runtime")) return Response.json({ runtime: {
       sessionId: "saved", model: { provider: "openrouter", id: "old/session", name: "Session Model" },
       usage: { contextTokens: 42, contextWindow: 4096, contextPercent: 1, totalTokens: 42, cost: 0 },
@@ -149,7 +149,7 @@ test("an externally accepted answer is visible during its continuation and an ol
     if (path.includes("/agent/composer")) return Response.json({ composer: { thinkingLevel: "off", thinkingLevels: ["off"] } });
     if (path.includes("/agent/status")) return Response.json({ status: { configured: true, provider: "test", model: "synthetic" } });
     if (path.endsWith("/conversations")) return Response.json({ conversations: [{ id: "saved", title: "Answers", createdAt: stamp, updatedAt: stamp }] });
-    if (path.endsWith("/saved")) { if (holdNext) { holdNext = false; return new Promise<Response>((resolve) => { finishOld = resolve; }); } return Response.json({ messages }); }
+    if (path.split("?")[0].endsWith("/saved")) { if (holdNext) { holdNext = false; return new Promise<Response>((resolve) => { finishOld = resolve; }); } return Response.json({ messages }); }
     if (path.endsWith("/saved/runtime")) return Response.json({ runtime: { sessionId: "saved", usage: { contextTokens: 42, contextWindow: 4096, contextPercent: 1, totalTokens: 42, cost: 0 }, thinkingLevel: "off", thinkingLevels: ["off"], activeTools: [], isStreaming: false, isCompacting: false } });
     if (path.endsWith("/saved/work")) return Response.json({ work: null });
     throw new Error(`Unexpected request: ${path}`);

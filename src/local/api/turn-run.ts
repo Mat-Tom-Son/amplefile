@@ -4,6 +4,7 @@
  * recovery of turns a previous run left unfinished.
  */
 
+import { EngineTurnReadError } from "../engine/engine-conversation-client.js";
 import type { ConversationClient } from "../agent/conversation-client.js";
 import { turnFileChanges } from "../agent/turn-file-changes.js";
 import { randomUUID } from "node:crypto";
@@ -195,9 +196,7 @@ export async function runAgentTurn(
     try {
       const transcript = await readConversation(connectedFolderRoot, conversationId);
       if (conversationNeedsGeneratedTitle(transcript)) {
-        // Record the one naming attempt before the isolated request. A crash or
-        // provider failure must not turn every later Chat turn into another
-        // hidden title request.
+        // A Chat looks up its generated title once, even if the app closes during the lookup.
         await markConversationTitleAttempted(connectedFolderRoot, conversationId);
         void client.generateConversationTitle().then(async title => {
           const normalized = normalizeGeneratedConversationTitle(title);
@@ -228,14 +227,12 @@ export async function runAgentTurn(
     await flushTurnCheckpoint(state, key, taskId);
     const durable = state.turnStore.get(taskId);
     let failureResultPreserved = false;
-    if (!cancelled && !closedByApp) {
-      console.warn(`Turn failed in ${connectedFolderId}/${conversationId}: ${providerCreditFailureDetail(error) ?? errorMessage(error)}`);
-    }
     const publicDetail = closedByApp
       ? appClosedTurnDetail
       : cancelled
         ? "The agent was stopped before it completed this response."
         : assistantFailurePublicDetail(error);
+    if (!cancelled && !closedByApp) console.warn(`Turn failed in ${connectedFolderId}/${conversationId}: ${publicDetail}`);
     const workTrail = capturedWorkTrail;
     // The saved content is the model's own reply so far, or a placeholder
     // that says what happened; the interruption records which.
@@ -503,9 +500,11 @@ function assistantTurnFailureMessage(error: unknown, preserved: boolean, partial
 }
 
 function describeTurnFailure(error: TurnFailure) {
+  if (error instanceof EngineTurnReadError) return { cause: "interrupted", text: error.message };
   return describeProviderFailure({
     message: error.message,
     kind: error.kind,
+    providerFailure: error.providerFailure,
     model: error.model,
     retryAttempts: error.retryAttempts,
   });

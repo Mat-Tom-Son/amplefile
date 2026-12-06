@@ -63,7 +63,7 @@ export function parseChatToolEdit(value: unknown): ChatToolEdit | undefined {
   };
 }
 
-function isPortableEditPath(value: unknown): value is string {
+export function isPortableEditPath(value: unknown): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= 4_096
     && !isAbsolute(value) && !/[\u0000-\u001f\u007f\\:]/u.test(value)
     && !containsReservedConnectedFolderPathSegment(value)

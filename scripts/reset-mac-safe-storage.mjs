@@ -11,10 +11,9 @@ const apply = process.argv.includes("--yes");
 const reopen = process.argv.includes("--reopen");
 const userDataDir = join(homedir(), "Library", "Application Support", identity.productName);
 const keychainPath = join(homedir(), "Library", "Keychains", "login.keychain-db");
-const protectedFiles = [
-  "secure-settings.bin",
-  "secure-settings.bin.bak",
-];
+const protectedFiles = ["openai", "google"].flatMap(id => [
+  `secure-settings/${id}.bin`, `secure-settings/${id}.bin.bak`,
+]);
 
 if (process.platform !== "darwin") throw new Error(`${identity.productName} Safe Storage reset is only available on macOS.`);
 

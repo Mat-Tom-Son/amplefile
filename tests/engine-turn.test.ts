@@ -86,6 +86,10 @@ test("a failed step is saved as failed, a step still running when the turn ends 
   turn.apply({ id: "c2", type: "command_execution", input: "sleep 60", status: "in_progress" });
   assert.deepEqual(turn.live().workTrail.map(row => row.phase), ["error", "running"]);
   assert.deepEqual(turn.workTrail().map(row => row.phase), ["error", "interrupted"]);
+  const command = { id: "c3", type: "command_execution", status: "completed", outputIndicatesFailure: true };
+  assert.equal(turn.apply(command)[0]?.phase, "error", "the Engine withheld the failed command's output");
+  assert.equal(turn.apply({ ...command, exitCode: 0 })[0]?.phase, "complete", "a reported exit code wins");
+  assert.equal(turn.apply({ ...command, exitCode: 2 })[0]?.phase, "error");
 });
 
 test("a picture generate_image made shows on the step that finishes it, is saved with the trail, and counts as written when it went into the folder", () => {
@@ -146,4 +150,49 @@ test("a reconnect shows the latest 64 steps in engine order when a multi-file it
     assert.deepEqual(snapshot?.workTrail.map(row => row.order), Array.from({ length: 64 }, (_, i) => order - 64 + i));
     assert.deepEqual(turn.workTrail().slice(-names.length).map(row => row.detail), names);
   }
+});
+
+test("late corrections replace completed steps, rewritten thoughts and cleared reply text", () => {
+  const view = new EngineTurn("/folder");
+  const apply = (item: Record<string, unknown>) => view.apply({ status: "completed", startedAt: at(1), completedAt: at(3), ...item }, 3000);
+  apply({ id: "r", type: "reasoning", text: "Discarded guess" });
+  const corrected = apply({ id: "r", type: "reasoning", text: "Reviewed both files" });
+  assert.equal(corrected.find(event => event.thinkingPhase === "start")?.workTrailId, "thinking:r");
+  assert.equal(view.workTrail()[0]?.text, "Reviewed both files");
+  apply({ id: "f", type: "file_change", fileName: "first.md", diffStr: "+first" });
+  apply({ id: "f", type: "file_change", fileName: "correct.md", status: "failed" });
+  const file = view.workTrail()[1]!;
+  assert.deepEqual([file.phase, file.detail, file.edit], ["error", "correct.md", undefined]);
+  apply({ id: "m", type: "assistant_message", text: "Withdrawn" });
+  assert.equal(apply({ id: "m", type: "assistant_message", text: "" }).at(-1)?.text, "");
+  const checklist = { id: "plan", type: "todo_list", steps: [{ id: "review", text: "Review both files", status: "running" }] };
+  apply(checklist);
+  apply({ ...checklist, steps: [{ ...checklist.steps[0], status: "completed" }] });
+  assert.equal(view.workTrail().at(-1)?.detail, "✓ Review both files");
+});
+
+test("an edit reads the displayed revision on disclosure and reuses it for the portable record", async () => {
+  const turn = new EngineTurn("/folder");
+  const file = { id: "edit", type: "file_change", status: "completed", fileName: "notes.txt", updatedAt: at(3) };
+  let reads = 0;
+  let finish!: () => void;
+  turn.apply(file, 0, async () => {
+    reads++;
+    await new Promise<void>(resolve => { finish = resolve; });
+    return { ...file, diffStr: "+obsolete" };
+  });
+  assert.equal(turn.live().workTrail[0]?.editDetail?.path, "notes.txt");
+  assert.equal(reads, 0);
+  const opened = turn.readEdit("edit", at(3), 0);
+  const revised = { ...file, updatedAt: at(4) };
+  turn.apply(revised, 0, async () => { reads++; return { ...revised, diffStr: "+current" }; });
+  finish();
+  assert.equal(await opened, undefined, "a late response cannot fill a newer row");
+  const [first, second] = await Promise.all([turn.readEdit("edit", at(4), 0), turn.readEdit("edit", at(4), 0)]);
+  assert.equal(first?.diff, "+current");
+  assert.deepEqual(first, second);
+  await turn.captureEdits();
+  assert.equal(turn.workTrail()[0]?.edit?.diff, "+current");
+  assert.equal(turn.live().workTrail[0]?.edit, undefined, "a second window still receives only a reference");
+  assert.equal(reads, 2, "two readers and archiving share one read of the current revision");
 });

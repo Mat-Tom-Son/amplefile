@@ -393,7 +393,7 @@ async function ensureDesktopHost(): Promise<DesktopHost> {
     await ensureLoginShellEnvironment();
     const userData = app.getPath("userData");
     configureAmpleFileStateRoot(userData);
-    const settings = new SecureSettingsStore(join(userData, "secure-settings.bin"));
+    const settings = new SecureSettingsStore(join(userData, "secure-settings"));
     const bundledComputerHelper = app.isPackaged
       ? join(process.resourcesPath, "computer-helper", "AmpleFile Computer.app")
       : join(app.getAppPath(), "out", "computer-helper", "AmpleFile Computer.app");
@@ -1230,7 +1230,7 @@ function registerIpc(): void {
   registerCommandLineIpc({ ipcMain, assertTrusted: assertTrustedMainRenderer, isPackaged: app.isPackaged });
   ipcMain.handle("amplefile:settings:status", (event) => {
     assertTrustedMainRenderer(event);
-    return secureSettings?.status() ?? { encryptionAvailable: false, configuredProviders: [], credentialsNeedReentry: false };
+    return secureSettings?.status() ?? { credentialsNeedReentry: false };
   });
   onRendererMessage("amplefile:window:rail-tooltip-show", (event, value: unknown) => {
     railTooltipOverlays.get(senderWindow(event)?.id ?? -1)?.show(value);

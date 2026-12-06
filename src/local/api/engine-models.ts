@@ -5,7 +5,7 @@
  * and the models offered are theirs, grouped by harness. `harnesses` says
  * whether each is installed and signed in, and how to get it.
  */
-import type { HarnessChoices, HarnessStatus } from "../engine/harness-choices.js";
+import { catalogModel, type HarnessChoices, type HarnessStatus } from "../engine/harness-choices.js";
 import { unavailable } from "./http.js";
 import type { LocalApiState } from "./state.js";
 
@@ -52,7 +52,7 @@ export interface EngineModelSettings {
 /** Every installed harness's models, and the one chosen for a scope. */
 export async function engineModelSettings(choices: HarnessChoices, scope: string, options: { check?: boolean } = {}): Promise<EngineModelSettings> {
   const harnesses = await choices.list(options);
-  const chosen = await choices.chosen(scope).catch(() => undefined);
+  const chosen = await choices.chosen(scope, undefined, harnesses).catch(() => undefined);
   const running = harnesses.find(harness => harness.id === chosen?.id);
   // Connected, as the window means it: someone chose. Until then the window offers the harnesses on this Mac.
   const configured = Boolean(await choices.saved(scope));
@@ -75,10 +75,12 @@ export async function engineModelSettings(choices: HarnessChoices, scope: string
 
 /** What a new Chat in this scope would run on, for the composer. */
 export async function engineComposerState(choices: HarnessChoices, scope: string): Promise<EngineComposerState> {
-  const chosen = await choices.chosen(scope).catch(() => undefined);
+  const harnesses = await choices.list();
+  const chosen = await choices.chosen(scope, undefined, harnesses).catch(() => undefined);
   if (!chosen) return { thinkingLevel: "off", thinkingLevels: [] };
-  const [harnesses, reasoning] = await Promise.all([choices.list(), choices.reasoning(chosen)]);
-  const name = harnesses.find(harness => harness.id === chosen.id)?.models.find(model => model.id === chosen.model)?.name ?? chosen.model;
+  const model = catalogModel(harnesses, chosen);
+  const name = model?.name ?? chosen.model;
+  const reasoning = model?.reasoning;
   return {
     model: { provider: chosen.id, id: chosen.model, name },
     thinkingLevel: chosen.thinking && reasoning?.levels.includes(chosen.thinking) ? chosen.thinking : reasoning?.initial ?? "off",

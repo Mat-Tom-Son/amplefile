@@ -21,7 +21,7 @@ test("the local API persists a turn's edit evidence and its successful or interr
     }
     send("turn-item.updated", { id: "m1", type: "assistant_message", text: "I will update notes.txt.", streaming: false });
     send("turn-item.updated", { id: "f1", type: "file_change", status: "inProgress", fileName: "notes.txt" });
-    send("turn-item.updated", { id: "f1", type: "file_change", status: "completed", fileName: "notes.txt" });
+    send("turn-item.updated", { id: "f1", type: "file_change", status: "completed", fileName: "notes.txt", diffStr: "-red\n+blue" });
     send("turn-item.updated", { id: "m2", type: "assistant_message", text: "Updated notes.txt.", streaming: false });
     send("run.updated", { status: "completed" }, false);
   });
