@@ -82,16 +82,24 @@ test("overlapping transfers receive their own name-conflict answers in order", a
   const conflict = { key: "report.txt", name: "report.txt", canMerge: false, source: item, existing: item };
   const answers: unknown[] = [];
   await dom.act(() => {
-    void dialog.ask([conflict], "Copying", "Invoices").then(answer => answers.push(answer));
+    void dialog.ask([conflict, { ...conflict, key: "quote.txt", name: "quote.txt" }], "Copying", "Invoices").then(answer => answers.push(answer));
     void dialog.ask([conflict], "Moving", "Reports").then(answer => answers.push(answer));
   });
   const title = () => dom.container.querySelector('[role="dialog"] h2')?.textContent;
-  const choose = (name: string) => dom.act(() => [...dom.container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(button => button.textContent === name)!.click());
+  const choose = (name: string) => dom.act(() => {
+    const button = [...dom.container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(button => button.textContent === name)!;
+    button.focus();
+    button.click();
+  });
   assert.match(title()!, /Invoices/);
+  await choose("Replace");
+  assert.match(title()!, /quote\.txt/);
+  assert.equal(document.activeElement?.textContent, "Keep Both");
   await choose("Keep Both");
-  assert.deepEqual(answers, [{ items: { "report.txt": "keep-both" } }]);
+  const invoices = { items: { "report.txt": "replace", "quote.txt": "keep-both" } };
+  assert.deepEqual(answers, [invoices]);
   assert.match(title()!, /Reports/);
   await choose("Stop");
-  assert.deepEqual(answers, [{ items: { "report.txt": "keep-both" } }, null]);
+  assert.deepEqual(answers, [invoices, null]);
   assert.equal(dom.container.querySelector('[role="dialog"]'), null);
 });

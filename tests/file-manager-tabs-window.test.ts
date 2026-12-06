@@ -141,6 +141,34 @@ test("New Tab opens at the folder shown, and each tab keeps its own folder, Back
   assert.deepEqual(view.tabs(), ["Lab", "Lab", "Notes"], "right after the tab it was opened from");
 });
 
+for (const place of ["Recents", "Trash"]) {
+  test(`two ${place} tabs keep independent selections`, async t => {
+    const items = ["a.md", "b.md"].map(name => ({
+      ...file(name), id: name, place: { kind: "connected-folder", id: "lab" }, where: "Lab",
+      deletedAt: "2026-09-27T12:00:00Z", originalPath: null, canPutBack: false, trash: "home", volumePath: null,
+    }));
+    const view = await mountWindow(t, { answer: path => {
+      if (path === "/api/recents") return { recents: items };
+      if (path === "/api/trash") return { items, truncated: false, putBackAvailable: false };
+    } });
+    const sidebar = [...view.container.querySelectorAll<HTMLButtonElement>("nav button")].find(button => button.textContent === place)!;
+    const row = (name: string) => [...view.container.querySelectorAll<HTMLElement>('[role="grid"]:not([hidden]) [role="row"]')]
+      .find(item => item.querySelector('[role="gridcell"]')?.textContent === name);
+    await view.dom.act(() => sidebar.click());
+    await view.dom.waitFor(() => Boolean(row("a.md")));
+    await view.dom.act(() => row("a.md")!.click());
+    await view.command("new-tab");
+    await view.dom.waitFor(() => Boolean(row("b.md")) && view.tabs().length === 2);
+    assert.equal(row("a.md")!.getAttribute("aria-selected"), "false");
+    await view.dom.act(() => row("b.md")!.click());
+    await view.dom.act(() => view.tab(0).click());
+    await view.dom.waitFor(() => row("a.md")?.getAttribute("aria-selected") === "true");
+    assert.equal(row("b.md")!.getAttribute("aria-selected"), "false");
+    await view.dom.act(() => view.tab(1).click());
+    await view.dom.waitFor(() => row("b.md")?.getAttribute("aria-selected") === "true");
+  });
+}
+
 test("a new tab in the same folder starts at the top and the original tab keeps its scroll", async t => {
   const tree = Array.from({ length: 160 }, (_, i) => file(`report-${i}.md`));
   const view = await mountWindow(t, { answer: path => path.includes("/tree?") ? { tree } : undefined });
@@ -154,6 +182,40 @@ test("a new tab in the same folder starts at the top and the original tab keeps 
   await view.dom.act(() => view.tab(0).click());
   await view.dom.settle();
   assert.equal(view.contents().scrollTop, 720);
+});
+
+test("a path segment can open its own folder in a tab without moving the original tab", async t => {
+  const view = await mountWindow(t);
+  await view.dom.waitFor(() => Boolean(view.row("Notes")));
+  await view.dom.act(() => view.row("Notes")!.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true })));
+  await view.dom.waitFor(() => Boolean(view.row("Notes/n.md")));
+  const crumb = [...view.container.querySelectorAll<HTMLButtonElement>('nav[aria-label="Path"] button')].find(button => button.title.startsWith("/tmp/lab\n"))!;
+  await view.dom.act(() => crumb.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true })));
+  const open = [...view.container.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent === "Open in New Tab")!;
+  await view.dom.act(() => open.click());
+  assert.deepEqual(view.tabs(), ["Notes", "Lab"]);
+  await view.dom.waitFor(() => Boolean(view.row("a.md")));
+});
+
+test("Close Tabs to the Right acts on the tab clicked and keeps the front tab when it survives", async t => {
+  const view = await mountWindow(t);
+  await view.command("new-tab");
+  await view.dom.act(() => view.row("Notes")!.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true })));
+  await view.dom.waitFor(() => view.activeTab() === "Notes");
+  await view.command("new-tab");
+  await view.dom.act(() => view.tab(0).click());
+  const open = (index: number) => view.dom.act(() => view.tab(index).dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true })));
+  const choose = (name: string) => view.dom.act(() => [...view.container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(button => button.textContent === name)!.click());
+  await open(1);
+  await choose("Close Tabs to the Right");
+  assert.deepEqual(view.tabs(), ["Lab", "Notes"]);
+  assert.equal(view.activeTab(), "Lab");
+  await open(1);
+  await choose("Close Other Tabs");
+  await view.dom.waitFor(() => Boolean(view.row("Notes/n.md")));
+  assert.equal(view.stripShown(), false);
+  assert.equal(view.title(), "Notes");
+  await view.dom.waitFor(() => document.activeElement === view.contents());
 });
 
 test("Info keeps a draft and its dragged reference in their tab and folder until a Chat takes them", async (t) => {

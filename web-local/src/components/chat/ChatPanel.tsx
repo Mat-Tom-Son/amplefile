@@ -1,6 +1,6 @@
 import { clientTurnIdentity, messageIdentity, steerChat } from "../../lib/chat-delivery";
 import { useTranscriptScroll } from "./useTranscriptScroll";
-import { readChatTranscript, visibleChatMessage, type ChatTranscript } from "../../lib/chat-transcript";
+import { ChatCompactionNotices, readChatTranscript, visibleChatMessage, type ChatTranscript } from "../../lib/chat-transcript";
 import { EarlierMessages, TranscriptPath, TranscriptRows } from "./TranscriptRows";
 import { ChatNotice } from "./ChatNotice";
 import { ChatComposer } from "./ChatComposer";
@@ -12,14 +12,14 @@ import { useWorkRequest } from "../../hooks/useWorkRequest";
 import { WorkRequest, openWorkFile } from "./WorkRequest";
 import type * as React from "react";
 import { ArrowDown20Regular } from "@fluentui/react-icons";
-import { Archive, Clock3, Loader2, X } from "../chrome/icons";
+import { Archive, Clock3, Loader2 } from "../chrome/icons";
 
-import { chatDraftDebounceMs, connectedFolderPathDragType } from "../../constants";
-import { createFixtureContextAttachment, fixtureConversationSummary } from "../../fixtures/shared";
+import { chatDraftDebounceMs } from "../../constants";
+import { fixtureConversationSummary } from "../../fixtures/shared";
 import { ChatQueueConflict, ApiError, api, createEventSource, errorText, isTransientNetworkError, rawErrorMessage } from "../../lib/api";
 import { requestConnectAi } from "../../lib/connect-ai";
 import { createChatTurnStateGate, observeChatTurnState } from "../../lib/chat-turn-state";
-import { draggedConnectedFolderPaths, hasNativeFiles } from "../../lib/file-actions";
+import { useWorkerAttachments } from "./useWorkerAttachments";
 import {
   chatDisplayTitle,
   chatDraftStorageKey,
@@ -45,32 +45,12 @@ import { AttachmentChip } from "./AttachmentChip";
 import { FluentGlyph, ConnectedFolderIconGlyph } from "../chrome/common";
 import { isVisibleStep } from "./activity";
 import { QueuedMessageSync, type ChatQueueState } from "../../lib/queued-message-sync";
-import { ChatMessageRow, LiveReplyRow, continueInterruptedTurnMessage, copyMarkdownToClipboard } from "./messages";
+import { ChatMessageRow, LiveReplyRow } from "./messages";
+import { continueInterruptedTurnMessage, recoverableReply } from "./InterruptedTurn";
 import { TurnAnnouncer, chatTurnStatus } from "./TurnAnnouncer";
 import { showToast } from "../../ui/feedback";
 
 const emptyFixtureTreeEntries: TreeEntry[] = [];
-
-/**
- * Extracts pasted image files from the clipboard as a fresh DataTransfer with
- * descriptive names, or null when the paste carries no images (plain text
- * pastes stay untouched).
- */
-function pastedImageTransfer(clipboard: DataTransfer | null, now: Date = new Date()): DataTransfer | null {
-  if (!clipboard) return null;
-  const images = Array.from(clipboard.files).filter((file) => file.type.startsWith("image/"));
-  if (!images.length) return null;
-  const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")} ${String(now.getHours()).padStart(2, "0")}.${String(now.getMinutes()).padStart(2, "0")}.${String(now.getSeconds()).padStart(2, "0")}`;
-  const transfer = new DataTransfer();
-  images.forEach((file, index) => {
-    const extension = file.name.includes(".") ? file.name.slice(file.name.lastIndexOf(".")) : `.${file.type.split("/")[1] ?? "png"}`;
-    const name = file.name && file.name !== `image${extension}`
-      ? file.name
-      : `Pasted image ${stamp}${images.length > 1 ? ` (${index + 1})` : ""}${extension}`;
-    transfer.items.add(new File([file], name, { type: file.type, lastModified: file.lastModified }));
-  });
-  return transfer;
-}
 
 const emptyMentionFolders: readonly MentionFolderOption[] = [];
 
@@ -178,12 +158,14 @@ export function ChatPanel({
   function setError(text: string | null, retry?: () => void) {
     setNotice(text ? { text, retry } : null);
   }
-  const [contextAttachments, setContextAttachments] = useState<ContextAttachment[]>([]);
-  const [attachingPath, setAttachingPath] = useState<string | null>(null);
-  const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
-  const [dragActive, setDragActive] = useState(false);
+  const { attachments: contextAttachments, setAttachments: setContextAttachments, attaching, dragActive, dropHandlers,
+    onPaste, readAttachment, remove: removeContextAttachment } = useWorkerAttachments({
+      folderId: connectedFolder.id, chatId: conversation?.id, fixtureMode, onUploadDroppedFiles, onAddPathToChatContext, onError: setError,
+    });
   const [conversationRuntime, setConversationRuntime] = useState<ConversationRuntime | null>(null);
-  const [compactPending, setCompactPending] = useState(false);
+  const [compactingChat, setCompactingChat] = useState<string | null>(null);
+  const compactPending = Boolean(conversation && compactingChat === conversation.id);
+  const compacting = compactPending || Boolean(conversationRuntime?.isCompacting);
   const [composerModelRevision, setComposerModelRevision] = useState(0);
   const { modelStatus, composerState, setComposerState } = useWorkerModel(connectedFolder.id, fixtureMode, modelConfigurationRevision + composerModelRevision);
   const connectedFolderIdentityFor = useConnectedFolderIdentityResolver();
@@ -231,7 +213,7 @@ export function ChatPanel({
   // "unchanged" reuses it instead of fetching the whole transcript again.
   const transcriptReadRef = useRef<ChatTranscript | null>(null);
   const runtimeUpdateRevisionRef = useRef(0);
-  const compactionNoticeOwnersRef = useRef(new Map<string, string>());
+  const [compactions] = useState(() => new ChatCompactionNotices());
   const settlingTurnRef = useRef(false);
   const settlementRetryTimerRef = useRef<number | null>(null);
   useEffect(() => () => {
@@ -333,7 +315,6 @@ export function ChatPanel({
 
   useEffect(() => {
     runtimeUpdateRevisionRef.current++;
-    compactionNoticeOwnersRef.current.clear();
     setConversationRuntime(null);
   }, [connectedFolder.id, conversation?.id]);
 
@@ -495,8 +476,7 @@ export function ChatPanel({
       }
       if (data.type === "context_compacted" && data.chatMessage?.kind === "context_compaction") {
         const notice = data.chatMessage;
-        compactionNoticeOwnersRef.current.set(notice.id, `${connectedFolder.id}:${conversationId}`);
-        setMessages((current) => current.some((message) => message.id === notice.id) ? current : [...current, notice]);
+        setMessages(current => compactions.receive(`${connectedFolder.id}:${conversationId}`, current, notice));
       }
       const turnFrame = data.type === "turn_state" || data.type === "turn_snapshot";
       if (!turnFrame && data.turnId && activeStreamTurnIdRef.current && data.turnId !== activeStreamTurnIdRef.current) return;
@@ -568,6 +548,10 @@ export function ChatPanel({
         reportChatSettled(conversationId);
       }
       if (data.type === "done") {
+        if (!data.turnId && !runningRef.current && !settlingTurnRef.current) {
+          void loadMessages(conversationId).catch(() => undefined);
+          return;
+        }
         runningRef.current = false;
         // Keep the streamed bubble on screen until the persisted transcript
         // arrives, then swap in one commit so the reply never blinks out.
@@ -603,9 +587,8 @@ export function ChatPanel({
       void (async () => {
         const staged: ContextAttachment[] = [];
         for (const path of request.paths) {
-          if (fixtureMode) { staged.push(createFixtureContextAttachment(path)); continue; }
           try {
-            staged.push((await api<{ attachment: ContextAttachment }>(`/api/connected-folders/${connectedFolder.id}/context-attachments`, { method: "POST", body: { path } })).attachment);
+            staged.push(await readAttachment(path));
           } catch (caught) {
             reportFailure(errorText(caught));
             return;
@@ -884,13 +867,7 @@ export function ChatPanel({
         } else {
           suppressMessageEnterIdsRef.current.clear();
         }
-        // A read begun before a compaction may arrive after its
-        // saved notice event. Keep that notice until the next read includes it.
-        const ids = new Set(transcript.map((message) => message.id));
-        const next = [...transcript, ...current.filter((message) => message.kind === "context_compaction" && !ids.has(message.id)
-          && compactionNoticeOwnersRef.current.get(message.id) === `${connectedFolder.id}:${conversationId}`)];
-        // An unchanged transcript is the same rows: keep the list as it is.
-        return next.length === current.length && next.every((message, index) => message === current[index]) ? current : next;
+        return compactions.reconcile(`${connectedFolder.id}:${conversationId}`, current, transcript);
       });
       setNotice(current => current?.retry ? null : current);
       applyModelConversationTitle(conversationId, persisted);
@@ -949,7 +926,7 @@ export function ChatPanel({
     const content = (contentOverride ?? draft).trim();
     // Continue sends only its own words: files staged for the person's draft stay staged.
     const attachmentsForSend = options.withoutAttachments ? [] : options.attachments ?? contextAttachments;
-    if (!content || running) return;
+    if (!content || running || compacting) return;
     // While a fixture script is replaying, the composer belongs to the playback — ignore manual sends.
     if (fixtureMode && scriptPlaybackStateRef.current === "playing") return;
     // A typed `/compact` takes this Chat's compaction route, as `chat compact`
@@ -1159,17 +1136,18 @@ export function ChatPanel({
   // A message the app holds is sent by the app when the turn ends; only one
   // this window still holds (its turn was not accepted yet) is sent from here.
   useEffect(() => {
-    if (running || workState.work?.canStop || !queueSync.local || lifecycleView !== "active") return;
+    if (running || compacting || workState.work?.canStop || !queueSync.local || lifecycleView !== "active") return;
     const content = queueSync.local;
     queueSync.local = null;
     publishQueue();
     void sendMessage(content);
-  }, [running, queuedSend, queueSync, lifecycleView, workState.work?.canStop]);
+  }, [running, compacting, queuedSend, queueSync, lifecycleView, workState.work?.canStop]);
 
   // One stable Continue handler, so a message row re-renders only when Continue appears or goes.
   const sendMessageRef = useRef(sendMessage);
   sendMessageRef.current = sendMessage;
   const continueInterruptedTurn = useCallback(() => {
+    composerTextareaRef.current?.focus();
     void sendMessageRef.current(continueInterruptedTurnMessage, { withoutAttachments: true });
   }, []);
 
@@ -1270,25 +1248,25 @@ export function ChatPanel({
   }
 
   async function compactConversation(customInstructions?: string, typedCommand?: string) {
-    if (running || fixtureMode || !conversation) return;
-    setRunning(true);
-    setCompactPending(true);
+    if (running || compacting || fixtureMode || !conversation) return;
+    const chatId = conversation.id;
+    setCompactingChat(chatId);
     setError(null);
     try {
       await api<{ compacted: boolean }>(`/api/connected-folders/${connectedFolder.id}/conversations/${conversation.id}/compact`, {
         method: "POST",
         ...(customInstructions ? { body: { customInstructions } } : {}),
       });
-      setRunning(false);
-      showToast({ text: "Compacted this Chat's working context.", tone: "success" });
-      setConversationRuntime(await loadConversationRuntime(conversation.id));
+      const revision = runtimeUpdateRevisionRef.current;
+      const runtime = await loadConversationRuntime(chatId);
+      if (conversationIdRef.current === chatId && revision === runtimeUpdateRevisionRef.current) setConversationRuntime(runtime);
     } catch (compactError) {
-      setRunning(false);
+      if (conversationIdRef.current !== chatId) return;
       setError(errorText(compactError));
       // Put the command back only into an empty composer, as a failed send does.
       if (typedCommand) setDraft((current) => (current.trim() ? current : typedCommand));
     } finally {
-      setCompactPending(false);
+      setCompactingChat(current => current === chatId ? null : current);
     }
   }
 
@@ -1297,44 +1275,6 @@ export function ChatPanel({
     setComposerModelRevision((current) => current + 1);
   }
 
-  async function attachContextPath(path: string) {
-    setError(null);
-    setAttachingPath(path);
-    try {
-      if (contextAttachments.some((attachment) => attachment.sourcePath === path)) return;
-      if (fixtureMode) {
-        setContextAttachments((current) => [...current, createFixtureContextAttachment(path)]);
-        return;
-      }
-      const result = await api<{ attachment: ContextAttachment }>(`/api/connected-folders/${connectedFolder.id}/context-attachments`, {
-        method: "POST",
-        body: { path },
-      });
-      setContextAttachments((current) => current.some((item) => item.sourcePath === result.attachment.sourcePath)
-        ? current
-        : [...current, result.attachment]);
-    } catch (attachError) {
-      setError(errorText(attachError));
-    } finally {
-      setAttachingPath(null);
-      setDragActive(false);
-    }
-  }
-
-  function removeContextAttachment(sourcePath: string) {
-    setContextAttachments((current) => current.filter((attachment) => attachment.sourcePath !== sourcePath));
-  }
-
-  const copyMessage = useCallback(async (messageId: string, content: string) => {
-    try {
-      await copyMarkdownToClipboard(content);
-      setCopiedMessageId(messageId);
-      window.setTimeout(() => setCopiedMessageId((current) => current === messageId ? null : current), 1600);
-    } catch (copyError) {
-      setError(errorText(copyError));
-    }
-  }, []);
-
   const resolveConnectedFolderPathLinks = useMemo(() => batchChatFileLinks(async (paths, signal) => {
     if (fixtureMode) return resolveFixtureConnectedFolderPathCandidates(paths, fixtureTreeEntries);
     const result = await api<{ links: Array<[string, string]> }>(`/api/connected-folders/${connectedFolder.id}/paths-exist?view=links`, {
@@ -1342,64 +1282,6 @@ export function ChatPanel({
     });
     return new Map(result.links);
   }), [fixtureMode, fixtureTreeEntries, connectedFolder.id]);
-
-  function hasConnectedFolderPathDrag(event: React.DragEvent<HTMLElement>): boolean {
-    return Array.from(event.dataTransfer.types).includes(connectedFolderPathDragType);
-  }
-
-  function composerAcceptsConnectedFolderPathDrag(event: React.DragEvent<HTMLElement>): boolean {
-    return hasConnectedFolderPathDrag(event) && Boolean(onAddPathToChatContext);
-  }
-
-  function composerAcceptsNativeFileDrag(event: React.DragEvent<HTMLElement>): boolean {
-    return !fixtureMode && Boolean(onUploadDroppedFiles) && hasNativeFiles(event);
-  }
-
-  function handleComposerDragEnter(event: React.DragEvent<HTMLDivElement>): void {
-    if (!composerAcceptsConnectedFolderPathDrag(event) && !composerAcceptsNativeFileDrag(event)) return;
-    event.preventDefault();
-    setDragActive(true);
-  }
-
-  function handleComposerDragOver(event: React.DragEvent<HTMLDivElement>): void {
-    if (!composerAcceptsConnectedFolderPathDrag(event) && !composerAcceptsNativeFileDrag(event)) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "copy";
-    setDragActive(true);
-  }
-
-  function handleComposerDragLeave(event: React.DragEvent<HTMLDivElement>): void {
-    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragActive(false);
-  }
-
-  function handleComposerDrop(event: React.DragEvent<HTMLDivElement>): void {
-    const acceptsConnectedFolderPath = composerAcceptsConnectedFolderPathDrag(event);
-    if (!acceptsConnectedFolderPath && !composerAcceptsNativeFileDrag(event)) return;
-    event.preventDefault();
-    setDragActive(false);
-    if (acceptsConnectedFolderPath) {
-      const paths = draggedConnectedFolderPaths(event.dataTransfer);
-      if (paths.length) onAddPathToChatContext?.(paths);
-      return;
-    }
-    void attachDroppedNativeFiles(event.dataTransfer);
-  }
-
-  async function attachDroppedNativeFiles(dataTransfer: DataTransfer): Promise<void> {
-    if (!onUploadDroppedFiles) return;
-    setError(null);
-    // Start the upload callback synchronously: dropped directory entries are
-    // only readable while the drop event's DataTransfer is alive.
-    const upload = onUploadDroppedFiles(dataTransfer);
-    setAttachingPath("__dropped_files__");
-    try {
-      for (const path of await upload) await attachContextPath(path);
-    } catch (dropError) {
-      setError(errorText(dropError));
-    } finally {
-      setAttachingPath(null);
-    }
-  }
 
   const latestAssistantMessage = useMemo(() => findLatestAssistantMessage(messages), [messages]);
   const latestAssistantMessageId = latestAssistantMessage?.id ?? null;
@@ -1425,6 +1307,9 @@ export function ChatPanel({
     scrollMessagesToBottom();
   }
 
+  const resumable = recoverableReply(messages, workState.work,
+    !workState.loaded || running || compacting || settlementPending || Boolean(streamingAssistant || queuedSend) || lifecycleView !== "active");
+
   return (
     <section className="panel chat-panel is-in-panel">
       <div className={error ? "chat-top-chrome" : "chat-top-chrome empty"}>
@@ -1436,7 +1321,7 @@ export function ChatPanel({
         <TurnAnnouncer
           conversationKey={conversation?.id ?? null}
           // Unknown until the Chat's transcript and request record have been read.
-          status={openingConversationId || !workState.loaded ? null : chatTurnStatus(running || requestBusy || settlementPending, workState.work?.state, messages[messages.length - 1])}
+          status={openingConversationId || !workState.loaded ? null : chatTurnStatus(running || settlementPending, workState.work?.state, messages.at(-1), workState.work?.questionCount)}
           who="The Worker"
         />
         <TranscriptPath.Provider value={conversation ? `/api/connected-folders/${connectedFolder.id}/conversations/${conversation.id}` : ""}>
@@ -1444,14 +1329,9 @@ export function ChatPanel({
           {transcriptReadRef.current?.before != null && <EarlierMessages key={conversation?.id} load={showEarlierMessages} />}
           <TranscriptRows key={conversation?.id} messages={messages} {...rows}>{(message, index) => {
             const isLatestAssistantAtRest = message.role === "assistant" && message.id === latestAssistantMessageId && !running && !settlementPending && !streamingAssistant;
-            // Continue is offered only where it means something: the Chat's last
-            // message, interrupted, with nothing running or queued behind it.
-            const canContinue = isLatestAssistantAtRest && !!message.interruption && message.id === messages[messages.length - 1]?.id
-              && !requestBusy && !queuedSend && lifecycleView === "active";
             return (
               <ChatMessageRow
                 message={message}
-                copied={copiedMessageId === message.id}
                 showLanding={isLatestAssistantAtRest}
                 suppressEnterAnimation={index < messages.length - 1 || suppressMessageEnterIdsRef.current.has(message.id)}
                 runtimePreviews={isLatestAssistantAtRest && hasVisibleRuntimePreview ? runtimePreviews : undefined}
@@ -1459,10 +1339,10 @@ export function ChatPanel({
                 connectedFolderRoot={connectedFolder.connectedFolderRoot}
                 onOpenConnectedFolderFile={onOpenConnectedFolderFile}
                 resolveConnectedFolderPathLinks={resolveConnectedFolderPathLinks}
-                onCopyMessage={copyMessage}
-                onSetUp={onOpenModelSettings ? openProviders : requestConnectAi}
-                setupLabel={onOpenModelSettings ? "Open AI Providers" : "Set Up AI"}
-                onContinue={canContinue ? continueInterruptedTurn : undefined}
+                onOpenProviders={onOpenModelSettings ? openProviders : undefined}
+                onOpenModels={onOpenModelSettings}
+                onSetUp={requestConnectAi}
+                onContinue={message === resumable ? continueInterruptedTurn : undefined}
                 key={message.id}
               />
             );
@@ -1482,15 +1362,15 @@ export function ChatPanel({
           {queuedSend ? (
             <div className="queued-send-row">
               <div className="queued-send-bubble">
+                <span className="queued-send-label">{queuedHeld ? "Held After Stop" : "Queued"}</span>
                 {queuedSend}
-                {queuedHeld ? <span className="queued-send-held">Not sent: the work was stopped.</span> : null}
               </div>
-              <button type="button" className="queued-send-cancel" aria-label="Cancel Queued Message" title="Cancel" onClick={returnQueuedSendToComposer}>
-                <X size={13} />
+              <button type="button" className="queued-send-edit" aria-label="Edit Queued Message" title="Return to Message Box" onClick={returnQueuedSendToComposer}>
+                Edit
               </button>
             </div>
           ) : null}
-          <WorkRequest {...workState} lastMessage={messages.at(-1)} showProgress={!running} showStop={!running && !requestBusy} onOpenFile={(connectedFolderId, path) => {
+          <WorkRequest {...workState} messages={messages} showProgress={!running} showStop={!running && !requestBusy} onOpenFile={(connectedFolderId, path) => {
             if (connectedFolderId === connectedFolder.id && onOpenConnectedFolderFile) onOpenConnectedFolderFile(path); else return openWorkFile(connectedFolderId, path);
           }} />
         </div>
@@ -1518,10 +1398,7 @@ export function ChatPanel({
       <div
         className={dragActive ? "composer composer-drop-active" : "composer"}
         hidden={lifecycleView !== "active"}
-        onDragEnter={handleComposerDragEnter}
-        onDragOver={handleComposerDragOver}
-        onDragLeave={handleComposerDragLeave}
-        onDrop={handleComposerDrop}
+        {...dropHandlers}
       >
         {dragActive ? <div className="composer-drop-affordance" aria-hidden="true">Attach to Chat</div> : null}
         {suggestedNextPrompt ? (
@@ -1537,7 +1414,7 @@ export function ChatPanel({
             </button>
           </div>
         ) : null}
-        {contextAttachments.length || attachingPath ? (
+        {contextAttachments.length || attaching ? (
           <div
             className="context-tray"
             aria-label="Attached files"
@@ -1549,7 +1426,7 @@ export function ChatPanel({
                 ))}
               </div>
             ) : null}
-            {attachingPath ? (
+            {attaching ? (
               <div className="context-chip checking">
                 <span className="file-icon">
                   <Loader2 className="spin" size={13} />
@@ -1560,25 +1437,21 @@ export function ChatPanel({
           </div>
         ) : null}
         <ChatComposer actor="Worker" inputRef={composerTextareaRef} value={draft} onChange={setDraft} folders={mentionFolders}
-          disabled={Boolean(attachingPath) || openingPastChat} active={active && lifecycleView === "active"} onSend={() => void sendMessage()}
+          disabled={compacting || attaching || openingPastChat} active={active && lifecycleView === "active"} onSend={() => void sendMessage()}
           onStop={running || requestBusy ? abortTurn : undefined} onStopWaiting={workState.work?.canStop ? abortTurn : undefined}
+          onEditQueued={queuedSend ? returnQueuedSendToComposer : undefined}
           onQueue={running && !compactPending ? queueDraft : undefined}
           onSteer={steerTurnId ? () => { setDraft(""); void steerMessage(draft.trim(), steerTurnId); } : undefined}
-          onPaste={event => {
-            const transfer = pastedImageTransfer(event.clipboardData);
-            if (!transfer || !onUploadDroppedFiles) return;
-            event.preventDefault();
-            void attachDroppedNativeFiles(transfer);
-          }} />
+          onPaste={onPaste} />
         <div className="composer-panel-meta">
           {modelStatus?.configured ? <>
             <ComposerModelPicker connectedFolderId={connectedFolder.id} ownerName={connectedFolder.name} fixtureMode={fixtureMode}
-              revision={modelConfigurationRevision} disabled={running || requestBusy} composer={composerState} runtime={conversationRuntime}
+              revision={modelConfigurationRevision} disabled={compacting || running || requestBusy} composer={composerState} runtime={conversationRuntime}
               conversationId={conversation?.id} onComposerChange={setComposerState} onError={setError}
               onRuntimeChange={runtime => { runtimeUpdateRevisionRef.current++; setConversationRuntime(runtime); }}
               onSaved={handleComposerModelSaved} onOpenModelSettings={onOpenModelSettings} />
             {conversationRuntime && <ConversationContextControl runtime={conversationRuntime} busy={running || requestBusy}
-              compacting={conversationRuntime.isCompacting || compactPending} onCompact={compactFromContextMenu} />}
+              compacting={compacting} onCompact={compactFromContextMenu} />}
           </> : modelStatus ? <SetUpAiButton /> : null}
         </div>
       </div>

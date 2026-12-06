@@ -82,24 +82,6 @@ test("Settings navigation keeps AI Providers as it was left, isolates tab groups
   assert.equal(document.activeElement, opener);
 });
 
-test("Settings exposes Customize Connected Folder back navigation only for that entry path", async (t) => {
-  const dom = await createDomHarness();
-  t.after(() => dom.cleanup());
-  HTMLElement.prototype.scrollIntoView = () => {};
-  window.matchMedia = (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
-  let returns = 0;
-  const props = { connectedFolder, fixtureMode: true, destination: { page: "ai-models" as const },
-    updateStatus: null, onClose: () => {} };
-  await dom.render(createElement(DesktopSettingsModal, props));
-  assert.equal(document.querySelector('[aria-label="Back to Customize Connected Folder"]'), null);
-  await dom.render(createElement(DesktopSettingsModal, { ...props, onBackToCustomization: () => { returns += 1; } }));
-  const back = document.querySelector<HTMLButtonElement>('[aria-label="Back to Customize Connected Folder"]')!;
-  await dom.act(() => back.click());
-  assert.equal(returns, 1);
-  await dom.render(createElement(DesktopSettingsModal, props));
-  assert.equal(document.querySelector('[aria-label="Back to Customize Connected Folder"]'), null, "a later ordinary Settings entry has no back button");
-});
-
 test("a repeated AI Models shortcut focuses the requested row, and preview actions stay local", async (t) => {
   const dom = await createDomHarness();
   const original = globalThis.fetch;

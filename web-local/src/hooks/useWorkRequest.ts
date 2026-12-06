@@ -50,7 +50,7 @@ export function useWorkRequest(path: string | null, options: { shown?: boolean }
   }, [path]);
   useEffect(() => {
     scope.current++; generation.current++; reading.current = null; pending.current = false; delivery.current = null;
-    setWork(null); setError(null); setActionError(null); setBusy(false);
+    setReadPath(null); setWork(null); setError(null); setActionError(null); setBusy(false);
     if (!path) return;
     void refresh();
     const unsubscribe = subscribeControlEvents(() => void refresh());
@@ -72,7 +72,7 @@ export function useWorkRequest(path: string | null, options: { shown?: boolean }
     wasShown.current = shown;
   }, [shown, refresh]);
   const act = async (action: "answer" | "stop" | "continue", body: Record<string, unknown> = {}) => {
-    if (!work || pending.current) return false;
+    if (!work || readPath !== path || pending.current) return false;
     pending.current = true; setBusy(true); setActionError(null);
     const owner = scope.current;
     if (action === "continue") delivery.current ??= `resume-${crypto.randomUUID()}`;
@@ -99,5 +99,7 @@ export function useWorkRequest(path: string | null, options: { shown?: boolean }
       return false;
     } finally { if (owner === scope.current) { pending.current = false; setBusy(false); } }
   };
-  return { work, error: actionError ?? error, busy, refresh, act, loaded: path === null || readPath === path };
+  const current = path !== null && readPath === path;
+  return { work: current ? work : null, error: current ? actionError ?? error : null, busy: current && busy,
+    refresh, act, loaded: path === null || current };
 }

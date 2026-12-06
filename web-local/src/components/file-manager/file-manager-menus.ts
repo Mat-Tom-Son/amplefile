@@ -4,7 +4,7 @@ import type { TreeEntry } from "../../types";
 import type { FileManagerPlace } from "./file-manager-places";
 
 /** One item in the window's own menu (Linux, Windows, and the browser preview); "-" is a separator. */
-interface QuickMenuItem { label: string; command: string }
+interface QuickMenuItem { label: string; command: string; disabled?: boolean }
 
 /** The window's own menu at a point, and what runs when an item is chosen (null when the menu is dismissed). */
 export interface QuickMenuState { x: number; y: number; trigger: HTMLElement; items: QuickMenuItem[]; run: (command: string | null) => void }
@@ -19,13 +19,13 @@ export function itemMenuCapabilities(target: TreeEntry, isItem: boolean, where: 
   const packaged = isItem && target.kind === "folder" && Boolean(target.package);
   const folder = target.kind === "folder" && !packaged;
   return {
-    open: target.kind === "folder" || canOpenDirectly(target.path),
-    newTab: isItem && folder,
-    newWindow: isItem && folder && Boolean(where.newWindow),
+    open: isItem && (target.kind === "folder" || canOpenDirectly(target.path)),
+    newTab: folder,
+    newWindow: folder && Boolean(where.newWindow),
     attach: false,
     history: !where.fixtureMode && where.place.kind === "connected-folder" && target.kind === "file",
     upload: false,
-    rename: Boolean(target.path) && !target.nestedFolder,
+    rename: isItem && Boolean(target.path) && !target.nestedFolder,
     delete: isItem && !target.nestedFolder,
     worker: !where.fixtureMode && folder && !target.nestedFolder && (where.place.kind === "standard" || Boolean(target.path)),
     organize: isItem && !target.nestedFolder,

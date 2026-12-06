@@ -180,7 +180,7 @@ test("a recorded handoff with no child outcome does not claim the Worker finishe
     actions: [{ command: "chat.send", connectedFolderName: "Invoices", taskId: "unknown-child" }],
   });
   await dom.waitFor(() => dom.container.textContent!.includes("Invoices"));
-  assert.match(dom.container.textContent!, /Work in Invoices: state unknown/);
+  assert.match(dom.container.querySelector('[aria-label="Delegated Work"]')!.textContent!, /InvoicesOutcome Unknown/);
 });
 
 test("an older partial AmpleFile Agent reply keeps its interruption after a later reply", async (t) => {
@@ -425,4 +425,40 @@ test("sending from the popover clears the last turn's steps and returns to the n
   await dom.settle();
   assert.ok(transcript.scrollTop + transcript.clientHeight >= transcript.scrollHeight);
   assert.equal(latestButton(), undefined);
+});
+
+test("an interrupted reply has one recovery action that leaves the next draft and attachments alone", async t => {
+  const detail = "AmpleFile closed before this turn finished. It was not run again because completed tools may already have changed something.";
+  const sent: Record<string, unknown>[] = [];
+  const { dom } = await agentHarness(t, [{
+    id: "interrupted", role: "assistant", turnId: request.taskId, content: detail, createdAt: "2026-10-11T12:01:00Z",
+    interruption: { reason: "app_interrupted", message: detail, retryAttempts: 0 },
+  }], { ...request, phase: "failed" }, (path, options) => {
+    if (path.endsWith("/work")) return { work: {
+      taskId: request.taskId, requestId: "request-one", state: "failed", label: "Couldn’t Finish",
+      detail: "Work was interrupted when the app closed. Saved work remains; nothing was restarted automatically.",
+      canStop: false, canContinue: false, questions: [], questionCount: 0, children: [], result: null,
+    } };
+    if (path === "/api/amplefile-agent/messages") {
+      sent.push(options.body as Record<string, unknown>);
+      return { conversationId, taskId: "resumed" };
+    }
+  });
+  const composer = dom.container.querySelector<HTMLTextAreaElement>('[aria-label="Message AmpleFile Agent"]')!;
+  await dom.act(() => {
+    const paste = new window.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: { getData: () => "https://example.com/notes" } });
+    composer.dispatchEvent(paste);
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(composer, "My next question");
+    composer.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  assert.doesNotMatch(dom.container.textContent!, /Couldn’t Finish|nothing was restarted|completed tools may already/);
+  const resume = [...dom.container.querySelectorAll("button")].filter(b => b.textContent === "Continue");
+  assert.equal(resume.length, 1);
+  await dom.act(() => resume[0]!.click());
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]!.content, "Continue where you left off.");
+  assert.equal(sent[0]!.attachments, undefined);
+  assert.equal(composer.value, "My next question");
+  assert.ok(dom.container.querySelector('[aria-label="Remove example.com/notes"]'));
 });

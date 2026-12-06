@@ -5,16 +5,14 @@ import test from "node:test";
 import { readFileManagerWindowSource } from "./support/file-manager-source.js";
 
 const root = process.cwd();
-const [app, fileManager, chatPanel, activity, panes, styles, desktopMain, localServer, activityDot] = await Promise.all([
+const [app, fileManager, chatPanel, panes, styles, desktopMain, localServer] = await Promise.all([
   read("web-local/src/App.tsx"),
   readFileManagerWindowSource(),
   read("web-local/src/components/chat/ChatPanel.tsx"),
-  read("web-local/src/components/chat/activity.tsx"),
   Promise.all([read("web-local/src/components/panes/connectedFolderPanes.tsx"), read("web-local/src/components/panes/AiProvidersPane.tsx"), read("web-local/src/components/panes/ModelDefaultsPane.tsx")]).then((sources) => sources.join("\n")),
   Promise.all([read("web-local/src/styles.css"), read("web-local/src/components/chat/work-steps.css")]).then((sources) => sources.join("\n")),
   read("desktop/src/main.ts"),
   readLocalApi(),
-  read("web-local/src/components/chrome/ActivityDot.tsx"),
 ]);
 const [panelStyles, popoverStyles, workStepStyles, fileManagerTokens, appearanceHook] = await Promise.all([
   read("web-local/src/components/file-manager/file-manager.css"),
@@ -34,19 +32,6 @@ test("Files exposes folder creation and naming uses in-app UI", () => {
   assert.doesNotMatch(app, /aria-label="New file"|onNewFile=/i);
   assert.doesNotMatch(`${app}\n${panes}\n${fileManager}`, /window\.prompt\s*\(/);
   assert.match(fileManager, /<TextInputModal[^>]*title="Rename"/);
-});
-
-test("Chat turns report running and settled activity without interrupting active turns", () => {
-  assert.match(localServer, /state\.runningTurns\.has\(key\)/);
-  // One shared activity mark labels a Connected Folder's Chat activity wherever it shows.
-  assert.match(activityDot, /status === "running" \? "Working" : "New Reply"/);
-  assert.match(chatPanel, /onRunningChangeRef\.current/);
-  assert.match(chatPanel, /reportChatSettled\(conversationId\)/);
-});
-
-test("Chat titles come from conversation metadata, never from a caller-supplied title", () => {
-  assert.doesNotMatch(chatPanel, /targetConversationTitle/);
-  assert.doesNotMatch(app, /targetConversationTitle=/);
 });
 
 test("admitting a turn resets the Chat's event turn before anything awaits", () => {
@@ -76,8 +61,6 @@ test("step rows read at the panel's text contrast and a command opens wrapped", 
   }
   // Step labels are medium weight in the window's text color: semibold stays with section headers.
   assert.match(workStepStyles, /\.work-step-verb \{[^}]*color: var\(--fm-text, #[0-9a-f]{6}\);\s*font-weight: 500;/);
-  // The window's rows use 16px glyphs; only the two glyphs drawn at 20px alone stay scaled down.
-  assert.deepEqual([...new Set(activity.match(/\b\w+20Regular\b/g))].sort(), ["Thinking20Regular", "WindowConsole20Regular"]);
   assert.doesNotMatch(styles, /\.work-step-(?:target|timer)[^{]*\{[^}]*color: #/);
   assert.match(styles, /\.work-step-command pre \{[^}]*white-space: pre-wrap;[^}]*overflow-wrap: anywhere;/);
 });

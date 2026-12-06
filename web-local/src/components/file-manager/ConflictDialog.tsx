@@ -74,6 +74,7 @@ function ConflictDialog({ question, onDone }: { question: ConflictQuestion; onDo
   function choose(choice: ConflictChoice) {
     const next = [...decisions, { key: conflict!.key, choice, applyToAll: applyToAll && more > 0, ...(choice === "merge" ? { inside } : {}) }];
     if (!remainingConflicts(question.conflicts, next).length) { onDone(conflictPolicy(question.conflicts, next)); return; }
+    keepBothRef.current?.focus();
     setDecisions(next);
     setInside("keep-both");
   }

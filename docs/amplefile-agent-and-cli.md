@@ -441,10 +441,10 @@ On startup, an accepted turn that reached its transcript but never settled is
 recorded as interrupted and is not rerun automatically, because completed
 tools may already have changed something. Quitting AmpleFile mid-turn records
 the turn the same way (interrupted, reported as failed), never as a Stop the
-person asked for. The Chat's last interrupted reply offers **Continue**,
-which sends the ordinary visible message "Continue where you left off." as a
-new turn, without the files staged in the person's draft; nothing is
-replayed. A tool call that never recorded a result reaches the model as an
+person asked for. In a Worker Chat or the AmpleFile Agent popover, **Continue**
+on that reply sends the visible message "Continue where you left off." as a
+new turn. The composer keeps its draft and staged files. A startup failure
+offers **Try Again**. Sign-in and model access errors direct the person to Settings. A tool call that never recorded a result reaches the model as an
 honest error saying it may have partly happened and its effects should be
 checked.
 

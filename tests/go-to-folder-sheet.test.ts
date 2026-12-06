@@ -79,3 +79,23 @@ test("a later Go to Folder submission wins even if the earlier path resolves las
   await settle("R");
   assert.deepEqual(sheet.opened, ["New"]);
 });
+
+test("a bad path stays editable and Tab completes a home-relative match before Return opens it", async t => {
+  const sheet = await openSheet(t, async path => {
+    if (path === "~/Re") return choices;
+    if (path === "/home/Receipts/") return { suggestions: [], message: null, target: { place, path: "Receipts", select: null } };
+    return { suggestions: [], message: "There’s no folder or file at that path.", target: null };
+  });
+  await sheet.type("/missing");
+  await sheet.dom.press("Enter");
+  await sheet.dom.waitFor(() => sheet.dom.container.querySelector('[role="status"]')?.textContent?.includes("no folder or file") === true);
+  assert.equal(document.activeElement, sheet.field);
+  assert.equal(sheet.field.value, "/missing");
+  assert.deepEqual(sheet.opened, []);
+  await sheet.type("~/Re");
+  await sheet.dom.waitFor(() => Boolean(sheet.dom.container.querySelector('[role="option"]')));
+  await sheet.dom.press("Tab");
+  assert.equal(sheet.field.value, "/home/Receipts/");
+  await sheet.dom.press("Enter");
+  assert.deepEqual(sheet.opened, ["Receipts"]);
+});

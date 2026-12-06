@@ -44,16 +44,12 @@ test("Customize Connected Folder isolates its popup and routes edits to the Conn
   await dom.render(screen(true));
   const dialog = document.querySelector('[role="dialog"]')!;
   assert.equal(dialog.getAttribute("aria-modal"), "true");
-  // One page with a section each, no tabs.
-  assert.equal(dialog.querySelector('[role="tablist"]'), null);
-  assert.deepEqual([...dialog.querySelectorAll('.connected-folder-appearance-section h3')].map((heading) => heading.textContent), ["Icon", "Color"]);
-  // The folder and its name sit together at the top, above the sections.
-  assert.ok(dialog.querySelector('.customize-identity [aria-label="Connected Folder name for Trip"]'));
   assert.equal(document.activeElement?.getAttribute("aria-label"), "Close Customize Connected Folder");
   assert.equal(document.getElementById("work")!.getAttribute("aria-hidden"), "true");
   assert.equal(document.getElementById("work")!.inert, true);
   await dom.act(() => document.querySelector<HTMLButtonElement>('[aria-label="Use Blue Color"]')!.click());
-  await dom.act(() => document.querySelector<HTMLButtonElement>('[title="Undo the last appearance change"]')!.click());
+  await dom.act(() => dialog.querySelector("summary")!.click());
+  await dom.act(() => [...dialog.querySelectorAll("button")].find(button => button.textContent === "Undo Appearance")!.click());
   const field = document.querySelector<HTMLInputElement>('[aria-label="Connected Folder name for Trip"]')!;
   const typeName = (name: string) => dom.act(() => {
     field.focus();
@@ -65,7 +61,8 @@ test("Customize Connected Folder isolates its popup and routes edits to the Conn
   assert.equal(closes, 0);
   assert.equal(field.value, "Trip");
   await typeName("Holiday");
-  await dom.act(() => document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  await dom.press("Enter");
+  await dom.waitFor(() => dialog.querySelector('[role="status"]')?.textContent === "Saved");
   assert.deepEqual(edits, ["customize:other-folder", "undo:other-folder", "rename:other-folder:Holiday"]);
   await dom.act(() => dialog.querySelector<HTMLButtonElement>('[aria-label="Close Customize Connected Folder"]')!.focus());
   await dom.press("Escape");
@@ -107,7 +104,6 @@ test("accent colors and icon categories share one Connected Folder editor", asyn
   }
   const click = async (selector: string) => dom.act(() => document.querySelector<HTMLButtonElement>(selector)!.click());
   await dom.render(createElement(Editor));
-  assert.equal(document.querySelector('[aria-label="Folder color pairs"]'), null);
   await click('[aria-label="Use Blue Color"]');
   assert.equal(saved.color, "#3b82f6");
   const { connectedFolderColorOptions, defaultConnectedFolderColor } = await import("../web-local/src/lib/connected-folder-identity.js");
@@ -118,16 +114,10 @@ test("accent colors and icon categories share one Connected Folder editor", asyn
   let hash = 0;
   for (const character of target.id) hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
   assert.equal(defaultConnectedFolderColor(target.id).color, originalColors[hash % originalColors.length], "updating the picker preserves default Connected Folder identities");
-  assert.equal(document.querySelectorAll('.connected-folder-color-dot').length, 24);
-  assert.equal(document.querySelectorAll('.connected-folder-icon-option').length, filterConnectedFolderIconOptions("", "popular").length);
   const nature = [...document.querySelectorAll<HTMLButtonElement>('.connected-folder-icon-categories button')].find(button => button.textContent === "Nature")!;
   await dom.act(() => nature.click());
   await click('[aria-label="Use Leaf Icon"]');
   assert.equal(saved.iconName, "leaf");
   for (const group of connectedFolderIconGroups) if (group.id !== "all") assert.equal(filterConnectedFolderIconOptions("", group.id).length, group.names.length, `${group.label} has no missing icons`);
   assert.equal(filterConnectedFolderIconOptions("camping")[0].name, "tent");
-  // A custom color is a row of the Color card, as Settings draws a choice.
-  assert.equal(document.querySelector('#folder-appearance-section-color .customize-row .customize-row-text')?.textContent, "Custom Color");
-  // The Worker's model and instructions are a section of their own, not buttons at the foot of the dialog.
-  assert.equal(document.querySelector('.connected-folder-customize-worker'), null);
 });

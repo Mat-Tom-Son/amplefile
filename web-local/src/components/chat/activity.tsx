@@ -1,6 +1,6 @@
 import { api, errorText } from "../../lib/api";
 import { TranscriptPath } from "./TranscriptRows";
-import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 // The window's rows use the 16px glyphs, so the steps do too. Thinking and
@@ -52,6 +52,7 @@ export function RuntimeContextPreview({ entries, running = false, replyStarted =
   const working = running && !replyStarted;
   // A saved reply starts with just its summary. Once shown, keep the rows so
   // folding animates and an opened command or edit keeps its place.
+  const stepsId = useId();
   const [expanded, setExpanded] = useState<boolean | null>(null);
   const steps = entries.filter(isVisibleStep);
   const toolCount = steps.filter(step => step.kind === "tool").length;
@@ -67,13 +68,13 @@ export function RuntimeContextPreview({ entries, running = false, replyStarted =
   return (
     <section className={`work-steps ${working ? "running" : "settled"}${open ? " open" : ""}`} aria-label="Turn Steps">
       {summary ? (
-        <button type="button" className="work-steps-summary" aria-expanded={open} onClick={() => setExpanded(!open)}>
+        <button type="button" className="work-steps-summary" aria-expanded={open} aria-controls={stepsId} onClick={() => setExpanded(!open)}>
           <FluentGlyph icon={summaryIcon(steps)} size={16} filled={false} className="work-steps-icon" />
           <span className="work-steps-label">{summary}</span>
           <FluentGlyph icon={ChevronRight16Regular} size={14} filled={false} className="work-steps-chevron" />
         </button>
       ) : null}
-      <div className="work-steps-rows" inert={!open || undefined}>
+      <div id={stepsId} className="work-steps-rows" inert={!open || undefined}>
         <div className="work-steps-list">
           {wasOpen.current && <WorkStepRows entries={steps} working={working} {...targets} />}
         </div>
@@ -194,6 +195,7 @@ function EditPreview({ entry }: { entry: RuntimePreviewEntry }) {
   const [open, setOpen] = useState(false);
   const [saved, setSaved] = useState<RuntimePreviewEntry["edit"]>();
   const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const edit = entry.edit ?? saved;
   const query = entry.editDetail?.query;
   useEffect(() => {
@@ -204,7 +206,7 @@ function EditPreview({ entry }: { entry: RuntimePreviewEntry }) {
       .then(result => { if (!controller.signal.aborted) setSaved(result.edit); })
       .catch(reason => { if (!controller.signal.aborted) setError(errorText(reason)); });
     return () => controller.abort();
-  }, [open, edit, query, transcript]);
+  }, [open, edit, query, transcript, attempt]);
   const line = (edit ?? entry.editDetail)?.firstChangedLine;
   return <details className="work-step-edit" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>View Edit{line ? ` at Line ${line}` : ""}</summary>
@@ -212,7 +214,7 @@ function EditPreview({ entry }: { entry: RuntimePreviewEntry }) {
       <p className="work-step-evidence-note">Captured when this edit completed.{edit.truncated ? " This edit preview is incomplete." : ""}</p>
       <pre aria-label={`Captured edit to ${edit.path}`}><code>{edit.diff.split("\n").map((text, index) =>
         <span className={text.startsWith("+") ? "added" : text.startsWith("-") ? "removed" : undefined} key={index}>{index > 0 && "\n"}{text}</span>)}</code></pre>
-    </> : <p role="status">{error || "Loading edit…"}</p>)}
+    </> : error ? <p role="alert">{error} <button type="button" onClick={() => setAttempt(value => value + 1)}>Try Again</button></p> : <p role="status">Loading Edit…</p>)}
   </details>;
 }
 

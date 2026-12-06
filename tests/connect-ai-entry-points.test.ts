@@ -29,13 +29,13 @@ test("a turn that stopped for want of a model offers Connect AI instead of repea
       content: "The Worker couldn’t reach an AI model. Check the selected app in Settings → AI Models, then try again.",
       interruption: { reason: "setup_error", message: "The Worker couldn’t reach an AI model. Check the selected app in Settings → AI Models, then try again." },
     } as never,
-    copied: false, showLanding: false, suppressEnterAnimation: true,
-    connectedFolderId: "w", connectedFolderRoot: "/synthetic/w", onCopyMessage: () => {}, onSetUp: requestConnectAi,
+    showLanding: false, suppressEnterAnimation: true,
+    connectedFolderId: "w", connectedFolderRoot: "/synthetic/w", onSetUp: requestConnectAi,
   }));
   const card = document.querySelector<HTMLElement>('[aria-label="AI Setup Needed"]')!;
-  assert.equal(card.querySelector("strong")?.textContent, "AI Setup Needed");
-  assert.match(card.textContent!, /Settings → AI Models/);
-  assert.equal(dom.container.textContent!.match(/Settings → AI Models/g)?.length, 1);
+  assert.equal(card.querySelector("h3")?.textContent, "AI Setup Needed");
+  assert.doesNotMatch(dom.container.textContent!, /couldn’t reach an AI model/);
+  assert.equal(card.querySelector("button")?.textContent, "Set Up AI");
   await dom.act(() => card.querySelector("button")!.click());
   assert.equal(requests.length, 1);
   requests[0]!(false);

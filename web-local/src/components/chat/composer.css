@@ -100,3 +100,24 @@
   color: var(--fm-text2);
   font-size: var(--amplefile-type-xs);
 }
+
+.queued-send-label {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--fm-text2);
+  font-size: var(--amplefile-type-xs);
+  font-weight: 500;
+}
+
+.queued-send-edit {
+  flex: none;
+  align-self: center;
+  padding: 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fm-link);
+  font: inherit;
+  font-size: var(--amplefile-type-xs);
+}
+.queued-send-edit:hover { background: var(--fm-hover); }

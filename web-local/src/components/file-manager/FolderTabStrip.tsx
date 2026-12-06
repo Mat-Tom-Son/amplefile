@@ -27,11 +27,12 @@ const tabSpringDelayMs = 600;
  * drag of items that rests on a tab brings it to the front, and dropping
  * them on a tab moves or copies them into that tab's folder.
  */
-export function FolderTabStrip({ tabs, activeId, onSelect, onClose, onNew, onMove, isItemDrag, onItemDragOver, onItemDrop }: {
+export function FolderTabStrip({ tabs, activeId, onSelect, onClose, onMenu, onNew, onMove, isItemDrag, onItemDragOver, onItemDrop }: {
   tabs: readonly FolderTabItem[];
   activeId: string;
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
+  onMenu: (id: string, event: MouseEvent<HTMLButtonElement>) => void;
   onNew: () => void;
   /** `toIndex` is where the tab lands among the tabs as they are after it is taken out. */
   onMove: (id: string, toIndex: number) => void;
@@ -147,6 +148,7 @@ export function FolderTabStrip({ tabs, activeId, onSelect, onClose, onNew, onMov
             aria-selected={on}
             tabIndex={on ? 0 : -1}
             onClick={() => onSelect(tab.id)}
+            onContextMenu={event => onMenu(tab.id, event)}
           ><span className="fm-folder-tab-title">{tab.title}</span></button>
         </div>;
       })}

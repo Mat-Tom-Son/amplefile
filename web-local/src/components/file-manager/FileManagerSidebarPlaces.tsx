@@ -59,7 +59,7 @@ export function SidebarDrives({ rows, currentKey, ejecting, openProps, onEject, 
             <span className="fm-sidebar-icon"><DriveGlyph removable={row.ejectable} /></span>
             <span className="fm-sidebar-name">{row.name}</span>
           </button>
-          {row.ejectable ? <button type="button" className="fm-eject" aria-label={`Eject ${row.name}`} title={`Eject “${row.name}”`} disabled={ejecting === row.key} onClick={() => onEject(row)}><EjectGlyph /></button> : null}
+          {row.ejectable ? <button type="button" className="fm-eject" aria-label={`Eject ${row.name}`} title={`Eject “${row.name}”`} disabled={ejecting !== null} onClick={() => onEject(row)}><EjectGlyph /></button> : null}
         </li>;
       })}
       {mountable.map((volume) => <li key={volume.id} className="fm-drive">

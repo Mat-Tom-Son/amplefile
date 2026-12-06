@@ -105,6 +105,32 @@ test("the Trash view lists the system Trash, and a permanent action sends nothin
   await dom.waitFor(() => !dom.container.querySelector(".fm-trash"));
 });
 
+test("an unreadable Trash offers Finder and retry before it offers any deletion", async t => {
+  let available = false;
+  const opened: unknown[][] = [];
+  const { dom, module } = await createFileManagerHarness(t, answers(path => {
+    if (path !== "/api/trash") return undefined;
+    if (!available) throw new Error("Full Disk Access is required.");
+    return { items: [], truncated: false, putBackAvailable: false };
+  }));
+  Object.defineProperty(window, "ampleFileDesktop", { configurable: true, value: {
+    app: { platform: "darwin" }, standardFolder: { openPath: async (...args: unknown[]) => { opened.push(args); } },
+  } });
+  await dom.render(view(module));
+  const button = (label: string) => [...dom.container.querySelectorAll("button")].find(item => item.textContent === label);
+  await dom.act(() => button("Trash")!.click());
+  await dom.waitFor(() => Boolean(button("Open Trash in Finder")));
+  assert.match(dom.container.querySelector('[role="alert"]')!.textContent!, /Full Disk Access/);
+  assert.equal(button("Empty Trash…"), undefined);
+  assert.doesNotMatch(dom.container.textContent!, /Settings → Recently Deleted/);
+  await dom.act(() => button("Open Trash in Finder")!.click());
+  assert.deepEqual(opened, [["home", ".Trash", "open"]]);
+  available = true;
+  await dom.act(() => button("Try Again")!.click());
+  await dom.waitFor(() => dom.container.textContent!.includes("The Trash is empty."));
+  assert.equal(button("Open Trash in Finder"), undefined);
+});
+
 test("Search in a plain folder asks the host's folder search, shows where each match is, and keeps going until it has found everything", async (t) => {
   let pages = 0;
   let releaseHeld: (() => void) | null = null;
@@ -307,6 +333,25 @@ test("an open built-in Preview follows edits at the same path and keeps keyboard
   assert.equal(document.activeElement, close);
   await dom.press("Escape");
   assert.equal(dom.container.querySelector(".fm-preview"), null);
+});
+
+test("a failed Preview can read the same file again without closing it", async t => {
+  let reads = 0;
+  const { dom, module } = await createFileManagerHarness(t, answers(path => {
+    if (!path.includes("/file-preview?")) return;
+    if (++reads === 1) throw new Error("Could not read file");
+    return { preview: { kind: "text", content: "Reopened budget", sizeBytes: 15 } };
+  }));
+  Object.assign(window, { ampleFileDesktop: { app: { platform: "linux" }, api: {} } });
+  await dom.render(view(module));
+  const row = await find(dom, () => dom.container.querySelector<HTMLElement>('[data-fm-path="budget.txt"]'));
+  await dom.act(() => { row.click(); dom.container.querySelector<HTMLElement>('[role="grid"]')!.focus(); });
+  await dom.press(" ");
+  const preview = () => dom.container.querySelector('[role="dialog"][aria-label="Preview of budget.txt"]');
+  const retry = await find(dom, () => [...preview()?.querySelectorAll("button") ?? []].find(button => button.textContent === "Try Again"));
+  await dom.act(() => retry.click());
+  await dom.waitFor(() => Boolean(preview()?.textContent?.includes("Reopened budget")));
+  assert.equal(reads, 2);
 });
 
 for (const extension of ["png", "svg"]) {

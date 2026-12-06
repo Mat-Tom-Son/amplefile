@@ -60,7 +60,7 @@ async function chatHarness(t: TestContext, readTranscript = async () => ({ messa
   HTMLElement.prototype.scrollIntoView = () => {};
   HTMLElement.prototype.scrollTo = () => {};
   const { ChatPanel } = await import("../web-local/src/components/chat/ChatPanel.js");
-  const render = (target: string | null, active = true, modelConfigurationRevision = 0, more: { onOpenModelSettings?: (page?: "providers") => void } = {}) => dom.render(createElement(ChatPanel, { ...more, surfaceTabId: "chat-tab", active, modelConfigurationRevision, connectedFolder: { id: "folder", name: "Notes", connectedFolderRoot: "/folder" } as ConnectedFolderSummary,
+  const render = (target: string | null, active = true, modelConfigurationRevision = 0, more: { onOpenModelSettings?: (page?: "providers") => void; onUploadDroppedFiles?: (transfer: DataTransfer) => Promise<string[]> } = {}) => dom.render(createElement(ChatPanel, { ...more, surfaceTabId: "chat-tab", active, modelConfigurationRevision, connectedFolder: { id: "folder", name: "Notes", connectedFolderRoot: "/folder" } as ConnectedFolderSummary,
     connectedFolderCustomizations: {}, targetConversationId: target, onAgentFinished() {} }));
   await render(targetConversationId);
   if (targetConversationId) await dom.waitFor(() => streams.has("/api/connected-folders/folder/conversations/chat/events"));
@@ -210,28 +210,29 @@ test("context usage updates during a turn and late runtime reads cannot restore 
   await emit({ type: "turn_state", running: true, turnId: "live" });
   await emit({ type: "runtime", runtime: { ...runtime, isStreaming: true, usage: { ...runtime.usage, contextTokens: 9000, contextPercent: 90 } } });
   const meter = () => dom.container.querySelector<HTMLElement>(".conversation-context-meter")!;
-  assert.match(meter().title, /Estimated 9k of 10k context/);
+  assert.match(meter().title, /90% used · 9k of 10k tokens/);
   assert.ok(meter().classList.contains("warning"));
   assert.equal(meter().querySelector(".value")!.getAttribute("stroke-dasharray"), "90 100");
   await dom.act(async () => { reads.splice(0).forEach(resolve => resolve({ runtime })); });
-  assert.match(meter().title, /Estimated 9k/);
+  assert.match(meter().title, /90% used/);
   await emit({ type: "runtime", runtime: { ...runtime, isCompacting: true } });
   assert.match(meter().title, /Compacting conversation context/);
   await emit({ type: "runtime", runtime: { ...runtime, usage: { ...runtime.usage, contextTokens: null, contextPercent: null } } });
   assert.equal(meter().querySelector(".value"), null, "old pressure clears after compaction");
-  assert.match(meter().title, /recalculates after the next model reply/);
+  assert.match(meter().title, /updates after the next reply/);
   // Reconnect without a new turn must refresh context too.
   await dom.act(() => stream.onopen?.());
   await dom.act(async () => { reads.splice(0).forEach(resolve => resolve({ runtime })); });
-  assert.match(meter().title, /Estimated 1k/);
+  assert.match(meter().title, /1k of 10k tokens/);
 });
 
 test("the context ring opens its own popover, and Compact Chat compacts this Chat", async (t) => {
   const full = { ...runtime, usage: { ...runtime.usage, contextTokens: 9000, contextPercent: 90, totalTokens: 42000 } };
   const compacts: Array<string | undefined> = [];
+  const compacting = Promise.withResolvers<{ compacted: boolean }>();
   const { dom, emit } = await chatHarness(t, undefined, (path, options) => {
     if (path.endsWith("/runtime")) return { runtime: full };
-    if (path.endsWith("/conversations/chat/compact")) { compacts.push(options.method); return { compacted: true }; }
+    if (path.endsWith("/conversations/chat/compact")) { compacts.push(options.method); return compacting.promise; }
   });
   await emit({ type: "runtime", runtime: full });
   const meter = dom.container.querySelector<HTMLButtonElement>(".conversation-context-meter")!;
@@ -246,6 +247,12 @@ test("the context ring opens its own popover, and Compact Chat compacts this Cha
   await dom.act(async () => { compact.click(); await Promise.resolve(); });
   await dom.waitFor(() => compacts.length > 0);
   assert.deepEqual(compacts, ["POST"]);
+  assert.equal(meter.getAttribute("aria-label"), "Context. Compacting conversation context");
+  assert.equal(dom.container.querySelector('[aria-label="Stop Worker"]'), null);
+  assert.doesNotMatch(dom.container.querySelector(".turn-announcer")!.textContent!, /working/i);
+  await dom.act(() => compacting.resolve({ compacted: true }));
+  await dom.waitFor(() => meter.textContent!.includes("Context"));
+  assert.doesNotMatch(dom.container.querySelector(".turn-announcer")!.textContent!, /replied/i);
 });
 
 test("compaction notices appear once, survive delayed transcript reads, and reopen from storage", async (t) => {
@@ -649,6 +656,14 @@ test("a closed Worker model picker does no catalog work during drafting and comp
   const filter = () => dom.container.querySelector<HTMLInputElement>(".composer-model-filter")!;
   await dom.waitFor(() => !!filter());
   assert.ok(catalogReads >= models.length);
+  const options = () => [...dom.container.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+  assert.equal(options().filter(button => button.tabIndex === 0).length, 1);
+  await dom.act(() => filter().focus());
+  await dom.press("ArrowDown");
+  await dom.press("ArrowDown");
+  assert.equal(document.activeElement, options()[1]);
+  assert.deepEqual(options().filter(button => button.tabIndex === 0), [options()[1]]);
+  assert.equal(saves, 0);
   await dom.act(() => {
     filter().focus();
     Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(filter(), "Choice 5");
@@ -788,22 +803,54 @@ test("when another window changes the queue, a stale edit keeps the new words an
   await dom.waitFor(() => textarea.value === "My addition");
   assert.partialDeepStrictEqual(changes[0], { method: "PUT", body: { expectedRevision: 7, content: "First draft\nMy addition" } });
   assert.match(dom.container.querySelector(".queued-send-bubble")!.textContent!, /Newest draft 1/);
-  await dom.act(() => dom.container.querySelector<HTMLButtonElement>(".queued-send-cancel")!.click());
+  await dom.act(() => dom.container.querySelector<HTMLButtonElement>('[aria-label="Edit Queued Message"]')!.click());
   await dom.waitFor(() => !!dom.container.querySelector(".queued-send-bubble")?.textContent?.includes("Newest draft 2"));
   assert.deepEqual(changes[1], { method: "DELETE", body: { expectedRevision: 8 } });
   assert.equal(textarea.value, "My addition");
 });
 
-test("Cancel Queued Message returns the queued words to the focused Worker composer", async t => {
+for (const edit of ["Up Arrow", "Edit Queued Message"]) test(`${edit} returns the queued words to the focused Worker composer`, async t => {
   const content = "Review the remaining notes.";
   const { dom, emit } = await chatHarness(t, undefined, (path, options) => {
     if (path.endsWith("/queue") && options.method === "DELETE") return { revision: 2, queued: { content } };
   });
   await emit({ type: "turn_state", running: true, turnId: "current" });
   await emit({ type: "queued_message", revision: 1, queued: { content, updatedAt: userMessage.createdAt } });
-  assert.equal(dom.container.querySelector(".queued-send-bubble")?.textContent, content);
-  await dom.act(() => dom.container.querySelector<HTMLButtonElement>('[aria-label="Cancel Queued Message"]')!.click());
+  assert.ok(dom.container.textContent!.includes(`Queued${content}`));
   const composer = dom.container.querySelector<HTMLTextAreaElement>('[aria-label="Message Worker"]')!;
+  await dom.act(() => {
+    if (edit === "Up Arrow") {
+      composer.focus();
+      composer.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    } else dom.container.querySelector<HTMLButtonElement>('[aria-label="Edit Queued Message"]')!.click();
+  });
   await dom.waitFor(() => composer.value === content && document.activeElement === composer);
-  assert.equal(dom.container.querySelector('[aria-label="Cancel Queued Message"]'), null);
+  assert.equal(dom.container.querySelector('[aria-label="Edit Queued Message"]'), null);
+});
+
+test("a file dropped into one Worker Chat cannot attach to the next Chat shown", async t => {
+  const upload = Promise.withResolvers<string[]>();
+  let started = false;
+  const admissions: unknown[] = [];
+  const { dom, render } = await chatHarness(t, undefined, (path, options) => {
+    if (path === "/api/connected-folders/folder/conversations") return { conversations: [
+      { id: "chat", title: "Notes" }, { id: "other", title: "Invoices" },
+    ] };
+    if (path.split("?")[0].endsWith("/conversations/other")) return { messages: [{ ...userMessage, content: "Review the invoices" }] };
+    if (path.endsWith("/context-attachments")) {
+      admissions.push(options.body);
+      return { attachment: { sourcePath: "Dropped/notes.png", sourceFileName: "notes.png" } };
+    }
+  });
+  const handles = { onUploadDroppedFiles: () => { started = true; return upload.promise; } };
+  await render("chat", true, 0, handles);
+  const drop = new window.Event("drop", { bubbles: true, cancelable: true });
+  Object.defineProperty(drop, "dataTransfer", { value: { types: ["Files"] } });
+  await dom.act(() => { dom.container.querySelector('[aria-label="Message Worker"]')!.dispatchEvent(drop); });
+  assert.ok(started);
+  await render("other", true, 0, handles);
+  await dom.waitFor(() => dom.container.textContent!.includes("Review the invoices"));
+  await dom.act(() => upload.resolve(["Dropped/notes.png"]));
+  assert.deepEqual(admissions, []);
+  assert.doesNotMatch(dom.container.textContent!, /notes.png|Attaching/);
 });

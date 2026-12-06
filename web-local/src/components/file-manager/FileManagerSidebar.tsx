@@ -33,7 +33,7 @@ interface SidebarDropHandlers {
  * (nested ones indented under their parent, behind a caret), and the drives,
  * with Settings at its foot, under the update indicator while one shows.
  */
-export function FileManagerSidebar({ connectedFolders, shownConnectedFolder, standardFolders, recentsOpen, trashOpen, atPlaceTop, isCurrent, folderStatuses, folderLook, drives, currentDrive, ejecting, mountable, mounting, onMountDrive, drop, onOpenRecents, onOpenTrash, onAddStandardFolder, onOpenPlace, onStandardFolderMenu, onAddConnectedFolderMenu, onConnectedFolderMenu, onOpenDrive, onEjectDrive, isNewTabClick, onOpenInNewTab, foot }: {
+export function FileManagerSidebar({ connectedFolders, shownConnectedFolder, standardFolders, recentsOpen, trashOpen, atPlaceTop, isCurrent, folderStatuses, folderLook, drives, currentDrive, ejecting, mountable, mounting, onMountDrive, drop, onOpenRecents, onOpenTrash, onAddStandardFolder, onOpenPlace, onStandardFolderMenu, onAddConnectedFolderMenu, onConnectedFolderMenu, onOpenDrive, onEjectDrive, isNewTabClick, onOpenInNewTab, onPlaceTabMenu, foot }: {
   connectedFolders: readonly ConnectedFolderSummary[];
   /** The Connected Folder shown, whose parents are kept open so where you are is in view. */
   shownConnectedFolder: ConnectedFolderSummary | null;
@@ -64,6 +64,7 @@ export function FileManagerSidebar({ connectedFolders, shownConnectedFolder, sta
   /** A click that opens a place in a new tab: ⌘-click on the Mac, Ctrl-click elsewhere. */
   isNewTabClick: (event: MouseEvent<HTMLElement>) => boolean;
   /** Opens a place, the Trash, or Recents in a new tab; a middle click leaves it behind. */
+  onPlaceTabMenu: (target: SidebarTabTarget, event: MouseEvent<HTMLElement>) => void;
   onOpenInNewTab: (target: SidebarTabTarget, options: { behind: boolean }) => void;
   /** The update indicator, when there is one. */
   foot: ReactNode;
@@ -105,6 +106,7 @@ export function FileManagerSidebar({ connectedFolders, shownConnectedFolder, sta
   const newTabProps = (target: SidebarTabTarget, open: () => void) => ({
     onClick: (event: MouseEvent<HTMLElement>) => { if (isNewTabClick(event)) onOpenInNewTab(target, { behind: false }); else open(); },
     onMouseDown: (event: MouseEvent<HTMLElement>) => { if (event.button === 1) event.preventDefault(); },
+    onContextMenu: (event: MouseEvent<HTMLElement>) => onPlaceTabMenu(target, event),
     onAuxClick: (event: MouseEvent<HTMLElement>) => { if (event.button === 1) { event.preventDefault(); onOpenInNewTab(target, { behind: true }); } },
   });
 

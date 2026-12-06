@@ -1,4 +1,4 @@
-.work-request { --work-accent: var(--accent, #5264ba); color: inherit; font: inherit; padding: 12px 0; margin: 0; min-width: 0; }
+.work-request { --work-accent: var(--accent, #5264ba); color: inherit; font: inherit; padding: 12px 0; margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .work-status-line { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 1.6; }
 .work-status-line > .work-text-button { margin-left: auto; }
 .work-status-dot { width: 6px; height: 6px; flex: 0 0 6px; border-radius: 50%; background: currentColor; opacity: .55; }
@@ -29,7 +29,7 @@
 .work-details { margin-top: 10px; font-size: 12px; }
 .work-details summary { cursor: pointer; padding: 4px 0; opacity: .75; }
 .work-details ul, .work-result-files { list-style: none; padding: 0; margin: 6px 0; }
-.work-details li { display: flex; gap: 14px; justify-content: space-between; padding: 5px 0; }
+.work-details li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: 14px; padding: 5px 0; }
 .work-details li span:last-child { opacity: .65; text-align: right; }
 .work-result-summary { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.6; }
 .work-file-button { width: 100%; text-align: left; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; background: transparent; border: 0; border-bottom: 1px solid color-mix(in srgb, currentColor 10%, transparent); padding: 10px 0; transition: color 120ms ease; overflow-wrap: anywhere; }

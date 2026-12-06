@@ -40,9 +40,9 @@ export function ConversationContextControl({ runtime, busy, compacting, onCompac
     : Math.max(0, Math.min(100, runtime.usage.contextPercent));
   const warning = percent !== null && percent >= 85;
   const contextLabel = compacting ? "Compacting conversation context"
-    : contextTokens === null || contextWindow === null
-      ? "Context recalculates after the next model reply"
-      : `Estimated ${formatTokenCount(contextTokens)} of ${formatTokenCount(contextWindow)} context`;
+    : contextTokens === null || contextWindow === null || percent === null
+      ? "Usage updates after the next reply"
+      : `${Math.round(percent)}% used · ${formatTokenCount(contextTokens)} of ${formatTokenCount(contextWindow)} tokens`;
   const processed = totalTokens === null ? null : `${formatTokenCount(totalTokens)} tokens processed in this Chat`;
   return (
     <div className="composer-context-control" ref={containerRef} onBlurCapture={(event) => {
@@ -58,7 +58,7 @@ export function ConversationContextControl({ runtime, busy, compacting, onCompac
         title={processed ? `${contextLabel} · ${processed}` : contextLabel}
         onClick={() => setOpen((current) => !current)}
       >
-        <span>Context</span>
+        <span>{compacting ? "Compacting…" : "Context"}</span>
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <circle className="track" cx="12" cy="12" r="10" />
           {percent !== null ? <circle className="value" cx="12" cy="12" r="3.75" pathLength="100" strokeDasharray={`${percent} 100`} /> : null}
@@ -66,7 +66,6 @@ export function ConversationContextControl({ runtime, busy, compacting, onCompac
       </button>
       {open ? (
         <div className="composer-command-menu composer-context-menu" id={menuId} role="dialog" aria-label="Context">
-          <div className="composer-command-menu-heading"><span>Context</span></div>
           <div className="composer-context-body">
             {percent !== null && contextTokens !== null ? (
               <>
@@ -88,7 +87,7 @@ export function ConversationContextControl({ runtime, busy, compacting, onCompac
             type="button"
             disabled={!runtime.canCompact || busy || compacting}
             title={!runtime.canCompact ? "This harness does not offer compaction" : compacting ? undefined : busy ? "Compact between turns" : "Summarize earlier messages to free up context"}
-            onClick={onCompact}
+            onClick={() => { setOpen(false); triggerRef.current?.focus(); onCompact(); }}
           >
             {compacting ? <Loader2 className="spin" size={13} aria-hidden="true" /> : null}
             {compacting ? "Compacting" : "Compact Chat"}
@@ -263,13 +262,25 @@ export function ComposerModelPicker({ connectedFolderId, fixtureMode, revision, 
   // Apps that cannot run a Chat still link to setup.
   const followsDefault = currentList?.ownChoice === false;
   const waitingApps = connectedFolderId ? currentList?.harnesses?.filter((harness) => !harness.ready || !harness.models.length) ?? [] : [];
-  const noMatches = filterable && query.trim() !== "" && !view.groups.length;
+  const noMatches = filterable && query.trim() !== "" && !view.current && !view.groups.length;
+
+  // Keep one Tab stop across models, Use Default, and apps awaiting setup.
+  // Arrow navigation moves that stop without saving a new model.
+  function updateOptionTabStop() {
+    const options = optionsRef.current?.querySelectorAll<HTMLButtonElement>('button[role="option"]:not(:disabled)');
+    if (!options?.length) return;
+    const focused = document.activeElement;
+    const target = Array.from(options).find(option => option === focused)
+      ?? optionsRef.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]:not(:disabled)') ?? options[0];
+    for (const option of options) option.tabIndex = option === target ? 0 : -1;
+  }
+  useLayoutEffect(updateOptionTabStop, [open, currentList, filter, saving]);
 
   function focusOption(edge: "start" | "end"): boolean {
     const options = optionsRef.current?.querySelectorAll<HTMLButtonElement>('button[role="option"]:not(:disabled)');
     const option = options?.[edge === "end" ? options.length - 1 : 0];
     option?.focus({ preventScroll: true });
-    option?.scrollIntoView({ block: "nearest" });
+    option?.scrollIntoView?.({ block: "nearest" });
     return Boolean(option);
   }
 
@@ -304,7 +315,7 @@ export function ComposerModelPicker({ connectedFolderId, fixtureMode, revision, 
     if (next === null) return;
     event.preventDefault();
     options[next]?.focus({ preventScroll: true });
-    options[next]?.scrollIntoView({ block: "nearest" });
+    options[next]?.scrollIntoView?.({ block: "nearest" });
   }
 
   function renderOption(model: AgentModel) {
@@ -423,7 +434,7 @@ export function ComposerModelPicker({ connectedFolderId, fixtureMode, revision, 
                 if (event.key === "Enter") {
                   // The composer is a form; Enter here picks, never sends.
                   event.preventDefault();
-                  const first = query.trim() ? view.groups[0]?.models[0] : undefined;
+                  const first = query.trim() ? view.current ?? view.groups[0]?.models[0] : undefined;
                   if (first) void chooseModel(first);
                   return;
                 }
@@ -435,7 +446,7 @@ export function ComposerModelPicker({ connectedFolderId, fixtureMode, revision, 
             />
           ) : null}
           {models.length || (!filter.trim() && (currentList?.ownChoice || (onOpenModelSettings && waitingApps.length))) ? (
-            <div className="composer-model-options" role="listbox" aria-label={heading} ref={optionsRef} onKeyDown={navigateOptions}>
+            <div className="composer-model-options" role="listbox" aria-label={heading} ref={optionsRef} onFocus={updateOptionTabStop} onKeyDown={navigateOptions}>
               {view.current ? (
                 <div className="composer-model-group" role="group" aria-label={followsDefault ? "Default" : "Current"}>
                   {view.groups.length || followsDefault ? <div className="composer-model-provider" aria-hidden="true">{followsDefault ? "Default" : "Current"}</div> : null}

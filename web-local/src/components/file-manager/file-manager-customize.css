@@ -4,7 +4,7 @@
  * over a white card, rows divided by hairlines with the label on the left and
  * the control on the right, and the file manager's own buttons, pop-up
  * buttons, fields, and switches. The folder, its name, and the appearance's
- * Undo, Reset, and More stay at the top while the sections scroll.
+ * options stay at the top while the sections scroll.
  */
 
 :root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal {
@@ -74,45 +74,12 @@
 
 :root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal .customize-identity-fields {
   display: grid;
-  gap: 10px;
+  gap: 5px;
   min-width: 0;
-}
-
-:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal .connected-folder-name-editor {
-  display: grid;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-}
-
-:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal .connected-folder-name-form {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal .connected-folder-name-form label {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-
-:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal .connected-folder-name-form label > span {
-  margin: 0 2px;
-  color: var(--fm-text);
-  font-size: calc(12px * var(--fm-scale));
-  font-weight: 600;
 }
 
 /* Fields, as Settings' and the message box's: filled, ringed in the accent while typing. */
-:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal :is(.connected-folder-name-form input, .customize-field, .fm-role-text, .fm-role-input) {
+:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal :is(.customize-field, .fm-role-text, .fm-role-input) {
   width: 100%;
   min-height: 28px;
   box-sizing: border-box;
@@ -126,20 +93,20 @@
   font-size: calc(13px * var(--fm-scale));
 }
 
-:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal :is(.customize-field, .fm-role-text) {
+:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal :is(textarea.customize-field, .fm-role-text) {
   padding: 7px 10px;
   line-height: 1.45;
   resize: vertical;
 }
 
-:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal :is(.connected-folder-name-form input, .customize-field, .fm-role-text, .fm-role-input, .connected-folder-icon-search input):focus-visible {
+:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal :is(.customize-field, .fm-role-text, .fm-role-input, .connected-folder-icon-search input):focus-visible {
   border-color: var(--fm-accent);
   outline: none;
   box-shadow: 0 0 0 3px var(--fm-accent-soft);
 }
 
 /* Buttons, as the file manager's. */
-:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal :is(.connected-folder-name-save, .connected-folder-appearance-toolbar button, .connected-folder-appearance-more > summary) {
+:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal :is(.connected-folder-appearance-toolbar button, .connected-folder-appearance-more > summary) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -158,12 +125,12 @@
   white-space: nowrap;
 }
 
-:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal :is(.connected-folder-name-save, .connected-folder-appearance-toolbar button, .connected-folder-appearance-more > summary):hover:not(:disabled) {
+:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal :is(.connected-folder-appearance-toolbar button, .connected-folder-appearance-more > summary):hover:not(:disabled) {
   background: var(--fm-btn-hover);
   box-shadow: var(--fm-btn-shadow);
 }
 
-:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal :is(.connected-folder-name-save, .connected-folder-appearance-toolbar button):disabled {
+:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal .connected-folder-appearance-toolbar button:disabled {
   opacity: 0.5;
   color: var(--fm-text);
 }
@@ -173,13 +140,7 @@
   height: 14px;
 }
 
-:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal .connected-folder-name-save {
-  height: 28px;
-  min-height: 28px;
-}
-
-:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal .connected-folder-appearance-toolbar,
-:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal .connected-folder-appearance-toolbar .connected-folder-appearance-toolbar-actions {
+:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal .connected-folder-appearance-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -196,7 +157,7 @@
 :root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal .connected-folder-appearance-more > div {
   left: 0;
   right: auto;
-  width: 140px;
+  min-width: max-content;
   border: 0;
   border-radius: 8px;
   background: var(--fm-card);
@@ -348,24 +309,6 @@
   gap: 3px;
   color: var(--fm-text);
   font-size: calc(13px * var(--fm-scale));
-}
-
-:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal .customize-footnote {
-  margin: 6px 4px 0;
-  color: var(--fm-text2);
-  font-size: calc(12px * var(--fm-scale));
-  line-height: 1.45;
-}
-
-:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal .customize-footnote .fm-text-button {
-  padding: 0;
-  font-size: inherit;
-  font-weight: 500;
-}
-
-:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal .customize-footnote .fm-text-button:hover {
-  background: transparent;
-  text-decoration: underline;
 }
 
 /* The model, as a pop-up button. */
@@ -870,5 +813,19 @@
 
   :root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal .connected-folder-color-swatches {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-height: 640px) {
+  :root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-backdrop {
+    padding: 12px;
+  }
+  :root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal {
+    height: calc(100dvh - 24px);
+    max-height: calc(100dvh - 24px);
+    min-height: 0;
+  }
+  :root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal .customize-identity {
+    padding-bottom: 8px;
   }
 }

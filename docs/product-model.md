@@ -78,7 +78,7 @@ other surface.
   on this computer only); beside Connected Folders it offers **New Connected
   Folder…** and **Connect Folder…**. Right-clicking a Standard Folder offers
   **Open Terminal Here**, Show in Finder, **Connect This Folder**, and, for one added with +, Remove
-  from Sidebar. A Connected Folder's dot pulses while its Worker runs and
+  from Sidebar. The Recents, Trash, and drive sidebar menus also offer **Open in New Tab**. A Connected Folder's dot pulses while its Worker runs and
   turns green when a Chat has a reply nobody has read; the same dots mark
   History's Chat rows and the History tab.
 - **Settings:** the foot of the sidebar, below the scrolling lists, ends
@@ -200,7 +200,7 @@ other surface.
   still in the Trash. The list is read again each
   time it is shown, when the window comes back, and when this window moves
   something to the Trash. Search filters it by name. On a Mac the list needs
-  Full Disk Access and says so when it is missing; macOS keeps no record of
+  Full Disk Access. If the list cannot be read, **Try Again** reads it again and the Mac app offers **Open Trash in Finder**. The list headings and deletion controls appear after a successful read. macOS keeps no record of
   where an item came from that AmpleFile can read, so Put Back there points
   to Finder and the rest works. A drive's Trash is read from a disk, never
   from a network share. The list and the Empty Trash result name drives
@@ -211,8 +211,9 @@ other surface.
   (from the top of a place, the folder above it, down to the disk),
   Command-Delete, Return to rename, typing to jump to a name, and the
   Copy, Cut, Paste, and Duplicate keys under **Finder's file actions**).
+  Icon view wraps names to two lines and expands a selected name in full.
   On desktops with the built-in Preview, it follows the selected file and
-  reloads when the listing reports a change in its size or modification time.
+  reloads when the listing reports a change in its size or modification time. **Try Again** rereads a file whose preview failed.
   Shift–Arrow extends or shrinks the selection from its starting item. Repeating
   a letter cycles through matching names when no filename starts with the longer prefix.
   Double-click opens a folder here and a file in its default app; an
@@ -244,7 +245,8 @@ other surface.
   top, **Trash**, or **Recents**); two tabs on different folders of the same
   name each add as few of the folders above as tell them apart, as **Notes —
   Lab** and **Notes — Work**, and the full path is its tooltip. Tabs reorder
-  by dragging within their own window. With the strip focused, Left and Right
+  by dragging within their own window. Right-click a tab for **Close Tab**,
+  **Close Other Tabs**, or **Close Tabs to the Right**. With the strip focused, Left and Right
   select adjacent tabs and Home and End select the first and last. Items dropped on a tab move or copy into its folder under the
   same rules as dropping on the list, and items held over a tab bring it to
   the front. The tabs, their folders, Back and Forward, and the one in front
@@ -593,7 +595,9 @@ other surface.
     damaged or password-protected archive says so.
 - **Path bar and Go to Folder:** clicking an item in the path bar copies its
   path; double-clicking a folder opens it, above the place's top too, where
-  it lives (see **Other folders**); a long path keeps the disk and its
+  it lives (see **Other folders**). A folder segment within the current place
+  offers **Open in New Tab** and, in the desktop app, **Open in New Window**.
+  A long path keeps the disk and its
   last four items whole with "…" between. The button at the bar's start, or
   ⇧⌘G, opens Go to Folder as Finder has it: a path field (a full path, "~/…",
   or a name inside the folder shown) over the names that complete it; Tab
@@ -711,7 +715,7 @@ end. **Load Earlier Messages** reads the preceding page
   selection and the wait.
 - **What the Worker changed:** after a Worker reply (an Automation's Chat
   step included), the files it added, moved, or changed carry a small dot in
-  the list. With no selection, the Connected Folder's **History** tab shows a
+  the list and icon view. **Worker Changes** in the path bar identifies the dot while the folder contains marked items. With no selection, the Connected Folder's **History** tab shows a
   receipt above its changes, listing the first few filenames with **Undo** and
   **Done**. The receipt compares the turn's own "Before turn" and "After
   turn" restore points, so nothing changed after the reply (a paste, a move
@@ -919,7 +923,7 @@ cached in machine-local application state; those caches are disposable and
 versioned apart from the portable append-only transcript.
 
 The composer's model chip shows the model and reasoning level. **Model for
-Next Message** pins the Connected Folder's saved model first and adds search
+Next Message** lists the Connected Folder's saved model first among matching models and adds search
 when more than eight models are available. The menu refreshes after AI
 settings change. A selection
 saves the Connected Folder's choice, and a Chat reads it before every
@@ -936,11 +940,11 @@ the Chat exists it reads **Reasoning for This Chat**, and a level set there
 holds for that Chat and model until the app restarts.
 
 The **Context** button shows a circle that updates from what the harness reports after each step.
-Choosing another model clears the meter until that model reports its usage. It opens a
+Its tooltip and accessible name give the reported usage. Choosing another model clears the meter until that model reports its usage. It opens a
 **Context** popover with the share used, tokens of the window, tokens
 processed in the Chat, and **Compact Chat**, which takes the same route as
 `/compact`. It is available when the harness advertises compaction and waits for the
-harness to confirm it. Pi accepts optional instructions when its command offers them. After a compaction, asked for by hand or made by
+harness to confirm it. While a manual compaction runs, the meter says **Compacting…** and the next message waits in the composer. Pi accepts optional instructions when its command offers them. After a compaction, asked for by hand or made by
 the harness, a quiet saved notice says that earlier
 messages were summarized and the Chat history is still available. Cancelled
 or failed compactions never claim success. An unknown count is never shown
@@ -991,15 +995,13 @@ errors, never a successful chip.
 to the turn shown in the Chat. The agent reads it after its current step,
 and the transcript records it as sent mid-turn. If that turn ends before the
 message reaches it, the message stays in the composer. **Queue** (⌘Return) queues one
-follow-up message behind the running turn as a visible, cancellable draft
-that sends when the turn settles. Stop returns it to the composer. The app
+follow-up message behind the running turn as a visible, editable draft
+that sends when the turn settles. **Edit** or Up Arrow in the empty message box brings it back to the composer. The app
 holds the queued draft (`PUT`/`DELETE …/conversations/:id/queue`, a
 `queued_message` Chat event): every window on the Chat shows it, it outlives
 the window that queued it, and the app sends it as an ordinary turn when the
 running turn ends, with the files staged when it was queued and the Workers
-it addresses with @. A Stop from any surface holds it instead (shown as not
-sent); no later turn sends a held message, and Cancel hands it back to the
-composer. The app numbers every queue change. A window sends the revision it
+it addresses with @. Stop in the current Chat returns the queued words to its composer. A message held by a Stop elsewhere appears as **Held After Stop** until the person edits it. The app numbers every queue change. A window sends the revision it
 saw as `expectedRevision` when it replaces or cancels a draft. If another
 window or the running turn changed the draft first, the host returns HTTP 409
 with the current draft and revision. Windows also use the revision to discard
@@ -1123,9 +1125,9 @@ renaming, or removing a Connected Folder refreshes the table.
 **Customize Connected Folder** shows the same model for that Connected Folder
 and its Worker instructions in its **Worker** section. Its model picker saves
 through the same route as AI Models. If the model becomes unavailable, the
-section keeps its name and offers **Open AI Models** to choose a replacement.
+section names it and offers any available replacements in the same picker.
 Worker instructions are edited only here, including while the Engine is
-unavailable. A background refresh preserves a newer save.
+unavailable. Leaving Instructions or pressing ⌘Return saves the edit. Return adds a line. A background refresh preserves a draft or newer save.
 
 Credentials are shared machine-wide, while model choices and Worker
 instructions are machine-local preferences keyed by portable Connected Folder

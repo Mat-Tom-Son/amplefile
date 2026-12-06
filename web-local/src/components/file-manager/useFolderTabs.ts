@@ -112,9 +112,14 @@ export function useFolderTabs(startLocation: () => FileManagerLocation, openAt: 
     return next.activeId === stateRef.current.activeId ? null : next.tabs.find((tab) => tab.id === next.activeId) ?? null;
   }
 
-  function closeOthers(keep: string) {
-    setState((current) => closeOtherFolderTabs(current, keep));
-    setChats((current) => withoutKeys(current, Object.keys(current).filter((id) => id !== keep)));
+  function closeOthers(keep: string, side: "others" | "right") {
+    const previous = stateRef.current;
+    const next = closeOtherFolderTabs(previous, keep, side);
+    if (next === previous) return null;
+    const closed = previous.tabs.filter(tab => !next.tabs.includes(tab)).map(tab => tab.id);
+    setState(current => closeOtherFolderTabs(current, keep, side));
+    setChats(current => withoutKeys(current, closed));
+    return previous.activeId === next.activeId ? null : activeFolderTab(next);
   }
 
   function select(id: string) {

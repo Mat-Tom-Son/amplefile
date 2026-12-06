@@ -10,31 +10,39 @@ export async function openWorkFile(connectedFolderId: string, path: string): Pro
   } else window.dispatchEvent(new window.CustomEvent("amplefile:open-result-file", { detail: { connectedFolderId, path } }));
 }
 
-export function WorkRequest({ work, error, busy, act, refresh, onOpenFile = openWorkFile, showStop = true, showResultSummary = false, showProgress = true, showResultFiles = true, lastMessage }: {
+export function interruptedReply(messages: readonly ChatMessage[], taskId?: string) {
+  return taskId ? messages.find(message => message.role === "assistant" && message.turnId === taskId && message.interruption)?.interruption : undefined;
+}
+
+export function WorkRequest({ work, error, busy, act, refresh, onOpenFile = openWorkFile, showStop = true, showProgress = true, messages = [] }: {
   work: WorkRequestView | null; error: string | null; busy: boolean;
   act: (action: "answer" | "stop" | "continue", body?: Record<string, unknown>) => Promise<boolean>;
   refresh: () => Promise<void>;
   onOpenFile?: (connectedFolderId: string, path: string) => void | Promise<void>;
-  lastMessage?: ChatMessage;
-  showStop?: boolean; showResultSummary?: boolean; showProgress?: boolean; showResultFiles?: boolean;
+  messages?: readonly ChatMessage[];
+  showStop?: boolean; showProgress?: boolean;
 }) {
   const [fileError, setFileError] = useState<string | null>(null);
-  // A simple completed reply already speaks for itself. Collaboration,
-  // questions, deliverables, and recovery earn the extra line.
-  const shownInReply = work && (work.state === "failed" || work.state === "stopped") && lastMessage?.interruption
-    && lastMessage.turnId === work.taskId && !work.canStop && !work.canContinue && !work.children.length
-    && !work.questionCount && !work.checklist?.length && !work.result?.files.length && !showResultSummary
-    && (!work.detail || work.detail === lastMessage.interruption.message);
-  const visible = work && !shownInReply && (work.state !== "done" || work.hadQuestions || work.children.length || work.result?.files.length || showResultSummary);
+  const reply = interruptedReply(messages, work?.taskId);
+  const sameOutcome = Boolean(reply && (work?.state === "failed" || work?.state === "stopped"));
+  // A limit, a lost result, or a failed follow-up is about the request itself.
+  // The work projection has a single detail field for both request and turn errors.
+  const requestDetail = work?.detail && (!sameOutcome || work.canContinue ||
+    /^(This request reached|A background job|The selected result|The follow-up)/.test(work.detail)) ? work.detail : null;
+  const summary = work?.result?.summary;
+  const showSummary = summary && !(work?.result?.files.length && summary === "Files from the completed work.") && !messages.some(message => message.role === "assistant" && message.turnId === work?.taskId && message.content.trim() === summary.trim());
+  const showStatus = showProgress && !sameOutcome && work && (work.state !== "done" || work.hadQuestions || work.children.length || work.result?.files.length || showSummary);
+  const showStopButton = showStop && work?.canStop;
+  const visible = work && (showStatus || showStopButton || requestDetail || work.canContinue || work.questionCount || work.children.length || work.checklist?.length || work.result?.files.length || showSummary);
   if (!visible && !error) return null;
   return <section className="work-request" aria-label="Work progress" aria-busy={busy} tabIndex={-1}>
     {work && visible ? <>
-      {showProgress ? <div className="work-status-line">
-        <span className={`work-status-dot state-${work.state}`} aria-hidden="true" />
-        <span role="status" aria-live="polite">{work.label}</span>
-        {showStop && work.canStop ? <button type="button" className="work-text-button" disabled={busy} onClick={() => void act("stop")}>Stop</button> : null}
+      {showStatus || showStopButton ? <div className="work-status-line">
+        {showStatus ? <><span className={`work-status-dot state-${work.state}`} aria-hidden="true" />
+        <span>{work.label}</span></> : null}
+        {showStopButton ? <button type="button" className="work-text-button" disabled={busy} onClick={() => void act("stop")}>Stop</button> : null}
       </div> : null}
-      {work.detail ? <p className="work-detail">{work.detail}</p> : null}
+      {requestDetail ? <p className="work-detail">{requestDetail}</p> : null}
       {work.canContinue ? <button className="work-primary-button" type="button" disabled={busy} onClick={() => void act("continue")}>Continue with Saved Results</button> : null}
       {work.checklist?.length ? <ol className="work-checklist" aria-label={`Checklist, ${work.checklist.filter((item) => item.status === "done").length} of ${work.checklist.length} done`}>
         {work.checklist.map((item, index) => <li key={`${index}:${item.text}`} className={`work-checklist-item is-${item.status}`}>
@@ -43,15 +51,15 @@ export function WorkRequest({ work, error, busy, act, refresh, onOpenFile = open
           {item.status === "doing" ? <span className="visually-hidden"> (in progress)</span> : item.status === "done" ? <span className="visually-hidden"> (done)</span> : null}
         </li>)}
       </ol> : null}
-      {work.questions.map((question) => <WorkQuestion key={question.id} question={question} busy={busy} answer={(text) => act("answer", { questionId: question.id, answer: text })} />)}
+      {work.questions.map((question) => <WorkQuestion key={`${question.id}:${question.state}`} question={question} busy={busy} answer={(text) => act("answer", { questionId: question.id, answer: text })} />)}
       {work.questionCount > work.questions.length ? <p className="work-detail">{work.questionCount - work.questions.length} more questions follow these answers.</p> : null}
       {work.children.length ? <details className="work-details">
         <summary>Work Across {work.children.length === 1 ? "Another Worker" : `${work.children.length} Workers`}</summary>
         <ul>{work.children.map((child) => <li key={child.requestId}><span>{child.title}</span><span>{child.label}</span></li>)}</ul>
       </details> : null}
-      {work.result ? <div className="work-result">
-        {showResultSummary ? <p className="work-result-summary">{work.result.summary}</p> : null}
-        {showResultFiles && work.result.files.length ? <ul className="work-result-files" aria-label="Result Files">{work.result.files.map((file) => <li key={`${file.connectedFolderId}:${file.path}`}>
+      {work.result && (showSummary || work.result.files.length > 0) ? <div className="work-result">
+        {showSummary ? <p className="work-result-summary">{work.result.summary}</p> : null}
+        {work.result.files.length ? <ul className="work-result-files" aria-label="Result Files">{work.result.files.map((file) => <li key={`${file.connectedFolderId}:${file.path}`}>
           <button type="button" className="work-file-button" onClick={() => { setFileError(null); void Promise.resolve().then(() => onOpenFile(file.connectedFolderId, file.path)).catch((caught) => setFileError(caught instanceof Error ? caught.message : "Could not open this file.")); }} title={`${file.connectedFolderName} · ${file.path}`}>
             <span>{file.path.split("/").at(-1)}</span><small>{file.connectedFolderName} · Open File</small>
           </button>
@@ -71,7 +79,7 @@ function WorkQuestion({ question, busy, answer }: { question: WorkQuestionView; 
   async function send(text = question.state === "recorded" ? question.answer ?? "" : draft) {
     const form = formRef.current;
     const container = form?.closest<HTMLElement>(".work-request");
-    const fallback = form?.closest<HTMLElement>("article");
+    const fallback = form?.closest<HTMLElement>(".message-list, .popover-transcript");
     if (await answer(text)) {
       clearQuestionDraft(question.id); setSent(true); setDraft("");
       window.requestAnimationFrame(() => {
@@ -82,10 +90,7 @@ function WorkQuestion({ question, busy, answer }: { question: WorkQuestionView; 
   return <form ref={formRef} className="work-question" onSubmit={(event) => { event.preventDefault(); if (question.canAnswer && !busy && !sent) void send(); }}>
     <span className="work-question-origin">{question.from} asks</span>
     <label htmlFor={question.state === "open" ? inputId : undefined}>{question.text}</label>
-    {question.state === "recorded" ? <>
-      <p className="work-detail">Your answer is saved. Continue to deliver it once.</p>
-      <blockquote className="work-saved-answer" tabIndex={0} aria-label="Your saved answer">{question.answer}</blockquote>
-    </>
+    {question.state === "recorded" ? <blockquote className="work-saved-answer" tabIndex={0} aria-label="Your saved answer">{question.answer}</blockquote>
       : <>
         {question.options?.length ? <div className="work-question-choices" role="group" aria-label="Choices">
           {question.options.map((option) => <button key={option} type="button" className="work-choice-button"

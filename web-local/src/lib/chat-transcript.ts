@@ -5,6 +5,25 @@ export function visibleChatMessage(message: ChatMessage) {
   return message.kind === "context_compaction" || message.role !== "system" && (!message.kind || message.kind === "assistant_continuation");
 }
 
+/** A compaction can reach the stream before an outstanding transcript read.
+ * Only carry those live notices forward, and only into their own Chat. */
+export class ChatCompactionNotices {
+  private readonly owners = new WeakMap<ChatMessage, string>();
+
+  receive(chat: string, current: ChatMessage[], notice: ChatMessage) {
+    const existing = current.find(message => message.id === notice.id);
+    this.owners.set(existing ?? notice, chat);
+    return existing ? current : [...current, notice];
+  }
+
+  reconcile(chat: string, current: ChatMessage[], saved: ChatMessage[]) {
+    const ids = new Set(saved.map(message => message.id));
+    const pending = current.filter(message => this.owners.get(message) === chat && !ids.has(message.id));
+    if (pending.length) return [...saved, ...pending];
+    return saved.length === current.length && saved.every((message, i) => message === current[i]) ? current : saved;
+  }
+}
+
 interface Page {
   messages: Array<ChatMessage & { byteOffset?: number }>;
   before: number | null;

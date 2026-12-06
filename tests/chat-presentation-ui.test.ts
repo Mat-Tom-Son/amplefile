@@ -13,7 +13,7 @@ const hook = registerHooks({
   resolve(specifier, context, next) { return specifier === "@fluentui/react-icons" ? { url: "test:presentation-icons", shortCircuit: true } : next(specifier, context); },
   load(url, context, next) { return url === "test:presentation-icons" ? { format: "module", source: iconNames.map((name) => `export const ${name}=${name === "bundleIcon" ? "(filled)=>filled" : "()=>null"};`).join("\n"), shortCircuit: true } : next(url, context); },
 });
-const { ChatMessageRow, MarkdownMessage, copyMarkdownToClipboard } = await import("../web-local/src/components/chat/messages.js");
+const { ChatMessageRow, MarkdownMessage } = await import("../web-local/src/components/chat/messages.js");
 const { RuntimeContextPreview } = await import("../web-local/src/components/chat/activity.js");
 hook.deregister();
 
@@ -32,7 +32,9 @@ test("Chat Copy keeps the full Markdown and safe rich formatting on the native c
   const copies: Array<{ text: string; html?: string }> = [];
   window.ampleFileDesktop = { clipboard: { write: async (content) => { copies.push(content); } } } as NonNullable<Window["ampleFileDesktop"]>;
   const input = "Checking the notes.\n\n## Final answer\n\n**Ready** <script>bad()</script> 🌍";
-  await copyMarkdownToClipboard(input);
+  await dom.render(createElement(ChatMessageRow, { message: { id: "a", role: "assistant", content: input, createdAt: "2026-12-06T09:59:00Z" } }));
+  await dom.act(() => dom.container.querySelector<HTMLButtonElement>('button[aria-label="Copy Message"]')!.click());
+  assert.ok(dom.container.querySelector('button[aria-label="Copied Message"]'));
   assert.equal(copies.length, 1);
   assert.equal(copies[0]!.text, input);
   assert.match(copies[0]!.html!, /<h2>Final answer<\/h2>/);
@@ -81,10 +83,11 @@ test("saved rows expose captured edit text safely, and Copy retains progress plu
   const message: ChatMessage = { id: "reply", role: "assistant", createdAt: "2026-09-27T12:00:00Z", content: input.content,
     assistantPresentation: input.presentation, workTrail: [{ ...tool, kind: "tool" }] };
   const copies: string[] = [];
+  window.ampleFileDesktop = { clipboard: { write: async ({ text }) => { copies.push(text); } } } as NonNullable<Window["ampleFileDesktop"]>;
   const opened: string[] = [];
   const lookedUp: string[] = [];
-  await dom.render(createElement(ChatMessageRow, { message, copied: false, showLanding: true, suppressEnterAnimation: true,
-    connectedFolderId: "folder", connectedFolderRoot: "/folder", onCopyMessage: (_id, value) => { copies.push(value); },
+  await dom.render(createElement(ChatMessageRow, { message, showLanding: true, suppressEnterAnimation: true,
+    connectedFolderId: "folder", connectedFolderRoot: "/folder",
     onOpenConnectedFolderFile: (path) => { opened.push(path); }, resolveConnectedFolderPathLinks: async paths => {
       lookedUp.push(...paths);
       return new Map(paths.map(path => [path, path]));
@@ -212,11 +215,11 @@ test("progress without a final reply stays visible, with one disclosure per reco
         role: "assistant", content: input.content, assistantPresentation: input.presentation, workTrail },
     }));
     await saved([]);
-    assert.equal(dom.container.textContent, input.content);
+    assert.equal(dom.container.textContent!.split(input.content).length - 1, 1);
     for (const [phase, label] of [["interrupted", "Stopped a shell script"], ["error", "Failed to run a shell script"],
       ["complete", "Ran a shell script"], ["running", "Running a shell script"]] as const) {
       await saved([{ kind: "tool", toolName: "bash", text: "Bash", phase, order: 2, detail: recorded }]);
-      const buttons = [...dom.container.querySelectorAll("button")];
+      const buttons = [...dom.container.querySelectorAll<HTMLButtonElement>('button[aria-expanded]')];
       assert.equal(buttons.length, 1, dom.container.textContent!);
       assert.equal(buttons[0]!.getAttribute("aria-label"), label);
       assert.doesNotMatch(dom.container.textContent!, /zsh/);

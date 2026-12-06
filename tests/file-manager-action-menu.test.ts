@@ -117,7 +117,7 @@ test("the native menu is asked for Organize, never for Set Up for Me or a look, 
   const requests: Array<{ actions: Record<string, boolean> }> = [];
   const view = await mountWindow(t, {}, {
     desktop: true, app: { name: "AmpleFile", version: "0", platform: "darwin", iconUrl: "" }, shell: {},
-    connectedFolder: { popupHeaderMenu: async (request: { actions: Record<string, boolean> }) => { requests.push(request); return "organize"; } },
+    connectedFolder: { revealFolder: async () => {}, popupHeaderMenu: async (request: { actions: Record<string, boolean> }) => { requests.push(request); return "organize"; } },
   });
   await view.dom.act(async () => { view.toolbar().querySelector<HTMLButtonElement>('[aria-label="Action"]')!.click(); });
   assert.equal(requests.length, 1);
@@ -289,4 +289,22 @@ test("Recents retries a failed read without offering actions for the folder behi
   await view.dom.waitFor(() => Boolean(view.container.querySelector('[role="grid"][aria-label="Search results"]')));
   assert.equal(view.container.querySelector("aside h2")?.textContent, "Recents");
   assert.equal(view.container.querySelector('aside [role="tablist"]'), null);
+});
+
+
+test("Show in Finder reveals the Connected Folder whose sidebar menu was opened", async t => {
+  const revealed: string[] = [];
+  const view = await mountWindow(t, {}, { app: { platform: "darwin" }, connectedFolder: { revealFolder: async (id: string) => { revealed.push(id); } } });
+  await view.dom.act(() => view.sidebarItem("Garden").dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true })));
+  await view.dom.act(() => view.menuItem("Show in Finder").click());
+  assert.deepEqual(revealed, ["garden"]);
+});
+
+test("the folder background can open another tab at the folder shown", async t => {
+  const view = await mountWindow(t);
+  const grid = view.container.querySelector<HTMLElement>('[role="grid"][aria-label="Lab contents"]')!;
+  await view.dom.act(() => grid.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true })));
+  assert.equal(view.menuItem("Open Folder"), undefined);
+  await view.dom.act(() => view.menuItem("Open in New Tab").click());
+  assert.equal(view.container.querySelectorAll('[aria-label="Folder Tabs"] [role="tab"]').length, 2);
 });

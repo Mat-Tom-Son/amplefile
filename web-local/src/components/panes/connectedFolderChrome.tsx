@@ -1,7 +1,8 @@
+import { CustomizeTextField } from "../modals/CustomizeTextField";
 import { SettingsError } from "../../ui/SettingsControls";
 
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { ArrowDownload20Regular, ArrowClockwise20Regular, ArrowReset20Regular, ArrowUndo20Regular, ArrowUpload20Regular, Checkmark20Regular, ChevronDown20Regular, ChevronLeft20Regular, ChevronRight20Regular, Search20Regular, Warning20Regular } from "@fluentui/react-icons";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type ReactNode } from "react";
+import { ArrowDownload20Regular, ArrowReset20Regular, ArrowUndo20Regular, ArrowUpload20Regular, Checkmark20Regular, ChevronDown20Regular, ChevronLeft20Regular, ChevronRight20Regular, Search20Regular, Warning20Regular } from "@fluentui/react-icons";
 import { accentIdentityFromHex, createConnectedFolderAppearanceProposal, parseConnectedFolderAppearanceProposal, upgradeConnectedFolderAppearanceCustomization } from "../../../../src/shared/connected-folder-appearance";
 import { filterConnectedFolderIconOptions, connectedFolderIconOptions, connectedFolderIconGroups, type ConnectedFolderIconGroupId } from "../../connected-folder-icons";
 import { errorText } from "../../lib/api";
@@ -27,79 +28,6 @@ function CustomizeSection({ id, title, tip, children }: { id: string; title: str
     </div>
     {children}
   </section>;
-}
-
-function ConnectedFolderNameEditor({
-  connectedFolder,
-  onRenameConnectedFolder,
-}: {
-  connectedFolder: ConnectedFolderSummary;
-  onRenameConnectedFolder: (connectedFolder: ConnectedFolderSummary, name: string) => Promise<void>;
-}) {
-  const [name, setName] = useState(connectedFolder.name);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setName(connectedFolder.name);
-    setSaving(false);
-    setError(null);
-  }, [connectedFolder.id, connectedFolder.name]);
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const nextName = name.trim();
-    if (!nextName) {
-      setError("Enter a Connected Folder name.");
-      return;
-    }
-    if (nextName === connectedFolder.name) {
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    try {
-      await onRenameConnectedFolder(connectedFolder, nextName);
-    } catch (renameError) {
-      setError(errorText(renameError));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  function handleKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
-    if (event.key !== "Escape" || saving || name === connectedFolder.name) return;
-    event.preventDefault();
-    setName(connectedFolder.name);
-    setError(null);
-  }
-
-  return (
-    <div className="connected-folder-name-editor">
-      <form className="connected-folder-name-form" onSubmit={(event) => void handleSubmit(event)}>
-        <label>
-          <span>Name</span>
-          <input
-            data-escape-cancels={name !== connectedFolder.name ? "" : undefined}
-            value={name}
-            maxLength={80}
-            autoComplete="off"
-            disabled={saving}
-            onChange={(event) => {
-              setName(event.currentTarget.value);
-              if (error) setError(null);
-            }}
-            onKeyDown={handleKeyDown}
-            aria-label={`Connected Folder name for ${connectedFolder.name}`}
-          />
-        </label>
-        <button className="connected-folder-name-save" type="submit" disabled={saving || !name.trim() || name.trim() === connectedFolder.name} aria-label={saving ? "Saving Name" : undefined}>
-          {saving ? <ArrowClockwise20Regular className="spin" aria-hidden="true" /> : "Save"}
-        </button>
-      </form>
-      {error ? <SettingsError>{error}</SettingsError> : null}
-    </div>
-  );
 }
 
 export const connectedFolderIconPageSize = 96;
@@ -129,6 +57,7 @@ function ConnectedFolderAppearancePanel({
   const [iconGroup, setIconGroup] = useState<ConnectedFolderIconGroupId>("popular");
   const [iconSearchQuery, setIconSearchQuery] = useState("");
   const [iconPage, setIconPage] = useState(0);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [proposalImportError, setProposalImportError] = useState<string | null>(null);
   const previousIconConnectedFolderRef = useRef(connectedFolder.id);
   const proposalFileInputRef = useRef<HTMLInputElement>(null);
@@ -199,25 +128,40 @@ function ConnectedFolderAppearancePanel({
 
   return (
     <div className="connected-folder-appearance-inner">
-      {/* The folder, its name, and the appearance's Undo, Reset, and More stay put while the sections scroll. */}
+      {/* The identity stays in view while the sections scroll. */}
       <div className="customize-identity">
         <div className="customize-identity-preview">
           <div className="fm-customize-preview"><TintedFolder color={identity.color} symbol={customization?.iconName ? identity.Icon : null} /></div>
         </div>
         <div className="customize-identity-fields">
-          <ConnectedFolderNameEditor connectedFolder={connectedFolder} onRenameConnectedFolder={onRenameConnectedFolder} />
+          <CustomizeTextField label="Name" accessibleName={`Connected Folder name for ${connectedFolder.name}`} value={connectedFolder.name} maxLength={80}
+            onSave={async name => {
+              if (!name) throw new Error("Enter a Connected Folder name.");
+              if (name !== connectedFolder.name) await onRenameConnectedFolder(connectedFolder, name);
+            }} />
           <div className="connected-folder-appearance-toolbar">
-            <button type="button" disabled={!canUndo} onClick={() => onUndoConnectedFolder(connectedFolderId)} title="Undo the last appearance change"><ArrowUndo20Regular />Undo</button>
-            <div className="connected-folder-appearance-toolbar-actions">
-              <button type="button" disabled={!customized} onClick={() => onResetConnectedFolder(connectedFolderId)}><ArrowReset20Regular />Reset</button>
-              <details className="connected-folder-appearance-more">
-                <summary aria-label="More Appearance Options">More<ChevronDown20Regular /></summary>
-                <div>
-                  <button type="button" onClick={() => proposalFileInputRef.current?.click()}><ArrowUpload20Regular />Import</button>
-                  <button type="button" onClick={exportAppearanceProposal}><ArrowDownload20Regular />Export</button>
-                </div>
-              </details>
-            </div>
+            <details className="connected-folder-appearance-more" open={optionsOpen}
+              onToggle={event => setOptionsOpen(event.currentTarget.open)}
+              data-escape-cancels={optionsOpen ? "" : undefined}
+              onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOptionsOpen(false); }}
+              onKeyDown={event => {
+                if (optionsOpen && event.key === "Escape") {
+                  event.preventDefault();
+                  setOptionsOpen(false);
+                  event.currentTarget.querySelector("summary")?.focus();
+                }
+              }}>
+              <summary>Appearance Options<ChevronDown20Regular /></summary>
+              <div onClick={event => {
+                setOptionsOpen(false);
+                event.currentTarget.parentElement?.querySelector("summary")?.focus();
+              }}>
+                <button type="button" disabled={!canUndo} onClick={() => onUndoConnectedFolder(connectedFolderId)}><ArrowUndo20Regular />Undo Appearance</button>
+                <button type="button" disabled={!customized} onClick={() => onResetConnectedFolder(connectedFolderId)}><ArrowReset20Regular />Reset Appearance</button>
+                <button type="button" onClick={() => proposalFileInputRef.current?.click()}><ArrowUpload20Regular />Import</button>
+                <button type="button" onClick={exportAppearanceProposal}><ArrowDownload20Regular />Export</button>
+              </div>
+            </details>
           </div>
         </div>
       </div>

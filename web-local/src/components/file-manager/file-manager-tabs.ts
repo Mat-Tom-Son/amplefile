@@ -24,6 +24,9 @@ export interface FolderTab {
   history: FolderHistory;
   view: FolderTabView;
   selection: string[];
+  /** Single selection in Search or Recents, and the Trash's selection, while the window is open. */
+  resultKey?: string | null;
+  trashIds?: string[];
   /** The folder list's scroll position when the tab was last left. */
   scrollTop: number;
   /** The search field's text, and where it searches. */
@@ -84,10 +87,13 @@ export function closeFolderTab(state: FolderTabs, id: string): FolderTabs | null
   return { tabs, activeId: (tabs[index] ?? tabs[index - 1])!.id };
 }
 
-/** Every tab but one closed, the one kept in front. */
-export function closeOtherFolderTabs(state: FolderTabs, keep: string): FolderTabs {
-  const tab = state.tabs.find((item) => item.id === keep);
-  return tab ? { tabs: [tab], activeId: tab.id } : state;
+/** Keep the tab whose menu opened, and optionally the tabs to its left. */
+export function closeOtherFolderTabs(state: FolderTabs, keep: string, side: "others" | "right" = "others"): FolderTabs {
+  const index = state.tabs.findIndex(tab => tab.id === keep);
+  if (index < 0) return state;
+  const tabs = side === "right" ? state.tabs.slice(0, index + 1) : [state.tabs[index]!];
+  if (tabs.length === state.tabs.length) return state;
+  return { tabs, activeId: tabs.some(tab => tab.id === state.activeId) ? state.activeId : keep };
 }
 
 /** A tab dragged to another place in the strip: `toIndex` is where it lands among the tabs as they are now. */
@@ -133,7 +139,7 @@ export function updateFolderTab(state: FolderTabs, id: string, update: (tab: Fol
 export function withTabHistory(tab: FolderTab, history: FolderHistory): FolderTab {
   if (history === tab.history) return tab;
   if (sameLocation(history.location, tab.history.location)) return { ...tab, history };
-  return { ...tab, history, selection: [], query: "", scrollTop: 0 };
+  return { ...tab, history, selection: [], resultKey: null, query: "", scrollTop: 0 };
 }
 
 /**

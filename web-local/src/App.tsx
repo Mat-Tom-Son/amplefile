@@ -86,7 +86,7 @@ export function App() {
   const closeSetUpOffer = useCallback((connectedFolderId: string) => changeSetUpOffers((current) => current.filter((id) => id !== connectedFolderId)), [changeSetUpOffers]);
   // `&setUp=offer` previews the card on the sample Connected Folder shown first.
   const [fixtureSetUpOffer, setFixtureSetUpOffer] = useState(() => fixtureRequested && new URLSearchParams(window.location.search).get("setUp") === "offer");
-  const [settingsDestination, setSettingsDestination] = useState<(SettingsDestination & { back?: () => void }) | null>(null);
+  const [settingsDestination, setSettingsDestination] = useState<SettingsDestination | null>(null);
   const settingsReturnFocusRef = useRef<HTMLElement | null>(null);
   const [modelConfigurationRevision, modelConfigurationChanged] = useModelConfigurationRevision(!fixtureRequested);
   // A folder or file the system asked AmpleFile to open, held until the window shows it.
@@ -107,13 +107,13 @@ export function App() {
   // The Linux preview (`&platform=linux`) draws the Linux title bar too, buttons included.
   const showDesktopTitleBar = ["win32", "linux"].includes(desktopPlatform() ?? "");
 
-  const openSettings = useCallback((page: SettingsPage = "appearance", modelRow?: string, backToCustomization?: () => void) => {
+  const openSettings = useCallback((page: SettingsPage = "appearance", modelRow?: string) => {
     const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (!focused?.closest(".settings-window")) {
       settingsReturnFocusRef.current = focused && focused !== document.body && !focused.closest(".modal-backdrop")
-        ? focused : document.querySelector<HTMLButtonElement>(".connected-folder-pane-switch-trigger");
+        ? focused : document.querySelector<HTMLButtonElement>(".fm-sidebar-foot > button:last-child");
     }
-    setSettingsDestination({ page, modelRow, back: backToCustomization });
+    setSettingsDestination({ page, modelRow });
   }, []);
   const openKeyboardShortcuts = useCallback(() => openSettings("shortcuts"), [openSettings]);
   const closeSettings = useCallback(() => {
@@ -339,7 +339,7 @@ export function App() {
     {error && !fileManagerShown ? <div className="global-error" role="alert"><span>{error}</span><button type="button" onClick={() => setError(null)} aria-label="Dismiss"><X size={15} /></button></div> : null}
     {createConnectedFolderOpen ? <CreateConnectedFolderModal onClose={() => setCreateConnectedFolderOpen(false)} onCreate={createConnectedFolder} /> : null}
     {connectAiOpen ? <ConnectAiDialog fixtureMode={Boolean(fixture)} onClose={() => { finishConnectAi(false); setConnectAiOpen(false); }} onConnected={() => { aiConnected(); finishConnectAi(true); }} /> : null}
-    {settingsDestination ? <DesktopSettingsModal connectedFolders={boot.connectedFolders} fixture={fixture} appearance={appearance} onCustomizeConnectedFolder={(connectedFolderId) => { setSettingsDestination(null); setDesktopAction({ id: Date.now(), command: "customize-connected-folder", connectedFolderId, onBack: () => openSettings("appearance") }); }} connectedFolder={activeConnectedFolder} fixtureMode={Boolean(fixture)} destination={settingsDestination} updateStatus={updateStatus} updateReadFailure={updateReadError ? { message: updateReadError, retry: () => retryUpdateRead(n => n + 1) } : undefined} onUpdateAction={() => void runUpdateAction()} onBackToCustomization={settingsDestination.back ? () => { setSettingsDestination(null); settingsDestination.back?.(); } : undefined} onClose={closeSettings} /> : null}
+    {settingsDestination ? <DesktopSettingsModal connectedFolders={boot.connectedFolders} fixture={fixture} appearance={appearance} onCustomizeConnectedFolder={(connectedFolderId) => { setSettingsDestination(null); setDesktopAction({ id: Date.now(), command: "customize-connected-folder", connectedFolderId, onBack: () => openSettings("appearance") }); }} connectedFolder={activeConnectedFolder} fixtureMode={Boolean(fixture)} destination={settingsDestination} updateStatus={updateStatus} updateReadFailure={updateReadError ? { message: updateReadError, retry: () => retryUpdateRead(n => n + 1) } : undefined} onUpdateAction={() => void runUpdateAction()} onClose={closeSettings} /> : null}
     <ConfirmDialogHost /><ToastHost />
   </div>;
 }

@@ -202,6 +202,7 @@ test("hovering a picture offers Copy and Add to folder, then Show in Files", asy
   const clipboard: unknown[] = [];
   const opened: string[] = [];
   let addedPath: string | undefined;
+  let restored = false;
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
@@ -210,7 +211,7 @@ test("hovering a picture offers Copy and Add to folder, then Show in Files", asy
     const method = init?.method ?? "GET";
     requests.push({ url, method, session: new Headers(init?.headers).get("x-amplefile-session") });
     const path = new URL(url).pathname;
-    if (path === `/api/generated-images/${imageId}`) return new Response(new Blob([pictureBytes], { type: "image/png" }));
+    if (path === `/api/generated-images/${imageId}` || restored && path === `/api/generated-images/${"e".repeat(32)}`) return new Response(new Blob([pictureBytes], { type: "image/png" }));
     if (path.endsWith(`/generated-images/${imageId}`)) return Response.json({ name: "Sage tile.png", mimeType: "image/png", ...(addedPath ? { addedPath } : {}) });
     if (path.endsWith(`/generated-images/${imageId}/add`) && method === "POST") { addedPath = "Sage tile.png"; return Response.json({ path: addedPath, added: true }, { status: 201 }); }
     return new Response("not found", { status: 404 });
@@ -250,7 +251,10 @@ test("hovering a picture offers Copy and Add to folder, then Show in Files", asy
     connectedFolderId: "garden",
   }));
   await dom.waitFor(() => Boolean(document.querySelector(".generated-image-missing")));
-  assert.equal(document.querySelector(".generated-image-missing")!.textContent, "Elsewhere.png is not on this computer.");
+  assert.match(dom.container.textContent!, /Couldn’t load Elsewhere.png/);
+  restored = true;
+  await dom.act(() => [...dom.container.querySelectorAll("button")].find(b => b.textContent === "Try Again")!.click());
+  await dom.waitFor(() => !!dom.container.querySelector('img[alt="Elsewhere.png"]'));
   delete (window as unknown as Record<string, unknown>).ampleFileDesktop;
 });
 

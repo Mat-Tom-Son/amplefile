@@ -19,6 +19,7 @@ interface ComposerProps {
   onStopWaiting?: Action;
   onSteer?: Action;
   onQueue?: Action;
+  onEditQueued?: Action;
   disabled?: boolean;
   stopping?: boolean;
   active?: boolean;
@@ -27,7 +28,7 @@ interface ComposerProps {
 /** The available delivery actions come from the turn being shown. Keys and buttons
  * resolve to the same action, including when a draft can only go with a later turn. */
 export function ChatComposer({ actor, inputRef, value, onChange, folders, onPaste, onSend, onStop,
-  onSteer, onQueue, disabled, stopping, onStopWaiting, active = true }: ComposerProps) {
+  onSteer, onQueue, onEditQueued, disabled, stopping, onStopWaiting, active = true }: ComposerProps) {
   const id = useId();
   const [caret, setCaret] = useState(0);
   const [index, setIndex] = useState(0);
@@ -52,7 +53,7 @@ export function ChatComposer({ actor, inputRef, value, onChange, folders, onPast
   useEffect(() => {
     if (!canStop) return;
     const handleKey = (event: KeyboardEvent) => {
-      if (event.isComposing || event.altKey || event.shiftKey || !(event.metaKey || event.ctrlKey) || event.key !== ".") return;
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey || !(event.metaKey || event.ctrlKey) || event.key !== ".") return;
       event.preventDefault();
       stop.current?.();
     };
@@ -60,6 +61,11 @@ export function ChatComposer({ actor, inputRef, value, onChange, folders, onPast
     return () => window.removeEventListener("keydown", handleKey);
   }, [canStop]);
   useEffect(() => { setIndex(0); }, [mention?.start, query]);
+
+  function run(action?: Action) {
+    inputRef.current?.focus();
+    action?.();
+  }
 
   function choose(folder: MentionFolderOption) {
     if (!mention) return;
@@ -82,7 +88,7 @@ export function ChatComposer({ actor, inputRef, value, onChange, folders, onPast
           aria-autocomplete="list" aria-expanded={open} aria-controls={open ? id : undefined}
           aria-activedescendant={open ? `${id}-${selected}` : undefined}
           onChange={event => { onChange(event.target.value); setCaret(event.target.selectionStart); }}
-          onSelect={event => setCaret(event.currentTarget.selectionStart)} onPaste={onPaste}
+          onSelect={event => setCaret(event.currentTarget.selectionStart)} onBlur={() => setDismissed(key)} onPaste={onPaste}
           onKeyDown={event => {
             if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (open && event.key === "Escape") {
@@ -105,6 +111,11 @@ export function ChatComposer({ actor, inputRef, value, onChange, folders, onPast
                 return;
               }
             }
+            if (!modified && event.key === "ArrowUp" && value === "" && onEditQueued && !disabled) {
+              event.preventDefault();
+              onEditQueued();
+              return;
+            }
             if (event.key !== "Enter") return;
             event.preventDefault();
             if (disabled || !hasText) return;
@@ -113,14 +124,14 @@ export function ChatComposer({ actor, inputRef, value, onChange, folders, onPast
           }} />
       </div>
       {onStop ? <button type="button" className="send-button composer-action stop-send-button composer-stop"
-        aria-label={stopLabel} title={`${stopLabel} (${stopKey})`} disabled={stopping} onClick={onStop}>
+        aria-label={stopLabel} title={`${stopLabel} (${stopKey})`} disabled={stopping} onClick={() => run(onStop)}>
         <Square aria-hidden="true" size={13} />
       </button> : <button type="button" className="send-button composer-action primary" aria-label="Send Message"
-        title="Send Message (Return)" disabled={disabled || !hasText} onClick={onSend}><ArrowUp aria-hidden="true" size={15} /></button>}
+        title="Send Message (Return)" disabled={disabled || !hasText} onClick={() => run(onSend)}><ArrowUp aria-hidden="true" size={15} /></button>}
     </div>
     {onStop && hasText && (onQueue || onSteer) ? <div className="chat-delivery-actions" role="group" aria-label="Send During Turn">
-      {onSteer && <button type="button" aria-label="Steer Message" aria-keyshortcuts="Enter" disabled={disabled} onClick={() => { inputRef.current?.focus(); onSteer(); }} title="Send to the running turn">Steer <kbd>↩</kbd></button>}
-      {onQueue && <button type="button" aria-label="Queue Message" aria-keyshortcuts={`${onSteer ? "" : "Enter "}${platform === "darwin" ? "Meta" : "Control"}+Enter`} disabled={disabled} onClick={() => { inputRef.current?.focus(); onQueue(); }} title="Send after this turn">Queue <kbd>{onSteer ? queueKey : "↩"}</kbd></button>}
+      {onSteer && <button type="button" aria-label="Steer Message" aria-keyshortcuts="Enter" disabled={disabled} onClick={() => run(onSteer)} title="Send to the running turn">Steer <kbd>↩</kbd></button>}
+      {onQueue && <button type="button" aria-label="Queue Message" aria-keyshortcuts={`${onSteer ? "" : "Enter "}${platform === "darwin" ? "Meta" : "Control"}+Enter`} disabled={disabled} onClick={() => run(onQueue)} title="Send after this turn">Queue <kbd>{onSteer ? queueKey : "↩"}</kbd></button>}
     </div> : onStop && hasText && !onSteer && !onQueue ? <p className="chat-draft-status">Send this draft after the current work finishes.</p> : null}
   </>;
 }

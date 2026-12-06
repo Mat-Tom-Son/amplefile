@@ -1,5 +1,6 @@
+import { CustomizeTextField } from "../modals/CustomizeTextField";
 import { SettingsError } from "../../ui/SettingsControls";
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { api, errorText } from "../../lib/api";
 import { subscribeControlEvents } from "../../lib/control-events";
@@ -28,10 +29,9 @@ const workerInstructionsTip = "These instructions stay on this computer and appl
 /**
  * Customize Connected Folder's Worker section: this Worker’s model and instructions.
  */
-export function WorkerSettings({ connectedFolder, fixtureMode, onOpenAiModels }: {
+export function WorkerSettings({ connectedFolder, fixtureMode }: {
   connectedFolder: ConnectedFolderSummary;
   fixtureMode: boolean;
-  onOpenAiModels?: () => void;
 }) {
   const busy = useAiSettingsSaveBusy();
   const [loaded, setLoaded] = useState<WorkerModels | null>(null);
@@ -39,15 +39,10 @@ export function WorkerSettings({ connectedFolder, fixtureMode, onOpenAiModels }:
   const [loadError, setLoadError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const [savedInstructions, setSavedInstructions] = useState<string | null>(null);
-  const [instructions, setInstructions] = useState("");
   const [modelFeedback, setModelFeedback] = useState<Feedback | null>(null);
-  const [instructionsFeedback, setInstructionsFeedback] = useState<Feedback | null>(null);
   const [savingModel, setSavingModel] = useState(false);
-  const [savingInstructions, setSavingInstructions] = useState(false);
   const live = useRef(true);
   const pendingRead = useRef<AbortController | null>(null);
-  const draftRef = useRef({ instructions, saved: savedInstructions });
-  draftRef.current = { instructions, saved: savedInstructions };
   const ids = useId();
   const params = new URLSearchParams({ scope: "connected-folder", connectedFolderId: connectedFolder.id }).toString();
 
@@ -73,9 +68,7 @@ export function WorkerSettings({ connectedFolder, fixtureMode, onOpenAiModels }:
         instructionsRead.then(({ instructions: saved }) => {
           if (controller.signal.aborted) return;
           setInstructionLoadError(null);
-          const draft = draftRef.current;
           setSavedInstructions(saved);
-          if (draft.saved === null || draft.instructions.trim() === draft.saved) setInstructions(saved);
         }, (caught) => { if (!controller.signal.aborted) setInstructionLoadError(errorText(caught)); }),
       ]);
     };
@@ -92,7 +85,6 @@ export function WorkerSettings({ connectedFolder, fixtureMode, onOpenAiModels }:
   const model = loaded?.status.model;
   const selected = models?.find((item) => item.provider === provider && item.id === model);
   const unavailable = model && !selected?.authConfigured ? selected?.name ?? model : null;
-  const instructionsChanged = savedInstructions !== null && instructions.trim() !== savedInstructions;
 
   // A refresh already reading the old settings must read again after the save settles.
   function restartPendingRead() {
@@ -125,31 +117,21 @@ export function WorkerSettings({ connectedFolder, fixtureMode, onOpenAiModels }:
     }
   }
 
-  async function saveInstructions(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!instructionsChanged) return;
-    const release = beginAiSettingsSave();
-    if (!release) return;
+  async function saveInstructions(submitted: string) {
+    let release = beginAiSettingsSave();
+    while (!release) {
+      await aiSettingsSaveDone();
+      release = beginAiSettingsSave();
+    }
     restartPendingRead();
-    const submitted = instructions;
-    setSavingInstructions(true);
-    setInstructionsFeedback(null);
     try {
-      const result = fixtureMode ? { instructions: submitted.trim() }
+      const result = fixtureMode ? { instructions: submitted }
         : await api<{ instructions: string }>("/api/agent/instructions", {
           method: "POST",
           body: { scope: "connected-folder", connectedFolderId: connectedFolder.id, instructions: submitted },
         });
-      if (!live.current) return;
-      setSavedInstructions(result.instructions);
-      setInstructions((current) => current === submitted ? result.instructions : current);
-      setInstructionsFeedback({ text: "Saved" });
-    } catch (caught) {
-      if (live.current) setInstructionsFeedback({ error: true, text: errorText(caught) });
-    } finally {
-      if (live.current) setSavingInstructions(false);
-      release();
-    }
+      if (live.current) setSavedInstructions(result.instructions);
+    } finally { release(); }
   }
 
   const retry = () => setRevision((current) => current + 1);
@@ -163,44 +145,21 @@ export function WorkerSettings({ connectedFolder, fixtureMode, onOpenAiModels }:
         </span>
         {loadError ? <span className="customize-row-control">
           <SettingsError onRetry={retry}>{loadError}</SettingsError>
-        </span> : !loaded ? <span className="customize-row-quiet" role="status">Loading Models…</span> : unavailable ? <span className="customize-row-control">
-          <span className="customize-row-quiet">{unavailable} · Unavailable</span>
-        </span> : connectedModels.length ? <span className="customize-row-control">
+        </span> : !loaded ? <span className="customize-row-quiet" role="status">Loading Models…</span> : connectedModels.length ? <span className="customize-row-control">
+          {unavailable && <span className="customize-row-quiet">{unavailable} · Unavailable</span>}
           <Feedback feedback={modelFeedback} pending={savingModel ? "Saving…" : undefined} />
           <ModelCatalogList id={`${ids}-model-list`} labelledBy={`${ids}-model`} models={connectedModels} value={selected ? modelCatalogKey(selected) : ""} disabled={busy} onChange={(key) => void chooseModel(key)} />
         </span> : <span className="customize-row-control">
-          <span className="customize-row-quiet">No AI Agent App Ready</span>
+          <span className="customize-row-quiet">{unavailable ? `${unavailable} · Unavailable` : "No AI Agent App Ready"}</span>
         </span>}
       </div>
-      <form className="customize-block customize-instructions" onSubmit={(event) => void saveInstructions(event)}>
-        <div className="customize-block-head">
-          <span className="customize-label">
-            <label htmlFor={`${ids}-instructions`}>Instructions</label>
-            <InfoTip label="About Instructions">{workerInstructionsTip}</InfoTip>
-          </span>
-          <span className="customize-row-control">
-            <Feedback feedback={instructionsFeedback?.error || !instructionsChanged ? instructionsFeedback : null} pending={instructionsChanged ? "Unsaved" : undefined} />
-            <button type="submit" className="fm-btn is-small is-primary" disabled={busy || !instructionsChanged}>{savingInstructions ? "Saving…" : "Save"}</button>
-          </span>
-        </div>
-        {instructionLoadError ? <div>
-          <SettingsError onRetry={retry}>{instructionLoadError}</SettingsError>
-        </div> : null}
-        {savedInstructions === null && !instructionLoadError ? <p role="status">Loading Instructions…</p> : null}
-        <textarea
-          disabled={savedInstructions === null}
-          id={`${ids}-instructions`}
-          className="customize-field"
-          rows={4}
-          value={instructions}
-          placeholder={`Preferences for ${connectedFolder.name}’s Worker…`}
-          onChange={(event) => { setInstructions(event.target.value); setInstructionsFeedback(null); }}
-        />
-      </form>
+      <div className="customize-block">
+        {instructionLoadError && <SettingsError onRetry={retry}>{instructionLoadError}</SettingsError>}
+        {savedInstructions !== null ? <CustomizeTextField label="Instructions" multiline value={savedInstructions}
+          note={<InfoTip label="About Instructions">{workerInstructionsTip}</InfoTip>} onSave={saveInstructions} />
+          : !instructionLoadError && <p role="status">Loading Instructions…</p>}
+      </div>
     </div>
-    {onOpenAiModels ? <p className="customize-footnote">
-      <button type="button" className="fm-text-button" onClick={onOpenAiModels}>Open AI Models</button>
-    </p> : null}
   </>;
 }
 

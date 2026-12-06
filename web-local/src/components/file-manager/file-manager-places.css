@@ -64,6 +64,7 @@
   line-height: 1.4;
 }
 
+.fm-trash-recovery,
 .fm-trash-actions {
   display: flex;
   flex: none;
@@ -113,6 +114,12 @@
   .fm-content.is-trash { --fm-columns: minmax(0, 1fr) 150px 74px; }
   .fm-content.is-trash .fm-col-where { display: none; }
 }
+
+@container fm-main (max-width: 460px) {
+  .fm-content.is-trash { --fm-columns: minmax(0, 1fr) 140px; }
+  .fm-content.is-trash .fm-col-size { display: none; }
+}
+
 
 /* A picture or PDF in its icon tile: the tile keeps its size, so windowing keeps its math. */
 .fm-tile-icon.has-thumbnail {

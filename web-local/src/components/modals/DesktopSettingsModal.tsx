@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type * as React from "react";
 import {
   ArrowClockwise20Regular,
-  ArrowLeft20Regular,
   Checkmark16Regular,
   Dismiss20Regular,
   Delete20Regular,
@@ -51,7 +50,7 @@ export interface SettingsDestination {
 
 const noFolders: ConnectedFolderSummary[] = [];
 
-export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, connectedFolders = noFolders, fixture, connectedFolder, fixtureMode = false, destination, onClose, onBackToCustomization, updateStatus, updateReadFailure, onUpdateAction }: {
+export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, connectedFolders = noFolders, fixture, connectedFolder, fixtureMode = false, destination, onClose, updateStatus, updateReadFailure, onUpdateAction }: {
   appearance: ApplicationAppearanceController;
   connectedFolders?: ConnectedFolderSummary[];
   fixture?: ConnectedFolderUiFixture | null;
@@ -60,7 +59,6 @@ export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, c
   fixtureMode?: boolean;
   destination?: SettingsDestination;
   onClose: () => void;
-  onBackToCustomization?: () => void;
   updateStatus: DesktopUpdateStatus | null;
   updateReadFailure?: { message: string; retry: () => void };
   onUpdateAction?: () => void;
@@ -163,11 +161,10 @@ export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, c
     </>
   ) : null;
   return (
-    <ModalShell labelledBy="settings-title" className={`settings-modal settings-window${onBackToCustomization ? " has-parent" : ""}`} backdropClassName="settings-backdrop"
-      onClose={onClose} onBack={onBackToCustomization} surfaceRef={dialogRef} initialFocusRef={closeRef}>
+    <ModalShell labelledBy="settings-title" className="settings-modal settings-window" backdropClassName="settings-backdrop"
+      onClose={onClose} surfaceRef={dialogRef} initialFocusRef={closeRef}>
         <div className="modal-title settings-title">
           <div className="settings-title-copy">
-            {onBackToCustomization ? <button className="ui-control settings-customization-back" type="button" onClick={onBackToCustomization} aria-label="Back to Customize Connected Folder" title="Back to Customize Connected Folder"><ArrowLeft20Regular /> Back</button> : null}
             <div><h2 id="settings-title">Settings</h2></div>
           </div>
           <button ref={closeRef} className="ui-control ui-control--icon settings-close-button" type="button" onClick={onClose} aria-label="Close Settings"><Dismiss20Regular /></button>

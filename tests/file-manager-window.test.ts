@@ -283,7 +283,7 @@ test("Connected Folder search keeps going until it has found everything, and say
   // Every name first, wherever its page came from, then every text match.
   assert.deepEqual(rows().map((row) => row.querySelector(".fm-row-name")?.textContent), ["Sales Archive", " sales & ops.txt ", "Sales link", "Sales deep.md", "a.md", "b.md"]);
   assert.deepEqual(rows().map((row) => row.querySelector(".fm-col-match")?.textContent), ["Name", "Name", "Name", "Name", "Sales report", "more Sales"]);
-  assert.equal(rows()[1]?.querySelector(".fm-row-name")?.getAttribute("title"), "deep/2026/November/Sales Archive/ sales & ops.txt ");
+  assert.equal(rows()[1]?.querySelector(".fm-col-name")?.getAttribute("title"), "deep/2026/November/Sales Archive/ sales & ops.txt ");
   assert.ok(rows()[2]?.querySelector(".fm-link-badge"));
   await dom.act(() => rows()[2]?.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true })));
   assert.deepEqual(opened, [[{ kind: "connected-folder", id: lab.id }, "deep/Sales link", "open"]]);

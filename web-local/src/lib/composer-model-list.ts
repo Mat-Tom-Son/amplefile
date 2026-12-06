@@ -14,7 +14,7 @@ interface ComposerModelGroup<T extends ComposerModelOption> {
 }
 
 interface ComposerModelListView<T extends ComposerModelOption> {
-  /** The saved model, pinned first whatever the filter says; null when it is not in the list. */
+  /** The saved model, pinned first when it matches the filter. */
   current: T | null;
   /** Every other model that matches the filter, grouped by provider in name order. */
   groups: ComposerModelGroup<T>[];
@@ -45,7 +45,7 @@ export function composerModelListView<T extends ComposerModelOption>(
     groups.set(key, group);
   }
   return {
-    current,
+    current: current && composerModelMatches(current, needle) ? current : null,
     groups: [...groups.values()].sort((left, right) => left.name.localeCompare(right.name)),
     providerCount: providers.size,
   };

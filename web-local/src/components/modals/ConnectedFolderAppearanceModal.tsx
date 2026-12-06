@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Dismiss20Regular, ChevronLeft20Regular } from "@fluentui/react-icons";
 
+import { CustomizeFields } from "./CustomizeTextField";
 import { ModalShell } from "../../ui/ModalShell";
 import { connectedFolderIdentityStyle } from "../../lib/connected-folder-identity";
 import { ConnectedFolderAppearancePanel } from "../panes/connectedFolderChrome";
@@ -20,6 +21,16 @@ export function ConnectedFolderAppearanceModal({ onClose, onBack, initialSection
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
+  const fields = useRef(new Set<() => Promise<boolean>>());
+  const leaving = useRef(false);
+  async function leave(exit: () => void) {
+    if (leaving.current) return;
+    leaving.current = true;
+    try {
+      for (const finish of fields.current) if (!await finish()) return;
+      exit();
+    } finally { leaving.current = false; }
+  }
   // One scrolling page: opening at a section scrolls to it. The sections above
   // read their settings after the dialog opens and grow as they arrive, so the
   // section asked for is kept in place until they settle or the person scrolls.
@@ -45,14 +56,14 @@ export function ConnectedFolderAppearanceModal({ onClose, onBack, initialSection
   return (
     <ModalShell labelledBy="connected-folder-appearance-title" className="connected-folder-appearance-surface professional-appearance-surface connected-folder-appearance-modal"
       backdropClassName="connected-folder-appearance-backdrop" style={connectedFolderIdentityStyle(appearance.identity)} surfaceRef={dialogRef}
-      onClose={onClose} onBack={onBack} initialFocusRef={closeRef}>
+      onClose={() => void leave(onClose)} onBack={onBack && (() => void leave(onBack))} initialFocusRef={closeRef}>
         <header className="connected-folder-appearance-modal-title">
-          {onBack && <button className="ui-control" onClick={onBack}><ChevronLeft20Regular /> Back</button>}
+          {onBack && <button className="ui-control" onClick={() => void leave(onBack)}><ChevronLeft20Regular /> Back</button>}
           <h2 id="connected-folder-appearance-title">Customize Connected Folder</h2>
-          <button ref={closeRef} className="ui-control ui-control--icon" type="button" onClick={onClose} aria-label="Close Customize Connected Folder"><Dismiss20Regular /></button>
+          <button ref={closeRef} className="ui-control ui-control--icon" type="button" onClick={() => void leave(onClose)} aria-label="Close Customize Connected Folder"><Dismiss20Regular /></button>
         </header>
         <div className="connected-folder-appearance-modal-body">
-          <ConnectedFolderAppearancePanel {...appearance} />
+          <CustomizeFields.Provider value={fields.current}><ConnectedFolderAppearancePanel {...appearance} /></CustomizeFields.Provider>
         </div>
     </ModalShell>
   );

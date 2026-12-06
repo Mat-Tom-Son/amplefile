@@ -1,7 +1,7 @@
-import { useEffect, useRef, type Dispatch, type MouseEvent, type MutableRefObject, type RefObject, type SetStateAction } from "react";
+import { useEffect, useMemo, useRef, type KeyboardEvent, type Dispatch, type MouseEvent, type RefObject, type SetStateAction } from "react";
 
 import type { TreeEntry } from "../../types";
-import { rangeSelection, type FileManagerView as FileManagerViewMode } from "./file-manager-model";
+import { rangeSelection, typeSelectMatch, type FileManagerView as FileManagerViewMode } from "./file-manager-model";
 import { bandHits, bandRect, bandSelection, revealScrollTop } from "./file-manager-layout";
 import { cssEscape } from "./file-manager-view-helpers";
 import type { EntriesLayout } from "./FileEntries";
@@ -11,15 +11,10 @@ interface FileSelectionContext {
   view: FileManagerViewMode;
   selection: readonly string[];
   setSelection: Dispatch<SetStateAction<string[]>>;
-  selected: ReadonlySet<string>;
-  /** The shown items' paths, in shown order. */
-  order: readonly string[];
-  byPath: ReadonlyMap<string, TreeEntry>;
-  indexByPath: ReadonlyMap<string, number>;
+  visible: readonly TreeEntry[];
+  tabId: string;
   /** The folder list, which scrolls. */
   contentRef: RefObject<HTMLDivElement | null>;
-  /** Where the drawn items are, as FileEntries last published it. */
-  entriesLayoutRef: MutableRefObject<EntriesLayout | null>;
   /** The list shows the folder's items (not search results or Recents), ready, with something in it: a rectangle can start. */
   bandAllowed: boolean;
   /** Changes when the folder shown or the view changes: a rectangle never outlives the folder it was drawn in. */
@@ -32,8 +27,22 @@ interface FileSelectionContext {
  * itself is the caller's, so it can belong to whatever holds the folder shown.
  */
 export function useFileSelection(context: FileSelectionContext) {
-  const { mac, view, selection, setSelection, selected, order, byPath, indexByPath, contentRef, entriesLayoutRef, bandAllowed, folderKey } = context;
+  const { mac, view, selection, setSelection, visible, tabId, contentRef, bandAllowed, folderKey } = context;
   const anchorRef = useRef<string | null>(null);
+  const entriesLayoutRef = useRef<EntriesLayout | null>(null);
+  const order = useMemo(() => visible.map(entry => entry.path), [visible]);
+  const byPath = useMemo(() => new Map(visible.map(entry => [entry.path, entry])), [visible]);
+  const indexByPath = useMemo(() => new Map(order.map((path, index) => [path, index])), [order]);
+  const selected = useMemo(() => new Set(selection.filter(path => byPath.has(path))), [byPath, selection]);
+  const single = selected.size === 1 ? byPath.get(selected.values().next().value!) ?? null : null;
+  const selectedShown = useMemo(() => single ? [single] : selected.size ? visible.filter(entry => selected.has(entry.path)) : [], [single, visible, selected]);
+  const focusPath = selection.at(-1) ?? null;
+  const focusIndex = focusPath ? indexByPath.get(focusPath) ?? -1 : -1;
+  const typeSelectRef = useRef({ text: "", at: 0 });
+  useEffect(() => {
+    anchorRef.current = selection.at(-1) ?? null;
+    typeSelectRef.current = { text: "", at: 0 };
+  }, [folderKey, tabId]); // The tab restores its selection when it returns.
   const indexByPathRef = useRef(indexByPath);
   indexByPathRef.current = indexByPath;
 
@@ -75,6 +84,40 @@ export function useFileSelection(context: FileSelectionContext) {
       return;
     }
     select([entry.path]);
+  }
+
+  function handleSelectionKey(event: KeyboardEvent<HTMLDivElement>) {
+    const command = mac ? event.metaKey : event.ctrlKey;
+    const layout = entriesLayoutRef.current;
+    const columns = layout?.kind === "grid" ? layout.columns : 1;
+    const current = focusIndex;
+    const move = (step: number) => {
+      event.preventDefault();
+      if (!order.length) return;
+      const next = current < 0 ? (step > 0 ? 0 : order.length - 1) : Math.min(order.length - 1, Math.max(0, current + step));
+      const path = order[next]!;
+      const anchor = anchorRef.current ?? focusPath ?? path;
+      if (event.shiftKey) select(rangeSelection(order, anchor, path), anchor);
+      else select([path]);
+    };
+    if (command && (event.key === "a" || event.key === "A")) { event.preventDefault(); select([...order], order[0] ?? null); return; }
+    if (event.key === "ArrowDown") return move(view === "icons" ? columns : 1);
+    if (event.key === "ArrowUp") return move(view === "icons" ? -columns : -1);
+    if (event.key === "ArrowRight" && view === "icons") return move(1);
+    if (event.key === "ArrowLeft" && view === "icons") return move(-1);
+    if (!command && !event.altKey && event.key.length === 1 && /\S/.test(event.key)) {
+      const typed = typeSelectRef.current;
+      const now = Date.now();
+      typed.text = (now - typed.at < 900 ? typed.text : "") + event.key;
+      typed.at = now;
+      let match = typeSelectMatch(visible, typed.text, focusPath);
+      // A real prefix such as "aa" wins. Otherwise another "a" cycles to the next A name.
+      if (!match && typed.text.length > 1 && [...typed.text.toLocaleLowerCase()].every(letter => letter === event.key.toLocaleLowerCase())) {
+        typed.text = event.key;
+        match = typeSelectMatch(visible, typed.text, focusPath);
+      }
+      if (match) { event.preventDefault(); select([match]); }
+    }
   }
 
   // ---- The selection rectangle ----
@@ -190,7 +233,7 @@ export function useFileSelection(context: FileSelectionContext) {
     return () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); window.removeEventListener("blur", up); };
   }, []);
   // A rectangle never outlives the folder it was drawn in.
-  useEffect(() => { bandActionsRef.current.end(); }, [folderKey]);
+  useEffect(() => { bandActionsRef.current.end(); }, [folderKey, tabId, view, bandAllowed]);
 
-  return { anchorRef, select, revealPath, clickEntry, bandRef, startBand, bandJustEnded };
+  return { order, byPath, selected, single, selectedShown, focusPath, focusIndex, entriesLayoutRef, select, clickEntry, bandRef, startBand, bandJustEnded, handleSelectionKey };
 }

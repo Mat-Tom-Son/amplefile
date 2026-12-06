@@ -463,17 +463,14 @@ export function BrowserPageView({ bridge, tab, sample, page, worker, onNavigate,
             {recent.map((entry) => <button type="button" className="fm-browser-recent-item" key={entry.url} onClick={() => go(entry.url)} title={entry.url}>
               <Globe16Regular aria-hidden="true" />
               <span className="fm-browser-recent-title">{entry.title || browserHost(entry.url)}</span>
-              <span className="fm-browser-recent-host">{browserHost(entry.url)}</span>
+              {entry.title && entry.title !== browserHost(entry.url) && <span className="fm-browser-recent-host">{browserHost(entry.url)}</span>}
             </button>)}
           </div>
           <button type="button" className="fm-text-button" onClick={() => void clearHistory()}>Clear Browsing History…</button>
-        </div> : <>
-          <strong>Search or Type a Web Address</strong>
-        </>}
+        </div> : null}
         <span className="fm-browser-state-note">Sign-ins here are shared by every Worker and the AmpleFile Agent.</span>
       </div> : page?.crashed ? <div className="fm-browser-state">
         <strong>This Page Stopped</strong>
-        <span>Reload it to try again.</span>
         <button type="button" className="fm-btn" onClick={() => command("reload")}>Reload</button>
       </div> : page?.error ? <div className="fm-browser-state">
         <strong>This Page Couldn’t Load</strong>

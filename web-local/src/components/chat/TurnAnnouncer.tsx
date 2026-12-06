@@ -6,13 +6,14 @@ import type { WorkRequestState } from "../../../../src/shared/request-presentati
 const visuallyHidden: CSSProperties = { position: "absolute", width: 1, height: 1, margin: -1, padding: 0, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap", border: 0 };
 
 /** Where a Chat's turn stands, as a screen reader hears it. */
-export type TurnStatus = "working" | "replied" | "partial" | "question" | "handed_off" | "failed" | "stopped";
+export type TurnStatus = "working" | "replied" | "partial" | "question" | "waiting_worker" | "handed_off" | "failed" | "stopped";
 
 function turnAnnouncement(status: TurnStatus, who: string): string {
   switch (status) {
     case "working": return `${who} is working.`;
     case "replied": return `${who} replied.`;
     case "partial": return `${who} finished part of the work.`;
+    case "waiting_worker": return `${who} is waiting for another Worker.`;
     case "question": return `${who} has a question for you.`;
     case "handed_off": return `${who} handed work to Connected Folders and is waiting on it.`;
     case "failed": return `${who} could not finish.`;
@@ -24,11 +25,11 @@ function turnAnnouncement(status: TurnStatus, who: string): string {
  * A Worker Chat's turn status: the durable request's state when it is known,
  * otherwise the last reply (an interrupted one did not simply reply).
  */
-export function chatTurnStatus(busy: boolean, workState: WorkRequestState | null | undefined, lastMessage: ChatMessage | undefined): TurnStatus {
+export function chatTurnStatus(busy: boolean, workState: WorkRequestState | null | undefined, lastMessage: ChatMessage | undefined, questionCount?: number): TurnStatus {
   if (busy) return "working";
   switch (workState) {
     case "working": return "working";
-    case "waiting": return "question";
+    case "waiting": return questionCount === 0 ? "waiting_worker" : "question";
     case "handed_off": return "handed_off";
     case "partial": return "partial";
     case "failed": return "failed";
@@ -69,7 +70,7 @@ export function TurnAnnouncer({ conversationKey, status, who }: {
     if (status === null || status === previous.status) return;
     seen.current = { conversationKey, status };
     if (previous.status === null) return;
-    if (status !== "working" && previous.status !== "working" && previous.status !== "handed_off") return;
+    if (status !== "working" && previous.status !== "working" && previous.status !== "handed_off" && previous.status !== "waiting_worker") return;
     setText(turnAnnouncement(status, who));
   }, [conversationKey, status, who]);
   return <div className="turn-announcer" role="status" aria-live="polite" aria-atomic="true" style={visuallyHidden}>{text}</div>;

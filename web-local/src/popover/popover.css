@@ -106,7 +106,7 @@
 .popover-loading-brand { --amplefile-lockup-height: 30px; }
 :scope.popover-loading p { margin: 0; }
 
-.chat-notice { flex: none; margin: 8px 12px 0; user-select: text; }
+.chat-notice { flex: none; max-height: 22vh; overflow-y: auto; margin: 8px 12px 0; user-select: text; }
 
 /* The unavailable notice: a grouped card, as in the panel's Info. */
 .card {
@@ -142,27 +142,19 @@
   .popover-dot.is-run { animation: none; }
 }
 
-.trail { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.trail { overflow-wrap: anywhere; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .trail li { display: flex; align-items: baseline; gap: 8px; }
-.trail li > .popover-dot { align-self: center; }
-.tick { color: var(--fm-green); font-weight: 600; }
-.cross { color: var(--pop-danger); font-weight: 600; }
-.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--fm-text3); flex: none; align-self: center; }
+.trail li > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.trail-workers li { justify-content: space-between; }
+.trail-workers li > :last-child { color: var(--fm-text2); text-align: end; }
 
-/* Conversation details expand in place. */
-.agent-section { display: flex; flex-direction: column; }
 .agent-section-conversation { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-
-/* An inline narrator entry inside the conversation (handed-off trail or
-   settled result), separated like a message. */
-.popover-entry { display: flex; flex-direction: column; gap: 8px; }
-.popover-entry p { margin: 0; }
 
 /* The transcript, as the panel's message list: plain replies, 14px apart. */
 .popover-transcript {
   /* The panel is narrow: its Chat reads two pixels under the Reading Size chosen in Appearance. */
   --amplefile-reading-size: var(--fm-reading-size);
-  min-height: 90px;
+  min-height: 0;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -224,6 +216,15 @@
   color: var(--fm-text);
   line-height: 1.4;
 }
+.popover-user-row { align-self: flex-end; min-width: 0; max-width: 85%; }
+.popover-user-row .popover-message.user { max-width: 100%; }
+.message-footer { min-height: 20px; margin-top: 2px; opacity: 0; }
+:is(.popover-user-row, .popover-message):is(:hover, :focus-within) .message-footer { opacity: 1; }
+.message-footer-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; color: var(--fm-text2); font-size: var(--amplefile-type-xs); }
+.popover-user-row .message-footer-meta { flex-direction: row-reverse; }
+.message-copy-button { display: grid; place-items: center; width: 22px; height: 20px; color: var(--fm-text2); }
+.message-copy-button:hover { background: var(--fm-hover); }
+@media (hover: none) { .message-footer { opacity: 1; } }
 .popover-message.assistant {
   align-self: flex-start;
   width: 100%;
@@ -252,6 +253,7 @@
 .popover-live-reply:empty { display: none; }
 .popover-live-reply > .message-body { margin-top: 6px; }
 .message-table-scroll { max-width: 100%; overflow-x: auto; }
+.message-code-block.wraps pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .message-code-toolbar { display: flex; align-items: center; justify-content: space-between; }
 .message-image { max-width: 100%; }
 .message-attachments { display: flex; flex-wrap: wrap; gap: 4px; padding: 0; margin: 0 0 5px; list-style: none; }
@@ -288,7 +290,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
-  max-height: 82px;
+  max-height: min(82px, 16vh);
   margin: 0;
   padding: 10px 12px 0;
   overflow-y: auto;
@@ -331,7 +333,7 @@
 .context-chip-remove svg { width: 10px; height: 10px; display: block; }
 .context-chip-remove:hover { background: var(--fm-cap2); color: var(--fm-text); }
 
-textarea {
+.composer-field textarea {
   flex: 1;
   width: 100%;
   min-width: 0;
@@ -348,11 +350,11 @@ textarea {
   /* Starts as one line, grows with the draft, then scrolls. */
   field-sizing: content;
   min-height: 28px;
-  max-height: 140px;
+  max-height: min(140px, 22vh);
   overflow-y: auto;
 }
-textarea::placeholder { color: var(--fm-text3); }
-textarea:focus { outline: none; }
+.composer-field textarea::placeholder { color: var(--fm-text3); }
+.composer-field textarea:focus { outline: none; }
 
 /* Send: a small circle inside the field, grey until there is something to send. */
 .composer-action {
@@ -426,7 +428,7 @@ textarea:focus { outline: none; }
 }
 .composer-model-menu button:hover { background: var(--fm-hover); }
 .composer-model-menu button:is([aria-selected="true"], [aria-checked="true"]) { background: var(--fm-accent-soft); }
-.composer-model-options button { width: 100%; }
+.composer-model-options button { width: 100%; overflow-wrap: anywhere; }
 .composer-command-menu-heading, .composer-model-provider { padding: 3px 7px; color: var(--fm-text2); font-size: calc(11px * var(--fm-scale)); }
 .composer-model-filter { min-width: 0; width: 100%; }
 .composer-reasoning-levels { display: flex; flex-wrap: wrap; }
@@ -438,7 +440,7 @@ textarea:focus { outline: none; }
   right: -34px;
   bottom: calc(100% + 14px);
   z-index: 5;
-  max-height: 220px;
+  max-height: min(220px, 42vh);
   overflow: auto;
   display: flex;
   flex-direction: column;
@@ -536,7 +538,6 @@ button.composer-action.primary:disabled { opacity: 1; background: var(--fm-cap2)
 .agent-chat-search svg { width: 14px; height: 14px; flex: none; }
 .agent-chat-search input { width: 100%; min-width: 0; padding: 0; outline: none; border: none; background: none; color: var(--fm-text); font: inherit; }
 .agent-chat-search input::placeholder { color: var(--fm-text3); }
-.agent-chat-search input::-webkit-search-cancel-button { display: none; }
 .agent-chat-list { flex: 1; min-height: 0; margin: 0 -12px; padding: 0 12px 12px; overflow-y: auto; }
 .agent-chat-list > .agent-chat-card { margin-bottom: 16px; }
 .agent-chat-group + .agent-chat-group { margin-top: 16px; }
@@ -579,8 +580,6 @@ button.composer-action.primary:disabled { opacity: 1; background: var(--fm-cap2)
   transition: background-color 110ms ease-out;
 }
 .agent-chat-item:has(> .agent-chat-row:hover), .agent-chat-item:has(> .agent-chat-row[aria-current]) { background: var(--fm-hover); }
-.agent-chat-glyph { display: grid; flex: none; place-items: center; color: var(--fm-text2); }
-.agent-chat-glyph svg { width: 15px; height: 15px; }
 .agent-chat-text { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; }
 .agent-chat-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-chat-text small { overflow: hidden; color: var(--fm-text2); font-size: calc(11px * var(--fm-scale)); text-overflow: ellipsis; white-space: nowrap; }
@@ -589,7 +588,7 @@ button.composer-action.primary:disabled { opacity: 1; background: var(--fm-cap2)
 .agent-chat-options { display: grid; place-items: center; flex: 0 0 28px; width: 28px; height: 26px; margin-right: 6px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--fm-text2); }
 .agent-chat-options:hover, .agent-chat-options[aria-expanded="true"] { background: var(--fm-cap2); color: var(--fm-text); }
 .agent-chat-options svg { width: 16px; height: 16px; }
-.agent-chat-actions { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 12px 10px 37px; }
+.agent-chat-actions { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 12px 10px; }
 .agent-chat-actions > .error-line { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
 .agent-chat-actions button { height: 24px; padding: 0 10px; border-radius: 6px; background: var(--fm-btn); box-shadow: var(--fm-btn-shadow); font-size: calc(12px * var(--fm-scale)); }
 .agent-chat-actions button:not(:disabled):hover { background: var(--fm-btn-hover); }

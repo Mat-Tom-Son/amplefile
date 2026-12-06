@@ -1,9 +1,9 @@
 import { Children, cloneElement, createContext, isValidElement, memo, useContext, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Checkmark20Regular, Copy20Regular, Sparkle20Regular } from "@fluentui/react-icons";
+import { Sparkle20Regular } from "@fluentui/react-icons";
 
-import { copyToClipboard } from "../../lib/clipboard";
+import { MessageCopyButton } from "./MessageCopyButton";
 import type { LiveReply } from "./live-reply-model";
 import { formatDateTime } from "../../lib/format";
 import { resolveMessageImageSource } from "../../lib/message-images";
@@ -22,7 +22,6 @@ export type { ConnectedFolderPathLinkResolver };
 
 interface ChatMessageRowProps {
   message: ChatMessage;
-  copied?: boolean;
   showLanding?: boolean;
   suppressEnterAnimation?: boolean;
   runtimePreviews?: RuntimePreviewEntry[];
@@ -30,16 +29,15 @@ interface ChatMessageRowProps {
   connectedFolderRoot?: string;
   onOpenConnectedFolderFile?: (path: string) => void;
   resolveConnectedFolderPathLinks?: ConnectedFolderPathLinkResolver;
-  onCopyMessage?: (messageId: string, content: string) => void | Promise<void>;
   /** Present only on the Chat's last message while nothing runs: an interrupted reply can be continued. */
   onContinue?: () => void;
   onSetUp?: () => void;
-  setupLabel?: string;
+  onOpenProviders?: () => void;
+  onOpenModels?: () => void;
 }
 
 export const ChatMessageRow = memo(function ChatMessageRow({
   message,
-  copied,
   showLanding,
   suppressEnterAnimation,
   runtimePreviews,
@@ -47,8 +45,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
   connectedFolderRoot,
   onOpenConnectedFolderFile,
   resolveConnectedFolderPathLinks,
-  onCopyMessage,
-  onContinue, onSetUp, setupLabel,
+  onContinue, onSetUp, onOpenProviders, onOpenModels,
 }: ChatMessageRowProps) {
   const popover = !connectedFolderId;
   // A mounted reply owns its file links. Reopening a Chat checks the folder again.
@@ -82,10 +79,11 @@ export const ChatMessageRow = memo(function ChatMessageRow({
   if (message.kind === "assistant_continuation") return <p className="work-continuation" role="note">Continuing with results or questions from delegated work.</p>;
   if (message.kind === "context_compaction") return <p className="work-continuation" role="note">{message.content}</p>;
 
+  const popoverUser = popover && message.role === "user";
   return (
-    <article className={`${popover ? "popover-message" : "message"} ${message.role}${suppressEnterAnimation ? " settled" : ""}`} title={popover ? messageTime : undefined}>
+    <article className={`${popoverUser ? "popover-user-row" : popover ? "popover-message" : "message"} ${message.role}${suppressEnterAnimation ? " settled" : ""}`}>
       {message.role === "user" && message.attachments?.length ? <SentAttachments attachments={message.attachments} onOpenConnectedFolderFile={onOpenConnectedFolderFile} /> : null}
-      <div className="message-surface">
+      <div className={popoverUser ? "message-surface popover-message user" : "message-surface"}>
         {turnView.steps.length ? (
           <RuntimeContextPreview
             entries={turnView.steps}
@@ -106,21 +104,18 @@ export const ChatMessageRow = memo(function ChatMessageRow({
           ? <TurnFiles files={changedFiles} resolveConnectedFolderPathLinks={resolveConnectedFolderPathLinks} onOpenConnectedFolderFile={onOpenConnectedFolderFile} />
           : null}
         {message.role === "assistant" && showLanding && message.landing ? <TurnLanding landing={message.landing} /> : null}
-        {message.role === "assistant" && message.interruption ? <InterruptedTurn interruption={message.interruption} onContinue={onContinue} onSetUp={onSetUp} setupLabel={setupLabel} /> : null}
+        {message.role === "assistant" && message.interruption ? <InterruptedTurn content={message.content} interruption={message.interruption} onContinue={onContinue} onSetUp={onSetUp} onOpenProviders={onOpenProviders} onOpenModels={onOpenModels} /> : null}
       </div>
-      {onCopyMessage && <footer className="message-footer">
+      {replyContent(message.content, message.interruption).trim() && <footer className="message-footer">
         <span className="message-footer-meta">
-          <MessageActions
-            copied={Boolean(copied)}
-            onCopy={() => void onCopyMessage(message.id, message.content)}
-          />
+          <MessageCopyButton kind="Message" text={message.content} />
           {message.createdAt && messageTime ? (
             <time className="message-time" dateTime={message.createdAt} title={messageTime}>
               {messageTime}
             </time>
           ) : null}
           {message.role === "user" && message.delivery === "steer" ? (
-            <span className="message-delivery" title="Sent while the Worker was working; it applied after the step in progress.">Sent Mid-Turn</span>
+            <span className="message-delivery" title="Delivered during the running turn.">Sent Mid-Turn</span>
           ) : null}
         </span>
       </footer>}
@@ -224,22 +219,6 @@ function SentAttachments({ attachments, onOpenConnectedFolderFile }: {
   );
 }
 
-function MessageActions({ copied, onCopy }: { copied: boolean; onCopy: () => void }) {
-  return (
-    <div className="message-actions">
-      <button
-        className={copied ? "message-copy-button is-copied" : "message-copy-button"}
-        type="button"
-        onClick={onCopy}
-        aria-label={copied ? "Copied Message" : "Copy Message"}
-        title={copied ? "Copied" : "Copy Message"}
-      >
-        {copied ? <FluentGlyph icon={Checkmark20Regular} size={14} /> : <FluentGlyph icon={Copy20Regular} size={14} />}
-      </button>
-    </div>
-  );
-}
-
 function TurnLanding({ landing }: { landing: ChatMessageLanding }) {
   return (
     <section className="turn-landing" aria-label="Turn Summary">
@@ -258,9 +237,6 @@ function TurnLanding({ landing }: { landing: ChatMessageLanding }) {
     </section>
   );
 }
-
-/** The message a Continue click sends: the person's own words, shown in the Chat like any message. */
-export const continueInterruptedTurnMessage = "Continue where you left off.";
 
 interface MarkdownLinkTargets {
   connectedFolderLinks: Map<string, string> | null;
@@ -377,11 +353,10 @@ function MessageTable({ children }: { children: ReactNode }) {
       observer?.disconnect();
     };
   }, []);
-  return <div className="message-table-scroll" data-more={more ?? undefined} ref={scroller}><table>{children}</table></div>;
+  return <div className="message-table-scroll" data-more={more ?? undefined} ref={scroller} tabIndex={more ? 0 : undefined} role={more ? "region" : undefined} aria-label={more ? "Scrollable Table" : undefined}><table>{children}</table></div>;
 }
 
 function MarkdownCodeBlock({ children }: { children: ReactNode }) {
-  const [copied, setCopied] = useState(false);
   const text = reactNodeText(children).replace(/\n$/, "");
   const codeElement = Children.toArray(children).find((child) => isValidElement(child)) as ReactElement<{ className?: string }> | undefined;
   const language = codeElement?.props.className?.match(/(?:^|\s)language-([\w-]+)/)?.[1] ?? "";
@@ -389,24 +364,11 @@ function MarkdownCodeBlock({ children }: { children: ReactNode }) {
   // Prose wraps; code keeps its lines.
   const wraps = /^(text|txt|plaintext|md|markdown)$/i.test(language);
 
-  async function copyCode() {
-    try {
-      await copyToClipboard({ text });
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      setCopied(false);
-    }
-  }
-
   return (
     <div className={`message-code-block${wraps ? " wraps" : ""}`}>
       <div className="message-code-toolbar">
         <span>{label}</span>
-        <button className={copied ? "is-copied" : undefined} type="button" onClick={() => void copyCode()} aria-label={copied ? "Copied Code" : "Copy Code"} title={copied ? "Copied" : "Copy Code"}>
-          <FluentGlyph icon={copied ? Checkmark20Regular : Copy20Regular} size={13} />
-          <span>{copied ? "Copied" : "Copy"}</span>
-        </button>
+        <MessageCopyButton kind="Code" text={text} />
       </div>
       <pre>{children}</pre>
     </div>
@@ -464,48 +426,6 @@ function reactNodeText(children: ReactNode): string {
     if (!isValidElement(child)) return "";
     return reactNodeText((child as ReactElement<{ children?: ReactNode }>).props.children);
   }).join("");
-}
-
-export async function copyMarkdownToClipboard(content: string): Promise<void> {
-  await copyToClipboard({ text: content, html: markdownToClipboardHtml(content) });
-}
-
-function markdownToClipboardHtml(markdown: string): string {
-  const blocks = markdown.trim().split(/\n{2,}/).filter((block) => block.trim());
-  const html = blocks.map((block) => {
-    const trimmed = block.trim();
-    const codeFence = /^```[^\n]*\n([\s\S]*?)\n```$/.exec(trimmed);
-    if (codeFence) return `<pre><code>${escapeHtml(codeFence[1] ?? "")}</code></pre>`;
-    const heading = /^(#{1,3})\s+(.+)$/.exec(trimmed);
-    if (heading) {
-      const level = Math.min(3, heading[1]?.length ?? 1);
-      return `<h${level}>${inlineMarkdownToHtml(heading[2] ?? "")}</h${level}>`;
-    }
-    const lines = trimmed.split(/\r?\n/);
-    if (lines.every((line) => /^[-*]\s+/.test(line.trim()))) {
-      return `<ul>${lines.map((line) => `<li>${inlineMarkdownToHtml(line.trim().replace(/^[-*]\s+/, ""))}</li>`).join("")}</ul>`;
-    }
-    if (lines.every((line) => /^\d+[.)]\s+/.test(line.trim()))) {
-      return `<ol>${lines.map((line) => `<li>${inlineMarkdownToHtml(line.trim().replace(/^\d+[.)]\s+/, ""))}</li>`).join("")}</ol>`;
-    }
-    return `<p>${inlineMarkdownToHtml(lines.join("\n"))}</p>`;
-  }).join("");
-  return `<div>${html}</div>`;
-}
-
-function inlineMarkdownToHtml(value: string): string {
-  return escapeHtml(value)
-    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\n/g, "<br>");
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 const codeLanguageNames: Record<string, string> = {

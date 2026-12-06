@@ -36,7 +36,9 @@ answer.
   or questions from punctuation, an idle model, or an ended stream.
 - Working, collaborating, waiting for an agent, and needing the person
   are distinct. Only questions addressed to the person ask for their input.
-  Partial results, stopped work, and interruptions keep their meaning.
+  A saved reply shows its own interruption and recovery action once. Its request
+  still shows outstanding questions, delegated Workers, distinct results, and
+  available actions. Each child keeps its own outcome.
 - Questions show their exact text and origin. An answer names that question;
   double submission cannot start another continuation. A saved answer whose
   delivery failed shows that saved answer and offers Continue with the saved answer. Ordinary replies in
