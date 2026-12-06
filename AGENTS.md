@@ -34,7 +34,7 @@ The interface's words are also the code's: identifiers, HTTP routes, CLI verbs a
 - Treat a folder's harness configuration—`.pi`, `.claude`, and other project locations a harness reads—as executable configuration that belongs to the person and that harness. AmpleFile writes none into a Connected Folder and has no trust prompt of its own. Do not add one.
 - Prefer a harness's own tools, sign-in, and models over app-specific replacements. AmpleFile depends on no harness's packages; Image Providers are OpenAI's and Google's image APIs called with an API key that AmpleFile keeps itself.
 - [Extensions and computer work](docs/extension-foundation.md) records how AmpleFile's own tools reach every harness, Computer Control, and Worker guides. A question to the person goes through the collaboration verbs; there is no other question surface in a Chat.
-- Do not bundle proprietary tools, instructions, or source libraries.
+- Do not bundle proprietary tools, instructions, or source libraries. The one exception is the AmpleFile Engine, which integrates each harness exactly as its pinned T3 Code source does, vendor client libraries included; no harness itself ships.
 - Do not describe a desktop-synchronized folder as native cloud integration. Google Drive works through Google Drive for desktop; direct Drive APIs and native provider OAuth are future adapter work.
 
 ## Product rails
