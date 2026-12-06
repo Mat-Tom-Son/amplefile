@@ -702,10 +702,6 @@ export function createDefaultConnectedFolderIndexEmbedder(options: LlamaIndexEmb
 }
 
 /** The model file's identity, for diagnostics. */
-export function indexModelFileInfo(path: string): { size: number; mtimeMs: number } | null {
-  try { const info = statSync(path); return { size: info.size, mtimeMs: info.mtimeMs }; } catch { return null; }
-}
-
 function abortError(): Error {
   return Object.assign(new Error("Indexing stopped."), { name: "AbortError" });
 }

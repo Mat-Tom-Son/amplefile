@@ -51,7 +51,6 @@ test("a dialog, menu, or sheet across the placeholder makes the page step aside;
   for (const [name, setup] of [
     ["a dialog's backdrop", (element: HTMLElement) => { element.className = "modal-backdrop"; }],
     ["Version History's backdrop", (element: HTMLElement) => { element.className = "publish-review-backdrop"; }],
-    ["the Model Context inspector's backdrop", (element: HTMLElement) => { element.className = "model-context-backdrop"; }],
     ["the backdrop behind Go to Folder", (element: HTMLElement) => { element.className = "fm-goto-back"; }],
     ["the backdrop behind the window's own Action menu", (element: HTMLElement) => { element.className = "fm-menu-back"; }],
     ["an in-window menu", (element: HTMLElement) => { element.setAttribute("role", "menu"); }],

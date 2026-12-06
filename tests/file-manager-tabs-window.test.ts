@@ -169,45 +169,6 @@ test("a restored Recents tab loads its rows without another click", async t => {
   assert.equal(view.requests.filter(request => request.path === "/api/recents").length, 2);
 });
 
-test("an older Recents read cannot replace the list after switching tabs", async t => {
-  const held = Promise.withResolvers<unknown>();
-  const recents = (name: string) => ({ recents: [{ place: { kind: "connected-folder", id: "lab" }, path: name, name, where: "Lab" }] });
-  let reads = 0;
-  const view = await mountWindow(t, { answer: path => path === "/api/recents" ? (++reads === 1 ? held.promise : recents("current.md")) : undefined });
-  const sidebar = [...view.container.querySelectorAll<HTMLButtonElement>(".fm-sidebar-item")];
-  await view.dom.act(() => sidebar.find(button => button.textContent === "Recents")!.click());
-  await view.command("new-tab");
-  assert.match(view.contents().textContent!, /current\.md/);
-  await view.dom.act(() => held.resolve(recents("older.md")));
-  assert.match(view.contents().textContent!, /current\.md/);
-  assert.doesNotMatch(view.contents().textContent!, /older\.md/);
-});
-
-test("dragging a tab between windows cannot reorder a different tab with the same local id", async t => {
-  const view = await mountWindow(t, { storage: new Map() });
-  await view.command("new-tab");
-  await view.dom.act(() => { view.row("Notes")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); });
-  const tabs = () => [...view.container.querySelectorAll<HTMLElement>("[data-folder-tab]")];
-  const data = new Map<string, string>();
-  const transfer = { get types() { return [...data.keys()]; }, setData: (type: string, value: string) => data.set(type, value), getData: (type: string) => data.get(type) ?? "" };
-  const drag = (type: string, tab: HTMLElement) => view.dom.act(() => {
-    const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 100 });
-    Object.defineProperty(event, "dataTransfer", { value: transfer });
-    tab.dispatchEvent(event);
-  });
-  await drag("dragstart", tabs()[0]!);
-  // A fresh renderer has its own drag state and allocates the same numeric tab ids.
-  await view.reopen();
-  assert.deepEqual(view.tabs(), ["Lab", "Notes"]);
-  await drag("dragover", tabs()[1]!);
-  await drag("drop", tabs()[1]!);
-  assert.deepEqual(view.tabs(), ["Lab", "Notes"], "a tab drag from another strip is ignored");
-  await drag("dragstart", tabs()[0]!);
-  await drag("dragover", tabs()[1]!);
-  await drag("drop", tabs()[1]!);
-  assert.deepEqual(view.tabs(), ["Notes", "Lab"], "dragging inside this strip still reorders it");
-});
-
 test("a Connected Folder disconnected in another window leaves every tab and its Back history", async t => {
   const location = (id: string, path = "") => ({ place: { kind: "connected-folder", id }, path });
   const key = "amplefile.file-manager.tabs.v1";

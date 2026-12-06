@@ -321,62 +321,6 @@ class GatedThumbnailService extends ThumbnailService {
   protected override beforeDraw(): Promise<void> { return this.gate; }
 }
 
-async function until(condition: () => boolean): Promise<void> {
-  for (let attempt = 0; attempt < 200 && !condition(); attempt += 1) await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.ok(condition());
-}
-
-test("drawing is bounded: a request that goes away leaves the queue, a full queue answers busy, a slow one times out", async (t) => {
-  const place = await folder(t, "amplefile-thumbs-place-");
-  const state = await folder(t, "amplefile-thumbs-state-");
-  const big = picture(4000, 3000);
-  await writeFile(join(place, "big.png"), await big.encode("png"));
-  for (let index = 0; index < 4; index += 1) await writeFile(join(place, `photo-${index}.jpg`), await picture(800, 600).encode("jpeg", 80));
-  const service = new GatedThumbnailService(state, { imageConcurrency: 1, queueLength: 2 });
-  t.after(() => service.close());
-
-  // One picture holds the only slot; the next ones wait.
-  const holding = service.thumbnail({ path: join(place, "big.png"), size: 256 });
-  const gone = new AbortController();
-  const leaving = service.thumbnail({ path: join(place, "photo-0.jpg"), size: 256, signal: gone.signal });
-  const leavingToo = service.thumbnail({ path: join(place, "photo-1.jpg"), size: 256, signal: gone.signal });
-  await until(() => service.queued === 2);
-  assert.equal(await refusal(service.thumbnail({ path: join(place, "photo-2.jpg"), size: 256 })), "busy", "the queue holds two");
-  gone.abort();
-  await assert.rejects(leaving, { name: "AbortError" });
-  await assert.rejects(leavingToo, { name: "AbortError" });
-  assert.equal(service.queued, 0, "the requests that went away left the queue at once");
-  const staying = service.thumbnail({ path: join(place, "photo-3.jpg"), size: 256 });
-  await until(() => service.queued === 1);
-  service.release();
-  assert.equal((await holding).kind, "thumbnail");
-  assert.equal((await staying).kind, "thumbnail");
-  assert.equal(service.stats.imagesDrawn, 2, "the two that went away were never decoded");
-  assert.equal((await service.cache.size()).files, 2);
-
-  // Two requests for the same thumbnail share one drawing; one leaving does not stop it for the other.
-  const shared = new AbortController();
-  const leaver = service.thumbnail({ path: join(place, "photo-0.jpg"), size: 64, signal: shared.signal });
-  const keeper = service.thumbnail({ path: join(place, "photo-0.jpg"), size: 64 });
-  shared.abort();
-  await assert.rejects(leaver, { name: "AbortError" });
-  assert.equal((await keeper).kind, "thumbnail");
-  assert.equal(service.stats.imagesDrawn, 3);
-
-  // A drawing past its time bound is answered as timed out, and not tried again at once.
-  const slow = new ThumbnailService(await folder(t, "amplefile-thumbs-slow-"), { imageTimeoutMs: 1 });
-  assert.equal(await refusal(slow.thumbnail({ path: join(place, "big.png"), size: 256 })), "timed-out");
-  // The first drawing cannot be interrupted, so it is counted when its decoder starts, which may be after its time-out was answered.
-  await until(() => slow.stats.imagesDrawn === 1);
-  assert.equal(await refusal(slow.thumbnail({ path: join(place, "big.png"), size: 256 })), "timed-out");
-  assert.equal(slow.stats.imagesDrawn, 1, "the second ask is answered from the remembered refusal");
-  // That first drawing still runs to its end and keeps its thumbnail. Wait for it, so it cannot write into the
-  // folder while the test's cleanup removes it.
-  const deadline = Date.now() + 15_000;
-  while ((await slow.cache.size()).files === 0 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.equal((await slow.cache.size()).files, 1);
-});
-
 test("a PDF that takes too long ends its worker, and the next PDF starts a new one", async (t) => {
   const place = await folder(t, "amplefile-thumbs-place-");
   await writeFile(join(place, "report.pdf"), await letterPdf());

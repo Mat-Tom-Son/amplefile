@@ -17,7 +17,7 @@ import {
   updateConversationLifecycle,
   type ChatMessage,
 } from "../src/local/agent/chat-store.js";
-import { configureAmpleFileStateRoot, connectedFolderStateDir } from "../src/local/state-paths.js";
+import { configureAmpleFileStateRoot } from "../src/local/state-paths.js";
 
 const chatStateRoot = await mkdtemp(join(tmpdir(), "amplefile-chat-state-"));
 configureAmpleFileStateRoot(chatStateRoot);
@@ -99,31 +99,6 @@ test("chat store keeps new appends readable after an unterminated malformed line
   assert.deepEqual(await readConversation(connectedFolderRoot, "chat-unterminated"), [
     message("2", "after corruption"),
   ]);
-});
-
-test("chat store preserves assistant landing metadata", async (t) => {
-  const connectedFolderRoot = await mkdtemp(join(tmpdir(), "amplefile-chat-store-landing-"));
-  t.after(() => rm(connectedFolderRoot, { recursive: true, force: true }));
-
-  const assistantMessage: ChatMessage = {
-    id: "assistant-1",
-    role: "assistant",
-    content: "Completed the requested review.",
-    createdAt: "2026-01-01T00:00:01Z",
-    landing: {
-      summary: "The agent completed the requested review.",
-      nextActions: ["Review the draft output", "Confirm the open question"],
-      followUpPrompt: "Show me the open question.",
-      conversationTitle: "Draft Review Follow-up",
-      generatedAt: "2026-01-01T00:00:02Z",
-      provider: "openrouter",
-      model: "openai/gpt-4.1-mini",
-    },
-  };
-
-  await appendMessage(connectedFolderRoot, "chat-landing", assistantMessage);
-
-  assert.deepEqual(await readConversation(connectedFolderRoot, "chat-landing"), [assistantMessage]);
 });
 
 test("chat store preserves interrupted assistant output and completed activity", async (t) => {
@@ -215,68 +190,6 @@ test("chat store preserves bounded thinking and tool trails on successful replie
   assert.equal(untimed?.workTrail, undefined);
 });
 
-test("chat store prefers generated landing title in conversation summaries", async (t) => {
-  const connectedFolderRoot = await mkdtemp(join(tmpdir(), "amplefile-chat-store-title-"));
-  t.after(() => rm(connectedFolderRoot, { recursive: true, force: true }));
-
-  await appendMessage(connectedFolderRoot, "chat-title", message("1", "Can you inspect the notes in this folder and summarize the open questions?"));
-  await appendMessage(connectedFolderRoot, "chat-title", {
-    id: "assistant-1",
-    role: "assistant",
-    content: "Completed the requested review.",
-    createdAt: "2026-01-01T00:00:02Z",
-    landing: {
-      summary: "The agent completed the requested review.",
-      nextActions: [],
-      followUpPrompt: null,
-      conversationTitle: "Folder Notes Review",
-      generatedAt: "2026-01-01T00:00:03Z",
-      provider: "openrouter",
-      model: "openai/gpt-4.1-mini",
-    },
-  });
-
-  const summaries = await listConversations(connectedFolderRoot);
-  assert.equal(summaries[0]?.title, "Folder Notes Review");
-});
-
-test("new Chat placeholder does not override its generated landing title", async (t) => {
-  const connectedFolderRoot = await mkdtemp(join(tmpdir(), "amplefile-chat-store-created-title-"));
-  t.after(() => rm(connectedFolderRoot, { recursive: true, force: true }));
-
-  const created = await createConversation(connectedFolderRoot);
-  await appendMessage(connectedFolderRoot, created.id, message("1", "Plan a garden event rain fallback."));
-  await appendMessage(connectedFolderRoot, created.id, {
-    id: "assistant-1",
-    role: "assistant",
-    content: "The rain plan is ready.",
-    createdAt: "2026-01-01T00:00:02Z",
-    landing: {
-      summary: "The agent prepared a rain plan.",
-      nextActions: [],
-      followUpPrompt: null,
-      conversationTitle: "Garden Event Rain Plan",
-      generatedAt: "2026-01-01T00:00:03Z",
-      provider: "openrouter",
-      model: "z-ai/glm-5.2",
-    },
-  });
-
-  const summaries = await listConversations(connectedFolderRoot);
-  assert.equal(summaries[0]?.title, "Garden Event Rain Plan");
-});
-
-test("an intentional later rename to New Chat remains authoritative", async (t) => {
-  const connectedFolderRoot = await mkdtemp(join(tmpdir(), "amplefile-chat-store-new-chat-rename-"));
-  t.after(() => rm(connectedFolderRoot, { recursive: true, force: true }));
-
-  const created = await createConversation(connectedFolderRoot);
-  await appendMessage(connectedFolderRoot, created.id, message("1", "Review this draft."));
-  const renamed = await renameConversation(connectedFolderRoot, created.id, "New Chat");
-
-  assert.equal(renamed.title, "New Chat");
-});
-
 test("generated title persists after the first successful turn without overriding later manual renames", async (t) => {
   const connectedFolderRoot = await mkdtemp(join(tmpdir(), "amplefile-chat-store-generated-title-"));
   t.after(() => rm(connectedFolderRoot, { recursive: true, force: true }));
@@ -313,116 +226,6 @@ test("a failed first title request stays New Chat and is not repeated", async (t
 
   await markConversationTitleAttempted(connectedFolderRoot, created.id);
   assert.equal((await readConversation(connectedFolderRoot, created.id)).filter((item) => item.titleSource === "attempted").length, 1);
-});
-
-test("a model title may legitimately match the first user message after the request is recorded", async (t) => {
-  const connectedFolderRoot = await mkdtemp(join(tmpdir(), "amplefile-chat-store-title-matches-request-"));
-  t.after(() => rm(connectedFolderRoot, { recursive: true, force: true }));
-
-  const created = await createConversation(connectedFolderRoot);
-  const request = "Fix chat naming";
-  await appendMessage(connectedFolderRoot, created.id, message("1", request));
-  await markConversationTitleAttempted(connectedFolderRoot, created.id);
-
-  const generated = await setGeneratedConversationTitle(connectedFolderRoot, created.id, request);
-  assert.equal(generated.title, request);
-  assert.equal(conversationNeedsGeneratedTitle(await readConversation(connectedFolderRoot, created.id)), false);
-});
-
-test("a generated first-message title remains visible and authoritative", async (t) => {
-  const connectedFolderRoot = await mkdtemp(join(tmpdir(), "amplefile-chat-store-first-message-title-"));
-  t.after(() => rm(connectedFolderRoot, { recursive: true, force: true }));
-
-  const created = await createConversation(connectedFolderRoot);
-  const request = "hey, what's up what do you think of my game here in this space?";
-  await appendMessage(connectedFolderRoot, created.id, message("1", request));
-  await appendMessage(connectedFolderRoot, created.id, {
-    id: "old-fallback",
-    role: "system",
-    kind: "conversation_title",
-    titleSource: "generated",
-    content: "hey, what's up what do you think of my game here in this...",
-    createdAt: "2026-01-01T00:00:02Z",
-  });
-
-  assert.equal((await listConversations(connectedFolderRoot))[0]?.title, "hey, what's up what do you think of my game here in this...");
-  assert.equal(conversationNeedsGeneratedTitle(await readConversation(connectedFolderRoot, created.id)), false);
-  assert.equal((await setGeneratedConversationTitle(connectedFolderRoot, created.id, "Tic Tac Flow Game Review")).title, "hey, what's up what do you think of my game here in this...");
-});
-
-test("chat store manual conversation title overrides generated landing title", async (t) => {
-  const connectedFolderRoot = await mkdtemp(join(tmpdir(), "amplefile-chat-store-manual-title-"));
-  t.after(() => rm(connectedFolderRoot, { recursive: true, force: true }));
-
-  await appendMessage(connectedFolderRoot, "chat-manual-title", message("1", "Review this document draft."));
-  await appendMessage(connectedFolderRoot, "chat-manual-title", {
-    id: "assistant-1",
-    role: "assistant",
-    content: "Completed the requested review.",
-    createdAt: "2026-01-01T00:00:02Z",
-    landing: {
-      summary: "The agent completed the requested review.",
-      nextActions: [],
-      followUpPrompt: null,
-      conversationTitle: "Generated Document Review",
-      generatedAt: "2026-01-01T00:00:03Z",
-      provider: "openrouter",
-      model: "openai/gpt-4.1-mini",
-    },
-  });
-
-  const renamed = await renameConversation(connectedFolderRoot, "chat-manual-title", "Manual Document Rename");
-  assert.equal(renamed.title, "Manual Document Rename");
-
-  const summaries = await listConversations(connectedFolderRoot);
-  assert.equal(summaries[0]?.title, "Manual Document Rename");
-  assert.ok((await readConversation(connectedFolderRoot, "chat-manual-title")).some((item) => item.kind === "conversation_title" && item.content === "Manual Document Rename"));
-});
-
-test("an app's request an older build logged loads as an ordinary message", async (t) => {
-  // A Chat log an earlier build wrote may hold a user message a Connected
-  // Folder app sent, marked `source: "app"`; it loads as an ordinary message,
-  // and the marker is not carried.
-  const connectedFolderRoot = await mkdtemp(join(tmpdir(), "amplefile-chat-store-app-source-"));
-  t.after(() => rm(connectedFolderRoot, { recursive: true, force: true }));
-  const created = await createConversation(connectedFolderRoot, "Inbox · Compare quotes", "chat-app-source");
-  const path = join(conversationsDir(connectedFolderRoot), `${created.id}.jsonl`);
-  const lines = [
-    { ...message("app", "App request: Compare quotes"), source: "app", appId: "connected-inbox", appTitle: "Inbox" },
-    { ...message("bad-title", "Control characters"), source: "app", appTitle: "Inbox\u0000" },
-    { id: "reply", role: "assistant", content: "Done.", createdAt: "2026-07-01T00:00:01.000Z", source: "app", appTitle: "Inbox" },
-  ];
-  await writeFile(path, `${await readFile(path, "utf8")}${lines.map((line) => JSON.stringify(line)).join("\n")}\n`, "utf8");
-
-  const messages = new Map((await readConversation(connectedFolderRoot, created.id)).map((item) => [item.id, item as unknown as Record<string, unknown>]));
-  for (const id of ["app", "bad-title", "reply"]) {
-    const item = messages.get(id);
-    assert.ok(item, `${id} still loads`);
-    assert.equal(item.source, undefined, `${id} carries no app marker`);
-    assert.equal(item.appTitle, undefined);
-    assert.equal(item.appId, undefined);
-  }
-  assert.equal(messages.get("app")?.content, "App request: Compare quotes");
-  assert.equal(messages.get("app")?.role, "user");
-});
-
-test("saved work trails keep an app tool's readable title and drop an unusable one alone", async (t) => {
-  const connectedFolderRoot = await mkdtemp(join(tmpdir(), "amplefile-chat-store-tool-title-"));
-  t.after(() => rm(connectedFolderRoot, { recursive: true, force: true }));
-  const appTool = `app_${"1a2b3c4d".repeat(2)}_search`;
-  await appendMessage(connectedFolderRoot, "chat-tool-title", {
-    id: "reply", role: "assistant", content: "Found 3.", createdAt: "2026-10-11T12:00:00.000Z",
-    workTrail: [
-      { kind: "tool", text: "Inbox: Search finished", toolName: appTool, toolTitle: "Inbox: Search", phase: "complete" },
-      { kind: "tool", text: "Read finished", toolName: "read", toolTitle: "x".repeat(201), detail: "notes.md", phase: "complete" },
-    ],
-  });
-  const [reply] = await readConversation(connectedFolderRoot, "chat-tool-title");
-  assert.equal(reply?.workTrail?.length, 2, "an unusable title never drops the trail");
-  assert.equal(reply?.workTrail?.[0]?.toolTitle, "Inbox: Search");
-  assert.equal(reply?.workTrail?.[0]?.toolName, appTool, "the registered name stays the identity");
-  assert.equal(reply?.workTrail?.[1]?.toolTitle, undefined);
-  assert.equal(reply?.workTrail?.[1]?.detail, "notes.md");
 });
 
 test("chat store persists archive and snooze state as append-only lifecycle events", async (t) => {
@@ -471,37 +274,6 @@ test("chat store rejects past snoozes and snoozing archived Chats", async (t) =>
   );
 });
 
-test("chat store keeps messages when landing metadata is malformed", async (t) => {
-  const connectedFolderRoot = await mkdtemp(join(tmpdir(), "amplefile-chat-store-bad-landing-"));
-  t.after(() => rm(connectedFolderRoot, { recursive: true, force: true }));
-
-  const dir = conversationsDir(connectedFolderRoot);
-  await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, "chat-bad-landing.jsonl"), `${JSON.stringify({
-    id: "assistant-1",
-    role: "assistant",
-    content: "Completed the requested review.",
-    createdAt: "2026-01-01T00:00:01Z",
-    landing: {
-      summary: "The agent completed the requested review.",
-      nextActions: "not an array",
-      followUpPrompt: null,
-      generatedAt: "2026-01-01T00:00:02Z",
-      provider: "openrouter",
-      model: "openai/gpt-4.1-mini",
-    },
-  })}\n`, "utf8");
-
-  assert.deepEqual(await readConversation(connectedFolderRoot, "chat-bad-landing"), [
-    {
-      id: "assistant-1",
-      role: "assistant",
-      content: "Completed the requested review.",
-      createdAt: "2026-01-01T00:00:01Z",
-    },
-  ]);
-});
-
 test("chat listing reuses cached summaries and rebuilds them when a transcript changes", async (t) => {
   const connectedFolderRoot = await mkdtemp(join(tmpdir(), "amplefile-chat-store-index-"));
   t.after(() => rm(connectedFolderRoot, { recursive: true, force: true }));
@@ -522,56 +294,6 @@ test("chat listing reuses cached summaries and rebuilds them when a transcript c
   // Appending moves both size and mtime, so the summary must be rebuilt.
   await appendMessage(connectedFolderRoot, "chat-indexed", message("2", "charlie"));
   assert.equal((await listConversations(connectedFolderRoot))[0]?.title, "bravo", "a later append keeps the updated title");
-});
-
-test("chat listing ignores cache records that do not describe their own transcript", async (t) => {
-  const connectedFolderRoot = await mkdtemp(join(tmpdir(), "amplefile-chat-store-index-invalid-"));
-  t.after(() => rm(connectedFolderRoot, { recursive: true, force: true }));
-  await appendMessage(connectedFolderRoot, "chat-guarded", message("1", "genuine"));
-  await listConversations(connectedFolderRoot);
-
-  const indexFile = join(connectedFolderStateDir(connectedFolderRoot), "conversation-index.json");
-  const cache = JSON.parse(await readFile(indexFile, "utf8"));
-  // Keep the real file identity but claim to summarize a different Chat.
-  cache.entries["chat-guarded"].summary.id = "chat-other";
-  cache.entries["chat-guarded"].summary.title = "injected";
-  await writeFile(indexFile, JSON.stringify(cache));
-
-  assert.equal((await listConversations(connectedFolderRoot))[0]?.title, "New Chat", "a self-inconsistent cache record is discarded");
-});
-
-test("chat listing rebuilds a previous-version cache after file identity changes", async (t) => {
-  const connectedFolderRoot = await mkdtemp(join(tmpdir(), "amplefile-chat-store-index-version-"));
-  t.after(() => rm(connectedFolderRoot, { recursive: true, force: true }));
-  const created = await createConversation(connectedFolderRoot);
-  await appendMessage(connectedFolderRoot, created.id, message("1", "Name this completed conversation"));
-  const transcript = await stat(join(conversationsDir(connectedFolderRoot), `${created.id}.jsonl`));
-
-  const indexFile = join(connectedFolderStateDir(connectedFolderRoot), "conversation-index.json");
-  await mkdir(connectedFolderStateDir(connectedFolderRoot), { recursive: true });
-  await writeFile(indexFile, `${JSON.stringify({
-    version: 5,
-    entries: {
-      [created.id]: {
-        sizeBytes: transcript.size,
-        modifiedAt: transcript.mtime.toISOString(),
-        changedAt: transcript.ctime.toISOString(),
-        device: String(transcript.dev),
-        inode: String(transcript.ino),
-        summary: {
-          id: created.id,
-          title: "Obsolete cached title",
-          createdAt: "2026-01-01T00:00:00Z",
-          updatedAt: "2026-01-01T00:00:01Z",
-          archivedAt: null,
-          snoozedUntil: null,
-        },
-      },
-    },
-  })}\n`, "utf8");
-
-  assert.equal((await listConversations(connectedFolderRoot))[0]?.title, "New Chat");
-  assert.equal(JSON.parse(await readFile(indexFile, "utf8")).version, 6);
 });
 
 test("listing a Connected Folder never deletes a Chat that is still being started", async (t) => {

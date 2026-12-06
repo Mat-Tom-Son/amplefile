@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync } from "node:fs";
-import { appendFile, mkdir, open, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { constants, existsSync, lstatSync } from "node:fs";
+import { mkdir, open, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { fileChangeIdentity } from "../file-version.js";
@@ -29,7 +29,7 @@ export interface ChatMessage {
   turnId?: string;
   /** Stable caller identity used to make turn acceptance idempotent. */
   requestId?: string;
-  /** A user message delivered into an already-running turn through Pi's steering queue. */
+  /** A user message delivered into an already-running turn. */
   delivery?: "steer";
 }
 
@@ -61,7 +61,7 @@ export interface ChatMessageInterruptionActivity {
   detail?: string;
   toolName?: string;
   toolTitle?: string;
-  phase?: "queued" | "running" | "streaming" | "complete" | "error";
+  phase?: ChatWorkTrailEntry["phase"];
 }
 
 export type ChatMessageWorkTrailEntry = ChatWorkTrailEntry;
@@ -75,7 +75,7 @@ export interface ConversationSummary {
   snoozedUntil: string | null;
 }
 
-export interface ConversationLifecyclePatch {
+interface ConversationLifecyclePatch {
   archived?: boolean;
   snoozedUntil?: string | null;
 }
@@ -164,17 +164,36 @@ export async function createConversation(
   assertValidConversationId(conversationId);
   const existing = await readConversation(connectedFolderRoot, conversationId);
   if (existing.length) return conversationSummary(conversationId, existing);
-  const now = new Date().toISOString();
+  const heading = initialConversationTitle(title);
+  await appendMessage(connectedFolderRoot, conversationId, heading);
+  return conversationSummary(conversationId, [heading]);
+}
+
+function initialConversationTitle(title: string): ChatMessage {
   const normalizedTitle = normalizeConversationTitle(title) || untitledConversationTitle;
-  await appendMessage(connectedFolderRoot, conversationId, {
-    id: randomUUID(),
-    role: "system",
-    kind: "conversation_title",
+  return {
+    id: randomUUID(), role: "system", kind: "conversation_title",
     titleSource: normalizedTitle === untitledConversationTitle ? "placeholder" : "manual",
-    content: normalizedTitle,
-    createdAt: now,
-  });
-  return { id: conversationId, title: normalizedTitle, createdAt: now, updatedAt: now, archivedAt: null, snoozedUntil: null };
+    content: normalizedTitle, createdAt: new Date().toISOString(),
+  };
+}
+
+/** Publish a newly allocated copy only when its complete portable history can be opened. */
+export async function writeCopiedConversation(root: string, id: string, title: string, carried: ChatMessage[]): Promise<ConversationSummary> {
+  const messages = [initialConversationTitle(title), ...carried.map(message => {
+    const { turnId: _turn, requestId: _request, delivery: _delivery, ...content } = message;
+    return { ...content, id: randomUUID() };
+  })];
+  const path = conversationPath(root, id);
+  const temporary = path + "." + randomUUID() + ".tmp";
+  await mkdir(conversationsDir(root), { recursive: true });
+  try {
+    await writeFile(temporary, messages.map(message => JSON.stringify(message) + "\n").join(""), { flag: "wx", flush: true });
+    await rename(temporary, path);
+  } finally {
+    await unlink(temporary).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; });
+  }
+  return conversationSummary(id, messages);
 }
 
 export async function renameConversation(
@@ -217,7 +236,7 @@ export async function setGeneratedConversationTitle(
     titleSource: "generated",
     content: normalizedTitle,
     createdAt: new Date().toISOString(),
-  });
+  }, false);
   return conversationSummary(conversationId, await readConversation(connectedFolderRoot, conversationId));
 }
 
@@ -274,6 +293,12 @@ export async function updateConversationLifecycle(
   return conversationSummary(conversationId, await readConversation(connectedFolderRoot, conversationId));
 }
 
+/** The portable history through the last saved reply, without the unfinished user turn or host metadata. */
+export function settledChatMessages(messages: ChatMessage[]): ChatMessage[] {
+  const last = messages.map(message => message.role).lastIndexOf("assistant");
+  return messages.slice(0, last + 1).filter(message => message.role !== "system");
+}
+
 export async function readConversation(connectedFolderRoot: string, conversationId: string): Promise<ChatMessage[]> {
   return (await readConversationFile(connectedFolderRoot, conversationId)).messages;
 }
@@ -312,11 +337,11 @@ async function readConversationFile(connectedFolderRoot: string, conversationId:
   return { messages, malformedLineCount };
 }
 
-export async function appendMessage(connectedFolderRoot: string, conversationId: string, message: ChatMessage): Promise<void> {
+export async function appendMessage(connectedFolderRoot: string, conversationId: string, message: ChatMessage, create = true): Promise<void> {
   const path = conversationPath(connectedFolderRoot, conversationId);
   const previous = conversationAppendQueues.get(path) ?? Promise.resolve();
   const operation = previous.catch(() => undefined).then(async () => {
-    await mkdir(conversationsDir(connectedFolderRoot), { recursive: true });
+    if (create) await mkdir(conversationsDir(connectedFolderRoot), { recursive: true });
     const prefix = await needsLineBreakBeforeAppend(path) ? "\n" : "";
     const { workTrail: _workTrail, assistantPresentation: _presentation, ...base } = message;
     const workTrail = parseChatMessageWorkTrail(message.workTrail);
@@ -326,7 +351,11 @@ export async function appendMessage(connectedFolderRoot: string, conversationId:
       ...(workTrail?.length ? { workTrail } : {}),
       ...(assistantPresentation ? { assistantPresentation } : {}),
     };
-    await appendFile(path, `${prefix}${JSON.stringify(stored)}\n`, { encoding: "utf8", flush: true });
+    const file = await open(path, constants.O_WRONLY | constants.O_APPEND | constants.O_NOFOLLOW | (create ? constants.O_CREAT : 0));
+    try {
+      await file.writeFile(`${prefix}${JSON.stringify(stored)}\n`);
+      await file.sync();
+    } finally { await file.close(); }
   });
   conversationAppendQueues.set(path, operation);
   try {
@@ -528,6 +557,11 @@ function isChatMessageInterruption(value: unknown): value is ChatMessageInterrup
     && record.activities.every(isChatMessageInterruptionActivity);
 }
 
+function isTrailPhase(value: unknown): boolean {
+  return value === undefined || value === "queued" || value === "running" || value === "streaming"
+    || value === "complete" || value === "error" || value === "interrupted";
+}
+
 function isChatMessageInterruptionActivity(value: unknown): value is ChatMessageInterruptionActivity {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const record = value as Partial<ChatMessageInterruptionActivity>;
@@ -535,14 +569,7 @@ function isChatMessageInterruptionActivity(value: unknown): value is ChatMessage
     && (record.detail === undefined || typeof record.detail === "string")
     && (record.toolName === undefined || typeof record.toolName === "string")
     && (record.toolTitle === undefined || typeof record.toolTitle === "string")
-    && (
-      record.phase === undefined
-      || record.phase === "queued"
-      || record.phase === "running"
-      || record.phase === "streaming"
-      || record.phase === "complete"
-      || record.phase === "error"
-    );
+    && isTrailPhase(record.phase);
 }
 
 function parseChatMessageWorkTrail(value: unknown): ChatMessageWorkTrailEntry[] | undefined {
@@ -588,14 +615,7 @@ function isChatMessageWorkTrailEntry(value: unknown): value is ChatMessageWorkTr
     && (record.order === undefined || (Number.isSafeInteger(record.order) && record.order >= 0))
     && (record.detail === undefined || (typeof record.detail === "string" && record.detail.length <= 4_096))
     && (record.toolName === undefined || (typeof record.toolName === "string" && record.toolName.length <= 256))
-    && (
-      record.phase === undefined
-      || record.phase === "queued"
-      || record.phase === "running"
-      || record.phase === "streaming"
-      || record.phase === "complete"
-      || record.phase === "error"
-    );
+    && isTrailPhase(record.phase);
 }
 
 function isChatMessageLanding(value: unknown): value is ChatMessageLanding {

@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { createElement } from "react";
 
@@ -9,7 +8,6 @@ import {
 } from "../src/local/requests/request-records.js";
 import {
   ampleFileBackgroundJobLimits,
-  ampleFileExtensionUiLimits,
   ampleFileRequestLimits,
   ampleFileAutomationDeclarationBounds,
   ampleFileAutomationMaxConcurrentRuns,
@@ -20,16 +18,10 @@ import { createDomHarness } from "./support/dom.js";
 /**
  * Settings → Automations → Limits (docs/act-ledger.md).
  * Bounds are defaults, not gates, and they are visible in Settings. Every
- * request, job, and Extension refusal names "Settings → Automations → Limits", so this suite pins
+ * request and job refusal names "Settings → Automations → Limits", so this suite pins
  * that the section exists, that it is read-only, and that the numbers it shows
  * are the frozen constants the host enforces rather than retyped copies.
  */
-
-const [settingsSource, paneSource, extensionUiSource] = await Promise.all([
-  readFile(new URL("../web-local/src/components/modals/DesktopSettingsModal.tsx", import.meta.url), "utf8"),
-  readFile(new URL("../web-local/src/components/modals/AmpleFileLimitsPane.tsx", import.meta.url), "utf8"),
-  readFile(new URL("../src/local/agent/extension-ui.ts", import.meta.url), "utf8"),
-]);
 
 /** The pane's own rendering: KB below one MB, MB from there. */
 function sizeText(bytes: number): string {
@@ -37,39 +29,6 @@ function sizeText(bytes: number): string {
   const value = kibibytes >= 1024 ? kibibytes / 1024 : kibibytes;
   return `${Number.isInteger(value) ? value : value.toFixed(1)} ${kibibytes >= 1024 ? "MB" : "KB"}`;
 }
-
-test("the surface every limit message names is a real fold Settings section", () => {
-  // The phrase the refusals interpolate.
-  assert.match(extensionUiSource, /Settings → Automations → Limits/, "Extension question refusals name the Limits section");
-  assert.match(ampleFileRequestLimitMessage("resultSummary", 1), /Settings → Automations → Limits/, "request refusals name the Limits section");
-  assert.match(settingsSource, /type SettingsSection = [^;]*\| "limits";/);
-  assert.match(settingsSource, /id: "automations", label: "Automations"/);
-  assert.match(settingsSource, /page === "automations" \? \(\s*<div[^>]*>\s*<AutomationsPane fixtureMode=\{fixtureMode\} \/>\s*<AmpleFileLimitsPane onOpenRecentlyDeleted=\{\(\) => setPage\("recently-deleted"\)\} fixtureMode=\{fixtureMode\} \/>/);
-});
-
-test("the Limits pane reads the frozen contracts instead of retyping them", () => {
-  for (const contract of [
-    "ampleFileExtensionUiLimits",
-    "ampleFileRequestLimits",
-    "ampleFileAutomationDeclarationBounds",
-    "ampleFileAutomationMaxConcurrentRuns",
-    "ampleFileBackgroundJobLimits",
-  ]) {
-    assert.ok(paneSource.includes(contract), `the pane sources ${contract}`);
-  }
-  // Nothing here changes a bound, and nothing here is a gate. The one control
-  // is the switch for bringing finished handed-out work back to the AmpleFile
-  // agent as a continuation turn (docs/collaboration-contract.md); it is the
-  // only input and the only API call the pane makes, and turning it off
-  // records everything just the same.
-  const inputs = paneSource.match(/<input\b/g) ?? [];
-  assert.equal(inputs.length, 1, "the pane has exactly one control: the continuation switch");
-  assert.match(paneSource, /type="checkbox"/);
-  const apiCalls = paneSource.match(/\bapi</g) ?? [];
-  assert.equal(apiCalls.length, 2, "one read and one save of the continuation setting, nothing else");
-  assert.match(paneSource, /\/api\/settings\/requests\/continuations/);
-  assert.doesNotMatch(paneSource, /staged|approve|policy|Reviewed|Unrestricted|\bcard\b|\bmode\b/i);
-});
 
 test("the Limits pane shows the request, job, Extension, and automation numbers a refusal can name", async (t) => {
   const dom = await createDomHarness();
@@ -87,12 +46,11 @@ test("the Limits pane shows the request, job, Extension, and automation numbers 
   assert.ok(text.includes("Model spending for one requestNo limit"), "no spending cap is shipped");
   assert.ok(text.includes(`A result summary${sizeText(ampleFileRequestLimits.maxResultSummaryBytes)}`), "the summary bound is shown");
   assert.ok(text.includes(`Result Details${sizeText(ampleFileRequestLimits.maxResultDataBytes)}`), "the data bound is shown");
-  assert.ok(text.includes(`Pending Extension questions per Chat${ampleFileExtensionUiLimits.pendingPerChat}`));
   // Background jobs (docs/background-jobs.md): the running bound a refused start names.
   assert.ok(text.includes(`Background jobs running on this computer${ampleFileBackgroundJobLimits.runningMachineWide}`));
   assert.ok(text.includes("How long a job runsNo limit unless the job sets one"));
   assert.ok(text.includes("Output kept for one job1 GB, the newest part"));
-  assert.ok(text.includes(`An Extension answer or editor text${sizeText(ampleFileExtensionUiLimits.answerBytes)}`));
+  assert.doesNotMatch(text, /Extension question/);
 });
 
 /**

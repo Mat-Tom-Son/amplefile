@@ -13,7 +13,7 @@
  * The result is bounded: at most 20 hits, each excerpt at most 240
  * characters, and at most 20 not-yet-indexed folders named.
  */
-import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { HostTool, HostToolContext } from "../engine/host-tools.js";
 
 import { partialChatCoverageWords, lexicalOnlyWords } from "../index/embedder-words.js";
 import { isWeakHit } from "../index/hit-order.js";
@@ -22,9 +22,9 @@ import { pdfNotReadReasons, pdfNotReadText, pdfReaderUnavailableText } from "../
 import type { RecallHit, RecallKind } from "../index/recall.js";
 import type { ChunkLocation } from "../index/store.js";
 
-export type RecallToolScope = "folder" | "tree";
+type RecallToolScope = "folder" | "tree";
 
-export interface RecallToolInput {
+interface RecallToolInput {
   exact?: boolean;
   query: string;
   path?: string;
@@ -45,7 +45,7 @@ export const maxQueryCharacters = 1_000;
 const maxExcerptCharacters = 240;
 export const maxNamedFolders = 20;
 
-export const recallToolDescription = [
+const recallToolDescription = [
   "Use Smart Search to find words or ideas in this Connected Folder’s files, including pictures and scans, and its Chats.",
   "Indexing runs on this computer. Recall gives the calling model file paths or Chat references, short excerpts from the source text, and Role purposes when results are grouped by Connected Folder. Each hit gives its location, match reason, age and freshness.",
   "For “which of my files mention X?”, use query X, exact true and kinds [\"files\"]. Cite hits with a path and the requested words in their excerpt. A hit with a chat field is a conversation. Pictures and scanned pages can have readable text too.",
@@ -55,7 +55,7 @@ export const recallToolDescription = [
   "scope \"tree\" also searches the files of the Connected Folders nested inside this one, at any depth, and groups hits by the nested folder that owns them with its id, name, path and Role purpose: use it to find which nested Worker holds something. You may read a nested folder's file a hit names; changing it goes to that folder's Worker with chat_handoff. Nested Workers' Chats are never searched.",
 ].join(" ");
 
-export const recallToolParameters = {
+const recallToolParameters = {
   type: "object",
   properties: {
     exact: { type: "boolean", description: "Find this literal word or phrase in the source text. Use for questions about files that mention particular words." },
@@ -93,26 +93,18 @@ export function parseRecallToolInput(params: unknown, allowed: readonly RecallTo
   return { query, limit, scope, ...(value.exact === true && { exact: true }), ...(path ? { path } : {}), ...(kinds?.length ? { kinds } : {}) };
 }
 
-export function createRecallTool(host: RecallToolHost): ToolDefinition<any> {
+export function createRecallTool(host: RecallToolHost): HostTool {
   return {
     name: recallToolName,
-    label: "Recall",
     description: recallToolDescription,
-    promptSnippet: "Find where something is in this Connected Folder (and nested ones) by words and meaning",
-    promptGuidelines: [
-      'For questions about files that mention a word, call recall with exact: true and kinds: ["files"]. Answers about files cite hits that have a path.',
-      "Use recall to find where to look before reading: it points at files and Chats, then read the original before relying on or quoting it. A stale hit means read it again; coverage says what the index has not read.",
-      "Use recall with scope tree to find which nested Connected Folder's Worker holds something; hand changes to that Worker with chat_handoff.",
-    ],
     parameters: recallToolParameters as any,
-    executionMode: "parallel",
-    async execute(_toolCallId: string, params: unknown, signal?: AbortSignal) {
+    async execute(params: unknown, { signal }: HostToolContext) {
       const input = parseRecallToolInput(params);
       const result = await host.recall(input, signal);
       const presented = presentRecallResult(input, result);
       return { content: [{ type: "text" as const, text: JSON.stringify(presented, null, 1) }], details: { scope: input.scope, hits: countHits(result), folders: result.searched } };
     },
-  } as ToolDefinition<any>;
+  } as HostTool;
 }
 
 /** The pointer a model reads for one hit; paths are relative to the caller's own folder. */
@@ -131,7 +123,7 @@ export interface RecallPointer {
   sameBytesAlsoAt?: string[];
 }
 
-export interface RecallPresentation {
+interface RecallPresentation {
   query: string;
   scope?: "tree";
   hits?: RecallPointer[];
@@ -189,7 +181,7 @@ export function pointer(hit: RecallHit, folderPath: string, now: number): Recall
   };
 }
 
-export function describeLocation(location: ChunkLocation): string {
+function describeLocation(location: ChunkLocation): string {
   const range = (name: string, value: { start: number; end: number }) => value.start === value.end ? `${name} ${value.start}` : `${name}s ${value.start}–${value.end}`;
   const parts: string[] = [];
   if (location.lines) parts.push(range("line", location.lines));

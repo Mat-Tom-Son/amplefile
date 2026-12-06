@@ -1,8 +1,8 @@
-import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { HostTool, HostToolContext } from "../engine/host-tools.js";
 
-export type CollaborationOperation = "children" | "handoff" | "steer" | "stop" | "copy" | "report" | "ask" | "answer" | "wait";
+type CollaborationOperation = "children" | "handoff" | "steer" | "stop" | "copy" | "report" | "ask" | "answer" | "wait";
 export interface CollaborationToolHost {
-  invoke(operation: CollaborationOperation, taskId: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>;
+  invoke(operation: CollaborationOperation, taskId: string, input: Record<string, unknown>, signal: AbortSignal, callId: string): Promise<unknown>;
 }
 const text = { type: "string", minLength: 1 };
 const strings = { type: "array", items: text };
@@ -18,14 +18,13 @@ const specs: Array<{ operation: CollaborationOperation; description: string; pro
   { operation: "wait", description: "Read a delegated task's result, or wait up to 120 seconds. Returns immediately when the child needs an answer. Reading a completed result records delivery so it is not repeated.", properties: { task: text, connectedFolder: text, seconds: { type: "number", minimum: 0, maximum: 120 } }, required: ["task"] },
 ];
 
-export function createCollaborationTools(host: CollaborationToolHost, currentTask: () => string | undefined): ToolDefinition<any>[] {
+export function createCollaborationTools(host: CollaborationToolHost, taskId: string): HostTool[] {
   return specs.map(({ operation, description, properties, required }) => ({
     name: `chat_${operation}`, label: `Chat ${operation}`, description,
     parameters: { type: "object", properties, required, additionalProperties: false } as any,
-    async execute(_id: string, params: Record<string, unknown>, signal?: AbortSignal) {
-      const taskId = currentTask();
-      if (!taskId) throw new Error("Collaboration tools require your own running turn.");
-      const result = await host.invoke(operation, taskId, params, signal);
+    async execute(params: Record<string, unknown>, { signal, callId }: HostToolContext) {
+      if (!callId) throw new Error("Collaboration tools require your own running turn.");
+      const result = await host.invoke(operation, taskId, params, signal, callId);
       return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }], details: result };
     },
   }));

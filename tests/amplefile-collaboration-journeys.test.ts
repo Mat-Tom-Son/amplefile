@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { holdOrFail, startFakeEngineChats } from "./support/engine.js";
 
 import { conversationsDir } from "../src/local/agent/chat-store.js";
 import type { AmpleFileCliActReceiptV3 } from "../src/local/cli/act-receipts.js";
@@ -111,13 +112,6 @@ interface Journey {
 
 async function startJourney(prefix: string): Promise<Journey> {
   const sandbox = await mkdtemp(join(tmpdir(), `amplefile-journey-${prefix}-`));
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  await writeFile(join(sandbox, "agent", "extensions", "hold.ts"), `export default function (pi) {
-    pi.registerCommand("hold", {
-      description: "Hold a test turn",
-      handler: async () => await new Promise((resolve) => setTimeout(resolve, 25)),
-    });
-  }\n`, "utf8");
   const stateBase = join(sandbox, "state");
   const held = new Set<string>();
   const prompts: Array<{ connectedFolderId: string; conversationId: string; taskId: string }> = [];
@@ -127,14 +121,14 @@ async function startJourney(prefix: string): Promise<Journey> {
   // reach the gate after the last release, and a held turn would keep
   // `close()` waiting forever.
   let draining = false;
-  const open = (): Promise<LocalApiHandle> => {
+  const open = async (): Promise<LocalApiHandle> => {
     draining = false;
     return startLocalApi({
       port: 0,
       stateBase,
       connectedFolderBase: join(sandbox, "content"),
       loadEnv: false,
-      piRuntimeProvider: { async resolveRuntime() { return { agentDir: join(sandbox, "agent") }; } },
+      engine: (await startFakeEngineChats(holdOrFail(25))).engine,
       beforeAgentPrompt: async (event) => {
         prompts.push({ connectedFolderId: event.connectedFolderId, conversationId: event.conversationId, taskId: event.taskId });
         if (draining || !held.has(event.connectedFolderId)) return;

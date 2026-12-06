@@ -262,7 +262,6 @@ export interface ToolLimits {
 export type ToolRunner = (command: ToolCommand, limits?: ToolLimits) => Promise<ToolResult>;
 /** Eject's tools have the same shape. */
 export type EjectCommand = ToolCommand;
-export type EjectCommandResult = ToolResult;
 export type EjectRunner = ToolRunner;
 
 const toolTimeoutMs = 60_000;

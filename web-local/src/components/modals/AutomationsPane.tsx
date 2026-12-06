@@ -449,8 +449,8 @@ export function AutomationsPane({ fixtureMode = false }: { fixtureMode?: boolean
                         : "none yet"}
                     </p>
                     {detail.fileWatch?.notice ? <p className="automation-catch-up-notice">{detail.fileWatch.notice}</p> : null}
-                    <p>New files that arrive while an Automation is running start one follow-up run; edits and renames made then are skipped.</p>
-                  </> : <p>New files that arrive while an Automation is running start one follow-up run; edits and renames made then, and changes made while the computer sleeps or AmpleFile restarts, are skipped.</p>}
+                    <p>New files that arrive during a run can start one follow-up run. Edits and renames during the run are skipped.</p>
+                  </> : <p>New files that arrive during a run can start one follow-up run. AmpleFile skips edits and renames during a run and changes during sleep or restart.</p>}
                 </section> : null}
                 <dl className="automation-facts">
                   <div><dt>Next</dt><dd>{detail.nextScheduledAt ? formatDateTime(detail.nextScheduledAt) : "—"}</dd></div>

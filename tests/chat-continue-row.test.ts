@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import test from "node:test";
@@ -79,11 +79,3 @@ test("a stopped reply's card claims a saved reply only when the record marks one
   assert.match(card(), /Its reply so far is kept above\./);
 });
 
-test("Continue sends without the files staged for the person's draft", async () => {
-  const chatPanel = await readFile(resolve("web-local/src/components/chat/ChatPanel.tsx"), "utf8");
-  assert.match(chatPanel, /sendMessageRef\.current\(continueInterruptedTurnMessage, \{ withoutAttachments: true \}\)/);
-  // The file manager's message box hands its own references in (`options.attachments`); Continue still sends none.
-  assert.match(chatPanel, /const attachmentsForSend = options\.withoutAttachments \? \[\] : options\.attachments \?\? contextAttachments;/);
-  assert.match(chatPanel, /contextPaths: attachmentsForSend\.map/);
-  assert.doesNotMatch(chatPanel, /contextPaths: contextAttachments\.map\(\(attachment\) => attachment\.sourcePath\),\n\s*transientConversation/);
-});

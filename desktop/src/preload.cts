@@ -55,7 +55,6 @@ contextBridge.exposeInMainWorld("ampleFileDesktop", {
     iconUrl: internalProtocol ? `${internalProtocol}://app/_desktop-assets/icon-32.png` : "",
   },
   runtime: {
-    getHealth: () => ipcRenderer.invoke("amplefile:runtime:health"),
     onRendererRecovered: (callback: () => void) => {
       const listener = () => callback();
       ipcRenderer.on("amplefile:runtime:renderer-recovered", listener);

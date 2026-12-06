@@ -6,14 +6,14 @@
  * system prompt, which keeps it current and leaves the cached prompt prefix
  * unchanged.
  */
-export interface PiTurnEnvironment {
+export interface TurnEnvironment {
   now: Date;
   /** IANA time zone name, such as "Europe/Berlin". */
   timeZone: string;
   platform: NodeJS.Platform;
 }
 
-export function currentTurnEnvironment(): PiTurnEnvironment {
+export function currentTurnEnvironment(): TurnEnvironment {
   return {
     now: new Date(),
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
@@ -24,7 +24,7 @@ export function currentTurnEnvironment(): PiTurnEnvironment {
 const platformNames: Partial<Record<NodeJS.Platform, string>> = { darwin: "macOS", win32: "Windows", linux: "Linux" };
 
 /** One line: weekday, ISO 8601 local time with its UTC offset, IANA zone, and platform. */
-export function describeTurnEnvironment(environment: PiTurnEnvironment): string {
+export function describeTurnEnvironment(environment: TurnEnvironment): string {
   const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
     timeZone: environment.timeZone,
     weekday: "long",

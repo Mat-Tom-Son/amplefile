@@ -22,12 +22,12 @@ import { AmpleFileCliError } from "../cli/protocol.js";
 import { getConnectedFolder } from "../connected-folder.js";
 import { createAmpleFileActFacade } from "./act-lane.js";
 import { ampleFileAgentScope } from "./amplefile-agent-routes.js";
-import { composeBackgroundJobLines, deliverBackgroundJobs, undeliveredSettledJobs } from "./background-jobs.js";
+import { composeBackgroundJobLines, deliverBackgroundJobs, settleEndedJobsOnRequest, undeliveredSettledJobs } from "./background-jobs.js";
 import { publishControlHint } from "./event-streams.js";
 import { badRequest, errorMessage, httpError, match, notFound, readJsonBody, sendJson } from "./http.js";
 import { childTurnAwaitsDelivery, clampUtf8, turnStatusFor } from "./request-records.js";
 import { clientKey, type LocalApiRequest, type LocalApiState } from "./state.js";
-import { acceptConversationTurn } from "./turn-acceptance.js";
+import { acceptConversationTurn, holdQueuedMessage } from "./turn-acceptance.js";
 
 /** The work a request has under way, and a person's answer, Stop, or Continue on it. */
 export async function handleRequestRoutes({ state, req, res, url, method }: LocalApiRequest): Promise<boolean> {
@@ -95,6 +95,15 @@ export async function stopAmpleFileAgentRequest(
       ? [{ taskId: turn.taskId, conversationId: descendant.owner.conversationId, connectedFolderId: descendant.owner.connectedFolderId, requestId: descendant.requestId }]
       : [];
   });
+  // Fence the queue synchronously, before a concurrent settlement can dispatch it.
+  if (ampleFileAgentWasRunning) {
+    state.cancelledTurnTasks.add(ownTurn.taskId);
+    holdQueuedMessage(state, scopeId, record.owner.conversationId);
+  }
+  for (const child of runningChildren) {
+    state.cancelledTurnTasks.add(child.taskId);
+    holdQueuedMessage(state, child.connectedFolderId, child.conversationId);
+  }
   // A stop reaches everything still open under this request, not only the
   // turns running this instant: a child whose turn ended while waiting on an
   // answer is closed too, so a late `chat answer` is refused and no
@@ -144,7 +153,6 @@ async function cancelAcceptedTurn(
   taskId: string,
 ): Promise<boolean> {
   if (turnStatusFor(state, connectedFolderId, taskId).state !== "running") return false;
-  state.cancelledTurnTasks.add(taskId);
   const client = state.clients.get(clientKey(connectedFolderId, conversationId));
   await client?.abort().catch(() => false);
   return true;
@@ -168,6 +176,12 @@ export function queueRequestGraphSettle(state: LocalApiState, taskId: string): v
     .then(() => evaluateRequestGraphSettle(state, taskId))
     .catch((error: unknown) => {
       console.error(`A request continuation could not be evaluated: ${errorMessage(error)}`);
+    })
+    // A reserved follow-up keeps the request working, so it never reads done between the turn's
+    // end and the turn that reports a job which finished meanwhile.
+    .then(() => settleEndedJobsOnRequest(state, taskId))
+    .catch((error: unknown) => {
+      console.error(`A background job's end could not reach its request: ${errorMessage(error)}`);
     });
 }
 

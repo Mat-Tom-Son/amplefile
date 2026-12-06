@@ -60,7 +60,7 @@ async function run() {
   const nodePath = execFileSync("/usr/bin/env", ["node", "-p", "process.execPath"], { encoding: "utf8" }).trim();
   const { entry } = JSON.parse(await readFile(join(repo, "out", "engine", "build.json"), "utf8"));
   const engine = await startEngineChats({
-    entry, home: join(scratch, "engine"), nodePath, piBinaryPath: join(repo, "node_modules", ".bin", "pi"),
+    entry, home: join(scratch, "engine"), nodePath,
     ...(process.env.AMPLEFILE_ENGINE_HARNESS ? { harness: process.env.AMPLEFILE_ENGINE_HARNESS } : {}),
     ...(process.env.AMPLEFILE_ENGINE_MODEL ? { model: process.env.AMPLEFILE_ENGINE_MODEL } : {}),
   });

@@ -114,8 +114,7 @@ The files a run placed itself are absorbed too, matched by device and inode as
 each was placed, so a later rename or a differently typed name still matches.
 A run's work is each running step's whole request lineage: the request its
 turn joined, every turn of it, every request handed work from it, and the
-Connected Folders where those still have work. In it, what Pi's own `write`
-and `edit` tools touched counts, and a picture AmpleFile's `generate_image`
+Connected Folders where those still have work. In it, what the harness's file edits touched counts, and a picture AmpleFile's `generate_image`
 saved into a Connected Folder, as does what a files step copied (everything
 inside a copied folder too) and what an AmpleFile verb placed —
 `amplefile files` `add`, `move`, `rename`, `create`, and `mkdir`,
@@ -378,8 +377,8 @@ Steps execute strictly in declaration order. Three kinds:
 `"model": {"provider": "<provider>", "id": "<model id>"}`, in any declaration
 version. It applies only to the new Chat that step starts: the host sets it on
 that session before the first turn, so the Chat's later answers and
-continuations keep it, and no Connected Folder's, the AmpleFile Agent's, or
-Pi's default model changes. A step without one uses the Connected Folder's (or
+continuations keep it, and no Connected Folder's or the AmpleFile Agent's
+model and not the default model changes. A step without one uses the Connected Folder's (or
 the AmpleFile Agent's) model. Enabling refuses a step whose model AmpleFile does
 not know or whose provider is not connected, naming the step, so an unattended
 run never meets that first. `amplefile automations models` lists the connected
@@ -698,14 +697,14 @@ machine-wide count, step-count, or exact-path-count quota.
 - Declaration and proposal schema — `src/local/automations/automation-declarations.ts`; `tests/amplefile-automation-declarations.test.ts`.
 - Automation store and receipts journal — `src/local/automations/automation-store.ts`; `tests/amplefile-automation-store.test.ts`.
 - Executor service and the `automation_run` kernel kind — `src/local/automations/automation-service.ts`, `src/local/amplefile-kernel.ts`; `tests/amplefile-automation-service.test.ts`, `tests/amplefile-kernel.test.ts`.
-- Scheduling, including one-time triggers — `src/local/agent/amplefile-scheduler-service.ts`; `tests/amplefile-scheduler-service.test.ts`.
+- Scheduling, including one-time triggers — `src/local/automations/amplefile-scheduler-service.ts`; `tests/amplefile-scheduler-service.test.ts`.
 - Revocation when a Connected Folder is removed — `src/local/connected-folder.ts`; `tests/local-connected-folder.test.ts`.
 - Act-lane verbs — `src/local/cli/act-commands.ts`, `src/local/cli/act-facade.ts`; `tests/amplefile-cli-act-protocol.test.ts`, `tests/amplefile-act-facade.test.ts`, `tests/amplefile-cli-automations-show.test.ts`.
 - AmpleFile Agent instruction teaching — `src/local/amplefile-agent-instructions.ts`; `tests/amplefile-agent-conversation.test.ts`.
 - Settings surface and pending proposals — `src/local/automations/automation-proposal-scan.ts`, the `automationSettings` facade in `src/local/api/automation-settings.ts`, the `amplefile:automations:*` channels in `desktop/src/`, `web-local/src/components/modals/AutomationsPane.tsx`; `tests/amplefile-automation-proposal-scan.test.ts`, `tests/automations-settings-api.test.ts`, `tests/automations-settings-ui.test.ts`.
 - Per–Connected Folder view and trigger summaries — `src/shared/automation-presentation.ts` (the one trigger summary Settings, the Info panel, and the route share), `ampleFileAutomationConnectedFolderRoles` in `src/local/automations/automation-declarations.ts`, the `/api/connected-folders/:id/automations` routes in `src/local/api/automation-settings.ts`, `web-local/src/hooks/useFolderAutomations.ts`, `web-local/src/components/file-manager/file-manager-automations.ts`; `tests/folder-automations.test.ts`.
 - Ready-made Automations — `src/shared/automation-templates.ts`, `src/local/automations/automation-templates.ts`.
-- Folder watching across runs — the change rule, the comparison after runs, placed-file identities, and the follow-up set in `src/local/automations/automation-file-observer.ts`; the pause, which acts are a run's work, and the follow-up cause in `src/local/automations/automation-service.ts`; what acts and Pi's write and edit tools placed, moved, or removed is recorded through `src/local/api/automation-attribution.ts`, from `src/local/api/act-lane.ts` and every Chat client (`src/local/agent/pi-client.ts` reports each Pi write), a files step's copies from `src/local/api/automation-hops.ts`, and a step's request lineage from `src/local/server.ts`; `tests/amplefile-automation-file-observer.test.ts`, `tests/amplefile-automation-service.test.ts`, `tests/amplefile-automation-run-attribution.test.ts`, `tests/connected-folder-file-verbs.test.ts`.
+- Folder watching across runs — the change rule, the comparison after runs, placed-file identities, and the follow-up set in `src/local/automations/automation-file-observer.ts`; the pause, which acts are a run's work, and the follow-up cause in `src/local/automations/automation-service.ts`; what acts and Pi's write and edit tools placed, moved, or removed is recorded through `src/local/api/automation-attribution.ts`, from `src/local/api/act-lane.ts` and every Chat client (`src/local/engine/engine-conversation-client.ts` reports each file edit), a files step's copies from `src/local/api/automation-hops.ts`, and a step's request lineage from `src/local/server.ts`; `tests/amplefile-automation-file-observer.test.ts`, `tests/amplefile-automation-service.test.ts`, `tests/amplefile-automation-run-attribution.test.ts`, `tests/connected-folder-file-verbs.test.ts`.
 - Folder catch-up — `ifMissed` in `src/local/automations/automation-declarations.ts`, the comparison and owed set in `src/local/automations/automation-file-observer.ts`, saved snapshots and running markers in `src/local/automations/automation-file-snapshots.ts`, load/save and the pre-run comparison in `src/local/automations/automation-service.ts`; `tests/amplefile-automation-folder-catch-up.test.ts`.
 
 ## Deliberately not in this design

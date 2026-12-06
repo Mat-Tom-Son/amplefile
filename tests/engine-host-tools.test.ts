@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { startHostToolServer, type HostToolServer } from "../src/local/engine/host-tools.js";
+import { startHostToolServer, type HostTool, type HostToolServer } from "../src/local/engine/host-tools.js";
 
 async function ask(server: HostToolServer, thread: string, method: string, params: unknown = {}, token = server.token) {
   const response = await fetch(server.url, {
@@ -12,14 +12,14 @@ async function ask(server: HostToolServer, thread: string, method: string, param
   return { status: response.status, body: response.status === 200 ? await response.json() as any : undefined };
 }
 
-const echo = {
-  name: "echo", label: "Echo", description: "Says it back.",
+const echo: HostTool = {
+  name: "echo", description: "Says it back.",
   parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
-  async execute(_id: string, params: { text: string }, _signal: unknown, _update: unknown, context: { cwd: string }) {
+  async execute(params: { text: string }, context) {
     if (params.text === "refuse") throw new Error("Not while the turn is stopped.");
-    return { content: [{ type: "text" as const, text: `${params.text} in ${context.cwd}` }], details: {} };
+    return { content: [{ type: "text", text: `${params.text} in ${context.cwd}` }] };
   },
-} as any;
+};
 
 test("a Chat's harness lists and calls that Chat's tools, in that Chat's folder", async () => {
   const server = await startHostToolServer();

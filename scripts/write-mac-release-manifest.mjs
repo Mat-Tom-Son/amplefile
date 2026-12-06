@@ -12,7 +12,7 @@ const identity = JSON.parse(await readFile(join(rootDir, "src", "shared", "produ
 const version = String(packageJson.version ?? "").trim();
 const arch = stringValue(process.env.AMPLEFILE_DESKTOP_RELEASE_ARCH) || (process.arch === "x64" ? "x64" : "arm64");
 const unsignedSmokeBuild = process.env.AMPLEFILE_ALLOW_UNSIGNED_MAC_BUILD === "1";
-const feed = feedModule.resolveMacReleaseFeed(identity);
+const feed = feedModule.macReleaseRepository(identity);
 
 if (!existsSync(builderDir)) throw new Error(`${identity.productName} macOS builder output was not found.`);
 if (!version) throw new Error(`package.json does not declare a ${identity.productName} release version.`);
@@ -48,11 +48,9 @@ const manifest = {
   arch,
   unsignedSmokeBuild,
   buildNodeVersion: process.version,
-  // The feed the packaged app checks. The publisher reads it back from a
-  // published release to learn which feed that release's installed copies use.
-  feed: { owner: feed.packaged.owner, repo: feed.packaged.repo },
-  feedStage: feed.stage,
-  publishTargets: feed.targets.map((target) => ({ owner: target.owner, repo: target.repo })),
+  // The feed the packaged app checks. The publisher reads it back from the
+  // latest published release to confirm it is a Mac release checking this feed.
+  feed: { owner: feed.owner, repo: feed.repo },
   artifacts,
 };
 
@@ -69,8 +67,6 @@ function formatTextManifest(value) {
     `Generated: ${value.generatedAt}`,
     `Platform: ${value.platform}-${value.arch}`,
     `Feed: ${value.feed.owner}/${value.feed.repo}`,
-    `Feed stage: ${value.feedStage}`,
-    `Published to: ${value.publishTargets.map((target) => `${target.owner}/${target.repo}`).join(", ")}`,
     `Build Node: ${value.buildNodeVersion}`,
     `Unsigned smoke build: ${value.unsignedSmokeBuild ? "yes" : "no"}`,
     "",

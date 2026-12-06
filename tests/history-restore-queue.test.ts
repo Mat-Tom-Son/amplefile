@@ -24,7 +24,6 @@ test("a restore waiting for History does not hold the Connected Folder's turns o
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return { agentDir: join(sandbox, "agent") }; } },
   });
   let release: () => void = () => {};
   t.after(async () => { release(); await api.close(); });

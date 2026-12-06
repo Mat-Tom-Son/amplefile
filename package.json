@@ -20,15 +20,12 @@
     "node": ">=22.19.0"
   },
   "scripts": {
-    "postinstall": "node scripts/normalize-pi-dependencies.mjs && node scripts/prepare-included-tools.mjs",
+    "postinstall": "node scripts/prepare-included-tools.mjs",
     "build": "npm run desktop:prepare",
     "check": "npm run repo:check && npm run local:check && npm run desktop:check && npm run harness:check",
     "repo:check": "node scripts/check-repository.mjs",
     "test": "node scripts/run-tests.mjs",
     "local:api": "tsx src/local/server-dev.ts",
-    "harness:eval": "tsx scripts/harness-eval/run.ts",
-    "harness:autonomous": "tsx scripts/harness-eval/autonomous.ts",
-    "harness:repeat": "tsx scripts/harness-eval/repeat.ts",
     "harness:check": "tsc --noEmit -p tsconfig.harness-eval.json",
     "amplefile:drive": "tsx scripts/amplefile-drive.ts",
     "amplefile:appearance": "tsx scripts/amplefile-appearance.ts",
@@ -69,9 +66,6 @@
     "desktop:index-model": "node scripts/prepare-index-model.mjs"
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "1.6.0",
-    "@earendil-works/pi-coding-agent": "1.6.0",
-    "@injaneity/pi-computer-use": "0.5.1",
     "@mdgate/doc": "0.6.26",
     "@mdgate/email": "0.6.26",
     "@mdgate/epub": "0.6.26",
@@ -85,21 +79,17 @@
     "@napi-rs/canvas": "1.0.9",
     "@tesseract.js-data/eng": "1.0.0",
     "acorn": "8.16.0",
-    "brace-expansion": "5.0.12",
     "cupertino-files": "0.7.0",
     "electron-updater": "6.8.9",
     "esearch-ocr": "8.5.2",
-    "jiti": "2.7.0",
     "jszip": "^3.10.1",
     "node-llama-cpp": "3.22.4",
     "onnxruntime-web": "1.31.1",
     "paddle-ocr-onnx-models": "0.2.0",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "6.3.289",
-    "protobufjs": "7.6.5",
     "saxes": "6.0.0",
     "tesseract-wasm": "0.11.0",
-    "undici-pi-reviewed": "npm:undici@8.12.4",
     "utif": "3.1.0",
     "ws": "^8.23.1"
   },
@@ -158,13 +148,9 @@
     "smol-toml": "1.7.1",
     "exceljs": {
       "uuid": "11.1.1"
-    },
-    "@earendil-works/pi-coding-agent": {
-      "undici": "8.12.4"
     }
   },
   "allowScripts": {
-    "@injaneity/pi-computer-use": false,
     "node-llama-cpp": false
   },
   "devEngines": {

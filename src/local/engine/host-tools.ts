@@ -7,15 +7,42 @@
  * It speaks the tool protocol's plain request-and-answer form: one JSON
  * request in, one JSON answer out.
  */
-import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server } from "node:http";
-import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+
+/** What a tool's call carries besides its arguments. */
+export interface HostToolContext {
+  signal: AbortSignal;
+  /** The stable invocation identity sent by the harness, when executing a Chat tool. */
+  callId?: string;
+  /** The Chat's folder. */
+  cwd: string;
+}
+
+export type HostToolContent =
+  | { type: "text"; text: string }
+  | { type: "image"; data: string; mimeType: string };
+
+export interface HostToolResult {
+  content: HostToolContent[];
+  /** For AmpleFile's own use (the Chat's view of the step); never sent to the harness. */
+  details?: any;
+  isError?: boolean;
+}
+
+/** One of AmpleFile's tools: its name, what the model is told, a JSON Schema for its arguments, and the call. */
+export interface HostTool {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+  execute(params: any, context: HostToolContext): Promise<HostToolResult>;
+}
 
 /** What one Chat offers its harness. */
-export interface HostToolSession {
+interface HostToolSession {
   /** The Chat's folder, given to tools as their working directory. */
   cwd: string;
-  tools: ToolDefinition<any>[];
+  tools: HostTool[];
 }
 
 export interface HostToolServer {
@@ -53,7 +80,7 @@ async function callTool(session: HostToolSession, params: any, signal: AbortSign
   const tool = session.tools.find(candidate => candidate.name === params?.name);
   if (!tool) return { content: [{ type: "text", text: `There is no tool named ${String(params?.name)}.` }], isError: true };
   try {
-    const result: any = await tool.execute(randomUUID(), params.arguments ?? {}, signal, undefined, { cwd: session.cwd } as any);
+    const result = await tool.execute(params.arguments ?? {}, { signal, cwd: session.cwd });
     return { content: result?.content ?? [], ...(result?.isError ? { isError: true } : {}) };
   } catch (error) {
     // A tool's refusal is the model's to read and act on, not a protocol failure.

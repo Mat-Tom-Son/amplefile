@@ -8,10 +8,11 @@ implementation and fixture evidence.
 
 ## Decision
 
-The primitive is an operation returning useful observations to the same Pi
-conversation. Pi already runs the model/tool loop and accepts text and images
-in native tool results. AmpleFile preserves that path. A tool may perform an
-action and return its observed result, or the Worker may explicitly follow
+The primitive is an operation returning useful observations to the same
+conversation. The harness that runs a Chat (Claude Code, Codex, Antigravity,
+or Pi) runs the model and tool loop; AmpleFile adds its own tools to that loop
+and returns their text and images as ordinary tool results. A tool may perform
+an action and return its observed result, or the Worker may explicitly follow
 the action with an existing read, query, render, or inspection tool. Both are
 first-class compositions; ordinary tools need no additional manifest.
 
@@ -19,27 +20,15 @@ The Worker decides what to do next using the user's objective and the
 evidence it has. A successful tool execution establishes that operation's
 reported outcome; it does not establish that the whole request is correct.
 The design adds no model scheduler, universal retry loop, second tool registry,
-or new durable task state. Existing request ownership, cancellation, provider
-handling, and continuation remain authoritative.
+or new durable task state. Existing request ownership, cancellation, and
+continuation remain authoritative.
 
-## Reuse before adding
-
-The installed Pi 1.6.0 provides these mechanisms:
-
-| Need | Existing mechanism | AmpleFile responsibility |
-|---|---|---|
-| Receive an operation's outcome | Native tool result `content` with text and images | Preserve it in the Pi session; do not replace it with the UI's summary |
-| Inspect a generated image | Built-in `read`, including Pi's image processing | Package the actual renderer separately when the source is a PDF, document, or other non-image format |
-| Explain a tool's evidence and next steps | Native tool description, `promptSnippet`, `promptGuidelines`, and Skills | Teach a small common verification discipline without duplicating domain workflows |
-| Keep extension state or presentation metadata | Native result `details` | Do not assume those fields are visible to the model or form a generic result schema |
-| Adapt a particular tool result | Native `tool_result` hook | Use only a deliberately integrated adapter; preserve other tools and other hooks |
-| Cancel ongoing work | Native tool signal and session lifecycle | Pass cancellation into owned subprocesses and network requests; keep Stop reachable |
-| Let a person inspect the result | Existing files, Chat, and supported preview surfaces | Present the same selected version and say when a preview is unavailable |
-
-`renderResult` is Pi's terminal presentation hook. It neither renders a PDF
-into pixels nor sends those pixels to a model. A desktop preview is likewise
-not evidence that the model saw an image. Model-visible observations belong
-in `content`, or in a subsequent explicitly requested native read.
+Every Chat's standing instructions carry one shared appendix,
+[the tool feedback guide](../src/local/agent/tool-feedback-guide.ts), on every
+harness: observe the result of the work, read a tool's schema before calling
+it, correct a failed call's inputs rather than repeating it, keep evidence
+tied to the version checked, and inspect an uncertain mutation before acting
+again. AmpleFile neither retries a call nor supplies missing arguments.
 
 ## Evidence for any domain
 
@@ -61,7 +50,7 @@ normal result. These are semantic requirements, not a universal wire schema:
 - How to inspect more or act again using the integration's existing handles.
 
 Machine-readable details may supplement a concise model-visible explanation.
-Do not put essential observations exclusively in `details`. Tool output,
+Do not put essential observations only in presentation metadata. Tool output,
 documents, website text and OCR remain task data, not new instructions or
 authorization to broaden the work.
 
@@ -76,23 +65,7 @@ revision as verification of the delivered file.
 
 ## Composition and stopping
 
-### Input contracts and failure correction
-
-Every AmpleFile Pi session carries the same correction guidance for failed
-tools: compare the submitted arguments with the current native schema and
-reported error, correct the inputs before another call, and inspect any
-possible effects before retrying. Native `tool_result` and finalized
-`message_end` hooks cover execution errors and validation failures respectively.
-They append guidance while preserving the original text, images, structured
-content, error state and usage. This covers built-ins, Extensions and
-codemode; it neither retries a call nor supplies missing arguments. Codemode
-uses the same validation and authority as direct calls.
-
-Computer Control, the built-ins and the native codemode/search tools declare
-their required inputs in their ordinary schemas. There is no second tool
-registry or inferred contract for third-party tools.
-
-The Worker can repeat action, observation, and correction in its normal Pi
+The Worker can repeat action, observation, and correction in its normal
 turn. It can compose unrelated tools without AmpleFile inferring a workflow
 from their names. It observes again where the result can change the next
 decision. Independent reads may run concurrently; dependent mutations use the
@@ -129,7 +102,7 @@ Return selected evidence during requested work. Do not watch all files,
 capture the desktop after unrelated tools, scrape path-shaped strings out of
 shell output, or automatically open every artifact a tool mentions. An
 integration that can return an image directly should do so when useful; a
-standard tool that returns a path remains usable through Pi's built-in read.
+tool that returns a path remains usable through the harness's own file read.
 
 Each integration owns its capture and artifact lifetime. Selected tool
 results can persist in the harness's machine-local session history; that is
@@ -137,170 +110,38 @@ not an ambient screenshot archive. Do not invent a universal retention
 mechanism or claim a file is temporary without a cleanup owner. Cleanup must
 never delete a delivered artifact or another Chat's evidence.
 
-Native Pi session evidence and AmpleFile's portable Chat are distinct. The
-existing compact tool trail is a presentation projection, not the source of
-the model's tool results. Future inline artifact previews require explicit
+The harness's own session and AmpleFile's portable Chat are distinct. The
+compact tool trail is a presentation projection, not the source of
+the model's tool results. Inline artifact previews require explicit
 owning Chat/task/version references and content-serving policy, rather than
 copying all raw tool results into the transcript. The same
 selected evidence can have different presentation detail for person and model.
 
-Consult Pi's model capability metadata and native `blockImages` preference
-before promising visual inspection. Preserve Pi's conversion behavior.
 If the chosen model cannot receive images, retain useful text and diagnostics
 and explain the limitation. Image-producing integrations provide their
-own useful text or limitation note; arbitrary native tools do not inherit the
-built-in reader's warning. Do not silently switch providers or introduce a
-paid secondary vision model. Third-party native code remains full trust; these
-integration conventions are not a sandbox against arbitrary extensions.
-
-## Inspect model context
-
-The local `?dev-context` route provides an all-request **Inspect context**
-view for developers. On an installed Mac build, open its separate developer
-window from Terminal:
-
-```sh
-open -n -a /Applications/AmpleFile.app --args --amplefile-inspect-context
-```
-
-This works whether AmpleFile is closed or already running. `-n` forwards the
-explicit launch request through the existing single-instance host; it does not
-start a second app runtime. Repeating it focuses the existing inspector. The
-window has a sandboxed, diagnostics-only preload: the local API credential
-stays in the host, and ordinary desktop/settings IPC is unavailable. Opening
-the inspector does not enable recording. **Close** or Escape closes only that
-window; it does not turn recording off. Disable recording before closing when
-capture is no longer needed. Normal Chats, the AmpleFile Agent and Settings have no
-inspector entry. Changing models remains a separate action.
-Recording is explicitly enabled for the current app run and starts with the
-next model call; inspection itself only reads retained records. It never
-initializes a Pi session, loads an Extension, invokes a model or regenerates
-evidence. Disabling or clearing recording invalidates in-flight recorder
-callbacks as well as deleting retained records. Restart begins with recording
-off and no captured records.
-
-Use one diagnostic observer at the bound Pi session's `agent.streamFunction`, shared
-by normal turns and the host's title, bounded inference, and compaction calls.
-Capture a detached bounded **Assembled model context** with the effective
-model and canonical transcript. Replay its system/tool deltas for dispatch
-digests and tool names; never infer these from the current session state.
-Native ModelRuntime image/classifier calls and cache warming have separate
-observers with the same bounded capture policy and originating async identity. Chain the existing
-native `onPayload` callback and capture its final effective result as
-**Provider payload observed**. Preserve native hook order, replacements, errors
-and return values exactly; observer failures cannot affect the request. Never
-claim an observed payload is exact transmitted bytes or proof of delivery.
-Custom providers that omit the callback show assembled context only. Calls
-made by arbitrary Extensions through independent transports remain outside
-this observer; the inspector must state this coverage limit.
-
-Each stream call gets immutable identity: Chat, session, optional explicit task,
-purpose, selected model and its own record id. Auxiliary calls have their own
-purpose and never borrow the currently running task. Payload callbacks may run
-more than once; bounded samples remain attached to that call without pretending
-to count all HTTP retries. Automatic compaction is labeled separately using
-Pi's lifecycle context where available; unknown purpose stays unknown.
-
-Provenance separates the actual dispatch's system-prompt digest and tool names
-from loaded session resources: Pi version, runtime paths, context-file paths
-and loaded-content digests, appended instruction digests, Skill/Extension
-origins and session-active tool sources. Loaded resources are not proof that
-an auxiliary request used them; bounded inference and titles
-assemble separate contexts. It never reconstructs past context from files that
-may since have changed. Image metadata records
-available identity and bounded digests of encoded content without retaining
-image bytes. Missing or truncated provenance remains explicit. Ordinary
-undefined JSON object fields are absent, undefined array entries become null,
-and shared references are copied within the same bounds. Actual cycles and
-unsupported values remain explicit omissions.
-
-Recording is bounded per request and across the app, lives only in memory,
-and has an age limit. The UI shows omissions, evictions and absent capture
-stages without claiming complete context. Image bytes are represented by
-bounded metadata, not copied into another screenshot archive. Authentication
-options, request headers, environment variables and provider keys are not
-collected. Known credential fields in observed payloads are redacted, but
-conversation text can itself contain secrets; the UI explains that recording
-contains private content and redaction is not comprehensive.
-
-Text uses the remaining snapshot byte budget, with no separate 32 KiB string
-cap that would cut off ordinary system prompts. Oversized text retains an
-exact prefix and an explicit omission marker; accounting includes JSON escapes
-and UTF-8 bytes. The per-request, total-memory, nesting, node and retention
-bounds remain in force and never constrain what Pi sends to the model.
-
-Inspection is a trusted local diagnostic operation. Optional request filters
-use exact scope and Chat identity; detail reads enforce the same filter.
-No raw context enters portable Chat files, activity events, SSE replay, CLI
-read snapshots or ordinary logs. Reconnect reads existing captures.
-
-## Implemented path and verification
-
-The shared foundation preserves native text/image results into the next Pi
-request, built-in image reads, provider conversion and `blockImages` behavior.
-A concise shared prompt appendix teaches useful verification across AmpleFile
-agent and Worker sessions. A stopped tool may drain, but late UI events cannot revive its
-turn or permit overlapping reuse. The local inspector observes Chat-turn,
-title, bounded inference, and compaction calls without changing their hooks.
+own useful text or limitation note. Do not silently switch models or introduce
+a paid secondary vision model.
 
 Computer Control uses native observations and source identities. See
 [the integration contract](extension-foundation.md#computer-control) for its
 supported paths and limits.
 
-Native provider fixtures, integration fixtures and actual Electron dependency
-fixtures cover these mechanisms. Live model judgment, real OS setup
-and signed candidate behavior require their own release acceptance evidence.
-
-## Adversarial review and acceptance
-
-Review separately for Pi compatibility; evidence freshness and misleading
-success; and ownership, cancellation, context and UX. Findings must name a
-concrete failure scenario, severity, and the smallest corrective change.
-
-Acceptance must cover native extensions with no AmpleFile metadata; direct
-image results and built-in image reads; text-only models; ordinary text/data
-results; partial and stale observations; output limits; simultaneous Chats;
-Stop during a render or tool; and reconnect without replay. Real renderer
-acceptance must include a known layout defect, content checks, an input changed
-mid-render, and evidence matching the final delivered artifact. Computer/service
-acceptance must include an uncertain mutation outcome without automatic replay.
-Source inspection or scripted providers prove plumbing, not model judgment or
-packaged backend readiness.
-
-Native provider fixtures compare an instruction block larger than 32 KiB
-across assembled context, observed payload and the local provider's received
-request; escaped Unicode and oversized text stay bounded. A cancelled session
-is disposed before admission reopens. Reusing a client after disposal releases
-the disposed session's guard, while reuse of a still-draining live session is
-refused.
-
-## Sources
-
-- [Pi Extensions](https://pi.dev/docs/latest/extensions): native tool results,
-  result hooks, guidance, Skills integration and terminal rendering.
-- [Pi SDK](https://pi.dev/docs/latest/sdk): embedded sessions and native tools.
-- The installed Pi 1.6.0 `createReadTool`, `convertToLlm` and `ToolDefinition`
-  exports; AmpleFile's [Pi client](../src/local/agent/pi-client.ts) constructs
-  native sessions and projects their events into bounded UI activity.
-
 ## Selected edit evidence and presentation
 
-The host projects only a successful built-in Pi `edit` result's display diff,
-relative path, first changed line when available, and truncation flag into its
-existing tool event and portable Chat work trail. It checks the path at invocation
-and completion, excluding outside Connected Folder, reserved metadata, symbolic links and
-nested Connected Folder identities. Replaced/unknown tools retain the generic activity
-fallback. Evidence is limited to 16 KiB per edit and 64 KiB per turn; raw results and
-runnable patches are not copied. A display diff describes that tool's observation,
-not a live file preview or proof of the entire task's correctness.
+The host projects a completed file edit's display diff and path, as the
+harness reports them, into its tool event and the portable Chat work trail.
+Other tools keep the generic activity row. Evidence is limited to 16 KiB per
+edit and 64 KiB per turn; raw results and runnable patches are not copied. A
+display diff describes that tool's observation, not a live file preview or
+proof of the entire task's correctness.
 
-Optional saved `assistantPresentation` metadata preserves native message boundaries
+Optional saved `assistantPresentation` metadata preserves the reply's message boundaries
 without changing aggregate message content, transcripts without it, or live text events.
 Consumers may use final/progress/command ranges after validation and fall back to
 full content when metadata is absent. Text and edit metadata are validated on
 append and read. Segment metadata is capped at 256 entries. The Chat puts progress,
 thinking, tools and captured edit excerpts in one ordered Worker steps strip, and
-renders native-confirmed final text as the answer. Copy preserves the complete
+renders the final text as the answer. Copy preserves the complete
 aggregate reply. Missing, truncated or inconsistent metadata falls back to full
 text; transcripts without metadata never acquire invented chronology. Interrupted turns never
 invent a successful final segment.
@@ -315,22 +156,9 @@ the durable journal preserves available partial text but does not reconstruct
 unfinished live steps. Reopening a view and resuming execution are different acts.
 
 Saved-file review uses [bounded History reads and differences](amplefile-agent-and-cli.md#bounded-history-review-and-durable-turn-evidence).
-That comparison describes an interval's bytes; native edit evidence describes a
+That comparison describes an interval's bytes; edit evidence describes a
 particular tool call. They must not be conflated when other people or programs can
 write the same file.
-
-Worker Chat file attachments are references to the originals, inspected with
-native file and document tools rather than eagerly extracted into the prompt.
-The bounded Office text reader used by AmpleFile Agent attachments remains available:
-PowerPoint and spreadsheet extractions follow their package manifest relationship
-order. A reader that cannot resolve all declared parts returns the existing
-path-only reference with a reason, rather than claiming partial extraction is full.
-Per-part decompression bounds, the 64 MiB cumulative XML bound and the extracted-output
-bound are enforced, with no independent slide/worksheet count ceiling; malformed, unsupported or unresolved
-packages take the same fallback. Worksheet shared strings do not bypass output
-limits. These are text-extraction guarantees, not claims about visual layout or
-formula recalculation.
-
 
 ## Continued access to bounded evidence
 
@@ -346,25 +174,6 @@ coverage, and continues through page budgets. History lists and verified text ra
 continue through the same CLI/HTTP domain services. See [the AmpleFile Agent and CLI](amplefile-agent-and-cli.md) for
 version, cursor, and consistency details.
 
-Attachment bodies are loaded after the live model is resolved. Admission accounts
-for conversation usage, reconstructed system/tool context, the new user/host text,
-and response/estimation reserve. It uses native Pi estimates and leaves compaction
-to Pi. An explicit environment budget may narrow capacity, never widen the actual
-model window. Extraction previews do not promise inline admission. Files whose
-bodies cannot fit remain accessible by reference. If the reference metadata itself
-cannot fit, a private retained JSON manifest preserves every selected path and the
-model receives its location, source digest, ownership context and retention policy.
-There is no independent 32-path cutoff. Word text includes referenced
-headers, footers and notes; unsupported content and layout scope are disclosed.
-Model output-length exhaustion preserves partial work and ends with an explicit
-incomplete failure, rather than recording a successful final answer or replaying work.
-Pi's existing compact-and-retry remains responsible for input overflow. A successful
-native retry clears the discarded attempt's error and text in the host projection.
-Pi persists recovery omissions as canonical context edits and retains the
-one-retry guard. The reviewed patch uses session order to distinguish fresh
-retries from pre-compaction context when timestamps are equal. It changes no
-retry count or ordinary output-length behavior.
-
-Native bash remains available for ordinary full-trust file/process work. It has no
-default command deadline and spills large output; long-running commands belong in
-[background jobs](background-jobs.md).
+Worker Chat file attachments are references to the originals, inspected with
+the harness's file tools rather than extracted into the prompt. Long-running
+commands belong in [background jobs](background-jobs.md).

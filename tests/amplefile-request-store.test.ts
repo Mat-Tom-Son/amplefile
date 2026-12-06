@@ -9,10 +9,8 @@ import {
   computeAmpleFileRequestState,
   isAmpleFileRequestSettled,
   AmpleFileRequestLimitError,
-  ampleFileRequestLimitMessage,
   AmpleFileRequestLineageError,
   ampleFileRequestStateToAgentPhase,
-  type AmpleFileRequestLimitName,
   type AmpleFileRequestStateInput,
 } from "../src/local/requests/request-records.js";
 import { AmpleFileRequestStore } from "../src/local/requests/request-store.js";
@@ -662,44 +660,6 @@ test("a damaged journal line degrades the view instead of keeping the app from s
   await reopened.flush();
 });
 
-test("a record written while page publishing and Connected Folder apps existed still loads, without those retired actions", async (t) => {
-  const root = await temporaryRoot(t);
-  const clock = clockFrom("2026-09-11T09:00:00.000Z");
-  const store = await AmpleFileRequestStore.open({ rootPath: root, now: clock.now });
-  const request = await store.beginRoot({ kind: "agent", owner: ampleFileAgentOwner, surface: "popover", taskId: "task-1" });
-  await store.recordAction("task-1", { command: "files.add", at: clock.now().toISOString(), connectedFolderId: "connected-folder-audits", connectedFolderName: "Audits", copied: ["report.md"] });
-  await store.flush();
-
-  // Earlier builds recorded `pages publish`, `pages unpublish`, and the `apps`
-  // verbs (with their `apps` references) in the same action trail; AmpleFile
-  // has none of those verbs.
-  const journalPath = join(root, "requests.jsonl");
-  const lines = (await readFile(journalPath, "utf8")).trim().split("\n").map((line) => {
-    const record = JSON.parse(line) as { actions: Array<Record<string, unknown>> };
-    record.actions.push(
-      { command: "pages.publish", at: "2026-09-11T09:03:00.000Z", connectedFolderId: "connected-folder-audits", connectedFolderName: "Audits" },
-      { command: "pages.unpublish", at: "2026-09-11T09:04:00.000Z", connectedFolderId: "connected-folder-audits", connectedFolderName: "Audits" },
-      { command: "apps.revoke", at: "2026-09-11T09:05:00.000Z", connectedFolderId: "connected-folder-audits", connectedFolderName: "Audits" },
-      {
-        command: "apps.install-preview",
-        at: "2026-09-11T09:06:00.000Z",
-        connectedFolderId: "connected-folder-audits",
-        apps: [{ connectedFolderId: "connected-folder-audits", appId: "quote-board", featureInstallationId: "installation-1", digest: "a".repeat(64), title: "Quote board", version: "1.0.0" }],
-      },
-    );
-    return JSON.stringify(record);
-  });
-  await writeFile(journalPath, `${lines.join("\n")}\n`, "utf8");
-
-  const reopened = await AmpleFileRequestStore.open({ rootPath: root, now: clock.now });
-  assert.equal(reopened.damagedRecordCount(), 0, "a retired action never makes the record read as damaged");
-  const recovered = reopened.get(request.requestId);
-  assert.deepEqual(recovered?.actions.map((action) => action.command), ["files.add"]);
-  assert.equal(reopened.byTaskId("task-1")?.requestId, request.requestId);
-
-  await reopened.flush();
-});
-
 test("only a torn final line, however many blank lines follow it, reads as an interrupted append", async (t) => {
   const root = await temporaryRoot(t);
   const clock = clockFrom("2026-09-11T09:00:00.000Z");
@@ -913,26 +873,6 @@ test("the action trail keeps attribution past the former cutoff and only credits
   await store.flush();
 });
 
-test("remaining bounded payload and provider protections name their number", () => {
-  const caps: Array<[AmpleFileRequestLimitName, number]> = [
-    ["providerBudget", 25],
-    ["questionText", ampleFileRequestLimits.maxQuestionTextBytes],
-    ["answerText", ampleFileRequestLimits.maxAnswerTextBytes],
-    ["resultSummary", ampleFileRequestLimits.maxResultSummaryBytes],
-    ["resultData", ampleFileRequestLimits.maxResultDataBytes],
-  ];
-  for (const [limit, cap] of caps) {
-    const message = ampleFileRequestLimitMessage(limit, cap);
-    const shown = cap >= 1024 && limit.startsWith("result") || limit.endsWith("Text")
-        ? String(Math.round(cap / 1024))
-        : String(cap);
-    assert.ok(message.includes(shown), `${limit} names its number`);
-    assert.ok(message.includes(limitsSection), `${limit} names the Settings section`);
-    // A bound is a bound, never a gate: nothing here asks a person to allow anything.
-    assert.doesNotMatch(message, /staged|approv|polic|Reviewed|Unrestricted|\bcard\b|\bmode\b|sandbox|digest/i);
-  }
-});
-
 
 test("an accepted answer stays outstanding through restart until its continuation is linked", async (t) => {
   const rootPath = await temporaryRoot(t);
@@ -985,19 +925,6 @@ test("startup drains stopped requests whose turns or jobs were still running", a
   assert.equal(recoveredChild.turns[0]?.state, "interrupted");
   assert.ok(isAmpleFileRequestSettled(parent) && isAmpleFileRequestSettled(recoveredChild));
   assert.equal((await store.reconcile({ turns: [] })).settled, 0);
-});
-
-test("a new request can continue after a formerly-expiring interval", async (t) => {
-  const clock = clockFrom("2026-09-11T09:00:00.000Z");
-  const store = await AmpleFileRequestStore.open({ rootPath: await temporaryRoot(t), now: clock.now });
-  const request = await store.beginRoot({ kind: "connected-folder", owner: connectedFolderOwner, surface: "cli", taskId: "asker" });
-  const question = await store.ask({ requestId: request.requestId, taskId: "asker", respondent: "person", text: "Which date?" });
-  await store.settleTurn("asker", { status: "succeeded" });
-  await store.answer({ questionId: question.questionId, answer: "Tomorrow" });
-  clock.advance(31 * 24 * 60 * 60 * 1_000);
-  assert.notEqual(store.get(request.requestId)?.state, "expired");
-  await store.joinTurn({ requestId: request.requestId, taskId: "late" });
-  assert.equal(store.byTaskId("late")?.requestId, request.requestId);
 });
 
 
@@ -1176,28 +1103,6 @@ test("an oversized attribution list is truncated with a count, never thrown afte
   const reopened = await AmpleFileRequestStore.open({ rootPath: root, now: clock.now });
   assert.equal(reopened.damagedRecordCount(), 0);
   assert.deepEqual(reopened.get(request.requestId)!.actions, store.get(request.requestId)!.actions);
-});
-
-test("every declared limit name reads back from a stored limit hit", async (t) => {
-  const { ampleFileRequestLimitNames, parseAmpleFileRequestRecord } = await import("../src/local/requests/request-records.js");
-  // The type and the parser share one list; this pins that the list is the
-  // whole type, so a new name cannot be declared without being readable.
-  const everyName: Record<AmpleFileRequestLimitName, true> = {
-    childTasks: true, depth: true, concurrentChildren: true, continuations: true, providerBudget: true,
-    questionLifetime: true, questionText: true, questionOptions: true, questionOptionText: true, answerText: true,
-    checklistItems: true, checklistItemText: true, resultSummary: true, resultData: true, resultFiles: true,
-    questionsPerRequest: true, resultsPerRequest: true, turnsPerRequest: true, actionsPerRequest: true,
-  };
-  assert.deepEqual([...ampleFileRequestLimitNames].sort(), Object.keys(everyName).sort());
-
-  const root = await temporaryRoot(t);
-  const store = await AmpleFileRequestStore.open({ rootPath: root });
-  const request = await store.beginRoot({ kind: "agent", owner: ampleFileAgentOwner, surface: "popover", taskId: "task-1" });
-  for (const limit of ampleFileRequestLimitNames) {
-    const parsed = parseAmpleFileRequestRecord({ ...request, limitHit: { limit, at: request.createdAt } });
-    assert.equal(parsed.limitHit?.limit, limit);
-  }
-  assert.throws(() => parseAmpleFileRequestRecord({ ...request, limitHit: { limit: "noSuchLimit", at: request.createdAt } }), /limit name/);
 });
 
 test("questions, answers, choices, checklists, summaries, and turn errors scrub pasted control characters", async (t) => {

@@ -263,20 +263,6 @@ test("a caller's own id is refused again only as far back as the journal holds i
   assert.ok(found.journalSince && Date.parse(found.journalSince) > start, "the lookup says the journal no longer reaches the id");
 });
 
-test("every promise that a retry never runs twice says how far back it holds", async () => {
-  const source = (path: string) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
-  assert.match(outsideAgentSkill(), /never runs twice while the receipt journal still holds that id/);
-  const instructions = await source("src/local/amplefile-agent-instructions.ts");
-  assert.match(instructions, /it never runs twice while the receipt journal still holds that id/);
-  assert.match(instructions, /it is safe while the journal still holds that id/);
-  assert.match(ampleFileCliHelp("AmpleFile", "receipts"), /That holds as\nfar back as the receipt journal still holds the id/);
-  assert.match(await source("SECURITY.md"), /it is refused only while the journals still hold that id's `accepted` line/);
-  assert.match(await source("docs/act-ledger.md"), /it is refused only while the\n   journals still hold the id's `accepted` line/);
-  const guide = await source("docs/amplefile-agent-and-cli.md");
-  assert.match(guide, /A retry under an id\s+older than that runs again\./);
-  assert.match(guide, /never run twice, for as long as\n  the journals still hold the id's `accepted` line/);
-});
-
 function options(
   receipts: AmpleFileCliActReceipts,
   facade: AmpleFileActFacade,

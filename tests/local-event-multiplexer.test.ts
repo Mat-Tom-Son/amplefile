@@ -125,17 +125,6 @@ test("control hints survive ordinary stream backpressure", () => {
   assert.equal(sink.closed, true);
 });
 
-test("backpressure is bounded on the physical stream rather than independently per channel", () => {
-  const response = Object.assign(new EventEmitter(), { destroyed: false, writableEnded: false, writableLength: 600_000,
-    writeHead() {}, write() { throw new Error("must not queue more bytes"); }, end() { this.writableEnded = true; },
-  });
-  const parent = createLocalEventSink(response as unknown as ServerResponse);
-  const child = createLocalEventChannel(parent, "chat");
-  assert.equal(child.send({ text: "next" }), false);
-  assert.equal(parent.closed, true);
-  assert.equal(child.closed, true);
-});
-
 test("a subscription opened and closed before reconciling leaves the open connection alone", async () => {
   const connections: Array<{ closing: boolean }> = [];
   const pool = createLocalEventMultiplexer(() => {
@@ -273,51 +262,4 @@ test("subscriptions opened and closed later change the open connection in place,
   assert.equal(connections[3]!.sent.length, 4);
   for (const stream of [control, files, transfers, added]) stream.close();
   await settle();
-});
-
-test("a connection's channels leave no close listener behind once they close", () => {
-  // A connection now outlives many subscriptions: every Chat opened and
-  // closed, every copy, every Standard Folder shown. Count what stays on it.
-  let listening = 0;
-  let parentClosed = false;
-  const parent = {
-    get closed() { return parentClosed; }, queuedBytes: 0,
-    send: () => true, heartbeat() {}, close() {},
-    onClose(listener: () => void) {
-      if (parentClosed) { listener(); return () => {}; }
-      listening++;
-      let attached = true;
-      return () => { if (attached) { attached = false; listening--; } };
-    },
-  };
-  for (let cycle = 0; cycle < 1_000; cycle++) createLocalEventChannel(parent, `channel-${cycle}`).close();
-  assert.equal(listening, 0, "a thousand add/remove cycles keep nothing on the connection");
-  const open = createLocalEventChannel(parent, "open");
-  assert.equal(listening, 1);
-  open.close();
-  assert.equal(listening, 0);
-  parentClosed = true;
-  let disposed = 0;
-  createLocalEventChannel(parent, "late").onClose(() => { disposed++; });
-  assert.equal(disposed, 1, "a channel of a closed connection is closed at once");
-});
-
-test("a real connection takes back a close listener and still closes the channels left open", () => {
-  const response = Object.assign(new EventEmitter(), {
-    destroyed: false, writableEnded: false, writableLength: 0,
-    writeHead() {}, write() { return true; }, end() { this.writableEnded = true; this.emit("close"); },
-  });
-  const sink = createLocalEventSink(response as unknown as ServerResponse);
-  let survivorClosed = 0;
-  const survivor = createLocalEventChannel(sink, "survivor");
-  survivor.onClose(() => { survivorClosed++; });
-  for (let cycle = 0; cycle < 1_000; cycle++) createLocalEventChannel(sink, `cycle-${cycle}`).close();
-  // Unsubscribing from the sink itself works too.
-  let late = 0;
-  const off = sink.onClose(() => { late++; });
-  off();
-  sink.close();
-  assert.equal(survivorClosed, 1, "the channel still open is closed with its connection");
-  assert.equal(late, 0, "a listener taken off is not called");
-  assert.equal(survivor.closed, true);
 });

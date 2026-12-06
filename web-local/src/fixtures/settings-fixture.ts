@@ -8,6 +8,7 @@ import type {
   AutomationConnectedFolderRef,
 } from "../../../src/shared/automation-settings-view";
 import type { RecentlyDeletedResponse } from "../components/modals/RecentlyDeletedPane";
+import type { AgentHarness } from "../types";
 import type { DesktopUpdateStatus } from "../../../src/shared/desktop-ipc";
 
 /**
@@ -270,4 +271,23 @@ export function createFixtureAutomationReads(): FixtureAutomationReads {
       return history;
     },
   };
+}
+
+/** The AI agent apps the browser preview shows: two ready, one signed out, one not installed. */
+export function fixtureHarnesses(): AgentHarness[] {
+  const models: Record<string, Array<[string, string]>> = {
+    claudeAgent: [["claude-opus-5-5", "Claude Opus 5.5"], ["claude-sonnet-5-5", "Claude Sonnet 5.5"], ["claude-haiku-5-5", "Claude Haiku 5.5"]],
+    codex: [["gpt-5.5", "GPT-5.5"], ["gpt-5.5-mini", "GPT-5.5 Mini"]],
+  };
+  const apps = [
+    ["claudeAgent", "Claude Code", "ready", "2.4.1", "https://code.claude.com/docs/en/setup", "npm install -g @anthropic-ai/claude-code", "claude"],
+    ["codex", "Codex", "ready", "0.61.0", "https://developers.openai.com/codex/cli", "npm install -g @openai/codex", "codex login"],
+    ["antigravity", "Antigravity", "signed-out", "1.3.0", "https://antigravity.google", "", "agy"],
+    ["pi", "Pi", "missing", null, "https://pi.dev", "npm install -g --ignore-scripts @earendil-works/pi-coding-agent", "pi"],
+  ] as const;
+  return apps.map(([id, name, state, version, setupUrl, installCommand, signInCommand]) => ({
+    id, name, installed: state !== "missing", ready: state === "ready", signedIn: state === "ready" ? true : state === "signed-out" ? false : null,
+    version, message: null, setupUrl, installCommand, signInCommand,
+    models: (models[id] ?? []).map(([id, name]) => ({ id, name })),
+  }));
 }

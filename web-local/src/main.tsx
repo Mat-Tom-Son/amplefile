@@ -9,16 +9,14 @@ import "@fontsource/poppins/700.css";
 import "./brand.css";
 import "./styles.css";
 import "./components/chat/work-steps.css";
+import "./components/chat/interrupted-turn.css";
 import "./work-request.css";
-import "./extension-questions.css";
-import "./components/chat/model-context-inspector.css";
 import "./popover/popover.css";
 import "./panels.css";
 import "./components/panes/computer-control-setup.css";
 import "./application-appearance.css";
 import "./motion.css";
 import { App } from "./App";
-import { ModelContextInspector } from "./components/chat/ModelContextInspector";
 import { startExitMotion } from "./lib/motion";
 import { desktopPlatform, previewPlatform } from "./lib/platform";
 import { startWindowStorage } from "./lib/window-storage";
@@ -47,8 +45,6 @@ startExitMotion();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    {new URLSearchParams(window.location.search).has("dev-context")
-      ? <ModelContextInspector onClose={() => { window.location.search = ""; }} />
-      : <App />}
+    <App />
   </React.StrictMode>,
 );

@@ -59,7 +59,7 @@ export interface ChatWorkTrailEntry {
    * stays the identity.
    */
   toolTitle?: string;
-  phase?: "queued" | "running" | "streaming" | "complete" | "error";
+  phase?: "queued" | "running" | "streaming" | "complete" | "error" | "interrupted";
   edit?: ChatToolEdit;
   /** generate_image's picture, on a completed step. */
   image?: ChatToolImage;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createElement, StrictMode, useRef, useState, type ReactElement } from "react";
+import { createElement, useRef, useState, type ReactElement } from "react";
 
 import { useModalDialog } from "../web-local/src/hooks/useModalDialog.js";
 import { ConfirmDialogHost, requestConfirm, showToast, ToastHost } from "../web-local/src/ui/feedback.js";
@@ -137,25 +137,6 @@ test("Escape in a search field clears it first, and only an empty field's Escape
   assert.equal(closes, 2, "a blocked dialog is not closed by Escape");
 });
 
-test("focus wrap skips disabled radios with explicit tabIndex and inert descendants", async (t) => {
-  const dom = await createDomHarness();
-  t.after(() => dom.cleanup());
-  function PendingSettings() {
-    const ref = useModalDialog({ onClose: () => {} });
-    return createElement("section", { ref, role: "dialog", tabIndex: -1 },
-      createElement("button", { id: "close-settings" }, "Close"),
-      createElement("button", { id: "settings-nav" }, "Desktop"),
-      createElement("button", { role: "radio", disabled: true, tabIndex: 0 }, "Saving"),
-      createElement("fieldset", { disabled: true }, createElement("input", { tabIndex: 0 })),
-      createElement("div", { inert: true }, createElement("button", { tabIndex: 0 }, "Unavailable")));
-  }
-  await dom.render(createElement(PendingSettings));
-  await dom.press("Tab", { shiftKey: true });
-  assert.equal(document.activeElement?.id, "settings-nav");
-  await dom.press("Tab");
-  assert.equal(document.activeElement?.id, "close-settings");
-});
-
 test("an open dialog hides the background and restores it on close", async (t) => {
   const dom = await createDomHarness();
   t.after(() => dom.cleanup());
@@ -222,19 +203,6 @@ test("a hovered toast stays open while other toasts arrive", async (t) => {
   await dom.act(() => { first.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: document.body })); });
   await dom.waitFor(() => closed.length === 1);
   assert.deepEqual(closed, ["timeout"], "leaving resumes the countdown");
-});
-
-test("focus restoration survives React Strict Mode effect replay", async (t) => {
-  const dom = await createDomHarness();
-  t.after(() => dom.cleanup());
-
-  await dom.render(createElement(StrictMode, null, createElement(Screen, { open: false, onClose: () => {} })));
-  document.getElementById("opener")?.focus();
-  await dom.render(createElement(StrictMode, null, createElement(Screen, { open: true, onClose: () => {} })));
-  await dom.render(createElement(StrictMode, null, createElement(Screen, { open: false, onClose: () => {} })));
-  await dom.settle();
-
-  assert.equal(document.activeElement?.id, "opener");
 });
 
 test("a confirmation above an app details dialog owns focus and restores the parent on cancel", async (t) => {

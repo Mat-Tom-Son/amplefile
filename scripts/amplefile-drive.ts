@@ -3,7 +3,8 @@
  * amplefile-drive: programmatic test driver for the AmpleFile Agent harness.
  *
  * Runs one real agent turn through the local API (same code path as the
- * desktop app: native Pi runtime, built-in tools, skills, and extensions) and emits
+ * desktop app: the AmpleFile Engine `npm run engine:build` built, and the harness
+ * chosen for the Chat) and emits
  * a structured turn report so an agent or script can assert on the outcome.
  *
  * Usage:
@@ -21,8 +22,6 @@
  *                           http://127.0.0.1:4327) instead of starting one
  *                           in-process. Env overrides below do not apply.
  *   --port <n>              Port for the in-process server (default: ephemeral).
- *   --agent-dir <path>      Isolated Pi SDK config dir so
- *                           test runs never share state with the desktop app.
  *   --timeout <seconds>     Max wait for turn completion (default: 900).
  *   --follow-ups <n>        After the turn, keep the API running and wait for n
  *                           more turns AmpleFile itself starts in the same Chat
@@ -51,7 +50,6 @@ interface DriveArgs {
   context: string[];
   attach?: string;
   port?: number;
-  agentDir?: string;
   timeoutSeconds: number;
   followUps: number;
   json: boolean;
@@ -123,7 +121,6 @@ function parseArgs(argv: string[]): DriveArgs {
       case "--context": args.context.push(next()); break;
       case "--attach": args.attach = next(); break;
       case "--port": args.port = Number(next()); break;
-      case "--agent-dir": args.agentDir = next(); break;
       case "--timeout": args.timeoutSeconds = Number(next()); break;
       case "--follow-ups": args.followUps = Number(next()); break;
       case "--json": args.json = true; break;
@@ -296,7 +293,6 @@ async function main(): Promise<void> {
     await api(origin, "GET", "/api/health");
     narrate(`amplefile-drive: attached to ${origin}`);
   } else {
-    if (args.agentDir) process.env.PI_CODING_AGENT_DIR = resolve(args.agentDir);
     if (args.connectedFolderId && !process.env.AMPLEFILE_STATE_DIR) {
       usage("--connected-folder-id with an in-process server requires AMPLEFILE_STATE_DIR, or use --attach");
     }
@@ -304,14 +300,12 @@ async function main(): Promise<void> {
       ? resolve(process.env.AMPLEFILE_STATE_DIR)
       : (temporaryStateRoot = await mkdtemp(join(tmpdir(), "amplefile-drive-state-")));
     const { startLocalApi } = await import("../src/local/server.js");
-    // AMPLEFILE_ENGINE=1 runs the turn on the AmpleFile Engine (see docs/development.md) instead of the native Pi client.
-    const engine = process.env.AMPLEFILE_ENGINE === "1"
-      ? await (await import("../src/local/engine/dev-engine.js")).startDevEngineChats(join(stateBase, "engine"))
-      : null;
-    if (engine) narrate(`amplefile-drive: AmpleFile Engine on ${await (await import("../src/local/engine/engine-chats.js")).describeChatHarness(engine.chats)}`);
-    const handle = await startLocalApi({ port: args.port ?? 0, appMode: "dev", stateBase, ...(engine ? { engine: engine.chats } : {}) });
+    // The turn runs on the AmpleFile Engine (docs/development.md); AMPLEFILE_ENGINE_HARNESS and AMPLEFILE_ENGINE_MODEL name a harness and model.
+    const engine = await (await import("../src/local/engine/dev-engine.js")).startDevEngineChats(join(stateBase, "engine"));
+    narrate(`amplefile-drive: AmpleFile Engine on ${await (await import("../src/local/engine/engine-chats.js")).describeChatHarness(engine.chats)}`);
+    const handle = await startLocalApi({ port: args.port ?? 0, appMode: "dev", stateBase, engine: engine.chats });
     origin = handle.origin;
-    closeServer = async () => { await handle.close(); await engine?.stop(); };
+    closeServer = async () => { await handle.close(); await engine.stop(); };
     narrate(`amplefile-drive: local API started at ${origin}`);
   }
 

@@ -5,10 +5,9 @@ import { useModalDialog } from "../../hooks/useModalDialog";
 import { ConnectAi, type ConnectedAi } from "../onboarding/ConnectAi";
 
 /** The Connect your AI dialog any surface can open with requestConnectAi(). */
-export function ConnectAiDialog({ onClose, onConnected, onOpenSettings, fixtureMode = false }: {
+export function ConnectAiDialog({ onClose, onConnected, fixtureMode = false }: {
   onClose: () => void;
-  onConnected: (connected: ConnectedAi) => void;
-  onOpenSettings: () => void;
+  onConnected: () => void;
   fixtureMode?: boolean;
 }) {
   const [connected, setConnected] = useState<ConnectedAi | null>(null);
@@ -22,14 +21,13 @@ export function ConnectAiDialog({ onClose, onConnected, onOpenSettings, fixtureM
         </div>
         {connected ? (
           <div className="connect-ai-dialog-done">
-            <p className="onboarding-connected" role="status"><Check size={18} aria-hidden="true" />Connected to {connected.providerName}{connected.modelName ? `. Your Workers will use ${connected.modelName}.` : "."}</p>
+            <p className="onboarding-connected" role="status"><Check size={18} aria-hidden="true" />Default Model set to {connected.modelName} via {connected.appName}.</p>
             <div className="connect-ai-key-actions"><button className="ui-control ui-control--primary" type="button" autoFocus onClick={onClose}>Done</button></div>
           </div>
         ) : (
           <ConnectAi
             fixtureMode={fixtureMode}
-            onOpenSettings={onOpenSettings}
-            onConnected={(result) => { setConnected(result); onConnected(result); }}
+            onConnected={(result) => { setConnected(result); onConnected(); }}
           />
         )}
       </section>

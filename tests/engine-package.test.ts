@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { enginePackageDigest } from "../scripts/engine-package.mjs";
+import { engineNodeDigest, enginePackageDigest, verifyUnsignedEngine } from "../scripts/engine-package.mjs";
 
 test("a built engine folder is identified by every file in it but the Node that signing rewrites", async t => {
   const folder = await mkdtemp(join(tmpdir(), "amplefile-engine-package-"));
@@ -27,4 +27,28 @@ test("a built engine folder is identified by every file in it but the Node that 
   assert.notEqual(enginePackageDigest(folder), built);
   await rm(join(folder, "extra.mjs"));
   assert.equal(enginePackageDigest(folder), built);
+});
+
+test("packaging refuses a substituted Node or a Node that requires a newer Mac", async t => {
+  const folder = await mkdtemp(join(tmpdir(), "amplefile-engine-node-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const node = Buffer.alloc(56);
+  node.writeUInt32LE(0xfeedfacf, 0);
+  node.writeUInt32LE(1, 16);
+  node.writeUInt32LE(0x32, 32);
+  node.writeUInt32LE(24, 36);
+  node.writeUInt32LE(1, 40);
+  node.writeUInt32LE(0x0d0500, 44);
+  await writeFile(join(folder, "node"), node);
+  const built = { nodeSha256: engineNodeDigest(folder), packageDigest: enginePackageDigest(folder) };
+  verifyUnsignedEngine(folder, built, "13.5");
+  assert.throws(() => verifyUnsignedEngine(folder, built, "12.0"), /Mach-O minimum is 13.5/);
+  await writeFile(join(folder, "node"), Buffer.concat([node, Buffer.from("changed")]));
+  assert.throws(() => verifyUnsignedEngine(folder, built, "13.5"), /differs from its build record/);
+  const other = await mkdtemp(join(tmpdir(), "amplefile-other-node-"));
+  t.after(() => rm(other, { recursive: true, force: true }));
+  await rm(join(folder, "node"));
+  await writeFile(join(other, "node"), node);
+  await symlink(join(other, "node"), join(folder, "node"));
+  assert.throws(() => verifyUnsignedEngine(folder, built, "13.5"), /differs from its build record/);
 });

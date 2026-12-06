@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import test from "node:test";
 import { createDomHarness } from "./support/dom.js";
 
@@ -22,9 +20,3 @@ test("a draft goes to this window's agent panel when it answers, otherwise to th
   assert.deepEqual(popover, ["Set up a Check"], "the popover is not opened when the panel answered");
 });
 
-test("Automations hand their drafts to the shared router, and Settings closes when a panel takes one", async () => {
-  const read = (path: string) => readFile(resolve(import.meta.dirname, "..", path), "utf8");
-  const [automations, app] = await Promise.all([read("web-local/src/components/modals/AutomationsPane.tsx"), read("web-local/src/App.tsx")]);
-  assert.match(automations, /await openAmpleFileAgentDraft\(draft\);/);
-  assert.match(app, /if \(event\.defaultPrevented\) setSettingsOpen\(false\);/, "Settings closes so the panel is visible");
-});

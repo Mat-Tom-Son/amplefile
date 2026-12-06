@@ -1,6 +1,7 @@
 const path = require("node:path");
 const identity = require("./src/shared/product-identity.json");
-const { resolveMacReleaseFeed } = require("./scripts/mac-release-feed.cjs");
+const { macReleaseRepository } = require("./scripts/mac-release-feed.cjs");
+const { minimumMacVersion } = require("./scripts/mac-update-metadata.cjs");
 
 const root = __dirname;
 const macReleaseBuild = process.env.AMPLEFILE_MAC_RELEASE_BUILD === "1";
@@ -9,8 +10,8 @@ const macSignIdentity = process.env.AMPLEFILE_MAC_SIGN_IDENTITY?.trim();
 const electronBuilderMacIdentity = macSignIdentity?.replace(/^Developer ID Application:\s*/i, "");
 // The feed the packaged app checks. Electron Builder writes this entry into
 // Contents/Resources/app-update.yml; the build never uploads (--publish
-// never), and scripts/publish-mac-release.mjs decides where the release goes.
-const macUpdateFeed = resolveMacReleaseFeed(identity).packaged;
+// never); scripts/publish-mac-release.mjs publishes to the same repository.
+const macUpdateFeed = macReleaseRepository(identity);
 const outputDirectory = process.env.AMPLEFILE_DESKTOP_OUTPUT_DIR?.trim() || "out/builder";
 const indexEmbeddingModel = require("./src/shared/index-embedding-model.json");
 const { nodeLlamaCppBuildKit, nodeLlamaCppUnusedPackages } = require("./scripts/index-runtime-files.cjs");
@@ -53,7 +54,7 @@ module.exports = {
   // byte of code the windows run. Never list it under extraResources or
   // asarUnpack: both put it on disk as loose files the fuses do not check.
   files: [
-    "package.json", "LICENSE", "THIRD_PARTY_NOTICES.md", "dist/desktop/**/*", "dist/web-local/**/*", "resources/computer-control/**/*", "resources/guides/**/*",
+    "package.json", "LICENSE", "THIRD_PARTY_NOTICES.md", "dist/desktop/**/*", "dist/web-local/**/*", "resources/guides/**/*",
     // node-llama-cpp's source build kit (llama.cpp's sources as a Git bundle,
     // CMake files, the addon's C++) and project templates: the app loads the
     // prebuilt binary only (`build: "never"`) and never compiles or clones.
@@ -105,7 +106,7 @@ module.exports = {
   npmRebuild: false,
   mac: {
     extraResources: [
-      { from: "out/included-tools/computer-helper", to: "computer-helper" },
+      { from: "out/computer-helper", to: "computer-helper" },
       // The AmpleFile Engine as `npm run engine:build` (scripts/build-engine.mjs)
       // leaves it: the built server, the official Node that runs it, and their
       // licenses. It is a separate program the app starts, so it sits outside
@@ -118,7 +119,7 @@ module.exports = {
     target: ["dmg", "zip"],
     icon: path.join(root, "desktop", "assets", "brand", "AmpleFile.icon"),
     category: "public.app-category.productivity",
-    minimumSystemVersion: "12.0",
+    minimumSystemVersion: minimumMacVersion.macOS,
     darkModeSupport: true,
     executableName: unsignedMacBuild ? identity.macSmokeProductName : identity.productName,
     identity: macReleaseBuild ? electronBuilderMacIdentity : unsignedMacBuild ? "-" : undefined,

@@ -1,19 +1,18 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { symlinkSync } from "node:fs";
+import { link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { createServer, type IncomingMessage } from "node:http";
-import type { AddressInfo } from "node:net";
 import { deflateSync } from "node:zlib";
 
-import { chooseImageModel, createImageGenerationTool, generateImageFile, listImageModels, resolveImagePath, type ImageModelSource } from "../src/local/agent/image-generation-tool.js";
-import { openAIImageSize } from "../src/local/agent/direct-image-models.js";
+import { chooseImageModel, createImageGenerationTool, generateImageFile, listImageModels, resolveImagePath } from "../src/local/agent/image-generation-tool.js";
 import { parseAmpleFileCliActArgv } from "../src/local/cli/act-commands.js";
 import { AmpleFileCliError } from "../src/local/cli/protocol.js";
 import { startLocalApi } from "../src/local/server.js";
+import { memoryImageKeys, stubImageProviders } from "./support/image-providers.js";
 
-/** A tiny, real PNG (solid color) so Pi's resizer can decode it. */
+/** A tiny, real PNG (solid color) that the canvas can decode. */
 function png(width: number, height: number, rgb: [number, number, number] = [47, 125, 109]): Buffer {
   const crcTable = Array.from({ length: 256 }, (_, n) => {
     let c = n;
@@ -38,40 +37,16 @@ function png(width: number, height: number, rgb: [number, number, number] = [47,
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]);
 }
 
-type FakeModel = { provider: string; id: string; name: string; api: string; type: "image"; output: string[] };
-const model = (provider: string, id: string, api = "openrouter-images"): FakeModel => ({ provider, id, name: id, api, type: "image", output: ["image"] });
-
-function fakeSource(
-  models: FakeModel[],
-  reply: (payload: Record<string, unknown>) => unknown,
-  providers: { connected?: string[]; baseUrl?: (provider: string) => string } = {},
-): ImageModelSource & { calls: Array<{ id: string; payload: Record<string, unknown> }> } {
-  const calls: Array<{ id: string; payload: Record<string, unknown> }> = [];
-  const connected = new Set(providers.connected ?? []);
-  return {
-    calls,
-    hasConfiguredAuth: (provider: string) => connected.has(provider),
-    getAuth: async (provider: string) => (connected.has(provider) ? { auth: { apiKey: `key-${provider}` } } : undefined),
-    getModels: (provider: string) => (providers.baseUrl ? [{ baseUrl: providers.baseUrl(provider) }] : []),
-    async getAvailableOfType() { return models as never; },
-    async generateImages(chosen: never, _context: never, options?: { onPayload?: (params: unknown, model: unknown) => unknown }) {
-      const base = { model: (chosen as FakeModel).id };
-      const payload = (options?.onPayload ? await options.onPayload(base, chosen) : base) as Record<string, unknown>;
-      calls.push({ id: (chosen as FakeModel).id, payload });
-      return reply(payload) as never;
-    },
-  } as never;
-}
-
-test("AmpleFile picks a preferred connected image model, never a router, and names what is missing", async () => {
-  const connected = [model("openrouter", "openrouter/auto"), model("openrouter", "recraft/recraft-v4"), model("openrouter", "openai/gpt-image-2"), model("openrouter", "google/gemini-3.1-flash-image")];
-  assert.equal((await chooseImageModel(fakeSource(connected, () => null))).id, "google/gemini-3.1-flash-image");
-  assert.equal((await chooseImageModel(fakeSource(connected.slice(0, 3), () => null))).id, "openai/gpt-image-2");
-  assert.equal((await chooseImageModel(fakeSource(connected.slice(0, 2), () => null))).id, "recraft/recraft-v4", "any connected model beats none");
-  assert.equal((await chooseImageModel(fakeSource([model("openai", "gpt-image-2", "openai-images")], () => null))).provider, "openai", "the same preference finds a provider's own model");
-  assert.equal((await chooseImageModel(fakeSource(connected, () => null), { provider: "openrouter", id: "recraft/recraft-v4" })).id, "recraft/recraft-v4");
-  await assert.rejects(() => chooseImageModel(fakeSource(connected, () => null), { provider: "openai", id: "dall-e-9" }), /not a connected image model/);
-  await assert.rejects(() => chooseImageModel(fakeSource([model("openrouter", "openrouter/auto")], () => null)), /No image model is connected/);
+test("AmpleFile picks a preferred model among the providers with a key, and says what is missing", async () => {
+  const both = memoryImageKeys({ openai: "k1", google: "k2" });
+  assert.equal((await chooseImageModel(both)).id, "gemini-3.1-flash-image");
+  assert.equal((await chooseImageModel(memoryImageKeys({ openai: "k1" }))).id, "gpt-image-2", "the same preference finds the next provider's model");
+  assert.equal((await chooseImageModel(both, { provider: "openai", id: "gpt-image-1" })).id, "gpt-image-1");
+  await assert.rejects(() => chooseImageModel(both, { provider: "openai", id: "dall-e-9" }), /not an available image model/);
+  await assert.rejects(() => chooseImageModel(memoryImageKeys({ google: "k2" }), { provider: "openai", id: "gpt-image-2" }), /add its provider's API key in Settings → AI Providers/);
+  await assert.rejects(() => chooseImageModel(memoryImageKeys()), /No image provider has an API key/);
+  assert.ok((await listImageModels(memoryImageKeys({ google: "k2" }))).every((model) => model.provider === "google"));
+  assert.deepEqual(await listImageModels(memoryImageKeys()), [], "no key, nothing listed");
 });
 
 test("image paths stay inside the folder, avoid hidden folders, and follow the format the model returned", () => {
@@ -81,52 +56,113 @@ test("image paths stay inside the folder, avoid hidden folders, and follow the f
   assert.equal(resolveImagePath(root, "images/banner", "image/webp"), "images/banner.webp");
   assert.equal(resolveImagePath(root, "notes.v2", "image/png"), "notes.v2.png");
   for (const bad of ["/etc/banner.png", "../banner.png", "images/../../x.png", ".amplefile/banner.png", ".git/x.png", ""]) {
-    assert.throws(() => resolveImagePath(root, bad, "image/png"), /relative path inside this folder|hidden/, bad);
+    assert.throws(() => resolveImagePath(root, bad, "image/png"), /relative path inside this folder|hidden|reserved/, bad);
   }
 });
 
-test("generate_image saves the model's picture, asks OpenRouter for the shape, and reports plainly", async (t) => {
+test("a linked image destination is refused before requesting a picture", async (t) => {
+  const sandbox = await mkdtemp(join(tmpdir(), "amplefile-image-path-"));
+  t.after(() => rm(sandbox, { recursive: true, force: true }));
+  const root = join(sandbox, "folder");
+  const outside = join(sandbox, "other");
+  await mkdir(root);
+  await mkdir(outside);
+  await symlink(outside, join(root, "Images"));
+  const providers = stubImageProviders(() => ({ status: 400, body: {} }));
+  t.after(() => providers.restore());
+  await assert.rejects(
+    generateImageFile({ root, keys: memoryImageKeys({ openai: "test" }), prompt: "A garden", path: "Images/banner.png" }),
+    /symbolic link/i,
+  );
+  assert.equal(providers.calls.length, 0);
+  await writeFile(join(outside, "kept.png"), "original");
+  await link(join(outside, "kept.png"), join(root, "kept.png"));
+  await assert.rejects(
+    generateImageFile({ root, keys: memoryImageKeys({ openai: "test" }), prompt: "A garden", path: "kept.png" }),
+    /single link/,
+  );
+  assert.equal(providers.calls.length, 0);
+  assert.equal(await readFile(join(outside, "kept.png"), "utf8"), "original");
+});
+
+test("an image path changed while the provider worked is checked again before saving", async t => {
+  const sandbox = await mkdtemp(join(tmpdir(), "amplefile-image-change-"));
+  t.after(() => rm(sandbox, { recursive: true, force: true }));
+  const root = join(sandbox, "folder");
+  const other = join(sandbox, "other");
+  await mkdir(root);
+  await mkdir(other);
+  await writeFile(join(other, "banner.png"), "original");
+  const providers = stubImageProviders(() => {
+    symlinkSync(other, join(root, "Images"));
+    return { body: { data: [{ b64_json: png(2, 2).toString("base64") }] } };
+  });
+  t.after(() => providers.restore());
+  await assert.rejects(
+    generateImageFile({ root, keys: memoryImageKeys({ openai: "test" }), prompt: "A garden", path: "Images/banner.png" }),
+    /symbolic link/i,
+  );
+  assert.equal(await readFile(join(other, "banner.png"), "utf8"), "original");
+});
+
+test("an image transport error exposes only local recovery instructions", async t => {
+  t.mock.method(globalThis, "fetch", async () => { throw new Error("Network failure for synthetic-key"); });
+  await assert.rejects(
+    generateImageFile({ root: tmpdir(), keys: memoryImageKeys({ google: "synthetic-key" }), prompt: "A garden" }),
+    { message: "Could not reach Google. Check the connection and try again." },
+  );
+});
+
+test("generate_image calls the provider with the stored key and the chosen model, saves the picture, and reports plainly", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "amplefile-image-tool-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const picture = png(42, 18);
-  const source = fakeSource([model("openrouter", "google/gemini-3.1-flash-image")], () => ({
-    stopReason: "stop",
-    output: [{ type: "image", data: picture.toString("base64"), mimeType: "image/png" }],
-    usage: { cost: { total: 0.0034 } },
-  }));
-  const made = await generateImageFile({ root, source, prompt: "Soft teal paper waves, no text", path: "images/banner.png", shape: "wide", includePreview: true });
+  let answer: { status?: number; body: unknown } | null = null;
+  const providers = stubImageProviders((call) => answer ?? (call.url.includes("openai")
+    ? { body: { data: [{ b64_json: picture.toString("base64") }] } }
+    : { body: { steps: [{ type: "model_output", content: [{ type: "text", text: "Here is your banner." }, { type: "image", data: picture.toString("base64") }] }] } }));
+  t.after(() => providers.restore());
+  const keys = memoryImageKeys({ openai: "test-openai-key", google: "test-google-key" });
+
+  const made = await generateImageFile({ root, keys, prompt: "Soft teal paper waves, no text", path: "images/banner.png", shape: "wide" });
   assert.equal(made.path, "images/banner.png");
   assert.deepEqual(await readFile(join(root, "images", "banner.png")), picture);
   assert.equal(made.width, 42);
   assert.equal(made.height, 18);
-  assert.equal(made.cost, 0.0034);
-  assert.ok(made.preview?.data, "a small copy for a model that sees images");
-  assert.deepEqual(source.calls[0]!.payload.image_config, { aspect_ratio: "21:9" });
+  assert.deepEqual(made.model, { provider: "google", id: "gemini-3.1-flash-image", name: "Nano Banana 2 (Gemini 3.1 Flash Image)" });
+  assert.equal(providers.calls[0]!.url, "https://generativelanguage.googleapis.com/v1beta/interactions");
+  assert.equal(providers.calls[0]!.auth, "test-google-key");
+  assert.deepEqual(providers.calls[0]!.body.response_format, { type: "image", mime_type: "image/png", aspect_ratio: "16:9" });
 
-  // The tool's own result: plain words, the file, and the preview only for a model that sees images.
-  const tool = createImageGenerationTool({ root, models: source });
-  const seeing = await tool.execute("call-1", { prompt: "A square receipt icon, no text", path: "icon.png", shape: "square" }, undefined, undefined, { model: { input: ["text", "image"] } } as never);
-  assert.match((seeing.content[0] as { text: string }).text, /^Made the image \(42×18\) with google\/gemini-3\.1-flash-image \(openrouter\)\. Saved it to icon\.png in this folder\. It cost about \$0\.0034\./);
-  assert.doesNotMatch((seeing.content[0] as { text: string }).text, /shows in the Chat/, "without a store, nothing claims the Chat shows it");
-  assert.equal(seeing.content.length, 2);
-  assert.deepEqual(source.calls[1]!.payload.image_config, { aspect_ratio: "1:1" });
-  const blind = await tool.execute("call-2", { prompt: "Another", path: "other.png" }, undefined, undefined, { model: { input: ["text"] } } as never);
-  assert.equal(blind.content.length, 1, "no image block for a model that cannot see it");
+  // The Settings choice is used when the caller names none.
+  const tool = createImageGenerationTool({ root, keys, preferredModel: async () => ({ provider: "openai", id: "gpt-image-2" }) });
+  const result = await tool.execute({ prompt: "A square receipt icon, no text", path: "icon.png", shape: "square" }, { signal: new AbortController().signal, cwd: root });
+  assert.equal(providers.calls[1]!.url, "https://api.openai.com/v1/images/generations");
+  assert.equal(providers.calls[1]!.auth, "Bearer test-openai-key");
+  assert.equal(providers.calls[1]!.body.model, "gpt-image-2");
+  assert.equal(providers.calls[1]!.body.size, "1024x1024");
+  assert.match((result.content[0] as { text: string }).text, /^Made the image \(42×18\) with GPT Image 2 \(openai\)\. Saved it to icon\.png in this folder\.$/);
+  assert.doesNotMatch((result.content[0] as { text: string }).text, /shows in the Chat/, "without a store, nothing claims the Chat shows it");
+  assert.equal(result.content.length, 1);
 
   // A temporary picture (a banner about to be applied) never lands in the folder.
-  const temporary = await generateImageFile({ root, source, prompt: "A banner", path: "nested/banner.png", shape: "wide", temporary: true });
+  const temporary = await generateImageFile({ root, keys, prompt: "A banner", path: "nested/banner.png", temporary: true, shape: "wide" });
   assert.equal(temporary.path, undefined);
   assert.ok(temporary.file.startsWith(join(tmpdir(), "amplefile-images")), temporary.file);
-  assert.ok(temporary.file.endsWith("/banner.png"), "only the file name is kept");
+  assert.ok(temporary.file.endsWith("/banner.png"));
   assert.deepEqual(await readFile(temporary.file), picture);
   await assert.rejects(() => readFile(join(root, "nested", "banner.png")), /ENOENT/);
   await rm(dirname(temporary.file), { recursive: true, force: true });
 
   // Failures say what happened instead of writing anything.
-  const refusing = fakeSource([model("openrouter", "google/gemini-3.1-flash-image")], () => ({ stopReason: "stop", output: [{ type: "text", text: "I can't draw that." }] }));
-  await assert.rejects(() => generateImageFile({ root, source: refusing, prompt: "x", path: "nope.png" }), /returned no image\. It said: I can't draw that\./);
-  const failing = fakeSource([model("openrouter", "google/gemini-3.1-flash-image")], () => ({ stopReason: "error", errorMessage: "Insufficient credits", output: [] }));
-  await assert.rejects(() => generateImageFile({ root, source: failing, prompt: "x", path: "nope.png" }), /Insufficient credits/);
+  answer = { body: { steps: [{ type: "model_output", content: [{ type: "text", text: "I can't draw that." }] }] } };
+  await assert.rejects(() => generateImageFile({ root, keys, prompt: "x", path: "nope.png" }), /returned no image/);
+  answer = { status: 403, body: { error: { message: "Access denied for test-openai-key" } } };
+  await assert.rejects(
+    () => generateImageFile({ root, keys, prompt: "x", path: "x.png", model: { provider: "openai", id: "gpt-image-2" } }),
+    (error: Error) => error.message.includes("HTTP 403") && !error.message.includes("test-openai-key"),
+  );
+  await assert.rejects(() => readFile(join(root, "nope.png")), /ENOENT/);
 });
 
 test("appearance apply changes just the named banner image, icon, or color, and undo steps back", async (t) => {
@@ -137,7 +173,7 @@ test("appearance apply changes just the named banner image, icon, or color, and 
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return {}; } },
+
   });
   try {
     const facade = api.actFacade;
@@ -198,65 +234,4 @@ test("the CLI takes a proposal or named parts, never both", () => {
   assert.equal(parseAmpleFileCliActArgv(["connected-folders", "appearance", "apply", "--connected-folder", "Receipts", "--proposal", "look.json"]).proposalPath, "look.json");
   assert.throws(() => parseAmpleFileCliActArgv(["connected-folders", "appearance", "apply", "--connected-folder", "Receipts", "--proposal", "look.json", "--color", "#112233"]), /not both/);
   assert.throws(() => parseAmpleFileCliActArgv(["connected-folders", "appearance", "apply", "--connected-folder", "Receipts"]), /--proposal <path>, or at least one of/);
-});
-
-async function body(request: IncomingMessage): Promise<Record<string, unknown>> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of request) chunks.push(chunk as Buffer);
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
-}
-
-test("OpenAI and Google image models work straight from their own APIs with the key Pi already holds", async (t) => {
-  const root = await mkdtemp(join(tmpdir(), "amplefile-direct-images-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const picture = png(64, 27).toString("base64");
-  const seen: Array<{ path: string; auth: string | undefined; body: Record<string, unknown> }> = [];
-  let refuse = false;
-  const server = createServer(async (request, response) => {
-    const payload = await body(request);
-    seen.push({ path: request.url ?? "", auth: (request.headers.authorization ?? request.headers["x-goog-api-key"]) as string | undefined, body: payload });
-    response.setHeader("content-type", "application/json");
-    if (refuse) { response.statusCode = 403; response.end(JSON.stringify({ error: { message: "Your organization must be verified to use this model." } })); return; }
-    if (request.url === "/openai/images/generations") { response.end(JSON.stringify({ data: [{ b64_json: picture }] })); return; }
-    if (request.url === "/google/interactions") {
-      response.end(JSON.stringify({ steps: [{ type: "model_output", content: [{ type: "text", text: "Here is your banner." }, { type: "image", data: picture }] }] }));
-      return;
-    }
-    response.statusCode = 404; response.end("{}");
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
-  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
-  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const both = fakeSource([], () => { throw new Error("Pi's image API is not used for direct models"); }, { connected: ["openai", "google"], baseUrl: (provider) => `${origin}/${provider}` });
-
-  // Connected providers bring their own image models; Nano Banana 2 is preferred.
-  const listed = await listImageModels(both);
-  assert.ok(listed.some((model) => model.provider === "openai" && model.id === "gpt-image-2"));
-  assert.equal((await chooseImageModel(both)).id, "gemini-3.1-flash-image");
-
-  const fromGoogle = await generateImageFile({ root, source: both, prompt: "Sage tile, no text", path: "banner.png", shape: "wide" });
-  assert.equal(fromGoogle.model.provider, "google");
-  assert.deepEqual(await readFile(join(root, "banner.png")), Buffer.from(picture, "base64"));
-  assert.equal(seen[0]!.path, "/google/interactions");
-  assert.equal(seen[0]!.auth, "key-google");
-  assert.deepEqual(seen[0]!.body.response_format, { type: "image", mime_type: "image/png", aspect_ratio: "16:9" });
-
-  const fromOpenAI = await generateImageFile({ root, source: both, prompt: "A receipt icon", path: "icon.png", shape: "wide", model: { provider: "openai", id: "gpt-image-2" } });
-  assert.equal(fromOpenAI.model.name, "GPT Image 2");
-  assert.equal(seen[1]!.path, "/openai/images/generations");
-  assert.equal(seen[1]!.auth, "Bearer key-openai");
-  assert.equal(seen[1]!.body.size, "2048x864");
-  assert.equal(openAIImageSize("gpt-image-1-mini", "wide"), "1536x1024", "GPT Image 1 takes only its fixed sizes");
-
-  refuse = true;
-  await assert.rejects(
-    () => generateImageFile({ root, source: both, prompt: "x", path: "x.png", model: { provider: "openai", id: "gpt-image-2" } }),
-    /GPT Image 2 refused the request: Your organization must be verified/,
-  );
-
-  // A provider whose image models Pi lists itself is reached only through Pi.
-  const native = fakeSource([model("openai", "gpt-image-2", "openai-images")], () => null, { connected: ["openai"] });
-  assert.deepEqual((await listImageModels(native)).map((item) => `${item.provider}/${item.id}`), ["openai/gpt-image-2"]);
-  // Nothing connected, nothing listed.
-  assert.deepEqual(await listImageModels(fakeSource([], () => null)), []);
 });

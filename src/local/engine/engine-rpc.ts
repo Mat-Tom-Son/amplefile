@@ -21,7 +21,18 @@ export interface EngineStream {
 /** What a caller needs of the engine: a request with one answer, and one whose values arrive over time. */
 export interface EngineConnection {
   call<Result = unknown>(tag: string, payload?: unknown): Promise<Result>;
+  /** A connection to the process that will take the message. A dropped socket can be reopened until that process exits. */
+  bindTurn?(): Promise<EngineTurnConnection>;
   stream(tag: string, payload: unknown, onValue: (value: unknown) => void): EngineStream;
+}
+
+export interface EngineTurnConnection {
+  rpc: EngineConnection;
+  reconnect(): Promise<EngineConnection>;
+}
+
+export class EngineDisconnected extends Error {
+  constructor() { super("The AmpleFile Engine closed the connection."); }
 }
 
 /**
@@ -50,8 +61,6 @@ export function engineRefusal(error: unknown): string {
   return error instanceof EngineCallError ? error.detail : String(error);
 }
 
-const CLOSED = "The AmpleFile Engine closed the connection.";
-
 export class EngineRpc implements EngineConnection {
   private nextId = 1;
   private readonly pending = new Map<string, Pending>();
@@ -63,7 +72,7 @@ export class EngineRpc implements EngineConnection {
     socket.on("error", () => undefined);
     socket.on("close", () => {
       this.open = false;
-      for (const waiter of this.pending.values()) waiter.reject(new Error(CLOSED));
+      for (const waiter of this.pending.values()) waiter.reject(new EngineDisconnected());
       this.pending.clear();
     });
   }
@@ -121,7 +130,7 @@ export class EngineRpc implements EngineConnection {
 
   /** A request whose values arrive over time, until it ends or is cancelled. */
   stream(tag: string, payload: unknown, onValue: (value: unknown) => void): EngineStream {
-    if (!this.open) return { done: Promise.reject(new Error(CLOSED)), cancel: () => undefined };
+    if (!this.open) return { done: Promise.reject(new Error("The AmpleFile Engine closed the connection before taking the request.")), cancel: () => undefined };
     const id = String(this.nextId++);
     const done = new Promise<unknown>((resolve, reject) => this.pending.set(id, { resolve, reject, onValue }));
     this.write({ _tag: "Request", id, tag, payload, headers: [] });

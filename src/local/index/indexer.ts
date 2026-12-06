@@ -27,7 +27,7 @@ import { readIndexChat } from "./chat-transcript.js";
 import { untitledConversationTitle } from "../../shared/chat-title.js";
 import { indexFilePolicy, listIndexableFiles, type IndexWalkOptions, type IndexWalkResult } from "./content-policy.js";
 import { createDefaultConnectedFolderIndexEmbedder, embeddedVector, isEmbedMiss, type ConnectedFolderIndexEmbedder } from "./embedder.js";
-import { chunkChatMessage, extractIndexableFile, indexedContentKindForPath, type ExtractOptions } from "./extract.js";
+import { chunkChatMessage, extractIndexableFile, type ExtractOptions } from "./extract.js";
 import { SearchPreferences, type FolderSearchMode } from "./preferences.js";
 import { canonicalConnectedFolderWatchRoot, subscribeFolderChanges } from "../connected-folder-watch.js";
 import { mayAffectConnectedFolderIndex } from "./content-policy.js";

@@ -561,92 +561,7 @@
   height: 14px;
 }
 
-/* AI Models: two balanced, unmistakable scope cards (This Worker vs AmpleFile Agent). */
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .ai-models-scope-control {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .ai-models-scope-control > label {
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) 18px;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  margin: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--fm-card-line);
-  border-radius: 10px;
-  background: var(--fm-card);
-  box-shadow: none;
-  color: var(--fm-text);
-  cursor: default;
-  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
-}
-
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .ai-models-scope-control > label:hover:not(.active) {
-  background: color-mix(in srgb, var(--fm-text) 3%, var(--fm-card));
-}
-
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .ai-models-scope-control > label.active {
-  border-color: var(--fm-accent);
-  background: color-mix(in srgb, var(--fm-accent) 13%, var(--fm-card));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fm-accent) 45%, transparent);
-}
-
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .ai-models-scope-control > label input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .ai-models-scope-icon {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  background: var(--fm-cap);
-  color: var(--fm-text2);
-}
-
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .ai-models-scope-control > label.active .ai-models-scope-icon {
-  background: var(--fm-accent);
-  color: var(--fm-on-accent);
-}
-
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .ai-models-scope-copy {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .ai-models-scope-copy strong {
-  color: var(--fm-text);
-  font-size: calc(13px * var(--fm-scale));
-  font-weight: 600;
-  line-height: 1.25;
-}
-
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .ai-models-scope-copy small {
-  color: var(--fm-text2);
-  font-size: calc(11.5px * var(--fm-scale));
-  font-weight: 400;
-  line-height: 1.25;
-}
-
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .ai-models-scope-check {
-  color: var(--fm-accent);
-}
-
 /* AI Models inset cards: uniform edge-to-edge rows and clean section spacing. */
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-scope-card,
 :root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-connection-section > .ai-models-connection-panel,
 :root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-image-section {
   padding: 0;
@@ -655,38 +570,22 @@
   background: var(--fm-card);
 }
 
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-scope-card .ai-models-row,
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-image-section .ai-models-row {
-  padding: 10px 14px;
-}
-
 :root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-image-section .ai-models-row-note {
   margin: 0;
   padding: 0 14px 10px;
 }
 
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-scope-card .ai-models-instructions-block {
-  margin-top: 0;
-  padding: 12px 14px 14px;
-  border-top: 0.5px solid var(--fm-card-line);
-}
-
 :root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-connection-section .ai-models-provider-item + .ai-models-provider-item,
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-connection-section .ai-models-connection-panel > * + .ai-models-provider-list,
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-connection-section .ai-models-provider-drawer {
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-connection-section .ai-models-connection-panel > * + .ai-models-provider-list {
   border-top: 0.5px solid var(--fm-card-line);
 }
 
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-connection-section .ai-models-provider-drawer {
-  background: color-mix(in srgb, var(--fm-text) 2.5%, var(--fm-card));
-}
 
 :root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-connection-section .ai-models-provider-row:first-child {
   border-top-left-radius: 10px;
   border-top-right-radius: 10px;
 }
 
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .ai-models-text-link,
 :root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .ai-models-text-action {
   color: var(--fm-link);
 }
@@ -696,30 +595,10 @@
   color: var(--fm-text2);
 }
 
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .ai-models-available-list {
-  border: 0.5px solid var(--fm-card-line);
-  background: var(--fm-card);
-}
 
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .ai-models-available-row + .ai-models-available-row {
-  border-top: 0.5px solid var(--fm-card-line);
-}
 
 :root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .ai-models-section-heading {
   justify-content: space-between;
-}
-
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .ai-models-section-meta {
-  color: var(--fm-text2);
-  font-size: calc(11.5px * var(--fm-scale));
-  font-weight: 400;
-}
-
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-scope-card .ai-models-instructions-header h3 {
-  position: static;
-  margin: 0;
-  font-size: calc(13px * var(--fm-scale));
-  font-weight: 500;
 }
 
 /* Lists inside a card: each item a row, as History's. */
@@ -1552,68 +1431,6 @@
 /* Connect AI: a wider sheet, its providers one card of rows, each with a chevron. */
 :root[data-theme] .app-shell.layout-file-manager .modal-backdrop .connect-ai-dialog {
   width: min(480px, calc(100vw - 48px));
-}
-
-:root[data-theme] .app-shell.layout-file-manager .modal-backdrop .connect-ai-dialog .connect-ai-cards {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 0;
-  margin: 14px 0 0;
-  overflow: hidden;
-  border: 0.5px solid var(--fm-card-line);
-  border-radius: 10px;
-  background: var(--fm-panel);
-}
-
-:root[data-theme] .app-shell.layout-file-manager .modal-backdrop .connect-ai-dialog .connect-ai-card {
-  position: relative;
-  display: grid;
-  gap: 1px;
-  min-height: 0;
-  margin: 0;
-  padding: 9px 34px 9px 14px;
-  border: 0;
-  border-top: 0.5px solid var(--fm-card-line);
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  color: var(--fm-text);
-  text-align: left;
-}
-
-:root[data-theme] .app-shell.layout-file-manager .modal-backdrop .connect-ai-dialog .connect-ai-card:first-child {
-  border-top: 0;
-}
-
-:root[data-theme] .app-shell.layout-file-manager .modal-backdrop .connect-ai-dialog .connect-ai-card:hover {
-  background: var(--fm-hover);
-}
-
-:root[data-theme] .app-shell.layout-file-manager .modal-backdrop .connect-ai-dialog .connect-ai-card::after {
-  position: absolute;
-  top: 50%;
-  right: 14px;
-  color: var(--fm-text3);
-  content: "›";
-  font-size: 17px;
-  line-height: 1;
-  transform: translateY(-50%);
-}
-
-:root[data-theme] .app-shell.layout-file-manager .modal-backdrop .connect-ai-dialog .connect-ai-card strong {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: calc(13px * var(--fm-scale));
-  font-weight: 500;
-}
-
-:root[data-theme] .app-shell.layout-file-manager .modal-backdrop .connect-ai-dialog .connect-ai-card span {
-  overflow: hidden;
-  color: var(--fm-text2);
-  font-size: calc(12px * var(--fm-scale));
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 

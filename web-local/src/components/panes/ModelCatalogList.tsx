@@ -1,123 +1,71 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { nextMenuItemIndex, type MenuNavigationKey } from "../../lib/menu-navigation";
 import type { AgentModel } from "../../types";
 
-type VendorModel = Pick<AgentModel, "id" | "name" | "provider" | "providerName" | "group">;
+type CatalogModel = Pick<AgentModel, "id" | "name" | "provider" | "providerName" | "group">;
 
-/**
- * The vendor a model belongs to, read from what the catalog gives us:
- * "DeepSeek: DeepSeek V4.1 Flash" and "deepseek/deepseek-v4.1-flash" both
- * read as DeepSeek; a bare list falls back to the provider's own name.
- */
-export function modelVendor(model: VendorModel): string {
-  const name = model.name?.trim() ?? "";
-  const colon = name.indexOf(":");
-  if (colon > 0 && colon <= 40) return name.slice(0, colon).trim();
-  const slash = model.id.indexOf("/");
-  const prefix = slash > 0 ? model.id.slice(0, slash).replace(/^[^a-z0-9]+/i, "") : "";
-  if (prefix && prefix.toLowerCase() !== model.provider.toLowerCase()) return humanizeVendor(prefix);
-  return model.providerName || model.provider;
-}
-
-/** Under its vendor heading, "DeepSeek: DeepSeek V4.1 Flash" reads as "DeepSeek V4.1 Flash". */
-export function modelDisplayName(model: VendorModel): string {
-  const name = model.name?.trim() || model.id;
+/** Under its group heading, a model is displayed without a repeated name prefix. */
+export function modelDisplayName(model: Pick<CatalogModel, "id" | "name">): string {
+  const name = model.name.trim() || model.id;
   const colon = name.indexOf(":");
   return colon > 0 && colon <= 40 ? name.slice(colon + 1).trim() || name : name;
 }
 
-function humanizeVendor(value: string): string {
-  return value.replace(/[-_]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
-
 const modelNameOrder = new Intl.Collator(undefined, { numeric: true });
 
-/** The models that match the search, grouped by vendor in name order. */
-export function modelCatalogGroups<T extends VendorModel>(models: T[], query: string, groupByProvider = false): Array<{ vendor: string; models: T[] }> {
-  const groups = new Map<string, T[]>();
-  const keyFor = (model: T) => {
-    // A heading the server names is used as it is.
-    if (model.group) return JSON.stringify(["group", model.group]);
-    const slash = model.id.indexOf("/");
-    const vendor = (slash > 0 ? model.id.slice(0, slash).replace(/^[^a-z0-9]+/i, "") : modelVendor(model)).toLowerCase();
-    return groupByProvider ? JSON.stringify([model.provider, vendor]) : vendor;
-  };
-  // Alias ids and ordinary ids name the same vendor. Prefer the catalog's
-  // explicit spelling to a humanized fallback, even when search hides it.
-  const labels = new Map<string, string>();
+function modelCatalogGroups(models: CatalogModel[]) {
+  const groups = new Map<string, CatalogModel[]>();
   for (const model of models) {
-    const key = keyFor(model), colon = model.name?.trim().indexOf(":") ?? -1;
-    if (model.group) labels.set(key, model.group);
-    else if (!labels.has(key) || (colon > 0 && colon <= 40)) labels.set(key, modelVendor(model));
-  }
-  for (const model of models) {
-    const modelVendorName = labels.get(keyFor(model))!;
-    const provider = model.providerName || model.provider;
-    const vendor = model.group ?? (groupByProvider ? (provider === modelVendorName ? provider : `${provider} · ${modelVendorName}`) : modelVendorName);
-    const list = groups.get(vendor) ?? [];
+    const label = model.group || model.providerName || model.provider;
+    const list = groups.get(label) ?? [];
     list.push(model);
-    groups.set(vendor, list);
+    groups.set(label, list);
   }
-  const sorted = [...groups.entries()]
+  return [...groups]
     .sort(([left], [right]) => left.localeCompare(right))
-    .map(([vendor, list]) => ({ vendor, models: list.sort((left, right) => modelNameOrder.compare(modelDisplayName(left), modelDisplayName(right))) }));
-  return filterCatalogGroups(sorted, query);
+    .map(([label, models]) => ({ label, models: models.sort((a, b) => modelNameOrder.compare(modelDisplayName(a), modelDisplayName(b))) }));
 }
 
-function filterCatalogGroups<T extends VendorModel>(groups: Array<{ vendor: string; models: T[] }>, query: string) {
+function filterCatalogGroups(groups: ReturnType<typeof modelCatalogGroups>, query: string) {
   const needle = query.trim().toLowerCase();
   if (!needle) return groups;
-  return groups.flatMap(({ vendor, models }) => {
-    if (vendor.toLowerCase().includes(needle)) return [{ vendor, models }];
-    const matches = models.filter(model => [model.name ?? "", model.id, model.provider, model.providerName || ""]
+  return groups.flatMap(({ label, models }) => {
+    if (label.toLowerCase().includes(needle)) return [{ label, models }];
+    const matches = models.filter(model => [model.name, model.id, model.provider, model.providerName || ""]
       .some(text => text.toLowerCase().includes(needle)));
-    return matches.length ? [{ vendor, models: matches }] : [];
+    return matches.length ? [{ label, models: matches }] : [];
   });
 }
-
-/** Past this many models the list gets a search box. */
-export const modelCatalogSearchThreshold = 8;
 
 /** Model ids are unique within a provider, not across connected providers. */
 export function modelCatalogKey(model: Pick<AgentModel, "provider" | "id">): string {
   return JSON.stringify([model.provider, model.id]);
 }
 
-type FocusTarget = "search" | "selected" | "start" | "end";
+type FocusTarget = "search" | "start" | "end";
 
 /**
- * A provider's models as a dropdown: the closed control shows the chosen
- * model; open, it starts with a search box (past the threshold) and lists the
- * models under vendor headings; choosing one closes it again.
+ * A searchable dropdown grouped by AI agent app or image provider.
  */
-export function ModelCatalogList({ id, labelledBy, models, value, disabled = false, groupByProvider = false, onChange, controlRef }: {
+export function ModelCatalogList({ id, labelledBy, models, value, disabled = false, onChange }: {
   id: string;
   labelledBy: string;
-  models: AgentModel[];
+  models: CatalogModel[];
   value: string;
   disabled?: boolean;
-  groupByProvider?: boolean;
   onChange: (id: string) => void;
-  /** The element to focus when the settings open onto the model: the closed control. */
-  controlRef?: MutableRefObject<HTMLElement | null>;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const keyFor = (model: AgentModel) => groupByProvider ? modelCatalogKey(model) : model.id;
-  const allGroups = useMemo(() => open ? modelCatalogGroups(models, "", groupByProvider) : [], [open, models, groupByProvider]);
+  const allGroups = useMemo(() => open ? modelCatalogGroups(models) : [], [open, models]);
   const groups = useMemo(() => filterCatalogGroups(allGroups, query), [allGroups, query]);
-  const selected = useMemo(() => models.find(model => (groupByProvider ? modelCatalogKey(model) : model.id) === value) ?? null, [models, groupByProvider, value]);
+  const selected = useMemo(() => models.find(model => modelCatalogKey(model) === value) ?? null, [models, value]);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const pendingFocus = useRef<FocusTarget | null>(null);
-  const showSearch = groupByProvider || models.length > modelCatalogSearchThreshold;
   const listId = `${id}-options`;
-
-  useEffect(() => {
-    if (controlRef) controlRef.current = triggerRef.current;
-  });
 
   useEffect(() => {
     if (disabled) setOpen(false);
@@ -153,12 +101,12 @@ export function ModelCatalogList({ id, labelledBy, models, value, disabled = fal
     if (!open || !pendingFocus.current) return;
     const target = pendingFocus.current;
     pendingFocus.current = null;
-    if (target === "search" && searchRef.current) {
-      searchRef.current.focus();
+    if (target === "search") {
+      searchRef.current?.focus();
       listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" });
       return;
     }
-    focusOption(target === "search" ? "selected" : target);
+    focusOption(target);
   }, [open]);
 
   function options(): HTMLButtonElement[] {
@@ -168,8 +116,7 @@ export function ModelCatalogList({ id, labelledBy, models, value, disabled = fal
   function focusOption(target: Exclude<FocusTarget, "search">) {
     const items = options();
     if (!items.length) return;
-    const selectedIndex = items.findIndex((option) => option.getAttribute("aria-selected") === "true");
-    const index = target === "start" ? 0 : target === "end" ? items.length - 1 : Math.max(0, selectedIndex);
+    const index = target === "start" ? 0 : items.length - 1;
     items[index]?.focus();
     items[index]?.scrollIntoView?.({ block: "nearest" });
   }
@@ -197,10 +144,10 @@ export function ModelCatalogList({ id, labelledBy, models, value, disabled = fal
   function searchKeys(event: KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === "Enter") {
-      // The list sits inside the Save Model form; Enter here picks, never saves.
+      // Keep Enter in the picker when it sits inside a form.
       event.preventDefault();
       const first = query.trim() ? groups[0]?.models[0] : undefined;
-      if (first) choose(keyFor(first));
+      if (first) choose(modelCatalogKey(first));
       return;
     }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -247,35 +194,33 @@ export function ModelCatalogList({ id, labelledBy, models, value, disabled = fal
       >
         <span className="model-catalog-trigger-text">
           <span className="model-catalog-name">{label}</span>
-          {groupByProvider && selected ? <span className="model-catalog-id">{selected.providerName || selected.provider}</span> : null}
+          {selected ? <span className="model-catalog-id">{selected.providerName || selected.provider}</span> : null}
         </span>
         <svg className="model-catalog-chevron" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" /></svg>
       </button>
       {open ? (
         <div className="model-catalog-popover">
-          {showSearch ? (
-            <label className="model-catalog-search">
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true" focusable="false"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" strokeLinecap="round" /></svg>
-              <input ref={searchRef} type="search" value={query} placeholder="Search models" aria-label="Search models" autoComplete="off" spellCheck={false} onChange={(event) => setQuery(event.target.value)} onKeyDown={searchKeys} />
-            </label>
-          ) : null}
+          <label className="model-catalog-search">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true" focusable="false"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" strokeLinecap="round" /></svg>
+            <input ref={searchRef} type="search" value={query} placeholder="Search models" aria-label="Search models" autoComplete="off" spellCheck={false} onChange={(event) => setQuery(event.target.value)} onKeyDown={searchKeys} />
+          </label>
           <div className="model-catalog-list" role="listbox" id={listId} aria-labelledby={labelledBy} ref={listRef} tabIndex={-1} onKeyDown={listKeys}>
             {groups.map((group) => (
-              <div className="model-catalog-group" role="group" aria-label={group.vendor} key={group.vendor}>
-                {groupByProvider || allGroups.length > 1 ? <div className="model-catalog-vendor" aria-hidden="true">{group.vendor}</div> : null}
+              <div className="model-catalog-group" role="group" aria-label={group.label} key={group.label}>
+                <div className="model-catalog-vendor" aria-hidden="true">{group.label}</div>
                 {group.models.map((model) => {
-                  const key = keyFor(model);
+                  const key = modelCatalogKey(model);
                   const isSelected = key === value;
                   return (
                     <button key={key} type="button" role="option" aria-selected={isSelected} data-model-id={model.id} data-provider={model.provider} className={isSelected ? "model-catalog-option selected" : "model-catalog-option"} onClick={() => choose(key)}>
                       <span className="model-catalog-name">{modelDisplayName(model)}</span>
-                      {model.id !== (model.name?.trim() || model.id) ? <span className="model-catalog-id">{model.id}</span> : null}
+                      {model.id !== (model.name.trim() || model.id) ? <span className="model-catalog-id">{model.id}</span> : null}
                     </button>
                   );
                 })}
               </div>
             ))}
-            {!groups.length ? <div className="model-catalog-empty" role="status">{models.length ? "No Matching Models" : "No models available."}</div> : null}
+            {!groups.length ? <div className="model-catalog-empty" role="status">{models.length ? "No Matching Models" : "No Models Available"}</div> : null}
           </div>
         </div>
       ) : null}

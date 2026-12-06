@@ -50,8 +50,12 @@ test("Allow asks macOS, watches for the person's OK, and restarts the helper onc
     state: phase === "ready" ? "ready" : "setup_required",
     facts: { accessibility: phase !== "asked", screenRecording: phase === "ready", screenRecordingAllowed: phase !== "asked" },
   });
+  let busy = true;
   const posts = stubSetup(t, (action) => {
-    if (action === "recheck") phase = "ready";
+    if (action === "recheck") {
+      if (busy) throw new Error("A Chat is working. Try again when it finishes.");
+      phase = "ready";
+    }
     return status();
   }, () => ({ state: "unknown", detail: "", checkedAt: "" }));
   await dom.render(createElement(ComputerControlSetup, {}));
@@ -67,8 +71,11 @@ test("Allow asks macOS, watches for the person's OK, and restarts the helper onc
   ]);
 
   phase = "allowed";
+  await dom.waitFor(() => Boolean(button("Retry Restart")), 8_000);
+  assert.match(document.querySelector('[role="alert"]')!.textContent!, /A Chat is working/);
+  busy = false;
   await dom.waitFor(() => document.querySelector('[role="status"]')?.textContent === "Ready", 8_000);
-  assert.deepEqual(posts.map((item) => item.action), ["request-permissions", "check", "recheck"], "allowed but not capturing restarts the helper once");
+  assert.equal(document.querySelector('[role="alert"]'), null);
   assert.match(document.body.textContent!, /Your Worker can see the screen/);
 });
 

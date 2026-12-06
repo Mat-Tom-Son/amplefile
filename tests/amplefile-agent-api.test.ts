@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { holdOrFail, startFakeEngineChats } from "./support/engine.js";
 
 import {
   executeAmpleFileCliActRequest,
@@ -138,23 +139,13 @@ test("AmpleFile Agent requests carry attachments, record lineage, and expose hon
   let reportChildAttribution!: () => void;
   const childAttributionGate = new Promise<void>((resolve) => { releaseChildAttribution = resolve; });
   const childAttributionReached = new Promise<void>((resolve) => { reportChildAttribution = resolve; });
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  await writeFile(join(sandbox, "agent", "extensions", "hold.ts"), `export default function (pi) {
-    pi.registerCommand("hold", {
-      description: "Hold a test turn",
-      handler: async () => await new Promise((resolve) => setTimeout(resolve, 1200)),
-    });
-  }\n`, "utf8");
+  const chats = await startFakeEngineChats(holdOrFail(1200));
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: {
-      async resolveRuntime() {
-        return { agentDir: join(sandbox, "agent") };
-      },
-    },
+    engine: chats.engine,
     async beforeAgentPrompt(event) {
       if (event.conversationId === changedConversationId) {
         await writeFile(join(changedConnectedFolderRoot, "comparison.md"), "North: $42\n");
@@ -281,19 +272,10 @@ test("AmpleFile Agent requests carry attachments, record lineage, and expose hon
     assert.ok(userMessage, "the AmpleFile Agent transcript persists attachment references");
     assert.deepEqual(userMessage!.attachments!.map((item) => item.kind), ["file", "folder", "file", "url"]);
 
-    // The AmpleFile Agent composer reads and changes the same real Pi thinking state as
-    // a Connected Folder Chat. Unsupported decorative values are refused.
+    // The AmpleFile Agent composer reads the same reasoning state as a Connected Folder
+    // Chat: a model that offers no reasoning levels shows none.
     const ampleFileAgentRuntime = await getJson(api.origin, `/api/amplefile-agent/conversations/${send.conversationId}/runtime`);
-    const ampleFileAgentRuntimeView = ampleFileAgentRuntime.runtime as { thinkingLevel: string; thinkingLevels: string[] };
-    assert.ok(ampleFileAgentRuntimeView.thinkingLevels.includes(ampleFileAgentRuntimeView.thinkingLevel));
-    const nextThinkingLevel = ampleFileAgentRuntimeView.thinkingLevels.find((level) => level !== ampleFileAgentRuntimeView.thinkingLevel);
-    if (nextThinkingLevel) {
-      const changed = await postJson(api.origin, `/api/amplefile-agent/conversations/${send.conversationId}/thinking`, { level: nextThinkingLevel });
-      assert.equal(changed.status, 200);
-      assert.equal((changed.body as { runtime: { thinkingLevel: string } }).runtime.thinkingLevel, nextThinkingLevel);
-    }
-    const invalidThinking = await postJson(api.origin, `/api/amplefile-agent/conversations/${send.conversationId}/thinking`, { level: "galaxy-brain" });
-    assert.equal(invalidThinking.status, 400);
+    assert.deepEqual((ampleFileAgentRuntime.runtime as { thinkingLevels: string[] }).thinkingLevels, []);
 
     const newerChat = await facade.agentSend({ content: "/hold", newConversation: true });
     const history = await getJson(api.origin, "/api/amplefile-agent/conversations");
@@ -416,7 +398,7 @@ test("AmpleFile Agent requests carry attachments, record lineage, and expose hon
     const failedView = (await facade.agentTurnStatus({ taskId: failedParent.taskId })).request!;
     assert.equal(failedView.children.find((child) => child.taskId === failedChild.taskId)?.state, "failed");
     assert.equal(failedView.phase, "failed");
-    assert.match(failedView.error ?? "", /Settings → AI Models/);
+    assert.match(failedView.error ?? "", /The model provider failed or could not be reached/);
     assert.doesNotMatch(JSON.stringify(failedView), /No API key|node_modules|providers\.md/);
     const missingStop = await fetch(new URL("/api/amplefile-agent/requests/task-missing/stop", api.origin), {
       method: "POST",
@@ -471,6 +453,7 @@ test("AmpleFile Agent requests carry attachments, record lineage, and expose hon
     releaseHeldPrompt();
     releaseChildAttribution();
     await api.close();
+    await chats.close();
     await rm(sandbox, { recursive: true, force: true });
   }
 });

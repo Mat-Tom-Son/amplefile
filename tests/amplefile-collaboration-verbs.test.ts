@@ -9,8 +9,10 @@ import { normalizeAmpleFileAutomationDeclaration, ampleFileAutomationDigest } fr
 import { existsSync } from "node:fs";
 import { appendMessage } from "../src/local/agent/chat-store.js";
 import { AmpleFileTurnStore } from "../src/local/agent/turn-store.js";
-import { PiConversationClient } from "../src/local/agent/pi-client.js";
-import { AmpleFileCliError } from "../src/local/cli/index.js";
+import { EngineConversationClient } from "../src/local/engine/engine-conversation-client.js";
+import { startFakeEngineChats } from "./support/engine.js";
+import { AmpleFileCliActReceipts } from "../src/local/cli/act-receipts.js";
+import { AmpleFileCliError } from "../src/local/cli/protocol.js";
 import { AmpleFileRequestStore } from "../src/local/requests/request-store.js";
 import { startLocalApi, type LocalApiHandle } from "../src/local/server.js";
 import { listConnectedFolderCheckpoints } from "../src/local/history.js";
@@ -33,20 +35,16 @@ import { ampleFileAgentScopeId } from "../src/local/state-paths.js";
 interface HeldTurn {
   taskId: string;
   connectedFolderId: string;
-  connectedFolderTurn?: import("../src/local/agent/connected-folder-turn-context.js").PiConnectedFolderTurnContext;
+  connectedFolderTurn?: import("../src/local/agent/connected-folder-turn-context.js").ConnectedFolderTurnContext;
   release: () => void;
 }
 
 async function collaborationHarness(t: { after: (fn: () => unknown) => void }) {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-collaboration-"));
   t.after(() => rm(sandbox, { recursive: true, force: true }));
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  await writeFile(join(sandbox, "agent", "extensions", "hold.ts"), `export default function (pi) {
-    pi.registerCommand("hold", {
-      description: "Hold a test turn",
-      handler: async () => await new Promise((resolve) => setTimeout(resolve, 50)),
-    });
-  }\n`, "utf8");
+  // Every turn's harness works a moment and ends without saying anything: what a turn says is not under test here.
+  const chats = await startFakeEngineChats((_messageId, send) => { setTimeout(() => send("run.updated", { status: "completed" }, false), 50); });
+  t.after(() => chats.close());
   const stateBase = join(sandbox, "state");
   const held = new Set<string>();
   const pending: HeldTurn[] = [];
@@ -62,7 +60,7 @@ async function collaborationHarness(t: { after: (fn: () => unknown) => void }) {
       stateBase,
       connectedFolderBase: join(sandbox, "content"),
       loadEnv: false,
-      piRuntimeProvider: { async resolveRuntime() { return { agentDir: join(sandbox, "agent") }; } },
+      engine: chats.engine,
       beforeAgentPrompt: async (event) => {
         if (draining || !held.has(event.connectedFolderId)) return;
         await new Promise<void>((release) => pending.push({ taskId: event.taskId, connectedFolderId: event.connectedFolderId, connectedFolderTurn: event.connectedFolderTurn, release }));
@@ -80,7 +78,7 @@ async function collaborationHarness(t: { after: (fn: () => unknown) => void }) {
     draining = true;
     for (const turn of pending.splice(0)) turn.release();
   };
-  return { sandbox, stateBase, held, pending, failTasks, open, release, releaseAll };
+  return { sandbox, stateBase, chats, held, pending, failTasks, open, release, releaseAll };
 }
 
 /**
@@ -147,11 +145,11 @@ for (const lane of ["act", "http", "failed-act"] as const) {
   test(`a child settled during ${lane} compaction is delivered once after the Chat is released`, async (t) => {
     const h = await collaborationHarness(t);
     const api = await h.open();
-    const originalCompact = PiConversationClient.prototype.compact;
+    const originalCompact = EngineConversationClient.prototype.compact;
     let releaseCompact: (() => void) | undefined;
     let compactStarted: () => void;
     const started = new Promise<void>((resolve) => { compactStarted = resolve; });
-    PiConversationClient.prototype.compact = async () => {
+    EngineConversationClient.prototype.compact = async () => {
       compactStarted();
       await new Promise<void>((resolve) => { releaseCompact = resolve; });
       if (lane === "failed-act") throw new Error("Synthetic compaction failure");
@@ -188,7 +186,7 @@ for (const lane of ["act", "http", "failed-act"] as const) {
       assert.equal(api.requests.get(requestId)!.turns.length, 2);
     } finally {
       releaseCompact?.();
-      PiConversationClient.prototype.compact = originalCompact;
+      EngineConversationClient.prototype.compact = originalCompact;
       h.releaseAll();
       await api.close();
     }
@@ -265,9 +263,9 @@ test("a Worker follows up in the Chat it handed work to, and nowhere else", asyn
 test("chat steer reaches a handed-off Chat's running turn, and refuses other Chats and idle ones", async (t) => {
   const h = await collaborationHarness(t);
   const api = await h.open();
-  const originalSteer = PiConversationClient.prototype.steer;
+  const originalSteer = EngineConversationClient.prototype.steer;
   const steered: string[] = [];
-  PiConversationClient.prototype.steer = async (message: string) => { steered.push(message); };
+  EngineConversationClient.prototype.steer = async (message: string) => { steered.push(message); };
   try {
     const { connectedFolder: parentFolder } = await api.actFacade.createConnectedFolder({ name: "Steer parent" });
     const { connectedFolder: childFolder } = await api.actFacade.createConnectedFolder({ name: "Steer child" });
@@ -287,7 +285,7 @@ test("chat steer reaches a handed-off Chat's running turn, and refuses other Cha
     await assert.rejects(api.actFacade.chatSteer({ connectedFolder: childFolder.id, conversationId: child.conversationId, message: "Too late.", taskId: parent.taskId }),
       conflict(/no turn running/));
   } finally {
-    PiConversationClient.prototype.steer = originalSteer;
+    EngineConversationClient.prototype.steer = originalSteer;
     h.releaseAll();
     await api.close();
   }
@@ -303,6 +301,13 @@ test("chat copy copies a Chat up to its last finished reply, and a Worker's copy
     await appendMessage(connectedFolder.connectedFolderRoot, source.conversation.id, { id: "m1", role: "user", content: "Draft the intro.", createdAt: at, turnId: "turn-old", requestId: "request-old" });
     await appendMessage(connectedFolder.connectedFolderRoot, source.conversation.id, { id: "m2", role: "assistant", content: "Here is the intro.", createdAt: at, turnId: "turn-old" });
     await appendMessage(connectedFolder.connectedFolderRoot, source.conversation.id, { id: "m3", role: "user", content: "Now the conclusion.", createdAt: at, turnId: "turn-running" });
+    const rpc = h.chats.engine.rpc;
+    const call = rpc.call.bind(rpc);
+    rpc.call = <T>(tag: string, payload?: any) => payload?.type === "thread.fork"
+      ? Promise.reject(new Error("The Engine could not read the source session.")) : call<T>(tag, payload);
+    await assert.rejects(api.actFacade.chatCopy({ connectedFolder: connectedFolder.id, conversationId: source.conversation.id }), /could not read the source/);
+    assert.deepEqual((await api.actFacade.listConversations({ connectedFolder: connectedFolder.id })).conversations.map(chat => chat.id), [source.conversation.id]);
+    rpc.call = call;
     const copy = await api.actFacade.chatCopy({ connectedFolder: connectedFolder.id, conversationId: source.conversation.id });
     assert.notEqual(copy.conversation.id, source.conversation.id);
     assert.match(copy.conversation.title, /\(copy\)$/);
@@ -345,6 +350,64 @@ test("the checklist a turn keeps shows in its Chat's work view", async (t) => {
     await api.requests.setChecklist(turn.taskId, [{ text: "Read the quotes", status: "done" }, { text: "Write the summary", status: "doing" }]);
     const view = await (await fetch(new URL(`/api/connected-folders/${connectedFolder.id}/conversations/${turn.conversationId}/work`, api.origin))).json() as { work: { checklist?: Array<{ text: string; status: string }> } };
     assert.deepEqual(view.work.checklist, [{ text: "Read the quotes", status: "done" }, { text: "Write the summary", status: "doing" }]);
+  } finally {
+    h.releaseAll();
+    await api.close();
+  }
+});
+
+test("a native report has a recoverable receipt, and native wait delivers settled results and open questions", async t => {
+  const h = await collaborationHarness(t);
+  const api = await h.open();
+  try {
+    const { connectedFolder } = await api.actFacade.createConnectedFolder({ name: "Collaborators" });
+    const scope = connectedFolder.id;
+    h.held.add(scope);
+    const parent = await api.actFacade.sendMessage({ connectedFolder: scope, newConversation: true, content: "Read both replies." });
+    const delegate = (message: string) => api.actFacade.chatHandoff({ connectedFolder: scope, taskId: parent.taskId, toConnectedFolder: scope, message, files: [] });
+    const reporting = await delegate("Report a result.");
+    const asking = await delegate("Ask a question.");
+    const observations: Record<string, any> = {};
+    let scriptError: unknown;
+    h.chats.play((messageId, send, turn) => {
+      void (async () => {
+        const call = async (name: string, input: Record<string, unknown>) => {
+          const answer = (await turn.callTool(name, input)).result;
+          return answer.isError ? answer.content[0].text : JSON.parse(answer.content[0].text);
+        };
+        if (turn.text.endsWith("Report a result.")) {
+          const args = { summary: "Blue is available.", outcome: "succeeded", amplefileCall: messageId.slice(0, -6) + "000001" };
+          observations.receiptId = args.amplefileCall;
+          observations.report = await call("chat_report", args);
+          observations.retry = await call("chat_report", args);
+        } else if (turn.text.endsWith("Ask a question.")) {
+          observations.ask = await call("chat_ask", { question: "Which size?" });
+        } else {
+          observations.result = await call("chat_wait", { task: reporting.taskId, seconds: 0 });
+          observations.waiting = await call("chat_wait", { task: asking.taskId, seconds: 0 });
+        }
+      })().catch(error => { scriptError = error; }).finally(() => send("run.updated", { status: "completed" }, false));
+    });
+    await h.release(reporting.taskId);
+    await h.release(asking.taskId);
+    await settled(api, scope, reporting.taskId);
+    await settled(api, scope, asking.taskId);
+    await h.release(parent.taskId);
+    await settled(api, scope, parent.taskId);
+    assert.ifError(scriptError);
+    const { receiptId } = observations.report;
+    assert.equal(receiptId, observations.receiptId);
+    assert.ok(observations.retry.includes(receiptId));
+    const receipt = await new AmpleFileCliActReceipts({ stateRoot: h.stateBase }).lookup(receiptId);
+    assert.equal(receipt.settled?.outcome, "ok");
+    assert.equal(receipt.settled?.taskId, reporting.taskId);
+    const results = await api.requests.results(api.requests.byTaskId(reporting.taskId)!.requestId);
+    assert.deepEqual(results.map(result => result.state === "ok" && result.record.receiptId), [receiptId]);
+    assert.equal(observations.result.result.summary, "Blue is available.");
+    assert.equal(observations.waiting.waiting.question, "Which size?");
+    const record = api.requests.byTaskId(parent.taskId)!;
+    assert.deepEqual(record.deliveredChildTaskIds, [reporting.taskId]);
+    assert.deepEqual(record.seenQuestionIds, [observations.ask.question.questionId]);
   } finally {
     h.releaseAll();
     await api.close();

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { isBrowserPageId, type BrowserPageState } from "../src/shared/browser.js";
+import { type BrowserPageState } from "../src/shared/browser.js";
 import {
   browserAddressToOpen,
   browserErrorText,
@@ -13,7 +13,6 @@ import {
   clampBrowserFraction,
   effectiveBrowserLayout,
   emptyBrowserTabs,
-  newBrowserPageId,
   savedFileName,
   type BrowserTabsAction,
   type BrowserTabsState,
@@ -91,12 +90,6 @@ test("closing a tab shows its neighbour, remembers it for Reopen Closed Tab, and
   state = run([{ type: "new", pageId: "blank1" }, { type: "close", pageId: "blank1" }], state);
   assert.equal(state.closed.length, 1);
   assert.equal(run([{ type: "close", pageId: "aaaaaa" }, { type: "close", pageId: "dddddd" }], state).activeId, null);
-});
-
-test("a new tab's id is one the desktop host accepts", () => {
-  for (let index = 0; index < 50; index += 1) assert.ok(isBrowserPageId(newBrowserPageId()));
-  assert.ok(isBrowserPageId(newBrowserPageId(() => 0.999999)));
-  assert.notEqual(newBrowserPageId(), newBrowserPageId());
 });
 
 test("a tab is named by its page's title, then its site, then New Tab", () => {

@@ -92,7 +92,7 @@ test("with no Role Customize says so quietly and offers Add Role", async (t) => 
   assert.match(view.role().textContent ?? "", /No Role yet/);
   assert.equal(view.role().querySelector(".fm-role-view"), null);
   await view.dom.act(() => view.button("Add Role").click());
-  assert.equal(view.container.ownerDocument.activeElement, view.container.querySelector("textarea"), "the purpose field takes focus");
+  assert.equal(view.container.ownerDocument.activeElement, view.container.querySelector(".fm-role textarea"), "the purpose field takes focus");
   assert.equal(view.container.querySelector<HTMLTextAreaElement>(".fm-role textarea")!.maxLength, 280);
 });
 
@@ -161,13 +161,13 @@ test("a conflicting Role save keeps the draft and Cancel returns to the current 
   const backend: Backend = { role: sampleRole, puts: [], refuse: null };
   const view = await mountWindow(t, backend);
   await view.dom.act(() => view.button("Edit").click());
-  const purpose = view.role().querySelector("textarea")!;
+  const purpose = view.role().querySelector(".fm-role textarea")!;
   await view.type(purpose, "My draft purpose");
   backend.role = { ...sampleRole, purpose: "Worker’s newer purpose" };
   await view.dom.act(() => view.streams.get("/api/amplefile-agent/control-events")?.onmessage?.({ data: '{"type":"connected-folders"}' }));
   await view.dom.act(() => view.button("Save").click());
   assert.match(view.role().querySelector('[role="alert"]')?.textContent ?? "", /purpose changed/i);
-  assert.equal(view.role().querySelector("textarea")!.value, "My draft purpose");
+  assert.equal(view.role().querySelector(".fm-role textarea")!.value, "My draft purpose");
   await view.dom.act(() => view.button("Cancel").click());
   assert.match(view.role().textContent!, /Worker’s newer purpose/);
 });
@@ -222,34 +222,3 @@ test("Customize explains a failed Role read and can retry it in place", async t 
   assert.equal(view.container.ownerDocument.activeElement, view.button("Edit"));
 });
 
-test("the first click on Role help keeps the note open after pointer focus, and the next closes it", async t => {
-  const view = await mountWindow(t, { role: sampleRole, puts: [], refuse: null });
-  const button = view.container.querySelector<HTMLButtonElement>('[aria-label="About Role"]')!;
-  const note = view.container.ownerDocument.getElementById(button.getAttribute("aria-describedby")!)!;
-  await view.dom.act(() => { button.dispatchEvent(new window.MouseEvent("mouseover", { bubbles: true })); button.focus(); });
-  assert.equal(note.hidden, false);
-  await view.dom.act(() => button.click());
-  assert.equal(note.hidden, false);
-  await view.dom.act(() => button.click());
-  assert.equal(note.hidden, true);
-  await view.dom.act(() => button.click());
-  assert.equal(note.hidden, false);
-  await view.dom.press("Escape");
-  assert.equal(note.hidden, true);
-  assert.ok(view.container.querySelector('[role="dialog"]'));
-});
-
-test("Escape dismisses a hovered Role note while focus stays elsewhere in Customize", async t => {
-  const view = await mountWindow(t, { role: sampleRole, puts: [], refuse: null });
-  const button = view.container.querySelector<HTMLButtonElement>('[aria-label="About Role"]')!;
-  const note = view.container.ownerDocument.getElementById(button.getAttribute("aria-describedby")!)!;
-  const edit = view.button("Edit");
-  await view.dom.act(() => { edit.focus(); button.dispatchEvent(new window.MouseEvent("mouseover", { bubbles: true })); });
-  assert.equal(note.hidden, false);
-  await view.dom.press("Escape");
-  assert.ok(view.container.querySelector('[role="dialog"]'), "the first Escape belongs to the open note");
-  assert.equal(note.hidden, true);
-  assert.equal(view.container.ownerDocument.activeElement, edit);
-  await view.dom.press("Escape");
-  assert.equal(view.container.querySelector('[role="dialog"]'), null);
-});

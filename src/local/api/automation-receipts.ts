@@ -12,7 +12,7 @@ import {
   type AmpleFileAutomationDeclaration,
 } from "../automations/automation-declarations.js";
 import type { AmpleFileAutomationProjection } from "../automations/automation-service.js";
-import type { AmpleFileSchedulerRunState } from "../agent/amplefile-scheduler-service.js";
+import type { AmpleFileSchedulerRunState } from "../automations/amplefile-scheduler-service.js";
 import {
   ampleFileAutomationReceiptsFile,
   ampleFileAutomationReceiptsRotatedFile,

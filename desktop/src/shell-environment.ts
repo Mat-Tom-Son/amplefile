@@ -9,15 +9,15 @@ import { basename, delimiter } from "node:path";
  * When macOS (or a Linux desktop) launches AmpleFile from the Dock, Finder,
  * Spotlight, or `open`, the process inherits launchd's minimal environment:
  * `PATH=/usr/bin:/bin:/usr/sbin:/sbin` and no shell startup files ever run.
- * Pi's bash tool spawns `/bin/bash -c` with this process environment, so the
+ * A harness's shell tool runs with this process environment, so the
  * agent cannot find Homebrew, nvm, pnpm, or anything else the person's
- * shell profile adds — even though the same prompt in a terminal `pi` session
+ * shell profile adds — even though the same prompt in a terminal session
  * would. A terminal launch already carries the shell environment and is left
  * alone.
  *
  * The repair asks the person's login shell for its environment once, exactly
  * the way a new terminal tab would produce it, and merges the result into
- * `process.env` before the first Pi session or shell tool can observe it.
+ * `process.env` before the first Chat or shell tool can observe it.
  */
 
 export interface LoginShellEnvironmentOptions {

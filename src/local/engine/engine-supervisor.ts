@@ -9,7 +9,9 @@
  * the app is gone, however it went, that input ends and the engine stops.
  */
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, writeFile, rm } from "node:fs/promises";
 import { createServer, connect as connectSocket } from "node:net";
 import { promisify } from "node:util";
 import { EngineRpc } from "./engine-rpc.js";
@@ -77,10 +79,37 @@ function stopProcess(child: ChildProcess, exited: Promise<number | null>): Promi
   return exited.then(() => clearTimeout(forced));
 }
 
+// Recovery reads these settings before the RPC server opens. A project can
+// override the global setting, including in a profile written by an older engine.
+async function disableRestartContinuation(home: string): Promise<void> {
+  const directory = join(home, "userdata");
+  const path = join(directory, "settings.json");
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const raw = await readFile(path, "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return "{}";
+    throw error;
+  });
+  const settings = JSON.parse(raw);
+  const projects = Object.values(settings.projectSettingsOverrides ?? {}) as Record<string, unknown>[];
+  if (settings.continueThreadsAfterServerUpdate === false && projects.every(project => project.continueThreadsAfterServerUpdate !== true)) return;
+  settings.continueThreadsAfterServerUpdate = false;
+  for (const project of projects) {
+    delete project.continueThreadsAfterServerUpdate;
+  }
+  const temporary = join(directory, `settings-${randomUUID()}.tmp`);
+  try {
+    await writeFile(temporary, JSON.stringify(settings, null, 2), { mode: 0o600, flag: "wx" });
+    await rename(temporary, path);
+  } finally {
+    await rm(temporary, { force: true });
+  }
+}
+
 export async function startEngine(launch: EngineLaunch): Promise<RunningEngine> {
   const node = launch.nodePath ?? process.execPath;
   const env = engineEnvironment(launch);
   await mkdir(launch.home, { recursive: true, mode: 0o700 });
+  await disableRestartContinuation(launch.home);
   const port = await freeLoopbackPort();
 
   const child = spawn(node, [launch.entry, "serve", "--host", "127.0.0.1", "--port", String(port), "--base-dir", launch.home, "--no-browser", launch.home], { cwd: launch.home, env: { ...env, AMPLEFILE_ENGINE_FOLLOWS_APP: "1" }, stdio: ["pipe", "ignore", "pipe"] });

@@ -30,7 +30,7 @@ export interface EngineTurnEvent {
   toolCallId?: string;
   toolName?: string;
   toolTitle?: string;
-  phase?: "running" | "complete" | "error";
+  phase?: ChatWorkTrailEntry["phase"];
   message?: string;
   detail?: string;
   edit?: ChatToolEdit;
@@ -46,7 +46,10 @@ const maxWorkTrailEntries = 64;
 // amplefile-engine.recall, "Run mcp_amplefile-engine_recall", …
 const hostToolPrefix = /^(?:Run )?(?:mcp_{1,2})?amplefile[-_]engine(?:[-_]direct)?(?:__|_|[./])/;
 
-const harnessToolNames: Record<string, string> = { read: "read", write: "write", edit: "edit", bash: "bash", grep: "grep", glob: "find", find: "find", ls: "ls" };
+/** The tool a harness makes pictures with itself, under its own sign-in (Codex's). */
+export const harnessImageTool = "image_gen.imagegen";
+
+const harnessToolNames: Record<string, string> = { read: "read", write: "write", edit: "edit", bash: "bash", grep: "grep", glob: "find", find: "find", ls: "ls", [harnessImageTool]: "generate_image" };
 
 function humanize(name: string): string {
   const words = name.replace(/[_-]+/g, " ").trim();
@@ -62,10 +65,21 @@ function firstString(input: unknown): string | undefined {
   if (typeof input === "string") return input;
   if (!input || typeof input !== "object") return undefined;
   const fields = input as Record<string, unknown>;
-  for (const key of ["path", "file", "command", "pattern", "query", "url", "message", "summary", "question"]) {
+  for (const key of ["path", "file", "command", "pattern", "query", "url", "message", "summary", "question", "prompt"]) {
     if (typeof fields[key] === "string" && fields[key]) return fields[key] as string;
   }
-  return Object.values(fields).find((value): value is string => typeof value === "string" && value.length > 0);
+  for (const [key, value] of Object.entries(fields)) {
+    if (key !== "amplefileCall" && typeof value === "string" && value.length > 0) return value;
+  }
+  return undefined;
+}
+
+function imageCallId(input: unknown): string | undefined {
+  if (typeof input === "string") {
+    try { input = JSON.parse(input); } catch { return undefined; }
+  }
+  if (input && typeof input === "object" && "amplefileCall" in input && typeof input.amplefileCall === "string") return input.amplefileCall;
+  return undefined;
 }
 
 function time(value: unknown): number | undefined {
@@ -73,8 +87,11 @@ function time(value: unknown): number | undefined {
   return Number.isNaN(parsed) ? undefined : parsed;
 }
 
-function ended(status: unknown): "running" | "complete" | "error" {
-  return status === "completed" ? "complete" : status === "failed" || status === "cancelled" || status === "interrupted" ? "error" : "running";
+function ended(status: unknown) {
+  if (status === "completed") return "complete";
+  if (status === "failed") return "error";
+  if (status === "cancelled" || status === "interrupted") return "interrupted";
+  return "running";
 }
 
 export class EngineTurn {
@@ -83,7 +100,7 @@ export class EngineTurn {
   private readonly segments: Segment[] = [];
   private readonly rows = new Map<string, Row>();
   private readonly written = new Set<string>();
-  private readonly images: ChatToolImage[] = [];
+  private readonly images = new Map<string, ChatToolImage>();
 
   /** `cwd` is the Chat's folder; paths inside it are shown relative to it. */
   constructor(private readonly cwd: string) {}
@@ -117,7 +134,10 @@ export class EngineTurn {
 
   /** The turn's thinking and tool rows as they are saved with the reply: nothing left running. */
   workTrail(): ChatWorkTrailEntry[] {
-    return [...this.rows.values()].slice(-maxWorkTrailEntries).map(({ entry }) => ({ ...entry, phase: entry.phase === "error" ? "error" : "complete" }));
+    return [...this.rows.values()].slice(-maxWorkTrailEntries).map(({ entry, done, startedAt }) => ({
+      ...entry, phase: done ? entry.phase ?? "complete" : "interrupted",
+      durationMs: entry.durationMs ?? Math.max(0, Date.now() - startedAt),
+    }));
   }
 
   /** The turn as it stands now, for a window that starts watching midway. */
@@ -132,13 +152,19 @@ export class EngineTurn {
   }
 
   /**
-   * A picture generate_image just made. The engine carries a tool's words, not
-   * what it made, so the Chat's client hands the picture over and the step that
-   * finishes next shows it.
+   * A picture just made, by AmpleFile's generate_image or by the harness's own
+   * tool. The engine carries a tool's words, not what it made, so the Chat's
+   * client binds it to the originating call or native item.
    */
-  keepImage(made: { image?: ChatToolImage; path?: string }): void {
-    if (made.image) this.images.push(made.image);
+  keepImage(callId: string, made: { image?: ChatToolImage; path?: string }): void {
+    if (made.image) this.images.set(callId, made.image);
     if (made.path) this.written.add(resolve(this.cwd, made.path));
+  }
+
+  /** The streamed input can be shortened. Recover the original before attaching a stored picture. */
+  needsImageInput(item: any): boolean {
+    return this.images.size > 0 && item.type === "dynamic_tool" && item.status === "completed"
+      && item.toolName?.replace(hostToolPrefix, "") === "generate_image" && !imageCallId(item.input);
   }
 
   /** Files this turn's own file tools wrote, each reported once, as absolute paths. */
@@ -232,6 +258,7 @@ export class EngineTurn {
       if (added) out.push({ type: "assistant_thinking", thinkingPhase: "delta", text: added, workTrailId: row.id, order: row.entry.order, startedAt: row.startedAt });
       if (!item.streaming && ended(item.status) !== "running") {
         row.done = true;
+        row.entry.phase = ended(item.status);
         row.entry.durationMs = Math.max(0, (time(item.completedAt) ?? now) - row.startedAt);
         out.push({ type: "assistant_thinking", thinkingPhase: "end", workTrailId: row.id, order: row.entry.order, startedAt: row.startedAt, durationMs: row.entry.durationMs });
       }
@@ -247,14 +274,16 @@ export class EngineTurn {
         this.rows.set(tool.id, row);
       }
       const label = tool.toolTitle ?? humanize(tool.toolName);
-      const message = `${label} ${phase === "running" ? "running" : phase === "error" ? "failed" : "finished"}`;
+      const message = `${label} ${phase === "running" ? "running" : phase === "error" ? "failed" : phase === "interrupted" ? "interrupted" : "finished"}`;
       row.entry = {
         ...row.entry, text: message, phase,
         ...(tool.toolTitle ? { toolTitle: tool.toolTitle } : {}),
         ...(tool.detail ? { detail: tool.detail } : {}),
         ...(tool.edit ? { edit: tool.edit } : {}),
       };
-      const image = phase === "complete" && tool.toolName === "generate_image" ? this.images.shift() : undefined;
+      const imageKey = item.toolName === harnessImageTool ? item.id : imageCallId(item.input);
+      const image = phase === "complete" && tool.toolName === "generate_image" && imageKey ? this.images.get(imageKey) : undefined;
+      if (image && imageKey) this.images.delete(imageKey);
       if (image) row.entry.image = image;
       if (phase !== "running") {
         row.done = true;

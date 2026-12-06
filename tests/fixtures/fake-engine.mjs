@@ -3,7 +3,7 @@
  * supervisor runs, and the frames the app's connection speaks. It records each
  * settings patch and the environment it was started with in FAKE_ENGINE_RECORD.
  */
-import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, existsSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { WebSocketServer } from "ws";
 
@@ -24,7 +24,10 @@ if (args[0] === "auth" && (process.env.FAKE_ENGINE_NO_TOKEN || (process.env.FAKE
   process.stderr.write("the engine could not open its database\n");
   process.exit(3);
 } else {
-  record({ started: { args, telemetry: process.env.AMPLEFILE_ENGINE_TELEMETRY_ENABLED, home: process.env.AMPLEFILE_ENGINE_HOME, hostTools: process.env.AMPLEFILE_ENGINE_HOST_TOOLS_URL, hostToolsToken: process.env.AMPLEFILE_ENGINE_HOST_TOOLS_TOKEN } });
+  const settings = JSON.parse(readFileSync(`${process.env.AMPLEFILE_ENGINE_HOME}/userdata/settings.json`, "utf8"));
+  const project = settings.projectSettingsOverrides?.existing;
+  const resumesThreads = project?.continueThreadsAfterServerUpdate ?? settings.continueThreadsAfterServerUpdate ?? true;
+  record({ started: { args, project, resumesThreads, telemetry: process.env.AMPLEFILE_ENGINE_TELEMETRY_ENABLED, home: process.env.AMPLEFILE_ENGINE_HOME, hostTools: process.env.AMPLEFILE_ENGINE_HOST_TOOLS_URL, hostToolsToken: process.env.AMPLEFILE_ENGINE_HOST_TOOLS_TOKEN } });
   let warmedUp = false;
   const http = createServer();
   const sockets = new WebSocketServer({ noServer: true });

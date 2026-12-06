@@ -127,7 +127,7 @@ function readingParent(state: LocalApiState, child: AmpleFileRequestRecord, read
  * later child turn, such as an answer's continuation, is a new identity and
  * is still delivered.
  */
-export async function noteChildTurnReadByRunningParent(state: LocalApiState, taskId: string, readerTaskId: string): Promise<void> {
+async function noteChildTurnReadByRunningParent(state: LocalApiState, taskId: string, readerTaskId: string): Promise<void> {
   const child = state.requests.byTaskId(taskId);
   if (!child || child.turns.at(-1)!.taskId !== taskId || !isAmpleFileRequestTerminalState(child.state)) return;
   const parent = readingParent(state, child, readerTaskId);
@@ -305,9 +305,7 @@ export function collaborationRefusal(error: unknown): unknown {
   return error;
 }
 
-export function requestLimitRefusalMessage(limit: "questionLifetime"): string {
-  return "This request has expired.";
-}
+
 
 /**
  * The `waiting` field: the oldest open question this task itself asked,

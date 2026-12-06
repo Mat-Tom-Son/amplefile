@@ -31,15 +31,17 @@ same conversation.
 ## Install
 
 1. [Download the latest release](https://github.com/Mat-Tom-Son/amplefile/releases/latest)
-   for an Apple-silicon Mac and drag AmpleFile to Applications.
-2. Open it. First run connects your AI (sign in with ChatGPT, Claude, or
-   OpenRouter, or paste an API key; provider usage may cost money), then asks
-   for your first folder. Change the model anytime in **Settings → AI Models**.
+   for an Apple-silicon Mac running macOS 13.5 or later and drag AmpleFile to Applications.
+2. Open it. First run connects your AI: it lists the AI agent apps on your
+   Mac (Claude Code, Codex, Antigravity, or Pi), you pick one that is ready,
+   and Chats run on it with its own sign-in (its usage may cost money). Then
+   it asks for your first folder. Change the model anytime in
+   **Settings → AI Models**.
 3. On the card that appears, choose **Set Up for Me** to have the Worker
    organize the folder and give it a look, or just start a Chat.
 
-Files stay on your computer. Content a Worker uses goes to the model provider
-you choose; see [Privacy](PRIVACY.md).
+Files stay on your computer. Content a Worker uses goes to the AI agent app
+you choose and the model provider behind it; see [Privacy](PRIVACY.md).
 
 ## Run from source
 
@@ -50,10 +52,13 @@ some Node 24 releases bundle an older npm).
 git clone https://github.com/Mat-Tom-Son/amplefile.git
 cd amplefile
 npm ci
+npm run engine:build
 npm run local:dev
 ```
 
-Open **http://localhost:5173** for the app in a browser, or
+`engine:build` builds the AmpleFile Engine, which runs every Chat; the first
+build needs a network connection. Open **http://localhost:5173** for the app
+in a browser, or
 **http://localhost:5173/?fixture=connected-folder** for a preview with sample
 data that needs no model or folder. [Contributing](CONTRIBUTING.md) covers the
 native app, tests, and what to do when the toolchain is wrong.
@@ -93,7 +98,9 @@ native app, tests, and what to do when the toolchain is wrong.
   across folders names the folder it skipped.
   See [the AmpleFile Agent and CLI](docs/amplefile-agent-and-cli.md).
 
-Built with Electron, React, TypeScript, and the [Pi agent runtime](https://pi.dev).
+Built with Electron, React, and TypeScript. Chats run on the AI agent apps
+already on your Mac through the AmpleFile Engine, built from
+[T3 Code](https://github.com/pingdotgg/t3code)'s server.
 The [docs map](docs/README.md) covers architecture, product contracts, and
 release procedures.
 

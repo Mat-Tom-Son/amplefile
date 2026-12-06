@@ -36,7 +36,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, r
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { applyEngineEdit, engineEdits } from "./engine-edits.mjs";
-import { enginePackageDigest } from "./engine-package.mjs";
+import { engineNodeDigest, enginePackageDigest, matchesUnsignedEngine } from "./engine-package.mjs";
 import { forbiddenNamesIn, renameEngineSource } from "./engine-rename.mjs";
 
 const UPSTREAM_REPOSITORY = "https://github.com/pingdotgg/t3code.git";
@@ -161,9 +161,11 @@ async function addNode(packaged) {
   rmSync(unpacked, { recursive: true, force: true });
   mkdirSync(unpacked);
   run("tar", ["-xzf", archive, "-C", unpacked, "--strip-components", "1", `${NODE.archive}/bin/node`, `${NODE.archive}/LICENSE`], engineRoot);
+  const nodeSha256 = engineNodeDigest(join(unpacked, "bin"));
   cpSync(join(unpacked, "bin", "node"), join(packaged, "node"));
   cpSync(join(unpacked, "LICENSE"), join(packaged, "LICENSE-node"));
   rmSync(unpacked, { recursive: true, force: true });
+  return nodeSha256;
 }
 
 if (process.platform !== "darwin" || process.arch !== "arm64") {
@@ -172,9 +174,9 @@ if (process.platform !== "darwin" || process.arch !== "arm64") {
 
 /** The record of a finished build whose folder is still exactly what was built, or null. */
 function finishedBuild(inputs) {
-  if (!existsSync(record) || !existsSync(join(packaged, "node"))) return null;
+  if (!existsSync(record)) return null;
   const built = JSON.parse(readFileSync(record, "utf8"));
-  return built.inputs === inputs && built.packageDigest === enginePackageDigest(packaged) ? built : null;
+  return built.inputs === inputs && matchesUnsignedEngine(packaged, built) ? built : null;
 }
 
 const inputs = buildInputs();
@@ -215,12 +217,12 @@ rmSync(staged, { recursive: true, force: true });
 cpSync(join(server, "dist"), staged, { recursive: true, filter: source => !source.endsWith(".map") });
 cpSync(join(checkout, "LICENSE"), join(staged, "LICENSE"));
 writeFileSync(join(staged, "THIRD_PARTY_LICENSES.md"), thirdPartyLicenses());
-await addNode(staged);
+const nodeSha256 = await addNode(staged);
 execFileSync(join(staged, "node"), [join(staged, "bin.mjs"), "--version"], { cwd: engineRoot, stdio: "ignore" });
 rmSync(packaged, { recursive: true, force: true });
 renameSync(staged, packaged);
 
 const entry = join(packaged, "bin.mjs");
 const node = join(packaged, "node");
-writeFileSync(record, `${JSON.stringify({ upstreamRepository: UPSTREAM_REPOSITORY, upstreamCommit: UPSTREAM_COMMIT, nodeVersion: NODE.version, inputs, packageDigest: enginePackageDigest(packaged), entry, node }, null, 2)}\n`);
+writeFileSync(record, `${JSON.stringify({ upstreamRepository: UPSTREAM_REPOSITORY, upstreamCommit: UPSTREAM_COMMIT, nodeVersion: NODE.version, nodeSha256, inputs, packageDigest: enginePackageDigest(packaged), entry, node }, null, 2)}\n`);
 console.log(`AmpleFile Engine built from ${UPSTREAM_COMMIT.slice(0, 12)}, with Node ${NODE.version}: ${entry}`);

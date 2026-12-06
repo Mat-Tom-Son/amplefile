@@ -115,23 +115,3 @@ export const ampleFileBackgroundJobLimits = Object.freeze({
   defaultStartWaitSeconds: 3,
 });
 
-/** Live native Pi callbacks, distinct from durable request questions. */
-export const ampleFileExtensionUiLimits = Object.freeze({
-  pendingPerChat: 64,
-  pendingTotal: 1024,
-  requestBytes: 4 * 1024 * 1024,
-  answerBytes: 4 * 1024 * 1024,
-  options: 10_000,
-});
-
-/** Optional, memory-only model context diagnostics; never model input limits. */
-export const ampleFileModelContextLimits = Object.freeze({
-  records: 24,
-  recordBytes: 2 * 1024 * 1024,
-  totalBytes: 16 * 1024 * 1024,
-  retentionMs: 30 * 60 * 1000,
-  payloadSamples: 2,
-  depth: 12,
-  nodes: 4000,
-  digestBytes: 256 * 1024,
-});

@@ -106,8 +106,8 @@ export async function handleSettingsRoutes({ state, req, res, url, method }: Loc
   const recentlyDeletedRestoreMatch = match(url.pathname, /^\/api\/settings\/recently-deleted\/([^/]+)\/restore$/);
   if (recentlyDeletedRestoreMatch && method === "POST") {
     await readJsonBody<Record<string, never>>(state, req);
-    const restored = await runDesktopSettingsAct(state, "recently-deleted.restore", async (requestId) => {
-      const value = await restoreRecentlyDeletedEntry(state, recentlyDeletedRestoreMatch[1], { receiptId: requestId });
+    const restored = await runDesktopSettingsAct(state, "recently-deleted.restore", async () => {
+      const value = await restoreRecentlyDeletedEntry(state, recentlyDeletedRestoreMatch[1]);
       return { value, detail: `entry ${recentlyDeletedRestoreMatch[1]}; kind ${value.kind}` };
     });
     sendJson(res, { restored: restored.value });
@@ -226,7 +226,6 @@ const retiredAppEntryNote = "AmpleFile no longer has Connected Folder apps, so t
 export async function restoreRecentlyDeletedEntry(
   state: LocalApiState,
   id: string,
-  context: { receiptId: string | null },
 ): Promise<AmpleFileRecentlyDeletedRestoreResult> {
   if (!ampleFileRecentlyDeletedEntryIdPattern.test(id)) {
     throw new AmpleFileCliError("usage", "That is not a Recently deleted item id.");
@@ -399,7 +398,7 @@ async function restoreRecentlyDeletedSkill(
         relativePath: entry.originalPath,
         skillName: payload.skillName,
         putBack: (destination) => state.recentlyDeleted.restoreTree(entry.id, { absolutePath: destination, onConflict: "error" }),
-      }, state.runtimeProvider);
+      });
     } catch (error) {
       if (error instanceof PiSkillRestoreConflictError) throw new AmpleFileCliError("conflict", error.message, { cause: error });
       if (error instanceof AmpleFileRecentlyDeletedError) throw recentlyDeletedCliError(error);
@@ -448,7 +447,6 @@ async function restoreRecentlyDeletedConnectedFolder(state: LocalApiState, entry
       { cause: error },
     );
   }
-  state.connectedFolderTrustAuthority.grant(connectedFolder.connectedFolderRoot);
   await state.automations.handleConnectedFolderReRegistered(connectedFolder.id).catch(() => undefined);
   publishControlHint(state, "connected-folders");
   return {

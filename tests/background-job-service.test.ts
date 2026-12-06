@@ -7,9 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 
-import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES } from "@earendil-works/pi-coding-agent";
 
-import { ampleFileBackgroundJobLimits } from "../src/shared/amplefile-limits.js";
 import { describeJobState, AmpleFileJobLimitError, type AmpleFileJobRecord } from "../src/local/jobs/job-records.js";
 import { JobOutputWriter, readJobOutputPage, sanitizeJobOutput } from "../src/local/jobs/job-output.js";
 import { reapOrphanedJobProcesses, AmpleFileJobService, type AmpleFileJobServicePorts } from "../src/local/jobs/job-service.js";
@@ -83,11 +81,6 @@ function alive(pid: number): boolean {
     return false;
   }
 }
-
-test("the read bounds are Pi's own bash bounds", () => {
-  assert.equal(ampleFileBackgroundJobLimits.readMaxLines, DEFAULT_MAX_LINES);
-  assert.equal(ampleFileBackgroundJobLimits.readMaxBytes, DEFAULT_MAX_BYTES);
-});
 
 test("a job runs in its folder, records its exit, captures History, and settles once", async (t) => {
   const h = await harness(t);

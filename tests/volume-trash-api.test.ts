@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { holdOrFail, startFakeEngineChats } from "./support/engine.js";
 
 import { withConnectedFolderHistoryOperation } from "../src/local/connected-folder.js";
 import { startLocalApi } from "../src/local/server.js";
@@ -287,12 +288,8 @@ test("Eject waits for a Connected Folder on the drive as a deletion does: a runn
   const held = new Map<string, () => void>();
   let draining = false;
   const { api, call, sandbox } = await sandboxApi(t, async (root) => {
-    await mkdir(join(root, "agent", "extensions"), { recursive: true });
-    await writeFile(join(root, "agent", "extensions", "hold.ts"), `export default function (pi) {
-      pi.registerCommand("hold", { description: "Hold a test turn", handler: async () => undefined });
-    }\n`, "utf8");
     return {
-      piRuntimeProvider: { async resolveRuntime() { return { agentDir: join(root, "agent") }; } },
+      engine: (await startFakeEngineChats(holdOrFail(0))).engine,
       beforeAgentPrompt: async (event) => {
         if (draining) return;
         await new Promise<void>((release) => held.set(event.taskId, release));

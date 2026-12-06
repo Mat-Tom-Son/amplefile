@@ -135,8 +135,7 @@ export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeNa
   const connectable = !trashSelection && !(computerFolder && !folderPath);
   const connectCard = !connectedFolder && !composer && (connectable || !aiConnected) ? <section className="fm-sec">
     <div className="fm-cta">
-      {connectable ? <div className="fm-cta-t">No Worker here yet</div> : null}
-      <p className="fm-cta-s">{connectable ? "Adds a Worker and History. Nothing moves." : "Set up AI to give a folder a Worker."}</p>
+      <p className="fm-cta-s">{connectable ? "Connect this folder to add a Worker and History." : "Set up an AI agent app to message Workers."}</p>
       <div className="fm-cta-actions">
         {connectable ? <button type="button" className="fm-btn is-primary" title={`Connect “${folderName}”`} onClick={onPutToWork}>Connect This Folder</button> : null}
         {!aiConnected && onSetUpAi ? <button type="button" className="fm-btn" onClick={onSetUpAi}>Set Up AI…</button> : null}

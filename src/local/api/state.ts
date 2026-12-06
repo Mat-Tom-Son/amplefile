@@ -9,26 +9,22 @@
 
 import type { LocalEventSink } from "../local-event-stream.js";
 import type { BrowserToolHost } from "../../shared/browser.js";
-import type { ComputerControl, ComputerControlConfiguration } from "../agent/computer-control.js";
-import { ModelContextInspector } from "../agent/model-context-inspector.js";
+import type { ComputerControl, ComputerControlConfiguration } from "../computer-control/index.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { resolve } from "node:path";
-import type { PiRuntimeProvider } from "../agent/pi-client.js";
 import type { ConversationClient } from "../agent/conversation-client.js";
 import type { EngineChats } from "../engine/engine-conversation-client.js";
 import { AmpleFileTurnStore } from "../agent/turn-store.js";
 import { TurnCheckpointWriter } from "../agent/turn-checkpoint-writer.js";
-import { RoutedPiExtensionUiBridge, type PiExtensionUiRequest } from "../agent/extension-ui.js";
 import type { ChatMessage } from "../agent/chat-store.js";
-import { RegisteredConnectedFolderTrustAuthority } from "../agent/registered-connected-folder-runtime.js";
-import type { PiOAuthHooks } from "../agent/pi-runtime-config.js";
-import { ProviderSignIns } from "../agent/provider-sign-in.js";
+import type { ImageProviderKeys } from "../agent/image-provider-keys.js";
+import type { WorkerInstructionsStore } from "../agent/worker-instructions.js";
 import { ImageModelPreference } from "../agent/image-model-preference.js";
 import { GeneratedImageStore } from "../agent/generated-image-store.js";
 import { AmpleFileRequestStore } from "../requests/request-store.js";
 import { AmpleFileJobService } from "../jobs/job-service.js";
 import { AmpleFileJobStore } from "../jobs/job-store.js";
-import type { PiConnectedFolderTurnContext } from "../agent/connected-folder-turn-context.js";
+import type { ConnectedFolderTurnContext } from "../agent/connected-folder-turn-context.js";
 import { ConnectedFolderAppearanceStore } from "../connected-folder-appearance-store.js";
 import { PreparedActExecutor } from "../prepared-acts.js";
 import { AmpleFileOverviewSeenStore } from "../overview-seen-store.js";
@@ -45,23 +41,23 @@ export interface LocalFolderGrantProvider {
 }
 
 export interface LocalApiOptions {
-  /** Runs Chats on the AmpleFile Engine instead of the native Pi client. */
+  /** The AmpleFile Engine, which runs every Chat. Without it Chats and model settings answer that it is not running. */
   engine?: EngineChats;
   host?: "127.0.0.1";
   port?: number;
   appMode?: "dev" | "desktop";
   /** Root used only for managed Connected Folder content. */
   connectedFolderBase?: string;
-  /** AmpleFile app data: registry, chats, Pi sessions, resources, history. */
+  /** AmpleFile app data: registry, chats, the engine's home, history. */
   stateBase?: string;
   allowedOrigins?: string[];
   sessionToken?: string;
-  piRuntimeProvider?: PiRuntimeProvider;
-  extensionUiBridge?: RoutedPiExtensionUiBridge;
-  piOAuthHooks?: PiOAuthHooks;
+  /** Where image-provider API keys are kept; absent, a private file under the state root. */
+  imageKeys?: ImageProviderKeys;
+  /** Where Worker instructions are kept; absent, Workers have none and saving them is refused. */
+  workerInstructions?: WorkerInstructionsStore;
   /** Machine-local Connected Folder appearance state, shared by the renderer and test harnesses. */
   appearanceStore?: ConnectedFolderAppearanceStore;
-  /** A supplied kernel must use a provider wrapped by the same spaceTrustAuthority. */
   kernel?: AmpleFileKernel;
   /**
    * The act lane's durable receipts journal (the AmpleFile Agent's one ledger). Supply
@@ -76,8 +72,6 @@ export interface LocalApiOptions {
   requestStore?: AmpleFileRequestStore;
   /** Test seam for the background job journal (docs/background-jobs.md). */
   jobStore?: AmpleFileJobStore;
-  /** Shared with the desktop kernel so registry trust changes apply everywhere. */
-  connectedFolderTrustAuthority?: RegisteredConnectedFolderTrustAuthority;
   localFolderGrantProvider?: LocalFolderGrantProvider;
   /** Failure-injection seam for the durable connected-folder-removal coordinator. */
   connectedFolderRemovalIo?: Partial<ConnectedFolderRemovalIo>;
@@ -104,7 +98,7 @@ export interface LocalApiOptions {
   loadEnv?: boolean;
   onAgentTurnActivity?: (activeTurns: number) => void;
   /**
-   * Failure-injection seam immediately before a Pi prompt starts. A Connected Folder
+   * Failure-injection seam immediately before a turn's prompt starts. A Connected Folder
    * turn's event carries the host-composed turn context so a test can
    * observe it without a second option.
    */
@@ -112,7 +106,7 @@ export interface LocalApiOptions {
     connectedFolderId: string;
     conversationId: string;
     taskId: string;
-    connectedFolderTurn?: PiConnectedFolderTurnContext;
+    connectedFolderTurn?: ConnectedFolderTurnContext;
     automation?: { title: string };
   }) => Promise<void>;
   /**
@@ -138,12 +132,8 @@ export interface LocalApiState {
   listenHost: string;
   sessionToken?: string;
   maxBodyBytes: number;
-  runtimeProvider: PiRuntimeProvider;
-  extensionUi: RoutedPiExtensionUiBridge;
-  modelContextInspector: ModelContextInspector;
-  piOAuthHooks?: PiOAuthHooks;
-  /** The provider sign-in a window may cancel or finish with a pasted link. */
-  providerSignIns: ProviderSignIns;
+  imageKeys: ImageProviderKeys;
+  workerInstructions?: WorkerInstructionsStore;
   appearance: ConnectedFolderAppearanceStore;
   kernel: AmpleFileKernel;
   actReceipts: AmpleFileCliActReceipts;
@@ -156,7 +146,6 @@ export interface LocalApiState {
    */
   preparedActs: PreparedActExecutor;
   automations: AmpleFileAutomationService;
-  connectedFolderTrustAuthority: RegisteredConnectedFolderTrustAuthority;
   ampleFileAgentInstructionsError: string | null;
   localFolderGrantProvider?: LocalFolderGrantProvider;
   connectedFolderRemovalIo: Partial<ConnectedFolderRemovalIo>;
@@ -191,7 +180,6 @@ export interface LocalApiState {
   /** Open `/api/events` connections by the id their first frame named, with their open subscriptions. */
   localEventConnections: Map<string, { sink: LocalEventSink; channels: Map<string, LocalEventSink> }>;
   /** In-process subscribers riding the same publish point as the SSE streams. */
-  chatEventListeners: Map<string, Set<(event: unknown) => void>>;
   chatEventLogs: Map<string, ChatEventLog>;
   activeTurnIdsByKey: Map<string, string>;
   /** Mid-turn steering messages already appended, keyed by client key + request id, for idempotent retries. */
@@ -200,7 +188,7 @@ export interface LocalApiState {
   steeringInFlight: Map<string, Promise<ChatMessage>>;
   turnCheckpointWriter: TurnCheckpointWriter;
   clients: Map<string, ConversationClient>;
-  /** Set while the AmpleFile Engine runs Chats; without it Chats run on the native Pi client. */
+  /** The AmpleFile Engine, which runs every Chat; absent when it could not be started. */
   engine?: EngineChats;
   runningTurns: Set<string>;
   activeTurnPromises: Set<Promise<void>>;
@@ -213,9 +201,8 @@ export interface LocalApiState {
   /**
    * Idle Chats being summarized ahead of time. Deliberately not in
    * `compactingConversations`: a background summary never refuses the person.
-   * Anything that needs the Chat's Pi session cancels it first.
+   * Anything that needs the Chat's conversation cancels it first.
    */
-  backgroundCompactions: Map<string, BackgroundCompaction>;
   /**
    * One queued message per Chat, held by the app rather than a window, so
    * every window shows it and it outlives the window that queued it. It is
@@ -248,8 +235,6 @@ export interface LocalApiState {
   browser?: BrowserToolHost;
   /** Computer Control, shared by every Worker and the AmpleFile Agent. */
   computerControl?: ComputerControl;
-  connectedFolderIdsByRoot: Map<string, string>;
-  extensionRequests: Map<string, PiExtensionUiRequest>;
   fileStreams: Map<() => void, string>;
   /** In-process observers of turn-boundary History checkpoints (automation chat hops). */
   turnCheckpointListeners: Set<(event: TurnCheckpointEvent) => void>;
@@ -329,24 +314,8 @@ export interface QueuedChatMessage {
   held?: true;
 }
 
-export interface BackgroundCompaction {
-  timer: NodeJS.Timeout | null;
-  /** Present while the summary is being written. */
-  run: { client: ConversationClient; done: Promise<void> } | null;
-  /** Set when something that needs the Chat cancelled it; that is not a failure. */
-  yielded: boolean;
-}
-
 export function streamKey(connectedFolderId: string, conversationId: string): string { return `${connectedFolderId}:${conversationId}`; }
 export function clientKey(connectedFolderId: string, conversationId: string): string { return streamKey(connectedFolderId, conversationId); }
-
-export function rememberConnectedFolderRoot(state: LocalApiState, connectedFolderId: string, rootPath: string): void {
-  state.connectedFolderIdsByRoot.set(connectedFolderRootKey(rootPath), connectedFolderId);
-}
-
-export function connectedFolderIdForRoot(state: LocalApiState, rootPath: string): string | null {
-  return state.connectedFolderIdsByRoot.get(connectedFolderRootKey(rootPath)) ?? null;
-}
 
 export function connectedFolderRootKey(rootPath: string): string {
   const normalized = resolve(rootPath);

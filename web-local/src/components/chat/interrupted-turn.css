@@ -1,0 +1,39 @@
+.turn-interruption .ui-control {
+  justify-self: start;
+  margin-top: 6px;
+}
+
+.turn-interruption {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  margin-top: 13px;
+  padding: 9px 11px;
+  border: 1px solid rgba(180, 83, 9, 0.2);
+  border-radius: 7px;
+  color: #7c2d12;
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.turn-interruption strong {
+  font-size: var(--amplefile-type-xs);
+  font-weight: 700;
+}
+
+.turn-interruption span {
+  color: #7a4a24;
+  font-size: var(--amplefile-type-xs);
+  line-height: 1.4;
+}
+
+:root[data-theme="dark"] .turn-interruption,
+.app-shell[data-theme="dark"] .turn-interruption {
+  color: #fed7aa;
+  background: rgba(180, 83, 9, 0.14);
+  border-color: rgba(251, 146, 60, 0.25);
+}
+
+:root[data-theme="dark"] .turn-interruption span,
+.app-shell[data-theme="dark"] .turn-interruption span {
+  color: #fdba74;
+}

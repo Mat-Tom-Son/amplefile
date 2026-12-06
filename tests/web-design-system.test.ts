@@ -45,14 +45,6 @@ test("the desktop has no Library", () => {
   assert.doesNotMatch(connectedFolderPanesSource, /export function LibraryPane|From Library/);
 });
 
-test("agent configuration lives in Settings instead of the rail", () => {
-  assert.match(desktopSettingsSource, /id:\s*"ai-models"[\s\S]*?label:\s*"AI Models"/);
-  assert.match(desktopSettingsSource, /<AiModelsPane[\s\S]*?embedded/);
-  assert.match(appSource, /openSettings\("ai-models", scope, true\)/);
-  assert.doesNotMatch(appSource, /activeMode\s*===\s*"setup"/);
-  assert.doesNotMatch(connectedFolderChromeSource, /agent ·/);
-});
-
 test("Connected Folder identity and typography keep the restrained defaults", () => {
   const defaultIconBody = functionBody(connectedFolderIdentitySource, "defaultConnectedFolderIconName");
   assert.match(defaultIconBody, /^\s*return\s+["']folder["'];?\s*$/);
@@ -188,7 +180,7 @@ function escapeRegExp(value: string): string {
 }
 
 test("controls keep the arrow pointer like a desktop app; only links in Chat show the hand", async () => {
-  const sheets = ["web-local/src/styles.css", "web-local/src/panels.css", "web-local/src/popover/popover.css", "web-local/src/components/chat/model-context-inspector.css", "web-local/src/components/chat/work-steps.css", "web-local/src/components/panes/computer-control-setup.css"];
+  const sheets = ["web-local/src/styles.css", "web-local/src/panels.css", "web-local/src/popover/popover.css", "web-local/src/components/chat/work-steps.css", "web-local/src/components/panes/computer-control-setup.css"];
   for (const sheet of sheets) {
     const root = postcss.parse(await readFile(join(process.cwd(), sheet), "utf8"));
     root.walkDecls("cursor", (declaration: { value: string; parent: { selector?: string } }) => {

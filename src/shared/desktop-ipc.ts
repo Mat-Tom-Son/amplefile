@@ -27,7 +27,6 @@ import type { BrowserCommand, BrowserDownload, BrowserFindResult, BrowserHistory
 import type { ClipboardContent, ClipboardWriter } from "./clipboard.js";
 import type { FileMenuCapabilities, FileMenuCommand } from "./file-menu.js";
 import type { ConflictPolicy, FileManagerPlace, TransferAnswer } from "./file-transfer.js";
-import type { ModelContextDiagnosticsBridge } from "./model-context-diagnostics.js";
 import type { RailTooltipRequest } from "./rail-tooltip.js";
 
 // ---------------------------------------------------------------------------
@@ -76,19 +75,6 @@ export interface SecureSettingsStatus {
    * credentials are saved again.
    */
   credentialsNeedReentry: boolean;
-}
-
-/** The packaged Pi runtime's health (desktop/src/pi-runtime.ts). */
-export interface PiRuntimeHealth {
-  ok: boolean;
-  configured: boolean;
-  version: string;
-  message?: string;
-}
-
-export interface DesktopRuntimeHealth {
-  pi: PiRuntimeHealth;
-  settings: SecureSettingsStatus;
 }
 
 export type CommandLineSkillTarget = "claude" | "codex";
@@ -322,10 +308,7 @@ type Point = { x: number; y: number };
 /** Renderer → main requests: each channel's arguments and what it answers. */
 export interface DesktopInvokeChannels {
   "amplefile:clipboard:write": (content: ClipboardContent) => void;
-  "amplefile:diagnostics:request": (input: Parameters<ModelContextDiagnosticsBridge["request"]>[0]) => unknown;
-  "amplefile:diagnostics:close": () => void;
   "amplefile:api:session-headers": () => Record<string, string>;
-  "amplefile:runtime:health": () => DesktopRuntimeHealth;
   "amplefile:settings:status": () => SecureSettingsStatus;
   "amplefile:shell:open-external": (url: string) => void;
 
@@ -501,7 +484,6 @@ export interface AmpleFileDesktopBridge {
     iconUrl: string;
   };
   runtime: {
-    getHealth: Invoke<"amplefile:runtime:health">;
     onRendererRecovered: Listen<"amplefile:runtime:renderer-recovered">;
   };
   connectedFolder: {

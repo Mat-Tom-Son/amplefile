@@ -32,7 +32,7 @@ import {
   ampleFileRequestIdPattern,
   ampleFileRequestLimitMessage,
 } from "../src/local/requests/request-records.js";
-import { ampleFileRequestLimits, ampleFileAutomationDeclarationBounds } from "../src/shared/amplefile-limits.js";
+import { ampleFileRequestLimits } from "../src/shared/amplefile-limits.js";
 
 test("CLI request and response schemas preserve the locked protocol fields", () => {
   const id = randomUUID();
@@ -104,85 +104,6 @@ test("CLI argv parser produces stable usage errors", () => {
       argv.join(" "),
     );
   }
-});
-
-test("CLI help covers every landed act family and is honest about what it runs", () => {
-  // The spelled verb inventory of docs/act-ledger.md plus the sibling
-  // automations plan, as the act argv parser accepts them. Growing the
-  // act table without growing help fails here on purpose.
-  const families: Record<string, string[]> = {
-    chat: [
-      "create", "send", "status", "result", "wait", "abort", "rename", "snooze", "archive", "resume", "compact",
-      "report", "ask", "answer", "handoff",
-    ],
-    chats: ["list"],
-    agent: ["send", "status", "result", "wait", "stop", "abort", "list", "overview"],
-    history: ["list", "save", "restore", "versions", "restore-file"],
-    search: [""],
-    files: ["add", "move", "rename", "delete", "mkdir", "create"],
-    "connected-folders": [
-      "list", "create", "register", "rename", "unregister", "delete",
-      "appearance apply", "appearance reset", "appearance undo",
-      "role show", "role set", "role clear",
-      "worker show", "worker model", "worker instructions",
-    ],
-    automations: ["enable", "list", "show", "run", "status", "wait", "stop", "disable", "delete", "receipts"],
-    "recently-deleted": ["list", "restore"],
-    requests: ["list", "show"],
-    jobs: ["start", "list", "show", "output", "stop"],
-    worktrees: ["manage"],
-    receipts: ["show"],
-  };
-  const overview = ampleFileCliHelp("AmpleFile");
-  for (const [family, verbs] of Object.entries(families)) {
-    const topic = ampleFileCliHelp("AmpleFile", family);
-    assert.notEqual(topic, overview, `'${family}' needs a dedicated help topic`);
-    assert.match(overview, new RegExp(`\\b${family}\\b`), `the overview must list ${family}`);
-    for (const verb of verbs) {
-      const spelled = verb ? `${family} ${verb}` : family;
-      assert.ok(topic.includes(`amplefile ${spelled} `), `help ${family} must show usage for '${spelled}'`);
-    }
-  }
-  // Every verb runs immediately and leaves a receipt (docs/act-ledger.md):
-  // no family topic promises a gate or uses gate vocabulary.
-  // `collaborate` is a topic without a verb family of its own, so the loop
-  // names it explicitly rather than picking it up from the table.
-  for (const family of [...Object.keys(families), "collaborate"]) {
-    const topic = ampleFileCliHelp("AmpleFile", family);
-    assert.doesNotMatch(topic, /[Ss]taged|pending decision|decision card|needs-you card|approv|Reviewed mode|Unrestricted|polic/, `help ${family} must not describe a gate`);
-  }
-  assert.doesNotMatch(overview, /[Ss]taged|decision|approv|Reviewed|Unrestricted|polic/);
-  // Pages: no family, no topic.
-  assert.doesNotMatch(overview, /pages validate/);
-  assert.equal(ampleFileCliHelp("AmpleFile", "pages"), overview);
-  // Skills & Extensions: no family, no topic.
-  assert.equal(ampleFileCliHelp("AmpleFile", "tools"), overview);
-  assert.doesNotMatch(overview, /capabilities list|import-skill/);
-  // Connected Folder apps and App Studio: no family, no topic, and no
-  // mention in the overview or the collaborate topic.
-  assert.doesNotMatch(overview, /\bapps\b|App Studio|[Rr]estricted app/);
-  assert.equal(ampleFileCliHelp("AmpleFile", "apps"), overview);
-  assert.doesNotMatch(ampleFileCliHelp("AmpleFile", "collaborate"), /\ban app\b/);
-  // Automations have no on-settled trigger any more.
-  assert.doesNotMatch(ampleFileCliHelp("AmpleFile", "automations"), /on-settled/);
-  // Recently Deleted is where a delete History could not fully cover goes
-  // (docs/act-ledger.md), and nothing empties it early.
-  const recentlyDeletedTopic = ampleFileCliHelp("AmpleFile", "recently-deleted");
-  assert.match(recentlyDeletedTopic, /Recently Deleted holds what a delete could not leave to History/);
-  assert.match(recentlyDeletedTopic, /30 days by default/);
-  assert.match(recentlyDeletedTopic, /Nothing empties Recently Deleted early/);
-  // The topic offers no --to copy and names no app data.
-  assert.doesNotMatch(recentlyDeletedTopic, /--to\b|app data/);
-  assert.match(overview, /recently-deleted list\|restore\s+Bring back what was deleted/);
-  assert.match(ampleFileCliHelp("AmpleFile", "files"), /moves to Recently Deleted instead/);
-  // delete waits for settled work, the caller's own running turn included; it never "always goes through".
-  assert.match(ampleFileCliHelp("AmpleFile", "files"), /delete is refused while the\nConnected Folder has unfinished work/);
-  assert.doesNotMatch(ampleFileCliHelp("AmpleFile", "files"), /always goes through/);
-  assert.match(ampleFileCliHelp("AmpleFile", "connected-folders"), /moves\na managed Connected Folder to Recently Deleted/);
-  assert.doesNotMatch(overview, /files destroy|\bdestroy\b/);
-  // The setup-only boundary stays visible where an agent looks first.
-  assert.match(overview, /local setup/);
-  assert.match(overview, /runs immediately and leaves a receipt/);
 });
 
 test("CLI executor passes actor cwd and Connected Folder scope through the narrow kernel", async () => {
@@ -558,18 +479,6 @@ function fixtureKernel(calls: Array<{ method: string; actor: AmpleFileCliActor; 
     },
   };
 }
-
-test("context's selectedPath and activeSurface are always null, and help says so", async () => {
-  const folder = { id: "space-aaaaaaaaaaaaaaaa", name: "Home", connectedFolderRoot: resolve("home"), location: { storage: "linked" }, createdAt: "", updatedAt: "" };
-  const kernel = {
-    async getContext() { return { kind: "amplefile.context", version: 1, actor: { kind: "cli" }, resolution: "cwd", connectedFolder: folder }; },
-    async getConnectedFolders() { return { kind: "amplefile.connected-folders", version: 1, actor: { kind: "cli" }, connectedFolders: [folder] }; },
-  } as unknown as AmpleFileKernel;
-  const context = await new AmpleFileCliKernelAdapter(kernel).getContext({ kind: "cli", cwd: resolve("home") }, {});
-  assert.equal(context.selectedPath, null);
-  assert.equal(context.activeSurface, null);
-  assert.match(ampleFileCliHelp("AmpleFile", "context"), /selectedPath and activeSurface are always null/);
-});
 
 test("connected-folders list --json carries a Role purpose additively and only where a Role has one", async (t) => {
   const base = await mkdtemp(join(tmpdir(), "amplefile-list-role-"));

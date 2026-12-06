@@ -286,8 +286,7 @@ export function fileManagerStatusText(total: number, selected: number, options: 
 /**
  * The suggested messages above the message box on the Info tab, as the
  * design shows them: up to four, or two when the folder already has
- * Automations on. These are the plain suggestions: with nothing selected, the
- * ones useFolderSuggestions has the model write replace them once they arrive.
+ * Automations on.
  */
 export function fileManagerSuggestions(input: { selection: ReadonlyArray<{ kind: "file" | "folder" }>; inSubfolder: boolean; automationsOn?: boolean }): string[] {
   const { selection } = input;

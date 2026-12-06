@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { buildTurnContextMessage } from "../src/local/agent/pi-client.js";
+import { buildTurnContextMessage } from "../src/local/agent/chat-turn.js";
 import { buildConnectedFolderTurnContext } from "../src/local/agent/connected-folder-turn-context.js";
 import { scanConnectedFolderTree } from "../src/local/connected-folder.js";
 import {

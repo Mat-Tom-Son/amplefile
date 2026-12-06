@@ -1,47 +1,36 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { hold, startFakeEngineChats } from "./support/engine.js";
 
 import { ampleFileAutomationContractVersion } from "../src/local/automations/automation-declarations.js";
 import { AmpleFileCliError } from "../src/local/cli/index.js";
+import { ampleFileAgentInstructions } from "../src/local/amplefile-agent-instructions.js";
 import { startLocalApi } from "../src/local/server.js";
 import { ampleFileAgentRoot, ampleFileAgentScopeId } from "../src/local/state-paths.js";
 
 test("the AmpleFile Agent runs above all Connected Folders on the shared turn machinery", async () => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-agent-test-"));
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  await writeFile(join(sandbox, "agent", "extensions", "hold.ts"), `export default function (pi) {
-    pi.registerCommand("hold", {
-      description: "Hold a test turn",
-      handler: async () => await new Promise((resolve) => setTimeout(resolve, 300)),
-    });
-  }\n`, "utf8");
+  const chats = await startFakeEngineChats(hold(300));
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: {
-      async resolveRuntime() {
-        return { agentDir: join(sandbox, "agent") };
-      },
-    },
+    engine: chats.engine,
   });
   try {
     const facade = api.actFacade;
 
-    // Starting the API materializes the AmpleFile Agent scope's app-owned Pi
-    // configuration, and Pi's own loader picks both resources up: the
-    // AGENTS.md context file stays in the session context, and the
-    // manage-connected-folders Skill is a project-scope skill of the management
-    // root — not of the person's everywhere scope.
+    // The AmpleFile Agent's instructions travel with its Chat, so every harness is told the same
+    // thing; nothing is written into its working folder for a harness to find by its own rules.
     const ampleFileAgentRootPath = ampleFileAgentRoot();
-    assert.equal(existsSync(join(ampleFileAgentRootPath, "AGENTS.md")), true);
-    assert.equal(existsSync(join(ampleFileAgentRootPath, ".pi", "skills", "manage-connected-folders", "SKILL.md")), true);
-    const ampleFileAgentContext = await readFile(join(ampleFileAgentRootPath, "AGENTS.md"), "utf8");
+    assert.equal(existsSync(join(ampleFileAgentRootPath, "AGENTS.md")), false);
+    assert.equal(existsSync(join(ampleFileAgentRootPath, ".pi")), false);
+    const ampleFileAgentContext = ampleFileAgentInstructions();
     // The identity line names the AmpleFile Agent while keeping "AmpleFile Agent"
     // as the contract phrase in the same sentence.
     assert.match(ampleFileAgentContext, /You are the AmpleFile Agent — the agent above all Connected Folders in this computer's AmpleFile app\./);
@@ -202,8 +191,8 @@ test("the AmpleFile Agent runs above all Connected Folders on the shared turn ma
       "the AmpleFile Agent is never taught a gate vocabulary",
     );
 
-    // The manage-connected-folders Skill teaches the same surface and etiquette.
-    const skillContent = await readFile(join(ampleFileAgentRootPath, ".pi", "skills", "manage-connected-folders", "SKILL.md"), "utf8");
+    // The shorter operating summary that follows teaches the same surface and etiquette.
+    const skillContent = ampleFileAgentContext;
     assert.match(skillContent, /Every verb runs on the first call and returns a receipt/);
     assert.match(skillContent, /## Tools/);
     assert.doesNotMatch(skillContent, /\bapps (list|invoke|install|grant|revoke|release|uninstall)\b|App Studio|Settings → Apps/);
@@ -273,9 +262,8 @@ test("the AmpleFile Agent runs above all Connected Folders on the shared turn ma
       (error: unknown) => error instanceof AmpleFileCliError && error.code === "notFound",
     );
 
-    // The first send creates the default AmpleFile Agent and runs a
-    // real turn through the personal-scope /hold extension — proving the
-    // management client loads personal Pi capabilities without any Connected Folder.
+    // The first send creates the default AmpleFile Agent and runs a turn,
+    // and that turn carries the instructions.
     const send = await facade.agentSend({ content: "/hold" });
     assert.ok(send.conversationId);
     assert.ok(send.taskId);
@@ -291,6 +279,7 @@ test("the AmpleFile Agent runs above all Connected Folders on the shared turn ma
 
     const result = await facade.agentTurnResult({ taskId: send.taskId });
     assert.equal(result.message.content, "Command completed.");
+    assert.match(chats.sent()[0]!, /You are the AmpleFile Agent — the agent above all Connected Folders/);
     assert.equal(result.conversationId, send.conversationId);
 
     // The transcript is machine-local application state, not Connected Folder content.
@@ -320,6 +309,7 @@ test("the AmpleFile Agent runs above all Connected Folders on the shared turn ma
     assert.equal((await facade.agentList()).conversations.length, 2);
   } finally {
     await api.close();
+    await chats.close();
     await rm(sandbox, { recursive: true, force: true });
   }
 });

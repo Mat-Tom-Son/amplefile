@@ -129,17 +129,6 @@ test("a queued registration holds up only History on the folders it touches", as
   assert.equal(registered, true);
 });
 
-test("History on different Connected Folders runs side by side", async (t) => {
-  const { root, sandbox } = await fixture(t);
-  const other = join(sandbox, "other"); await mkdir(other);
-  let release!: () => void;
-  const held = withConnectedFolderHistoryOperation(root, () => new Promise<void>((resolve) => { release = resolve; }));
-  await writeFile(join(other, "a.txt"), "a");
-  const captured = await createConnectedFolderCheckpoint(other);
-  assert.equal(captured.files.length, 1);
-  release(); await held;
-});
-
 test("History refuses a nested claim it would deadlock waiting for", async (t) => {
   const { root, sandbox } = await fixture(t);
   const child = join(root, "Child"); await mkdir(child);

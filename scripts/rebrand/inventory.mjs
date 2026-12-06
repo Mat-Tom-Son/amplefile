@@ -31,7 +31,6 @@ const scriptExtensions = /\.(ts|tsx|mts|cts|js|mjs|cjs|jsx)$/;
 const excludedPaths = [
   /^patches\//,
   /^desktop\/assets\//,
-  /^resources\/included-tools\/.*\/vendor\//,
   /package-lock\.json$/,
   /\.(png|jpe?g|webp|gif|ico|icns|woff2?|ttf|otf|pdf|zip|node|dylib|mp4|mov|svg)$/,
 ];

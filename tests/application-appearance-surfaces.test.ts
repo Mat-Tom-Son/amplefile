@@ -108,10 +108,10 @@ test("actual desktop and popover CSS honor appearance roles, reading, density an
         // In the popover a quiet message is the file manager's card, in the tokens the popover wears.
         result.popoverCard = ['--fm-card','--fm-text'].map((name) => color(popoverQuiet('.popover').getPropertyValue(name)));
         result.spacious.push(popoverQuiet('.agent-chat-row').minHeight);
-        const feedbackBody = '<div class="app-shell"><button id="neutral" class="ui-control">Open</button><button id="primary" class="ui-control ui-control--primary">Save</button><button id="icon" class="ui-control ui-control--icon">Icon</button><button id="disabled" class="ui-control" disabled>Disabled</button><button id="danger" class="ui-control danger">Delete</button><div class="context-menu"><button id="menu">Rename</button></div><button id="nameSave" class="connected-folder-name-save">Save</button><button id="upload" class="connected-folder-banner-upload-button">Upload</button><button id="modelTrigger" class="model-catalog-trigger">Model</button><button id="modelOption" class="model-catalog-option">Model option</button><div class="composer-menu"><button id="composerOption">Reasoning</button></div><button id="send" class="send-button">Send</button><div class="composer-command-menu"><button id="model">Model</button></div><button id="copy" class="message-copy-button">Copy</button><button id="automation" class="automation-list-row">Automation</button><section class="settings-window"><button id="settingsTab" class="settings-tab">Appearance</button></section></div>';
+        const feedbackBody = '<div class="app-shell"><button id="neutral" class="ui-control">Open</button><button id="primary" class="ui-control ui-control--primary">Save</button><button id="icon" class="ui-control ui-control--icon">Icon</button><button id="disabled" class="ui-control" disabled>Disabled</button><button id="danger" class="ui-control danger">Delete</button><div class="context-menu"><button id="menu">Rename</button></div><button id="nameSave" class="connected-folder-name-save">Save</button><button id="modelTrigger" class="model-catalog-trigger">Model</button><button id="modelOption" class="model-catalog-option">Model option</button><div class="composer-menu"><button id="composerOption">Reasoning</button></div><button id="send" class="send-button">Send</button><div class="composer-command-menu"><button id="model">Model</button></div><button id="copy" class="message-copy-button">Copy</button><button id="automation" class="automation-list-row">Automation</button><section class="settings-window"><button id="settingsTab" class="settings-tab">Appearance</button></section></div>';
         const feedback = fixture(payload.chatStateCss,feedbackBody,scenario);
         const feedbackDoc = frame.contentDocument;
-        const targets = ['neutral','primary','icon','disabled','danger','menu','nameSave','upload','modelTrigger','modelOption','composerOption','send','model','copy','automation','settingsTab'];
+        const targets = ['neutral','primary','icon','disabled','danger','menu','nameSave','modelTrigger','modelOption','composerOption','send','model','copy','automation','settingsTab'];
         result.feedback = targets.map(id=>{
           const el=feedbackDoc.getElementById(id), selector='#'+id;
           const sample=()=>{const c=feedback(selector),r=el.getBoundingClientRect();return {background:c.backgroundColor,color:c.color,outline:c.outlineStyle,shadow:c.boxShadow,transform:c.transform,width:r.width,height:r.height};};
@@ -124,7 +124,7 @@ test("actual desktop and popover CSS honor appearance roles, reading, density an
           return {id,rest,hover,pressed,focus};
         });
         result.floating = ['.composer-mention-menu','.composer-menu','.model-catalog-popover'].map(selector=>{ const el=feedbackDoc.createElement('div');el.className=selector.slice(1); feedbackDoc.querySelector('.app-shell').append(el);const c=feedback(selector);return {selector,background:c.backgroundColor,shadow:c.boxShadow}; });
-        result.settingsFrames = ['ai-models-scope-control','ai-models-connection-panel'].map(name=>{ const window=feedbackDoc.createElement('section');window.className='settings-window';const el=feedbackDoc.createElement(name==='ai-models-scope-control'?'fieldset':'div');el.className=name;window.append(el);feedbackDoc.querySelector('.app-shell').append(window);return feedback('.'+name).borderTopWidth; });
+        result.settingsFrames = ['ai-models-connection-panel'].map(name=>{ const window=feedbackDoc.createElement('section');window.className='settings-window';const el=feedbackDoc.createElement(name==='ai-models-scope-control'?'fieldset':'div');el.className=name;window.append(el);feedbackDoc.querySelector('.app-shell').append(window);return feedback('.'+name).borderTopWidth; });
         result.feedbackExpected = {hover:color('var(--ui-surface-hover)'),pressed:color('var(--ui-control-pressed)'),primaryHover:color('var(--ui-primary-hover)'),primaryPressed:color('var(--ui-primary-pressed)'),danger:color('var(--ui-danger)'),sendHover:color('color-mix(in srgb,'+scenario.identity.solid+' 28%,var(--ui-surface))'),sendPressed:color('color-mix(in srgb,'+scenario.identity.solid+' 38%,var(--ui-surface))')};
         // Text and links on a person's tinted message, measured over the real ground:
         // the tint is translucent, so each color is composited down to the first opaque layer.
@@ -186,7 +186,7 @@ test("actual desktop and popover CSS honor appearance roles, reading, density an
       assert.ok(item.design.timeRight <= item.design.copyLeft - 7, item.name + " timestamp appears left of copy");
       assert.equal(item.design.restTime, "1", item.name + " higher contrast preserves timestamps"); assert.equal(item.design.hoverTime, "1"); assert.equal(item.design.regularTime, "0");
       assert.deepEqual(item.design.historyField, item.design.settingsField, item.name + " History uses the shared field style");
-      const neutralControls = new Set(['neutral','icon','menu','nameSave','upload','modelTrigger','modelOption','composerOption','model','copy']);
+      const neutralControls = new Set(['neutral','icon','menu','nameSave','modelTrigger','modelOption','composerOption','model','copy']);
       const neutralRows = new Set(['automation','settingsTab']);
       for(const target of item.feedback) {
         const label=item.name+'/'+target.id;
@@ -205,7 +205,7 @@ test("actual desktop and popover CSS honor appearance roles, reading, density an
         if(neutralControls.has(target.id)) assert.equal(target.hover.transform,'none',label+' never lifts or scales');
         if(target.id!=='disabled') assert.equal(target.focus.outline,'solid',label+' keeps keyboard focus distinct from hover');
       }
-      assert.deepEqual(item.settingsFrames,Array(2).fill('0px'),item.name+' Settings uses spacing rather than retained frames');
+      assert.deepEqual(item.settingsFrames,Array(1).fill('0px'),item.name+' Settings uses spacing rather than retained frames');
       for(const floating of item.floating) { assert.equal(floating.background,expected['--ui-surface'],item.name+'/'+floating.selector+' is an opaque menu above content'); assert.notEqual(floating.shadow,'none'); }
       const hex = (rgb: string) => "#" + (rgb.match(/\d+/g) ?? []).slice(0, 3).map((n) => Number(n).toString(16).padStart(2, "0")).join("");
       assert.ok(wcagContrast(hex(item.primary[0]), hex(item.primary[1])) >= 4.5, item.name + " actual button contrast");

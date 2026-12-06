@@ -36,7 +36,6 @@ const occluderSelector = [
   "[data-native-view-occluder='true']",
   ".modal-backdrop",
   ".publish-review-backdrop",
-  ".model-context-backdrop",
   ".fm-goto-back",
   ".fm-menu-back",
   ".context-menu",

@@ -1,17 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { providerStatusLabel } from "../../../../src/shared/model-defaults";
 import type { AgentHarness } from "../../types";
-
-/** One Title Case status per harness, as the Included with AmpleFile strip does. */
-export function harnessStatusLabel(harness: AgentHarness): string {
-  if (!harness.installed) return "Not Installed";
-  if (harness.ready) return "Ready";
-  return harness.signedIn === false ? "Sign In Needed" : "Not Ready";
-}
 
 /** The one thing a person can do next for a harness that is not ready, as a command to run in Terminal. */
 function nextStep(harness: AgentHarness): { label: string; command: string } | null {
-  if (!harness.installed) return harness.installCommand ? { label: "Install it in Terminal:", command: harness.installCommand } : null;
-  if (!harness.ready && harness.signedIn === false) return { label: "Sign in from Terminal:", command: harness.signInCommand };
+  if (!harness.installed) return harness.installCommand ? { label: "Install in Terminal", command: harness.installCommand } : null;
+  if (!harness.ready && harness.signedIn === false) return { label: "Sign in from Terminal", command: harness.signInCommand };
   return null;
 }
 
@@ -50,9 +44,8 @@ export function HarnessHelp({ harness }: { harness: AgentHarness }) {
  * is not. AmpleFile bundles none of them. Settings → AI Models chooses among
  * the models of every one that is ready.
  */
-export function HarnessSection({ harnesses, busy, checking, error, onCheck }: {
+export function HarnessSection({ harnesses, checking, error, onCheck }: {
   harnesses: AgentHarness[];
-  busy: boolean;
   checking: boolean;
   /** Why the last look at this Mac failed, when it did. */
   error?: string | null;
@@ -61,9 +54,9 @@ export function HarnessSection({ harnesses, busy, checking, error, onCheck }: {
   return <section className="ai-models-connection-section" aria-labelledby="ai-models-harness-heading">
     <header className="ai-models-connections-header">
       <h3 id="ai-models-harness-heading">AI Agent Apps</h3>
-      <button type="button" className="ai-models-text-action" disabled={busy || checking} onClick={onCheck}>{checking ? "Checking…" : "Check Again"}</button>
+      <button type="button" className="ai-models-text-action" disabled={checking} onClick={onCheck}>{checking ? "Checking…" : "Check Again"}</button>
     </header>
-    <p className="ai-models-row-note">Your Workers and the AmpleFile Agent run on these. Each one signs in on its own; AmpleFile never sees the sign-in.</p>
+    <p className="ai-models-row-note">Sign in to the apps you want to use for Chats.</p>
     <div className="ai-models-connection-panel">
       {error ? <p className="ai-models-harness-default ai-models-harness-error" role="alert">{error}</p> : null}
       <div className="ai-models-provider-list">
@@ -71,9 +64,9 @@ export function HarnessSection({ harnesses, busy, checking, error, onCheck }: {
           return <div className="ai-models-provider-item ai-models-harness-item" key={harness.id} data-harness-id={harness.id}>
             <div className="ai-models-harness-row">
               <span className="ai-models-provider-row-main">
-                <span className={harness.ready ? "ai-models-status-dot connected" : "ai-models-status-dot"} aria-hidden="true" />
+                <span className={harness.ready && harness.models.length ? "ai-models-status-dot connected" : "ai-models-status-dot"} aria-hidden="true" />
                 <span className="ai-models-provider-name">{harness.name}</span>
-                <span className="ai-models-auth-badge">{harnessStatusLabel(harness)}</span>
+                <span className="ai-models-auth-badge">{providerStatusLabel(harness)}</span>
               </span>
               {harness.version ? <span className="ai-models-harness-version">{harness.version}</span> : null}
             </div>
@@ -81,7 +74,7 @@ export function HarnessSection({ harnesses, busy, checking, error, onCheck }: {
           </div>;
         })}
       </div>
-      {harnesses.some((harness) => harness.ready) ? null : <p className="ai-models-harness-default">Install and sign in to one of these, then choose Check Again.</p>}
+      {checking || error || !harnesses.length || harnesses.some((harness) => harness.ready && harness.models.length) ? null : <p className="ai-models-harness-default">Install and sign in to one of these, then choose Check Again.</p>}
     </div>
   </section>;
 }

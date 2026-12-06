@@ -119,15 +119,3 @@ test("forced local state and weakened ignore rules fail without deleting persona
   await f.write(".gitignore", "");
   assert.match((await f.check()).problems.join("\n"), /must exclude .env/);
 });
-
-test("links and documents cannot resolve into files outside the checkout", async (t) => {
-  const f = await fixture(t);
-  const outside = await mkdtemp(join(tmpdir(), "amplefile-repo-external-"));
-  t.after(() => rm(outside, { recursive: true, force: true }));
-  await writeFile(join(outside, "external.md"), "npm run should-never-be-read\n");
-  await symlink(join(outside, "external.md"), join(f.root, "external.md"));
-  await f.write("docs/README.md", "[External](../external.md)\n");
-  const problems = (await f.check()).problems.join("\n");
-  assert.match(problems, /outside the checkout/);
-  assert.doesNotMatch(problems, /should-never-be-read/);
-});

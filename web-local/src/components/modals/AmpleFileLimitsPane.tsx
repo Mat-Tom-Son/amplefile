@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 
 import {
   ampleFileBackgroundJobLimits,
-  ampleFileExtensionUiLimits,
   ampleFileRequestContinuationsDefaultEnabled,
   ampleFileRequestLimits,
   ampleFileAutomationDeclarationBounds,
@@ -23,7 +22,7 @@ import { ampleFileLimitsSettings } from "../../ui-contract";
  * links to, and the one switch — whether finished handed-out work is brought
  * back to its owner as a turn (docs/collaboration-contract.md) — lives
  * here. Every shown value is read from the frozen contract the host enforces
- * (`ampleFileExtensionUiLimits`, `ampleFileRequestLimits`,
+ * (`ampleFileRequestLimits`,
  * `ampleFileAutomationDeclarationBounds`, `ampleFileAutomationMaxConcurrentRuns`,
  * `ampleFileBackgroundJobLimits`),
  * so the shown number cannot drift from the enforced one.
@@ -131,15 +130,6 @@ export function AmpleFileLimitsPane({ onOpenRecentlyDeleted, fixtureMode = false
     <details className="settings-section settings-limits">
       <summary className="settings-section-heading settings-limits-summary"><h3 id="amplefile-limits-title">{ampleFileLimitsSettings.heading}</h3></summary>
       {ampleFileLimitsSettings.frozenNote ? <span className="settings-section-note">{ampleFileLimitsSettings.frozenNote}</span> : null}
-
-      <h4>Live Extension Questions</h4>
-      <LimitRows rows={[
-        ["Pending Extension questions per Chat", String(ampleFileExtensionUiLimits.pendingPerChat)],
-        ["Pending Extension questions on this computer", String(ampleFileExtensionUiLimits.pendingTotal)],
-        ["Choices in an Extension question", String(ampleFileExtensionUiLimits.options)],
-        ["An Extension question", kib(ampleFileExtensionUiLimits.requestBytes)],
-        ["An Extension answer or editor text", kib(ampleFileExtensionUiLimits.answerBytes)],
-      ]} />
 
       <h4 id="amplefile-limits-requests-title">{ampleFileLimitsSettings.requestsHeading}</h4>
       <LimitRows

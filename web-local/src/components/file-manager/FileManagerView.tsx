@@ -27,7 +27,6 @@ import { useConnectedFolderCustomizations } from "../../hooks/useConnectedFolder
 import { ConnectedFolderAppearanceModal, type ConnectedFolderAppearanceSection } from "../modals/ConnectedFolderAppearanceModal";
 import { CustomizeSection } from "../panes/connectedFolderChrome";
 import { WorkerSettings } from "../panes/WorkerSettings";
-import type { ModelScope } from "../panes/AiModelsPane";
 import { useConnectedFolderIdentityResolver } from "../../lib/connected-folder-appearance-context";
 import { requestConfirm, showToast } from "../../ui/feedback";
 import type { ConnectedFolderAppearanceState } from "../../../../src/shared/connected-folder-appearance";
@@ -162,7 +161,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   /** The Connected Folder the window opened in; null when none is registered (the window opens at the home folder). */
   connectedFolder: ConnectedFolderSummary | null;
   connectedFolders: ConnectedFolderSummary[];
-  agent: AgentStatus;
+  agent: Pick<AgentStatus, "configured">;
   /** Menu-bar commands meant for the window in front, and Settings' Customize button. */
   desktopAction?: { id: number; command: string; connectedFolderId?: string; onBack?: () => void } | null;
   appearance?: ConnectedFolderAppearanceState;
@@ -174,7 +173,8 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   openLocationRequest?: FileManagerOpenRequest | null;
   /** The window has shown that request. */
   onOpenedLocation?: (id: number) => void;
-  onOpenSettings: (page?: SettingsPage, modelScope?: ModelScope, focusAiModel?: boolean, workerConnectedFolderId?: string, focusWorkerInstructions?: boolean, backToCustomization?: () => void) => void;
+  /** `modelRow` names the AI Models row to open on: "agent", or a Connected Folder's id. */
+  onOpenSettings: (page?: SettingsPage, modelRow?: string, backToCustomization?: () => void) => void;
   /** The desktop updater's status, shown at the foot of the sidebar when it needs the person. */
   updateStatus?: DesktopUpdateStatus | null;
   /** The same update action as Settings → About's button. */
@@ -1018,14 +1018,20 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   }
 
   /** Before a message goes to a Worker, AI must be connected; Set Up AI comes first, then the message goes. */
-  function withAi(send: () => void) {
-    if (fixtureMode || agent?.configured) { send(); return; }
-    requestConnectAi(send);
+  async function withAi(target: ConnectedFolderSummary, send: () => void) {
+    try {
+      if (fixtureMode) { send(); return; }
+      const { status } = await api<{ status: AgentStatus }>(`/api/agent/status?connectedFolderId=${encodeURIComponent(target.id)}`);
+      if (status.configured) send();
+      else requestConnectAi(send);
+    } catch (caught) {
+      onError(errorText(caught));
+    }
   }
 
   /** The message box: a new Chat in the panel, with the selection (or the folder shown) as references. */
   function startChat(text: string, references: readonly TreeEntry[]) {
-    withAi(() => openNewChat(text, references));
+    if (connectedFolder) void withAi(connectedFolder, () => openNewChat(text, references));
   }
 
   function openNewChat(text: string, references: readonly TreeEntry[]) {
@@ -1187,13 +1193,13 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
 
   /** Organize, from the Action menu or a Connected Folder's right-click menu: a Chat in the panel asking its Worker to organize it. */
   function organize(target: ConnectedFolderSummary) {
-    withAi(() => sendToWorker(target, "Organize this folder.", "Organize this folder."));
+    void withAi(target, () => sendToWorker(target, "Organize this folder.", "Organize this folder."));
   }
 
   /** Set Up for Me, from the card shown after a folder is connected: a Chat in the panel whose first message the set-up Skill answers. */
   function setUp(target: ConnectedFolderSummary) {
     // The offer closes when the message goes, so backing out of Set Up AI leaves the card where it was.
-    withAi(() => { onCloseSetUpOffer?.(target.id); sendToWorker(target, connectedFolderSetUpMessage, "Set Up for Me"); });
+    void withAi(target, () => { onCloseSetUpOffer?.(target.id); sendToWorker(target, connectedFolderSetUpMessage, "Set Up for Me"); });
   }
 
   /** A new Chat with one message for a Connected Folder's Worker, going to that Connected Folder first if it is not the one shown. */
@@ -1390,7 +1396,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     setQuery("");
     if (askConnectedFolder.id !== connectedFolder?.id) navigate({ place: { kind: "connected-folder", id: askConnectedFolder.id }, path: "" }, "push", askConnectedFolder);
     setPanelOpen(true);
-    withAi(() => {
+    void withAi(askConnectedFolder, () => {
       const id = Date.now();
       setPanelChat({ key: id, connectedFolderId: askConnectedFolder.id, conversationId: null, activeId: null, title: `Find “${text.length > 30 ? `${text.slice(0, 28)}…` : text}”`, sendRequest: { id, text: message, paths: [] }, open: true });
     });
@@ -2010,7 +2016,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
                   : current);
               }}
               // The composer's Model Settings opens AI Models for this Worker, with the model in focus.
-              onOpenModelSettings={(page) => page === "providers" ? onOpenSettings("ai-providers") : onOpenSettings("ai-models", "connected-folder", true, folder.id)}
+              onOpenModelSettings={(page) => page === "providers" ? onOpenSettings("ai-providers") : onOpenSettings("ai-models", folder.id)}
               fixtureMode={fixtureMode}
               mentionFolders={mentionFoldersFor(folder)}
               fixtureConversations={chat.conversationId ? fixture?.conversations[folder.id] : undefined}
@@ -2050,14 +2056,12 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
         where: [searchChosenConnectedFolder.name, ...searchChosen.path.split("/").slice(0, -1)].join(" › "),
       } : null}
       composer={connectedFolder && !trashOpen ? ({ showSuggestions }) => <SuggestingComposer
-        connectedFolderId={connectedFolder.id}
         path={location.path}
-        writtenSuggestions={!fixtureMode && Boolean(agent?.configured)}
         showSuggestions={showSuggestions}
         automationsOn={(folderAutomations.byConnectedFolder[connectedFolder.id] ?? []).some((automation) => automation.state === "on" || automation.state === "running")}
         placeholder={composerPlaceholder}
         chips={references}
-        modelRow={<WorkerModelRow connectedFolder={connectedFolder} fixtureMode={fixtureMode} revision={modelConfigurationRevision * 2 + (agent?.configured ? 1 : 0)} onOpenModelSettings={(page) => page === "providers" ? onOpenSettings("ai-providers") : onOpenSettings("ai-models", "connected-folder", true, connectedFolder.id)} />}
+        modelRow={<WorkerModelRow key={connectedFolder.id} connectedFolder={connectedFolder} fixtureMode={fixtureMode} revision={modelConfigurationRevision} onOpenModelSettings={(page) => page === "providers" ? onOpenSettings("ai-providers") : onOpenSettings("ai-models", connectedFolder.id)} />}
         onRemoveChip={(path) => { setSelection((current) => current.filter((item) => item !== path)); setAttachedPaths((current) => current.filter((item) => item !== path)); }}
         dropActive={drops.composerDrop}
         onDragOverBox={(event) => { if (!connectedFolder || !isItemDrag(event)) return; event.preventDefault(); event.dataTransfer.dropEffect = "copy"; drops.setComposerDrop(true); }}
@@ -2092,13 +2096,13 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       preview={<div className="fm-customize-preview"><TintedFolder {...folderLook(customizingConnectedFolder)} /></div>}
       onClose={() => setCustomizing(null)}
     >
-      {/* Its Worker's model and instructions, the same settings Settings → AI Models keeps for This Worker; Back there returns here. */}
+      {/* Its Worker's model and instructions; Back from Settings → AI Models returns here. */}
       <CustomizeSection id="worker" title="Worker">
         <WorkerSettings
+          key={customizingConnectedFolder.id}
           connectedFolder={customizingConnectedFolder}
-          status={agent}
           fixtureMode={Boolean(fixture)}
-          onOpenAiModels={() => onOpenSettings("ai-models", "connected-folder", false, customizingConnectedFolder.id, false, () => {})}
+          onOpenAiModels={() => onOpenSettings("ai-models", customizingConnectedFolder.id, () => {})}
         />
       </CustomizeSection>
       <CustomizeSection id="role" title="Role" tip={roleTip}>

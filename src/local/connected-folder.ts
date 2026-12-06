@@ -3,7 +3,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { createReadStream, existsSync, lstatSync, type Dirent, type Stats } from "node:fs";
 import {
-  copyFile,
   mkdir,
   lstat,
   open,

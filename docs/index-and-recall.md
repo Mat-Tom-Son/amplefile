@@ -269,7 +269,7 @@ the real model run only when it is there ([Development](development.md#verificat
 pinned node-llama-cpp version, the oldest system each platform's prebuilt
 binaries declare; the build checks the record against the binaries it ships.
 The Apple-silicon binaries need macOS 14.0. On an older system (AmpleFile
-itself runs from macOS 12) the index never loads them: the embedder is
+itself requires macOS 13.5 or later) the index never loads them: the embedder is
 unavailable with the reason `system-too-old`, the index ranks by words, and
 coverage carries `embedderRequirement` ("macOS 14.0 or later"), which the
 `recall` tool, the CLI, and Smart Search's Details say.
@@ -655,7 +655,7 @@ both.
 
 ## Recall for Workers
 
-Every Worker session has a Pi tool, `recall`, registered beside the
+Every Worker Chat has a tool, `recall`, offered beside the
 collaboration tools (source: `src/local/agent/recall-tool.ts`, hosted by
 `src/local/api/recall.ts`). Its parameters are `query`, and optionally `path`
 (relative to the Worker's Connected Folder), `kinds` (`files`, `chats`),
@@ -704,13 +704,9 @@ Managed Git working copies are left out. A parent may read a file such a hit
 names; changing it still goes to that folder's Worker with a handoff
 ([the collaboration contract](collaboration-contract.md#connected-folders-inside-connected-folders)).
 
-**The read-only helper** gets `recall` too, in folder scope only, beside its
-read, grep, find, and ls, and its prompt says to read the original before
-citing anything it points at.
-
 ## Recall for the AmpleFile Agent
 
-The AmpleFile Agent's session has a Pi tool named `recall` too (source:
+The AmpleFile Agent's Chat has a tool named `recall` too (source:
 `src/local/agent/amplefile-agent-recall-tool.ts`, hosted by
 `src/local/api/recall.ts`). It has no folder of its own and no tree, so its
 scopes read differently from a Worker's. Parameters: `query`, and optionally

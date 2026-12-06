@@ -249,11 +249,12 @@ test("composer menus choose the available side and follow window resizing", asyn
 test("reasoning levels are one Tab stop that arrow keys move through without choosing", async (t) => {
   const levels: ConversationRuntime = { ...runtime, thinkingLevel: "low", thinkingLevels: ["off", "low", "high"] };
   const writes: string[] = [];
-  const { dom, emit } = await chatHarness(t, undefined, (path, options) => {
+  const { dom, emit, render } = await chatHarness(t, undefined, (path, options) => {
     if (path.endsWith("/runtime")) return { runtime: levels };
     if (path.startsWith("/api/agent/models")) return { models: [], status: { ready: true, configured: true } };
     if (options.method === "POST") { writes.push(path); return {}; }
   });
+  await render("chat", true, 0, { onOpenModelSettings: () => {} });
   await emit({ type: "runtime", runtime: levels });
   await dom.act(() => dom.container.querySelector<HTMLButtonElement>(".composer-model-chip")!.click());
   const radios = [...dom.container.querySelectorAll<HTMLButtonElement>('.composer-reasoning-levels [role="radio"]')];
@@ -276,53 +277,6 @@ test("reasoning levels are one Tab stop that arrow keys move through without cho
   await press("End");
   await dom.act(() => dom.container.querySelector<HTMLButtonElement>(".composer-model-settings")!.focus());
   assert.deepEqual(tabStops(), [-1, 0, -1], "leaving the group returns the Tab stop to the chosen level");
-});
-
-test("a long multi-line command reaches its step as a one-line record marked as cut short, shown to read and not to copy", async (t) => {
-  // The command goes through the runtime's own projection of a tool call and
-  // then through the Chat's own handling of the event it emits.
-  const { mkdtemp, rm } = await import("node:fs/promises");
-  const { tmpdir } = await import("node:os");
-  const { join } = await import("node:path");
-  const { PiConversationClient } = await import("../src/local/agent/pi-client.js");
-  const root = await mkdtemp(join(tmpdir(), "amplefile-step-record-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const client = new PiConversationClient("chat", root);
-  const emitted: Array<Record<string, unknown>> = [];
-  client.on("event", (event) => emitted.push(event));
-  const command = [
-    // The key sits inside the part the record keeps, so the redaction check
-    // below cannot pass merely because the cut removed it.
-    "cd ~/Projects/site && export API_KEY=sk-live-0123456789abcdef",
-    "# rebuild from scratch",
-    `rm -rf "/Users/me/Documents/Clients/Northwind Traders/site/dist" "/Users/me/Documents/Clients/Northwind Traders/tmp" && npm run build`,
-  ].join("\n");
-  assert.ok(command.length > 160);
-  (client as unknown as { handleSessionEvent(event: unknown): void }).handleSessionEvent({ type: "tool_execution_start", toolCallId: "bash-1", toolName: "bash", args: { command } });
-  const { conversationId: _conversationId, raw: _raw, ...toolEvent } = emitted.find((event) => event.type === "tool")!;
-  const record = String(toolEvent.detail);
-  assert.ok(record.length <= 160 && record.length >= 150, "the record stays within its existing bound");
-  assert.ok(record.endsWith("…"), "a record that was cut says so");
-  assert.doesNotMatch(record, /\n/);
-  assert.doesNotMatch(record, /sk-live-0123456789abcdef/);
-  assert.match(record, /API_KEY=\[redacted\]/, "the key is redacted in the kept part, not merely cut off");
-  assert.notEqual(record, command);
-  // A command that fits is recorded whole, with no mark.
-  (client as unknown as { handleSessionEvent(event: unknown): void }).handleSessionEvent({ type: "tool_execution_start", toolCallId: "bash-2", toolName: "bash", args: { command: "ls -la" } });
-  assert.equal(emitted.filter((event) => event.type === "tool").at(-1)!.detail, "ls -la");
-
-  const { dom, emit } = await chatHarness(t);
-  await emit({ type: "turn_snapshot", running: true, turnId: "turn-one", text: "", presentation: { text: "", workTrail: [], truncated: false } });
-  await emit({ ...(toolEvent as Omit<ChatStreamEvent, "conversationId">), turnId: "turn-one" });
-  const row = dom.container.querySelector<HTMLButtonElement>(".work-step.tool .work-step-toggle")!;
-  assert.equal(row.querySelector(".work-step-target.command")!.textContent, record, "the closed row shows the record");
-  await dom.act(() => row.click());
-  const opened = dom.container.querySelector(".work-step-command")!;
-  assert.equal(opened.querySelector(".work-step-command-bar")!.textContent, "Recorded Command");
-  assert.equal(opened.querySelector("pre")!.textContent, record, "the opened row shows the same record, not the command that ran");
-  assert.ok(opened.querySelector("pre")!.textContent!.endsWith("…"));
-  assert.equal(opened.querySelector("button"), null, "nothing offers the shortened record to copy and run");
-  assert.equal(dom.container.querySelector('[aria-label="Copy Command"]'), null);
 });
 
 test("Chat reconnect replaces stable steps, resumes their updates, and clears a different turn", async (t) => {
@@ -551,16 +505,22 @@ test("a catalog refresh removes the previous model choices while the new provide
 });
 
 test("on the engine the model picker names the default, offers Use Default to a Worker with its own model, and sends a provider that is not ready to AI Providers", async t => {
-  const model = (provider: string, providerName: string, id: string, name: string) => ({ provider, providerName, id, name, group: providerName, authConfigured: true, oauthSupported: false });
+  const model = (provider: string, providerName: string, id: string, name: string) => ({ provider, providerName, id, name, group: providerName, authConfigured: true });
   const harness = (id: string, name: string, state: "ready" | "signed-out" | "missing") => ({
     id, name, installed: state !== "missing", ready: state === "ready", signedIn: state === "ready" ? true : state === "signed-out" ? false : null,
     version: null, message: null, setupUrl: "https://example.test", installCommand: "install", signInCommand: "sign-in", models: [],
   });
   const models = [model("claudeAgent", "Claude Code", "sonnet", "Sonnet"), model("claudeAgent", "Claude Code", "opus", "Opus"), model("codex", "Codex", "deep", "Deep")];
-  const harnesses = [harness("claudeAgent", "Claude Code", "ready"), harness("codex", "Codex", "ready"), harness("antigravity", "Antigravity", "signed-out"), harness("pi", "Pi", "missing")];
+  let signedOut = false;
+  const harnesses = () => [
+    harness("claudeAgent", "Claude Code", signedOut ? "signed-out" : "ready"),
+    harness("codex", "Codex", signedOut ? "signed-out" : "ready"),
+    harness("antigravity", "Antigravity", "signed-out"),
+    harness("pi", "Pi", "missing"),
+  ].map((app) => ({ ...app, models: app.ready ? models.filter((model) => model.provider === app.id) : [] }));
   // The Worker starts with its own model, Codex's; the default is Claude Code's Sonnet.
   let own: { provider: string; model: string } | null = { provider: "codex", model: "deep" };
-  const settings = () => ({ models, harnesses, harnessOwnChoice: own !== null, status: { ready: true, configured: true, provider: own?.provider ?? "claudeAgent", model: own?.model ?? "sonnet" } });
+  const settings = () => ({ models: signedOut ? [] : models, harnesses: harnesses(), harnessOwnChoice: own !== null, status: { ready: !signedOut, configured: true, provider: own?.provider ?? "claudeAgent", model: own?.model ?? "sonnet" } });
   const writes: Array<{ path: string; body: unknown }> = [];
   const opened: unknown[] = [];
   const { dom, render } = await chatHarness(t, undefined, (path, options) => {
@@ -606,4 +566,16 @@ test("on the engine the model picker names the default, offers Use Default to a 
   assert.deepEqual(writes[1], { path: "/api/agent/configure", body: { scope: "connected-folder", connectedFolderId: "folder", provider: "claudeAgent", model: "opus" } });
   await open();
   assert.ok(options().includes("Use Default"));
+
+  // When all apps sign out, both recovery paths are still available.
+  signedOut = true;
+  await render("chat", true, 2, { onOpenModelSettings: page => { opened.push(page); } });
+  await dom.waitFor(() => Boolean(option("Claude CodeSign In Needed")));
+  assert.equal(dom.container.querySelector(".composer-command-menu-heading")?.textContent, "Model for Next Message");
+  assert.ok(option("Use Default"));
+  await dom.act(() => option("Claude CodeSign In Needed").click());
+  assert.deepEqual(opened, ["providers", "providers"]);
+  await open();
+  await dom.act(() => option("Use Default").click());
+  await dom.waitFor(() => own === null);
 });

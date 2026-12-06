@@ -209,7 +209,6 @@ export default function (pi) {
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return { agentDir: join(sandbox, "agent") }; } },
   });
   t.after(async () => {
     await writeFile(released, "").catch(() => undefined);

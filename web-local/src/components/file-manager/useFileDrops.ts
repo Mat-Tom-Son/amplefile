@@ -269,4 +269,3 @@ export function useFileDrops(context: FileDropsContext) {
   };
 }
 
-export type FileDrops = ReturnType<typeof useFileDrops>;

@@ -6,7 +6,7 @@
 import { disabledRecall } from "../index/recall.js";
 import { randomUUID } from "node:crypto";
 import { stat } from "node:fs/promises";
-import { basename, isAbsolute, join, resolve } from "node:path";
+import { basename, isAbsolute, resolve } from "node:path";
 import {
   createConversation,
   listConversations,
@@ -16,18 +16,9 @@ import {
   updateConversationLifecycle,
   type ConversationSummary,
 } from "../agent/chat-store.js";
-import { normalizeWorkerInstructions } from "../agent/model-preferences.js";
-import {
-  getPiWorkerInstructions,
-  getPiSetupStatus,
-  isPiProjectMutationTrusted,
-  listPiModels,
-  resolvePiRuntime,
-  setPiDefaultModel,
-} from "../agent/pi-runtime-config.js";
+import { normalizeWorkerInstructions } from "../agent/worker-instructions.js";
 import { AmpleFileRequestLineageError, ampleFileAnswerMatchesRecorded, type AmpleFileQuestionRecord } from "../requests/request-records.js";
 import { isAmpleFileJobTerminalState } from "../jobs/job-records.js";
-import type { AmpleFileJobShell } from "../jobs/job-service.js";
 import { parseUntilPattern } from "../agent/job-tools.js";
 import {
   createConnectedFolderCheckpoint,
@@ -80,13 +71,12 @@ import {
   toActConversationRef,
   toActFileVersionRef,
 } from "./act-support.js";
-import { saveWorkerInstructions } from "./ai-model-routes.js";
+import { saveWorkerInstructions, workerInstructions } from "./ai-model-routes.js";
 import { removeConnectedFolderRole, saveConnectedFolderRole } from "./role-routes.js";
 import { readConnectedFolderRole } from "../connected-folder-role.js";
 import {
   ampleFileAgentRequestView,
   ampleFileAgentScope,
-  ampleFileAgentScopeForRoutes,
   assertAmpleFileAgentInstructionsReady,
   assertAmpleFileAgentParentAccepting,
   resolveAmpleFileAgentConversation,
@@ -125,7 +115,7 @@ import {
   renameConnectedFolderEntryWithHistory,
 } from "./file-changes.js";
 import { errorMessage } from "./http.js";
-import { type PreparedActOutcome, runPreparedActOperation } from "./prepared-act-adapters.js";
+import { type PreparedActOutcome, runJournaledAct, runPreparedActOperation } from "./prepared-act-adapters.js";
 import { recentlyDeletedEntryView, restoreRecentlyDeletedEntry } from "./recently-deleted-routes.js";
 import {
   assertCallerHandedWorkTo,
@@ -137,7 +127,6 @@ import {
   noteChildQuestionsSeenByRunningParent,
   readReportDataFile,
   requestDetailView,
-  requestLimitRefusalMessage,
   requestSummaryView,
   resolveHandoffSource,
   resolveReportFiles,
@@ -150,10 +139,9 @@ import {
 } from "./request-records.js";
 import { canQueueAnswerWhileBusy, queueConversationRequestEvaluation, stopAmpleFileAgentRequest } from "./request-routes.js";
 import { recallEverywhere } from "./recall.js";
-import { assertNoCapabilityMutationForTurn, runCapabilityMutation, runHistoryRestore } from "./reservations.js";
+import { assertNoCapabilityMutationForTurn, runHistoryRestore } from "./reservations.js";
 import { clientKey, conversationRuntimeState, type LocalApiState, streamKey } from "./state.js";
 import { acceptConversationTurn, steerConversationTurn } from "./turn-acceptance.js";
-import { yieldBackgroundCompaction } from "./turn-run.js";
 
 /**
  * The act facade is the CLI act lane's in-process authority. Every method
@@ -259,7 +247,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       }
       if (question.state === "cancelled") throw new AmpleFileCliError("conflict", "That request was stopped, so its question is closed.");
       if (!resuming && (question.state === "expired" || (question.expiresAt !== null && Date.now() >= Date.parse(question.expiresAt)))) {
-        throw new AmpleFileCliError("conflict", requestLimitRefusalMessage("questionLifetime"));
+        throw new AmpleFileCliError("conflict", "This request has expired.");
       }
       if ((record.owner.connectedFolderId ?? ampleFileAgentScopeId) !== connectedFolder.id) {
         const owner = record.owner.connectedFolderName ?? record.owner.connectedFolderId ?? "the AmpleFile Agent";
@@ -270,7 +258,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
         throw new AmpleFileCliError("conflict", "That request was stopped, so its question is closed.");
       }
       if (root.state === "expired" || record.state === "expired") {
-        throw new AmpleFileCliError("conflict", requestLimitRefusalMessage("questionLifetime"));
+        throw new AmpleFileCliError("conflict", "This request has expired.");
       }
       // Every fence acceptance would apply is checked before the question
       // flips, so a refusal leaves it open and answerable later: a busy
@@ -278,7 +266,6 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       const answerKey = clientKey(connectedFolder.id, record.owner.conversationId);
       const queuesWhileBusy = () => canQueueAnswerWhileBusy(state, answerKey, question)
         && (state.runningTurns.has(answerKey) || state.compactingConversations.has(answerKey));
-      await yieldBackgroundCompaction(state, answerKey);
       if (!queuesWhileBusy()) assertChatMutable(connectedFolder.id, record.owner.conversationId);
       assertNoCapabilityMutationForTurn(state, connectedFolder.id);
       const summary = await requireConversationSummary(connectedFolder.connectedFolderRoot, record.owner.conversationId);
@@ -409,30 +396,15 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
     async workerShow(input) {
       const connectedFolder = await resolveConnectedFolder(input.connectedFolder);
       const choices = engineChoices(state);
-      if (choices) {
-        // On the engine a Worker's model is a harness's: the provider is the harness, and the choices are what is ready on this Mac.
-        const [settings, instructions] = await Promise.all([
-          runActOperation(() => engineModelSettings(choices, connectedFolder.id)),
-          runActOperation(() => getPiWorkerInstructions(connectedFolder.connectedFolderRoot, state.runtimeProvider)),
-        ]);
-        return {
-          connectedFolder: toActConnectedFolderRef(connectedFolder),
-          model: settings.status.provider && settings.status.model ? { provider: settings.status.provider, id: settings.status.model } : null,
-          availableModels: settings.models.filter((model) => model.authConfigured).map((model) => ({ provider: model.provider, id: model.id, name: model.name, reasoning: model.reasoning })),
-          instructions,
-        };
-      }
-      const [status, instructions, models] = await Promise.all([
-        runActOperation(() => getPiSetupStatus(connectedFolder.connectedFolderRoot, state.runtimeProvider)),
-        runActOperation(() => getPiWorkerInstructions(connectedFolder.connectedFolderRoot, state.runtimeProvider)),
-        runActOperation(() => listPiModels(connectedFolder.connectedFolderRoot, state.runtimeProvider)),
+      // A Worker's model is a harness's: the provider is the harness, and the choices are what is ready on this Mac.
+      const [settings, instructions] = await Promise.all([
+        runActOperation(() => engineModelSettings(choices, connectedFolder.id)),
+        runActOperation(() => workerInstructions(state, connectedFolder.connectedFolderRoot)),
       ]);
       return {
         connectedFolder: toActConnectedFolderRef(connectedFolder),
-        model: status.provider && status.model ? { provider: status.provider, id: status.model } : null,
-        availableModels: models
-          .filter((model) => model.authConfigured)
-          .map((model) => ({ provider: model.provider, id: model.id, name: model.name, reasoning: model.reasoning })),
+        model: settings.status.provider && settings.status.model ? { provider: settings.status.provider, id: settings.status.model } : null,
+        availableModels: settings.models.filter((model) => model.authConfigured).map((model) => ({ provider: model.provider, id: model.id, name: model.name })),
         instructions,
       };
     },
@@ -440,40 +412,22 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       assertAmpleFileAgentParentAccepting(state, input.parentTaskId);
       const connectedFolder = await resolveConnectedFolder(input.connectedFolder);
       const choices = engineChoices(state);
-      if (choices) {
-        const choice = { id: input.provider.trim(), model: input.model.trim() };
-        try {
-          await choices.choose(connectedFolder.id, choice);
-        } catch (error) {
-          throw new AmpleFileCliError("usage", error instanceof Error ? error.message : String(error));
-        }
-        publishControlHint(state, "models");
-        await recordFacadeAction(state, input.parentTaskId, { command: "connected-folders.worker.model", connectedFolder });
-        return { connectedFolder: toActConnectedFolderRef(connectedFolder), model: { provider: choice.id, id: choice.model } };
+      const choice = { id: input.provider.trim(), model: input.model.trim() };
+      try {
+        await choices.choose(connectedFolder.id, choice);
+      } catch (error) {
+        throw new AmpleFileCliError("usage", error instanceof Error ? error.message : String(error));
       }
-      const selected = await runActOperation(() => runCapabilityMutation(state, connectedFolder, "project", async () => {
-        const match = (await listPiModels(connectedFolder.connectedFolderRoot, state.runtimeProvider))
-          .find((model) => model.provider === input.provider.trim() && model.id === input.model.trim());
-        if (!match) throw new AmpleFileCliError("usage", "The selected model is not available in this Connected Folder.");
-        if (!match.authConfigured) {
-          throw new AmpleFileCliError("permissionDenied", "Connect this provider in Settings → AI Models before assigning its model.");
-        }
-        await setPiDefaultModel(
-          connectedFolder.connectedFolderRoot,
-          { provider: match.provider, id: match.id },
-          state.runtimeProvider,
-        );
-        return match;
-      }, { requireProjectTrust: false }));
+      publishControlHint(state, "models");
       await recordFacadeAction(state, input.parentTaskId, { command: "connected-folders.worker.model", connectedFolder });
-      return { connectedFolder: toActConnectedFolderRef(connectedFolder), model: { provider: selected.provider, id: selected.id } };
+      return { connectedFolder: toActConnectedFolderRef(connectedFolder), model: { provider: choice.id, id: choice.model } };
     },
     async workerSetInstructions(input) {
       assertAmpleFileAgentParentAccepting(state, input.parentTaskId);
       const connectedFolder = await resolveConnectedFolder(input.connectedFolder);
       let instructions: string;
       let appended: boolean | undefined;
-      const saved = input.append ? await runActOperation(() => getPiWorkerInstructions(connectedFolder.connectedFolderRoot, state.runtimeProvider)) : "";
+      const saved = input.append ? await runActOperation(() => workerInstructions(state, connectedFolder.connectedFolderRoot)) : "";
       try {
         if (input.append) {
           const line = normalizeWorkerInstructions(input.instructions);
@@ -598,7 +552,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       const connectedFolder = await resolveConnectedFolder(input.connectedFolder);
       const taskId = input.taskId.trim();
       if (!taskId) throw new AmpleFileCliError("usage", "Provide --task <own-task-id>.");
-      return runActOperation(async () => {
+      const report = (receiptId: string) => runActOperation(async () => {
         const record = assertOwnTask(state, connectedFolder.id, taskId);
         const data = input.dataPath !== undefined
           ? await readReportDataFile(input.dataPath, input.cwd ?? connectedFolder.connectedFolderRoot)
@@ -609,7 +563,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
           result = await state.requests.recordResult({
             requestId: record.requestId,
             taskId,
-            receiptId: input.requestId ?? `direct-${randomUUID()}`,
+            receiptId,
             envelope: {
               summary: input.summary,
               ...(data !== undefined ? { data } : {}),
@@ -634,6 +588,9 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
           request: toActRequestRefForConnectedFolder(state, state.requests.get(record.requestId) ?? record),
         };
       });
+      if (input.requestId) return report(input.requestId);
+      return runJournaledAct(state, { command: "chat.report", requestId: randomUUID(), taskId, connectedFolderId: connectedFolder.id },
+        async id => ({ value: await report(id) }));
     },
     async chatChildren(input) {
       const connectedFolder = await resolveConnectedFolder(input.connectedFolder);
@@ -822,13 +779,6 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       const connectedFolder = await resolveConnectedFolder(input.connectedFolder);
       assertOwnTask(state, connectedFolder.id, input.taskId);
       const cwd = input.cwd?.trim() ? resolve(connectedFolder.connectedFolderRoot, input.cwd) : connectedFolder.connectedFolderRoot;
-      // The Connected Folder's own Pi shell settings, so a job runs the way its bash would.
-      const runtime = await resolvePiRuntime(connectedFolder.connectedFolderRoot, state.runtimeProvider, { requestProjectTrust: false }).catch(() => null);
-      const shell: AmpleFileJobShell | undefined = runtime ? {
-        ...(runtime.settingsManager.getShellPath() ? { shellPath: runtime.settingsManager.getShellPath() } : {}),
-        ...(runtime.settingsManager.getShellCommandPrefix() ? { commandPrefix: runtime.settingsManager.getShellCommandPrefix() } : {}),
-        binDir: join(runtime.agentDir, "bin"),
-      } : undefined;
       const job = await runJobOperation(() => startBackgroundJob(state, {
         taskId: input.taskId,
         command: input.command,
@@ -838,7 +788,6 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
         cwd,
         ...(input.timeoutSeconds !== undefined ? { timeoutSeconds: input.timeoutSeconds } : {}),
         surface: "cli",
-        ...(shell ? { shell } : {}),
       }));
       return { connectedFolder: toActConnectedFolderRef(connectedFolder), job: toActJobRef(job) };
     },
@@ -917,7 +866,6 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       return runActOperation(() => runConversationMutation(state, connectedFolder.id, input.conversationId, async () => {
         const summary = await requireConversationSummary(connectedFolder.connectedFolderRoot, input.conversationId);
         const conversation = await runActOperation(() => renameConversation(connectedFolder.connectedFolderRoot, input.conversationId, title));
-        state.clients.get(clientKey(connectedFolder.id, input.conversationId))?.setSessionName(conversation.title);
         await recordFacadeAction(state, input.parentTaskId, { command: "chat.rename", connectedFolder, conversationId: conversation.id });
         return {
           connectedFolder: toActConnectedFolderRef(connectedFolder),
@@ -997,7 +945,6 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
           throw new AmpleFileCliError("notFound", "Conversation not found.");
         }
         const key = clientKey(connectedFolder.id, input.conversationId);
-        await yieldBackgroundCompaction(state, key);
         assertNoCapabilityMutationForTurn(state, connectedFolder.id);
         assertChatMutable(connectedFolder.id, input.conversationId);
         state.compactingConversations.add(key);
@@ -1533,9 +1480,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
         throw new AmpleFileCliError("usage", "'--entry' takes a Recently deleted item id from 'recently-deleted list'.");
       }
       const before = await runActOperation(() => state.recentlyDeleted.get(entryId).catch(() => null));
-      const restored = await runActOperation(() => restoreRecentlyDeletedEntry(state, entryId, {
-        receiptId: input.requestId ?? null,
-      }));
+      const restored = await runActOperation(() => restoreRecentlyDeletedEntry(state, entryId));
       const connectedFolder = "connectedFolder" in restored && restored.connectedFolder ? await getConnectedFolder(restored.connectedFolder.id).catch(() => null) : null;
       if (connectedFolder && (restored.kind === "file" || restored.kind === "folder")) {
         await noteAutomationRunFiles(state, { connectedFolderId: connectedFolder.id, parentTaskId: input.parentTaskId }, { root: connectedFolder.connectedFolderRoot, placed: [restored.path] });
@@ -1573,10 +1518,11 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       return { automations: projections.map(toActAutomationSummary) };
     },
     async automationsModels() {
-      const models = await listPiModels(ampleFileAgentScopeForRoutes(state).rootPath, state.runtimeProvider);
+      // The models a step can name: every ready harness's.
+      const { models } = await engineModelSettings(engineChoices(state), ampleFileAgentScopeId);
       return {
-        models: models.filter((model) => model.configured)
-          .map((model) => ({ provider: model.provider, providerName: model.providerName, id: model.id, name: model.name, seesImages: model.input.includes("image") }))
+        models: models.filter((model) => model.authConfigured)
+          .map((model) => ({ provider: model.provider, providerName: model.providerName, id: model.id, name: model.name }))
           .sort((a, b) => a.providerName.localeCompare(b.providerName) || a.name.localeCompare(b.name)),
       };
     },

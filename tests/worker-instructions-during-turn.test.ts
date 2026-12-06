@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { hold, startFakeEngineChats } from "./support/engine.js";
 
 import { startLocalApi } from "../src/local/server.js";
 
@@ -17,28 +18,19 @@ async function waitFor(predicate: () => boolean, label: string, timeoutMs = 20_0
 test("Worker instructions save while a turn runs, and that Chat picks them up when its turn ends", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-instructions-during-turn-"));
   t.after(() => rm(sandbox, { recursive: true, force: true }));
-  // A Pi extension command answers turns without a model call.
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  await writeFile(join(sandbox, "agent", "extensions", "noop.ts"), `export default function (pi) {
-    pi.registerCommand("noop", { description: "Answer without a model", handler: async () => {} });
-  }\n`, "utf8");
   const instructions = new Map<string, string>();
-  const sessionInstructions: string[] = [];
   let holdNext = false;
   let release: (() => void) | null = null;
+  const chats = await startFakeEngineChats(hold(0));
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: {
-      // Called each time a Chat's client is built: what its session will carry.
-      async resolveRuntime(root: string) {
-        sessionInstructions.push(instructions.get(root) ?? "");
-        return { agentDir: join(sandbox, "agent"), workerInstructions: instructions.get(root) ?? "" };
-      },
-      async getWorkerInstructions(root: string) { return instructions.get(root) ?? ""; },
-      async setWorkerInstructions(root: string, text: string) { instructions.set(root, text); },
+    engine: chats.engine,
+    workerInstructions: {
+      async getInstructions(root: string) { return instructions.get(root) ?? ""; },
+      async setInstructions(root: string, text: string) { instructions.set(root, text); },
     },
     async beforeAgentPrompt() {
       if (!holdNext) return;
@@ -74,23 +66,23 @@ test("Worker instructions save while a turn runs, and that Chat picks them up wh
     await waitFor(settled(first.taskId), "the first turn to finish");
     assert.equal(api.requests.byTaskId(first.taskId)?.state, "done");
 
-    // That Chat's next turn runs on a rebuilt session that carries the new instructions.
-    const builds = sessionInstructions.length;
+    // That Chat's next turn tells the harness the new instructions.
     const second = await sendWhenFree("/noop", first.conversationId);
     await waitFor(settled(second.taskId), "the second turn to finish");
-    assert.ok(sessionInstructions.length > builds, "the Chat's client was rebuilt");
-    assert.equal(sessionInstructions.at(-1), "This folder plans the spring vegetable garden.");
+    assert.match(chats.sent().at(-1)!, /This folder plans the spring vegetable garden\./);
 
-    // An idle Chat rebuilds at once.
+    // An idle Chat takes a change at once.
     await api.actFacade.workerSetInstructions({ connectedFolder: connectedFolder.id, instructions: "Keep seed orders in Supplies." });
     const third = await sendWhenFree("/noop", first.conversationId);
     await waitFor(settled(third.taskId), "the third turn to finish");
-    assert.equal(sessionInstructions.at(-1), "Keep seed orders in Supplies.");
+    assert.match(chats.sent().at(-1)!, /Keep seed orders in Supplies\./);
+    assert.doesNotMatch(chats.sent().at(-1)!, /spring vegetable garden/);
   } finally {
     // A failure while the turn is held must not leave close() waiting on it.
     holdNext = false;
     (release as (() => void) | null)?.();
     await api.close();
+    await chats.close();
   }
 });
 
@@ -98,15 +90,16 @@ test("--append adds one remembered line, keeps what was there, and skips an exac
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-instructions-append-"));
   t.after(() => rm(sandbox, { recursive: true, force: true }));
   const instructions = new Map<string, string>();
+  const chats = await startFakeEngineChats(hold(0));
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: {
-      async resolveRuntime(root: string) { return { agentDir: join(sandbox, "agent"), workerInstructions: instructions.get(root) ?? "" }; },
-      async getWorkerInstructions(root: string) { return instructions.get(root) ?? ""; },
-      async setWorkerInstructions(root: string, text: string) { instructions.set(root, text); },
+    engine: chats.engine,
+    workerInstructions: {
+      async getInstructions(root: string) { return instructions.get(root) ?? ""; },
+      async setInstructions(root: string, text: string) { instructions.set(root, text); },
     },
   });
   try {
@@ -122,5 +115,6 @@ test("--append adds one remembered line, keeps what was there, and skips an exac
     await assert.rejects(api.actFacade.workerSetInstructions({ connectedFolder: connectedFolder.id, instructions: "   ", append: true }), /Provide the line to add/);
   } finally {
     await api.close();
+    await chats.close();
   }
 });

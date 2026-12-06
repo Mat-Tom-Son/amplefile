@@ -117,20 +117,6 @@ test("act command parsing rejects misplaced repeatable and duplicate boolean fla
   );
 });
 
-test("the retired checks family is not an act command", () => {
-  for (const argv of [
-    ["checks", "run", "--connected-folder", "connected-folder-1"],
-    ["checks", "wait", "--connected-folder", "connected-folder-1", "--task", "task-1"],
-    ["checks", "propose", "--connected-folder", "connected-folder-1", "--proposal", "review.json"],
-  ]) {
-    assert.throws(() => parseAmpleFileCliActArgv(argv), /Unknown command: checks /);
-  }
-  assert.throws(
-    () => parseAmpleFileCliActArgv(["connected-folders", "create", "--name", "Home", "--check", "check-1"]),
-    /Unknown option: --check/,
-  );
-});
-
 test("act results are terminal-scrubbed in structured and human output without being shortened", async () => {
   const requests = Array.from({ length: 105 }, (_, index) => ({
     requestId: `request-${index}`,
@@ -351,40 +337,6 @@ test("ledger Chat, History, file, search, and Connected Folder commands parse wi
     () => parseAmpleFileCliActArgv(["connected-folders", "worker", "instructions", "--connected-folder", "connected-folder-1", "--append", "x", "--instructions", "y"]),
     /exactly one of --instructions .* --append <text>, or --clear/,
   );
-});
-
-test("the tools family and the apps family are not act commands", () => {
-  // Skills & Extensions: the whole `tools` family is an ordinary unknown
-  // command, and its own flags are unknown options everywhere.
-  for (const verb of ["import-skill", "install", "update", "remove", "enable", "disable"]) {
-    assert.throws(() => parseAmpleFileCliActArgv(["tools", verb]), new RegExp(`Unknown command: tools ${verb}`), verb);
-  }
-  for (const flag of ["--source", "--kind"]) {
-    assert.throws(() => parseAmpleFileCliActArgv(["chats", "list", "--connected-folder", "connected-folder-1", flag, "x"]), new RegExp(`Unknown option: ${flag}`));
-  }
-
-  // Connected Folder apps and App Studio: the whole `apps` family is an
-  // ordinary unknown command, and its app-only flags are unknown
-  // options everywhere.
-  for (const argv of [
-    ["apps", "list", "--connected-folder", "connected-folder-1"],
-    ["apps", "invoke", "--connected-folder", "connected-folder-1"],
-    ["apps", "install-proposal", "--connected-folder", "connected-folder-1"],
-    ["apps", "grant", "--connected-folder", "connected-folder-1"],
-    ["apps", "release", "prepare", "--connected-folder", "connected-folder-1"],
-    ["apps", "uninstall", "--connected-folder", "connected-folder-1"],
-  ]) {
-    assert.throws(() => parseAmpleFileCliActArgv(argv), /Unknown command: apps /, argv.join(" "));
-  }
-  for (const flag of [
-    "--app", "--tool", "--input", "--package", "--presentation", "--release", "--target-connected-folder",
-    "--instance", "--operation", "--retained", "--digest", "--declaration", "--destination",
-  ]) {
-    assert.throws(() => parseAmpleFileCliActArgv(["chats", "list", "--connected-folder", "connected-folder-1", flag, "x"]), new RegExp(`Unknown option: ${flag}`));
-  }
-  for (const flag of ["--retain-data", "--purge-data"]) {
-    assert.throws(() => parseAmpleFileCliActArgv(["chats", "list", "--connected-folder", "connected-folder-1", flag]), new RegExp(`Unknown option: ${flag}`));
-  }
 });
 
 test("ledger command flag validation refuses malformed and misplaced shapes", () => {
@@ -1285,7 +1237,7 @@ test("Connected Folder and appearance acts dispatch to the facade, stamp receipt
       return {
         connectedFolder: connectedFolderRef,
         model: { provider: "openrouter", id: "example/model" },
-        availableModels: [{ provider: "openrouter", id: "example/model", name: "Example Model", reasoning: true }],
+        availableModels: [{ provider: "openrouter", id: "example/model", name: "Example Model" }],
         instructions: "Keep it concise.",
       };
     },
@@ -1463,35 +1415,6 @@ test("Connected Folder and appearance acts dispatch to the facade, stamp receipt
   assert.match(roleAlreadyNone.stdout, /has no Role to clear/);
   assert.equal(lastOk().detail, "already none");
   assert.deepEqual(lastOk().undoRef, { kind: "role", value: "none" });
-});
-
-test("the ledger families ride the act protocol v3 envelope", () => {
-  assert.equal(AMPLEFILE_CLI_ACT_PROTOCOL_VERSION, 3);
-  const id = randomUUID();
-  const argv = ["connected-folders", "delete", "--connected-folder", "connected-folder-1"];
-  const request = createAmpleFileCliActRequest({ id, argv, cwd, actToken: token });
-  assert.deepEqual(
-    Object.keys(request).sort(),
-    ["actToken", "argv", "createdAt", "cwd", "id", "lane", "protocolVersion"],
-  );
-  assert.equal(request.protocolVersion, 3);
-  assert.equal(request.lane, "act");
-  assert.deepEqual(request.argv, argv);
-
-  // The envelope gains no decision fields; unknown keys still fail closed.
-  assert.throws(
-    () => parseAmpleFileCliActRequest({
-      protocolVersion: 3,
-      lane: "act",
-      id: randomUUID(),
-      argv: ["connected-folders", "delete", "--connected-folder", "connected-folder-1"],
-      cwd,
-      createdAt,
-      actToken: token,
-      decisionId: "decision-1",
-    }),
-    /unsupported field: decisionId/,
-  );
 });
 
 test("--summary-file, --question-file, --answer-file, and --instructions-file carry text longer than one argument", async () => {

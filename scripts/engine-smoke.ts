@@ -16,7 +16,7 @@ import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { crc32, deflateSync } from "node:zlib";
 import { join } from "node:path";
-import { isPiTurnCancelledError, type PiChatEvent } from "../src/local/agent/pi-client.js";
+import { isTurnCancelledError, type ChatTurnEvent } from "../src/local/agent/chat-turn.js";
 import { startDevEngineChats } from "../src/local/engine/dev-engine.js";
 import { describeChatHarness } from "../src/local/engine/engine-chats.js";
 import { copyEngineConversation, EngineConversationClient } from "../src/local/engine/engine-conversation-client.js";
@@ -46,7 +46,7 @@ function redSquarePng(side = 64): Buffer {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", deflateSync(Buffer.concat(Array(side).fill(row)))), chunk("IEND", Buffer.alloc(0))]);
 }
 function chat(conversationId: string) {
-  const events: PiChatEvent[] = [];
+  const events: ChatTurnEvent[] = [];
   const client = new EngineConversationClient(conversationId, folder, engine.chats, {
     workerInstructions: async () => "End every reply with the exact word PINEAPPLE on its own line.",
     checklist: { set: async input => { checklists.push(input); return { items: input.items } as any; } },
@@ -74,7 +74,7 @@ try {
   assert.ok(first.client.getTurnWorkTrail().some(entry => entry.toolName === "checklist"), "the saved trail names the AmpleFile tool by its own name");
   step("reply streamed, trail saved");
 
-  const title = await first.client.generateConversationTitle("", "");
+  const title = await first.client.generateConversationTitle();
   assert.ok(title && title !== "smoke-chat", "the engine titled the Chat");
   step(`titled "${title}"`);
 
@@ -122,7 +122,7 @@ try {
   await new Promise(resolve => setTimeout(resolve, 6_000));
   const asked = Date.now();
   assert.equal(await again.client.abort(), true);
-  await assert.rejects(stopping, isPiTurnCancelledError);
+  await assert.rejects(stopping, isTurnCancelledError);
   assert.ok(Date.now() - asked < 2_000, "Stop ends the turn promptly");
   step("Stop");
   await new Promise(resolve => setTimeout(resolve, 4_000));

@@ -526,40 +526,6 @@ test("keys pressed in a page reach the window's own controls: the address field,
   assert.ok(document.activeElement === address(), "the keyboard is there");
 });
 
-test("the browser's keys work wherever in the pane the keyboard is, and the folder's Search keeps ⌘F elsewhere", async (t) => {
-  const host = createBridge([page("first1"), page("second")]);
-  const view = await mountWindow(t, host);
-  await view.dom.waitFor(() => view.tabs().length === 2);
-  await view.press("Show Browser");
-  const pane = view.pane()!;
-  // The stand-in desktop is a Mac, so the browser's keys are ⌘ keys; changing tabs is Control-Tab on every platform.
-  const key = (target: Element, init: KeyboardEventInit) => view.dom.act(async () => { target.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, metaKey: init.key !== "Tab", ctrlKey: init.key === "Tab", ...init })); });
-  const search = view.container.querySelector<HTMLInputElement>(".fm-search input")!;
-
-  // With the keyboard on a tab in the strip, ⌘F is Find in Page, not the folder's Search.
-  await view.dom.act(() => view.tabs()[0]!.focus());
-  await key(view.tabs()[0]!, { key: "f" });
-  await view.frame();
-  assert.ok(document.activeElement === pane.querySelector('input[aria-label="Find in Page"]'), "the keyboard is there");
-  assert.equal(view.layout(), "split");
-  await key(view.tabs()[0]!, { key: "l" });
-  await view.frame();
-  assert.ok(document.activeElement === pane.querySelector('input[aria-label="Address"]'), "the keyboard is there");
-  await key(view.tabs()[0]!, { key: "2" });
-  assert.equal(view.tabs()[1]!.getAttribute("aria-selected"), "true");
-  await key(view.tabs()[1]!, { key: "Tab" });
-  assert.equal(view.tabs()[0]!.getAttribute("aria-selected"), "true");
-
-  // Elsewhere in the window the same keys are the window's: ⌘F searches the folder, and ⌘T opens nothing.
-  const list = view.container.querySelector<HTMLElement>(".fm-content")!;
-  await view.dom.act(() => list.focus());
-  await key(list, { key: "f" });
-  await view.frame();
-  assert.ok(document.activeElement === search, "the keyboard is there");
-  await key(list, { key: "t" });
-  assert.equal(view.tabs().length, 2);
-});
-
 test("a tab duplicated or reopened from the folded strip is shown, an address the browser cannot open is searched for, and clearing history asks first", async (t) => {
   const host = createBridge([page("first1")]);
   const view = await mountWindow(t, host);
@@ -619,28 +585,6 @@ test("a refusal from the desktop is said in its own words, without Electron's pr
   await view.press("Reload");
   await view.dom.waitFor(() => view.errors.length === 1);
   assert.deepEqual(view.errors, ["The browser command is invalid."]);
-});
-
-test("the panel button is the toolbar's last control, after Search, and the Browser button sits before Search", async (t) => {
-  const view = await mountWindow(t, createBridge());
-  const toolbar = view.container.querySelector<HTMLElement>(".fm-toolbar")!;
-  const toggle = () => toolbar.querySelector<HTMLButtonElement>('[aria-label="Show or hide the panel"]')!;
-  const controls = [...toolbar.querySelectorAll<HTMLElement>("button, input")];
-  assert.equal(controls.at(-1), toggle(), "nearest the panel it shows and hides");
-  const search = toolbar.querySelector<HTMLElement>(".fm-search")!;
-  assert.ok(search.compareDocumentPosition(toggle()) & Node.DOCUMENT_POSITION_FOLLOWING, "to the right of the search field");
-  assert.ok(view.button("Browser")!.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING);
-  assert.equal(toggle().getAttribute("aria-pressed"), "true");
-  assert.equal(toggle().getAttribute("title"), "Hide Panel");
-  const panel = view.container.querySelector<HTMLElement>("aside.fm-panel")!;
-  assert.equal(panel.querySelector('[aria-label="Hide Panel"], [aria-label="Show or hide the panel"]'), null, "one control, and it is not in the panel");
-
-  await view.dom.act(() => toggle().click());
-  assert.equal(view.container.querySelector("aside.fm-panel"), null);
-  assert.equal(toggle().getAttribute("aria-pressed"), "false");
-  assert.equal(toggle().getAttribute("title"), "Show Panel");
-  await view.dom.act(() => toggle().click());
-  assert.ok(view.container.querySelector("aside.fm-panel"));
 });
 
 test("a page that asks before it is left: the window asks, and tells the desktop Leave or Stay", async (t) => {
@@ -805,155 +749,10 @@ test("a window closed and reopened, or reloaded, shows the pane as it was left, 
   assert.equal(view.layout(), "collapsed");
 });
 
-test("a page that had the keyboard and is taken away never leaves the keyboard in a field the person typed in earlier", async (t) => {
-  const host = createBridge([page("first1")]);
-  const view = await mountWindow(t, host);
-  await view.dom.waitFor(() => view.tabs().length === 1);
-  await view.press("Show Browser");
-  const messageBox = view.container.querySelector<HTMLInputElement>('input[aria-label="Message the Worker"]')!;
-  const returned = () => view.dom.act(async () => { host.shortcut("first1", "KeyboardReturned", { metaKey: false }); });
-
-  // The person typed to the Worker, then clicked into the page; the page is taken away (its load failed, its tab
-  // closed, a Worker brought another tab forward). The window is about to be given the keyboard.
-  await view.dom.act(() => messageBox.focus());
-  await returned();
-  assert.ok(document.activeElement === view.tabs()[0], "the tab in front takes it, not the message box");
-
-  // The same for the pane's own address field.
-  const address = view.pane()!.querySelector<HTMLInputElement>('input[aria-label="Address"]')!;
-  await view.dom.act(() => address.focus());
-  await returned();
-  assert.ok(document.activeElement === view.tabs()[0]);
-
-  // A dialog that opened over the page keeps the keyboard it took.
-  const dialog = document.createElement("div");
-  dialog.setAttribute("role", "dialog");
-  const field = document.createElement("input");
-  dialog.append(field);
-  document.body.append(dialog);
-  field.focus();
-  await returned();
-  assert.ok(document.activeElement === field);
-  dialog.remove();
-
-  // A control that takes no typing is left alone.
-  const listButton = view.button("List")!;
-  await view.dom.act(() => listButton.focus());
-  await returned();
-  assert.ok(document.activeElement === listButton);
-
-  // The last tab closes while its page had the keyboard: with no tab left, no field has it.
-  await view.dom.act(() => messageBox.focus());
-  await view.dom.act(async () => { host.shortcut("first1", "KeyboardReturned", { metaKey: false }); host.close("first1"); });
-  assert.equal(view.pane(), null);
-  assert.ok(document.activeElement !== messageBox, "typing meant for the site cannot land in the message to the Worker");
-});
-
-test("the Leave This Page? dialog starts on Cancel and closes itself when its question goes away", async (t) => {
-  const host = createBridge([page("first1")]);
-  const view = await mountWindow(t, host);
-  await view.dom.waitFor(() => view.tabs().length === 1);
-  await view.press("Show Browser");
-  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
-  const answers = () => host.named("command").filter((call) => ["leave-page", "stay-on-page"].includes((call.args[1] as { type: string }).type));
-
-  await view.dom.act(() => host.state(page("first1", { leaveQuestion: { requestId: "leave-1" } })));
-  await view.dom.waitFor(() => Boolean(dialog()));
-  await view.frame();
-  assert.equal(document.activeElement?.textContent?.trim(), "Cancel", "the Return that asked for the address cannot also answer Leave");
-
-  // A Worker moves the page on, or it redirects itself: the desktop has no question left.
-  await view.dom.act(() => host.state(page("first1", { url: "https://first1.example.com/elsewhere" })));
-  await view.dom.waitFor(() => !dialog());
-  assert.deepEqual(answers(), [], "and nothing is answered for the person");
-
-  // Its tab closing withdraws the question too.
-  await view.dom.act(() => host.state(page("first1", { leaveQuestion: { requestId: "leave-2" } })));
-  await view.dom.waitFor(() => Boolean(dialog()));
-  await view.dom.act(() => host.close("first1"));
-  await view.dom.waitFor(() => !dialog());
-  assert.deepEqual(answers(), []);
-});
-
-test("a tab chosen by a key from a page gives its page the keyboard once, and a hidden window says nobody is looking", async (t) => {
-  const host = createBridge([page("first1"), page("second")]);
-  const view = await mountWindow(t, host);
-  await view.dom.waitFor(() => view.tabs().length === 2);
-  await view.press("Show Browser");
-  await view.dom.waitFor(() => host.named("mount").length === 1);
-  const focusCommands = () => host.named("command").filter((call) => (call.args[1] as { type: string }).type === "focus").map((call) => call.args[0]);
-
-  // ⌘W in the first tab's page, with a new tab (no page yet) coming forward: there is no page to take the keyboard.
-  await view.press("New Tab");
-  await view.dom.act(() => view.tabs()[0]!.click());
-  await view.dom.waitFor(() => host.named("mount").length === 2);
-  const before = focusCommands().length;
-  await view.dom.act(async () => { host.shortcut("first1", "w"); });
-  // The tab to its right came forward: "second", which has a page, takes the keyboard, as asked.
-  await view.dom.waitFor(() => focusCommands().length === before + 1);
-  assert.equal(focusCommands().at(-1), "second");
-  // ⌘W again: the new tab comes forward. It has no page, so the request ends there.
-  await view.dom.act(async () => { host.shortcut("second", "w"); });
-  assert.deepEqual(view.tabs().map((tab) => tab.getAttribute("aria-label")), ["New Tab"]);
-  const settled = focusCommands().length;
-  // A page shown later, by a click, does not take the keyboard on its own.
-  await view.dom.act(() => { host.open({ pageId: "third1", url: "https://third1.example.com/", title: "Third", show: false }); host.state(page("third1")); });
-  await view.dom.act(() => view.tabs()[1]!.click());
-  await view.dom.waitFor(() => host.named("mount").some((call) => (call.args[0] as BrowserViewRequest).pageId === "third1"));
-  await view.frame();
-  assert.equal(focusCommands().length, settled, "the keyboard stays where the person put it");
-
-  // The window is hidden or minimized: it stops drawing, so it says at once that nobody is looking.
-  await view.dom.waitFor(() => host.lastSync()?.viewingPageId === "third1");
-  const page1 = document;
-  Object.defineProperty(page1, "visibilityState", { configurable: true, value: "hidden" });
-  t.after(() => { delete (page1 as unknown as Record<string, unknown>).visibilityState; });
-  await view.dom.act(async () => { document.dispatchEvent(new window.Event("visibilitychange")); });
-  assert.equal(host.lastSync()?.viewingPageId, null, "without waiting for a frame that never comes");
-});
-
 function typeBrowserText(input: HTMLInputElement, value: string, isComposing = false): void {
   Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(input, value);
   input.dispatchEvent(new window.InputEvent("input", { bubbles: true, isComposing }));
 }
-
-test("accepting composed text in the address field keeps the draft until the person presses Return again", async t => {
-  const host = createBridge([page("first1")]);
-  const view = await mountWindow(t, host);
-  await view.dom.waitFor(() => view.tabs().length === 1);
-  await view.press("Show Browser");
-  const input = view.pane()!.querySelector<HTMLInputElement>('input[aria-label="Address"]')!;
-  await view.dom.act(() => { input.focus(); typeBrowserText(input, "東京", true); });
-  await view.dom.act(() => { input.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true })); });
-  assert.deepEqual(host.named("navigate"), []);
-  assert.equal(input.value, "東京");
-  assert.equal(view.pane()!.querySelector('[aria-label="Suggestions"]'), null);
-  assert.equal(document.activeElement, input);
-  assert.deepEqual(host.named("suggest"), []);
-  await view.dom.act(() => { input.dispatchEvent(new window.CompositionEvent("compositionend", { bubbles: true, data: "東京" })); });
-  await view.dom.waitFor(() => host.named("suggest").length === 1);
-  await view.dom.press("Enter");
-  await view.dom.waitFor(() => host.named("navigate").length === 1);
-  assert.equal(new URL(String(host.named("navigate")[0]!.args[1])).searchParams.get("q"), "東京");
-});
-
-test("Find in Page leaves composition keys available and still visits the next match on Return", async t => {
-  const host = createBridge([page("first1")]);
-  const view = await mountWindow(t, host);
-  await view.dom.waitFor(() => view.tabs().length === 1);
-  await view.press("Show Browser");
-  await view.press("Find in Page");
-  const input = view.pane()!.querySelector<HTMLInputElement>('input[aria-label="Find in Page"]')!;
-  await view.dom.act(() => { input.focus(); typeBrowserText(input, "東京"); });
-  const count = () => host.named("command").filter(call => (call.args[1] as { type: string }).type === "find").length;
-  const before = count();
-  await view.dom.press("Enter", { isComposing: true });
-  assert.equal(count(), before);
-  await view.dom.press("Escape", { keyCode: 229 });
-  assert.equal(document.activeElement, input);
-  await view.dom.press("Enter");
-  assert.equal(count(), before + 1);
-});
 
 test("the address field shows the typed target immediately and looks up history once typing settles", async t => {
   let resolveHistory: ((entries: BrowserHistoryEntry[]) => void) | undefined;

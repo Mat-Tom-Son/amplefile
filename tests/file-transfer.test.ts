@@ -233,12 +233,6 @@ test("Compress clears working files an interrupted Compress left, never one stil
     "the abandoned working file is gone; one changed recently and anything else stay");
 });
 
-test("the transfer route reads its target as a place and a path inside it", async () => {
-  const source = await import("node:fs/promises").then((fs) => fs.readFile(new URL("../src/local/api/place-routes.ts", import.meta.url), "utf8"));
-  const body = source.slice(source.indexOf("export async function transferFileEntries"));
-  assert.match(body, /transferPlace\(targetRecord\?\.place\)/);
-});
-
 test("a source is still the item a copy read only while nothing in it was written, added, removed, or swapped", async (t) => {
   const root = await folder(t);
   let made = 0;

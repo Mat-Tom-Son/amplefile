@@ -4,6 +4,8 @@ import { createRequire } from "node:module";
 import { basename, join, resolve } from "node:path";
 import { loadEnvFile } from "node:process";
 import { fileURLToPath } from "node:url";
+import yaml from "js-yaml";
+import macUpdate from "./mac-update-metadata.cjs";
 
 const rootDir = resolve(fileURLToPath(new URL("..", import.meta.url)));
 loadLocalReleaseEnvironment();
@@ -101,32 +103,13 @@ async function refreshUpdateMetadata() {
   const require = createRequire(import.meta.url);
   const { buildBlockMap } = require("app-builder-lib/out/targets/blockmap/blockmap.js");
   const updateInfo = await buildBlockMap(dmgPath, "gzip", blockmapPath);
-  const latest = readFileSync(latestPath, "utf8");
-  const dmgName = basename(dmgPath);
-  const refreshed = replaceLatestFileMetadata(latest, dmgName, updateInfo.sha512, updateInfo.size);
-  writeFileSync(latestPath, refreshed, "utf8");
+  const latest = yaml.load(readFileSync(latestPath, "utf8"), { schema: yaml.JSON_SCHEMA });
+  macUpdate.finalizeMacUpdateMetadata(latest, basename(dmgPath), updateInfo);
+  writeFileSync(latestPath, yaml.dump(latest, { lineWidth: -1, schema: yaml.JSON_SCHEMA }), "utf8");
 
   if (statSync(dmgPath).size !== updateInfo.size) {
     throw new Error(`${productIdentity.productName} DMG blockmap size ${updateInfo.size} does not match the finalized image.`);
   }
-}
-
-function replaceLatestFileMetadata(source, name, sha512, size) {
-  const lines = source.split(/\r?\n/);
-  const entry = lines.findIndex((line) => line.trim() === `- url: ${name}`);
-  if (entry < 0) throw new Error(`latest-mac.yml does not contain ${name}.`);
-  let shaIndex = -1;
-  let sizeIndex = -1;
-  for (let index = entry + 1; index < lines.length; index += 1) {
-    const trimmed = lines[index].trim();
-    if (trimmed.startsWith("- url:") || (!lines[index].startsWith(" ") && trimmed)) break;
-    if (trimmed.startsWith("sha512:")) shaIndex = index;
-    if (trimmed.startsWith("size:")) sizeIndex = index;
-  }
-  if (shaIndex < 0 || sizeIndex < 0) throw new Error(`latest-mac.yml metadata is incomplete for ${name}.`);
-  lines[shaIndex] = `${lines[shaIndex].match(/^\s*/)?.[0] ?? "    "}sha512: ${sha512}`;
-  lines[sizeIndex] = `${lines[sizeIndex].match(/^\s*/)?.[0] ?? "    "}size: ${size}`;
-  return lines.join("\n");
 }
 
 function run(command, args, label, timeout = 120_000) {

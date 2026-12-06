@@ -66,22 +66,25 @@ test("AmpleFile's tools keep their own names whatever a harness calls them, and 
   assert.deepEqual([name("WebFetch")?.toolName, name("WebFetch2")?.toolTitle], ["WebFetch", "WebFetch2"]);
 });
 
-test("a failed step is saved as failed, a step still running when the turn ends is saved as ended, and the engine's own folder note is not shown", () => {
+test("a failed step is saved as failed, a step still running when the turn ends is saved as interrupted, and the engine's own folder note is not shown", () => {
   const turn = new EngineTurn("/folder");
   assert.deepEqual(turn.apply({ id: "w", type: "command_execution", title: "Workspace ready", status: "completed" }), []);
   turn.apply({ id: "c1", type: "command_execution", input: "false", status: "failed" });
   turn.apply({ id: "c2", type: "command_execution", input: "sleep 60", status: "in_progress" });
   assert.deepEqual(turn.live().workTrail.map(row => row.phase), ["error", "running"]);
-  assert.deepEqual(turn.workTrail().map(row => row.phase), ["error", "complete"]);
+  assert.deepEqual(turn.workTrail().map(row => row.phase), ["error", "interrupted"]);
 });
 
 test("a picture generate_image made shows on the step that finishes it, is saved with the trail, and counts as written when it went into the folder", () => {
   const turn = new EngineTurn("/folder");
-  turn.apply({ id: "g1", type: "dynamic_tool", toolName: "mcp__amplefile-engine__generate_image", input: { prompt: "a fox" }, status: "running" });
+  turn.apply({ id: "g1", type: "dynamic_tool", toolName: "mcp__amplefile-engine__generate_image", input: { prompt: "a fox", amplefileCall: "turn/1" }, status: "running" });
   const image = { id: "0123456789abcdef0123456789abcdef", name: "fox.png", mimeType: "image/png", path: "art/fox.png" };
-  turn.keepImage({ image, path: image.path });
-  const [finished] = turn.apply({ id: "g1", type: "dynamic_tool", toolName: "mcp__amplefile-engine__generate_image", input: { prompt: "a fox" }, status: "completed" });
+  turn.keepImage("turn/2", { image: { ...image, name: "tree.png" } });
+  turn.keepImage("turn/1", { image, path: image.path });
+  const [finished] = turn.apply({ id: "g1", type: "dynamic_tool", toolName: "mcp__amplefile-engine__generate_image", input: { prompt: "a fox", amplefileCall: "turn/1" }, status: "completed" });
   assert.deepEqual([finished?.toolName, finished?.phase, finished?.image], ["generate_image", "complete", image]);
   assert.deepEqual(turn.workTrail().at(-1)?.image, image);
+  const [other] = turn.apply({ id: "g2", type: "dynamic_tool", toolName: "generate_image", input: JSON.stringify({ prompt: "a tree", amplefileCall: "turn/2" }), status: "completed" });
+  assert.equal(other?.image?.name, "tree.png");
   assert.deepEqual(turn.takeWrittenFiles(), ["/folder/art/fox.png"]);
 });

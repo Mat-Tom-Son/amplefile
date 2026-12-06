@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
 import { startLocalApi } from "../src/local/server.js";
-import { createCollaborationTools } from "../src/local/agent/collaboration-tools.js";
 import { parseAmpleFileCliActArgv } from "../src/local/cli/act-commands.js";
+import { hold, startFakeEngineChats } from "./support/engine.js";
 
 const exec = promisify(execFile);
 async function until(predicate: () => boolean | Promise<boolean>) {
@@ -17,11 +17,10 @@ async function until(predicate: () => boolean | Promise<boolean>) {
 }
 async function harness(t: { after(callback: () => unknown): void }) {
   const root = await mkdtemp(join(tmpdir(), "amplefile-controls-"));
-  await mkdir(join(root, "pi/extensions"), { recursive: true });
-  await writeFile(join(root, "pi/extensions/hold.ts"), `export default pi => pi.registerCommand("hold", { description: "test", handler: async () => { await new Promise(done => setTimeout(done, 50)); return "finished"; } });`);
   let release!: () => void; const gate = new Promise<void>(done => { release = done; }); let first = true;
+  const chats = await startFakeEngineChats(hold(50));
   const api = await startLocalApi({ port: 0, stateBase: join(root, "state"), connectedFolderBase: join(root, "folders"), loadEnv: false,
-    piRuntimeProvider: { resolveRuntime: async () => ({ agentDir: join(root, "pi") }) },
+    engine: chats.engine,
     beforeAgentPrompt: async () => { if (first) { first = false; await gate; } },
   });
   t.after(async () => { release(); await api.close(); await rm(root, { recursive: true, force: true }); });
@@ -30,16 +29,6 @@ async function harness(t: { after(callback: () => unknown): void }) {
   const turn = await api.actFacade.sendMessage({ connectedFolder: connectedFolder.id, conversationId: conversation.id, content: "/hold" });
   return { root, api, connectedFolder, conversation, turn, release };
 }
-
-test("typed collaboration preserves literal code and injects only the current turn identity", async () => {
-  const invocations: unknown[] = [];
-  const tools = createCollaborationTools({ invoke: async (...args) => { invocations.push(args); return { ok: true }; } }, () => "turn-own");
-  const message = 'Run `node child.cjs`; keep $(touch SHOULD_NOT_EXIST) literal. "quotes"\nnext line';
-  await tools.find(tool => tool.name === "chat_handoff")!.execute("call-1", { message }, undefined, undefined, {} as never);
-  assert.deepEqual(invocations[0], ["handoff", "turn-own", { message }, undefined]);
-  const idle = createCollaborationTools({ invoke: async () => { throw new Error("must not dispatch"); } }, () => undefined);
-  await assert.rejects(idle[0]!.execute("call-2", { message }, undefined, undefined, {} as never), /running turn/);
-});
 
 test("an asynchronous answer can arrive during independent work and continues exactly once after it", async t => {
   const h = await harness(t);

@@ -11,8 +11,8 @@ tools are `job_start`, `job_output`, and `job_stop`. `src/local/jobs/`,
 implementation authority. Jobs are part of
 [the collaboration contract](collaboration-contract.md).
 
-Pi's `bash` tool takes `command` and `timeout` and blocks the turn until the
-command exits, and codemode's script blocks the turn too. A job instead uses
+A harness's own shell tool blocks the turn until the
+command exits. A job instead uses
 the request's continuation path: the host already starts one deterministic
 follow-up turn in an idle Chat when a request's delegated children settle,
 records what it delivered so nothing is delivered twice, never replays after a
@@ -27,7 +27,7 @@ path.
   the work line, the overview, Stop, and settled deletion treat it as
   outstanding work. A job record is journaled before the process starts,
   executes at most once, and is never re-run: a restart records a running job
-  as `interrupted`. Pi's `bash` tool stays as it is and is the right tool for
+  as `interrupted`. The harness's own shell tool stays as it is and is the right tool for
   short commands.
 - **A finished job wakes its Chat once.** A job's end is delivered exactly
   once: to a turn in its Chat that reads it, to the next turn that starts in
@@ -52,13 +52,14 @@ refusals, and receipts.
 
 ### Tools in every Chat
 
-Three Pi custom tools, registered beside `generate_image` in
-`src/local/agent/pi-client.ts`, for Workers and the AmpleFile Agent alike. The
+Three tools, offered beside `generate_image` through the host tool server
+(`src/local/engine/host-tools.ts`), for Workers and the AmpleFile Agent alike,
+whichever harness runs the Chat. The
 tool knows its own turn, Connected Folder, and Chat, so it needs no ids or flags.
 
 | Tool | Parameters | Returns |
 |---|---|---|
-| `job_start` | `command`; optional `name` (a short label the person sees), `cwd` (default: the Chat's folder), `timeout` (seconds; none by default), `wait` (seconds to wait before returning; default 3), `until` (a pattern; return as soon as the output matches it) | The job id, its state, and the output so far. A command that finishes inside `wait` returns exactly like `bash`, and its end counts as delivered. |
+| `job_start` | `command`; optional `name` (a short label the person sees), `cwd` (default: the Chat's folder), `timeout` (seconds; none by default), `wait` (seconds to wait before returning; default 3), `until` (a pattern; return as soon as the output matches it) | The job id, its state, and the output so far. A command that finishes inside `wait` returns its output and exit at once, and its end counts as delivered. |
 | `job_output` | optional `job` (omitted: list this Chat's jobs); `wait` (seconds to wait for the job to end); `until` (a pattern); `offset` and `limit` (lines, to page from the start); otherwise the end of the output | State, exit code, running time, total lines and bytes, `nextOffset` for incremental reads, and the requested text. |
 | `job_stop` | `job` | The final state and the end of the output. |
 
@@ -66,7 +67,7 @@ tool knows its own turn, Connected Folder, and Chat, so it needs no ids or flags
 back in the same call; `wait: 0` returns at once. `wait` and `until` let a turn
 that has nothing else to do wait in place for a command that should finish
 soon, or for a server's "ready" line, without another round trip. Stop
-interrupts the wait. The output text uses Pi's own `bash` bounds: the last
+interrupts the wait. The output text is bounded: the last
 2,000 lines or 50 KB per read, whichever is smaller, with ANSI escapes and
 control characters removed.
 
@@ -111,8 +112,8 @@ is `exited` and is described by its signal, such as "was ended by signal
 SIGKILL (exit code 137)", rather than by the exit code alone.
 
 - **Start.** The `accepted` record is written before the process is spawned;
-  an unwritable journal refuses. The command runs through Pi's own shell
-  configuration and environment with stdin closed, in its own process group,
+  an unwritable journal refuses. The command runs in the computer's own shell
+  and the app's environment with stdin closed, in its own process group,
   with `AMPLEFILE_JOB_ID` set. A kernel task record (`job`, experimental like
   `automation_run`, outside the stable `amplefile.tasks` v1 projection) lives
   while it runs.
@@ -214,7 +215,7 @@ Settings → Automations → Limits:
 |---|---|---|
 | Running time | none by default; `timeout` sets one | `timed_out`, the process group is stopped |
 | Output kept per job | 1 GiB (two 512 MiB segments; the oldest is dropped when a third begins) | the job keeps running; the record says how much early output was dropped |
-| Text per read and in the follow-up | last 2,000 lines or 50 KB, Pi's `bash` bounds | the rest stays readable with `offset` and `limit` |
+| Text per read and in the follow-up | last 2,000 lines or 50 KB | the rest stays readable with `offset` and `limit` |
 | Running jobs on this computer | 256 | `job_start` is refused and names the number |
 | Command text | 1 MiB | refused before anything is recorded |
 | Retention | the request retention window (30 days) after the job ends | the record and its output are removed |

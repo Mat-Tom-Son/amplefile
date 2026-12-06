@@ -16,18 +16,15 @@ const out = join(here, "public");
 const brand = join(root, "desktop", "assets", "brand");
 
 const ORIGIN = "https://www.amplefile.com";
-// Download links follow the checked-in Mac update feed stage and ignore the environment: they
-// point at the repository whose latest release is always a Mac release.
-const RELEASES = feedModule.resolveMacReleaseFeed(
+// The source repository, whose latest release is always the Mac release.
+const SOURCE = feedModule.macReleaseRepository(
   JSON.parse(readFileSync(join(root, "src", "shared", "product-identity.json"), "utf8")),
-  {},
-).downloads.slug;
+).slug;
+const SRC = `https://github.com/${SOURCE}`;
 // Download opens the latest release, which is always published. When the page loads, a script
 // asks GitHub for that release and points every Download link straight at its DMG.
-const DL = `https://github.com/${RELEASES}/releases/latest`;
-const SOURCE = "Mat-Tom-Son/amplefile";
-const SRC = `https://github.com/${SOURCE}`;
-const REL = `https://github.com/${RELEASES}/releases`;
+const DL = `${SRC}/releases/latest`;
+const REL = `${SRC}/releases`;
 // Linux previews are prereleases in the source repository, so no "latest" address reaches one.
 // Linux links open the list of releases; the same script points them at the newest preview's page.
 const LINUX_REL = `${SRC}/releases`;
@@ -378,7 +375,7 @@ const SCRIPT = `
     page.querySelectorAll('a[data-dl="' + kind + '"]').forEach((el) => { el.href = url; if (direct) el.removeAttribute("target"); });
   };
   // Mac links go straight to the latest release's DMG; without an answer they open that release's page.
-  ask("https://api.github.com/repos/${RELEASES}/releases/latest").then((rel) => {
+  ask("https://api.github.com/repos/${SOURCE}/releases/latest").then((rel) => {
     const asset = ((rel && rel.assets) || []).find((x) => /-mac-arm64\\.dmg$/.test(x.name));
     if (asset) point("mac", asset.browser_download_url, true);
   });

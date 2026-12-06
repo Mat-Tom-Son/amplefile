@@ -57,6 +57,19 @@ test("a dropped connection is opened again on the same engine, without telling i
   assert.deepEqual(log, ["start", "connect", "configure", "connect"]);
 });
 
+test("a turn reconnects to its original Engine and ends when that process exits", async () => {
+  const { running, start } = engines();
+  const link = new EngineLink(start, async () => {}, () => {});
+  const turn = await link.bindTurn();
+  running[0]!.connections[0]!.drop();
+  assert.equal(await (await turn.reconnect()).call("status"), "status on engine 1");
+  running[0]!.end();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(await link.call("new"), "new on engine 2");
+  await assert.rejects(turn.reconnect(), /stopped during this turn/);
+  await link.close();
+});
+
 test("an engine that ended is started again for the next request and told its settings again", async () => {
   const { log, running, start } = engines();
   const warnings: string[] = [];

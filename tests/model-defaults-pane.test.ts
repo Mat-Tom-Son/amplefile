@@ -64,8 +64,7 @@ test("AI Models lists the default, the AmpleFile Agent and each Connected Folder
     connectedFolders: [{ connectedFolderId: "notes", name: "Notes", own: null }, { connectedFolderId: "taxes", name: "Taxes", own: { provider: "codex", model: "deep" } }],
   });
   t.after(async () => { await dom.cleanup(); api.restore(); });
-  const changed: number[] = [];
-  await dom.render(createElement(ModelDefaultsPane, { connectedFolders: [], focus: "taxes", onOpenProviders() {}, onChanged: () => { changed.push(1); }, unavailable: "no table" }));
+  await dom.render(createElement(ModelDefaultsPane, { connectedFolders: [], focus: { modelRow: "taxes" }, onOpenProviders() {} }));
   await dom.waitFor(() => Boolean(row("taxes")));
 
   assert.deepEqual(shown(), [["Everything", "Fast", ""], ["AmpleFile Agent", "Fast", "Default"], ["Notes", "Fast", "Default"], ["Taxes", "Deep", "Use Default"]]);
@@ -97,7 +96,6 @@ test("AI Models lists the default, the AmpleFile Agent and each Connected Folder
   assert.deepEqual(api.saves[3], { target: { kind: "agent" }, choice: { provider: "codex", model: "fast" } });
   await dom.waitFor(() => shown()[1]![2] === "Use Default");
   assert.deepEqual(shown(), [["Everything", "Deep", ""], ["AmpleFile Agent", "Fast", "Use Default"], ["Notes", "Deep", "Use Default"], ["Taxes", "Deep", "Default"]]);
-  assert.equal(changed.length, 4, "the rest of the window hears of every save");
 });
 
 test("with no provider ready, AI Models says so and opens AI Providers; a model whose provider signed out stays named", async (t) => {
@@ -110,20 +108,11 @@ test("with no provider ready, AI Models says so and opens AI Providers; a model 
   let opened = 0;
   await dom.render(createElement(ModelDefaultsPane, { connectedFolders: [], onOpenProviders: () => { opened += 1; }, unavailable: "no table" }));
   await dom.waitFor(() => Boolean(row("agent")));
-  assert.match(document.body.textContent!, /No AI provider is ready on this Mac yet\./);
+  assert.match(document.body.textContent!, /No AI agent app is ready on this Mac\./);
   assert.deepEqual(shown(), [["Everything", null, ""], ["AmpleFile Agent", "sonnet", "Use Default"]]);
   assert.equal(row("default").querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!.disabled, true);
   await dom.act(() => [...document.querySelectorAll("button")].find((button) => button.textContent === "Open AI Providers")!.click());
   assert.equal(opened, 1);
-});
-
-test("where Chats do not run on the AmpleFile Engine, AI Models shows what it is handed instead of a table", async (t) => {
-  const dom = await createDomHarness();
-  const api = serve({ available: false });
-  t.after(async () => { await dom.cleanup(); api.restore(); });
-  await dom.render(createElement(ModelDefaultsPane, { connectedFolders: [], onOpenProviders() {}, unavailable: createElement("p", { id: "model-choice-alone" }, "The model choice alone") }));
-  await dom.waitFor(() => Boolean(document.getElementById("model-choice-alone")));
-  assert.equal(document.querySelector("[data-model-defaults-row]"), null);
 });
 
 test("the preview's table follows the Connected Folders it is given and keeps a choice made in it", async (t) => {

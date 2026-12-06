@@ -116,8 +116,12 @@ export class HarnessChoices {
   async chosen(scope?: string): Promise<EngineHarness> {
     const saved = await this.saved(scope);
     if (saved) return saved;
+    return this.firstReady();
+  }
+
+  private async firstReady(): Promise<EngineHarness> {
     const ready = (await this.list()).find(entry => entry.ready && entry.models.length);
-    if (!ready) throw new Error("No harness is ready on this Mac. Install and sign in to Claude Code, Codex, Antigravity or Pi, then choose it in Settings → AI Models.");
+    if (!ready) throw new Error("No harness is ready on this Mac. Install and sign in to Claude Code, Codex, Antigravity or Pi in Settings → AI Providers, then choose its model in Settings → AI Models.");
     return { id: ready.id, model: ready.models[0]!.id };
   }
 
@@ -141,12 +145,19 @@ export class HarnessChoices {
    * runs on: its own, or the default it follows, which stays the default for the others too.
    */
   async setThinking(scope: string, level: string): Promise<EngineHarness> {
-    const current = await this.chosen(scope);
+    const before = await this.read();
+    const own = before.scopes[scope];
+    const saved = own ?? before.default;
+    const current = saved ?? this.fallback ?? await this.firstReady();
     const reasoning = await this.reasoning(current);
     if (!reasoning?.levels.includes(level)) throw new Error(`This model has no "${level}" reasoning level.`);
     const next = { id: current.id, model: current.model, thinking: level };
     await this.save(file => {
-      if (file.scopes[scope]) file.scopes[scope] = next;
+      const now = file.scopes[scope] ?? file.default;
+      if (Boolean(own) !== Boolean(file.scopes[scope]) || saved?.id !== now?.id || saved?.model !== now?.model) {
+        throw Object.assign(new Error("The model changed. Choose the reasoning level again for the current model."), { statusCode: 409 });
+      }
+      if (own) file.scopes[scope] = next;
       else file.default = next;
     });
     return next;

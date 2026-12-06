@@ -18,7 +18,6 @@ export interface AmpleFileCliInstanceData {
 export type AmpleFileSecondInstanceIntent =
   | { kind: "cli"; requestId: string }
   | { kind: "cli-invalid"; reason: string }
-  | { kind: "inspect-context" }
   | { kind: "gui" };
 
 /**
@@ -43,15 +42,7 @@ export function ampleFileSecondInstanceIntent(
   if (isCliShapedLaunch(argv, additionalData)) {
     return { kind: "cli-invalid", reason: "The CLI launch carried no usable request id." };
   }
-  if (ampleFileInspectContextFromArgv(argv) || (additionalData && typeof additionalData === "object"
-    && (additionalData as Record<string, unknown>).kind === "amplefile-inspect-context")) {
-    return { kind: "inspect-context" };
-  }
   return { kind: "gui" };
-}
-
-export function ampleFileInspectContextFromArgv(argv: readonly string[]): boolean {
-  return argv.includes("--amplefile-inspect-context");
 }
 
 function isCliShapedLaunch(argv: readonly string[], additionalData: unknown): boolean {
@@ -87,8 +78,8 @@ export function ampleFileCliRequestIdFromInstanceData(value: unknown): string | 
   return normalizeAmpleFileCliRequestId(record.requestId);
 }
 
-export function ampleFileCliInstanceData(requestId: string | null, inspectContext = false): AmpleFileCliInstanceData | { kind: "amplefile-gui" | "amplefile-inspect-context" } {
+export function ampleFileCliInstanceData(requestId: string | null): AmpleFileCliInstanceData | { kind: "amplefile-gui" } {
   return requestId
     ? { kind: "amplefile-cli", requestId: normalizeAmpleFileCliRequestId(requestId) }
-    : { kind: inspectContext ? "amplefile-inspect-context" : "amplefile-gui" };
+    : { kind: "amplefile-gui" };
 }

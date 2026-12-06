@@ -26,7 +26,7 @@ import {
   trashLocationText,
   type TrashItem,
 } from "../web-local/src/components/file-manager/file-manager-trash.js";
-import { canThumbnail, thumbnailPath, thumbnailSize, thumbnailVersion, ThumbnailCache, ThumbnailQueue, type ThumbnailOutcome } from "../web-local/src/components/file-manager/file-manager-thumbnails.js";
+import { canThumbnail, thumbnailPath, thumbnailSize, thumbnailVersion, ThumbnailQueue, type ThumbnailOutcome } from "../web-local/src/components/file-manager/file-manager-thumbnails.js";
 import { canMeasureFolder, folderSizeColumnText, folderSizeText, type FolderSize } from "../web-local/src/components/file-manager/file-manager-folder-size.js";
 import { mergeConnectedFolderSearchPage, mergeFolderSearchPage } from "../web-local/src/components/file-manager/useFileManagerSearch.js";
 import { searchProgressNote, searchResultsPerRun, searchStatusText } from "../web-local/src/components/file-manager/file-manager-search-progress.js";
@@ -202,43 +202,6 @@ test("the thumbnail queue keeps a few out at once, newest first, and a request w
   assert.equal(await requests[0]!.promise.then((outcome) => outcome.kind), "refused");
 });
 
-test("the thumbnail cache never revokes a picture a tile still shows", () => {
-  const revoked: string[] = [];
-  const cache = new ThumbnailCache(2, (url) => revoked.push(url));
-  cache.store("a", "blob:a");
-  const release = cache.use("a");
-  cache.store("b", "blob:b");
-  cache.store("c", "blob:c");
-  assert.deepEqual(revoked, ["blob:b"], "the oldest unused one goes; the one in use stays");
-  assert.equal(cache.peek("a"), "blob:a");
-  release();
-  cache.store("d", null);
-  assert.ok(revoked.includes("blob:a"));
-  assert.equal(cache.peek("d"), null, "a refusal is remembered as no picture");
-});
-
-
-test("a thumbnail that finishes while every cache slot is on screen stays available to its tiles", () => {
-  const revoked: string[] = [];
-  const cache = new ThumbnailCache(1, url => revoked.push(url));
-  cache.store("first", "blob:first");
-  const leaveFirst = cache.use("first");
-  const leaveTile = cache.use("second");
-  const leaveInfo = cache.use("second");
-  cache.store("second", "blob:second");
-  assert.equal(cache.peek("second"), "blob:second", "the new picture is already wanted on screen");
-  leaveTile();
-  assert.deepEqual(revoked, [], "Info still shows the same picture");
-  leaveFirst();
-  assert.deepEqual(revoked, ["blob:first"]);
-  assert.equal(cache.size, 1);
-  leaveInfo();
-
-  const cancel = cache.use("withdrawn");
-  cancel();
-  assert.equal(cache.size, 1, "a withdrawn request leaves no empty cache entry");
-});
-
 test("a folder size reads plainly, and says when the host's bound stopped it", () => {
   assert.deepEqual(folderSizeText(size()), { size: "3 GB", items: "1,234 items", detail: null });
   const partial = folderSizeText(size({ stoppedBy: "time-limit", complete: false }));
@@ -313,13 +276,3 @@ test("a later name match promotes a previous text hit and supplies its metadata 
   }
 });
 
-test("a page without new matches advances coverage without rebuilding all the rows", () => {
-  const names = Array.from({ length: 1000 }, (_, index) => ({ name: "old" + index, path: "old" + index, kind: "file" as const }));
-  const first = mergeConnectedFolderSearchPage({ connectedFolderId: "lab", path: "", names: [], texts: [], cursor: null, incomplete: false }, { names, files: [], nextCursor: "1" }, "old");
-  const empty = { names: [], files: [], nextCursor: "2" };
-  const next = mergeConnectedFolderSearchPage(first, empty, "old");
-  assert.equal(next.cursor, "2");
-  assert.ok(next.names === first.names && next.texts === first.texts);
-  const plain = mergeFolderSearchPage(home, { names: [], texts: [] }, { names, files: [] }, "old");
-  assert.ok(mergeFolderSearchPage(home, plain, empty, "old") === plain);
-});

@@ -1,6 +1,6 @@
 import { moveComposerOption } from "../lib/menu-navigation";
-import { ExtensionQuestions } from "../components/chat/ExtensionQuestions";
 import { WorkRequest } from "../components/chat/WorkRequest";
+import { InterruptedTurn } from "../components/chat/InterruptedTurn";
 import { useApplicationAppearance } from "../hooks/useApplicationAppearance";
 import { useWorkRequest } from "../hooks/useWorkRequest";
 import { memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -23,7 +23,7 @@ import { useLiveReply } from "../components/chat/useLiveReply";
 import { SafeMarkdownAnchor } from "../components/chat/SafeMarkdownAnchor";
 import { TurnAnnouncer, type TurnStatus } from "../components/chat/TurnAnnouncer";
 import { savedWorkTrailPreviews } from "../lib/chat-work-trail";
-import type { ChatMessage, ComposerState, ConversationRuntime, ChatStreamEvent, ExtensionUiRequest } from "../types";
+import type { ChatMessage, ComposerState, ConversationRuntime, ChatStreamEvent } from "../types";
 
 /** Mirrors the server's AmpleFileActManagementRequest projection. */
 interface AmpleFileAgentRequestView {
@@ -131,7 +131,6 @@ const popoverTurnStatus: Record<AmpleFileAgentRequestView["phase"], TurnStatus> 
 const pollIntervalMs = 1_500;
 const idlePollIntervalMs = 5_000;
 const popoverFixtureRequested = new URLSearchParams(window.location.search).get("fixture") === "agent";
-const extensionFixtureRequested = popoverFixtureRequested && new URLSearchParams(window.location.search).get("extensions") === "1";
 
 const popoverFixtureMessages: AmpleFileAgentMessage[] = [
   {
@@ -157,7 +156,7 @@ const popoverFixtureMessages: AmpleFileAgentMessage[] = [
 ];
 
 const popoverFixtureComposer: ComposerState = {
-  model: { provider: "openrouter", id: "anthropic/claude-sonnet-4", name: "Claude Sonnet" },
+  model: { provider: "claudeAgent", id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" },
   thinkingLevel: "medium",
   thinkingLevels: ["low", "medium", "high"],
 };
@@ -200,7 +199,6 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
   const documentVisible = useSyncExternalStore(subscribeVisibility, documentIsVisible, () => true);
   const shown = visible && documentVisible;
   const popoverFixtureRequested = fixtureMode;
-  const extensionFixture = fixtureMode && extensionFixtureRequested;
   const bridge = window.ampleFileDesktop;
   const [available, setAvailable] = useState<boolean | null>(popoverFixtureRequested ? true : null);
   const [unavailableReason, setUnavailableReason] = useState<string>("");
@@ -244,11 +242,6 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
   const pendingRefresh = useRef<number | null>(null);
   const displayedTranscript = useRef<{ id: string; revision: string } | null>(null);
   const runtimeUpdateRevision = useRef(0);
-  const [extensionSnapshot, setExtensionSnapshot] = useState<{ conversationId: string; requests: ExtensionUiRequest[] } | null>(extensionFixture ? {
-    conversationId: "fixture-agent", requests: [
-      { id: "fixture-extension", method: "select", title: "Which account should I use for the report?", options: ["Work account", "Personal account"] },
-    ],
-  } : null);
   const draftsRef = useRef(new Map<string, { text: string; staged: StagedItem[] }>());
   const transcriptRef = useRef<HTMLElement | null>(null);
   // The transcript mounts only after the first availability read (and again
@@ -271,11 +264,13 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
   } | null>(null);
   const startingNewChatRef = useRef(false);
   requestRef.current = request;
+  const composerRead = useRef(0);
   const refreshAmpleFileAgentComposer = useCallback(async () => {
     if (popoverFixtureRequested) return;
+    const revision = ++composerRead.current;
     try {
       const result = await api<{ composer: ComposerState }>("/api/agent/composer?scope=agent");
-      setAmpleFileAgentComposer(result.composer);
+      if (composerRead.current === revision) setAmpleFileAgentComposer(result.composer);
     } catch {
       // Model setup is a convenience affordance, not popover availability.
       // Keep the last known composer state if this optional read is unavailable.
@@ -284,7 +279,7 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
 
   const refreshConversationRuntime = useCallback(async (id: string) => {
     if (popoverFixtureRequested) return;
-    const revision = runtimeUpdateRevision.current;
+    const revision = ++runtimeUpdateRevision.current;
     try {
       const result = await api<{ runtime: ConversationRuntime }>(`/api/amplefile-agent/conversations/${encodeURIComponent(id)}/runtime`);
       if (selectionRef.current === id && revision === runtimeUpdateRevision.current) setConversationRuntime(result.runtime);
@@ -399,7 +394,6 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
       } catch {
         return;
       }
-      if (event.type === "extension_ui_snapshot") setExtensionSnapshot({ conversationId, requests: event.requests ?? [] });
       if (event.type === "runtime" && event.runtime) {
         runtimeUpdateRevision.current++;
         setConversationRuntime(event.runtime);
@@ -408,8 +402,6 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
         const notice = event.chatMessage;
         setMessages((current) => current.some((message) => message.id === notice.id) ? current : [...current, notice]);
       }
-      if (event.type === "extension_ui_request" && event.request?.method === "notify") setActivity(event.request.message ?? "");
-      if (event.type === "editor" && typeof event.text === "string") setText((current) => event.editorMode === "replace" ? event.text! : current + event.text);
       if (event.type === "status" || event.type === "tool") {
         const message = typeof event.message === "string" && event.message !== "Connected." ? event.message.trim() : "";
         const tool = event.type === "tool" && typeof event.toolName === "string" ? event.toolName.trim() : "";
@@ -473,7 +465,13 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
         }))); })
         .catch(() => {});
     };
-    const unsubscribeControl = subscribeControlEvents((hint) => { if (hint === "connected-folders" || hint === "reset") refreshMentionFolders(true); });
+    const unsubscribeControl = subscribeControlEvents((hint) => {
+      if (hint === "connected-folders" || hint === "reset") refreshMentionFolders(true);
+      if (hint === "models" || hint === "reset") {
+        void refreshAmpleFileAgentComposer();
+        if (selectionRef.current) void refreshConversationRuntime(selectionRef.current);
+      }
+    });
     const refreshWhenVisible = () => {
       if (document.visibilityState !== "hidden") {
         void refreshConversation();
@@ -952,6 +950,7 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
           method: "POST",
           body: { scope: "agent", level },
         });
+        composerRead.current += 1;
         setAmpleFileAgentComposer(result.composer);
       }
     } catch (error) {
@@ -1106,11 +1105,6 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
           {request && !activePhases.has(request.phase) ? (
             <ResultEntry request={request} showState={!workState.work} />
           ) : null}
-          {conversationId && extensionSnapshot?.conversationId === conversationId ? <ExtensionQuestions requests={extensionSnapshot.requests} scope={`agent/${conversationId}`} respond={async (question, value, cancelled = false) => {
-            const selectedId = conversationId;
-            if (!popoverFixtureRequested) await api(`/api/amplefile-agent/conversations/${encodeURIComponent(selectedId)}/extension-ui/${encodeURIComponent(question.id)}`, { method: "POST", body: { value, cancelled } });
-            setExtensionSnapshot((current) => current?.conversationId === selectedId ? { ...current, requests: current.requests.filter((item) => item.id !== question.id) } : current);
-          }} /> : null}
           <WorkRequest {...workState} showProgress={request?.phase !== "working"} showStop={request?.phase === "needs_you"} />
           {!transcriptPinned ? (
             <button className="agent-jump-latest" type="button" onClick={() => followLatest("smooth")}><ArrowDown aria-hidden="true" size={13} />Latest</button>
@@ -1272,6 +1266,7 @@ const SavedPopoverMessage = memo(function SavedPopoverMessage({ message }: { mes
           ? <PopoverMarkdown text={message.content} />
           : message.content}
       </div>
+      {message.role === "assistant" && message.interruption ? <InterruptedTurn interruption={message.interruption} actor="the AmpleFile Agent" steps={steps?.some((entry) => entry.kind === "tool") ?? false} /> : null}
     </article>
   );
 });

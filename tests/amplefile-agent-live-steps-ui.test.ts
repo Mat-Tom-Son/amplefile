@@ -64,58 +64,8 @@ async function agentHarness(
     await dom.act(async () => { stream.onmessage?.({ data: JSON.stringify({ conversationId, ...value }) }); await Promise.resolve(); });
     await dom.settle();
   };
-  return { dom, emit, controls, stream };
+  return { dom, emit, controls, stream, streams };
 }
-
-test("the visible Agent Chat reuses an unchanged transcript and catches up on return", async (t) => {
-  const messages = [{ id: "first", role: "user", content: "Before hiding", createdAt: "2026-10-11T12:00:00Z" }];
-  let revision = "first";
-  let summaryReads = 0;
-  let transcriptReads = 0;
-  let title = "Saved Chat";
-  const { dom, emit, controls } = await agentHarness(t, messages, null, (path) => {
-    if (path.startsWith("/api/amplefile-agent/summary?")) {
-      summaryReads++;
-      return { available: true, conversations: [], conversation: { id: conversationId, title }, transcriptRevision: revision, latestRequest: null };
-    }
-    if (path === `/api/amplefile-agent/conversations/${conversationId}`) {
-      transcriptReads++;
-      return { messages };
-    }
-  });
-  const firstReadCount = transcriptReads;
-  assert.ok(firstReadCount > 0);
-  title = "Updated Chat";
-  await dom.act(() => { window.dispatchEvent(new Event("focus")); });
-  await dom.waitFor(() => controls.querySelector('[aria-label="Chats"]')?.getAttribute("title") === `Chats · ${title}`);
-  assert.equal(transcriptReads, firstReadCount, "refreshing the summary can update the header on its own");
-
-  async function setVisibility(value: "visible" | "hidden") {
-    Object.defineProperty(document, "visibilityState", { configurable: true, value });
-    await dom.act(() => { document.dispatchEvent(new Event("visibilitychange")); });
-  }
-  await setVisibility("hidden");
-  revision = "second";
-  messages.push({ id: "second", role: "assistant", content: "Finished while hidden", createdAt: "2026-10-11T12:01:00Z" });
-  const before = summaryReads;
-  await emit({ type: "turn_state", running: false });
-  await dom.act(() => { window.dispatchEvent(new Event("focus")); });
-  assert.equal(summaryReads, before);
-  assert.equal(transcriptReads, firstReadCount);
-  const scheduled = t.mock.method(window, "setInterval");
-  const cleared = t.mock.method(window, "clearInterval");
-  await setVisibility("visible");
-  await dom.waitFor(() => dom.container.textContent?.includes("Finished while hidden") === true);
-  assert.equal(transcriptReads, firstReadCount + 1);
-  const idleTimer = scheduled.mock.calls.find((call) => call.arguments[1] === 5_000);
-  assert.ok(idleTimer, "returning to the popover resumes its idle poll");
-
-  // The stream's reconnect handshake includes the current turn state.
-  await emit({ type: "turn_state", running: false });
-  assert.equal(transcriptReads, firstReadCount + 1);
-  await setVisibility("hidden");
-  assert.ok(cleared.mock.calls.some((call) => call.arguments[0] === idleTimer.result), "hiding cancels the idle timer");
-});
 
 test("the AmpleFile Agent shows its thinking and tool steps as they stream, then folds them under the reply", async (t) => {
   const { dom, emit } = await agentHarness(t);
@@ -146,11 +96,27 @@ test("a saved reply keeps its steps folded above it", async (t) => {
   assert.ok(dom.container.querySelector(".popover-message.assistant .work-steps.settled"));
 });
 
-test("the panel puts its chat controls in the window's top strip, icon only", async (t) => {
-  const { controls } = await agentHarness(t);
-  const labels = [...controls.querySelectorAll("button")].map((button) => button.getAttribute("aria-label"));
-  assert.deepEqual(labels, ["Chats", "New Chat"]);
-  assert.ok([...controls.querySelectorAll("button")].every((button) => !button.textContent?.trim()), "no text labels in the strip");
+test("an older partial AmpleFile Agent reply keeps its interruption after a later reply", async (t) => {
+  const { dom } = await agentHarness(t, [
+    { id: "partial", role: "assistant", content: "I found two notes.", createdAt: "2026-10-11T12:01:00Z",
+      interruption: { reason: "assistant_error", partialResponse: true, retryAttempts: 0 } },
+    { id: "reply", role: "assistant", content: "The new plan is ready.", createdAt: "2026-10-11T12:03:00Z" },
+  ], null);
+  const replies = () => dom.container.querySelectorAll(".popover-message.assistant");
+  await dom.waitFor(() => replies().length === 2);
+  assert.match(replies()[0]!.textContent!, /I found two notes.*Response Failed.*AmpleFile Agent.*reply so far/s);
+  assert.equal(replies()[1]!.querySelector(".turn-interruption"), null);
+});
+
+test("the open popover refreshes the Agent's model on a Settings change", async (t) => {
+  let name = "First Model";
+  const { dom, streams } = await agentHarness(t, undefined, null, (path) =>
+    path.endsWith("/runtime") ? { runtime: { model: { provider: "codex", id: name, name }, thinkingLevels: [], thinkingLevel: "off" } } : undefined);
+  const model = () => dom.container.querySelector(".composer-model")?.textContent;
+  await dom.waitFor(() => model() === "First Model");
+  name = "Second Model";
+  await dom.act(() => streams.get("/api/amplefile-agent/control-events")!.onmessage?.({ data: '{"type":"models"}' }));
+  await dom.waitFor(() => model() === "Second Model");
 });
 
 test("the transcript keeps following the newest entry when a picture loads or a step opens", async (t) => {

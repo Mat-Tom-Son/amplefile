@@ -1,61 +1,19 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { isPiTurnCancelledError, isPiTurnNotRunningError, PiTurnFailure, type PiChatEvent } from "../src/local/agent/pi-client.js";
+import { isTurnCancelledError, isTurnNotRunningError, TurnFailure, type ChatTurnEvent } from "../src/local/agent/chat-turn.js";
 import { copyEngineConversation, EngineConversationClient, engineThreadId, type EngineChats, type EngineConversationClientOptions } from "../src/local/engine/engine-conversation-client.js";
+import { appendMessage } from "../src/local/agent/chat-store.js";
 import { startHostToolServer } from "../src/local/engine/host-tools.js";
+import { fakeEngine, reply as scriptedReply } from "./support/engine.js";
 
-/** An engine that knows no thread until one is launched, and plays the frames a test gives it for each turn. */
-function fakeEngine(script: (messageId: string, send: (type: string, payload: any, inRun?: boolean) => void) => void, answers: Record<string, unknown> = {}, refuse: (tag: string, payload: any) => void = () => {}) {
-  const calls: Array<{ tag: string; payload: any }> = [];
-  const threads = new Set<string>();
-  const subscribers = new Map<string, (frame: unknown) => void>();
-  const begin = (threadId: string, messageId: string) => {
-    const runId = `run-${messageId}`;
-    // The subscription opens after the message is accepted.
-    setTimeout(() => {
-      const emit = subscribers.get(threadId)!;
-      emit({ kind: "event", event: { type: "run.updated", payload: { id: runId, userMessageId: messageId, status: "running" } } });
-      script(messageId, (type, payload, inRun = true) => emit({ kind: "event", event: { type, payload: type === "run.updated" ? { id: runId, ...payload } : payload, ...(inRun ? { runId } : {}) } }));
-    }, 5);
-  };
-  const rpc = {
-    async call(tag: string, payload: any) {
-      calls.push({ tag, payload });
-      refuse(tag, payload);
-      // A harness told to stop ends its run as interrupted.
-      if (tag === "orchestration.dispatchCommand" && payload.type === "run.interrupt") {
-        setTimeout(() => subscribers.get(payload.threadId)?.({ kind: "event", event: { type: "run.updated", payload: { id: payload.runId, status: "interrupted" } } }), 30);
-      }
-      if (tag === "orchestration.launchThread") { threads.add(payload.threadId); begin(payload.threadId, payload.initialMessage.messageId); }
-      if (tag === "orchestration.dispatchCommand" && payload.type === "message.dispatch") {
-        if (!threads.has(payload.threadId)) throw new Error(`No orchestration projection exists for thread ${payload.threadId}.`);
-        if (payload.dispatchMode.type === "start_immediately") begin(payload.threadId, payload.messageId);
-      }
-      if (tag === "orchestration.dispatchCommand" && payload.type === "thread.fork") {
-        if (!threads.has(payload.sourceThreadId)) throw new Error("No such thread.");
-        threads.add(payload.targetThreadId);
-      }
-      if (tag === "orchestration.getTurnItem") return { item: { id: payload.itemId, type: "file_change", status: "completed", changes: [{ path: "notes.txt", operation: "update" }], diffStr: "-red\n+blue" } };
-      return answers[tag] ?? {};
-    },
-    stream(_tag: string, payload: any, onValue: (frame: unknown) => void) {
-      subscribers.set(payload.threadId, onValue);
-      onValue({ kind: "snapshot", projection: { runs: [] } });
-      return { done: new Promise(() => {}), cancel() {} };
-    },
-    close() {},
-  };
-  return { rpc: rpc as unknown as EngineChats["rpc"], calls, emit: (threadId: string, frame: unknown) => subscribers.get(threadId)?.(frame) };
-}
-
-async function withChat<Result>(script: Parameters<typeof fakeEngine>[0], body: (chat: { client: EngineConversationClient; events: PiChatEvent[]; calls: Array<{ tag: string; payload: any }>; engine: EngineChats; folder: string; checklists: any[]; emit: (frame: unknown) => void }) => Promise<Result>, extra: { answers?: Record<string, unknown>; options?: EngineConversationClientOptions; refuse?: (tag: string, payload: any) => void } = {}) {
+async function withChat<Result>(script: Parameters<typeof fakeEngine>[0], body: (chat: { client: EngineConversationClient; events: ChatTurnEvent[]; calls: Array<{ tag: string; payload: any }>; engine: EngineChats; folder: string; checklists: any[]; emit: (frame: unknown) => void }) => Promise<Result>, extra: { title?: Parameters<typeof fakeEngine>[4]; answers?: Record<string, unknown>; options?: EngineConversationClientOptions; refuse?: (tag: string, payload: any) => void } = {}) {
   const folder = await mkdtemp(join(tmpdir(), "amplefile-engine-chat-"));
   const tools = await startHostToolServer();
-  const { rpc, calls, emit } = fakeEngine(script, extra.answers, extra.refuse);
+  const { rpc, calls, emit } = fakeEngine(script, extra.answers, extra.refuse, tools, extra.title);
   const engine: EngineChats = { rpc, tools, harness: { id: "codex", model: "some-model" } };
   const checklists: any[] = [];
   const client = new EngineConversationClient("chat-1", folder, engine, {
@@ -63,7 +21,7 @@ async function withChat<Result>(script: Parameters<typeof fakeEngine>[0], body: 
     checklist: { set: async input => { checklists.push(input); return { items: input.items } as any; } },
     ...extra.options,
   });
-  const events: PiChatEvent[] = [];
+  const events: ChatTurnEvent[] = [];
   client.on("event", event => events.push(event));
   try {
     return await body({ client, events, calls, engine, folder, checklists, emit: frame => emit(engineThreadId(folder, "chat-1"), frame) });
@@ -74,11 +32,7 @@ async function withChat<Result>(script: Parameters<typeof fakeEngine>[0], body: 
   }
 }
 
-const reply = (text: string): Parameters<typeof fakeEngine>[0] => (_messageId, send) => {
-  send("turn-item.updated", { id: "m1", type: "assistant_message", text, streaming: false });
-  send("provider-turn.updated", { turnTokenUsage: { inputTokens: 12, outputTokens: 3 } });
-  send("run.updated", { status: "completed" }, false);
-};
+const reply = scriptedReply;
 const turn = (taskId: string) => ({ connectedFolderTurn: { taskId } as any });
 const sentText = (call: { payload: any }) => call.payload.initialMessage?.text ?? call.payload.text;
 
@@ -113,21 +67,22 @@ test("after the harness compacts the session, the next turn carries the instruct
 });
 
 test("an AmpleFile tool called by the harness runs as the Chat's running turn, and refuses between turns", async () => {
-  let callTool: () => Promise<any> = async () => undefined;
-  await withChat((_messageId, send) => {
-    void callTool().then(() => {
-      send("turn-item.updated", { id: "m1", type: "assistant_message", text: "Listed.", streaming: false });
+  let previous: (() => Promise<any>) | undefined;
+  let stale: any;
+  await withChat((_messageId, send, engineTurn) => {
+    void (async () => {
+      if (previous) stale = await previous();
+      const callTool = () => engineTurn.callTool("checklist", { items: [{ text: "Tidy", status: "pending" }] });
+      await callTool();
+      previous = callTool;
       send("run.updated", { status: "completed" }, false);
-    });
-  }, async ({ client, engine, folder, checklists }) => {
-    callTool = async () => (await fetch(engine.tools.url, {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${engine.tools.token}`, "x-amplefile-thread": engineThreadId(folder, "chat-1") },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "checklist", arguments: { items: [{ text: "Tidy", status: "pending" }] } } }),
-    })).json();
+    })();
+  }, async ({ client, checklists }) => {
     await client.prompt("Make a list.", turn("task-7"));
-    assert.equal(checklists.at(-1)?.taskId, "task-7");
-    assert.equal((await callTool()).result.isError, true, "no turn is running now");
+    await client.prompt("Another list.", turn("task-8"));
+    assert.deepEqual(checklists.map(list => list.taskId), ["task-7", "task-8"]);
+    assert.equal(stale.result.isError, true);
+    assert.equal((await previous!()).result.isError, true);
   });
 });
 
@@ -149,10 +104,9 @@ test("Computer Control's tools are offered with the Chat's own, a takeover stops
       headers: { "content-type": "application/json", authorization: `Bearer ${engine.tools.token}`, "x-amplefile-thread": engineThreadId(folder, "chat-1") },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
     })).json();
-    await assert.rejects(client.prompt("Open the calculator."), isPiTurnCancelledError);
+    await assert.rejects(client.prompt("Open the calculator.", turn("computer-task")), isTurnCancelledError);
     assert.deepEqual(asked, [{ cwd: folder }]);
     assert.ok(listed.includes("checklist") && listed.includes("find_roots"), listed.join(", "));
-    assert.ok((await client.getState()).activeTools.includes("find_roots"));
     await client.stop();
     assert.equal(closed, 1);
   }, { options: { computer: {
@@ -161,16 +115,28 @@ test("Computer Control's tools are offered with the Chat's own, a takeover stops
     async tools(chat) {
       asked.push({ cwd: chat.cwd });
       takeOver = () => chat.stop?.();
-      return { tools: [{ name: "find_roots", label: "Find", description: "Lists windows.", parameters: { type: "object", properties: {} }, execute: async () => ({ content: [], details: {} }) } as any], close: async () => { closed += 1; } };
+      return { tools: [{ name: "find_roots", description: "Lists windows.", parameters: { type: "object", properties: {} }, execute: async () => ({ content: [] }) }], close: async () => { closed += 1; } };
     },
     shutdown: async () => {},
   } } });
 });
 
 test("a Mac whose computer helper cannot load still chats, without the computer's tools", async () => {
-  await withChat(reply("Hello."), async ({ client }) => {
-    assert.equal(await client.prompt("Hi."), "Hello.");
-    assert.ok(!(await client.getState()).activeTools.includes("find_roots"));
+  let listTools: () => Promise<any> = async () => undefined;
+  let listed: string[] = [];
+  await withChat((messageId, send, turn) => {
+    void listTools().then(answer => {
+      listed = answer.result.tools.map((tool: { name: string }) => tool.name);
+      reply("Hello.")(messageId, send, turn);
+    });
+  }, async ({ client, engine, folder }) => {
+    listTools = async () => (await fetch(engine.tools.url, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${engine.tools.token}`, "x-amplefile-thread": engineThreadId(folder, "chat-1") },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    })).json();
+    assert.equal(await client.prompt("Hi.", turn("computer-task")), "Hello.");
+    assert.ok(listed.includes("checklist") && !listed.includes("find_roots"), listed.join(", "));
   }, { options: { computer: {
     status: () => ({ state: "unknown", detail: "", checkedAt: "" }),
     setup: async () => ({ state: "unknown", detail: "", checkedAt: "" }),
@@ -188,10 +154,36 @@ test("a finished file change is shown with its diff and reported as a file the t
     const written: unknown[] = [];
     client.on("file-tool-wrote", write => written.push(write));
     await client.prompt("Change it.", turn("task-1"));
-    assert.deepEqual(events.find(event => event.type === "tool")?.edit, { path: "notes.txt", diff: "-red\n+blue", truncated: false });
+    assert.deepEqual(events.find(event => event.type === "tool" && event.phase === "complete")?.edit, { path: "notes.txt", diff: "-red\n+blue", truncated: false });
     assert.deepEqual(written, [{ path: join(folder, "notes.txt"), taskId: "task-1" }]);
     assert.deepEqual(client.getTurnWorkTrail().map(row => [row.toolName, row.phase]), [["edit", "complete"]]);
   });
+});
+
+test("a picture the harness made with its own tool shows on the step that made it", async () => {
+  const pictures = await mkdtemp(join(tmpdir(), "amplefile-harness-picture-"));
+  const savedPath = join(pictures, "exec-1.png");
+  await writeFile(savedPath, "png bytes");
+  const kept: Array<{ bytes: string; mimeType: string }> = [];
+  try {
+    await withChat((_messageId, send) => {
+      send("turn-item.updated", { id: "p1", type: "dynamic_tool", toolName: "image_gen.imagegen", title: "Generate image", status: "running", input: {} });
+      send("turn-item.updated", { id: "p1", type: "dynamic_tool", toolName: "image_gen.imagegen", title: "Generate image", status: "completed", input: { prompt: "A red apple." }, outputOmitted: true });
+      send("turn-item.updated", { id: "m1", type: "assistant_message", text: "Made it.", streaming: false });
+      send("run.updated", { status: "completed" }, false);
+    }, async ({ client, events }) => {
+      await client.prompt("Draw an apple.", turn("task-1"));
+      assert.deepEqual(kept, [{ bytes: "png bytes", mimeType: "image/png" }]);
+      const step = events.filter(event => event.type === "tool").at(-1)!;
+      assert.deepEqual([step.toolName, step.phase, step.detail, step.image], ["generate_image", "complete", "A red apple.", { id: "kept-1", name: "Picture.png", mimeType: "image/png" }]);
+      assert.deepEqual(client.getTurnWorkTrail().map(row => row.image), [{ id: "kept-1", name: "Picture.png", mimeType: "image/png" }]);
+    }, {
+      answers: { "orchestration.getTurnItem": { item: { output: { status: "completed", savedPath } } } },
+      options: { imageStore: { save: async (bytes, mimeType, name) => { kept.push({ bytes: bytes.toString(), mimeType }); return { id: "kept-1", name, file: savedPath }; } } },
+    });
+  } finally {
+    await rm(pictures, { recursive: true, force: true });
+  }
 });
 
 test("a run the harness fails is a turn failure that keeps what was written so far", async () => {
@@ -200,7 +192,7 @@ test("a run the harness fails is a turn failure that keeps what was written so f
     send("run.updated", { status: "failed", failure: { message: "The model is overloaded." } }, false);
   }, async ({ client }) => {
     await assert.rejects(client.prompt("Go.", turn("task-1")), (error: unknown) =>
-      error instanceof PiTurnFailure && error.message === "The model is overloaded." && error.partialText === "Half an ans" && error.provider === "codex");
+      error instanceof TurnFailure && error.message === "The model is overloaded." && error.partialText === "Half an ans" && error.provider === "codex");
   });
 });
 
@@ -216,11 +208,48 @@ test("Stop shows nothing more at once, tells the engine to interrupt the run, an
     assert.equal(await client.abort(), true);
     await new Promise(resolve => setTimeout(resolve, 5));
     assert.equal(ended, false, "the turn is not over while the harness may still be working");
-    await assert.rejects(running, isPiTurnCancelledError);
+    await assert.rejects(running, isTurnCancelledError);
     assert.ok(calls.some(call => call.payload.type === "run.interrupt"));
     await new Promise(resolve => setTimeout(resolve, 80));
     assert.equal(events.filter(event => event.type === "assistant_delta").length, 1);
     assert.equal(await client.abort(), false, "nothing is running any more");
+  });
+});
+
+test("an acknowledged interrupt holds the Chat until the Engine reports the run ended", async t => {
+  let finish!: () => void;
+  await withChat((_id, send) => {
+    finish = () => send("run.updated", { status: "interrupted" }, false);
+  }, async ({ client, engine }) => {
+    const subscribed = Promise.withResolvers<void>();
+    const interrupted = Promise.withResolvers<void>();
+    const stream = engine.rpc.stream.bind(engine.rpc);
+    const call = engine.rpc.call.bind(engine.rpc);
+    engine.rpc.stream = (...args) => {
+      const result = stream(...args);
+      subscribed.resolve();
+      return result;
+    };
+    engine.rpc.call = <T>(tag: string, payload?: any) => {
+      if (payload?.type === "run.interrupt") {
+        interrupted.resolve();
+        return Promise.resolve({} as T);
+      }
+      return call<T>(tag, payload);
+    };
+    const running = client.prompt("Work.", turn("task"));
+    const stopped = assert.rejects(running, isTurnCancelledError);
+    await subscribed.promise;
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    await client.abort();
+    await interrupted.promise;
+    t.mock.timers.tick(20_000);
+    await new Promise(resolve => setImmediate(resolve));
+    await assert.rejects(client.prompt("Next."), /already running/);
+    finish();
+    t.mock.timers.tick(1_000);
+    await stopped;
+    t.mock.timers.reset();
   });
 });
 
@@ -229,8 +258,51 @@ test("Stop while the message is still being put together sends the harness nothi
     const running = client.prompt("Go.", { ...turn("task-1"), loadContextAttachments: async () => { await new Promise(resolve => setTimeout(resolve, 60)); return []; } });
     await new Promise(resolve => setTimeout(resolve, 10));
     assert.equal(await client.abort(), true);
-    await assert.rejects(running, isPiTurnCancelledError);
+    await assert.rejects(running, isTurnCancelledError);
     assert.equal(calls.some(call => call.tag === "orchestration.launchThread" || call.payload?.type === "message.dispatch"), false);
+  });
+});
+
+test("Stop during model lookup fences dispatch after the lookup returns", async () => {
+  await withChat(reply("Should never run."), async ({ client, engine, calls }) => {
+    const began = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const call = engine.rpc.call.bind(engine.rpc);
+    engine.harness = { id: "codex", model: "some-model", thinking: "high" };
+    engine.rpc.call = async <T>(tag: string, payload?: unknown) => {
+      if (tag === "server.getConfig") {
+        began.resolve();
+        await resume.promise;
+      }
+      return call<T>(tag, payload);
+    };
+    const running = client.prompt("Go.", turn("task-1"));
+    await began.promise;
+    await client.abort();
+    resume.resolve();
+    await assert.rejects(running, isTurnCancelledError);
+    assert.equal(calls.some(call => call.tag === "orchestration.launchThread" || call.payload?.type === "message.dispatch"), false);
+  });
+});
+
+test("a missing local session receives the portable history through its last saved reply", async () => {
+  await withChat(reply("Second option."), async ({ client, folder, calls }) => {
+    const at = new Date().toISOString();
+    for (const [role, content] of [["user", "Give me options."], ["assistant", "Red or blue."], ["user", "Unfinished draft."]] as const) {
+      await appendMessage(folder, "chat-1", { id: content, role, content, createdAt: at });
+    }
+    await client.prompt("Use the second option.", turn("continued"));
+    const launched = sentText(calls.find(call => call.tag === "orchestration.launchThread")!);
+    assert.match(launched, /Give me options\.[\s\S]*Red or blue\.[\s\S]*Use the second option\.$/);
+    assert.doesNotMatch(launched, /Unfinished draft/);
+    assert.equal(await client.generateConversationTitle(), null, "moving a Chat does not start another naming operation");
+  });
+});
+
+test("an ordinary reply cannot confirm compaction", async () => {
+  await withChat(reply("Done."), async ({ client }) => {
+    await client.prompt("Start.", turn("task"));
+    await assert.rejects(client.compact(), /did not confirm/);
   });
 });
 
@@ -246,11 +318,11 @@ test("a first message the engine did not take leaves the instructions owed to th
 
 test("a message sent mid-turn steers the running turn, and is refused when none is running", async () => {
   await withChat((_messageId, send) => { setTimeout(() => { send("turn-item.updated", { id: "m1", type: "assistant_message", text: "Ok.", streaming: false }); send("run.updated", { status: "completed" }, false); }, 60); }, async ({ client, calls }) => {
-    await assert.rejects(client.steer("Use blue."), isPiTurnNotRunningError);
+    await assert.rejects(client.steer("Use blue."), isTurnNotRunningError);
     const running = client.prompt("Go.", turn("task-1"));
     await new Promise(resolve => setTimeout(resolve, 20));
     await client.steer("Use blue.");
-    assert.deepEqual(calls.at(-1)?.payload.dispatchMode, { type: "steer_active" });
+    assert.equal(calls.at(-1)?.payload.text, "Use blue.");
     await running;
   });
 });
@@ -284,7 +356,8 @@ test("a Chat offers its model's reasoning levels, and a chosen level goes with t
 test("a model with no reasoning levels offers none", async () => {
   await withChat(reply("Ok."), async ({ client }) => {
     assert.deepEqual((await client.getState()).thinkingLevels, []);
-    assert.deepEqual(await client.setThinkingLevel("high"), { level: "off", available: [] });
+    assert.deepEqual(await client.setThinkingLevel("off"), { level: "off", available: [] });
+    await assert.rejects(client.setThinkingLevel("high"), /This model has no "high" reasoning level\./);
   });
 });
 
@@ -315,8 +388,9 @@ test("compacting by hand sends the harness its compact command, shows no reply, 
     const shownBefore = events.filter(event => event.type !== "status").length;
     const presentation = client.getTurnPresentation();
     noted = 0;
-    await client.compact("Keep the decisions.");
-    assert.equal(sentText(calls.filter(call => call.payload?.type === "message.dispatch").at(-1)!), "/compact Keep the decisions.");
+    await assert.rejects(client.compact("Keep the decisions."), /without instructions/);
+    await client.compact();
+    assert.equal(sentText(calls.filter(call => call.payload?.type === "message.dispatch").at(-1)!), "/compact");
     assert.equal(noted, 1);
     assert.equal(events.filter(event => event.type !== "status").length, shownBefore);
     assert.deepEqual(client.getTurnPresentation(), presentation);
@@ -337,13 +411,29 @@ test("a picture attached to a turn is handed to the engine and sent with the mes
   }, { answers: { "assets.persistChatAttachments": { attachments: [{ id: "stored-1" }] } } });
 });
 
+test("concurrent Chat titles use each initiating model and preserve the Engine's text generation settings", async () => {
+  const settings = { textGenerationModelSelection: { instanceId: "pi", model: "other" } };
+  await withChat(reply("Done."), async ({ client, engine, folder }) => {
+    const other = new EngineConversationClient("other-chat", folder, engine);
+    try {
+      await other.setModel("claudeAgent", "sonnet");
+      await Promise.all([client.prompt("Meeting notes."), other.prompt("Weekly budget.")]);
+      assert.deepEqual(await Promise.all([other.generateConversationTitle(), client.generateConversationTitle()]),
+        ["sonnet / Weekly budget.", "some-model / Meeting notes."]);
+      assert.deepEqual(await engine.rpc.call("server.getSettings"), settings);
+    } finally {
+      await other.stop();
+    }
+  }, { answers: { "server.getSettings": settings }, title: (seed, selection) => selection.model + " / " + seed });
+});
+
 test("a new Chat is titled by the engine from the person's first message", async () => {
   await withChat(reply("Done."), async ({ client, calls, emit }) => {
     assert.equal(await client.generateConversationTitle(), null);
     await client.prompt("Tidy the notes about the garden.", turn("task-1"));
     const launch = calls.find(call => call.tag === "orchestration.launchThread")!;
     assert.deepEqual([launch.payload.title, launch.payload.generateTitle], ["Tidy the notes about the garden.", true]);
-    assert.deepEqual(calls.find(call => call.tag === "server.updateSettings")!.payload, { patch: { textGenerationModelSelection: { instanceId: "codex", model: "some-model" } } });
+
     const title = client.generateConversationTitle();
     setTimeout(() => emit({ kind: "event", event: { type: "thread.metadata-updated", payload: { title: "Garden Notes" } } }), 5);
     assert.equal(await title, "Garden Notes");

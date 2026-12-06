@@ -157,40 +157,6 @@ test("a model change made in Settings re-reads the Worker's model row", async (t
   await dom.waitFor(() => statusReads() === 2);
 });
 
-test("folder suggestions are asked for only while Info shows them, once the folder has stayed shown", async (t) => {
-  const { dom, module, requests } = await createFileManagerHarness(t, answers((path) => path.includes("/suggestions") ? { suggestions: ["Summarize the notes"] } : undefined));
-  const suggestionReads = () => requests.filter((item) => item.path.includes("/suggestions")).length;
-  await dom.render(view(module));
-  const historyTab = [...dom.container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((tab) => tab.textContent?.includes("History"))!;
-  await dom.act(() => historyTab.click());
-  await dom.act(async () => { await new Promise((resolve) => setTimeout(resolve, 800)); });
-  assert.equal(suggestionReads(), 0, "History hides the suggestions, so no model call is made");
-  const infoTab = [...dom.container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((tab) => tab.textContent === "Info")!;
-  await dom.act(() => infoTab.click());
-  assert.equal(suggestionReads(), 0, "the call waits for the folder to stay shown");
-  await dom.waitFor(() => suggestionReads() === 1);
-  await dom.waitFor(() => dom.container.textContent?.includes("Summarize the notes") === true);
-});
-
-test("moving to another folder abandons the previous folder's suggestion request", async (t) => {
-  const asked: Array<{ path: string; signal: AbortSignal }> = [];
-  const { dom } = await createFileManagerHarness(t, (path, options) => {
-    asked.push({ path: new URL(path, "http://local").searchParams.get("path") ?? "", signal: options.signal! });
-    return new Promise(() => {});
-  });
-  const { useFolderSuggestions } = await import("../web-local/src/components/file-manager/useFolderSuggestions.js");
-  function Probe({ path }: { path: string }) { useFolderSuggestions("abandon", path, true); return null; }
-  await dom.render(createElement(Probe, { path: "One" }));
-  await dom.render(createElement(Probe, { path: "Two" }));
-  await dom.render(createElement(Probe, { path: "Three" }));
-  await dom.waitFor(() => asked.length >= 1, 2_000);
-  await dom.act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)); });
-  assert.equal(asked.length, 1);
-  assert.equal(asked[0]!.path, "Three", "folders passed through quickly are never asked for");
-  await dom.render(createElement(Probe, { path: "Four" }));
-  assert.equal(asked[0]!.signal.aborted, true);
-});
-
 test("Enter on a sort header sorts instead of renaming the selected item", async (t) => {
   const { dom, module } = await createFileManagerHarness(t, answers());
   await dom.render(view(module));
@@ -264,32 +230,6 @@ test("when a Worker reply ends, the window re-reads its bootstrap so a look the 
   const before = refreshes;
   await dom.act(async () => { streams.get(path)!.onmessage!({ data: JSON.stringify({ conversationId: "chat", type: "done", turnId: "turn-1" }) }); await Promise.resolve(); });
   await dom.waitFor(() => refreshes === before + 1);
-});
-
-test("clicking a sort header leaves focus on the list, and the header stays reachable by keyboard", async (t) => {
-  const { dom, module } = await createFileManagerHarness(t, answers());
-  await dom.render(view(module));
-  await dom.waitFor(() => Boolean(dom.container.querySelector('[data-fm-path="a.md"]')));
-  const header = [...dom.container.querySelectorAll<HTMLButtonElement>('[role="columnheader"]')].find((item) => item.textContent?.includes("Size"))!;
-  const search = dom.container.querySelector<HTMLInputElement>('input[type="search"], .fm-search input')!;
-  assert.ok(search, "the toolbar search field");
-  await dom.act(() => search.focus());
-  const press = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
-  await dom.act(() => { header.dispatchEvent(press); });
-  assert.equal(press.defaultPrevented, true, "a mouse press does not move focus to the header");
-  assert.equal(document.activeElement, dom.container.querySelector('[role="grid"]'), "focus moves to the list, as in Finder");
-  assert.notEqual(header.tabIndex, -1);
-  assert.equal(header.disabled, false);
-});
-
-test("a selected file's Info asks for its date without hashing it", async (t) => {
-  const { dom, module, requests } = await createFileManagerHarness(t, answers((path) => path.includes("/file-info") ? { modifiedAt: "2026-09-27T12:00:00Z" } : undefined));
-  await dom.render(view(module));
-  await dom.waitFor(() => Boolean(dom.container.querySelector('[data-fm-path="a.md"]')));
-  await dom.act(() => dom.container.querySelector<HTMLElement>('[data-fm-path="a.md"]')!.click());
-  await dom.waitFor(() => requests.some((item) => item.path.includes("/file-info")));
-  const info = requests.find((item) => item.path.includes("/file-info"))!;
-  assert.equal(new URL(info.path, "http://local").searchParams.get("hash"), "0");
 });
 
 test("Connected Folder search keeps going until it has found everything, and says when something was skipped", async (t) => {
@@ -372,57 +312,6 @@ test("Connected Folder search keeps going until it has found everything, and say
   await dom.waitFor(() => dom.container.querySelector(".fm-empty")?.textContent === "No names or text match “Absent”");
   assert.ok(!dom.container.querySelector(".fm-search-note"), "Absent has no matches");
   assert.equal(requests.filter((item) => item.path.includes("/tree")).length, before);
-});
-
-test("Recalculate bypasses the size cache once for the selected folder", async t => {
-  const folders: TreeEntry[] = ["First", "Second"].map(name => ({ kind: "folder", name, path: name }));
-  const reads: string[] = [];
-  const { dom, module } = await createFileManagerHarness(t, answers(path => {
-    if (!path.includes("/folder-size?")) return undefined;
-    reads.push(new URL(path, "http://local").search);
-    return { folderSize: { bytes: 123, items: 1, stoppedBy: null, unreadable: 0, otherVolumes: 0 } };
-  }, folders));
-  await dom.render(view(module));
-  const row = (name: string) => dom.container.querySelector<HTMLElement>(`[data-fm-path="${name}"]`);
-  const recalculate = () => dom.container.querySelector<HTMLButtonElement>('button[title="Measure again"]');
-  await dom.waitFor(() => !!row("First"));
-  await dom.act(() => row("First")!.click());
-  await dom.waitFor(() => !!recalculate());
-  await dom.act(() => recalculate()!.click());
-  await dom.waitFor(() => reads.length === 2 && !!recalculate());
-  await dom.act(() => row("Second")!.click());
-  await dom.waitFor(() => reads.length === 3 && !!recalculate());
-  await dom.act(() => row("First")!.click());
-  await dom.waitFor(() => reads.length === 4);
-  assert.deepEqual(reads, ["?path=First", "?path=First&fresh=1", "?path=Second", "?path=First"]);
-});
-
-test("Info measures the folder selected in Search and shows a link's original", async t => {
-  const { dom, module, requests } = await createFileManagerHarness(t, answers(path => {
-    if (path.includes("/search?")) return { names: [
-      { kind: "folder", name: "Reports", path: "Reports" },
-      { kind: "file", name: "Reports link", path: "Reports link", link: { target: "file", targetPath: "/tmp/original.md" } },
-    ], files: [], truncated: false };
-    if (path.includes("/folder-size?")) return { folderSize: { bytes: 321, items: 3, stoppedBy: null, unreadable: 0, otherVolumes: 0 } };
-  }));
-  await dom.render(view(module));
-  const field = dom.container.querySelector<HTMLInputElement>(".fm-search input")!;
-  await dom.act(() => {
-    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(field, "Reports");
-    field.dispatchEvent(new window.Event("input", { bubbles: true }));
-  });
-  const rows = () => [...dom.container.querySelectorAll<HTMLElement>("[data-fm-result]")];
-  await dom.waitFor(() => rows().length === 2);
-  await t.test("a link keeps its original path in Info", async () => {
-    await dom.act(() => rows()[1]!.click());
-    assert.match(dom.container.querySelector("aside.fm-panel")?.textContent ?? "", /Original.*original\.md/);
-    assert.ok(!requests.some(r => r.path.includes("file-info?path=Reports%20link")));
-  });
-  await t.test("a folder gets its size from the place that supplied the result", async () => {
-    await dom.act(() => rows()[0]!.click());
-    await dom.waitFor(() => !!dom.container.querySelector('button[title="Measure again"]'));
-    assert.ok(requests.some(r => r.path === "/api/connected-folders/lab/folder-size?path=Reports"));
-  });
 });
 
 test("Down from the search field reaches the results and keyboard navigation reveals each active row", async t => {

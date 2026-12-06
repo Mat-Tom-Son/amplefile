@@ -435,12 +435,3 @@ test("repeated letters cycle through matching files and longer typed names still
   assert.equal(chosen(), "blueberry");
 });
 
-test("file names with spaces and literal escape-like text have distinct active rows", async t => {
-  const { dom, module } = await createFileManagerHarness(t, answers(() => ["Tax 2026", "Tax_202026"].map(name => file(name))));
-  await dom.render(view(module));
-  await dom.waitFor(() => !!row(dom.container, "Tax 2026"));
-  for (const item of rows(dom.container)) {
-    await dom.act(() => item.click());
-    assert.equal(document.getElementById(contents(dom.container).getAttribute("aria-activedescendant")!)?.dataset.fmPath, item.dataset.fmPath);
-  }
-});

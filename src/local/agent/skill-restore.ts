@@ -4,13 +4,8 @@
  * restorable until its retention ends.
  */
 import { lstat, mkdir, open, readdir, realpath } from "node:fs/promises";
+import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
-
-import {
-  hasExplicitPiProjectMutationTrust,
-  resolvePiRuntime,
-  type PiRuntimeProvider,
-} from "./pi-runtime-config.js";
 
 function skillFrontmatterName(markdown: string): string | null {
   const frontmatter = /^---\s*\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(markdown)?.[1];
@@ -51,19 +46,14 @@ export async function restorePiSkill<R>(
     skillName: string;
     putBack: (destination: string) => Promise<R>;
   },
-  runtimeProvider?: PiRuntimeProvider,
 ): Promise<{ scope: "user" | "project"; restoredPath: string; restored: R }> {
-  const runtime = await resolvePiRuntime(connectedFolderRoot, runtimeProvider, { requestProjectTrust: false });
-  if (input.scope === "project" && !hasExplicitPiProjectMutationTrust(runtime)) {
-    throw new Error("Trust this Connected Folder before restoring Connected Folder–scoped Skills.");
-  }
   const segments = input.relativePath.split("/");
   if (!segments.length || segments.some((segment) => (
     !segment || segment === "." || segment === ".." || /[\\\u0000-\u001f:]/.test(segment)
   ))) {
     throw new Error("The kept Skill's path is invalid.");
   }
-  const root = piSkillsRoot(connectedFolderRoot, runtime.agentDir, input.scope);
+  const root = piSkillsRoot(connectedFolderRoot, input.scope);
   await mkdir(root, { recursive: true });
   const realRoot = await realpath(root);
   const destination = join(root, ...segments);
@@ -97,7 +87,9 @@ export async function restorePiSkill<R>(
   return { scope: input.scope, restoredPath: destination, restored };
 }
 
-function piSkillsRoot(connectedFolderRoot: string, agentDir: string, scope: "user" | "project"): string {
+/** A folder's own Pi Skills, or Pi's Everywhere ones in its profile folder (PI_CODING_AGENT_DIR, else ~/.pi/agent). */
+function piSkillsRoot(connectedFolderRoot: string, scope: "user" | "project"): string {
+  const agentDir = process.env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), ".pi", "agent");
   return resolve(scope === "project" ? join(connectedFolderRoot, ".pi", "skills") : join(agentDir, "skills"));
 }
 

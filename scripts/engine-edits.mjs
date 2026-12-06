@@ -93,6 +93,36 @@ export const engineEdits = [
     replacement: "message: projection.thread.title,\n",
   },
   {
+    why: "Title generation reads the first message's own run so other Chats and later model changes cannot redirect its material.",
+    file: "apps/server/src/orchestration-v2/ThreadTitleRegenerationService.ts",
+    pattern: /input\.threadId,\n        \["messages"\],\n/,
+    replacement: 'input.threadId,\n        ["messages", "runs"],\n',
+  },
+  {
+    why: "The title operation uses the initiating run's pinned model and fails closed if the run is missing.",
+    file: "apps/server/src/orchestration-v2/ThreadTitleRegenerationService.ts",
+    pattern: /      const result = yield\* textGeneration\.generateThreadTitle\(\{\n/,
+    replacement: `      const kind = input.kind;
+      const modelSelection = kind.type === "initial"
+        ? projection.runs.find(run => run.userMessageId === kind.messageId)?.modelSelection
+        : projection.thread.modelSelection;
+      if (!modelSelection) return { status: "failed" as const, message: "The Chat's title model is unavailable." };
+      const result = yield* textGeneration.generateThreadTitle({
+`,
+  },
+  {
+    why: "Pass the Chat's model directly to the title generator.",
+    file: "apps/server/src/orchestration-v2/ThreadTitleRegenerationService.ts",
+    pattern: /modelSelection: settings\.textGenerationModelSelection,/,
+    replacement: "modelSelection,",
+  },
+  {
+    why: "A title stays with its Chat's provider even when another provider could take over an exhausted text generation model.",
+    file: "apps/server/src/textGeneration/TextGeneration.ts",
+    pattern: /    if \(unusable \|\| exhaustedUsageWindow\(selected, now, selection\.model\)\) \{/,
+    replacement: '    if (operation !== "generateThreadTitle" && (unusable || exhaustedUsageWindow(selected, now, selection.model))) {',
+  },
+  {
     why: "The engine starts without its terminal library, which AmpleFile does not ship: a terminal the engine is asked for fails to open instead.",
     file: "apps/server/src/terminal/NodePtyAdapter.ts",
     pattern: /  const nodePty = yield\* Effect\.tryPromise\(\{[\s\S]*?\}\)\.pipe\(Effect\.orDie\);\n/,

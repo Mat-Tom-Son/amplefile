@@ -8,7 +8,6 @@ import { engineChoices } from "./engine-models.js";
 import { lstat, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { createConversation } from "../agent/chat-store.js";
-import { listPiModels } from "../agent/pi-runtime-config.js";
 import { getConnectedFolderCheckpoint } from "../history.js";
 import { resolveFolderTargets } from "../automations/folder-targets.js";
 import { ampleFileAutomationPlacedFileIds } from "../automations/automation-file-observer.js";
@@ -43,8 +42,8 @@ export function createAutomationHopPorts(state: LocalApiState): AmpleFileAutomat
     async chat(step, message, context) {
       const connectedFolder = await getConnectedFolder(step.connectedFolder);
       const conversation = await createConversation(connectedFolder.connectedFolderRoot);
-      // A step's own model applies to this new Chat only: Pi records it in the
-      // session without touching the Connected Folder's or anyone's defaults.
+      // A step's own model applies to this new Chat only: it is pinned to the
+      // Chat without touching the Connected Folder's or anyone's defaults.
       if (step.model) await (await getClient(state, connectedFolder.id, connectedFolder.connectedFolderRoot, conversation.id)).setModel(step.model.provider, step.model.id);
       const checkpoints: { pre?: string; post?: string } = {};
       const observer = (event: TurnCheckpointEvent): void => {
@@ -60,7 +59,7 @@ export function createAutomationHopPorts(state: LocalApiState): AmpleFileAutomat
           actorKind: "system",
           automationSource: { automationId: context.automationId, title: context.title },
         });
-        // Acts and Pi writes in this turn's request lineage are the run's own.
+        // Acts and file writes in this turn's request lineage are the run's own.
         context.turnAccepted(taskId);
         const settled = await waitForSettledRequest(state, connectedFolder.id, conversation.id, taskId, context.signal);
         const result = await completedRequestEnvelope(state, taskId);
@@ -96,7 +95,7 @@ export function createAutomationHopPorts(state: LocalApiState): AmpleFileAutomat
         ampleFileAgentAttachments: [],
         automationSource: { automationId: context.automationId, title: context.title },
       });
-      // Acts and Pi writes in this turn's request lineage are the run's own.
+      // Acts and file writes in this turn's request lineage are the run's own.
       context.turnAccepted(taskId);
       const settled = await waitForSettledRequest(state, scope.id, conversation.id, taskId, context.signal);
       return {
@@ -107,20 +106,13 @@ export function createAutomationHopPorts(state: LocalApiState): AmpleFileAutomat
         ...(settled.error !== undefined ? { error: settled.error } : {}),
       };
     },
-    async modelProblem(model, scope) {
+    async modelProblem(model) {
       const choices = engineChoices(state);
-      if (choices) {
-        // On the engine a step's model is one of an AI agent app's.
-        const provider = (await choices.list()).find((item) => item.id === model.provider);
-        const known = provider?.models.find((item) => item.id === model.id);
-        if (!provider || !known) return `AmpleFile does not know the model ${model.id} from ${model.provider}. Choose one Settings → AI Models lists.`;
-        return provider.ready ? null : `${known.name} needs ${provider.name} ready in Settings → AI Providers first.`;
-      }
-      const root = "connectedFolder" in scope ? (await getConnectedFolder(scope.connectedFolder)).connectedFolderRoot : ampleFileAgentScopeForRoutes(state).rootPath;
-      const known = (await listPiModels(root, state.runtimeProvider)).find((item) => item.provider === model.provider && item.id === model.id);
-      if (!known) return `AmpleFile does not know the model ${model.id} from ${model.provider}. Choose one Settings → AI Models lists.`;
-      if (!known.configured) return `${known.name} needs ${known.providerName} connected in Settings → AI Providers first.`;
-      return null;
+      // A step's model is one of an AI agent app's.
+      const provider = (await choices.list()).find((item) => item.id === model.provider);
+      const known = provider?.models.find((item) => item.id === model.id);
+      if (!provider || !known) return `AmpleFile does not know the model ${model.id} from ${model.provider}. Choose one Settings → AI Models lists.`;
+      return provider.ready ? null : `${known.name} needs ${provider.name} ready in Settings → AI Providers first.`;
     },
     async files(step, source, context) {
       // Both folders' History is claimed at once before either is reserved,

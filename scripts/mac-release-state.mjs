@@ -204,13 +204,11 @@ function normalizeDescriptor(descriptor) {
     teamId: String(descriptor.teamId ?? ""),
     feedOwner: String(descriptor.feedOwner ?? ""),
     feedRepo: String(descriptor.feedRepo ?? ""),
-    // Which repositories the release is published to follows from the stage.
-    feedStage: String(descriptor.feedStage ?? ""),
   };
 }
 
 function describeDescriptor(descriptor) {
   const feed = descriptor.feedOwner && descriptor.feedRepo ? `${descriptor.feedOwner}/${descriptor.feedRepo}` : "an unrecorded feed";
   return `${descriptor.mode || "unknown"} ${descriptor.version || "unknown"} ${descriptor.arch || "unknown"} `
-    + `checking ${feed} at the ${descriptor.feedStage || "unrecorded"} stage`;
+    + `checking ${feed}`;
 }

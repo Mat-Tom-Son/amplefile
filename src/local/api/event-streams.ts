@@ -40,14 +40,12 @@ import { canonicalConnectedFolderWatchRoot, subscribeFolderChanges } from "../co
 import { mayAffectConnectedFolderIndex } from "../index/content-policy.js";
 import { getConnectedFolder, resolveConnectedFolderPath } from "../connected-folder.js";
 import { assertAmpleFileAgentReadyForRoutes } from "./amplefile-agent-routes.js";
-import { extensionSnapshot } from "./extension-ui.js";
 import { badRequest, errorMessage, httpError, notFound, readJsonBody } from "./http.js";
 import {
   type ChatEventLog,
   type ChatEventLogEntry,
   type LocalApiRequest,
   type LocalApiState,
-  rememberConnectedFolderRoot,
   streamKey,
 } from "./state.js";
 import { queuedMessageEvent } from "./turn-acceptance.js";
@@ -152,7 +150,6 @@ async function openLocalEventSubscription(
         const registered = await getConnectedFolder(target.connectedFolderId);
         if (registered.connectedFolderRoot !== connectedFolder.connectedFolderRoot) throw notFound("Connected Folder changed while opening this Chat.");
         if (channel.closed) return;
-        rememberConnectedFolderRoot(state, registered.id, registered.connectedFolderRoot);
         openChatStream(state, channel, target.connectedFolderId, target.conversationId, subscription.lastEventId);
       }
     }
@@ -219,9 +216,6 @@ export function openChatStream(
   const streams = state.chatStreams.get(key) ?? new Set<LocalEventSink>();
   streams.add(res);
   state.chatStreams.set(key, streams);
-  const extensionScope = { conversationId, connectedFolderRoot: connectedFolderId === ampleFileAgentScopeId
-    ? ampleFileAgentRoot() : [...state.connectedFolderIdsByRoot].find(([, id]) => id === connectedFolderId)?.[0] ?? "" };
-  writeSseData(res, { type: "extension_ui_snapshot", conversationId, requests: extensionSnapshot(state, extensionScope) });
   const heartbeat = setInterval(() => {
     try {
       res.heartbeat();
@@ -355,7 +349,7 @@ export async function openStandardFolderFileStream(
 const maxChatEventEntries = 512;
 const maxChatEventBytes = 1024 * 1024;
 const maxIdleChatEventLogs = 200;
-export const maxChatStreamQueuedBytes = 512 * 1024;
+const maxChatStreamQueuedBytes = 512 * 1024;
 
 export function resetChatEventTurn(state: LocalApiState, key: string): void {
   const log = chatEventLog(state, key);
@@ -428,7 +422,7 @@ function writeSseEntry(response: LocalEventSink, entry: ChatEventLogEntry): void
   writeSseData(response, entry.data, entry.id);
 }
 
-export function writeSseData(response: LocalEventSink, data: unknown, id?: number): void {
+function writeSseData(response: LocalEventSink, data: unknown, id?: number): void {
   response.send(data, id);
 }
 
@@ -441,12 +435,6 @@ export function broadcast(state: LocalApiState, key: string, event: unknown): vo
     if (supplied === undefined || supplied === null) event = { ...event, turnId: activeTurnId ?? chatEventLog(state, key).turnId ?? null };
   }
   const entry = appendChatEvent(state, key, event);
-  const listeners = state.chatEventListeners.get(key);
-  if (listeners) {
-    for (const listener of [...listeners]) {
-      try { listener(event); } catch { listeners.delete(listener); }
-    }
-  }
   const streams = state.chatStreams.get(key);
   if (!streams) return;
   for (const response of [...streams]) {

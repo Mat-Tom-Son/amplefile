@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -8,7 +8,6 @@ import {
   assertCompatibleReleaseState,
   captureArtifactReceipt,
   computeReleaseFingerprint,
-  formatDuration,
   nextIncompleteStage,
   readReleaseState,
   releaseStatePath,
@@ -26,7 +25,7 @@ const descriptor = {
   signIdentity: "Developer ID Application: Example (TEAMID)",
   teamId: "TEAMID",
   feedOwner: "Example",
-  feedRepo: "amplefile-mac-releases",
+  feedRepo: "amplefile",
 };
 const fingerprint = "a".repeat(64);
 
@@ -97,30 +96,6 @@ test("release state rejects out-of-order stages that could skip verification", a
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
-});
-
-test("release timing labels stay compact for stage logs", () => {
-  assert.equal(formatDuration(125), "125ms");
-  assert.equal(formatDuration(1_250), "1.3s");
-  assert.equal(formatDuration(13_740), "14s");
-  assert.equal(formatDuration(125_000), "2m 5s");
-});
-
-test("macOS release commands expose separate RC, fresh, resume, status, and publish lanes", async () => {
-  const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
-  const builder = await readFile(new URL("../scripts/build-mac-desktop.mjs", import.meta.url), "utf8");
-  const candidate = await readFile(new URL("../scripts/build-mac-release-candidate.mjs", import.meta.url), "utf8");
-
-  assert.match(packageJson.scripts["desktop:rc:mac"], /build-mac-release-candidate/);
-  assert.match(packageJson.scripts["desktop:make:mac:release:resume"], /--release --resume/);
-  assert.match(packageJson.scripts["desktop:release:mac:status"], /mac-release-status/);
-  assert.match(packageJson.scripts["desktop:release:mac:ci"], /verify-release-ci/);
-  assert.match(packageJson.scripts["desktop:release:mac:resume"], /make:mac:release:resume/);
-  assert.match(builder, /assertCompatibleReleaseState/);
-  assert.match(builder, /assertSignedAppCheckpoint/);
-  assert.match(builder, /captureArtifactReceipt/);
-  assert.match(candidate, /AMPLEFILE_DESKTOP_OUTPUT_DIR: outputDirectory/);
-  assert.match(candidate, /--dir/);
 });
 
 test("direct publication requires a complete checkpoint bound to current source and every asset", async () => {

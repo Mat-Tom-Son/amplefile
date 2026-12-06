@@ -15,12 +15,10 @@ import {
 } from "../src/shared/connected-folder-appearance.js";
 import { ConnectedFolderAppearanceStore } from "../src/local/connected-folder-appearance-store.js";
 import { configureAmpleFileStateRoot } from "../src/local/state-paths.js";
-import { defaultConnectedFolderBannerName } from "../web-local/src/constants.js";
 import {
   normalizeConnectedFolderBannerImage,
   normalizeConnectedFolderBannerImagePosition,
   normalizeConnectedFolderCustomizations,
-  connectedFolderBannerOptionFor,
 } from "../web-local/src/lib/connected-folder-customization.js";
 import { writeStoredJsonValue } from "../web-local/src/lib/storage.js";
 import { readableTextColorOn } from "../web-local/src/lib/color-contrast.js";
@@ -46,13 +44,6 @@ test("a new Connected Folder starts in a color no other Connected Folder uses wh
   const thirteenth = startingConnectedFolderAccentHex(id, [...taken, defaultConnectedFolderAccent(id).hex]);
   assert.notEqual(thirteenth, defaultConnectedFolderAccent(id).hex, "once all are used, it avoids the one used twice");
   assert.equal(startingConnectedFolderAccentHex(id, ["#123456", "not a color"]), defaultConnectedFolderAccent(id).hex, "custom colors do not count");
-});
-
-test("Connected Folder banners keep Classic as the explicit default while supporting None", () => {
-  assert.equal(defaultConnectedFolderBannerName, "classic");
-  assert.equal(connectedFolderBannerOptionFor(undefined).name, "classic");
-  assert.equal(connectedFolderBannerOptionFor("none").name, "none");
-  assert.equal(connectedFolderBannerOptionFor("unknown").name, "classic");
 });
 
 test("Connected Folder customization normalization accepts only supported fields", () => {

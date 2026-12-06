@@ -9,20 +9,21 @@ import type { AgentModel, AgentStatus, ConnectedFolderSummary } from "../web-loc
 // file manager window (jsdom, a mocked local API).
 const lab = { id: "lab", name: "Lab", connectedFolderRoot: "/tmp/lab", location: { storage: "linked" } } as ConnectedFolderSummary;
 
-const model = (provider: string, id: string, name: string, authConfigured = true): AgentModel => ({ provider, providerName: provider === "anthropic" ? "Anthropic" : "OpenAI", id, name, authConfigured, oauthSupported: false });
+const model = (provider: string, id: string, name: string, authConfigured = true): AgentModel => ({ provider, providerName: provider === "anthropic" ? "Anthropic" : "OpenAI", id, name, authConfigured });
 const models = [model("anthropic", "claude-sonnet", "Claude Sonnet"), model("anthropic", "claude-opus", "Claude Opus"), model("openai", "gpt-5", "GPT-5", false)];
 
 interface Backend { status: AgentStatus; instructions: string; posts: Array<{ path: string; body: unknown }>; refuseInstructions: string | null }
 
 function answerFor(backend: Backend): ApiAnswer {
   return (path, options) => {
-    if (path === "/api/agent/models?scope=connected-folder&connectedFolderId=lab") return { models, status: backend.status, catalogs: [], instructions: backend.instructions };
+    if (path === "/api/agent/models?scope=connected-folder&connectedFolderId=lab") return { models, status: backend.status };
     if (path === "/api/agent/configure") {
       backend.posts.push({ path, body: options.body });
       const { provider, model: id } = options.body as { provider: string; model: string };
       backend.status = { ...backend.status, provider, model: id };
       return { status: backend.status };
     }
+    if (path.startsWith("/api/agent/instructions?")) return { instructions: backend.instructions };
     if (path === "/api/agent/instructions") {
       backend.posts.push({ path, body: options.body });
       if (backend.refuseInstructions) throw new Error(backend.refuseInstructions);
@@ -54,7 +55,7 @@ async function openWorker(t: Parameters<typeof createFileManagerHarness>[0], bac
   const customize = () => [...container.querySelectorAll<HTMLButtonElement>("aside.fm-panel .fm-info-tile")].find((tile) => tile.textContent === "Customize");
   await harness.dom.waitFor(() => Boolean(customize()));
   await harness.dom.act(() => customize()!.click());
-  await harness.dom.waitFor(() => Boolean(container.querySelector('[role="dialog"] .customize-model-row .model-catalog-trigger')));
+  await harness.dom.waitFor(() => Boolean(container.querySelector(':is([role="alert"], .model-catalog-trigger)')) && Boolean(container.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea:not(:disabled)')));
   const section = container.querySelector<HTMLElement>("#folder-appearance-section-worker")!;
   const type = async (element: HTMLTextAreaElement, value: string) => harness.dom.act(() => {
     Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(element, value);
@@ -69,7 +70,7 @@ test("Customize shows this Worker's model and instructions, and choosing a model
   const state = backend();
   const view = await openWorker(t, state);
   assert.equal(view.section.querySelector("h3")?.textContent, "Worker");
-  assert.match(view.section.querySelector(".customize-model-row")!.textContent ?? "", /Model.*Used for new Chats.*Claude Sonnet/s);
+  assert.match(view.section.querySelector(".customize-model-row")!.textContent ?? "", /Model.*Applies to the Worker’s next message.*Claude Sonnet/s);
   assert.equal(view.textarea().value, "Be brief.");
   await view.dom.act(() => view.section.querySelector<HTMLButtonElement>(".model-catalog-trigger")!.click());
   const options = [...view.section.querySelectorAll<HTMLButtonElement>('[role="option"]')];
@@ -104,7 +105,7 @@ test("the Instructions ⓘ explains them, and Escape closes the note before the 
   const tip = view.section.querySelector<HTMLButtonElement>('button[aria-label="About Instructions"]')!;
   const note = view.container.ownerDocument.getElementById(tip.getAttribute("aria-describedby")!)!;
   assert.equal(note.hidden, true);
-  assert.match(note.textContent ?? "", /every turn, whoever asks/);
+  assert.match(note.textContent ?? "", /apply to every message/);
   await view.dom.act(() => tip.focus());
   assert.equal(note.hidden, false);
   await view.dom.press("Escape");
@@ -114,12 +115,12 @@ test("the Instructions ⓘ explains them, and Escape closes the note before the 
   await view.dom.waitFor(() => !view.container.querySelector('[role="dialog"]'));
 });
 
-test("provider connections stay in Settings → AI Models, which the Worker section opens for this Connected Folder", async (t) => {
+test("the Worker section opens Settings → AI Models at this Connected Folder's row", async (t) => {
   const view = await openWorker(t, backend());
-  const link = [...view.section.querySelectorAll<HTMLButtonElement>(".customize-footnote button")].find((button) => button.textContent === "AI Models Settings")!;
+  const link = [...view.section.querySelectorAll<HTMLButtonElement>(".customize-footnote button")].find((button) => button.textContent === "Open AI Models")!;
   await view.dom.act(() => link.click());
-  assert.deepEqual(view.settings.map((args) => args.slice(0, 5)), [["ai-models", "connected-folder", false, "lab", false]]);
-  assert.equal(typeof view.settings[0]![5], "function", "Settings offers Back to this dialog");
+  assert.deepEqual(view.settings.map((args) => args.slice(0, 2)), [["ai-models", "lab"]]);
+  assert.equal(typeof view.settings[0]![2], "function", "Settings offers Back to this dialog");
 });
 
 test("choosing the suggested model saves it when the Worker's previous model has left the catalog", async t => {
@@ -158,4 +159,19 @@ test("a refresh started before a local save cannot restore the old model or inst
   await view.dom.act(finishRead);
   assert.equal(view.textarea().value, state.instructions);
   assert.equal(view.section.querySelector<HTMLElement>(".model-catalog-trigger")?.dataset.modelId, state.status.model);
+});
+
+test("Customize can load and save Worker instructions while Chat models are unavailable", async (t) => {
+  const state = backend();
+  const answer = answerFor(state);
+  const view = await openWorker(t, state, (path, options) => {
+    if (path.startsWith("/api/agent/models?")) throw new Error("The AmpleFile Engine is not running.");
+    return answer(path, options);
+  });
+  assert.match(view.section.querySelector('.customize-model-row [role="alert"]')?.textContent ?? "", /Engine is not running/);
+  assert.equal(view.textarea().value, "Be brief.");
+  await view.type(view.textarea(), "Use metric units.");
+  await view.dom.act(() => view.section.querySelector<HTMLButtonElement>(".customize-instructions button[type=submit]")!.click());
+  await view.dom.waitFor(() => view.section.querySelector(".customize-instructions .customize-feedback")?.textContent === "Saved");
+  assert.equal(state.instructions, "Use metric units.");
 });

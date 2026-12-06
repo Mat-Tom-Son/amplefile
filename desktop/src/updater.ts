@@ -42,8 +42,6 @@ export interface DesktopUpdates {
 }
 
 /** Kept as an alias for callers from the initial public release. */
-export type DesktopUpdateCheckResult = DesktopUpdateStatus;
-
 export interface DesktopUpdateInfoLike {
   version: string;
 }

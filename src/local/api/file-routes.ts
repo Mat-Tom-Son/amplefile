@@ -11,7 +11,6 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { extname } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { listConversations } from "../agent/chat-store.js";
 import { isGeneratedImageId } from "../agent/generated-image-store.js";
 import { createConnectedFolderMutationCheckpoint } from "../history.js";
 import { searchConnectedFolder } from "../search.js";
@@ -32,9 +31,7 @@ import {
   nestedRegisteredConnectedFolderPaths,
   writeConnectedFolderTextFile,
   writeUploadedFiles,
-  type ConnectedFolderSummary,
 } from "../connected-folder.js";
-import { getClient } from "./conversation-clients.js";
 import { openConnectedFolderFileStream, publishControlHint } from "./event-streams.js";
 import {
   createConnectedFolderFolderWithHistory,
@@ -43,7 +40,6 @@ import {
   deleteConnectedFolderEntryWithRecovery,
   moveConnectedFolderEntriesWithHistory,
   moveConnectedFolderEntryWithHistory,
-  normalizeConnectedFolderRelativePath,
   renameConnectedFolderEntryWithHistory,
 } from "./file-changes.js";
 import {
@@ -339,29 +335,8 @@ function searchBudget(params: URLSearchParams, name: string): number | undefined
   return Number(value);
 }
 
-/** One Connected Folder's files: suggestions, the tree, reading and saving, generated pictures, moves, renames, new folders, added files, deletes, ignore rules, file events, and uploads. */
+/** One Connected Folder's files: the tree, reading and saving, generated pictures, moves, renames, new folders, added files, deletes, ignore rules, file events, and uploads. */
 export async function handleFileRoutes({ state, req, res, url, method }: LocalApiRequest): Promise<boolean> {
-  // Suggested messages written from the folder: one bounded model call on the
-  // Connected Folder's model over its names and recent Chat titles, kept until the folder or its Chats change.
-  const suggestionsMatch = match(url.pathname, /^\/api\/connected-folders\/([^/]+)\/suggestions$/);
-  if (method === "GET" && suggestionsMatch) {
-    const connectedFolder = await getConnectedFolder(suggestionsMatch[1]);
-    // The window drops this request when the person moves on; the model call
-    // behind it stops with it.
-    const controller = new AbortController();
-    const abort = () => controller.abort();
-    req.once("aborted", abort);
-    res.once("close", abort);
-    try {
-      const suggestions = await folderSuggestions(state, connectedFolder, url.searchParams.get("path") ?? "", controller.signal);
-      if (!controller.signal.aborted && !res.destroyed) sendJson(res, { suggestions });
-    } finally {
-      req.off("aborted", abort);
-      res.off("close", abort);
-    }
-    return true;
-  }
-
   const treeMatch = match(url.pathname, /^\/api\/connected-folders\/([^/]+)\/tree$/);
   if (method === "GET" && treeMatch) {
     const connectedFolder = await getConnectedFolder(treeMatch[1]);
@@ -664,14 +639,6 @@ export async function handleFileRoutes({ state, req, res, url, method }: LocalAp
   return false;
 }
 
-/**
- * The per–Connected Folder client that carries bounded inference (the file
- * manager's folder suggestions). It is streamed, never prompted, so no Chat is
- * created and no transcript exists; the name only keeps it separate from the
- * Connected Folder's real conversations.
- */
-const ampleFileInferenceConversationId = "amplefile.inference";
-
 /** A JSON list of Connected Folder paths from a request body. */
 function connectedFolderPathList(value: unknown, emptyMessage: string): string[] {
   if (!Array.isArray(value) || !value.length) throw badRequest(emptyMessage);
@@ -739,51 +706,3 @@ function contentTypeForPath(path: string): string {
   }
 }
 
-const folderSuggestionCache = new Map<string, { key: string; at: number; suggestions: string[] }>();
-const folderSuggestionLifetimeMs = 30 * 60 * 1_000;
-
-/**
- * Up to four short messages a person might send next, written by the
- * Connected Folder's own model from the folder's names (and the folder shown inside
- * it) and its recent Chat titles. Kept while those stay the same; an empty
- * list means "use the plain ones" (no model, or the call failed).
- */
-async function folderSuggestions(state: LocalApiState, connectedFolder: ConnectedFolderSummary, path: string, signal?: AbortSignal): Promise<string[]> {
-  const relativePath = normalizeConnectedFolderRelativePath(path);
-  const scan = await scanConnectedFolderTree(connectedFolder.connectedFolderRoot, 0, relativePath, { includeIgnored: false, nestedFolderPaths: await nestedRegisteredConnectedFolderPaths(connectedFolder.connectedFolderRoot) }).catch(() => null);
-  const entries = (scan?.entries ?? []).slice(0, 80).map((entry) => `${entry.kind === "folder" ? "folder" : "file"}: ${entry.name}${entry.updatedAt ? ` (changed ${entry.updatedAt.slice(0, 10)})` : ""}`);
-  const chats = (await listConversations(connectedFolder.connectedFolderRoot).catch(() => [])).slice(0, 8).map((chat) => chat.title).filter(Boolean);
-  const key = JSON.stringify([relativePath, entries, chats]);
-  const cacheKey = `${connectedFolder.id}\0${relativePath}`;
-  const cached = folderSuggestionCache.get(cacheKey);
-  if (cached && cached.key === key && Date.now() - cached.at < folderSuggestionLifetimeMs) return cached.suggestions;
-  if (signal?.aborted) return [];
-  try {
-    const client = await getClient(state, connectedFolder.id, connectedFolder.connectedFolderRoot, ampleFileInferenceConversationId);
-    const outcome = await client.infer({
-      instructions: [
-        "Suggest up to four short messages this person might send next to the assistant that works in this folder.",
-        "Each is an instruction or question in their own words, 2 to 6 words, plain and specific to what is actually here (name real files or folders when it helps).",
-        "No numbering, quotes, or emoji. Prefer useful work: tidy, summarize, find, compare, plan, draft. Don't suggest anything that deletes files.",
-      ].join(" "),
-      input: JSON.stringify({ folder: relativePath ? `${connectedFolder.name}/${relativePath}` : connectedFolder.name, items: entries, recentChats: chats }),
-      outputSchema: {
-        type: "object",
-        properties: { suggestions: { type: "array", items: { type: "string", maxLength: 48 }, maxItems: 4 } },
-        required: ["suggestions"],
-        additionalProperties: false,
-      } as never,
-      maxOutputBytes: 2_048,
-      ...(signal ? { signal } : {}),
-    });
-    // A call stopped because the window moved on says nothing about the folder.
-    if (signal?.aborted) return [];
-    const suggestions = outcome.kind === "json"
-      ? ((outcome.json as { suggestions?: unknown }).suggestions as unknown[] ?? []).filter((item): item is string => typeof item === "string" && Boolean(item.trim())).map((item) => item.trim().replace(/[.]$/, "")).slice(0, 4)
-      : [];
-    folderSuggestionCache.set(cacheKey, { key, at: Date.now(), suggestions });
-    return suggestions;
-  } catch {
-    return [];
-  }
-}

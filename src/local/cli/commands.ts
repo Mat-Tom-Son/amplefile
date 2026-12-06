@@ -476,7 +476,7 @@ export function ampleFileCliHelp(productName = "AmpleFile", topic?: string): str
       "while worker instructions affect subsequent turns; --append adds one",
       "line after the current instructions and skips an exact repeat.",
       "Provider connections",
-      "and credentials stay in Settings → AI Models.",
+      "and credentials stay in Settings → AI Providers.",
       "",
     ].join("\n");
   }

@@ -13,58 +13,63 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { basename } from "node:path";
-import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { readFile } from "node:fs/promises";
+import { basename, extname } from "node:path";
 import type { ConversationClient } from "../agent/conversation-client.js";
 import {
-  buildTurnContextMessage, PiTurnFailure, turnImages,
-  type PiChatEvent, type PiConversationClientOptions, type PiConversationState, type PiFileToolWrite, type PiTurnContext,
-} from "../agent/pi-client.js";
+  buildTurnContextMessage, TurnFailure,
+  type ChatTurnEvent, type ConversationClientOptions, type ConversationState, type FileToolWrite, type TurnContext,
+} from "../agent/chat-turn.js";
+import { conversationNeedsGeneratedTitle, readConversation, settledChatMessages } from "../agent/chat-store.js";
 import { prepareAttachmentContext } from "../agent/attachment-budget.js";
 import { createAgentRecallTool } from "../agent/amplefile-agent-recall-tool.js";
 import { createBrowserTools } from "../agent/browser-tools.js";
-import type { ComputerControl, ComputerControlTools } from "../agent/computer-control.js";
+import type { ComputerControl, ComputerControlTools } from "../computer-control/index.js";
 import { createChecklistTool } from "../agent/checklist-tool.js";
-import { createImageGenerationTool, type ImageModelSource } from "../agent/image-generation-tool.js";
+import { createImageGenerationTool } from "../agent/image-generation-tool.js";
+import type { ImageProviderKeys } from "../agent/image-provider-keys.js";
 import { parseChatToolImage } from "../agent/turn-presentation.js";
 import { createCollaborationTools } from "../agent/collaboration-tools.js";
 import { appendConnectedFolderOperationsGuide, appendConnectedFolderRole } from "../agent/connected-folder-operations-guide.js";
 import { createBackgroundJobTools } from "../agent/job-tools.js";
-import { appendWorkerInstructions } from "../agent/pi-runtime-config.js";
+import { appendWorkerInstructions } from "../agent/worker-instructions.js";
 import { createRecallTool } from "../agent/recall-tool.js";
 import { ampleFileRolePreamble } from "../agent/role-preamble.js";
 import { appendToolFeedbackGuide } from "../agent/tool-feedback-guide.js";
+import { currentTurnEnvironment } from "../agent/turn-environment.js";
 import type { AmpleFileDurableTurnUsage } from "../agent/turn-store.js";
 import { createWorktreeTool } from "../agent/worktree-tool.js";
 import { readConnectedFolderRole } from "../connected-folder-role.js";
 import { chatContextBudgetTokens } from "../conversation-context.js";
-import { engineRefusal, type EngineConnection, type EngineStream } from "./engine-rpc.js";
-import { EngineTurn, type EngineTurnEvent } from "./engine-turn.js";
+import { EngineDisconnected, engineRefusal, type EngineConnection, type EngineStream, type EngineTurnConnection } from "./engine-rpc.js";
+import { EngineTurn, harnessImageTool, type EngineTurnEvent } from "./engine-turn.js";
 import { reasoningOf, type EngineHarness, type HarnessChoices, type Reasoning } from "./harness-choices.js";
-import type { HostToolServer } from "./host-tools.js";
+import type { HostTool, HostToolServer } from "./host-tools.js";
 
-export type { EngineHarness } from "./harness-choices.js";
 
 /** What every engine-run Chat shares: the connection, the tool server, and the harness in use. */
 export interface EngineChats {
   rpc: EngineConnection;
   tools: HostToolServer;
-  /** The harness (`pi`, `codex`, `claudeAgent`) and model that run every Chat, when the person's choices are not consulted. */
+  /** The harness and model that run every Chat, when the person's choices are not consulted. */
   harness?: EngineHarness;
   /** The person's choice of harness and model, by Connected Folder. */
   choices?: HarnessChoices;
 }
 
-export interface EngineConversationClientOptions extends PiConversationClientOptions {
-  /** The person's own instructions for Workers, from Settings → AI Models. */
+export interface EngineConversationClientOptions extends ConversationClientOptions {
+  /** The person's own Worker instructions from Customize Connected Folder. */
   workerInstructions?: () => Promise<string>;
-  /** The image models connected in Settings → AI Models; with them a Chat can make pictures. */
-  imageModels?: () => Promise<ImageModelSource>;
+  /** The image-provider keys saved in Settings → AI Providers; with them a Chat can make pictures. */
+  imageKeys?: ImageProviderKeys;
   /** Computer Control, behind the tools that see the screen and use apps; absent where no helper is configured. */
   computer?: ComputerControl;
   /** The scope whose choice of harness and model runs this Chat: a Connected Folder, or the AmpleFile Agent. */
   connectedFolderId?: string;
 }
+
+/** The kinds of picture a harness's own tool saves. */
+const harnessPictureTypes: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" };
 
 /** What one turn sends the harness. */
 interface OutgoingMessage {
@@ -83,19 +88,19 @@ interface RunningTurn {
   view: EngineTurn;
   usage: AmpleFileDurableTurnUsage | null;
   cancelled: boolean;
-  /** The message has gone to the engine, so there may be a run to stop. */
-  sent?: boolean;
+  controller: AbortController;
+  calls: Set<Promise<unknown>>;
+  connection?: EngineTurnConnection;
   /** The turn has settled, however it ended. */
   over?: boolean;
+  /** The harness finished its answer, so the reply's last words are the answer. */
+  completed?: boolean;
   /** A turn the Chat does not show: a compaction asked for by hand. */
   silent?: boolean;
   subscription?: EngineStream;
-  fail: (error: Error) => void;
 }
 
-const ENDED = new Set(["completed", "interrupted", "failed", "cancelled"]);
-/** How long Stop waits for the harness to stop before the Chat is let go anyway. */
-const STOP_WAIT_MS = 15_000;
+const ENDED = new Set(["completed", "interrupted", "failed", "cancelled", "rolled_back"]);
 /** How long a Chat waits for the title the engine writes after its first reply. */
 const TITLE_WAIT_MS = 30_000;
 /** Room for attachments when the harness has not yet said how large its context is. */
@@ -116,6 +121,14 @@ function named(name: string, message: string): Error {
   const error = new Error(message);
   error.name = name;
   return error;
+}
+
+function checkTurn(turn: RunningTurn): void {
+  if (turn.cancelled) throw named("TurnCancelledError", "The turn was stopped.");
+}
+
+function missingThread(error: unknown): boolean {
+  return /No orchestration projection exists for thread/.test(engineRefusal(error));
 }
 
 function alreadyThere(error: unknown): boolean {
@@ -146,14 +159,14 @@ export async function copyEngineConversation(engine: EngineChats, connectedFolde
       sourcePoint: { type: "latest_stable" },
     });
     return true;
-  } catch {
+  } catch (error) {
+    if (!missingThread(error)) throw error;
     return false;
   }
 }
 
 export class EngineConversationClient extends EventEmitter implements ConversationClient {
   private readonly threadId: string;
-  private readonly tools: ToolDefinition<any>[];
   private withdrawTools: (() => void) | undefined;
   /** Computer Control's tools for this Chat, once its first message has gone out. */
   private computer: ComputerControlTools | undefined;
@@ -173,10 +186,10 @@ export class EngineConversationClient extends EventEmitter implements Conversati
   /** How full the harness last said its context is. */
   private context: { used: number; window: number } | null = null;
   private compacting = false;
-  private readonly compactions = new Set<string>();
   private notices: Promise<void> = Promise.resolve();
   /** The words the engine was given to make a title from, when this client started the thread. */
   private titleSeed: string | null = null;
+  private cancelTitle?: () => void;
   /** True until a turn has carried the Chat's instructions, and again once the harness compacts. */
   private instructionsDue = true;
 
@@ -188,35 +201,38 @@ export class EngineConversationClient extends EventEmitter implements Conversati
   ) {
     super();
     this.threadId = engineThreadId(connectedFolderRoot, conversationId);
-    const task = () => (this.turn && !this.turn.cancelled ? this.turn.taskId : undefined);
-    this.tools = [
-      ...(options.worktrees ? [createWorktreeTool(options.worktrees, task)] : []),
-      ...(options.collaboration ? createCollaborationTools(options.collaboration, task) : []),
+  }
+
+  private toolsFor(turn: RunningTurn): HostTool[] {
+    const { options, connectedFolderRoot } = this;
+    const { taskId } = turn;
+    return [
+      ...(options.worktrees && taskId ? [createWorktreeTool(options.worktrees, taskId)] : []),
+      ...(options.collaboration && taskId ? createCollaborationTools(options.collaboration, taskId) : []),
       ...(options.recall ? [createRecallTool(options.recall)] : []),
       ...(options.agentRecall ? [createAgentRecallTool(options.agentRecall)] : []),
-      ...(options.imageModels ? [this.imageTool(options.imageModels)] : []),
-      ...(options.checklist ? [createChecklistTool({ host: options.checklist, taskId: task })] : []),
-      ...(options.backgroundJobs ? createBackgroundJobTools({ root: connectedFolderRoot, host: options.backgroundJobs, taskId: task, shell: () => ({}) }) : []),
+      ...(options.imageKeys ? [this.imageTool(options.imageKeys, turn)] : []),
+      ...(options.checklist && taskId ? [createChecklistTool({ host: options.checklist, taskId })] : []),
+      ...(options.backgroundJobs && taskId ? createBackgroundJobTools({ root: connectedFolderRoot, host: options.backgroundJobs, taskId }) : []),
       ...(options.browser ? createBrowserTools({ host: options.browser, ...(options.browserOwner ? { owner: options.browserOwner } : {}) }) : []),
     ];
   }
 
   /** generate_image, handing each picture it makes to the turn that asked for it. */
-  private imageTool(models: () => Promise<ImageModelSource>): ToolDefinition<any> {
+  private imageTool(keys: ImageProviderKeys, turn: RunningTurn): HostTool {
     const tool = createImageGenerationTool({
-      root: this.connectedFolderRoot, models,
+      root: this.connectedFolderRoot, keys,
       ...(this.options.imageModel ? { preferredModel: this.options.imageModel } : {}),
       ...(this.options.imageStore ? { store: this.options.imageStore } : {}),
     });
     return {
       ...tool,
-      execute: async (...call: Parameters<typeof tool.execute>) => {
-        const turn = this.turn;
-        const result: any = await tool.execute(...call);
-        if (turn && !turn.cancelled && !result?.isError) {
+      execute: async (...call: Parameters<HostTool["execute"]>) => {
+        const result = await tool.execute(...call);
+        if (!result?.isError) {
           const image = parseChatToolImage(result?.details);
           const path = result?.details?.path;
-          turn.view.keepImage({ ...(image ? { image } : {}), ...(typeof path === "string" ? { path } : {}) });
+          turn.view.keepImage(call[1].callId!, { ...(image ? { image } : {}), ...(typeof path === "string" ? { path } : {}) });
         }
         return result;
       },
@@ -226,10 +242,11 @@ export class EngineConversationClient extends EventEmitter implements Conversati
   /** What the harness is told about this Chat: who it is here, the person's own instructions, the folder's Role, and how AmpleFile works. */
   private async instructions(): Promise<string> {
     const role = this.options.role ?? "worker";
-    let parts = [ampleFileRolePreamble(role, null)];
+    let parts = [ampleFileRolePreamble(role)];
     parts = appendWorkerInstructions(parts, await this.options.workerInstructions?.());
     if (role === "worker") parts = appendConnectedFolderRole(parts, await readConnectedFolderRole(this.connectedFolderRoot));
     parts = appendConnectedFolderOperationsGuide(parts, this.options.operationsGuide);
+    if (role === "amplefile-agent" && this.options.agentInstructions) parts.push(this.options.agentInstructions);
     return [
       "<amplefile_instructions>",
       "AmpleFile's standing instructions for this Chat. They hold for the whole Chat and are not part of the person's message.",
@@ -238,10 +255,29 @@ export class EngineConversationClient extends EventEmitter implements Conversati
     ].join("\n\n");
   }
 
+  /**
+   * Keeps a picture the harness's own tool made, for the step that made it to show. The stream
+   * leaves out where the picture is; the item itself says. A picture that cannot be read is not
+   * shown, and the turn goes on: the harness still has its own copy.
+   */
+  private async keepHarnessPicture(rpc: EngineConnection, turn: RunningTurn, itemId: string): Promise<void> {
+    const store = this.options.imageStore;
+    if (!store) return;
+    try {
+      const full = await rpc.call<{ item?: { output?: { savedPath?: unknown } } }>("orchestration.getTurnItem", { threadId: this.threadId, itemId });
+      const savedPath = full?.item?.output?.savedPath;
+      if (typeof savedPath !== "string") return;
+      const mimeType = harnessPictureTypes[extname(savedPath).toLowerCase()];
+      if (!mimeType) return;
+      const kept = await store.save(await readFile(savedPath), mimeType, `Picture${extname(savedPath).toLowerCase()}`);
+      if (!turn.cancelled) turn.view.keepImage(itemId, { image: { id: kept.id, name: kept.name, mimeType } });
+    } catch { /* Not shown; see above. */ }
+  }
+
   private show(turn: RunningTurn, events: EngineTurnEvent[]): void {
     if (turn.cancelled || turn.silent) return;
-    for (const event of events) this.emit("event", { ...event, conversationId: this.conversationId, turnId: turn.taskId ?? null } satisfies PiChatEvent);
-    for (const path of turn.view.takeWrittenFiles()) this.emit("file-tool-wrote", { path, taskId: turn.taskId ?? null } as PiFileToolWrite);
+    for (const event of events) this.emit("event", { ...event, conversationId: this.conversationId, turnId: turn.taskId ?? null } satisfies ChatTurnEvent);
+    for (const path of turn.view.takeWrittenFiles()) this.emit("file-tool-wrote", { path, taskId: turn.taskId ?? null } as FileToolWrite);
   }
 
   /** Reads the person's choice afresh, so a change in Settings reaches the Chat's next message. */
@@ -263,6 +299,7 @@ export class EngineConversationClient extends EventEmitter implements Conversati
   }
 
   private readReasoning(): Promise<Reasoning | null> {
+    if (this.reasoning) return this.reasoning;
     const reading: Promise<Reasoning | null> = this.engine.rpc.call<any>("server.getConfig").then(config => {
       const models: any[] = (config?.providers ?? []).find((entry: any) => entry.instanceId === this.harness.id)?.models ?? [];
       this.modelName = models.find(entry => entry.slug === this.harness.model)?.name ?? null;
@@ -272,7 +309,7 @@ export class EngineConversationClient extends EventEmitter implements Conversati
       if (this.reasoning === reading) this.reasoning = null;
       return null;
     });
-    return this.reasoning ??= reading;
+    return this.reasoning = reading;
   }
 
   private async modelSelection() {
@@ -281,7 +318,7 @@ export class EngineConversationClient extends EventEmitter implements Conversati
   }
 
   /** Hands the turn's pictures to the engine, which sends them to the harness with the message. */
-  private async pictures(turn: RunningTurn, context: PiTurnContext): Promise<unknown[]> {
+  private async pictures(turn: RunningTurn, context: TurnContext): Promise<unknown[]> {
     const images = (context.contextAttachments ?? []).filter(attachment => attachment.includedInPrompt && attachment.image);
     if (!images.length) return [];
     const { attachments } = await this.engine.rpc.call<{ attachments: unknown[] }>("assets.persistChatAttachments", {
@@ -295,29 +332,46 @@ export class EngineConversationClient extends EventEmitter implements Conversati
   }
 
   private async send(turn: RunningTurn, text: string, attachments: unknown[], titleSeed?: string): Promise<void> {
-    const { rpc } = this.engine;
-    await this.useChosenHarness();
+    const rpc = turn.connection?.rpc ?? this.engine.rpc;
     const modelSelection = await this.modelSelection();
+    const dispatch = async (tag: string, payload: unknown) => {
+      checkTurn(turn);
+      try {
+        await rpc.call(tag, payload);
+      } catch (error) {
+        // An unacknowledged dispatch can already be running. Observe it by its message id.
+        if (!(error instanceof EngineDisconnected) || !turn.connection) throw error;
+        turn.connection.rpc = await turn.connection.reconnect();
+      }
+    };
     try {
-      await rpc.call("orchestration.dispatchCommand", { type: "message.dispatch", commandId: randomUUID(), createdBy: "user", creationSource: "web", threadId: this.threadId, messageId: turn.messageId, text, attachments, modelSelection, dispatchMode: { type: "start_immediately" } });
+      await dispatch("orchestration.dispatchCommand", { type: "message.dispatch", commandId: randomUUID(), createdBy: "user", creationSource: "web", threadId: this.threadId, messageId: turn.messageId, text, attachments, modelSelection, dispatchMode: { type: "start_immediately" } });
     } catch (error) {
-      if (!/No orchestration projection exists/.test(engineRefusal(error))) throw error;
+      if (!missingThread(error)) throw error;
       if (titleSeed === undefined) throw new Error("This Chat has nothing to compact yet.");
       // The Chat's first turn on the engine starts its thread. The engine titles it with the Chat's own harness.
-      await rpc.call("server.updateSettings", { patch: { textGenerationModelSelection: { instanceId: this.harness.id, model: this.harness.model } } }).catch(() => undefined);
-      this.titleSeed = titleSeed.trim().slice(0, 2_000) || this.conversationId;
-      await rpc.call("orchestration.launchThread", {
+      const projectId = await ensureProject(rpc, this.connectedFolderRoot);
+      const transcript = await readConversation(this.connectedFolderRoot, this.conversationId);
+      const history = settledChatMessages(transcript);
+      const generateTitle = history.length === 0 && conversationNeedsGeneratedTitle(transcript);
+      const seed = titleSeed.trim().slice(0, 2_000) || this.conversationId;
+      if (history.length) {
+        const previous = history.map(({ role, content, attachments, interruption }) => ({ role, content, attachments, interruption: interruption?.message }));
+        text = `Earlier messages from this Chat, in order:\n${JSON.stringify(previous)}\n\n${text}`;
+      }
+      await dispatch("orchestration.launchThread", {
         commandId: randomUUID(), creationSource: "web", threadId: this.threadId,
-        projectId: await ensureProject(rpc, this.connectedFolderRoot),
-        title: this.titleSeed, generateTitle: true, modelSelection,
+        projectId,
+        title: seed, generateTitle, modelSelection,
         runtimeMode: "full-access", interactionMode: "default", workspaceStrategy: { type: "root" },
         initialMessage: { messageId: turn.messageId, text, attachments },
       });
+      if (generateTitle) this.titleSeed = seed;
     }
   }
 
   /** Admits the turn's attachments against the room the harness has left, as the native client does. */
-  private async withAttachments(turn: RunningTurn, context: PiTurnContext): Promise<PiTurnContext> {
+  private async withAttachments(turn: RunningTurn, context: TurnContext): Promise<TurnContext> {
     const budget = chatContextBudgetTokens(this.context ? Math.max(0, Math.floor((this.context.window - this.context.used) * 0.6)) : UNKNOWN_CONTEXT_ATTACHMENT_TOKENS);
     const loaded = context.loadContextAttachments ? await context.loadContextAttachments(budget) : context.contextAttachments;
     if (!loaded?.length) return context;
@@ -326,14 +380,14 @@ export class EngineConversationClient extends EventEmitter implements Conversati
     return { ...context, contextAttachments: admission.attachments, attachmentReferenceManifest: admission.referenceManifest };
   }
 
-  async prompt(message: string, context: PiTurnContext = {}): Promise<string> {
+  async prompt(message: string, context: TurnContext = {}): Promise<string> {
     const taskId = context.ampleFileAgentTaskId ?? context.connectedFolderTurn?.taskId;
     return this.exchange({ ...(taskId ? { taskId } : {}) }, async turn => {
       await this.useChosenHarness();
       const instructions = this.instructionsDue ? await this.instructions() : "";
       const admitted = await this.withAttachments(turn, context);
       return {
-        text: [instructions, buildTurnContextMessage(admitted), message].filter(part => part.trim()).join("\n\n"),
+        text: [instructions, `Start amplefileCall at "${turn.messageId.slice(0, -6)}000001" this turn. Increment the final six digits for each new AmpleFile tool call. Retry with the same UUID. For collaboration actions it is also the receipt ID.`, buildTurnContextMessage({ ...admitted, environment: admitted.environment ?? currentTurnEnvironment() }), message].filter(part => part.trim()).join("\n\n"),
         attachments: await this.pictures(turn, admitted),
         titleSeed: message,
         carriesInstructions: Boolean(instructions),
@@ -347,46 +401,62 @@ export class EngineConversationClient extends EventEmitter implements Conversati
     compose: (turn: RunningTurn) => Promise<OutgoingMessage>,
   ): Promise<string> {
     if (this.turn) throw new Error("This Chat is already running a turn.");
-    let turn!: RunningTurn;
-    const failed = new Promise<never>((_resolve, reject) => {
-      turn = { messageId: randomUUID(), view: new EngineTurn(this.connectedFolderRoot), usage: null, cancelled: false, fail: reject, ...about };
-    });
+    const turn: RunningTurn = {
+      messageId: randomUUID(), view: new EngineTurn(this.connectedFolderRoot), usage: null,
+      cancelled: false, controller: new AbortController(), calls: new Set(), ...about,
+    };
     this.turn = turn;
     if (!turn.silent) this.lastTurn = turn;
     try {
-      return await Promise.race([failed, compose(turn).then(message => this.run(turn, message))]);
+      const message = await compose(turn);
+      return await this.run(turn, message);
+    } catch (error) {
+      // Quit may close the Engine connection while the harness is acknowledging Stop.
+      checkTurn(turn);
+      throw error;
     } finally {
       turn.over = true;
       turn.subscription?.cancel();
+      this.withdrawTools?.();
+      this.withdrawTools = undefined;
+      turn.controller.abort();
+      await Promise.allSettled(turn.calls);
       if (this.turn === turn) this.turn = null;
     }
   }
 
   private async run(turn: RunningTurn, message: OutgoingMessage): Promise<string> {
-    const { rpc } = this.engine;
-    const stopped = () => named("PiTurnCancelledError", "The turn was stopped.");
+    let rpc = this.engine.rpc;
+    const stopped = () => named("TurnCancelledError", "The turn was stopped.");
     // Stopped while the message was being put together: nothing goes to the harness.
     if (turn.cancelled) throw stopped();
-    await this.offerTools();
-    turn.sent = true;
+    if (!turn.silent) await this.offerTools(turn);
+    checkTurn(turn);
+    turn.connection = await rpc.bindTurn?.();
+    rpc = turn.connection?.rpc ?? rpc;
     await this.send(turn, message.text, message.attachments, message.titleSeed);
+    rpc = turn.connection?.rpc ?? rpc;
     // The harness has the Chat's instructions only once a message carrying them was taken.
     if (message.carriesInstructions) this.instructionsDue = false;
     const fetching: Array<Promise<void>> = [];
+    const compactions = new Set<string>();
     let failure: string | undefined;
     const outcome = await new Promise<{ status: string; message?: string }>((resolve, reject) => {
       const onEvent = (type: string, payload: any, runId: string | undefined) => {
         if (type === "run.updated") {
           if (payload.userMessageId === turn.messageId) turn.runId = payload.id;
           // Let the run's last item updates arrive before the turn closes.
-          if (payload.id === turn.runId && ENDED.has(payload.status)) setTimeout(() => resolve({ status: payload.status, message: payload.failure?.message ?? payload.error?.message }), 400);
+          if (payload.id === turn.runId && ENDED.has(payload.status)) {
+            turn.controller.abort();
+            setTimeout(() => resolve({ status: payload.status, message: payload.failure?.message ?? payload.error?.message }), 400);
+          }
           return;
         }
         // How full the context is comes with a step of the turn or, from some harnesses, with the session itself.
         const fullness = type === "provider-thread.updated" ? payload.contextUsage : type === "provider-turn.updated" && runId === turn.runId ? payload.tokenUsage : undefined;
         if (fullness?.maxTokens) {
           this.context = { used: fullness.usedTokens ?? 0, window: fullness.maxTokens };
-          if (!turn.silent) this.emit("event", { type: "runtime", runtime: this.state(), conversationId: this.conversationId, turnId: turn.taskId ?? null } as PiChatEvent);
+          if (!turn.silent) this.emit("event", { type: "runtime", runtime: this.state(), conversationId: this.conversationId, turnId: turn.taskId ?? null } as ChatTurnEvent);
         }
         if (!turn.runId || runId !== turn.runId) return;
         if (type === "provider-turn.updated" && payload.turnTokenUsage) {
@@ -398,97 +468,145 @@ export class EngineConversationClient extends EventEmitter implements Conversati
         if (payload.type === "compaction") {
           // A compacted session may have lost the Chat's instructions; the next turn carries them again.
           this.instructionsDue = true;
-          if (payload.status === "completed" && !this.compactions.has(payload.id)) {
-            this.compactions.add(payload.id);
+          if (payload.status === "completed" && !compactions.has(payload.id)) {
+            compactions.add(payload.id);
             this.notices = this.notices.then(() => this.options.onContextCompacted?.()).catch(() => undefined);
           }
           return;
         }
-        if (payload.type === "file_change" && payload.status === "completed" && !payload.diffStr) {
-          // The stream leaves a finished change's diff out; the item itself has it.
+        if ((payload.type === "file_change" && payload.status === "completed" && !payload.diffStr) || turn.view.needsImageInput(payload)) {
+          // The wire projection can omit a diff or shorten a picture's arguments.
+          // The step takes its place in the turn now; what is fetched fills it in.
+          this.show(turn, turn.view.apply({ ...payload, status: "inProgress" }));
           fetching.push(rpc.call<{ item?: unknown }>("orchestration.getTurnItem", { threadId: this.threadId, itemId: payload.id })
             .then(full => this.show(turn, turn.view.apply(full?.item ?? payload)), () => this.show(turn, turn.view.apply(payload))));
           return;
         }
+        if (payload.type === "dynamic_tool" && payload.toolName === harnessImageTool && payload.status === "completed") {
+          // The harness made a picture itself; the Chat shows it as it shows one AmpleFile made.
+          this.show(turn, turn.view.apply({ ...payload, status: "inProgress" }));
+          fetching.push(this.keepHarnessPicture(rpc, turn, payload.id).then(() => this.show(turn, turn.view.apply(payload))));
+          return;
+        }
         this.show(turn, turn.view.apply(payload));
       };
-      turn.subscription = rpc.stream("orchestration.subscribeThread", { threadId: this.threadId, requestCompletionMarker: true }, (frame: any) => {
+      const subscribe = () => rpc.stream("orchestration.subscribeThread", { threadId: this.threadId, requestCompletionMarker: true }, (frame: any) => {
         if (frame.kind === "snapshot") {
           // A run that began before this subscription is in the snapshot, not the events.
           const run = (frame.projection?.runs ?? []).find((entry: any) => entry.userMessageId === turn.messageId);
           if (run) {
             turn.runId = run.id;
-            if (ENDED.has(run.status)) resolve({ status: run.status, message: run.failure?.message });
+            const projection = frame.projection;
+            const thread = projection.providerThreads?.find((entry: any) => entry.id === run.providerThreadId);
+            if (thread) onEvent("provider-thread.updated", thread, run.id);
+            const nodes = new Set((projection.nodes ?? []).filter((node: any) => node.runId === run.id).map((node: any) => node.id));
+            for (const providerTurn of projection.providerTurns ?? []) {
+              if (nodes.has(providerTurn.nodeId)) onEvent("provider-turn.updated", providerTurn, run.id);
+            }
+            for (const item of projection.turnItems ?? []) {
+              if (item.runId === run.id) onEvent("turn-item.updated", item, run.id);
+            }
+            if (ENDED.has(run.status)) {
+              turn.controller.abort();
+              resolve({ status: run.status, message: run.failure?.message });
+            }
           }
         } else if (frame.kind === "event" && frame.event?.payload) {
           onEvent(frame.event.type, frame.event.payload, frame.event.runId);
         }
       });
-      turn.subscription.done.then(() => reject(new Error("The AmpleFile Engine stopped reporting this turn.")), reject);
+      const watch = async () => {
+        while (!turn.over) {
+          turn.subscription = subscribe();
+          try {
+            await turn.subscription.done;
+          } catch (error) {
+            if (!turn.connection) throw error;
+          }
+          if (!turn.connection) throw new Error("The AmpleFile Engine stopped reporting this turn.");
+          await new Promise(done => setTimeout(done, 250));
+          if (turn.over) return;
+          rpc = await turn.connection.reconnect();
+          turn.connection.rpc = rpc;
+        }
+      };
+      void watch().catch(reject);
     });
     await Promise.all(fetching);
     if (turn.cancelled) throw stopped();
     if (outcome.status === "completed") {
+      if (turn.silent && compactions.size === 0) throw new Error("The harness did not confirm that it compacted this Chat.");
+      turn.completed = true;
       const closing = turn.view.finish();
       if (closing) this.show(turn, [closing]);
       return turn.view.text();
     }
     if (outcome.status === "failed") {
-      throw new PiTurnFailure({ message: outcome.message ?? failure ?? "The harness could not finish this turn.", partialText: turn.view.text(), retryAttempts: 0, provider: this.harness.id, model: this.harness.model, activities: [] });
+      throw new TurnFailure({ message: outcome.message ?? failure ?? "The harness could not finish this turn.", partialText: turn.view.text(), retryAttempts: 0, provider: this.harness.id, model: this.harness.model, activities: [] });
     }
     throw stopped();
   }
 
-  /**
-   * Stop. The Chat shows nothing more of the turn from here, and the turn ends once the harness
-   * has stopped working, so nothing that follows a stopped turn finds it still writing. A harness
-   * that does not stop in time is let go of, and the turn ends anyway.
-   */
-  async abort(reason?: string): Promise<boolean> {
+  async abort(): Promise<boolean> {
     const turn = this.turn;
-    if (!turn || turn.cancelled) return false;
+    if (!turn || turn.cancelled || turn.over) return false;
     turn.cancelled = true;
-    void this.interrupt(turn).finally(() => turn.fail(named("PiTurnCancelledError", reason ?? "The turn was stopped.")));
+    turn.controller.abort();
+    void this.interrupt(turn);
     return true;
   }
 
-  /**
-   * Tells the engine to stop the turn's run and waits for the turn to end. The turn keeps
-   * listening meanwhile: that is how the run is learned, and how its end is. The engine refuses
-   * Stop until the harness's own turn has registered, so it is asked again until it takes it.
-   */
   private async interrupt(turn: RunningTurn): Promise<void> {
-    const deadline = Date.now() + STOP_WAIT_MS;
-    let asked = false;
-    while (!turn.over && Date.now() < deadline) {
-      if (turn.runId && !asked) {
+    while (!turn.over) {
+      if (turn.runId) {
         try {
-          await this.engine.rpc.call("orchestration.dispatchCommand", { type: "run.interrupt", commandId: randomUUID(), threadId: this.threadId, runId: turn.runId });
-          asked = true;
-        } catch (error) {
-          if (!/not interruptible/.test(engineRefusal(error))) return;
-        }
+          await (turn.connection?.rpc ?? this.engine.rpc).call("orchestration.dispatchCommand", { type: "run.interrupt", commandId: randomUUID(), threadId: this.threadId, runId: turn.runId });
+          return; // The run subscription independently confirms the end of the run.
+        } catch { /* A starting provider can refuse Stop until its native run is ready. */ }
       }
       await new Promise(resolve => setTimeout(resolve, 200));
     }
   }
 
   async steer(message: string): Promise<void> {
-    if (!this.turn || this.turn.cancelled) throw named("PiTurnNotRunningError", "No turn is running in this Chat; send the message normally.");
-    await this.engine.rpc.call("orchestration.dispatchCommand", { type: "message.dispatch", commandId: randomUUID(), createdBy: "user", creationSource: "web", threadId: this.threadId, messageId: randomUUID(), text: message, attachments: [], dispatchMode: { type: "steer_active" } });
+    if (!this.turn || this.turn.controller.signal.aborted) throw named("TurnNotRunningError", "No turn is running in this Chat; send the message normally.");
+    if (!this.turn.runId) throw named("TurnNotRunningError", "The harness is starting this turn. Try sending the message again in a moment.");
+    await (this.turn.connection?.rpc ?? this.engine.rpc).call("orchestration.dispatchCommand", { type: "message.dispatch", commandId: randomUUID(), createdBy: "user", creationSource: "web", threadId: this.threadId, messageId: randomUUID(), text: message, attachments: [], dispatchMode: { type: "steer_active", targetRunId: this.turn.runId } });
   }
 
-  /** Puts the Chat's tools where its harness finds them: once, before its first message goes out. */
-  private async offerTools(): Promise<void> {
-    if (this.withdrawTools) return;
-    // A Mac whose helper cannot load still chats; the harness is simply not offered the computer.
-    this.computer = await this.options.computer?.tools({ cwd: this.connectedFolderRoot, stop: () => void this.abort("You took the computer back.") })
+  private async offerTools(turn: RunningTurn): Promise<void> {
+    this.computer ??= await this.options.computer?.tools({ cwd: this.connectedFolderRoot, stop: () => void this.abort() })
       .catch(error => { console.warn("Computer Control is unavailable in this Chat:", error instanceof Error ? error.message : String(error)); return undefined; });
-    this.withdrawTools = this.engine.tools.offer(this.threadId, { cwd: this.connectedFolderRoot, tools: [...this.tools, ...(this.computer?.tools ?? [])] });
+    checkTurn(turn);
+    const callPrefix = turn.messageId.slice(0, -6);
+    const imageCalls = new Set<string>();
+    const tools = [...this.toolsFor(turn), ...(this.computer?.tools ?? [])].map((tool): HostTool => ({
+      ...tool,
+      parameters: {
+        ...tool.parameters,
+        properties: { ...(tool.parameters.properties as object), amplefileCall: { type: "string", description: "This turn's AmpleFile call identifier from the current message, with a fresh number for each call." } },
+        required: [...(tool.parameters.required as string[] ?? []), "amplefileCall"],
+      },
+      execute: async ({ amplefileCall, ...args }, context) => {
+        if (turn.controller.signal.aborted || typeof amplefileCall !== "string" ||
+          !amplefileCall.startsWith(callPrefix) || !/^\d{6}$/.test(amplefileCall.slice(callPrefix.length))) {
+          throw new Error("This call does not belong to the running turn. Use the call identifier in the current message.");
+        }
+        if (tool.name === "generate_image") {
+          if (imageCalls.has(amplefileCall)) throw new Error("That picture was already requested. Use a fresh call number for a new picture.");
+          imageCalls.add(amplefileCall);
+        }
+        const call = tool.execute(args, { ...context, signal: AbortSignal.any([context.signal, turn.controller.signal]), callId: amplefileCall });
+        turn.calls.add(call);
+        try { return await call; } finally { turn.calls.delete(call); }
+      },
+    }));
+    this.withdrawTools = this.engine.tools.offer(this.threadId, { cwd: this.connectedFolderRoot, tools });
   }
 
   async stop(): Promise<void> {
-    await this.abort("AmpleFile is closing");
+    this.cancelTitle?.();
+    await this.abort();
     this.withdrawTools?.();
     this.withdrawTools = undefined;
     await this.computer?.close().catch(() => undefined);
@@ -496,29 +614,26 @@ export class EngineConversationClient extends EventEmitter implements Conversati
   }
 
   getTurnWorkTrail() { return this.lastTurn?.view.workTrail() ?? []; }
-  getTurnPresentation() { return this.lastTurn?.view.presentation(true); }
+  /** A turn that was stopped or failed left no answer: what it wrote stays a note along the way. */
+  getTurnPresentation() { return this.lastTurn?.view.presentation(this.lastTurn.completed === true); }
   getTurnLivePresentation(taskId?: string) {
     if (!this.lastTurn || (taskId !== undefined && taskId !== this.lastTurn.taskId)) return undefined;
     return this.lastTurn.view.live();
   }
   getTurnUsage() { return this.lastTurn?.usage ?? null; }
-  /** Harnesses run their own sub-agents; the engine reports their work as steps of the turn. */
-  getTurnHelperRuns() { return []; }
 
-  private state(): PiConversationState {
+  private state(): ConversationState {
     const { used = null, window = null } = this.context ?? {};
     return {
-      sessionId: this.threadId,
       model: { provider: this.harness.id, id: this.harness.model, name: this.modelName ?? this.harness.model },
-      usage: { contextTokens: used, contextWindow: window, contextPercent: used !== null && window ? (used / window) * 100 : null, totalTokens: used ?? 0, cost: 0 },
+      usage: { contextTokens: used, contextWindow: window, contextPercent: used !== null && window ? (used / window) * 100 : null, totalTokens: used ?? 0 },
       thinkingLevel: this.thinkingLevel ?? this.reasoningNow?.initial ?? "off",
       thinkingLevels: this.reasoningNow?.levels ?? [],
-      activeTools: [...this.tools, ...(this.computer?.tools ?? [])].map(tool => tool.name),
       isStreaming: Boolean(this.turn && !this.turn.silent), isCompacting: this.compacting,
     };
   }
 
-  async getState(): Promise<PiConversationState> {
+  async getState(): Promise<ConversationState> {
     // A turn under way keeps the harness it started on; a change in Settings is for the next message.
     if (!this.turn) await this.useChosenHarness();
     await this.readReasoning();
@@ -539,13 +654,12 @@ export class EngineConversationClient extends EventEmitter implements Conversati
   async setThinkingLevel(level: string): Promise<{ level: string; available: string[] }> {
     await this.useChosenHarness();
     const reasoning = await this.readReasoning();
-    if (!reasoning) return { level: "off", available: [] };
-    if (!reasoning.levels.includes(level)) throw new Error(`This model has no "${level}" reasoning level.`);
+    // A model with no levels has reasoning off, and that is all it can be asked for.
+    if (!reasoning && level === "off") return { level: "off", available: [] };
+    if (!reasoning?.levels.includes(level)) throw new Error(`This model has no "${level}" reasoning level.`);
     this.thinkingLevel = level;
     return { level, available: reasoning.levels };
   }
-
-  setSessionName(): void {}
 
   /**
    * The engine writes a title after the first message of a thread; this waits
@@ -556,35 +670,47 @@ export class EngineConversationClient extends EventEmitter implements Conversati
     if (!seed) return null;
     this.titleSeed = null;
     return new Promise<string | null>(resolve => {
-      const settle = (title: unknown) => {
-        if (typeof title !== "string" || !title.trim() || title.trim() === seed) return;
+      // A thread that already has its title answers before the subscription call returns.
+      let done = false;
+      let stream: { cancel(): void } | undefined;
+      const finish = (title: string | null) => {
+        if (done) return;
+        done = true;
+        this.cancelTitle = undefined;
         clearTimeout(timer);
-        stream.cancel();
-        resolve(title.trim());
+        stream?.cancel();
+        resolve(title);
       };
-      const stream = this.engine.rpc.stream("orchestration.subscribeThread", { threadId: this.threadId }, (frame: any) => {
+      const settle = (title: unknown) => {
+        if (typeof title === "string" && title.trim() && title.trim() !== seed) finish(title.trim());
+      };
+      this.cancelTitle = () => finish(null);
+      const timer = setTimeout(this.cancelTitle, TITLE_WAIT_MS).unref();
+      const opened = this.engine.rpc.stream("orchestration.subscribeThread", { threadId: this.threadId }, (frame: any) => {
         if (frame.kind === "snapshot") settle(frame.projection?.thread?.title);
         else if (frame.kind === "event" && frame.event.type === "thread.metadata-updated") settle(frame.event.payload?.title);
       });
-      const timer = setTimeout(() => { stream.cancel(); resolve(null); }, TITLE_WAIT_MS);
-      stream.done.then(() => resolve(null), () => resolve(null));
+      stream = opened;
+      if (done) opened.cancel();
+      opened.done.then(() => finish(null), () => finish(null));
     });
   }
 
   /** Asks the harness to summarize its session now, the way its own `/compact` does. */
-  async compact(customInstructions?: string, options: { quiet?: boolean } = {}): Promise<void> {
+  async compact(customInstructions?: string): Promise<void> {
     if (this.turn) throw new Error("Wait for the current turn to finish before compacting this Chat.");
-    if (!options.quiet) this.emit("event", { type: "status", message: "Compacting conversation context.", conversationId: this.conversationId, turnId: null } as PiChatEvent);
+    if (customInstructions?.trim()) throw Object.assign(new Error("This harness takes no compaction instructions. Compact the Chat without instructions."), { statusCode: 400 });
+    this.emit("event", { type: "status", message: "Compacting conversation context.", conversationId: this.conversationId, turnId: null } as ChatTurnEvent);
     this.compacting = true;
     try {
-      await this.exchange({ silent: true }, async () => ({ text: ["/compact", customInstructions?.trim()].filter(Boolean).join(" "), attachments: [] }));
+      await this.exchange({ silent: true }, async () => {
+        await this.useChosenHarness();
+        return { text: "/compact", attachments: [] };
+      });
       await this.notices;
     } finally {
       this.compacting = false;
     }
   }
 
-  backgroundCompactionDue(): boolean { return false; }
-  abortCompaction(): void { if (this.turn?.silent) void this.abort("Compaction was stopped."); }
-  async infer(): Promise<never> { throw new Error("Suggestions need a model connected in Settings → AI Models."); }
 }

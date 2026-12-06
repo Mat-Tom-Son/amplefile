@@ -11,20 +11,20 @@
  * AmpleFile Agent's conversation — those never enter a Worker turn.
  *
  * Nothing here is written into the Connected Folder: a system-prompt appendix
- * lives in the Pi session, not in `.pi/` or `.amplefile/`.
+ * rides the turn, not `.pi/` or `.amplefile/`.
  */
 import { describeConnectedFolderRole, type ConnectedFolderRole } from "../../shared/connected-folder-role.js";
 import { ampleFileAgentScopeId } from "../state-paths.js";
 
-export const ampleFileConnectedFolderOperationsGuideHeading = "## Working with AmpleFile";
+const ampleFileConnectedFolderOperationsGuideHeading = "## Working with AmpleFile";
 
-export const ampleFileWorkerWorkingFilesGuide = [
+const ampleFileWorkerWorkingFilesGuide = [
   "## Worker working files",
   "",
   "Keep your working files in `.worker/` inside this Connected Folder: drafts, scripts, intermediate data, OCR text, page renders and other scratch. Create it only when needed; use a new task subfolder named with this turn's task id so concurrent Chats do not overwrite each other. Deliver requested files outside `.worker/`, in the person's chosen location or a clearly named ordinary location. Edit existing project files in place when that is the task. `.worker/` is ordinary visible content, available to Files, Search, History and attachments under their normal limits and ignore settings; it is not private, automatically cleaned, or executable configuration. Respect existing contents and the person's instructions. If `.worker` is a file, link, or another registered Connected Folder, ask for a suitable location. Never move, delete, or ignore their files just to organize your scratch.",
 ].join("\n");
 
-export function ampleFileConnectedFolderOperationsGuide(executable = "amplefile"): string {
+function ampleFileConnectedFolderOperationsGuide(executable = "amplefile"): string {
   const cmd = executable;
   return [
     ampleFileConnectedFolderOperationsGuideHeading,
@@ -105,11 +105,11 @@ export function appendConnectedFolderOperationsGuide(base: string[], guide: stri
   return value ? [...base, value, ampleFileWorkerWorkingFilesGuide] : base;
 }
 
-export const ampleFileConnectedFolderRoleHeading = "## Role of this Connected Folder";
+const ampleFileConnectedFolderRoleHeading = "## Role of this Connected Folder";
 
 /**
  * This Connected Folder's own Role, appended right after the Worker
- * instructions and in the same manner: part of the Pi system prompt, never
+ * instructions and in the same manner: part of what every turn is told, never
  * written into the folder by this step. Nothing is added when there is none.
  */
 export function appendConnectedFolderRole(base: string[], role: ConnectedFolderRole | null | undefined): string[] {

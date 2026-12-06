@@ -6,6 +6,8 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import feedModule from "./mac-release-feed.cjs";
+import macUpdate from "./mac-update-metadata.cjs";
+import yaml from "js-yaml";
 import { releaseManifestFeedFailures } from "./mac-release-publication.mjs";
 import indexRuntimeFiles from "./index-runtime-files.cjs";
 
@@ -32,11 +34,8 @@ const zipPath = join(builderDir, `${artifactStem}.zip`);
 const updatePath = join(builderDir, "latest-mac.yml");
 const manifestPath = join(builderDir, `${identity.productName}-mac-release-manifest.json`);
 const textManifestPath = join(builderDir, `${identity.productName}-mac-release-manifest.txt`);
-const feed = feedModule.resolveMacReleaseFeed(identity);
-// What the packaged app checks, which for the bridge release is not the only
-// place the release is published.
-const expectedFeedOwner = feed.packaged.owner;
-const expectedFeedRepo = feed.packaged.repo;
+// The feed the packaged app must check.
+const feed = feedModule.macReleaseRepository(identity);
 const failures = [];
 
 for (const [path, label] of [
@@ -82,6 +81,8 @@ async function verifyApplication() {
   const bundleId = await commandValue("/usr/libexec/PlistBuddy", ["-c", "Print :CFBundleIdentifier", join(appPath, "Contents", "Info.plist")]);
   const bundleName = await commandValue("/usr/libexec/PlistBuddy", ["-c", "Print :CFBundleName", join(appPath, "Contents", "Info.plist")]);
   const bundleVersion = await commandValue("/usr/libexec/PlistBuddy", ["-c", "Print :CFBundleShortVersionString", join(appPath, "Contents", "Info.plist")]);
+  const minimum = await commandValue("/usr/libexec/PlistBuddy", ["-c", "Print :LSMinimumSystemVersion", join(appPath, "Contents", "Info.plist")]);
+  if (minimum !== macUpdate.minimumMacVersion.macOS) failures.push(`Unexpected minimum macOS version: ${minimum || "missing"}.`);
   const category = await commandValue("/usr/libexec/PlistBuddy", ["-c", "Print :LSApplicationCategoryType", join(appPath, "Contents", "Info.plist")]);
   if (bundleId !== expectedBundleId) failures.push(`Unexpected bundle identifier: ${bundleId || "missing"}.`);
   if (bundleName !== expectedProductName) failures.push(`Unexpected bundle name: ${bundleName || "missing"}.`);
@@ -153,6 +154,9 @@ async function verifyUnpackedNativeCode() {
 
 function verifyUpdateManifest() {
   const manifest = readFileSync(updatePath, "utf8");
+  if (releaseBuild && yaml.load(manifest).minimumSystemVersion !== macUpdate.minimumMacVersion.darwin) {
+    failures.push("latest-mac.yml has the wrong minimum system version for automatic updates.");
+  }
   if (!new RegExp(`^version:\\s*${escapeRegExp(version)}\\s*$`, "m").test(manifest)) failures.push("latest-mac.yml has the wrong version.");
   for (const path of [dmgPath, zipPath]) {
     if (!existsSync(path)) continue;
@@ -164,12 +168,12 @@ function verifyUpdateManifest() {
 }
 
 function verifyEmbeddedUpdateFeed() {
-  const feed = readFileSync(join(resourcesPath, "app-update.yml"), "utf8");
-  expectYamlScalar(feed, "provider", "github", "embedded updater provider");
-  expectYamlScalar(feed, "owner", expectedFeedOwner, "embedded updater owner");
-  expectYamlScalar(feed, "repo", expectedFeedRepo, "embedded updater repository");
-  expectYamlScalar(feed, "releaseType", "release", "embedded updater channel");
-  expectYamlScalar(feed, "updaterCacheDirName", identity.updaterCacheDirectoryName, "embedded updater cache directory");
+  const text = readFileSync(join(resourcesPath, "app-update.yml"), "utf8");
+  expectYamlScalar(text, "provider", "github", "embedded updater provider");
+  expectYamlScalar(text, "owner", feed.owner, "embedded updater owner");
+  expectYamlScalar(text, "repo", feed.repo, "embedded updater repository");
+  expectYamlScalar(text, "releaseType", "release", "embedded updater channel");
+  expectYamlScalar(text, "updaterCacheDirName", identity.updaterCacheDirectoryName, "embedded updater cache directory");
 }
 
 function verifyReleaseManifest() {

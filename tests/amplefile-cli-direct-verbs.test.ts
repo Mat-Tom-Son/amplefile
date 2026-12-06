@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { holdOrFail, startFakeEngineChats } from "./support/engine.js";
 
 import {
   createAmpleFileCliActRequest,
@@ -46,25 +47,19 @@ async function directVerbHarness(prefix: string): Promise<{
   const sandbox = await mkdtemp(join(tmpdir(), `amplefile-direct-verbs-${prefix}-`));
   // A `/hold` extension command lets a test run a turn that needs no model,
   // and the prompt gate lets it act inside "its own running turn".
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  await writeFile(join(sandbox, "agent", "extensions", "hold.ts"), `export default function (pi) {
-    pi.registerCommand("hold", {
-      description: "Hold a test turn",
-      handler: async () => await new Promise((resolve) => setTimeout(resolve, 50)),
-    });
-  }\n`, "utf8");
   const held = new Set<string>();
   const pending: HeldTurn[] = [];
   // Once teardown starts no turn is held: a turn accepted a moment ago may
   // reach the gate after the last release, and a held turn would keep
   // `close()` waiting forever.
   let draining = false;
+  const chats = await startFakeEngineChats(holdOrFail(50));
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return { agentDir: join(sandbox, "agent") }; } },
+    engine: chats.engine,
     beforeAgentPrompt: async (event) => {
       if (draining || !held.has(event.connectedFolderId)) return;
       await new Promise<void>((release) => pending.push({ taskId: event.taskId, connectedFolderId: event.connectedFolderId, release }));
@@ -106,6 +101,7 @@ async function directVerbHarness(prefix: string): Promise<{
       draining = true;
       for (const turn of pending.splice(0)) turn.release();
       await api.close();
+      await chats.close();
       await rm(sandbox, { recursive: true, force: true });
     },
   };

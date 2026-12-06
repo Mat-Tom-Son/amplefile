@@ -631,11 +631,6 @@ test("the local API wires the overview's live-registry readers end to end", asyn
     stateBase: stateRoot,
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: {
-      async resolveRuntime() {
-        return { agentDir: join(sandbox, "agent") };
-      },
-    },
   });
   try {
     const facade = api.actFacade;

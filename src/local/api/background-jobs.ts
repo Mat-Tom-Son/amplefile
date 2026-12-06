@@ -20,7 +20,7 @@ import {
   type AmpleFileJobRecord,
 } from "../jobs/job-records.js";
 import { describeJobOutputRead, fenceJobOutput } from "../jobs/job-output.js";
-import { AmpleFileJobService, isUndeliveredFollowUp, type AmpleFileJobShell } from "../jobs/job-service.js";
+import { AmpleFileJobService, isUndeliveredFollowUp } from "../jobs/job-service.js";
 import { AmpleFileJobStore } from "../jobs/job-store.js";
 import type { BackgroundJobToolHost } from "../agent/job-tools.js";
 import { connectedFolderTurnHistory } from "../agent/connected-folder-turn-context.js";
@@ -101,7 +101,25 @@ function queueBackgroundJobSettle(state: LocalApiState, job: AmpleFileJobRecord)
     .catch((error: unknown) => {
       console.error(`A background job's follow-up could not be evaluated: ${errorMessage(error)}`);
     })
-    .then(() => settleBackgroundJobOnRequest(state, job));
+    .then(() => {
+      // While the turn that started it still runs, the follow-up cannot be decided yet. The job
+      // stays running on its request until that turn settles and decides it (settleEndedJobsOnRequest).
+      const own = state.requests.byTaskId(job.taskId)?.turns.at(-1)?.state;
+      if (own === "accepted" || own === "running") return;
+      return settleBackgroundJobOnRequest(state, job);
+    });
+}
+
+/**
+ * After a turn settles and its follow-up is decided: records, on the turn's request, the end of
+ * every job that finished while the turn was still running.
+ */
+export async function settleEndedJobsOnRequest(state: LocalApiState, taskId: string): Promise<void> {
+  for (const ref of state.requests.byTaskId(taskId)?.jobs ?? []) {
+    if (ref.state !== "running") continue;
+    const job = state.jobs.get(ref.jobId);
+    if (job && isAmpleFileJobTerminalState(job.state)) await settleBackgroundJobOnRequest(state, job);
+  }
 }
 
 export async function settleBackgroundJobOnRequest(state: LocalApiState, job: AmpleFileJobRecord): Promise<void> {
@@ -167,7 +185,7 @@ export async function backgroundJobsForTurn(
   connectedFolderId: string,
   conversationId: string,
   taskId: string,
-): Promise<NonNullable<import("../agent/pi-client.js").PiTurnContext["backgroundJobs"]>> {
+): Promise<NonNullable<import("../agent/chat-turn.js").TurnContext["backgroundJobs"]>> {
   const jobs = state.jobs.list({ connectedFolderId: connectedFolderId === ampleFileAgentScopeId ? null : connectedFolderId, conversationId });
   if (!jobs.length) return [];
   const now = new Date();
@@ -199,7 +217,6 @@ export async function startBackgroundJob(state: LocalApiState, input: {
   cwd: string;
   timeoutSeconds?: number;
   surface: "tool" | "cli";
-  shell?: AmpleFileJobShell;
 }): Promise<AmpleFileJobRecord> {
   const request = state.requests.byTaskId(input.taskId);
   if (!request || !state.requests.isAccepting(input.taskId)) {
@@ -220,7 +237,6 @@ export async function startBackgroundJob(state: LocalApiState, input: {
     cwd: input.cwd,
     ...(input.timeoutSeconds !== undefined ? { timeoutSeconds: input.timeoutSeconds } : {}),
     surface: input.surface,
-    ...(input.shell ? { shell: input.shell } : {}),
   });
   await state.requests.recordAction(input.taskId, {
     command: "jobs.start",

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { posix, win32 } from "node:path";
+import { join, posix, win32 } from "node:path";
+import { comparableForms, formsContain } from "./path-comparison.js";
 
 const developmentStateDirectoryName = "AmpleFile Development";
 const productionStateDirectoryName = "AmpleFile";
@@ -49,6 +50,20 @@ export function loadLocalEnvironmentFile(
   }
 }
 
+/** Resolve all three services together before any one of them opens its state. */
+export async function localDevelopmentServices(input: LocalDevelopmentEnvironment = {}) {
+  const api = createLocalDevelopmentApiOptions(input);
+  const engineHome = join(api.stateBase, "engine");
+  const computerControlRoot = join(api.stateBase, "assistant-tools");
+  const installed = await comparableForms(join(platformApplicationDataBase(input), productionStateDirectoryName));
+  for (const path of [api.stateBase, engineHome, computerControlRoot]) {
+    if (formsContain(installed, await comparableForms(path))) {
+      throw new Error("Choose a development state directory separate from the installed AmpleFile profile.");
+    }
+  }
+  return { api, engineHome, computerControlRoot };
+}
+
 /**
  * Development must not silently open the installed product's state. An
  * explicit AMPLEFILE_STATE_DIR remains available for intentional fixtures and
@@ -60,39 +75,23 @@ export function localDevelopmentStateRoot(input: LocalDevelopmentEnvironment = {
   const paths = platform === "win32" ? win32 : posix;
   const currentDirectory = input.currentDirectory ?? process.cwd();
   const override = environment.AMPLEFILE_STATE_DIR?.trim();
-  if (override) return paths.resolve(currentDirectory, override);
-
-  const homeDirectory = input.homeDirectory ?? homedir();
-  const appDataBase = platformApplicationDataBase({ environment, platform, homeDirectory });
-  const developmentRoot = paths.resolve(appDataBase, developmentStateDirectoryName);
-  const productionRoot = paths.resolve(appDataBase, productionStateDirectoryName);
-  const comparableDevelopmentRoot = comparablePath(developmentRoot, platform);
-  const comparableProductionRoot = comparablePath(productionRoot, platform);
-  if (comparableDevelopmentRoot === comparableProductionRoot) {
-    throw new Error("The default development state directory must be separate from AmpleFile application state.");
-  }
-  return developmentRoot;
+  return override ? paths.resolve(currentDirectory, override) : paths.resolve(platformApplicationDataBase(input), developmentStateDirectoryName);
 }
 
-function platformApplicationDataBase(input: {
-  environment: Environment;
-  platform: NodeJS.Platform;
-  homeDirectory: string;
-}): string {
-  const paths = input.platform === "win32" ? win32 : posix;
-  if (input.platform === "win32") {
-    const appData = input.environment.APPDATA?.trim();
+function platformApplicationDataBase(input: LocalDevelopmentEnvironment): string {
+  const platform = input.platform ?? process.platform;
+  const environment = input.environment ?? process.env;
+  const homeDirectory = input.homeDirectory ?? homedir();
+  const paths = platform === "win32" ? win32 : posix;
+  if (platform === "win32") {
+    const appData = environment.APPDATA?.trim();
     if (appData) return paths.resolve(appData);
   }
-  if (input.platform === "darwin") {
-    return paths.resolve(input.homeDirectory, "Library", "Application Support");
+  if (platform === "darwin") {
+    return paths.resolve(homeDirectory, "Library", "Application Support");
   }
-  const xdgConfigHome = input.environment.XDG_CONFIG_HOME?.trim();
+  const xdgConfigHome = environment.XDG_CONFIG_HOME?.trim();
   return xdgConfigHome
     ? paths.resolve(xdgConfigHome)
-    : paths.resolve(input.homeDirectory, ".config");
-}
-
-function comparablePath(value: string, platform: NodeJS.Platform): string {
-  return platform === "win32" ? value.toLowerCase() : value;
+    : paths.resolve(homeDirectory, ".config");
 }

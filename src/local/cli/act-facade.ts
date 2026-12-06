@@ -81,11 +81,6 @@ export interface AmpleFileActRecentlyDeletedEntry {
 }
 
 /** The Recently deleted item a destroying verb produced. */
-export interface AmpleFileActRecentlyDeletedRef {
-  entryId: string;
-  restoreBy: string;
-}
-
 export interface AmpleFileActConversationRef {
   id: string;
   title: string;
@@ -488,7 +483,6 @@ export interface AmpleFileActAutomationModel {
   providerName: string;
   id: string;
   name: string;
-  seesImages: boolean;
 }
 
 /** The full review projection for `automations show`. */
@@ -544,7 +538,7 @@ export interface AmpleFileActFacade {
   workerShow(input: { connectedFolder: string }): Promise<{
     connectedFolder: AmpleFileActConnectedFolderRef;
     model: { provider: string; id: string } | null;
-    availableModels: Array<{ provider: string; id: string; name: string; reasoning: boolean }>;
+    availableModels: Array<{ provider: string; id: string; name: string }>;
     instructions: string;
   }>;
   workerSetModel(input: { connectedFolder: string; provider: string; model: string; parentTaskId?: string }): Promise<{
@@ -1248,7 +1242,7 @@ export interface AmpleFileActFacade {
 
   /**
    * The AmpleFile Agent: the conversation above all Connected Folders. It reuses
-   * the same turn orchestration and Pi runtime as Worker Chats, but its
+   * the same turn orchestration and engine as Worker Chats, but its
    * transcript is machine-local application state, it carries no user
    * Connected Folder's project configuration (only AmpleFile's two app-owned
    * AmpleFile Agent resources), and its cross–Connected Folder hands are these same

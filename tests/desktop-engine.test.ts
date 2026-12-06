@@ -6,12 +6,12 @@ import test from "node:test";
 
 import { packagedEngine, startDesktopEngine } from "../desktop/src/desktop-engine.js";
 
-test("a packaged app runs the engine in its resources, and runs none when it ships without one", async () => {
+test("a packaged app runs the engine in its resources, and refuses to start when it ships without one", async () => {
   const resources = await mkdtemp(join(tmpdir(), "amplefile-desktop-engine-"));
   try {
-    const options = { packaged: true, resourcesPath: resources, userData: join(resources, "state"), environment: { AMPLEFILE_ENGINE: "1" } };
+    const options = { packaged: true, resourcesPath: resources, userData: join(resources, "state") };
     assert.equal(await packagedEngine(resources), null);
-    assert.equal(await startDesktopEngine(options), null);
+    await assert.rejects(startDesktopEngine(options), /has no AmpleFile Engine in it\. Install AmpleFile again\./);
     await mkdir(join(resources, "engine"));
     await writeFile(join(resources, "engine", "bin.mjs"), "");
     assert.equal(await packagedEngine(resources), null);
@@ -20,10 +20,6 @@ test("a packaged app runs the engine in its resources, and runs none when it shi
   } finally {
     await rm(resources, { recursive: true, force: true });
   }
-});
-
-test("an unpackaged app runs an engine only when asked to", async () => {
-  assert.equal(await startDesktopEngine({ packaged: false, resourcesPath: "/nowhere", userData: "/nowhere", environment: {} }), null);
 });
 
 test("an engine that will not start is still the app's engine: it says why, and what asks it next gets the reason", async () => {

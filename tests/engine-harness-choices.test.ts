@@ -86,6 +86,30 @@ test("a reasoning level is saved with a scope's choice and refused when the mode
   });
 });
 
+test("a reasoning save cannot restore a model another window replaced", async () => {
+  await withChoices(async (_choices, path) => {
+    const began = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    let hold = false;
+    const choices = new HarnessChoices({ async call() {
+      if (hold) {
+        hold = false;
+        began.resolve();
+        await resume.promise;
+      }
+      return { providers };
+    } } as unknown as EngineRpc, path);
+    await choices.choose("folder-a", { id: "codex", model: "deep" });
+    hold = true;
+    const saving = choices.setThinking("folder-a", "low");
+    await began.promise;
+    await choices.choose("folder-a", { id: "codex", model: "fast" });
+    resume.resolve();
+    await assert.rejects(saving, { statusCode: 409 });
+    assert.deepEqual(await choices.chosen("folder-a"), { id: "codex", model: "fast" });
+  });
+});
+
 test("Settings is given every installed harness's models under the harness's name, with the chosen one marked and its status", async () => {
   await withChoices(async choices => {
     const settings = await engineModelSettings(choices, "folder-a");
@@ -121,8 +145,8 @@ test("the AI Agent Apps section shows one status per harness and, for one that i
     assert.match(html, /Codex<\/span><span[^>]*>Ready/);
     assert.match(html, /Claude Code<\/span><span[^>]*>Sign In Needed/);
     assert.match(html, /Pi<\/span><span[^>]*>Not Installed/);
-    assert.match(html, /Sign in from Terminal:[^<]*<code>claude<\/code>/);
-    assert.match(html, /Install it in Terminal:[^<]*<code>npm install -g --ignore-scripts @earendil-works\/pi-coding-agent<\/code>/);
+    assert.match(html, /Sign in from Terminal[^<]*<code>claude<\/code>/);
+    assert.match(html, /Install(?: it)? in Terminal[^<]*<code>npm install -g --ignore-scripts @earendil-works\/pi-coding-agent<\/code>/);
     assert.match(html, /href="https:\/\/pi\.dev"[^>]*>How to Install Pi/);
     // Which model runs what is Settings → AI Models; this section only says what can run.
     assert.doesNotMatch(html, /Make Default|Use Default/);
@@ -160,7 +184,6 @@ test("Settings → AI Models reads one table of the default, the AmpleFile Agent
   const put = (body: unknown) => fetch(`${api.origin}/api/agent/model-defaults`, { method: "PUT", headers: json, body: JSON.stringify(body) });
 
   const before = await read();
-  assert.equal(before.available, true);
   assert.deepEqual(before.providers.map((provider: any) => [provider.id, provider.ready, provider.status, provider.models.length]), [
     ["claudeAgent", false, "Sign In Needed", 1], ["codex", true, "Ready", 2], ["pi", false, "Not Installed", 0],
   ]);
@@ -195,13 +218,4 @@ test("Settings → AI Models reads one table of the default, the AmpleFile Agent
     { choice: null },
   ]) assert.equal((await put(body)).status, 400, JSON.stringify(body));
   assert.deepEqual((await read()).agent.own, { provider: "codex", model: "fast" });
-});
-
-test("where Chats do not run on the AmpleFile Engine, the model defaults say there is no table and refuse a save", async t => {
-  const root = await mkdtemp(join(tmpdir(), "amplefile-model-defaults-none-"));
-  const api = await startLocalApi({ port: 0, stateBase: join(root, "state"), connectedFolderBase: join(root, "content"), loadEnv: false });
-  t.after(async () => { await api.close(); await rm(root, { recursive: true, force: true }); });
-  assert.deepEqual(await (await fetch(`${api.origin}/api/agent/model-defaults`)).json(), { available: false });
-  const save = await fetch(`${api.origin}/api/agent/model-defaults`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ target: { kind: "default" }, choice: { provider: "codex", model: "fast" } }) });
-  assert.equal(save.status, 400);
 });

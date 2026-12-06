@@ -1,13 +1,12 @@
 import { useState } from "react";
 
 import { api, errorText } from "../../lib/api";
-import type { AgentModel } from "../../types";
 import { ModelCatalogList, modelCatalogKey, modelDisplayName } from "./ModelCatalogList";
 
 interface ImageModelSummary { provider: string; providerName: string; id: string; name: string }
 export interface ImageModelSettings {
   selected: { provider: string; id: string } | null;
-  /** False when the saved model's provider is disconnected; Automatic is used until it returns. */
+  /** False when the saved model's provider has no API key; Automatic is used until it has one again. */
   selectedAvailable: boolean;
   automatic: ImageModelSummary | null;
   models: ImageModelSummary[];
@@ -18,13 +17,17 @@ const automaticEntry = { provider: "amplefile", id: "automatic" };
 
 /**
  * Settings → AI Models → Image model: one machine-wide choice for
- * every Worker and the AmpleFile Agent, saved as soon as it is picked. Its
- * data arrives with the AI Models load, so opening Settings costs no extra request.
- * Automatic follows AmpleFile's own preference among connected image models.
+ * every Worker and the AmpleFile Agent, saved as soon as it is picked.
+ * Automatic follows AmpleFile's own preference among the models of providers with a key.
  */
-export function ImageModelSection({ settings, onChange }: {
+export function ImageModelSection({ settings, fixtureMode = false, onChange, onOpenProviders, pictureMakers = [] }: {
   settings: ImageModelSettings;
+  fixtureMode?: boolean;
   onChange: (settings: ImageModelSettings) => void;
+  /** Opens Settings → AI Providers, where an image provider's key is added. */
+  onOpenProviders: () => void;
+  /** The ready AI agent apps whose Chats make pictures themselves, by name. */
+  pictureMakers?: string[];
 }) {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -35,12 +38,17 @@ export function ImageModelSection({ settings, onChange }: {
       ? null
       : settings.models.find((item) => modelCatalogKey(item) === key);
     if (picked === undefined) return;
+    const model = picked ? { provider: picked.provider, id: picked.id } : null;
+    if (fixtureMode) {
+      onChange({ ...settings, selected: model, selectedAvailable: true });
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
       onChange(await api<ImageModelSettings>("/api/agent/image-model", {
         method: "POST",
-        body: { model: picked ? { provider: picked.provider, id: picked.id } : null },
+        body: { model },
       }));
     } catch (caught) {
       setError(errorText(caught));
@@ -49,9 +57,10 @@ export function ImageModelSection({ settings, onChange }: {
     }
   }
 
+  const makers = pictureMakers.join(" and ");
   // Shown as the model Automatic would pick right now, tagged Automatic.
   const automaticName = settings.automatic ? modelDisplayName(settings.automatic) : "Automatic";
-  const entries = [{ ...automaticEntry, name: automaticName, providerName: "Automatic" }, ...settings.models] as AgentModel[];
+  const entries = [{ ...automaticEntry, name: automaticName, providerName: "Automatic" }, ...settings.models];
   const value = settings.selected && settings.selectedAvailable ? modelCatalogKey(settings.selected) : modelCatalogKey(automaticEntry);
 
   return (
@@ -60,11 +69,12 @@ export function ImageModelSection({ settings, onChange }: {
       <div className="model-defaults-row">
         <span className="model-defaults-name" id="image-model-label">Everything</span>
         <div className="model-defaults-choice">
-          <ModelCatalogList id="image-model" labelledBy="image-model-label" models={entries} value={value} groupByProvider disabled={saving} onChange={(key) => { void choose(key); }} />
+          <ModelCatalogList id="image-model" labelledBy="image-model-label" models={entries} value={value} disabled={saving} onChange={(key) => { void choose(key); }} />
         </div>
       </div>
-      {!settings.models.length ? <p className="ai-models-row-note">Connect a provider with image models to generate pictures.</p> : null}
-      {settings.selected && !settings.selectedAvailable ? <p className="ai-models-row-note">Using Automatic until the chosen provider reconnects.</p> : null}
+      {makers ? <p className="ai-models-row-note">Chats on {makers} use that app’s image tools.</p> : null}
+      {!settings.models.length ? <p className="ai-models-row-note">Add an OpenAI or Google API key to use AmpleFile’s image models. <button type="button" className="ai-models-text-action" onClick={onOpenProviders}>Add a Key</button></p> : null}
+      {settings.selected && !settings.selectedAvailable ? <p className="ai-models-row-note">Using Automatic until the chosen model's provider has an API key again.</p> : null}
       {error ? <p className="ai-models-row-note error" role="alert">{error}</p> : null}
     </section>
   );

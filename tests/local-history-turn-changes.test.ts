@@ -81,11 +81,8 @@ test("a Worker turn's changes come from its own before and after, and Undo keeps
 test("the receipt's routes read only a recorded Worker turn and undo only its own pair", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), "connected-folder-turn-changes-api-"));
   const sessionToken = "turn-changes-test-session";
-  const agentDir = join(sandbox, "agent");
-  await mkdir(agentDir);
   const api = await startLocalApi({
     port: 0, stateBase: join(sandbox, "state"), connectedFolderBase: join(sandbox, "folders"), sessionToken, loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return { agentDir }; } },
   });
   t.after(async () => {
     await api.close();

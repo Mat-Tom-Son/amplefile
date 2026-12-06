@@ -24,7 +24,7 @@ import type { ConnectedFolderRole } from "../../shared/connected-folder-role.js"
 /** The request record's own bound; an assignment longer than this is cut and says so. */
 export const connectedFolderTurnAssignmentMaxBytes = ampleFileRequestLimits.maxRequestContentBytes;
 
-export interface PiConnectedFolderTurnDelegation {
+export interface ConnectedFolderTurnDelegation {
   /** Opaque, machine-local handle for the request that delegated this work. */
   parentHandle: string;
   /** The assignment text released into this Connected Folder. */
@@ -35,7 +35,7 @@ export interface PiConnectedFolderTurnDelegation {
   assignmentTruncated?: boolean;
 }
 
-export interface PiConnectedFolderTurnContext {
+export interface ConnectedFolderTurnContext {
   /** This Connected Folder's own id — never another Connected Folder's, never the registry. */
   connectedFolderId: string;
   /** This turn's task id; the only id `--task` accepts. */
@@ -50,7 +50,7 @@ export interface PiConnectedFolderTurnContext {
    */
   answeredQuestionId?: string;
   releasedChildResults?: string;
-  delegated?: PiConnectedFolderTurnDelegation;
+  delegated?: ConnectedFolderTurnDelegation;
   /** Reestablished for a root request continuing after an answer or delivery. */
   assignment?: string;
   /** Actual pre-turn capture, including deduplicated reuse; never an assumed backup. */
@@ -66,9 +66,9 @@ export interface PiConnectedFolderTurnContext {
 }
 
 /** A nested Connected Folder's Role as a turn sees it: the saved fields, without the file's version or time. */
-export type PiConnectedFolderTurnRole = Pick<ConnectedFolderRole, "purpose" | "askFor" | "produces" | "accepts">;
+type PiConnectedFolderTurnRole = Pick<ConnectedFolderRole, "purpose" | "askFor" | "produces" | "accepts">;
 
-export interface PiConnectedFolderTurnNestedFolder {
+interface PiConnectedFolderTurnNestedFolder {
   connectedFolderId: string;
   name: string;
   path: string;
@@ -86,7 +86,7 @@ export function connectedFolderTurnRole(role: ConnectedFolderRole | null): PiCon
   };
 }
 
-export type PiConnectedFolderTurnHistory = {
+type PiConnectedFolderTurnHistory = {
   status: "captured";
   checkpointId: string;
   fileCount: number;
@@ -106,7 +106,7 @@ export function connectedFolderTurnHistory(checkpoint: {
     skippedFileCount: checkpoint.skippedFiles.length, skippedByReason };
 }
 
-export interface ConnectedFolderTurnContextInput {
+interface ConnectedFolderTurnContextInput {
   connectedFolderId: string;
   taskId: string;
   requestId: string;
@@ -124,11 +124,11 @@ export function connectedFolderTurnParentHandle(parentTaskId: string, handleSalt
   return `parent-${createHash("sha256").update(`${handleSalt} ${parentTaskId}`).digest("hex").slice(0, 16)}`;
 }
 
-export function buildConnectedFolderTurnContext(input: ConnectedFolderTurnContextInput): PiConnectedFolderTurnContext {
+export function buildConnectedFolderTurnContext(input: ConnectedFolderTurnContextInput): ConnectedFolderTurnContext {
   const connectedFolderId = requireId(input.connectedFolderId, "Connected Folder id");
   const taskId = requireId(input.taskId, "task id");
   const requestId = requireId(input.requestId, "request id");
-  const context: PiConnectedFolderTurnContext = { connectedFolderId, taskId, requestId };
+  const context: ConnectedFolderTurnContext = { connectedFolderId, taskId, requestId };
   const answeredQuestionId = input.answeredQuestionId?.trim();
   if (answeredQuestionId) context.answeredQuestionId = answeredQuestionId;
   const parentTaskId = input.parentTaskId?.trim();
@@ -136,7 +136,7 @@ export function buildConnectedFolderTurnContext(input: ConnectedFolderTurnContex
     if (input.assignment !== undefined) context.assignment = boundAssignment(input.assignment).text;
     return context;
   }
-  const delegated: PiConnectedFolderTurnDelegation = { parentHandle: connectedFolderTurnParentHandle(parentTaskId, input.handleSalt) };
+  const delegated: ConnectedFolderTurnDelegation = { parentHandle: connectedFolderTurnParentHandle(parentTaskId, input.handleSalt) };
   if (input.assignmentIsThisMessage) {
     delegated.assignmentIsThisMessage = true;
   } else if (input.assignment !== undefined) {

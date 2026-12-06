@@ -4,10 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { fauxAssistantMessage, fauxProvider, type AssistantMessage, type Message } from "@earendil-works/pi-ai";
-import { FileCredentialStore, ModelRuntime, SettingsManager } from "@earendil-works/pi-coding-agent";
-
 import { startLocalApi, type LocalApiHandle } from "../src/local/server.js";
+import { reply as says, startFakeEngineChats } from "./support/engine.js";
 
 /**
  * Queue and steer from every window: a Chat's queued message is
@@ -18,8 +16,10 @@ import { startLocalApi, type LocalApiHandle } from "../src/local/server.js";
 
 interface Harness {
   api: LocalApiHandle;
-  /** Chat-turn requests as the model received them. */
-  requests: Message[][];
+  /** What each turn sent the harness, in order. */
+  requests: string[];
+  /** Every message handed to a turn already running. */
+  steered(): string[];
   /** Queue a reply; a held reply waits for `release()`. */
   reply(text: string, options?: { held?: boolean }): void;
   release(): void;
@@ -27,44 +27,28 @@ interface Harness {
 
 async function startHarness(t: { after: (fn: () => unknown) => void }): Promise<Harness> {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-queue-steer-"));
-  const faux = fauxProvider({ provider: "fixture-queue", models: [{ id: "chat" }] });
-  const runtime = await ModelRuntime.create({ credentials: FileCredentialStore.inMemory(), modelsPath: null });
   const replies: Array<{ text: string; held: boolean }> = [];
   let releaseHeld: (() => void) | null = null;
-  const requests: Message[][] = [];
-  const respond = async (messages: Message[]): Promise<AssistantMessage> => {
-    if (JSON.stringify(messages).includes("word title for this conversation")) return fauxAssistantMessage("Title");
-    requests.push(structuredClone(messages));
+  const requests: string[] = [];
+  const chats = await startFakeEngineChats((messageId, send, turn) => {
+    requests.push(turn.text);
     const next = replies.shift() ?? { text: "Done.", held: false };
-    if (next.held) await new Promise<void>((resolve) => { releaseHeld = resolve; });
-    return fauxAssistantMessage(next.text);
-  };
-  runtime.registerNativeProvider({ ...faux.provider, streamSimple(model, context, options) {
-    faux.setResponses([() => respond(context.messages)]);
-    return faux.provider.streamSimple(model, context, options);
-  } });
-  const api = await startLocalApi({
-    port: 0,
-    stateBase: join(sandbox, "state"),
-    connectedFolderBase: join(sandbox, "content"),
-    loadEnv: false,
-    piRuntimeProvider: {
-      resolveRuntime: async () => ({
-        agentDir: join(sandbox, "pi"),
-        modelRuntime: runtime,
-        preferredModel: { provider: "fixture-queue", id: "chat" },
-        settingsManager: SettingsManager.inMemory({ compaction: { enabled: false } }),
-      }),
-    },
-  });
+    const finish = () => says(next.text)(messageId, send, turn);
+    if (next.held) releaseHeld = finish; else finish();
+  }, { title: null });
+  const api = await startLocalApi({ port: 0, stateBase: join(sandbox, "state"), connectedFolderBase: join(sandbox, "content"), loadEnv: false, engine: chats.engine });
   t.after(async () => {
     releaseHeld?.();
     await api.close().catch(() => undefined);
+    await chats.close();
     await rm(sandbox, { recursive: true, force: true });
   });
   return {
     api,
     requests,
+    steered: () => chats.calls
+      .filter((call) => call.payload?.type === "message.dispatch" && call.payload.dispatchMode?.type !== "start_immediately")
+      .map((call) => String(call.payload.text)),
     reply: (text, options = {}) => { replies.push({ text, held: options.held === true }); },
     release: () => {
       const release = releaseHeld;
@@ -114,7 +98,7 @@ test("a queued message is held by the app, replaced as it grows, and sent when t
   await waitFor(async () => (await transcript(h.api, connectedFolder.id, sent.conversationId)).some((message) => message.role === "assistant" && message.content === "Second answer."), "the queued message's turn");
   const messages = await transcript(h.api, connectedFolder.id, sent.conversationId);
   assert.deepEqual(messages.filter((message) => message.role === "user").map((message) => message.content), ["Start.", "Then this.\nAnd that."]);
-  assert.match(JSON.stringify(h.requests.at(-1)), /Then this\.\\nAnd that\./);
+  assert.match(h.requests.at(-1)!, /Then this\.\nAnd that\./);
 
   const idle = await h.api.actFacade.createConversation({ connectedFolder: connectedFolder.id });
   const idlePath = `/api/connected-folders/${connectedFolder.id}/conversations/${idle.conversation.id}/queue`;
@@ -165,7 +149,7 @@ test("a queued message keeps the Workers it addresses with @", { timeout: 60_000
   assert.equal(queued.status, 200);
   h.release();
   await waitFor(() => h.requests.length === 2, "the queued turn");
-  assert.ok(JSON.stringify(h.requests[1]).includes(research.id), "the addressed Worker's id reaches the model with the message");
+  assert.ok(h.requests[1]!.includes(research.id), "the addressed Worker's id reaches the model with the message");
 });
 
 test("the AmpleFile Agent's running turn takes a steering message from the panel", { timeout: 60_000 }, async (t) => {
@@ -186,9 +170,9 @@ test("the AmpleFile Agent's running turn takes a steering message from the panel
     method: "POST",
     body: { content: "No.", delivery: "steer" },
   })).status, 400, "steering names the running Chat");
-  h.release();
-  await waitFor(() => h.requests.length === 2, "the steered step");
-  assert.match(JSON.stringify(h.requests[1]), /Leave Friday free\./, "the message reached the running turn");
+  await waitFor(() => h.steered().length === 1, "the steering message");
+  assert.match(h.steered()[0]!, /Leave Friday free\./, "the message reached the running turn");
+  assert.equal(h.requests.length, 1, "it started no turn of its own");
 });
 
 test("two simultaneous retries of one steer reach the turn once", { timeout: 60_000 }, async (t) => {
@@ -205,7 +189,7 @@ test("two simultaneous retries of one steer reach the turn once", { timeout: 60_
   assert.deepEqual([first.body.replayed, second.body.replayed].sort(), [false, true]);
   const steers = (await transcript(h.api, connectedFolder.id, sent.conversationId)).filter((message) => message.delivery === "steer");
   assert.equal(steers.length, 1);
-  h.release();
-  await waitFor(() => h.requests.length === 2, "the steered step");
-  assert.equal(JSON.stringify(h.requests[1]).split("Only once, please.").length - 1, 1, "the model received it once");
+  await waitFor(() => h.steered().length > 0, "the steering message");
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(h.steered().filter((text) => text.includes("Only once, please.")).length, 1, "the harness received it once");
 });

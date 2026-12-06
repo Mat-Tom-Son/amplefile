@@ -26,11 +26,8 @@ const currentText = "Heading\nPRIVATE_CURRENT_CONTENT\nEnd\n";
 async function fixture(t: TestContext) {
   const sandbox = await mkdtemp(join(tmpdir(), "history-review-adapters-"));
   const stateRoot = join(sandbox, "state");
-  const agentDir = join(sandbox, "agent");
-  await mkdir(agentDir);
   const api = await startLocalApi({
     port: 0, stateBase: stateRoot, connectedFolderBase: join(sandbox, "folders"), sessionToken, loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return { agentDir }; } },
   });
   t.after(async () => {
     await api.close();

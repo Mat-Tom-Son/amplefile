@@ -26,13 +26,13 @@ test("a turn that stopped for want of a model offers Connect AI instead of repea
   await dom.render(createElement(ChatMessageRow, {
     message: {
       id: "reply", role: "assistant", createdAt: "2026-10-11T00:00:00Z",
-      content: "The Worker couldn’t reach an AI model. Connect an AI provider, or check the one in Settings → AI Models, then try again.",
+      content: "The Worker couldn’t reach an AI model. Check the selected app in Settings → AI Models, then try again.",
       interruption: { reason: "setup_error" },
     } as never,
     copied: false, showLanding: false, suppressEnterAnimation: true, showRuntimePreview: false, runtimePreviews: [],
     connectedFolderId: "w", connectedFolderRoot: "/synthetic/w", onCopyMessage: () => {},
   }));
-  const card = document.querySelector<HTMLElement>('[aria-label="Worker setup needed"]')!;
+  const card = document.querySelector<HTMLElement>('[aria-label="Connect Your AI to Continue"]')!;
   assert.equal(card.querySelector("strong")?.textContent, "Connect Your AI to Continue");
   assert.doesNotMatch(card.textContent!, /Settings → AI Models/, "the card adds a way forward, not the reply's sentence again");
   await dom.act(() => card.querySelector("button")!.click());

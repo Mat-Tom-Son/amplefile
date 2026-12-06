@@ -81,7 +81,7 @@ export function CommandLinePane({ fixtureMode = false, compact = false }: { fixt
 
   return (
     <div className={`command-line-pane${compact ? " is-compact" : ""}`}>
-      {compact ? null : <p className="command-line-intro">Let Claude Code, Codex, and other AI agents use {product}: they run the <code>{command}</code> command to hand work to your Workers, follow it, and run Automations.</p>}
+      {compact ? null : <p className="command-line-intro">Other AI agents can use <code>{command}</code> to hand work to your Workers and run Automations.</p>}
       {error ? <span className="settings-inline-error" role="alert">{error}</span> : null}
       <section className="settings-section" aria-labelledby="command-line-terminal">
       <div className="settings-section-heading"><h3 id="command-line-terminal">Terminal</h3></div>

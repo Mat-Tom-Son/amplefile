@@ -1,4 +1,4 @@
-export interface TurnCheckpointWriterPorts {
+interface TurnCheckpointWriterPorts {
   activeTask(key: string): string | undefined;
   activeTasks(): Iterable<readonly [key: string, taskId: string]>;
   currentText(key: string): string;

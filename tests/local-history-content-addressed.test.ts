@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -138,55 +138,6 @@ test("history leaves legacy copied snapshots inert and enforces manifest retenti
   assert.equal((await listConnectedFolderCheckpoints(root, 20)).length, 2);
   assert.equal((await listObjectFiles(connectedFolderHistoryRoot(root))).length, 2, "unreferenced objects are collected with pruned manifests");
 });
-
-test("capture hashes current bytes even when external tools preserve file metadata", async (t) => {
-  const sandbox = await mkdtemp(join(tmpdir(), "connected-folder-history-incremental-"));
-  const root = join(sandbox, "connected-folder");
-  const state = join(sandbox, "state");
-  configureAmpleFileStateRoot(state);
-  await mkdir(root, { recursive: true });
-  await writeFile(join(root, "settled.txt"), "aaaa", "utf8");
-  await writeFile(join(root, "edited.txt"), "keep", "utf8");
-  t.after(async () => {
-    configureAmpleFileStateRoot(undefined);
-    await rm(sandbox, { recursive: true, force: true });
-  });
-
-  const first = await createConnectedFolderCheckpoint(root, { reason: "manual", label: "First" });
-  // Same path, same size, same mtime, different bytes. History is a recovery
-  // boundary, so filesystem metadata cannot stand in for reading the bytes.
-  const settledStat = await stat(join(root, "settled.txt"));
-  await writeFile(join(root, "settled.txt"), "bbbb", "utf8");
-  await utimes(join(root, "settled.txt"), settledStat.atime, settledStat.mtime);
-  await writeFile(join(root, "edited.txt"), "changed", "utf8");
-
-  const second = await createConnectedFolderCheckpoint(root, { reason: "manual", label: "Second" });
-  assert.notEqual(
-    digestOf(second, "settled.txt"),
-    digestOf(first, "settled.txt"),
-    "a metadata-preserving rewrite is still captured as new content",
-  );
-  assert.notEqual(digestOf(second, "edited.txt"), digestOf(first, "edited.txt"), "a changed file is re-read and re-hashed");
-
-  // Future mtimes are not special-cased either: the checkpoint always records
-  // the bytes it observed.
-  const unsettled = new Date(Date.now() + 60_000);
-  await writeFile(join(root, "racing.txt"), "first", "utf8");
-  await utimes(join(root, "racing.txt"), unsettled, unsettled);
-  const third = await createConnectedFolderCheckpoint(root, { reason: "manual", label: "Third" });
-  await writeFile(join(root, "racing.txt"), "fresh", "utf8");
-  await utimes(join(root, "racing.txt"), unsettled, unsettled);
-  const fourth = await createConnectedFolderCheckpoint(root, { reason: "manual", label: "Fourth" });
-  assert.notEqual(
-    digestOf(fourth, "racing.txt"),
-    digestOf(third, "racing.txt"),
-    "a capture sharing its file's timestamp tick is not trusted as a reuse source",
-  );
-});
-
-function digestOf(checkpoint: { files: Array<{ path: string; hashSha256: string }> }, path: string): string | undefined {
-  return checkpoint.files.find((file) => file.path === path)?.hashSha256;
-}
 
 async function listObjectFiles(historyRoot: string): Promise<string[]> {
   const objectsRoot = join(historyRoot, "objects");

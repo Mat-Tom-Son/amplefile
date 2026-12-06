@@ -1,4 +1,4 @@
-import { maxConnectedFolderAppearanceBannerImageDataUrlLength, connectedFolderAppearanceBannerNames } from "../../src/shared/connected-folder-appearance";
+import { connectedFolderAppearanceBannerNames } from "../../src/shared/connected-folder-appearance";
 import type { AppTypographyFont, ConnectedFolderBannerOption } from "./types";
 
 export const productName = "AmpleFile";
@@ -38,8 +38,6 @@ export const genericChatEmptyGreetings = [
   "Let's make some progress.",
 ];
 export const defaultConnectedFolderBannerName = "classic";
-export const maxConnectedFolderBannerImageDataUrlLength = maxConnectedFolderAppearanceBannerImageDataUrlLength;
-export const maxConnectedFolderBannerImageFileBytes = 12 * 1024 * 1024;
 export const connectedFolderBannerOptions: ConnectedFolderBannerOption[] = connectedFolderAppearanceBannerNames.map((name) => ({
   name,
   label: name[0]!.toUpperCase() + name.slice(1),

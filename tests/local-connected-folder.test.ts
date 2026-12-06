@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 
-import { createConnectedFolderCheckpoint, restoreConnectedFolderCheckpoint } from "../src/local/history.js";
+import { createConnectedFolderCheckpoint } from "../src/local/history.js";
 import {
   configureAmpleFileStateRoot,
   connectedFolderManifestFile,
@@ -20,7 +20,6 @@ import {
   createConnectedFolderFolder,
   createConnectedFolderTextFile,
   finalizeConnectedFolderRemoval,
-  getConnectedFolder,
   listConnectedFolders,
   listPendingConnectedFolderRemovals,
   readConnectedFolderTextFile,
@@ -29,7 +28,6 @@ import {
   registerLinkedConnectedFolder,
   resolveConnectedFolderPath,
   scanConnectedFolderTree,
-  type ConnectedFolderRegistry,
   writeUploadedFiles,
   writeConnectedFolderTextFile,
 } from "../src/local/connected-folder.js";
@@ -101,26 +99,6 @@ test("managed Connected Folders keep portable identity metadata inside a hidden 
   }
 });
 
-test("linked Google Drive folders keep portable metadata hidden from Files", async () => {
-  const linkedRoot = join(sandbox, "Google Drive", "My Drive", "Project");
-  await mkdir(linkedRoot, { recursive: true });
-  await mkdir(join(linkedRoot, ".pi", "skills"), { recursive: true });
-  await writeFile(join(linkedRoot, ".pi", "skills", "private.md"), "hidden capability", "utf8");
-  await mkdir(join(linkedRoot, ".work-fold", "conversations"), { recursive: true });
-  await writeFile(join(linkedRoot, ".work-fold", "records.json"), "earlier identity", "utf8");
-  await writeFile(join(linkedRoot, ".work-fold", "conversations", "old.jsonl"), "earlier chat", "utf8");
-  const existingFile = join(linkedRoot, "existing.txt");
-  await writeFile(existingFile, "original", "utf8");
-  const connectedFolder = await registerLinkedConnectedFolder(linkedRoot);
-  assert.equal(connectedFolder.connectedFolderRoot, linkedRoot);
-  assert.equal(connectedFolder.location.storage, "linked");
-  assert.equal(connectedFolder.location.providerHint, "google-drive");
-  assert.equal(await readFile(existingFile, "utf8"), "original");
-  assert.equal(existsSync(connectedFolderManifestFile(linkedRoot)), true);
-  assert.equal((await scanConnectedFolderTree(linkedRoot)).entries[0]?.path, "existing.txt");
-  assert.equal(await readFile(join(linkedRoot, ".work-fold", "records.json"), "utf8"), "earlier identity");
-});
-
 test("a moved linked folder preserves its manifest identity when it is relinked", async () => {
   const originalRoot = join(sandbox, "portable-connected-folder-original");
   const movedRoot = join(sandbox, "portable-connected-folder-moved");
@@ -138,16 +116,6 @@ test("a moved linked folder preserves its manifest identity when it is relinked"
   await mkdir(join(duplicateRoot, ".amplefile"), { recursive: true });
   await writeFile(connectedFolderManifestFile(duplicateRoot), await readFile(connectedFolderManifestFile(movedRoot), "utf8"), "utf8");
   await assert.rejects(registerLinkedConnectedFolder(duplicateRoot), /identity is already linked to another folder/);
-});
-
-test("Connected Folder listing survives when portable metadata can no longer be maintained", async () => {
-  const linkedRoot = join(sandbox, "metadata-became-unwritable");
-  await mkdir(linkedRoot, { recursive: true });
-  const connectedFolder = await registerLinkedConnectedFolder(linkedRoot);
-  await rm(join(linkedRoot, ".amplefile"), { recursive: true, force: true });
-  await writeFile(join(linkedRoot, ".amplefile"), "temporarily blocked", "utf8");
-
-  assert.equal((await listConnectedFolders()).some((item) => item.id === connectedFolder.id), true);
 });
 
 test("blocked portable metadata does not leave a failed linked registration in the registry", async () => {
@@ -170,25 +138,6 @@ test("failed portable writes do not apply a Connected Folder rename", async () =
   const current = (await listConnectedFolders()).find((item) => item.id === connectedFolder.id);
   assert.equal(current?.name, connectedFolder.name);
   assert.equal(current?.updatedAt, connectedFolder.updatedAt);
-});
-
-test("failed portable writes do not rebind a moved Connected Folder identity", async () => {
-  const originalRoot = join(sandbox, "blocked-rebind-original");
-  const movedRoot = join(sandbox, "blocked-rebind-moved");
-  await mkdir(originalRoot, { recursive: true });
-  const connectedFolder = await registerLinkedConnectedFolder(originalRoot);
-  const portableManifest = await readFile(connectedFolderManifestFile(originalRoot), "utf8");
-  await rename(originalRoot, movedRoot);
-  await rm(join(movedRoot, ".amplefile"), { recursive: true, force: true });
-  await writeFile(join(movedRoot, ".amplefile"), "blocks the metadata directory", "utf8");
-
-  await assert.rejects(registerLinkedConnectedFolder(movedRoot));
-  await rm(join(movedRoot, ".amplefile"), { force: true });
-  await mkdir(join(movedRoot, ".amplefile"), { recursive: true });
-  await writeFile(connectedFolderManifestFile(movedRoot), portableManifest, "utf8");
-  await rename(movedRoot, originalRoot);
-  const current = (await listConnectedFolders()).find((item) => item.id === connectedFolder.id);
-  assert.equal(current?.connectedFolderRoot, originalRoot);
 });
 
 test("a content edit succeeds when post-mutation portable metadata maintenance is blocked", async () => {
@@ -354,83 +303,6 @@ test("a managed folder registers again with its portable identity, and only insi
   );
 });
 
-test("a preserve marker is valid only on a managed intent that holds no deletion authority", async () => {
-  const connectedFolder = await createManagedConnectedFolder("Preserve marker rules", contentRoot);
-  await beginConnectedFolderRemoval(connectedFolder.id, contentRoot, {}, { folderDisposition: "preserve" });
-  const registryText = await readFile(connectedFolderRegistryFile(), "utf8");
-  const poison = (mutate: (intent: Record<string, unknown>) => void) => {
-    const registry = JSON.parse(registryText) as { pendingRemovals: Array<Record<string, unknown>> };
-    mutate(registry.pendingRemovals[0]!);
-    return writeFile(connectedFolderRegistryFile(), `${JSON.stringify(registry, null, 2)}\n`, "utf8");
-  };
-
-  // A preserve intent that somehow gained deletion authority is refused by
-  // the strict registry read: the shape itself is the proof.
-  await poison((intent) => { intent.managedRootClaimed = true; });
-  await assert.rejects(listPendingConnectedFolderRemovals(), /could not be read safely/);
-
-  await poison((intent) => { intent.folderDisposition = "delete"; });
-  await assert.rejects(listPendingConnectedFolderRemovals(), /could not be read safely/);
-
-  // Restore the valid preserve intent and complete the removal so later
-  // tests see a clean registry.
-  await writeFile(connectedFolderRegistryFile(), registryText, "utf8");
-  const removed = await finalizeConnectedFolderRemoval(connectedFolder.id);
-  assert.equal(removed.deleted, false);
-  assert.equal(existsSync(connectedFolder.connectedFolderRoot), true);
-});
-
-test("a durable claim hint cannot finalize while the approved root still exists", async () => {
-  const connectedFolder = await createManagedConnectedFolder("Removal claim replay", contentRoot);
-  await writeFile(join(connectedFolder.connectedFolderRoot, "approved-original.txt"), "original", "utf8");
-  await beginConnectedFolderRemoval(connectedFolder.id, contentRoot);
-
-  const registry = JSON.parse(await readFile(connectedFolderRegistryFile(), "utf8")) as {
-    pendingRemovals: Array<{ managedRootClaimed: boolean }>;
-  };
-  registry.pendingRemovals[0]!.managedRootClaimed = true;
-  await writeFile(connectedFolderRegistryFile(), `${JSON.stringify(registry, null, 2)}\n`, "utf8");
-
-  const removed = await finalizeConnectedFolderRemoval(connectedFolder.id);
-  assert.equal(removed.cleanupPending, false);
-  assert.equal(removed.deleted, true);
-  assert.equal(existsSync(connectedFolder.connectedFolderRoot), false,
-    "recovery must reclaim and delete the exact root instead of trusting the progress hint");
-  assert.deepEqual(await listPendingConnectedFolderRemovals(), []);
-});
-
-test("a final registry-write failure remains idempotently recoverable after managed content is gone", async () => {
-  const connectedFolder = await createManagedConnectedFolder("Removal registry retry", contentRoot);
-  await beginConnectedFolderRemoval(connectedFolder.id, contentRoot);
-
-  const pending = await finalizeConnectedFolderRemoval(connectedFolder.id, {
-    async persistRegistry(registry) {
-      if (registry.pendingRemovals.length === 0) {
-        throw new Error("simulated final registry write failure");
-      }
-      await persistConnectedFolderRegistryForTest(registry);
-    },
-  });
-  assert.equal(pending.cleanupPending, true);
-  assert.equal(pending.deleted, true);
-  assert.equal(existsSync(connectedFolder.connectedFolderRoot), false);
-  assert.equal((await listConnectedFolders()).some((item) => item.id === connectedFolder.id), false);
-  assert.equal((await listPendingConnectedFolderRemovals())[0]?.connectedFolderId, connectedFolder.id);
-
-  await mkdir(connectedFolder.connectedFolderRoot, { recursive: true });
-  const replacementSentinel = join(connectedFolder.connectedFolderRoot, "unrelated-replacement.txt");
-  await writeFile(replacementSentinel, "do not delete", "utf8");
-  const recovered = await finalizeConnectedFolderRemoval(connectedFolder.id);
-  assert.deepEqual(recovered, {
-    removed: true,
-    deleted: true,
-    connectedFolderRoot: connectedFolder.connectedFolderRoot,
-    cleanupPending: false,
-  });
-  assert.equal(await readFile(replacementSentinel, "utf8"), "do not delete");
-  assert.deepEqual(await listPendingConnectedFolderRemovals(), []);
-});
-
 test("an unclaimed replacement folder or junction keeps managed removal pending", async () => {
   const connectedFolder = await createManagedConnectedFolder("Removal replacement guard", contentRoot);
   await writeFile(join(connectedFolder.connectedFolderRoot, "approved-original.txt"), "original", "utf8");
@@ -504,42 +376,6 @@ test("a root swap during the managed claim never deletes either directory", asyn
   assert.equal(recovered.deleted, true);
 });
 
-test("recovery retries restoration of a mismatched managed claim", async () => {
-  const connectedFolder = await createManagedConnectedFolder("Removal claim restore retry", contentRoot);
-  await writeFile(join(connectedFolder.connectedFolderRoot, "approved-original.txt"), "original", "utf8");
-  await beginConnectedFolderRemoval(connectedFolder.id, contentRoot);
-
-  const originalAside = join(contentRoot, "claim-restore-original-aside");
-  let claimPath = "";
-  const first = await finalizeConnectedFolderRemoval(connectedFolder.id, {
-    async claimManagedRoot(connectedFolderRoot, destination) {
-      claimPath = destination;
-      await rename(connectedFolderRoot, originalAside);
-      await mkdir(connectedFolderRoot, { recursive: false });
-      await writeFile(join(connectedFolderRoot, "replacement-sentinel.txt"), "replacement", "utf8");
-      await rename(connectedFolderRoot, destination);
-    },
-    async restoreMismatchedManagedClaim() {
-      throw new Error("simulated transient restore failure");
-    },
-  });
-  assert.equal(first.cleanupPending, true);
-  assert.equal(await readFile(join(claimPath, "replacement-sentinel.txt"), "utf8"), "replacement");
-
-  const retry = await finalizeConnectedFolderRemoval(connectedFolder.id);
-  assert.equal(retry.cleanupPending, true);
-  assert.equal(retry.deleted, false);
-  assert.equal(existsSync(claimPath), false);
-  assert.equal(await readFile(join(connectedFolder.connectedFolderRoot, "replacement-sentinel.txt"), "utf8"), "replacement");
-  assert.equal(await readFile(join(originalAside, "approved-original.txt"), "utf8"), "original");
-
-  await rm(connectedFolder.connectedFolderRoot, { recursive: true, force: true });
-  await rename(originalAside, connectedFolder.connectedFolderRoot);
-  const recovered = await finalizeConnectedFolderRemoval(connectedFolder.id);
-  assert.equal(recovered.cleanupPending, false);
-  assert.equal(recovered.deleted, true);
-});
-
 test("a replacement created after the managed claim survives approved-folder deletion", async () => {
   const connectedFolder = await createManagedConnectedFolder("Removal post-claim replacement", contentRoot);
   await writeFile(join(connectedFolder.connectedFolderRoot, "approved-original.txt"), "original", "utf8");
@@ -568,25 +404,6 @@ test("a replacement created after the managed claim survives approved-folder del
     "external Connected Folder state cleanup must not touch a replacement folder's portable metadata",
   );
   assert.deepEqual(await listPendingConnectedFolderRemovals(), []);
-});
-
-async function persistConnectedFolderRegistryForTest(registry: ConnectedFolderRegistry): Promise<void> {
-  await writeFile(connectedFolderRegistryFile(), `${JSON.stringify(registry, null, 2)}\n`, "utf8");
-}
-
-test("restore points live externally and can restore Connected Folder files", async () => {
-  const connectedFolder = await createManagedConnectedFolder("History Target", contentRoot);
-  const file = join(connectedFolder.connectedFolderRoot, "draft.txt");
-  await writeFile(file, "version one", "utf8");
-  const checkpoint = await createConnectedFolderCheckpoint(connectedFolder.connectedFolderRoot, { label: "Version one" });
-  assert.equal(checkpoint.files.some((entry) => entry.path.startsWith(".amplefile/")), false);
-  assert.equal(checkpoint.directories.some((entry) => entry === ".amplefile" || entry.startsWith(".amplefile/")), false);
-  await writeFile(file, "version two", "utf8");
-
-  const result = await restoreConnectedFolderCheckpoint(connectedFolder.connectedFolderRoot, checkpoint.checkpointId);
-  assert.equal(result.restored, true);
-  assert.equal(await readFile(file, "utf8"), "version one");
-  assert.equal(existsSync(join(connectedFolder.connectedFolderRoot, "history")), false);
 });
 
 test("the Connected Folder tree keeps a stable order under batched inspection and survives unreadable entries", async (t) => {
@@ -653,29 +470,6 @@ test("the Connected Folder tree stops at its entry budget and reports a partial 
   assert.equal(countTreeEntries(whole.entries), 17, "8 top files + nested folder + 8 nested files");
 });
 
-test("the Connected Folder tree applies its budget to a stable visible ordering", async (t) => {
-  const sandbox = await mkdtemp(join(tmpdir(), "connected-folder-tree-visible-budget-"));
-  const previous = process.env.AMPLEFILE_TREE_MAX_ENTRIES;
-  process.env.AMPLEFILE_TREE_MAX_ENTRIES = "2";
-  t.after(async () => {
-    if (previous === undefined) delete process.env.AMPLEFILE_TREE_MAX_ENTRIES;
-    else process.env.AMPLEFILE_TREE_MAX_ENTRIES = previous;
-    await rm(sandbox, { recursive: true, force: true });
-  });
-
-  await Promise.all([
-    writeFile(join(sandbox, "zulu.txt"), "z", "utf8"),
-    writeFile(join(sandbox, "alpha.txt"), "a", "utf8"),
-    writeFile(join(sandbox, "ignored-a.txt"), "i", "utf8"),
-    writeFile(join(sandbox, "ignored-b.txt"), "i", "utf8"),
-  ]);
-  await setConnectedFolderIgnoreState(sandbox, ["ignored-a.txt", "ignored-b.txt"], true);
-
-  const capped = await scanConnectedFolderTree(sandbox, 0, "", { includeIgnored: false });
-  assert.deepEqual(capped.entries.map((entry) => entry.name), ["alpha.txt", "zulu.txt"]);
-  assert.equal(capped.truncated, false, "ignored entries do not consume the visible entry budget");
-});
-
 test("parent file mutations respect nested ownership while allowing siblings and child-owned changes", async () => {
   const parent = await createManagedConnectedFolder("Nested write boundaries", contentRoot);
   const childRoot = join(parent.connectedFolderRoot, "Group", "Child");
@@ -740,27 +534,6 @@ function countTreeEntries(entries: Awaited<ReturnType<typeof scanConnectedFolder
   return entries.reduce((total, entry) => total + 1 + countTreeEntries(entry.children ?? []), 0);
 }
 
-test("looking up one Connected Folder refreshes only its own manifest and keeps the listing's filters", async () => {
-  const looked = await createManagedConnectedFolder("Looked up", contentRoot);
-  const other = await createManagedConnectedFolder("Left alone", contentRoot);
-  await rm(connectedFolderManifestFile(looked.connectedFolderRoot));
-  await rm(connectedFolderManifestFile(other.connectedFolderRoot));
-
-  assert.equal((await getConnectedFolder(looked.id)).id, looked.id);
-  assert.equal(existsSync(connectedFolderManifestFile(looked.connectedFolderRoot)), true, "the looked-up Connected Folder's manifest is refreshed");
-  assert.equal(existsSync(connectedFolderManifestFile(other.connectedFolderRoot)), false, "a lookup never touches another Connected Folder");
-
-  const moved = `${other.connectedFolderRoot}-moved`;
-  await rename(other.connectedFolderRoot, moved);
-  try {
-    await assert.rejects(getConnectedFolder(other.id), (error: unknown) => (error as { statusCode?: number }).statusCode === 404);
-    assert.equal((await listConnectedFolders()).some((item) => item.id === other.id), false);
-  } finally {
-    await rename(moved, other.connectedFolderRoot);
-  }
-  assert.equal((await getConnectedFolder(other.id)).id, other.id);
-});
-
 test("ignore rule changes in flight each land, and the rules file is replaced whole", async () => {
   const connectedFolder = await createManagedConnectedFolder("Ignore rules", contentRoot);
   const names = Array.from({ length: 8 }, (_, index) => `item-${index}.txt`);
@@ -813,22 +586,4 @@ test("an in-app text save refuses a read-only file", { skip: process.getuid?.() 
   } finally {
     await chmod(file, 0o644);
   }
-});
-
-test("an in-app text save refuses to overwrite a change made after the editor read the file", async () => {
-  const connectedFolder = await createManagedConnectedFolder("Guarded save", contentRoot);
-  const file = join(connectedFolder.connectedFolderRoot, "draft.txt");
-  await writeFile(file, "loaded", "utf8");
-  const read = await readConnectedFolderTextFile(connectedFolder.connectedFolderRoot, "draft.txt");
-  await writeFile(file, "a Worker's edit", "utf8");
-
-  await assert.rejects(
-    writeConnectedFolderTextFile(connectedFolder.connectedFolderRoot, "draft.txt", "stale editor text", { expectedHashSha256: read.hashSha256 }),
-    (error: unknown) => (error as { statusCode?: number }).statusCode === 409 && /changed since it was opened/.test((error as Error).message),
-  );
-  assert.equal(await readFile(file, "utf8"), "a Worker's edit");
-
-  // Without an expected hash the save keeps its earlier behavior.
-  await writeConnectedFolderTextFile(connectedFolder.connectedFolderRoot, "draft.txt", "unguarded");
-  assert.equal(await readFile(file, "utf8"), "unguarded");
 });

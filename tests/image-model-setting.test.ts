@@ -1,62 +1,86 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { FileCredentialStore, ModelRuntime } from "@earendil-works/pi-coding-agent";
-
-import { chooseImageModel, type ImageModelSource } from "../src/local/agent/image-generation-tool.js";
+import { chooseImageModel } from "../src/local/agent/image-generation-tool.js";
+import { ImageProviderKeyFile, type ImageProviderId } from "../src/local/agent/image-provider-keys.js";
 import { startLocalApi } from "../src/local/server.js";
 
-test("the saved image model is used while connected, and Automatic otherwise", async () => {
-  const model = (provider: string, id: string) => ({ provider, id, name: id, api: "openrouter-images", type: "image", output: ["image"] });
-  const source = {
-    getAvailableOfType: async () => [model("openrouter", "google/gemini-3.1-flash-image"), model("openrouter", "recraft/recraft-v4")],
-    hasConfiguredAuth: () => false,
-  } as unknown as ImageModelSource;
-  assert.equal((await chooseImageModel(source, undefined, { provider: "openrouter", id: "recraft/recraft-v4" })).id, "recraft/recraft-v4");
-  assert.equal((await chooseImageModel(source, undefined, { provider: "openai", id: "gpt-image-2" })).id, "google/gemini-3.1-flash-image", "a disconnected choice falls back to Automatic");
-  assert.equal((await chooseImageModel(source, { provider: "openrouter", id: "google/gemini-3.1-flash-image" }, { provider: "openrouter", id: "recraft/recraft-v4" })).id, "google/gemini-3.1-flash-image", "a model the Worker names wins");
+function memoryKeys(initial: Partial<Record<ImageProviderId, string>> = {}) {
+  const keys = new Map(Object.entries(initial) as Array<[ImageProviderId, string]>);
+  return {
+    get: async (provider: ImageProviderId) => keys.get(provider),
+    set: async (provider: ImageProviderId, key: string) => { keys.set(provider, key); },
+    remove: async (provider: ImageProviderId) => { keys.delete(provider); },
+  };
+}
+
+test("the saved image model is used while its provider has a key, and Automatic otherwise", async () => {
+  const keys = memoryKeys({ google: "test-key-not-real" });
+  assert.equal((await chooseImageModel(keys, undefined, { provider: "google", id: "gemini-3-pro-image" })).id, "gemini-3-pro-image");
+  assert.equal((await chooseImageModel(keys, undefined, { provider: "openai", id: "gpt-image-2" })).id, "gemini-3.1-flash-image", "a choice without a key falls back to Automatic");
+  assert.equal((await chooseImageModel(keys, { provider: "google", id: "gemini-2.5-flash-image" }, { provider: "google", id: "gemini-3-pro-image" })).id, "gemini-2.5-flash-image", "a model the Worker names wins");
+  await assert.rejects(() => chooseImageModel(memoryKeys()), /OpenAI or Google API key, added in Settings → AI Providers/, "with no key the tool says what to do");
 });
 
-test("Settings saves one image model for every Worker, refuses one that isn't connected, and returns to Automatic", async (t) => {
+test("Settings saves a key it never returns, one image model for every Worker, refuses a model without a key, and returns to Automatic", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-image-model-setting-"));
   t.after(() => rm(sandbox, { recursive: true, force: true }));
-  const credentials = FileCredentialStore.inMemory();
-  const modelRuntime = await ModelRuntime.create({ credentials, modelsPath: null });
-  await modelRuntime.setRuntimeApiKey("openrouter", "test-key-not-real");
+  const keyFile = join(sandbox, "state", "image-provider-keys.json");
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return { agentDir: join(sandbox, "agent"), credentials, modelRuntime }; } },
+    imageKeys: new ImageProviderKeyFile(keyFile),
   });
   try {
-    const request = async (path: string, body?: unknown) => {
-      const response = await fetch(`${api.origin}${path}`, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-      return { status: response.status, body: await response.json() as Record<string, any> };
+    const request = async (path: string, body?: unknown, method = "POST") => {
+      const response = await fetch(`${api.origin}${path}`, body === undefined ? {} : { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      return { status: response.status, text: await response.text() };
     };
-    const initial = await request("/api/agent/image-models");
+    const json = async (path: string, body?: unknown, method?: string) => {
+      const answer = await request(path, body, method);
+      return { status: answer.status, body: JSON.parse(answer.text) as Record<string, any> };
+    };
+    const initial = await json("/api/agent/image-models");
     assert.equal(initial.status, 200);
     assert.equal(initial.body.selected, null, "Automatic until someone chooses");
-    assert.ok(initial.body.models.length > 10, "OpenRouter's image models are listed");
-    assert.ok(!initial.body.models.some((item: { id: string }) => item.id.startsWith("openrouter/auto")), "routers are never offered");
-    assert.equal(initial.body.automatic?.id, "google/gemini-3.1-flash-image");
+    assert.deepEqual(initial.body.models, [], "no key, no models");
+    assert.equal(initial.body.automatic, null);
 
-    const saved = await request("/api/agent/image-model", { model: { provider: "openrouter", id: "openai/gpt-image-2" } });
+    const saved = await request("/api/agent/configure", { scope: "agent", provider: "google", apiKey: "  test-secret-not-real  " });
     assert.equal(saved.status, 200);
-    assert.deepEqual(saved.body.selected, { provider: "openrouter", id: "openai/gpt-image-2" });
-    assert.equal(saved.body.selectedAvailable, true);
-    assert.deepEqual((await request("/api/agent/image-models")).body.selected, { provider: "openrouter", id: "openai/gpt-image-2" }, "it persists");
+    assert.ok(!saved.text.includes("test-secret-not-real"), "the key never comes back to the window");
+    assert.deepEqual(JSON.parse(saved.text).providers, [{ id: "google", name: "Google", configured: true }, { id: "openai", name: "OpenAI", configured: false }]);
+    assert.equal(JSON.parse(await readFile(keyFile, "utf8")).keys.google, "test-secret-not-real");
+    assert.equal((await stat(keyFile)).mode & 0o777, 0o600, "only its owner can read the key file");
+    assert.ok(!(await request("/api/agent/image-models")).text.includes("test-secret-not-real"));
+    assert.equal((await request("/api/agent/configure", { scope: "agent", provider: "openrouter", apiKey: "x" })).status, 400, "only OpenAI and Google take a key");
 
-    const refused = await request("/api/agent/image-model", { model: { provider: "openai", id: "gpt-image-2" } });
+    const models = await json("/api/agent/image-models");
+    assert.ok(models.body.models.every((item: { provider: string }) => item.provider === "google"));
+    assert.equal(models.body.automatic?.id, "gemini-3.1-flash-image");
+
+    const chosen = await json("/api/agent/image-model", { model: { provider: "google", id: "gemini-3-pro-image" } });
+    assert.equal(chosen.status, 200);
+    assert.deepEqual(chosen.body.selected, { provider: "google", id: "gemini-3-pro-image" });
+    assert.equal(chosen.body.selectedAvailable, true);
+    assert.deepEqual((await json("/api/agent/image-models")).body.selected, { provider: "google", id: "gemini-3-pro-image" }, "it persists");
+
+    const refused = await json("/api/agent/image-model", { model: { provider: "openai", id: "gpt-image-2" } });
     assert.equal(refused.status, 400);
-    assert.match(refused.body.error ?? JSON.stringify(refused.body), /not connected/);
-    assert.equal((await request("/api/agent/image-model", { model: "nope" })).status, 400);
+    assert.match(refused.body.error ?? JSON.stringify(refused.body), /no API key/);
+    assert.equal((await json("/api/agent/image-model", { model: "nope" })).status, 400);
 
-    const automatic = await request("/api/agent/image-model", { model: null });
+    const removed = await json("/api/agent/auth", { scope: "agent", provider: "google" }, "DELETE");
+    assert.equal(removed.status, 200);
+    assert.equal(JSON.parse(await readFile(keyFile, "utf8")).keys.google, undefined);
+    assert.equal((await json("/api/agent/image-models")).body.selectedAvailable, false, "a choice whose key was removed waits for Automatic");
+
+    const automatic = await json("/api/agent/image-model", { model: null });
     assert.equal(automatic.body.selected, null);
   } finally {
     await api.close();
@@ -70,8 +94,8 @@ test("the Image model section shows Automatic with its pick, and saves a choice 
   t.after(() => dom.cleanup());
   const posts: unknown[] = [];
   const models = [
-    { provider: "openrouter", providerName: "OpenRouter", id: "google/gemini-3.1-flash-image", name: "Google: Nano Banana 2" },
-    { provider: "openrouter", providerName: "OpenRouter", id: "openai/gpt-image-2", name: "OpenAI: GPT Image 2" },
+    { provider: "google", providerName: "Google", id: "gemini-3.1-flash-image", name: "Google: Nano Banana 2" },
+    { provider: "openai", providerName: "OpenAI", id: "gpt-image-2", name: "OpenAI: GPT Image 2" },
   ];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -91,10 +115,10 @@ test("the Image model section shows Automatic with its pick, and saves a choice 
   assert.equal(dom.container.querySelector(".model-catalog-name")?.textContent, "Nano Banana 2", "Automatic shows its current pick without the vendor prefix");
   assert.equal(dom.container.querySelector(".model-catalog-id")?.textContent, "Automatic");
   await dom.act(() => dom.container.querySelector<HTMLButtonElement>(".model-catalog button")!.click());
-  const option = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="option"]')).find((item) => item.dataset.modelId === "openai/gpt-image-2")!;
+  const option = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="option"]')).find((item) => item.dataset.modelId === "gpt-image-2")!;
   await dom.waitFor(() => Boolean(option()));
   await dom.act(() => option().click());
   await dom.waitFor(() => posts.length === 1);
-  assert.deepEqual(posts, [{ provider: "openrouter", id: "openai/gpt-image-2" }], "picking saves at once");
+  assert.deepEqual(posts, [{ provider: "openai", id: "gpt-image-2" }], "picking saves at once");
   await dom.waitFor(() => dom.container.querySelector(".model-catalog-name")?.textContent === "GPT Image 2");
 });

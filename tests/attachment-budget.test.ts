@@ -3,90 +3,51 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { SettingsManager, type AgentSession } from "@earendil-works/pi-coding-agent";
-import { admitAttachments, availableAttachmentTokens } from "../src/local/agent/attachment-budget.js";
-import { buildTurnContextMessage } from "../src/local/agent/pi-client.js";
-import { loadConversationContextAttachmentsForTurn, previewConversationContextAttachment, type LoadedConversationContextAttachment } from "../src/local/conversation-context.js";
+import { prepareAttachmentContext } from "../src/local/agent/attachment-budget.js";
+import { buildTurnContextMessage } from "../src/local/agent/chat-turn.js";
+import { estimateTokens, type LoadedConversationContextAttachment } from "../src/local/conversation-context.js";
 
-function session(contextWindow: number, occupied = 0) {
-  return {
-    model: { contextWindow, maxTokens: 16_384 },
-    messages: [], systemPrompt: "Follow the user's request.", state: { tools: [] },
-    getContextUsage: () => ({ tokens: occupied }),
-    settingsManager: SettingsManager.inMemory({}),
-  } as unknown as Parameters<typeof availableAttachmentTokens>[0];
-}
 const render = (attachment: LoadedConversationContextAttachment) => buildTurnContextMessage({ contextAttachments: [attachment] });
 
-test("attachment admission uses the selected model and existing context, including text and image metadata", async (t) => {
+test("attachment admission follows the room the Chat has left, for text and for image bodies", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "amplefile-context-capacity-"));
   t.after(() => rm(root, { recursive: true, force: true }));
-  await writeFile(join(root, "large.txt"), "a".repeat(400_000));
-  const smallBudget = availableAttachmentTokens(session(32_768), "Read the attachment.", "");
-  const bigBudget = availableAttachmentTokens(session(262_144), "Read the attachment.", "");
-  assert.ok(smallBudget < 32_768);
-  assert.ok(bigBudget > 90_000, "the old fixed ceiling does not constrain a larger model");
-  const small = await loadConversationContextAttachmentsForTurn(root, ["large.txt"], smallBudget);
-  const big = await loadConversationContextAttachmentsForTurn(root, ["large.txt"], bigBudget);
-  assert.equal(small[0]!.mode, "path_only_reference");
-  assert.equal(big[0]!.mode, "full_original_text");
-  assert.equal(admitAttachments(big, bigBudget, render)[0]!.includedInPrompt, true);
-  const crowdedBudget = availableAttachmentTokens(session(262_144, 245_000), "Read the attachment.", "");
-  const crowded = admitAttachments(big, crowdedBudget, render);
+  const where = { cwd: root, conversationId: "capacity", stateRoot: root };
+  const text = "a".repeat(400_000);
+  const big: LoadedConversationContextAttachment[] = [{
+    sourcePath: "large.txt", sourceFileName: "large.txt", sourceSizeBytes: text.length,
+    mode: "full_original_text", includedInPrompt: true, reason: null, estimatedTokens: estimateTokens(text),
+    budgetTokens: 200_000, provenance: [], warnings: [], userLabel: "Full text", detail: "", text,
+  }];
+  assert.equal((await prepareAttachmentContext(big, 200_000, render, where)).attachments[0]!.includedInPrompt, true);
+  // The same file, prepared for a roomy model, meets a Chat that is nearly full.
+  const crowded = (await prepareAttachmentContext(big, 10_000, render, where)).attachments;
   assert.equal(crowded[0]!.includedInPrompt, false);
   assert.equal(crowded[0]!.sourcePath, "large.txt");
   assert.match(crowded[0]!.reason!, /Read the file with tools/);
   assert.equal(big[0]!.includedInPrompt, true, "admission does not mutate prepared input");
-  const preview = await previewConversationContextAttachment(root, { path: "large.txt" });
-  assert.equal(preview.budgetStatus, "preview");
-  assert.match(preview.detail, /selected model and current conversation/);
 });
 
-test("unknown context capacity and exhausted capacity preserve all file references", () => {
-  assert.equal(availableAttachmentTokens(session(0), "", ""), 0);
-  assert.equal(availableAttachmentTokens(session(16_384, 16_384), "", ""), 0);
+test("a tight budget keeps every file reference and leaves image bodies out", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "amplefile-context-images-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const where = { cwd: root, conversationId: "images", stateRoot: root };
   const attachment: LoadedConversationContextAttachment = {
     sourcePath: "image.png", sourceFileName: "image.png", sourceSizeBytes: 100,
     mode: "image", includedInPrompt: true, reason: null, estimatedTokens: 500,
     budgetTokens: 1000, provenance: [], warnings: [], userLabel: "Image", detail: "", text: null,
     image: { data: "AA==", mimeType: "image/png", width: 600, height: 600, originalWidth: 600, originalHeight: 600 },
   };
-  const limited = admitAttachments([attachment, { ...attachment, sourcePath: "second.png" }], 600, render);
+  const limited = (await prepareAttachmentContext([attachment, { ...attachment, sourcePath: "second.png" }], 600, render, where)).attachments;
   assert.equal(limited.length, 2);
   assert.equal(limited.filter((item) => item.image).length, 0, "reference overhead is reserved before admitting image bodies");
-  const admitted = admitAttachments([attachment], 1000, render);
+  const admitted = (await prepareAttachmentContext([attachment], 1000, render, where)).attachments;
   assert.equal(admitted[0]!.image?.data, "AA==");
 });
-
-test("context accounting includes new user text, host context, system instructions and active tools", () => {
-  const empty = session(100_000);
-  const base = availableAttachmentTokens(empty, "", "");
-  const populated = {
-    ...empty, systemPrompt: "s".repeat(14_000),
-    state: { tools: [{ name: "example", description: "d".repeat(7000), parameters: { type: "object" } }] },
-    messages: [{ role: "user", content: "m".repeat(12_000), timestamp: 0 }],
-  } as unknown as Parameters<typeof availableAttachmentTokens>[0];
-  assert.ok(availableAttachmentTokens(populated, "u".repeat(7000), "c".repeat(7000)) < base - 12_000);
-});
-
-test("explicit attachment configuration only narrows the live model budget", () => {
-  const previous = process.env.AMPLEFILE_CHAT_CONTEXT_BUDGET_TOKENS;
-  try {
-    process.env.AMPLEFILE_CHAT_CONTEXT_BUDGET_TOKENS = "200000";
-    assert.ok(availableAttachmentTokens(session(16_384), "", "") < 16_384);
-    process.env.AMPLEFILE_CHAT_CONTEXT_BUDGET_TOKENS = "1000";
-    assert.equal(availableAttachmentTokens(session(262_144), "", ""), 1000);
-  } finally {
-    if (previous === undefined) delete process.env.AMPLEFILE_CHAT_CONTEXT_BUDGET_TOKENS;
-    else process.env.AMPLEFILE_CHAT_CONTEXT_BUDGET_TOKENS = previous;
-  }
-});
-
 
 test("reference overflow preserves every selected path in a body-free ordinary manifest", async (t) => {
   const { readFile, readdir, stat } = await import("node:fs/promises");
   const { createHash } = await import("node:crypto");
-  const { prepareAttachmentContext } = await import("../src/local/agent/attachment-budget.js");
   const root = await mkdtemp(join(tmpdir(), "amplefile-reference-overflow-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const attachments: LoadedConversationContextAttachment[] = Array.from({ length: 75 }, (_, index) => ({
@@ -118,18 +79,17 @@ test("reference overflow preserves every selected path in a body-free ordinary m
 
 test("fitting attachment references stay inline without creating artifacts and session fallback is explicit", async (t) => {
   const { access, readFile } = await import("node:fs/promises");
-  const { prepareAttachmentContext } = await import("../src/local/agent/attachment-budget.js");
   const root = await mkdtemp(join(tmpdir(), "amplefile-reference-inline-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const attachment: LoadedConversationContextAttachment = { sourcePath: "one.txt", sourceFileName: "one.txt", sourceSizeBytes: 4,
     mode: "full_original_text", includedInPrompt: true, reason: null, estimatedTokens: 2, budgetTokens: 1000,
     provenance: [], warnings: [], userLabel: "Text", detail: "", text: "text" };
-  const inline = await prepareAttachmentContext([attachment], 1000, render, { cwd: root, conversationId: "inline", sessionDir: root });
+  const inline = await prepareAttachmentContext([attachment], 1000, render, { cwd: root, conversationId: "inline", stateRoot: root });
   assert.equal(inline.attachments[0]!.text, "text"); assert.equal(inline.referenceManifest, undefined);
   await assert.rejects(access(join(root, "attachment-artifacts")), { code: "ENOENT" });
-  const overflow = await prepareAttachmentContext([attachment], 0, render, { cwd: root, conversationId: "overflow", sessionDir: root });
+  const overflow = await prepareAttachmentContext([attachment], 0, render, { cwd: root, conversationId: "overflow", stateRoot: root });
   assert.ok(overflow.referenceManifest!.path.startsWith(join(root, "attachment-artifacts")));
   assert.equal(JSON.parse(await readFile(overflow.referenceManifest!.path, "utf8")).references[0].path, "one.txt");
-  const empty = await prepareAttachmentContext([], 0, render, { cwd: root, conversationId: "empty", sessionDir: root });
+  const empty = await prepareAttachmentContext([], 0, render, { cwd: root, conversationId: "empty", stateRoot: root });
   assert.deepEqual(empty, { attachments: [] });
 });

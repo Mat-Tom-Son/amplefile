@@ -15,11 +15,10 @@ Missing setup is named precisely; it does not produce an approval queue or a
 turn suspended on a secret.
 
 AmpleFile has no surface for installing or managing Skills, Extensions, or
-packages. A harness's own configuration belongs to that harness. When a Chat
-runs on the Pi runtime, a Connected Folder's own `.pi` configuration loads with
-it, as executable configuration the person put there, together with AmpleFile's
-built-in Pi Extensions. Full-trust native code keeps full-user authority; the
-host cannot sandbox arbitrary shell access.
+packages. A harness's own configuration belongs to that harness: what it
+loads from a folder it works in, such as project instructions or Skills, is the
+harness's own behavior, as it is in Terminal. Full-trust native code keeps
+full-user authority; the host cannot sandbox arbitrary shell access.
 
 ## Responsibilities
 
@@ -33,19 +32,22 @@ host cannot sandbox arbitrary shell access.
 ## Computer Control
 
 Computer Control lets a Worker or the AmpleFile Agent see the screen and use
-the mouse and keyboard when asked. It is `@injaneity/pi-computer-use` 0.5.1
-with reviewed helper lifecycle changes, loaded from `resources/computer-control`,
-and a native helper, **AmpleFile Computer**, built from source and signed with
-the app. It runs on Apple-silicon macOS 14 or later. It makes requested
-observations and actions; it is no continuous recorder.
+the mouse and keyboard when asked. It has two parts: the host service in
+`src/local/computer-control/`, compiled with the app, and a native helper,
+**AmpleFile Computer**, built from the Swift in `native/computer-control/` and
+signed with the app. It runs on Apple-silicon macOS 14 or later. It makes
+requested observations and actions; it is no continuous recorder. Both parts
+are adapted from [pi-computer-use](https://github.com/injaneity/pi-computer-use)
+0.5.1 under the MIT License; the licence sits beside each part's code, ships
+in the helper's Resources as `LICENSE`, and is repeated in
+[the third-party notices](../THIRD_PARTY_NOTICES.md).
 
-`src/local/agent/computer-control.ts` is its one owner in the host. It hands
-each Chat its tools (`find_roots`, `observe_ui`, `search_ui`, `expand_ui`,
+The service (`createComputerControl` in `src/local/computer-control/index.ts`)
+is its one owner in the host. It hands each Chat its tools (`find_roots`, `observe_ui`, `search_ui`, `expand_ui`,
 `inspect_ui`, `act_ui`, `read_text`, `wait_for`), keeps the last thing learned
-about macOS's permissions, and runs setup for the window. A Chat that runs on
-the AmpleFile Engine is offered the tools through the host tool server, as the
-packaged app's Chats always are. If the tools cannot load, the Chat still runs
-without them. When the person takes the computer back, the Chat's turn stops.
+about macOS's permissions, and runs setup for the window. Every Chat is
+offered the tools through the host tool server as plain JSON Schema. If the
+tools cannot load, the Chat still runs without them. When the person takes the computer back, the Chat's turn stops.
 
 Setup lives in **Settings → Computer Control** and in the welcome's Computer
 Control step, and never enters a turn. The window reads
@@ -56,7 +58,8 @@ two seconds for up to five minutes, with a checklist that shows each permission
 and opens its System Settings pane, and the one sentence that names
 **AmpleFile Computer** as what to turn on. Once macOS reports Screen Recording
 allowed but the running helper cannot capture yet, setup restarts the helper
-once, because macOS applies the permission only after a restart. Allow finishes
+once. If a Chat is busy, setup shows the refusal, offers **Retry Restart**, and
+tries again while it watches. Allow finishes
 at once when both are already allowed.
 
 The status is one Title Case word: **Ready**, **Setup Needed**, **Unavailable**,
@@ -96,6 +99,11 @@ error without restarting a possibly busy helper.
 
 On macOS, Computer Control retains the original accessibility control, process
 instance and parent chain and rechecks what it could read at input time.
+A window reference stays bound to the native root the person’s Chat selected.
+If it closes, the next observation requires a new selection from `find_roots`.
+Computer Control resolves every action in a batch against the starting
+observation before issuing input. If a later action fails, the result identifies
+where input stopped and the outcomes of earlier actions.
 Changed targets require a new observation; the helper never substitutes a nearby
 matching control. Optional identity fields are pinned individually when readable,
 so a native text area that omits one remains usable without weakening the fields
@@ -107,8 +115,8 @@ successor values that show a lost or reverted write override a claimed success;
 password values are never read into evidence. Incomplete trees and failed reads
 remain incomplete through scoped observations and cannot establish that a
 condition disappeared, while number-valued controls do not count as failed
-reads. The shared Pi tools and helper protocol continue to own observations and
-effects.
+reads. The service and the helper's protocol (version 7, one JSON line per
+request over a Unix socket) own observations and effects.
 
 Reobserve stale or uncertain state before acting. Physical input is coordinated
 across the machine. Stop withdraws queued work and signals owned operations,
@@ -126,48 +134,17 @@ Folder, and the Worker's standing instructions name each file and the work it
 covers. Whichever harness runs the Chat reads the guide with its own tools
 before starting that work.
 
-## Live Extension interactions
+## Sources and verification
 
-Native Pi `select`, `confirm`, `input` and `editor` calls appear inline in their
-owning Chat. Questions queue independently, survive switching Chats and reconnect,
-and validate typed answers before one callback settles. Wrong-owner,
-duplicate, expired or invalid replies cannot advance them. Failed delivery
-keeps the field available for retry; Stop and the composer remain reachable.
-
-These are transient callbacks, not durable collaboration questions. Stop, timeout,
-session disposal and shutdown cancel them. Restart does not reconstruct or
-auto-answer them. A question that ends its turn and resumes after an answer
-uses the existing collaboration verbs. Native third-party confirmations keep
-their meaning; AmpleFile's own tools add no recurring action confirmations.
-
-While a turn is live, async context carries its explicit task identity. A
-later question from a settled turn or a reused transport remains Chat-owned
-without borrowing a newer turn's task. Session-start and reload callbacks also
-retain session ownership. Stop cancels pending questions and rejects callbacks
-while that native prompt drains. Once it drains, a surviving transport may ask
-a new Chat-owned question; session disposal permanently cancels its UI access.
-Unattributed questions remain local to their Chat.
-The host never guesses a question's task from whichever turn is currently running.
-
-The UI adapter bounds pending questions and text, scopes editor state by root
-and conversation, and keeps live values outside the portable transcript and
-replay journal. Native Extensions may themselves record their inputs. Standard
-Pi input has no secret classification, so credentials and OAuth codes belong
-in trusted setup, never ordinary Chat questions.
-Unsupported terminal component factories are diagnosed; arbitrary TUI or HTML
-is not rendered as a desktop component.
-
-## Reviewed sources and verification
-
-[The integration manifest](../patches/included-tools/manifest.json) pins source,
-license, version, patch hash and each before/after file digest. Preparation
-rejects unknown or partial source states. [Integration notes](../patches/included-tools/README.md)
-record compatibility constraints and dependency mitigations.
+`npm run desktop:computer-helper` compiles the helper from
+`native/computer-control/` and records each source's digest in the helper's
+`Resources/source.json`; the packaged-app check refuses a helper not built from
+the tree being packaged.
 
 Relevant suites under `tests/` include `computer-control`,
-`computer-control-native`, `computer-control-setup`, `computer-semantics`,
-`computer-helper-installation`, `worker-guides`, `engine-conversation-client`,
-`extension-interactions` and `extension-questions-rendering`.
+`computer-control-native`, `computer-control-setup`, `computer-helper-identity`,
+`computer-helper-installation`, `worker-guides` and
+`engine-conversation-client`.
 
 Passing isolated fixtures does not certify the signed installed user journey
 or a model's judgment. Release acceptance still requires live model work in
@@ -178,5 +155,4 @@ inferring it from source or a previous build.
 
 ## Primary references
 
-- [pi-computer-use](https://github.com/injaneity/pi-computer-use)
-- [Pi Extensions](https://pi.dev/docs/latest/extensions)
+- [pi-computer-use](https://github.com/injaneity/pi-computer-use), the origin of Computer Control

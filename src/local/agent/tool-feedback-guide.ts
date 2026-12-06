@@ -1,5 +1,5 @@
 /** Shared guidance for a Chat's tool loop on any harness; no separate workflow or tool registry. */
-export const ampleFileToolFeedbackGuide = [
+const ampleFileToolFeedbackGuide = [
   "## Observing the result of your work",
   "",
   "Use the existing tools and Skills to achieve the requested outcome, then inspect evidence that can confirm it or guide a correction. Useful evidence may be text, values, records, file contents, diagnostics, rendered pages, or screenshots; choose what the task needs. A tool completing does not by itself establish that the whole request is correct.",

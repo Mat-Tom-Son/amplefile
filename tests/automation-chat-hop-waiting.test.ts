@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { reply, startFakeEngineChats } from "./support/engine.js";
 
 import {
   ampleFileAutomationDigest,
@@ -19,30 +19,24 @@ import { startLocalApi } from "../src/local/server.js";
  */
 test("a Chat hop that asks a question settles only after its Worker's turn has ended", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-automation-waiting-hop-"));
-  const released = join(sandbox, "released");
-  const finished = join(sandbox, "finished");
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  await writeFile(join(sandbox, "agent", "extensions", "hold.ts"), `import { existsSync, writeFileSync } from "node:fs";
-export default function (pi) {
-  pi.registerCommand("hold", {
-    description: "Hold a test turn until released",
-    handler: async () => {
-      while (!existsSync(${JSON.stringify(released)})) await new Promise((resolve) => setTimeout(resolve, 25));
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      writeFileSync(${JSON.stringify(finished)}, "");
-    },
+  // The Worker's turn runs until the test lets it go, then takes a moment more to end.
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  let finished = false;
+  const chats = await startFakeEngineChats((messageId, send, turn) => {
+    void released.then(() => setTimeout(() => { finished = true; reply("Done.")(messageId, send, turn); }, 100));
   });
-}\n`, "utf8");
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return { agentDir: join(sandbox, "agent") }; } },
+    engine: chats.engine,
   });
   t.after(async () => {
-    await writeFile(released, "").catch(() => undefined);
+    release();
     await api.close();
+    await chats.close();
     await rm(sandbox, { recursive: true, force: true });
   });
 
@@ -79,9 +73,9 @@ export default function (pi) {
   await new Promise((resolve) => setTimeout(resolve, 300));
   assert.equal(settled, false, "the hop does not return while its Worker's turn is still running");
 
-  await writeFile(released, "");
+  release();
   const result = await run;
-  assert.ok(existsSync(finished), "the turn finished before the hop returned");
+  assert.ok(finished, "the turn finished before the hop returned");
   assert.equal(result.outcome, "failure", "a question ends the Automation at that hop");
   const receipts = (await readFile(join(sandbox, "state", "automations", "receipts.jsonl"), "utf8")).trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
   const hop = receipts.find((entry) => entry.scope === "hop" && entry.hopId === "review" && entry.outcome !== "accepted");

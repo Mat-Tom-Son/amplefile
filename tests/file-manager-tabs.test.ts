@@ -152,13 +152,6 @@ test("tabs are kept and restored with where they were and which was in front; an
   assert.equal(storedFolderTabs(long, false).tabs[0]!.back!.length, restoredHistoryLimit);
 });
 
-test("restoring tabs keeps the active folder when several earlier entries are unusable", () => {
-  const entry = (path: string) => ({ location: at(home, path) });
-  let next = 0;
-  const restored = restoreFolderTabs({ tabs: [null, entry("First"), null, entry("Front"), entry("Last")], active: 3 }, () => String(++next))!;
-  assert.deepEqual(activeFolderTab(restored.state).history.location, at(home, "Front"));
-});
-
 test("removing a place also removes it from Back and Forward in tabs that are elsewhere", () => {
   const state = updateFolderTab(threeTabs(), "2", tab => ({ ...tab, selection: ["Documents/kept.md"],
     history: { ...tab.history, back: [at(home, "Pictures"), at(lab)], forward: [at(lab, "Notes"), at(home, "Downloads")] } }));

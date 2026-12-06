@@ -90,7 +90,7 @@ export async function addExternalFilesInternal(
   return { copied, checkpointId: safety?.checkpointId ?? null };
 }
 
-export interface AmpleFileEntryChange {
+interface AmpleFileEntryChange {
   safetyCheckpointId: string;
   historySkippedPaths: string[];
 }

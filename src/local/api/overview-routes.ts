@@ -25,7 +25,7 @@ export async function handleOverviewRoutes({ state, req, res, url, method }: Loc
   // The overview (docs/amplefile-agent-overview.md): the app-composed digest for the popover
   // and the main window, on the renderer session. Deliberately no
   // management-readiness gate — the digest reads recorded state, not the
-  // management Pi session, so it stays available even when management
+  // AmpleFile Agent's Chat, so it stays available even when management
   // commands fail closed; only narration needs the conversation.
   if (url.pathname === "/api/amplefile-agent/overview" && method === "GET") {
     sendJson(res, { overview: await state.kernel.getOverview({ kind: "renderer" }) });

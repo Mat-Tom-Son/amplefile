@@ -164,13 +164,6 @@ function spendFlush(budget: FlushBudget | undefined): boolean {
   return true;
 }
 
-export async function storeConnectedFolderBlob(connectedFolderRoot: string, bytes: Buffer): Promise<StoredBlobRef> {
-  const root = ensureHistoryRoot(connectedFolderRoot);
-  const stored = await writeConnectedFolderBlob(root, bytes);
-  await ensureHistoryMeta(root);
-  return stored;
-}
-
 /** Stores bytes by hash; the caller ensures the History metadata once. */
 async function writeConnectedFolderBlob(root: string, bytes: Buffer, budget?: FlushBudget): Promise<StoredBlobRef> {
   const hashSha256 = sha256(bytes);

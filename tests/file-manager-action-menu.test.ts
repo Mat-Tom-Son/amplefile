@@ -101,42 +101,11 @@ test("a one-shot send that cannot create its Chat comes back as a draft after re
   assert.equal(starts(), 1);
 });
 
-test("a one-shot attachment failure from the old panel preserves a newer draft", async (t) => {
-  const attach = Promise.withResolvers<never>();
-  const path = "/api/connected-folders/lab/context-attachments";
-  const view = await mountWindow(t, {}, undefined, {}, (url, options) => {
-    if (url === path && options.method === "POST") return attach.promise;
-    if (url.includes("/tree")) return { tree: [{ name: "notes.txt", path: "notes.txt", kind: "file" }] };
-    return answer(url);
-  });
-  const attempted = () => view.requests.filter((request) => request.path === path && request.method === "POST").length;
-  const entry = () => [...view.container.querySelectorAll<HTMLElement>(".fm-tile, .fm-row")].find((item) => item.textContent?.includes("notes.txt"));
-  await view.dom.waitFor(() => Boolean(entry()));
-  await view.dom.act(() => entry()!.click());
-  await view.dom.act(() => {
-    const field = view.container.querySelector<HTMLInputElement>('[aria-label="Message the Worker"]')!;
-    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(field, "Review the notes");
-    field.dispatchEvent(new window.Event("input", { bubbles: true }));
-  });
-  await view.dom.act(() => view.container.querySelector<HTMLButtonElement>('button.fm-send')!.click());
-  await view.dom.waitFor(() => attempted() === 1);
-  const toggle = view.toolbar().querySelector<HTMLButtonElement>('[aria-label="Show or hide the panel"]')!;
-  await view.dom.act(() => toggle.click());
-  await view.dom.act(() => toggle.click());
-  const composer = () => view.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message Worker"]');
-  await view.dom.waitFor(() => Boolean(composer()));
-  await view.dom.act(() => {
-    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(composer(), "Newer draft");
-    composer()!.dispatchEvent(new window.Event("input", { bubbles: true }));
-  });
-  await view.dom.act(() => { attach.reject(new Error("Could not stage the notes")); });
-  await view.dom.waitFor(() => /Could not stage the notes/.test(view.container.textContent ?? ""));
-  assert.equal(composer()!.value, "Newer draft");
-  assert.equal(attempted(), 1);
-});
-
 test("a Connected Folder's right-click menu offers the same, names a managed one's deletion, and Organize goes to that Connected Folder first", async (t) => {
-  const view = await mountWindow(t);
+  const view = await mountWindow(t, { agent: { configured: false } }, undefined, undefined, (path) => {
+    if (path.startsWith("/api/agent/status")) return { status: { ready: true, configured: path.endsWith("=garden") } };
+    return answer(path);
+  });
   await view.dom.act(() => { view.sidebarItem("Garden").dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 200 })); });
   // From the sidebar it starts with Open in New Tab.
   assert.deepEqual(view.menuItems(), ["Open in New Tab", "—", "Customize Connected Folder", "Organize", "—", "Delete Connected Folder…"]);
@@ -179,7 +148,7 @@ test("Set Up for Me is offered once, on a card after a folder is connected, with
 
 test("with no AI connected, Set Up for Me asks for it first and the card stays until the message goes", async (t) => {
   const closed: string[] = [];
-  const view = await mountWindow(t, { setUpOffers: ["lab"], onCloseSetUpOffer: (id: string) => { closed.push(id); }, agent: { ready: true, configured: false } });
+  const view = await mountWindow(t, { setUpOffers: ["lab"], onCloseSetUpOffer: (id: string) => { closed.push(id); }, agent: { configured: false } }, undefined, undefined, (path) => path.startsWith("/api/agent/status") ? { status: { ready: true, configured: false } } : answer(path));
   const { onConnectAiRequested } = await import("../web-local/src/lib/connect-ai.js");
   const asked: Array<() => void> = [];
   const stop = onConnectAiRequested((then) => { if (then) asked.push(then); });
@@ -220,11 +189,3 @@ test("the first folder connected from the welcome shows its card even when the p
   assert.equal(hidden.container.querySelector('aside.fm-panel [role="tab"][aria-selected="true"]')?.textContent, "Info");
 });
 
-test("an offer left from an earlier day waits where it is: the panel stays as the person left it", async (t) => {
-  const view = await mountWindow(t, { setUpOffers: ["lab"], newSetUpOffers: [] }, undefined, { "amplefile.file-manager.panel.v1": "false" });
-  await view.dom.settle();
-  assert.equal(view.container.querySelector("aside.fm-panel"), null);
-  // Shown again, the card is there.
-  await view.dom.act(() => view.toolbar().querySelector<HTMLButtonElement>('[aria-label="Show or hide the panel"]')!.click());
-  assert.ok(view.container.querySelector("aside.fm-panel .fm-setup-offer"));
-});

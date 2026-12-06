@@ -18,14 +18,10 @@ import {
 } from "../src/local/history.js";
 import {
   racyWindowNs,
-  reusableCapturedHash,
   setVolumeTrustForTests,
   volumeTrustsFileMetadata,
-  type CaptureCacheEntry,
 } from "../src/local/history-capture-cache.js";
 import { configureAmpleFileStateRoot, connectedFolderHistoryRoot } from "../src/local/state-paths.js";
-
-const hash = "a".repeat(64);
 
 /** A Connected Folder whose volume is trusted, with every file a capture reads recorded in `hashed`. */
 async function sandbox(t: TestContext, trusted = true): Promise<{ root: string; hashed: string[] }> {
@@ -125,21 +121,6 @@ test("a file changed within the racy window of the capture that recorded it is r
   drain(hashed);
   await createConnectedFolderCheckpoint(root, { reason: "post_turn" });
   assert.deepEqual(drain(hashed), [], "once recorded well after its last change it is trusted");
-});
-
-test("the racy rule compares the recorded times with the recording capture's start", () => {
-  const capturedAtNs = 10_000_000_000_000n;
-  const entry = (mtimeNs: bigint, ctimeNs: bigint): CaptureCacheEntry => ({ dev: 1n, ino: 2n, size: 3n, mtimeNs, ctimeNs, capturedAtNs, hashSha256: hash });
-  const settled = entry(capturedAtNs - 5n * racyWindowNs, capturedAtNs - 2n * racyWindowNs);
-  assert.equal(reusableCapturedHash(settled, settled), hash);
-  assert.equal(reusableCapturedHash(undefined, settled), null);
-  assert.equal(reusableCapturedHash(settled, { ...settled, ctimeNs: settled.ctimeNs + 1n }), null, "any change time difference");
-  assert.equal(reusableCapturedHash(settled, { ...settled, ino: 9n }), null, "a replaced file");
-  assert.equal(reusableCapturedHash(settled, { ...settled, dev: 9n }), null, "another volume");
-  const racyCtime = entry(capturedAtNs - 5n * racyWindowNs, capturedAtNs - racyWindowNs + 1n);
-  assert.equal(reusableCapturedHash(racyCtime, racyCtime), null);
-  const racyMtime = entry(capturedAtNs + 1n, capturedAtNs - 5n * racyWindowNs);
-  assert.equal(reusableCapturedHash(racyMtime, racyMtime), null, "a time in the future is racy too");
 });
 
 test("a cached hash is used only while its saved content is still stored", async (t) => {

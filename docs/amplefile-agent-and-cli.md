@@ -80,7 +80,7 @@ prepared acts in `src/local/prepared-acts.ts`; Recently Deleted in
 
 ## Why the kernel exists
 
-The renderer, the command line, test harnesses, Extensions, and scripts all
+The renderer, the command line, test harnesses, and scripts all
 need the same answers:
 
 - Which Connected Folder applies to this actor and working directory?
@@ -94,7 +94,7 @@ Folder**, **Files**, **Chats**, and **History** stay the user-facing nouns.
 
 ```mermaid
 flowchart LR
-  domains["Connected Folder, task, and Pi domain services"] --> kernel["AmpleFileKernel<br/>versioned read snapshots"]
+  domains["Connected Folder, task, and Chat domain services"] --> kernel["AmpleFileKernel<br/>versioned read snapshots"]
   kernel --> api["Local API / renderer"]
   kernel --> adapter["AmpleFileCliKernelAdapter"]
   adapter --> host["Desktop CLI host and file broker"]
@@ -138,22 +138,15 @@ The snapshot version is `1` and exposes four read models:
 
 The local API and the desktop CLI share one kernel instance. Agent turns and
 Chat compactions register a task when work is accepted and finish it in
-success and failure cleanup paths. An idle Chat whose context has passed 80%
-of the point where Pi would compact it mid-turn is summarized in the
-background about ten seconds after its reply, as a `compaction` task with a
-`system` actor. It runs only when Pi's automatic compaction is on, never
-refuses the person, and is cancelled by a new message, a manual compaction,
-Make a Copy, deletion, or Quit, after which Pi still compacts mid-turn if it
-must. Pi's own mid-turn compaction stays inside its turn's task. Computer
+success and failure cleanup paths. A harness's own mid-turn compaction stays inside its turn's task. Computer
 Control setup that asks macOS or restarts the helper is blocked while affected
 work is active, so it cannot silently end a background turn.
 
-Trusted Chat streams also carry throttled `runtime` snapshots during native
-Pi activity. Streaming text uses Pi's own token estimator until finalized
-usage is available; reconnect refreshes the current runtime. A successful
+Trusted Chat streams also carry throttled `runtime` snapshots while a turn
+works, from what the harness reports; reconnect refreshes the current runtime. A successful
 compaction appends a presentation-only `system` message with kind
 `context_compaction`, then publishes `context_compacted` with that saved
-message. Manual, automatic, and background compactions share this path. The
+message. A compaction asked for by hand and one the harness makes share this path. The
 notice contains no summary text, does not become a model message or result,
 and stays visible in the window and the popover. Failure and cancellation
 leave no success notice.
@@ -197,7 +190,7 @@ names, and roots without rewriting portable manifests; composers use it to
 address Workers. File watchers have no replay log and refresh the file list
 after every ready signal, covering changes during reconnection; a folder shown
 with a new watcher waits up to 300 ms for that ready and is listed once. Chat replay
-keeps its event log and transient Extension interaction snapshots.
+keeps its event log.
 
 A removed or failed subscription closes independently; removing a Connected
 Folder also closes its file watchers. Parent disconnect disposes every child
@@ -208,40 +201,17 @@ a model or workflow event bus, an act verb, or arbitrary HTTP forwarding.
 
 Successful agent configuration changes emit `assistant` after idle-client
 invalidation, whether they came from Settings or the CLI. Empty composers
-re-read the saved default; existing Pi sessions keep their own model.
+re-read the saved choice, and a Chat reads its choice before every message.
 Settings refreshes clean forms while keeping unsaved edits. Connected Folder
 hints first reconcile the registry, then refresh catalogs only for surviving
 registrations, so an obsolete request cannot restore a removed Connected
 Folder or report a late error from it.
 
-Live Extension questions use their own routes.
-`GET /api/amplefile-agent/conversations/:id/extension-ui` and its Connected
-Folder equivalent return current live Pi questions;
-`POST .../extension-ui/:requestId` validates one response for that exact
-Chat. Chat SSE sends `extension_ui_snapshot` on connection and change without
-putting prompts or answers in its replay log. These session-local callbacks
-are not durable request questions and never start a continuation turn; see
-[Extensions and computer work](extension-foundation.md#live-extension-interactions).
-
-### Local context diagnostics
-
-The development `GET /api/model-context` and `GET /api/model-context/:id`
-routes read retained local diagnostics; optional `connectedFolderId` and
-`conversationId` filters pin the exact owner, and a conversation filter
-requires a Connected Folder filter. `POST /api/model-context` accepts either
-`{ enabled: boolean }` or `{ clear: true }`. These use the local renderer
-authentication, have no CLI operation, never create a client or Pi session,
-and cannot influence execution. The all-request view opens in the installed
-app only through an explicit launch argument and its own diagnostics-only
-sandboxed window. Disabling, clearing, expiry, and shutdown discard the
-memory-only records. See
-[model context inspection](tool-feedback.md#inspect-model-context).
-
 ## The amplefile command
 
 The Mac bundle places the extensionless `amplefile` shim and
 `amplefile-cli.jxa.js` under `AmpleFile.app/Contents/bin`; AmpleFile adds that
-directory to child-process `PATH` for Pi shell tools without editing a
+directory to child-process `PATH` for a harness's shell tools without editing a
 person's Terminal profile.
 
 ### Other AI agents (Settings → Command Line)
@@ -542,28 +512,28 @@ the act's id with the `receipts show` command that answers for it.
 ## The AmpleFile Agent conversation
 
 `amplefile agent …` talks to the AmpleFile Agent. It reuses the same
-acceptance path, Pi runtime, kernel task records, and task-scoped outcome
+acceptance path, engine, kernel task records, and task-scoped outcome
 semantics as Connected Folder Chats, under the scope id `amplefile-agent`
 instead of a Connected Folder id. Its transcript lives under the app
 profile's `management/` root: it describes this computer's registry, so it is
-not portable Connected Folder data. Its Pi session loads Everywhere Skills
-and Extensions plus exactly two app-materialized project resources, an
-`AGENTS.md` context file and the `manage-connected-folders` Skill, rewritten
-on every start. It gets no user Connected Folder's `.pi` configuration and no
-History checkpoints (History belongs to Connected Folders).
+not portable Connected Folder data. Its Chat runs in that root, and
+AmpleFile sends its standing instructions with the Chat itself, as it does a
+Worker's, so every harness is told the same thing; AmpleFile writes no
+instruction files there. It gets no user Connected Folder's project
+configuration and no History checkpoints (History belongs to Connected
+Folders).
 
-Those two app-owned resources are required. If AmpleFile cannot write them
-safely, ordinary Connected Folders and the window may still start, but
-AmpleFile Agent commands fail closed until its folder can be prepared;
-AmpleFile never runs this full-trust scope as an unidentified, uninstructed
+If AmpleFile cannot prepare that root as a safe app-owned folder, ordinary
+Connected Folders and the window may still start, but AmpleFile Agent
+commands fail closed until it can; AmpleFile never runs this full-trust scope as an unidentified, uninstructed
 agent.
 
 Its authority, precisely: the AmpleFile Agent is **full trust, taught rather
-than caged**. Like every agent in AmpleFile it keeps Pi's ordinary read,
-bash, edit, and write tools, which accept absolute paths anywhere this user
+than caged**. Like every agent in AmpleFile it keeps its harness's ordinary
+file and shell tools, which accept absolute paths anywhere this user
 can reach. Its instructions teach it to prefer the `amplefile` read and act
 commands for anything that touches Connected Folders, because those carry the
-trust grants, restore points, receipts, and conflict rules. That preference
+restore points, receipts, and conflict rules. That preference
 is instruction, not an enforced boundary.
 
 Without `--conversation`, agent commands target the most recent active
@@ -637,8 +607,8 @@ respects deliberate scrollback. The header shows the current Chat title with
 transcript replaces that projection. The model label opens
 **Settings → AI Models** at the **AmpleFile Agent** row; the reasoning
 selector is filled from the AmpleFile Agent's selected model before the first
-send, saves Pi's default for a future session, and changes the live Pi
-session once the conversation has one. The send action becomes **Stop** while
+send and is saved with the choice; once the conversation exists, a level set
+there holds for that Chat until the app restarts. The send action becomes **Stop** while
 the request is active, and the text area stays available for drafting; one
 compact live line carries the current activity. Dropping on the menu-bar icon
 stages bounded references, and dragging over the popover turns its whole
@@ -668,11 +638,12 @@ The AmpleFile Agent has one machine-local provider and model preference,
 separate from every Connected Folder's. Settings → AI Models shows it in the
 **AmpleFile Agent** row, following the default until it is given its own. Each registered Connected Folder may also keep
 bounded machine-local **Worker instructions**, keyed by its portable identity
-and appended to subsequent Pi turns without changing portable `.amplefile/`
-or `.pi/` content. Saving them never waits on or interrupts work: idle Chats
+and carried in the Chat's standing instructions without changing portable
+`.amplefile/` content. Saving them never waits on or interrupts work: idle Chats
 pick them up at once, and a Chat that is mid-turn or compacting, including
-the Worker that saved them, picks them up as soon as that work ends. Provider
-credentials are machine-wide Pi auth storage records.
+the Worker that saved them, picks them up as soon as that work ends. Image-provider
+API keys are machine-wide and kept in AmpleFile's own credential store; each AI
+agent app keeps its own sign-in.
 
 ## Durable requests, questions, and continuation
 
@@ -971,7 +942,7 @@ capture: checkpoint id (including deduplicated reuse), captured file count,
 and skipped counts by reason, or an unavailable status. It does not claim
 skipped bytes are backed up. AmpleFile Agent turns do not imply a checkpoint
 covers arbitrary external files or every Connected Folder. The instructions
-distinguish ordinary native Pi content work from managed product operations,
+distinguish ordinary content work from managed product operations,
 and keep explicit History saves for useful intermediate milestones.
 
 Turn-store retention applies a 1,000-record default to recent terminal
@@ -1037,7 +1008,7 @@ disabled. It uses a bounded protocol-v1 file handoff instead:
    or not it has restarted in between, or else when it next starts. The
    broker also removes stale bounded files during initialization.
 
-A CLI-only launch can start the host, process its queue, flush Pi state, and
+A CLI-only launch can start the host, process its queue, and
 exit without showing the window. If the window is already open, the command
 uses the same kernel and live task registry. A headless request coexists with
 the running single-instance app, returns bounded stdout, stderr, and exit
@@ -1102,7 +1073,7 @@ that is honest for a personal, local product:
   interrupted.
 - **Existing domain checks.** Act execution goes through an in-process facade
   the interactive local API exposes, reusing the same route internals as the
-  window: Connected Folder trust grants, the active-work reservation,
+  window: the Connected Folder registry, the active-work reservation,
   turn-conflict refusal, History checkpoints, and kernel task records.
   Without the running app there is no facade and nothing changes. Errors
   keep the window's meaning: a name another item already has is a conflict
@@ -1120,21 +1091,22 @@ that is honest for a personal, local product:
 ## Agent harness versus management CLI
 
 The management CLI inspects and operates the running product.
-`amplefile:drive` serves a different purpose: it runs one real Pi turn
-through the same local API, built-in tools, persistence, and event stream as
-the app.
+`amplefile:drive` serves a different purpose: it starts the engine
+`npm run engine:build` built and runs one real turn through the same local
+API, tools, persistence, and event stream as the app, on the harness chosen
+for the Chat.
 
 ```sh
 npm run amplefile:drive -- --connected-folder-root /path/to/folder --prompt "Summarize the files in this Connected Folder"
-npm run amplefile:drive -- --connected-folder-root /path/to/folder --prompt "..." --json --agent-dir /tmp/isolated-pi
+npm run amplefile:drive -- --connected-folder-root /path/to/folder --prompt "..." --json
 npm run amplefile:drive -- --connected-folder-id <id> --attach http://127.0.0.1:4327 --prompt "..."
 ```
 
 Useful options include `--prompt-file`, repeatable `--context`,
-`--conversation`, `--attach`, `--agent-dir`, `--timeout`, `--json`, and
+`--conversation`, `--attach`, `--timeout`, `--json`, and
 `--quiet`. In-process runs use temporary AmpleFile application state unless
-`AMPLEFILE_STATE_DIR` is set. Provider credentials come from Pi auth storage
-or standard provider environment variables.
+`AMPLEFILE_STATE_DIR` is set, so image-provider keys saved there are the run's
+own. The harness uses its own sign-in.
 
 Use the CLI to assert management snapshots. Use `amplefile:drive` to test
 actual agent behavior end to end.
@@ -1178,17 +1150,16 @@ of reaching around it.
 | Electron single-instance host | `desktop/src/bootstrap.ts`, `desktop/src/early-launch.ts`, `desktop/src/launch-arguments.ts`, `desktop/src/amplefile-cli-host.ts`, `desktop/src/main.ts` | `tests/desktop-amplefile-cli-host.test.ts`, `tests/desktop-startup.test.ts`, `tests/automation-run-cli-reentry.test.ts` |
 | CLI shims and child-process PATH | `desktop/cli/`, `desktop/src/main.ts` | `tests/desktop-cli-packaging.test.ts`, `tests/desktop-cli-request-id.test.ts`, `tests/desktop-cli-automation-wait.test.ts`, `tests/desktop-cli-launch-output.test.ts`, `tests/desktop-cli-launch-failure.test.ts` |
 | `--request-id` and `receipts show` | `src/local/cli/act-commands.ts`, `src/local/cli/act-receipts.ts`, `src/local/cli/broker.ts`, `desktop/cli/amplefile-cli.jxa.js` | `tests/amplefile-cli-receipts-show.test.ts`, `tests/amplefile-cli-act-receipts.test.ts`, `tests/desktop-amplefile-cli-host.test.ts`, `tests/desktop-cli-request-id.test.ts` |
-| Real Pi turn driver | `scripts/amplefile-drive.ts` | Run against the local API when provider credentials are available. |
-| Machine-wide Automation scheduling | `src/local/agent/amplefile-scheduler-service.ts` | `tests/amplefile-scheduler-service.test.ts` |
+| Real turn driver | `scripts/amplefile-drive.ts` | Run against the local API when an AI agent app is ready on this Mac. |
+| Machine-wide Automation scheduling | `src/local/automations/amplefile-scheduler-service.ts` | `tests/amplefile-scheduler-service.test.ts` |
 | Prepared acts | `src/local/prepared-acts.ts` | `tests/prepared-acts.test.ts`, `tests/amplefile-cli-act-receipts.test.ts` |
 | Recently Deleted | `src/local/recently-deleted-store.ts` | `tests/amplefile-recently-deleted-store.test.ts`, `tests/amplefile-cli-recently-deleted-verbs.test.ts`, `tests/recently-deleted-settings.test.ts` |
 | Durable requests | `src/local/requests/request-records.ts`, `src/local/requests/request-store.ts` | `tests/amplefile-request-store.test.ts`, `tests/agent-requests.test.ts`, `tests/amplefile-request-integration.test.ts` |
-| Connected Folder turn context and operations guide | `src/local/agent/connected-folder-turn-context.ts`, `src/local/agent/connected-folder-operations-guide.ts` | `tests/connected-folder-turn-context.test.ts`, `tests/connected-folder-operations-guide-prompt.test.ts`, `tests/amplefile-agent-turn-context.test.ts` |
-| Turn environment line and role preamble | `src/local/agent/turn-environment.ts`, `src/local/agent/role-preamble.ts` | `tests/turn-environment.test.ts`, `tests/role-preamble-prompt.test.ts` |
+| Connected Folder turn context and operations guide | `src/local/agent/connected-folder-turn-context.ts`, `src/local/agent/connected-folder-operations-guide.ts` | `tests/connected-folder-turn-context.test.ts`, `tests/amplefile-agent-turn-context.test.ts` |
+| Turn environment line and role preamble | `src/local/agent/turn-environment.ts`, `src/local/agent/role-preamble.ts` | `tests/turn-environment.test.ts`, `tests/engine-conversation-client.test.ts` |
 | Report, ask, answer, handoff, waiting, and continuation | `src/local/cli/act-commands.ts`, `src/local/cli/act-facade.ts`, `src/local/api/act-lane.ts`, `src/local/api/request-records.ts`, `src/local/api/request-routes.ts` | `tests/amplefile-collaboration-verbs.test.ts`, `tests/collaboration-result-envelope.test.ts`, `tests/amplefile-collaboration-journeys.test.ts` |
-| Bounded inference | `src/local/agent/bounded-inference.ts` | `tests/bounded-inference.test.ts` |
 | Why a turn failed, and the next turn's notice of it | `src/local/agent/turn-failure.ts`, `src/local/api/turn-run.ts`, `src/local/api/plain-file-error.ts` | `tests/turn-failure-visibility.test.ts` |
-| Automation declarations, authoring guide, store, settle signals, and executor | `src/local/automations/` | `tests/amplefile-automation-declarations.test.ts`, `tests/amplefile-automation-authoring-guide.test.ts`, `tests/amplefile-automation-store.test.ts`, `tests/amplefile-automation-settle-signal.test.ts`, `tests/amplefile-automation-service.test.ts` |
+| Automation declarations, authoring guide, store, and executor | `src/local/automations/` | `tests/amplefile-automation-declarations.test.ts`, `tests/amplefile-automation-authoring-guide.test.ts`, `tests/amplefile-automation-store.test.ts`, `tests/amplefile-automation-service.test.ts` |
 | Overview composition and seen markers | `src/local/overview.ts`, `src/local/overview-seen-store.ts` | `tests/amplefile-overview.test.ts`, `tests/amplefile-overview-seen-store.test.ts` |
 
 See [Architecture](architecture.md) for the surrounding process boundaries,

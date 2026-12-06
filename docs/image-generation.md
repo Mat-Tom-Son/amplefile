@@ -1,6 +1,6 @@
 # Image generation
 
-Workers and the AmpleFile Agent can make pictures with a connected image model:
+Workers and the AmpleFile Agent can make pictures with an OpenAI or Google image model:
 banners, illustrations, backgrounds, and anything else a person asks for. In a
 Worker Chat the picture shows under the reply, and it becomes a file in the
 folder only when the person adds it or asked the Worker to save it there.
@@ -13,17 +13,28 @@ Every session has a native `generate_image` tool
 - `prompt`: what the picture shows (subject, style, mood, colors);
 - `path`: optional; where to save it, relative to the session's folder, when the
   person asked for a file there;
+- `temporary` keeps the picture out of the folder even when `path` supplies a file name.
 - `shape`: `wide` (about 21:9, for a Connected Folder banner), `square`, or `tall`;
-- `model`: an optional `{ provider, id }` naming one connected image model.
+- `model`: an optional `{ provider, id }` naming one image model whose provider has a key.
 
-A path must stay inside the folder and outside `.amplefile`, `.pi`, and
-`.git`. The model decides the format, and the file extension follows it
+A save path must stay inside the folder, pass through ordinary directories, and stay outside `.amplefile`, `.pi`, and
+`.git`. An existing image can be replaced only when it is a regular file with one link.
+The model decides the format, and the file extension follows it
 (asking for `banner.png` and receiving a JPEG saves `banner.jpg`). Without a
-path the picture stays out of the folder; `temporary: true` means the same.
+path the picture stays out of the folder.
 The result gives the picture's absolute file path (for example, to apply it as
-a banner), its dimensions, the model, and the cost when the
-provider reports one. When the session's own model can see images, a small copy
-comes back too, so the Worker can check its work.
+a banner), its dimensions, and the model.
+
+## Pictures an AI agent app makes itself
+
+Codex has a picture tool of its own that works under its own sign-in, with no
+image provider's key. A Chat running on Codex may use it instead of
+`generate_image`. The Chat shows that picture under the step that made it, the
+same way, kept in AmpleFile's app state; whether it also becomes a file in the
+folder is the Worker's doing, as with any file it writes. Settings → AI Models
+says so under **Image Model** while Codex is ready, and the Image Model there
+is for Chats on everything else. Claude Code, Antigravity, and Pi have no such
+tool, so their Chats make pictures only with an image provider's key.
 
 ## In the Chat
 
@@ -56,17 +67,16 @@ in temporary space and does not say they appear in the Chat.
 
 ## Models and providers
 
-The tool calls Pi's image API (`ModelRuntime.generateImages`), the same model
-registry and credentials as chat. Pi generates images through
-OpenRouter, whose catalog lists dozens of image models (Google's Nano Banana
-line, OpenAI's GPT Image, FLUX, Recraft, Seedream, and more). Any provider that
-registers an image API with Pi and lists image models works the same way.
-
-Pi lists no image models for OpenAI or Google, so AmpleFile reaches them
-directly (`src/local/agent/direct-image-models.ts`). It uses the API key Pi
-already holds for that provider (`ModelRuntime.getAuth`) and the same base URL
-as the provider's chat models, and never changes the provider's chat models.
-These models are listed only for a connected provider:
+AmpleFile calls OpenAI's and Google's image APIs itself, over HTTPS at their
+fixed addresses (`src/local/agent/direct-image-models.ts`), whichever harness
+runs the Chat. Each needs an API key, entered in **Settings → AI Providers →
+Image Providers** and kept in AmpleFile's own credential store
+(`src/local/agent/image-provider-keys.ts`; the desktop app encrypts it with the
+operating system's secure storage, the browser-only development lane keeps an
+owner-only file). A key is sent only to its own provider and never returned to
+the window, a Chat, or the CLI. Provider errors give local recovery instructions. AmpleFile reads no other app's credentials, so a
+key once kept in Pi's auth storage is entered again once. These models are
+listed only while their provider has a key:
 
 - **OpenAI** (Images API, `POST /images/generations`): `gpt-image-2`,
   `gpt-image-2.5-flare`, `gpt-image-2.5-sunburst`, `gpt-image-1-mini`, and
@@ -77,25 +87,18 @@ These models are listed only for a connected provider:
   `gemini-nano-banana-2.1`, and `gemini-2.5-flash-image`. Wide is 16:9, which
   every Nano Banana model accepts.
 
-When Pi lists image models for a provider, AmpleFile uses Pi's and drops its own
-for that provider. A ChatGPT account sign-in (`openai-codex`) is a different
-provider and has no image models here.
-
 **Choosing the model.** Settings → AI Models → **Image Model** holds one
 machine-wide choice for every Worker and the AmpleFile Agent, saved as soon as
 it is picked (`image-model.json` in AmpleFile's app state, never in a
 Connected Folder). Its first entry, **Automatic**, shows the model Automatic would
-use right now. A chosen model whose provider is later disconnected falls back
-to Automatic until it is connected again, and the section says so. A model the
+use right now. A chosen model whose provider's key is later removed falls back
+to Automatic until a key is added again, and the section says so. A model the
 Worker names for one picture still wins.
 
-With no model named or chosen, AmpleFile uses the first connected model from a short
-preference list: Gemini 3.1 Flash Image, GPT Image 2, Gemini 2.5 Flash Image,
-GPT Image 1 Mini, then FLUX.2 Pro, matched with or without a vendor prefix so a
-provider's own copy of a model counts too. It never picks a router such as
-`openrouter/auto`, and when no image model is connected it says so and points
-to Settings → AI Providers. OpenRouter receives the shape as its
-`image_config.aspect_ratio` option.
+With no model named or chosen, AmpleFile uses the first available model from a
+short preference list: Gemini 3.1 Flash Image, GPT Image 2, Gemini 2.5 Flash
+Image, then GPT Image 1 Mini. With no key saved, the tool says that pictures
+need an OpenAI or Google API key, added in Settings → AI Providers.
 
 ## Making a picture the Connected Folder's banner
 

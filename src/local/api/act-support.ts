@@ -6,7 +6,7 @@
 
 import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
-import { basename, extname, resolve } from "node:path";
+import { resolve } from "node:path";
 import type { ConversationSummary } from "../agent/chat-store.js";
 import { classifyAmpleFileAgentAttachments, type AmpleFileAgentAttachmentRef } from "../amplefile-agent-attachments.js";
 import type { AmpleFileRequestActionCommand } from "../requests/request-records.js";

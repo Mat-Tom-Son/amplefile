@@ -31,7 +31,6 @@ import {
   type ConnectedFolderSummary,
 } from "../connected-folder.js";
 import { readConnectedFolderRolePurpose } from "../connected-folder-role.js";
-import { emptyAgentStatus, safeAgentStatus } from "./ai-model-routes.js";
 import { invalidateAmpleFileClients } from "./conversation-clients.js";
 import { closeConnectedFolderStreams, publishControlHint } from "./event-streams.js";
 import { badRequest, forbidden, match, readJsonBody, sendJson } from "./http.js";
@@ -48,8 +47,8 @@ export async function handleConnectedFolderRegistryRoutes({ state, req, res, url
 
   if (method === "GET" && url.pathname === "/api/bootstrap") {
     const connectedFolders = (await state.kernel.getConnectedFolders({ kind: "renderer" })).connectedFolders;
-    const agent = connectedFolders[0] ? await safeAgentStatus(state, connectedFolders[0]) : emptyAgentStatus();
-    sendJson(res, { connectedFolders, agent, appearance: state.appearance.snapshot() });
+    const configured = Boolean(await state.engine?.choices?.saved());
+    sendJson(res, { connectedFolders, agent: { configured }, appearance: state.appearance.snapshot() });
     return true;
   }
 
@@ -173,7 +172,6 @@ export async function handleConnectedFolderAppearanceRoutes({ state, req, res, u
 
 export async function createConnectedFolderInternal(state: LocalApiState, name: string): Promise<ConnectedFolderSummary> {
   const connectedFolder = await createManagedConnectedFolder(name, state.connectedFolderBase);
-  state.connectedFolderTrustAuthority.grant(connectedFolder.connectedFolderRoot);
   await giveStartingColor(state, connectedFolder.id);
   publishControlHint(state, "connected-folders");
   return connectedFolder;
@@ -190,7 +188,6 @@ export async function createConnectedFolderInternal(state: LocalApiState, name: 
 export async function registerConnectedFolderInternal(state: LocalApiState, rootPath: string, providerHint?: "google-drive"): Promise<{ connectedFolder: ConnectedFolderSummary; newIdentity: boolean }> {
   // Whether the identity is new is the registry's own answer, decided where it is created or reused.
   const { connectedFolder, newIdentity } = await registerLinkedConnectedFolderIdentity(rootPath, providerHint);
-  state.connectedFolderTrustAuthority.grant(connectedFolder.connectedFolderRoot);
   if (newIdentity) await giveStartingColor(state, connectedFolder.id);
   // Copy-level note when a suspended automation's missing Connected Folder returns with its
   // portable identity; the automation stays suspended — registration never
@@ -337,15 +334,8 @@ export async function removeConnectedFolderRegistrationInternal(
       const intent = await beginConnectedFolderRemoval(connectedFolder.id, state.connectedFolderBase, removal.io, {
         ...(options.managedFolderDisposition ? { folderDisposition: options.managedFolderDisposition } : {}),
       });
-      state.connectedFolderTrustAuthority.revoke(connectedFolder.connectedFolderRoot);
-      state.connectedFolderIdsByRoot.delete(connectedFolderRootKey(connectedFolder.connectedFolderRoot));
       await invalidateAmpleFileClients(state, connectedFolder.id);
       closeConnectedFolderStreams(state, connectedFolder.id);
-      for (const request of [...state.extensionRequests.values()]) {
-        if (request.connectedFolderRoot !== connectedFolder.connectedFolderRoot) continue;
-        state.extensionUi.cancel(request.id);
-        state.extensionRequests.delete(request.id);
-      }
       // Enabled automations referencing this Connected Folder suspend (their
       // active runs stop) at the same revocation moment. Suspension
       // failing leaves the durable intent pending — startup retries the
@@ -367,7 +357,7 @@ export async function removeConnectedFolderRegistrationInternal(
 export async function recoverPendingConnectedFolderRemovals(
   io: Partial<ConnectedFolderRemovalIo>,
   recentlyDeleted: AmpleFileRecentlyDeletedStore,
-): Promise<{ connectedFolderRoots: string[]; connectedFolderIds: string[] }> {
+): Promise<{ connectedFolderIds: string[] }> {
   const pendingRemovals = await listPendingConnectedFolderRemovals();
   for (const pending of pendingRemovals) {
     try {
@@ -388,7 +378,6 @@ export async function recoverPendingConnectedFolderRemovals(
     }
   }
   return {
-    connectedFolderRoots: pendingRemovals.map((intent) => intent.connectedFolderRoot),
     connectedFolderIds: pendingRemovals.map((intent) => intent.connectedFolderId),
   };
 }

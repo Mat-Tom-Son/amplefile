@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type * as React from "react";
 import {
   ArrowClockwise20Regular,
@@ -25,12 +25,12 @@ import { useModalDialog } from "../../hooks/useModalDialog";
 import { api, errorText } from "../../lib/api";
 import { nextMenuItemIndex, type MenuNavigationKey } from "../../lib/menu-navigation";
 import type { DesktopUpdateStatus } from "../../../../src/shared/desktop-ipc";
-import type { AgentStatus, ConnectedFolderSummary } from "../../types";
+import type { ConnectedFolderSummary } from "../../types";
 import { buildFixtureUpdateStatus, fixtureAppVersion } from "../../fixtures/settings-fixture";
 import { updateActionLabel, updateIsBusy } from "../../lib/update-status";
 import { showToast } from "../../ui/feedback";
 import { AmpleFileLockup } from "../brand/AmpleFileBrand";
-import { AiModelsPane, type AiModelsDraft, type ModelScope } from "../panes/AiModelsPane";
+import { AiProvidersPane } from "../panes/AiProvidersPane";
 import { ModelDefaultsPane } from "../panes/ModelDefaultsPane";
 import type { ApplicationAppearanceController } from "../../hooks/useApplicationAppearance";
 import { AppearanceSettingsPane } from "./AppearanceSettingsPane";
@@ -42,49 +42,33 @@ import { RecentlyDeletedPane } from "./RecentlyDeletedPane";
 import { CommandLinePane } from "./CommandLinePane";
 import { ComputerControlSetup } from "../panes/ComputerControlSetup";
 
-export type SettingsPage = "appearance" | "search" | "ai-providers" | "ai-models" | "computer-control" | "automations" | "command-line" | "recently-deleted" | "general" | "desktop" | "shortcuts" | "about";
-export type SettingsSection = "automations" | "deleted" | "limits";
-type SettingsTabId = "appearance" | "search" | "ai-providers" | "ai-models" | "computer-control" | "automations" | "command-line" | "recently-deleted" | "shortcuts" | "about";
-// AI Models edits nobody saved yet: closing Settings and opening it again finds them as left.
-const unsavedAiModelsEdits = new Map<string, AiModelsDraft>();
+export type SettingsPage = "appearance" | "search" | "ai-providers" | "ai-models" | "computer-control" | "automations" | "command-line" | "recently-deleted" | "shortcuts" | "about";
 
-/**
- * The tab a Settings page id opens. "general" and "desktop" stay as page ids
- * for existing callers: with the "deleted" section they open Recently Deleted,
- * and otherwise Automations, which holds Limits.
- */
-export function settingsTabForPage(page: SettingsPage, section?: SettingsSection): SettingsTabId {
-  if (page === "general" || page === "desktop") return section === "deleted" ? "recently-deleted" : "automations";
-  return page;
+export interface SettingsDestination {
+  page: SettingsPage;
+  modelRow?: string;
 }
 
-export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, connectedFolders = [], fixture, connectedFolder, agentStatus, fixtureMode = false, initialPage = "appearance", initialSection, initialModelScope, focusAiModel = false, focusWorkerInstructions = false, onAgentConfigured, onModelChanged, onClose, onBackToCustomization, updateStatus, onUpdateAction }: {
+export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, connectedFolders = [], fixture, connectedFolder, fixtureMode = false, destination, onClose, onBackToCustomization, updateStatus, onUpdateAction }: {
   appearance: ApplicationAppearanceController;
   connectedFolders?: ConnectedFolderSummary[];
   fixture?: ConnectedFolderUiFixture | null;
   onCustomizeConnectedFolder?: (connectedFolderId: string) => void;
   connectedFolder: ConnectedFolderSummary | null;
-  agentStatus: AgentStatus;
   fixtureMode?: boolean;
-  initialPage?: SettingsPage;
-  /** With the "general" or "desktop" page id: "deleted" opens Recently Deleted, anything else Automations. */
-  initialSection?: SettingsSection;
-  initialModelScope?: ModelScope;
-  focusAiModel?: boolean;
-  focusWorkerInstructions?: boolean;
-  onAgentConfigured: (status: AgentStatus) => void;
-  onModelChanged?: (scope: ModelScope, status: AgentStatus) => void;
+  destination?: SettingsDestination;
   onClose: () => void;
   onBackToCustomization?: () => void;
   updateStatus: DesktopUpdateStatus | null;
   onUpdateAction?: () => void;
 }) {
   const [narrowNavigation, setNarrowNavigation] = useState(() => window.matchMedia("(max-width: 700px)").matches);
-  const [page, setPage] = useState<SettingsTabId>(() => settingsTabForPage(initialPage, initialSection));
+  const [selected, setSelected] = useState<SettingsDestination | null>(null);
+  const page = selected?.page ?? destination?.page ?? "appearance";
   // AI Providers keeps a half-typed key while another page is shown, so it stays mounted once visited.
-  const [aiProvidersVisited, setAiProvidersVisited] = useState(initialPage === "ai-providers");
+  const [aiProvidersVisited, setAiProvidersVisited] = useState(page === "ai-providers");
   // AI Models stays mounted too: a save in flight keeps its owner, and coming back does not take the keyboard again.
-  const [aiModelsVisited, setAiModelsVisited] = useState(initialPage === "ai-models");
+  const [aiModelsVisited, setAiModelsVisited] = useState(page === "ai-models");
   const contentRef = useRef<HTMLDivElement>(null);
   const [closeToTray, setCloseToTray] = useState<{ supported: boolean; enabled: boolean } | null>(null);
   const [closeToTrayBusy, setCloseToTrayBusy] = useState(false);
@@ -98,11 +82,16 @@ export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, c
   // The app's shared update action asks before a restart, in the preview too.
   const updateAction = onUpdateAction ?? (fixtureMode ? () => showToast({ text: "Checking for updates is disabled in the preview", tone: "info" }) : undefined);
 
-  useEffect(() => { setPage(settingsTabForPage(initialPage, initialSection)); }, [initialPage, initialSection]);
+  const navigate = useCallback((target: SettingsDestination) => {
+    setSelected(target);
+    if (contentRef.current) contentRef.current.scrollTop = 0;
+    dialogRef.current?.querySelector<HTMLElement>(`#settings-tab-${target.page}`)?.focus();
+  }, [dialogRef]);
+
+  useEffect(() => { if (destination) navigate(destination); }, [destination, navigate]);
   useEffect(() => {
     if (page === "ai-providers") setAiProvidersVisited(true);
     if (page === "ai-models") setAiModelsVisited(true);
-    if (contentRef.current) contentRef.current.scrollTop = 0;
   }, [page]);
   useEffect(() => {
     const media = window.matchMedia("(max-width: 700px)");
@@ -139,7 +128,7 @@ export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, c
     }
   }
 
-  const tabs: Array<{ id: SettingsTabId; label: string; icon: React.ReactNode }> = [
+  const tabs: Array<{ id: SettingsPage; label: string; icon: React.ReactNode }> = [
     { id: "appearance", label: "Appearance", icon: <PaintBrush20Regular /> },
     { id: "ai-providers", label: "AI Providers", icon: <PlugConnected20Regular /> },
     { id: "ai-models", label: "AI Models", icon: <Sparkle20Regular /> },
@@ -193,7 +182,7 @@ export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, c
                 tabIndex={page === tab.id ? 0 : -1}
                 key={tab.id}
                 onFocus={(event) => event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" })}
-                onClick={() => setPage(tab.id)}
+                onClick={() => navigate({ page: tab.id })}
               >
                 <span className="settings-nav-icon" aria-hidden="true">{tab.icon}</span><span>{tab.label}</span>
               </button>
@@ -210,7 +199,7 @@ export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, c
             ) : null}
             {page === "ai-providers" || aiProvidersVisited ? (
               <div hidden={page !== "ai-providers"} className="settings-tab-panel" id="settings-panel-ai-providers" role="tabpanel" aria-labelledby="settings-tab-ai-providers">
-                <AiModelsPane part="providers" active={page === "ai-providers"} connectedFolder={connectedFolder} status={agentStatus} fixtureMode={fixtureMode} embedded drafts={unsavedAiModelsEdits} onConfigured={onAgentConfigured} onModelChanged={onModelChanged} />
+                <AiProvidersPane fixtureMode={fixtureMode} />
               </div>
             ) : null}
             {page === "ai-models" || aiModelsVisited ? (
@@ -218,10 +207,8 @@ export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, c
                 <ModelDefaultsPane
                   fixtureMode={fixtureMode}
                   connectedFolders={connectedFolders}
-                  focus={focusAiModel ? initialModelScope === "connected-folder" ? connectedFolder?.id : "agent" : undefined}
-                  onOpenProviders={() => setPage("ai-providers")}
-                  onChanged={() => onModelChanged?.("agent", agentStatus)}
-                  unavailable={<AiModelsPane part="models" active={page === "ai-models"} connectedFolder={connectedFolder} status={agentStatus} fixtureMode={fixtureMode} embedded drafts={unsavedAiModelsEdits} initialScope={initialModelScope} focusModelOnOpen={focusAiModel} focusInstructionsOnOpen={focusWorkerInstructions} onConfigured={onAgentConfigured} onModelChanged={onModelChanged} />}
+                  focus={page === "ai-models" && selected ? selected : undefined}
+                  onOpenProviders={() => navigate({ page: "ai-providers" })}
                 />
               </div>
             ) : null}
@@ -233,7 +220,7 @@ export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, c
             {page === "automations" ? (
               <div className="settings-tab-panel" id="settings-panel-automations" role="tabpanel" aria-labelledby="settings-tab-automations">
                 <AutomationsPane fixtureMode={fixtureMode} />
-                <AmpleFileLimitsPane onOpenRecentlyDeleted={() => setPage("recently-deleted")} fixtureMode={fixtureMode} />
+                <AmpleFileLimitsPane onOpenRecentlyDeleted={() => navigate({ page: "recently-deleted" })} fixtureMode={fixtureMode} />
               </div>
             ) : null}
             {page === "command-line" ? (
@@ -315,7 +302,7 @@ function SearchSettings({ fixtureMode, folders, fixture }: { fixtureMode: boolea
       <strong>Smart Search</strong>
       <input type="checkbox" role="switch" checked={enabled === true} disabled={enabled === undefined || busy} onChange={(event) => void change(event.target.checked)} />
     </label>
-    <p>Choose Smart Search in a Connected Folder’s Info tab to find related files and earlier Chat messages. Turning this off deletes this computer’s search indexes. You can still search by name and file text.</p>
+    <p>Enable Smart Search in a Connected Folder’s Info tab to find related files and earlier Chat messages. Turning it off here deletes this computer’s indexes. Name and text search stay available.</p>
     {enabled !== undefined && folders.length > 0 && <>
       {enabled && <div className="smart-search-actions"><button disabled={busy} onClick={() => void changeAll("pause")}>Pause All</button>
         <button disabled={busy} onClick={() => void changeAll("resume")}>Resume All</button></div>}

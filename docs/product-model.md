@@ -26,7 +26,7 @@ organizing metaphor.
 | **Files** | The ordinary folder contents shown for a Connected Folder. | Files are not a separate container or proprietary format. |
 | **Chats** | Conversations grounded in one Connected Folder. | A Chat does not automatically receive every file in the Connected Folder. |
 | **History** | Restore points and recoverable changes for a Connected Folder. | It is distinct from Chat history. |
-| **Worker** | The Pi-powered helper in a Connected Folder. | Provider connections are configured in Settings and stay machine-local; model choices are saved separately for each Connected Folder and for the AmpleFile Agent, apart from Connected Folder content. |
+| **Worker** | The AI helper in a Connected Folder, run by an AI agent app on this Mac (Claude Code, Codex, Antigravity, or Pi). | Each app keeps its own sign-in; model choices are saved separately for each Connected Folder and for the AmpleFile Agent, apart from Connected Folder content. |
 | **Role** | What a Connected Folder is for: a one-line purpose and, optionally, what to ask it for, what it produces, and what it accepts. A person or the Worker writes it, and the AmpleFile Agent and a parent's Worker read it to route work. | It lives in the folder's own `.amplefile/role.json`, so it is portable, and it is the one thing a Connected Folder says about itself for others to read. It describes the folder; a person's lasting preferences for how to work there stay in Worker instructions, and a Role grants no access to anything. |
 | **Computer Control** | Seeing the screen and using the mouse and keyboard, for a Worker or the AmpleFile Agent, once the person allows it in Settings → Computer Control. | It is not a continuous recorder, and its setup never happens inside a Chat. |
 | **AmpleFile Agent** | The agent above all Connected Folders: one conversation scope, shown in the menu-bar popover. | It is not a Connected Folder or a second Worker ([what it is](amplefile-agent-and-cli.md#what-the-amplefile-agent-is)). |
@@ -740,7 +740,7 @@ other surface.
   buttons open their targets in the file manager: a result file is shown
   selected where it lives. Shortcut Keys lists the file manager's keys.
 - **Customize Connected Folder** has the Connected Folder's Name, Icon, and
-  Color; its **Worker**, the model for new Chats (the same choice
+  Color; its **Worker**, the model for the Worker's next message (the same choice
   Settings → AI Models shows in that Connected Folder's row) and the Worker
   instructions; its **Role** ([Roles](#roles));
   and its **Smart Search**. It is drawn as Settings is, a heading over a card
@@ -820,23 +820,23 @@ With no Connected Folder the window is still a whole file manager: the
 sidebar's Recents, Trash, Standard Folders, and Drives, every other folder,
 Search, Info, Thumbnails, and folder sizes work as anywhere else; the
 Connected Folders heading keeps its **+**, and a card under Info offers
-**Connect This Folder** and **Set Up AI…**. Disconnecting the last Connected Folder leaves the window open,
+**Connect This Folder** and, until a default model is chosen, **Set Up AI…**.
+Disconnecting the last Connected Folder leaves the window open,
 at the home folder.
 
-Connect Your AI offers ChatGPT, Claude, and OpenRouter first, signing in
-where the app can run the provider's sign-in and taking a key otherwise,
-plus **Another provider**, a search over the rest of Pi's catalog (Azure and
-providers that need more than a key go to Settings → AI Providers). The step is skipped
-when a provider is already connected and can be skipped by the person; a
-Connected Folder is still a useful folder without AI. The same picker opens
-as a dialog from **Set Up AI** under the message box and before Set Up for
-Me, which then carries on once a provider is connected; it also leads AI
-Models while nothing is connected. Connecting a provider when no usable
-default model is saved saves a recommended one for that provider as Pi's
-default (OpenAI and ChatGPT: GPT-6.1 Sol; Claude: Claude Opus 4.8;
-OpenRouter: GPT-6 Luna; Google: Gemini 3.1 Pro; otherwise the provider's
-first model), so every Worker without its own choice and the status agree on
-the model in use. ChatGPT sign-in defaults to the direct OpenAI connection.
+Connect Your AI asks for no provider and no key: it lists the AI agent apps
+on this Mac (Claude Code, Codex, Antigravity, Pi). One that is ready is a
+single button, such as **Use Claude Code**, which saves it with its first
+model as the default. Workers and the AmpleFile Agent follow that default
+until given a model of their own. One that is not
+ready shows its status and the one Terminal step that installs it or signs it
+in, with **Copy**; with none ready the first app's step is already open, and
+the list looks again when the window gets focus back. **Check Again** retries
+a failed check. The step is skipped when a default model is already saved
+and can be skipped by the person. A Connected Folder
+is still a useful folder without AI. The same list opens as a dialog from
+**Set Up AI** under the message box and before Set Up for Me, which then
+carries on once an app is chosen.
 Computer Control's setup works with or without a Connected Folder.
 
 ### Set Up for Me
@@ -884,51 +884,43 @@ Lifecycle changes are unavailable while its turn or compaction is active. A
 deleted Chat's transcript moves to Recently Deleted and can be restored from
 there; the delete refuses while the Chat has a running turn or unfinished
 request work. A copy of a Chat starts a new Chat in the same Connected Folder
-with that Chat's history as of its last finished reply; the original is never
-changed. Snooze, archive, resume, rename, copy, and delete are act verbs
+with that Chat's history as of its last finished reply. When a copied or moved Chat has no local Engine session, its next turn includes the settled portable transcript. Snooze, archive, resume, rename, copy, and delete are act verbs
 ([the act ledger](act-ledger.md#chats)).
 
 When a Worker reply mentions a file, the Chat checks its path in the Connected Folder.
 Reopening the Chat checks again so a file moved within the folder can open from its new location when the name still matches.
 
-A new Chat begins as **New Chat**. After its first successful turn, AmpleFile asks that Chat's active Pi model for a short title
-based on the first request and reply, then saves it so it stays stable across
-restarts and machines. The title request uses the same authenticated Pi model
-transport as the turn, including live provider catalogs and stored Azure
-endpoint, key, and deployment settings. For reasoning models it prefers the
-lowest ordinary reasoning level Pi exposes, avoiding `minimal` when another
-level is available because some providers reject it. If that one bounded
-request fails, the Chat stays **New Chat** rather than presenting its first
+A new Chat begins as **New Chat**. The engine titles it from the person's first message with the Chat's own harness and model,
+and AmpleFile saves the title when it arrives. A queued turn can start while the title is pending. If no title
+arrives, the Chat stays **New Chat** rather than presenting its first
 message as a generated title; naming never fails an otherwise successful
-turn, and a failed attempt is not repeated. A saved title stays
+turn. A saved title stays
 authoritative, and a person-authored rename always wins, including an
 intentional rename to **New Chat**. Title and lifecycle summaries may be
 cached in machine-local application state; those caches are disposable and
 versioned apart from the portable append-only transcript.
 
-The composer's model label names the provider and model, never the product,
-and the reasoning level shares that chip and its menu (for example "GPT-6.1
-Sol High"). The menu pins the Connected Folder's saved model first and adds
-search when more than eight connected models are available. While a change
-to provider settings refreshes the menu, its previous choices are hidden. A selection
-saves the Connected Folder's default for new Chats; existing Chat sessions
-keep their model. A Worker that follows the default shows its model under
+The composer's model chip shows the model and reasoning level. **Model for
+Next Message** pins the Connected Folder's saved model first and adds search
+when more than eight models are available. The menu refreshes after AI
+settings change. A selection
+saves the Connected Folder's choice, and a Chat reads it before every
+message, so a change reaches the Chat's next message. A Worker that follows the default shows its model under
 **Default**; one with a model of its own is offered **Use Default**, which
 gives it up. AI agent apps that are not ready are listed quietly below the
 models with their status, and choosing one opens **Settings → AI Providers**.
+These links and **Use Default** stay available when no app offers models.
 Its **Model Settings** link opens **Settings → AI Models** at that Connected
 Folder's row. The Reasoning row lists only the levels the
-model supports, filled before the first send from Pi's saved default; once
-the Chat exists it reads **Reasoning for This Chat**, and its live Pi session
-is authoritative. `/thinking` does the same from the composer.
+model supports, filled before the first send from the saved choice; once
+the Chat exists it reads **Reasoning for This Chat**, and a level set there
+holds for that Chat until the app restarts. `/thinking` does the same from the composer.
 
-The context circle updates during a turn as text and tool results arrive,
-using Pi's context estimate and its estimator for a response still
-streaming; finalized provider usage replaces that estimate. It opens a
+The context circle updates from what the harness reports after each step. It opens a
 **Context** popover with the share used, tokens of the window, tokens
 processed in the Chat, and **Compact Chat**, which takes the same route as
-`/compact` and waits for the turn to end. After a successful manual,
-automatic, or background compaction, a quiet saved notice says that earlier
+`/compact` and waits for the harness to confirm compaction. Custom compaction instructions are refused before the command runs. After a compaction, asked for by hand or made by
+the harness, a quiet saved notice says that earlier
 messages were summarized and the Chat history is still available. Cancelled
 or failed compactions never claim success. An unknown count is never shown
 as zero.
@@ -939,7 +931,7 @@ starts, they fold into one plain line such as "Read a file, edited a file,
 ran commands" that opens on click, and a "Thought" row opens its reasoning.
 Reasoning a model keeps hidden still shows as "Thought for 3s". Successful
 and interrupted Worker messages save their bounded tool trail with terminal
-states, so a relaunch restores it without a ghost spinner or replay. A saved
+states. A step still running at settlement is saved as interrupted. A saved
 reply keeps every text segment the turn produced, joined as paragraphs in the
 order it streamed. A finished reply ends with the files its write and edit
 tools changed, each labelled **Saved** or **Edited** with its folder and
@@ -947,9 +939,8 @@ opening on click; files that no longer exist are left out, and past five,
 **Show all** reveals the rest. A Markdown hard line break in a reply is one
 line break.
 
-Provider failures use Pi's bounded retry path, keeping completed tool
-results; exhausted retries, setup failures, stops, terminal failures, and
-recovery append typed, user-safe results. Startup never reruns a Worker turn
+A harness retries provider failures by its own rules; setup failures, stops,
+and terminal failures append typed, user-safe results. Startup never reruns a Worker turn
 that reached the runtime. The portable transcript is the content authority,
 and the local journal supplies acceptance dedup and reconciliation.
 
@@ -966,12 +957,12 @@ them, the same explicit act as dropping them. A pasted screenshot lands in
 `Dropped/` the same way. Documents and other non-image files are not
 extracted into the prompt: the Worker is told which paths the person
 attached and inspects the originals with its file or document tools.
-Attached PNG, JPEG, GIF, or WebP files reach the model as image content
-through Pi's bounded vision pipeline. Missing files and invalid paths are
+Attached PNG, JPEG, GIF, or WebP files are handed to the engine and reach
+the model as image content. Missing files and invalid paths are
 errors, never a successful chip.
 
 **Steering and queued messages.** Enter during a turn delivers the message
-through Pi's steering queue; the agent reads it after its current step, and
+to the running turn; the agent reads it after its current step, and
 the transcript records it as sent mid-turn. If the turn settles first, the
 message becomes the queued draft instead. ⌘Enter queues one follow-up message
 behind the running turn as a visible, cancellable draft that sends when the
@@ -1004,19 +995,16 @@ unfinished work. This applies in the window and on the CLI, including a
 Worker deleting from its own running turn; a busy refusal must not be
 bypassed with raw filesystem tools.
 
-**Long tasks.** Workers can recover their own completed tool observations and
-saved findings through `progress` after compaction or an answer. The host
-keeps evidence references and file freshness apart from the request's
-checklist; a done item remains an agent claim. If compaction removes a Worker
-answer continuation's hidden context, the host restates that request's
-original assignment separately from its latest answer. Workers keep temporary
+**Long tasks.** A Worker keeps a checklist for its request, which the host
+hands back at the start of every later turn of that request; a done item
+remains an agent claim. Workers keep temporary
 working files in an ordinary `.worker/<task-id>/` folder, created only when
 needed, and deliver requested files outside it; it follows normal file,
 Search, History, and attachment rules and is not hidden metadata or an
 automatic cleanup area. Workers can also use structured collaboration calls,
 ask asynchronous questions while independent work continues, send input to
-terminal jobs, create managed Git working copies, and run focused read-only
-helpers ([Worker tools](worker-tools.md)).
+terminal jobs, and create managed Git working copies
+([Worker tools](worker-tools.md)).
 
 ## A Connected Folder is a view of a folder, not a new file format
 
@@ -1033,15 +1021,16 @@ its folder moves, and `.amplefile/conversations/` keeps its Chats with it.
 The file list, History, and search hide this directory. Folders used with an
 earlier app may also contain a `.work-fold/` folder, which AmpleFile hides
 the same way and never reads. Provider credentials, the Connected Folder
-registry, History objects, Pi sessions, ignore rules, and other
-machine-specific state stay in application storage. Executable Pi
-configuration stays separate under `.pi/`. Creating or connecting the
-Connected Folder is the person's authorization for AmpleFile to load that
-local configuration; disconnecting it revokes that authorization.
+registry, History objects, harness sessions, ignore rules, and other
+machine-specific state stay in application storage. A harness's project
+configuration, such as `.pi/` or `.claude/`, is the person's own and stays
+separate; what a harness loads from the folder it works in is the harness's
+own behavior. Creating or connecting the Connected Folder is what lets Chats
+run there, and a disconnected folder gets no more.
 
-A new AmpleFile profile starts empty. Pi's personal resources and
-authentication may be shared at the configured Pi root, but AmpleFile
-sessions are kept under `sessions/amplefile/`.
+A new AmpleFile profile starts empty. Each AI agent app keeps its own sign-in,
+image-provider API keys stay in AmpleFile's own credential store, and the
+engine keeps its sessions in its own folder under the app's state root.
 
 Deleting a managed Connected Folder moves its folder into Recently Deleted
 and unregisters it; disconnecting a linked Connected Folder only
@@ -1077,12 +1066,12 @@ and its version. One that is not ready shows what it
 said was wrong, the one command to run in Terminal with **Copy**, and a link
 to its own help; **Check Again** looks at this computer again. Each app signs
 in on its own, and AmpleFile never sees the sign-in. **Image Providers** comes
-next and serves only image generation: connected providers start collapsed,
-a row opens to manage it, and **+ Connect Provider** in the heading adds one
-with a key or the provider's own sign-in. A saved Foundry connection that
-needs repair opens its setup form automatically. Unsaved Foundry drafts
-survive page changes while Settings stays open. Accepted saves keep their
-completion if Settings closes, so reopening waits for their result.
+next and serves only image generation: one row each for Google and OpenAI,
+saying **API Key Saved** or **Not Connected**, with **Add Key** (or **Change
+Key**) and **Remove**. A key is pasted once, kept encrypted on this computer,
+and never shown again ([Image generation](image-generation.md#models-and-providers)).
+Image keys and the Image Model remain available while the AmpleFile Engine
+is unavailable.
 
 **AI Models** is one table of what runs on which model. **Default Model**
 comes first, in a row named **Everything**: whatever has no model of its own
@@ -1099,94 +1088,32 @@ since signed out keeps naming its model under that app's status. With no app
 ready the page says so and offers **Open AI Providers**. An **Image Model**
 section closes the page: one machine-wide choice for every Worker and the
 AmpleFile Agent, in a row named **Everything**, with **Automatic** first
-([Image generation](image-generation.md)). Another window's change refreshes
-the table.
+([Image generation](image-generation.md)). **Check Again** and model changes
+refresh the open model settings and Chat controls in other windows.
 
 **Customize Connected Folder** shows the same model for that Connected Folder
 and its Worker instructions in its **Worker** section; the model is read and
 saved through the same routes and the same save lock, and Worker instructions
-are edited only there. Choosing a suggested replacement for an unavailable
-model saves it for new Chats. A background refresh preserves a newer save.
+are edited only there, including while the AmpleFile Engine is unavailable.
+Choosing a suggested replacement for an unavailable model saves it for the
+Worker's next message. A background refresh preserves a newer save.
 Every other model choice is in Settings → AI Models, which the section opens.
 
 Credentials are shared machine-wide, while model choices and Worker
 instructions are machine-local preferences keyed by portable Connected Folder
 identity; the AmpleFile Agent has its own model choice but no editable Worker
-instructions. A model change becomes the default for new Chats, because a
-live Pi session keeps its session model. A Worker-instruction change reloads
+instructions. A model change reaches a Chat's next message. A Worker-instruction change reloads
 that Connected Folder's idle clients and applies to subsequent turns,
 including existing Chats. Worker instructions are also where a Worker
 remembers: when the person states a lasting preference about working in that
 folder, the Worker or the AmpleFile Agent adds it as one line with
 `connected-folders worker instructions --append`, which keeps what is already
-there and skips an exact repeat, and says what it saved. OpenRouter has an
-explicit live refresh backed by its tool-capable text-model API; the last
-good result is cached outside every Connected Folder, and Pi's built-in
-catalog is the fallback.
+there and skips an exact repeat, and says what it saved.
 
-AI Models lists Pi's complete provider catalog and uses its advertised
-sign-in methods and labels. Providers with no chat models can connect
-without changing the Worker's model. Guided setup runs Pi's native
-credential prompts, including provider-specific configuration and cloud
-credential choices. ChatGPT sign-in uses the installation UUID Pi saves in
-global settings, never a project identity. A browser sign-in (in AI Models or
-Connect Your AI) opens the provider's page and completes on its own when the
-browser returns to this Mac; while it waits, the place that started it says
-**Finish signing in to … in your browser** with **Cancel**, and **Paste Link**
-for the rare browser that cannot return the sign-in. No dialog asks for the
-callback link, and where Pi offers a choice of sign-in method the app takes
-browser sign-in. Starting another sign-in cancels one left waiting. Connections keep the complete
-credential in encrypted machine-local storage; only non-secret connection
-status and model metadata reach Settings. Settings also offers **OpenAI
-(Codex subscription)** as a distinct connection for Codex models and account
-and usage details; choosing it never silently replaces a working model.
-
-Microsoft Foundry setup offers **Microsoft Foundry / Azure (OpenAI)**,
-**Microsoft Foundry (Chat Completions)**, and **Microsoft Foundry
-(Anthropic)**. They can be connected together; each keeps its own endpoint,
-API key, and deployment names (separated by commas or new lines). The
-Azure/OpenAI provider keeps Pi's per-model Responses or Chat Completions
-choice; the separate Chat Completions connection selects that format
-explicitly. Names become the available model choices without a catalog-model
-selection or mapping. An optional **Deployment model details** disclosure
-lets the person choose a base model from Pi's catalog when a custom
-deployment name hides its context, image, or reasoning capabilities; until
-then, Chat Completions and Anthropic deployments get Pi's generic limits,
-labeled as default limits. Native Pi `models.json` definitions and overrides
-remain available for models outside the base-model picker. A base-model id
-missing from the catalog makes only that deployment unavailable; Settings
-stays usable to repair or remove it. Pi owns provider auth, streaming, and
-tool-call parsing. One deployment is selected separately for each Connected
-Folder and the AmpleFile Agent. Resource or full inference URLs normalize to
-`/openai/v1` or `/anthropic` for the selected connection. Saving configures
-existing chat deployments; it does not test inference, sign in to Azure, or
-discover deployments. This setup uses API keys; Microsoft Entra ID
-authentication and non-chat model operations are separate work.
-
-For a direct OpenAI account connection, native Pi validates and keeps the
-sign-in ID token and its narrow identity metadata in the protected
-credential. AI Models shows the kept email even when OIDC UserInfo returns
-only a subject. A direct connection saved without identity shows a one-time
-reconnect action rather than claiming that OpenAI did not provide the email.
-A refresh that returns no ID token keeps the verified identity; an optional
-identity-check failure after token rotation clears that identity while
-keeping the replacement auth credential, so model access does not break.
-
-The direct ChatGPT-plan grant does not authorize Codex workspace or usage
-reads. **Codex Connection** selects the distinct **OpenAI (Codex)** entry; a
-person signs in explicitly to that connection. Its details read the selected
-workspace name and plan and the provider's actual usage windows, used
-percentages, reset timestamps, and available reset count. Reads pin the
-workspace header and refuse usage whose returned account id differs or is
-missing. They never infer a workspace from email, a user id, an API
-organization, or a client id, and never substitute a default workspace. No
-reset is consumed by this display. Usage refreshes every minute while the
-details are open and on window focus; **Refresh** also updates it without
-changing the model. Fields not returned by a sign-in (such as workspace on a
-direct OpenAI sign-in) are omitted; a failed read explains that account details
-are unavailable. **Usage** opens the provider's usage page. Account details
-stay in Settings, outside Chat, CLI snapshots, portable Connected Folder
-records, and model prompts.
+**Image Providers** never changes what runs a Chat. AmpleFile keeps the keys
+itself, in encrypted machine-local storage; only whether each provider has a
+key reaches Settings. It reads no other app's credentials, so a key that was
+kept in Pi's auth storage is entered again once.
 
 [Application appearance](application-appearance.md) covers editable presets,
 palettes and accent, interface and conversation typography, reading width and
@@ -1198,12 +1125,11 @@ icon.
 
 ## Context is explicit
 
-Connecting a folder is also the host authorization for its existing local Pi
-configuration. Agent context stays separate:
+Connecting a folder is what lets Chats run in it. Agent context stays separate:
 
 | Action | What changes | What does not happen implicitly |
 |---|---|---|
-| Connect a folder | The folder appears in AmpleFile and its local Pi configuration may load. | Files are not uploaded or converted, and local code is not certified as safe. |
+| Connect a folder | The folder appears in AmpleFile, and a harness that runs a Chat there may load the folder's own project configuration. | Files are not uploaded or converted, and local code is not certified as safe. |
 | Attach a file to a Chat | That file is made available to the conversation. | Other Connected Folder files are not included automatically. |
 | Delete a file or folder | AmpleFile records a safety restore point; anything the restore point cannot cover moves into Recently Deleted with a manifest naming its Connected Folder, path, size, deleted-at, restore-by, and receipt. | Nothing is permanent at the moment it happens; `.amplefile/` and `.pi/` are never valid endpoints. |
 | Restore from Recently Deleted | AmpleFile puts the entry back at its recorded path, or registers a deleted managed Connected Folder again, and receipts the restore. | Only the retention clock empties Recently Deleted; no agent or CLI verb does. |
@@ -1219,19 +1145,13 @@ AmpleFile hosts agent harnesses instead of recreating an agent framework. A
 Chat runs on Claude Code, Codex, Antigravity, or Pi through the AmpleFile
 Engine, and the harness owns its model behavior and its own file and shell
 tools. AmpleFile supplies the desktop experience: setup, secure credential
-storage, folder selection, the registered Connected Folder authorization, and
+storage, folder selection, the Connected Folder registry, and
 the tools it adds to every Chat whichever harness runs it. There is no surface
 for installing or managing Skills, Extensions, or packages.
 
-Native Extension questions stay inline in their owning Chat, including the
-AmpleFile Agent's, with transient reconnect recovery and Stop. They are live
-Pi callbacks rather than durable agent questions. See
-[Extensions and computer work](extension-foundation.md).
-
 The [tool feedback contract](tool-feedback.md) applies across general
 computer work: tools return observations, and the agent uses its ordinary
-loop to verify or correct its result. Context inspection is a
-developer-only local diagnostic, outside ordinary Chats and Settings.
+loop to verify or correct its result.
 
 **Computer Control.** A Worker or the AmpleFile Agent can see the screen and
 use the mouse and keyboard once the person allows it. Setup is in
@@ -1261,7 +1181,7 @@ sign in to a site and answer a site's question. The tools come with the app. See
 ## Shared semantic layer
 
 `AmpleFileKernel` is the shared in-process read authority above the
-individual screens, so the renderer, command line, scripts, and Pi
+individual screens, so the renderer, command line, and scripts
 understand the same product. It resolves actor context to the most specific
 Connected Folder, exposes versioned snapshots of registered Connected
 Folders and running agent work.
@@ -1286,8 +1206,7 @@ state, and other application settings stay outside it. See
 
 The **AmpleFile Agent** is one conversation scope above all Connected
 Folders and the door through which material enters them. Its transcript is
-machine-local, and its session carries two
-app-materialized instructions. It is a full-trust agent with ordinary local
+machine-local, and AmpleFile sends its instructions with its Chat. It is a full-trust agent with ordinary local
 tools, taught to prefer receipted `amplefile` commands for work that touches
 Connected Folders. It is reached through `amplefile agent …` and the
 menu-bar popover. The popover is drawn as a Chat in the file manager's
@@ -1385,11 +1304,11 @@ properties:
    filesystem or package-manager jargon.
 4. **Explicit context:** people can tell what the agent can see in the
    current Chat.
-5. **Layered authorization:** connecting a folder authorizes local Pi
-   configuration; provider secrets, Computer Control's macOS permissions, and
-   Chat context stay explicit and separate.
-6. **Pi compatibility:** use standard Pi behavior and formats instead of
-   parallel AmpleFile-only systems.
+5. **Layered authorization:** connecting a folder is what lets Chats run in
+   it; an AI agent app's sign-in, provider secrets, Computer Control's macOS
+   permissions, and Chat context stay explicit and separate.
+6. **Harness compatibility:** use each harness's standard behavior and
+   formats instead of parallel AmpleFile-only systems.
 7. **Tool transparency:** show Computer Control's status from what its
    helper actually reported, never from a setting alone.
 8. **Provider neutrality:** cloud and model integrations use replaceable
@@ -1550,8 +1469,10 @@ not a complete or transactional backup.
   modification time cannot be told apart from a download. A file the turn
   added at the size of an online-only file it removed is treated the same
   way, since it may be that file moved.
-- Configure a Pi provider and model with an API key or an advertised Pi
-  provider sign-in and use Pi's built-in tools.
+- Run Chats on an AI agent app already on the Mac (Claude Code, Codex,
+  Antigravity, or Pi) with its own sign-in and tools, and choose the model
+  for everything, the AmpleFile Agent, or one Connected Folder.
+- Add an OpenAI or Google API key for image generation.
 - See the active model and context-window pressure during a conversation.
 - Let a Worker or the AmpleFile Agent see the screen and use the mouse and
   keyboard, after allowing it in Settings → Computer Control.
@@ -1567,29 +1488,19 @@ not a complete or transactional backup.
   trail, and machine-local saved transcripts.
 - Steer a running turn, queue one follow-up message, choose the reasoning
   level, and attach images and dropped files.
-- Run an agent turn without a wall-clock cap, as native Pi does; Pi's HTTP
-  idle timeout still catches a provider that stops answering, and a host may
-  set an explicit cap with `AMPLEFILE_PI_TURN_TIMEOUT_MS`. A single model
-  response that sends no text, thinking, or tool input for three minutes
-  (keep-alive pings do not count) ends as a retryable stream timeout, keeping
-  its partial response, and Pi's own retry sends it again.
-  `AMPLEFILE_PI_STREAM_STALL_MS` changes that silence, and `0` turns it off.
+- Run an agent turn without a wall-clock cap.
 - Give the agent's shell tools the person's real login-shell environment: a
   Dock, Finder, Spotlight, or `open` launch asks the login shell for its
   environment once at startup (profile-provided `PATH` entries such as
-  Homebrew or nvm included) before any Pi session exists, while a terminal
+  Homebrew or nvm included) before any Chat runs, while a terminal
   launch keeps the environment it was given;
   `AMPLEFILE_DISABLE_LOGIN_SHELL_ENV=1` opts out.
-- Reach model providers through the same transport as the Pi CLI: Pi's
-  `httpProxy` setting and `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` are
-  honored, Pi's HTTP idle timeout applies to headers and bodies, and the
-  guarded dispatcher is installed before the first provider request.
 - Declare deterministic Automations between Connected Folders (a schedule or
   an explicitly designated folder change driving fixed Chat, files, and agent
   steps on a separate eight-slot scheduler with per-hop receipts and
   host-resolved placeholders), and read the overview through
   `amplefile agent overview --json`.
-- Drive one real Pi turn through the local API with the `amplefile:drive`
+- Drive one real turn through the local API with the `amplefile:drive`
   test driver.
 - Build, Developer ID-sign, notarize, and publish the Apple-silicon Mac app,
   DMG, ZIP, blockmap, and update metadata.
@@ -1611,9 +1522,6 @@ not a complete or transactional backup.
 
 ### Later adapters
 
-- Verify and document supported provider sign-in flows account tier by
-  account tier in packaged releases; do not turn Pi's generic OAuth hook
-  support into a blanket compatibility claim.
 - Add direct cloud-storage integrations behind a provider-neutral model with
   stable remote ids, offline behavior, explicit conflicts, and no surprise
   deletion.
@@ -1629,7 +1537,7 @@ Before adding a new top-level concept, ask:
    harness can use?
 2. Is its scope obvious: everywhere, one Connected Folder, or one Chat?
 3. Can a person understand what it can read, change, or execute?
-4. Does it keep normal folders and standard Pi compatibility?
+4. Does it keep normal folders and each harness's standard formats?
 5. Would it still make sense for non-coding computer work?
 
 If those answers are unclear, the feature needs a sharper mental model before

@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { holdOrFail, startFakeEngineChats } from "./support/engine.js";
 
 import {
   applyConnectedFolderRoleInput,
@@ -20,7 +21,7 @@ import {
 import { executeAmpleFileCliActRequest } from "../src/local/cli/act-commands.js";
 import { createAmpleFileCliActRequest } from "../src/local/cli/act-protocol.js";
 import { startLocalApi } from "../src/local/server.js";
-import { buildTurnContextMessage } from "../src/local/agent/pi-client.js";
+import { buildTurnContextMessage } from "../src/local/agent/chat-turn.js";
 import { buildConnectedFolderTurnContext } from "../src/local/agent/connected-folder-turn-context.js";
 
 /**
@@ -156,17 +157,14 @@ test("the verbs and the window's routes share one change path, and a parent's tu
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-role-api-"));
   t.after(() => rm(sandbox, { recursive: true, force: true }));
   // A Pi extension command answers turns without a model call.
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  await writeFile(join(sandbox, "agent", "extensions", "noop.ts"), `export default function (pi) {
-    pi.registerCommand("noop", { description: "Answer without a model", handler: async () => {} });
-  }\n`, "utf8");
   const events: Array<{ connectedFolderId: string; connectedFolderTurn?: { nestedFolders?: Array<{ connectedFolderId: string; name: string; path: string; role?: unknown }> } }> = [];
+  const chats = await startFakeEngineChats(holdOrFail(0));
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return { agentDir: join(sandbox, "agent") }; } },
+    engine: chats.engine,
     async beforeAgentPrompt(event) { events.push(event as never); },
   });
   t.after(() => api.close());

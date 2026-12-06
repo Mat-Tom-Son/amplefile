@@ -1,6 +1,6 @@
 # macOS build and release lane
 
-AmpleFile is one Electron, React, local API, Pi, and AmpleFile kernel codebase. Apple-silicon macOS is its only packaging and public distribution lane.
+AmpleFile is one Electron, React, local API, AmpleFile Engine, and AmpleFile kernel codebase. Apple-silicon macOS is its only packaging and public distribution lane.
 
 The ad hoc structural package uses its own name, `AmpleFile Local Smoke`, its
 own bundle id, `com.amplefile.desktop.local-smoke`, and its own build channel
@@ -9,9 +9,12 @@ contacts the production feed.
 
 ## Toolchain
 
-Use Node 24 and npm 11.16.0 or newer for contributor and release work. npm's
-per-dependency script controls keep the Computer Control helper's upstream
-installer from running; the checked-in packaging lane builds and signs it.
+Use Node 24 and npm 11.16.0 or newer for contributor and release work.
+The packaged app requires macOS 13.5, the minimum declared by the Engine’s
+bundled Node. Preflight and the pre-signing check verify that minimum and
+compare the Node executable with the SHA-256 recorded from the verified archive.
+The public update manifest expresses the same minimum as a Darwin kernel version
+so installed copies on older systems skip the update.
 The application's Node runtime minimum is 22.19.0. The Computer Control
 helper requires macOS 14 or later; other tools remain available on the app's
 supported systems. Packaging the Mac app requires Xcode 26 or later. Electron
@@ -72,8 +75,7 @@ unpacked renderer file, or a loose copy beside the archive.
 What stays outside the archive is not window code, but some of it is code.
 `app.asar.unpacked` holds, because
 Electron Builder unpacks any package that contains a binary or an executable
-as a whole, these packages with all their JavaScript: `@earendil-works/pi-tui`,
-`@injaneity/pi-computer-use`, `jszip`, `quickjs-wasi`, the `@napi-rs/canvas`
+as a whole, these packages with all their JavaScript: `jszip`, the `@napi-rs/canvas`
 native binding, and llama.cpp's
 prebuilt binaries for the search index (`@node-llama-cpp/mac-arm64-metal`,
 listed explicitly in `asarUnpack`: `llama-addon.node`, `libllama*.dylib`,
@@ -113,8 +115,8 @@ with any `node-llama-cpp` other than the version pinned in
 `src/shared/index-runtime.json` (3.22.4) and its matching prebuilt package,
 or when the oldest macOS the prebuilt binaries declare (each Mach-O file's
 `LC_BUILD_VERSION`, read by `scripts/index-runtime-files.cjs`) differs from
-the one recorded there (14.0). The app itself keeps its 12.0 minimum: on
-macOS 12 and 13 the index never loads llama.cpp and ranks by words, saying
+the one recorded there (14.0). On
+supported versions of macOS 13 the index never loads llama.cpp and ranks by words, saying
 that ranking by meaning needs macOS 14.0 or later. Other platforms' records
 are empty until their lanes add a reader for their binary format. The builder copies the model, with its licence and attribution and the
 licences of the code in llama.cpp's binaries (`resources/index-model/licenses/`:
@@ -138,11 +140,13 @@ node-llama-cpp's install script is off (`allowScripts` in `package.json`):
 it would try to download or build llama.cpp. The app loads the prebuilt
 binary with `build: "never"`, so nothing is compiled or fetched at run time.
 
-Before signing or contacting Apple, the packager checks that the built
-archive carries both reviewed Pi patches byte for byte
-(`scripts/verify-packaged-native-tools.mjs`). After it signs the Computer
-Control helper it also copies that helper out of the built app the way first
-use does, without starting it or asking macOS for permission.
+Before signing, the packager checks that the Computer Control helper carries
+its build record (`Resources/source.json`, written by
+`npm run desktop:computer-helper`). After it signs the helper it copies it out
+of the built app the way first use does, without starting it or asking macOS
+for permission (`scripts/verify-packaged-native-tools.mjs`). The packaged-app
+check then confirms the helper was built from this tree's
+`native/computer-control/` sources and carries their licence.
 
 The signed candidate uses the normal AmpleFile name, bundle identity, and
 application-data profile even outside `/Applications`. It looks like the
@@ -153,7 +157,7 @@ an isolated identity by default; a signed candidate needs an explicit
 not isolate Keychain. Check the running executable path, installed bundle
 version, and published feed version independently when reporting release state.
 
-`desktop:make:mac` is the unsigned/ad hoc structural smoke lane. It performs desktop preparation, Pi smoke checks, Electron Builder DMG/ZIP assembly, packaged-asset and fuse verification, updater-manifest verification, mounted-DMG inspection, checksum generation, and release-manifest generation. Installer-only DMG artwork is generated under ignored `out/generated-assets` so image encoders cannot rewrite tracked source bytes or make the guarded publisher reject its own build. The smoke build is not distributable and must not be renamed or installed over the production app.
+`desktop:make:mac` is the unsigned/ad hoc structural smoke lane. It performs desktop preparation with its smoke checks, Electron Builder DMG/ZIP assembly, packaged-asset and fuse verification, updater-manifest verification, mounted-DMG inspection, checksum generation, and release-manifest generation. Installer-only DMG artwork is generated under ignored `out/generated-assets` so image encoders cannot rewrite tracked source bytes or make the guarded publisher reject its own build. The smoke build is not distributable and must not be renamed or installed over the production app.
 
 Expected Apple silicon outputs:
 
@@ -222,12 +226,8 @@ The ignored `.env.macos.local` file is the normal workstation configuration:
 ```dotenv
 AMPLEFILE_MAC_SIGN_IDENTITY="Developer ID Application: James Thompson (464JD5K8DC)"
 APPLE_KEYCHAIN_PROFILE="kai-workspace-notary"
-AMPLEFILE_MAC_RELEASE_OWNER="Mat-Tom-Son"
-AMPLEFILE_MAC_RELEASE_REPO="amplefile-mac-releases"
 AMPLEFILE_MAC_TEAM_ID="464JD5K8DC"
 ```
-
-`AMPLEFILE_MAC_RELEASE_OWNER` and `AMPLEFILE_MAC_RELEASE_REPO` name the separate release repository and default to it, so they are optional. They do not choose where a release is published or which feed the packaged app checks: the checked-in feed stage does ([Update feed](macos-release.md#update-feed)).
 
 The notary profile name is local and arbitrary; `kai-workspace-notary` is the profile on the release workstation. Never commit Apple passwords, API keys, certificate private keys, or exported identities. `APPLE_KEYCHAIN_PROFILE` may be replaced by a complete App Store Connect API-key or Apple-ID environment set when needed.
 
@@ -253,10 +253,10 @@ Every macOS candidate stage reports elapsed time. A complete signed distribution
 build writes an ignored checkpoint at
 `out/builder/AmpleFile-mac-release-state.json`. The checkpoint binds completed
 stages to the package version, architecture, Node version, signing identity,
-update feed stage and packaged feed, source/configuration fingerprint, signed
-app, and exact artifact hashes. It contains no signing or notarization
-credentials. The status command also prints the feed stage, the feed the
-packaged app checks, and where a release would be published.
+packaged feed, source/configuration fingerprint, signed app, and exact
+artifact hashes. It contains no signing or notarization credentials. The
+status command also prints the feed the packaged app checks, which is where a
+release is published.
 
 Inspect a checkpoint without changing it:
 
@@ -302,17 +302,8 @@ a new version or an Apple submission.
 The public release is the signed, notarized Apple-silicon Mac build. The
 source repository, `Mat-Tom-Son/amplefile`, carries the exact source tag
 and the release itself: its GitHub Releases are the feed the packaged app
-checks. The separate feed, `Mat-Tom-Son/amplefile-mac-releases`, is the one
-versions through 0.1.4 check; its last release is 0.1.5, the bridge.
-
-Which feed the packaged app checks and where a release is published both
-follow the feed stage, `macUpdateFeedStage` in
-`src/shared/product-identity.json`. The checked-in stage is
-`source-repository`: the app checks the source repository and releases are
-published there alone. The `bridge` stage, which published 0.1.5 to both
-repositories, is used again only to replace a bridge. See
-[Update feed](macos-release.md#update-feed) and
-[Moving the feed to the source repository](macos-release.md#moving-the-feed-to-the-source-repository).
+checks, and releases are published there alone. See
+[Update feed](macos-release.md#update-feed).
 
 ```bash
 npm run desktop:release:mac
@@ -346,15 +337,14 @@ an optional diagnostic for those dormant workflows.
 
 The publisher validates the local receipt, current canonical `main`, annotated
 source tag, and source-bound signed artifact checkpoint begun after that
-check completed, before upload and immediately before publication. It requires a clean pushed source tree, public
-source and feed repositories, no release yet for `v<version>` in a feed it
-publishes to, the feed stage the source records, and a version higher than
-each feed's latest release. Direct
+check completed, before upload and immediately before publication. It requires a clean pushed source tree, a public
+source repository, no release yet for `v<version>`, and, when the repository
+serves a latest release, one that is an AmpleFile Mac release checking the same
+repository and a lower version. Direct
 publisher invocation has the same requirements. It verifies the local release,
 uploads all assets as a draft, checks remote names, sizes, and GitHub digests,
 publishes as latest, and confirms the feed then serves that release as its
-latest. In the `separate-repository` stage it creates no GitHub Release in
-the source repository. Never hand-edit the local receipt or build checkpoint.
+latest. Never hand-edit the local receipt or build checkpoint.
 
 A failure before tagging is corrected by fixing, committing, and rerunning the
 local checks. Once pushed, a candidate tag is immutable: retain a failed tag and
@@ -379,7 +369,7 @@ Do not diagnose this with `security find-generic-password ... -g`: `-g` requests
 ## Code map
 
 - `electron-builder.desktop.cjs`: targets, the update feed written into the packaged app, Mac identity, entitlements, icon, DMG layout, and what is archived in `app.asar`.
-- `scripts/mac-release-feed.cjs`: the feed stage, the feed the packaged app checks, and the repositories a release is published to, for the builder configuration, every release script, and the website.
+- `scripts/mac-release-feed.cjs`: the repository the packaged app checks for updates and a release is published to, for the builder configuration, every release script, and the website.
 - `desktop/src/renderer-protocol.ts`: where the renderer build lives and how the internal scheme serves it.
 - `scripts/verify-packaged-app-assets.mjs`: packaged layout, fuses, and ASAR integrity; `scripts/verify-packaged-renderer.mjs` is its check that the archive holds the renderer build.
 - `scripts/generate-dmg-background.mjs`: installer-only DMG artwork under ignored build output.
@@ -397,7 +387,7 @@ Do not diagnose this with `security find-generic-password ... -g`: `-g` requests
 - `scripts/verify-release-ci.mjs`: optional diagnostics for the dormant GitHub workflows, and the source-tag workflow's entrypoint.
 - `.github/workflows/release-tag.yml`: dependency-free source-tag verification.
 - `scripts/publish-mac-release.mjs`: guarded draft-first public publisher.
-- `scripts/mac-release-publication.mjs`: the publisher's feed decisions: continuity between feeds, publication order, resuming a two-feed publication, and attaching to the source tag.
+- `scripts/mac-release-publication.mjs`: the publisher's GitHub sequence and its guards: feed continuity, never replacing a release, draft verification, and attaching to the source tag.
 - `scripts/verify-mac-feed.mjs`: reads a public feed as an installed copy does and reports the version it offers.
 - `scripts/verify-mac-release.mjs`: bundle, signature, updater, manifest, checksum, and mounted-DMG verification.
 - `scripts/verify-installed-mac-app.mjs`: installed version/feed/signature/notarization verification without Keychain reads.

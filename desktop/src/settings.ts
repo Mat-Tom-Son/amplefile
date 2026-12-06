@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { chmod, mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, dirname, join } from "node:path";
-import type { PiAuthStorageData, PiAuthStorageHost } from "../../src/local/agent/auth-storage.js";
+import { imageProviderList, type ImageProviderId, type ImageProviderKeys } from "../../src/local/agent/image-provider-keys.js";
 import type { SecureSettingsStatus } from "../../src/shared/desktop-ipc.js";
 
 const require = createRequire(import.meta.url);
@@ -20,9 +20,11 @@ export interface SecureSettingsStoreOptions {
   now?: () => Date;
 }
 
+type Credentials = Partial<Record<ImageProviderId, { type: "api_key"; key: string }>>;
+
 interface SecureSettingsFile {
   schemaVersion: 2;
-  credentials: PiAuthStorageData;
+  credentials: Credentials;
 }
 
 const emptySettings = (): SecureSettingsFile => ({
@@ -30,8 +32,11 @@ const emptySettings = (): SecureSettingsFile => ({
   credentials: {},
 });
 
-/** Encrypted, application-scoped credentials. Never stored inside a Connected Folder. */
-export class SecureSettingsStore implements PiAuthStorageHost {
+/**
+ * Image-provider API keys, encrypted with the operating system's secure
+ * storage in AmpleFile's own app data. Never stored inside a Connected Folder.
+ */
+export class SecureSettingsStore implements ImageProviderKeys {
   private queue: Promise<void> = Promise.resolve();
   private cache: SecureSettingsFile | undefined;
   private pendingRead: Promise<SecureSettingsFile> | null = null;
@@ -55,35 +60,21 @@ export class SecureSettingsStore implements PiAuthStorageHost {
     };
   }
 
-  async load(): Promise<PiAuthStorageData | undefined> {
-    const credentials = (await this.read()).credentials;
-    return Object.keys(credentials).length ? credentials : undefined;
+  async get(provider: ImageProviderId): Promise<string | undefined> {
+    return (await this.read()).credentials[provider]?.key;
   }
 
-  async save(credentials: PiAuthStorageData): Promise<void> {
-    await this.update((data) => {
-      data.credentials = { ...credentials };
-    });
-  }
-
-  async getProviderApiKey(provider: string): Promise<string | undefined> {
-    const credential = (await this.read()).credentials[normalizeProvider(provider)];
-    return credential?.type === "api_key" ? credential.key : undefined;
-  }
-
-  async setProviderApiKey(provider: string, apiKey: string): Promise<void> {
-    const key = normalizeProvider(provider);
+  async set(provider: ImageProviderId, apiKey: string): Promise<void> {
     const value = apiKey.trim();
     if (!value) throw new Error("API key cannot be empty.");
     await this.update((data) => {
-      data.credentials[key] = { type: "api_key", key: value };
+      data.credentials[provider] = { type: "api_key", key: value };
     });
   }
 
-  async clearProviderApiKey(provider: string): Promise<void> {
-    const key = normalizeProvider(provider);
+  async remove(provider: ImageProviderId): Promise<void> {
     await this.update((data) => {
-      delete data.credentials[key];
+      delete data.credentials[provider];
     });
   }
 
@@ -98,8 +89,8 @@ export class SecureSettingsStore implements PiAuthStorageHost {
   }
 
   /**
-   * status(), load(), and key reads run outside the save queue; at startup
-   * the Pi credential load and the Settings status read arrive together.
+   * status() and key reads run outside the save queue; at startup a
+   * key read and the Settings status read can arrive together.
    * They share one uncached read, so only one of them can set files aside.
    */
   private async read(): Promise<SecureSettingsFile> {
@@ -175,7 +166,7 @@ export class SecureSettingsStore implements PiAuthStorageHost {
         throw new Error(`AmpleFile could not read secure settings (${errorMessage(cause)}) or set them aside: ${errorMessage(error)}`);
       }
     }
-    console.warn(`AmpleFile could not decrypt saved provider credentials and set them aside; re-enter them in Settings → AI Models. (${errorMessage(cause)})`);
+    console.warn(`AmpleFile could not decrypt saved provider credentials and set them aside; re-enter them in Settings → AI Providers. (${errorMessage(cause)})`);
   }
 
   private async write(data: SecureSettingsFile): Promise<void> {
@@ -257,20 +248,15 @@ function normalizeSettings(value: unknown): SecureSettingsFile {
   };
 }
 
-function credentialRecord(value: unknown): PiAuthStorageData {
-  if (!value || typeof value !== "object") return {};
-  return Object.fromEntries(Object.entries(value).filter((entry) => {
-    const credential = entry[1];
-    if (!credential || typeof credential !== "object") return false;
-    const record = credential as { type?: unknown; key?: unknown };
-    return (record.type === "api_key" && typeof record.key === "string") || record.type === "oauth";
-  })) as PiAuthStorageData;
-}
-
-function normalizeProvider(value: string): string {
-  const provider = value.trim().toLocaleLowerCase();
-  if (!provider || !/^[a-z0-9._-]+$/.test(provider)) throw new Error("Invalid provider name.");
-  return provider;
+/** The image providers' API keys; anything else an older AmpleFile saved here is dropped on the next save. */
+function credentialRecord(value: unknown): Credentials {
+  const credentials: Credentials = {};
+  if (!value || typeof value !== "object") return credentials;
+  for (const { id } of imageProviderList) {
+    const record = (value as Record<string, { type?: unknown; key?: unknown } | undefined>)[id];
+    if (record?.type === "api_key" && typeof record.key === "string" && record.key.trim()) credentials[id] = { type: "api_key", key: record.key };
+  }
+  return credentials;
 }
 
 function escapeRegExp(value: string): string {

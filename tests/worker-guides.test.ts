@@ -50,14 +50,6 @@ test("Set up for me organizes with the AmpleFile file verbs, never raw mkdir or 
   }
 });
 
-test("Set up for me promises only the undo History reports", async () => {
-  const skill = await readFile(skillPath, "utf8");
-  assert.doesNotMatch(skill, /every change here can be undone/);
-  assert.match(skill, /History took a\s+restore point before this turn \(check its coverage in your turn context/);
-  assert.match(skill, /when your turn context shows History captured a restore point/);
-  assert.match(skill, /each move and rename has its own restore point/);
-});
-
 test("Set up for me also writes the Role, with a command the CLI's own parser accepts", async () => {
   const skill = await readFile(skillPath, "utf8");
   assert.match(skill, /## 4\. Say what it is for/);

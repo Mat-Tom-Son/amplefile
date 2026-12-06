@@ -161,8 +161,6 @@ export function useFolderTabs(startLocation: () => FileManagerLocation, openAt: 
   };
 }
 
-export type FolderTabsModel = ReturnType<typeof useFolderTabs>;
-
 function withoutKeys<T>(record: Readonly<Record<string, T>>, keys: readonly string[]): Readonly<Record<string, T>> {
   if (!keys.some((key) => key in record)) return record;
   const next = { ...record };

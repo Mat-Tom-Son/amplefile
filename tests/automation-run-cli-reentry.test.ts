@@ -4,6 +4,7 @@ import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { hold, startFakeEngineChats } from "./support/engine.js";
 
 import { AmpleFileDesktopCliHost } from "../desktop/src/amplefile-cli-host.js";
 import { AmpleFileCliKernelAdapter } from "../src/local/amplefile-cli-adapter.js";
@@ -37,10 +38,6 @@ async function within(work: Promise<unknown>, ms: number): Promise<boolean> {
 test("a run started from the CLI never holds up its own steps' amplefile commands", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-run-cli-reentry-"));
   // A Pi extension command ends the step's turn without a model call.
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  await writeFile(join(sandbox, "agent", "extensions", "tidy.ts"), `export default function (pi) {
-    pi.registerCommand("tidy", { description: "Stand in for the Worker", handler: async () => {} });
-  }\n`, "utf8");
 
   const token = "c".repeat(64);
   let host: AmpleFileDesktopCliHost | null = null;
@@ -54,12 +51,13 @@ test("a run started from the CLI never holds up its own steps' amplefile command
   let stepRename: Awaited<ReturnType<typeof cli>> | undefined;
   let runSettledBeforeRename = false;
   let followedRun: { automationId: string; runId: string } | null = null;
+  const chats = await startFakeEngineChats(hold(0));
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return { agentDir: join(sandbox, "agent") }; } },
+    engine: chats.engine,
     async beforeAgentPrompt(event) {
       if (!event.automation) return;
       // What a Worker does with `amplefile files rename` while its turn runs.
@@ -84,6 +82,7 @@ test("a run started from the CLI never holds up its own steps' amplefile command
     // cleanup wait on it forever.
     await within(host?.whenIdle() ?? Promise.resolve(), 5_000);
     await api.close();
+    await chats.close();
     await rm(sandbox, { recursive: true, force: true });
   });
 
@@ -149,20 +148,17 @@ test("a run started from the CLI never holds up its own steps' amplefile command
 
 test("a run refused at admission says it did not start, and its receipt says so", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-run-refused-"));
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  await writeFile(join(sandbox, "agent", "extensions", "hold.ts"), `export default function (pi) {
-    pi.registerCommand("hold", { description: "Stand in for the Worker", handler: async () => {} });
-  }\n`, "utf8");
   let release = () => {};
   const held = new Promise<void>((resolve) => { release = resolve; });
   let stepStarted = false;
   const token = "d".repeat(64);
+  const chats = await startFakeEngineChats(hold(0));
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return { agentDir: join(sandbox, "agent") }; } },
+    engine: chats.engine,
     async beforeAgentPrompt(event) {
       if (!event.automation) return;
       stepStarted = true;
@@ -180,6 +176,7 @@ test("a run refused at admission says it did not start, and its receipt says so"
     release();
     await within(host.whenIdle(), 5_000);
     await api.close();
+    await chats.close();
     await rm(sandbox, { recursive: true, force: true });
   });
   const cli = async (argv: string[]) => {

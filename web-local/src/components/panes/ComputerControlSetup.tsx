@@ -16,21 +16,18 @@ const watchMs = 5 * 60_000;
  * Computer, so people know what to turn on. It is machine-wide, so first run
  * can offer it before any folder is connected.
  */
-export function ComputerControlSetup({ onStatusChange }: { onStatusChange?: (status: ComputerControlStatus | null) => void }) {
+export function ComputerControlSetup() {
   const [status, setStatus] = useState<ComputerControlStatus | null>(null);
   const [busy, setBusy] = useState<ComputerAction | null>(null);
-  const [error, setError] = useState<{ source: "read" | "action"; message: string } | null>(null);
+  const [error, setError] = useState<{ source: "read" | ComputerAction; message: string } | null>(null);
   const [watching, setWatching] = useState(false);
   const watchUntil = useRef(0);
   const restarted = useRef(false);
   const request = useRef<AbortController | null>(null);
   const alive = useRef(true);
-  const listener = useRef(onStatusChange);
-  listener.current = onStatusChange;
 
   function publish(next: ComputerControlStatus | null) {
     setStatus(next);
-    listener.current?.(next);
     if (next?.state === "ready") setWatching(false);
   }
 
@@ -60,10 +57,14 @@ export function ComputerControlSetup({ onStatusChange }: { onStatusChange?: (sta
     if (!quiet) { setBusy(action); setError(null); }
     try {
       const result = await api<{ status: ComputerControlStatus }>("/api/computer-control/setup", { method: "POST", signal: controller.signal, body: { action } });
-      if (alive.current && !controller.signal.aborted) publish(result.status);
+      if (alive.current && !controller.signal.aborted) {
+        publish(result.status);
+        if (action === "recheck") restarted.current = true;
+        setError(current => current?.source === action || result.status.state === "ready" ? null : current);
+      }
       return result.status;
     } catch (caught) {
-      if (alive.current && !controller.signal.aborted && !quiet) setError({ source: "action", message: errorText(caught) });
+      if (alive.current && !controller.signal.aborted && (!quiet || action === "recheck")) setError({ source: action, message: errorText(caught) });
       return null;
     } finally {
       if (request.current === controller) request.current = null;
@@ -89,7 +90,6 @@ export function ComputerControlSetup({ onStatusChange }: { onStatusChange?: (sta
         const next = await act("check", true);
         const facts = next?.facts;
         if (!stopped && facts?.screenRecordingAllowed === true && facts.screenRecording !== true && !restarted.current) {
-          restarted.current = true;
           await act("recheck", true);
         }
       }
@@ -139,7 +139,7 @@ export function ComputerControlSetup({ onStatusChange }: { onStatusChange?: (sta
         </>
       ) : null}
       {ready ? <div className="computer-control-actions"><button className="ui-control" type="button" disabled={Boolean(busy)} onClick={() => void act("check")}>{busy === "check" ? "Checking…" : "Check Again"}</button></div> : null}
-      {error ? <p className="computer-control-error" role="alert">{error.message}</p> : null}
+      {error ? <p className="computer-control-error" role="alert">{error.message} {error.source === "recheck" && <button className="ui-control" type="button" disabled={Boolean(busy)} onClick={() => void act("recheck")}>Retry Restart</button>}</p> : null}
       {!unavailable ? (
         <details className="computer-control-optional">
           <summary>Technical Details</summary>

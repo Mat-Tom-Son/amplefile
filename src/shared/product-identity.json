@@ -11,7 +11,5 @@
   "portableMetadataDirectory": ".amplefile",
   "managementScopeId": "amplefile-agent",
   "sourceRepositoryOwner": "Mat-Tom-Son",
-  "sourceRepositoryName": "amplefile",
-  "macReleaseRepositoryName": "amplefile-mac-releases",
-  "macUpdateFeedStage": "source-repository"
+  "sourceRepositoryName": "amplefile"
 }

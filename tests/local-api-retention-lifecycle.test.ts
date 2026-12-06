@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { test } from "node:test";
 import { startLocalApi } from "../src/local/server.js";
-import { AmpleFileRequestStore } from "../src/local/requests/request-store.js";
 import { AmpleFileRecentlyDeletedStore } from "../src/local/recently-deleted-store.js";
 
 test("API close drains the startup Recently deleted purge", { timeout: 15_000 }, async () => {
@@ -30,7 +29,6 @@ test("API close drains the startup Recently deleted purge", { timeout: 15_000 },
   try {
     api = await startLocalApi({ port: 0, stateBase, connectedFolderBase: join(root, "content"), loadEnv: false,
       recentlyDeletedStore: recentlyDeleted,
-      piRuntimeProvider: { resolveRuntime: async () => ({ agentDir: join(root, "pi") }) },
     });
     assert.equal(started, true, "startup schedules retention without delaying API availability");
     let closed = false;
@@ -51,53 +49,6 @@ test("API close drains the startup Recently deleted purge", { timeout: 15_000 },
     if (closing) await closing;
     else await api?.close();
     await purging;
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-test("API close drains startup retention even when management cannot initialize", { timeout: 15_000 }, async () => {
-  const root = await mkdtemp(join(tmpdir(), "amplefile-retention-close-"));
-  const stateBase = join(root, "state");
-  await mkdir(stateBase); await writeFile(join(stateBase, "management"), "not a directory");
-  const original = AmpleFileRequestStore.prototype.purgeExpiredIfDue;
-  let release!: () => void;
-  const held = new Promise<void>((resolve) => { release = resolve; });
-  let started = false, purgeFinished = false;
-  AmpleFileRequestStore.prototype.purgeExpiredIfDue = async function (intervalMs) {
-    started = true;
-    await held;
-    const result = await original.call(this, intervalMs);
-    purgeFinished = true;
-    return result;
-  };
-  let api: Awaited<ReturnType<typeof startLocalApi>> | undefined;
-  let closing: Promise<void> | undefined;
-  try {
-    api = await startLocalApi({ port: 0, stateBase, connectedFolderBase: join(root, "content"), loadEnv: false,
-      piRuntimeProvider: { resolveRuntime: async () => ({ agentDir: join(root, "pi") }) },
-    });
-    assert.equal(started, true, "startup schedules retention without delaying API availability");
-    await assert.rejects(api.actFacade.agentList(), /required instructions/);
-    let closed = false;
-    closing = api.close().then(() => { closed = true; });
-    // Reach the end of ordinary API shutdown without guessing how long its
-    // other services need. The held retention operation is the only work left.
-    await until(async () => !await listening(api!.port));
-    await setImmediate();
-    assert.equal(closed, false, "close must not release state while its startup purge can still write");
-    assert.equal(purgeFinished, false);
-    release(); await closing;
-    assert.equal(purgeFinished, true);
-    const settings = JSON.parse(await readFile(join(stateBase, "requests", "settings.json"), "utf8"));
-    assert.equal(typeof settings.lastPurgeAt, "string", "close includes the real retention commit, not just the wrapper");
-    await rm(stateBase, { recursive: true, force: true });
-    await setImmediate();
-    await assert.rejects(readFile(join(stateBase, "requests", "settings.json")), { code: "ENOENT" });
-  } finally {
-    release();
-    if (closing) await closing;
-    else await api?.close();
-    AmpleFileRequestStore.prototype.purgeExpiredIfDue = original;
     await rm(root, { recursive: true, force: true });
   }
 });

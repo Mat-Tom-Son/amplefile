@@ -4,7 +4,6 @@ import { Checkmark16Regular, ChevronRight16Regular, FolderAdd20Regular, FolderOp
 import "./file-manager.css";
 import "./file-manager-dialogs.css";
 import "./file-manager-places.css";
-import type { AgentStatus } from "../../types";
 import { AmpleFileLockup } from "../brand/AmpleFileBrand";
 import { ConnectAi, type ConnectedAi } from "../onboarding/ConnectAi";
 import { useComputerControlOffer } from "../onboarding/OnboardingFlow";
@@ -33,16 +32,15 @@ const standardFolderPitch: Record<string, string> = {
  * click, beside Connect Folder and New Connected Folder. Every step can be
  * left with Browse Files: the window is a file manager without any of this.
  */
-export function FileManagerWelcome({ agentConfigured, fixtureMode, onBrowse, onAiConnected, onPutToWork, onCreateConnectedFolder, onOpenFolder, onOpenSettings }: {
+export function FileManagerWelcome({ agentConfigured, fixtureMode, onBrowse, onAiConnected, onPutToWork, onCreateConnectedFolder, onOpenFolder }: {
   agentConfigured: boolean;
   fixtureMode: boolean;
   /** Leaves the welcome for the file manager, at the home folder, with nothing connected. */
   onBrowse: () => void;
-  onAiConnected: (status: AgentStatus) => void;
+  onAiConnected: () => void;
   onPutToWork: (standardFolderId: string) => Promise<void>;
   onCreateConnectedFolder: () => void;
   onOpenFolder: () => void;
-  onOpenSettings?: () => void;
 }) {
   const [step, setStep] = useState<Step>("welcome");
   const [connected, setConnected] = useState<ConnectedAi | null>(null);
@@ -55,7 +53,7 @@ export function FileManagerWelcome({ agentConfigured, fixtureMode, onBrowse, onA
   const startable = ["downloads", "documents", "desktop", "pictures"]
     .map((id) => standard.folders.find((folder) => folder.id === id && !folder.connectedFolderId))
     .filter((folder): folder is NonNullable<typeof folder> => Boolean(folder));
-  const steps: Step[] = ["welcome", ...(agentConfigured && !connected ? [] : ["connect" as const]), ...(offersComputerControl || fixtureMode || window.ampleFileDesktop?.commandLine ? ["tools" as const] : []), "folder"];
+  const steps: Step[] = ["welcome", ...(agentConfigured && !connected && step !== "connect" ? [] : ["connect" as const]), ...(offersComputerControl || fixtureMode || window.ampleFileDesktop?.commandLine ? ["tools" as const] : []), "folder"];
   const index = steps.indexOf(step);
   // Each step slides in from the side you went: Continue from the right, Back from the left.
   // Kept until the step changes again, so an unrelated re-render never replays it.
@@ -109,18 +107,17 @@ export function FileManagerWelcome({ agentConfigured, fixtureMode, onBrowse, onA
           {step === "connect" ? <>
             <h2>Connect Your AI</h2>
             {connected ? <>
-              <p className="fm-welcome-ok"><Checkmark16Regular aria-hidden="true" />Connected to {connected.providerName}{connected.modelName ? `. Your Workers will use ${connected.modelName}.` : "."}</p>
-              <p className="fm-welcome-note">You can change the model anytime in Settings → AI Models.</p>
+              <p className="fm-welcome-ok"><Checkmark16Regular aria-hidden="true" />Default Model set to {connected.modelName} via {connected.appName}.</p>
             </> : <>
               <div className="fm-welcome-connect">
-                <ConnectAi fixtureMode={fixtureMode} onOpenSettings={onOpenSettings} onConnected={(result) => { setConnected(result); onAiConnected(result.status); }} />
+                <ConnectAi fixtureMode={fixtureMode} onConnected={(result) => { setConnected(result); onAiConnected(); }} />
               </div>
             </>}
           </> : null}
 
           {step === "tools" ? <>
             <h2>Let Your Worker Use Your {computerName}</h2>
-            <p>Optional. When you ask, your Worker can see the screen and use apps on your {computerNoun}, and other AI agents can use {productIdentity.productName} too. You can set these up later in Settings → Computer Control and Settings → Command Line.</p>
+            <p>You can finish setup later in Settings.</p>
             <div className="fm-welcome-list">
               {offersComputerControl ? <div className={`fm-welcome-tool${openTool === "computer" ? " is-open" : ""}`}>
                 <button type="button" className="fm-welcome-row" aria-expanded={openTool === "computer"} onClick={() => setOpenTool((current) => current === "computer" ? null : "computer")}>
@@ -144,7 +141,7 @@ export function FileManagerWelcome({ agentConfigured, fixtureMode, onBrowse, onA
 
           {step === "folder" ? <>
             <h2>Pick a Folder to Start With</h2>
-            <p>A Worker works inside one folder. Nothing moves; you can add more anytime.</p>
+            <p>Connect a folder to give it a Worker. Your files stay where they are.</p>
             <div className="fm-welcome-list">
               {startable.map((folder) => <button key={folder.id} type="button" className="fm-welcome-row" disabled={busy !== null} onClick={() => void putToWork(folder.id)}>
                 <span className="fm-welcome-row-icon is-folder"><StandardFolderGlyph id={folder.id} /></span>
@@ -162,7 +159,7 @@ export function FileManagerWelcome({ agentConfigured, fixtureMode, onBrowse, onA
                 <ChevronRight16Regular className="fm-welcome-chev" aria-hidden="true" />
               </button>
             </div>
-            {!agentConfigured && !connected ? <p className="fm-welcome-note">No AI connected yet. Your Worker will offer to connect one when you need it.</p> : null}
+            {!agentConfigured && !connected ? <p className="fm-welcome-note">You can set up AI when you first message a Worker.</p> : null}
           </> : null}
 
           </div>

@@ -18,7 +18,7 @@ pull request first so we can agree on the approach.
   for `google-chrome`, `google-chrome-stable`, `chromium`, and
   `chromium-browser` in `/usr/bin`. Point `AMPLEFILE_CSS_BROWSER` at another
   Chromium to use that.
-- No model provider key or Apple account is needed for the checks and tests.
+- No AI agent app, model provider key, or Apple account is needed for the checks and tests.
 
 Check `npm --version` after selecting Node: the npm bundled with Node varies.
 With an older npm, **every** npm command in this checkout, including
@@ -48,6 +48,7 @@ git clone https://github.com/Mat-Tom-Son/amplefile.git
 cd amplefile
 npm ci
 npm run repo:check
+npm run engine:build
 npm run local:dev
 ```
 
@@ -56,11 +57,15 @@ npm run local:dev
 expected and need no action; the install worked if it ends by verifying the
 included integrations and adding the packages.
 
-`npm run local:dev` starts the local API on `127.0.0.1:4327` and the browser
-UI on **http://localhost:5173**. It is a live development host with its own
+`npm run engine:build` builds the AmpleFile Engine, which runs every Chat; the
+first build needs a network connection and downloads Node, and later ones with
+the same inputs do nothing. `npm run local:dev` starts that engine, the local
+API on `127.0.0.1:4327`, and the browser UI on **http://localhost:5173**, and
+stops with the build instruction when the engine is not built. It is a live development host with its own
 **AmpleFile Development** profile, separate from an installed AmpleFile, but
-the folders you connect are real: use test folders. Connect a model in
-**Settings → AI Models** only when you want to try a real turn.
+the folders you connect are real: use test folders. A real turn runs on an AI
+agent app installed and signed in on your Mac (Claude Code, Codex,
+Antigravity, or Pi); **Settings → AI Providers** shows which are ready.
 
 If port 5173 is already in use, Vite says so and serves on the next free port,
 but the local API only accepts the UI from port 5173: the app loads and then
@@ -68,7 +73,8 @@ fails its requests with `403 Forbidden`. Stop whatever holds 5173 and restart.
 
 ### Preview the UI without the app or a model
 
-With `local:dev` running, these pages draw the real UI from sample data in
+With `local:dev` running, or Vite alone
+(`npx vite --config vite.local.config.ts`), these pages draw the real UI from sample data in
 `web-local/src/fixtures/` and never call the local API:
 
 - **http://localhost:5173/?fixture=connected-folder**: the window with sample
@@ -123,7 +129,7 @@ Tests live in `tests/` as `*.test.ts` files run by Node's test runner through
 file, or one of four shards, through the runner:
 
 ```sh
-npm test -- tests/documentation-contract.test.ts
+npm test -- tests/server-dev-state.test.ts
 npm test -- --shard=1/4
 ```
 

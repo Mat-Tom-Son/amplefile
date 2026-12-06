@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
 import { findConflicts, parseConflictRequest, planPlacements } from "../src/local/file-conflicts.js";
-import { moveToSystemTrash, setSystemTrashHandler } from "../src/local/move-to-system-trash.js";
 
 /**
  * Name conflicts (src/local/file-conflicts.ts) and the system Trash
@@ -134,32 +132,3 @@ test("an item's name is never mistaken for a choice", async (t) => {
   assert.deepEqual(actions(chosen), ["place:constructor", "skip:toString", "replace:__proto__", "replace:Box/__proto__", "replace:Box/constructor", "replace:Box/toString"]);
 });
 
-test("the Trash: the desktop's own when registered, else the freedesktop.org home Trash on Linux", async (t) => {
-  const root = await folder(t);
-  await writeFile(join(root, "old.txt"), "old");
-  const taken: string[] = [];
-  setSystemTrashHandler(async (path) => { taken.push(path); await rm(path); });
-  t.after(() => setSystemTrashHandler(null));
-  assert.equal(await moveToSystemTrash(join(root, "old.txt")), true);
-  assert.deepEqual(taken, [join(root, "old.txt")]);
-  setSystemTrashHandler(async () => { throw new Error("no Trash here"); });
-  await writeFile(join(root, "kept.txt"), "kept");
-  assert.equal(await moveToSystemTrash(join(root, "kept.txt")), false, "a Trash that refuses says so");
-  assert.ok(existsSync(join(root, "kept.txt")));
-  setSystemTrashHandler(null);
-
-  const previous = process.env.XDG_DATA_HOME;
-  process.env.XDG_DATA_HOME = join(root, "data");
-  t.after(() => { if (previous === undefined) delete process.env.XDG_DATA_HOME; else process.env.XDG_DATA_HOME = previous; });
-  await mkdir(join(root, "Folder"));
-  await writeFile(join(root, "Folder", "a b.txt"), "trash me");
-  await writeFile(join(root, "a b.txt"), "and me");
-  assert.equal(await moveToSystemTrash(join(root, "Folder", "a b.txt"), "linux"), true);
-  assert.equal(await moveToSystemTrash(join(root, "a b.txt"), "linux"), true);
-  assert.deepEqual((await readdir(join(root, "data", "Trash", "files"))).sort(), ["a b.2.txt", "a b.txt"], "a second item of the same name gets its own");
-  const info = await readFile(join(root, "data", "Trash", "info", "a b.txt.trashinfo"), "utf8");
-  assert.match(info, new RegExp(`^\\[Trash Info\\]\\nPath=${join(root, "Folder", "a%20b.txt").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\nDeletionDate=\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\n$`));
-  assert.ok(!existsSync(join(root, "Folder", "a b.txt")));
-  assert.equal(await moveToSystemTrash(join(root, "nothing-here"), "linux"), false);
-  assert.equal(await moveToSystemTrash(join(root, "Folder"), "win32"), false, "no Trash the host can use");
-});

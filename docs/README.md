@@ -50,17 +50,14 @@ in the same change.
   lives under `.agents/skills/`; `.claude/skills/ship-macos-release` is a
   tracked symlink to that exact directory. Other `.claude/` and `.codex/`
   content is ignored machine-local state.
-- The AmpleFile Agent's runtime instructions and `manage-connected-folders`
-  Skill are generated from `src/local/amplefile-agent-instructions.ts`, and
+- The AmpleFile Agent's standing instructions come from
+  `src/local/amplefile-agent-instructions.ts`, and
   the compact operations guide every Connected Folder turn receives is
   generated from `src/local/agent/connected-folder-operations-guide.ts`. They
   are app resources, not copies of the repository's contributor contract.
 - The [filing Skill](reference-skills/organize-dropped-material/SKILL.md) is a
   reference example, not an automatically installed project Skill. Its work
   across Connected Folders belongs to the AmpleFile Agent.
-- [Connected inbox](../examples/packages/connected-inbox/README.md) is a
-  full-trust Pi Extension. It is not an installed account integration merely
-  because its source is checked in.
 - [Brand assets](../desktop/assets/brand/README.md) describe the Manila
   artwork's provenance and how every icon is generated from it.
 

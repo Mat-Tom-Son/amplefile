@@ -39,10 +39,9 @@ import { batchChatFileLinks } from "../../lib/chat-file-link-batches";
 import { resolveFixtureConnectedFolderPathCandidates } from "../../lib/connected-folder-path-links";
 import { connectedFolderIdentityStyle, type ConnectedFolderIdentity } from "../../lib/connected-folder-identity";
 import type { AgentModel, AgentStatus, ComposerState, ChatContextPathRequest,
-  ChatLifecycleView, ChatSendFailure, ChatSendRequest, ChatMessage, ChatStreamEvent, ContextAttachment, ConversationRuntime, ConversationSummary, ExtensionUiRequest, PendingChatSend, RuntimePreviewEntry, TreeEntry, ConnectedFolderCustomizationMap, ConnectedFolderFixtureConversation, ConnectedFolderSummary, AgentHarness } from "../../types";
-import { harnessStatusLabel } from "../panes/HarnessSection";
+  ChatLifecycleView, ChatSendFailure, ChatSendRequest, ChatMessage, ChatStreamEvent, ContextAttachment, ConversationRuntime, ConversationSummary, PendingChatSend, RuntimePreviewEntry, TreeEntry, ConnectedFolderCustomizationMap, ConnectedFolderFixtureConversation, ConnectedFolderSummary, AgentHarness } from "../../types";
+import { providerStatusLabel } from "../../../../src/shared/model-defaults";
 import type { WorkRequestView } from "../../../../src/shared/request-presentation";
-import { ExtensionQuestions } from "./ExtensionQuestions";
 import { AttachmentChip } from "./AttachmentChip";
 import { Banner, FluentGlyph, ConnectedFolderIconGlyph } from "../chrome/common";
 import { RuntimeContextPreview } from "./activity";
@@ -62,18 +61,15 @@ export function steerQueuePlaceholder(platform: DesktopPlatform = desktopPlatfor
 }
 
 const fixtureConversationRuntime: ConversationRuntime = {
-  sessionId: "fixture-session",
-  model: { provider: "openrouter", id: "anthropic/claude-sonnet-4", name: "Claude Sonnet" },
+  model: { provider: "claudeAgent", id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" },
   usage: {
     contextTokens: 18_400,
     contextWindow: 128_000,
     contextPercent: 14.375,
     totalTokens: 26_700,
-    cost: 0,
   },
   thinkingLevel: "medium",
   thinkingLevels: ["off", "minimal", "low", "medium", "high"],
-  activeTools: [],
   isStreaming: false,
   isCompacting: false,
 };
@@ -244,8 +240,6 @@ export function ChatPanel({
   const [modelStatus, setModelStatus] = useState<AgentStatus | null>(null);
   const [composerState, setComposerState] = useState<ComposerState | null>(null);
   const [composerModelRevision, setComposerModelRevision] = useState(0);
-  const [extensionSnapshot, setExtensionSnapshot] = useState<{ conversationId: string; requests: ExtensionUiRequest[] } | null>(null);
-  const extensionRequests = extensionSnapshot && extensionSnapshot.conversationId === conversation?.id ? extensionSnapshot.requests : [];
   const emptyStateGreeting = useMemo(() => randomChatEmptyGreeting(), []);
   const connectedFolderIdentityFor = useConnectedFolderIdentityResolver();
   const connectedFolderIdentity = useMemo(
@@ -357,9 +351,6 @@ export function ChatPanel({
     fixtureMode,
     revision: modelConfigurationRevision,
     disabled: running,
-    // An existing Chat keeps the model its session started with; the saved
-    // Connected Folder model applies to the Chats that start after it.
-    forNewChats: Boolean(conversationRuntime),
     shownModel: conversationRuntime?.model ?? composerState?.model ?? null,
     onSaved: handleComposerModelSaved,
     onOpenModelSettings,
@@ -458,7 +449,6 @@ export function ChatPanel({
         configured: true,
         provider: fixtureConversationRuntime.model?.provider ?? null,
         model: fixtureConversationRuntime.model?.id ?? null,
-        piVersion: null,
         error: null,
       });
       setComposerState({
@@ -607,7 +597,7 @@ export function ChatPanel({
       });
       if (!pendingSendRef.current && !postingPendingSendRef.current) {
         // A newly reopened stream may belong to an inactive tab, not just a
-        // reconnect. Reconcile saved background compaction notices in both
+        // reconnect. Reconcile saved compaction notices in both
         // cases. Runtime previews remain intact while a turn is active.
         void loadMessages(conversationId, false).catch(() => undefined);
       }
@@ -699,14 +689,6 @@ export function ChatPanel({
         setRunning(true);
       }
       if (data.type === "assistant_message" && typeof data.text === "string") beginTurnArtifactTracking();
-      if (data.type === "extension_ui_request" && data.request) {
-        if (data.request.method === "notify") {
-          showToast({ text: data.request.message ?? "Extension notification", tone: "info" });
-        } else {
-          setExtensionSnapshot((current) => ({ conversationId, requests: [...(current?.conversationId === conversationId ? current.requests.filter((request) => request.id !== data.request!.id) : []), data.request!] }));
-        }
-      }
-      if (data.type === "extension_ui_snapshot") setExtensionSnapshot({ conversationId, requests: data.requests ?? [] });
       if (data.type === "queued_message") {
         // The app's copy wins; an empty one clears only a message the app held,
         // never one this window is still holding for a turn not yet accepted.
@@ -716,10 +698,6 @@ export function ChatPanel({
           setContextAttachments((current) => current.filter((attachment) => !sent.has(attachment.sourcePath)));
         }
         if (queueSync.applyEvent(data)) publishQueue();
-      }
-      if (data.type === "editor" && typeof data.text === "string") {
-        setDraft((current) => data.editorMode === "replace" ? data.text ?? "" : `${current}${data.text ?? ""}`);
-        window.requestAnimationFrame(() => composerTextareaRef.current?.focus());
       }
       if (data.type === "error") {
         setError(data.message ?? "The Worker stopped because of an error.");
@@ -1140,7 +1118,7 @@ export function ChatPanel({
         } else {
           suppressMessageEnterIdsRef.current.clear();
         }
-        // A read begun before a background compaction may arrive after its
+        // A read begun before a compaction may arrive after its
         // saved notice event. Keep that notice until the next read includes it.
         const ids = new Set(transcript.map((message) => message.id));
         const next = [...transcript, ...current.filter((message) => message.kind === "context_compaction" && !ids.has(message.id)
@@ -1564,9 +1542,9 @@ export function ChatPanel({
     }
   }
 
-  function handleComposerModelSaved(status: AgentStatus, model: AgentModel): void {
+  function handleComposerModelSaved(status: AgentStatus, model: AgentModel | null): void {
     setModelStatus(status);
-    setComposerState((current) => current ? { ...current, model: { provider: model.provider, id: model.id, name: model.name } } : current);
+    setComposerState((current) => current ? { ...current, model: model ? { provider: model.provider, id: model.id, name: model.name } : undefined } : current);
     // Re-read the composer (its reasoning levels follow the model) and this Chat's runtime.
     setComposerModelRevision((current) => current + 1);
   }
@@ -1711,16 +1689,6 @@ export function ChatPanel({
   const suggestedNextPrompt = !running && !streamingAssistant
     ? latestAssistantMessage?.landing?.followUpPrompt?.trim() ?? ""
     : "";
-  async function respondToExtension(request: ExtensionUiRequest, value: unknown, cancelled = false) {
-    if (!conversation) return;
-    const conversationId = conversation.id;
-    await api(`/api/connected-folders/${connectedFolder.id}/conversations/${conversationId}/extension-ui/${request.id}`, {
-      method: "POST", body: { value, cancelled },
-    });
-    setExtensionSnapshot((current) => current?.conversationId === conversationId
-      ? { ...current, requests: current.requests.filter((item) => item.id !== request.id) } : current);
-  }
-
   function applySuggestedPrompt(prompt: string): void {
     if (!prompt || running) return;
     setDraft(prompt);
@@ -1816,7 +1784,6 @@ export function ChatPanel({
           {failureShownInReply(workState.work, messages) ? null : <WorkRequest {...workState} showProgress={!running} showStop={!running && !requestBusy} onOpenFile={(connectedFolderId, path) => {
             if (connectedFolderId === connectedFolder.id && onOpenConnectedFolderFile) onOpenConnectedFolderFile(path); else return openWorkFile(connectedFolderId, path);
           }} />}
-          {extensionSnapshot && extensionSnapshot.conversationId === conversation?.id ? <ExtensionQuestions requests={extensionRequests} scope={`${connectedFolder.id}/${conversation.id}`} respond={respondToExtension} /> : null}
           <div className="message-end-sentinel" ref={messageEndRef} aria-hidden="true" />
         </div>
         {!userPinnedToBottom ? (
@@ -1953,7 +1920,7 @@ export function ChatPanel({
                     return;
                   }
                   // Plain Enter mid-turn steers: the Worker reads it after
-                  // its current step, the way typing during a Pi turn does.
+                  // its current step, the way typing during a turn does.
                   setDraft("");
                   void steerMessage(content);
                   return;
@@ -1982,7 +1949,7 @@ export function ChatPanel({
             the model and context on a small row under it. */}
         <div className="composer-panel-meta">
           {modelStatus?.configured && conversationRuntime ? <>
-            <ConversationModel runtime={conversationRuntime} status={modelStatus} connectedFolderName={connectedFolder.name} picker={composerModelPicker} reasoning={composerReasoning} />
+            {composerModelPicker.shownModel ? <ConfiguredModel model={composerModelPicker.shownModel} connectedFolderName={connectedFolder.name} picker={composerModelPicker} reasoning={composerReasoning} /> : null}
             <span className="composer-capability-spacer" />
             <ConversationContextControl runtime={conversationRuntime} busy={running || requestBusy} compacting={conversationRuntime.isCompacting || compactPending} onCompact={compactFromContextMenu} />
           </> : modelStatus?.configured && composerState?.model
@@ -2065,23 +2032,6 @@ function ConversationContextControl({ runtime, busy, compacting, onCompact }: { 
   );
 }
 
-function ConversationModel({ runtime, status, connectedFolderName, picker, reasoning }: { runtime: ConversationRuntime; status: AgentStatus; connectedFolderName: string; picker: ComposerModelPickerProps; reasoning?: ComposerReasoning }) {
-  const modelLabel = runtime.model?.name
-    ?? runtime.model?.id
-    ?? displayModelLabel(status.provider ?? "", status.model ?? "");
-  return (
-    <ComposerModelPicker
-      {...picker}
-      reasoning={reasoning}
-      className="composer-model-chip"
-      ariaLabel={`Change the model saved for ${connectedFolderName}. Selected model: ${modelLabel}`}
-      title={`${modelLabel} · Change the model saved for ${connectedFolderName}`}
-    >
-      <span className="conversation-context-model">{modelLabel}</span>
-    </ComposerModelPicker>
-  );
-}
-
 // Composer chip menus are mutually exclusive: opening one closes any other,
 // so no menu is left open (or half-closed) behind the one being used.
 const openComposerChipMenus = new Set<() => void>();
@@ -2159,9 +2109,8 @@ type ComposerModelPickerProps = {
   fixtureMode: boolean;
   revision: number;
   disabled: boolean;
-  forNewChats: boolean;
   shownModel: { provider: string; id: string; name: string } | null;
-  onSaved: (status: AgentStatus, model: AgentModel) => void;
+  onSaved: (status: AgentStatus, model: AgentModel | null) => void;
   /** Opens Settings → AI Models at this Worker, or Settings → AI Providers for one that needs a sign-in. */
   onOpenModelSettings?: (page?: "providers") => void;
 };
@@ -2187,7 +2136,6 @@ function ComposerModelPicker({
   fixtureMode,
   revision,
   disabled,
-  forNewChats,
   shownModel,
   onSaved,
   onOpenModelSettings,
@@ -2253,7 +2201,7 @@ function ComposerModelPicker({
   const catalog = fixtureMode ? undefined : currentList?.models;
   const models = useMemo<AgentModel[]>(() => {
     if (!open) return [];
-    if (fixtureModel) return [{ ...fixtureModel, authConfigured: true, oauthSupported: false }];
+    if (fixtureModel) return [{ ...fixtureModel, authConfigured: true }];
     return catalog?.filter((model) => model.authConfigured) ?? [];
   }, [open, catalog, fixtureModel]);
   const saved = !fixtureMode && currentList?.status.configured && currentList.status.provider && currentList.status.model
@@ -2265,10 +2213,10 @@ function ComposerModelPicker({
   const savedId = saved?.id;
   const view = useMemo(() => composerModelListView(models, filter, savedProvider && savedId ? { provider: savedProvider, id: savedId } : null),
     [models, filter, savedProvider, savedId]);
-  const heading = forNewChats ? "Model for New Chats" : "Model";
-  // With the engine: whether this Worker follows the default, and the providers that cannot run a Chat yet.
+  const heading = "Model for Next Message";
+  // Apps that cannot run a Chat still link to setup.
   const followsDefault = currentList?.ownChoice === false;
-  const waitingProviders = currentList?.harnesses?.filter((harness) => !harness.ready) ?? [];
+  const waitingApps = currentList?.harnesses?.filter((harness) => !harness.ready || !harness.models.length) ?? [];
   const noMatches = filterable && query.trim() !== "" && !view.groups.length;
 
   function focusOption(edge: "start" | "end"): boolean {
@@ -2380,7 +2328,7 @@ function ComposerModelPicker({
       setList(next);
       setOpen(false);
       const model = result.models.find((item) => item.provider === result.status.provider && item.id === result.status.model);
-      if (model) onSaved(result.status, model);
+      onSaved(result.status, model ?? null);
       showToast({ text: `${heading}: ${model ? `${model.name || model.id} (Default)` : "Default"}`, tone: "success" });
     } catch (caught) {
       setError(errorText(caught));
@@ -2445,7 +2393,7 @@ function ComposerModelPicker({
               }}
             />
           ) : null}
-          {models.length ? (
+          {models.length || (!filter.trim() && (currentList?.ownChoice || (onOpenModelSettings && waitingApps.length))) ? (
             <div className="composer-model-options" role="listbox" aria-label={heading} ref={optionsRef} onKeyDown={navigateOptions}>
               {view.current ? (
                 <div className="composer-model-group" role="group" aria-label={followsDefault ? "Default" : "Current"}>
@@ -2468,18 +2416,15 @@ function ComposerModelPicker({
                 </div>
               ))}
               {noMatches ? <div className="composer-model-status" role="status">No Matching Models</div> : null}
-              {filter.trim() ? null : waitingProviders.map((harness) => (
+              {filter.trim() || !onOpenModelSettings ? null : waitingApps.map((harness) => (
                 <button key={harness.id} type="button" role="option" aria-selected={false} className="composer-model-waiting" title={`Set up ${harness.name} in AI Providers`} onClick={() => { setOpen(false); onOpenModelSettings?.("providers"); }}>
                   <span className="composer-model-name">{harness.name}</span>
-                  <span className="composer-model-waiting-status">{harnessStatusLabel(harness)}</span>
+                  <span className="composer-model-waiting-status">{providerStatusLabel(harness)}</span>
                 </button>
               ))}
             </div>
-          ) : loading ? (
-            <div className="composer-model-status" role="status">Loading models</div>
-          ) : !error ? (
-            <div className="composer-model-status" role="status">No Connected Models</div>
           ) : null}
+          {!models.length && !error ? <div className="composer-model-status" role="status">{loading ? "Loading Models…" : "No AI Agent App Ready"}</div> : null}
           {error ? <div className="composer-model-error" role="alert">{error}</div> : null}
           {reasoning ? (
             <div className="composer-reasoning">
@@ -2516,7 +2461,7 @@ function ComposerModelPicker({
               </div>
             </div>
           ) : null}
-          <button
+          {onOpenModelSettings ? <button
             className="composer-model-settings"
             type="button"
             onClick={() => {
@@ -2525,16 +2470,16 @@ function ComposerModelPicker({
             }}
           >
             Model Settings
-          </button>
+          </button> : null}
         </div>
       ) : null}
     </div>
   );
 }
 
-/** Set Up AI, where the model would be, when no AI provider is connected. */
+/** Set Up AI, where the model would be, when no default or Worker model is saved. */
 function SetUpAiButton({ then }: { then?: () => void }) {
-  return <button className="composer-connect-ai composer-set-up-ai" type="button" onClick={() => requestConnectAi(then)} title="Set up the AI your Workers run on">Set Up AI</button>;
+  return <button className="composer-connect-ai composer-set-up-ai" type="button" onClick={() => requestConnectAi(then)} title="Choose a default AI agent app">Set Up AI</button>;
 }
 
 /**
@@ -2555,7 +2500,7 @@ export function WorkerModelRow({ connectedFolder, fixtureMode, revision = 0, onO
   useEffect(() => {
     let cancelled = false;
     if (fixtureMode) {
-      setModelStatus({ ready: true, configured: true, provider: fixtureConversationRuntime.model?.provider ?? null, model: fixtureConversationRuntime.model?.id ?? null, piVersion: null, error: null });
+      setModelStatus({ ready: true, configured: true, provider: fixtureConversationRuntime.model?.provider ?? null, model: fixtureConversationRuntime.model?.id ?? null, error: null });
       setComposerState({ model: fixtureConversationRuntime.model, thinkingLevel: fixtureConversationRuntime.thinkingLevel, thinkingLevels: fixtureConversationRuntime.thinkingLevels ?? [] });
       return;
     }
@@ -2588,11 +2533,10 @@ export function WorkerModelRow({ connectedFolder, fixtureMode, revision = 0, onO
     fixtureMode,
     revision: revision + localRevision,
     disabled: false,
-    forNewChats: false,
     shownModel: composerState.model,
     onSaved: (status, model) => {
       setModelStatus(status);
-      setComposerState((current) => current ? { ...current, model: { provider: model.provider, id: model.id, name: model.name } } : current);
+      setComposerState((current) => current ? { ...current, model: model ? { provider: model.provider, id: model.id, name: model.name } : undefined } : current);
       reload();
     },
     onOpenModelSettings,
@@ -2613,7 +2557,7 @@ function ConfiguredModel({ model, connectedFolderName, picker, reasoning }: { mo
       reasoning={reasoning}
       className="composer-model-chip configured"
       ariaLabel={`Change the model saved for ${connectedFolderName}. Selected model: ${label}`}
-      title={`Selected model for new Chats: ${label} · Change the model saved for ${connectedFolderName}`}
+      title={`Model for next message: ${label}`}
     >
       <span className="conversation-context-model">{label}</span>
     </ComposerModelPicker>

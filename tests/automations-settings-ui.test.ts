@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { createElement, Fragment } from "react";
 import { useFolderAutomations } from "../web-local/src/hooks/useFolderAutomations.js";
@@ -13,55 +12,6 @@ import {
   type AutomationsResponse,
 } from "../web-local/src/components/modals/AutomationsPane.js";
 import { createDomHarness } from "./support/dom.js";
-
-const [settingsSource, paneSource, mainPreload, popoverPreload, desktopMain] = await Promise.all([
-  readFile(new URL("../web-local/src/components/modals/DesktopSettingsModal.tsx", import.meta.url), "utf8"),
-  readFile(new URL("../web-local/src/components/modals/AutomationsPane.tsx", import.meta.url), "utf8"),
-  readFile(new URL("../desktop/src/preload.cts", import.meta.url), "utf8"),
-  readFile(new URL("../desktop/src/amplefile-agent-popover-preload.cts", import.meta.url), "utf8"),
-  readFile(new URL("../desktop/src/main.ts", import.meta.url), "utf8"),
-]);
-
-test("General Settings includes Automations without introducing a builder", () => {
-  assert.match(settingsSource, /type SettingsSection = "automations" \| "deleted" \| "limits";/);
-  assert.match(settingsSource, /id: "automations", label: "Automations"/);
-  assert.match(settingsSource, /id: "recently-deleted", label: "Recently Deleted"/);
-  assert.match(settingsSource, /page === "automations" \? \(\s*<div[^>]*>\s*<AutomationsPane fixtureMode=\{fixtureMode\} \/>/);
-  assert.doesNotMatch(paneSource, /builder|cron|RRULE/i);
-  // The two residuals `automations show` prints are mirrored here, so both
-  // surfaces tell a person the same thing (docs/automations.md).
-  assert.match(paneSource, /While This Automation Is On/);
-  assert.match(paneSource, /Standing channel: whatever step \{handoff\.from\}/);
-  assert.match(paneSource, /Worker turn uses the permissions its Connected Folder has at that moment/);
-  assert.match(paneSource, /No automations yet\./);
-  // Receipts, not gates (docs/act-ledger.md): nothing in this pane asks for
-  // permission or names an authority mode; turning an automation on is one
-  // receipted click.
-  assert.doesNotMatch(paneSource, /staged|approve|policy|Reviewed|Unrestricted|\bcard\b|\bmode\b/i);
-});
-
-test("Automation Settings has no HTTP fallback and stays on the trusted main-window bridge", () => {
-  assert.doesNotMatch(paneSource, /\/api\/settings\/automations|\bfetch\s*\(|\bapi\s*[<(]/);
-  assert.match(paneSource, /window\.ampleFileDesktop\?\.automations/);
-
-  for (const [method, channel] of [
-    ["list", "list"],
-    ["proposals", "proposals"],
-    ["enableProposal", "enable-proposal"],
-    ["show", "show"],
-    ["history", "history"],
-    ["enable", "enable"],
-    ["run", "run"],
-    ["stop", "stop"],
-    ["disable", "disable"],
-    ["delete", "delete"],
-  ] as const) {
-    assert.match(mainPreload, new RegExp(`${method}:.*ipcRenderer\\.invoke\\("amplefile:automations:${channel}"`));
-    assert.match(desktopMain, new RegExp(`ipcMain\\.handle\\("amplefile:automations:${channel}"[\\s\\S]{0,220}automationSettings\\(event`));
-  }
-  assert.match(desktopMain, /const automationSettings = async \(event:[\s\S]{0,180}assertTrustedMainRenderer\(event\)/);
-  assert.doesNotMatch(popoverPreload, /amplefile:automations:|\broutings\s*:/);
-});
 
 test("Automation actions are gated by enabled, disabled, suspended, and completed health", async (t) => {
   const expectations: Array<{ health: AutomationHealthState; shown: string[]; hidden: string[] }> = [
@@ -299,13 +249,8 @@ test("a folder automation that catches up says so, shows a waiting catch-up, and
     dom.container.querySelector(".automation-follow-up-pending")?.textContent,
     "Following up on 1 new file that arrived while an Automation was running.",
   );
-  assert.match(text, /New files that arrive while an Automation is running start one follow-up run; edits and renames made then are skipped\./);
-  assert.doesNotMatch(text, /changes made while the computer sleeps or AmpleFile restarts, are skipped\./);
-});
-
-test("desktop wake catches asynchronous automation resume failures", () => {
-  assert.match(desktopMain, /automationPowerLifecycle\?\.resume\(\)\.catch\(\(error\) =>/);
-  assert.match(desktopMain, /could not resume Automations after wake/);
+  assert.match(text, /New files that arrive during a run can start one follow-up run\. Edits and renames during the run are skipped\./);
+  assert.doesNotMatch(text, /changes during sleep or restart/);
 });
 
 function installAutomationBridge(health: AutomationHealthState, running = false, journalDamaged = false): {
@@ -462,7 +407,6 @@ function installSwitchingAutomationBridge(): {
     resolveLateA: () => resolveLateA(detail("automation-a")),
   };
 }
-
 
 test("missing desktop bridge leaves Automations readable instead of crashing Settings", async (t) => {
   const dom = await createDomHarness();

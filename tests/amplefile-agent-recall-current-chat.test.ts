@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { parseAgentRecallToolInput, presentAgentRecallResult } from "../src/local/agent/amplefile-agent-recall-tool.js";
+import { createAgentRecallTool } from "../src/local/agent/amplefile-agent-recall-tool.js";
 import { appendMessage, createConversation } from "../src/local/agent/chat-store.js";
 import { ampleFileAgentIndexScope, createAmpleFileAgentRecallToolHost, removeLegacyAmpleFileAgentIndex } from "../src/local/api/recall.js";
 import { clientKey, type LocalApiState } from "../src/local/api/state.js";
@@ -43,6 +43,8 @@ test("my-chats leaves the Chat in progress out before the limit, and includeThis
   const activeTurnIdsByKey = new Map([[clientKey(scope.id, current.id), "turn"]]);
   const state = { connectedFolderIndex: index, activeTurnIdsByKey, turnStore: { get: () => ({ userMessagePersisted: true, userMessageCreatedAt: at(59) }) } } as unknown as LocalApiState;
   const host = createAmpleFileAgentRecallToolHost(state, current.id);
+  /** What the model reads back from the tool. */
+  const said = async (args: unknown) => JSON.parse((await createAgentRecallTool(host).execute(args as never, { signal: new AbortController().signal, cwd: "/" })).content[0]!.text as string) as { coverage: string };
 
   // Default: the whole current Chat is out, so the older Chat is found however many current messages match.
   const merger = await host.recall({ scope: "my-chats", query: "zanzibar merger", limit: 5 });
@@ -55,22 +57,26 @@ test("my-chats leaves the Chat in progress out before the limit, and includeThis
   assert.ok(texts.some((text) => /settled the orbital budget at nine units/.test(text)), "something from earlier in this Chat is found");
   assert.ok(!texts.some((text) => /What was the orbital budget we settled\?/.test(text)), "the request in progress is never found");
   assert.equal(inside.chats!.currentRequestLeftOut, true);
-  assert.match(presentAgentRecallResult({ scope: "my-chats", query: "x" }, inside).coverage, /This Chat is searched, except the request you are answering now\./);
+  assert.match((await said({ scope: "my-chats", query: "what was the orbital budget we settled", limit: 20, includeThisChat: true })).coverage, /This Chat is searched, except the request you are answering now\./);
   activeTurnIdsByKey.clear();
   const noBoundary = await host.recall({ scope: "my-chats", query: "orbital budget", limit: 20, includeThisChat: true });
   assert.equal(noBoundary.chats!.currentChatLeftOut, true);
-  assert.match(presentAgentRecallResult({ scope: "my-chats", query: "orbital budget", includeThisChat: true }, noBoundary).coverage, /start of the current request is unknown/);
+  assert.match((await said({ scope: "my-chats", query: "orbital budget", includeThisChat: true })).coverage, /start of the current request is unknown/);
   assert.ok(noBoundary.chats!.hits.every(hit => hit.source === "chat" && hit.conversationId !== current.id));
   // Without the option, nothing of this Chat appears.
   const outside = await host.recall({ scope: "my-chats", query: "what was the orbital budget we settled", limit: 20 });
   assert.ok(outside.chats!.hits.every((hit) => hit.source === "chat" && hit.conversationId !== current.id));
 });
 
-test("the Agent's recall takes includeThisChat only for my-chats", () => {
-  assert.deepEqual(parseAgentRecallToolInput({ query: "x", scope: "my-chats", includeThisChat: true }), { query: "x", limit: 8, scope: "my-chats", includeThisChat: true });
-  assert.deepEqual(parseAgentRecallToolInput({ query: "x", scope: "my-chats", includeThisChat: false }), { query: "x", limit: 8, scope: "my-chats" });
-  assert.throws(() => parseAgentRecallToolInput({ query: "x", includeThisChat: true }), /goes with scope my-chats/);
-  assert.throws(() => parseAgentRecallToolInput({ query: "x", scope: "my-chats", includeThisChat: "yes" }), /true or false/);
+test("the Agent's recall takes includeThisChat only for my-chats", async () => {
+  const asked: unknown[] = [];
+  const tool = createAgentRecallTool({ recall: async (input) => { asked.push(input); return { chats: { hits: [] } } as never; } });
+  const call = (args: unknown) => tool.execute(args as never, { signal: new AbortController().signal, cwd: "/" });
+  await call({ query: "x", scope: "my-chats", includeThisChat: true });
+  await call({ query: "x", scope: "my-chats", includeThisChat: false });
+  assert.deepEqual(asked, [{ query: "x", limit: 8, scope: "my-chats", includeThisChat: true }, { query: "x", limit: 8, scope: "my-chats" }]);
+  await assert.rejects(call({ query: "x", includeThisChat: true }), /goes with scope my-chats/);
+  await assert.rejects(call({ query: "x", scope: "my-chats", includeThisChat: "yes" }), /true or false/);
 });
 
 test("the startup clean-up removes the old hashed state folder only when it holds nothing but what this code made", async (t) => {

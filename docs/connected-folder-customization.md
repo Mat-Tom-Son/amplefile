@@ -31,9 +31,10 @@ shows exactly that. The editor keeps the common path direct:
 - **Undo** the latest edits, **Reset** the Connected Folder, or, under **More**, **Import** or
   **Export** a code-free appearance proposal.
 
-**Worker** holds this Worker's **Model**, used for new Chats (choosing one saves it), and its
+**Worker** holds this Worker's **Model**, used for its next message (choosing one saves it), and its
 **Instructions** with **Save**. The model is the choice **Settings → AI Models** shows in this
-Connected Folder's row, saved through the same routes; Worker instructions are edited only here. A
+Connected Folder's row, saved through the same routes. Worker instructions are edited here
+even when the AmpleFile Engine is unavailable. A
 line under the card opens **Settings → AI Models** at this Connected Folder's row, where the
 default, the AmpleFile Agent's model, every other Connected Folder's, and the Image Model live,
 even when the popup was opened for a Connected Folder other than the one shown. A labelled

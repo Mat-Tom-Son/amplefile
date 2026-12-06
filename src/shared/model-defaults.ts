@@ -11,7 +11,7 @@ export interface ModelDefaultsRow {
   own: ModelChoice | null;
 }
 
-export interface ModelDefaultsProvider {
+interface ModelDefaultsProvider {
   id: string;
   name: string;
   ready: boolean;
@@ -21,7 +21,6 @@ export interface ModelDefaultsProvider {
 }
 
 export interface ModelDefaults {
-  available: true;
   providers: ModelDefaultsProvider[];
   /** What everything without its own choice runs on; null until a provider is ready. */
   default: ModelChoice | null;
@@ -29,8 +28,8 @@ export interface ModelDefaults {
   connectedFolders: ModelDefaultsRow[];
 }
 
-/** What the window is told when Chats do not run on the AmpleFile Engine: there is no table to show. */
-export interface ModelDefaultsUnavailable { available: false }
+/** The AI agent apps whose Chats make pictures with the app's own tool, under its own sign-in. */
+export const providersThatMakePictures: readonly string[] = ["codex"];
 
 /** Whose choice a change sets: the default, the AmpleFile Agent's, or one Connected Folder's. */
 export type ModelDefaultsTarget = { kind: "default" } | { kind: "agent" } | { kind: "connected-folder"; connectedFolderId: string };

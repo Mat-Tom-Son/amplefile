@@ -143,7 +143,8 @@ function ToolStep({
 }) {
   const key = toolKey(entry);
   const active = isActivePhase(entry.phase);
-  const failed = entry.phase === "error";
+  // A step that did not finish says so: it failed, or the turn was stopped while it ran.
+  const status = entry.phase === "error" ? "Failed" : entry.phase === "interrupted" ? "Stopped" : null;
   const target = entry.edit?.path ?? entry.detail?.trim() ?? "";
   const command = commandTools.has(key);
   const candidate = !command && target ? connectedFolderRelativeToolPath(target, connectedFolderRoot) : null;
@@ -161,7 +162,7 @@ function ToolStep({
           <button type="button" className="work-step-line work-step-toggle" aria-expanded={open} onClick={onToggle}>
             <span className={`work-step-verb${shimmer}`}>{toolVerb(key, active, toolTitle(entry))}</span>
             {open ? null : <span className={`work-step-target command${shimmer}`} title={target}>{display}</span>}
-            {failed ? <span className="work-step-status">Failed</span> : null}
+            {status ? <span className="work-step-status">{status}</span> : null}
           </button>
         ) : (
           <div className="work-step-line">
@@ -173,7 +174,7 @@ function ToolStep({
             ) : (
               <span className={`work-step-target${shimmer}`} title={target}>{display}</span>
             )) : null}
-            {failed ? <span className="work-step-status">Failed</span> : null}
+            {status ? <span className="work-step-status">{status}</span> : null}
           </div>
         )}
         {showCommand ? <StepCommand command={target} /> : null}
@@ -318,7 +319,7 @@ export interface TurnChangedFile {
 export function turnChangedFiles(steps: RuntimePreviewEntry[], connectedFolderRoot: string | undefined): TurnChangedFile[] {
   const files = new Map<string, TurnChangedFile>();
   for (const entry of steps) {
-    if (entry.kind !== "tool" || entry.phase === "error") continue;
+    if (entry.kind !== "tool" || entry.phase === "error" || entry.phase === "interrupted") continue;
     const key = toolKey(entry);
     if (key !== "write" && key !== "edit") continue;
     const path = entry.detail?.trim() ? connectedFolderRelativeToolPath(entry.detail, connectedFolderRoot) : null;
@@ -479,8 +480,10 @@ export function toolStepLabel(entry: RuntimePreviewEntry): string {
   const key = toolKey(entry);
   const target = entry.detail?.trim() ?? "";
   const display = stepTarget(key, target);
-  if (!display) return bareToolVerb(key, false, toolTitle(entry));
-  return `${toolVerb(key, false, toolTitle(entry))} ${display}`.trim();
+  // A step the turn was stopped in never finished, so it is not said to have.
+  const stopped = entry.phase === "interrupted";
+  const label = display ? `${toolVerb(key, stopped, toolTitle(entry))} ${display}`.trim() : bareToolVerb(key, stopped, toolTitle(entry));
+  return stopped ? `Stopped: ${label}` : label;
 }
 
 /**

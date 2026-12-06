@@ -5,11 +5,10 @@ import { AmpleFileLoadingState } from "./components/brand/AmpleFileBrand";
 import { DesktopTitleBar } from "./components/chrome/DesktopTitleBar";
 import { CreateConnectedFolderModal } from "./components/modals/CreateConnectedFolderModal";
 import { ConnectAiDialog } from "./components/modals/ConnectAiDialog";
-import { DesktopSettingsModal, type SettingsPage } from "./components/modals/DesktopSettingsModal";
+import { DesktopSettingsModal, type SettingsPage, type SettingsDestination } from "./components/modals/DesktopSettingsModal";
 import { subscribeControlEvents } from "./lib/control-events";
 import { FileManagerWelcome } from "./components/file-manager/FileManagerWelcome";
 import { onConnectAiRequested } from "./lib/connect-ai";
-import { type ModelScope } from "./components/panes/connectedFolderPanes";
 import { FileManagerView } from "./components/file-manager/FileManagerView";
 import type { FileManagerOpenRequest } from "./components/file-manager/file-manager-places";
 import type { ConnectedFolderUiFixture } from "./fixtures/connected-folder-fixture";
@@ -22,7 +21,7 @@ import { readConnectedFolderSetUpOffers, writeConnectedFolderSetUpOffers } from 
 import { ampleFileAgentDraftEvent } from "./lib/agent-draft";
 import { desktopPlatform, isMacOS } from "./lib/platform";
 import type { DesktopUpdateStatus } from "../../src/shared/desktop-ipc";
-import type { AgentStatus, AppThemePreference, BootstrapResponse, ConnectedFolderSummary } from "./types";
+import type { BootstrapResponse, ConnectedFolderSummary } from "./types";
 import { ConfirmDialogHost, requestConfirm, showToast, ToastHost } from "./ui/feedback";
 import { buildFixtureUpdateStatus, fixtureUpdatePhaseFromQuery } from "./fixtures/settings-fixture";
 import { readRunningWork, runDesktopUpdateAction, type DesktopUpdateCalls } from "./lib/update-restart";
@@ -41,8 +40,6 @@ type DesktopAction = { id: number; command: DesktopActionCommand; connectedFolde
 export function App() {
   const appearance = useApplicationAppearance({ fixtureMode: fixtureRequested });
   const theme = appearance.theme;
-  const themePreference = appearance.preferences.mode;
-  const setThemePreference = useCallback((mode: AppThemePreference) => appearance.store.update({ mode }), [appearance.store]);
   const [fixture, setFixture] = useState<ConnectedFolderUiFixture | null>(null);
   const [boot, setBoot] = useState<BootstrapResponse | null>(null);
   const [activeConnectedFolderId, setActiveConnectedFolderId] = useState(() => localStorage.getItem(activeConnectedFolderStorageKey) ?? "");
@@ -77,21 +74,15 @@ export function App() {
   const closeSetUpOffer = useCallback((connectedFolderId: string) => changeSetUpOffers((current) => current.filter((id) => id !== connectedFolderId)), [changeSetUpOffers]);
   // `&setUp=offer` previews the card on the sample Connected Folder shown first.
   const [fixtureSetUpOffer, setFixtureSetUpOffer] = useState(() => fixtureRequested && new URLSearchParams(window.location.search).get("setUp") === "offer");
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsDestination, setSettingsDestination] = useState<(SettingsDestination & { back?: () => void }) | null>(null);
   // A draft headed for the agent panel should not land behind Settings.
   useEffect(() => {
     function revealAgentPanel(event: Event): void {
-      queueMicrotask(() => { if (event.defaultPrevented) setSettingsOpen(false); });
+      queueMicrotask(() => { if (event.defaultPrevented) setSettingsDestination(null); });
     }
     window.addEventListener(ampleFileAgentDraftEvent, revealAgentPanel);
     return () => window.removeEventListener(ampleFileAgentDraftEvent, revealAgentPanel);
   }, []);
-  const [settingsInitialPage, setSettingsInitialPage] = useState<SettingsPage>("appearance");
-  const [settingsModelScope, setSettingsModelScope] = useState<ModelScope | undefined>(undefined);
-  const [settingsFocusAiModel, setSettingsFocusAiModel] = useState(false);
-  const [settingsWorkerConnectedFolderId, setSettingsWorkerConnectedFolderId] = useState<string | undefined>();
-  const [settingsFocusWorkerInstructions, setSettingsFocusWorkerInstructions] = useState(false);
-  const [settingsBackAction, setSettingsBackAction] = useState<(() => void) | null>(null);
   const settingsReturnFocusRef = useRef<HTMLElement | null>(null);
   const [modelConfigurationRevision, modelConfigurationChanged] = useModelConfigurationRevision(!fixtureRequested);
   // A folder or file the system asked AmpleFile to open, held until the window shows it.
@@ -110,22 +101,17 @@ export function App() {
   // The Linux preview (`&platform=linux`) draws the Linux title bar too, buttons included.
   const showDesktopTitleBar = ["win32", "linux"].includes(desktopPlatform() ?? "");
 
-  const openSettings = useCallback((page: SettingsPage = "appearance", modelScope?: ModelScope, focusAiModel = false, workerConnectedFolderId?: string, focusWorkerInstructions = false, backToCustomization?: () => void) => {
+  const openSettings = useCallback((page: SettingsPage = "appearance", modelRow?: string, backToCustomization?: () => void) => {
     const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    settingsReturnFocusRef.current = focused && focused !== document.body && !focused.closest(".modal-backdrop")
-      ? focused : document.querySelector<HTMLButtonElement>(".connected-folder-pane-switch-trigger");
-    setSettingsInitialPage(page);
-    setSettingsModelScope(page === "ai-models" ? modelScope : undefined);
-    setSettingsFocusAiModel(page === "ai-models" && focusAiModel);
-    setSettingsWorkerConnectedFolderId(page === "ai-models" ? workerConnectedFolderId : undefined);
-    setSettingsFocusWorkerInstructions(page === "ai-models" && focusWorkerInstructions);
-    setSettingsBackAction(() => backToCustomization ?? null);
-    setSettingsOpen(true);
+    if (!focused?.closest(".settings-window")) {
+      settingsReturnFocusRef.current = focused && focused !== document.body && !focused.closest(".modal-backdrop")
+        ? focused : document.querySelector<HTMLButtonElement>(".connected-folder-pane-switch-trigger");
+    }
+    setSettingsDestination({ page, modelRow, back: backToCustomization });
   }, []);
   const openKeyboardShortcuts = useCallback(() => openSettings("shortcuts"), [openSettings]);
   const closeSettings = useCallback(() => {
-    setSettingsOpen(false);
-    setSettingsBackAction(null);
+    setSettingsDestination(null);
     const target = settingsReturnFocusRef.current;
     window.requestAnimationFrame(() => { if (target?.isConnected && !target.inert) target.focus(); });
   }, []);
@@ -140,7 +126,7 @@ export function App() {
   useEffect(() => {
     if (fixtureRequested) return;
     return subscribeControlEvents((hint) => {
-      if (hint === "connected-folders" || hint === "reset") void refreshBootstrap();
+      if (hint === "connected-folders" || hint === "models" || hint === "reset") void refreshBootstrap();
     });
   }, [refreshBootstrap]);
 
@@ -258,7 +244,7 @@ export function App() {
     });
     return unsubscribe;
   }, []);
-  useEffect(() => window.ampleFileDesktop?.agent.onOpenSettings((scope) => openSettings("ai-models", scope, true)), [openSettings]);
+  useEffect(() => window.ampleFileDesktop?.agent.onOpenSettings((scope) => openSettings("ai-models", scope === "agent" ? "agent" : undefined)), [openSettings]);
 
   async function createConnectedFolder(name: string) {
     if (fixtureRequested) { setCreateConnectedFolderOpen(false); showToast({ text: "Connected Folder creation is disabled in the preview", tone: "info" }); return; }
@@ -282,7 +268,6 @@ export function App() {
     try { const status = await window.ampleFileDesktop?.updates.check(); if (status) setUpdateStatus(status); } catch (caught) { setError(errorText(caught)); }
   }
 
-  /** A provider was connected from first run or the Connect AI dialog. */
   /** First run's one-click start: a Standard Folder (Downloads, say) becomes the first Connected Folder. Nothing moves. */
   async function putStandardFolderToWork(standardFolderId: string) {
     if (fixture) { showToast({ text: "Making Connected Folders is disabled in the preview", tone: "info" }); return; }
@@ -296,8 +281,8 @@ export function App() {
     }
   }
 
-  function aiConnected(agent: AgentStatus) {
-    setBoot((current) => current ? { ...current, agent } : current);
+  function aiConnected() {
+    setBoot((current) => current ? { ...current, agent: { configured: true } } : current);
     modelConfigurationChanged();
   }
 
@@ -337,11 +322,11 @@ export function App() {
   return <div className={`app-shell${showDesktopTitleBar ? " desktop-chrome-shell" : ""} layout-file-manager`} data-theme={theme}>
     {showDesktopTitleBar ? <DesktopTitleBar /> : null}
     {fileManagerShown ? <ConnectedFolderAppearanceProvider palette={appearance.preferences.palette}><FileManagerView connectedFolder={activeConnectedFolder} connectedFolders={boot.connectedFolders} appearance={boot.appearance} agent={boot.agent} desktopAction={desktopAction} fixture={fixture} modelConfigurationRevision={modelConfigurationRevision} onSwitchConnectedFolder={(connectedFolder) => setActiveConnectedFolderId(connectedFolder.id)} openLocationRequest={openLocationReady} onOpenedLocation={(id) => setOpenLocationRequest((current) => current?.id === id ? null : current)} onOpenSettings={openSettings} updateStatus={updateStatus} onUpdateAction={() => void runUpdateAction()} onRefreshBootstrap={refreshBootstrap} onCreateConnectedFolder={() => setCreateConnectedFolderOpen(true)} onOpenFolder={() => void openFolder()} setUpOffers={fixture ? (fixtureSetUpOffer ? [fixture.activeConnectedFolderId] : []) : setUpOffers} newSetUpOffers={newSetUpOffers} onOfferSetUp={offerSetUp} onCloseSetUpOffer={fixture ? () => setFixtureSetUpOffer(false) : closeSetUpOffer} onError={setError} /></ConnectedFolderAppearanceProvider>
-    : <FileManagerWelcome agentConfigured={Boolean(boot.agent?.configured)} fixtureMode={Boolean(fixture)} onBrowse={setWelcomeDone} onAiConnected={aiConnected} onPutToWork={putStandardFolderToWork} onCreateConnectedFolder={() => setCreateConnectedFolderOpen(true)} onOpenFolder={() => void openFolder()} onOpenSettings={() => openSettings("ai-providers")} />}
+    : <FileManagerWelcome agentConfigured={Boolean(boot.agent?.configured)} fixtureMode={Boolean(fixture)} onBrowse={setWelcomeDone} onAiConnected={aiConnected} onPutToWork={putStandardFolderToWork} onCreateConnectedFolder={() => setCreateConnectedFolderOpen(true)} onOpenFolder={() => void openFolder()} />}
     {error && !fileManagerShown ? <div className="global-error" role="alert"><span>{error}</span><button type="button" onClick={() => setError(null)} aria-label="Dismiss"><X size={15} /></button></div> : null}
     {createConnectedFolderOpen ? <CreateConnectedFolderModal onClose={() => setCreateConnectedFolderOpen(false)} onCreate={createConnectedFolder} /> : null}
-    {connectAiOpen ? <ConnectAiDialog fixtureMode={Boolean(fixture)} onClose={() => { afterConnectAi.current = undefined; setConnectAiOpen(false); }} onConnected={(connected) => { aiConnected(connected.status); const then = afterConnectAi.current; afterConnectAi.current = undefined; then?.(); }} onOpenSettings={() => { setConnectAiOpen(false); openSettings("ai-providers"); }} /> : null}
-    {settingsOpen ? <DesktopSettingsModal connectedFolders={boot.connectedFolders} fixture={fixture} appearance={appearance} onCustomizeConnectedFolder={(connectedFolderId) => { setSettingsOpen(false); setDesktopAction({ id: Date.now(), command: "customize-connected-folder", connectedFolderId, onBack: () => openSettings("appearance") }); }} connectedFolder={settingsWorkerConnectedFolderId ? boot.connectedFolders.find((item) => item.id === settingsWorkerConnectedFolderId) ?? null : activeConnectedFolder} agentStatus={boot.agent} fixtureMode={Boolean(fixture)} initialPage={settingsInitialPage} initialModelScope={settingsModelScope} focusAiModel={settingsFocusAiModel} focusWorkerInstructions={settingsFocusWorkerInstructions} onAgentConfigured={(agent) => setBoot((current) => current ? { ...current, agent } : current)} onModelChanged={modelConfigurationChanged} updateStatus={updateStatus} onUpdateAction={() => void runUpdateAction()} onBackToCustomization={settingsBackAction ? () => { setSettingsOpen(false); setSettingsBackAction(null); settingsBackAction(); } : undefined} onClose={closeSettings} /> : null}
+    {connectAiOpen ? <ConnectAiDialog fixtureMode={Boolean(fixture)} onClose={() => { afterConnectAi.current = undefined; setConnectAiOpen(false); }} onConnected={() => { aiConnected(); const then = afterConnectAi.current; afterConnectAi.current = undefined; then?.(); }} /> : null}
+    {settingsDestination ? <DesktopSettingsModal connectedFolders={boot.connectedFolders} fixture={fixture} appearance={appearance} onCustomizeConnectedFolder={(connectedFolderId) => { setSettingsDestination(null); setDesktopAction({ id: Date.now(), command: "customize-connected-folder", connectedFolderId, onBack: () => openSettings("appearance") }); }} connectedFolder={activeConnectedFolder} fixtureMode={Boolean(fixture)} destination={settingsDestination} updateStatus={updateStatus} onUpdateAction={() => void runUpdateAction()} onBackToCustomization={settingsDestination.back ? () => { setSettingsDestination(null); settingsDestination.back?.(); } : undefined} onClose={closeSettings} /> : null}
     <ConfirmDialogHost /><ToastHost />
   </div>;
 }

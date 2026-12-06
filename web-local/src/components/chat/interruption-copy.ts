@@ -10,24 +10,25 @@ import type { ChatMessageInterruption } from "../../types";
  */
 export function interruptionCopy(
   interruption: Pick<ChatMessageInterruption, "reason" | "retryAttempts" | "partialResponse">,
-  shown: { steps: boolean; canContinue: boolean },
+  shown: { steps: boolean; canContinue: boolean; actor?: string },
 ): { heading: string; text: string } {
+  const actor = shown.actor ?? "the Worker";
   const kept = keptSentence(interruption.partialResponse === true, shown.steps);
   const sentences = (...parts: Array<string | null | false>) => parts.filter(Boolean).join(" ");
   switch (interruption.reason) {
     case "setup_error":
-      return { heading: "Connect Your AI to Continue", text: "Set up the AI your Workers run on, then send your message again." };
+      return { heading: "Connect Your AI to Continue", text: "Choose an AI agent app, then send your message again." };
     case "assistant_error":
-      return { heading: "Request Stopped", text: sentences("The Worker stopped on an error before it finished.", kept, shown.canContinue && "Continue whenever you’re ready.") };
+      return { heading: "Response Failed", text: sentences(`An error stopped ${actor} before it finished.`, kept, shown.canContinue && "Continue whenever you’re ready.") };
     case "cancelled":
-      return { heading: "Response Stopped", text: sentences("You stopped the Worker before it finished.", kept) };
+      return { heading: "Response Stopped", text: sentences(`You stopped ${actor} before it finished.`, kept) };
     case "app_interrupted":
-      return { heading: "App Interrupted This Response", text: sentences("AmpleFile closed before the Worker finished.", kept, "It did not rerun the turn because tools may already have changed something.") };
+      return { heading: "App Interrupted This Response", text: sentences(`AmpleFile closed before ${actor} finished.`, kept, "It did not rerun the turn because tools may already have changed something.") };
     case "provider_error": {
       const retries = interruption.retryAttempts > 0
         ? interruption.retryAttempts === 1 ? "1 automatic retry was attempted." : `${interruption.retryAttempts} automatic retries were attempted.`
-        : "The provider did not identify this as safely retryable.";
-      return { heading: "Response Interrupted", text: sentences("The AI provider ended this request before the Worker finished.", kept, retries) };
+        : null;
+      return { heading: "Response Interrupted", text: sentences(`The response ended before ${actor} finished.`, kept, retries) };
     }
   }
 }

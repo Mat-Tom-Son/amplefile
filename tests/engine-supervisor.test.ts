@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -27,11 +27,19 @@ async function withEngineHome<Result>(body: (home: string, recorded: () => Promi
 
 test("the engine starts on loopback with its own home, reporting off, and update checks off", async () => {
   await withEngineHome(async (home, recorded) => {
+    const directory = join(home, "userdata");
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, "settings.json"), JSON.stringify({
+      continueThreadsAfterServerUpdate: true,
+      projectSettingsOverrides: { existing: { continueThreadsAfterServerUpdate: true, threadTitleInstructions: "Use short titles." } },
+    }));
     const engine = await startEngine({ entry: fakeEngine, home });
     try {
       assert.match(engine.origin, /^http:\/\/127\.0\.0\.1:\d+$/);
       const [start, settings] = await recorded();
       assert.equal(start.started.home, home);
+      assert.equal(start.started.resumesThreads, false);
+      assert.deepEqual(start.started.project, { threadTitleInstructions: "Use short titles." });
       assert.equal(start.started.telemetry, "false");
       assert.deepEqual(start.started.args.slice(0, 3), ["serve", "--host", "127.0.0.1"]);
       assert.deepEqual(settings, { settings: { enableProviderUpdateChecks: false } });

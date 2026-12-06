@@ -15,7 +15,7 @@ import { FluentGlyph } from "../chrome/common";
 import { FileTypeIcon } from "../tree/FileTypeIcon";
 import { RuntimeContextPreview, turnChangedFiles, type TurnChangedFile, type ConnectedFolderPathLinkResolver } from "./activity";
 import { GeneratedImages, turnGeneratedImages } from "./GeneratedImages";
-import { interruptionCopy } from "./interruption-copy";
+import { InterruptedTurn } from "./InterruptedTurn";
 import { SafeMarkdownAnchor } from "./SafeMarkdownAnchor";
 
 export type { ConnectedFolderPathLinkResolver };
@@ -106,7 +106,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
           ? <TurnFiles files={changedFiles} resolveConnectedFolderPathLinks={resolveConnectedFolderPathLinks} onOpenConnectedFolderFile={onOpenConnectedFolderFile} />
           : null}
         {message.role === "assistant" && showLanding && message.landing ? <TurnLanding landing={message.landing} /> : null}
-        {message.role === "assistant" && message.interruption ? <InterruptedTurn interruption={message.interruption} steps={savedRuntimePreviews.some((entry) => entry.kind === "tool")} onContinue={onContinue} /> : null}
+        {message.role === "assistant" && message.interruption ? <InterruptedTurn interruption={message.interruption} steps={savedRuntimePreviews.some((entry) => entry.kind === "tool")} onContinue={onContinue} onSetUp={() => requestConnectAi()} /> : null}
       </div>
       <footer className="message-footer">
         <span className="message-footer-meta">
@@ -275,35 +275,6 @@ export function TurnLanding({ landing }: { landing: ChatMessageLanding }) {
 
 /** The message a Continue click sends: the person's own words, shown in the Chat like any message. */
 export const continueInterruptedTurnMessage = "Continue where you left off.";
-
-function ContinueButton({ onContinue }: { onContinue?: () => void }) {
-  if (!onContinue) return null;
-  return <button className="ui-control turn-interruption-continue" type="button" onClick={onContinue}>Continue</button>;
-}
-
-function InterruptedTurn({ interruption, steps, onContinue }: { interruption: NonNullable<ChatMessage["interruption"]>; steps: boolean; onContinue?: () => void }) {
-  const copy = interruptionCopy(interruption, { steps, canContinue: Boolean(onContinue) });
-  if (interruption.reason === "setup_error") {
-    return (
-      <section className="turn-interruption turn-interruption--setup" role="status" aria-label="Worker setup needed">
-        <strong>{copy.heading}</strong>
-        <span>{copy.text}</span>
-        <button className="ui-control ui-control--primary" type="button" onClick={() => requestConnectAi()}>Connect AI</button>
-      </section>
-    );
-  }
-  const label = interruption.reason === "assistant_error" ? "Failed Worker response"
-    : interruption.reason === "cancelled" ? "Stopped Worker response"
-    : interruption.reason === "app_interrupted" ? "Worker response interrupted by app close"
-    : "Interrupted Worker response";
-  return (
-    <section className="turn-interruption" role="status" aria-label={label}>
-      <strong>{copy.heading}</strong>
-      <span>{copy.text}</span>
-      {interruption.reason === "cancelled" ? null : <ContinueButton onContinue={onContinue} />}
-    </section>
-  );
-}
 
 interface MarkdownLinkTargets {
   connectedFolderLinks: Map<string, string> | null;

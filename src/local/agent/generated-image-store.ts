@@ -11,7 +11,7 @@ import { join } from "node:path";
 const idPattern = /^[0-9a-f]{32}$/;
 const extensions: Record<string, string> = { "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif" };
 
-export interface GeneratedImageRecord {
+interface GeneratedImageRecord {
   id: string;
   /** The file name to use when the picture is added to a folder. */
   name: string;

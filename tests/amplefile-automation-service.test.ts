@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 
-import type { AmpleFileSchedulerClock } from "../src/local/agent/amplefile-scheduler-service.js";
+import type { AmpleFileSchedulerClock } from "../src/local/automations/amplefile-scheduler-service.js";
 import { createAmpleFileOverviewAutomationRunReader } from "../src/local/overview.js";
 import {
   normalizeAmpleFileAutomationDeclaration,

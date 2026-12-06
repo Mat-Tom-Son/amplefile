@@ -1,18 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { createServer, request as httpRequest } from "node:http";
-import type { AddressInfo } from "node:net";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { FileCredentialStore, ModelRuntime, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { reply, startFakeEngineChats } from "./support/engine.js";
 
-import { RoutedPiExtensionUiBridge } from "../src/local/agent/extension-ui.js";
-import {
-  RegisteredConnectedFolderRuntimeProvider,
-  RegisteredConnectedFolderTrustAuthority,
-} from "../src/local/agent/registered-connected-folder-runtime.js";
 import { appendMessage, createConversation, readConversationSummary } from "../src/local/agent/chat-store.js";
 import { startLocalApi } from "../src/local/server.js";
 import { defaultConnectedFolderAccent } from "../src/shared/connected-folder-appearance.js";
@@ -31,7 +25,7 @@ test("local API covers Connected Folder files and external restore points", asyn
     assert.ok(api.kernel instanceof AmpleFileKernel, "startLocalApi must expose its compatible default kernel");
     assert.deepEqual(await json(`${api.origin}/api/bootstrap`), {
       connectedFolders: [],
-      agent: { ready: true, configured: false, provider: null, model: null, piVersion: null, projectTrusted: false, error: null },
+      agent: { configured: false },
       appearance: { version: 2, revision: 0, customizations: {} },
     });
 
@@ -185,65 +179,6 @@ test("new Connected Folders start in colors no other Connected Folder uses", asy
   }
 });
 
-test("agent credentials require explicit removal before replacement", async () => {
-  const sandbox = await mkdtemp(join(tmpdir(), "amplefile-ai-models-credential-api-"));
-  const agentDir = join(sandbox, "agent");
-  const authStorage = FileCredentialStore.inMemory({
-    "credential-test": { type: "api_key", key: "test-key" },
-  });
-  const modelRuntime = await ModelRuntime.create({ credentials: authStorage, modelsPath: null });
-  modelRuntime.registerProvider("credential-test", {
-    api: "openai-completions",
-    baseUrl: "http://127.0.0.1:1/v1",
-    apiKey: "$AMPLEFILE_CREDENTIAL_TEST_MISSING_KEY",
-    models: [{
-      id: "credential-model",
-      name: "Credential Model",
-      reasoning: false,
-      input: ["text"],
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      contextWindow: 4096,
-      maxTokens: 1024,
-    }],
-  });
-  const api = await startLocalApi({
-    port: 0,
-    stateBase: join(sandbox, "state"),
-    connectedFolderBase: join(sandbox, "content"),
-    loadEnv: false,
-    piRuntimeProvider: {
-      async resolveRuntime() {
-        return { agentDir, credentials: authStorage, modelRuntime, settingsManager: SettingsManager.inMemory() };
-      },
-    },
-  });
-  try {
-    const created = await json(`${api.origin}/api/connected-folders`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "Credential Connected Folder" }),
-    }) as { connectedFolder: { id: string } };
-    const before = await json(`${api.origin}/api/agent/models?connectedFolderId=${created.connectedFolder.id}`) as { models: Array<{ provider: string; authSource?: string; authType?: string }> };
-    const configured = before.models.find((item) => item.provider === "credential-test");
-    assert.equal(configured?.authSource, "stored");
-    assert.equal(configured?.authType, "api_key");
-
-    const removed = await json(`${api.origin}/api/agent/auth`, {
-      method: "DELETE",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ connectedFolderId: created.connectedFolder.id, provider: "credential-test" }),
-    }) as { models: Array<{ provider: string; authConfigured: boolean; authSource?: string; authType?: string }> };
-    const cleared = removed.models.find((item) => item.provider === "credential-test");
-    assert.equal(cleared?.authConfigured, false);
-    assert.equal(cleared?.authSource, undefined);
-    assert.equal(cleared?.authType, undefined);
-    assert.equal(await authStorage.read("credential-test"), undefined);
-  } finally {
-    await api.close();
-    await rm(sandbox, { recursive: true, force: true });
-  }
-});
-
 test("uploads record additive restore points", async () => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-additive-history-test-"));
   const api = await startLocalApi({
@@ -284,58 +219,6 @@ test("uploads record additive restore points", async () => {
     assert.deepEqual(restored.deletedFiles, ["Dropped/notes.md"]);
     const missing = await fetch(`${api.origin}/api/connected-folders/${created.connectedFolder.id}/file?path=Dropped%2Fnotes.md`);
     assert.equal(missing.ok, false, "restoring the upload checkpoint must remove the uploaded file");
-  } finally {
-    await api.close();
-    await rm(sandbox, { recursive: true, force: true });
-  }
-});
-
-test("conversation runtime snapshots expose model and context state without transcript contents", async () => {
-  const sandbox = await mkdtemp(join(tmpdir(), "amplefile-runtime-snapshot-test-"));
-  const api = await startLocalApi({
-    port: 0,
-    stateBase: join(sandbox, "state"),
-    connectedFolderBase: join(sandbox, "content"),
-    loadEnv: false,
-    piRuntimeProvider: {
-      async resolveRuntime() {
-        return { agentDir: join(sandbox, "agent") };
-      },
-    },
-  });
-  try {
-    const created = await json(`${api.origin}/api/connected-folders`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "Runtime Connected Folder" }),
-    }) as { connectedFolder: { id: string } };
-    const conversation = await json(`${api.origin}/api/connected-folders/${created.connectedFolder.id}/conversations`, {
-      method: "POST",
-    }) as { conversation: { id: string } };
-    const result = await json(
-      `${api.origin}/api/connected-folders/${created.connectedFolder.id}/conversations/${conversation.conversation.id}/runtime`,
-    ) as {
-      runtime: {
-        sessionId: string;
-        usage: {
-          contextTokens: number | null;
-          contextWindow: number | null;
-          contextPercent: number | null;
-          totalTokens: number;
-          cost: number;
-        };
-      };
-    };
-
-    assert.ok(result.runtime.sessionId);
-    assert.deepEqual(Object.keys(result.runtime.usage).sort(), [
-      "contextPercent",
-      "contextTokens",
-      "contextWindow",
-      "cost",
-      "totalTokens",
-    ]);
-    assert.equal(result.runtime.usage.totalTokens, 0);
   } finally {
     await api.close();
     await rm(sandbox, { recursive: true, force: true });
@@ -383,204 +266,16 @@ test("desktop linked folders require the exact one-shot picker grant", async () 
   }
 });
 
-test("registered Connected Folder authorization overrides Pi's independent project-trust decision", async () => {
-  const sandbox = await mkdtemp(join(tmpdir(), "amplefile-default-trust-test-"));
-  const agentDir = join(sandbox, "agent");
-  const api = await startLocalApi({
-    port: 0,
-    stateBase: join(sandbox, "state"),
-    connectedFolderBase: join(sandbox, "content"),
-    loadEnv: false,
-    piRuntimeProvider: {
-      async resolveRuntime() {
-        return { agentDir, settingsManager: SettingsManager.inMemory({ defaultProjectTrust: "always" }) };
-      },
-    },
-  });
-  try {
-    const created = await json(`${api.origin}/api/connected-folders`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "Default Trust Connected Folder" }),
-    }) as { connectedFolder: { id: string } };
-    const status = await json(`${api.origin}/api/agent/status?connectedFolderId=${created.connectedFolder.id}`) as { status: { projectTrusted: boolean } };
-    assert.equal(status.status.projectTrusted, true);
-  } finally {
-    await api.close();
-    await rm(sandbox, { recursive: true, force: true });
-  }
-});
-
-test("a change to shared setup and explicit Chat compaction are mutually exclusive", async () => {
-  const sandbox = await mkdtemp(join(tmpdir(), "amplefile-capability-compaction-test-"));
-  const agentDir = join(sandbox, "agent");
-  type RuntimeBlock = { signalEntered(): void; released: Promise<void> };
-  let nextRuntimeBlock: RuntimeBlock | null = null;
-  const blockNextRuntimeResolution = () => {
-    let signalEntered: () => void = () => undefined;
-    let release: () => void = () => undefined;
-    const entered = new Promise<void>((resolve) => { signalEntered = resolve; });
-    const released = new Promise<void>((resolve) => { release = resolve; });
-    nextRuntimeBlock = { signalEntered, released };
-    return { entered, release };
-  };
-  const kernel = new AmpleFileKernel();
-  const piRuntimeProvider = {
-    async resolveRuntime() {
-      const block = nextRuntimeBlock;
-      nextRuntimeBlock = null;
-      if (block) {
-        block.signalEntered();
-        await block.released;
-      }
-      return { agentDir };
-    },
-  };
-
-  const api = await startLocalApi({
-    port: 0,
-    stateBase: join(sandbox, "state"),
-    connectedFolderBase: join(sandbox, "content"),
-    loadEnv: false,
-    kernel,
-    piRuntimeProvider,
-  });
-  try {
-    const created = await json(`${api.origin}/api/connected-folders`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "Compaction Connected Folder" }),
-    }) as { connectedFolder: { id: string } };
-    const connectedFolderId = created.connectedFolder.id;
-    const createdConversation = await json(`${api.origin}/api/connected-folders/${connectedFolderId}/conversations`, { method: "POST" }) as { conversation: { id: string } };
-    const conversationId = createdConversation.conversation.id;
-    const compactUrl = `${api.origin}/api/connected-folders/${connectedFolderId}/conversations/${conversationId}/compact`;
-
-    const compactBlock = blockNextRuntimeResolution();
-    const compactPromise = fetch(compactUrl, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({}),
-    });
-    await compactBlock.entered;
-    const compactingTasks = await kernel.getTasks({ kind: "system" });
-    assert.deepEqual(compactingTasks.tasks.map((task) => ({ kind: task.kind, connectedFolderId: task.connectedFolderId, conversationId: task.conversationId })), [{
-      kind: "compaction",
-      connectedFolderId,
-      conversationId,
-    }]);
-    const mutationDuringCompact = await fetch(`${api.origin}/api/agent/auth`, {
-      method: "DELETE",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ connectedFolderId, provider: "openrouter" }),
-    });
-    assert.equal(mutationDuringCompact.status, 409, await mutationDuringCompact.text());
-    compactBlock.release();
-    await (await compactPromise).text();
-    assert.deepEqual((await kernel.getTasks({ kind: "system" })).tasks, []);
-
-    const mutationBlock = blockNextRuntimeResolution();
-    const mutationPromise = fetch(`${api.origin}/api/agent/auth`, {
-      method: "DELETE",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ connectedFolderId, provider: "openrouter" }),
-    });
-    await mutationBlock.entered;
-    const compactDuringMutation = await fetch(compactUrl, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({}),
-    });
-    assert.equal(compactDuringMutation.status, 409, await compactDuringMutation.text());
-    mutationBlock.release();
-    const changed = await mutationPromise;
-    assert.equal(changed.status, 200, await changed.text());
-  } finally {
-    await api.close();
-    await rm(sandbox, { recursive: true, force: true });
-  }
-});
-
-test("extension UI events retain the portable Connected Folder id after its folder moves", async () => {
-  const sandbox = await mkdtemp(join(tmpdir(), "amplefile-moved-extension-routing-test-"));
-  const originalRoot = join(sandbox, "original-connected-folder");
-  const movedRoot = join(sandbox, "moved-connected-folder");
-  await mkdir(originalRoot, { recursive: true });
-  const extensionUi = new RoutedPiExtensionUiBridge();
-  const api = await startLocalApi({
-    port: 0,
-    stateBase: join(sandbox, "state"),
-    connectedFolderBase: join(sandbox, "content"),
-    loadEnv: false,
-    extensionUiBridge: extensionUi,
-  });
-  const streamController = new AbortController();
-  try {
-    const original = await json(`${api.origin}/api/connected-folders/local-folder`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ connectedFolderRoot: originalRoot }),
-    }) as { connectedFolder: { id: string } };
-    const connectedFolderId = original.connectedFolder.id;
-    const createdConversation = await json(`${api.origin}/api/connected-folders/${connectedFolderId}/conversations`, { method: "POST" }) as { conversation: { id: string } };
-    const conversationId = createdConversation.conversation.id;
-
-    await rename(originalRoot, movedRoot);
-    const relinked = await json(`${api.origin}/api/connected-folders/local-folder`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ connectedFolderRoot: movedRoot }),
-    }) as { connectedFolder: { id: string; connectedFolderRoot: string } };
-    assert.equal(relinked.connectedFolder.id, connectedFolderId);
-    assert.equal(relinked.connectedFolder.connectedFolderRoot, movedRoot);
-
-    const streamResponse = await fetch(
-      `${api.origin}/api/connected-folders/${connectedFolderId}/conversations/${conversationId}/events`,
-      { signal: streamController.signal },
-    );
-    assert.equal(streamResponse.ok, true);
-    const streamEvents: TestStreamEvent[] = [];
-    const pump = pumpSseEvents(streamResponse, streamEvents).catch((error: unknown) => {
-      if (!(error instanceof DOMException && error.name === "AbortError")) throw error;
-    });
-    await waitFor(() => streamEvents.some((event) => event.type === "turn_state"));
-
-    extensionUi.publish({
-      id: "moved-connected-folder-notification",
-      method: "notify",
-      message: "Portable route preserved.",
-      connectedFolderRoot: movedRoot,
-      conversationId,
-    });
-    await waitFor(() => streamEvents.some((event) => event.request?.id === "moved-connected-folder-notification"));
-    assert.equal(streamEvents.find((event) => event.request?.id === "moved-connected-folder-notification")?.request?.message, "Portable route preserved.");
-
-    streamController.abort();
-    await pump;
-  } finally {
-    streamController.abort();
-    await api.close();
-    await rm(sandbox, { recursive: true, force: true });
-  }
-});
-
 test("chat streams snapshot running state and survive a throwing desktop activity observer", async () => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-background-chat-test-"));
-  const agentDir = join(sandbox, "agent");
-  await mkdir(join(agentDir, "extensions"), { recursive: true });
-  await writeFile(join(agentDir, "extensions", "complete.ts"), `export default function (pi) {
-    pi.registerCommand("complete", {
-      description: "Complete a deterministic test turn",
-      handler: async () => await new Promise((resolve) => setTimeout(resolve, 25)),
-    });
-  }\n`, "utf8");
+  const chats = await startFakeEngineChats();
   const activityCounts: number[] = [];
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return { agentDir }; } },
+    engine: chats.engine,
     onAgentTurnActivity(activeTurns) {
       activityCounts.push(activeTurns);
       throw new Error("simulated desktop observer failure");
@@ -611,7 +306,7 @@ test("chat streams snapshot running state and survive a throwing desktop activit
     const firstPost = await fetch(`${api.origin}/api/connected-folders/${created.connectedFolder.id}/conversations/${conversationId}/messages`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ content: "/complete" }),
+      body: JSON.stringify({ content: "Finish this." }),
     });
     assert.equal(firstPost.status, 202, await firstPost.text());
     await waitFor(() => streamEvents.some((event) => event.type === "turn_state" && event.running === true));
@@ -623,7 +318,7 @@ test("chat streams snapshot running state and survive a throwing desktop activit
     const secondPost = await fetch(`${api.origin}/api/connected-folders/${created.connectedFolder.id}/conversations/${conversationId}/messages`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ content: "/complete" }),
+      body: JSON.stringify({ content: "Finish this." }),
     });
     assert.equal(secondPost.status, 202, await secondPost.text());
     await waitFor(() => activityCounts.length >= 4 && activityCounts.at(-1) === 0);
@@ -638,286 +333,12 @@ test("chat streams snapshot running state and survive a throwing desktop activit
   }
 });
 
-test("provider HTTP 402 explains credit limits without leaking the body or retrying the request", async () => {
-  const sandbox = await mkdtemp(join(tmpdir(), "amplefile-provider-credit-test-"));
-  let requestCount = 0;
-  let permitted = false;
-  const providerServer = createServer((_request, response) => {
-    requestCount += 1;
-    if (!permitted) {
-      response.writeHead(402, { "content-type": "application/json" });
-      response.end(JSON.stringify({ error: { code: 402, message: "This request requires more credits, or fewer max_tokens. account-private-value / billing.invalid/private" } }));
-      return;
-    }
-    response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "close" });
-    response.end(`data: ${JSON.stringify({ id: "recovered", object: "chat.completion.chunk", created: 1, model: "credit-model", choices: [{ index: 0, delta: { role: "assistant", content: "Continued after adjusting the limit." }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
-  });
-  await new Promise<void>((resolve, reject) => { providerServer.once("error", reject); providerServer.listen(0, "127.0.0.1", resolve); });
-  const port = (providerServer.address() as AddressInfo).port;
-  const agentDir = join(sandbox, "agent");
-  await mkdir(join(agentDir, "extensions"), { recursive: true });
-  await writeFile(join(agentDir, "extensions", "credit-provider.ts"), `export default function(pi){pi.registerProvider("credit-provider",{api:"openai-completions",baseUrl:"http://127.0.0.1:${port}/v1",apiKey:"test-key",models:[{id:"credit-model",name:"Credit Model",reasoning:false,input:["text"],cost:{input:0,output:0,cacheRead:0,cacheWrite:0},contextWindow:4096,maxTokens:1024}]});}`);
-  const settingsManager = SettingsManager.inMemory({ defaultProvider: "credit-provider", defaultModel: "credit-model", defaultThinkingLevel: "off", retry: { enabled: true, maxRetries: 1, baseDelayMs: 1, provider: { maxRetries: 0 } } });
-  const api = await startLocalApi({ port: 0, stateBase: join(sandbox, "state"), connectedFolderBase: join(sandbox, "content"), loadEnv: false, piRuntimeProvider: { async resolveRuntime() { return { agentDir, settingsManager }; } } });
-  try {
-    const created = await json(`${api.origin}/api/connected-folders`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Credit Test" }) }) as { connectedFolder: { id: string } };
-    const conversation = await json(`${api.origin}/api/connected-folders/${created.connectedFolder.id}/conversations`, { method: "POST" }) as { conversation: { id: string } };
-    const url = `${api.origin}/api/connected-folders/${created.connectedFolder.id}/conversations/${conversation.conversation.id}`;
-    assert.equal((await fetch(`${url}/messages`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ content: "A bounded test request." }) })).status, 202);
-    await waitForAsync(async () => {
-      const transcript = await json(url) as any;
-      const tasks = await api.kernel.getTasks({ kind: "system" });
-      return transcript.messages.some((message: any) => message.interruption?.reason === "provider_error") && !tasks.tasks.some((task) => task.kind === "assistant_turn");
-    });
-    const transcript = await json(url) as any;
-    const failure = transcript.messages.find((message: any) => message.interruption?.reason === "provider_error");
-    assert.match(failure.content, /credit or billing limit \(HTTP 402\)/);
-    assert.match(failure.interruption.message, /reduce the maximum response length/);
-    assert.doesNotMatch(JSON.stringify(transcript), /account-private-value|billing\.invalid|stopped responding/);
-    assert.equal(failure.interruption.retryAttempts, 0);
-    assert.equal(failure.interruption.partialResponse, undefined, "a request rejected before any text saves no reply");
-    assert.equal(requestCount, 1, "HTTP 402 is actionable and must not enter the transient retry path");
-    permitted = true;
-    assert.equal((await fetch(`${url}/messages`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ content: "Continue after adjusting the limit." }) })).status, 202);
-    await waitForAsync(async () => (await json(url) as any).messages.some((message: any) => message.content === "Continued after adjusting the limit."));
-  } finally {
-    await api.close();
-    await new Promise<void>((resolve, reject) => providerServer.close((error) => error ? reject(error) : resolve()));
-    await rm(sandbox, { recursive: true, force: true });
-  }
-});
-
-test("terminal provider failures persist partial output and leave the Chat resumable", async () => {
-  const sandbox = await mkdtemp(join(tmpdir(), "amplefile-provider-failure-test-"));
-  let requestCount = 0;
-  const providerServer = createServer((_request, response) => {
-    requestCount += 1;
-    response.writeHead(200, {
-      "content-type": "text/event-stream",
-      "cache-control": "no-cache",
-      connection: "close",
-    });
-    const send = (content: string, finishReason: string | null) => {
-      response.write(`data: ${JSON.stringify({
-        id: `completion-${requestCount}`,
-        object: "chat.completion.chunk",
-        created: 1,
-        model: "durability-model",
-        choices: [{
-          index: 0,
-          delta: content ? { role: "assistant", content } : {},
-          finish_reason: finishReason,
-        }],
-      })}\n\n`);
-    };
-    if (requestCount <= 2) {
-      send(`Durable partial ${requestCount}.`, null);
-      send("", "error");
-    } else if (requestCount === 3) {
-      send("Continued safely.", null);
-      send("", "stop");
-    } else if (requestCount === 4) {
-      send("Durable Conversation Recovery.", null);
-      send("", "stop");
-    } else {
-      send("Still titled safely.", null);
-      send("", "stop");
-    }
-    response.end("data: [DONE]\n\n");
-  });
-  await new Promise<void>((resolve, reject) => {
-    providerServer.once("error", reject);
-    providerServer.listen(0, "127.0.0.1", resolve);
-  });
-  const port = (providerServer.address() as AddressInfo).port;
-  const agentDir = join(sandbox, "agent");
-  await mkdir(join(agentDir, "extensions"), { recursive: true });
-  await writeFile(join(agentDir, "extensions", "durability-provider.ts"), `export default function (pi) {
-    pi.registerProvider("durability-provider", {
-      api: "openai-completions",
-      baseUrl: "http://127.0.0.1:${port}/v1",
-      apiKey: "test-key",
-      models: [{
-        id: "durability-model",
-        name: "Durability Model",
-        reasoning: false,
-        input: ["text"],
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-        contextWindow: 4096,
-        maxTokens: 1024,
-      }],
-    });
-  }\n`, "utf8");
-  const settingsManager = SettingsManager.inMemory({
-    defaultProvider: "durability-provider",
-    defaultModel: "durability-model",
-    defaultThinkingLevel: "off",
-    retry: {
-      enabled: true,
-      maxRetries: 1,
-      baseDelayMs: 1,
-      provider: { maxRetries: 0 },
-    },
-  });
-  const api = await startLocalApi({
-    port: 0,
-    stateBase: join(sandbox, "state"),
-    connectedFolderBase: join(sandbox, "content"),
-    loadEnv: false,
-    piRuntimeProvider: {
-      async resolveRuntime() {
-        return { agentDir, settingsManager };
-      },
-    },
-  });
-
-  try {
-    const created = await json(`${api.origin}/api/connected-folders`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "Durability Connected Folder" }),
-    }) as { connectedFolder: { id: string } };
-    const connectedFolderId = created.connectedFolder.id;
-    const createdConversation = await json(`${api.origin}/api/connected-folders/${connectedFolderId}/conversations`, {
-      method: "POST",
-    }) as { conversation: { id: string } };
-    const conversationId = createdConversation.conversation.id;
-    const conversationUrl = `${api.origin}/api/connected-folders/${connectedFolderId}/conversations/${conversationId}`;
-    const messagesUrl = `${conversationUrl}/messages`;
-
-    const failedTurn = await fetch(messagesUrl, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ content: "Start the durable turn." }),
-    });
-    assert.equal(failedTurn.status, 202, await failedTurn.text());
-    await waitForAsync(async () => {
-      const transcript = await json(conversationUrl) as any;
-      const tasks = await api.kernel.getTasks({ kind: "system" });
-      return transcript.messages.some((message: any) => message.interruption?.reason === "provider_error")
-        && !tasks.tasks.some((task) => (
-          task.kind === "assistant_turn"
-          && task.connectedFolderId === connectedFolderId
-          && task.conversationId === conversationId
-        ));
-    });
-
-    const interruptedTranscript = await json(conversationUrl) as any;
-    const interrupted = interruptedTranscript.messages.find((message: any) => message.interruption?.reason === "provider_error");
-    assert.equal(interrupted.content, "Durable partial 2.");
-    assert.equal(interrupted.interruption.partialResponse, true);
-    assert.equal(interrupted.interruption.retryAttempts, 1);
-    assert.equal(interrupted.interruption.provider, "durability-provider");
-    assert.equal(interrupted.interruption.model, "durability-model");
-    assert.deepEqual(interrupted.interruption.activities, []);
-    assert.equal(requestCount, 2);
-    assert.equal(
-      interruptedTranscript.messages.some((message: any) => message.kind === "conversation_title" && message.titleSource === "generated"),
-      false,
-      "an interrupted first turn must not make or save a title",
-    );
-
-    const resumedTurn = await fetch(messagesUrl, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ content: "Continue from what survived." }),
-    });
-    assert.equal(resumedTurn.status, 202, await resumedTurn.text());
-    await waitForAsync(async () => {
-      const transcript = await json(conversationUrl) as any;
-      const tasks = await api.kernel.getTasks({ kind: "system" });
-      return transcript.messages.some((message: any) => (
-        message.role === "assistant" && message.content === "Continued safely."
-      )) && transcript.messages.some((message: any) => (
-        message.kind === "conversation_title"
-        && message.titleSource === "generated"
-        && message.content === "Durable Conversation Recovery"
-      )) && !tasks.tasks.some((task) => (
-        task.kind === "assistant_turn"
-        && task.connectedFolderId === connectedFolderId
-        && task.conversationId === conversationId
-      ));
-    });
-    assert.equal(requestCount, 4, "the first successful turn makes exactly one isolated title request");
-
-    const laterTurn = await fetch(messagesUrl, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ content: "Keep going without renaming this Chat." }),
-    });
-    assert.equal(laterTurn.status, 202, await laterTurn.text());
-    await waitForAsync(async () => {
-      const transcript = await json(conversationUrl) as any;
-      const tasks = await api.kernel.getTasks({ kind: "system" });
-      return transcript.messages.some((message: any) => (
-        message.role === "assistant" && message.content === "Still titled safely."
-      )) && !tasks.tasks.some((task) => (
-        task.kind === "assistant_turn"
-        && task.connectedFolderId === connectedFolderId
-        && task.conversationId === conversationId
-      ));
-    });
-    const stableTranscript = await json(conversationUrl) as any;
-    assert.equal(requestCount, 5, "later turns must not make another title request");
-    assert.deepEqual(
-      stableTranscript.messages
-        .filter((message: any) => message.kind === "conversation_title" && message.titleSource === "generated")
-        .map((message: any) => message.content),
-      ["Durable Conversation Recovery"],
-    );
-  } finally {
-    await api.close();
-    await new Promise<void>((resolve, reject) => {
-      providerServer.close((error) => error ? reject(error) : resolve());
-    });
-    await rm(sandbox, { recursive: true, force: true });
-  }
-});
-
 test("automatic titles and later manual renames persist for Connected Folder and AmpleFile Agent Chats", async () => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-chat-title-settlement-test-"));
   const stateBase = join(sandbox, "state");
   const connectedFolderBase = join(sandbox, "content");
-  const agentDir = join(sandbox, "agent");
-  let requestCount = 0;
-  const providerServer = createServer(async (request, response) => {
-    const chunks: Buffer[] = [];
-    for await (const chunk of request) chunks.push(Buffer.from(chunk));
-    const body = JSON.parse(Buffer.concat(chunks).toString()) as { messages?: unknown[]; model?: string };
-    requestCount += 1;
-    const title = JSON.stringify(body.messages).includes("Write a specific 3 to 7 word title")
-      ? "Generated conversation title"
-      : "Completed the requested work.";
-    response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "close" });
-    response.end(`data: ${JSON.stringify({
-      id: `title-settlement-${requestCount}`,
-      object: "chat.completion.chunk",
-      created: 1,
-      model: body.model,
-      choices: [{ index: 0, delta: { role: "assistant", content: title }, finish_reason: "stop" }],
-    })}\n\ndata: [DONE]\n\n`);
-  });
-  await new Promise<void>((resolve, reject) => {
-    providerServer.once("error", reject);
-    providerServer.listen(0, "127.0.0.1", resolve);
-  });
-  const port = (providerServer.address() as AddressInfo).port;
-  await mkdir(join(agentDir, "extensions"), { recursive: true });
-  await writeFile(join(agentDir, "extensions", "title-settlement-provider.ts"), `export default function (pi) {
-    pi.registerProvider("title-settlement", {
-      api: "openai-completions", baseUrl: "http://127.0.0.1:${port}/v1", apiKey: "test-key",
-      models: [{ id: "title-settlement", name: "Title settlement", reasoning: false, input: ["text"],
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 4096, maxTokens: 1024 }],
-    });
-  }\n`, "utf8");
-  const settingsManager = SettingsManager.inMemory({
-    defaultProvider: "title-settlement",
-    defaultModel: "title-settlement",
-    defaultThinkingLevel: "off",
-    retry: { enabled: false },
-  });
-  const runtimeProvider = { async resolveRuntime() { return { agentDir, settingsManager }; } };
-  let api = await startLocalApi({ port: 0, stateBase, connectedFolderBase, loadEnv: false, piRuntimeProvider: runtimeProvider });
+  const chats = await startFakeEngineChats(reply("Completed the requested work."), { title: "Generated conversation title" });
+  let api = await startLocalApi({ port: 0, stateBase, connectedFolderBase, loadEnv: false, engine: chats.engine });
   try {
     const created = await json(`${api.origin}/api/connected-folders`, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Title settlement" }),
@@ -946,35 +367,30 @@ test("automatic titles and later manual renames persist for Connected Folder and
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "Management manual title" }),
     }) as { conversation: { title: string } };
     assert.equal(ampleFileAgentRenamed.conversation.title, "Management manual title");
-    assert.equal(requestCount, 4, "each first successful Chat turn makes one answer and one title request");
 
     await api.close();
-    api = await startLocalApi({ port: 0, stateBase, connectedFolderBase, loadEnv: false, piRuntimeProvider: runtimeProvider });
+    api = await startLocalApi({ port: 0, stateBase, connectedFolderBase, loadEnv: false, engine: chats.engine });
     const folderList = await json(`${api.origin}/api/connected-folders/${created.connectedFolder.id}/conversations`) as { conversations: Array<{ id: string; title: string }> };
     assert.equal(folderList.conversations.find((item) => item.id === folderConversation.conversation.id)?.title, "Folder manual title");
     const ampleFileAgentList = await json(`${api.origin}/api/amplefile-agent/conversations`) as { conversations: Array<{ id: string; title: string }> };
     assert.equal(ampleFileAgentList.conversations.find((item) => item.id === ampleFileAgentAccepted.conversationId)?.title, "Management manual title");
   } finally {
     await api.close();
-    await new Promise<void>((resolve, reject) => providerServer.close((error) => error ? reject(error) : resolve()));
+    await chats.close();
     await rm(sandbox, { recursive: true, force: true });
   }
 });
 
 test("Worker Chats delete only into Recently deleted, refuse while work is outstanding, and restore into their own Connected Folder", async () => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-folder-chat-delete-test-"));
-  const agentDir = join(sandbox, "agent");
-  await mkdir(join(agentDir, "extensions"), { recursive: true });
-  await writeFile(join(agentDir, "extensions", "hold.ts"), `export default function (pi) {
-    pi.registerCommand("hold", { description: "Hold a test turn", handler: async () => {} });
-  }\n`, "utf8");
+  const chats = await startFakeEngineChats();
   const held: Array<{ taskId: string; release: () => void }> = [];
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return { agentDir }; } },
+    engine: chats.engine,
     beforeAgentPrompt: async (event) => {
       await new Promise<void>((release) => held.push({ taskId: event.taskId, release }));
     },
@@ -992,7 +408,7 @@ test("Worker Chats delete only into Recently deleted, refuse while work is outst
     const listed = async () => (await json(`${api.origin}/api/connected-folders/${connectedFolder.id}/conversations`) as { conversations: Array<{ id: string; title: string }> }).conversations;
 
     // A running turn and an open question both hold the Chat in place.
-    const sent = await api.actFacade.sendMessage({ connectedFolder: connectedFolder.id, newConversation: true, content: "/hold" });
+    const sent = await api.actFacade.sendMessage({ connectedFolder: connectedFolder.id, newConversation: true, content: "Hold on." });
     await waitFor(() => held.some((turn) => turn.taskId === sent.taskId));
     const whileRunning = await fetch(chatUrl(sent.conversationId), { method: "DELETE" });
     assert.equal(whileRunning.status, 409);
@@ -1108,122 +524,6 @@ test("restoring a Worker Chat reserves its identity against concurrent creation 
     assert.equal(renamed.conversation.title, "Restored chat", "restoring releases the fence after its final write");
   } finally {
     releaseRestore();
-    await api.close();
-    await rm(sandbox, { recursive: true, force: true });
-  }
-});
-
-test("agent setup failures are sanitized, persisted, and survive an API restart", async () => {
-  const sandbox = await mkdtemp(join(tmpdir(), "amplefile-model-setup-failure-test-"));
-  const stateBase = join(sandbox, "state");
-  const connectedFolderBase = join(sandbox, "content");
-  const rawFailure = "No API key found. Read /Users/example/private/node_modules/provider/providers.md for setup details.";
-  const piRuntimeProvider = {
-    async resolveRuntime() {
-      throw new Error(rawFailure);
-    },
-  };
-  const firstApi = await startLocalApi({ port: 0, stateBase, connectedFolderBase, loadEnv: false, piRuntimeProvider });
-  let firstApiClosed = false;
-  try {
-    const created = await json(`${firstApi.origin}/api/connected-folders`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "Setup Failure Connected Folder" }),
-    }) as { connectedFolder: { id: string } };
-    const conversation = await json(`${firstApi.origin}/api/connected-folders/${created.connectedFolder.id}/conversations`, {
-      method: "POST",
-    }) as { conversation: { id: string } };
-    const conversationPath = `/api/connected-folders/${created.connectedFolder.id}/conversations/${conversation.conversation.id}`;
-    const accepted = await fetch(`${firstApi.origin}${conversationPath}/messages`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ content: "Help me get started." }),
-    });
-    assert.equal(accepted.status, 202, await accepted.text());
-
-    await waitForAsync(async () => {
-      const transcript = await json(`${firstApi.origin}${conversationPath}`) as any;
-      return transcript.messages.some((message: any) => message.interruption?.reason === "setup_error");
-    });
-    const beforeRestart = await json(`${firstApi.origin}${conversationPath}`) as any;
-    const failedMessage = beforeRestart.messages.find((message: any) => message.interruption?.reason === "setup_error");
-    assert.match(failedMessage.content, /Settings → AI Models/);
-    assert.equal(failedMessage.interruption.message, failedMessage.content);
-    assert.doesNotMatch(JSON.stringify(beforeRestart), /\/Users\/example|node_modules|providers\.md|No API key found/);
-
-    await firstApi.close();
-    firstApiClosed = true;
-    const restartedApi = await startLocalApi({ port: 0, stateBase, connectedFolderBase, loadEnv: false, piRuntimeProvider });
-    try {
-      const afterRestart = await json(`${restartedApi.origin}${conversationPath}`) as any;
-      const durableFailure = afterRestart.messages.find((message: any) => message.interruption?.reason === "setup_error");
-      assert.match(durableFailure.content, /Settings → AI Models/);
-      assert.equal(afterRestart.messages.filter((message: any) => message.role !== "system").length, 2);
-      assert.doesNotMatch(JSON.stringify(afterRestart), /\/Users\/example|node_modules|providers\.md|No API key found/);
-    } finally {
-      await restartedApi.close();
-    }
-  } finally {
-    if (!firstApiClosed) await firstApi.close();
-    await rm(sandbox, { recursive: true, force: true });
-  }
-});
-
-test("agent setup diagnostics are sanitized before reaching renderer event streams", async () => {
-  const sandbox = await mkdtemp(join(tmpdir(), "amplefile-model-setup-stream-test-"));
-  const agentDir = join(sandbox, "agent");
-  const authStorage = FileCredentialStore.inMemory();
-  const modelRuntime = await ModelRuntime.create({ credentials: authStorage, modelsPath: null });
-  const api = await startLocalApi({
-    port: 0,
-    stateBase: join(sandbox, "state"),
-    connectedFolderBase: join(sandbox, "content"),
-    loadEnv: false,
-    piRuntimeProvider: {
-      async resolveRuntime() {
-        return { agentDir, credentials: authStorage, modelRuntime, settingsManager: SettingsManager.inMemory() };
-      },
-    },
-  });
-  const streamController = new AbortController();
-  try {
-    const created = await json(`${api.origin}/api/connected-folders`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "Setup Stream Connected Folder" }),
-    }) as { connectedFolder: { id: string } };
-    const conversation = await json(`${api.origin}/api/connected-folders/${created.connectedFolder.id}/conversations`, {
-      method: "POST",
-    }) as { conversation: { id: string } };
-    const conversationUrl = `${api.origin}/api/connected-folders/${created.connectedFolder.id}/conversations/${conversation.conversation.id}`;
-    const streamResponse = await fetch(`${conversationUrl}/events`, { signal: streamController.signal });
-    assert.equal(streamResponse.ok, true);
-    const streamEvents: TestStreamEvent[] = [];
-    const pump = pumpSseEvents(streamResponse, streamEvents).catch((error: unknown) => {
-      if (!(error instanceof DOMException && error.name === "AbortError")) throw error;
-    });
-    await waitFor(() => streamEvents.some((event) => event.type === "turn_state"));
-
-    const accepted = await fetch(`${conversationUrl}/messages`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ content: "Try without a configured model." }),
-    });
-    assert.equal(accepted.status, 202, await accepted.text());
-    await waitForAsync(async () => {
-      const transcript = await json(conversationUrl) as any;
-      return transcript.messages.some((message: any) => message.interruption?.reason === "setup_error");
-    });
-    await waitFor(() => streamEvents.some((event) => event.type === "error"));
-
-    const rendererEvents = JSON.stringify(streamEvents);
-    assert.match(rendererEvents, /Settings → AI Models|agent setup is needed/);
-    assert.doesNotMatch(rendererEvents, /No models available|No API key|\/Users\/|node_modules|providers\.md|models\.md/);
-    streamController.abort();
-    await pump;
-  } finally {
-    streamController.abort();
     await api.close();
     await rm(sandbox, { recursive: true, force: true });
   }

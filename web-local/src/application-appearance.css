@@ -50,19 +50,10 @@
 
 /* A text accent is not a button fill: its companion foreground was solved
    specifically against the solid role, including arbitrary custom accents. */
-:root[data-appearance-palette] .popover button.primary:not(:disabled),
-:root[data-appearance-palette] :is(.app-shell, .popover) :is(.work-primary-button, .extension-answer) {
+:root[data-appearance-palette] .popover button.primary:not(:disabled) {
   color: var(--ui-on-accent);
   background: var(--ui-accent-solid);
   border-color: var(--ui-accent-solid);
-}
-
-:root[data-appearance-palette] :is(.app-shell, .popover) :is(.work-request, .extension-question) {
-  --work-accent: var(--ui-accent);
-  --text-muted: var(--ui-text-muted);
-  --surface: var(--ui-surface);
-  --surface-hover: var(--ui-surface-hover);
-  --border: var(--ui-border);
 }
 
 :root[data-appearance-palette] .popover button.primary:is(:hover, :focus-visible):not(:disabled) {
@@ -170,8 +161,7 @@
   min-height: var(--amplefile-list-height);
   padding-block: var(--amplefile-list-padding);
 }
-:root[data-appearance-palette] .app-shell .chat-connected-folder-row-title { color: var(--ui-text); }
-:root[data-appearance-palette] .app-shell .chat-connected-folder-row-time { color: var(--ui-text-muted); }
+
 :root[data-appearance-palette] .app-shell .settings-window :is(.settings-tab, .settings-field input, .settings-field select, .settings-section p, .context-meta-grid dt, .context-meta-grid dd) { font-size: var(--amplefile-type-sm); }
 
 :root[data-appearance-palette] .app-shell .send-button:not(.stop-send-button):not(:disabled) {

@@ -15,7 +15,7 @@ import type { AmpleFileCliActRequest } from "./act-protocol.js";
 import { partialChatCoverageWords, lexicalOnlyWords } from "../index/embedder-words.js";
 import { pdfNotReadReasons, pdfNotReadText, pdfReaderUnavailableText } from "../index/reader-contract.js";
 import type { AmpleFileCliActReceipt, AmpleFileCliActReceipts, AmpleFileCliActUndoRef } from "./act-receipts.js";
-import { maximumWorkerInstructionsLength } from "../agent/model-preferences.js";
+import { maximumWorkerInstructionsLength } from "../agent/worker-instructions.js";
 import { connectedFolderRoleLimits } from "../../shared/connected-folder-role.js";
 // The collaboration bounds and their person-facing refusal text live with the
 // request record that enforces them, so a parse-time refusal and a store-time
@@ -2919,9 +2919,9 @@ function humanActOutput(name: AmpleFileCliActCommandName, data: AmpleFileCliJson
         + `${restored.safetyCheckpointId === null ? "History could not record a restore point for this, so there is no undo point for it.\n" : ""}`;
     }
     case "automations.models": {
-      const models = (Array.isArray(record.models) ? record.models : []) as Array<{ provider?: unknown; providerName?: unknown; id?: unknown; name?: unknown; seesImages?: unknown }>;
-      if (!models.length) return "No connected models. Connect a provider in Settings → AI Models.\n";
-      return models.map((model) => `- ${terminalText(model.name)} — "model": {"provider": "${terminalText(model.provider)}", "id": "${terminalText(model.id)}"} · ${model.seesImages === true ? "sees images" : "text only"}`).join("\n") + "\n";
+      const models = (Array.isArray(record.models) ? record.models : []) as Array<{ provider?: unknown; providerName?: unknown; id?: unknown; name?: unknown }>;
+      if (!models.length) return "No models are ready. Set up an AI agent app in Settings → AI Providers.\n";
+      return models.map((model) => `- ${terminalText(model.name)} — "model": {"provider": "${terminalText(model.provider)}", "id": "${terminalText(model.id)}"}`).join("\n") + "\n";
     }
     case "automations.list": {
       const automations = (Array.isArray(record.automations) ? record.automations : []) as Array<{

@@ -23,7 +23,7 @@ import {
   type AmpleFileSchedulerRunContext,
   type AmpleFileSchedulerRunResult,
   type AmpleFileSchedulerRunState,
-} from "../agent/amplefile-scheduler-service.js";
+} from "./amplefile-scheduler-service.js";
 import {
   ampleFileAutomationBounds,
   normalizeAmpleFileAutomationDeclaration,

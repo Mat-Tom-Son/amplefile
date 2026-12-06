@@ -6,7 +6,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { RegisteredConnectedFolderTrustAuthority } from "../src/local/agent/registered-connected-folder-runtime.js";
 import { AmpleFileCliActReceipts, createAmpleFileCliActRequest, executeAmpleFileCliActRequest } from "../src/local/cli/index.js";
 import { startLocalApi, type LocalApiHandle } from "../src/local/server.js";
 import { ampleFileAgentScopeId } from "../src/local/state-paths.js";
@@ -28,16 +27,18 @@ async function skillHarness(t: test.TestContext): Promise<{
   execute: (argv: string[]) => ReturnType<typeof executeAmpleFileCliActRequest>;
 }> {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-skill-recently-deleted-"));
+  // Everywhere Skills live in Pi's profile folder; this one is the test's own.
   const agentDir = join(sandbox, "agent");
+  const piAgentDir = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = agentDir;
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return { agentDir }; } },
-    connectedFolderTrustAuthority: new RegisteredConnectedFolderTrustAuthority(),
   });
   t.after(async () => {
+    process.env.PI_CODING_AGENT_DIR = piAgentDir;
     await api.close();
     await rm(sandbox, { recursive: true, force: true });
   });

@@ -30,4 +30,3 @@ export function restorePointTitle(item: Pick<ConnectedFolderCheckpoint, "label" 
   return restorePointTitles[label] ?? label;
 }
 
-export { AiModelsPane, type ModelScope } from "./AiModelsPane";

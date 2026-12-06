@@ -1,139 +1,6 @@
-# Reviewed native integrations
+# Reviewed dependency patches
 
-The manifest pins the upstream package version, source, license, every input/output file digest, and patch digest. `scripts/prepare-included-tools.mjs` refuses mixed or unknown source states and verifies the result. Computer Control is the one integration AmpleFile ships: `resources/computer-control` loads the patched package and the host hands its tools to whichever harness runs a Chat. Narrow runtime/dependency corrections use the same reviewed patch lane.
-
-## Pi coding agent 1.6.0
-
-Pi owns canonical context, recovery omission entries, native model/auth runtime,
-MCP, codemode, tool discovery and cache warming. The remaining recovery patch
-uses recorded session order for known messages, so a fresh retry at the same
-millisecond as a compaction is not mistaken for retained context. Unknown
-messages retain the upstream timestamp fallback. Pi still permits one native
-compact-and-retry attempt; ordinary output exhaustion never replays effects.
-
-The reviewed root exports expose Pi's file CredentialStore and the native MCP
-configuration, transport, OAuth and credential backend APIs to the trusted host.
-They add no protocol, legacy AuthStorage API or independent OAuth implementation.
-All three changed files are hash verified in preparation and built archives.
-The host's async CredentialStore durably serializes Electron encrypted saves.
-MCP OAuth uses Pi's file/refresh locks around an Electron-encrypted backend;
-browser/CLI development falls back to Pi's ordinary private profile files.
-
-See the pinned
-[SDK example](https://github.com/earendil-works/pi/blob/v1.6.0/packages/coding-agent/examples/sdk/14-codemode-mcp.ts).
-
-## Computer 0.5.1: macOS action reliability
-
-The shared outcome and outline corrections from Linux 0.15.2 also apply to
-macOS: scoped observations retain truncation, and interrupted delivery cannot be
-cleared by an already-satisfied postcondition. Single-action errors preserve the
-completed batch prefix and stop further dispatch. Readable successor text
-decides a text write when it is conclusive: every field holding its text means
-the writes worked, and a field still holding a value from before its last write
-(its observed value or an earlier write in the batch) means the write was lost
-or reverted, overriding a claimed success. A field the app reformatted, or one
-with no readable value, leaves the helper's own reading in place. A matching
-text write never upgrades a different postcondition that failed or could not be
-verified.
-
-The Swift helper retains the actual control, its application process instance
-and the AXParent chain up to the application, recorded during observation with
-the same walk the action-time check uses (one extra read per node; a remote
-view such as a sandboxed app's Open/Save panel may cross processes). It checks
-whatever it could read again at input time and refuses changed targets rather
-than finding a nearby, similarly labelled replacement; an identity or chain the
-observation could not read is not required later, leaving the retained object
-as the evidence, as before. The observed root is checked directly instead of
-being re-paired with a window by geometry. Each node's attributes are read once
-and shared by the outline and its identity.
-
-Optional identity attributes retain their individual readability. TextEdit's
-text areas can omit a title, description or subrole while still exposing their
-role, native id and parent chain. Those retained controls remain usable, and a
-previously unreadable attribute becoming available does not invalidate them.
-Every recorded field must still match and remain readable at action time;
-process, role, native-id and parent-chain changes continue to refuse dispatch.
-
-Accessibility actions dispatch once. Unsupported actions can choose another
-mechanism; ambiguous IPC errors return `interrupted_unknown` and stop without
-replay or physical fallback. A value write that the app refuses before acting
-(`attributeUnsupported` or a rejected value) is certain and returns
-`value_not_settable`, suggesting typeText. When a value write's reply is lost
-but the field then holds exactly the requested text, the write is settled as
-worked without writing again. Text results read the field through a short
-settle window (about 300 ms) so a late value is not mistaken for a missing one.
-A readable field that still lacks the text is `didnt`, which stops the batch;
-for raw typing that also allows the existing single foreground retry, now only
-after the settle window. Password and unreadable fields stay `unknown` and are
-never retyped. Password values are never read or placed in action evidence.
-Scrolling keeps its earlier fallback, since repeating a scroll changes no data.
-
-Waits read number-valued controls (scroll bars, checkboxes, sliders) as holding
-no text, as they always did; only a failed read is unknown, and a destroyed
-element no longer matches. The wait scan matches the observation outline (no
-depth cut short of the 2,000-node limit) and skips visibility reads it never
-used. Bounded traversal distinguishes complete absence from node-limit cuts and
-failed reads. A disappearance condition requires a complete scan: a node-limit
-cut answers unconfirmed at once, and failed reads are retried every 250 ms until
-the timeout. `wait_for` reports an unconfirmed result as such rather than as a
-timeout. The existing protocol 7 and Pi tool names remain unchanged;
-`valueReadable`, wait completeness and `value_not_settable` are additive.
-
-`tests/computer-accessibility-contract.test.ts` compiles the helper's native
-dispatch, value-write, attribute-read, wait-condition, settle, retained-identity
-and traversal code against controlled responders; the responder changes its
-state before returning an error to catch duplicate effects, and a fake window
-with number-valued controls checks that a disappearance can still be verified.
-`tests/computer-semantics.test.ts` exercises the real Pi result path, including
-single-action interruption, scoped outlines, failed and unverified
-postconditions, reformatted values and the `wait_for` message. These fixtures
-need no desktop permission and do not certify live third-party applications.
-
-## Pi AI 1.6.0
-
-The native direct ChatGPT OAuth flow now verifies the returned ID token against
-OpenAI's fixed public JWKS and checks signature, issuer, issued-client audience,
-nonce, lifetime and optional access-token hash. It retains the token and narrow
-email/subject/client binding in the existing protected OAuth credential. This
-is a correction to Pi's own flow, not another OAuth implementation or credential
-store. A subject-only UserInfo response must not erase that verified identity.
-
-Refresh without an ID token preserves identity. When a refresh returns an
-optional ID token that cannot be verified, the already-rotated access/refresh
-credential is retained with identity cleared; it must never discard the new
-refresh token because a later JWKS read failed. Initial sign-in remains strict.
-Token/JWKS bodies have size and time limits, redirects are rejected and upstream
-token error bodies never enter diagnostics. Install and built-ASAR guards pin
-the exact reviewed runtime bytes. Native tests cover forged/mismatched identities,
-encrypted-store reopen and refresh rotation with failed optional verification.
-
-The Codex provider backports
-[Pi #12437](https://github.com/earendil-works/pi/pull/12437). Its request-level
-reasoning effort comes from the first retained reply with the same model, or
-from the current selection for new context. Later changes are replayed as
-configuration updates, preserving the cached prompt prefix. The stock 1.6.0
-Codex transport used a fixed medium request effort for these models.
-
-Live direct-grant verification established that email arrives in the ID token
-while UserInfo returns only `sub`; its token rejects Codex account/usage reads.
-The distinct native Codex grant remains separate. Public documentation:
-[sign-in and identity](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)
-and [Codex account API](https://learn.chatgpt.com/docs/app-server#auth-endpoints).
-Private diagnostic captures stay outside the repository.
-
-## Computer Control 0.5.1
-
-The native protocol check preserves its canonical executable comparison. A
-Gatekeeper-translocated helper may also pass only when it is beneath the current
-user's temporary AppTranslocation directory, its entire bounded regular-file
-bundle matches the expected helper's modes and bytes, and both strict code
-signatures validate. Every comparison rechecks the current artifact. It never
-removes quarantine, admits another protocol, or accepts a filename or signing
-team alone. Native regression tests cover the initial and after-relaunch paths,
-altered executables, metadata and resources, symlinks, unrelated copies,
-invalid seals, cancellation and inspection failures without a helper restart.
-Packaged checks pin the verifier and caller
-bytes to this manifest.
+The manifest pins each patched package's upstream version, source, license, every input/output file digest, and the patch digest. `scripts/prepare-included-tools.mjs` refuses mixed or unknown source states and verifies the result. These are narrow runtime and build-tool corrections; Computer Control is AmpleFile's own code (`src/local/computer-control/`, `native/computer-control/`), not a patched package.
 
 ## Document dependency review
 
@@ -178,33 +45,19 @@ installed copies. Do not suppress the advisories or apply npm audit's obsolete
 PptxGenJS 1.1.5 downgrade. Remove the patch only after a reviewed upstream fix
 passes the same compatibility and packaged checks.
 
-The install lane verifies every manifest file, including Pi's patched public
-TypeScript declarations. Electron Builder removes dependency `.d.ts` files
-from the shipped payload, so packaged verification requires the reviewed
-runtime files and their exact hashes. Missing or replaced Pi runtime exports
-and recovery code still reject the archive before signing or loading tools.
-
-Pi 1.6.0 hoists brace-expansion 5.0.12 and protobufjs 7.6.5 through the
-reviewed root overrides and resolves the reviewed undici 8.12.4 from the
-root. The normalizer verifies actual resolution and only replaces known
-nested exceptions; it does not invent copies absent from the lockfile. A fresh
-`npm ci` and the dependency consumer tests verify the reproducible graph.
-
 The September 30, 2026 release review advances brace-expansion to 5.0.12 for
-bounded expansion and undici to 8.10.2 for its upstream transport security fixes.
-That review pinned Pi 0.80.6; the current integration above advances it to 1.6.0.
+bounded expansion.
 Electron advances within major 42 to 42.11.10, which includes the sandboxed
 preload-cache fix and upstream Chromium fixes. The reviewed image-size source
 patch remains in place with its malformed-input and packaged-byte tests.
-Upstream references: [brace-expansion 5.0.12](https://github.com/juliangruber/brace-expansion/releases/tag/v5.0.12),
-[undici 8.10.2](https://github.com/nodejs/undici/releases/tag/v8.10.2), and
+Upstream references: [brace-expansion 5.0.12](https://github.com/juliangruber/brace-expansion/releases/tag/v5.0.12) and
 [Electron 42.11.10](https://github.com/electron/electron/releases/tag/v42.11.10).
 
 The October 23, 2026 Mac release review advances Electron within major 42 to
 42.11.18. It includes the block for compromised eMudhra intermediate certificates in both
 Chromium and Node TLS clients, as required by
 [GHSA-jr5w-w6x2-84p9](https://github.com/electron/electron/security/advisories/GHSA-jr5w-w6x2-84p9).
-The Pi dependency graph and reviewed document patches above remain unchanged;
+The reviewed document patches above remain unchanged;
 this is not a claim that the remaining upstream audit advisories are resolved.
 
 ## Native build tools and tar 8

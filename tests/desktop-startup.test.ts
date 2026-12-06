@@ -45,6 +45,7 @@ test("a CLI launch that hands its request to the running app loads only the ligh
     "desktop/src/shell-environment.ts",
     "desktop/src/user-data-path.ts",
     "src/local/cli/protocol.ts",
+    "src/local/path-comparison.ts",
     "src/local/server-dev-options.ts",
     "src/shared/product-identity.ts",
   ]);
@@ -83,25 +84,6 @@ test("everything that must precede ready happens in the early launch, once", asy
   assert.match(main, /const earlyLaunch = beginEarlyLaunch\(\);/, "main.ts run directly still does the early work");
   assert.match(main, /onOpenFile\(\(path\) => \{/);
   assert.match(main, /\(earlyLaunch\.loginShellEnvironment \?\? prepareLoginShellEnvironment\(\)\)\.apply\(\)/);
-});
-
-test("startup opens independent stores together and keeps the recoveries in order", async () => {
-  const server = await read("src/local/server.ts");
-  const start = server.indexOf("export async function startLocalApi(");
-  const body = server.slice(start, server.indexOf("\n}\n", start));
-  const at = (marker: string) => {
-    const index = body.indexOf(marker);
-    assert.notEqual(index, -1, marker);
-    return index;
-  };
-  // Recently Deleted opens before an interrupted removal is finished, so it lands there (docs/act-ledger.md).
-  assert.ok(at("AmpleFileRecentlyDeletedStore.open(") < at("await recoverPendingConnectedFolderRemovals("));
-  const opens = body.slice(at("await Promise.all(["), at("const pendingConnectedFolderIds"));
-  for (const store of ["listPendingConnectedFolderRemovals()", "ConnectedFolderAppearanceStore.create(", "listConnectedFolders()", "AmpleFileTurnStore.create(", "AmpleFileRequestStore.open(", "AmpleFileJobStore.open(", "AmpleFileAutomationStore.create()", "ensureAmpleFileAgentInstructions()"]) {
-    assert.ok(opens.includes(store), `${store} opens with the others`);
-  }
-  assert.ok(at("await recoverPendingConnectedFolderRemovals(") < at("await Promise.all(["), "removals are recovered before the registry is read");
-  assert.ok(at("await recoverDurableTurnState(state);") < at("state.requests.reconcile("), "turn recovery before the request reconcile");
 });
 
 test("events that arrive before main.ts loads are handed over once each, in order, then delivered live", () => {

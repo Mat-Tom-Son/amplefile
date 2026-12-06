@@ -3,18 +3,16 @@
  * engine started knowing where it is, one connection open, and the harness to
  * use chosen.
  */
-import { access, mkdir, symlink } from "node:fs/promises";
+import { mkdir, symlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { EngineChats } from "./engine-conversation-client.js";
 import { HarnessChoices } from "./harness-choices.js";
-import type { EngineConnection, EngineRpc, EngineStream } from "./engine-rpc.js";
+import type { EngineConnection, EngineRpc, EngineStream, EngineTurnConnection } from "./engine-rpc.js";
 import { startEngine, type EngineLaunch, type RunningEngine } from "./engine-supervisor.js";
 import { startHostToolServer } from "./host-tools.js";
 
-export interface EngineChatsLaunch extends Omit<EngineLaunch, "hostTools"> {
-  /** The Pi command line the engine runs as its Pi harness. Without one the engine looks for `pi` itself. */
-  piBinaryPath?: string;
+interface EngineChatsLaunch extends Omit<EngineLaunch, "hostTools"> {
   /** The harness (`claudeAgent`, `codex`, `antigravity`, `pi`) that runs Chats until the person chooses one in Settings. Defaults to the first one ready. */
   harness?: string;
   /** Defaults to the harness's first model. */
@@ -94,8 +92,9 @@ export class EngineLink implements EngineConnection {
   }
 
   private open(): Promise<EngineRpc> {
-    if (this.rpc?.connected) return Promise.resolve(this.rpc);
-    return this.opening ??= (async () => {
+    if (this.opening) return this.opening;
+    if (!this.closed && !this.engineEnded && this.rpc?.connected) return Promise.resolve(this.rpc);
+    return this.opening = (async () => {
       if (this.closed) throw new Error("AmpleFile is closing.");
       if (this.failed && Date.now() - this.failed.at < RESTART_PAUSE_MS) throw this.failed.error;
       try {
@@ -123,6 +122,23 @@ export class EngineLink implements EngineConnection {
     await this.open();
   }
 
+  async bindTurn(): Promise<EngineTurnConnection> {
+    const rpc = await this.open();
+    const owner = this.engine;
+    return { rpc, reconnect: async () => {
+      while (this.engine === owner && !this.engineEnded) {
+        if (!this.closed) {
+          try {
+            const connection = await this.open();
+            if (this.engine === owner) return connection;
+          } catch { /* The socket can be unavailable while the original process still runs. */ }
+        }
+        await new Promise(resolve => setTimeout(resolve, 250));
+      }
+      throw new Error("The AmpleFile Engine stopped during this turn.");
+    } };
+  }
+
   async call<Result = unknown>(tag: string, payload: unknown = {}): Promise<Result> {
     return (await this.open()).call<Result>(tag, payload);
   }
@@ -148,9 +164,8 @@ export class EngineLink implements EngineConnection {
 }
 
 export async function startEngineChats(launch: EngineChatsLaunch): Promise<RunningEngineChats> {
-  const { piBinaryPath, harness: wanted, model: wantedModel, personalSetup = false, warn = console.warn, ...engineLaunch } = launch;
+  const { harness: wanted, model: wantedModel, personalSetup = false, warn = console.warn, ...engineLaunch } = launch;
   const tools = await startHostToolServer();
-  const pi = piBinaryPath && await access(piBinaryPath).then(() => true, () => false) ? { binaryPath: piBinaryPath } : {};
   const link = new EngineLink(
     () => startEngine({ ...engineLaunch, hostTools: { url: tools.url, token: tools.token } }),
     async rpc => {
@@ -158,7 +173,7 @@ export async function startEngineChats(launch: EngineChatsLaunch): Promise<Runni
         // Antigravity speaks the Agent Client Protocol; the engine runs its command line as that kind of harness.
         antigravity: { driver: "acpRegistry", displayName: "Antigravity", enabled: true, config: { source: "local", commandPath: "agy", commandArgs: ["acp"] } },
         ...(personalSetup ? {} : await withoutPersonalSetup(engineLaunch.home)),
-        ...(personalSetup ? (pi.binaryPath ? { pi: { driver: "pi", enabled: true, config: pi } } : {}) : { pi: { driver: "pi", enabled: true, config: { ...pi, launchArgs: piWithoutPersonalSetup } } }),
+        ...(personalSetup ? {} : { pi: { driver: "pi", enabled: true, config: { launchArgs: piWithoutPersonalSetup } } }),
       } } });
       // The engine checks each harness's install and sign-in after it starts; ask for that check now.
       await rpc.call("server.refreshProviders");

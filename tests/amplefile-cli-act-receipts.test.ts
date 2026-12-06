@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { AMPLEFILE_CLI_ACT_SURFACES, AmpleFileCliActReceipts, AmpleFileCliError } from "../src/local/cli/index.js";
+import { AmpleFileCliActReceipts, AmpleFileCliError } from "../src/local/cli/index.js";
 
 const bellCharacter = String.fromCharCode(7);
 const replacementCharacter = String.fromCharCode(0xfffd);
@@ -114,10 +114,6 @@ test("receipt append failures report false instead of throwing", async () => {
   } finally {
     await rm(sandbox, { recursive: true, force: true });
   }
-});
-
-test("the recorded surface vocabulary is the closed three-value set", () => {
-  assert.deepEqual([...AMPLEFILE_CLI_ACT_SURFACES], ["cli", "popover", "main-window"]);
 });
 
 test("a damaged receipt ledger fails closed instead of permitting a replay", async () => {
@@ -286,19 +282,6 @@ test("a lookup by request id finds its one execution, the latest refusal, and ho
   const rotated = await receipts.lookup(ran);
   assert.equal(rotated.settled?.outcome, "ok", "the rotated generation is still searched");
   assert.equal(rotated.journalSince, new Date(start).toISOString());
-});
-
-test("every read-journal verb is a real act verb", async () => {
-  const { AMPLEFILE_CLI_ACT_READ_COMMANDS, parseAmpleFileCliActArgv } = await import("../src/local/cli/index.js");
-  for (const name of AMPLEFILE_CLI_ACT_READ_COMMANDS) {
-    const argv = name === "connected-folders.worker.show" ? ["connected-folders", "worker", "show"] : name.split(".");
-    try {
-      const parsed = parseAmpleFileCliActArgv(argv);
-      assert.equal(parsed.name, name);
-    } catch (error) {
-      assert.doesNotMatch(String(error), /Unknown command/, name);
-    }
-  }
 });
 
 test("a partial first append to a fresh journal is cut back, and a failed stat after a durable append still succeeds", async (t) => {

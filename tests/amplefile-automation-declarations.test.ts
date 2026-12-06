@@ -160,20 +160,6 @@ test("digests pin the exact declaration independent of field order", () => {
   assert.notEqual(ampleFileAutomationDigest(renamed), ampleFileAutomationDigest(declaration));
 });
 
-test("on-settled triggers are retired and refused by name", () => {
-  // Their only sources were Check runs and Connected Folder app automation
-  // runs, which AmpleFile does not have.
-  const settled = (source: Record<string, unknown>) => mutated((value) => {
-    value.automation.trigger = { kind: "on-settled", source };
-  });
-  assert.throws(() => normalizeAmpleFileAutomationProposal(settled({ kind: "check-run", connectedFolder: collectorConnectedFolder })), /on-settled is retired: it waits for a Check run/);
-  assert.throws(
-    () => normalizeAmpleFileAutomationProposal(settled({ kind: "app-automation-run", connectedFolder: collectorConnectedFolder, appId: "collector", appAutomationId: "collect" })),
-    /on-settled is retired: it waits for a Connected Folder app's automation/,
-  );
-  assert.throws(() => normalizeAmpleFileAutomationProposal(settled({ kind: "assistant-turn", connectedFolder: collectorConnectedFolder })), /on-settled is retired/);
-});
-
 test("version 2 admits explicit-offset one-time triggers and keeps their time-sensitive horizon out of stable parsing", () => {
   const oneTime = mutated((value) => {
     value.version = 2;

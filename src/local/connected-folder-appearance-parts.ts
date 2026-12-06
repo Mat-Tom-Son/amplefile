@@ -8,7 +8,7 @@
 import { readFile, stat } from "node:fs/promises";
 import { extname, isAbsolute, resolve } from "node:path";
 
-import { resizeImage } from "@earendil-works/pi-coding-agent";
+import { resizeImage } from "./image-resize.js";
 
 import {
   accentIdentityFromHex,

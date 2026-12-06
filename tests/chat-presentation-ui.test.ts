@@ -144,7 +144,7 @@ test("a person's own message has the footer a reply has, and a failed reply's no
   assert.match(last, /Continue whenever you’re ready\.<\/span><button[^>]*>Continue<\/button>/);
   assert.doesNotMatch(last, /try again/i);
   const earlier = row(failed);
-  assert.match(earlier, /The Worker stopped on an error before it finished\.<\/span>/);
+  assert.match(earlier, /An error stopped the Worker before it finished\.<\/span>/);
   assert.doesNotMatch(earlier, /reply so far|saved this result/, "text the record does not mark as the model's is not claimed as a saved reply");
   assert.doesNotMatch(earlier, /Continue/, "without the button the notice does not point at one");
 });
@@ -169,19 +169,6 @@ test("a table sits in its sideways scroller, which marks a side only while colum
   measure(176);
   await dom.act(() => { scroller.dispatchEvent(new window.Event("scroll")); });
   assert.equal(scroller.getAttribute("data-more"), "start");
-});
-
-test("a request a removed app made in an older Chat renders as an ordinary message", () => {
-  const row = (message: ChatMessage) => renderToStaticMarkup(createElement(ChatMessageRow, { message, copied: false, showLanding: false,
-    suppressEnterAnimation: true, showRuntimePreview: false, runtimePreviews: [], connectedFolderId: "folder", connectedFolderRoot: "/folder",
-    onCopyMessage: () => undefined }));
-  const base: ChatMessage = { id: "m", role: "user", createdAt: "2026-10-11T12:00:00Z", content: "App request: Compare quotes" };
-  // A log an earlier build wrote can carry a Connected Folder app's marker.
-  const fromApp = row({ ...base, source: "app", appId: "quote-board", appTitle: "Quote board" } as ChatMessage);
-  assert.match(fromApp, /<article class="message user settled">/);
-  assert.doesNotMatch(fromApp, /app-request|message-sender|Quote board/);
-  assert.match(fromApp, /App request: Compare quotes/);
-  assert.equal(fromApp, row(base), "it renders exactly as the person's own message");
 });
 
 test("a Markdown hard line break is one line, not a break plus a blank line", () => {

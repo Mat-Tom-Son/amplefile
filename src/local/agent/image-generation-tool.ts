@@ -1,62 +1,39 @@
 /**
- * generate_image: a Worker or AmpleFile Agent tool that makes a picture with a
- * connected image model through Pi's own image API (`ModelRuntime.generateImages`)
- * and saves it as an ordinary file in the folder the session works in, where
- * History captures it like any other change (docs/image-generation.md).
+ * generate_image: a Worker or AmpleFile Agent tool that makes a picture by
+ * calling an image provider's own API with the key saved in Settings → AI
+ * Providers, and keeps it for the Chat to show or saves it as an ordinary file
+ * in the folder the session works in, where History captures it like any
+ * other change (docs/image-generation.md).
  */
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { constants, lstatSync, type Stats } from "node:fs";
+import { mkdir, open, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, extname, isAbsolute, join, normalize, relative, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, join } from "node:path";
 
-import type { AssistantImages, ImageApi, ImageModel, ImagesContext } from "@earendil-works/pi-ai";
-import { resizeImage, type ModelRuntime, type ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { resolveConnectedFolderPath } from "../connected-folder.js";
+import { imageDimensions } from "../image-resize.js";
+import type { HostTool } from "../engine/host-tools.js";
+import { directImageModels, generateDirectImage, type DirectImageModel, type ImageShape } from "./direct-image-models.js";
+import { imageProviderName, type ImageProviderKeys } from "./image-provider-keys.js";
 
-import {
-  directImageDefaultBaseUrls,
-  directImageModels,
-  generateDirectImage,
-  isDirectImageModel,
-  type DirectImageModel,
-} from "./direct-image-models.js";
-
-export type ImageShape = "wide" | "square" | "tall";
-
-/** Aspect ratios each shape asks for; a wide image suits a Connected Folder banner. */
-export const imageShapeAspectRatios: Record<ImageShape, string> = { wide: "21:9", square: "1:1", tall: "2:3" };
-
-/**
- * Tried in order when the caller names no model: quick, inexpensive, and good at
- * clean artwork. Matched by model id with or without a vendor prefix, so the same
- * entry finds a model through OpenRouter or straight from its own provider.
- */
-export const preferredImageModelIds = [
+/** Tried in order when neither the caller nor Settings names a model: quick, inexpensive, and good at clean artwork. */
+const preferredImageModelIds = [
   "gemini-3.1-flash-image",
   "gpt-image-2",
   "gemini-2.5-flash-image",
   "gpt-image-1-mini",
-  "flux.2-pro",
 ];
 
 const imageTypes: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" };
 const typeExtensions: Record<string, string> = { "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp" };
-const reservedFolders = new Set([".amplefile", ".pi", ".git"]);
 const maxPromptCharacters = 32_000;
 
-export type ImageModelSource = Pick<ModelRuntime, "getAvailableOfType" | "generateImages" | "hasConfiguredAuth" | "getAuth" | "getModels">;
-/** A model from Pi's image catalog, or one AmpleFile reaches directly with the provider's own credential. */
-export type ChosenImageModel = ImageModel<ImageApi> | DirectImageModel;
-
-/**
- * Every image model a session can use: Pi's connected image models, then the
- * direct ones for each connected provider Pi has no image models for.
- */
-export async function listImageModels(source: ImageModelSource): Promise<ChosenImageModel[]> {
-  // Routers pick a model per request; a named image model keeps results predictable.
-  const native = (await source.getAvailableOfType("image")).filter((model) => !/^openrouter\/auto/.test(model.id));
-  const nativeProviders = new Set(native.map((model) => model.provider));
-  const direct = directImageModels.filter((model) => !nativeProviders.has(model.provider) && source.hasConfiguredAuth(model.provider));
-  return [...native, ...direct];
+/** The image models of every provider with a saved key. */
+export async function listImageModels(keys: ImageProviderKeys): Promise<DirectImageModel[]> {
+  const withKey = new Set<string>();
+  for (const provider of ["openai", "google"] as const) if (await keys.get(provider)) withKey.add(provider);
+  return directImageModels.filter((model) => withKey.has(model.provider));
 }
 
 /** Where pictures are kept for the Chat to show (GeneratedImageStore in the app). */
@@ -77,19 +54,16 @@ export interface GeneratedImage {
   width: number;
   height: number;
   model: { provider: string; id: string; name: string };
-  cost?: number;
-  /** A small copy for the model to look at, when the session's model sees images. */
-  preview?: { data: string; mimeType: string };
 }
 
-/** The connected image model to use: the one named, or the first preferred one that is connected. */
+/** The image model to use: the one named, else the Settings choice while its key is saved, else the first preferred one. */
 export async function chooseImageModel(
-  source: ImageModelSource,
+  keys: ImageProviderKeys,
   requested?: { provider: string; id: string },
-  /** The person's Settings choice; used while connected, otherwise Automatic. */
+  /** The person's Settings choice; used while its provider has a key, otherwise Automatic. */
   preferred?: { provider: string; id: string },
-): Promise<ChosenImageModel> {
-  const available = await listImageModels(source);
+): Promise<DirectImageModel> {
+  const available = await listImageModels(keys);
   if (!requested && preferred) {
     const saved = available.find((model) => model.provider === preferred.provider && model.id === preferred.id);
     if (saved) return saved;
@@ -97,17 +71,17 @@ export async function chooseImageModel(
   if (requested) {
     const named = available.find((model) => model.provider === requested.provider && model.id === requested.id);
     if (!named) {
-      throw new Error(`${requested.id} (${requested.provider}) is not a connected image model. Leave the model out to use a connected one, or connect its provider in Settings → AI Models.`);
+      throw new Error(`${requested.id} (${requested.provider}) is not an available image model. Leave the model out to use one that is, or add its provider's API key in Settings → AI Providers.`);
     }
     return named;
   }
-  for (const preferred of preferredImageModelIds) {
-    const match = available.find((model) => model.id === preferred || model.id.endsWith(`/${preferred}`));
+  for (const id of preferredImageModelIds) {
+    const match = available.find((model) => model.id === id);
     if (match) return match;
   }
   const first = available[0];
   if (!first) {
-    throw new Error("No image model is connected. Connect a provider that offers image models, such as OpenRouter, in Settings → AI Models.");
+    throw new Error("No image provider has an API key. If you have a picture tool of your own, make the picture with that. Otherwise tell the person that pictures need an OpenAI or Google API key, added in Settings → AI Providers.");
   }
   return first;
 }
@@ -118,34 +92,39 @@ export function resolveImagePath(root: string, requested: string, mimeType: stri
   if (!trimmed || isAbsolute(trimmed) || trimmed.split("/").some((segment) => !segment || segment === "." || segment === "..")) {
     throw new Error("Save the image to a relative path inside this folder, for example images/banner.png.");
   }
-  if (reservedFolders.has(trimmed.split("/")[0]!.toLowerCase())) throw new Error("Images cannot be saved in hidden AmpleFile, Pi, or Git folders.");
-  const extension = extname(trimmed).toLowerCase();
+  if (trimmed.split("/").some((part) => part.toLowerCase() === ".git")) throw new Error("Choose an image path outside hidden Git folders.");
+  resolveConnectedFolderPath(root, trimmed);
+  const relativePath = imageFileName(trimmed, mimeType);
+  const file = resolveConnectedFolderPath(root, relativePath);
+  checkImageFile(lstatSync(file, { throwIfNoEntry: false }));
+  return relativePath;
+}
+
+function checkImageFile(info?: Stats): void {
+  if (info && (!info.isFile() || info.nlink !== 1)) throw new Error("Choose an ordinary image file with a single link.");
+}
+
+function imageFileName(name: string, mimeType: string): string {
+  const extension = extname(name).toLowerCase();
   const actual = typeExtensions[mimeType] ?? ".png";
   // The model decides the format; the file name follows it rather than lying about it.
-  const relativePath = imageTypes[extension] === mimeType
-    ? trimmed
-    : `${extension && imageTypes[extension] ? trimmed.slice(0, -extension.length) : trimmed}${actual}`;
-  const target = join(root, normalize(relativePath));
-  const inside = relative(root, target);
-  if (!inside || inside.startsWith("..") || isAbsolute(inside) || inside.split(sep).includes("..")) {
-    throw new Error("The image must be saved inside this folder.");
-  }
-  return relativePath;
+  return imageTypes[extension] === mimeType
+    ? name
+    : `${extension && imageTypes[extension] ? name.slice(0, -extension.length) : name}${actual}`;
 }
 
 export async function generateImageFile(input: {
   root: string;
-  source: ImageModelSource;
+  keys: ImageProviderKeys;
   prompt: string;
   /** Where to save it in the folder; leave it out to keep it out of the folder. */
   path?: string;
+  /** Keep the image out of the folder, using the supplied path only for its file name. */
+  temporary?: boolean;
   shape?: ImageShape;
   model?: { provider: string; id: string };
   /** The person's Settings choice (Settings → AI Models → Image model). */
   preferred?: { provider: string; id: string };
-  includePreview?: boolean;
-  /** Kept for older callers: the same as leaving out the path. */
-  temporary?: boolean;
   /** Keeps the picture for the Chat to show; without one, an unsaved picture goes to temporary space. */
   store?: GeneratedImageSink;
   signal?: AbortSignal;
@@ -153,39 +132,35 @@ export async function generateImageFile(input: {
   const prompt = input.prompt.trim();
   if (!prompt) throw new Error("Describe the image to make.");
   if (prompt.length > maxPromptCharacters) throw new Error(`Keep the description under ${maxPromptCharacters.toLocaleString("en-US")} characters.`);
-  const shape = input.shape ?? "square";
-  const model = await chooseImageModel(input.source, input.model, input.preferred);
-  const context: ImagesContext = { input: [{ type: "text", text: prompt }] };
-  const aspectRatio = imageShapeAspectRatios[shape];
-  const result: AssistantImages = isDirectImageModel(model)
-    ? await generateWithProviderCredential(input.source, model, prompt, shape, input.signal)
-    : await input.source.generateImages(model, context, {
-      ...(input.signal ? { signal: input.signal } : {}),
-      // OpenRouter takes the shape as an image option on the request; providers
-      // that do not understand it still return an image, just in their default shape.
-      ...(model.api === "openrouter-images"
-        ? { onPayload: (params: unknown) => ({ ...(params as Record<string, unknown>), image_config: { aspect_ratio: aspectRatio } }) }
-        : {}),
-    });
-  if (result.stopReason !== "stop") {
-    throw new Error(result.errorMessage?.trim() || `${model.name} stopped before finishing the image (${result.stopReason}).`);
-  }
-  const image = result.output.find((part) => part.type === "image");
-  if (!image || image.type !== "image") {
-    const said = result.output.filter((part) => part.type === "text").map((part) => part.text).join(" ").trim();
-    throw new Error(`${model.name} returned no image${said ? `. It said: ${said.slice(0, 400)}` : "."}`);
-  }
-  const bytes = Buffer.from(image.data, "base64");
   const requestedPath = input.path?.trim() ?? "";
-  const inFolder = Boolean(requestedPath) && !input.temporary;
-  // In the folder only when a path was given; a quick picture stays out of it.
-  const relativePath = inFolder ? resolveImagePath(input.root, requestedPath, image.mimeType) : undefined;
-  const fileName = basename(resolveImagePath(input.root, basename(requestedPath.replace(/\\/g, "/")) || nameFromPrompt(prompt), image.mimeType));
+  // Resolve aliases above the Connected Folder once (e.g. macOS /var → /private/var).
+  const root = requestedPath && !input.temporary ? join(await realpath(dirname(input.root)), basename(input.root)) : undefined;
+  // Both providers are asked for PNG. Check the actual format again after the request.
+  if (root) resolveImagePath(root, requestedPath, "image/png");
+  const shape = input.shape ?? "square";
+  const model = await chooseImageModel(input.keys, input.model, input.preferred);
+  const apiKey = await input.keys.get(model.provider);
+  if (!apiKey) throw new Error(`${model.name} needs an API key for ${imageProviderName(model.provider)}. Add one in Settings → AI Providers.`);
+  const image = await generateDirectImage({ model, prompt, shape, apiKey, signal: input.signal });
+  input.signal?.throwIfAborted();
+  const bytes = Buffer.from(image.data, "base64");
+  const relativePath = root ? resolveImagePath(root, requestedPath, image.mimeType) : undefined;
+  const fileName = relativePath ? basename(relativePath) : imageFileName(basename(requestedPath.replace(/\\/g, "/")) || nameFromPrompt(prompt), image.mimeType);
   let file: string | undefined;
-  if (relativePath) {
-    file = join(input.root, normalize(relativePath));
+  if (root && relativePath) {
+    file = resolveConnectedFolderPath(root, relativePath);
     await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, bytes);
+    // Darwin's O_NOFOLLOW_ANY protects every component during open, even if a
+    // directory is swapped after the resolver checks it. Node only names O_NOFOLLOW.
+    const noLinks = process.platform === "darwin" ? 0x20000000 : constants.O_NOFOLLOW;
+    const handle = await open(resolveConnectedFolderPath(root, relativePath), constants.O_CREAT | constants.O_WRONLY | constants.O_NONBLOCK | noLinks);
+    try {
+      checkImageFile(await handle.stat());
+      await handle.truncate(0);
+      await handle.writeFile(bytes);
+    } finally {
+      await handle.close();
+    }
   }
   const stored = input.store ? await input.store.save(bytes, image.mimeType, fileName).catch(() => null) : null;
   if (!file && stored) file = stored.file;
@@ -195,19 +170,16 @@ export async function generateImageFile(input: {
     await mkdir(temporaryRoot, { recursive: true });
     await writeFile(file, bytes);
   }
-  const preview = await resizeImage(bytes, image.mimeType, { maxWidth: 1024, maxHeight: 1024, maxBytes: 900_000, jpegQuality: 80 }).catch(() => null);
-  const cost = result.usage?.cost?.total;
+  const size = await imageDimensions(bytes);
   return {
     ...(relativePath ? { path: relativePath } : {}),
     file,
     name: fileName,
     ...(stored ? { imageId: stored.id } : {}),
     mimeType: image.mimeType,
-    width: preview?.originalWidth ?? 0,
-    height: preview?.originalHeight ?? 0,
+    width: size?.width ?? 0,
+    height: size?.height ?? 0,
     model: { provider: model.provider, id: model.id, name: model.name },
-    ...(typeof cost === "number" && cost > 0 ? { cost } : {}),
-    ...(input.includePreview && preview ? { preview: { data: preview.data, mimeType: preview.mimeType } } : {}),
   };
 }
 
@@ -218,111 +190,66 @@ function nameFromPrompt(prompt: string): string {
   return words.slice(0, 80).trim() || "Image";
 }
 
-async function generateWithProviderCredential(
-  source: ImageModelSource,
-  model: DirectImageModel,
-  prompt: string,
-  shape: ImageShape,
-  signal?: AbortSignal,
-): Promise<AssistantImages> {
-  const resolved = await source.getAuth(model.provider);
-  const apiKey = resolved?.auth.apiKey;
-  if (!apiKey) {
-    throw new Error(`${model.name} needs an API key for ${model.provider === "openai" ? "OpenAI" : "Google"}. Connect one in Settings → AI Models.`);
-  }
-  // The provider's own endpoint, as its chat models use it, so a configured proxy or region carries over.
-  const baseUrl = resolved.auth.baseUrl ?? source.getModels(model.provider)[0]?.baseUrl ?? directImageDefaultBaseUrls[model.provider];
-  return generateDirectImage({
-    model,
-    prompt,
-    shape,
-    apiKey,
-    baseUrl,
-    ...(resolved.auth.headers ? { headers: resolved.auth.headers as Record<string, string> } : {}),
-    ...(signal ? { signal } : {}),
-  });
-}
-
 export function createImageGenerationTool(input: {
   root: string;
-  /** The connected image models, or how to reach them when a picture is asked for. */
-  models: ImageModelSource | (() => Promise<ImageModelSource>);
+  /** The saved image-provider keys, read when a picture is asked for. */
+  keys: ImageProviderKeys;
   /** Reads the person's image model choice at call time, so a change applies to the next picture. */
   preferredModel?: () => Promise<{ provider: string; id: string } | undefined>;
   /** Keeps every picture so the Chat can show it and the person can copy it or add it to the folder. */
   store?: GeneratedImageSink;
-}): ToolDefinition<any> {
+}): HostTool {
   // With a store the Chat shows each picture; without one, it is a file the agent hands on.
   const inChat = Boolean(input.store);
   return {
     name: "generate_image",
-    label: "Generate image",
     description: inChat
-      ? "Make a new picture from a description with a connected image model: illustrations, banners, backgrounds, and any other image the person asks for. It shows in the Chat, where the person can copy it or add it to the folder; give a path only to save it in the folder yourself."
-      : "Make a new picture from a description with a connected image model: illustrations, banners, backgrounds, and any other image the person asks for. The result gives the picture's file; give a path to save it in the folder instead.",
-    promptSnippet: inChat ? "Make an image from a description; it shows in the Chat" : "Make an image from a description",
-    promptGuidelines: [
-      (inChat
-        ? "generate_image shows the picture in the Chat for the person, who can copy it or add it to the folder from there, so leave out path unless the person asked you to save it in the folder (then path is relative to this folder; the extension follows the format the model returns)."
-        : "generate_image returns the picture's file outside the folder; give a path relative to the folder only when it belongs there (the extension follows the format the model returns).")
-        + " Use shape \"wide\" for a Connected Folder banner, \"square\" for an icon-like picture, and \"tall\" for a poster. Describe the subject, style, mood, and colors. Say \"no text, no letters\" unless words are wanted, because image models misspell text.",
-      "With no model named it uses the image model chosen in Settings → AI Models, or a connected one AmpleFile prefers; name one as {provider, id} only when the person asks for it. If no image model is connected, tell the person to connect a provider with image models in Settings → AI Models.",
-      "To make a generated picture this Connected Folder's banner, make it without a path, then apply the file path the result gives with amplefile connected-folders appearance apply --connected-folder <id> --banner-image <file>; it can be undone with connected-folders appearance undo.",
-    ],
+      ? "Make a new picture from a description with an image provider: illustrations, banners, backgrounds, and any other image the person asks for. It shows in the Chat, where the person can copy it or add it to the folder; give a path only to save it in the folder yourself."
+      : "Make a new picture from a description with an image provider: illustrations, banners, backgrounds, and any other image the person asks for. The result gives the picture's file; give a path to save it in the folder instead.",
     parameters: {
       type: "object",
       properties: {
         prompt: { type: "string", minLength: 1, maxLength: maxPromptCharacters, description: "What the image shows: subject, style, mood, and colors." },
         path: { type: "string", minLength: 1, maxLength: 1024, description: "Only to save it in this folder: a path relative to the folder, for example Images/garden.png. Leave it out to show the picture in the Chat without adding a file." },
         shape: { type: "string", enum: ["wide", "square", "tall"], description: "wide (about 21:9, for banners), square, or tall. Defaults to square." },
-        temporary: {
-          type: "boolean",
-          description: "Older option; the same as leaving out path.",
-        },
+        temporary: { type: "boolean", description: "Keep the picture out of this folder even when a path supplies its name." },
         model: {
           type: "object",
           properties: { provider: { type: "string", minLength: 1 }, id: { type: "string", minLength: 1 } },
           required: ["provider", "id"],
           additionalProperties: false,
-          description: "A specific connected image model; leave it out to let AmpleFile choose.",
+          description: "A specific image model, as provider (openai or google) and id; leave it out to let AmpleFile choose.",
         },
       },
       required: ["prompt"],
       additionalProperties: false,
-    } as any,
-    executionMode: "sequential",
-    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-      const value = params as { prompt?: unknown; path?: unknown; shape?: unknown; temporary?: unknown; model?: { provider?: unknown; id?: unknown } };
+    },
+    async execute(params, { signal }) {
+      const value = params as { prompt?: unknown; path?: unknown; temporary?: boolean; shape?: unknown; model?: { provider?: unknown; id?: unknown } };
       const shape = value.shape === "wide" || value.shape === "tall" || value.shape === "square" ? value.shape : undefined;
       const model = value.model && typeof value.model.provider === "string" && typeof value.model.id === "string"
         ? { provider: value.model.provider, id: value.model.id }
         : undefined;
-      const sees = Boolean(ctx?.model?.input?.includes("image"));
       const preferred = model ? undefined : await input.preferredModel?.().catch(() => undefined);
       const made = await generateImageFile({
         root: input.root,
-        source: typeof input.models === "function" ? await input.models() : input.models,
+        keys: input.keys,
         prompt: typeof value.prompt === "string" ? value.prompt : "",
+        temporary: value.temporary === true,
         ...(typeof value.path === "string" && value.path.trim() ? { path: value.path } : {}),
         ...(input.store ? { store: input.store } : {}),
         ...(shape ? { shape } : {}),
         ...(model ? { model } : {}),
         ...(preferred ? { preferred } : {}),
-        includePreview: sees,
-        ...(value.temporary === true ? { temporary: true } : {}),
-        ...(signal ? { signal } : {}),
+        signal,
       });
       const size = made.width && made.height ? ` (${made.width}×${made.height})` : "";
-      const cost = made.cost !== undefined ? ` It cost about $${made.cost.toFixed(4)}.` : "";
       const where = made.path
         ? `Saved it to ${made.path} in this folder.`
         : `It is not in this folder${made.imageId ? "; the person can add it from the Chat" : ""}. Its file is ${made.file} (use that path with appearance apply --banner-image).`;
-      const text = `Made the image${size} with ${made.model.name} (${made.model.provider}).${made.imageId ? " It shows in the Chat." : ""} ${where}${cost}${sees ? " A small copy is attached so you can check it." : ""}`;
+      const text = `Made the image${size} with ${made.model.name} (${made.model.provider}).${made.imageId ? " It shows in the Chat." : ""} ${where}`;
       return {
-        content: [
-          { type: "text" as const, text },
-          ...(made.preview ? [{ type: "image" as const, data: made.preview.data, mimeType: made.preview.mimeType }] : []),
-        ],
+        content: [{ type: "text" as const, text }],
         details: {
           ...(made.imageId ? { imageId: made.imageId } : {}),
           name: made.name,
@@ -332,7 +259,6 @@ export function createImageGenerationTool(input: {
           width: made.width,
           height: made.height,
           model: made.model,
-          ...(made.cost !== undefined ? { cost: made.cost } : {}),
         },
       };
     },

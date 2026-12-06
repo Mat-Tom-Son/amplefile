@@ -12,8 +12,8 @@ the CLI, kernel, and request contracts by
 ## Receipts, not gates
 
 AmpleFile is a single-user, local product. Every Worker and the AmpleFile
-agent already hold the person's full local authority: each Pi session has
-read, bash, edit, and write tools that reach whatever the person can reach. An
+agent already hold the person's full local authority: the harness that runs
+a Chat has file and shell tools that reach whatever the person can reach. An
 approval step in front of a subset of product verbs would add friction
 without being a security boundary. So the product works on these rules:
 
@@ -76,7 +76,8 @@ record only per-verb additions.
 1. **Who journals it.** The act executor
    (`src/local/cli/act-commands.ts`) appends an `accepted` line to
    `cli/receipts/act.jsonl` (`src/local/cli/act-receipts.ts`) **before** the
-   mutation runs; an unwritable journal refuses the command. Reads of
+   mutation runs. A Worker’s native collaboration action uses the same journal
+   with its turn-bound call UUID. An unwritable journal refuses the command. Reads of
    AmpleFile's own recorded state (status, lists, shows, the overview) write
    the same lines to `cli/receipts/act-reads.jsonl`, so polling never crowds
    real acts out of the journal. The owning
@@ -448,8 +449,8 @@ would amount to one is refused at parse time.
 
 | Verb | In the window | Target |
 |---|---|---|
-| Configure a provider connection, API key, or provider sign-in | Settings → AI Providers | **setup-only** (provider credentials) |
-| Remove or replace a stored provider credential | Settings → AI Providers | **setup-only** |
+| Save an image provider's API key | Settings → AI Providers | **setup-only** (provider credentials) |
+| Remove or replace a saved API key | Settings → AI Providers | **setup-only** |
 | Act-token machinery: minting, scope, lifetime | none (app-owned) | **setup-only** |
 | **Delete Now** on one Recently Deleted entry, retention, or Limits | Settings → Recently Deleted, Settings → Automations | **window only** (no act verb; nothing a task needs is behind it) |
 
@@ -466,9 +467,6 @@ would amount to one is refused at parse time.
   Machine-local preferences with no product meaning.
 - **Self-update:** check, download, install. The updater changes the code
   that enforces everything in this document; it stays a person's action.
-- **Answering Extension questions and permission prompts inside a running
-  turn:** these render inside the Chat and can carry permission meaning; an
-  agent answering them would give an answer the person did not give.
 - **Composer slash commands:** `/compact` is a real verb above; the rest are
   conversational conveniences inside a turn.
 - **Batch or transactional multi-verb acts:** one request id, one verb, one

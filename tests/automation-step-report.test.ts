@@ -3,8 +3,9 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { hold, startFakeEngineChats } from "./support/engine.js";
 
-import { buildTurnContextMessage } from "../src/local/agent/pi-client.js";
+import { buildTurnContextMessage } from "../src/local/agent/chat-turn.js";
 import { buildConnectedFolderTurnContext } from "../src/local/agent/connected-folder-turn-context.js";
 import { startLocalApi } from "../src/local/server.js";
 
@@ -29,10 +30,6 @@ test("an Automation's chat step names itself to its turn, and the Worker's repor
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-automation-step-report-"));
   t.after(() => rm(sandbox, { recursive: true, force: true }));
   // A Pi extension command answers the turn without a model call.
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  await writeFile(join(sandbox, "agent", "extensions", "sort.ts"), `export default function (pi) {
-    pi.registerCommand("sort", { description: "Stand in for the Worker", handler: async () => {} });
-  }\n`, "utf8");
   const prompts: Array<{ taskId: string; connectedFolderId: string; automation?: { title: string } }> = [];
   let report: { outcome: "succeeded" | "partial" | "failed"; summary: string } | null = null;
   let api: Awaited<ReturnType<typeof startLocalApi>>;
@@ -41,7 +38,7 @@ test("an Automation's chat step names itself to its turn, and the Worker's repor
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return { agentDir: join(sandbox, "agent") }; } },
+    engine: (await startFakeEngineChats(hold(0))).engine,
     async beforeAgentPrompt(event) {
       prompts.push(event);
       // What a Worker does with `amplefile chat report` while its turn runs.

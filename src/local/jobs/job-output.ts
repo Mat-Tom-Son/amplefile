@@ -14,13 +14,38 @@ import { open, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 
-import { truncateTail } from "@earendil-works/pi-coding-agent";
-
 import { ampleFileBackgroundJobLimits } from "../../shared/amplefile-limits.js";
 import type { AmpleFileJobOutputCounters } from "./job-records.js";
 
 export const jobOutputFileName = "output.log";
 export const jobPreviousOutputFileName = "output.1.log";
+
+/**
+ * The last lines of `content` that fit both limits. A last line longer than
+ * the byte limit keeps its end, starting on a whole character.
+ */
+function tailOf(content: string, maxLines: number, maxBytes: number): { content: string; lines: number; truncated: boolean } {
+  const lines = content ? content.split("\n") : [];
+  if (content.endsWith("\n")) lines.pop();
+  if (lines.length <= maxLines && Buffer.byteLength(content, "utf8") <= maxBytes) return { content, lines: lines.length, truncated: false };
+  const kept: string[] = [];
+  let bytes = 0;
+  for (let index = lines.length - 1; index >= 0 && kept.length < maxLines; index -= 1) {
+    const lineBytes = Buffer.byteLength(lines[index]!, "utf8") + (kept.length ? 1 : 0);
+    if (bytes + lineBytes > maxBytes) {
+      if (!kept.length) {
+        const buffer = Buffer.from(lines[index]!, "utf8");
+        let start = buffer.length - maxBytes;
+        while (start < buffer.length && (buffer[start]! & 0xc0) === 0x80) start += 1;
+        kept.unshift(buffer.subarray(start).toString("utf8"));
+      }
+      break;
+    }
+    kept.unshift(lines[index]!);
+    bytes += lineBytes;
+  }
+  return { content: kept.join("\n"), lines: kept.length, truncated: true };
+}
 
 function countNewlines(chunk: Buffer): number {
   let count = 0;
@@ -262,8 +287,8 @@ export async function readJobOutputTail(
   }
   const endsWithNewline = text.endsWith("\n");
   const body = endsWithNewline ? text.slice(0, -1) : text;
-  const tail = truncateTail(sanitizeJobOutput(body), { maxLines, maxBytes });
-  const shownLines = body.length ? tail.outputLines : 0;
+  const tail = tailOf(sanitizeJobOutput(body), maxLines, maxBytes);
+  const shownLines = body.length ? tail.lines : 0;
   const totalLines = counters.lines;
   const fromLine = shownLines ? totalLines - shownLines + 1 : 0;
   return {

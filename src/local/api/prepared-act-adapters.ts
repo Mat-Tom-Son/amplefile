@@ -32,42 +32,31 @@ import { errorMessage } from "./http.js";
 import { runCapabilityMutation, runConnectedFolderMutation } from "./reservations.js";
 import type { LocalApiState } from "./state.js";
 
-/**
- * Journal-first wrapper for a mutation initiated from trusted desktop
- * Settings. Automation-domain receipts remain the effect evidence; this global
- * pair records the product verb and the main-window surface exactly as the
- * act lane would. The returned promise lets callers separate durable command
- * acceptance from their own terminal domain result when needed.
- */
-async function beginDesktopSettingsAct<T>(
+/** The journal accepts each invocation once, before any effect. */
+export async function runJournaledAct<T>(
   state: LocalApiState,
-  command: string,
-  operation: (requestId: string) => Promise<{ value: T; detail: string }>,
-): Promise<{ requestId: string; result: Promise<T> }> {
-  const requestId = `settings:${randomUUID()}`;
-  const base = { requestId, command, surface: "main-window" as const };
+  base: { requestId: string; command: string; surface?: AmpleFileCliActSurface; taskId?: string; connectedFolderId?: string },
+  operation: (requestId: string) => Promise<{ value: T; detail?: string }>,
+): Promise<T> {
   if (!await state.actReceipts.append({ ...base, outcome: "accepted" })) {
-    throw new AmpleFileCliError(
-      "failure",
-      "AmpleFile could not journal this Settings action, so nothing was changed.",
-    );
-  }
-  const result = (async () => {
-    try {
-      const applied = await operation(requestId);
-      await state.actReceipts.append({ ...base, outcome: "ok", detail: applied.detail }).catch(() => false);
-      return applied.value;
-    } catch (error) {
-      await state.actReceipts.append({
-        ...base,
-        outcome: "error",
-        ...(error instanceof AmpleFileCliError ? { errorCode: error.code } : {}),
-        detail: errorMessage(error),
-      }).catch(() => false);
-      throw error;
+    if (await state.actReceipts.hasAccepted(base.requestId)) {
+      throw new AmpleFileCliError("conflict", `This action was already accepted. Look up receipt ${base.requestId}.`);
     }
-  })();
-  return { requestId, result };
+    throw new AmpleFileCliError("failure", "AmpleFile could not record this action. Try again.");
+  }
+  try {
+    const applied = await operation(base.requestId);
+    await state.actReceipts.append({ ...base, outcome: "ok", ...(applied.detail ? { detail: applied.detail } : {}) }).catch(() => false);
+    return applied.value;
+  } catch (error) {
+    await state.actReceipts.append({
+      ...base,
+      outcome: "error",
+      ...(error instanceof AmpleFileCliError ? { errorCode: error.code } : {}),
+      detail: errorMessage(error),
+    }).catch(() => false);
+    throw error;
+  }
 }
 
 export async function runDesktopSettingsAct<T>(
@@ -75,8 +64,9 @@ export async function runDesktopSettingsAct<T>(
   command: string,
   operation: (requestId: string) => Promise<{ value: T; detail: string }>,
 ): Promise<{ requestId: string; value: T }> {
-  const started = await beginDesktopSettingsAct(state, command, operation);
-  return { requestId: started.requestId, value: await started.result };
+  const requestId = `settings:${randomUUID()}`;
+  const value = await runJournaledAct(state, { requestId, command, surface: "main-window" }, operation);
+  return { requestId, value };
 }
 
 /** The neutral app-owned root global capability mutations resolve against. */

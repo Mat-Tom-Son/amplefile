@@ -25,25 +25,25 @@ async function run(argv: string[], facade: Partial<AmpleFileActFacade>) {
 }
 
 const models = [
-  { provider: "anthropic", providerName: "Anthropic", id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5", seesImages: true },
-  { provider: "zai", providerName: "Z.ai", id: "glm-5.3", name: "GLM 5.3", seesImages: false },
+  { provider: "anthropic", providerName: "Anthropic", id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5" },
+  { provider: "zai", providerName: "Z.ai", id: "glm-5.3", name: "GLM 5.3" },
 ];
 
-test("automations models lists the connected models an automation step can name, with whether each sees images", async () => {
+test("automations models lists the connected models an automation step can name, by provider and id", async () => {
   let calls = 0;
   const facade = { automationsModels: async () => { calls += 1; return { models }; } };
   const text = await run(["automations", "models"], facade);
   assert.equal(text.exitCode, 0, text.stderr);
   assert.equal(calls, 1);
-  assert.match(text.stdout, /- Claude Sonnet 4\.5 — "model": \{"provider": "anthropic", "id": "claude-sonnet-4-5"\} · sees images/);
-  assert.match(text.stdout, /- GLM 5\.3 — "model": \{"provider": "zai", "id": "glm-5\.3"\} · text only/);
+  assert.match(text.stdout, /- Claude Sonnet 4\.5 — "model": \{"provider": "anthropic", "id": "claude-sonnet-4-5"\}$/m);
+  assert.match(text.stdout, /- GLM 5\.3 — "model": \{"provider": "zai", "id": "glm-5\.3"\}$/m);
 
   const json = await run(["automations", "models", "--json"], facade);
   assert.equal(json.exitCode, 0, json.stderr);
   assert.deepEqual(JSON.parse(json.stdout).data.models, models);
 
   const none = await run(["automations", "models"], { automationsModels: async () => ({ models: [] }) });
-  assert.match(none.stdout, /No connected models\. Connect a provider in Settings → AI Models\./);
+  assert.match(none.stdout, /No models are ready\. Set up an AI agent app in Settings → AI Providers\./);
 
   const extra = await run(["automations", "models", "--connected-folder", "x"], facade);
   assert.notEqual(extra.exitCode, 0, "models takes no Connected Folder: automations sit above them");

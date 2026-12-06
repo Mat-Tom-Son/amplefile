@@ -8,7 +8,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { isPiTurnNotRunningError } from "../agent/pi-client.js";
+import { isTurnNotRunningError } from "../agent/chat-turn.js";
 import type { ConversationClient } from "../agent/conversation-client.js";
 import { AmpleFileTurnReplayConflictError, type AmpleFileDurableTurnRecord } from "../agent/turn-store.js";
 import {
@@ -35,12 +35,12 @@ import { broadcast, publishControlHint, resetChatEventTurn, turnStateEvent } fro
 import { badRequest, errorMessage, httpError, notFound } from "./http.js";
 import { assertNoCapabilityMutationForTurn } from "./reservations.js";
 import { clientKey, type LocalApiState, type QueuedChatMessage, streamKey } from "./state.js";
-import { runAgentTurn, yieldBackgroundCompaction } from "./turn-run.js";
+import { runAgentTurn } from "./turn-run.js";
 
 /**
  * Shared turn-acceptance path for the renderer route and the CLI act facade.
  * Owns the conflict checks, runningTurns bookkeeping, kernel task record, user
- * message persistence with rollback, and the detached Pi turn start, so every
+ * message persistence with rollback, and the detached turn start, so every
  * caller obeys identical concurrency and persistence rules.
  */
 /**
@@ -109,7 +109,6 @@ async function admitConversationTurn(
   },
 ): Promise<{ message: { id: string; role: "user"; content: string; createdAt: string; attachments?: ChatMessageAttachmentRef[] }; taskId: string; replayed: boolean }> {
   const turnKey = clientKey(connectedFolder.id, conversationId);
-  await yieldBackgroundCompaction(state, turnKey);
   const fileAttachments = connectedFolder.id === ampleFileAgentScopeId ? [] : contextPathAttachments(connectedFolder.connectedFolderRoot, input.contextPaths);
   const attachmentFields = fileAttachments.length ? { attachments: fileAttachments } : {};
   const existing = await readConversationSummary(connectedFolder.connectedFolderRoot, conversationId);
@@ -441,7 +440,7 @@ async function answerPersonQuestionsWithReply(state: LocalApiState, questionIds:
 }
 
 /**
- * Delivers a message into the Chat's running turn through Pi's steering queue
+ * Delivers a message into the Chat's running turn, where the harness takes it,
  * and records it in the transcript as part of that turn. When no turn is
  * running (or it settles first) the caller receives 409 and sends normally;
  * nothing is appended in that case.
@@ -495,7 +494,7 @@ async function deliverSteer(
   try {
     await client.steer(input.content);
   } catch (error) {
-    if (isPiTurnNotRunningError(error)) throw httpError(409, errorMessage(error));
+    if (isTurnNotRunningError(error)) throw httpError(409, errorMessage(error));
     throw error;
   }
   await appendMessage(connectedFolder.connectedFolderRoot, conversationId, message);
@@ -551,7 +550,7 @@ function turnIdentity(value: unknown, label: string): string {
 }
 
 /** Every change to a Chat's queued message goes through here and gets the next number. */
-export function changeQueuedMessage(state: LocalApiState, key: string, next: QueuedChatMessage | null): number {
+function changeQueuedMessage(state: LocalApiState, key: string, next: QueuedChatMessage | null): number {
   state.lastQueueRevision += 1;
   state.queueRevisions.set(key, state.lastQueueRevision);
   if (next) state.queuedMessages.set(key, next);
@@ -570,6 +569,14 @@ export function queuedMessageEvent(state: LocalApiState, connectedFolderId: stri
     // The files that went out with a sent queued message, so windows unstage them.
     ...(sent ? { sentContextPaths: sent.contextPaths } : {}),
   };
+}
+
+export function holdQueuedMessage(state: LocalApiState, connectedFolderId: string, conversationId: string): void {
+  const key = clientKey(connectedFolderId, conversationId);
+  const queued = state.queuedMessages.get(key);
+  if (!queued || queued.held) return;
+  changeQueuedMessage(state, key, { ...queued, held: true });
+  broadcast(state, streamKey(connectedFolderId, conversationId), queuedMessageEvent(state, connectedFolderId, conversationId));
 }
 
 /**

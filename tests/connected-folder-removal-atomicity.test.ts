@@ -6,12 +6,10 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 
 import { startLocalApi, type LocalApiHandle } from "../src/local/server.js";
-import { ampleFileStateRoot, configureAmpleFileStateRoot, connectedFolderRegistryFile, connectedFolderStateDir } from "../src/local/state-paths.js";
+import { connectedFolderRegistryFile, connectedFolderStateDir } from "../src/local/state-paths.js";
 import { createConnectedFolderCheckpoint, listConnectedFolderCheckpoints } from "../src/local/history.js";
 import { AmpleFileRecentlyDeletedStore } from "../src/local/recently-deleted-store.js";
 import {
-  beginConnectedFolderRemoval,
-  createManagedConnectedFolder,
   listPendingConnectedFolderRemovals,
   type ConnectedFolderRegistry,
   type ConnectedFolderRemovalIo,
@@ -94,44 +92,6 @@ test("managed-folder deletion failure returns committed removal and startup reco
     assert.equal(existsSync(connectedFolder.connectedFolderRoot), false);
     assert.deepEqual(await listPendingConnectedFolderRemovals(), []);
     assert.deepEqual((await request<{ connectedFolders: unknown[] }>(api, "/api/bootstrap")).connectedFolders, []);
-  } finally {
-    await api?.close();
-    await rm(sandbox, { recursive: true, force: true });
-  }
-});
-
-test("startup removal recovery finalizes the intent and leaves state a Checks build left behind unread", async () => {
-  const sandbox = await mkdtemp(join(tmpdir(), "connected-folder-removal-check-state-api-"));
-  const stateBase = join(sandbox, "state");
-  const connectedFolderBase = join(sandbox, "connected-folders");
-  let api: LocalApiHandle | null = null;
-  try {
-      api = await startLocalApi({
-      port: 0,
-      stateBase,
-      connectedFolderBase,
-      loadEnv: false,
-      });
-    const connectedFolder = await createConnectedFolder(api, "Leftover Check state");
-    const intent = await beginConnectedFolderRemoval(connectedFolder.id, connectedFolderBase);
-    assert.equal(intent.phase, "requested");
-    // Check state an earlier build left is neither read, required, nor
-    // deleted.
-    const checkState = join(ampleFileStateRoot(), "checks", "connected-folders", "leftover-0123456789abcdef.json");
-    await mkdir(dirname(checkState), { recursive: true });
-    await writeFile(checkState, "{damaged current state", "utf8");
-
-    await api.close();
-    api = null;
-    api = await startLocalApi({
-      port: 0,
-      stateBase,
-      connectedFolderBase,
-      loadEnv: false,
-    });
-    assert.equal(await readFile(checkState, "utf8"), "{damaged current state");
-    assert.deepEqual(await listPendingConnectedFolderRemovals(), []);
-    assert.equal(existsSync(connectedFolder.connectedFolderRoot), false);
   } finally {
     await api?.close();
     await rm(sandbox, { recursive: true, force: true });
@@ -233,37 +193,6 @@ test("startup carries remaining History into a deletion whose folder already rea
     assert.ok((await listConnectedFolderCheckpoints(connectedFolder.connectedFolderRoot)).some((item) => item.id === checkpoint.id), "the original checkpoint is restored");
   } finally {
     await api?.close();
-    await rm(sandbox, { recursive: true, force: true });
-  }
-});
-
-test("an intent an older build marked app-state-removed still finalizes at startup", async () => {
-  // Earlier builds with Connected Folder apps recorded a removal's progress
-  // past its app cleanup as `app-state-removed`. Recovery
-  // finishes such an intent exactly like a `requested` one.
-  const sandbox = await mkdtemp(join(tmpdir(), "connected-folder-removal-app-state-phase-"));
-  const stateBase = join(sandbox, "state");
-  const connectedFolderBase = join(sandbox, "connected-folders");
-  let api: LocalApiHandle | null = null;
-  try {
-    configureAmpleFileStateRoot(stateBase);
-    const connectedFolder = await createManagedConnectedFolder("Old phase", connectedFolderBase);
-    await beginConnectedFolderRemoval(connectedFolder.id, connectedFolderBase);
-    const registryFile = connectedFolderRegistryFile();
-    const registry = JSON.parse(await readFile(registryFile, "utf8")) as ConnectedFolderRegistry;
-    registry.pendingRemovals[0]!.phase = "app-state-removed";
-    await persistRegistryForTest(registry);
-    assert.equal((await listPendingConnectedFolderRemovals())[0]?.phase, "app-state-removed");
-
-    api = await startLocalApi({ port: 0, stateBase, connectedFolderBase, loadEnv: false });
-    assert.deepEqual(await listPendingConnectedFolderRemovals(), []);
-    assert.equal(existsSync(connectedFolder.connectedFolderRoot), false);
-    assert.deepEqual((await request<{ connectedFolders: unknown[] }>(api, "/api/bootstrap")).connectedFolders, []);
-    const kept = (await api.recentlyDeleted.list()).entries.filter((entry) => entry.kind === "connected-folder");
-    assert.equal(kept.length, 1, "the managed folder reached Recently deleted, not an erase");
-  } finally {
-    await api?.close();
-    configureAmpleFileStateRoot(undefined);
     await rm(sandbox, { recursive: true, force: true });
   }
 });

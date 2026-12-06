@@ -1208,7 +1208,7 @@
   opacity: 0.6;
 }
 
-/* Outside a Connected Folder, under Info: "No Worker here yet" with Connect This Folder, and Set Up AI when none is connected. */
+/* Actions under Info for a folder without a Worker. */
 .fm-cta {
   padding: 18px 16px 16px;
   border: 0.5px solid var(--fm-card-line);
@@ -1217,21 +1217,12 @@
   text-align: center;
 }
 
-.fm-cta-t {
-  font-size: calc(13px * var(--fm-scale));
-  font-weight: 600;
-}
-
 .fm-cta-s {
-  margin: 4px 0 12px;
+  margin: 0 0 12px;
   color: var(--fm-text2);
   font-size: calc(12px * var(--fm-scale));
   line-height: 1.4;
   text-wrap: balance;
-}
-
-.fm-cta-s:first-child {
-  margin-top: 0;
 }
 
 .fm-cta-actions {
@@ -3028,64 +3019,6 @@
 /* The welcome's own titles are centred; the line under them reads with them. */
 .fm-welcome-connect > .connect-ai > .connect-ai-hint {
   text-align: center;
-}
-
-.fm-welcome-connect .connect-ai-cards {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 0;
-  overflow: hidden;
-  border: 0.5px solid var(--fm-card-line);
-  border-radius: 10px;
-  background: var(--fm-panel);
-}
-
-:root[data-theme] .app-shell .fm-welcome-connect .connect-ai-card {
-  position: relative;
-  display: grid;
-  gap: 1px;
-  min-height: 0;
-  margin: 0;
-  padding: 9px 34px 9px 14px;
-  border: 0;
-  border-top: 0.5px solid var(--fm-card-line);
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  color: var(--fm-text);
-  text-align: left;
-}
-
-:root[data-theme] .app-shell .fm-welcome-connect .connect-ai-card:first-child {
-  border-top: 0;
-}
-
-:root[data-theme] .app-shell .fm-welcome-connect .connect-ai-card:hover {
-  background: var(--fm-hover);
-}
-
-.fm-welcome-connect .connect-ai-card::after {
-  position: absolute;
-  top: 50%;
-  right: 14px;
-  color: var(--fm-text3);
-  content: "›";
-  font-size: 17px;
-  line-height: 1;
-  transform: translateY(-50%);
-}
-
-.fm-welcome-connect .connect-ai-card strong {
-  font-size: calc(13px * var(--fm-scale));
-  font-weight: 600;
-}
-
-.fm-welcome-connect .connect-ai-card span {
-  overflow: hidden;
-  color: var(--fm-text2);
-  font-size: calc(12px * var(--fm-scale));
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 :root[data-theme] .app-shell .fm-welcome-connect :is(input, select) {

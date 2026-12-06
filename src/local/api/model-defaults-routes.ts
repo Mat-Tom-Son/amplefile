@@ -7,7 +7,7 @@
  * The choices themselves are kept by the engine's harness choices; this only
  * lays them out for the window and names the Connected Folders.
  */
-import { providerStatusLabel, type ModelChoice, type ModelDefaults, type ModelDefaultsTarget, type ModelDefaultsUnavailable } from "../../shared/model-defaults.js";
+import { providerStatusLabel, type ModelChoice, type ModelDefaults, type ModelDefaultsTarget } from "../../shared/model-defaults.js";
 import { getConnectedFolder, listConnectedFolders } from "../connected-folder.js";
 import type { HarnessChoices } from "../engine/harness-choices.js";
 import { ampleFileAgentScopeId } from "../state-paths.js";
@@ -25,7 +25,6 @@ async function modelDefaults(choices: HarnessChoices, options: { check?: boolean
   };
   const followed = await choices.chosen().catch(() => null);
   return {
-    available: true,
     providers: harnesses.map(harness => ({ id: harness.id, name: harness.name, ready: harness.ready && harness.models.length > 0, status: providerStatusLabel(harness), models: harness.models })),
     default: followed ? { provider: followed.id, model: followed.model } : null,
     agent: { name: "AmpleFile Agent", own: await own(ampleFileAgentScopeId) },
@@ -43,11 +42,6 @@ async function targetScope(target: ModelDefaultsTarget | undefined): Promise<str
 export async function handleModelDefaultsRoutes({ state, req, res, url, method }: LocalApiRequest): Promise<boolean> {
   if (url.pathname !== "/api/agent/model-defaults") return false;
   const choices = engineChoices(state);
-  if (!choices) {
-    if (method !== "GET") throw badRequest("Model defaults need the AmpleFile Engine.");
-    sendJson(res, { available: false } satisfies ModelDefaultsUnavailable);
-    return true;
-  }
   if (method === "GET") {
     sendJson(res, await modelDefaults(choices, { check: url.searchParams.get("check") === "1" }));
     return true;

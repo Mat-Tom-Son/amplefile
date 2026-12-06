@@ -33,7 +33,6 @@ import { toActConversationRef } from "./act-support.js";
 import { normalizeAddressedConnectedFolderIds } from "./chat-routes.js";
 import { detachCachedClient, getClient } from "./conversation-clients.js";
 import { openChatStream } from "./event-streams.js";
-import { extensionSnapshot } from "./extension-ui.js";
 import { badRequest, boundedOptionalId, errorMessage, httpError, match, notFound, readJsonBody, sendJson } from "./http.js";
 import { forgetAmpleFileAgentChatInIndex, scheduleAmpleFileAgentChatIndex } from "./recall.js";
 import { turnStatusFor } from "./request-records.js";
@@ -41,7 +40,6 @@ import { requestLimitStopMessage, requestPresentation, stopAmpleFileAgentRequest
 import { requestHasUnsettledWork } from "./reservations.js";
 import { clientKey, conversationRuntimeState, type LocalApiRequest, type LocalApiState } from "./state.js";
 import { acceptConversationTurn, cancelQueuedMessage, optionalTurnIdentity, steerConversationTurn } from "./turn-acceptance.js";
-import { yieldBackgroundCompaction } from "./turn-run.js";
 
 /** The AmpleFile Agent's conversation surface: the same acceptance path, task records, and event stream as Connected Folder Chats, under the AmpleFile Agent scope id. */
 export async function handleAmpleFileAgentRoutes({ state, req, res, url, method }: LocalApiRequest): Promise<boolean> {
@@ -216,7 +214,6 @@ export async function handleAmpleFileAgentRoutes({ state, req, res, url, method 
     const title = normalizeConversationTitle(body.title);
     if (!title) throw badRequest("Enter a Chat title.");
     const conversation = await renameAmpleFileAgentConversation(state, conversationId, title);
-    state.clients.get(clientKey(ampleFileAgentScopeId, conversationId))?.setSessionName(conversation.title);
     sendJson(res, {
       conversation: toActConversationRef(conversation),
       state: conversationRuntimeState(state, ampleFileAgentScopeId, conversationId),
@@ -320,7 +317,6 @@ async function deleteAmpleFileAgentConversation(
 ): Promise<{ conversationId: string; recentlyDeleted: { entryId: string; restoreBy: string } }> {
   const root = ampleFileAgentRoot();
   const key = clientKey(ampleFileAgentScopeId, conversationId);
-  await yieldBackgroundCompaction(state, key);
   assertAmpleFileAgentConversationMutable(state, conversationId);
   // This reservation uses the same conflict fence as compaction because a
   // transcript move must not race a new turn, rename, or real compaction.
@@ -336,7 +332,7 @@ async function deleteAmpleFileAgentConversation(
       && requestHasUnsettledWork(state, request))) {
       throw httpError(409, "Finish or stop this Chat's outstanding work before deleting it.");
     }
-    // An idle client can still hold the Pi session and extension callbacks.
+    // An idle client can still hold its engine thread.
     // Stop disposes that session before its transcript leaves the live root.
     await detachCachedClient(state, key)?.stop();
     // `readConversationSummary` validated the id before this join. The source
@@ -537,8 +533,7 @@ function agentChatList(state: LocalApiState, conversations: ConversationSummary[
 async function ampleFileAgentConversationAttention(state: LocalApiState, conversationId: string) {
   const record = state.requests.latestForConversation(conversationId);
   const work = record?.state === "waiting" ? await requestPresentation(state, record) : null;
-  return { requestState: record?.state ?? null, needsAnswer: (work?.questionCount ?? 0) > 0
-    || extensionSnapshot(state, { connectedFolderRoot: ampleFileAgentRoot(), conversationId }).length > 0 };
+  return { requestState: record?.state ?? null, needsAnswer: (work?.questionCount ?? 0) > 0 };
 }
 
 /** The act executor's lineage resolution: an explicitly named management parent is valid while its turn is active. */

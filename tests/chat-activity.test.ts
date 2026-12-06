@@ -143,6 +143,13 @@ test("a command step is a closed row that can open; a step with nothing more to 
   assert.match(html, /<div class="work-step-line"><span class="work-step-verb">Ran<\/span><\/div>/, "a command step with no recorded command has nothing to open");
 });
 
+test("a step the turn was stopped in says Stopped, and a failed one Failed", () => {
+  const html = render({ entries: [{ ...bash("b1", "sleep 600"), phase: "interrupted" }, { ...read("r1", "/elsewhere/a.md"), phase: "error" }] });
+  assert.match(html, /class="work-step tool interrupted[^"]*">.*?<span class="work-step-status">Stopped<\/span>/s);
+  assert.equal(workStepsSummary([{ ...bash("b1", "sleep 600"), phase: "interrupted" }]), "Stopped: Running sleep 600");
+  assert.match(html, /class="work-step tool error[^"]*">.*?<span class="work-step-status">Failed<\/span>/s);
+});
+
 test("tool paths become Connected Folder–relative only when they sit inside the Connected Folder", () => {
   assert.equal(connectedFolderRelativeToolPath("/Users/mat/Folder/notes/a.md", "/Users/mat/Folder"), "notes/a.md");
   assert.equal(connectedFolderRelativeToolPath("/Users/mat/Folder-2/a.md", "/Users/mat/Folder"), null);
@@ -184,32 +191,6 @@ test("saved successful-turn work trails restore thinking and tools without a spi
   assert.equal(previews[2]?.detail, "notes.md");
 });
 
-test("an app's tool step names the app and the tool, never the registered hash", () => {
-  const hashed = `app_${"1a2b3c4d".repeat(2)}_inbox_search`;
-  const live: RuntimePreviewEntry = { id: "a1", kind: "tool", toolName: hashed, toolTitle: "Inbox: Inbox search", text: "Inbox: Inbox search running", detail: "invoices", phase: "running" };
-  const done: RuntimePreviewEntry = { ...live, text: "Inbox: Inbox search finished", phase: "complete" };
-  const running = render({ entries: [live], running: true });
-  assert.match(running, />Using Inbox: Inbox search</);
-  assert.doesNotMatch(running, /1a2b3c4d|App 1a2b/i);
-  const settled = render({ entries: [done], running: true, replyStarted: true });
-  assert.match(settled, />Used Inbox: Inbox search invoices</);
-  assert.match(settled, />Used Inbox: Inbox search</);
-  assert.doesNotMatch(settled, /1a2b3c4d/i);
-  assert.equal(workStepsSummary([done, read("r1", "a.md")]), "Used Inbox: Inbox search, read a file");
-
-  // A step saved before titles were recorded still hides the hash.
-  const saved = savedWorkTrailPreviews({ id: "old", role: "assistant", content: "Done.", createdAt: "2026-10-01T00:00:00.000Z",
-    workTrail: [{ kind: "tool", text: "App 1a2b3c4d1a2b3c4d Inbox Search finished", toolName: hashed, phase: "complete" }] });
-  assert.equal(workStepsSummary(saved), "Used Inbox search (app)");
-  assert.doesNotMatch(render({ entries: saved }), /1a2b3c4d/i);
-
-  // And the title reaches the saved view from an interrupted turn's activities.
-  const interrupted = savedWorkTrailPreviews({ id: "stopped", role: "assistant", content: "", createdAt: "2026-10-01T00:00:00.000Z",
-    interruption: { reason: "cancelled", message: "Stopped.", retryAttempts: 0, provider: null, model: null,
-      activities: [{ message: "Inbox: Inbox search running", toolName: hashed, toolTitle: "Inbox: Inbox search", phase: "running" }] } });
-  assert.equal(workStepsSummary(interrupted), "Used Inbox: Inbox search");
-});
-
 test("a turn's changed files are its write and edit targets inside the Connected Folder, in first-change order", () => {
   const tool = (id: string, toolName: string, detail: string, phase: RuntimePreviewEntry["phase"] = "complete"): RuntimePreviewEntry => ({ id, kind: "tool", toolName, text: `${toolName} finished`, detail, phase });
   const files = turnChangedFiles([
@@ -220,6 +201,7 @@ test("a turn's changed files are its write and edit targets inside the Connected
     bash("b1", "cp draft.txt Archive/draft.txt"),
     tool("e3", "edit", "/Users/me/Elsewhere/notes.md"),
     tool("w2", "write", "Broken.md", "error"),
+    tool("w3", "write", "Half Written.md", "interrupted"),
     tool("e4", "edit", "/Users/me/Stories/Characters/Map.md"),
   ], "/Users/me/Stories");
   assert.deepEqual(files, [

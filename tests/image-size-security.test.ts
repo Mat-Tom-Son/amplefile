@@ -6,8 +6,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { test } from "node:test";
-import { createCanvas } from "@napi-rs/canvas";
-import JSZip from "jszip";
 
 const require = createRequire(import.meta.url);
 const consumer = createRequire(require.resolve("pptxgenjs"));
@@ -107,20 +105,4 @@ test("real ICNS, JXL container and stream, AVIF and HEIC images retain dimension
     // Exercise the unchanged legacy filesystem API as well as Uint8Array input.
     assert.equal(consumer("image-size")(join(fixtureRoot, name)).width, width);
   }
-});
-
-test("image-size dimensions remain usable in actual PptxGenJS PNG and JPEG output", async () => {
-  const surface = createCanvas(15, 20), parser = consumer("image-size");
-  const png = surface.toBuffer("image/png"), jpeg = surface.toBuffer("image/jpeg");
-  assert.equal(parser(png).width, 15); assert.equal(parser(jpeg).height, 20);
-  const PptxGenJS = require("pptxgenjs");
-  const pptx = new PptxGenJS(), slide = pptx.addSlide();
-  const dimensions = parser(png);
-  slide.addImage({ data: `image/png;base64,${png.toString("base64")}`, x: 0, y: 0, w: dimensions.width / 10, h: dimensions.height / 10 });
-  slide.addImage({ data: `image/jpeg;base64,${jpeg.toString("base64")}`, x: 2, y: 0, w: 1.5, h: 2 });
-  const archive = await JSZip.loadAsync(await pptx.write({ outputType: "nodebuffer" }) as Buffer);
-  const images = Object.values(archive.files).filter(file => /^ppt\/media\//.test(file.name) && !file.dir);
-  assert.equal(images.length, 2);
-  const embedded = await Promise.all(images.map(file => file.async("nodebuffer")));
-  assert.ok(embedded.some(bytes => bytes.equals(png))); assert.ok(embedded.some(bytes => bytes.equals(jpeg)));
 });

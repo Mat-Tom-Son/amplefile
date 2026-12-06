@@ -1,15 +1,22 @@
 # Architecture
 
-AmpleFile has three runtime layers and one shared in-process management plane:
+AmpleFile has three runtime layers, the AmpleFile Engine that runs Chats, and
+one shared in-process management plane:
 
 1. The React renderer draws the file manager window (sidebar, toolbar,
    contents, path bar, and the right panel with Info, History, and the Chat),
    the Settings dialog, and, as a separate renderer,
    the AmpleFile Agent's menu-bar popover.
-2. The local Node host owns filesystem access, conversations, resource
-   import, Pi sessions, and the domain services that authorize changes.
+2. The local Node host owns filesystem access, conversations, each Chat's
+   client on the engine, the tool server that gives every Chat AmpleFile's own
+   tools, and the domain services that authorize changes.
 3. Electron supplies native windows, menus, dialogs, secure storage,
    lifecycle, and packaging.
+
+The AmpleFile Engine is a separate process the app starts and stops. It runs
+the AI agent apps on this Mac (Claude Code, Codex, Antigravity, Pi) as outside
+processes behind one protocol, and every Chat's turns run on it
+([Development](development.md#amplefile-engine)).
 
 In the packaged app, the local Node host runs inside Electron's main process;
 development mode can run it as a separate local process beside Vite. Inside
@@ -53,8 +60,8 @@ cover context, registered Connected Folders, and running agent turns and Chat
 compactions.
 
 The kernel observes and projects domain state; it does not own writes.
-Renderer changes still pass through local API handlers, registered Connected
-Folder authorization, the active-work reservation, filesystem safety, and
+Renderer changes still pass through local API handlers, the Connected
+Folder registry, the active-work reservation, filesystem safety, and
 History. Agent turns and compactions register a kernel task at acceptance and
 finish it in cleanup paths. Computer Control setup that asks macOS or restarts
 the helper is refused while affected work is active.
@@ -86,24 +93,25 @@ with nested ones indented under their parent. For the Connected Folder shown:
 - **History** lists its restore points and recoverable changes, or one
   file's versions.
 
-Provider, model, and authentication configuration lives in **Settings → AI
-Models**.
+What runs Chats lives in **Settings → AI Providers** (the AI agent apps and
+the image providers) and **Settings → AI Models** (which model each Worker and
+the AmpleFile Agent uses).
 
 **Settings → Computer Control** sets up the one tool that needs macOS's
-permission. `src/local/agent/computer-control.ts` owns it in the host: it
-loads the tools from `resources/computer-control`, hands each Chat its own
-through the host tool server (`src/local/engine/host-tools.ts`) to whichever
+permission. `src/local/computer-control/` owns it in the host: it talks to
+the AmpleFile Computer helper built from `native/computer-control/`, hands each
+Chat its own tools through the host tool server (`src/local/engine/host-tools.ts`) to whichever
 harness runs the Chat, keeps the last permission evidence, and serves setup to
 the window over `GET /api/computer-control` and
 `POST /api/computer-control/setup`. `src/local/agent/worker-guides.ts` writes
 the Worker guides from `resources/guides/` to the state root at each start
 ([Extensions and computer work](extension-foundation.md)).
 
-Ordinary files are passive. A harness's own configuration, and a Connected
-Folder's `.pi`, can run code or reach other systems; AmpleFile neither
+Ordinary files are passive. A harness's own configuration, and what it loads
+from a folder it works in, can run code or reach other systems; AmpleFile neither
 installs nor manages them. Nothing is silently added to a Chat's context.
 
-Every Chat belongs to one Connected Folder. An accepted Pi turn keeps running
+Every Chat belongs to one Connected Folder. An accepted turn keeps running
 in the app-owned local API while another folder is shown, the window is
 minimized, or the last window is closed and later recreated from the Dock.
 Event-stream reconnects use the server's turn-state snapshots and the saved
@@ -298,10 +306,8 @@ Folder files and the AmpleFile Agent's families, and Standard Folder routes
 have none either.
 
 Technical types, routes, and storage paths use `connected-folder`, `project`,
-or `resource` where those are the precise domain or Pi terms. User-facing
-copy says **Connected Folder** for the working context. Pi's own "resource"
-terminology is right when describing Pi runtime discovery rather than
-ordinary files.
+or `resource` where those are the precise domain terms. User-facing
+copy says **Connected Folder** for the working context.
 
 ## Storage
 
@@ -310,11 +316,7 @@ portable data layer lives under `.amplefile/`: `connected-folder.json`
 carries a stable, versioned identity, and `conversations/` carries
 append-only Chat logs. AmpleFile reuses a valid manifest id when a moved
 folder is relinked. `.amplefile/` and `.pi/` are hidden from the file list and
-excluded from History capture. A Worker's grep and find also leave
-`.amplefile/` out at any depth, so a broad search never surfaces Chat
-transcripts; a deliberate read still works, and `.pi/` stays searchable
-because a Worker may be asked to work on its own Connected Folder's Pi
-configuration.
+excluded from History capture.
 
 Operational state stays outside the folder. Electron user data holds the
 Connected Folder registry, content-addressed History objects, ignore rules,
@@ -332,20 +334,18 @@ running binary stays byte-for-byte untouched and routes packaged startup to
 update recovery instead of a destructive downgrade; malformed state fails
 closed.
 
-The configured Pi agent directory holds Pi sessions (AmpleFile's under
-`sessions/amplefile/`), Pi's own trust store for other native consumers,
-personal Skills and Extensions, and Pi settings. Native Pi project skills,
-extensions, prompts, settings, and context stay under the Connected Folder's
-`.pi/` directory. AmpleFile's runtime provider authorizes the exact
-registered root and denies unregistered roots; it does not rewrite Pi's
-independent trust store.
+The engine keeps its sessions and the harness choices in an `engine` folder
+under the app's state root. Each AI agent app keeps its own sign-in and
+settings where it normally does. Image-provider API keys are in AmpleFile's
+own encrypted credential store in the application profile. A harness's project
+configuration, such as `.pi/` or `.claude/`, stays in the Connected Folder as
+the person's own files.
 
 Disconnecting a linked Connected Folder keeps its ordinary files and
 `.amplefile/`. Deleting a managed Connected Folder moves the managed folder,
 with its machine-local History, into Recently Deleted. Removal first records
-a machine-local intent and installs a whole–Connected Folder runtime fence,
-then revokes trust before final cleanup. Interrupted intents stay hidden and
-untrusted until startup recovery. Managed deletion atomically claims the
+a machine-local intent and installs a whole–Connected Folder runtime fence
+before final cleanup. Interrupted intents stay hidden until startup recovery. Managed deletion atomically claims the
 exact canonical directory under a random, transaction-bound path on the same
 filesystem, revalidates and records that claim, and moves only the claim,
 never a later replacement at the registered path
@@ -363,19 +363,21 @@ with stable remote ids and explicit conflict handling.
 
 ## Connected Folder authorization
 
-Creating or connecting a Connected Folder is the single act that authorizes
-AmpleFile to load executable project configuration from that exact folder.
-The shared runtime authority is derived from the Connected Folder registry,
-so the renderer, local API, kernel, CLI projection, and Pi sessions cannot
-drift. Disconnecting revokes AmpleFile's authorization. Registration is not
-code review: native Pi Extensions still run with the current user's
-permissions, and synchronized or source-controlled `.pi` content can change
+Creating or connecting a Connected Folder is the single act that lets Chats
+run in that exact folder; there is no trust prompt on top of it. The Connected
+Folder registry is the one source, so the renderer, local API, kernel, and CLI
+projection cannot drift, and a disconnected folder gets no more Chats.
+Registration is not code review: the harness that runs a Chat works with the
+current user's permissions and may load project configuration from the folder
+by its own rules, and synchronized or source-controlled content can change
 later.
 
 ## Packaging
 
 The packaged app contains the compiled Electron and local API runtime, the
-renderer, Pi production dependencies, icons, and the external CLI shims. The
+renderer, Pi production dependencies, the AmpleFile Engine with the Node that
+runs it, icons, and the external CLI shims. The engine sits in the app's
+resources (`engine/`), outside the archive. The
 runtime, the dependencies, and the renderer for the file manager windows and the
 AmpleFile Agent popover are archived in `app.asar`; the main process serves
 the renderer from the archive (`dist/web-local`) through the internal
@@ -399,7 +401,7 @@ surfaces stay opaque with a theme-matched solid fallback. Packaged child
 processes inherit `AmpleFile.app/Contents/bin`, so the CLI can address the
 exact app without changing a shell profile.
 
-`desktop:prepare` builds the production renderer, compiles Electron, and runs
-the native Pi preflight. The package contains no private Skill catalog, provider key, or signing
+`desktop:prepare` builds the engine and the production renderer, compiles
+Electron, and runs the desktop preflight. The package contains no private Skill catalog, provider key, or signing
 material. See
 [macOS build lanes](macos-build.md) for verification and publishing.

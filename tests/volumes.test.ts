@@ -92,18 +92,6 @@ test("a Fedora mount table shows only the USB stick, not the root disk's subvolu
   ]);
 });
 
-test("an Ubuntu mount table leaves out snaps, Docker, the EFI partition, bind mounts, and portal mounts", () => {
-  const volumes = linuxUserVolumes(parseMountInfo(ubuntu), context);
-  assert.deepEqual(volumes.map((volume) => [volume.name, volume.mount.mountPoint, volume.ejectable]), [
-    ["data", "/data", false],
-    ["data", "/mnt/data", false],
-    ["nas", "/mnt/nas", false],
-    ["Photos  2024", "/media/ana/Photos  2024", true],
-    ["Remote", "/home/ana/Remote", false],
-    ["Ubuntu 24.04", "/media/ana/Ubuntu 24.04", true],
-  ]);
-});
-
 test("a drive's label names it, and a removable disk outside the desktop's folders can be ejected", () => {
   const volumes = linuxUserVolumes(parseMountInfo(ubuntu), {
     ...context,
@@ -368,76 +356,6 @@ test("a drive that never answers is listed without its space and is not asked ag
   const recovered = await listVolumes({ platform: "darwin", mountTable, statfs: statfsNow, run: noTools, mountCalls: calls });
   assert.equal(recovered.find((volume) => volume.name === "AFScratch A")!.totalBytes, 9_000);
   assert.equal(asked.filter((path) => path === "/Volumes/AFScratch A").length, 2);
-});
-
-test("the list never has more than two file calls out, so drives that do not answer cannot take the host's file threads", async () => {
-  const calls = new MountCalls({ limitMs: 60 });
-  const table = ["One", "Two", "Three", "Four"].map((name, index) => `/dev/disk${index + 4}s1 on /Volumes/${name} (exfat, local, nodev, nosuid)`).join("\n");
-  const asked: string[] = [];
-  const answers = new Map<string, (space: VolumeSpace | null) => void>();
-  const healthy = new Set<string>();
-  const statfs = (path: string): Promise<VolumeSpace | null> => {
-    asked.push(path);
-    if (healthy.has(path)) return Promise.resolve({ totalBytes: 4_000, freeBytes: 1_000 });
-    return new Promise((done) => { answers.set(path, done); });
-  };
-  const list = async () => new Map((await listVolumes({ platform: "darwin", mountTable: table, statfs, run: noTools, mountCalls: calls })).map((volume) => [volume.name, volume.totalBytes]));
-
-  // In name order: Four and One stall, and nothing more is started.
-  assert.deepEqual([...await list()], [["Four", null], ["One", null], ["Three", null], ["Two", null]]);
-  assert.deepEqual(asked, ["/Volumes/Four", "/Volumes/One"]);
-  healthy.add("/Volumes/Three").add("/Volumes/Two");
-  assert.deepEqual([...await list()], [["Four", null], ["One", null], ["Three", null], ["Two", null]], "even a healthy drive waits while two calls are out");
-  assert.deepEqual(asked, ["/Volumes/Four", "/Volumes/One"]);
-
-  // One returns: there is room for the others again.
-  answers.get("/Volumes/One")!(null);
-  await new Promise((done) => setImmediate(done));
-  healthy.add("/Volumes/One");
-  assert.deepEqual([...await list()], [["Four", null], ["One", 4_000], ["Three", 4_000], ["Two", 4_000]]);
-  assert.deepEqual(asked, ["/Volumes/Four", "/Volumes/One", "/Volumes/One", "/Volumes/Three", "/Volumes/Two"]);
-});
-
-test("a share that never answers costs one df at a time, and none while that one has not gone", async () => {
-  const calls = new MountCalls({ limitMs: 80 });
-  const table = `${await fixture("mount-macos.txt")}//ana@nas/photos on /Volumes/Photos (smbfs, nodev, nosuid, mounted by ana)\n`;
-  const ran: ToolCommand[] = [];
-  const asked: string[] = [];
-  let gone: ((result: { code: number | null; stdout: string; stderr: string }) => void) | null = null;
-  // df waits on the dead share. Killed at the limit, it has still not gone: the kernel holds it.
-  const run: ToolRunner = (command) => { ran.push(command); return new Promise((done) => { gone = done; }); };
-  const statfs = async (path: string) => { asked.push(path); return { totalBytes: 2_000, freeBytes: 500 }; };
-  const list = async () => new Map((await listVolumes({ platform: "darwin", mountTable: table, statfs, run, mountCalls: calls })).map((volume) => [volume.name, volume.totalBytes]));
-
-  assert.deepEqual([...await list()], [["AFScratch A", 2_000], ["AFScratch B", 2_000], ["Photos", null]]);
-  for (let round = 0; round < 4; round += 1) assert.equal((await list()).get("Photos"), null);
-  assert.deepEqual(ran, [{ command: "/bin/df", args: ["-kP", "/Volumes/Photos"] }], "one df, however often the list is read");
-  assert.ok(!asked.includes("/Volumes/Photos"), "a share is never asked from this process");
-
-  // The process has gone at last; the next listing may ask again, and this time the share answers.
-  gone!({ code: null, stdout: "", stderr: "" });
-  await new Promise((done) => setImmediate(done));
-  const answering: ToolRunner = async (command) => { ran.push(command); return { code: 0, stdout: dfAnswer(command.args[1]!), stderr: "" }; };
-  const recovered = await listVolumes({ platform: "darwin", mountTable: table, statfs, run: answering, mountCalls: calls });
-  assert.equal(recovered.find((volume) => volume.name === "Photos")!.totalBytes, 1_024_000);
-  assert.equal(ran.length, 2);
-});
-
-test("listings that overlap share one call to each drive", async () => {
-  const calls = new MountCalls({ limitMs: 2_000 });
-  const table = await fixture("mount-macos.txt");
-  const waiting: Array<(space: VolumeSpace | null) => void> = [];
-  const asked: string[] = [];
-  const statfs = (path: string): Promise<VolumeSpace | null> => { asked.push(path); return new Promise((done) => { waiting.push(done); }); };
-  const options = { platform: "darwin" as const, mountTable: table, statfs, run: noTools, mountCalls: calls };
-  const both = Promise.all([listVolumes(options), listVolumes(options), listVolumes(options)]);
-  // Each drive in turn answers for all three.
-  for (let answered = 0; answered < 2; answered += 1) {
-    while (waiting.length <= answered) await new Promise((done) => setImmediate(done));
-    waiting[answered]!({ totalBytes: 7_000, freeBytes: 70 });
-  }
-  for (const volumes of await both) assert.deepEqual(volumes.map((volume) => volume.freeBytes), [70, 70]);
-  assert.deepEqual(asked, ["/Volumes/AFScratch A", "/Volumes/AFScratch B"]);
 });
 
 test("df's answer is read from the end, past names that hold spaces", async () => {

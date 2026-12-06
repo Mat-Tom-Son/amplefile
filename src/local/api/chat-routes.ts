@@ -8,15 +8,16 @@ import { copyEngineConversation } from "../engine/engine-conversation-client.js"
 import { createLocalEventSink } from "../local-event-stream.js";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { copyPiConversationSession } from "../agent/pi-client.js";
+import { engineNotRunning } from "./engine-models.js";
 import {
-  appendMessage,
   conversationsDir,
   createConversation,
   listConversations,
   conversationTranscriptRevision,
   readConversation,
   readConversationSummary,
+  settledChatMessages,
+  writeCopiedConversation,
   renameConversation,
   updateConversationLifecycle,
   type ConversationSummary,
@@ -37,7 +38,7 @@ import { badRequest, errorMessage, httpError, match, notFound, readJsonBody, sen
 import { runDesktopSettingsAct } from "./prepared-act-adapters.js";
 import { queueConversationRequestEvaluation, stopAmpleFileAgentRequest } from "./request-routes.js";
 import { assertNoCapabilityMutationForTurn, requestHasUnsettledWork } from "./reservations.js";
-import { clientKey, type LocalApiRequest, type LocalApiState, rememberConnectedFolderRoot, streamKey } from "./state.js";
+import { clientKey, type LocalApiRequest, type LocalApiState, streamKey } from "./state.js";
 import {
   acceptConversationTurn,
   cancelQueuedMessage,
@@ -45,7 +46,6 @@ import {
   queueChatMessage,
   steerConversationTurn,
 } from "./turn-acceptance.js";
-import { yieldBackgroundCompaction } from "./turn-run.js";
 
 /** A Connected Folder's Chats: listing, creating, changing, and deleting them, their runtime, context attachments, event stream, queue, messages, Stop, Make a Copy, and compaction. */
 export async function handleChatRoutes({ state, req, res, url, method }: LocalApiRequest): Promise<boolean> {
@@ -95,7 +95,6 @@ export async function handleChatRoutes({ state, req, res, url, method }: LocalAp
             ...(body.archived !== undefined ? { archived: body.archived } : {}),
             ...(body.snoozedUntil !== undefined ? { snoozedUntil: body.snoozedUntil } : {}),
           });
-      if (body.title !== undefined) state.clients.get(clientKey(connectedFolder.id, conversationId))?.setSessionName(updated.title);
       return updated;
     });
     sendJson(res, { conversation });
@@ -152,8 +151,7 @@ export async function handleChatRoutes({ state, req, res, url, method }: LocalAp
 
   const eventsMatch = match(url.pathname, /^\/api\/connected-folders\/([^/]+)\/conversations\/([^/]+)\/events$/);
   if (method === "GET" && eventsMatch) {
-    const connectedFolder = await getConnectedFolder(eventsMatch[1]);
-    rememberConnectedFolderRoot(state, connectedFolder.id, connectedFolder.connectedFolderRoot);
+    await getConnectedFolder(eventsMatch[1]);
     openChatStream(state, createLocalEventSink(res), eventsMatch[1], eventsMatch[2], req.headers["last-event-id"]);
     return true;
   }
@@ -244,7 +242,6 @@ export async function handleChatRoutes({ state, req, res, url, method }: LocalAp
     if (!(await readConversation(connectedFolder.connectedFolderRoot, compactMatch[2])).length) throw notFound("Conversation not found.");
     const key = clientKey(connectedFolder.id, compactMatch[2]);
     const body = await readJsonBody<{ customInstructions?: string }>(state, req);
-    await yieldBackgroundCompaction(state, key);
     assertNoCapabilityMutationForTurn(state, connectedFolder.id);
     if (state.runningTurns.has(key)) throw httpError(409, "Wait for the current agent turn to finish.");
     if (state.compactingConversations.has(key)) throw httpError(409, "Wait for the current Chat compaction to finish.");
@@ -295,7 +292,7 @@ function conversationIdentity(value: unknown): string {
 /**
  * A Worker Chat's transcript is portable `.amplefile/` metadata, which History
  * never captures, so deletion moves the exact validated transcript into
- * Recently deleted. The Pi session stays in machine-local state, so a restored
+ * Recently deleted. The engine's thread stays in machine-local state, so a restored
  * Chat resumes where it was. It deliberately never accepts a path.
  */
 async function deleteConnectedFolderConversation(
@@ -305,7 +302,6 @@ async function deleteConnectedFolderConversation(
   context: { receiptId: string | null },
 ): Promise<{ conversationId: string; recentlyDeleted: { entryId: string; restoreBy: string } }> {
   const key = clientKey(connectedFolder.id, conversationId);
-  await yieldBackgroundCompaction(state, key);
   if (state.runningTurns.has(key)) throw httpError(409, "Wait for the current turn to finish.");
   if (state.compactingConversations.has(key)) throw httpError(409, "Wait for the current Chat compaction to finish.");
   // The same conflict fence compaction uses: a transcript move must not race
@@ -360,7 +356,6 @@ export async function runConversationMutation<T>(
   operation: () => Promise<T>,
 ): Promise<T> {
   const key = clientKey(connectedFolderId, conversationId);
-  await yieldBackgroundCompaction(state, key);
   if (state.runningTurns.has(key)) throw httpError(409, "Wait for the current turn to finish.");
   if (state.compactingConversations.has(key)) throw httpError(409, "Wait for the current Chat compaction to finish.");
   state.compactingConversations.add(key);
@@ -374,7 +369,7 @@ export async function runConversationMutation<T>(
 /**
  * Copies a Chat as of its last finished reply into a new Chat in the same
  * Connected Folder (`chat copy`): the visible transcript up to that
- * reply, and the Pi session along the same path, so the copy starts with the
+ * reply, and the engine's thread up to it, so the copy starts with the
  * same context. Copied messages get new ids and lose their turn and request
  * identities, which belong to the original Chat; the original is never
  * written. A turn still running in the original is left out.
@@ -385,31 +380,22 @@ export async function copyConversation(
   sourceConversationId: string,
   title?: string,
 ): Promise<{ conversation: ConversationSummary; copiedMessages: number }> {
-  await yieldBackgroundCompaction(state, clientKey(connectedFolder.id, sourceConversationId));
   const summary = await readConversationSummary(connectedFolder.connectedFolderRoot, sourceConversationId);
   if (!summary) throw new AmpleFileCliError("notFound", "Conversation not found.");
   if (state.compactingConversations.has(clientKey(connectedFolder.id, sourceConversationId))) {
     throw new AmpleFileCliError("conflict", "That Chat is being compacted. Copy it once that finishes.");
   }
   const messages = await readConversation(connectedFolder.connectedFolderRoot, sourceConversationId);
-  const lastReply = messages.reduce((found, message, index) => message.role === "assistant" ? index : found, -1);
-  const carried = messages.slice(0, lastReply + 1).filter((message) => message.role !== "system");
+  const carried = settledChatMessages(messages);
   const forkTitle = (title?.trim() || `${summary.title} (copy)`).slice(0, 200);
-  const conversation = await createConversation(connectedFolder.connectedFolderRoot, forkTitle);
-  for (const message of carried) {
-    const { turnId: _turnId, requestId: _requestId, delivery: _delivery, ...content } = message;
-    await appendMessage(connectedFolder.connectedFolderRoot, conversation.id, { ...content, id: randomUUID() });
-  }
+  const id = `chat-${randomUUID()}`;
   if (carried.length) {
-    if (state.engine) await copyEngineConversation(state.engine, connectedFolder.connectedFolderRoot, sourceConversationId, conversation.id);
-    else await copyPiConversationSession({
-      connectedFolderRoot: connectedFolder.connectedFolderRoot,
-      runtimeProvider: state.runtimeProvider,
-      sourceConversationId,
-      targetConversationId: conversation.id,
-    });
+    if (!state.engine) throw engineNotRunning();
+    // A portable Chat can lack a local session. Its transcript seeds the new thread on first use.
+    await copyEngineConversation(state.engine, connectedFolder.connectedFolderRoot, sourceConversationId, id);
   }
-  return { conversation: (await readConversationSummary(connectedFolder.connectedFolderRoot, conversation.id)) ?? conversation, copiedMessages: carried.length };
+  const conversation = await writeCopiedConversation(connectedFolder.connectedFolderRoot, id, forkTitle, carried);
+  return { conversation, copiedMessages: carried.length };
 }
 
 /**

@@ -5,7 +5,7 @@ import { accentIdentityFromHex, createConnectedFolderAppearanceProposal, parseCo
 import { filterConnectedFolderIconOptions, connectedFolderIconOptions, connectedFolderIconGroups, type ConnectedFolderIconGroupId } from "../../connected-folder-icons";
 import { errorText } from "../../lib/api";
 import { normalizeConnectedFolderCustomizations } from "../../lib/connected-folder-customization";
-import { normalizeConnectedFolderColor, processConnectedFolderBannerImageFile, connectedFolderColorOptions, connectedFolderIdentityStyle, type ConnectedFolderIdentity } from "../../lib/connected-folder-identity";
+import { normalizeConnectedFolderColor, connectedFolderColorOptions, connectedFolderIdentityStyle, type ConnectedFolderIdentity } from "../../lib/connected-folder-identity";
 import { ConnectedFolderBannerPreview } from "../chrome/ConnectedFolderBannerPreview";
 import { readableTextColorOn } from "../../lib/color-contrast";
 import type { ConnectedFolderCustomization, ConnectedFolderCustomizationPatch, ConnectedFolderSummary } from "../../types";
@@ -130,11 +130,8 @@ function ConnectedFolderAppearancePanel({
   const [iconGroup, setIconGroup] = useState<ConnectedFolderIconGroupId>("popular");
   const [iconSearchQuery, setIconSearchQuery] = useState("");
   const [iconPage, setIconPage] = useState(0);
-  const [bannerUploadBusy, setBannerUploadBusy] = useState(false);
-  const [bannerUploadError, setBannerUploadError] = useState<string | null>(null);
   const [proposalImportError, setProposalImportError] = useState<string | null>(null);
   const previousIconConnectedFolderRef = useRef(connectedFolder.id);
-  const bannerFileInputRef = useRef<HTMLInputElement>(null);
   const proposalFileInputRef = useRef<HTMLInputElement>(null);
   const connectedFolderId = connectedFolder.id;
   const matchingConnectedFolderIconOptions = useMemo(() => filterConnectedFolderIconOptions(iconSearchQuery, iconGroup), [iconSearchQuery, iconGroup]);
@@ -150,28 +147,10 @@ function ConnectedFolderAppearancePanel({
     setIconPage(selectedIconIndex < 0 ? 0 : Math.floor(selectedIconIndex / connectedFolderIconPageSize));
     if (!changedConnectedFolder) return;
     setIconSearchQuery("");
-    setBannerUploadBusy(false);
-    setBannerUploadError(null);
     setProposalImportError(null);
   }, [connectedFolderId, identity.iconName]);
 
   const appearancePasses = identity.resolved.passes;
-
-  async function handleBannerFileChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.currentTarget.files?.[0];
-    event.currentTarget.value = "";
-    if (!file || bannerUploadBusy) return;
-    setBannerUploadBusy(true);
-    setBannerUploadError(null);
-    try {
-      const bannerImage = await processConnectedFolderBannerImageFile(file);
-      onCustomizeConnectedFolder(connectedFolderId, { bannerImage, bannerPreset: undefined, bannerFraming: undefined, bannerImagePosition: undefined });
-    } catch (uploadError) {
-      setBannerUploadError(errorText(uploadError));
-    } finally {
-      setBannerUploadBusy(false);
-    }
-  }
 
   function exportAppearanceProposal() {
     setProposalImportError(null);

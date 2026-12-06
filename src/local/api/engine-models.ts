@@ -1,31 +1,54 @@
 /**
- * Settings → AI Models and the composer's model picker, when Chats run on the
- * AmpleFile Engine.
+ * Settings → AI Providers and the composer's model picker.
  *
- * The window already knows how to offer models grouped by who provides them
- * and to save one for a Worker or the AmpleFile Agent. With the engine, the
- * providers are the harnesses on this Mac (Claude Code, Codex, Antigravity, Pi) and the
- * models are theirs, so these answers take the same shapes and every picker
- * works as it is. `harnesses` adds what only a harness has: whether it is
- * installed and signed in, and how to get it.
+ * Chats run on the harnesses on this Mac (Claude Code, Codex, Antigravity, Pi),
+ * and the models offered are theirs, grouped by harness. `harnesses` says
+ * whether each is installed and signed in, and how to get it.
  */
-import type { PiComposerState, PiModelSummary } from "../agent/pi-runtime-config.js";
 import type { HarnessChoices, HarnessStatus } from "../engine/harness-choices.js";
+import { unavailable } from "./http.js";
 import type { LocalApiState } from "./state.js";
 
-/** The person's harness choices, when Chats run on the engine and they may choose. */
-export function engineChoices(state: LocalApiState): HarnessChoices | undefined {
-  return state.engine?.choices;
+/** A model a harness offers, as the pickers list it. */
+interface EngineModelSummary {
+  provider: string;
+  providerName: string;
+  id: string;
+  name: string;
+  /** The picker's heading: the harness, and the provider it reaches the model through. */
+  group: string;
+  /** True for the model chosen for the scope asked about. */
+  configured: boolean;
+  authConfigured: boolean;
 }
 
-/** True when the name is a harness rather than one of Pi's model providers. */
+/** What a new Chat would run on, for the composer. */
+interface EngineComposerState {
+  model?: { provider: string; id: string; name: string };
+  thinkingLevel: string;
+  thinkingLevels: string[];
+}
+
+/** The person's harness choices. Refuses, as every engine-backed route does, while the engine is not running. */
+export function engineChoices(state: LocalApiState): HarnessChoices {
+  const choices = state.engine?.choices;
+  if (!choices) throw engineNotRunning();
+  return choices;
+}
+
+/** The one answer for a route reached while the AmpleFile Engine is not running: 503. */
+export function engineNotRunning(): Error {
+  return unavailable("The AmpleFile Engine is not running.");
+}
+
+/** True when the name is a harness rather than an image provider. */
 export async function isHarness(choices: HarnessChoices, provider: string | undefined): Promise<boolean> {
   return Boolean(provider) && (await choices.list()).some(harness => harness.id === provider);
 }
 
 export interface EngineModelSettings {
-  models: Array<PiModelSummary & { group: string }>;
-  status: { ready: boolean; configured: boolean; provider: string | null; model: string | null; piVersion: null; projectTrusted: true; error: string | null };
+  models: EngineModelSummary[];
+  status: { ready: boolean; configured: boolean; provider: string | null; model: string | null; error: string | null };
   harnesses: HarnessStatus[];
   /** True when this scope has a choice of its own rather than following the default. */
   harnessOwnChoice: boolean;
@@ -41,14 +64,13 @@ export async function engineModelSettings(choices: HarnessChoices, scope: string
   return {
     models: harnesses.filter(harness => harness.installed).flatMap(harness => harness.models.map(model => ({
       provider: harness.id, providerName: harness.name, id: model.id, name: model.name,
-      // The picker's heading for this model: the harness, and the provider it reaches the model through.
       group: model.group ? `${harness.name} · ${model.group}` : harness.name,
       configured: harness.id === chosen?.id && model.id === chosen.model,
-      authConfigured: harness.ready, oauthSupported: false, reasoning: false, input: ["text", "image"], contextWindow: 0, maxTokens: 0,
+      authConfigured: harness.ready,
     }))),
     status: {
       ready: Boolean(running?.ready), configured,
-      provider: chosen?.id ?? null, model: chosen?.model ?? null, piVersion: null, projectTrusted: true,
+      provider: chosen?.id ?? null, model: chosen?.model ?? null,
       error: !chosen ? "No harness is ready on this Mac." : running?.ready ? null : running?.message ?? `${running?.name ?? chosen.id} is not ready on this Mac.`,
     },
     harnesses,
@@ -57,7 +79,7 @@ export async function engineModelSettings(choices: HarnessChoices, scope: string
 }
 
 /** What a new Chat in this scope would run on, for the composer. */
-export async function engineComposerState(choices: HarnessChoices, scope: string): Promise<PiComposerState> {
+export async function engineComposerState(choices: HarnessChoices, scope: string): Promise<EngineComposerState> {
   const chosen = await choices.chosen(scope).catch(() => undefined);
   if (!chosen) return { thinkingLevel: "off", thinkingLevels: [] };
   const [harnesses, reasoning] = await Promise.all([choices.list(), choices.reasoning(chosen)]);

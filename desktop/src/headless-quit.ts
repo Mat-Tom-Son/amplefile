@@ -3,7 +3,7 @@ export interface HeadlessQuitHost {
   interactiveRequested(): boolean;
   /** Increments for every CLI request this process accepts. */
   cliRequestGeneration(): number;
-  /** Waits for the CLI queue and Pi state to drain, plus the idle grace. */
+  /** Waits for the CLI queue and provider credentials to drain, plus the idle grace. */
   waitForIdle(): Promise<void>;
   /** Removes crash-residue act tokens; must not throw. */
   removeActToken(): Promise<void>;

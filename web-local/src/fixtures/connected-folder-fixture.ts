@@ -56,7 +56,7 @@ export function buildConnectedFolderFixture(): ConnectedFolderUiFixture {
       [bathroom.id]: { version: 1, purpose: "Everything for the bathroom remodel: tile options, quotes, and the contractor schedule.", updatedAt: now },
     },
     recall: buildConnectedFolderRecallFixture({ home: home.id, trip: trip.id, bathroom: bathroom.id }, now),
-    agent: { ready: true, configured: true, provider: "openrouter", model: "anthropic/claude-sonnet-4", piVersion: "1.1.0", projectTrusted: true, error: null },
+    agent: { ready: true, configured: true, provider: "claudeAgent", model: "claude-sonnet-5-5", error: null },
     browser: createFixtureBrowserBridge(`${home.id}/fixture-chat-1`),
     trees: {
       [home.id]: [

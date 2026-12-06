@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { createElement } from "react";
 import { createFileManagerHarness } from "./support/file-manager.js";
@@ -81,9 +80,3 @@ test("with no Connected Folder in a browser the toolbar has no Action button, an
   assert.equal(opened, 1);
 });
 
-test("the sidebar's foot has no rule above it and its rows start where the section headings do", async () => {
-  const css = await readFile(new URL("../web-local/src/components/file-manager/file-manager.css", import.meta.url), "utf8");
-  const block = (selector: string) => new RegExp(`(?:^|\\n)${selector.replace(/[.\\]/g, "\\$&")} \\{([^}]*)\\}`).exec(css)?.[1] ?? assert.fail(`${selector} has no rule`);
-  for (const selector of [".fm-sidebar-foot", ".fm-update"]) assert.doesNotMatch(block(selector), /\bborder(?:-top)?\s*:|box-shadow\s*:/, `${selector} draws no line`);
-  assert.match(css, /\.fm-sidebar-foot \.fm-sidebar-item,\s*\.fm-sidebar-foot \.fm-update-button \{\s*padding-left: 7px;/);
-});

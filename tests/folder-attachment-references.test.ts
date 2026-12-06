@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { loadConversationContextReferencesForTurn, previewConversationContextReference } from "../src/local/conversation-context.js";
-import { buildTurnContextMessage, turnImages } from "../src/local/agent/pi-client.js";
+import { buildTurnContextMessage } from "../src/local/agent/chat-turn.js";
 
 test("Folder attachments reference original documents regardless of format or extraction size", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "amplefile-file-references-"));
@@ -64,7 +64,7 @@ test("referencing Connected Folder files preserves image vision and never inline
   await writeFile(join(root, "fake.png"), "TEXT_MUST_NOT_BE_INLINED");
   const loaded = await loadConversationContextReferencesForTurn(root, ["screenshot.png", "fake.png"], 10_000);
   assert.equal(loaded[0]!.mode, "image");
-  assert.equal(turnImages({ contextAttachments: loaded }).length, 1);
+  assert.ok(loaded[0]!.image, "the picture itself rides the turn");
   assert.equal(loaded[1]!.mode, "path_only_reference");
   assert.equal(loaded[1]!.text, null);
   assert.doesNotMatch(buildTurnContextMessage({ contextAttachments: loaded }), /TEXT_MUST_NOT_BE_INLINED/);

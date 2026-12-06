@@ -2,7 +2,6 @@ import type { ComponentProps } from "react";
 
 import { historyTimeLabel, fileManagerSuggestions } from "./file-manager-model";
 import { FileManagerComposer } from "./FileManagerPanel";
-import { useFolderSuggestions } from "./useFolderSuggestions";
 import { workerChangesSummary, type useWorkerChanges } from "./useWorkerChanges";
 
 /**
@@ -56,22 +55,12 @@ export function SetUpOffer({ name, onSetUp, onDismiss }: { name: string; onSetUp
   </section>;
 }
 
-/**
- * The panel's message box. Its suggestions are written by the Worker's model
- * only while they would show: Info is the tab shown and nothing is selected.
- */
-export function SuggestingComposer({ connectedFolderId, path, writtenSuggestions, showSuggestions, automationsOn, ...composer }: Omit<ComponentProps<typeof FileManagerComposer>, "suggestions"> & {
-  connectedFolderId: string;
+/** The panel's message box, with the suggestions for what is selected. */
+export function SuggestingComposer({ path, showSuggestions, automationsOn, ...composer }: Omit<ComponentProps<typeof FileManagerComposer>, "suggestions"> & {
   path: string;
-  /** The Worker can write suggestions here (AI connected, not the preview). */
-  writtenSuggestions: boolean;
   showSuggestions: boolean;
   automationsOn: boolean;
 }) {
-  const references = composer.chips;
-  const written = useFolderSuggestions(connectedFolderId, path, writtenSuggestions && showSuggestions && !references.length);
-  const suggestions = !showSuggestions ? []
-    : !references.length && written.length ? written.slice(0, automationsOn ? 2 : 4)
-    : fileManagerSuggestions({ selection: references, inSubfolder: Boolean(path), automationsOn });
+  const suggestions = showSuggestions ? fileManagerSuggestions({ selection: composer.chips, inSubfolder: Boolean(path), automationsOn }) : [];
   return <FileManagerComposer {...composer} suggestions={suggestions} />;
 }

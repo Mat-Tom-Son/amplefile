@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { createChecklistTool, describeChecklist } from "../src/local/agent/checklist-tool.js";
-import { buildTurnContextMessage } from "../src/local/agent/pi-client.js";
+import { buildTurnContextMessage } from "../src/local/agent/chat-turn.js";
 import { parseAmpleFileChecklistItems } from "../src/local/requests/request-records.js";
 import { ampleFileRequestLimits } from "../src/shared/amplefile-limits.js";
 
@@ -18,17 +18,15 @@ test("checklist items are one-line steps with a known status, within generous bo
 test("the checklist tool saves the whole list for the running turn and reads it back", async () => {
   const saved: unknown[] = [];
   const tool = createChecklistTool({
-    taskId: () => "task-running",
+    taskId: "task-running",
     host: { async set({ taskId, items }) { saved.push({ taskId, items }); const parsed = parseAmpleFileChecklistItems(items); return parsed.length ? { items: parsed, updatedAt: "2026-10-18T00:00:00.000Z", taskId } : null; } },
   });
-  const result = await tool.execute("call-1", { items: [{ text: "Read the quotes", status: "done" }, { text: "Compare totals", status: "doing" }] }, undefined, undefined, undefined as never);
+  const result = await tool.execute({ items: [{ text: "Read the quotes", status: "done" }, { text: "Compare totals", status: "doing" }] }, { signal: new AbortController().signal, cwd: "/" });
   assert.deepEqual(saved, [{ taskId: "task-running", items: [{ text: "Read the quotes", status: "done" }, { text: "Compare totals", status: "doing" }] }]);
   assert.match((result.content[0] as { text: string }).text, /1 of 2 done/);
   assert.match((result.content[0] as { text: string }).text, /\[x\] Read the quotes\n\[~\] Compare totals/);
-  const cleared = await tool.execute("call-2", { items: [] }, undefined, undefined, undefined as never);
+  const cleared = await tool.execute({ items: [] }, { signal: new AbortController().signal, cwd: "/" });
   assert.equal((cleared.content[0] as { text: string }).text, "Checklist cleared.");
-  const outside = createChecklistTool({ taskId: () => undefined, host: { async set() { throw new Error("not reached"); } } });
-  await assert.rejects(outside.execute("call-3", { items: [] }, undefined, undefined, undefined as never), /only inside a running turn/);
 });
 
 test("a later turn of the same request gets its checklist back in the turn context", () => {

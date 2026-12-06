@@ -1,6 +1,4 @@
 import type { AccentIdentity, ConnectedFolderAppearanceState } from "../../src/shared/connected-folder-appearance";
-export type AppTheme = "light" | "dark";
-export type AppThemePreference = AppTheme | "system";
 export type AppTypographyFont = "default" | "stable" | "verdana" | "aptos";
 
 import type { ConnectedFolderSummary } from "../../src/shared/connected-folder-summary";
@@ -56,15 +54,6 @@ export interface TreeEntry {
    * Opening it opens it in its app; Show Package Contents goes inside.
    */
   package?: true;
-}
-
-export interface FileContextMenuState {
-  entry: TreeEntry;
-  /** Set when the row is one of several selected together: the menu acts on all of them. */
-  selection?: TreeEntry[];
-  x: number;
-  y: number;
-  returnFocusTarget?: HTMLElement | null;
 }
 
 export interface ConversationSummary {
@@ -128,7 +117,7 @@ export interface ChatMessageInterruptionActivity {
 
 export type ChatMessageWorkTrailEntry = import("../../src/shared/chat-presentation").ChatWorkTrailEntry;
 
-export type AgentActivityPhase = "queued" | "running" | "streaming" | "complete" | "error";
+export type AgentActivityPhase = NonNullable<ChatMessageWorkTrailEntry["phase"]>;
 export interface RuntimePreviewEntry extends Omit<import("../../src/shared/chat-presentation").ChatLiveWorkTrailEntry, "kind"> {
   kind: "thinking" | "tool" | "progress" | "command";
 }
@@ -148,7 +137,6 @@ export interface ContextAttachment {
   reason: string | null;
   estimatedTokens: number;
   budgetTokens: number;
-  budgetStatus?: "preview";
   provenance: string[];
   warnings: string[];
   userLabel: string;
@@ -197,15 +185,11 @@ export interface ConnectedFolderFixtureConversation extends ConversationSummary 
   contextAttachments?: ContextAttachment[];
 }
 
-export type SkillsExtensionsView = "installed" | "discover";
-
 export interface AgentStatus {
   ready: boolean;
   configured: boolean;
   provider: string | null;
   model: string | null;
-  piVersion: string | null;
-  projectTrusted?: boolean;
   error: string | null;
 }
 
@@ -215,11 +199,6 @@ export interface AgentModel {
   id: string;
   name: string;
   authConfigured: boolean;
-  authSource?: "stored" | "runtime" | "environment" | "fallback" | "models_json_key" | "models_json_command";
-  authLabel?: string;
-  authType?: "api_key" | "oauth";
-  oauthSupported: boolean;
-  contextWindow?: number;
   /** The heading the model picker lists this model under, when the server names one. */
   group?: string;
 }
@@ -239,30 +218,6 @@ export interface AgentHarness {
   models: Array<{ id: string; name: string; group?: string }>;
 }
 
-/** Non-secret connection metadata from Pi's complete provider catalog. */
-export interface AgentProvider {
-  id: string;
-  name: string;
-  configured: boolean;
-  authSource?: AgentModel["authSource"];
-  authLabel?: string;
-  authType?: "api_key" | "oauth";
-  apiKey: boolean;
-  apiKeyLabel?: string;
-  oauth: boolean;
-  oauthLabel?: string;
-  oauthAvailable: boolean;
-  guidedSetup: boolean;
-  modelCount: number;
-}
-
-export interface AgentModelCatalog {
-  provider: string;
-  refreshable: boolean;
-  source: "built_in" | "live";
-  refreshedAt?: string;
-  modelCount?: number;
-}
 
 export interface ComposerState {
   model?: { provider: string; id: string; name: string };
@@ -271,19 +226,16 @@ export interface ComposerState {
 }
 
 export interface ConversationRuntime {
-  sessionId: string;
   model?: { provider: string; id: string; name: string };
   usage: {
     contextTokens: number | null;
     contextWindow: number | null;
     contextPercent: number | null;
     totalTokens: number;
-    cost: number;
   };
   thinkingLevel: string;
-  /** Levels the current model supports, in Pi's ascending order. */
+  /** Levels the current model supports, in ascending order. */
   thinkingLevels?: string[];
-  activeTools: string[];
   isStreaming: boolean;
   isCompacting: boolean;
 }
@@ -327,19 +279,8 @@ export type ConnectedFolderFileEvent =
   | { type: "file_event"; eventType: string; path: string | null }
   | { type: "error"; message: string };
 
-export interface ExtensionUiRequest {
-  id: string;
-  method: "select" | "confirm" | "input" | "editor" | "notify";
-  title?: string;
-  message?: string;
-  options?: string[];
-  placeholder?: string;
-  initialValue?: string;
-  secret?: boolean;
-}
-
 export interface ChatStreamEvent {
-  type: "status" | "turn_state" | "turn_snapshot" | "assistant_delta" | "assistant_message" | "assistant_thinking" | "tool" | "error" | "done" | "extension_ui_request" | "extension_ui_snapshot" | "editor" | "queued_message" | "runtime" | "context_compacted";
+  type: "status" | "turn_state" | "turn_snapshot" | "assistant_delta" | "assistant_message" | "assistant_thinking" | "tool" | "error" | "done" | "queued_message" | "runtime" | "context_compacted";
   conversationId: string;
   runtime?: ConversationRuntime;
   chatMessage?: ChatMessage;
@@ -361,9 +302,6 @@ export interface ChatStreamEvent {
   edit?: import("../../src/shared/chat-presentation").ChatToolEdit;
   assistantPresentation?: import("../../src/shared/chat-presentation").AssistantPresentation;
   presentation?: import("../../src/shared/chat-presentation").ChatLiveTurnPresentation;
-  request?: ExtensionUiRequest;
-  requests?: ExtensionUiRequest[];
-  editorMode?: "replace" | "append";
   /** The Chat's queued message, held by the app for every window. */
   queued?: { content: string; updatedAt: string; held?: boolean } | null;
   /** The app's number for this queue change; a higher one is newer. */
@@ -372,6 +310,6 @@ export interface ChatStreamEvent {
   sentContextPaths?: string[];
 }
 
-export interface BootstrapResponse { connectedFolders: ConnectedFolderSummary[]; agent: AgentStatus; appearance?: ConnectedFolderAppearanceState }
+export interface BootstrapResponse { connectedFolders: ConnectedFolderSummary[]; agent: Pick<AgentStatus, "configured">; appearance?: ConnectedFolderAppearanceState }
 export interface ShortcutRow { keys: string[]; action: string }
 export interface ShortcutGroup { title: string; rows: ShortcutRow[] }

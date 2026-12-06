@@ -238,7 +238,7 @@ function ejectWording(connectedFolder: { name: string }, volume: VolumeRecord, d
   };
 }
 
-export interface PutBackResponse extends PutBackResult {
+interface PutBackResponse extends PutBackResult {
   /** Where the window shows it: its folder, with it selected. Null when no place can show it. */
   location: FolderLocation | null;
   /** The History restore point when it went back into a Connected Folder. */

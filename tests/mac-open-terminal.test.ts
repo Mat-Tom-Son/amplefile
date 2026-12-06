@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -95,17 +95,6 @@ test("the sidebar's native menus offer Open Terminal Here when the window asks f
   const without = parseNativeConnectedFolderMenuRequest({ actions: { newChat: false, customize: false, organize: false, reveal: true }, point });
   assert.ok(!nativeConnectedFolderMenuItems(without).some((item) => item.type === "item" && item.command === "open-terminal"));
   assert.throws(() => parseNativeConnectedFolderMenuRequest({ actions: { newChat: false, customize: false, organize: false, reveal: true, openTerminal: "yes" }, point }), /invalid/);
-});
-
-test("the Mac host registers the handler, exposes it, and lists it in the File menu", async () => {
-  const main = await readFile(new URL("../desktop/src/main.ts", import.meta.url), "utf8");
-  const preload = await readFile(new URL("../desktop/src/preload.cts", import.meta.url), "utf8");
-  assert.match(main, /if \(process\.platform === "darwin"\) \{\n\s*ipcMain\.handle\("amplefile:place:open-terminal", async \(event, value: unknown\) => \{\n\s*assertTrustedMainRenderer\(event\);/);
-  // The checks live in openFolderInTerminal (tested above), with the places' own path policies as its resolver.
-  assert.match(main, /await openFolderInTerminal\(\{\n\s*resolveFolder: async \(\) => place\.kind === "connected-folder"\n\s*\? resolveConnectedFolderPath\(\(await getConnectedFolder\(place\.id\)\)\.connectedFolderRoot, path\)\n\s*: isStandardFolderId\(place\.id\) \? resolveStandardFolderPath\(place\.id, path\) : null,\n\s*launch: launchOpenWith,/);
-  assert.match(main, /\{ id: "open-terminal", label: "Open Terminal Here", enabled: state\.terminalFolderOpen === true, click: menuCommand\("open-terminal"\) \}/);
-  assert.match(main, /setMenuItemEnabled\(menu, "open-terminal", state\.terminalFolderOpen === true\);/);
-  assert.match(preload, /\.\.\.\(process\.platform === "darwin" \? \{\n\s*openTerminal: \(location: Pick<WindowLocation, "place" \| "path">\) => ipcRenderer\.invoke\("amplefile:place:open-terminal", location\),/);
 });
 
 test("on a Mac the window offers Open Terminal Here in a folder's menu, the sidebar's menu, and the File menu", async (t) => {

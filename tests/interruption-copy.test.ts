@@ -21,17 +21,17 @@ test("a Stop with steps but no reply text mentions the steps and not a reply", (
   assert.doesNotMatch(copy.text, claimsReply);
 });
 
-test("a provider failure with reply text says the provider ended it, that the reply so far is kept, and how retries went", () => {
+test("an interrupted reply with saved text shows what was kept and how many retries ran", () => {
   const copy = interruptionCopy({ reason: "provider_error", retryAttempts: 2, partialResponse: true }, { steps: false, canContinue: true });
   assert.equal(copy.heading, "Response Interrupted");
-  assert.equal(copy.text, "The AI provider ended this request before the Worker finished. Its reply so far is kept above. 2 automatic retries were attempted.");
+  assert.equal(copy.text, "The response ended before the Worker finished. Its reply so far is kept above. 2 automatic retries were attempted.");
   const both = interruptionCopy({ reason: "provider_error", retryAttempts: 0, partialResponse: true }, { steps: true, canContinue: true });
-  assert.match(both.text, /Its reply so far and the steps it took are kept above\. The provider did not identify this as safely retryable\.$/);
+  assert.match(both.text, /Its reply so far and the steps it took are kept above\.$/);
 });
 
 test("a provider that rejected the request before any text claims no saved reply", () => {
   const copy = interruptionCopy({ ...base, reason: "provider_error" }, { steps: false, canContinue: true });
-  assert.equal(copy.text, "The AI provider ended this request before the Worker finished. The provider did not identify this as safely retryable.");
+  assert.equal(copy.text, "The response ended before the Worker finished.");
 });
 
 test("a record an older build wrote, with no mark, never claims saved reply text", () => {

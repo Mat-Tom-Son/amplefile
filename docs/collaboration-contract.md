@@ -12,13 +12,6 @@ The person-facing presentation is in [Collaboration experience](collaboration-ex
 request-wide progress and Stop, addressed questions, selected files, and explicit recovery
 across Chats and the AmpleFile Agent.
 
-Native Pi Extension dialogs are a separate mechanism: the
-[Extension UI adapter](extension-foundation.md#live-extension-interactions)
-places live callbacks in the owning Chat and cancels them on Stop or session
-end. It cannot rebuild a callback after a restart and does not offer the
-durable answer and continuation described here. An Extension that needs those
-uses the collaboration verbs below.
-
 [Worker tools](worker-tools.md) add typed adapters over these same verbs,
 asynchronous questions whose answers queue behind active work, managed Git
 working copies registered as ordinary Connected Folders, and turn-scoped
@@ -139,8 +132,7 @@ then hands the work there.
   answer — it failed, was stopped, or was cut off when AmpleFile closed — the
   next turn context says so in one host-owned line with the turn's recorded
   reason, plus the start of the reply it was writing (at most 1,500
-  characters). Pi leaves a failed or stopped reply out of the next request, so
-  without this the model would not know. After a turn that answered, nothing
+  characters), so the model knows whatever its harness kept of that reply. After a turn that answered, nothing
   is said.
 - **Why a turn failed.** A failed turn records its reason in fixed words that
   name the cause and what helps: the provider refused the model for this
@@ -152,12 +144,11 @@ then hands the work there.
   its Connected Folder. That reason is what `chat status`, `chat wait`,
   `chat result`, `requests show`, a parent's follow-up turn, and Automation
   receipts carry.
-- **Role.** Each request opens with the session's role — this Connected
-  Folder's Worker, or the AmpleFile Agent — in place of Pi's coding-assistant
-  sentence. Only that sentence changes, and only in the request: Pi's tool
-  list, tool rules, and docs section stay as Pi renders them, the transcript
-  keeps Pi's recorded sections, and a person's own `SYSTEM.md` is left as
-  written.
+- **Role.** A Chat's standing instructions open with its role — this
+  Connected Folder's Worker, or the AmpleFile Agent — followed by the person's
+  own Worker instructions, the folder's Role, and how AmpleFile works. They
+  travel with the first turn's text and again after the harness compacts; the
+  harness's own system prompt is left as the harness writes it.
 
 ## Background jobs
 
@@ -195,44 +186,28 @@ above.
   only a Chat its own Chat handed work to; an idle Chat is refused by name.
 - **Copy.** `chat copy --conversation <id>` (and **Make a Copy** in a Chat's
   menu) creates a new Chat in the same Connected Folder with that Chat's
-  visible transcript and Pi session as of its last finished reply. A turn
+  visible transcript through its last finished reply. AmpleFile forks the local
+  harness session when one exists. If the source has no local session, the
+  copy’s first turn gives the harness its settled transcript. An Engine fork
+  error leaves the copy unpublished. A turn
   still running is left out, so the copy never inherits an unanswered tool
   call. Copied messages get new ids and no turn or request identity, and the
   original is never written. With `--task` and `--message`, a Worker copies its
   own Chat, or one it handed work to, to try another direction with the same
   context; that work is a child of its request and reports back like a
-  handoff. This is a host-owned copy, not Pi's session switching, which is not
+  handoff. This is a host-owned copy; a harness's own session switching is not
   offered.
 - **Checklist.** A Worker or the AmpleFile Agent can keep a short checklist
   for its request with the `checklist` tool, sending the whole list each time.
   The host keeps it on the request record, shows it in the Chat's work view,
   and hands it back at the start of every later turn of that request: an
-  answer's continuation, a follow-up that brings results back. When a long turn
-  is compacted partway through, the host restates the checklist as it stands
-  together with the turn's ids (below). Only the request's running turn can
+  answer's continuation, a follow-up that brings results back. Only the request's running turn can
   change it. An empty list clears it. It holds at most 200 one-line items of
   2 KiB.
-- **Through compaction.** When Pi compacts in the middle of a long turn, the
-  turn's hidden context can be folded into the summary. A request-local note
-  after the summary restates the turn's exact ids, the person's request when it
-  is no longer visible, and the checklist, so the agent keeps reporting under
-  the right task and keeps the whole scope of the work. For Worker
-  answer/result continuations it also restores the request's own original
-  assignment, separately from the current answer, so the original literal
-  requirements stay available beyond the summary. Later answers and
-  corrections still apply; long excerpts disclose their bound. It asks the
-  agent to recover applicable completed evidence first, then recheck changed
-  sources, dynamic state, missing coverage, and unresolved concerns. Compaction
-  alone does not invalidate completed verification. Nothing is written to the
-  session.
-- **Progress and evidence recovery.** `progress` keeps bounded completed-tool
-  observations and agent-authored findings in the machine-local Pi session. A
-  request-local index survives compaction and own answer turns; host-owned
-  request membership scopes recovery. File fingerprints disclose stale or
-  untracked sources rather than turning a checklist into proof. See
-  [Worker tools](worker-tools.md#progress-and-evidence-recovery) for
-  pagination, retention, and source-binding limits. Recovery never replays
-  execution.
+- **Through compaction.** A harness compacts its own session. A Chat is told
+  when that happened, and its next turn carries the Chat's standing
+  instructions again; the checklist and the turn's ids come with every turn's
+  context.
 
 "Handed work to" is a host check: some request in the target Chat has a
 parent request owned by the caller's Chat. Nothing else about other Chats is
