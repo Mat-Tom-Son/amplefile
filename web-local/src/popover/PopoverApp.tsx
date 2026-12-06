@@ -124,6 +124,7 @@ export function PopoverApp() {
   const [chatHeader, setChatHeader] = useState<HTMLElement | null>(null);
   const childChatStack = useRef<HTMLDivElement>(null);
   const [childTitles, setChildTitles] = useState<string[]>([]);
+  const [requestedChat, setRequestedChat] = useState<{ id: string; path: string[] } | null>(null);
   const [childPath, setChildPath] = useState<string[]>(popoverFixtureRequested ? ["pricing"] : []);
   const [staged, setStaged] = useState<StagedItem[]>([]);
   const [text, setText] = useState("");
@@ -577,6 +578,14 @@ export function PopoverApp() {
     void refreshConversation();
     window.setTimeout(() => composerRef.current?.focus(), 0);
   }, [sending, stopping, workState.busy, savingChat, text, staged, chats, refreshConversation, clearLiveReply]);
+  const navigationBusy = sending || stopping || workState.busy || savingChat;
+  useEffect(() => bridge?.ampleFileAgent?.onShowChat?.((id, path) => setRequestedChat({ id, path })), [bridge]);
+  useEffect(() => {
+    if (!requestedChat || navigationBusy) return;
+    selectChat(requestedChat.id, requestedChat.path);
+    setRequestedChat(null);
+  }, [requestedChat, navigationBusy, selectChat]);
+
   async function changeChat(id: string, title?: string) {
     setSavingChat(true);
     // Invalidate reads started before this mutation so they cannot restore an old title/list.
@@ -735,7 +744,6 @@ export function PopoverApp() {
     !workState.loaded || requestRunning || request?.phase === "needs_you" || loadingChat || sending || stopping || available !== true);
   const visibleBanner = banner || (available === false ? unavailableReason : "");
   const backgroundChats = chats.filter((chat) => chat.id !== conversationId && (chat.requestState === "working" || chat.requestState === "handed_off"));
-  const navigationBusy = sending || stopping || workState.busy || savingChat;
 
   const selectedChat = chats.find(chat => chat.id === conversationId);
   const links = selectedChat?.children;

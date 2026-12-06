@@ -177,6 +177,7 @@ contextBridge.exposeInMainWorld("ampleFileDesktop", {
         return "";
       }
     },
+    openPopover: (id: string, path: string[]) => ipcRenderer.invoke("amplefile:agent:open-popover", id, path),
     openAmpleFileAgentDraft: (text: string) => ipcRenderer.invoke("amplefile:agent:open-agent-draft", text),
     onOpenSettings: (callback: (scope?: "agent" | "connect") => void) => {
       const listener = (_event: unknown, scope: unknown) => callback(scope === "agent" || scope === "connect" ? scope : undefined);

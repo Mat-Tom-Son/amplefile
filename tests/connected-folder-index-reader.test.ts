@@ -852,3 +852,15 @@ test("an identical PDF reuses completed passages for its reading mode", async (t
   assert.equal(reader.reads, 2, "the text-only extraction has a separate content key");
   assert.equal(index.status(folder).partlyIndexed, 0);
 });
+
+test("a browser PDF read extracts selectable text for eight numbered pages starting at the requested page", async t => {
+  const reader = new IndexReader();
+  t.after(() => reader.close());
+  const pages = Array.from({ length: 12 }, (_, i) => `Printed page ${i + 1}`);
+  const result = await reader.readPdfPages(pdf(pages), 3);
+  assert.equal(result.outcome, "read");
+  if (result.outcome === "read") {
+    assert.deepEqual(result.pages, pages.slice(2, 10));
+    assert.equal(result.pageCount, 12);
+  }
+});

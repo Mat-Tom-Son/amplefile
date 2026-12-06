@@ -25,6 +25,14 @@ const internalProtocol = argumentValue("internal-protocol");
 const maxStagedItems = 1_000;
 const maxStagedValueLength = 4 * 1024 * 1024;
 
+// A cold open may deliver the destination before React subscribes.
+let showChat: ((id: string, path: string[]) => void) | undefined;
+let pendingChat: [string, string[]] | undefined;
+ipcRenderer.on("amplefile:agent:show-chat", (_event, id, path) => {
+  if (showChat) showChat(id, path);
+  else pendingChat = [id, path];
+});
+
 // This window needs the local API session, fixed popover actions, and opening
 // a selected Connected Folder–relative result through the existing checked path handler. Keep
 // it separate from the main renderer preload so a UI bug here cannot reach
@@ -55,6 +63,11 @@ contextBridge.exposeInMainWorld("ampleFileDesktop", {
     hide: () => ipcRenderer.send("amplefile:agent:hide"),
     openMainWindow: () => ipcRenderer.invoke("amplefile:agent:open-main"),
     openAiModelsSettings: (destination?: "connect") => ipcRenderer.invoke("amplefile:agent:open-ai-models-settings", destination),
+    onShowChat: callback => {
+      showChat = callback;
+      if (pendingChat) { callback(...pendingChat); pendingChat = undefined; }
+      return () => { showChat = undefined; };
+    },
     onStaged: (callback: (items: AmpleFileAgentStagedItem[]) => void) => {
       const listener = (_event: unknown, items: unknown) => {
         if (!Array.isArray(items)) return;

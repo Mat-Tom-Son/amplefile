@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 interface WorkerGuide { file: string; covers: string }
 
 const guides: WorkerGuide[] = [
+  { file: "use-the-browser.md", covers: "reading and interacting with a page in the built-in browser" },
   { file: "set-up-connected-folder.md", covers: "setting up, organizing or tidying this Connected Folder, getting started with it, or giving it a look (the window's Set Up for Me and Organize ask for this)" },
 ];
 

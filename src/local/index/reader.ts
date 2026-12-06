@@ -154,7 +154,12 @@ export class IndexReader implements IndexPdfReader {
     return { outcome: "read", pages, truncated };
   }
 
-  async #request(bytes: Uint8Array, signal: AbortSignal | undefined, options: { fresh?: boolean; format?: ReaderFormat | "picture-labels"; ocr?: boolean }, batch?: { from: number; ocrPages: number }): Promise<Answer> {
+  /** A browser text read extracts one numbered batch without OCR. */
+  async readPdfPages(bytes: Uint8Array, from: number, signal?: AbortSignal) {
+    return this.#request(bytes, signal, { ocr: false }, { from, ocrPages: 0, limit: indexReaderBounds.pdfBatchPages });
+  }
+
+  async #request(bytes: Uint8Array, signal: AbortSignal | undefined, options: { fresh?: boolean; format?: ReaderFormat | "picture-labels"; ocr?: boolean }, batch?: { from: number; ocrPages: number; limit?: number }): Promise<Answer> {
     if (this.#unavailable) return { outcome: "unavailable" };
     if (signal?.aborted) return { outcome: "stopped" };
     this.#clearIdle();
@@ -186,7 +191,7 @@ export class IndexReader implements IndexPdfReader {
       // A process that has just gone can refuse the message: that is the process ending, like any other.
       try { running.process.send({ type: "read", bytes, ...(options.format && { format: options.format }), ...(options.ocr === false && { ocr: false }), ...batch }); } catch { this.#end(running); return { outcome: "not-read", reason: "reader-ended" }; }
       const event = await next(running, request);
-      const outcome = event.kind === "message" ? answer(event.message, batch?.from ?? 1) : null;
+      const outcome = event.kind === "message" ? answer(event.message, batch?.from ?? 1, batch?.limit) : null;
       if (outcome) {
         if (options.format === "picture-labels") await this.close();
         else this.#idle(running);
@@ -275,7 +280,7 @@ function shaped(message: unknown, type: string, keys: readonly string[]): messag
 }
 
 /** The reader's answer checked against its exact shape, the closed lists, and the bounds; null when malformed. */
-function answer(message: unknown, from: number): Answer | null {
+function answer(message: unknown, from: number, limit: number = indexReaderBounds.maxPdfPages): Answer | null {
   if (shaped(message, "located", ["chunks", "truncated"])) {
     if (!Array.isArray(message.chunks) || message.chunks.length > 2_000 || typeof message.truncated !== "boolean") return null;
     if (!message.chunks.every((chunk, index) => validChunk(chunk, index))) return null;
@@ -286,7 +291,7 @@ function answer(message: unknown, from: number): Answer | null {
   const { pageCount, pages, truncated } = message;
   if (!Number.isSafeInteger(pageCount) || typeof truncated !== "boolean" || !Array.isArray(pages)) return null;
   // A batch's pages run on from the page it was asked for and stay within the document.
-  if ((!pages.length && (pageCount as number) >= from) || pages.length > indexReaderBounds.maxPdfPages || (pageCount as number) < from - 1 + pages.length) return null;
+  if ((!pages.length && (pageCount as number) >= from) || pages.length > limit || (pageCount as number) < 0 || (pages.length > 0 && (pageCount as number) < from - 1 + pages.length)) return null;
   let characters = 0;
   for (const page of pages) {
     if (typeof page !== "string") return null;

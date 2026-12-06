@@ -25,7 +25,10 @@ authenticated MCP session. `orchestrator_capabilities` lists Ready AI agent
 apps and models. A Chat can delegate a task, inspect or cancel it, wait, read
 a child thread, send or steer a message, and read or answer its pending request.
 Native subagents use the harness’s own tools. Deferred discovery and invocation
-follow the harness adapter. Children work in the same folder and can use host
+follow the harness adapter. When a proxy search omits an input schema to fit
+its result budget, the result names the exact query that retrieves it. Pi
+carries the MCP JSON Schema through both its TypeBox and compatibility paths.
+Each Engine child uses its own browser tab identity. Children work in the same folder and can use host
 tools for that scope. Request-bound collaboration and checklist tools belong
 to the owning Chat turn.
 

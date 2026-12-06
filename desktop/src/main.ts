@@ -1137,6 +1137,14 @@ function registerIpc(): void {
     assertMainOrAgentPopoverRenderer(event);
     return getSystemAccentColor();
   });
+  ipcMain.handle("amplefile:agent:open-popover", async (event, conversationId: unknown, childPath: unknown) => {
+    assertTrustedMainRenderer(event);
+    if (typeof conversationId !== "string" || !conversationId || !Array.isArray(childPath) || !childPath.every(id => typeof id === "string" && id)) throw new Error("Choose a Chat.");
+    const popover = await ensureAmpleFileAgentPopover();
+    if (!popover || quitCoordinator.quitting) return false;
+    await popover.showChat(conversationId, childPath, tray?.getBounds() ?? null);
+    return true;
+  });
   ipcMain.handle("amplefile:agent:open-agent-draft", async (event, value: unknown) => {
     assertTrustedMainRenderer(event);
     if (typeof value !== "string" || !value.trim() || value.length > 4096) throw new Error("A bounded AmpleFile Agent draft is required.");

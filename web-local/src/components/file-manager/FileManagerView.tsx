@@ -394,13 +394,16 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
   /** Whose Worker is using a page, and the way to its Chat: the Chat opens in the panel, in its own Connected Folder. */
   function describeBrowserWorker(owner: string): BrowserPaneWorker | null {
     const chat = browserWorkerChat(owner);
+    if (chat?.connectedFolderId === "amplefile-agent") return {
+      label: "AmpleFile Agent", title: "Open AmpleFile Agent", onOpen: () => { void window.ampleFileDesktop?.agent?.openPopover?.(chat.conversationId, chat.childPath ?? []); },
+    };
     const folder = chat ? connectedFolders.find((item) => item.id === chat.connectedFolderId) : undefined;
     if (!chat || !folder) return { label: "A Worker is using this page", title: "A Worker is using this page" };
     return {
       label: `Worker in ${folder.name}`,
       title: `The ${folder.name} Worker is using this page`,
       onOpen: () => {
-        openChat(folder.id, chat.conversationId, untitledChatLabel);
+        openChat(folder.id, chat.conversationId, untitledChatLabel, chat.childPath);
         setBrowserLayout(browserLayout);
       },
     };

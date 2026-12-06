@@ -46,7 +46,7 @@ interface HostToolSession {
   tools: HostTool[];
   ownsDelegation?: (threadId: string, ids: string[], wake: boolean) => boolean;
   reserveChild?: (child: ChildAdmission) => Promise<void>;
-  forChild?: (threadId: string, ownerMessageId: string) => HostToolSession | undefined;
+  forChild?: (threadId: string, ownerMessageId: string, childPath?: string[]) => HostToolSession | undefined;
 }
 
 export interface HostToolServer {
@@ -111,7 +111,7 @@ async function answer(session: HostToolSession | undefined, message: RpcRequest,
   }
 }
 
-export async function startHostToolServer(childOwner?: (id: string) => Promise<{ threadId: string; messageId: string } | undefined>): Promise<HostToolServer> {
+export async function startHostToolServer(childOwner?: (id: string) => Promise<{ threadId: string; messageId: string; childPath?: string[] } | undefined>): Promise<HostToolServer> {
   const token = randomBytes(32).toString("base64url");
   const sessions = new Map<string, HostToolSession>();
 
@@ -154,7 +154,7 @@ export async function startHostToolServer(childOwner?: (id: string) => Promise<{
         }
         if (!session && childOwner && thread && sessions.size && (message.method === "tools/list" || message.method === "tools/call")) {
           const owner = await childOwner(String(thread)).catch(() => undefined);
-          if (owner) session = sessions.get(owner.threadId)?.forChild?.(String(thread), owner.messageId);
+          if (owner) session = sessions.get(owner.threadId)?.forChild?.(String(thread), owner.messageId, owner.childPath);
         }
         reply(200, { jsonrpc: "2.0", id: message.id, result: await answer(session, message, stopped.signal) });
       } catch (error) {

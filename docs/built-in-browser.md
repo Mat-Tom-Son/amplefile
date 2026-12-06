@@ -198,10 +198,8 @@ way**).
 - History keeps every web page the browser reaches, Workers' visits included,
   in machine-local app data. Saved addresses omit embedded usernames, passwords, and fragments.
 - A site opens a new page or window only within five seconds of a press in the
-  page, and one press opens one, as in Chrome. A sized pop-up such as "Sign in
-  with…" opens as its own small window that keeps its link to the page that
-  opened it, which sign-in flows rely on. Its title always starts with the
-  site it is showing, which the page cannot change. Mail links open the mail app; other
+  page, and one press opens one, as in Chrome. A sized pop-up opens in the Browser pane with
+  its Chromium opener relationship intact. The tab list names the opener. Mail links open the mail app; other
   non-web addresses are refused.
 - Downloads go to the Downloads folder and never replace a file there, even
   when two with the same name arrive at once. The window's notice names each
@@ -213,16 +211,16 @@ way**).
   asks **Leave This Page?**; nothing leaves until they choose **Leave**. A
   closed tab comes back into the strip with the question, and is not offered
   by Reopen Closed Tab. The dialog starts with the keyboard on Cancel, and
-  closes by itself if the page goes or stays without the person. A Worker's
-  action runs when called: the page is left or closed, and the action's
-  result says it had asked. Who is leaving is judged from what was
-  happening at that moment, so when the person and a Worker act on the same
-  page within a second or two of each other, the question or the note can
-  go to the other one; and the note is given with the first result that
-  follows, which another Chat reading the same tab can take. A pop-up
-  window that asks to be confirmed closes without a question. A link or form pressed inside such a page leaves it without a
-  question, because the desktop cannot ask and wait there without stopping
-  every Worker, and cannot do the leaving again afterward.
+  closes by itself if the page goes or stays without the person. An explicit Worker navigation or close that encounters
+  this question reports a beforeunload dialog. The Chat can stay or leave
+  with `browser_dialog`. Closing a tab this way requires its opening Chat.
+  When a Worker follows a link or submits a form and the page asks to leave,
+  the host holds Chromium’s document request until the answer. Accept sends
+  the original request once. Dismiss keeps the page. An in-page navigation
+  that reuses a document without a request can finish immediately.
+- An alert or confirmation shows the originating site and its message above
+  the page. A prompt also has an answer field. The person or a Chat can
+  answer the current page dialog.
 - A page that leaves full screen is told so, so its own full-screen view
   ends with it.
 - A site that wants the camera, microphone, location, notifications, MIDI
@@ -250,31 +248,39 @@ has no browser and no browser tools.
 
 | Tool | What it does |
 |---|---|
-| `browser_tabs` | Lists the open pages, their addresses and titles. |
+| `browser_tabs` | Lists the open pages, their addresses, titles, opener ids and pending JavaScript dialogs. |
 | `browser_open` | Opens an address in a new page and waits for it to load. |
 | `browser_navigate` | Loads an address in a page, or goes back, forward, or reloads. |
-| `browser_read` | Reads a page: its `structure` (the default), its visible `text`, or its `console` (messages and failed requests). `find` keeps matching lines; long pages come in 50,000-character parts. |
+| `browser_read` | Reads a page: its `structure` (the default), its visible `text`, numbered PDF pages (`pdf`, up to eight starting at `page`), or its `console` (messages and failed requests). `find` keeps matching lines; long pages come in 50,000-character parts. |
 | `browser_screenshot` | A picture of the visible page, one element, or the whole page (up to 8,000 pixels tall), in page pixels. |
 | `browser_click`, `browser_type`, `browser_press`, `browser_scroll` | Act in the page by element ref or viewport coordinates. Click supports left, right, middle, double, and modifier keys. Typing replaces a field or chooses a list option. Press can focus a ref and send keys together. Scroll accepts a ref alone to bring it into view, a ref plus direction to scroll inside a panel, or coordinates to aim the wheel. |
 | `browser_hover` | Moves the pointer over a ref or viewport coordinates to reveal a hover menu or tooltip. |
 | `browser_drag` | Drags between two refs or viewport points: sliders, custom handles, and native HTML drag-and-drop. Both ends must already be visible in the viewport. Stop releases the button and cancels an unfinished native drag. |
 | `browser_upload` | Attaches up to 100 existing local files by absolute path to a file input ref, without a native chooser. Multiple files require a multiple-file input; an empty list clears it. Folder inputs are unsupported. Attaching may immediately upload to the site, so the tool teaches the agent to use only the files and destination authorized by the task. |
 | `browser_downloads` | Lists a page's latest 50 downloads from this app launch, with ids, source URLs, filenames, byte counts, states, and completed local paths. Optionally waits up to 60 seconds for transfers already in progress. The host retains the most recent 200 finished/active records, never dropping an active transfer. |
-| `browser_evaluate` | Runs JavaScript in the page and returns the result. |
-| `browser_wait` | Waits for text to appear, or for loading to finish. |
+| `browser_evaluate` | Runs JavaScript with a 30-second deadline. Stop or loss of the reply after dispatch leaves the outcome uncertain. |
+| `browser_wait` | Waits up to 60 seconds for load, text, a present, visible or enabled CSS selector or ref, or 500 ms of network idle. |
+| `browser_dialog` | Accepts or dismisses a JavaScript alert, confirmation, prompt or pending beforeunload question. A prompt accepts text. |
 | `browser_close` | Closes a page this Chat opened. Pages another Chat opened stay open. |
 
 - A page's structure is the accessibility tree Chromium already keeps,
   written as indented lines. Every element a Worker can use carries a ref such
   as `e42`, valid until the page changes, so one read can serve several
-  actions.
+  actions. A read lists embedded frame ids. Reading a frame returns its own text or
+  structure, including frame-scoped refs for cross-origin controls.
 - Each action says whether it led to a new page, and a page that did not load
   says why.
-- A tool without a `tab` uses the page this Chat last used.
+- A tool without a `tab` uses the page this Chat last used across turns. On
+  first use, or after that tab closes, choose a tab explicitly or open one.
+  Each Engine child Chat has its own tab ownership. Its Worker marker opens
+  the child Chat. The AmpleFile Agent marker opens its popover.
+- A pointer action on a ref checks the rendered target. A covered control
+  reports the covering element. A click reports changes in accessible target
+  state such as focus or selection when Chromium exposes them.
 - Workers act through the Chrome DevTools Protocol on Electron's own debugger:
   mouse and keyboard input arrive as real presses. Focus emulation lets a
-  background page render and take input as if it were in front; the debugger
-  lets go after two quiet minutes.
+  background page render and take input as if it were in front; focus emulation
+  turns off after two quiet minutes. The tab keeps listening for page dialogs.
 - Clicks, hovering, dragging, file attachment, typing, keys, scrolling, and
   navigation on one page take turns, so two Chats using the same page never
   type into each other's fields. A script run does not take a turn because it
@@ -324,7 +330,9 @@ strip's layout and motion in Chromium.
 `npm run desktop:browser:smoke`, part of `npm run desktop:prepare`, drives the
 real host in Electron against pages served from a loopback server: opening
 with no window, structure and refs, trusted clicks and typing, lists, waiting,
-scripts, the console, three kinds of screenshot, scrolling, new-page links,
+scripts, the console, three kinds of screenshot, scrolling, a covered button,
+same- and cross-origin frame controls, selector and network-idle waits,
+numbered PDF pages, alerts, confirmations, prompts, new-page links,
 downloads, back and forward, a site's question answered, remembered,
 forgotten, blocked, and dropped on navigation, history, pop-up rules, and
 overlapping Chats, the keys a page hands to the window with the keyboard, a

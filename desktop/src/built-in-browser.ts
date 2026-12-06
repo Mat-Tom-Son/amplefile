@@ -10,7 +10,7 @@
  * Workers drive pages through the Chrome DevTools Protocol on Electron's own
  * debugger, so the browser needs no extension and no setup. Attaching the
  * debugger with focus emulation also makes a background page render and
- * take input as if it were in front; it detaches after a quiet period.
+ * take input as if it were in front. Focus emulation ends after a quiet period.
  */
 import { randomBytes } from "node:crypto";
 import { availableDownloadPath, safeFileName, stageBrowserDownload } from "./browser-downloads.js";
@@ -27,7 +27,6 @@ import {
   shell,
   systemPreferences,
   session as electronSession,
-  type BrowserWindowConstructorOptions,
   type ContextMenuParams,
   type Debugger,
   type HandlerDetails,
@@ -41,6 +40,9 @@ import {
   type WindowOpenHandlerResponse,
 } from "electron";
 
+import { BrowserDialogs, enablePagePrompts } from "./browser-dialogs.js";
+import { BrowserFrames } from "./browser-frames.js";
+import { readBrowserPdf } from "./browser-pdf.js";
 import { BrowserHistoryStore } from "./browser-history.js";
 import type { DesktopEventArgs, DesktopEventChannel } from "../../src/shared/desktop-ipc.js";
 import { pageFateOnWindowClose } from "./browser-page-homes.js";
@@ -48,7 +50,7 @@ import { BrowserStatusBubble } from "./browser-status-bubble.js";
 import { macSpellingGuesses } from "./mac-spelling.js";
 import { BrowserSitePermissionStore } from "./browser-site-permissions.js";
 import { parseBrowserKeys, type BrowserKeyPress } from "../../src/shared/browser-keys.js";
-import { backendNodeIdForRef, findInSnapshot, formatAccessibilitySnapshot, type AccessibilityNode } from "../../src/shared/browser-snapshot.js";
+import { findInSnapshot } from "../../src/shared/browser-snapshot.js";
 import {
   browserAddressFor,
   browserPartition,
@@ -60,7 +62,6 @@ import {
   browserSearchUrl,
   browserSitePermissions,
   isBrowserPageId,
-  browserPopupWindowTitle,
   isBrowserAddress,
   isPageReachableUrl,
   browserOpenerAddress,
@@ -126,6 +127,13 @@ export interface BuiltInBrowserOptions {
 
 interface BrowserPage {
   pageId: string;
+  opener?: string;
+  frames: BrowserFrames;
+  dialogs: BrowserDialogs;
+  navigation: number;
+  navigationStarted: boolean;
+  requests: Set<number>;
+  networkChanged: number;
   view: WebContentsView;
   openedBy: "person" | "agent";
   /** The Chat that opened an agent tab; only it may close the tab. */
@@ -141,6 +149,7 @@ interface BrowserPage {
   home: BrowserWindow | null;
   attachedTo: BrowserWindow | null;
   console: string[];
+  monitorReady: Promise<void> | null;
   debuggerReady: Promise<Debugger> | null;
   debuggerIdle: ReturnType<typeof setTimeout> | null;
   fullscreen: { restoreWindowFullScreen: boolean } | null;
@@ -159,9 +168,11 @@ interface BrowserPage {
   workerSteps: Map<string, number>;
   workerLinger: ReturnType<typeof setTimeout> | null;
   /** Who is leaving the page right now and how to do it again, for a page that asks to be confirmed first (beforeunload). */
-  leaving: { by: "person" | "agent"; redo: () => void; at: number } | null;
+  leaving: { by: "person" | "agent"; redo: () => void; at: number; closing?: boolean } | null;
   /** The person is being asked, in the window, whether to leave; Leave runs `redo`. */
-  leaveQuestion: { requestId: string; redo: () => void } | null;
+  leaveQuestion: { requestId: string; redo: () => void; cancel?: () => void; closing?: boolean } | null;
+  /** Chromium is leaving through a page action. Hold the original document request, including its method and body. */
+  holdNextDocument: boolean;
   /** The person chose Leave: the unload that follows goes through. */
   leaveAllowedUntil: number;
   /** A Worker's step left a page that had asked to be confirmed; its result says so. */
@@ -283,16 +294,17 @@ export class BuiltInBrowser {
         page.leaveQuestion = null;
         this.#emit(page);
         if (question) {
-          page.leaveAllowedUntil = Date.now() + leaveGraceMs;
+          if (!question.cancel) page.leaveAllowedUntil = Date.now() + leaveGraceMs;
           question.redo();
         }
         break;
       }
       case "stay-on-page":
+        this.#cancelDocumentLeave(page);
         page.leaveQuestion = null;
         this.#emit(page);
         break;
-      case "stop": contents.stop(); break;
+      case "stop": this.#cancelDocumentLeave(page); contents.stop(); break;
       case "focus": contents.focus(); break;
       // Electron's findNext means "start a new search", not "go to the next match".
       case "find": if (command.text) contents.findInPage(command.text, { forward: command.forward, findNext: command.newSearch }); break;
@@ -302,6 +314,9 @@ export class BuiltInBrowser {
       case "zoom-in": contents.setZoomLevel(Math.min(contents.getZoomLevel() + 0.5, 5)); this.#emitAll(); break;
       case "zoom-out": contents.setZoomLevel(Math.max(contents.getZoomLevel() - 0.5, -5)); this.#emitAll(); break;
       case "zoom-reset": contents.setZoomLevel(0); this.#emitAll(); break;
+      case "answer-dialog":
+        page.dialogs.answer(command.id, command.accept, command.promptText);
+        break;
       case "mute":
         contents.setAudioMuted(command.muted);
         this.#emit(page);
@@ -317,7 +332,7 @@ export class BuiltInBrowser {
           this.#emitSite(origin);
         }
         page.blockedPopup = null;
-        if (blocked) this.#openTab(blocked.url, true, page.openedBy, page.owner, this.#home(page));
+        if (blocked) this.#openTab(blocked.url, true, page.openedBy, page.owner, this.#home(page)).opener = page.pageId;
         this.#emit(page);
         break;
       }
@@ -404,7 +419,8 @@ export class BuiltInBrowser {
     if (!page || page.closed) return;
     const contents = page.view.webContents;
     if (contents.isDestroyed() || page.crashed) { this.#destroy(page); return; }
-    const intent = { by: "person" as const, redo: () => this.#destroy(page), at: Date.now() };
+    this.#cancelDocumentLeave(page);
+    const intent = { by: "person" as const, closing: true, redo: () => this.#destroy(page), at: Date.now() };
     page.leaving = intent;
     contents.close({ waitForBeforeUnload: true });
     // A page that never answers is closed anyway. One that asked has taken the intent, and waits on the person.
@@ -413,34 +429,42 @@ export class BuiltInBrowser {
 
   /** Starts something that leaves the page, remembering who asked and how to do it again once the person agrees. */
   #leave(page: BrowserPage, by: "person" | "agent", action: () => void): void {
+    this.#cancelDocumentLeave(page);
+    page.navigation++;
+    page.navigationStarted = false;
     page.leaving = { by, redo: action, at: Date.now() };
     action();
   }
 
-  /**
-   * A page asked to be confirmed before it is left. When the person started
-   * the leaving from the window (an address, Reload, Back, Close Tab), the
-   * page stays and the window asks; nothing leaves until they say. Every
-   * other leaving goes ahead: a Worker's action runs when called, and its
-   * result says the page had asked; and a leaving the page itself starts (a
-   * link or a form pressed inside it) cannot be asked about here, because the
-   * answer is needed at once and waiting for it would stop every Worker, and
-   * it cannot be done again later because where the page was going is not
-   * known.
-   */
+  #cancelDocumentLeave(page: BrowserPage): void {
+    page.holdNextDocument = false;
+    const question = page.leaveQuestion;
+    if (question?.cancel) {
+      page.leaveQuestion = null;
+      question.cancel();
+      this.#emit(page);
+    }
+  }
+
+  /** Host navigation can be resumed by its intent. For page-initiated network navigation,
+   * Electron needs the native beforeunload answer synchronously. Let Chromium construct
+   * the request and hold that exact request before transmission until the dialog settles. */
   #confirmLeaving(page: BrowserPage, event: Electron.Event): void {
     const now = Date.now();
     const leaving = page.leaving && now - page.leaving.at < leaveIntentMs ? page.leaving : null;
     page.leaving = null;
-    if (leaving?.by === "person" && now >= page.leaveAllowedUntil) {
+    if (leaving && now >= page.leaveAllowedUntil) {
       // A tab the person closed has left the window's strip; it comes back with the question.
-      if (!this.#listedIn(this.#home(page), page.pageId)) this.#announce(page, true);
-      page.leaveQuestion = { requestId: randomBytes(8).toString("hex"), redo: leaving.redo };
+      if (leaving.by === "person" && !this.#listedIn(this.#home(page), page.pageId)) this.#announce(page, true);
+      page.leaveQuestion = { requestId: randomBytes(8).toString("hex"), redo: leaving.redo, closing: leaving.closing };
       this.#emit(page);
       return;
     }
     page.leaveAllowedUntil = 0;
-    if (leaving?.by === "agent" || (!leaving && page.agentActs > 0)) page.leftUnconfirmed = true;
+    if (!leaving && page.agentActs > 0) {
+      page.holdNextDocument = true;
+      page.leftUnconfirmed = true;
+    }
     event.preventDefault();
   }
 
@@ -543,6 +567,12 @@ export class BuiltInBrowser {
     const page: BrowserPage = {
       pageId,
       view,
+      frames: new BrowserFrames(view.webContents.debugger),
+      dialogs: new BrowserDialogs(view.webContents, () => this.#emit(page)),
+      navigation: 0,
+      navigationStarted: false,
+      requests: new Set(),
+      networkChanged: Date.now(),
       openedBy,
       owner: openedBy === "agent" ? owner : null,
       operations: Promise.resolve(),
@@ -554,6 +584,7 @@ export class BuiltInBrowser {
       home: home && !home.isDestroyed() ? home : null,
       attachedTo: null,
       console: [],
+      monitorReady: null,
       debuggerReady: null,
       debuggerIdle: null,
       fullscreen: null,
@@ -568,13 +599,16 @@ export class BuiltInBrowser {
       workerLinger: null,
       leaving: null,
       leaveQuestion: null,
+      holdNextDocument: false,
       leaveAllowedUntil: 0,
       leftUnconfirmed: false,
       agentActs: 0,
     };
     this.#pages.set(pageId, page);
     this.#wire(page);
-    if (!adopt) this.#load(page, url);
+    void this.#monitor(page).catch(() => undefined).then(() => {
+      if (!adopt && url && !page.closed && !page.navigation) void this.#load(page, url);
+    });
     return page;
   }
 
@@ -610,10 +644,16 @@ export class BuiltInBrowser {
   #wire(page: BrowserPage): void {
     const contents = page.view.webContents;
     const emit = () => this.#emit(page);
+    contents.debugger.on("message", (_event, method, params, session) => {
+      if (method === "Target.attachedToTarget" && params.targetInfo.type === "iframe") page.frames.attached(params.targetInfo.targetId, params.sessionId, session);
+      if (method === "Target.detachedFromTarget") page.frames.detached(params.sessionId);
+    });
+    contents.on("will-navigate", () => { page.navigation++; });
     contents.on("did-start-loading", emit);
-    contents.on("did-stop-loading", emit);
+    contents.on("did-stop-loading", () => { page.holdNextDocument = false; emit(); });
     contents.on("will-prevent-unload", (event) => this.#confirmLeaving(page, event));
     contents.on("did-navigate", (_event, url) => {
+      this.#cancelDocumentLeave(page);
       page.error = null;
       page.crashed = false;
       page.leaving = null;
@@ -632,7 +672,11 @@ export class BuiltInBrowser {
     });
     // A question belongs to the page that asked it; leaving the page drops it.
     contents.on("did-start-navigation", (event) => {
-      if (!event.isMainFrame || event.isSameDocument) return;
+      if (!event.isMainFrame) return;
+      if (page.navigationStarted) page.navigation++;
+      page.navigationStarted = true;
+      if (event.isSameDocument) return;
+      page.lastInputAt = 0;
       page.notice = null;
       page.blockedPopup = null;
       this.#dropPermissions(page);
@@ -653,6 +697,7 @@ export class BuiltInBrowser {
     contents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
       // -3 is an aborted load, which another navigation replaced.
       if (!isMainFrame || code === -3) return;
+      this.#cancelDocumentLeave(page);
       page.error = { code, description, url };
       page.favicon = null;
       page.faviconUrl = null;
@@ -682,7 +727,6 @@ export class BuiltInBrowser {
       if (this.#handleKey(page, input)) event.preventDefault();
     });
     contents.setWindowOpenHandler((details) => this.#windowOpen(page, details));
-    contents.on("did-create-window", (window) => this.#configurePopup(window, page));
     contents.on("destroyed", () => {
       // The page itself, the Worker, and Electron can all close a view.
       if (this.#pages.get(page.pageId) === page) this.#destroy(page);
@@ -716,22 +760,12 @@ export class BuiltInBrowser {
       this.#blockPopup(opener, opener.view.webContents, details.url);
       return { action: "deny" };
     }
-    // A sized pop-up, such as "Sign in with…", keeps its own small window and
-    // its link back to the page that opened it, which sign-in flows rely on.
-    if (details.disposition === "new-window") {
-      const parent = this.#home(opener) ?? this.#front();
-      const overrideBrowserWindowOptions: BrowserWindowConstructorOptions = {
-        ...(parent && !parent.isDestroyed() ? { parent } : {}),
-        autoHideMenuBar: true,
-        webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false },
-      };
-      return { action: "allow", overrideBrowserWindowOptions };
-    }
     const show = details.disposition !== "background-tab";
     return {
       action: "allow",
       createWindow: (options) => {
         const page = this.#createPage(newPageId(this.#pages), details.url, opener.openedBy, options as WebContentsViewConstructorOptions, opener.owner, this.#home(opener));
+        page.opener = opener.pageId;
         this.#announce(page, show, details.url);
         return page.view.webContents;
       },
@@ -752,46 +786,6 @@ export class BuiltInBrowser {
     if (page.closed || !url || !isPageReachableUrl(openerAddress(contents), url)) return;
     page.blockedPopup = { url, origin: siteOrigin(contents.getURL()) };
     this.#emit(page);
-  }
-
-  /** Pop-up windows a page opened: links in them become tabs under the same popup rules. */
-  #configurePopup(window: BrowserWindow, opener: BrowserPage): void {
-    const contents = window.webContents;
-    // A pop-up has no address bar, so its title always starts with the site
-    // actually shown; the page cannot set the window title on its own.
-    const retitle = () => {
-      if (!window.isDestroyed() && !contents.isDestroyed()) window.setTitle(browserPopupWindowTitle(contents.getURL(), contents.getTitle()));
-    };
-    window.on("page-title-updated", (event, title) => {
-      event.preventDefault();
-      if (!window.isDestroyed() && !contents.isDestroyed()) window.setTitle(browserPopupWindowTitle(contents.getURL(), title));
-    });
-    contents.on("did-navigate", retitle);
-    contents.on("did-navigate-in-page", retitle);
-    retitle();
-    const input = { lastInputAt: 0 };
-    contents.on("input-event", (_event, event) => {
-      if (gestureInputTypes.has(event.type)) input.lastInputAt = Date.now();
-    });
-    contents.on("did-start-navigation", (event) => {
-      if (event.isMainFrame && !event.isSameDocument) input.lastInputAt = 0;
-    });
-    contents.setWindowOpenHandler((details) => {
-      if (!isPageReachableUrl(openerAddress(contents), details.url)) {
-        void this.#openOutside(details.url);
-      } else if (this.#canOpenPopup(contents, input)) {
-        this.#openTab(details.url, true, "person", null, this.#home(opener));
-      } else {
-        this.#blockPopup(opener, contents, details.url);
-      }
-      return { action: "deny" };
-    });
-    contents.on("will-navigate", (event) => this.#guardNavigation(event, contents, event.url, event.initiator ?? event.frame));
-    contents.on("will-redirect", (event) => this.#guardNavigation(event, contents, event.url, event.initiator ?? event.frame));
-    contents.on("will-attach-webview", (event) => event.preventDefault());
-    // A pop-up that asks to be confirmed before it closes has nowhere to ask, and would never close: its close
-    // button and its own window.close() go ahead, as a leaving a page starts itself does.
-    contents.on("will-prevent-unload", (event) => event.preventDefault());
   }
 
   /** A new tab: in `home` when given (the window of the page that opened it), else where browser-page-homes.ts puts it. */
@@ -817,6 +811,8 @@ export class BuiltInBrowser {
   #destroy(page: BrowserPage, options: { announce?: boolean } = {}): void {
     if (page.closed) return;
     page.closed = true;
+    this.#cancelDocumentLeave(page);
+    page.dialogs.clear();
     this.#dropPermissions(page);
     if (page.debuggerIdle) clearTimeout(page.debuggerIdle);
     if (page.workerLinger) clearTimeout(page.workerLinger);
@@ -933,6 +929,7 @@ export class BuiltInBrowser {
       audible: contents.isCurrentlyAudible(),
       sitePermissions: origin ? this.#sitePermissions.forSite(origin) : [],
       permissionRequest: page.permissions[0]?.request ?? null,
+      ...(page.dialogs.current && { dialog: page.dialogs.current }),
       notice: page.notice,
       muted: contents.isAudioMuted(),
       zoomPercent: Math.round(contents.getZoomFactor() * 100),
@@ -1142,12 +1139,37 @@ export class BuiltInBrowser {
         this.#send(page ?? null, browserChannels.download, download);
       });
     });
+    session.webRequest.onBeforeRequest((details, next) => {
+      const page = details.webContentsId === undefined ? null : this.#pageForContentsId(details.webContentsId);
+      if (page) {
+        page.requests.add(details.id);
+        page.networkChanged = Date.now();
+        if (page.holdNextDocument && details.resourceType === "mainFrame") {
+          page.holdNextDocument = false;
+          page.leftUnconfirmed = false;
+          page.leaveQuestion = {
+            requestId: randomBytes(8).toString("hex"),
+            redo: () => next({}),
+            cancel: () => next({ cancel: true }),
+          };
+          this.#emit(page);
+          return;
+        }
+      }
+      next({});
+    });
+    const finished = (details: { webContentsId?: number; id: number }) => {
+      const page = details.webContentsId === undefined ? null : this.#pageForContentsId(details.webContentsId);
+      if (page?.requests.delete(details.id)) page.networkChanged = Date.now();
+    };
     session.webRequest.onCompleted((details) => {
+      finished(details);
       if (details.statusCode < 400 || details.webContentsId === undefined) return;
       const page = this.#pageForContentsId(details.webContentsId);
       if (page) pushBounded(page.console, `[network] ${details.statusCode} ${details.method} ${details.url}`);
     });
     session.webRequest.onErrorOccurred((details) => {
+      finished(details);
       if (details.webContentsId === undefined || details.error === "net::ERR_ABORTED") return;
       const page = this.#pageForContentsId(details.webContentsId);
       if (page) pushBounded(page.console, `[network] ${details.error} ${details.method} ${details.url}`);
@@ -1209,6 +1231,14 @@ export class BuiltInBrowser {
     let timer: ReturnType<typeof setInterval> | undefined;
     const waiting = new Promise<never>((_resolve, reject) => {
       timer = setInterval(() => {
+        if (page.leaveQuestion) {
+          reject(new Error("The page asks to confirm leaving. Use browser_dialog to accept or dismiss it."));
+          return;
+        }
+        if (page.dialogs.current) {
+          reject(new Error(`Page dialog (${page.dialogs.current.type}): ${page.dialogs.current.message}. Use browser_dialog to accept or dismiss it.`));
+          return;
+        }
         const first = page.permissions[0];
         if (!first) { askedAt = 0; return; }
         askedAt ||= Date.now();
@@ -1487,21 +1517,25 @@ export class BuiltInBrowser {
 
   #createToolHost(): BrowserToolHost {
     const operations: BrowserToolHost = {
-      tabs: async () => this.#tabSummaries(),
-      open: async ({ url, show, signal, owner }) => {
+      tabs: async signal => { signal?.throwIfAborted(); return this.#tabSummaries(); },
+      open: async ({ url, show, signal, owner, marker }) => {
         const address = browserAddressFor(url);
         if (!address || !isBrowserAddress(address)) throw new Error(`"${url}" is not a web address this browser can open.`);
         signal?.throwIfAborted();
-        const page = this.#openTab(address, show === true, "agent", owner ?? null);
-        return await this.#using(page, owner, async () => {
-          await delay(50);
-          await this.#waitForLoad(page, signal);
+        const page = this.#createPage(newPageId(this.#pages), "", "agent", undefined, owner, this.#options.workerWindow(owner ?? null));
+        this.#announce(page, show === true, address);
+        return await this.#using(page, marker ?? owner, async () => {
+          await abortable(this.#monitor(page), signal);
+          signal?.throwIfAborted();
+          if (page.navigation || page.closed) throw new Error("The tab changed before the address loaded.");
+          this.#leave(page, "agent", () => { void this.#load(page, address); });
+          await this.#waitForNavigation(page, signal);
           return this.#summary(page);
         });
       },
       navigate: async ({ tab, to, signal }) => {
         const page = await this.#agentPage(tab, signal);
-        return await this.#exclusive(page, signal, async () => {
+        return await this.#exclusive(page, signal, async signal => {
           const contents = page.view.webContents;
           const target = to.trim().toLowerCase();
           page.leftUnconfirmed = false;
@@ -1519,53 +1553,57 @@ export class BuiltInBrowser {
             if (!address || !isBrowserAddress(address)) throw new Error(`"${to}" is not a web address this browser can open.`);
             this.#leave(page, "agent", () => { void this.#load(page, address); });
           }
-          await delay(50);
-          await this.#waitForLoad(page, signal);
+          await this.#waitForNavigation(page, signal);
           return this.#summary(page);
         });
       },
-      read: async ({ tab, mode, find, offset }) => {
-        const page = await this.#agentPage(tab);
+      read: async ({ tab, mode, find, offset, frame, page: firstPage, signal }) => {
+        const page = await this.#agentPage(tab, signal);
+        await abortable(this.#debugger(page), signal);
+        const frames = await abortable(page.frames.list(), signal);
+        const selected = frame ? frames.find(item => item.id === frame) : frames[0];
+        if (!selected) throw new Error("That frame is gone. Read the tab again.");
+        const root = selected === frames[0];
         let text: string;
-        if (mode === "text") {
-          const result = await page.view.webContents.executeJavaScriptInIsolatedWorld(isolatedWorldId, [{ code: "document.body ? document.body.innerText : ''" }]);
-          text = typeof result === "string" ? result.replace(/\n{3,}/g, "\n\n").trim() : "";
-          if (find?.trim()) text = text.split("\n").filter((line) => line.toLowerCase().includes(find.trim().toLowerCase())).join("\n");
+        if (mode === "pdf" || (mode === "text" && selected.mimeType === "application/pdf")) {
+          text = await abortable(readBrowserPdf(page.view.webContents, selected, firstPage ?? 1, signal), signal);
+          if ((await abortable(page.frames.frame(selected.id), signal)).loaderId !== selected.loaderId) throw new Error("The PDF changed during this read. Read the tab again.");
+        } else if (mode === "text") {
+          text = String(await abortable(page.frames.evaluate(selected, "document.body?.innerText ?? ''"), signal)).trim();
         } else {
-          const cdp = await this.#debugger(page);
-          const tree = await cdp.sendCommand("Accessibility.getFullAXTree") as { nodes: AccessibilityNode[] };
-          text = formatAccessibilitySnapshot(tree.nodes);
-          if (find?.trim()) text = findInSnapshot(text, find);
+          text = await abortable(page.frames.structure(selected, root), signal);
         }
+        if (find?.trim()) text = findInSnapshot(text, find);
+        if (root && frames.length > 1 && mode !== "pdf") text += "\n" + frames.slice(1).map(item => `Frame ${item.id} · ${item.url}`).join("\n");
         const start = Math.max(0, Math.min(offset ?? 0, text.length));
         const end = Math.min(text.length, start + readChunkLength);
         return { tab: this.#summary(page), text: text.slice(start, end), total: text.length, nextOffset: end < text.length ? end : null };
       },
-      screenshot: async ({ tab, ref, fullPage }) => {
-        const page = await this.#agentPage(tab);
+      screenshot: async ({ tab, ref, fullPage, signal }) => {
+        const page = await this.#agentPage(tab, signal);
         const contents = page.view.webContents;
-        const cdp = await this.#debugger(page);
-        const viewport = await this.#viewport(page);
+        const cdp = await abortable(this.#debugger(page), signal);
+        const viewport = await abortable(this.#viewport(page), signal);
         let image: NativeImage;
         if (fullPage) {
-          const metrics = await cdp.sendCommand("Page.getLayoutMetrics") as { cssContentSize?: { width: number; height: number } };
+          const metrics = await abortable(cdp.sendCommand("Page.getLayoutMetrics"), signal) as { cssContentSize?: { width: number; height: number } };
           const width = Math.max(1, Math.ceil(metrics.cssContentSize?.width ?? viewport.width));
           const height = Math.max(1, Math.min(fullPageMaxHeight, Math.ceil(metrics.cssContentSize?.height ?? viewport.height)));
-          const shot = await cdp.sendCommand("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width, height, scale: 1 } }) as { data: string };
+          const shot = await abortable(cdp.sendCommand("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width, height, scale: 1 } }), signal) as { data: string };
           image = nativeImage.createFromBuffer(Buffer.from(shot.data, "base64"));
           image = image.resize({ width });
         } else if (ref) {
-          const box = await this.#elementBox(page, ref);
+          const box = await abortable(this.#elementBox(page, ref, true, signal), signal);
           const rect = {
             x: Math.max(0, Math.floor(box.x)),
             y: Math.max(0, Math.floor(box.y)),
             width: Math.max(1, Math.min(Math.ceil(box.width), viewport.width)),
             height: Math.max(1, Math.min(Math.ceil(box.height), viewport.height)),
           };
-          image = await contents.capturePage(rect, { stayHidden: true });
+          image = await abortable(contents.capturePage(rect, { stayHidden: true }), signal);
           image = image.resize({ width: rect.width });
         } else {
-          image = await contents.capturePage(undefined, { stayHidden: true });
+          image = await abortable(contents.capturePage(undefined, { stayHidden: true }), signal);
           image = image.resize({ width: viewport.width });
         }
         this.#touch(page);
@@ -1575,14 +1613,18 @@ export class BuiltInBrowser {
       },
       click: async ({ tab, ref, x, y, double, button = "left", modifiers = [], signal }) => {
         const page = await this.#agentPage(tab, signal);
-        return await this.#exclusive(page, signal, async () => {
-          const cdp = await this.#debugger(page);
-          const point = ref ? await this.#elementCenter(page, ref) : pointFrom(x, y);
+        return await this.#exclusive(page, signal, async signal => {
+          const cdp = await abortable(this.#debugger(page), signal);
+          const point = ref ? await this.#elementCenter(page, ref, true, signal) : pointFrom(x, y);
+          const before = ref ? await this.#elementState(page, ref, signal) : "";
           const bits = { Alt: 1, Control: 2, Meta: 4, Shift: 8 };
           const held = modifiers.reduce((value, key) => value | bits[key], 0);
-          return await this.#observeAction(page, signal, async () => {
+          const action = await this.#observeAction(page, signal, async () => {
+            if (ref) await abortable(page.frames.hit(ref, point), signal);
+            signal?.throwIfAborted();
             await cdp.sendCommand("Input.dispatchMouseEvent", { type: "mouseMoved", ...point, modifiers: held });
             for (let count = 1; count <= (double ? 2 : 1); count += 1) {
+              if (ref) await abortable(page.frames.hit(ref, point), signal);
               // Stop during the move, or between two clicks, presses nothing more.
               signal?.throwIfAborted();
               await cdp.sendCommand("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button, modifiers: held, clickCount: count });
@@ -1590,13 +1632,18 @@ export class BuiltInBrowser {
               await cdp.sendCommand("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button, modifiers: held, clickCount: count });
             }
           });
+          if (ref && before && !action.navigated && !page.dialogs.current) {
+            const after = await abortable(this.#elementState(page, ref, signal).catch(() => ""), signal);
+            if (after && after !== before) action.effect = `Target state changed from ${before} to ${after}.`;
+          }
+          return action;
         });
       },
       hover: async ({ tab, ref, x, y, signal }) => {
         const page = await this.#agentPage(tab, signal);
-        return await this.#exclusive(page, signal, async () => {
-          const cdp = await this.#debugger(page);
-          const point = ref ? await this.#elementCenter(page, ref) : pointFrom(x, y);
+        return await this.#exclusive(page, signal, async signal => {
+          const cdp = await abortable(this.#debugger(page), signal);
+          const point = ref ? await this.#elementCenter(page, ref, true, signal) : pointFrom(x, y);
           return await this.#observeAction(page, signal, async () => {
             signal?.throwIfAborted();
             await cdp.sendCommand("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
@@ -1605,16 +1652,19 @@ export class BuiltInBrowser {
       },
       drag: async ({ tab, from, to, signal }) => {
         const page = await this.#agentPage(tab, signal);
-        return await this.#exclusive(page, signal, async () => {
-          const cdp = await this.#debugger(page);
-          const target = async (value: BrowserTarget) => value.ref ? this.#elementCenter(page, value.ref, false) : pointFrom(value.x, value.y);
+        return await this.#exclusive(page, signal, async signal => {
+          const cdp = await abortable(this.#debugger(page), signal);
+          const target = async (value: BrowserTarget) => value.ref ? this.#elementCenter(page, value.ref, false, signal) : pointFrom(value.x, value.y);
           const start = await target(from);
           const end = await target(to);
-          const viewport = await this.#viewport(page);
+          const viewport = await abortable(this.#viewport(page), signal);
           for (const point of [start, end]) {
             if (point.x >= viewport.width || point.y >= viewport.height) throw new Error("Both drag targets must be visible in the viewport. Scroll and read the page first.");
           }
-          return await this.#observeAction(page, signal, () => this.#drag(cdp, start, end, signal));
+          return await this.#observeAction(page, signal, () => this.#drag(cdp, start, end, signal, async side => {
+            const ref = side === "from" ? from.ref : to.ref;
+            if (ref) await abortable(page.frames.hit(ref, side === "from" ? start : end), signal);
+          }));
         });
       },
       upload: async ({ tab, ref, paths, signal }) => {
@@ -1626,10 +1676,10 @@ export class BuiltInBrowser {
           if (!(await stat(path)).isFile()) throw new Error(`The upload path is not a file: ${path}`);
         }
         const page = await this.#agentPage(tab, signal);
-        return await this.#exclusive(page, signal, async () => {
-          const cdp = await this.#debugger(page);
-          const backendNodeId = refNodeId(ref);
-          const described = await cdp.sendCommand("DOM.describeNode", { backendNodeId }).catch(() => { throw staleRef(ref); });
+        return await this.#exclusive(page, signal, async signal => {
+          await abortable(this.#debugger(page), signal);
+          const { id: backendNodeId, send } = await abortable(page.frames.node(ref), signal);
+          const described = await abortable(send("DOM.describeNode", { backendNodeId }), signal).catch(() => { throw staleRef(ref); });
           const attributes = described.node?.attributes as string[] | undefined;
           const pairs = new Map<string, string>();
           for (let index = 0; index < (attributes?.length ?? 0); index += 2) pairs.set(attributes![index]!, attributes![index + 1]!);
@@ -1641,13 +1691,13 @@ export class BuiltInBrowser {
           return await this.#observeAction(page, signal, async () => {
             signal?.throwIfAborted();
             if (paths.length) {
-              await cdp.sendCommand("DOM.setFileInputFiles", { backendNodeId, files: paths });
+              await send("DOM.setFileInputFiles", { backendNodeId, files: paths });
             } else {
               // Chromium can leave the previous FileList in place for an empty
               // setFileInputFiles call. Emptying a file input's value is permitted.
-              const objectId = await this.#resolve(cdp, ref);
+              const objectId = await abortable(this.#resolve(page, ref), signal);
               signal?.throwIfAborted();
-              await cdp.sendCommand("Runtime.callFunctionOn", { objectId, functionDeclaration: "function() { this.value = ''; this.dispatchEvent(new Event('input', { bubbles: true })); this.dispatchEvent(new Event('change', { bubbles: true })); }" });
+              await send("Runtime.callFunctionOn", { objectId, functionDeclaration: "function() { this.value = ''; this.dispatchEvent(new Event('input', { bubbles: true })); this.dispatchEvent(new Event('change', { bubbles: true })); }" });
             }
           });
         });
@@ -1658,7 +1708,7 @@ export class BuiltInBrowser {
         const records = () => [...this.#downloadRecords.values()].filter((entry) => entry.tab === tab);
         while (records().some((entry) => entry.state === "progressing") && Date.now() < deadline) {
           signal?.throwIfAborted();
-          await delay(100);
+          await abortable(delay(100), signal);
         }
         signal?.throwIfAborted();
         return { tab: this.#summary(page), downloads: records().slice(-50).reverse().map((entry) => ({ ...entry })) };
@@ -1666,22 +1716,24 @@ export class BuiltInBrowser {
       type: async ({ tab, ref, text, clear, submit, signal }) => {
         const page = await this.#agentPage(tab, signal);
         // Focus, selection, and insertion belong together: another Chat's typing waits its turn.
-        return await this.#exclusive(page, signal, async () => {
-          const cdp = await this.#debugger(page);
+        return await this.#exclusive(page, signal, async signal => {
+          const cdp = await abortable(this.#debugger(page), signal);
           return await this.#observeAction(page, signal, async () => {
             if (ref) {
-              const backendNodeId = refNodeId(ref);
-              const described = await cdp.sendCommand("DOM.describeNode", { backendNodeId }).catch(() => { throw staleRef(ref); }) as { node?: { nodeName?: string } };
+              const { id: backendNodeId, send } = await abortable(page.frames.node(ref), signal);
+              const described = await abortable(send("DOM.describeNode", { backendNodeId }), signal).catch(() => { throw staleRef(ref); }) as { node?: { nodeName?: string } };
               if (described.node?.nodeName === "SELECT") {
-                const object = await this.#resolve(cdp, ref);
-                const chosen = await cdp.sendCommand("Runtime.callFunctionOn", { objectId: object, functionDeclaration: chooseOptionFunction, arguments: [{ value: text }], returnByValue: true }) as { result?: { value?: unknown } };
+                const object = await abortable(this.#resolve(page, ref), signal);
+                signal?.throwIfAborted();
+                const chosen = await send("Runtime.callFunctionOn", { objectId: object, functionDeclaration: chooseOptionFunction, arguments: [{ value: text }], returnByValue: true }) as { result?: { value?: unknown } };
                 if (typeof chosen.result?.value !== "string") throw new Error(`No option in that list matches "${text}". Read the page to see its options.`);
                 return;
               }
-              await cdp.sendCommand("DOM.scrollIntoViewIfNeeded", { backendNodeId }).catch(() => undefined);
               signal?.throwIfAborted();
-              await cdp.sendCommand("DOM.focus", { backendNodeId }).catch(async () => {
-                const point = await this.#elementCenter(page, ref);
+              await send("DOM.scrollIntoViewIfNeeded", { backendNodeId }).catch(() => undefined);
+              signal?.throwIfAborted();
+              await send("DOM.focus", { backendNodeId }).catch(async () => {
+                const point = await this.#elementCenter(page, ref, true, signal);
                 signal?.throwIfAborted();
                 await cdp.sendCommand("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", clickCount: 1 });
                 await cdp.sendCommand("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", clickCount: 1 });
@@ -1689,7 +1741,12 @@ export class BuiltInBrowser {
             }
             if (clear ?? Boolean(ref)) {
               signal?.throwIfAborted();
-              await cdp.sendCommand("Runtime.evaluate", { expression: selectFocusedContentsExpression });
+              if (ref) {
+                const { send } = await abortable(page.frames.node(ref), signal);
+                const objectId = await abortable(this.#resolve(page, ref), signal);
+                signal?.throwIfAborted();
+                await send("Runtime.callFunctionOn", { objectId, functionDeclaration: selectElementContents });
+              } else await cdp.sendCommand("Runtime.evaluate", { expression: `(${selectElementContents}).call(document.activeElement)` });
               if (!text) await this.#press(cdp, parseBrowserKeys("Backspace"), signal);
             }
             signal?.throwIfAborted();
@@ -1701,12 +1758,14 @@ export class BuiltInBrowser {
       press: async ({ tab, ref, keys, signal }) => {
         const presses = parseBrowserKeys(keys);
         const page = await this.#agentPage(tab, signal);
-        return await this.#exclusive(page, signal, async () => {
-          const cdp = await this.#debugger(page);
+        return await this.#exclusive(page, signal, async signal => {
+          const cdp = await abortable(this.#debugger(page), signal);
           return await this.#observeAction(page, signal, async () => {
             if (ref) {
               signal?.throwIfAborted();
-              await cdp.sendCommand("DOM.focus", { backendNodeId: refNodeId(ref) }).catch(() => { throw staleRef(ref); });
+              const { id, send } = await abortable(page.frames.node(ref), signal);
+              signal?.throwIfAborted();
+              await send("DOM.focus", { backendNodeId: id }).catch(() => { throw staleRef(ref); });
             }
             await this.#press(cdp, presses, signal);
           });
@@ -1714,14 +1773,16 @@ export class BuiltInBrowser {
       },
       scroll: async ({ tab, ref, x, y, direction, amount, signal }) => {
         const page = await this.#agentPage(tab, signal);
-        return await this.#exclusive(page, signal, async () => {
-          const cdp = await this.#debugger(page);
+        return await this.#exclusive(page, signal, async signal => {
+          const cdp = await abortable(this.#debugger(page), signal);
           if (ref && !direction && amount === undefined) {
             signal?.throwIfAborted();
-            await cdp.sendCommand("DOM.scrollIntoViewIfNeeded", { backendNodeId: refNodeId(ref) }).catch(() => { throw staleRef(ref); });
+            const { id, send } = await abortable(page.frames.node(ref), signal);
+            signal?.throwIfAborted();
+            await send("DOM.scrollIntoViewIfNeeded", { backendNodeId: id }).catch(() => { throw staleRef(ref); });
           } else {
-            const viewport = await this.#viewport(page);
-            const point = ref ? await this.#elementCenter(page, ref) : x !== undefined || y !== undefined ? pointFrom(x, y) : { x: Math.round(viewport.width / 2), y: Math.round(viewport.height / 2) };
+            const viewport = await abortable(this.#viewport(page), signal);
+            const point = ref ? await this.#elementCenter(page, ref, true, signal) : x !== undefined || y !== undefined ? pointFrom(x, y) : { x: Math.round(viewport.width / 2), y: Math.round(viewport.height / 2) };
             const screens = typeof amount === "number" && Number.isFinite(amount) && amount > 0 ? amount : 1;
             const along = direction === "left" || direction === "right" ? viewport.width : viewport.height;
             const distance = Math.round(along * 0.8 * screens) * (direction === "up" || direction === "left" ? -1 : 1);
@@ -1733,7 +1794,7 @@ export class BuiltInBrowser {
               deltaX: horizontal ? distance : 0,
               deltaY: horizontal ? 0 : distance,
             });
-            await delay(250);
+            await abortable(delay(250), signal);
           }
           this.#touch(page);
           return { tab: this.#summary(page), navigated: false };
@@ -1742,69 +1803,106 @@ export class BuiltInBrowser {
       // A script may await a page event or navigation, so it cannot hold the input
       // queue. Scripts can mutate the page; prefer the queued tools for input.
       evaluate: async ({ tab, script, signal }) => {
-        const page = await this.#agentPage(tab, signal);
-        const cdp = await this.#debugger(page);
-        signal?.throwIfAborted();
-        const evaluation = cdp.sendCommand("Runtime.evaluate", { expression: script, awaitPromise: true, returnByValue: true, userGesture: true }) as Promise<{
+        const timeout = AbortSignal.timeout(navigationTimeoutMs);
+        const until = signal ? AbortSignal.any([timeout, signal]) : timeout;
+        const page = await this.#agentPage(tab, until);
+        const cdp = await abortable(this.#debugger(page), until);
+        until.throwIfAborted();
+        const evaluation = cdp.sendCommand("Runtime.evaluate", { timeout: navigationTimeoutMs, expression: script, awaitPromise: true, returnByValue: true, userGesture: true }) as Promise<{
           result?: { type?: string; value?: unknown; description?: string };
           exceptionDetails?: { text?: string; exception?: { description?: string } };
         }>;
         // A script can leave the page too; while it runs, leaving is the Worker's doing.
         page.agentActs += 1;
-        const outcome = await this.#unlessAsking(page, abortable(evaluation, signal)).finally(() => { page.agentActs -= 1; });
+        const outcome = await this.#unlessAsking(page, abortable(evaluation, until)).then(value => {
+          until.throwIfAborted();
+          return value;
+        }).catch(error => {
+          const reason = timeout.aborted && page.permissions.length
+            ? "The page is waiting for a site permission. Only the person can answer it in the tab."
+            : error instanceof Error ? error.message : String(error);
+          throw new Error(`The script was dispatched. Its outcome is uncertain. ${reason}`);
+        }).finally(() => { page.agentActs -= 1; });
         this.#touch(page);
         if (outcome.exceptionDetails) throw new Error(`The script failed: ${outcome.exceptionDetails.exception?.description ?? outcome.exceptionDetails.text ?? "unknown error"}`);
         const value = outcome.result?.value;
         const result = value === undefined ? (outcome.result?.description ?? outcome.result?.type ?? "undefined") : typeof value === "string" ? value : JSON.stringify(value, null, 2) ?? String(value);
         return { tab: this.#summary(page), result };
       },
-      wait: async ({ tab, text, seconds, signal }) => {
-        const page = await this.#agentPage(tab);
-        const contents = page.view.webContents;
-        const deadline = Date.now() + Math.max(0, seconds) * 1_000;
-        const needle = text?.trim().toLowerCase() ?? "";
-        await this.#debugger(page);
-        for (;;) {
+      dialog: async ({ tab, accept, promptText, signal, owner }) => {
+        const page = await this.#agentPage(tab, signal);
+        signal?.throwIfAborted();
+        const dialog = page.dialogs.current;
+        if (dialog) {
+          page.dialogs.answer(dialog.id, accept, promptText);
+        } else if (page.leaveQuestion) {
+          if (accept && page.leaveQuestion.closing && (!owner || page.openedBy !== "agent" || page.owner !== owner)) throw new Error("Close only tabs this Chat opened.");
+          await this.command(tab, { type: accept ? "leave-page" : "stay-on-page" });
+        } else {
+          throw new Error("This tab has no page dialog.");
+        }
+        return page.closed ? { tab, url: "", title: "Closed tab", loading: false, viewing: false } : this.#summary(page);
+      },
+      wait: async ({ tab, text, seconds, signal, frame, selector, ref, state }) => {
+        const page = await this.#agentPage(tab, signal);
+        const timeout = AbortSignal.timeout(Math.max(1, Math.min(60_000, Math.round(seconds * 1_000))));
+        const until = signal ? AbortSignal.any([timeout, signal]) : timeout;
+        const targeted = Boolean(text || selector || ref || state);
+        try {
+          do {
+            until.throwIfAborted();
+            if (page.closed) throw new Error("That browser tab closed.");
+            if (state === "network-idle") {
+              if (!page.view.webContents.isLoading() && !page.requests.size && Date.now() - page.networkChanged >= 500) break;
+            } else if (!targeted) {
+              if (!page.view.webContents.isLoading()) break;
+            } else {
+              await abortable(this.#debugger(page), until);
+              if (await abortable(this.#waitCondition(page, { frame, text, ref, selector, state }), until)) break;
+            }
+            await abortable(delay(100), until);
+          } while (true);
+          return { tab: this.#summary(page), found: targeted ? true : null };
+        } catch (error) {
           signal?.throwIfAborted();
-          if (page.closed || contents.isDestroyed()) throw new Error("That browser tab closed.");
-          if (needle) {
-            const body = await contents.executeJavaScriptInIsolatedWorld(isolatedWorldId, [{ code: "document.body ? document.body.innerText : ''" }]).catch(() => "");
-            if (typeof body === "string" && body.toLowerCase().includes(needle)) return { tab: this.#summary(page), found: true };
-          } else if (!contents.isLoading()) {
-            return { tab: this.#summary(page), found: null };
-          }
-          if (Date.now() >= deadline) return { tab: this.#summary(page), found: needle ? false : null };
-          await delay(250);
+          if (!timeout.aborted) throw error;
+          return { tab: this.#summary(page), found: targeted ? false : null };
         }
       },
-      console: async ({ tab }) => {
-        const page = await this.#agentPage(tab);
+      console: async ({ tab, signal }) => {
+        const page = await this.#agentPage(tab, signal);
+        signal?.throwIfAborted();
         return { tab: this.#summary(page), entries: [...page.console] };
       },
-      close: async ({ tab, owner }) => {
-        const page = await this.#agentPage(tab);
+      close: async ({ tab, owner, signal }) => {
+        const page = await this.#agentPage(tab, signal);
         if (page.openedBy !== "agent") throw new Error("That tab is the person's. Close only tabs you opened.");
         if (!owner || page.owner !== owner) throw new Error("Another Chat opened that tab. Close only tabs this Chat opened.");
-        this.#forgetListedTab(page.pageId);
+        signal?.throwIfAborted();
         // The action runs as called. The page is given the chance to say it wanted confirming first, so the result can say so.
         const contents = page.view.webContents;
         if (!contents.isDestroyed() && !page.crashed) {
+          this.#cancelDocumentLeave(page);
           page.leftUnconfirmed = false;
-          page.leaving = { by: "agent", redo: () => undefined, at: Date.now() };
+          page.leaving = { by: "agent", closing: true, redo: () => this.#destroy(page), at: Date.now() };
           contents.close({ waitForBeforeUnload: true });
           const deadline = Date.now() + closeGraceMs;
-          while (!page.closed && !contents.isDestroyed() && Date.now() < deadline) await delay(25);
+          while (!page.closed && !contents.isDestroyed() && Date.now() < deadline) {
+            if (page.leaveQuestion || page.dialogs.current) return { pending: this.#summary(page) };
+            await abortable(delay(25), signal);
+          }
         }
+        signal?.throwIfAborted();
         const leftUnconfirmed = page.leftUnconfirmed;
         this.#destroy(page);
         return leftUnconfirmed ? { leftUnconfirmed: true } : {};
       },
     };
     // Every step a Chat's Worker takes in a page marks the page as in use by that Chat.
-    const marked = <Input extends { tab: string; owner?: string; signal?: AbortSignal }, Result>(operation: (input: Input) => Promise<Result>) => async (input: Input): Promise<Result> => {
+    const marked = <Input extends { tab: string; owner?: string; marker?: string; signal?: AbortSignal }, Result>(operation: (input: Input) => Promise<Result>) => async (input: Input): Promise<Result> => {
       if (!input.owner) return await operation(input);
       const page = await this.#agentPage(input.tab, input.signal);
-      return await this.#using(page, input.owner, () => operation(input));
+      return await this.#using(page, input.marker ?? input.owner, () => operation(input));
     };
     return {
       ...operations,
@@ -1821,6 +1919,8 @@ export class BuiltInBrowser {
       scroll: marked(operations.scroll),
       evaluate: marked(operations.evaluate),
       wait: marked(operations.wait),
+      console: marked(operations.console),
+      dialog: marked(operations.dialog),
     };
   }
 
@@ -1845,6 +1945,9 @@ export class BuiltInBrowser {
     const destroyed = contents.isDestroyed();
     return {
       tab: page.pageId,
+      ...(page.opener && { opener: page.opener }),
+      ...(page.dialogs.current ? { dialog: { type: page.dialogs.current.type, message: page.dialogs.current.message } } :
+        page.leaveQuestion ? { dialog: { type: "beforeunload", message: "Leave this page? Unsaved changes may be lost." } } : {}),
       url: destroyed ? "" : contents.getURL(),
       title: destroyed ? "" : contents.getTitle(),
       loading: destroyed ? false : contents.isLoading(),
@@ -1858,28 +1961,43 @@ export class BuiltInBrowser {
 
   /** A tab a Worker named: a live page, or a restored tab that loads now. */
   async #agentPage(tab: string, signal?: AbortSignal): Promise<BrowserPage> {
+    signal?.throwIfAborted();
     const pageId = tab.trim();
     const live = this.#pages.get(pageId);
     if (live && !live.closed && !live.view.webContents.isDestroyed()) return live;
     const listed = this.#listedTabs().find((item) => item.tab.pageId === pageId);
     const restored = listed?.tab;
     if (restored && restored.url && isBrowserAddress(restored.url)) {
-      const page = this.#createPage(pageId, restored.url, "person", undefined, null, listed.window);
-      await delay(50);
-      await this.#waitForLoad(page, signal);
+      const page = this.#createPage(pageId, "", "person", undefined, null, listed.window);
+      this.#leave(page, "agent", () => { void this.#load(page, restored.url); });
+      await this.#waitForNavigation(page, signal);
       return page;
     }
     throw new Error(`There is no browser tab "${tab}". Use browser_tabs to see the open tabs, or browser_open to open one.`);
   }
 
+  /** Keep page-dialog and embedded-target events available even between Chat turns. */
+  #monitor(page: BrowserPage): Promise<void> {
+    if (page.monitorReady) return page.monitorReady;
+    const cdp = page.view.webContents.debugger;
+    page.monitorReady = (async () => {
+      if (!cdp.isAttached()) cdp.attach("1.3");
+      cdp.once("detach", () => {
+        page.monitorReady = null;
+        page.debuggerReady = null;
+        page.frames = new BrowserFrames(cdp);
+      });
+      await Promise.all([cdp.sendCommand("Page.enable"), page.frames.listen(), enablePagePrompts(cdp)]);
+    })().catch(error => { page.monitorReady = null; throw error; });
+    return page.monitorReady;
+  }
+
   async #debugger(page: BrowserPage): Promise<Debugger> {
     this.#touch(page);
-    const contents = page.view.webContents;
-    if (page.debuggerReady && contents.debugger.isAttached()) return await page.debuggerReady;
+    if (page.debuggerReady) return await page.debuggerReady;
     page.debuggerReady = (async () => {
-      const cdp = contents.debugger;
-      if (!cdp.isAttached()) cdp.attach("1.3");
-      cdp.once("detach", () => { page.debuggerReady = null; });
+      await this.#monitor(page);
+      const cdp = page.view.webContents.debugger;
       // A background page then renders and takes input as if it were in front.
       await cdp.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
       await cdp.sendCommand("DOM.enable");
@@ -1900,20 +2018,76 @@ export class BuiltInBrowser {
       page.debuggerIdle = null;
       const contents = page.view.webContents;
       if (!contents.isDestroyed() && contents.debugger.isAttached()) {
-        try { contents.debugger.detach(); } catch { /* already detached */ }
+        void contents.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => undefined);
+        void contents.debugger.sendCommand("DOM.disable").catch(() => undefined);
       }
       page.debuggerReady = null;
     }, agentIdleDetachMs);
     page.debuggerIdle.unref?.();
   }
 
-  async #waitForLoad(page: BrowserPage, signal: AbortSignal | undefined, timeoutMs = navigationTimeoutMs): Promise<void> {
+  #stopNavigation(page: BrowserPage, navigation: number): void {
+    if (page.navigation !== navigation || page.view.webContents.isDestroyed()) return;
+    this.#cancelDocumentLeave(page);
+    page.leaving = null;
+    page.leaveQuestion = null;
+    page.view.webContents.stop();
+    this.#emit(page);
+  }
+
+  async #waitForNavigation(page: BrowserPage, signal?: AbortSignal) {
+    const navigation = page.navigation;
+    // loadURL and the history methods may begin before or after returning. A
+    // subsequent host navigation invalidates the generation synchronously;
+    // renderer navigation invalidates it through will-navigate.
+    const stop = () => this.#stopNavigation(page, navigation);
+    signal?.addEventListener("abort", stop, { once: true });
+    try {
+      if (signal?.aborted) { stop(); signal.throwIfAborted(); }
+      await abortable(delay(50), signal);
+      await this.#waitForLoad(page, signal, navigationTimeoutMs, navigation);
+    } finally {
+      signal?.removeEventListener("abort", stop);
+    }
+  }
+
+  async #waitCondition(page: BrowserPage, input: { frame?: string; ref?: string; selector?: string; text?: string; state?: string }) {
+    const condition = `function(el) {
+      if (!el?.isConnected) return false;
+      if (${JSON.stringify(input.state)} === "enabled") return !el.matches(":disabled, [aria-disabled=true]") && !el.closest("[inert], [aria-disabled=true]");
+      if (${JSON.stringify(input.state)} === "visible") return el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && el.getClientRects().length > 0;
+      return true;
+    }`;
+    if (input.ref) {
+      const { send } = await page.frames.node(input.ref);
+      const objectId = await this.#resolve(page, input.ref).catch(() => null);
+      if (!objectId) return false;
+      try {
+        return (await send("Runtime.callFunctionOn", { objectId, functionDeclaration: `function() { return (${condition})(this); }`, returnByValue: true })).result.value;
+      } finally { void send("Runtime.releaseObject", { objectId }).catch(() => undefined); }
+    }
+    const frame = await page.frames.frame(input.frame);
+    return page.frames.evaluate(frame, input.selector
+      ? `(${condition})(document.querySelector(${JSON.stringify(input.selector)}))`
+      : `(document.body?.innerText || "").toLowerCase().includes(${JSON.stringify(input.text?.toLowerCase())})`);
+  }
+
+  async #elementState(page: BrowserPage, ref: string, signal?: AbortSignal): Promise<string> {
+    const { id, send } = await abortable(page.frames.node(ref), signal);
+    const tree = await abortable(send("Accessibility.getPartialAXTree", { backendNodeId: id, fetchRelatives: false }).catch(() => null), signal);
+    const state = (tree?.nodes?.[0]?.properties ?? []).filter((p: {name: string}) => ["focused", "checked", "expanded", "pressed", "selected"].includes(p.name));
+    return state.map((p: {name: string; value: {value: unknown}}) => `${p.name}=${p.value.value}`).join(", ") || "no active state";
+  }
+
+  async #waitForLoad(page: BrowserPage, signal: AbortSignal | undefined, timeoutMs = navigationTimeoutMs, navigation?: number): Promise<void> {
     const contents = page.view.webContents;
     const deadline = Date.now() + timeoutMs;
-    while (!contents.isDestroyed() && contents.isLoading() && Date.now() < deadline) {
+    while (!contents.isDestroyed() && contents.isLoading() && !page.dialogs.current && !page.leaveQuestion && Date.now() < deadline && (navigation === undefined || navigation === page.navigation)) {
       signal?.throwIfAborted();
-      await delay(100);
+      await abortable(delay(100), signal);
     }
+    signal?.throwIfAborted();
+    if (navigation !== undefined && navigation !== page.navigation) throw new Error("Another navigation replaced this load. Read the tab to see its current page.");
     this.#touch(page);
   }
 
@@ -1922,23 +2096,31 @@ export class BuiltInBrowser {
    * otherwise move focus under each other. An operation waits for the one
    * before it to finish; Stop while waiting gives up the turn without acting.
    */
-  async #exclusive<T>(page: BrowserPage, signal: AbortSignal | undefined, operation: () => Promise<T>): Promise<T> {
+  async #exclusive<T>(page: BrowserPage, signal: AbortSignal | undefined, operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
     const previous = page.operations;
-    let finish!: () => void;
-    const mine = new Promise<void>((resolve) => { finish = resolve; });
-    page.operations = previous.then(() => mine);
-    try {
-      await abortable(previous, signal);
-      signal?.throwIfAborted();
-      page.agentActs += 1;
-      try {
-        return await operation();
-      } finally {
-        page.agentActs -= 1;
+    const modal = new AbortController();
+    const scope = signal ? AbortSignal.any([signal, modal.signal]) : modal.signal;
+    const cdp = page.view.webContents.debugger;
+    const onDialog = (_event: Electron.Event, method: string, params: { type?: string; message?: string }) => {
+      if (method === "Page.javascriptDialogOpening" && params.type !== "beforeunload") {
+        modal.abort(new Error(`Page dialog (${params.type}): ${params.message}. Use browser_dialog to accept or dismiss it, then check the page.`));
       }
-    } finally {
-      finish();
-    }
+    };
+    const run = previous.then(async () => {
+      scope.throwIfAborted();
+      if (page.dialogs.current) throw new Error(`The page is asking "${page.dialogs.current.message}". Answer it with browser_dialog.`);
+      page.agentActs++;
+      try { return await operation(scope); }
+      finally { page.agentActs--; }
+    });
+    // A modal can hold an input acknowledgement. Return its message immediately,
+    // and leave this page's input queue behind the outstanding button/key release.
+    page.operations = run.then(() => undefined, () => undefined);
+    cdp.on("message", onDialog);
+    try {
+      await abortable(previous, scope);
+      return await abortable(run, scope);
+    } finally { cdp.removeListener("message", onDialog); }
   }
 
   /** Runs an input action and reports whether it led to a new page. */
@@ -1949,12 +2131,28 @@ export class BuiltInBrowser {
     signal?.throwIfAborted();
     // A Worker's click or key counts as a press, so a link it opens in a new tab is not blocked.
     if (gesture) page.lastInputAt = Date.now();
-    await action();
-    await delay(300);
-    await this.#waitForLoad(page, signal, actionSettleMs);
-    const navigated = !contents.isDestroyed()
-      && (contents.getURL() !== before.url || contents.navigationHistory.getActiveIndex() !== before.index);
-    return { tab: this.#summary(page), navigated };
+    // Claim only a renderer navigation seen during input dispatch. The window's
+    // address bar never emits will-navigate. A subsequent navigation changes the generation.
+    let navigation: number | undefined;
+    const started = () => { navigation ??= page.navigation; };
+    const stop = () => {
+      contents.removeListener("will-navigate", started);
+      if (navigation !== undefined) this.#stopNavigation(page, navigation);
+    };
+    contents.once("will-navigate", started);
+    signal?.addEventListener("abort", stop, { once: true });
+    try {
+      await action();
+      contents.removeListener("will-navigate", started);
+      await abortable(delay(300), signal);
+      await this.#waitForLoad(page, signal, actionSettleMs);
+      const navigated = !contents.isDestroyed()
+        && (contents.getURL() !== before.url || contents.navigationHistory.getActiveIndex() !== before.index);
+      return { tab: this.#summary(page), navigated };
+    } finally {
+      contents.removeListener("will-navigate", started);
+      signal?.removeEventListener("abort", stop);
+    }
   }
 
   async #press(cdp: Debugger, presses: BrowserKeyPress[], signal?: AbortSignal): Promise<void> {
@@ -1972,7 +2170,7 @@ export class BuiltInBrowser {
   }
 
   /** Real pointer drags, including Chromium's native HTML drag-and-drop path. */
-  async #drag(cdp: Debugger, start: { x: number; y: number }, end: { x: number; y: number }, signal?: AbortSignal): Promise<void> {
+  async #drag(cdp: Debugger, start: { x: number; y: number }, end: { x: number; y: number }, signal: AbortSignal | undefined, check: (side: "from" | "to") => Promise<void>): Promise<void> {
     let data: Record<string, unknown> | null = null;
     let pressed = false;
     let dropped = false;
@@ -1987,9 +2185,13 @@ export class BuiltInBrowser {
       signal?.throwIfAborted();
       await cdp.sendCommand("Input.dispatchMouseEvent", { type: "mouseMoved", ...start });
       signal?.throwIfAborted();
+      await check("from");
+      signal?.throwIfAborted();
       await cdp.sendCommand("Input.dispatchMouseEvent", { type: "mousePressed", ...start, button: "left", buttons: 1, clickCount: 1 });
       pressed = true;
       for (let step = 1; step <= 12; step += 1) {
+        signal?.throwIfAborted();
+        if (step === 12) await check("to");
         signal?.throwIfAborted();
         point = { x: start.x + (end.x - start.x) * step / 12, y: start.y + (end.y - start.y) * step / 12 };
         await cdp.sendCommand("Input.dispatchMouseEvent", { type: "mouseMoved", ...point, button: "left", buttons: 1 });
@@ -1998,6 +2200,8 @@ export class BuiltInBrowser {
       }
       if (data) {
         for (const type of ["dragEnter", "dragOver", "drop"]) {
+          signal?.throwIfAborted();
+          await check("to");
           signal?.throwIfAborted();
           await cdp.sendCommand("Input.dispatchDragEvent", { type, ...end, data });
         }
@@ -2020,27 +2224,31 @@ export class BuiltInBrowser {
     return { width: bounds.width || defaultPageSize.width, height: bounds.height || defaultPageSize.height };
   }
 
-  async #resolve(cdp: Debugger, ref: string): Promise<string> {
-    const resolved = await cdp.sendCommand("DOM.resolveNode", { backendNodeId: refNodeId(ref) }).catch(() => { throw staleRef(ref); }) as { object?: { objectId?: string } };
+  async #resolve(page: BrowserPage, ref: string): Promise<string> {
+    const { id, send } = await page.frames.node(ref);
+    const resolved = await send("DOM.resolveNode", { backendNodeId: id }).catch(() => { throw staleRef(ref); }) as { object?: { objectId?: string } };
     if (!resolved.object?.objectId) throw staleRef(ref);
     return resolved.object.objectId;
   }
 
-  async #elementCenter(page: BrowserPage, ref: string, scroll = true): Promise<{ x: number; y: number }> {
-    const box = await this.#elementBox(page, ref, scroll);
-    const viewport = await this.#viewport(page);
+  async #elementCenter(page: BrowserPage, ref: string, scroll = true, signal?: AbortSignal): Promise<{ x: number; y: number }> {
+    const box = await abortable(this.#elementBox(page, ref, scroll, signal), signal);
+    const viewport = await abortable(this.#viewport(page), signal);
     const left = Math.max(0, box.x), top = Math.max(0, box.y);
     const right = Math.min(viewport.width, box.x + box.width), bottom = Math.min(viewport.height, box.y + box.height);
     if (right <= left || bottom <= top) throw new Error(`The element ${ref} is outside the viewport. Scroll to it first.`);
-    return { x: (left + right) / 2, y: (top + bottom) / 2 };
+    const point = { x: Math.round((left + right) / 2), y: Math.round((top + bottom) / 2) };
+    await abortable(page.frames.hit(ref, point), signal);
+    return point;
   }
 
   /** The element's box in the viewport, after scrolling it into view. */
-  async #elementBox(page: BrowserPage, ref: string, scroll = true): Promise<{ x: number; y: number; width: number; height: number }> {
-    const cdp = await this.#debugger(page);
-    const backendNodeId = refNodeId(ref);
-    if (scroll) await cdp.sendCommand("DOM.scrollIntoViewIfNeeded", { backendNodeId }).catch(() => { throw staleRef(ref); });
-    const quads = await cdp.sendCommand("DOM.getContentQuads", { backendNodeId }).catch(() => { throw staleRef(ref); }) as { quads?: number[][] };
+  async #elementBox(page: BrowserPage, ref: string, scroll = true, signal?: AbortSignal): Promise<{ x: number; y: number; width: number; height: number }> {
+    await abortable(this.#debugger(page), signal);
+    const { id: backendNodeId, send, session } = await page.frames.node(ref);
+    signal?.throwIfAborted();
+    if (scroll) await send("DOM.scrollIntoViewIfNeeded", { backendNodeId }).catch(() => { throw staleRef(ref); });
+    const quads = await send("DOM.getContentQuads", { backendNodeId }).catch(() => { throw staleRef(ref); }) as { quads?: number[][] };
     for (const quad of quads.quads ?? []) {
       if (quad.length < 8) continue;
       const xs = [quad[0]!, quad[2]!, quad[4]!, quad[6]!];
@@ -2049,7 +2257,10 @@ export class BuiltInBrowser {
       const y = Math.min(...ys);
       const width = Math.max(...xs) - x;
       const height = Math.max(...ys) - y;
-      if (width >= 1 && height >= 1) return { x, y, width, height };
+      if (width >= 1 && height >= 1) {
+        const offset = await page.frames.offset(session);
+        return { x: x + offset.x, y: y + offset.y, width, height };
+      }
     }
     throw new Error(`The element ${ref} is not visible on the page, so it cannot be clicked. Read the page again, or scroll to it.`);
   }
@@ -2106,6 +2317,10 @@ export function parseBrowserCommand(value: unknown): BrowserCommand {
     if (!kind) throw new Error("The site permission is invalid.");
     return { type: record.type, kind };
   }
+  if (record.type === "answer-dialog") {
+    if (typeof record.id !== "string" || typeof record.accept !== "boolean" || (record.promptText !== undefined && typeof record.promptText !== "string")) throw new Error("The page dialog answer is invalid.");
+    return { type: "answer-dialog", id: record.id, accept: record.accept, ...(typeof record.promptText === "string" && { promptText: record.promptText }) };
+  }
   if (record.type === "mute") {
     if (typeof record.muted !== "boolean") throw new Error("The browser command is invalid.");
     return { type: "mute", muted: record.muted };
@@ -2143,12 +2358,6 @@ function pushBounded(list: string[], entry: string): void {
   if (list.length > consoleLimit) list.splice(0, list.length - consoleLimit);
 }
 
-function refNodeId(ref: string): number {
-  const id = backendNodeIdForRef(ref);
-  if (id === null) throw new Error(`"${ref}" is not an element ref. Refs look like e123 and come from browser_read.`);
-  return id;
-}
-
 function staleRef(ref: string): Error {
   return new Error(`The element ${ref} is no longer on the page. Read the page again for current refs.`);
 }
@@ -2166,10 +2375,10 @@ function delay(ms: number): Promise<void> {
 
 async function abortable<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
   if (!signal) return await promise;
-  signal.throwIfAborted();
   return await new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(signal.reason instanceof Error ? signal.reason : new Error("Stopped."));
-    signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
     promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
   });
 }
@@ -2189,13 +2398,13 @@ const chooseOptionFunction = `function (wanted) {
 }`;
 
 /** Selects what is in the focused field, so typing replaces it. */
-const selectFocusedContentsExpression = `(() => {
-  const element = document.activeElement;
+const selectElementContents = `function() {
+  const element = this;
   if (!element) return false;
   if (typeof element.select === "function") { element.select(); return true; }
   if (element.isContentEditable) { const range = document.createRange(); range.selectNodeContents(element); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); return true; }
   return false;
-})()`;
+}`;
 
 /** A frame's address, or null once it is gone. */
 function frameAddress(frame: WebFrameMain | null | undefined): string | null {

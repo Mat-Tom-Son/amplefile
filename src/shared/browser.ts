@@ -58,6 +58,14 @@ export const browserPermissionNames: Record<BrowserSitePermission, string> = {
   popups: "Pop-Ups",
 };
 
+export interface BrowserPageDialog {
+  id: string;
+  type: "alert" | "confirm" | "prompt";
+  message: string;
+  origin: string;
+  defaultPrompt?: string;
+}
+
 /** What the renderer shows for one browser tab; the desktop host sends it on every change. */
 export interface BrowserPageState {
   pageId: string;
@@ -76,6 +84,7 @@ export interface BrowserPageState {
   sitePermissions: Array<{ kind: BrowserSitePermission; decision: BrowserSiteDecision }>;
   /** The site is waiting for the person to allow or block something. */
   permissionRequest: BrowserPermissionRequest | null;
+  dialog?: BrowserPageDialog;
   /** Why something the person allowed still cannot work, such as macOS keeping the camera off. */
   notice: { kind: BrowserSitePermission; text: string } | null;
   muted: boolean;
@@ -95,6 +104,7 @@ export type BrowserTabMenuCommand = "duplicate" | "close" | "close-others" | "re
 /** What the window's toolbar, find bar, and notices ask of one page; the desktop host checks each before acting. */
 export type BrowserCommand =
   | { type: "back" | "forward" | "reload" | "stop" | "focus" | "stop-find" | "inspect" | "zoom-in" | "zoom-out" | "zoom-reset" | "dismiss-notice" | "print" | "save-pdf" | "open-blocked-popup" | "allow-popups" | "dismiss-blocked-popup" | "leave-page" | "stay-on-page" }
+  | { type: "answer-dialog"; id: string; accept: boolean; promptText?: string }
   | { type: "mute"; muted: boolean }
   | { type: "find"; text: string; forward: boolean; newSearch: boolean }
   | { type: "forget-permission" | "open-privacy-settings"; kind: BrowserSitePermission };
@@ -195,6 +205,8 @@ export interface BrowserTabSummary {
   url: string;
   title: string;
   loading: boolean;
+  opener?: string;
+  dialog?: { type: string; message: string };
   /** The person has this tab in front. */
   viewing: boolean;
   /** Why the page did not load, or that it stopped. */
@@ -209,6 +221,7 @@ export interface BrowserActionResult {
   tab: BrowserTabSummary;
   /** The action led to a new page. */
   navigated: boolean;
+  effect?: string;
 }
 
 /** A target in viewport CSS pixels, or an observed element. */
@@ -238,26 +251,31 @@ export interface BrowserDownloadRecord {
  */
 export interface BrowserCaller {
   owner?: string;
+  marker?: string;
+  signal?: AbortSignal;
 }
 
+export type BrowserWaitState = "present" | "visible" | "enabled" | "network-idle";
+
 export interface BrowserToolHost {
-  tabs(): Promise<BrowserTabSummary[]>;
-  open(input: BrowserCaller & { url: string; show?: boolean; signal?: AbortSignal }): Promise<BrowserTabSummary>;
-  navigate(input: BrowserCaller & { tab: string; to: string; signal?: AbortSignal }): Promise<BrowserTabSummary>;
-  read(input: BrowserCaller & { tab: string; mode: "structure" | "text"; find?: string; offset?: number }): Promise<{ tab: BrowserTabSummary; text: string; total: number; nextOffset: number | null }>;
+  tabs(signal?: AbortSignal): Promise<BrowserTabSummary[]>;
+  open(input: BrowserCaller & { url: string; show?: boolean }): Promise<BrowserTabSummary>;
+  navigate(input: BrowserCaller & { tab: string; to: string }): Promise<BrowserTabSummary>;
+  read(input: BrowserCaller & { tab: string; mode: "structure" | "text" | "pdf"; frame?: string; page?: number; find?: string; offset?: number }): Promise<{ tab: BrowserTabSummary; text: string; total: number; nextOffset: number | null }>;
   screenshot(input: BrowserCaller & { tab: string; ref?: string; fullPage?: boolean }): Promise<{ tab: BrowserTabSummary; data: string; mimeType: string; width: number; height: number }>;
-  click(input: BrowserCaller & { tab: string; ref?: string; x?: number; y?: number; double?: boolean; button?: "left" | "right" | "middle"; modifiers?: BrowserMouseModifier[]; signal?: AbortSignal }): Promise<BrowserActionResult>;
-  hover(input: BrowserCaller & { tab: string; ref?: string; x?: number; y?: number; signal?: AbortSignal }): Promise<BrowserActionResult>;
-  drag(input: BrowserCaller & { tab: string; from: BrowserTarget; to: BrowserTarget; signal?: AbortSignal }): Promise<BrowserActionResult>;
-  upload(input: BrowserCaller & { tab: string; ref: string; paths: string[]; signal?: AbortSignal }): Promise<BrowserActionResult>;
-  downloads(input: BrowserCaller & { tab: string; seconds?: number; signal?: AbortSignal }): Promise<{ tab: BrowserTabSummary; downloads: BrowserDownloadRecord[] }>;
-  type(input: BrowserCaller & { tab: string; ref?: string; text: string; clear?: boolean; submit?: boolean; signal?: AbortSignal }): Promise<BrowserActionResult>;
-  press(input: BrowserCaller & { tab: string; ref?: string; keys: string; signal?: AbortSignal }): Promise<BrowserActionResult>;
-  scroll(input: BrowserCaller & { tab: string; ref?: string; x?: number; y?: number; direction?: "up" | "down" | "left" | "right"; amount?: number; signal?: AbortSignal }): Promise<BrowserActionResult>;
-  evaluate(input: BrowserCaller & { tab: string; script: string; signal?: AbortSignal }): Promise<{ tab: BrowserTabSummary; result: string }>;
-  wait(input: BrowserCaller & { tab: string; text?: string; seconds: number; signal?: AbortSignal }): Promise<{ tab: BrowserTabSummary; found: boolean | null }>;
+  click(input: BrowserCaller & { tab: string; ref?: string; x?: number; y?: number; double?: boolean; button?: "left" | "right" | "middle"; modifiers?: BrowserMouseModifier[] }): Promise<BrowserActionResult>;
+  hover(input: BrowserCaller & { tab: string; ref?: string; x?: number; y?: number }): Promise<BrowserActionResult>;
+  drag(input: BrowserCaller & { tab: string; from: BrowserTarget; to: BrowserTarget }): Promise<BrowserActionResult>;
+  upload(input: BrowserCaller & { tab: string; ref: string; paths: string[] }): Promise<BrowserActionResult>;
+  downloads(input: BrowserCaller & { tab: string; seconds?: number }): Promise<{ tab: BrowserTabSummary; downloads: BrowserDownloadRecord[] }>;
+  type(input: BrowserCaller & { tab: string; ref?: string; text: string; clear?: boolean; submit?: boolean }): Promise<BrowserActionResult>;
+  press(input: BrowserCaller & { tab: string; ref?: string; keys: string }): Promise<BrowserActionResult>;
+  scroll(input: BrowserCaller & { tab: string; ref?: string; x?: number; y?: number; direction?: "up" | "down" | "left" | "right"; amount?: number }): Promise<BrowserActionResult>;
+  evaluate(input: BrowserCaller & { tab: string; script: string }): Promise<{ tab: BrowserTabSummary; result: string }>;
+  dialog(input: BrowserCaller & { tab: string; accept: boolean; promptText?: string }): Promise<BrowserTabSummary>;
+  wait(input: BrowserCaller & { tab: string; frame?: string; ref?: string; selector?: string; state?: BrowserWaitState; text?: string; seconds: number }): Promise<{ tab: BrowserTabSummary; found: boolean | null }>;
   console(input: BrowserCaller & { tab: string }): Promise<{ tab: BrowserTabSummary; entries: string[] }>;
-  close(input: BrowserCaller & { tab: string }): Promise<{ leftUnconfirmed?: boolean }>;
+  close(input: BrowserCaller & { tab: string }): Promise<{ leftUnconfirmed?: boolean; pending?: BrowserTabSummary }>;
 }
 
 const pageIdPattern = /^[a-z0-9]{6,32}$/;

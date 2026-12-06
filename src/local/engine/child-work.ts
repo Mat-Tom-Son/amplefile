@@ -100,6 +100,7 @@ export async function readChildWork(rpc: EngineConnection, rootId: string, path:
  * Resolve its exact chain of active tasks on the engine, including the owning run. */
 export async function childToolOwner(rpc: EngineConnection, threadId: string) {
   const visited = new Set<string>();
+  const childPath: string[] = [];
   let child = await rpc.call<any>("orchestration.getThreadProjection", { threadId });
   while (child?.thread?.lineage?.relationshipToParent === "subagent" && !visited.has(child.thread.id)) {
     visited.add(child.thread.id);
@@ -108,7 +109,8 @@ export async function childToolOwner(rpc: EngineConnection, threadId: string) {
       ["pending", "running", "waiting"].includes(row.status));
     const run = task && parent.runs.find((r: any) => r.id === task.runId);
     if (!run) return;
-    if (parent.thread.lineage.relationshipToParent !== "subagent") return { threadId: parent.thread.id, messageId: run.userMessageId as string };
+    childPath.unshift(task.id);
+    if (parent.thread.lineage.relationshipToParent !== "subagent") return { threadId: parent.thread.id, messageId: run.userMessageId as string, childPath };
     child = parent;
   }
 }

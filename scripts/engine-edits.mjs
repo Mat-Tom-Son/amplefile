@@ -13,6 +13,26 @@ const registrySupport = "packages/provider-acp-registry/src/server/AcpRegistrySu
 
 export const engineEdits = [
   {
+    why: "A deferred search result tells the caller how to request its omitted schema.",
+    file: "apps/server/src/mcp/McpToolExposure.ts",
+    pattern: /const compact: ListedTool = \{ name: tool\.name, description: tool\.description \};/,
+    replacement: 'const compact: ListedTool = { name: tool.name, description: tool.description.slice(0, 200) + " Search the exact tool name " + tool.name + " for its input schema." };',
+  },
+  {
+    why: "An exact search returns the requested schema alone, including one larger than the broad search budget.",
+    file: "apps/server/src/mcp/McpToolExposure.ts",
+    pattern: /const results: Array<ListedTool> = \[\];/,
+    replacement: `const exact = found.find(tool => tool.name.toLowerCase() === query.trim().toLowerCase());
+        if (exact) return [{ name: exact.name, description: exact.description, inputSchema: exact.inputSchema }];
+        const results: Array<ListedTool> = [];`,
+  },
+  {
+    why: "Pi accepts the MCP JSON Schema on versions without Type.Unsafe.",
+    file: "packages/provider-pi/src/server/mcpExtensionSource.ts",
+    pattern: /return Type\.Object\(\{\}, \{ additionalProperties: true \}\);/,
+    replacement: 'return schema ? { ...schema, type: schema.type ?? "object", properties: schema.properties ?? {} } : Type.Object({}, { additionalProperties: true });',
+  },
+  {
     why: "The desktop can ask for bounded Info suggestions through the Engine's authenticated RPC.",
     file: "packages/contracts/src/rpc.ts",
     pattern: /^import /,

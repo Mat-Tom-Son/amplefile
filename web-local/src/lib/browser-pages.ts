@@ -137,10 +137,12 @@ export function browserHost(url: string): string {
 }
 
 /** The Chat a Worker is using a page from: the host names it `<connected-folder id>/<conversation id>`. */
-export function browserWorkerChat(owner: string): { connectedFolderId: string; conversationId: string } | null {
+export function browserWorkerChat(owner: string): { connectedFolderId: string; conversationId: string; childPath?: string[] } | null {
   const slash = owner.indexOf("/");
   if (slash <= 0 || slash === owner.length - 1) return null;
-  return { connectedFolderId: owner.slice(0, slash), conversationId: owner.slice(slash + 1) };
+  const [conversationId, ...childPath] = owner.slice(slash + 1).split("/");
+  if (!conversationId) return null;
+  return { connectedFolderId: owner.slice(0, slash), conversationId, ...(childPath.length > 0 && { childPath }) };
 }
 
 /**

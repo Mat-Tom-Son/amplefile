@@ -176,3 +176,9 @@ test("a closed tab the desktop offers back never closed, so Reopen Closed Tab do
   state = run([{ type: "close", pageId: "aaaaaa" }], state);
   assert.deepEqual(state.closed.map((entry) => entry.url), ["https://aaaaaa.example.com/"]);
 });
+
+test("a delegated marker carries the root Chat and ordered child path", () => {
+  assert.deepEqual(browserWorkerChat("folder/root/first/nested"), {
+    connectedFolderId: "folder", conversationId: "root", childPath: ["first", "nested"],
+  });
+});

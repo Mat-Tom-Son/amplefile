@@ -109,6 +109,7 @@ interface RunningTurn {
   usage: AmpleFileDurableTurnUsage | null;
   cancelled: boolean;
   controller: AbortController;
+  observations: AbortController;
   calls: Set<Promise<unknown>>;
   connection?: EngineTurnConnection;
   /** The turn has settled, however it ended. */
@@ -237,7 +238,7 @@ export class EngineConversationClient extends EventEmitter implements Conversati
     this.threadId = engineThreadId(connectedFolderRoot, conversationId);
   }
 
-  private toolsFor(turn: RunningTurn, taskId = turn.taskId as string | null | undefined): HostTool[] {
+  private toolsFor(turn: RunningTurn, taskId = turn.taskId as string | null | undefined, owner = this.options.browserOwner, marker?: () => string): HostTool[] {
     const { options, connectedFolderRoot } = this;
     return [
       ...(options.worktrees && taskId ? [createWorktreeTool(options.worktrees, taskId)] : []),
@@ -247,7 +248,7 @@ export class EngineConversationClient extends EventEmitter implements Conversati
       ...(options.imageKeys ? [this.imageTool(options.imageKeys, turn)] : []),
       ...(options.checklist && taskId ? [createChecklistTool({ host: options.checklist, taskId })] : []),
       ...(options.backgroundJobs && taskId ? createBackgroundJobTools({ root: connectedFolderRoot, host: options.backgroundJobs, taskId }) : []),
-      ...(options.browser ? createBrowserTools({ host: options.browser, ...(options.browserOwner ? { owner: options.browserOwner } : {}) }) : []),
+      ...(options.browser ? createBrowserTools({ host: options.browser, ...(owner && { owner }), ...(marker && { marker }) }) : []),
     ];
   }
 
@@ -516,7 +517,7 @@ export class EngineConversationClient extends EventEmitter implements Conversati
     if (this.turn) throw new Error("This Chat is already running a turn.");
     const turn: RunningTurn = {
       messageId: randomUUID(), questions: [], answering: new Set(), childTasks: new Map(), wakeMessages: new Set(), view: new EngineTurn(this.connectedFolderRoot), usage: null,
-      cancelled: false, controller: new AbortController(), calls: new Set(), ...about,
+      cancelled: false, controller: new AbortController(), observations: new AbortController(), calls: new Set(), ...about,
     };
     if (turn.taskId && this.options.delegations) {
       turn.delegations = new DelegatedTasks(() => turn.connection?.rpc ?? this.engine.rpc, this.options.delegations,
@@ -537,6 +538,7 @@ export class EngineConversationClient extends EventEmitter implements Conversati
       throw error;
     } finally {
       turn.over = true;
+      turn.observations.abort();
       await Promise.allSettled(turn.calls);
       try { await turn.delegations?.close(); } finally {
         for (const finish of turn.childTasks.values()) finish();
@@ -745,6 +747,7 @@ export class EngineConversationClient extends EventEmitter implements Conversati
     await turn.delegations?.drain();
     records = [...runs.values()].at(-1) ?? records;
     turn.providerDrained = true;
+    turn.observations.abort();
     await Promise.allSettled(turn.calls);
     if (!turn.silent) await turn.view.captureEdits();
     const usages = [...runs.values()].map(run => run.usage());
@@ -856,9 +859,10 @@ export class EngineConversationClient extends EventEmitter implements Conversati
       .catch(error => { console.warn("Computer Control is unavailable in this Chat:", error instanceof Error ? error.message : String(error)); return undefined; });
     checkTurn(turn);
     const childSessions = new Map<string, HostTool[]>();
-    const scopeTools = (prefix: string, taskId: string | null | undefined) => {
+    const childMarkers = new Map<string, string>();
+    const scopeTools = (prefix: string, taskId: string | null | undefined, owner = this.options.browserOwner, marker?: () => string) => {
       const calls = new Map<string, { name: string; args: unknown; result: Promise<HostToolResult> }>();
-      return [...this.toolsFor(turn, taskId), ...(this.computer?.tools ?? [])].map((tool): HostTool => ({
+      return [...this.toolsFor(turn, taskId, owner, marker), ...(this.computer?.tools ?? [])].map((tool): HostTool => ({
         ...tool,
         parameters: {
           ...tool.parameters,
@@ -877,8 +881,10 @@ export class EngineConversationClient extends EventEmitter implements Conversati
             }
             return prior.result;
           }
+          const signals = [context.signal, turn.controller.signal];
+          if (["browser_tabs", "browser_read", "browser_wait", "browser_downloads", "browser_screenshot", "browser_evaluate"].includes(tool.name)) signals.push(turn.observations.signal);
           const result = Promise.resolve().then(() => tool.execute(args, { ...context,
-            signal: AbortSignal.any([context.signal, turn.controller.signal]), callId: amplefileCall }));
+            signal: AbortSignal.any(signals), callId: amplefileCall }));
           calls.set(amplefileCall, { name: tool.name, args: structuredClone(args), result });
           turn.calls.add(result);
           try { return await result; } finally { turn.calls.delete(result); }
@@ -899,11 +905,14 @@ export class EngineConversationClient extends EventEmitter implements Conversati
         try { await admission; } finally { turn.calls.delete(admission); }
         if (turn.cancelled || turn.over) throw stopped();
       },
-      forChild: (id, messageId) => {
+      forChild: (id, messageId, childPath) => {
         if (turn.cancelled || turn.over || turn.providerDrained || (messageId !== turn.messageId && !turn.wakeMessages.has(messageId))) return;
+        const root = this.options.browserOwner;
+        if (root && childPath) childMarkers.set(id, [root, ...childPath].join("/"));
         let tools = childSessions.get(id);
         if (!tools) {
-          tools = scopeTools(engineId("child-tools", turn.messageId, id).slice(0, -6), null);
+          tools = scopeTools(engineId("child-tools", turn.messageId, id).slice(0, -6), null,
+            root && `${root}/thread/${id}`, root ? () => childMarkers.get(id) ?? root : undefined);
           childSessions.set(id, tools);
         }
         return { tools, cwd: this.connectedFolderRoot };

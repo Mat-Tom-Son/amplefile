@@ -772,3 +772,34 @@ test("the address field shows the typed target immediately and looks up history 
   await view.dom.act(() => resolveHistory!([{ url: "https://studio.example/", title: "Studio", visits: 1, lastVisitedAt: "2026-11-10T12:00:00Z" }]));
   assert.equal(view.pane()!.querySelector('[aria-label="Suggestions"]'), null);
 });
+
+test("the AmpleFile Agent page marker opens its Chat in the popover", async t => {
+  const host = createBridge();
+  const view = await mountWindow(t, host);
+  const destinations: unknown[][] = [];
+  Object.assign(window.ampleFileDesktop!, { agent: { openPopover: (...args: unknown[]) => destinations.push(args) } });
+  await view.dom.act(() => {
+    host.open({ pageId: "agent01", url: "https://example.com/", title: "Example", show: true });
+    host.state(page("agent01", { worker: { owner: "amplefile-agent/chat-2/child" } }));
+  });
+  await view.dom.waitFor(() => view.pane()?.querySelector(".fm-browser-worker-text")?.textContent === "AmpleFile Agent");
+  await view.press("Open the Chat");
+  assert.deepEqual(destinations, [["chat-2", ["child"]]]);
+});
+
+test("the person can answer a page prompt with an empty string", async t => {
+  const host = createBridge([page("first1")]);
+  const view = await mountWindow(t, host);
+  await view.dom.waitFor(() => view.tabs().length === 1);
+  await view.press("Split View");
+  await view.dom.act(() => host.state(page("first1", {
+    dialog: { id: "edit-title", type: "prompt", origin: "https://first1.example.com", message: "Choose a title", defaultPrompt: "Draft" },
+  })));
+  const form = document.querySelector<HTMLFormElement>('form[aria-label="Page dialog"]')!;
+  assert.match(form.textContent!, /Choose a title/);
+  const input = form.querySelector("input")!;
+  assert.equal(input.value, "Draft");
+  input.value = "";
+  await view.dom.act(() => form.requestSubmit());
+  assert.deepEqual(host.named("command").at(-1)!.args, ["first1", { type: "answer-dialog", id: "edit-title", accept: true, promptText: "" }]);
+});

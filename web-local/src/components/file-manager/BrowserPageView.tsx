@@ -162,7 +162,7 @@ export function BrowserPageView({ bridge, tab, sample, page, worker, onNavigate,
 
   // A bar above the page appears or goes: the page moves in the same frame, so it is never drawn over the bar.
   const question = page?.permissionRequest ?? null;
-  useLayoutEffect(() => { placeNowRef.current(); }, [question?.requestId, page?.notice?.text, page?.blockedPopup?.url, findOpen, blocked]);
+  useLayoutEffect(() => { placeNowRef.current(); }, [question?.requestId, page?.dialog?.id, page?.notice?.text, page?.blockedPopup?.url, findOpen, blocked]);
 
   useEffect(() => {
     actionsRef.current = { focusAddress, openFind };
@@ -421,6 +421,17 @@ export function BrowserPageView({ bridge, tab, sample, page, worker, onNavigate,
       <button type="button" className="fm-round-tool" disabled={!external} onClick={() => { const open = window.ampleFileDesktop?.shell.openExternal(url); if (open) run(open, "The page could not open."); }} aria-label="Open in Your Web Browser" title="Open in Your Web Browser"><Open16Regular /></button>
     </div>
     {question ? <SiteQuestion key={question.requestId} request={question} onAnswer={(decision) => answer(question, decision)} /> : null}
+    {page?.dialog ? <form className="fm-browser-strip" aria-label="Page dialog" key={page.dialog.id}
+      onSubmit={event => {
+        event.preventDefault();
+        const value = new window.FormData(event.currentTarget).get("promptText");
+        run(bridge.command(tab.pageId, { type: "answer-dialog", id: page.dialog!.id, accept: true, ...(typeof value === "string" && { promptText: value }) }), "The dialog could not be answered.");
+      }}>
+      <span className="fm-browser-strip-text">{page.dialog.origin} · {page.dialog.message}</span>
+      {page.dialog.type === "prompt" ? <input name="promptText" aria-label="Prompt answer" defaultValue={page.dialog.defaultPrompt} /> : null}
+      {page.dialog.type !== "alert" ? <button type="button" className="fm-btn is-small" onClick={() => run(bridge.command(tab.pageId, { type: "answer-dialog", id: page.dialog!.id, accept: false }), "The dialog could not be dismissed.")}>Cancel</button> : null}
+      <button type="submit" className="fm-btn is-small is-primary">OK</button>
+    </form> : null}
     {page?.notice ? <div className="fm-browser-strip" role="status">
       <Warning16Regular aria-hidden="true" />
       <span className="fm-browser-strip-text">{page.notice.text}</span>

@@ -144,15 +144,15 @@ test("the browser tools name tabs plainly and follow the tab a Chat used", async
   const tools = new Map(createBrowserTools({ host }).map((tool) => [tool.name, tool]));
   assert.deepEqual([...tools.keys()], [
     "browser_tabs", "browser_open", "browser_navigate", "browser_read", "browser_screenshot", "browser_click", "browser_hover", "browser_drag",
-    "browser_upload", "browser_downloads", "browser_type", "browser_press", "browser_scroll", "browser_evaluate", "browser_wait", "browser_close",
+    "browser_upload", "browser_downloads", "browser_type", "browser_press", "browser_scroll", "browser_evaluate", "browser_wait", "browser_dialog", "browser_close",
   ]);
   const run = async (name: string, params: Record<string, unknown>) => {
     const result = await tools.get(name)!.execute(params as never, { signal: undefined as never, cwd: "/" }) as { content: Array<{ type: string; text?: string; data?: string }> };
     return result;
   };
 
-  // With nothing used yet, the default tab is the one the person is looking at.
-  const firstRead = await run("browser_read", {});
+  await assert.rejects(run("browser_read", {}), /pick a tab/);
+  const firstRead = await run("browser_read", { tab: "mine01" });
   assert.deepEqual(calls.at(-1), { method: "read", input: { tab: "mine01", mode: "structure" } });
   assert.match(firstRead.content[0]!.text!, /^Tab mine01 "Example" · https:\/\/example\.com\/ \(the person is looking at it\)/);
   assert.match(firstRead.content[0]!.text!, /Read on with offset 50000\./);
@@ -176,6 +176,11 @@ test("the browser tools name tabs plainly and follow the tab a Chat used", async
   const owned = new Map(createBrowserTools({ host, owner: "af-1/chat-1" }).map((tool) => [tool.name, tool]));
   await owned.get("browser_open")!.execute({ url: "docs.example" } as never, { signal: undefined as never, cwd: "/" });
   assert.deepEqual(calls.at(-1), { method: "open", input: { url: "docs.example", owner: "af-1/chat-1" } });
+  const followup = createBrowserTools({ host, owner: "af-1/chat-1" }).find(tool => tool.name === "browser_read")!;
+  await followup.execute({}, { signal: undefined as never, cwd: "/" });
+  assert.deepEqual(calls.at(-1)?.input, { tab: "work01", mode: "structure", owner: "af-1/chat-1" });
+  const child = createBrowserTools({ host, owner: "af-1/chat-1/thread/child" }).find(tool => tool.name === "browser_read")!;
+  await assert.rejects(child.execute({}, { signal: undefined as never, cwd: "/" }), /pick a tab/);
   await owned.get("browser_close")!.execute({ tab: "work01" } as never, { signal: undefined as never, cwd: "/" });
   assert.deepEqual(calls.at(-1), { method: "close", input: { tab: "work01", owner: "af-1/chat-1" } });
   // Every call names the Chat, so the tab can show which Worker is using it.
@@ -241,7 +246,7 @@ test("advanced browser tools keep Chat attribution, Stop, targets, and download 
     return await tool.execute(params, { signal, cwd: "/" }) as { content: Array<{ text?: string }> };
   };
   const by = { tab: tab.tab, owner: "amplefile-agent/chat-1", signal };
-  await run("browser_hover", { ref: "e1" });
+  await run("browser_hover", { tab: tab.tab, ref: "e1" });
   assert.deepEqual(calls.at(-1), { method: "hover", input: { ...by, ref: "e1" } });
   await run("browser_drag", { from: { ref: "e1" }, to: { x: 120, y: 50 } });
   assert.deepEqual(calls.at(-1), { method: "drag", input: { ...by, from: { ref: "e1" }, to: { x: 120, y: 50 } } });

@@ -100,7 +100,7 @@ function addRecognizedLines(native: string, recognized: string): string {
   return additions.length ? native + "\n" + additions.join("\n") : native;
 }
 
-async function read(bytes: Uint8Array, ocr: boolean, from: number, ocrPages: number): Promise<Record<string, unknown>> {
+async function read(bytes: Uint8Array, ocr: boolean, from: number, ocrPages: number, limit?: number): Promise<Record<string, unknown>> {
   const open = (data: Uint8Array) => pdfjs.getDocument({
     // A plain view: PDF.js refuses a Node Buffer.
     data,
@@ -143,7 +143,7 @@ async function read(bytes: Uint8Array, ocr: boolean, from: number, ocrPages: num
     let characters = 0;
     let truncated = recovered || pageCount > bounds.maxPdfPages;
     let recognized = 0;
-    for (let number = from; number <= Math.min(pageCount, bounds.maxPdfPages); number++) {
+    for (let number = from; number <= Math.min(pageCount, limit ? from + limit - 1 : bounds.maxPdfPages); number++) {
       let text = "";
       try {
         const page = await document.getPage(number);
@@ -204,14 +204,15 @@ async function read(bytes: Uint8Array, ocr: boolean, from: number, ocrPages: num
 }
 
 serve(async message => {
-  const value = message as { type?: unknown; bytes?: unknown; format?: ReaderFormat; ocr?: boolean; from?: unknown; ocrPages?: unknown } | null;
+  const value = message as { type?: unknown; bytes?: unknown; format?: ReaderFormat; ocr?: boolean; from?: unknown; limit?: number; ocrPages?: unknown } | null;
   const from = value?.from ?? 1, ocrPages = value?.ocrPages ?? bounds.maxRecognizedPdfPages;
   if (value?.type !== "read" || !(value.bytes instanceof Uint8Array) || !Number.isSafeInteger(from) || (from as number) < 1
+    || (value.limit !== undefined && (!Number.isSafeInteger(value.limit) || value.limit < 1 || value.limit > bounds.pdfBatchPages))
     || !Number.isSafeInteger(ocrPages) || (ocrPages as number) < 0 || (value.format === "tiff" && ocrPages === 0)) { throw new Error("Invalid reader request."); }
   // Anything thrown here is not an answer: the process ends, and the host says `reader-ended`.
   const result = value.format === "tiff" ? readTiff(value.bytes, from as number, ocrPages as number)
     : value.format && value.format !== "pdf" ? readDocument(value.bytes, value.format)
-    : read(value.bytes, value.ocr !== false, from as number, ocrPages as number);
+    : read(value.bytes, value.ocr !== false, from as number, ocrPages as number, value.limit);
   // Each request gets its own OCR engine: WebAssembly memory only grows, so a kept one would carry every page before.
   return result.finally(releaseEngine);
 });

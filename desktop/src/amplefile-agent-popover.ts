@@ -35,6 +35,7 @@ export class AmpleFileAgentPopover {
   #window: BrowserWindow | null = null;
   #options: AmpleFileAgentPopoverOptions;
   #loaded = false;
+  #requestedChat?: { id: string; path: string[] };
   #pendingStaged: AmpleFileAgentStagedItem[] = [];
   #destroyed = false;
   #lastBlurHiddenAt: number | null = null;
@@ -94,6 +95,18 @@ export class AmpleFileAgentPopover {
     } finally {
       this.#pendingShow = null;
     }
+  }
+
+  async showChat(id: string, path: string[], anchor: Rectangle | null) {
+    this.#requestedChat = { id, path };
+    await this.show(anchor);
+    this.#showRequestedChat();
+  }
+
+  #showRequestedChat() {
+    if (!this.#loaded || !this.#requestedChat) return;
+    this.send("amplefile:agent:show-chat", this.#requestedChat.id, this.#requestedChat.path);
+    this.#requestedChat = undefined;
   }
 
   hide(): void {
@@ -208,6 +221,7 @@ export class AmpleFileAgentPopover {
     });
     window.webContents.on("did-finish-load", () => {
       this.#loaded = true;
+      this.#showRequestedChat();
       this.#flushStaged();
     });
     try {

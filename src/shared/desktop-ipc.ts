@@ -336,6 +336,7 @@ export interface DesktopInvokeChannels {
   "amplefile:window:set-close-to-tray": (enabled: boolean) => CloseToTrayStatus;
   "amplefile:menu:popup": (menuId: ApplicationMenuId, bounds: Point) => void;
 
+  "amplefile:agent:open-popover": (conversationId: string, childPath: string[]) => boolean;
   "amplefile:agent:open-agent-draft": (text: string) => boolean;
   "amplefile:agent:open-main": () => boolean;
   "amplefile:agent:open-ai-models-settings": (destination?: "connect") => boolean;
@@ -403,6 +404,7 @@ export interface DesktopEventChannels {
   "amplefile:menu-command": (command: RendererMenuCommand) => void;
   "amplefile:file-clipboard:cut-changed": (cut: FileClipboardCut | null) => void;
   "amplefile:agent:open-settings": (scope?: "agent" | "connect") => void;
+  "amplefile:agent:show-chat": (conversationId: string, childPath: string[]) => void;
   "amplefile:agent:staged": (items: AmpleFileAgentStagedItem[]) => void;
   "amplefile:window:accent-color-changed": (accent: string | null) => void;
   "amplefile:updates:status-changed": (status: DesktopUpdateStatus) => void;
@@ -539,6 +541,7 @@ export interface AmpleFileDesktopBridge {
   agent: {
     /** The local path of a file dropped on the AmpleFile Agent panel. */
     getPathForFile?: (file: File) => string;
+    openPopover?: Invoke<"amplefile:agent:open-popover">;
     openAmpleFileAgentDraft?: Invoke<"amplefile:agent:open-agent-draft">;
     onOpenSettings: Listen<"amplefile:agent:open-settings">;
   };
@@ -664,6 +667,7 @@ export interface AmpleFileAgentPopoverBridge {
     hide: Send<"amplefile:agent:hide">;
     openMainWindow: Invoke<"amplefile:agent:open-main">;
     openAiModelsSettings: Invoke<"amplefile:agent:open-ai-models-settings">;
+    onShowChat?: Listen<"amplefile:agent:show-chat">;
     onStaged: Listen<"amplefile:agent:staged">;
   };
   window: {
