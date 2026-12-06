@@ -1,6 +1,7 @@
 // Engine threads are machine-local. Always resolve the portable Chat first,
 // then follow only its recorded subagent edges when reading or answering.
 import { pendingRuntimeQuestions, questionUnavailable, respondToRuntimeQuestion } from "../engine/runtime-questions.js";
+import type { ModelChoice } from "../../shared/model-defaults.js";
 import { childStatusLabels, type ChatChildLink } from "../../shared/chat-child.js";
 import { conversationTranscriptRevision, type ConversationSummary } from "../agent/chat-store.js";
 import { getConnectedFolder } from "../connected-folder.js";
@@ -11,12 +12,16 @@ import { badRequest, match, notFound, readJsonBody, sendJson } from "./http.js";
 import { clientKey, type LocalApiRequest, type LocalApiState } from "./state.js";
 import { engineNotRunning } from "./engine-models.js";
 
-export async function chatChildren(state: LocalApiState, root: string, chat: ConversationSummary, connectedFolderId?: string): Promise<ChatChildLink[]> {
-  if (!state.engine) return [];
+interface ChatThreadSummary {
+  children: ChatChildLink[];
+  turnModel?: ModelChoice;
+}
+
+export async function chatThreadSummary(state: LocalApiState, root: string, chat: ConversationSummary, connectedFolderId?: string): Promise<ChatThreadSummary> {
   const threadId = engineThreadId(root, chat.id);
-  const family = await state.engine.rpc.call<{ threads: any[] }>("orchestration.getThreadFamily", { threadId });
+  const family = await state.engine?.rpc.call<{ threads: any[] }>("orchestration.getThreadFamily", { threadId }).catch(() => undefined);
   const byParent = new Map<string, any[]>();
-  for (const shell of family.threads) {
+  for (const shell of family?.threads ?? []) {
     if (shell.lineage.relationshipToParent !== "subagent" || shell.forkedFrom?.type !== "node") continue;
     const parent = shell.lineage.parentThreadId;
     if (!byParent.has(parent)) byParent.set(parent, []);
@@ -39,7 +44,16 @@ export async function chatChildren(state: LocalApiState, root: string, chat: Con
     }
   };
   visit(threadId, []);
-  return links;
+  // AmpleFile changes the thread selection when dispatching a turn. A change
+  // in Settings alone only changes what the composer offers for the next one.
+  const thread = family?.threads?.find(shell => shell.id === threadId);
+  if (thread?.latestRunId && thread.modelSelection) {
+    return { children: links, turnModel: { provider: thread.providerInstanceId, model: thread.modelSelection.model } };
+  }
+  // A moved folder or an unavailable Engine can still have a metered turn on this Mac.
+  const turn = state.requests.latestForConversation(chat.id, { connectedFolderId })?.turns.at(-1);
+  const usage = turn && state.turnStore.get(turn.taskId)?.usage;
+  return { children: links, turnModel: usage && { provider: usage.provider, model: usage.modelId } };
 }
 
 export async function handleChildRoutes({ state, url, req, res, method }: LocalApiRequest): Promise<boolean> {

@@ -9,6 +9,7 @@ export function IconCredits() {
         Adapted for inline rendering with simplified paths. Brand names and marks belong to their respective owners;
         their use does not imply endorsement.
       </p>
+      <p>Chat header marks come from T3 Code, Lobe Icons, GitHub Octicons, and Pi under the MIT License.</p>
       <p>These artwork licenses are separate from the MIT license for AmpleFile’s own code. The icons are provided without warranties under their respective licenses.</p>
     </details>
   );

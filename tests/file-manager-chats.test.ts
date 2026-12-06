@@ -9,6 +9,8 @@ import { applicationAppearanceVariables, builtInAppearancePresets, defaultApplic
 import { wcagContrast } from "../src/shared/connected-folder-appearance.js";
 import { ApiError } from "../web-local/src/lib/api.js";
 import { createElement, Fragment } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { HarnessMark } from "../web-local/src/components/chat/HarnessMark.js";
 import { createFileManagerHarness, type ApiAnswer } from "./support/file-manager.js";
 import type { ConnectedFolderCustomizationMap, ConnectedFolderSummary, ConversationSummary } from "../web-local/src/types.js";
 
@@ -316,6 +318,55 @@ test("preview Chats show bare symbols or tinted folders with activity badges and
   assert.ok(!view.requests.some(request => request.path.includes("/conversations")));
 });
 
+test("each app draws its own monochrome mark, named for the app and model", () => {
+  const paths = new Set<string>();
+  for (const [harness, app] of [["claudeAgent", "Claude Code"], ["codex", "Codex"], ["antigravity", "Antigravity"],
+    ["copilot", "GitHub Copilot"], ["Pi", "Pi"]]) {
+    const html = renderToStaticMarkup(createElement(HarnessMark, { harness, model: "Model" }));
+    assert.match(html, new RegExp(`aria-label="Runs on ${app}"`));
+    assert.match(html, new RegExp(`title="${app} · Model"`));
+    assert.match(html, /fill="currentColor"/);
+    paths.add(/ d="([^"]+)"/.exec(html)![1]!);
+  }
+  assert.equal(paths.size, 5);
+  assert.equal(renderToStaticMarkup(createElement(HarnessMark, { harness: "unknown" })), "");
+});
+
+test("new and past Chats show the app their chosen model runs on", async t => {
+  const view = await mount(t, { api(path) {
+    if (path.startsWith("/api/agent/composer")) return { composer: {
+      model: { provider: "pi", id: "model", name: "My Model" }, thinkingLevel: "off", thinkingLevels: [],
+    } };
+    if (path.includes("/shared?page=")) return { messages: [
+      { id: "reply", role: "assistant", content: "Saved reply", createdAt: "2026-10-01T12:00:00Z" },
+    ], before: null, transcriptRevision: "1" };
+  } });
+  await view.click(view.row("Garden beds"));
+  assert.match(view.dom.container.querySelector(".message-list")!.textContent!, /Saved reply/);
+  assert.equal(view.dom.container.querySelector<HTMLElement>('aside .fm-ph [aria-label="Runs on Pi"]')?.title, "Pi · My Model");
+  await view.click(view.row("Watering schedule"));
+  assert.equal(view.dom.container.querySelector<HTMLElement>('aside .fm-ph [aria-label="Runs on Pi"]')?.title, "Pi · My Model");
+});
+
+test("the header follows the chosen model, and a past Chat with no chosen model keeps its last turn's app", async t => {
+  const chat = { ...garden[0]!, turnModel: { provider: "copilot", model: "gpt-5.5" } };
+  const view = await mount(t, { api(path) {
+    if (path === base + "/garden/conversations") return { conversations: [chat] };
+    if (path.includes("?page=")) return { messages: [
+      { id: "reply", role: "assistant", content: "Saved reply", createdAt: chat.updatedAt },
+    ], before: null, transcriptRevision: "1" };
+  } });
+  await view.click(view.row("Garden beds"));
+  const mark = () => view.dom.container.querySelector<HTMLElement>('aside .fm-ph [role="img"]');
+  assert.equal(mark()?.title, "GitHub Copilot · GPT-5.5");
+  const model = { provider: "codex", id: "gpt-6.2-astra", name: "GPT-6.2 Astra" };
+  const stream = view.streams.get(base + "/garden/conversations/shared/events")!;
+  await view.dom.act(() => stream.onmessage?.({ data: JSON.stringify({ type: "runtime", conversationId: "shared", runtime: {
+    model, isStreaming: true, thinkingLevel: "off", usage: { contextTokens: null, contextWindow: null, contextPercent: null, totalTokens: null },
+  } }) }));
+  assert.equal(mark()?.title, "Codex · GPT-6.2 Astra");
+});
+
 test("a parent Chat collects its single and multiple choices before sending one answer", async t => {
   const view = await mount(t, { fixture: true });
   const title = "Plan the weekend work";
@@ -341,6 +392,7 @@ test("both Chat lists fold children independently and open the selected child's 
   await view.click(view.row("Compare Prices"));
   await view.click(disclosure(view.section()!));
   assert.equal(view.titleButton().textContent, "Compare Prices");
+  assert.equal(view.dom.container.querySelector<HTMLElement>('aside .fm-ph [aria-label="Runs on Codex"]')?.title, "Codex · GPT-6.2 Astra");
   assert.match(detail().querySelector(".message.user")!.textContent!, /Compare the two contractor estimates/);
   assert.equal(detail().querySelector(".message.assistant strong")?.textContent, "cabinetry allowances");
   assert.match(detail().querySelector('[aria-label="Turn Steps"]')!.textContent!, /Read Estimates/);

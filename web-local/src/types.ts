@@ -58,6 +58,7 @@ export interface TreeEntry {
 }
 
 export interface ConversationSummary {
+  turnModel?: import("../../src/shared/model-defaults").ModelChoice;
   children?: import("../../src/shared/chat-child").ChatChildLink[];
   id: string;
   title: string;

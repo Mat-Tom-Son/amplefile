@@ -5,7 +5,7 @@
  */
 
 import type { ConversationClient } from "../agent/conversation-client.js";
-import { chatChildren } from "./chat-children.js";
+import { chatThreadSummary } from "./chat-children.js";
 import { copyEngineConversation } from "../engine/engine-conversation-client.js";
 import { createLocalEventSink } from "../local-event-stream.js";
 import { randomUUID } from "node:crypto";
@@ -59,8 +59,8 @@ export async function handleChatRoutes({ state, req, res, url, method }: LocalAp
     const root = connectedFolder.connectedFolderRoot;
     const conversations = await listConversations(root);
     sendJson(res, { conversations: await Promise.all(conversations.map(async chat => {
-      const children = await chatChildren(state, root, chat, connectedFolder.id).catch(() => []);
-      return children.length ? { ...chat, children } : chat;
+      const { children, turnModel } = await chatThreadSummary(state, root, chat, connectedFolder.id);
+      return { ...chat, ...(children.length ? { children } : {}), ...(turnModel ? { turnModel } : {}) };
     })) });
     return true;
   }

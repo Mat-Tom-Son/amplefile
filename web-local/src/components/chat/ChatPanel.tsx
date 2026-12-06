@@ -2,6 +2,9 @@ import { clientTurnIdentity, messageIdentity, steerChat } from "../../lib/chat-d
 import { useTranscriptScroll } from "./useTranscriptScroll";
 import { ChatCompactionNotices, readChatTranscript, visibleChatMessage, type ChatTranscript } from "../../lib/chat-transcript";
 import { EarlierMessages, TranscriptPath, TranscriptRows } from "./TranscriptRows";
+import { createPortal } from "react-dom";
+import { TurnHarnessMark } from "./HarnessMark";
+import { childModelLabel } from "../../lib/model-display";
 import { ChatNotice } from "./ChatNotice";
 import { ChatComposer } from "./ChatComposer";
 import type { MentionFolderOption } from "./FolderMentionMenu";
@@ -56,6 +59,7 @@ const emptyFixtureTreeEntries: TreeEntry[] = [];
 const emptyMentionFolders: readonly MentionFolderOption[] = [];
 
 export function ChatPanel({
+  header, turnModel,
   surfaceTabId,
   connectedFolder,
   connectedFolderCustomizations,
@@ -83,6 +87,8 @@ export function ChatPanel({
   fixtureTreeEntries = emptyFixtureTreeEntries,
   mentionFolders = emptyMentionFolders,
 }: {
+  header?: HTMLElement | null;
+  turnModel?: ConversationSummary["turnModel"];
   surfaceTabId: string;
   connectedFolder: ConnectedFolderSummary;
   connectedFolderCustomizations: ConnectedFolderCustomizationMap;
@@ -922,7 +928,11 @@ export function ChatPanel({
     setMessages((current) => [...current, localUserMessage]);
     scrollMessagesToBottom();
     if (fixtureMode) {
-      const fixtureConversation = conversation ?? { id: "fixture-chat", title: "New Chat", updatedAt: new Date(now).toISOString() };
+      const chosen = composerState?.model;
+      const fixtureConversation = {
+        ...(conversation ?? { id: "fixture-chat", title: "New Chat", updatedAt: new Date(now).toISOString() }),
+        turnModel: chosen && { provider: chosen.provider, model: chosen.id },
+      };
       if (!options.withoutAttachments) setContextAttachments([]);
       setConversation(fixtureConversation);
       onConversationActivated?.(fixtureConversation);
@@ -1244,6 +1254,8 @@ export function ChatPanel({
     });
   }
 
+  const chosenModel = composerState?.model ?? (modelStatus?.provider && modelStatus.model
+    ? { provider: modelStatus.provider, id: modelStatus.model, name: childModelLabel(modelStatus.model) } : undefined);
   const openProviders = useCallback(() => onOpenModelSettings?.("providers"), [onOpenModelSettings]);
   const steerTurnId = running && !pendingSendRef.current && !fixtureMode && !contextAttachments.length
     && !addressedFolderIds(draft, mentionFolders).length ? activeStreamTurnIdRef.current : null;
@@ -1259,6 +1271,8 @@ export function ChatPanel({
 
   return (
     <section className="panel chat-panel is-in-panel">
+      {header && createPortal(<TurnHarnessMark turnModel={(fixtureMode && conversation?.turnModel) || turnModel} runtime={conversationRuntime}
+        chosenModel={chosenModel} interruption={messages.at(-1)?.interruption} empty={!hasTranscript && !openingPastChat && !unavailableChat} />, header)}
       <div className={error ? "chat-top-chrome" : "chat-top-chrome empty"}>
         <div className="chat-top-notice">
           {error ? <ChatNotice text={error} onRetry={notice?.retry} onDismiss={() => setError(null)} /> : null}

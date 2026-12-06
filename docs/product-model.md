@@ -704,7 +704,12 @@ other surface.
   Left and Right switch between focused panel tabs. In a Chat, the title
   menu lists this Connected Folder’s Chats, newest first, with their activity
   and the current Chat checked. **New Chat** opens the message box.
-  Back returns focus to the panel tab. Both the Worker Chat and the AmpleFile Agent popover read the newest
+  Back returns focus to the panel tab. In the window and the AmpleFile Agent popover,
+  a small grey mark at the right of the Chat header identifies the AI agent app
+  the Chat runs on: the running turn's app while a turn runs, otherwise the app of
+  the chosen model, so it changes with the model selector; with no chosen model it
+  shows the last turn's app. Hover over it for the app and model. A delegated Chat
+  shows its own. The mark appears only when the app is known. Both the Worker Chat and the AmpleFile Agent popover read the newest
   50 messages first. Opening or returning to either Chat follows the latest message
 while rows finish loading. Scrolling back reveals **Latest** to return to the
 end. **Load Earlier Messages** reads the preceding page

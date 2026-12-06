@@ -4,7 +4,7 @@
  * parent task.
  */
 
-import { chatChildren } from "./chat-children.js";
+import { chatThreadSummary } from "./chat-children.js";
 import { createLocalEventSink } from "../local-event-stream.js";
 import { isConnectedFolderFileVisible } from "../connected-folder-file-visibility.js";
 import { join } from "node:path";
@@ -531,7 +531,7 @@ function agentChatList(state: LocalApiState, conversations: ConversationSummary[
   return Promise.all(conversations.map(async (conversation) => ({
     ...toActConversationRef(conversation),
     ...await ampleFileAgentConversationAttention(state, conversation.id),
-    children: await chatChildren(state, ampleFileAgentRoot(), conversation).catch(() => []),
+    ...await chatThreadSummary(state, ampleFileAgentRoot(), conversation),
   })));
 }
 

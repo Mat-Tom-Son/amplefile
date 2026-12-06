@@ -536,8 +536,8 @@ export function useWorkerModel(connectedFolderId: string, fixtureMode: boolean, 
   useEffect(() => {
     let cancelled = false;
     if (fixtureMode) {
-      const model = fixtureDefaultModel();
-      setModelStatus({ ready: fixtureAiReady(), configured: fixtureAiReady(), provider: model.provider, model: model.id, error: null });
+      const model = fixtureAiReady() ? fixtureDefaultModel() : undefined;
+      setModelStatus({ ready: !!model, configured: !!model, provider: model?.provider ?? null, model: model?.id ?? null, error: null });
       setComposerState({ model, thinkingLevel: fixtureConversationRuntime.thinkingLevel, thinkingLevels: fixtureConversationRuntime.thinkingLevels ?? [] });
       return;
     }

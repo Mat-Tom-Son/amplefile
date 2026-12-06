@@ -373,6 +373,7 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
   // The Chat the panel holds (docs/product-model.md): one per tab, in the Connected Folder it belongs to
   // (useFolderTabs.ts). Another tab's Chat stays mounted out of sight, so a reply running in it goes on as it was.
   const panelChat: PanelChat | null = folderTabs.chats[tabId] ?? null;
+  const [chatHeader, setChatHeader] = useState<HTMLDivElement | null>(null);
   const visibleChatRef = useRef<HTMLDivElement>(null);
   const setPanelChat = (action: SetStateAction<PanelChat | null>) => folderTabs.setChat(tabId, action);
 
@@ -1882,6 +1883,7 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
       fixture={fixture}
       chat={tabChats.length ? {
         open: Boolean(folderPanel && panelChat && chatConnectedFolder && panelChat.open),
+        headerRef: setChatHeader,
         titleMenu: <ChatTitleMenu title={childTitle || currentChatRow?.chat.title || panelChat?.title || untitledChatLabel}
           rows={chatRows.filter(row => row.folder.id === panelChat?.connectedFolderId)} selectedId={selectedChildKey ?? panelChat?.activeId ?? null}
           onNew={newChat} onOpen={openChatRow} showMenu={menus.showMenu} menu={quickMenu} />,
@@ -1897,11 +1899,12 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
           return <div key={tab.id} className="fm-tab-chat" hidden={tab.id !== tabId}
             ref={tab.id === tabId && folderPanel && chat.open ? visibleChatRef : undefined}>
             <ChildWorkSurface base={`/api/connected-folders/${encodeURIComponent(folder.id)}/conversations/${encodeURIComponent(chat.activeId ?? chat.conversationId ?? "")}`}
-              fixture={fixtureMode} path={path} parentTitle={parentTitle} links={summary?.children}
+              header={tab.id === tabId ? chatHeader : null} fixture={fixtureMode} path={path} parentTitle={parentTitle} links={summary?.children}
               folder={{ id: folder.id, root: folder.connectedFolderRoot, openFile: showChatFile, fixtureEntries: fixture?.trees[folder.id] }}
               onAnswered={() => { if (summary) activity.childAnswered(folder.id, summary, path); }} onOpen={(next, title) => showChild(tab.id, next, title)}>
             <ChatPanel
               key={JSON.stringify([folder.id, chat.conversationId, chat.key])}
+              header={tab.id === tabId && !path.length ? chatHeader : null} turnModel={summary?.turnModel}
               surfaceTabId={`file-manager:${folder.id}:${tab.id}`}
               connectedFolder={folder}
               connectedFolderCustomizations={customizations}

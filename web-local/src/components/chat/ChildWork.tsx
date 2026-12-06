@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { HarnessMark } from "./HarnessMark";
 import { ArrowDown16Regular, ChevronLeft16Regular } from "@fluentui/react-icons";
 import { activeChild, childStatusLabels, type ChatChild, type ChatChildLink, type ChatChildWork } from "../../../../src/shared/chat-child";
 import { childModelLabel } from "../../lib/model-display";
@@ -107,11 +109,12 @@ function ChildTranscript({ url, work, folder, children }: { url: string; work: C
   </div>;
 }
 
-function ChildView({ url, path, parentTitle, back, fixture, fixtureStatus, onAnswered, folder }: {
+function ChildView({ url, path, parentTitle, back, fixture, link, header, onAnswered, folder }: {
   url: string; path: string[]; parentTitle: string; back: () => void; fixture: boolean; folder?: ChildFolder;
-  fixtureStatus?: string; onAnswered: () => void;
+  link?: ChatChildLink; header?: HTMLElement | null; onAnswered: () => void;
 }) {
   const selected = path.at(-1)!;
+  const fixtureStatus = fixture ? link?.status : undefined;
   const [work, setWork] = useState<ChatChildWork>();
   const [error, setError] = useState("");
   const [revision, refresh] = useState(0);
@@ -132,9 +135,11 @@ function ChildView({ url, path, parentTitle, back, fixture, fixtureStatus, onAns
     void load();
     return () => { controller.abort(); clearTimeout(timer); };
   }, [url, fixture, fixtureStatus, revision, selected]);
+  const child = work?.child ?? link;
   const readError = error && <p className="work-error" role="alert">{error} <button className="work-text-button"
     onClick={() => refresh(n => n + 1)}>Try Again</button></p>;
   return <section className={`child-work-view${folder ? " panel chat-panel is-in-panel" : ""}`} aria-label="Subagent Work">
+    {header && createPortal(<HarnessMark harness={child?.harness} model={childModelLabel(child?.model)} />, header)}
     <div className="child-chat-location">
       <button type="button" className="child-breadcrumb" ref={breadcrumb} onClick={back} title={`Back to ${parentTitle}`}
         aria-label={`Back to ${parentTitle}`}><ChevronLeft16Regular aria-hidden="true" /><span>{parentTitle}</span></button>
@@ -154,8 +159,8 @@ function ChildView({ url, path, parentTitle, back, fixture, fixtureStatus, onAns
   </section>;
 }
 
-export function ChildWorkSurface({ base, path, parentTitle, links, folder, onOpen, onAnswered, fixture, children }: {
-  base: string; path: string[]; parentTitle: string; links?: ChatChildLink[]; folder?: ChildFolder;
+export function ChildWorkSurface({ base, header, path, parentTitle, links, folder, onOpen, onAnswered, fixture, children }: {
+  base: string; header?: HTMLElement | null; path: string[]; parentTitle: string; links?: ChatChildLink[]; folder?: ChildFolder;
   onOpen: (path: string[], title?: string) => void; onAnswered: () => void; fixture: boolean; children: ReactNode;
 }) {
   const url = base + "/children?" + new URLSearchParams(path.map(id => ["child", id]));
@@ -163,6 +168,6 @@ export function ChildWorkSurface({ base, path, parentTitle, links, folder, onOpe
   return <ChildNavigation.Provider value={{ open: onOpen, path, links }}>
     <div className="child-parent-chat" hidden={!!selected}>{children}</div>
     {selected && <ChildView key={url} url={url} path={path} parentTitle={parentTitle} folder={folder}
-      onAnswered={onAnswered} fixture={fixture} fixtureStatus={fixture ? childAt(links, path)?.status : undefined} back={() => onOpen(path.slice(0, -1), parentTitle)} />}
+      onAnswered={onAnswered} fixture={fixture} header={header} link={childAt(links, path)} back={() => onOpen(path.slice(0, -1), parentTitle)} />}
   </ChildNavigation.Provider>;
 }

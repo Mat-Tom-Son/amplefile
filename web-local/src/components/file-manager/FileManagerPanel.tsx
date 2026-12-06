@@ -62,7 +62,7 @@ export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeNa
    * The Chat the panel holds. While `open`, it replaces Info and History, as
    * in the design; closed, it stays mounted so a running reply keeps streaming.
    */
-  chat: { open: boolean; backToParent?: boolean; titleMenu: ReactNode; onBack: () => void; content: ReactNode } | null;
+  chat: { open: boolean; backToParent?: boolean; titleMenu: ReactNode; headerRef?: (node: HTMLDivElement | null) => void; onBack: () => void; content: ReactNode } | null;
   /** The panel was just shown: it slides in. */
   arriving?: boolean;
   /** The message box at the panel's foot in a Connected Folder; its suggestions show on Info only. */
@@ -159,7 +159,7 @@ export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeNa
   if (paneFrom) paneFromRef.current = paneFrom;
   useEffect(() => { shownRef.current = { tab, chat: chatShown }; });
   return <aside className={`fm-panel${chatShown ? " is-chat" : ""}${arriving ? " is-arriving" : ""}`} aria-label={chatShown ? "Chat" : tabsShown ? "Info and History" : "Info"}>
-    {chatShown && chat ? <div className="fm-ph">
+    {chatShown && chat ? <div className="fm-ph" ref={chat.headerRef}>
       <button type="button" className="fm-capbtn" onClick={() => { backRequested.current = !chat.backToParent; chat.onBack(); }} aria-label={backLabel} title={backLabel}><ChevronLeft20Regular /></button>
       {chat.titleMenu}
     </div> : null}

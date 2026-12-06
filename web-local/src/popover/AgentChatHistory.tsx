@@ -5,13 +5,9 @@ import { MoreHorizontal, Search } from "../components/chrome/icons";
 import { errorText } from "../lib/api";
 import { groupChatsByRecency } from "../lib/chat-recency";
 
-export interface AmpleFileAgentChat {
-  children?: import("../../../src/shared/chat-child").ChatChildLink[];
-  id: string;
-  title: string;
-  updatedAt: string;
-  archivedAt?: string | null;
-  snoozedUntil?: string | null;
+import type { ConversationSummary } from "../types";
+
+export interface AmpleFileAgentChat extends ConversationSummary {
   requestState: string | null;
   needsAnswer?: boolean;
 }

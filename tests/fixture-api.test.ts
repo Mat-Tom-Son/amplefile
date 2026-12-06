@@ -54,7 +54,15 @@ test("the popover preview starts a sample Chat and changes reasoning locally", a
   t.after(() => assets.deregister());
   const { PopoverApp } = await import("../web-local/src/popover/PopoverApp.js");
   await dom.render(createElement(PopoverApp));
+  const mark = () => dom.container.querySelector<HTMLElement>('header [role="img"]');
+  assert.equal(mark()?.getAttribute("aria-label"), "Runs on Codex");
+  assert.equal(mark()?.title, "Codex · GPT-6.2 Astra");
+  await dom.act(() => dom.container.querySelector<HTMLButtonElement>('header [aria-label="Back to Parent Chat"]')!.click());
+  assert.equal(mark()?.title, "Claude Code · Claude Sonnet 5.5");
+  await dom.act(() => dom.container.querySelector<HTMLButtonElement>('header [aria-label="Chats"]')!.click());
+  assert.equal(mark(), null);
   await dom.act(() => dom.container.querySelector<HTMLButtonElement>('[aria-label="New Chat"]')!.click());
+  assert.equal(mark()?.title, "Claude Code · Claude Sonnet 5.5");
   await dom.act(() => {
     const input = dom.container.querySelector("textarea")!;
     Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(input, "Preview message");

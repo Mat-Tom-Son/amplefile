@@ -2,6 +2,7 @@ import { clientTurnIdentity, messageIdentity, steerChat } from "../lib/chat-deli
 import { useTranscriptScroll } from "../components/chat/useTranscriptScroll";
 import { ChatCompactionNotices, readChatTranscript, visibleChatMessage, type ChatTranscript } from "../lib/chat-transcript";
 import { EarlierMessages, TranscriptPath, TranscriptRows } from "../components/chat/TranscriptRows";
+import { TurnHarnessMark } from "../components/chat/HarnessMark";
 import { ComposerModelPicker } from "../components/chat/ComposerControls";
 import { AttachmentChip } from "../components/chat/AttachmentChip";
 import { ChatNotice } from "../components/chat/ChatNotice";
@@ -57,10 +58,10 @@ import { ChildWorkSurface } from "../components/chat/ChildWork";
 import { answerFixtureChild, fixtureChildRows, fixtureChildLinks } from "../fixtures/chat-children";
 
 const fixtureChats: AmpleFileAgentChat[] = [
-  { id: "fixture-agent", children: fixtureChildLinks, title: "What did my folders get done today?", updatedAt: fixtureHoursAgo(0.2), requestState: "done" },
-  { id: "fixture-plan", title: "Gather the tax documents", updatedAt: fixtureHoursAgo(3), requestState: "waiting", needsAnswer: true },
-  { id: "fixture-notes", title: "File the Downloads screenshots", updatedAt: fixtureHoursAgo(30), requestState: "done" },
-  { id: "fixture-quotes", title: "Compare the contractor quotes", updatedAt: fixtureHoursAgo(75), requestState: "done" },
+  { id: "fixture-agent", turnModel: { provider: "claudeAgent", model: "claude-sonnet-5-5" }, children: fixtureChildLinks, title: "What did my folders get done today?", updatedAt: fixtureHoursAgo(0.2), requestState: "done" },
+  { id: "fixture-plan", turnModel: { provider: "codex", model: "gpt-6.2-astra" }, title: "Gather the tax documents", updatedAt: fixtureHoursAgo(3), requestState: "waiting", needsAnswer: true },
+  { id: "fixture-notes", turnModel: { provider: "pi", model: "Claude Sonnet 5.5" }, title: "File the Downloads screenshots", updatedAt: fixtureHoursAgo(30), requestState: "done" },
+  { id: "fixture-quotes", turnModel: { provider: "copilot", model: "gpt-5.5" }, title: "Compare the contractor quotes", updatedAt: fixtureHoursAgo(75), requestState: "done" },
 ];
 
 /** How a request's phase is announced: a turn that asked or handed work on did not reply. */
@@ -120,6 +121,7 @@ export function PopoverApp() {
   const [request, setRequest] = useState<AmpleFileAgentRequestView | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(popoverFixtureRequested ? "fixture-agent" : null);
   const [messages, setMessages] = useState<ChatMessage[]>(popoverFixtureRequested ? popoverFixtureMessages : []);
+  const [chatHeader, setChatHeader] = useState<HTMLElement | null>(null);
   const childChatStack = useRef<HTMLDivElement>(null);
   const [childTitles, setChildTitles] = useState<string[]>([]);
   const [childPath, setChildPath] = useState<string[]>(popoverFixtureRequested ? ["pricing"] : []);
@@ -449,7 +451,9 @@ export function PopoverApp() {
       const transcript = [...messages, { id: messageId, role: "user" as const, content, createdAt }];
       fixtureTranscripts.current.set(id, transcript);
       setMessages(transcript);
-      setChats((current) => [{ id, title, updatedAt: createdAt, requestState: "done" }, ...current.filter((chat) => chat.id !== id)]);
+      const model = ampleFileAgentComposer?.model;
+      setChats((current) => [{ id, title, updatedAt: createdAt, requestState: "done",
+        turnModel: model && { provider: model.provider, model: model.id } }, ...current.filter((chat) => chat.id !== id)]);
       setChatTitle(title);
       draftsRef.current.delete(previousId ?? "new");
       startingNewChatRef.current = false;
@@ -733,7 +737,8 @@ export function PopoverApp() {
   const backgroundChats = chats.filter((chat) => chat.id !== conversationId && (chat.requestState === "working" || chat.requestState === "handed_off"));
   const navigationBusy = sending || stopping || workState.busy || savingChat;
 
-  const links = chats.find(chat => chat.id === conversationId)?.children;
+  const selectedChat = chats.find(chat => chat.id === conversationId);
+  const links = selectedChat?.children;
   const visibleTitle = childAt(links, childPath)?.title || childTitles[childPath.length - 1] || chatTitle;
   const parentTitle = childAt(links, childPath.slice(0, -1))?.title || childTitles[childPath.length - 2] || chatTitle;
   function openChild(path: string[], title?: string) {
@@ -760,7 +765,7 @@ export function PopoverApp() {
       onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
-      <header className="popover-header">
+      <header className="popover-header" ref={setChatHeader}>
         {/* As a Chat in the file manager's panel: a back button and the title, icon buttons at the end. */}
         {historyOpen ? <button type="button" className="popover-capbtn" aria-label="Back to Chat" title="Back" disabled={savingChat} onClick={closeHistory}><ChevronLeft aria-hidden="true" /></button> : childPath.length ? <button type="button" className="popover-capbtn" aria-label="Back to Parent Chat" title="Back to Parent Chat"
           onClick={() => openChild(childPath.slice(0, -1))}><ChevronLeft aria-hidden="true" /></button> : null}
@@ -781,6 +786,9 @@ export function PopoverApp() {
             <SquarePen aria-hidden="true" />
           </button>
         </div>
+        {!historyOpen && !missingChat && !childPath.length && <TurnHarnessMark turnModel={selectedChat?.turnModel}
+          runtime={startingNewChat ? null : conversationRuntime} chosenModel={ampleFileAgentComposer?.model} interruption={lastMessage?.interruption}
+          empty={startingNewChat || (!loadingChat && !messages.length)} />}
       </header>
 
       {missingChat && !historyOpen && <div className="chat-notice" role="status"><span>This Chat is unavailable.</span>
@@ -801,7 +809,7 @@ export function PopoverApp() {
       <TranscriptPath.Provider value={conversationId ? `/api/amplefile-agent/conversations/${encodeURIComponent(conversationId)}` : ""}>
       <div className="child-chat-stack" hidden={historyOpen} ref={childChatStack}>
       <ChildWorkSurface base={`/api/amplefile-agent/conversations/${encodeURIComponent(conversationId ?? "")}`} path={historyOpen ? [] : childPath}
-        parentTitle={parentTitle} links={links} fixture={popoverFixtureRequested} onOpen={openChild} onAnswered={() => {
+        header={historyOpen ? null : chatHeader} parentTitle={parentTitle} links={links} fixture={popoverFixtureRequested} onOpen={openChild} onAnswered={() => {
           if (popoverFixtureRequested) setChats(current => current.map(chat => chat.id === conversationId ? answerFixtureChild(chat, childPath) : chat));
           else void refreshConversation();
         }}>

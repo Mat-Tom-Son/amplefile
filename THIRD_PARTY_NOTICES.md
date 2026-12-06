@@ -52,6 +52,16 @@ The icons are provided without warranties under their respective licenses.
 Brand names and marks belong to their respective owners. Their use identifies
 the relevant tools or technology and does not imply affiliation or endorsement.
 
+## Chat header marks
+
+The Chat header renders these paths in monochrome. Each uses the MIT License
+and the permission and warranty terms reproduced above.
+
+- **Claude Code and Codex** use the ClaudeAI and OpenAI paths from [T3 Code](https://github.com/pingdotgg/t3code/blob/b341950939111e0803ed6e4b4912dcdc303e38f8/apps/web/src/components/Icons.tsx). Copyright (c) 2026 T3 Tools Inc. [License](https://github.com/pingdotgg/t3code/blob/b341950939111e0803ed6e4b4912dcdc303e38f8/LICENSE).
+- **Antigravity** uses the [Lobe Icons outline](https://github.com/lobehub/lobe-icons/blob/master/packages/static-svg/icons/antigravity.svg) in [T3 Code’s Antigravity SVG](https://github.com/pingdotgg/t3code/blob/b341950939111e0803ed6e4b4912dcdc303e38f8/apps/marketing/public/harnesses/antigravity.svg). Copyright (c) 2023 LobeHub. [License](https://github.com/lobehub/lobe-icons/blob/master/LICENSE).
+- **GitHub Copilot** uses GitHub’s [Copilot Octicon](https://github.com/primer/octicons/blob/3373ca66d742139a82ba6cac8e25bde287b79c15/icons/copilot-16.svg). Copyright (c) 2026 GitHub Inc. [License](https://github.com/primer/octicons/blob/3373ca66d742139a82ba6cac8e25bde287b79c15/LICENSE).
+- **Pi** uses the [Pi app logo](https://github.com/earendil-works/pi/blob/105d49e20c246d5d04ffd3ab823a35e3fe00a9eb/apps/p4-mac/App/AppIcon.icon/Assets/pi-logo-on-light.svg). Copyright (c) 2026 Earendil Inc. [License](https://github.com/earendil-works/pi/blob/105d49e20c246d5d04ffd3ab823a35e3fe00a9eb/LICENSE).
+
 ## Computer Control
 
 Computer Control's host code (`src/local/computer-control/`) and its helper

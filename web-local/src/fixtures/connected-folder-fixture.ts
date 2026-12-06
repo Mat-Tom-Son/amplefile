@@ -32,7 +32,8 @@ export function buildConnectedFolderFixture(): ConnectedFolderUiFixture {
   const snoozedUntil = new Date(Date.now() + 22 * 60 * 60 * 1_000).toISOString();
   // Chat times relative to now, so the Chats list shows a realistic history.
   const ago = (hours: number) => new Date(Date.now() - hours * 60 * 60 * 1_000).toISOString();
-  const pastChat = (id: string, title: string, hours: number, ask: string) => ({ id, title, createdAt: ago(hours), updatedAt: ago(hours), messages: [{ id: `${id}-u`, role: "user" as const, content: ask, createdAt: ago(hours) }] });
+  const pastChat = (id: string, title: string, hours: number, ask: string,
+    turnModel = { provider: "claudeAgent", model: "claude-sonnet-5-5" }) => ({ id, title, turnModel, createdAt: ago(hours), updatedAt: ago(hours), messages: [{ id: `${id}-u`, role: "user" as const, content: ask, createdAt: ago(hours) }] });
   const home: ConnectedFolderSummary = { id: "fixture-home", name: "Home projects", connectedFolderRoot: "/Users/you/Documents/Home projects", location: { kind: "local", storage: "linked" }, createdAt: now, updatedAt: now };
   // A nested Connected Folder: registered inside Home projects, so it nests under it.
   const bathroom: ConnectedFolderSummary = { id: "fixture-bathroom", name: "Bathroom remodel", connectedFolderRoot: "/Users/you/Documents/Home projects/Bathroom remodel", location: { kind: "local", storage: "linked" }, createdAt: now, updatedAt: now };
@@ -72,7 +73,7 @@ export function buildConnectedFolderFixture(): ConnectedFolderUiFixture {
     chatActivity: { unread: [`${home.id}:fixture-chat-1`], questions: [`${bathroom.id}:fixture-tile`, `${home.id}:fixture-weekend-plan`] },
     conversations: {
       [bathroom.id]: [{
-        ...pastChat("fixture-tile", "Choose the shower tile", 1, "Compare the two tile quotes."),
+        ...pastChat("fixture-tile", "Choose the shower tile", 1, "Compare the two tile quotes.", { provider: "pi", model: "anthropic/claude-sonnet-5.5" }),
         messages: [
           { id: "tile-u", role: "user", content: "Compare the two tile quotes.", createdAt: ago(1) },
           { id: "tile-a", role: "assistant", content: "Both quotes fit the budget. Should I prioritize the slip rating or the shorter delivery time?", createdAt: ago(1) },
@@ -85,7 +86,7 @@ export function buildConnectedFolderFixture(): ConnectedFolderUiFixture {
             { id: "projects", question: "Which projects should I include?", multiSelect: true, required: true,
               options: [{ label: "Kitchen" }, { label: "Garden" }, { label: "Bathroom" }] },
           ] } },
-        { id: "fixture-chat-1", children: fixtureChildLinks, title: "Compare contractor estimates", createdAt: ago(0.4), updatedAt: ago(0.4), runtimePreviews: [
+        { id: "fixture-chat-1", turnModel: { provider: "claudeAgent", model: "claude-sonnet-5-5" }, children: fixtureChildLinks, title: "Compare contractor estimates", createdAt: ago(0.4), updatedAt: ago(0.4), runtimePreviews: [
           ...fixtureChildRows.map(row => ({ ...row, id: row.child.id })),
           { id: "thinking-1", kind: "thinking", text: "I compared the scope and **checked the allowance assumptions before summarizing the tradeoffs.", phase: "complete", durationMs: 4_200 },
           { id: "tool-1", kind: "tool", toolName: "read", text: "Read finished", detail: "Kitchen refresh/ideas.md", phase: "complete" },
@@ -115,20 +116,20 @@ export function buildConnectedFolderFixture(): ConnectedFolderUiFixture {
           "Decision: wait for the cabinetry clarification, then choose the fixed-price quote if scope is equivalent.",
           "```",
         ].join("\n"), createdAt: now }] },
-        { id: "fixture-chat-2", title: "Plan this weekend", createdAt: now, updatedAt: "2026-07-09T16:00:00.000Z", archivedAt: null, snoozedUntil, messages: [
+        { id: "fixture-chat-2", turnModel: { provider: "copilot", model: "gpt-5.5" }, title: "Plan this weekend", createdAt: now, updatedAt: "2026-07-09T16:00:00.000Z", archivedAt: null, snoozedUntil, messages: [
           { id: "u2", role: "user", content: "Turn my checklist into a realistic Saturday plan.", createdAt: now },
           { id: "c2", role: "system", kind: "context_compaction", content: "Conversation context compacted. Earlier messages were summarized to make room; your chat history is still available.", createdAt: now },
           { id: "a2", role: "assistant", content: "Saturday fits if the hardware store comes first and the garden waits until after lunch. I moved the contractor call to 4:00 so it lands after the measurements, and left Sunday afternoon open.", createdAt: now },
         ] },
-        pastChat("fixture-chat-4", "Draft a reply to the contractor", 3, "Draft a short reply asking for the cabinetry allowance in writing."),
-        pastChat("fixture-chat-5", "Find a dishwasher under $900", 26, "Find three quiet dishwashers under $900 that fit a 24-inch opening."),
+        pastChat("fixture-chat-4", "Draft a reply to the contractor", 3, "Draft a short reply asking for the cabinetry allowance in writing.", { provider: "copilot", model: "gpt-5.5" }),
+        pastChat("fixture-chat-5", "Find a dishwasher under $900", 26, "Find three quiet dishwashers under $900 that fit a 24-inch opening.", { provider: "codex", model: "gpt-6.2-astra" }),
         pastChat("fixture-chat-6", "Summarize the garden plan", 24 * 3, "Summarize planting-plan.pdf into a one-page checklist."),
         pastChat("fixture-chat-7", "Paint color shortlist", 24 * 9, "Pick three warm whites that work with sage cabinets."),
         pastChat("fixture-chat-8", "Insurance renewal questions", 24 * 36, "What should I ask before renewing the home insurance?"),
         pastChat("fixture-chat-9", "Organize receipts by month", 24 * 95, "Sort the receipts folder into one folder per month."),
       ],
       [trip.id]: [
-        { ...pastChat("fixture-chat-trip-1", "Compare JR Pass options", 0.1, "Is a 7-day JR Pass worth it for this itinerary?"), running: true, streamingAssistant: "I’m comparing the fares for each leg of your itinerary." },
+        { ...pastChat("fixture-chat-trip-1", "Compare JR Pass options", 0.1, "Is a 7-day JR Pass worth it for this itinerary?", { provider: "antigravity", model: "gemini-pro" }), running: true, streamingAssistant: "I’m comparing the fares for each leg of your itinerary." },
         pastChat("fixture-chat-trip-2", "Restaurant list for Kyoto", 24 * 12, "Make a short list of quiet dinner spots near the ryokan."),
         { id: "fixture-chat-3", title: "Build a relaxed itinerary", createdAt: now, updatedAt: now, archivedAt: "2026-07-11T12:00:00.000Z", snoozedUntil: null, messages: [{ id: "u3", role: "user", content: "Use the bookings and make a relaxed seven-day itinerary.", createdAt: now }] },
       ],

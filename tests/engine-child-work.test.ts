@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { earlierChildWork, readChildWork } from "../src/local/engine/child-work.js";
+import { chatThreadSummary } from "../src/local/api/chat-children.js";
+import type { LocalApiState } from "../src/local/api/state.js";
+import { engineThreadId } from "../src/local/engine/engine-conversation-client.js";
 import type { EngineConnection } from "../src/local/engine/engine-rpc.js";
 
 test("a native child opens its role and transcript, and earlier pages contain only that child's work", async () => {
@@ -36,4 +39,30 @@ test("a native child opens its role and transcript, and earlier pages contain on
     steps: [{ id: "sub", title: "Reply", text: "sub" }], earlier: null,
   });
   await assert.rejects(readChildWork(rpc, "root", ["node", "sibling"]), { statusCode: 404 });
+});
+
+test("the Chat summary uses its own Engine thread and recovers its last metered turn when the Engine is offline", async () => {
+  const root = "/tmp/worker";
+  const chat = { id: "chat", title: "Plan", createdAt: "", updatedAt: "", archivedAt: null, snoozedUntil: null };
+  const threadId = engineThreadId(root, chat.id);
+  const shell = { id: threadId, lineage: {}, latestRunId: "run", providerInstanceId: "codex", modelSelection: { model: "gpt-6.2-astra" } };
+  const state = {
+    engine: { rpc: { async call(tag: string, input: unknown) {
+      assert.equal(tag, "orchestration.getThreadFamily");
+      assert.deepEqual(input, { threadId });
+      return { threads: [{ ...shell, id: "another-thread", providerInstanceId: "pi" }, shell] };
+    } } },
+    requests: { latestForConversation(id: string, owner: unknown) {
+      assert.deepEqual([id, owner], ["chat", { connectedFolderId: "folder" }]);
+      return { turns: [{ taskId: "last-turn" }] };
+    } },
+    turnStore: { get(id: string) {
+      assert.equal(id, "last-turn");
+      return { usage: { provider: "copilot", modelId: "gpt-5.5" } };
+    } },
+  };
+  const read = (engine: typeof state.engine | null = state.engine) =>
+    chatThreadSummary({ ...state, engine } as unknown as LocalApiState, root, chat, "folder");
+  assert.deepEqual((await read()).turnModel, { provider: "codex", model: "gpt-6.2-astra" });
+  assert.deepEqual((await read(null)).turnModel, { provider: "copilot", model: "gpt-5.5" });
 });

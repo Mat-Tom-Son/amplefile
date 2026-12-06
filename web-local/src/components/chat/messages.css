@@ -1,3 +1,21 @@
+.chat-harness-mark {
+  display: inline-flex;
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--fm-text2);
+  -webkit-app-region: no-drag;
+  transition: opacity var(--amplefile-motion-base, 180ms) ease-out, scale var(--amplefile-motion-base, 180ms) ease-out;
+}
+
+/* A new harness remounts the mark, so it fades and grows in; a model change within one app does not. */
+@starting-style {
+  .chat-harness-mark { opacity: 0; scale: 0.6; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-harness-mark { transition: none; }
+}
+
 /* The virtualized transcript anchors both live work and pages of older messages. */
 .message-list,
 .popover-transcript {
