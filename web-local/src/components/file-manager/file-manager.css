@@ -1166,6 +1166,12 @@
   height: 124px;
 }
 
+.fm-pv .fm-ic {
+  font-size: 92px;
+}
+.fm-hd .fm-folder-meta { justify-content: center; }
+.fm-size-link { padding: 0; }
+
 .fm-info-header {
   display: flex;
   align-items: center;
@@ -1375,27 +1381,45 @@
   flex: initial;
 }
 
-.fm-automations {
-  margin-top: 12px;
-  border-top: 1px solid var(--fm-line);
-}
-
-.fm-automations summary {
+.fm-automations { margin-top: 20px; }
+.fm-automations-h { margin: 0 0 4px; font: inherit; }
+/* The heading is the control: a quiet row that lights on hover, its chevron turning as the card opens. */
+.fm-shell .fm-automations-h > button {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 10px 4px;
-  list-style: none;
-  cursor: pointer;
-  font-size: calc(13px * var(--fm-scale));
+  gap: 4px;
+  width: 100%;
+  padding: 4px 6px 4px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fm-text);
+  font-size: calc(12px * var(--fm-scale));
   font-weight: 600;
+  text-align: left;
+  transition: background-color var(--amplefile-motion-fast, 120ms) ease-out;
 }
-
-.fm-automations summary:focus-visible { outline: 2px solid var(--fm-accent); outline-offset: -2px; border-radius: 5px; }
-.fm-automations summary::-webkit-details-marker { display: none; }
-.fm-automations summary svg { width: 12px; height: 12px; color: var(--fm-text2); }
-.fm-automations[open] summary svg { transform: rotate(90deg); }
-.fm-automations-count { margin-left: auto; color: var(--fm-text2); font-weight: 400; }
+.fm-shell .fm-automations-h > button:hover { background: var(--fm-hover); }
+.fm-automations-h svg {
+  width: 12px;
+  height: 12px;
+  margin-left: auto;
+  color: var(--fm-text2);
+  opacity: .7;
+  transition: transform var(--amplefile-motion-base) var(--amplefile-ease-smooth), opacity var(--amplefile-motion-fast, 120ms);
+}
+.fm-automations-h > button:hover svg { opacity: 1; }
+.fm-automations[data-open="true"] .fm-automations-h svg { transform: rotate(90deg); }
+.fm-automations-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows var(--amplefile-motion-base) var(--amplefile-ease-smooth), opacity var(--amplefile-motion-base) ease-out;
+}
+.fm-automations-body > div { min-height: 0; overflow: hidden; }
+.fm-automations[data-open="true"] .fm-automations-body { grid-template-rows: 1fr; opacity: 1; }
+:root[data-appearance-motion="reduce"] :is(.fm-automations-body, .fm-automations-h svg) { transition: none; }
+@media (prefers-reduced-motion: reduce) { :is(.fm-automations-body, .fm-automations-h svg) { transition: none; } }
 .fm-automation-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .fm-read-error { display: grid; justify-items: start; gap: 6px; margin: 6px 4px; overflow-wrap: anywhere; }
 
@@ -1830,7 +1854,6 @@
   gap: 6px;
   height: var(--fm-toolbar-height);
   padding: 0 12px;
-  border-bottom: 1px solid var(--fm-line);
   -webkit-app-region: drag;
 }
 

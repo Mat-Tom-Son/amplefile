@@ -139,7 +139,7 @@ function ChildView({ url, path, parentTitle, back, fixture, link, header, onAnsw
   const readError = error && <p className="work-error" role="alert">{error} <button className="work-text-button"
     onClick={() => refresh(n => n + 1)}>Try Again</button></p>;
   return <section className={`child-work-view${folder ? " panel chat-panel is-in-panel" : ""}`} aria-label="Subagent Work">
-    {header && createPortal(<HarnessMark harness={child?.harness} model={childModelLabel(child?.model)} />, header)}
+    {header && createPortal(<HarnessMark harness={child?.harness} />, header)}
     <div className="child-chat-location">
       <button type="button" className="child-breadcrumb" ref={breadcrumb} onClick={back} title={`Back to ${parentTitle}`}
         aria-label={`Back to ${parentTitle}`}><ChevronLeft16Regular aria-hidden="true" /><span>{parentTitle}</span></button>

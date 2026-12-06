@@ -318,13 +318,13 @@ test("preview Chats show bare symbols or tinted folders with activity badges and
   assert.ok(!view.requests.some(request => request.path.includes("/conversations")));
 });
 
-test("each app draws its own monochrome mark, named for the app and model", () => {
+test("each app draws its own monochrome mark, named for the app", () => {
   const paths = new Set<string>();
   for (const [harness, app] of [["claudeAgent", "Claude Code"], ["codex", "Codex"], ["antigravity", "Antigravity"],
     ["copilot", "GitHub Copilot"], ["Pi", "Pi"]]) {
     const html = renderToStaticMarkup(createElement(HarnessMark, { harness, model: "Model" }));
     assert.match(html, new RegExp(`aria-label="Runs on ${app}"`));
-    assert.match(html, new RegExp(`title="${app} · Model"`));
+    assert.match(html, new RegExp(`title="${app}"`));
     assert.match(html, /fill="currentColor"/);
     paths.add(/ d="([^"]+)"/.exec(html)![1]!);
   }
@@ -343,9 +343,9 @@ test("new and past Chats show the app their chosen model runs on", async t => {
   } });
   await view.click(view.row("Garden beds"));
   assert.match(view.dom.container.querySelector(".message-list")!.textContent!, /Saved reply/);
-  assert.equal(view.dom.container.querySelector<HTMLElement>('aside .fm-ph [aria-label="Runs on Pi"]')?.title, "Pi · My Model");
+  assert.equal(view.dom.container.querySelector<HTMLElement>('aside .fm-ph [aria-label="Runs on Pi"]')?.title, "Pi");
   await view.click(view.row("Watering schedule"));
-  assert.equal(view.dom.container.querySelector<HTMLElement>('aside .fm-ph [aria-label="Runs on Pi"]')?.title, "Pi · My Model");
+  assert.equal(view.dom.container.querySelector<HTMLElement>('aside .fm-ph [aria-label="Runs on Pi"]')?.title, "Pi");
 });
 
 test("the header follows the chosen model, and a past Chat with no chosen model keeps its last turn's app", async t => {
@@ -358,13 +358,13 @@ test("the header follows the chosen model, and a past Chat with no chosen model 
   } });
   await view.click(view.row("Garden beds"));
   const mark = () => view.dom.container.querySelector<HTMLElement>('aside .fm-ph [role="img"]');
-  assert.equal(mark()?.title, "GitHub Copilot · GPT-5.5");
+  assert.equal(mark()?.title, "GitHub Copilot");
   const model = { provider: "codex", id: "gpt-6.2-astra", name: "GPT-6.2 Astra" };
   const stream = view.streams.get(base + "/garden/conversations/shared/events")!;
   await view.dom.act(() => stream.onmessage?.({ data: JSON.stringify({ type: "runtime", conversationId: "shared", runtime: {
     model, isStreaming: true, thinkingLevel: "off", usage: { contextTokens: null, contextWindow: null, contextPercent: null, totalTokens: null },
   } }) }));
-  assert.equal(mark()?.title, "Codex · GPT-6.2 Astra");
+  assert.equal(mark()?.title, "Codex");
 });
 
 test("a parent Chat collects its single and multiple choices before sending one answer", async t => {
@@ -392,7 +392,7 @@ test("both Chat lists fold children independently and open the selected child's 
   await view.click(view.row("Compare Prices"));
   await view.click(disclosure(view.section()!));
   assert.equal(view.titleButton().textContent, "Compare Prices");
-  assert.equal(view.dom.container.querySelector<HTMLElement>('aside .fm-ph [aria-label="Runs on Codex"]')?.title, "Codex · GPT-6.2 Astra");
+  assert.equal(view.dom.container.querySelector<HTMLElement>('aside .fm-ph [aria-label="Runs on Codex"]')?.title, "Codex");
   assert.match(detail().querySelector(".message.user")!.textContent!, /Compare the two contractor estimates/);
   assert.equal(detail().querySelector(".message.assistant strong")?.textContent, "cabinetry allowances");
   assert.match(detail().querySelector('[aria-label="Turn Steps"]')!.textContent!, /Read Estimates/);

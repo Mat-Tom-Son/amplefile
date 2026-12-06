@@ -208,7 +208,7 @@ test("the Action menu skips separators with the arrow keys and returns Escape to
   assert.equal(document.activeElement, trigger);
 });
 
-test("Info discloses the folder’s Automation switches and reports the confirmed count after a change", async t => {
+test("Info shows the folder’s Automation switches open, remembers closing them, and confirms a change", async t => {
   let enabled = false;
   let unavailable = true;
   const calls: string[] = [];
@@ -223,20 +223,22 @@ test("Info discloses the folder’s Automation switches and reports the confirme
       automationId: "automation-ready-organize-new-files-lab", title: "Organize New Files", state: "on", roles: [],
     }] : [] };
   });
-  const summary = view.container.querySelector<HTMLElement>("aside summary")!;
-  assert.equal(summary.textContent, "Automations");
-  assert.equal(summary.closest("details")!.open, false);
-  await view.dom.act(() => summary.click());
+  const heading = view.container.querySelector<HTMLButtonElement>(".fm-automations-h button")!;
+  assert.equal(heading.textContent, "Automations");
+  assert.equal(heading.getAttribute("aria-expanded"), "true");
+  await view.dom.act(() => heading.click());
+  assert.equal(heading.getAttribute("aria-expanded"), "false");
+  await view.dom.act(() => heading.click());
   await view.dom.waitFor(() => /Temporarily unavailable/.test(view.container.querySelector('[role="alert"]')?.textContent ?? ""));
   unavailable = false;
   const retry = [...view.container.querySelectorAll("aside button")].find(button => button.textContent === "Try Again") as HTMLButtonElement;
   await view.dom.act(() => retry.click());
-  await view.dom.waitFor(() => summary.textContent?.includes("0 On") === true);
+  await view.dom.waitFor(() => view.container.querySelectorAll('aside [role="switch"]').length > 0);
+  assert.equal(heading.textContent, "Automations");
   const toggle = [...view.container.querySelectorAll<HTMLButtonElement>('aside [role="switch"]')].find(button => button.textContent === "Organize New Files")!;
   await view.dom.act(() => toggle.click());
   assert.deepEqual(calls, ["lab/organize-new-files"]);
   await view.dom.waitFor(() => toggle.getAttribute("aria-checked") === "true");
-  assert.match(summary.textContent!, /1 On/);
 });
 
 test("History retries a failed Changes read while the sidebar keeps its Chats", async t => {

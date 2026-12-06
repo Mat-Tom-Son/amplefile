@@ -263,11 +263,10 @@ test("the folder shown in Info can be measured on request and a failed measureme
   assert.match(info.textContent!, /Couldn’t measure/);
   await dom.act(() => retry.click());
   await dom.waitFor(() => info.textContent!.includes("2.0 KB"));
-  assert.match(info.textContent!, /Contains3 items/);
   assert.deepEqual(measurements, ["/api/standard-folders/home/folder-size?path=", "/api/standard-folders/home/folder-size?path=&fresh=1"]);
-  await dom.act(() => button("Hide Size")!.click());
-  assert.equal(button("Calculate Size")?.getAttribute("aria-expanded"), "false");
-  assert.doesNotMatch(info.textContent!, /2.0 KB/);
+  // The size is the answer: no Hide or Recalculate follows it.
+  assert.equal(button("Hide Size"), undefined);
+  assert.equal(button("Recalculate"), undefined);
 });
 
 test("Info measures a selected folder, saying Calculating… first, and the list's Size column fills in", async (t) => {

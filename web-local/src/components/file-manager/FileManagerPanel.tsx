@@ -20,7 +20,7 @@ import { IndexStatusTile, RelatedFiles } from "./ConnectedFolderIndex";
 import type { ConnectedFolderIconOption } from "../../connected-folder-icons";
 import { filePreviewKey } from "./file-preview-model";
 import { canThumbnail, thumbnailSize, useThumbnail } from "./file-manager-thumbnails";
-import { canMeasureFolder, folderSizeText, useFolderSize } from "./file-manager-folder-size";
+import { canMeasureFolder, folderSizeText, useFolderSize, useRememberedFolderSizes } from "./file-manager-folder-size";
 import { trashLocationText, trashSizeText, type TrashItem } from "./file-manager-trash";
 import { RecentsGlyph, TrashGlyph } from "./file-manager-glyphs";
 import { FolderHistoryList } from "./FolderHistoryList";
@@ -195,21 +195,31 @@ function InfoHeader({ name, detail, icon, preview }: { name: string; detail: Rea
   </header>;
 }
 
+/** The folder, centered, with a quiet line of what it holds; a size measured once this session stays. */
 function FolderHeader({ name, color, symbol, itemCount, place, path, live }: {
   name: string; color: string | null; symbol: ConnectedFolderIconOption["Icon"] | null; itemCount: number | null;
   place: FileManagerPlace; path: string; live: boolean;
 }) {
+  const remembered = useRememberedFolderSizes(place)?.get(path);
   const [requested, setRequested] = useState(false);
-  const kind = place.kind === "connected-folder" ? "Connected Folder" : "Folder";
-  return <>
-    <InfoHeader name={name} detail={<span className="fm-folder-meta">
-      <span>{kind}{itemCount === null ? "" : ` · ${itemCount.toLocaleString()} ${itemCount === 1 ? "item" : "items"}`}</span>
-      {live && canMeasureFolder(place, path)
-        ? <button type="button" className="fm-text-button" aria-expanded={requested} onClick={() => setRequested(!requested)}>{requested ? "Hide Size" : "Calculate Size"}</button> : null}
-    </span>} icon={color ? <TintedFolder color={color} symbol={symbol} /> : <span className="fm-ic fm-ic-folder" aria-hidden="true" />} />
-    {requested ? <div className="fm-card"><FolderSizeRows place={place} path={path} /></div> : null}
-  </>;
+  const measurable = live && canMeasureFolder(place, path);
+  // A size measured this session shows as it is; only Calculate Size or Try Again measures.
+  const { state, recalculate } = useFolderSize(place, placeApiBase(place), path, measurable && requested && !remembered);
+  const items = itemCount === null ? null : `${itemCount.toLocaleString()} ${itemCount === 1 ? "item" : "items"}`;
+  const measured = remembered ? folderSizeText(remembered) : state.status === "done" ? folderSizeText(state.size) : null;
+  const size = measured ? <span title={measured.detail ?? measured.items}>{measured.size}</span>
+    : state.status === "calculating" ? <span role="status">Calculating…</span>
+    : state.status === "error" ? <><span title={state.message}>Couldn’t measure</span><button type="button" className="fm-text-button fm-size-link" onClick={recalculate}>Try Again</button></>
+    : measurable ? <button type="button" className="fm-text-button fm-size-link" onClick={() => setRequested(true)}>Calculate Size</button> : null;
+  return <div className="fm-hd">
+    <div className="fm-pv">{color ? <TintedFolder color={color} symbol={symbol} /> : <span className="fm-ic fm-ic-folder" aria-hidden="true" />}</div>
+    <h2 className="fm-pv-name" title={name}>{name}</h2>
+    <div className="fm-pv-meta fm-folder-meta">{items}{items && size ? <span aria-hidden="true">·</span> : null}{size}</div>
+  </div>;
 }
+
+/** Automations start open; closing them is remembered on this computer for every folder. */
+const automationsClosedKey = "amplefile.file-manager.automations-closed.v1";
 
 function ConnectedFolderActions({ onCustomize, indexEnabled, connectedFolderId, automations, automationError, onReloadAutomations, fixtureMode, fixtureIndex, onError }: {
   connectedFolderId: string;
@@ -224,8 +234,12 @@ function ConnectedFolderActions({ onCustomize, indexEnabled, connectedFolderId, 
   onError: (message: string | null) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(() => !readStoredJsonValue(automationsClosedKey, value => value === true, false));
   const rows = automationCardRows(connectedFolderId, automations ?? []);
-  const enabled = rows.filter(row => row.on).length;
+  function setShown(next: boolean) {
+    setOpen(next);
+    writeStoredJsonValue(automationsClosedKey, !next);
+  }
   async function toggle(row: AutomationCardRow, on: boolean) {
     const bridge = window.ampleFileDesktop?.automations;
     if (fixtureMode) { showToast({ text: "Automations are disabled in the preview", tone: "info" }); return; }
@@ -253,12 +267,12 @@ function ConnectedFolderActions({ onCustomize, indexEnabled, connectedFolderId, 
         <span>Customize</span>
       </button>
     </div> : null}
-    <details className="fm-automations">
-      <summary>
-        <ChevronRight16Regular aria-hidden="true" />
+    <section className="fm-automations" data-open={open}>
+      <h2 className="fm-automations-h"><button type="button" aria-expanded={open} aria-controls={`${connectedFolderId}-automations`} onClick={() => setShown(!open)}>
         <span>Automations</span>
-        {automations && !automationError ? <span className="fm-automations-count">{enabled} On</span> : null}
-      </summary>
+        <ChevronRight16Regular aria-hidden="true" />
+      </button></h2>
+      <div className="fm-automations-body" id={`${connectedFolderId}-automations`} inert={!open}><div>
       {automationError ? <div className="fm-read-error" role="alert">
         <span>Couldn’t load Automations. {automationError}</span>
         <button type="button" className="fm-text-button" onClick={() => void onReloadAutomations()}>Try Again</button>
@@ -269,7 +283,8 @@ function ConnectedFolderActions({ onCustomize, indexEnabled, connectedFolderId, 
           <span className="fm-automation-name">{row.title}</span>
           <span className={`fm-sw${row.on ? " is-on" : ""}`} aria-hidden="true"><span className="fm-sw-knob" /></span>
         </button>)}</div>}
-    </details>
+      </div></div>
+    </section>
   </>;
 }
 
@@ -350,7 +365,7 @@ function FolderSizeRows({ place, path }: { place: FileManagerPlace; path: string
   if (state.status === "error") return <div className="fm-crow"><span className="fm-crow-l">Size</span><span className="fm-crow-v" title={state.message}>Couldn’t measure</span><button type="button" className="fm-text-button" onClick={recalculate}>Try Again</button></div>;
   const measured = folderSizeText(state.size);
   return <>
-    <div className="fm-crow"><span className="fm-crow-l">Size</span><span className="fm-crow-v" title={measured.detail ?? measured.items}>{measured.size}</span><button type="button" className="fm-text-button" title="Measure again" onClick={recalculate}>Recalculate</button></div>
+    <div className="fm-crow"><span className="fm-crow-l">Size</span><span className="fm-crow-v" title={measured.detail ?? measured.items}>{measured.size}</span></div>
     <div className="fm-crow"><span className="fm-crow-l">Contains</span><span className="fm-crow-v">{measured.items}</span></div>
   </>;
 }

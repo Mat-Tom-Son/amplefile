@@ -303,8 +303,9 @@ other surface.
   a folder selected in Search, or the folder shown), saying **Calculating…** meanwhile,
   then its size and how many items it holds. At the top of a Connected Folder
   or Standard Folder, or in an other folder, **Calculate Size** beside the item
-  count starts the measurement. **Recalculate** measures the folder again.
-  Other selections can reuse a recent measurement. The host
+  count starts the measurement, and the size takes its place. A size measured
+  this session stays when the person leaves Info and returns, and other
+  selections reuse it; a failed measurement offers **Try Again**. The host
   stops after 10 seconds or a million items; then Info says "At least …" and
   "More than … items". Why the figure is a minimum, and that some items could
   not be read or another drive attached inside is not counted, is on the Size
@@ -694,13 +695,15 @@ other surface.
   In Recents and Trash, Info describes the place or the selected item. Their
   lists and search results have a fixed list view. A background click in these
   lists offers no commands for the folder previously shown.
-  At a Connected Folder's top level its icon, name, and item count sit above
+  At a Connected Folder's top level its large icon, name, and a quiet line with
+  the item count (and its size once measured) sit centered above
   two tiles side by side, **Smart Search** (its state as one
   mark: a green check when up to date, amber while it works, waits, or needs
   the person, red when search cannot open, gray when off) and **Customize**,
-  followed by an **Automations** disclosure with the number enabled. Open it
-  for the folder's switches, including its ready-made Automations
-  ([Automations](automations.md)). Smart Search starts off. Choosing its tile enables indexing
+  followed by **Automations**: the folder's switches, including its ready-made
+  Automations ([Automations](automations.md)), open by default. Its heading
+  closes and opens them with a short animation, and AmpleFile remembers a
+  closed section on this computer. Smart Search starts off. Choosing its tile enables indexing
   for that folder. Once enabled, choosing the tile opens Smart Search in Customize.
   **History** lists file changes, newest first, with their dates and times.
   **Show More** expands a long list, and **Try Again** retries a failed read.
@@ -711,7 +714,7 @@ other surface.
   a small grey mark at the right of the Chat header identifies the AI agent app
   the Chat runs on: the running turn's app while a turn runs, otherwise the app of
   the chosen model, so it changes with the model selector; with no chosen model it
-  shows the last turn's app. Hover over it for the app and model. A delegated Chat
+  shows the last turn's app. Hover over it for the app’s name. A delegated Chat
   shows its own. The mark appears only when the app is known. Both the Worker Chat and the AmpleFile Agent popover read the newest
   50 messages first. Opening or returning to either Chat follows the latest message
 while rows finish loading. Scrolling back reveals **Latest** to return to the

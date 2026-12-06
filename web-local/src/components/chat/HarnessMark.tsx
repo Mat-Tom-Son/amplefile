@@ -1,6 +1,5 @@
 import { harnessApps, isHarnessApp, type HarnessApp } from "../../../../src/shared/harness-setup";
 import type { ModelChoice } from "../../../../src/shared/model-defaults";
-import { childModelLabel } from "../../lib/model-display";
 import type { ChatMessageInterruption, ComposerState, ConversationRuntime } from "../../types";
 
 // Monochrome paths and their licences are credited in THIRD_PARTY_NOTICES.md.
@@ -17,15 +16,14 @@ const artwork = {
     d: "M560 560H420V280H560V560Z M420 0V280H280V140H0V0H420Z M140 560H0V140H140V280H280V420H140V560Z" },
 } satisfies Record<HarnessApp, { viewBox: string; d: string }>;
 
-export function HarnessMark({ harness, model }: { harness?: string | null; model?: string | null }) {
+export function HarnessMark({ harness }: { harness?: string | null }) {
   // A child carries the Engine's display name. A parent carries its provider id.
   const app = isHarnessApp(harness) ? harness
     : (Object.keys(artwork) as HarnessApp[]).find(id => harnessApps[id].name === harness);
   if (!app) return null;
   const name = harnessApps[app].name;
   const { viewBox, d } = artwork[app];
-  return <span key={app} className="chat-harness-mark" role="img" aria-label={`Runs on ${name}`}
-    title={[name, model].filter(Boolean).join(" · ")}>
+  return <span key={app} className="chat-harness-mark" role="img" aria-label={`Runs on ${name}`} title={name}>
     <svg width="14" height="14" viewBox={viewBox} fill="currentColor" aria-hidden="true">
       <path fillRule="evenodd" d={d} />
     </svg>
@@ -36,15 +34,11 @@ export function TurnHarnessMark({ turnModel, runtime, chosenModel, interruption,
   turnModel?: ModelChoice; runtime: ConversationRuntime | null; chosenModel?: ComposerState["model"];
   interruption?: ChatMessageInterruption; empty: boolean;
 }) {
-  if (runtime?.isStreaming && runtime.model) {
-    return <HarnessMark harness={runtime.model.provider} model={runtime.model.name} />;
-  }
+  if (runtime?.isStreaming && runtime.model) return <HarnessMark harness={runtime.model.provider} />;
   // Between turns the mark follows the model selector, so it shows where the next turn will run.
   const choice = chosenModel ?? runtime?.model;
-  if (choice?.provider) return <HarnessMark harness={choice.provider} model={choice.name} />;
+  if (choice?.provider) return <HarnessMark harness={choice.provider} />;
   const recorded = turnModel ?? interruption;
   if (!recorded || empty) return null;
-  const model = choice && choice.provider === recorded.provider && choice.id === recorded.model
-    ? choice.name : childModelLabel(recorded.model);
-  return <HarnessMark harness={recorded.provider} model={model} />;
+  return <HarnessMark harness={recorded.provider} />;
 }
