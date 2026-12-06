@@ -91,7 +91,7 @@ import {
   parseNativeConnectedFolderMenuRequest,
 } from "./connected-folder-context-menu.js";
 import { openFileWithPickedApp, openWithDialogOptions, type OpenWithLaunchPlan } from "./open-with.js";
-import { openFolderInTerminal } from "./open-terminal.js";
+import { openFolderInTerminal, openHarnessTerminal } from "./open-terminal.js";
 import { desktopWindowMaterial, shouldUseMacVibrancy, shouldUseWindowsMica } from "./window-material.js";
 import { GracefulQuitCoordinator } from "./quit-coordinator.js";
 import { RailTooltipOverlay } from "./rail-tooltip-overlay.js";
@@ -845,6 +845,10 @@ function registerIpc(): void {
   // Open Terminal Here: a new Terminal window in a folder of a Connected Folder or of the computer, resolved under
   // that place's path policy and checked twice before Terminal is asked to open it (desktop/src/open-terminal.ts).
   if (process.platform === "darwin") {
+    ipcMain.handle("amplefile:setup:open-terminal", async (event, app: unknown, action: unknown) => {
+      assertTrustedMainRenderer(event);
+      await openHarnessTerminal(app, action, launchOpenWith);
+    });
     ipcMain.handle("amplefile:place:open-terminal", async (event, value: unknown) => {
       assertTrustedMainRenderer(event);
       const location = parseWindowLocation(value);

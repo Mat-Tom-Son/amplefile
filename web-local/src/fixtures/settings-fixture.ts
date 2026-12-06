@@ -8,6 +8,7 @@ import type {
   AutomationConnectedFolderRef,
 } from "../../../src/shared/automation-settings-view";
 import type { RecentlyDeletedResponse } from "../components/modals/RecentlyDeletedPane";
+import { harnessApps, type AppSetupState, type ManagedApp, type SetupRequest } from "../../../src/shared/harness-setup";
 import type { AgentHarness } from "../types";
 import type { DesktopUpdateStatus } from "../../../src/shared/desktop-ipc";
 
@@ -259,7 +260,7 @@ export function createFixtureAutomationReads(): FixtureAutomationReads {
 
 /** The AI agent apps the browser preview shows: two ready, one signed out, one not installed. */
 export function fixtureAiReady(): boolean {
-  return new URLSearchParams(typeof window === "undefined" ? "" : window.location.search).get("ai") !== "none";
+  return fixtureHarnesses().some(app => app.ready);
 }
 
 let defaultModel = { provider: "claudeAgent", id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" };
@@ -269,21 +270,51 @@ export function setFixtureDefaultModel(provider: string, id: string) {
   if (model) defaultModel = { provider, id, name: model.name };
 }
 
+interface FixtureSetup { installed?: boolean; ready?: boolean; started: number; state?: AppSetupState }
+const setups = new WeakMap<Window, Map<ManagedApp, FixtureSetup>>();
+function fixtureOperations() {
+  const map = setups.get(window) ?? new Map<ManagedApp, FixtureSetup>();
+  setups.set(window, map);
+  return map;
+}
+
+export function changeFixtureSetup(app: ManagedApp, request: SetupRequest) {
+  const map = fixtureOperations();
+  const entry = map.get(app) ?? { started: 0 };
+  if (request.action === "cancel" || request.action === "submitCode") {
+    if (request.id !== entry.state?.id) return;
+    if (request.action === "submitCode") entry.ready = true;
+    entry.state = undefined;
+  } else if (!entry.state) {
+    entry.started = Date.now();
+    entry.state = { action: request.action, phase: "working", id: crypto.randomUUID() };
+  }
+  map.set(app, entry);
+}
+
 export function fixtureHarnesses(): AgentHarness[] {
+  const none = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("ai") === "none";
+  const map = typeof window !== "undefined" ? fixtureOperations() : undefined;
   const models: Record<string, Array<[string, string]>> = {
     claudeAgent: [["claude-opus-5-5", "Claude Opus 5.5"], ["claude-sonnet-5-5", "Claude Sonnet 5.5"], ["claude-haiku-5-5", "Claude Haiku 5.5"]],
     codex: [["gpt-5.5", "GPT-5.5"], ["gpt-5.5-mini", "GPT-5.5 Mini"]],
+    antigravity: [["gemini-pro", "Gemini Pro"]],
   };
-  const apps = [
-    ["claudeAgent", "Claude Code", "ready", "2.4.1", "https://code.claude.com/docs/en/setup", "npm install -g @anthropic-ai/claude-code", "claude"],
-    ["codex", "Codex", "ready", "0.61.0", "https://developers.openai.com/codex/cli", "npm install -g @openai/codex", "codex login"],
-    ["antigravity", "Antigravity", "signed-out", "1.3.0", "https://antigravity.google", "", "agy"],
-    ["pi", "Pi", "missing", null, "https://pi.dev", "npm install -g --ignore-scripts @earendil-works/pi-coding-agent", "pi"],
-  ] as const;
-  const ready = fixtureAiReady();
-  return apps.map(([id, name, state, version, setupUrl, installCommand, signInCommand]) => ({
-    id, name, installed: state !== "missing", ready: ready && state === "ready", signedIn: state === "ready" ? ready : state === "signed-out" ? false : null,
-    version, message: null, setupUrl, installCommand, signInCommand,
-    models: (models[id] ?? []).map(([id, name]) => ({ id, name })),
-  }));
+  return Object.entries(harnessApps).map(([id, app]) => {
+    const entry = map?.get(id as ManagedApp);
+    const setup = entry?.state;
+    if (entry && setup) {
+      const elapsed = Date.now() - entry.started;
+      if (setup.action === "install") {
+        setup.percent = Math.min(100, Math.floor(elapsed / 100));
+        if (setup.percent >= 100) { entry.installed = true; entry.state = undefined; }
+      } else if (id === "antigravity") setup.phase = "code";
+      else if (elapsed >= 5000) { entry.ready = true; entry.state = undefined; }
+    }
+    const installed = entry?.installed ?? (none ? id === "antigravity" : id === "claudeAgent" || id === "codex");
+    const ready = entry?.ready ?? (installed && !none && id !== "antigravity");
+    return { id, ...app, installed, ready, signedIn: installed ? ready : null, setup: entry?.state && { ...entry.state },
+      version: installed ? ({ claudeAgent: "2.4.1", codex: "0.61.0", antigravity: "1.3.0" }[id] ?? null) : null,
+      message: null, models: (models[id] ?? []).map(([id, name]) => ({ id, name })) };
+  });
 }

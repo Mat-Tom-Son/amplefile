@@ -134,7 +134,7 @@ export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeNa
     <div className="fm-cta">
       <p className="fm-cta-s">{connectable ? "Connect this folder to add a Worker and History." : "Set up an AI agent app to message Workers."}</p>
       <div className="fm-cta-actions">
-        {connectable ? <button type="button" className="fm-btn is-primary" title={`Connect “${folderName}”`} onClick={onPutToWork}>Connect This Folder</button> : null}
+        {connectable ? <button type="button" className="fm-btn is-primary" data-tour-target="connect-folder" title={`Connect “${folderName}”`} onClick={onPutToWork}>Connect This Folder</button> : null}
         {!aiConnected && onSetUpAi ? <button type="button" className="fm-btn" onClick={onSetUpAi}>Set Up AI…</button> : null}
       </div>
     </div>

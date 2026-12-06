@@ -8,6 +8,8 @@
  * id. The choices are kept in the engine's own folder, outside every Connected
  * Folder.
  */
+import { harnessApps } from "../../shared/harness-setup.js";
+import { HarnessSetup } from "./harness-setup.js";
 import { connectAiMessage, connectAiRequired, providerStatusLabel } from "../../shared/model-defaults.js";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -72,13 +74,7 @@ export interface HarnessStatus {
  * picks one when the person has not: the ones most people already have come first.
  * The engine decides what is installed.
  */
-const KNOWN: Record<string, Pick<HarnessStatus, "name" | "setupUrl" | "installCommand" | "signInCommand">> = {
-  claudeAgent: { name: "Claude Code", setupUrl: "https://code.claude.com/docs/en/setup", installCommand: "npm install -g @anthropic-ai/claude-code", signInCommand: "claude" },
-  codex: { name: "Codex", setupUrl: "https://developers.openai.com/codex/cli", installCommand: "npm install -g @openai/codex", signInCommand: "codex login" },
-  // Antigravity signs in the first time it is run; its page says how to install it.
-  antigravity: { name: "Antigravity", setupUrl: "https://antigravity.google", installCommand: "", signInCommand: "agy" },
-  pi: { name: "Pi", setupUrl: "https://pi.dev", installCommand: "npm install -g --ignore-scripts @earendil-works/pi-coding-agent", signInCommand: "pi" },
-};
+const KNOWN: Record<string, Pick<HarnessStatus, "name" | "setupUrl" | "installCommand" | "signInCommand">> = harnessApps;
 const ORDER = Object.keys(KNOWN);
 
 /** One projection of the Engine's provider snapshot for Settings, the CLI and running Chats. */
@@ -127,6 +123,7 @@ function firstReady(harnesses: HarnessStatus[]): EngineHarness {
 }
 
 export class HarnessChoices {
+  readonly setup: HarnessSetup;
   private checking?: Promise<HarnessStatus[]>;
   private writing: Promise<void> = Promise.resolve();
 
@@ -135,7 +132,7 @@ export class HarnessChoices {
     private readonly filePath: string,
     /** What runs Chats until the person chooses; without one, the first harness that is ready. */
     private readonly fallback?: EngineHarness,
-  ) {}
+  ) { this.setup = new HarnessSetup(rpc, dirname(filePath)); }
 
   list(options: { check?: boolean } = {}): Promise<HarnessStatus[]> {
     if (!options.check) return harnessCatalog(this.rpc);

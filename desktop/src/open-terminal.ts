@@ -1,5 +1,7 @@
-import { lstat } from "node:fs/promises";
-import { isAbsolute } from "node:path";
+import { lstat, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { harnessApps } from "../../src/shared/harness-setup.js";
+import { isAbsolute, join } from "node:path";
 import type { OpenWithLaunchPlan } from "./open-with.js";
 
 /** Terminal, the Mac's own terminal app, by bundle id so a renamed or localized copy is still found. */
@@ -46,5 +48,23 @@ export async function openFolderInTerminal(options: {
     // The window gets the plain sentence; the host's log keeps why, for a missing or broken Terminal.
     console.warn(`Open Terminal Here failed: ${error instanceof Error ? error.message : String(error)}`);
     throw new Error("AmpleFile couldn’t open Terminal.");
+  }
+}
+
+/** LaunchServices opens this fixed command in a new Terminal without Apple Events permission. */
+export async function openHarnessTerminal(app: unknown, action: unknown, launch: (plan: OpenWithLaunchPlan) => Promise<void>) {
+  if (app !== "claudeAgent" || (action !== "install" && action !== "signIn")) throw new Error("Unknown Terminal action.");
+  const command = action === "install" ? harnessApps.claudeAgent.installCommand : harnessApps.claudeAgent.signInCommand;
+  const directory = await mkdtemp(join(tmpdir(), "amplefile-setup-"));
+  const path = join(directory, "Claude Code.command");
+  try {
+    // Remove the launcher once Terminal has opened it. The renderer supplies no script or path.
+    const lines = ["#!/bin/zsh -l", '/bin/rm -f -- "$0"', '/bin/rmdir -- "${0:h}"', 'cd ~ || exit 1',
+      'export PATH="$PATH:$HOME/.local/bin"', command, ""];
+    await writeFile(path, lines.join("\n"), { mode: 0o700, flag: "wx" });
+    await launch({ kind: "exec", command: "/usr/bin/open", args: ["-b", macTerminalBundleId, path] });
+  } catch (error) {
+    await rm(directory, { recursive: true, force: true });
+    throw error;
   }
 }

@@ -139,7 +139,7 @@ The engine reaches each AI agent app the way T3 Code does. That includes the
 vendors' own client libraries distributed with T3 Code's server, such as Anthropic's
 Claude Agent SDK and Cursor's SDK, which ship under their vendors' terms, not
 an open-source license. No AI agent app itself ships with AmpleFile: Claude
-Code, Codex, Antigravity, and Pi are the person's own installations.
+Code, Codex, Antigravity, and Pi are installed separately. On request the Engine downloads Codex or Antigravity from its vendor.
 
 The engine runs on [Node.js](https://nodejs.org) (**MIT License**, Copyright
 Node.js contributors), the official build for Apple-silicon Macs at the version

@@ -7,6 +7,7 @@ import type { AgentHarness } from "../../types";
 import { providerStatusLabel } from "../../../../src/shared/model-defaults";
 import { useAiAgentApps } from "../../hooks/useAiAgentApps";
 import { SettingsEmpty, SettingsError } from "../../ui/SettingsControls";
+import { tourCopy } from "../file-manager/product-tour-copy";
 import { HarnessHelp } from "../panes/HarnessSection";
 
 export interface ConnectedAi {
@@ -34,12 +35,6 @@ export function ConnectAi({ onConnected, fixtureMode = false }: {
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
 
-  useEffect(() => {
-    const onFocus = () => { void check(); };
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [check]);
-
   async function use(harness: AgentHarness) {
     const model = harness.models[0];
     if (busy || !model) return;
@@ -65,7 +60,7 @@ export function ConnectAi({ onConnected, fixtureMode = false }: {
       ? "Choose the app for your default model."
       : "Install an AI agent app and sign in. AmpleFile checks again when you return."}</p> : null}
     {!harnesses && checking && !loadError ? <p className="connect-ai-loading" role="status"><Loader2 className="spin" size={16} aria-hidden="true" />Loading AI Agent Apps…</p> : null}
-    {harnesses?.length === 0 && !checking && !loadError && <SettingsEmpty>No AI agent apps found. Install an app, then choose Check Again.</SettingsEmpty>}
+    {harnesses?.length === 0 && !checking && !loadError && <SettingsEmpty>{tourCopy.apps.empty}</SettingsEmpty>}
     {harnesses?.length ? <>
       <ul className="connect-harness-list" aria-label="AI Agent Apps">
         {harnesses.map((harness) => {
@@ -92,7 +87,7 @@ export function ConnectAi({ onConnected, fixtureMode = false }: {
                 : <ChevronRight size={16} aria-hidden="true" className={expanded ? "connect-harness-chev is-open" : "connect-harness-chev"} />}
             </button>
             {expanded ? <div className="connect-harness-help">
-              <HarnessHelp harness={harness} />
+              <HarnessHelp harness={harness} embedded />
             </div> : null}
           </li>;
         })}
@@ -100,8 +95,6 @@ export function ConnectAi({ onConnected, fixtureMode = false }: {
       <p className="sr-only" role="status">{harnesses.filter(usable).map((harness) => `${harness.name} is ready.`).join(" ")}</p>
     </> : null}
     {error || loadError ? <SettingsError>{error ?? loadError}</SettingsError> : null}
-    <div className="connect-ai-key-actions">
-      <button className="ui-control" type="button" disabled={checking || Boolean(busy)} onClick={() => { setError(null); void check(); }}>{checking ? "Checking…" : "Check Again"}</button>
-    </div>
+    {loadError && <button className="ui-control" type="button" disabled={checking} onClick={() => void check()}>{tourCopy.apps.retry}</button>}
   </div>;
 }

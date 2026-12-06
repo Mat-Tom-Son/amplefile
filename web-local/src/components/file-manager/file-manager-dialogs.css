@@ -1504,3 +1504,12 @@
 
 .settings-window .professional-setup .ai-models-harness-help { padding-left: 14px; }
 .settings-window .settings-model-table th { white-space: normal; }
+
+.harness-setup-row { display: grid; gap: 4px; min-width: 0; padding: 6px 0; }
+.ai-models-connection-panel .harness-setup-row, .ai-models-connection-panel > .harness-other-apps { padding: 8px 14px; }
+.harness-setup-main, .harness-code { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; }
+.harness-setup-row small { display: block; color: var(--ui-text-muted); }
+.harness-setup-status { margin-inline-start: 8px; font-size: var(--amplefile-type-xs); color: var(--ui-text-muted); }
+.harness-setup-row code { overflow-wrap: anywhere; user-select: text; }
+.harness-code input { display: block; width: 100%; min-width: 0; }
+.harness-code label { min-width: 0; flex: 1 1 10em; }

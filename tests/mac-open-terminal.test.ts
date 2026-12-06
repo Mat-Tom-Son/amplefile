@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { createElement } from "react";
 
 import { nativeConnectedFolderMenuItems, parseNativeConnectedFolderMenuRequest } from "../desktop/src/connected-folder-context-menu.js";
 import { nativeFileMenuItems, parseNativeFileMenuRequest } from "../desktop/src/file-context-menu.js";
-import { macTerminalBundleId, macTerminalLaunchPlan, openFolderInTerminal } from "../desktop/src/open-terminal.js";
+import { macTerminalBundleId, macTerminalLaunchPlan, openFolderInTerminal, openHarnessTerminal } from "../desktop/src/open-terminal.js";
 import { resolveConnectedFolderPath } from "../src/local/connected-folder.js";
 import type { ConnectedFolderSummary } from "../web-local/src/types.js";
 import { createFileManagerHarness } from "./support/file-manager.js";
@@ -208,4 +208,19 @@ test("on a Mac a Connected Folder's sidebar menu offers it, the toolbar's Action
   await rightClick(dom.container.querySelector(".fm-content")!);
   assert.equal(fileMenus.length, 0, "Recents offers no commands targeting the folder behind it");
   assert.equal(opened.length, 1);
+});
+
+test("Terminal receives only the two Claude Code catalog commands", async () => {
+  for (const [action, command] of [["install", "curl -fsSL https://claude.ai/install.sh | bash"], ["signIn", "claude"]]) {
+    await openHarnessTerminal("claudeAgent", action, async plan => {
+      assert.equal(plan.command, "/usr/bin/open");
+      assert.deepEqual(plan.args.slice(0, 2), ["-b", "com.apple.Terminal"]);
+      const path = plan.args[2]!;
+      try { assert.equal((await readFile(path, "utf8")).trimEnd().split("\n").at(-1), command); }
+      finally { await rm(dirname(path), { recursive: true, force: true }); }
+    });
+  }
+  for (const [app, action] of [["pi", "install"], ["claudeAgent", "echo arbitrary"], ["__proto__", "install"], ["claudeAgent", {}]]) {
+    await assert.rejects(openHarnessTerminal(app, action, async () => assert.fail("Terminal must stay closed")), /Unknown Terminal action/);
+  }
 });

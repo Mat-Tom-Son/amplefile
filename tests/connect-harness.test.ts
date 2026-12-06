@@ -86,7 +86,7 @@ test("Connect Your AI recovers from an initial Engine outage", async (t) => {
   t.after(async () => { await dom.cleanup(); globalThis.fetch = original; });
   await dom.render(createElement(ConnectAi, { onConnected: () => {} }));
   await dom.waitFor(() => Boolean(document.querySelector('[role="alert"]')));
-  const check = [...document.querySelectorAll("button")].find((button) => button.textContent === "Check Again");
+  const check = [...document.querySelectorAll("button")].find((button) => button.textContent === "Try Again");
   assert.ok(check && !check.disabled);
   ready = true;
   await dom.act(() => check.click());
@@ -104,15 +104,15 @@ test("with no harness ready, the first one's next step is open, and coming back 
   await dom.waitFor(() => document.querySelector('[data-harness-id="claudeAgent"]') !== null);
 
   const first = document.querySelector('[data-harness-id="claudeAgent"]')!;
-  assert.match(first.textContent!, /Not Installed.*Install in Terminal.*install-claudeAgent.*Copy/);
+  assert.match(first.textContent!, /Not Installed.*Uses a Claude account.*Copy.*install-claudeAgent/);
   assert.doesNotMatch(document.body.textContent!, /sign-in-codex/);
   await dom.act(() => document.querySelector<HTMLButtonElement>('[data-harness-id="codex"] button')!.click());
-  assert.match(document.querySelector('[data-harness-id="codex"]')!.textContent!, /Sign In from Terminal.*sign-in-codex/);
+  assert.match(document.querySelector('[data-harness-id="codex"]')!.textContent!, /Uses a ChatGPT account.*Sign In/);
 
   installed = true;
   await dom.act(() => { window.dispatchEvent(new window.Event("focus")); });
   await dom.waitFor(() => /Use Claude Code/.test(document.body.textContent!));
-  assert.ok(calls.some((call) => call.path === "/api/agent/models?scope=agent&check=1"));
+  assert.ok(calls.some((call) => call.path === "/api/agent/apps?check=1"));
 });
 
 test("a row that turns ready keeps the keyboard's place, and a harness with no model is not offered as ready", async (t) => {
@@ -129,7 +129,7 @@ test("a row that turns ready keeps the keyboard's place, and a harness with no m
   const codex = document.querySelector('[data-harness-id="codex"]')!;
   assert.match(codex.textContent!, /Codex.*Not Ready/);
   await dom.act(() => codex.querySelector("button")!.click());
-  assert.match(codex.textContent!, /No Models.*Check Sign-In in Terminal.*sign-in-codex/);
+  assert.match(codex.textContent!, /Uses a ChatGPT account.*Sign In/);
   assert.doesNotMatch(document.body.textContent!, /Use Codex/);
 
   const row = document.querySelector<HTMLButtonElement>('[data-harness-id="claudeAgent"] button')!;
@@ -138,5 +138,5 @@ test("a row that turns ready keeps the keyboard's place, and a harness with no m
   await dom.act(() => { window.dispatchEvent(new window.Event("focus")); });
   await dom.waitFor(() => /Use Claude Code/.test(document.body.textContent!));
   assert.equal(document.activeElement, document.querySelector('[data-harness-id="claudeAgent"] button'), "the row is the same button, still focused");
-  assert.match(document.querySelector('[role="status"]')!.textContent!, /Claude Code is ready\./);
+  assert.ok([...document.querySelectorAll('[role="status"]')].some(status => status.textContent?.includes("Claude Code is ready.")));
 });

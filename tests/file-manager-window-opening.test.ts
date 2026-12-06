@@ -144,7 +144,7 @@ test("the Info draft survives an AI status failure and a dismissed setup dialog"
       if (status === "offline") throw new Error("Couldn’t read AI status. Try again.");
       return { status: { ready: status === "configured", configured: status === "configured", provider: "test", model: "synthetic" } };
     }
-    if (path.startsWith("/api/agent/models")) return { harnesses: [] };
+    if (path.startsWith("/api/agent/apps")) return { harnesses: [] };
     return bootstrapAnswer(path, {});
   }));
   keepStorage(t);

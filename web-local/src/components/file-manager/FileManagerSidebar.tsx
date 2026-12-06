@@ -128,7 +128,7 @@ export function FileManagerSidebar({ connectedFolders, shownConnectedFolder, sta
             const target: FileManagerPlace = { kind: "standard", id: folder.id };
             const current = isCurrent(target);
             return <li key={folder.id}>
-              <button type="button" className={`fm-sidebar-item${current ? " is-current" : ""}${drop.over === placeKey(target) ? " is-drop-target" : ""}`} aria-current={current ? "page" : undefined} {...newTabProps({ place: target, path: "" }, () => onOpenPlace(target))} onContextMenu={(event) => onStandardFolderMenu(folder, event)}
+              <button type="button" data-tour-target={folder.id === "documents" ? "documents" : undefined} className={`fm-sidebar-item${current ? " is-current" : ""}${drop.over === placeKey(target) ? " is-drop-target" : ""}`} aria-current={current ? "page" : undefined} {...newTabProps({ place: target, path: "" }, () => onOpenPlace(target))} onContextMenu={(event) => onStandardFolderMenu(folder, event)}
                 onDragOver={(event) => drop.dragOver(target, event)}
                 onDragLeave={drop.dragLeave}
                 onDrop={(event) => drop.drop(target, folder.name, event)}>

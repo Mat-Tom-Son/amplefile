@@ -33,7 +33,7 @@ export const firstListingWaitMs = 300;
  * leaves them out unless `showHidden` asks, and so do its file events. The
  * window decides what to show from the marker.
  */
-export function useFolderListing(place: FileManagerPlace, path: string, fixtureTree?: TreeEntry[], options: { showHidden?: boolean } = {}) {
+export function useFolderListing(place: FileManagerPlace, path: string, fixtureTree?: TreeEntry[], options: { showHidden?: boolean; fixtureError?: string } = {}) {
   const key = `${placeKey(place)}\0${path}`;
   const apiBase = placeApiBase(place);
   const askHidden = place.kind === "connected-folder" || Boolean(options.showHidden);
@@ -56,6 +56,10 @@ export function useFolderListing(place: FileManagerPlace, path: string, fixtureT
     const request = ++requestRef.current;
     const requestKey = key;
     if (fixtureTree) {
+      if (options.fixtureError) {
+        setState({ key: requestKey, entries: [], status: "error", truncated: false, error: options.fixtureError });
+        return;
+      }
       const folder = path ? findTreeEntry(fixtureTree, path) : null;
       const children = path ? folder?.children ?? [] : fixtureTree;
       // The preview's sample folders carry no marker; their names say what is hidden.
@@ -85,7 +89,7 @@ export function useFolderListing(place: FileManagerPlace, path: string, fixtureT
         void loadRef.current();
       }
     }
-  }, [apiBase, askHidden, fixtureTree, key, path]);
+  }, [apiBase, askHidden, fixtureTree, options.fixtureError, key, path]);
 
   // The subscription lives as long as the place (a Connected Folder's events
   // cover all of it), not the folder shown: navigating inside it must not

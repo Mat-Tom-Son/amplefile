@@ -9,6 +9,7 @@
  * mode the Engine watches its parent and stops if the app exits.
  */
 import { spawn, type ChildProcess } from "node:child_process";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile, rm } from "node:fs/promises";
@@ -45,6 +46,8 @@ export interface RunningEngine {
 function engineEnvironment(launch: EngineLaunch, environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return {
     ...environment,
+    // A native Claude Code installation becomes discoverable without restarting AmpleFile.
+    ...(process.platform === "darwin" ? { PATH: [environment.PATH || "/usr/bin:/bin", join(environment.HOME || homedir(), ".local", "bin")].join(":") } : {}),
     AMPLEFILE_ENGINE_HOME: launch.home,
     AMPLEFILE_CLI_STATE_DIR: dirname(resolve(launch.home)),
     AMPLEFILE_ENGINE_TELEMETRY_ENABLED: "false",

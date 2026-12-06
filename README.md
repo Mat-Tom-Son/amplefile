@@ -37,9 +37,9 @@ Delegated tasks appear in the [request record](docs/collaboration-contract.md#de
 1. [Download the latest release](https://github.com/Mat-Tom-Son/amplefile/releases/latest)
    for an Apple-silicon Mac running macOS 13.5 or later and drag AmpleFile to Applications.
 2. Open it. First run connects your AI: it lists the AI agent apps on your
-   Mac (Claude Code, Codex, Antigravity, or Pi), you pick one that is ready,
-   and Chats run on it with its own sign-in (its usage may cost money). Then
-   it asks for your first folder. Change the model anytime in
+   Mac (Claude Code, Codex, Antigravity, or Pi). Pick a ready app or use its
+   setup row in the tour or **Settings → AI Providers**. Chats use the account
+   connected to that app and may incur charges. Change the model anytime in
    **Settings → AI Models**.
 3. On the card that appears, choose **Set Up for Me** to have the Worker
    organize the folder and give it a look, or just start a Chat.

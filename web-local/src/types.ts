@@ -1,3 +1,4 @@
+import type { AppSetupState } from "../../src/shared/harness-setup";
 import type { AccentIdentity, ConnectedFolderAppearanceState } from "../../src/shared/connected-folder-appearance";
 export type AppTypographyFont = "default" | "stable" | "verdana" | "aptos";
 
@@ -202,6 +203,7 @@ export interface AgentModel {
 
 /** A harness on this Mac that can run Chats, when Chats run on the AmpleFile Engine. */
 export interface AgentHarness {
+  setup?: AppSetupState;
   id: string;
   name: string;
   installed: boolean;

@@ -144,6 +144,7 @@ contextBridge.exposeInMainWorld("ampleFileDesktop", {
   },
   // Open Terminal Here: a new Terminal window in the folder (the host's handler is Mac only).
   ...(process.platform === "darwin" ? {
+    openHarnessTerminal: (app: "claudeAgent", action: "install" | "signIn") => ipcRenderer.invoke("amplefile:setup:open-terminal", app, action),
     openTerminal: (location: Pick<WindowLocation, "place" | "path">) => ipcRenderer.invoke("amplefile:place:open-terminal", location),
   } : {}),
   fileClipboard: {

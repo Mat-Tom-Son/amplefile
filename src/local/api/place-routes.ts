@@ -232,10 +232,10 @@ export async function handlePlaceRoutes({ state, req, res, url, method }: LocalA
       return true;
     }
     if (method === "POST" && route === "folders") {
-      const body = await readJsonBody<{ parentPath?: unknown; name?: unknown }>(state, req);
+      const body = await readJsonBody<{ parentPath?: unknown; name?: unknown; reuseExisting?: boolean }>(state, req);
       if (typeof body.name !== "string") throw badRequest("Enter a name.");
       if (body.parentPath !== undefined && typeof body.parentPath !== "string") throw badRequest("Choose where the folder goes.");
-      sendJson(res, await createStandardFolderFolder(standardFolderId, body.parentPath ?? "", body.name), 201);
+      sendJson(res, await createStandardFolderFolder(standardFolderId, body.parentPath ?? "", body.name, undefined, { reuseExisting: body.reuseExisting === true }), 201);
       return true;
     }
     // "Connect This Folder": the click is the registration act, as choosing

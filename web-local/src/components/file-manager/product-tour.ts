@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { readStoredJsonValue, writeStoredJsonValue } from "../../lib/storage";
 
 export const tourDoneKey = "amplefile.file-manager.tour-done.v1";
-export const tourSteps = ["opening", "folders", "model", "message", "chats", "history", "browser", "settings"] as const;
-export type TourStep = typeof tourSteps[number];
+const remainingSteps = ["model", "message", "chats", "history", "browser", "settings"] as const;
+export const tourSteps = ["opening", "folders", ...remainingSteps] as const;
+export const firstFolderSteps = ["opening", "makeFolder", "openFolder", "connectFolder", "storage", ...remainingSteps] as const;
+export type TourStep = typeof tourSteps[number] | typeof firstFolderSteps[number];
 
 export function firstTourStep(fixture: boolean): TourStep | null {
   const show = fixture ? new URLSearchParams(window.location.search).get("tour") === "1"

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createElement, Profiler } from "react";
+import { createElement, Profiler, useState } from "react";
 
 import { createFileManagerHarness, type ApiAnswer } from "./support/file-manager.js";
+import type { TourStep } from "../web-local/src/components/file-manager/product-tour.js";
 import type { FolderSize } from "../web-local/src/components/file-manager/file-manager-folder-size.js";
 import type { TreeEntry } from "../web-local/src/types.js";
 
@@ -43,6 +44,35 @@ async function find<T>(dom: { waitFor: (predicate: () => boolean, timeoutMs?: nu
 }
 
 const buttons = (dom: { container: HTMLElement }) => [...dom.container.querySelectorAll("button")].map((button) => button.textContent?.trim());
+
+test("the tour makes an ordinary Documents folder and only the Info button posts its registration", async t => {
+  const { dom, module, requests } = await createFileManagerHarness(t, answers((path, options) => {
+    if (path === "/api/standard-folders") return { folders: [{ id: "documents", name: "Documents", root: "/sample/Documents", connectedFolderId: null }] };
+    if (path.startsWith("/api/standard-folders/documents/tree")) return { tree: path.includes("path=") ? [] : [folder("AmpleFile")] };
+    if (path === "/api/standard-folders/documents/folders") return { path: "AmpleFile" };
+    if (path === "/api/standard-folders/documents/connected-folders" && options.method === "POST") {
+      return { connectedFolder: { id: "linked", name: "AmpleFile", connectedFolderRoot: "/sample/Documents/AmpleFile" } };
+    }
+  }));
+  function Window() {
+    const [step, advance] = useState<TourStep>("opening");
+    return view(module, { tour: { step, advance, finish() {}, aiConnected() {} } });
+  }
+  await dom.render(createElement(Window));
+  const button = (label: string) => [...dom.container.querySelectorAll("button")].find(b => b.textContent === label && !b.disabled);
+  await dom.act(() => button("Start Tour")!.click());
+  const make = await find(dom, () => button("Make the Folder"));
+  await dom.act(() => make.click());
+  const writes = () => requests.filter(r => r.method === "POST" && r.path.startsWith("/api/standard-folders/"));
+  const creation = { method: "POST", path: "/api/standard-folders/documents/folders", body: { parentPath: "", name: "AmpleFile", reuseExisting: true } };
+  assert.deepEqual(writes(), [creation]);
+  const item = await find(dom, () => dom.container.querySelector<HTMLElement>('[data-fm-path="AmpleFile"][aria-selected="true"]'));
+  await dom.act(() => { item.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true })); });
+  assert.deepEqual(writes(), [creation]);
+  const connect = await find(dom, () => button("Connect This Folder"));
+  await dom.act(() => connect.click());
+  assert.deepEqual(writes(), [creation, { method: "POST", path: "/api/standard-folders/documents/connected-folders", body: { path: "AmpleFile" } }]);
+});
 
 test("with no Connected Folder the window is a file manager at the home folder, with Trash, Drives, and free space", async (t) => {
   const { dom, module, requests } = await createFileManagerHarness(t, answers());

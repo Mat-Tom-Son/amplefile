@@ -119,6 +119,8 @@ request graph are not sent anywhere else by AmpleFile.
 
 ### Model providers
 
+Choosing **Install** contacts the app vendor’s download service. Choosing **Sign In** for Codex or Antigravity opens the vendor’s sign-in page in your browser. The Engine keeps managed Codex sign-in data on this Mac. Antigravity keeps its sign-in in its Engine profile. If Google returns a one-time code, the setup row passes it to the active Antigravity sign-in. Setup data stays outside Chats and Connected Folders.
+
 A delegated task sends its assignment and selected context to the child harness
 and model. The engine keeps its transcript on this Mac. The host stores its
 harness, model, status and result summary in the parent request’s graph.

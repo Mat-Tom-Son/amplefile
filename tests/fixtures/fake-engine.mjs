@@ -63,6 +63,10 @@ if (process.env.FAKE_ENGINE_FAILS) {
           setImmediate(() => { ready = true; lifecycle("ready"); });
           return;
         }
+        if (frame.tag === "server.getSettings") {
+          connection.send(JSON.stringify({ _tag: "Exit", requestId: frame.id, exit: { _tag: "Success", value: { providerInstances: {} } } }));
+          return;
+        }
         if (frame.tag === "server.updateSettings") {
           if (!ready) throw new Error("Settings arrived before runtime activation.");
           record({ settings: frame.payload.patch });

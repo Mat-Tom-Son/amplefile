@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import test from "node:test";
@@ -18,6 +18,7 @@ import {
   standardFolderEntryInfo,
   standardFolderRegistrationTarget,
 } from "../src/local/standard-folders.js";
+import { createConversation, readConversation } from "../src/local/agent/chat-store.js";
 import { registerLinkedConnectedFolder } from "../src/local/connected-folder.js";
 import { comparableForms, comparablePath, comparableRealPath, formsContain } from "../src/local/path-comparison.js";
 import { nativeFileMenuItems, parseNativeFileMenuRequest } from "../desktop/src/file-context-menu.js";
@@ -142,6 +143,44 @@ test("rename and New Folder refuse names that would collide or hide, and change 
   assert.deepEqual(await createStandardFolderFolder("downloads", "", "Receipts", root), { path: "Receipts" });
   await assert.rejects(createStandardFolderFolder("downloads", "", "Receipts", root), /already exists/);
   assert.deepEqual(await createStandardFolderFolder("downloads", "Receipts", "2026", root), { path: "Receipts/2026" });
+});
+
+test("making the first folder reuses an ordinary directory, and its Chats move with it after linking", async t => {
+  const root = await home(t);
+  const documents = join(root, "Documents");
+  await mkdir(documents);
+  const make = () => createStandardFolderFolder("documents", "", "AmpleFile", root, { reuseExisting: true });
+  const folder = join(documents, "AmpleFile");
+  await Promise.all([make(), make()]);
+  await writeFile(join(folder, "Notes.txt"), "keep this");
+  assert.deepEqual(await make(), { path: "AmpleFile" });
+  assert.deepEqual(await readdir(documents), ["AmpleFile"]);
+  assert.deepEqual(await readdir(folder), ["Notes.txt"]);
+  const target = await standardFolderRegistrationTarget("documents", "AmpleFile", root);
+  const linked = await registerLinkedConnectedFolder(target);
+  assert.equal(linked.location.storage, "linked");
+  assert.equal(await readFile(join(folder, "Notes.txt"), "utf8"), "keep this");
+
+  const chat = await createConversation(linked.connectedFolderRoot, "First Chat");
+  const moved = join(documents, "Renamed");
+  await rename(folder, moved);
+  const log = await readFile(join(moved, ".amplefile", "conversations", `${chat.id}.jsonl`), "utf8");
+  assert.equal(JSON.parse(log).content, "First Chat");
+  assert.equal((await readConversation(moved, chat.id))[0]?.content, "First Chat");
+});
+
+test("a file or link with the first folder's name is left in place", async t => {
+  const root = await home(t);
+  const folder = join(root, "Documents", "AmpleFile");
+  await mkdir(join(root, "Documents"));
+  await writeFile(folder, "existing file");
+  const make = () => createStandardFolderFolder("documents", "", "AmpleFile", root, { reuseExisting: true });
+  await assert.rejects(make(), /already exists/);
+  assert.equal(await readFile(folder, "utf8"), "existing file");
+  await rm(folder);
+  await symlink(join(root, "Downloads"), folder);
+  await assert.rejects(make(), /already exists/);
+  assert.deepEqual(await readdir(join(root, "Downloads")), []);
 });
 
 test("anything a registered Connected Folder owns is changed through that Connected Folder, not as a standard folder", async (t) => {

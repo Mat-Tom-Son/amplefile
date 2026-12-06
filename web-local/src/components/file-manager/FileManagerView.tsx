@@ -80,7 +80,7 @@ import { useFolderListing } from "./useFolderListing";
 import { useMentionFolders, useRolePurposes } from "./file-manager-mentions";
 import { BestMatches, rankedNoteText, type BestMatch } from "./ConnectedFolderIndex";
 import { useFileManagerSearch, type FileManagerSearchResult, type FileManagerSearchScope } from "./useFileManagerSearch";
-import { useStandardFolders } from "./useFileManagerPlaces";
+import { makeStandardFolder, useStandardFolders } from "./useFileManagerPlaces";
 import { useFileManagerActivity } from "./useFileManagerActivity";
 import { chatActivityKey, conversationLifecycleView } from "../../lib/chat-lifecycle";
 import { useIndexSetting } from "../../hooks/useIndexSetting";
@@ -128,6 +128,8 @@ import { useFileManagerMenus } from "./useFileManagerMenus";
 import { ChatTitleMenu, SidebarChats, workerChatRows, type WorkerChatRow } from "./WorkerChats";
 import { QuickMenu } from "./FileManagerMenus";
 import { fixtureAiReady } from "../../fixtures/settings-fixture";
+import { useFirstFolderTour } from "./useFirstFolderTour";
+import { firstFolderName, tourCopy } from "./product-tour-copy";
 import { FileManagerTour, type TourControls } from "./FileManagerTour";
 import { FileManagerSidebar } from "./FileManagerSidebar";
 import { SidebarFoot } from "./FileManagerSidebarPlaces";
@@ -161,7 +163,7 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
   /** The Connected Folder the window opened in; null when none is registered (the window opens at the home folder). */
   connectedFolder: ConnectedFolderSummary | null;
   tour?: TourControls;
-  onConnectSampleFolder?: (name: string) => void;
+  onConnectSampleFolder?: (name: string, root: string, entries: TreeEntry[]) => void;
   connectedFolders: ConnectedFolderSummary[];
   agent: Pick<AgentStatus, "configured">;
   /** Menu-bar commands meant for the window in front, and Settings' Customize button. */
@@ -255,7 +257,8 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
   useEffect(() => () => window.ampleFileDesktop?.menu?.setState({ folderTabsOpen: false }), []);
   // The View menu's check mark follows the window.
   useEffect(() => { window.ampleFileDesktop?.menu?.setState({ showHiddenFiles: showHidden }); }, [showHidden]);
-  const listing = useFolderListing(place, location.path, fixtureTree, { showHidden });
+  const documentsDenied = fixtureMode && place.kind === "standard" && place.id === "documents" && new URLSearchParams(window.location.search).get("documents") === "denied";
+  const listing = useFolderListing(place, location.path, fixtureTree, { showHidden, fixtureError: documentsDenied ? tourCopy.makeFolder.unavailable : undefined });
   const bridge = useMemo(() => placeFileBridge(place), [placeKey(place)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Icons or List and the sort are remembered for each folder on this computer, by its Connected Folder's portable
@@ -723,7 +726,7 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
 
   /** The registered Connected Folder a nested folder row stands for. */
   function nestedConnectedFolder(entry: TreeEntry): ConnectedFolderSummary | undefined {
-    if (!entry.nestedFolder || !placeRoot) return undefined;
+    if ((!entry.nestedFolder && !fixtureMode) || !placeRoot) return undefined;
     return connectedFolders.find((item) => sameFolder(item.connectedFolderRoot, joinNative(placeRoot, entry.path)));
   }
 
@@ -861,14 +864,21 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
 
   async function createStandardFolder(parent: string, name: string) {
     if (place.kind !== "standard") return;
-    const created = await api<{ path: string }>(`/api/standard-folders/${encodeURIComponent(place.id)}/folders`, { method: "POST", body: { parentPath: parent, name } });
+    const created = await makeStandardFolder(place.id, parent, name);
     await listing.refresh();
     select([created.path]);
   }
 
   /** "Connect This Folder" inside a Connected Folder, or "Connect This Folder" in a standard folder. */
-  async function putToWork(path: string, target: FileManagerPlace = place) {
-    if (fixtureMode) { showToast({ text: "Making Connected Folders is disabled in the preview", tone: "info" }); return; }
+  async function putToWork(path: string, target: FileManagerPlace = place, onFailure?: () => void) {
+    if (fixtureMode) {
+      if (!connectedFolders.length && onConnectSampleFolder && target.kind === "standard") {
+        const root = placeNativePath(placeRootOf(target), path);
+        const entries = path ? [] : standard.fixtureTrees?.[target.id] ?? [];
+        onConnectSampleFolder(root.split("/").at(-1)!, root, entries);
+      } else showToast({ text: "Making Connected Folders is disabled in the preview", tone: "info" });
+      return;
+    }
     try {
       const url = target.kind === "connected-folder"
         ? `/api/connected-folders/${encodeURIComponent(target.id)}/nested-folders`
@@ -886,6 +896,7 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
       }
       showToast({ text: `${created.name} is now a Connected Folder.`, actionLabel: "Open", onAction: open });
     } catch (caught) {
+      onFailure?.();
       onError(errorText(caught));
     }
   }
@@ -1470,7 +1481,8 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
     : searchMode
     ? plainSearch && plainFolderSearch.error ? "" : searchStatusText(searchProgress, searchChosen ? 1 : 0)
     : status === "ready" ? fileManagerStatusText(visible.length, selected.size, { partial: listing.truncated }) : "";
-  const sidebarStandard = sidebarStandardFolders(standard.folders, connectedFolders);
+  const sidebarStandard = sidebarStandardFolders(standard.folders, connectedFolders).filter(folder =>
+    !fixtureMode || !connectedFolders.some(connected => sameFolder(folder.root, connected.connectedFolderRoot)));
   const columns: ReadonlyArray<{ key: FileManagerSortKey; label: string }> = [
     { key: "name", label: "Name" },
     { key: "modified", label: "Date Modified" },
@@ -1542,10 +1554,30 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
   const tabTitles = folderTabTitles(tabNamings);
   const tabItems: FolderTabItem[] = folderTabs.tabs.map((tab, index) => ({ id: tab.id, title: tabTitles[index]!, detail: tabNamings[index]!.detail, takesDrop: tab.view === "folder" }));
 
+  const firstFolder = useFirstFolderTour({
+    tour, location, folderShown: folderPanel && !searchMode && browserLayout !== "full", panelOpen: panelOpen && !panelChat?.open,
+    selection, listing, rootOf: placeRootOf, connectedFolder,
+    navigate: where => { setQuery(""); navigate(where); }, openInfo: showInfo, select,
+    make: async () => {
+      const { path } = await standard.makeFirstFolder(firstFolderName);
+      if (!fixtureMode) await listing.refresh();
+      return path;
+    },
+    pick: async () => {
+      const picker = window.ampleFileDesktop?.connectedFolder;
+      if (!fixture && !picker) throw new Error(tourCopy.connectFolder.unavailable);
+      const path = fixture ? fixture.connectedFolders[0]!.connectedFolderRoot : (await picker!.chooseFolder())?.path;
+      if (!path) return null;
+      const { target } = await lookupPath(path, new AbortController().signal);
+      if (!target || target.select) throw new Error(tourCopy.connectFolder.unavailable);
+      return target;
+    },
+  });
+
   useEffect(() => {
     if (tour?.step !== "model" && tour?.step !== "message" && tour?.step !== "history") return;
     const folder = connectedFolder ?? activeConnectedFolder ?? connectedFolders[0];
-    if (!folder) { tour.advance("folders"); return; }
+    if (!folder) { tour.advance("makeFolder"); return; }
     if (!connectedFolder || !folderPanel) navigate({ place: { kind: "connected-folder", id: folder.id }, path: "" }, "push", folder);
     setPanelOpenState(true);
     if (panelChat?.open) setPanelChat({ ...panelChat, open: false });
@@ -1554,12 +1586,8 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
 
   return <div className="fm-shell" data-view={view} ref={shellRef} style={{ [sidebarWidthSpec.property]: `${sidebarWidth}px`, [panelWidthSpec.property]: `${panelWidth}px` } as CSSProperties}>
     {tour && <FileManagerTour tour={tour} fixture={fixtureMode} folders={connectedFolders.length} hasChats={chatRows.length > 0}
-      standard={standard.folders.filter(f => ["documents", "desktop", "downloads", "pictures"].includes(f.id) && !f.connectedFolderId)}
-      connect={async id => {
-        if (fixtureMode) onConnectSampleFolder?.(standard.folders.find(f => f.id === id)!.name);
-        else await putToWork("", { kind: "standard", id });
-      }}
-      choose={onOpenFolder} create={onCreateConnectedFolder} suggestions={fileManagerSuggestions(references)}
+      standard={standard.folders.filter(f => ["desktop", "downloads", "pictures"].includes(f.id) && !f.connectedFolderId)}
+      firstFolder={firstFolder} create={onCreateConnectedFolder} suggestions={fileManagerSuggestions(references)}
       send={text => void startChat(text, references)} />}
     <FileManagerSidebar
       connectedFolders={connectedFolders}
@@ -1959,7 +1987,7 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
         })))}
         onSend={(text) => void startChat(text, references)}
       /> : null}
-      onPutToWork={() => void putToWork(location.path)}
+      onPutToWork={() => void putToWork(location.path, place, tour?.step === "connectFolder" ? firstFolder.connectionFailed : undefined)}
       historyRefreshKey={listing.changeCount}
       onShowFile={showChatFile}
       onRestored={() => void listing.refresh()}

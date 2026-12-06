@@ -1,83 +1,90 @@
-import { tourCopy } from "../file-manager/product-tour-copy";
 import { useEffect, useState } from "react";
+import { isManagedApp, type SetupRequest } from "../../../../src/shared/harness-setup";
 import { providerStatusLabel } from "../../../../src/shared/model-defaults";
+import type { SetupRow } from "../../hooks/useAiAgentApps";
 import { copyToClipboard } from "../../lib/clipboard";
-import type { AgentHarness } from "../../types";
-import { SettingsEmpty, SettingsError, SettingsHeading, SettingsRow, SettingsStatus } from "../../ui/SettingsControls";
+import { SettingsEmpty, SettingsError, SettingsHeading } from "../../ui/SettingsControls";
+import { tourCopy } from "../file-manager/product-tour-copy";
 
 const copy = tourCopy.apps;
 
-function terminalStep(app: AgentHarness) {
-  if (!app.installed) return { label: copy.install, command: app.installCommand };
-  // The Engine supplies a version requirement in its diagnostic, and the official command separately.
-  if (app.installCommand && app.message?.includes(`Update ${app.name} to `)) return { label: copy.update, command: app.installCommand };
-  if (app.signedIn === false) return { label: copy.signIn, command: app.signInCommand };
-  return { label: app.ready && !app.models.length ? copy.noModels : copy.checkSignIn, command: app.signInCommand };
-}
-
-/** First run and Settings show the same single recovery step. */
-export function HarnessHelp({ harness, compact = false }: { harness: AgentHarness; compact?: boolean }) {
-  const [copied, setCopied] = useState("");
+export function HarnessHelp({ harness, compact = false, embedded = false }: { harness: SetupRow; compact?: boolean; embedded?: boolean }) {
+  const { id, setup } = harness;
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const step = terminalStep(harness);
+  const [notice, setNotice] = useState("");
+  const [code, setCode] = useState("");
+  const status = providerStatusLabel(harness);
+  const update = Boolean(!isManagedApp(id) && harness.installed && harness.message?.includes(`Update ${harness.name} to `));
+  const action = setup?.action ?? (!harness.installed || update ? "install" : "signIn");
+  const label = action === "signIn" ? copy.signIn : update ? copy.update : copy.install;
+  const command = action === "install" ? harness.installCommand : harness.signInCommand;
+  const openTerminal = !harness.fixture && window.ampleFileDesktop?.openHarnessTerminal;
+  const useCopy = id === "pi" || (id === "claudeAgent" && !openTerminal);
+  const working = setup && setup.phase !== "failed";
+  const failed = setup?.phase === "failed";
+  const stateLabel = working ? (setup.action === "install" ? copy.installing(setup.percent) : copy.signingIn) : status;
+  const failureText = action === "install" ? copy.installFailed : copy.signInFailed;
+  const account = copy.accounts[id as keyof typeof copy.accounts];
+
+  useEffect(() => { setCode(""); setError(""); setNotice(""); }, [action, status, setup?.id]);
   useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(""), 1800);
+    if (notice !== copy.copied) return;
+    const timer = window.setTimeout(() => setNotice(""), 1800);
     return () => window.clearTimeout(timer);
-  }, [copied]);
-  async function copyCommand() {
+  }, [notice]);
+
+  async function run(request: SetupRequest) {
+    setBusy(true); setError("");
     try {
-      await copyToClipboard({ text: step.command });
-      setCopied(step.command);
-      setError("");
+      if (request.action === "submitCode") {
+        await harness.act(request); setCode("");
+      } else if (isManagedApp(id)) await harness.act(request);
+      else if (useCopy) { await copyToClipboard({ text: command }); setNotice(copy.copied); }
+      else if (id === "claudeAgent" && openTerminal) { await openTerminal(id, action); setNotice(copy.terminal); }
     } catch {
-      setCopied("");
-      setError(copy.manualCopy);
-    }
+      setError(request.action === "submitCode" ? copy.submitFailed : request.action === "cancel" ? copy.cancelFailed
+        : useCopy ? copy.manualCopy : failureText);
+    } finally { setBusy(false); }
   }
-  const action = step.command
-    ? <button type="button" className={compact ? "fm-text-button" : "ui-control"} aria-label={copy.copyCommand(harness.name)} onClick={() => void copyCommand()}>{copied === step.command ? copy.copied : copy.copy}</button>
-    : <a href={harness.setupUrl} target="_blank" rel="noreferrer">{copy.installLink(harness.name)}</a>;
-  if (compact) {
-    const label = <><span>{harness.name}</span><span className="fm-tour-status">{providerStatusLabel(harness)}</span></>;
-    return <div className="fm-tour-app-row">
-      {step.command ? <details open={error ? true : undefined}>
-        <summary>{label}</summary>
-        <code>{step.command}</code>
-      </details> : <span>{label}</span>}
-      {action}
-      {error && <SettingsError>{error}</SettingsError>}
-    </div>;
-  }
-  if (!step.command) return action;
-  return <div className="harness-step">
-    <span>{step.label}</span>
-    <div className="harness-command"><code>{step.command}</code>{action}</div>
-    {error && <SettingsError>{error}</SettingsError>}
-    {harness.message && harness.installed && harness.signedIn !== false && step.label !== copy.update && <details><summary>{copy.details}</summary><p>{harness.message}</p></details>}
+
+  const row = <div className="harness-setup-row" data-harness-id={embedded ? undefined : id}>
+    <div className="harness-setup-main">
+      <div>{!embedded && <strong title={harness.version ?? undefined}>{harness.name}</strong>}
+        {(!embedded || working) && <span className="harness-setup-status" role="status">{stateLabel}</span>}
+        <small>{account}</small>
+      </div>
+      {status !== "Ready" || working ? <button type="button" className="ui-control" disabled={busy}
+        aria-label={useCopy ? copy.copyCommand(harness.name) : undefined}
+        onClick={() => void run(working ? { action: "cancel", id: setup.id } : { action })}>
+        {working ? copy.cancel : useCopy ? (notice === copy.copied ? notice : copy.copy) : failed || error ? copy.retry : label}
+      </button> : null}
+    </div>
+    {useCopy && status !== "Ready" && <details open={error ? true : undefined}><summary>{label}</summary><code>{command}</code></details>}
+    {notice === copy.terminal && <small role="status">{notice}</small>}
+    {setup?.phase === "code" && <form className="harness-code" onSubmit={event => {
+      event.preventDefault(); if (code.trim()) void run({ action: "submitCode", id: setup.id, code });
+    }}>
+      <label>{copy.code}<input value={code} onChange={event => setCode(event.target.value)} autoComplete="off" spellCheck={false} /></label>
+      <button className="ui-control" type="submit" disabled={busy || !code.trim()}>{copy.submit}</button>
+    </form>}
+    {(error || failed) && <SettingsError>{error || failureText}</SettingsError>}
   </div>;
+  if (compact && id === "pi" && !harness.hasReadyApp) return <details className="harness-other-apps"><summary>{copy.others}</summary>{row}</details>;
+  return row;
 }
 
 export function HarnessSection({ harnesses, checking, error, onCheck }: {
-  harnesses: AgentHarness[];
-  checking: boolean;
-  error?: string | null;
-  onCheck: () => void;
+  harnesses: SetupRow[]; checking: boolean; error?: string | null; onCheck: () => void;
 }) {
+  const rows = (apps: SetupRow[]) => apps.map(harness => <HarnessHelp key={harness.id} harness={harness} />);
+  const others = harnesses.filter(app => app.id === "pi");
   return <section className="ai-models-connection-section" aria-labelledby="ai-models-harness-heading">
-    <SettingsHeading id="ai-models-harness-heading" action={<button type="button" className="ai-models-text-action" disabled={checking} onClick={onCheck}>{checking ? copy.checking : copy.check}</button>}>{copy.title}</SettingsHeading>
-    {error && <SettingsError>{error}</SettingsError>}
+    <SettingsHeading id="ai-models-harness-heading">{copy.title}</SettingsHeading>
+    {error && <SettingsError onRetry={onCheck}>{error}</SettingsError>}
     {!checking && !error && !harnesses.length && <SettingsEmpty>{copy.empty}</SettingsEmpty>}
-    {harnesses.length > 0 && <div className="ai-models-connection-panel">
-      {harnesses.map((harness) => {
-        const status = providerStatusLabel(harness);
-        return <div className="ai-models-provider-item" key={harness.id} data-harness-id={harness.id}>
-          <SettingsRow label={<span title={harness.version ?? undefined}>{harness.name}</span>}>
-            <SettingsStatus>{status}</SettingsStatus>
-          </SettingsRow>
-          {status !== "Ready" && <div className="ai-models-harness-help"><HarnessHelp harness={harness} /></div>}
-        </div>;
-      })}
-    </div>}
+    <div className="ai-models-connection-panel">{rows(harnesses.filter(app => app.id !== "pi"))}
+      {others.length > 0 && <details className="harness-other-apps"><summary>{copy.others}</summary>{rows(others)}</details>}
+    </div>
   </section>;
 }

@@ -7,6 +7,8 @@
  * answers 503 "The AmpleFile Engine is not running." while it is not.
  */
 
+import { providerStatusLabel } from "../../shared/model-defaults.js";
+import { isManagedApp, type SetupRequest } from "../../shared/harness-setup.js";
 import { normalizeWorkerInstructions } from "../agent/worker-instructions.js";
 import { chooseImageModel, listImageModels } from "../agent/image-generation-tool.js";
 import { imageProviderList, imageProviderName, isImageProviderId } from "../agent/image-provider-keys.js";
@@ -21,6 +23,37 @@ import { globalCapabilityMutationKey } from "./reservations.js";
 import type { LocalApiRequest, LocalApiState } from "./state.js";
 
 export async function handleAiModelRoutes({ state, req, res, url, method }: LocalApiRequest): Promise<boolean> {
+  if (url.pathname === "/api/agent/apps" && method === "GET") {
+    const choices = engineChoices(state);
+    const harnesses = await choices.list({ check: url.searchParams.get("check") === "1" });
+    // Publish external Terminal setup and model changes once, even with several setup windows polling.
+    const availability = JSON.stringify(harnesses.map(app => [app.id, app.installed, app.ready, app.signedIn, app.models.map(model => model.id)]));
+    if (state.appAvailability !== undefined && state.appAvailability !== availability) publishControlHint(state, "models");
+    state.appAvailability = availability;
+    sendJson(res, { harnesses: harnesses.map(app => {
+      const setup = isManagedApp(app.id) ? choices.setup.state(app.id) : undefined;
+      // A manual installation or sign-in can resolve a failed attempt outside the window.
+      if (setup?.phase === "failed" && (providerStatusLabel(app) === "Ready" || setup.action !== (app.installed ? "signIn" : "install"))) return app;
+      return { ...app, setup };
+    }) });
+    return true;
+  }
+  if (url.pathname === "/api/agent/apps/setup" && method === "POST") {
+    const { app, action, id, code } = await readJsonBody<Record<string, unknown>>(state, req, 24_576);
+    if (!isManagedApp(app)) throw badRequest("Unknown AI agent app.");
+    let request: SetupRequest;
+    if (action === "install" || action === "signIn") request = { action };
+    else if (action === "cancel" && typeof id === "string") request = { action, id };
+    else if (action === "submitCode" && app === "antigravity" && typeof id === "string" && typeof code === "string" && code.trim() && code.length <= 16_384) {
+      request = { action, id, code: code.trim() };
+    } else throw badRequest("Invalid setup action.");
+    const choices = engineChoices(state);
+    // Engine response details and one-time sign-in data stay out of HTTP errors.
+    try { await choices.setup.act(app, request, () => publishControlHint(state, "models")); }
+    catch { throw badRequest("Setup request failed."); }
+    sendJson(res, {});
+    return true;
+  }
   // Settings → AI Models → Image Model: one choice for every Worker and the
   // AmpleFile Agent; null is Automatic. Image providers are machine-wide.
   if (method === "GET" && url.pathname === "/api/agent/image-models") {

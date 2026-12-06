@@ -1,8 +1,13 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { type TourStep } from "./product-tour";
+import { settleIn } from "../../lib/motion";
 
 const targets: Record<Exclude<TourStep, "opening">, string> = {
   folders: '[data-tour-target="folders"]',
+  makeFolder: '[data-tour-target="documents"]',
+  openFolder: '[data-fm-path][aria-selected="true"]',
+  connectFolder: '[data-tour-target="connect-folder"]',
+  storage: '[data-tour-target="folders"] button[aria-current="page"]',
   model: ".fm-comp .composer-panel-meta button",
   message: ".fm-comp .fm-field",
   chats: ".fm-chats",
@@ -84,12 +89,13 @@ export function TourSpotlight({ step, live, children, onClose }: {
     let previous = "";
     function measure() {
       frame = 0;
-      const next = target?.isConnected ? target : findTarget();
+      const next = findTarget();
       if (next !== target) {
         if (target) sizes?.unobserve(target);
         if (next) {
           sizes?.observe(next);
           next.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: "instant" });
+          if (step === "openFolder") settleIn([next]);
         }
       }
       target = next;
@@ -124,7 +130,8 @@ export function TourSpotlight({ step, live, children, onClose }: {
     measure();
     const containFocus = () => {
       const focused = document.activeElement;
-      if (focused instanceof HTMLElement && (panel.contains(focused) || (live && target?.contains(focused))
+      const control = live ? findTarget() : null;
+      if (focused instanceof HTMLElement && (panel.contains(focused) || control?.contains(focused) || control?.closest('[role="grid"]') === focused
         || focused.closest('[role="dialog"], [role="menu"]'))) return;
       panel.focus({ preventScroll: true });
     };
@@ -139,7 +146,12 @@ export function TourSpotlight({ step, live, children, onClose }: {
       }
       if (event.key !== "Tab") return;
       const stops = [...panel.querySelectorAll<HTMLElement>(focusable)].filter(el => !el.closest("[inert]") && el.checkVisibility?.() !== false);
-      if (live && target) stops.push(...(target.matches(focusable) ? [target] : []), ...target.querySelectorAll<HTMLElement>(focusable));
+      const control = live ? findTarget() : null;
+      if (control) {
+        const grid = control.closest<HTMLElement>('[role="grid"]');
+        if (grid) stops.push(grid);
+        else stops.push(...(control.matches(focusable) ? [control] : []), ...control.querySelectorAll<HTMLElement>(focusable));
+      }
       const current = stops.indexOf(document.activeElement as HTMLElement);
       const index = event.shiftKey ? (current <= 0 ? stops.length - 1 : current - 1) : (current + 1) % stops.length;
       event.preventDefault();

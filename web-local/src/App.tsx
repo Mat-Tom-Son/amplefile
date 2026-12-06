@@ -19,7 +19,7 @@ import { api, errorText } from "./lib/api";
 import { readConnectedFolderSetUpOffers, writeConnectedFolderSetUpOffers } from "./lib/connected-folder-setup";
 import { desktopPlatform, isMacOS } from "./lib/platform";
 import type { DesktopUpdateStatus } from "../../src/shared/desktop-ipc";
-import type { BootstrapResponse, ConnectedFolderSummary } from "./types";
+import type { BootstrapResponse, ConnectedFolderSummary, TreeEntry } from "./types";
 import { ConfirmDialogHost, requestConfirm, showToast, ToastHost } from "./ui/feedback";
 import { buildFixtureUpdateStatus, fixtureUpdatePhaseFromQuery } from "./fixtures/settings-fixture";
 import { readRunningWork, runDesktopUpdateAction, type DesktopUpdateCalls } from "./lib/update-restart";
@@ -251,16 +251,20 @@ export function App() {
   useEffect(() => window.ampleFileDesktop?.agent.onOpenSettings((scope) => scope === "connect" ? setConnectAiOpen(true) : openSettings("ai-models", scope)), [openSettings]);
 
   async function createConnectedFolder(name: string) {
-    if (fixture && tourStep === "folders" && !boot?.connectedFolders.length) return connectSampleFolder(name);
+    if (fixture && !boot?.connectedFolders.length && tourStep) {
+      connectSampleFolder(name, `/Users/you/Library/Application Support/AmpleFile/spaces/${name}`, [], "managed");
+      setCreateConnectedFolderOpen(false);
+      setTourStep("storage");
+      return;
+    }
     if (fixtureRequested) { setCreateConnectedFolderOpen(false); showToast({ text: "Connected Folder creation is disabled in the preview", tone: "info" }); return; }
     const result = await api<{ connectedFolder: ConnectedFolderSummary; newIdentity?: boolean }>("/api/connected-folders", { method: "POST", body: { name } });
     await refreshBootstrap(); setActiveConnectedFolderId(result.connectedFolder.id); setCreateConnectedFolderOpen(false);
     if (result.newIdentity) offerSetUp(result.connectedFolder.id);
-    if (tourStep === "folders") setTourStep("model");
+    if (tourStep === "makeFolder" || tourStep === "openFolder" || tourStep === "connectFolder") setTourStep("storage");
   }
 
   async function openFolder() {
-    if (fixture && tourStep === "folders" && !boot?.connectedFolders.length) return connectSampleFolder(fixture.connectedFolders[0]!.name);
     const picker = window.ampleFileDesktop?.connectedFolder;
     if (!picker) return setError("Folder selection is available in the desktop app.");
     try {
@@ -268,7 +272,6 @@ export function App() {
       const result = await api<{ connectedFolder: ConnectedFolderSummary; newIdentity?: boolean }>("/api/connected-folders/local-folder", { method: "POST", body: { connectedFolderRoot: selected.path, folderGrantId: selected.folderGrantId } });
       await refreshBootstrap(); setActiveConnectedFolderId(result.connectedFolder.id);
       if (result.newIdentity) offerSetUp(result.connectedFolder.id);
-      if (tourStep === "folders") setTourStep("model");
     } catch (caught) { setError(errorText(caught)); }
   }
 
@@ -276,13 +279,14 @@ export function App() {
     try { const status = await window.ampleFileDesktop?.updates.check(); if (status) setUpdateStatus(status); } catch (caught) { setError(errorText(caught)); }
   }
 
-  function connectSampleFolder(name: string) {
+  function connectSampleFolder(name: string, root: string, entries: TreeEntry[], storage: "linked" | "managed" = "linked") {
     if (!fixture) return;
-    const folder = { ...fixture.connectedFolders[0]!, id: "fixture-tour-folder", connectedFolderRoot: `/Users/you/${name}`, name };
+    const folder = { ...fixture.connectedFolders[0]!, id: "fixture-tour-folder", connectedFolderRoot: root, name, location: { kind: "local" as const, storage } };
+    const sample = fixture.connectedFolders.find(item => item.connectedFolderRoot === root);
+    setFixture({ ...fixture, activeConnectedFolderId: folder.id, trees: { ...fixture.trees, [folder.id]: (sample && fixture.trees[sample.id]) ?? entries } });
     setBoot(current => current && { ...current, connectedFolders: [folder] });
     setActiveConnectedFolderId(folder.id);
-    setCreateConnectedFolderOpen(false);
-    setTourStep("model");
+    setFixtureSetUpOffer(true);
   }
 
   function aiConnected() {

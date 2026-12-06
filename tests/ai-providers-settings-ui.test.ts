@@ -35,7 +35,7 @@ async function setup(t: TestContext, harnesses: AgentHarness[] = []) {
         for (const { id } of JSON.parse(String(init.body)).subscriptions) controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ subscriptionId: id, ready: true })}\n\n`));
       },
     })));
-    if (String(input).startsWith("/api/agent/models?")) return Promise.resolve(Response.json({ harnesses }));
+    if (String(input).startsWith("/api/agent/apps")) return Promise.resolve(Response.json({ harnesses }));
     return new Promise<Response>((resolve) => {
       requests.push({
         path: String(input), init, body: init.body ? JSON.parse(String(init.body)) : null,
@@ -76,7 +76,7 @@ test("AI Providers shows what to do when a signed-in app lists no models", async
   await ui.render();
   const app = () => ui.dom.container.querySelector('[data-harness-id="codex"]');
   await ui.dom.waitFor(() => Boolean(app()));
-  assert.match(app()!.textContent!, /Not Ready.*No Models.*Check Sign-In in Terminal.*codex.*Copy/);
+  assert.match(app()!.textContent!, /Codex.*Not Ready.*Uses a ChatGPT account.*Sign In/);
   await ui.finish(ui.requests[0]!, imageProviderResponse());
 });
 
@@ -174,7 +174,7 @@ test("an incompatible Pi offers its update command through the Mac clipboard", a
   await ui.render();
   const copy = () => ui.dom.container.querySelector<HTMLButtonElement>('[aria-label="Copy Pi Command"]');
   await ui.dom.waitFor(() => Boolean(copy()));
-  assert.match(ui.dom.container.textContent!, /Not Ready.*Update in Terminal/);
+  assert.match(ui.dom.container.textContent!, /Other AI Agent Apps.*Pi.*Not Ready.*Copy.*Update/);
   await ui.dom.act(() => copy()!.click());
   assert.deepEqual(writes, [{ text: command }]);
   assert.equal(copy()!.textContent, "Copied");

@@ -113,7 +113,7 @@ test("a repeated AI Models shortcut focuses the requested row, and preview actio
   providers.focus();
   await dom.act(() => providers.click());
   assert.equal(document.activeElement?.id, "settings-tab-ai-providers");
-  await dom.act(() => buttons().find((button) => button.textContent === "Check Again")!.click());
+  assert.ok(!buttons().some(button => button.textContent === "Check Again"));
   assert.match(document.getElementById("settings-panel-ai-providers")!.textContent!, /Claude Code.*Ready/s);
   await dom.render(screen());
   assert.equal(document.getElementById("settings-tab-ai-models")?.getAttribute("aria-selected"), "true");
@@ -307,4 +307,101 @@ test("Command Line in a browser can show and copy the Skill", async t => {
   assert.match(instructions!, /amplefile context/);
   await dom.act(() => button("Copy Skill")!.click());
   assert.deepEqual(writes, [instructions]);
+});
+
+test("AI Providers follows an install, retries a failure, cancels sign-in and refreshes on focus", async t => {
+  const dom = await createDomHarness();
+  const { AiProvidersPane } = await import("../web-local/src/components/panes/AiProvidersPane.js");
+  const original = globalThis.fetch;
+  t.after(async () => { await dom.cleanup(); globalThis.fetch = original; });
+  let installed = false;
+  let signedIn = false;
+  let setup: { id: string; action: string; phase: string; percent?: number } | undefined;
+  const actions: unknown[] = [];
+  let tick: (() => void) | undefined;
+  // Drive the interval the mounted pane registered, so this covers a change while the window stays focused.
+  const interval = window.setInterval.bind(window);
+  window.setInterval = ((handler: TimerHandler, timeout?: number) => {
+    if (typeof handler === "function" && (timeout === 5000 || timeout === 2000)) tick = () => handler();
+    return interval(handler, timeout);
+  }) as Window["setInterval"];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input);
+    if (path.includes("/api/events")) return new Response(new ReadableStream({ start(controller) {
+      init?.signal?.addEventListener("abort", () => controller.close(), { once: true });
+    } }));
+    if (path.includes("/api/agent/auth")) return Response.json({ providers: [] });
+    if (path.includes("/api/agent/apps/setup")) {
+      const request = JSON.parse(String(init?.body));
+      actions.push(request);
+      setup = request.action === "cancel" ? undefined : { id: "attempt", action: request.action, phase: "working" };
+      return Response.json({});
+    }
+    if (path.includes("/api/agent/apps")) return Response.json({ harnesses: [{
+      id: "codex", name: "Codex", installed, ready: signedIn, signedIn, models: signedIn ? [{ id: "model" }] : [], setup,
+    }] });
+    throw new Error("Unexpected request");
+  }) as typeof fetch;
+  await dom.render(createElement(AiProvidersPane));
+  const row = () => document.querySelector<HTMLElement>('[data-harness-id="codex"]')!;
+  const button = () => row()?.querySelector("button");
+  const click = async (label: string) => {
+    await dom.waitFor(() => button()?.textContent === label);
+    await dom.act(() => button()!.click());
+  };
+  await click("Install");
+  assert.deepEqual(actions[0], { app: "codex", action: "install" });
+  await dom.waitFor(() => button()?.textContent === "Cancel");
+  setup!.percent = 42;
+  await dom.act(() => tick!());
+  await dom.waitFor(() => Boolean(row().textContent?.includes("Installing… 42%")));
+  setup!.phase = "failed";
+  await dom.act(() => tick!());
+  await dom.waitFor(() => row().querySelector('[role="alert"]')?.textContent === "Installation failed.");
+  await click("Try Again");
+  assert.deepEqual(actions[1], actions[0]);
+  installed = true; setup = undefined;
+  await dom.act(() => tick!());
+  await click("Sign In");
+  assert.deepEqual(actions[2], { app: "codex", action: "signIn" });
+  await click("Cancel");
+  assert.deepEqual(actions[3], { app: "codex", action: "cancel", id: "attempt" });
+  signedIn = true;
+  await dom.act(() => { window.dispatchEvent(new window.Event("focus")); });
+  await dom.waitFor(() => Boolean(row().textContent?.includes("Ready")));
+  assert.equal(button(), null);
+  assert.match(row().textContent!, /Uses a ChatGPT account/);
+});
+
+test("fixture setup goes from Install to Sign In to Ready without contacting a provider", async t => {
+  const dom = await createDomHarness("http://localhost/?fixture=connected-folder&ai=none");
+  const { AiProvidersPane } = await import("../web-local/src/components/panes/AiProvidersPane.js");
+  const original = globalThis.fetch;
+  const starts: string[] = [];
+  globalThis.fetch = (async () => { starts.push("request"); throw new Error("Unexpected fixture request"); }) as typeof fetch;
+  t.after(async () => { await dom.cleanup(); globalThis.fetch = original; });
+  const now = t.mock.method(Date, "now", () => 1000);
+  await dom.render(createElement(AiProvidersPane, { fixtureMode: true }));
+  const row = () => document.querySelector('[data-harness-id="codex"]')!;
+  const click = async (label: string) => {
+    const button = row().querySelector("button")!;
+    assert.equal(button.textContent, label);
+    await dom.act(() => button.click());
+  };
+  await click("Install");
+  assert.match(row().textContent!, /Installing… 0%/);
+  now.mock.mockImplementation(() => 5200);
+  const focus = () => dom.act(() => { window.dispatchEvent(new window.Event("focus")); });
+  await focus();
+  assert.match(row().textContent!, /Installing… 42%/);
+  await click("Cancel"); await click("Install");
+  now.mock.mockImplementation(() => 16000);
+  await focus(); await click("Sign In");
+  assert.match(row().textContent!, /Signing in…/);
+  now.mock.mockImplementation(() => 22000);
+  await focus();
+  assert.match(row().textContent!, /Ready/);
+  assert.equal(row().querySelector("button"), null);
+  assert.equal(document.querySelector('[data-harness-id="pi"]')!.closest("details")!.open, false);
+  assert.deepEqual(starts, []);
 });

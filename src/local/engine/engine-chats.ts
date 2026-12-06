@@ -7,6 +7,7 @@ import { mkdir, symlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { EngineChats } from "./engine-conversation-client.js";
+import { configuredManagedInstances } from "./harness-setup.js";
 import { HarnessChoices, harnessCatalog } from "./harness-choices.js";
 import { EngineDisconnected, EngineTimeout, type EngineConnection, type EngineRpc, type EngineStream, type EngineTurnConnection } from "./engine-rpc.js";
 import { startEngine, type EngineLaunch, type RunningEngine } from "./engine-supervisor.js";
@@ -203,6 +204,7 @@ export async function startEngineChats(launch: EngineChatsLaunch): Promise<Runni
         // Antigravity speaks the Agent Client Protocol; the engine runs its command line as that kind of harness.
         antigravity: { driver: "acpRegistry", displayName: "Antigravity", enabled: true, config: { source: "local", commandPath: "agy", commandArgs: ["acp"] } },
         ...await withoutPersonalSetup(engineLaunch.home),
+        ...await configuredManagedInstances(rpc, engineLaunch.home),
         pi: { driver: "pi", enabled: true, config: { launchArgs: piWithoutPersonalSetup } },
       } } }, engineLaunch.readyTimeoutMs ?? 30_000);
     },

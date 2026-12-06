@@ -385,10 +385,11 @@ A Chat's turns run on the engine:
   bundles no harness: it uses the ones already installed, and the engine
   reports which are installed and signed in. It offers them in the order
   Claude Code, Codex, Antigravity, Pi, and with no choice made a Chat runs on
-  the first that is ready. Antigravity runs through the engine's Agent Client
-  Protocol driver as the installed `agy acp` command. It keeps the person's
-  sign-in and uses Antigravity's native prompt steering when its version supports
-  it. A steer that would interrupt and restart a run is refused. There is a default, and a
+  the first that is ready. A working local Codex or Antigravity installation
+  keeps its driver and sign-in. Choosing setup switches Codex to its managed
+  provider or Antigravity to its dedicated ACP driver. Both resolve local
+  executables and support verified downloads. Antigravity uses native prompt
+  steering when its version supports it. A steer that would interrupt and restart a run is refused. There is a default, and a
   Connected Folder or the AmpleFile Agent may have its own choice. Giving one
   of them its own model leaves the others where they were: with no default
   saved yet, what they were running on (the first ready harness's first
@@ -428,16 +429,17 @@ harness's models under the harness's name and adds `harnesses`, the status of
 each. `/api/agent/status` and `/api/agent/composer` describe the effective
 model, and `/api/agent/thinking` saves reasoning preferences. The composer,
 Customize Connected Folder, and AI Models all save model choices through
-`PUT /api/agent/model-defaults`. **Settings → AI Providers** shows `harnesses` as **AI
-Agent Apps**: one status per harness (Ready, Sign In Needed, Not Installed,
-Not Ready), the install, update, or sign-in command with **Copy**, and
-**Check Again**. Apps without an install command link to their setup page. Under it, **Image Providers** shows
+`PUT /api/agent/model-defaults`. **Settings → AI Providers** and the tour read
+`GET /api/agent/apps` for app readiness and setup progress. Codex and Antigravity
+actions use `POST /api/agent/apps/setup`. Claude Code setup opens Terminal on the
+Mac. Pi and the browser preview of Claude Code offer **Copy**.
+Under it, **Image Providers** shows
 the `providers` list from `GET /api/agent/auth` (Google and OpenAI, with each
 key's configured status). `POST /api/agent/configure` saves a key and
 `DELETE /api/agent/auth` removes one. Both return the updated provider status.
 Image keys, `/api/agent/image-models`, and Worker instructions
 (`GET` and `POST /api/agent/instructions`) remain available during an Engine
-outage. Checking AI agent apps or saving an image model publishes a
+outage. An app readiness change, a completed setup action, or saving an image model publishes a
 `models` control hint so open pickers refresh.
 **Settings → AI Models** is the table `/api/agent/model-defaults` serves
 (`src/local/api/model-defaults-routes.ts`): `GET` returns the providers and
@@ -452,7 +454,8 @@ and `worker model` read and save the same choice, with the harness id as the
 provider.
 
 Preview the tour at `/?fixture=connected-folder&tour=1`. Add `&folders=none`
-for the first folder choice or `&ai=none` for setup without a ready app.
+to make, open, and connect the sample Documents/AmpleFile folder. Add
+`&documents=denied` for the Documents access error or `&ai=none` for setup without a ready app.
 These switches can be combined. Folder choices use sample data in the preview.
 
 **Connect Your AI** opens from **Set Up AI** or a Send without a ready app:
@@ -461,14 +464,14 @@ it lists the same harnesses
 is a single button, **Use Claude Code**, which saves it with its first model as
 the default through `PUT /api/agent/model-defaults`. One that is not shows the
 same next step Settings does; with none ready the first harness's step is
-already open, and the list looks again when the window gets focus back, so
-installing or signing in in Terminal and returning is enough. The bootstrap
+already open. The list refreshes during setup and when the window gets focus back. The bootstrap
 read reports whether there is a default, and Worker actions check the target
 Connected Folder's status. Without a saved model for that Worker or a default,
 a Chat started from the CLI uses the first ready harness.
 
-A harness runs a Chat without the person's own setup of it. Codex gets a home
-of its own that holds only a link to the person's sign-in; Claude Code reads
+A harness runs a Chat without the person's own setup of it where supported.
+Existing Codex uses a separate home with a link to the person's CLI sign-in.
+Managed Codex uses its own home and Engine-managed ChatGPT sign-in; Claude Code reads
 only the folder's own settings and uses no tool server but the Chat's; Pi is
 told to load no extensions, skills or prompt templates. Each keeps its sign-in.
 
@@ -482,7 +485,7 @@ A packaged app runs
 runs the built engine. With no engine to run, the app says so in a dialog and
 Chats cannot start; an engine that will not start is tried again when a Chat
 or Settings next needs it.
-Antigravity still loads the person's own setup of it. A harness uses its own sign-in, its own sub-agents and its own
+An existing Antigravity CLI uses its own setup. The dedicated driver uses an Engine profile. A harness uses its own sign-in, its own sub-agents and its own
 compaction. In a folder that is a Git repository the engine keeps checkpoint
 refs under `refs/amplefile-engine/`.
 

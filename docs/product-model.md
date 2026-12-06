@@ -846,13 +846,24 @@ the first launch after an update from a build without the tour. A folder
 handed to the app opens beneath it. **Skip**, Escape, or **Done** records
 completion on this computer. **Settings → About → Take the Tour** replays it.
 
-The tour starts with **AmpleFile**, then highlights **Connected Folders**.
-With none connected, choose a Standard Folder, **Choose a Folder…**, or
-**New Folder…**. The tour continues in that folder. **AI Agent App** shows
+The tour starts with **AmpleFile**. With a Connected Folder already present,
+it highlights **Connected Folders** in the sidebar. With none, it opens
+Documents. **Make the Folder** creates an ordinary folder named AmpleFile
+there, or selects the existing folder. Double-click the folder to open it,
+then click **Connect This Folder** in Info to register it in place as a linked
+Connected Folder. The tour points to its sidebar row. Its Chats travel with it
+in `.amplefile/conversations/`; model choices and History stay on this Mac.
+
+**Choose Another Folder…** offers other Standard Folders and **Choose a
+Folder…**. Open one and connect it through Info. **New Folder…** opens the
+usual form for creating a managed Connected Folder. The same choices are
+available if Documents can’t be opened or the folder can’t be made.
+
+**AI Agent App** shows
 the ready apps and a searchable **Default Model** chooser. **Other AI Agent
 Apps** opens the remaining apps’ setup rows. When none is ready, each row shows
-its status and setup action. Expand a row to read its command, choose **Check
-Again** after setup, or continue with **Set Up Later**. At **Message the Worker**,
+its account and setup action. Status refreshes while setup is open. Choose
+**Set Up Later** to continue without signing in. At **Message the Worker**,
 clicking a suggestion ends the tour and sends the request if an app is ready.
 The last four stops show **Chats**, **History**, **Browser**, and **Settings**.
 
@@ -869,10 +880,8 @@ on this Mac (Claude Code, Codex, Antigravity, Pi). One that is ready is a
 single button, such as **Use Claude Code**, which saves it with its first
 model as the default. Workers and the AmpleFile Agent follow that default
 until given a model of their own. One that is not
-ready shows the same recovery step as Settings, with **Copy** for a Terminal
-command; with none ready the first app's step is already open, and
-the list looks again when the window gets focus back. **Check Again** retries
-a failed check. **Set Up AI** under the message box opens this dialog.
+ready shows the same setup action as Settings. With none ready the first app's
+step is already open. The list checks again when the window gets focus back. **Set Up AI** under the message box opens this dialog.
 Sending with no ready AI agent app opens the same setup and keeps the draft.
 The CLI returns the setup instruction before accepting a turn.
 Computer Control's setup works with or without a Connected Folder.
@@ -1124,11 +1133,16 @@ Claude Code or Codex, so other AI agents can use AmpleFile
 **AI Providers** is what can run a Chat and what can make a picture.
 **AI Agent Apps** lists Claude Code, Codex, Antigravity, and Pi, each with one
 status (**Ready**, **Sign In Needed**, **Not Installed**, or **Not Ready**)
-beside its name. Hovering over the name shows the installed version. An app
-that needs setup shows its install, update, or sign-in command with **Copy**.
-An app installed from its website links to its installation instructions.
-**Check Again** reads the apps’ status again. Each app signs
-in on its own, and AmpleFile never sees the sign-in. **Image Providers** comes
+beside its name. Hovering over the name shows the installed version.
+**Install** downloads Codex or Antigravity through the Engine. An installed
+app can go straight to **Sign In**. The row shows download progress and
+offers **Cancel**. Sign-in opens the system browser. Codex receives the ChatGPT
+callback on this Mac. When Google gives a code, enter it in the Antigravity row.
+Claude Code’s **Install** opens Anthropic’s native installer in Terminal.
+**Sign In** opens Claude Code there. The browser preview offers **Copy** for
+those commands. Pi’s npm install and sign-in commands have **Copy** under
+**Other AI Agent Apps**. Rows refresh automatically and on return to the window.
+**Image Providers** comes
 next and serves only image generation: one row each for Google and OpenAI,
 saying **API Key Saved** or **Not Connected**, with **Add Key** (or **Change
 Key**) and **Remove**. A key is pasted once, kept encrypted on this computer,
@@ -1150,7 +1164,7 @@ since signed out keeps naming its model under that app's status. With no app
 ready, or when an image key is needed, the page offers **Open AI Providers**.
 The **Image Model** row closes the table. It holds one machine-wide choice
 for every Worker and the AmpleFile Agent, with **Automatic** first
-([Image generation](image-generation.md)). **Check Again** and model changes
+([Image generation](image-generation.md)). Changes in app readiness and model choices
 refresh the open model settings and Chat controls in other windows. Connecting,
 renaming, or removing a Connected Folder refreshes the table.
 

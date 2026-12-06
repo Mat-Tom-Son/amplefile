@@ -67,7 +67,9 @@ Motion confirms what happened and where things went; it never decorates. Entranc
 - The Chats disclosure, its child branches, and Show All resize in place. A child disclosure rotates as its rows fade. Opening a child or returning to its parent uses the Chat cross-fade. Rows and their selection highlight glide to their new positions, status changes fade, and opening a different Chat cross-fades the panel content.
 - The product tour overlays the file manager. One cutout and an accent ring
   identify the real control. A small card points to it with the control’s name,
-  a literal description, progress dots, Skip, and the next action. Its opening
+  a literal description, progress dots, and Skip. When the tour asks the person
+  to open a folder or click Connect This Folder, the highlighted item takes
+  the action and the card waits. Its opening
   card uses the AmpleFile lockup. The AI setup card fits within half the window
   height. The ring glides and resizes with the layout. Each card takes its new
   size and position as the previous contents fade. Either Reduce Motion setting

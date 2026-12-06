@@ -186,6 +186,8 @@ export interface LocalApiState {
   steeringInFlight: Map<string, Promise<{ message: ChatMessage; replayed: boolean }>>;
   turnCheckpointWriter: TurnCheckpointWriter;
   clients: Map<string, ConversationClient>;
+  /** Last app readiness and model list announced to the windows. */
+  appAvailability?: string;
   /** The AmpleFile Engine, which runs every Chat; absent when it could not be started. */
   engine?: EngineChats;
   runningTurns: Set<string>;

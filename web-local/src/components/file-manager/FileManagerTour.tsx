@@ -10,7 +10,8 @@ import { HarnessHelp } from "../panes/HarnessSection";
 import { ModelCatalogList, modelCatalogKey } from "../panes/ModelCatalogList";
 import { TourSpotlight } from "./TourSpotlight";
 import { tourCopy as copy } from "./product-tour-copy";
-import { tourSteps, type TourStep } from "./product-tour";
+import type { useFirstFolderTour } from "./useFirstFolderTour";
+import { firstFolderSteps, tourSteps, type TourStep } from "./product-tour";
 import "./file-manager-tour.css";
 
 export interface TourControls {
@@ -21,13 +22,19 @@ export interface TourControls {
 }
 
 /** First launch and Take the Tour run the same steps over this window. */
-export function FileManagerTour({ tour, fixture, folders, hasChats, standard, connect, choose, create, suggestions, send }: {
+export function FileManagerTour({ tour, fixture, folders, hasChats, standard, firstFolder, create, suggestions, send }: {
   tour: TourControls; fixture: boolean; folders: number; hasChats: boolean;
-  standard: { id: string; name: string }[]; connect: (id: string) => Promise<void>;
-  choose: () => void; create: () => void; suggestions: string[]; send: (text: string) => void;
+  standard: { id: string; name: string }[]; firstFolder: ReturnType<typeof useFirstFolderTour>;
+  create: () => void; suggestions: string[]; send: (text: string) => void;
 }) {
   const { step, advance, finish } = tour;
-  const index = tourSteps.indexOf(step);
+  const guided = useRef(!folders || step === "storage");
+  if (step === "opening") guided.current = !folders;
+  if (step === "makeFolder") guided.current = true;
+  const steps: readonly TourStep[] = guided.current ? firstFolderSteps : tourSteps;
+  const index = steps.indexOf(step);
+  const waiting = step === "openFolder" || step === "connectFolder";
+  const [choosing, setChoosing] = useState(false);
   const { harnesses, error, check, checking } = useAiAgentApps(fixture);
   const apps = harnesses ?? [];
   const ready = apps.filter(app => providerStatusLabel(app) === "Ready");
@@ -46,12 +53,6 @@ export function FileManagerTour({ tour, fixture, folders, hasChats, standard, co
     }).catch(caught => { if (!controller.signal.aborted) setProblem(errorText(caught)); });
     return () => controller.abort();
   }, [step, fixture]);
-  const waitingForFolder = useRef(false);
-  useEffect(() => {
-    if (step === "folders" && !folders) waitingForFolder.current = true;
-    if (step === "folders" && folders && waitingForFolder.current) advance("model");
-    if (step !== "folders") waitingForFolder.current = false;
-  }, [folders, step, advance]);
   useEffect(() => {
     if (step !== "model") return;
     const refresh = () => { void check(); };
@@ -61,11 +62,11 @@ export function FileManagerTour({ tour, fixture, folders, hasChats, standard, co
 
   const entry = copy[step];
   let body = entry.body;
-  if (step === "folders" && !folders) body = copy.folders.empty;
+  if ((step === "makeFolder" || waiting) && firstFolder.problem) body = firstFolder.problem;
   if (step === "model" && !checking && !ready.length) body = copy.model.empty;
   if (step === "message" && !ready.length) body = copy.message.empty;
   if (step === "chats" && !hasChats) body = copy.chats.empty;
-  const next = tourSteps[index + 1];
+  const next = steps[index + 1];
   const action = step === "opening" ? copy.start : step === "model" && !ready.length ? copy.later : next ? copy.next : copy.done;
   const setup = step === "model" && <div className="fm-tour-apps">
     {others.map(app => <HarnessHelp key={app.id} harness={app} compact />)}
@@ -83,15 +84,19 @@ export function FileManagerTour({ tour, fixture, folders, hasChats, standard, co
     } catch (caught) { setProblem(errorText(caught)); }
     finally { setBusy(false); }
   }
-  return <TourSpotlight step={step} live={step === "message" ? ready.length > 0 : ["chats", "history", "browser", "settings"].includes(step)} onClose={finish}>
+  return <TourSpotlight step={step} live={step === "message" ? ready.length > 0 : (waiting && !firstFolder.problem) || ["chats", "history", "browser", "settings"].includes(step)} onClose={finish}>
     <h2 id="fm-tour-title">{step === "opening" ? <><span className="sr-only">{entry.title}</span><span aria-hidden="true"><AmpleFileLockup /></span></> : entry.title}</h2>
     <p id="fm-tour-body">{body}</p>
-    {step === "folders" && !folders && <div className="fm-tour-options">
-      {standard.map(folder => <button className="fm-btn" type="button" key={folder.id} disabled={busy} onClick={async () => {
-        setBusy(true); try { await connect(folder.id); } finally { setBusy(false); }
-      }}>{folder.name}</button>)}
-      <button className="fm-btn" type="button" disabled={busy} onClick={choose}>{copy.chooseFolder}</button>
-      <button className="fm-btn" type="button" disabled={busy} onClick={create}>{copy.newFolder}</button>
+    {(step === "makeFolder" || (waiting && firstFolder.problem)) && <div className="fm-tour-options">
+      {step === "makeFolder" && !firstFolder.problem && <button className="fm-btn is-primary" type="button" disabled={firstFolder.busy || !firstFolder.ready}
+        onClick={() => void firstFolder.make()}>{copy.make}</button>}
+      <button className="fm-text-button" type="button" aria-expanded={choosing} disabled={firstFolder.busy} onClick={() => setChoosing(!choosing)}>{copy.chooseAnother}</button>
+      {choosing && <>
+        {standard.map(folder => <button className="fm-btn" type="button" key={folder.id} disabled={firstFolder.busy}
+          onClick={() => firstFolder.chooseStandard(folder.id)}>{folder.name}</button>)}
+        <button className="fm-btn" type="button" disabled={firstFolder.busy} onClick={() => void firstFolder.choose()}>{copy.chooseFolder}</button>
+        <button className="fm-btn" type="button" disabled={firstFolder.busy} onClick={create}>{copy.newFolder}</button>
+      </>}
     </div>}
     {step === "model" && <>
       {ready.length ? <>
@@ -111,9 +116,9 @@ export function FileManagerTour({ tour, fixture, folders, hasChats, standard, co
     {step === "message" && <div className="fm-tour-options">{suggestions.map(text =>
       <button className="fm-btn fm-suggest" key={text} type="button" disabled={!ready.length} onClick={() => send(text)}>{text}</button>)}</div>}
     <footer>
-      <div className="fm-tour-dots" role="img" aria-label={copy.progress(index + 1, tourSteps.length)}>{tourSteps.map(id => <i key={id} data-current={id === step} />)}</div>
+      <div className="fm-tour-dots" role="img" aria-label={copy.progress(index + 1, steps.length)}>{steps.map(id => <i key={id} data-current={id === step} />)}</div>
       <button className="fm-text-button" type="button" onClick={finish}>{copy.skip}</button>
-      <button className="fm-btn is-primary" type="button" disabled={busy || (step === "folders" && !folders) || (step === "model" && checking && !harnesses)} onClick={() => next ? advance(next) : finish()}>{action}</button>
+      {step !== "makeFolder" && !waiting && <button className="fm-btn is-primary" type="button" disabled={busy || (step === "model" && checking && !harnesses)} onClick={() => next ? advance(next) : finish()}>{action}</button>}
     </footer>
   </TourSpotlight>;
 }
