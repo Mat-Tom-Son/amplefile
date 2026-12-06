@@ -105,7 +105,6 @@ export type RendererMenuCommand =
   | "check-for-updates"
   | "open-settings"
   | "open-about"
-  | "open-command-palette"
   | "open-keyboard-shortcuts"
   | "toggle-hidden-files"
   | "new-tab"

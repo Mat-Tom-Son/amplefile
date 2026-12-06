@@ -41,7 +41,7 @@ export function buildConnectedFolderFixture(): ConnectedFolderUiFixture {
     folderAutomations: buildFixtureFolderAutomations(),
     customizations: {
       [home.id]: { color: "#0d74ce", color2: "#5c7c2e", iconName: "home", bannerName: "horizon" },
-      [trip.id]: { color: "#6550b9", color2: "#c2298a", iconName: "airplane", bannerName: "aurora" },
+      [trip.id]: { color: "#6550b9", color2: "#c2298a", bannerName: "aurora" },
       [bathroom.id]: { color: "#0f8a8a", color2: "#5c7c2e", iconName: "wrench", bannerName: "horizon" },
     },
     roles: {

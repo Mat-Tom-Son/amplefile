@@ -6,9 +6,13 @@ export function QuickMenu({ menu, onClose }: { menu: QuickMenuState; onClose: ()
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const element = ref.current!;
-    const { width, height } = element.getBoundingClientRect();
-    element.style.left = `${Math.max(4, Math.min(menu.x, window.innerWidth - width - 4))}px`;
-    element.style.top = `${Math.max(4, Math.min(menu.y, window.innerHeight - height - 4))}px`;
+    // Clamp the settled menu, independent of its entrance scale.
+    const { offsetWidth: width, offsetHeight: height } = element;
+    const left = Math.max(4, Math.min(menu.x, window.innerWidth - width - 4));
+    const top = Math.max(4, Math.min(menu.y, window.innerHeight - height - 4));
+    element.style.left = `${left}px`;
+    element.style.top = `${top}px`;
+    element.style.transformOrigin = `${Math.max(0, menu.x - left)}px ${Math.max(0, menu.y - top)}px`;
     element.querySelector<HTMLButtonElement>('button:enabled')?.focus();
   }, [menu]);
 

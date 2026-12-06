@@ -1,4 +1,4 @@
-import { useRef, useState, type MouseEvent } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { Add16Regular, Checkmark16Regular, ChevronDown16Regular, ChevronRight16Regular, MoreHorizontal16Regular } from "@fluentui/react-icons";
 
 import { untitledChatLabel } from "../../constants";
@@ -19,7 +19,7 @@ export interface WorkerChatRow {
 }
 
 const foldedKey = "amplefile.file-manager.chats-folded.v1";
-const labels = { question: "Asked You a Question", attention: "New Reply", running: "Working" };
+const labels = { question: "Question", attention: "New Reply", running: "Working" };
 const priority = { question: 0, attention: 1, running: 2 };
 const newest = (a: WorkerChatRow, b: WorkerChatRow) => Date.parse(b.chat.updatedAt) - Date.parse(a.chat.updatedAt) || a.key.localeCompare(b.key);
 
@@ -31,8 +31,8 @@ export function workerChatRows(folders: readonly ConnectedFolderSummary[], conve
   })).sort((a, b) => (a.status ? priority[a.status] : 3) - (b.status ? priority[b.status] : 3) || newest(a, b));
 }
 
-function StatusBadge({ status }: { status: ChatStatus }) {
-  return <span className={`fm-chat-badge is-${status}`} aria-hidden="true">{status === "question" ? "?" : <ActivityDot status={status} />}</span>;
+function StatusBadge({ status, exitKey }: { status: ChatStatus; exitKey?: string }) {
+  return <span className={`fm-chat-badge is-${status}`} data-exit-motion={exitKey ? "fade" : undefined} data-exit-key={exitKey} aria-hidden="true">{status === "question" ? "?" : <ActivityDot status={status} />}</span>;
 }
 
 function StatusWords({ status }: { status: ChatStatus }) {
@@ -61,7 +61,38 @@ export function SidebarChats({ rows, selectedKey, folderLook, onNew, onOpen, onR
 }) {
   const [folded, setFolded] = useState(() => readStoredJsonValue(foldedKey, value => value === true, false));
   const [expanded, setExpanded] = useState(false);
+  const section = useRef<HTMLElement>(null);
+  const pointerInside = useRef(false);
+  const [heldKeys, setHeldKeys] = useState<string[] | null>(null);
+  const ordered = useMemo(() => {
+    if (!heldKeys) return rows;
+    const remaining = new Map(rows.map(row => [row.key, row]));
+    const kept: WorkerChatRow[] = [];
+    for (const key of heldKeys) {
+      const row = remaining.get(key);
+      if (row) {
+        kept.push(row);
+        remaining.delete(key);
+      }
+    }
+    return [...kept, ...remaining.values()];
+  }, [heldKeys, rows]);
+
+  function holdOrder() {
+    setHeldKeys(keys => keys ?? rows.map(row => row.key));
+  }
+  useLayoutEffect(() => {
+    if (!heldKeys) return;
+    // Removing a focused row or the whole section can bypass its leave events.
+    if (!section.current) pointerInside.current = false;
+    if (!pointerInside.current && !section.current?.contains(document.activeElement)) setHeldKeys(null);
+    else if (heldKeys.length !== ordered.length || ordered.some((row, i) => row.key !== heldKeys[i])) {
+      setHeldKeys(ordered.map(row => row.key));
+    }
+  }, [heldKeys, ordered]);
   if (!rows.length) return null;
+  const visible = expanded ? ordered : ordered.slice(0, 6);
+  const selectedIndex = visible.findIndex(row => row.key === selectedKey);
   const attention = rows.filter(row => row.status === "question" || row.status === "attention").length;
   function actions(event: MouseEvent<HTMLButtonElement>, row: WorkerChatRow) {
     anchorMenu(event, [{ label: "Rename…", command: "rename" }, { label: "Delete…", command: "delete" }], command => {
@@ -69,35 +100,58 @@ export function SidebarChats({ rows, selectedKey, folderLook, onNew, onOpen, onR
       if (command === "delete") onDelete(row);
     }, showMenu);
   }
-  return <section aria-label="Chats">
+  return <section ref={section} className="fm-chats" aria-label="Chats" data-exit-motion="collapse" data-exit-key="sidebar-chats"
+    onPointerEnter={() => { pointerInside.current = true; holdOrder(); }}
+    onPointerLeave={event => {
+      pointerInside.current = false;
+      if (!event.currentTarget.contains(document.activeElement)) setHeldKeys(null);
+    }}
+    onFocus={holdOrder} onBlur={event => {
+      if (!pointerInside.current && !event.currentTarget.contains(event.relatedTarget)) setHeldKeys(null);
+    }}>
     <div className="fm-sidebar-heading">
       <button type="button" className="fm-chats-disclosure" aria-expanded={!folded}
         onClick={() => { setFolded(!folded); writeStoredJsonValue(foldedKey, !folded); }}>
-        Chats{folded && attention > 0 ? <span aria-label={`${attention} needing attention`}>{attention}</span> : null}
-        {folded ? <ChevronRight16Regular aria-hidden="true" /> : <ChevronDown16Regular aria-hidden="true" />}
+        Chats<ChevronRight16Regular aria-hidden="true" />
+        {folded && attention > 0 ? <span className="fm-chats-count" aria-label={`${attention} needing attention`}>{attention}</span> : null}
       </button>
       {onNew && <button type="button" className="fm-heading-add" aria-label="New Chat" title="New Chat" onClick={onNew}><Add16Regular /></button>}
     </div>
-    {!folded && <ul className="fm-sidebar-list">
-      {(expanded ? rows : rows.slice(0, 6)).map(row => {
-        const { folder, chat, key, status } = row;
-        const title = chat.title || untitledChatLabel;
-        const current = selectedKey === key;
-        const label = `${title} — ${folder.name}${status ? " · " + labels[status] : ""}`;
-        return <li className="fm-chat-row" key={key}>
-          <button type="button" className={`fm-sidebar-item${current ? " is-current" : ""}`} aria-current={current ? "page" : undefined}
-            title={label} aria-label={label} onClick={() => onOpen(row)} onContextMenu={event => actions(event, row)}>
-            <span className="fm-sidebar-icon"><TintedFolder {...folderLook(folder)} />{status && <StatusBadge status={status} />}</span>
-            <span className="fm-chat-lines"><span className="fm-chat-name">{title}</span>
-              <span className="fm-chat-detail"><span className="fm-chat-folder">{folder.name}</span>{status && <> · <StatusWords status={status} /></>}</span>
-            </span>
-          </button>
-          <button type="button" className="fm-heading-add fm-chat-more" title="Chat Actions" aria-label={`Actions for ${title} in ${folder.name}`} aria-haspopup="menu"
-            onClick={event => actions(event, row)}><MoreHorizontal16Regular /></button>
-        </li>;
-      })}
-      {rows.length > 6 && <li><button type="button" className="fm-chats-limit" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? "Show Less" : "Show All"}</button></li>}
-    </ul>}
+    <div className="fm-chats-body" inert={folded} aria-hidden={folded || undefined}>
+      <div className="fm-chats-clip">
+        <ul className="fm-sidebar-list fm-chat-list" data-selected={selectedIndex >= 0}
+          style={{ "--fm-chat-count": visible.length, "--fm-selected-row": Math.max(0, selectedIndex) } as CSSProperties}>
+          {visible.map((row, index) => {
+            const { folder, chat, key, status } = row;
+            const { color, symbol: SymbolIcon } = folderLook(folder);
+            const title = chat.title || untitledChatLabel;
+            const current = selectedKey === key;
+            const statusKey = status && JSON.stringify([key, status]);
+            const description = status === "question" ? "Asked You a Question" : status && labels[status];
+            const label = `${title} — ${folder.name}${description ? " · " + description : ""}`;
+            return <li className="fm-chat-row" key={key} data-exit-motion="fade" data-exit-key={key} style={{ "--fm-chat-index": index } as CSSProperties}>
+              <button type="button" className={`fm-sidebar-item${current ? " is-current" : ""}`} aria-current={current ? "page" : undefined}
+                title={label} aria-label={label} onClick={() => onOpen(row)} onContextMenu={event => actions(event, row)}>
+                <span className={`fm-sidebar-icon${SymbolIcon ? " fm-chat-symbol" : ""}`}
+                  style={SymbolIcon ? { "--fm-chat-symbol-color": color } as CSSProperties : undefined} aria-hidden="true">
+                  {SymbolIcon ? <SymbolIcon filled /> : <TintedFolder color={color} />}
+                  {status && <StatusBadge key={status} status={status} exitKey={statusKey} />}
+                </span>
+                <span className="fm-chat-lines"><span className="fm-chat-name">{title}</span>
+                  <span className="fm-chat-detail">
+                    <span className="fm-chat-words" aria-hidden="true">{status && <span key={status} data-exit-motion="fade" data-exit-key={statusKey}><StatusWords status={status} />{" · "}</span>}</span>
+                    <span className="fm-chat-folder">{folder.name}</span>
+                  </span>
+                </span>
+              </button>
+              <button type="button" className="fm-heading-add fm-chat-more" title="Chat Actions" aria-label={`Actions for ${title} in ${folder.name}`} aria-haspopup="menu"
+                onClick={event => actions(event, row)}><MoreHorizontal16Regular /></button>
+            </li>;
+          })}
+        </ul>
+        {rows.length > 6 && <button type="button" className="fm-chats-limit" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? "Show Less" : "Show All"}</button>}
+      </div>
+    </div>
   </section>;
 }
 
@@ -112,9 +166,10 @@ export function ChatTitleMenu({ title, rows, selectedId, onNew, onOpen, showMenu
     if (chats.length) items.push({ command: "-", label: "" });
     for (const { chat, key, status } of chats) {
       const checked = chat.id === selectedId;
-      items.push({ command: key, label: chat.title || untitledChatLabel, checked, content: <>
+      const name = chat.title || untitledChatLabel;
+      items.push({ command: key, label: name, checked, content: <>
         <span className="fm-menu-check">{checked && <Checkmark16Regular aria-hidden="true" />}</span>
-        <span className="fm-chat-name">{chat.title || untitledChatLabel}</span>
+        <span className="fm-chat-name" title={name}>{name}</span>
         {status && <span className="fm-menu-status"><StatusBadge status={status} /><StatusWords status={status} /></span>}
       </> });
     }

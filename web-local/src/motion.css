@@ -44,7 +44,7 @@
 
 /* Menus grow from the side of their button they open from. */
 
-:where(.context-menu, .composer-command-menu,
+:where(.context-menu, .fm-menu, .composer-command-menu,
   .model-catalog-popover) {
   transform-origin: top left;
   animation: amplefile-menu-in 150ms var(--amplefile-ease-smooth);

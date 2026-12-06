@@ -1386,8 +1386,6 @@ function buildApplicationSubmenuTemplate(menuId: ApplicationMenuId, state: Windo
   }
   if (menuId === "view") {
     return [
-      { label: "Command Palette...", accelerator: "CommandOrControl+K", click: menuCommand("open-command-palette") },
-      { type: "separator" },
       // The window owns the key (Shift-Command-Period, Ctrl+H) so it works while the folder list has the keyboard
       // and in the browser preview; the menu shows the key and the check without registering it twice.
       {

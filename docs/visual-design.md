@@ -13,7 +13,7 @@ AmpleFile uses a quiet desktop-tool aesthetic. The interface should feel native,
 ## Information hierarchy
 
 - The window is the file manager; see the [product model](product-model.md#the-file-manager-window).
-- Selecting a Standard Folder or Connected Folder in the sidebar shows its contents. Below **Drives**, each **Chats** row pairs its title with its Connected Folder’s glyph and name. A badge on the glyph and words beside the name identify its activity.
+- Selecting a Standard Folder or Connected Folder in the sidebar shows its contents. Below **Drives**, each **Chats** row leads with its Connected Folder’s symbol in the folder’s color, or a plain tinted folder when no symbol is chosen. An activity badge sits at the icon’s lower right. Beside the icon, the detail line under the Chat title shows the colored status first, followed by a middle dot and the folder name, which takes the ellipsis. On hover or focus, the **⋯** button overlays the trailing edge of the text.
 - The contents list the folder's Files. The Worker panel beside them holds **Info**, the Chats a person opens from it, and **History**, with the message box for the folder or file shown.
 - Settings opens as a dialog from the **Settings** row at the sidebar's foot: a gear in the sidebar's icon style, at the section headings' inset, with no rule above it or above the update indicator over it. Sign-ins and keys live in Settings → AI Providers; model choices live in Settings → AI Models.
 
@@ -23,7 +23,7 @@ AmpleFile uses a quiet desktop-tool aesthetic. The interface should feel native,
 - Use regular icons at rest and the matching filled icon for a selected navigation item.
 - Use 16px icons for inline actions, 20px for section markers, and no more than 24px for empty states.
 - Material file-type icons retain their familiar type colors; other shell controls retain Fluent icons.
-- Keep icon-library exceptions limited to those named controls. The Connected Folder glyph appears only where it identifies the folder: stamped on its tinted folder in the sidebar and lists.
+- Keep icon-library exceptions limited to those named controls. Connected Folders carry their symbol stamped on their tinted folder. In sidebar Chats the symbol stands alone.
 - Connected Folder color may appear as the folder's tint, a small accent, or an active indicator, never as a frame around the application.
 
 ## Typography and spacing
@@ -62,7 +62,8 @@ Motion confirms what happened and where things went; it never decorates. Entranc
 - Notices slide out to the right and the stack closes the gap.
 - A Worker's dot pops in when its turn starts; when the reply lands it pops once and sends out one ring. Copied checks pop once. Settings pages fade up as they open.
 - The file manager says where things came from: nested Connected Folders grow in under their parent one after another and collapse away; the Info/History thumb slides to the chosen tab and the pane comes in from that side; a Chat pushes in from the right and Back slides the panel in from the left; a folder you go to slides in from the right going deeper or forward and from the left going up or back, once its items are loaded; first-run steps slide the same way; the Worker's receipt rises in and collapses away on Done; suggestions rise one after another; the Go to Folder sheet drops in and fades out; dots pop in; buttons answer a press. Each uses the motion tokens and both reduce-motion switches remove it.
-- Streamed replies and background refreshes never animate. A leaving element is an inert copy excluded from focus, clicks, and the shell's live-element queries, and a replacement (such as the next confirmation) swaps at once. Application Reduce Motion and the operating system preference both remove every animation, including scripted effects already running, and remove existing leaving copies; no new leaving copy is made.
+- The Chats disclosure and Show All resize in place. Rows and their selection highlight glide to their new positions, status changes fade, and opening a different Chat cross-fades the panel content.
+- Streamed replies and unchanged background refreshes never animate. A leaving element is an inert copy excluded from focus, clicks, and the shell's live-element queries, and a replacement (such as the next confirmation) swaps at once. Application Reduce Motion and the operating system preference both remove every animation, including scripted effects already running, and remove existing leaving copies; no new leaving copy is made.
 
 ## macOS chrome
 

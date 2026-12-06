@@ -81,10 +81,16 @@ other surface.
   from Sidebar. The Recents, Trash, and drive sidebar menus also offer **Open in New Tab**. A Connected Folder's dot pulses while its Worker runs and
   turns green when a Chat has an unread reply.
 - **Chats** sits below Drives and lists up to six Worker Chats across Connected
-  Folders. Each shows its title and its folder’s name, color and symbol.
-  **Asked You a Question**, **New Reply**, and **Working** have a badge on the
-  symbol and a label beside the folder name. They appear in that order,
+  Folders. Each row leads with its Connected Folder’s chosen symbol in the folder’s
+  color, or a plain tinted folder when no symbol is chosen. The Chat title and
+  folder name sit beside it. **Question**, **New Reply**, and **Working** add a
+  badge at the icon’s lower right.
+  The detail line shows the status in color, then a middle dot and the folder
+  name. A Chat without a status shows just the folder name. The row’s tooltip
+  and accessible name spell out **Asked You a Question**. Chats appear in that order,
   newest first within each group, followed by the other Chats by recency.
+  While the pointer or keyboard focus is inside Chats, status updates appear
+  in place. Rows glide into their new order once both have left.
   **Show All** expands the list in place. Folding the section shows the
   number of Chats with questions or unread replies; the window remembers
   the disclosure on this computer. The section appears with the first Chat.

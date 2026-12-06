@@ -33,7 +33,7 @@ const fixtureRequested = requestedFixture() === "connected-folder";
 /** The Connected Folder this window shows, kept for this window (web-local/src/lib/window-storage.ts). */
 const activeConnectedFolderStorageKey = windowStorageKey("amplefile.connected-folder.active");
 
-type DesktopActionCommand = "toggle-hidden-files" | "new-chat" | "refresh" | "open-command-palette" | "close-tab" | "customize-connected-folder" | "new-tab" | "next-tab" | "previous-tab" | "toggle-tab-bar" | "open-terminal" | "get-info";
+type DesktopActionCommand = "toggle-hidden-files" | "new-chat" | "refresh" | "close-tab" | "customize-connected-folder" | "new-tab" | "next-tab" | "previous-tab" | "toggle-tab-bar" | "open-terminal" | "get-info";
 /** A cross-cutting request handled by the open Connected Folder view. */
 type DesktopAction = { id: number; command: DesktopActionCommand; connectedFolderId?: string; onBack?: () => void };
 
@@ -235,7 +235,7 @@ export function App() {
       else if (command === "open-settings") openSettings();
       else if (command === "open-about") openSettings("about");
       else if (command === "open-keyboard-shortcuts") openKeyboardShortcuts();
-      else if (command === "new-chat" || command === "refresh" || command === "open-command-palette" || command === "close-tab" || command === "toggle-hidden-files"
+      else if (command === "new-chat" || command === "refresh" || command === "close-tab" || command === "toggle-hidden-files"
         || command === "new-tab" || command === "next-tab" || command === "previous-tab" || command === "toggle-tab-bar" || command === "open-terminal" || command === "get-info") {
         setDesktopAction({ id: Date.now(), command });
       }

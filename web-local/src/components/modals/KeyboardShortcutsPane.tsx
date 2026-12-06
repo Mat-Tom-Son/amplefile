@@ -7,7 +7,6 @@ import type { ShortcutGroup } from "../../types";
  * manager window): Finder's keys for the list and search, and the menu bar's
  * AmpleFile commands, folder tabs, and the Browser pane's keys in the desktop app.
  * ⌘J shows the AmpleFile Agent's popover where the menu bar (or tray) holds it.
- * The window has no command palette, so its key is not listed.
  * Space previews with Quick Look on the Mac (the plain browser points to the
  * Mac app for it); on another desktop it opens the window's own Preview, which
  * Space or Esc closes.

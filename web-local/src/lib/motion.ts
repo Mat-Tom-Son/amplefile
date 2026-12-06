@@ -44,7 +44,7 @@ function motionReduced(doc: Document = document): boolean {
     || Boolean(doc.defaultView?.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 }
 
-type ExitKind = "dialog" | "menu" | "toast" | "collapse" | "collapse-inline";
+type ExitKind = "dialog" | "menu" | "fade" | "toast" | "collapse" | "collapse-inline";
 
 // What leaves with an exit when React removes it. A component can name its
 // own kind with data-exit-motion; only the removed element itself counts, so
@@ -52,7 +52,7 @@ type ExitKind = "dialog" | "menu" | "toast" | "collapse" | "collapse-inline";
 const exitSelectors: ReadonlyArray<readonly [ExitKind, string]> = [
   ["dialog", ".modal-backdrop, .publish-review-backdrop"],
   ["menu", [
-    ".context-menu", ".composer-command-menu", ".chat-rename-popover",
+    ".context-menu", ".fm-menu", ".composer-command-menu", ".chat-rename-popover",
     ".surface-tab-connected-folder-menu", ".model-catalog-popover", ".connected-folder-pane-breadcrumb-menu",
     ".browser-tab-site-menu", ".connected-folder-header-switcher",
   ].join(", ")],
@@ -89,56 +89,34 @@ export function startExitMotion(doc: Document = document): () => void {
   doc.addEventListener("scroll", rememberScroll, { capture: true, passive: true });
 
   const observer = new view.MutationObserver((records) => {
-    // A replacement (the next confirmation, the palette handing over to
-    // Settings, tabs regrouping) swaps at once instead of overlapping.
-    const arriving = new Set<ExitKind>();
+    // Replacing a confirmation or regrouping tabs swaps the old copy out at once.
+    const arriving = new Set<string>();
     const leaving: Array<{ kind: ExitKind; node: HTMLElement; parent: HTMLElement; next: Node | null }> = [];
     for (const record of records) {
       for (const node of record.addedNodes) {
         if (!(node instanceof HTMLElement) || "exitGhost" in node.dataset) continue;
         const kind = exitKindOf(node);
-        if (kind) arriving.add(kind);
+        if (kind) arriving.add(exitIdentity(kind, node));
       }
       const parent = record.target;
       if (!(parent instanceof HTMLElement) || !parent.isConnected) continue;
       for (const node of record.removedNodes) {
         if (!(node instanceof HTMLElement) || "exitGhost" in node.dataset || node.isConnected) continue;
         const kind = exitKindOf(node);
-        if (kind) leaving.push({ kind, node, parent, next: record.nextSibling?.parentNode === parent ? record.nextSibling : null });
+        if (kind) leaving.push({ kind, node, parent, next: record.nextSibling });
       }
     }
-    for (const ghost of live) if (arriving.has(ghost.dataset.exitGhost as ExitKind)) { live.delete(ghost); ghost.remove(); }
+    for (const ghost of live) if (arriving.has(exitIdentity(ghost.dataset.exitGhost!, ghost))) { live.delete(ghost); ghost.remove(); }
     if (!leaving.length || doc.hidden || motionReduced(doc)) return;
     for (const { kind, node, parent, next } of leaving) {
-      if (!arriving.has(kind) && !node.querySelector("iframe, webview, video")) leave(kind, node, parent, next);
+      if (!arriving.has(exitIdentity(kind, node)) && !node.querySelector("iframe, webview, video")) leave(kind, node, parent, next);
     }
   });
   observer.observe(doc.body, { childList: true, subtree: true });
 
   function leave(kind: ExitKind, original: HTMLElement, parent: HTMLElement, next: Node | null): void {
-    const ghost = original.cloneNode(true) as HTMLElement;
-    const originals = [original, ...original.querySelectorAll<HTMLElement>("*")];
-    const copies = [ghost, ...ghost.querySelectorAll<HTMLElement>("*")];
-    copies.forEach((copy, index) => {
-      const source = originals[index];
-      if ((source instanceof HTMLInputElement || source instanceof HTMLTextAreaElement || source instanceof HTMLSelectElement)
-        && (copy instanceof HTMLInputElement || copy instanceof HTMLTextAreaElement || copy instanceof HTMLSelectElement)) {
-        copy.value = source.value;
-        if (source instanceof HTMLInputElement && copy instanceof HTMLInputElement) copy.checked = source.checked;
-      }
-      for (const attribute of ghostStrippedAttributes) copy.removeAttribute(attribute);
-    });
-    ghost.dataset.exitGhost = kind;
-    ghost.inert = true;
-    ghost.setAttribute("aria-hidden", "true");
-    ghost.style.pointerEvents = "none";
-    parent.insertBefore(ghost, next);
+    const ghost = insertExitCopy(kind, original, parent, next, element => scrolled.get(element));
     live.add(ghost);
-    copies.forEach((copy, index) => {
-      const position = scrolled.get(originals[index]!);
-      if (position) { copy.scrollTop = position.top; copy.scrollLeft = position.left; }
-    });
-
     const animations = exitAnimations(kind, ghost);
     const done = () => { live.delete(ghost); ghost.remove(); };
     if (!animations.length) { done(); return; }
@@ -153,6 +131,56 @@ export function startExitMotion(doc: Document = document): () => void {
     motion.clearExits.delete(clearExits);
     clearExits();
   };
+}
+
+// Overlays replace one another by kind. Keyed list items can arrive and leave
+// together; only the return of the same item supersedes its outgoing copy.
+function exitIdentity(kind: string, element: HTMLElement): string {
+  return JSON.stringify([kind, element.dataset.exitKey]);
+}
+
+function insertExitCopy(kind: string, original: HTMLElement, parent: HTMLElement, next: Node | null,
+  scrollPosition: (source: HTMLElement) => { top: number; left: number } | undefined): HTMLElement {
+  const { HTMLInputElement, HTMLTextAreaElement, HTMLSelectElement } = original.ownerDocument.defaultView!;
+  const ghost = original.cloneNode(true) as HTMLElement;
+  const originals = [original, ...original.querySelectorAll<HTMLElement>("*")];
+  const copies = [ghost, ...ghost.querySelectorAll<HTMLElement>("*")];
+  copies.forEach((copy, index) => {
+    const source = originals[index];
+    if ((source instanceof HTMLInputElement || source instanceof HTMLTextAreaElement || source instanceof HTMLSelectElement)
+      && (copy instanceof HTMLInputElement || copy instanceof HTMLTextAreaElement || copy instanceof HTMLSelectElement)) {
+      if (!(copy instanceof HTMLInputElement && copy.type === "file")) copy.value = source.value;
+      if (source instanceof HTMLInputElement && copy instanceof HTMLInputElement) copy.checked = source.checked;
+    }
+    for (const attribute of ghostStrippedAttributes) copy.removeAttribute(attribute);
+  });
+  ghost.dataset.exitGhost = kind;
+  ghost.setAttribute("inert", "");
+  ghost.setAttribute("aria-hidden", "true");
+  ghost.style.pointerEvents = "none";
+  parent.insertBefore(ghost, next?.parentNode === parent ? next : null);
+  copies.forEach((copy, index) => {
+    const position = scrollPosition(originals[index]!);
+    if (position) { copy.scrollTop = position.top; copy.scrollLeft = position.left; }
+  });
+  return ghost;
+}
+
+/** An opaque copy fading over the newly visible Chat blends both without
+ * remounting a tab or making its transcript and draft interactive twice. */
+export function crossfadeChat(previous: HTMLElement | null): void {
+  const parent = previous?.parentElement;
+  if (!previous || !parent || typeof previous.animate !== "function" || previous.ownerDocument.hidden
+    || motionReduced(previous.ownerDocument) || previous.querySelector("iframe, webview, video, audio")) return;
+  const motion = documentMotion(previous.ownerDocument);
+  parent.querySelector(':scope > [data-exit-ghost="chat"]')?.remove();
+  const ghost = insertExitCopy("chat", previous, parent, null, source =>
+    source.scrollTop || source.scrollLeft ? { top: source.scrollTop, left: source.scrollLeft } : undefined);
+  const animation = animate(ghost, [{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: ease });
+  const clear = () => { ghost.remove(); motion.clearExits.delete(clear); };
+  motion.clearExits.add(clear);
+  void animation.finished.then(clear, clear);
+  previous.ownerDocument.defaultView?.setTimeout(clear, 1000);
 }
 
 function exitAnimations(kind: ExitKind, ghost: HTMLElement): Animation[] {
@@ -170,6 +198,8 @@ function exitAnimations(kind: ExitKind, ghost: HTMLElement): Animation[] {
         [{ opacity: 1, scale: "1" }, { opacity: 0, scale: "0.97" }],
         { duration: 110, easing: "ease-out", fill: "forwards" },
       )];
+    case "fade":
+      return [animate(ghost, [{ opacity: 1 }, { opacity: 0 }], { duration: 110, easing: "ease-out", fill: "forwards" })];
     case "toast":
       return collapse(ghost, "block", 220, [{ translate: "0 0", opacity: 1 }, { translate: "16px 0", opacity: 0, offset: 0.55 }, { translate: "16px 0", opacity: 0 }]);
     case "collapse":

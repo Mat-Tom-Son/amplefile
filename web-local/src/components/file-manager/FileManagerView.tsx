@@ -22,7 +22,7 @@ import { desktopPlatform, isMacOS, connectedFolderEntryNativePath } from "../../
 import { desktopShortcutModifierKey, desktopShortcutText } from "../../lib/keyboard";
 import { readStoredJsonValue, writeStoredJsonValue } from "../../lib/storage";
 import { reportWindowLocation } from "../../lib/window-storage";
-import { settleIn } from "../../lib/motion";
+import { crossfadeChat, settleIn } from "../../lib/motion";
 import { useConnectedFolderCustomizations } from "../../hooks/useConnectedFolderCustomizations";
 import { ConnectedFolderAppearanceModal, type ConnectedFolderAppearanceSection } from "../modals/ConnectedFolderAppearanceModal";
 import { CustomizeSection } from "../panes/connectedFolderChrome";
@@ -366,6 +366,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   // The Chat the panel holds (docs/product-model.md): one per tab, in the Connected Folder it belongs to
   // (useFolderTabs.ts). Another tab's Chat stays mounted out of sight, so a reply running in it goes on as it was.
   const panelChat: PanelChat | null = folderTabs.chats[tabId] ?? null;
+  const visibleChatRef = useRef<HTMLDivElement>(null);
   const setPanelChat = (action: SetStateAction<PanelChat | null>) => folderTabs.setChat(tabId, action);
 
   // The Browser pane (docs/built-in-browser.md): the built-in browser's tabs,
@@ -970,7 +971,8 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       : { key, connectedFolderId: folderId, conversationId, activeId: conversationId, title, sendRequest: null, open: true });
   }
 
-  function openChatRow({ folder, chat }: WorkerChatRow) {
+  function openChatRow({ folder, chat, key }: WorkerChatRow) {
+    if (key !== watchedKey) crossfadeChat(visibleChatRef.current);
     openChat(folder.id, chat.id, chat.title || untitledChatLabel);
   }
 
@@ -1812,7 +1814,8 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
         content: <>{tabChats.map(({ tab, chat, folder }) => {
           const summary = activity.conversations[folder.id]?.find(item => item.id === (chat.activeId ?? chat.conversationId));
           const keyFor = (conversationId: string) => chatActivityKey(chat.connectedFolderId, conversationId);
-          return <div key={tab.id} className="fm-tab-chat" hidden={tab.id !== tabId}>
+          return <div key={tab.id} className="fm-tab-chat" hidden={tab.id !== tabId}
+            ref={tab.id === tabId && folderPanel && chat.open ? visibleChatRef : undefined}>
             <ChatPanel
               key={JSON.stringify([folder.id, chat.conversationId, chat.key])}
               surfaceTabId={`file-manager:${folder.id}:${tab.id}`}

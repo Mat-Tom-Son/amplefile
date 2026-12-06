@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { dumpCssFixture, findCssBrowser } from "./support/css-browser.js";
+import { applicationAppearanceVariables, builtInAppearancePresets, defaultApplicationAppearance } from "../src/shared/application-appearance.js";
+import { wcagContrast } from "../src/shared/connected-folder-appearance.js";
 import { createElement, Fragment } from "react";
 import { createFileManagerHarness, type ApiAnswer } from "./support/file-manager.js";
-import type { ConnectedFolderSummary, ConversationSummary } from "../web-local/src/types.js";
+import type { ConnectedFolderCustomizationMap, ConnectedFolderSummary, ConversationSummary } from "../web-local/src/types.js";
 
 const folders = ["Studio", "Garden"].map(name => ({ id: name.toLowerCase(), name, connectedFolderRoot: `/tmp/${name}`,
   location: { kind: "local", storage: "linked" } } as ConnectedFolderSummary));
@@ -15,7 +22,7 @@ const garden = [summary("shared", "Garden beds", 8), summary("watering", "Wateri
 const base = "/api/connected-folders";
 const folderTab = (id: string, path = "") => ({ location: { place: { kind: "connected-folder", id }, path } });
 
-async function mount(t: test.TestContext, options: { api?: ApiAnswer; storage?: Record<string, string>; fixture?: boolean } = {}) {
+async function mount(t: test.TestContext, options: { api?: ApiAnswer; storage?: Record<string, string>; fixture?: boolean; folders?: ConnectedFolderSummary[]; customizations?: ConnectedFolderCustomizationMap } = {}) {
   const harness = await createFileManagerHarness(t, (path, init) => {
     const override = options.api?.(path, init);
     if (override !== undefined) return override;
@@ -39,17 +46,19 @@ async function mount(t: test.TestContext, options: { api?: ApiAnswer; storage?: 
   } });
   const { ToastHost, ConfirmDialogHost, showToast } = await import("../web-local/src/ui/feedback.js");
   const fixture = options.fixture ? (await import("../web-local/src/fixtures/connected-folder-fixture.js")).buildConnectedFolderFixture() : null;
+  const connectedFolders = fixture?.connectedFolders ?? options.folders ?? folders;
   const render = () => dom.render(createElement(Fragment, null, createElement(harness.module.FileManagerView, {
-    connectedFolder: fixture?.connectedFolders[0] ?? folders[0]!, connectedFolders: fixture?.connectedFolders ?? folders, agent: { ready: true, configured: true } as never, fixture,
+    connectedFolder: connectedFolders[0]!, connectedFolders, agent: { ready: true, configured: true } as never, fixture,
+    appearance: options.customizations && { version: 2, revision: 1, customizations: options.customizations },
     onSwitchConnectedFolder() {}, onOpenSettings() {}, onRefreshBootstrap: async () => {}, onCreateConnectedFolder() {}, onOpenFolder() {},
     onError: message => { if (message) showToast({ text: message, tone: "error" }); },
   }), createElement(ToastHost), createElement(ConfirmDialogHost)));
   await render();
   const section = () => dom.container.querySelector<HTMLElement>('nav section[aria-label="Chats"]');
-  const rows = () => [...section()!.querySelectorAll<HTMLButtonElement>('li button[title]:first-child')];
+  const rows = () => [...section()!.querySelectorAll<HTMLButtonElement>('li button[title]:first-child')].filter(button => !button.closest('[inert]'));
   const row = (title: string) => rows().find(button => button.title.startsWith(title + " —"))!;
   const button = (text: string, root: ParentNode = dom.container) => [...root.querySelectorAll("button")].find(item => item.textContent === text)!;
-  const click = (item: HTMLButtonElement) => dom.act(() => item.click());
+  const click = (item: HTMLButtonElement) => dom.act(async () => { item.click(); });
   const titleButton = () => dom.container.querySelector<HTMLButtonElement>('aside button[aria-haspopup="menu"]')!;
   const sendHint = (type: string) => dom.act(() => harness.streams.get("/api/amplefile-agent/control-events")!.onmessage?.({ data: JSON.stringify({ type }) }));
   return { ...harness, section, rows, row, button, click, titleButton, sendHint, reopen: async () => { await dom.render(null); await render(); } };
@@ -67,6 +76,9 @@ test("the sidebar orders and labels attention, expands in place, and remembers a
   const six = ["Pick the prints — Studio · Asked You a Question", "Soil delivery — Garden · New Reply", "Garden beds — Garden · Working",
     "Proof the booklet — Studio", "Watering schedule — Garden", "Print labels — Studio"];
   assert.deepEqual(titles(), six);
+  assert.deepEqual(view.rows().slice(0, 4).map(row => row.querySelector(".fm-chat-detail")?.textContent),
+    ["Question · Studio", "New Reply · Garden", "Working · Garden", "Studio"]);
+  assert.equal(view.rows()[0]!.getAttribute("aria-label"), six[0]);
   for (const item of view.rows()) assert.ok(item.querySelector(".fm-ic-folder.is-tinted"));
   await view.click(view.button("Show All"));
   assert.deepEqual(titles(), [...six, "Studio plans — Studio", "Choose frames — Studio"]);
@@ -81,6 +93,52 @@ test("the sidebar orders and labels attention, expands in place, and remembers a
   assert.match(disclosure().textContent!, /2/);
   await view.click(disclosure());
   assert.deepEqual(titles(), six);
+});
+
+test("opening an unread Chat updates it in place until both pointer and focus leave Chats", async t => {
+  const view = await mount(t, { storage: { "amplefile.connected-folder.chat-attention.v1": JSON.stringify(["garden:soil"]) } });
+  const unread = view.row("Soil delivery");
+  const names = () => view.rows().map(row => row.querySelector(".fm-chat-name")?.textContent);
+  const initial = names();
+  const pointer = (inside: boolean) => view.dom.act(() => {
+    unread.dispatchEvent(new MouseEvent(inside ? "pointerover" : "pointerout", { bubbles: true }));
+  });
+  await pointer(true);
+  await view.click(unread);
+  assert.equal(unread.querySelector(".fm-chat-detail")?.textContent, "Garden");
+  assert.equal(unread.querySelector(".fm-chat-badge"), null);
+  assert.deepEqual(names(), initial);
+
+  await view.dom.act(() => unread.focus());
+  await pointer(false);
+  await view.dom.act(() => view.button("Show All").focus());
+  assert.deepEqual(names(), initial);
+  await pointer(true);
+  await view.dom.act(() => view.titleButton().focus());
+  assert.deepEqual(names(), initial);
+  await pointer(false);
+  assert.equal(view.rows()[0], view.row("Proof the booklet"));
+  assert.ok(!view.rows().includes(unread), "the read Chat now falls below the first six");
+});
+
+test("keyboard focus holds the order through arrivals, deletions and status changes", async t => {
+  let chats = studio;
+  let question = "prints";
+  const view = await mount(t, { folders: [folders[0]!], api: path => {
+    if (path.endsWith("/conversations")) return { conversations: chats };
+    if (path.endsWith("/activity")) return { running: [], questions: [{ connectedFolderId: "studio", conversationId: question }] };
+  } });
+  const first = view.row("Pick the prints");
+  await view.dom.act(() => first.focus());
+  chats = [...studio.filter(chat => chat.id !== "labels"), summary("paper", "Choose paper", 18)];
+  question = "paper";
+  await view.sendHint("connected-folders");
+  await view.dom.waitFor(() => view.row("Choose paper")?.querySelector(".fm-chat-status")?.textContent === "Question");
+  assert.deepEqual(view.rows().map(row => row.querySelector(".fm-chat-name")?.textContent),
+    ["Pick the prints", "Proof the booklet", "Studio plans", "Choose frames", "Choose paper"]);
+  assert.equal(first.querySelector(".fm-chat-status"), null);
+  await view.dom.act(() => view.button("Recents").focus());
+  assert.equal(view.rows()[0], view.row("Choose paper"));
 });
 
 test("one click reuses a folder tab at its subfolder or takes the front tab to the root; the title menu stays folder-scoped", async t => {
@@ -201,7 +259,7 @@ test("the sidebar omits Chats when every Connected Folder has an empty list", as
   assert.ok(!view.section());
 });
 
-test("the preview shows the three activity states with the owning folder’s own glyph and opens the sample transcript offline", async t => {
+test("preview Chats show bare symbols or tinted folders with activity badges and open the sample transcript offline", async t => {
   const view = await mount(t, { fixture: true });
   assert.deepEqual(view.rows().slice(0, 3).map(button => button.title), [
     "Choose the shower tile — Bathroom remodel · Asked You a Question",
@@ -209,12 +267,202 @@ test("the preview shows the three activity states with the owning folder’s own
     "Compare JR Pass options — Japan trip · Working",
   ]);
   const home = [...view.dom.container.querySelectorAll<HTMLButtonElement>('[aria-labelledby="fm-connected-folders-heading"] button')].find(item => item.textContent?.startsWith("Home projects"))!;
-  const glyph = (item: HTMLElement) => item.querySelector<HTMLElement>(".fm-ic-folder")!;
   const unread = view.row("Compare contractor estimates");
-  assert.ok(glyph(home).querySelector(".fm-folder-symbol"));
-  assert.equal(glyph(unread).outerHTML, glyph(home).outerHTML);
+  assert.ok(home.querySelector(".fm-ic-folder.is-tinted .fm-folder-symbol"));
+  for (const [row, status, color] of [[unread, "attention", "#0d74ce"], [view.row("Choose the shower tile"), "question", "#0f8a8a"]] as const) {
+    const symbol = row.querySelector<HTMLElement>(".fm-chat-symbol");
+    assert.equal(symbol?.style.getPropertyValue("--fm-chat-symbol-color"), color);
+    assert.ok(symbol.querySelector(`.fm-chat-badge.is-${status}`));
+    assert.equal(row.querySelector(".fm-ic-folder"), null);
+  }
+  const running = view.row("Compare JR Pass options");
+  const plain = running.querySelector<HTMLElement>(".fm-sidebar-icon > .fm-ic-folder.is-tinted");
+  assert.equal(plain?.style.getPropertyValue("--fold-base"), "#6550b9");
+  assert.equal(plain?.childElementCount, 0);
+  assert.ok(running.querySelector(".fm-sidebar-icon > .fm-chat-badge.is-running"));
   await view.click(unread);
   assert.match(view.dom.container.querySelector(".message-list")!.textContent!, /cabinetry/);
   assert.ok(!view.row("Compare contractor estimates").textContent!.includes("New Reply"));
   assert.ok(!view.requests.some(request => request.path.includes("/conversations")));
+});
+
+test("Chat and menu exits preserve the outgoing view and both motion preferences clear it immediately", async t => {
+  const view = await mount(t, { fixture: true });
+  const { startExitMotion } = await import("../web-local/src/lib/motion.js");
+  const device = Object.assign(new window.EventTarget(), { matches: false });
+  Object.defineProperty(window, "matchMedia", { configurable: true, value: () => device });
+  // jsdom has no animation clock. Hold effects in flight until the registry cancels them.
+  const running = new Set<Element>();
+  Object.defineProperty(Element.prototype, "animate", { configurable: true, value(this: Element) {
+    const { promise, reject } = Promise.withResolvers<void>();
+    running.add(this);
+    return { finished: promise, cancel: () => { running.delete(this); reject(); } };
+  } });
+  const dispose = startExitMotion();
+  try {
+    // The seventh Chat enters as a visible Chat leaves. Its arrival must not
+    // suppress the deleted row's exit or expose a seventh interactive row.
+    const idle = view.rows()[3]!;
+    await view.dom.act(() => idle.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
+    await view.click(view.button("Delete…"));
+    await view.click(view.button("Delete", document.querySelector('[role="dialog"]')!));
+    const leaving = view.section()!.querySelector<HTMLElement>('li[data-exit-ghost]');
+    assert.equal(leaving?.querySelector("button")?.title, idle.title);
+    assert.equal(view.rows().length, 6);
+    assert.ok(!view.rows().some(row => row.title === idle.title));
+
+    for (const preference of ["system", "app"]) {
+      device.matches = false;
+      document.documentElement.dataset.appearanceMotion = "system";
+      await view.click(view.row("Compare contractor estimates"));
+      const transcript = view.dom.container.querySelector<HTMLElement>(".fm-tab-chat:not([hidden], [inert]) .message-list")!;
+      transcript.scrollTop = 50;
+      await view.click(view.titleButton());
+      assert.equal(view.titleButton().getAttribute("aria-expanded"), "true");
+      await view.click(view.button("Plan this weekend", view.dom.container.querySelector('[role="menu"]')!));
+      const outgoing = view.dom.container.querySelector<HTMLElement>('[data-exit-ghost="chat"]')!;
+      assert.ok(outgoing.hasAttribute("inert") && outgoing.getAttribute("aria-hidden") === "true");
+      assert.match(outgoing.textContent!, /cabinetry/);
+      assert.equal(outgoing.querySelector(".message-list")!.scrollTop, 50);
+      assert.equal(view.titleButton().textContent, "Plan this weekend");
+      assert.equal(view.titleButton().getAttribute("aria-expanded"), "false");
+      assert.ok(view.dom.container.querySelector('[data-exit-ghost="menu"]'));
+      assert.equal(view.dom.container.querySelectorAll('[role="menu"]').length, 0);
+
+      await view.click(view.row("Choose the shower tile"));
+      assert.equal(view.dom.container.querySelectorAll('[data-exit-ghost="chat"]').length, 1);
+      assert.match(view.dom.container.querySelector('[data-exit-ghost="chat"]')!.textContent!, /hardware store/);
+      await view.dom.act(() => {
+        if (preference === "app") document.documentElement.dataset.appearanceMotion = "reduce";
+        else { device.matches = true; device.dispatchEvent(new window.Event("change")); }
+      });
+      assert.equal(running.size, 0);
+      assert.equal(view.dom.container.querySelectorAll("[data-exit-ghost]").length, 0);
+      await view.click(view.row("Compare contractor estimates"));
+      await view.click(view.titleButton());
+      await view.dom.press("Escape");
+      assert.equal(running.size, 0);
+      assert.equal(view.dom.container.querySelectorAll("[data-exit-ghost]").length, 0);
+    }
+  } finally { dispose(); }
+});
+
+test("Chat rows fit their status and overlay their actions, and a long menu fits a 1280 × 800 window", async t => {
+  const browser = await findCssBrowser();
+  if (!browser) { t.skip("Chromium is required to verify row and menu geometry."); return; }
+  const longTitle = "Compare the contractor’s estimates for all the proposed bathroom finishes and fittings";
+  const titles = ["Choose the shower tile", longTitle];
+  const chats = Array.from({ length: 30 }, (_, i) => summary(String(i), titles[i] ?? `Design ${i}`, 1));
+  const view = await mount(t, {
+    folders: [{ ...folders[0]!, name: "Bathroom remodel" }],
+    customizations: { studio: { iconName: "wrench", color: "#0f8a8a" } },
+    storage: { "amplefile.connected-folder.chat-attention.v1": JSON.stringify(["studio:1"]) },
+    api: path => {
+      if (path.endsWith("/conversations")) return { conversations: chats };
+      if (path.endsWith("/activity")) return {
+        running: [{ connectedFolderId: "studio", conversationId: "2" }],
+        questions: [{ connectedFolderId: "studio", conversationId: "0" }],
+      };
+    },
+  });
+  await view.click(view.row(titles[0]!));
+  await view.click(view.titleButton());
+  assert.deepEqual([...view.dom.container.querySelectorAll('[role="menu"] .fm-chat-status')].map(status => status.textContent),
+    ["Question", "New Reply", "Working"]);
+  const scratch = await mkdtemp(join(tmpdir(), "amplefile-chat-layout-"));
+  t.after(() => rm(scratch, { recursive: true, force: true }));
+  const path = join(scratch, "layout.html");
+  const sheets = ["brand.css", "styles.css", "components/file-manager/file-manager.css", "application-appearance.css", "motion.css"]
+    .map(file => `<link rel="stylesheet" href="${pathToFileURL(resolve("web-local/src", file)).href}">`).join("");
+  const appearances = builtInAppearancePresets.flatMap(preset => (["light", "dark"] as const).map(mode => ({
+    mode, palette: preset.palette, variables: applicationAppearanceVariables({ ...defaultApplicationAppearance, ...preset }, mode),
+  })));
+  await writeFile(path, `<!doctype html><html data-theme="light" data-appearance-palette="original" data-appearance-motion="reduce">
+    <head>${sheets}</head><body><main class="app-shell layout-file-manager">${view.dom.container.querySelector(".fm-shell")!.outerHTML}</main>
+    <pre id="result">pending</pre><script>
+    const q = selector => document.querySelector(selector), shell = q('.fm-shell'), row = q('.fm-chat-row');
+    const folder = row.querySelector('.fm-chat-folder'), detail = row.querySelector('.fm-chat-detail');
+    const more = row.querySelector('.fm-chat-more'), title = row.querySelector('.fm-chat-name');
+    const symbol = row.querySelector('.fm-chat-symbol'), corner = row.querySelector('.fm-chat-badge');
+    const statuses = [...q('.fm-chat-list').querySelectorAll('.fm-chat-status')];
+    // Even Reduce Motion can leave a sub-millisecond CSS transition on the sidebar.
+    function settleTransitions() {
+      for (const animation of document.getAnimations()) if (animation instanceof CSSTransition) animation.finish();
+    }
+    const sizes = [168,228,360].map(width => {
+      shell.style.setProperty('--fm-sidebar-width', width + 'px');
+      settleTransitions();
+      const statusesFit = statuses.every(status => {
+        const range = document.createRange();
+        range.selectNodeContents(status);
+        const text = range.getBoundingClientRect(), line = status.closest('.fm-chat-detail'), bounds = line.getBoundingClientRect();
+        const folderBounds = line.querySelector('.fm-chat-folder').getBoundingClientRect();
+        return range.getClientRects().length === 1 && text.left >= bounds.left && text.right <= folderBounds.left
+          && folderBounds.right <= bounds.right + 0.5 && text.bottom <= bounds.bottom + 0.5;
+      });
+      const fullTitle = title.scrollWidth <= title.clientWidth, fullFolder = folder.scrollWidth <= folder.clientWidth;
+      const before = title.getBoundingClientRect(), hidden = getComputedStyle(more).opacity === '0' && getComputedStyle(title).maskImage === 'none';
+      const slot = symbol.getBoundingClientRect(), badge = corner.getBoundingClientRect();
+      const iconFits = slot.width === 18 && before.left - slot.right === 8
+        && badge.left > slot.left && badge.right > slot.right && badge.right < before.left && badge.bottom > slot.bottom;
+      more.focus();
+      const after = title.getBoundingClientRect(), action = more.getBoundingClientRect();
+      const overlays = getComputedStyle(more).opacity === '1' && getComputedStyle(title).maskImage.includes('linear-gradient')
+        && action.width >= 24 && action.left < before.right && before.right <= action.right
+        && after.x === before.x && after.y === before.y && after.width === before.width && after.height === before.height;
+      more.blur();
+      return {iconFits, statusesFit, fullFolder, fullTitle, hidden, overlays, ellipsis:getComputedStyle(folder).textOverflow === 'ellipsis'};
+    });
+    const menu = q('[role="menu"]'), name = [...menu.querySelectorAll('.fm-chat-name')].find(item => item.title === ${JSON.stringify(longTitle)});
+    const menuFits = menu.offsetHeight <= 440 && menu.scrollHeight > menu.clientHeight && menu.offsetWidth <= 420
+      && menu.scrollWidth === menu.clientWidth && name.scrollWidth > name.clientWidth && name.title === name.textContent;
+    const ctx = document.createElement('canvas').getContext('2d');
+    function pixel(...colors) {
+      ctx.clearRect(0,0,1,1);
+      for (const color of colors) { ctx.fillStyle=color; ctx.fillRect(0,0,1,1); }
+      return '#' + Array.from(ctx.getImageData(0,0,1,1).data).slice(0,3).map(c=>c.toString(16).padStart(2,'0')).join('');
+    }
+    const reduced = [getComputedStyle(row),getComputedStyle(q('.fm-chat-list'),'::before'),getComputedStyle(menu)]
+      .every(style => style.animationName === 'none' && style.transitionProperty === 'none');
+    document.documentElement.dataset.appearanceMotion = 'system';
+    const moreFades = matchMedia('(prefers-reduced-motion: reduce)').matches || getComputedStyle(more).transitionProperty.split(', ').includes('opacity');
+    document.documentElement.dataset.appearanceMotion = 'reduce';
+    const contrasts = ${JSON.stringify(appearances)}.map(({mode,palette,variables}) => {
+      const root = document.documentElement;
+      Object.assign(root.dataset,{theme:mode,appearancePalette:palette});
+      root.style.colorScheme = mode;
+      for (const [name,value] of Object.entries(variables)) root.style.setProperty(name,value);
+      settleTransitions();
+      const bg = pixel(getComputedStyle(shell).backgroundColor,getComputedStyle(q('.fm-sidebar')).backgroundColor,
+        getComputedStyle(q('.fm-chat-list'),'::before').backgroundColor,getComputedStyle(shell).getPropertyValue('--fm-hover'));
+      const badge = getComputedStyle(q('.fm-chat-badge'));
+      const symbolInks = ['#0f8a8a', '#ffffff', '#000000', '#00ff00', '#0000ff'].map(color => {
+        symbol.style.setProperty('--fm-chat-symbol-color', color);
+        return pixel(getComputedStyle(symbol).color);
+      });
+      return {mode,palette,bg,symbolInks,title:pixel(getComputedStyle(title).color),detail:pixel(getComputedStyle(detail).color),
+        statuses:statuses.map(status=>pixel(getComputedStyle(status).color)),
+        badge:pixel(badge.backgroundColor),question:pixel(badge.color)};
+    });
+    q('#result').textContent=JSON.stringify({sizes,menuFits,contrasts,reduced,moreFades});
+    </script></body></html>`);
+  const page = await dumpCssFixture(browser, path, { profile: join(scratch, "profile"), extraArgs: ["--window-size=1280,800"] });
+  const { sizes, menuFits, contrasts, reduced, moreFades } = JSON.parse(/<pre id="result">([^<]*)<\/pre>/.exec(page)![1]!);
+  assert.ok(sizes.every((v: { iconFits: boolean }) => v.iconFits), "the symbol keeps the icon gutter and its corner badge clears the title");
+  assert.ok(sizes.every((v: { statusesFit: boolean }) => v.statusesFit), "every status fits before the folder");
+  assert.ok(sizes[0].ellipsis && !sizes[0].fullFolder && sizes[2].fullFolder, "only the folder takes the ellipsis as the sidebar narrows");
+  assert.ok(sizes[1].fullTitle, "Choose the shower tile fits at the default sidebar width");
+  assert.ok(sizes.every((v: { hidden: boolean; overlays: boolean }) => v.hidden && v.overlays), "actions overlay the text on focus without moving it");
+  assert.ok(menuFits, "the Chat menu scrolls vertically and truncates the long title");
+  assert.ok(reduced, "Reduce Motion settles the rows, selection, and menu");
+  assert.ok(moreFades, "the actions button keeps its opacity transition in the desktop cascade");
+  assert.equal(contrasts.length, 10);
+  for (const { mode, palette, bg, symbolInks, title, detail, statuses, badge, question } of contrasts) {
+    assert.ok(new Set(symbolInks).size >= 4, "symbols retain distinct folder colors");
+    for (const ink of symbolInks) assert.ok(wcagContrast(ink, bg) >= 3, `${palette} ${mode}: symbol ${ink} on ${bg}`);
+    assert.equal(new Set(statuses).size, 3, "the three status words use distinct colors");
+    for (const [ink, ground] of [[title, bg], [detail, bg], ...statuses.map((color: string) => [color, bg]), [question, badge]]) {
+      assert.ok(wcagContrast(ink, ground) >= 4.6, `${palette} ${mode}: ${ink} on ${ground}`);
+    }
+  }
 });
