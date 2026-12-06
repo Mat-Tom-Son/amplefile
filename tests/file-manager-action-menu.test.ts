@@ -150,14 +150,15 @@ test("with no AI connected, Set Up for Me asks for it first and the card stays u
   const closed: string[] = [];
   const view = await mountWindow(t, { setUpOffers: ["lab"], onCloseSetUpOffer: (id: string) => { closed.push(id); }, agent: { configured: false } }, undefined, undefined, (path) => path.startsWith("/api/agent/status") ? { status: { ready: true, configured: false } } : answer(path));
   const { onConnectAiRequested } = await import("../web-local/src/lib/connect-ai.js");
-  const asked: Array<() => void> = [];
+  const asked: Array<(connected: boolean) => void> = [];
   const stop = onConnectAiRequested((then) => { if (then) asked.push(then); });
   await view.dom.act(async () => { view.container.querySelector<HTMLButtonElement>(".fm-setup-offer .is-primary")!.click(); });
   assert.equal(asked.length, 1, "Set Up AI comes first");
   assert.deepEqual(closed, [], "backing out of it leaves the offer where it was");
   assert.equal(view.chatTitle(), null);
   // AI is connected: the message goes and the offer closes.
-  await view.dom.act(async () => { asked[0]!(); });
+  await view.dom.act(async () => { asked[0]!(true); });
+  await view.dom.waitFor(() => closed.length === 1);
   assert.deepEqual(closed, ["lab"]);
   await view.dom.waitFor(() => view.chatTitle() === "Set Up for Me");
   stop();

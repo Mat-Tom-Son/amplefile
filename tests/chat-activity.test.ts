@@ -147,6 +147,9 @@ test("a step the turn was stopped in says Stopped, and a failed one Failed", () 
   const html = render({ entries: [{ ...bash("b1", "sleep 600"), phase: "interrupted" }, { ...read("r1", "/elsewhere/a.md"), phase: "error" }] });
   assert.match(html, /class="work-step tool interrupted[^"]*">.*?<span class="work-step-status">Stopped<\/span>/s);
   assert.equal(workStepsSummary([{ ...bash("b1", "sleep 600"), phase: "interrupted" }]), "Stopped: Running sleep 600");
+  const failedWrite = { ...read("write", "draft.md"), toolName: "write", phase: "error" } as const;
+  assert.equal(workStepsSummary([failedWrite]), "Failed: Writing draft.md");
+  assert.equal(workStepsSummary([read("read", "notes.md"), failedWrite, { ...bash("b1", "sleep 600"), phase: "interrupted" }]), "Read a file, 1 step failed, 1 step stopped");
   assert.match(html, /class="work-step tool error[^"]*">.*?<span class="work-step-status">Failed<\/span>/s);
 });
 

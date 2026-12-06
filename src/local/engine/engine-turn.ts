@@ -6,8 +6,7 @@
  * This is the one place those become the Chat's stream events, its saved work
  * trail and the reply's segments, whichever harness ran the turn. It keeps the
  * rules the Chat already relies on:
- *  - one `order` counter shared by thinking rows, tool rows and text segments,
- *    given at a row's first event;
+ *  - engine item order shared by thinking rows, tool rows and text segments;
  *  - `assistant_delta` text joins up to the turn text, so a later segment's
  *    first delta starts with a blank line;
  *  - `assistant_message` carries the whole turn text so far and its segments;
@@ -15,11 +14,15 @@
  *    grep, and AmpleFile's own tool names).
  */
 import { isAbsolute, relative, resolve } from "node:path";
+import { boundedLiveTurnPresentation } from "../agent/turn-live-presentation.js";
+import { maxChatToolEditDiffBytes } from "../../shared/chat-presentation.js";
 import type { AssistantPresentation, ChatLiveTurnPresentation, ChatToolEdit, ChatToolImage, ChatWorkTrailEntry } from "../../shared/chat-presentation.js";
 
 /** A Chat stream event without the Chat and turn it belongs to. */
 export interface EngineTurnEvent {
-  type: "assistant_delta" | "assistant_message" | "assistant_thinking" | "tool";
+  type: "assistant_delta" | "assistant_message" | "assistant_thinking" | "tool" | "turn_snapshot";
+  running?: boolean;
+  presentation?: ChatLiveTurnPresentation;
   text?: string;
   thinkingPhase?: "start" | "delta" | "end";
   workTrailId?: string;
@@ -95,8 +98,9 @@ function ended(status: unknown) {
 }
 
 export class EngineTurn {
-  private nextOrder = 0;
-  private thinkingCount = 0;
+  private reordered = false;
+  private readonly positions = new Map<string, { ordinal: number; parts: string[] }>();
+  private readonly orders = new Map<string, number>();
   private readonly segments: Segment[] = [];
   private readonly rows = new Map<string, Row>();
   private readonly written = new Set<string>();
@@ -109,6 +113,38 @@ export class EngineTurn {
     if (!isAbsolute(path)) return path;
     const inside = relative(this.cwd, path);
     return inside.startsWith("..") ? path : inside;
+  }
+
+  /** Engine ordinals may change. Equal ordinals sort by item id, with one place per file. */
+  private place(item: { id: string; ordinal?: number }, parts: string[]): void {
+    const prior = this.positions.get(item.id);
+    const ordinal = item.ordinal ?? prior?.ordinal ?? this.positions.size;
+    if (prior && prior.ordinal === ordinal && prior.parts.length === parts.length && prior.parts.every((id, i) => id === parts[i])) return;
+    for (const id of prior?.parts ?? []) {
+      if (parts.includes(id)) continue;
+      this.orders.delete(id);
+      this.rows.delete(id);
+      this.reordered = true;
+    }
+    this.positions.set(item.id, { ordinal, parts });
+    const sorted = [...this.positions].sort(([a, left], [b, right]) => left.ordinal - right.ordinal || (a < b ? -1 : a > b ? 1 : 0));
+    let order = 0;
+    for (const [, position] of sorted) {
+      for (const part of position.parts) {
+        const previous = this.orders.get(part);
+        if (previous !== undefined && previous !== order) this.reordered = true;
+        this.orders.set(part, order);
+        const row = this.rows.get(part);
+        if (row) row.entry.order = order;
+        order++;
+      }
+    }
+    for (const segment of this.segments) segment.order = this.orders.get(segment.itemId)!;
+    this.segments.sort((a, b) => a.order - b.order);
+  }
+
+  private orderedRows() {
+    return [...this.rows.values()].sort((a, b) => a.entry.order! - b.entry.order!).slice(-maxWorkTrailEntries);
   }
 
   /** The reply so far: every piece of text the turn wrote, in order. */
@@ -134,7 +170,7 @@ export class EngineTurn {
 
   /** The turn's thinking and tool rows as they are saved with the reply: nothing left running. */
   workTrail(): ChatWorkTrailEntry[] {
-    return [...this.rows.values()].slice(-maxWorkTrailEntries).map(({ entry, done, startedAt }) => ({
+    return this.orderedRows().map(({ entry, done, startedAt }) => ({
       ...entry, phase: done ? entry.phase ?? "complete" : "interrupted",
       durationMs: entry.durationMs ?? Math.max(0, Date.now() - startedAt),
     }));
@@ -143,12 +179,12 @@ export class EngineTurn {
   /** The turn as it stands now, for a window that starts watching midway. */
   live(): ChatLiveTurnPresentation {
     const presentation = this.presentation();
-    return {
+    return boundedLiveTurnPresentation({
       text: this.text(),
       ...(presentation ? { assistantPresentation: presentation } : {}),
-      workTrail: [...this.rows.values()].slice(-maxWorkTrailEntries).map(row => ({ ...row.entry, id: row.id, ...(row.done ? {} : { startedAt: row.startedAt }) })),
+      workTrail: this.orderedRows().map(row => ({ ...row.entry, id: row.id, ...(row.done ? {} : { startedAt: row.startedAt }) })),
       truncated: false,
-    };
+    });
   }
 
   /**
@@ -192,18 +228,26 @@ export class EngineTurn {
       case "todo_list": return [{ id: item.id, toolName: "checklist", toolTitle: "Checklist" }];
       case "file_change": {
         const changes: Array<{ path: string; operation?: string }> = item.changes?.length ? item.changes : item.fileName ? [{ path: item.fileName }] : [];
+        const patch: string = typeof item.diffStr === "string" ? item.diffStr : "";
+        // Codex builds one Git section per change in the same order as changes.
+        const sections = patch.split(/^(?=diff --git )/m);
         return changes.map((change, index) => {
           const path = this.folderPath(change.path);
           const toolName = /add|create|write/i.test(change.operation ?? "") ? "write" : "edit";
-          const diff = typeof item.diffStr === "string"
-            ? item.diffStr.split("\n").filter((line: string) => !/^(---|\+\+\+|diff |index |Index: |===)/.test(line)).join("\n")
-            : "";
+          const section = changes.length === 1 ? patch : sections.length === changes.length ? sections[index]! : "";
+          // File headers precede the first hunk. Its +/- lines can themselves start with --- or +++.
+          const lines = section.split("\n");
+          const start = lines.findIndex(line => line.startsWith("@@") || !/^(diff --git |index |--- |\+\+\+ |Index: |===|new file mode |deleted file mode |similarity index |rename (?:from|to) )/.test(line));
+          const diff = start < 0 ? "" : lines.slice(start).join("\n");
+          const bytes = Buffer.from(diff);
+          const truncated = bytes.length > maxChatToolEditDiffBytes;
+          const shown = truncated ? new TextDecoder().decode(bytes.subarray(0, maxChatToolEditDiffBytes), { stream: true }) : diff;
           return {
-            id: changes.length > 1 ? `${item.id}:${index}` : item.id,
+            id: index === 0 ? item.id : `${item.id}:${index}`,
             toolName,
             detail: path,
             writes: isAbsolute(change.path) ? change.path : `${this.cwd}/${change.path}`,
-            ...(toolName === "edit" && diff && item.status === "completed" ? { edit: { path, diff, truncated: false } } : {}),
+            ...(toolName === "edit" && diff && item.status === "completed" ? { edit: { path, diff: shown, truncated } } : {}),
           };
         });
       }
@@ -221,17 +265,30 @@ export class EngineTurn {
 
   /** The Chat events one engine item update becomes, in order. */
   apply(item: any, now = Date.now()): EngineTurnEvent[] {
+    this.reordered = false;
+    const events = this.applyItem(item, now);
+    if (this.reordered) {
+      const presentation = this.live();
+      if (presentation.text && !events.some(event => event.type === "assistant_message")) events.push(this.message());
+      events.push({ type: "turn_snapshot", running: true, text: presentation.text, presentation });
+    }
+    return events;
+  }
+
+  private applyItem(item: any, now: number): EngineTurnEvent[] {
     // The engine's own note that the folder is ready is not the Worker's work.
     if (item.title === "Workspace ready" || item.input === "Preparing workspace") return [];
     const startedAt = time(item.startedAt) ?? now;
     const out: EngineTurnEvent[] = [];
 
     if (item.type === "assistant_message") {
+      this.place(item, [item.id]);
       const whole: string = item.text ?? "";
       let segment = this.segments.find(entry => entry.itemId === item.id);
       if (!segment) {
-        segment = { itemId: item.id, order: this.nextOrder++, text: "", final: false };
+        segment = { itemId: item.id, order: this.orders.get(item.id)!, text: "", final: false };
         this.segments.push(segment);
+        this.segments.sort((a, b) => a.order - b.order);
       }
       if (item.phase) segment.final = item.phase === "final_answer";
       // The engine sends the whole text so far; the Chat wants what is new.
@@ -240,15 +297,16 @@ export class EngineTurn {
       const rewritten = !whole.startsWith(segment.text);
       segment.text = whole;
       if (added) out.push({ type: "assistant_delta", text: `${lead}${added}`, order: segment.order });
-      if ((!item.streaming || rewritten) && whole.trim()) out.push(this.message());
+      if ((!item.streaming || rewritten || segment !== this.segments.at(-1)) && whole.trim()) out.push(this.message());
       return out;
     }
 
     if (item.type === "reasoning") {
+      this.place(item, [item.id]);
       let row = this.rows.get(item.id);
       const whole: string = item.text ?? "";
       if (!row) {
-        row = { id: `thinking:${++this.thinkingCount}`, entry: { kind: "thinking", text: "", order: this.nextOrder++ }, startedAt, done: false };
+        row = { id: `thinking:${item.id}`, entry: { kind: "thinking", text: "", order: this.orders.get(item.id)! }, startedAt, done: false };
         this.rows.set(item.id, row);
         out.push({ type: "assistant_thinking", thinkingPhase: "start", workTrailId: row.id, order: row.entry.order, startedAt });
       }
@@ -266,11 +324,13 @@ export class EngineTurn {
     }
 
     const phase = ended(item.status);
-    for (const tool of this.toolRows(item)) {
+    const tools = this.toolRows(item);
+    if (tools.length) this.place(item, tools.map(tool => tool.id));
+    for (const tool of tools) {
       let row = this.rows.get(tool.id);
       if (row?.done) continue;
       if (!row) {
-        row = { id: `tool:${tool.id}`, entry: { kind: "tool", text: "", toolName: tool.toolName, order: this.nextOrder++ }, startedAt, done: false };
+        row = { id: `tool:${tool.id}`, entry: { kind: "tool", text: "", toolName: tool.toolName, order: this.orders.get(tool.id)! }, startedAt, done: false };
         this.rows.set(tool.id, row);
       }
       const label = tool.toolTitle ?? humanize(tool.toolName);

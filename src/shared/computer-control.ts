@@ -11,8 +11,8 @@ export interface ComputerControlStatus {
   facts?: Record<string, string | boolean>;
 }
 
-/** What setup can be asked to do. `check` and `start-check` only look; the others ask macOS or restart the helper. */
-export const computerControlSetupActions = ["check", "start-check", "request-permissions", "accessibility", "screen-recording", "recheck"] as const;
+/** What setup can be asked to do. `check` only looks; the others ask macOS or restart the helper. */
+export const computerControlSetupActions = ["check", "request-permissions", "accessibility", "screen-recording", "recheck"] as const;
 export type ComputerControlSetupAction = typeof computerControlSetupActions[number];
 
 /** The word the window shows for a status. Setup can always be opened: Allow finishes at once when macOS already allows it. */

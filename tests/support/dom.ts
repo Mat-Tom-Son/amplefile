@@ -27,8 +27,8 @@ const globalKeys = [
   "cancelAnimationFrame", "document", "getComputedStyle", "navigator", "requestAnimationFrame", "window",
 ] as const;
 
-export async function createDomHarness(): Promise<DomHarness> {
-  const dom = new JSDOM("<!doctype html><html><body></body></html>", { pretendToBeVisual: true });
+export async function createDomHarness(url?: string): Promise<DomHarness> {
+  const dom = new JSDOM("<!doctype html><html><body></body></html>", { pretendToBeVisual: true, url });
   const scope = globalThis as unknown as Record<string, unknown>;
   // Some of these (navigator) are accessor-only globals in current Node, so
   // every one is installed and restored as a property descriptor.

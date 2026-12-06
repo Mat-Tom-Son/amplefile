@@ -17,11 +17,11 @@ interface Backend { status: AgentStatus; instructions: string; posts: Array<{ pa
 function answerFor(backend: Backend): ApiAnswer {
   return (path, options) => {
     if (path === "/api/agent/models?scope=connected-folder&connectedFolderId=lab") return { models, status: backend.status };
-    if (path === "/api/agent/configure") {
+    if (path === "/api/agent/model-defaults" && options.method === "PUT") {
       backend.posts.push({ path, body: options.body });
-      const { provider, model: id } = options.body as { provider: string; model: string };
+      const { choice: { provider, model: id } } = options.body as { choice: { provider: string; model: string } };
       backend.status = { ...backend.status, provider, model: id };
-      return { status: backend.status };
+      return {};
     }
     if (path.startsWith("/api/agent/instructions?")) return { instructions: backend.instructions };
     if (path === "/api/agent/instructions") {
@@ -55,7 +55,7 @@ async function openWorker(t: Parameters<typeof createFileManagerHarness>[0], bac
   const customize = () => [...container.querySelectorAll<HTMLButtonElement>("aside.fm-panel .fm-info-tile")].find((tile) => tile.textContent === "Customize");
   await harness.dom.waitFor(() => Boolean(customize()));
   await harness.dom.act(() => customize()!.click());
-  await harness.dom.waitFor(() => Boolean(container.querySelector(':is([role="alert"], .model-catalog-trigger)')) && Boolean(container.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea:not(:disabled)')));
+  await harness.dom.waitFor(() => Boolean(container.querySelector('.customize-model-row :is([role="alert"], .model-catalog-trigger, .customize-row-quiet:not([role="status"]))')) && Boolean(container.querySelector('[role="dialog"] textarea:not(:disabled)')));
   const section = container.querySelector<HTMLElement>("#folder-appearance-section-worker")!;
   const type = async (element: HTMLTextAreaElement, value: string) => harness.dom.act(() => {
     Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(element, value);
@@ -77,7 +77,7 @@ test("Customize shows this Worker's model and instructions, and choosing a model
   assert.deepEqual(options.map((option) => option.dataset.modelId), ["claude-opus", "claude-sonnet"], "only models a provider is connected for");
   await view.dom.act(() => options[0]!.click());
   await view.dom.waitFor(() => view.section.querySelector(".customize-model-row .customize-feedback")?.textContent === "Saved");
-  assert.deepEqual(state.posts, [{ path: "/api/agent/configure", body: { scope: "connected-folder", connectedFolderId: "lab", provider: "anthropic", model: "claude-opus" } }]);
+  assert.deepEqual(state.posts, [{ path: "/api/agent/model-defaults", body: { target: { kind: "connected-folder", connectedFolderId: "lab" }, choice: { provider: "anthropic", model: "claude-opus" } } }]);
   assert.match(view.section.querySelector(".model-catalog-trigger")!.textContent ?? "", /Claude Opus/);
 });
 
@@ -123,17 +123,14 @@ test("the Worker section opens Settings → AI Models at this Connected Folder's
   assert.equal(typeof view.settings[0]![2], "function", "Settings offers Back to this dialog");
 });
 
-test("choosing the suggested model saves it when the Worker's previous model has left the catalog", async t => {
-  const state = backend({ status: { ready: true, configured: false, provider: "anthropic", model: "retired-model" } as AgentStatus });
+test("Customize names the Worker's unavailable model and opens AI Models to replace it", async t => {
+  const state = backend({ status: { ready: true, configured: true, provider: "anthropic", model: "retired-model" } as AgentStatus });
   const view = await openWorker(t, state);
-  const trigger = view.section.querySelector<HTMLButtonElement>(".model-catalog-trigger")!;
-  await view.dom.act(() => trigger.click());
-  await view.dom.act(() => view.section.querySelector<HTMLButtonElement>('[role="option"][data-model-id="claude-sonnet"]')!.click());
-  assert.equal(state.status.model, "claude-sonnet");
-  assert.equal(state.posts.length, 1);
-  await view.dom.act(() => trigger.click());
-  await view.dom.act(() => view.section.querySelector<HTMLButtonElement>('[role="option"][data-model-id="claude-sonnet"]')!.click());
-  assert.equal(state.posts.length, 1, "choosing the saved selection again needs no write");
+  assert.match(view.section.querySelector(".customize-model-row")?.textContent ?? "", /retired-model · Unavailable/);
+  assert.equal(view.section.querySelector(".model-catalog-trigger"), null);
+  await view.dom.act(() => view.section.querySelector<HTMLButtonElement>(".customize-footnote button")!.click());
+  assert.deepEqual(view.settings.map((args) => args.slice(0, 2)), [["ai-models", "lab"]]);
+  assert.deepEqual(state.posts, []);
 });
 
 test("a refresh started before a local save cannot restore the old model or instructions", async t => {

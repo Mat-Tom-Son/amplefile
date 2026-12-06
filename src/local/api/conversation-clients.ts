@@ -7,7 +7,7 @@
 
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
-import type { ChatTurnEvent, ConversationClientOptions, FileToolWrite } from "../agent/chat-turn.js";
+import type { ChatTurnEvent, ConversationClientOptions } from "../agent/chat-turn.js";
 import { engineNotRunning } from "./engine-models.js";
 import type { ConversationClient } from "../agent/conversation-client.js";
 import { EngineConversationClient } from "../engine/engine-conversation-client.js";
@@ -161,6 +161,7 @@ export async function getClient(
   };
   const client: ConversationClient = new EngineConversationClient(conversationId, connectedFolderRoot, state.engine, {
     ...options,
+    onFileWrite: event => noteFileToolWrite(state, event),
     connectedFolderId,
     ...(state.computerControl ? { computer: state.computerControl } : {}),
     ...(connectedFolderId === ampleFileAgentScopeId ? {} : { workerInstructions: async () => await state.workerInstructions?.getInstructions(connectedFolderRoot) ?? "" }),
@@ -170,23 +171,19 @@ export async function getClient(
   client.on("event", (event: ChatTurnEvent) => {
     broadcast(state, streamKey(connectedFolderId, conversationId), assistantEventForRenderer(event));
   });
-  // A running automation step's own file-tool writes, in its turn or a Chat it
-  // handed work to, never start a follow-up run (docs/automations.md).
-  client.on("file-tool-wrote", (event: FileToolWrite) => { void noteFileToolWrite(state, event); });
   state.clients.set(key, client);
   return client;
 }
 
-function assistantEventForRenderer(event: ChatTurnEvent): Omit<ChatTurnEvent, "raw"> {
-  const { raw: _raw, ...safeEvent } = event;
-  if (!safeEvent.message) return safeEvent;
-  if (safeEvent.type === "error") {
-    return { ...safeEvent, message: assistantFailurePublicDetail(new Error(safeEvent.message)) };
+function assistantEventForRenderer(event: ChatTurnEvent): ChatTurnEvent {
+  if (!event.message) return event;
+  if (event.type === "error") {
+    return { ...event, message: assistantFailurePublicDetail(new Error(event.message)) };
   }
-  if (safeEvent.type === "status" && isModelSetupError(safeEvent.message)) {
-    return { ...safeEvent, message: "agent setup is needed. Open Settings → AI Providers." };
+  if (event.type === "status" && isModelSetupError(event.message)) {
+    return { ...event, message: "agent setup is needed. Open Settings → AI Providers." };
   }
-  return safeEvent;
+  return event;
 }
 
 /** Detach the selected instance before its asynchronous disposal can race another lookup. */

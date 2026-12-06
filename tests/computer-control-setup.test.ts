@@ -112,3 +112,24 @@ test("first run offers Computer Control", async (t) => {
   await dom.act(() => button(/^Continue$/)!.click());
   assert.equal(heading(), "Pick a Folder to Start With");
 });
+
+test("an unsupported Mac offers no Computer Control setup in the welcome or Settings", async (t) => {
+  const dom = await createDomHarness();
+  t.after(() => dom.cleanup());
+  const unsupported = (): ComputerControlStatus => ({
+    state: "unavailable", detail: "Computer Control requires macOS 14 or later.", checkedAt: "", facts: { supportedOS: false },
+  });
+  const posts = stubSetup(t, unsupported, unsupported);
+  Object.defineProperty(window, "ampleFileDesktop", { value: { app: { platform: "darwin" }, api: {} }, configurable: true });
+  await dom.render(createElement(FileManagerWelcome, { agentConfigured: true, fixtureMode: false, onAiConnected() {}, async onPutToWork() {}, onCreateConnectedFolder() {}, onOpenFolder() {} }));
+  await dom.settle();
+  const start = [...document.querySelectorAll("button")].find((item) => item.textContent === "Get Started");
+  await dom.act(() => start!.click());
+  assert.equal(document.querySelector(".fm-welcome-step h2")?.textContent, "Pick a Folder to Start With");
+
+  await dom.render(createElement(ComputerControlSetup));
+  await dom.waitFor(() => document.querySelector('[role="status"]')?.textContent === "Unavailable");
+  assert.match(dom.container.textContent!, /Requires macOS 14 or later/i);
+  assert.equal(dom.container.querySelector("button"), null);
+  assert.deepEqual(posts, []);
+});

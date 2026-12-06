@@ -225,17 +225,7 @@ async function createHarness(t: TestContext, options: { maxConcurrency?: number;
     ...(options.requestLineage ? { requestLineage: options.requestLineage } : {}),
   });
   t.after(async () => {
-    service.close();
-    // close() aborts active runs whose best-effort terminal appends may still
-    // be in flight; retry so a racing write never fails an unrelated test.
-    for (let attempt = 0; attempt < 20; attempt += 1) {
-      try {
-        await rm(sandbox, { recursive: true, force: true });
-        return;
-      } catch {
-        await new Promise<void>((resolve) => setTimeout(resolve, 25));
-      }
-    }
+    await service.close();
     await rm(sandbox, { recursive: true, force: true });
   });
   const journal = async () => {
@@ -1064,6 +1054,32 @@ test("suspension interrupts the active run honestly and skips admissions while s
   assert.equal(afterResume.outcome, "success");
 });
 
+test("closing waits for an admitted files step and its terminal receipts", async t => {
+  const h = await createHarness(t);
+  const id = "automation-closing-handoff";
+  await h.enable(declarationInput(id, { steps: [pipelineSteps[1]] }));
+  const copying = deferred();
+  const release = deferred();
+  const copy = h.ports.filesImpl;
+  h.ports.filesImpl = async (...args) => {
+    copying.resolve();
+    await release.promise;
+    return copy(...args);
+  };
+  const run = h.service.runNow(id);
+  await copying.promise;
+  let closed = false;
+  const drain = h.service.close().then(() => { closed = true; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(closed, false);
+  release.resolve();
+  await drain;
+  const result = await run;
+  const receipts = (await h.journal()).filter(receipt => receipt.runId === result.runId);
+  assert.ok(receipts.some(receipt => receipt.scope === "hop" && receipt.restorePointId === "restore-handoff"));
+  assert.ok(receipts.some(receipt => receipt.scope === "run" && receipt.outcome !== "accepted"));
+});
+
 test("the created-files handoff resolves host-side from the checkpoint pair and fails closed on every gap", async (t) => {
   const harness = await createHarness(t);
   await harness.enable(declarationInput("automation-created-files", {
@@ -1097,12 +1113,16 @@ test("the created-files handoff resolves host-side from the checkpoint pair and 
   harness.ports.manifests.set(`${connectedFolderA}/pre-review`, preManifest);
   harness.ports.manifests.set(`${connectedFolderA}/post-review`, postManifest);
 
+  harness.ports.chatImpl = async (step, context) => ({
+    ...await harness.ports.defaultChat(step, context), outcome: "failed",
+    reported: { outcome: "partial", summary: "Two reports are ready." },
+  });
   const first = await harness.service.runNow("automation-created-files", { requestId: "request-1" });
   assert.equal(first.outcome, "success");
   const filesCall = harness.ports.calls.find((call) => call.kind === "files");
   assert.deepEqual(
     filesCall?.source,
-    { kind: "paths", paths: ["reports/a.md", "reports/new.md"] },
+    { kind: "checkpoint", files: postManifest.files.slice(0, 2) },
     "the handoff is the manifest diff — added or content-changed paths — filtered by the declared extensions",
   );
   const delivered = (await harness.journal()).find((line) => line.hopId === "handoff" && line.outcome === "succeeded");
@@ -1895,7 +1915,7 @@ test("another automation's run no longer hides a file that lands while it works"
   assert.deepEqual((causes[0] as { followUp?: unknown }).followUp, { count: 1 });
 });
 
-test("files a run places itself never start another run: Pi's write and edit, a files step, and verbs that are the run's work", async (t) => {
+test("files a run places itself never start another run: a harness's write and edit, a files step, and verbs that are the run's work", async (t) => {
   const folders = new FakeFolders();
   const harness = await createHarness(t, { observeFiles: folders.observe });
   const id = "automation-inbox-digest";
@@ -1910,7 +1930,7 @@ test("files a run places itself never start another run: Pi's write and edit, a 
   }));
   harness.ports.chatImpl = async (step, context) => {
     context.turnAccepted(`turn-task-${context.hopId}`);
-    // Pi's write tool: the port reports the file's device and inode.
+    // The harness's write tool: the port reports the file's device and inode.
     folders.write(connectedFolderB, "Inbox/summary.md");
     // `amplefile files create --connected-folder <B>`: the act lane notes it.
     folders.write(connectedFolderB, "Inbox/index.md");
@@ -2198,7 +2218,7 @@ test("acts and writes anywhere in an agent step's request lineage are the run's 
     // The handed-off Chat's Worker acts in its own Connected Folder.
     folders.write(connectedFolderA, "Screenshots/child.png");
     harness.service.notePlacedFiles({ connectedFolderId: connectedFolderA, fileIds: [folders.id(connectedFolderA, "Screenshots/child.png")] });
-    // And its Pi write tool, reported with its turn.
+    // And its file tool, reported with its turn.
     folders.write(connectedFolderA, "Screenshots/child write.png");
     harness.service.notePlacedFiles({ taskId: "child-turn-a", fileIds: [folders.id(connectedFolderA, "Screenshots/child write.png")] });
     assert.equal(harness.service.countsAsRunWork({ taskId: "someone-elses-turn" }), false);

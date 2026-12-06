@@ -307,7 +307,8 @@ in order,
   from upstream's repository and never reports usage. It stops itself when the
   app that started it is gone.
 
-Then it builds the server with upstream's own package manager. To move to a
+The script builds the server with upstream's package manager, using the pinned
+server manifest version and fixed public configuration. To move to a
 newer upstream, change `UPSTREAM_COMMIT`; an edit whose text has moved fails the
 build instead of quietly leaving the old behaviour in.
 
@@ -343,15 +344,19 @@ A Chat's turns run on the engine:
   a closed connection is opened again, an engine that ended is started again
   for the next request, and an engine that would not start at launch is tried
   again when a Chat or Settings next needs it. An accepted turn follows its
-  original process across a socket loss. Stop retains the reservation until
-  the run ends or that process exits and the turn’s host tools have drained.
+  original process across a socket loss, replaying the same command ID to
+  recover its admission receipt. Stop can establish that a missing command
+  was never admitted. An admitted turn holds its reservation until the run
+  ends or the process exits, and its host tools and file attribution drain.
 - `engine-conversation-client.ts` is a Chat on the engine, behind the
   `ConversationClient` interface
   (`src/local/agent/conversation-client.ts`). A Chat is one engine thread whose
   id is worked out from the Chat's folder and id. The Chat's instructions (who
   the Worker is, the person's Worker instructions, the folder's Role, how
   AmpleFile works) travel with the turn text on the first turn a client sends
-  and again after the harness compacts.
+  and again after the harness compacts. Make a Copy forks at the Engine run
+  for the last reply in the copied transcript. When the app cannot identify
+  that run, it seeds the new session from the copied messages.
 - `engine-turn.ts` turns what the engine reports into the Chat's stream events,
   saved work trail and reply segments, the same for every harness.
 - `host-tools.ts` is the Chat's tool server. Every harness gets the same
@@ -374,15 +379,17 @@ A Chat's turns run on the engine:
   saved yet, what they were running on (the first ready harness's first
   model) is saved as the default. The default changes only through Settings →
   AI Models' Default Model row or Connect AI's one-click choice at first run.
-  The choices live in the engine's folder.
+  The choices live in the engine's folder. An Automation can pin a model to
+  its Chat there, including for answers and continuations after restart.
   A Chat reads its choice before every message, so a change reaches the Chat's
   next message, and the engine hands the session to the new harness.
 
 A Chat also has:
 
 - **Reasoning levels.** The levels are the ones the chosen model offers. A level
-  set in Settings is saved with the choice; one set in a Chat holds for that
-  Chat until the app restarts.
+  set before a Chat starts belongs to that Connected Folder or the AmpleFile
+  Agent and applies while its model matches. A level set in an existing Chat
+  holds for that Chat until the app restarts.
 - **The context meter**, from what the harness reports after each step.
 - **Compaction by hand**, which sends the exact `/compact` command and succeeds when the harness confirms compaction. Custom instructions are refused before dispatch. Pi
   declines to compact a short session and says so. A Chat is told when its
@@ -396,11 +403,10 @@ A Chat also has:
 The app's model routes answer for the engine
 (`src/local/api/engine-models.ts`): `/api/agent/models` lists every installed
 harness's models under the harness's name and adds `harnesses`, the status of
-each; `/api/agent/configure` with a harness and model saves the choice;
-`/api/agent/status`, `/api/agent/composer` and `/api/agent/thinking` describe
-and change it. `/api/agent/harness-default` returns the scope to the default.
-The composer's model picker and Customize Connected Folder read
-and save through those. **Settings → AI Providers** shows `harnesses` as **AI
+each. `/api/agent/status` and `/api/agent/composer` describe the effective
+model, and `/api/agent/thinking` saves reasoning preferences. The composer,
+Customize Connected Folder, and AI Models all save model choices through
+`PUT /api/agent/model-defaults`. **Settings → AI Providers** shows `harnesses` as **AI
 Agent Apps**: one status per harness (Ready, Sign In Needed, Not Installed,
 Not Ready), the command that installs it or signs in, a link
 to its setup page, and **Check Again**. Under it, **Image Providers** shows
@@ -440,10 +446,9 @@ A harness runs a Chat without the person's own setup of it. Codex gets a home
 of its own that holds only a link to the person's sign-in; Claude Code reads
 only the folder's own settings and uses no tool server but the Chat's; Pi is
 told to load no extensions, skills or prompt templates. Each keeps its sign-in.
-`personalSetup: true` on `startEngineChats` turns this off.
 
-The desktop app starts one engine for the app's life and stops
-it on quit. Quit gives active Chats one second to interrupt, then closes the Engine
+The desktop opens the file manager while the Engine initializes in the background.
+Engine setup requests time out if the process stops answering. The app stops the Engine on quit. Quit gives active Chats one second to interrupt, then closes the Engine
 connection so the local API can finish shutting down Computer Control and saving turn records.
 A packaged app runs
 `engine/bin.mjs` on `engine/node` from its resources, and an unpackaged app
@@ -514,8 +519,8 @@ Repository behavior remains defined by `AGENTS.md`.
 Before proposing a new runtime layer, exercise ordinary content work with
 `npm run amplefile:drive` in disposable Connected Folders. Keep app state and
 reference fixtures separate as above; an isolated profile is not an OS sandbox.
-The installed CLI addresses its running desktop host, so do not accidentally point
-a development Worker at production CLI commands. Tests needing that lane
+The Engine sets `AMPLEFILE_CLI_STATE_DIR` to the profile that launched it.
+A development Worker invoking the installed CLI therefore addresses the development profile. Tests needing that lane
 must supply a matching development broker/host. `amplefile:drive` alone does not
 start the installed desktop's CLI broker.
 

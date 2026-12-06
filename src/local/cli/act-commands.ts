@@ -2919,9 +2919,12 @@ function humanActOutput(name: AmpleFileCliActCommandName, data: AmpleFileCliJson
         + `${restored.safetyCheckpointId === null ? "History could not record a restore point for this, so there is no undo point for it.\n" : ""}`;
     }
     case "automations.models": {
-      const models = (Array.isArray(record.models) ? record.models : []) as Array<{ provider?: unknown; providerName?: unknown; id?: unknown; name?: unknown }>;
+      const models = (Array.isArray(record.models) ? record.models : []) as Array<{ provider?: unknown; id?: unknown; name?: unknown; seesImages?: boolean | null }>;
       if (!models.length) return "No models are ready. Set up an AI agent app in Settings → AI Providers.\n";
-      return models.map((model) => `- ${terminalText(model.name)} — "model": {"provider": "${terminalText(model.provider)}", "id": "${terminalText(model.id)}"}`).join("\n") + "\n";
+      return models.map(model => {
+        const capability = model.seesImages === true ? "Accepts Images" : model.seesImages === false ? "Text Only" : "Image Support Unknown";
+        return `- ${terminalText(model.name)} (${capability}) — "model": {"provider": "${terminalText(model.provider)}", "id": "${terminalText(model.id)}"}`;
+      }).join("\n") + "\n";
     }
     case "automations.list": {
       const automations = (Array.isArray(record.automations) ? record.automations : []) as Array<{

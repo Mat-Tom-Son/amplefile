@@ -1,6 +1,6 @@
 import { moveComposerOption } from "../lib/menu-navigation";
 import { WorkRequest } from "../components/chat/WorkRequest";
-import { InterruptedTurn } from "../components/chat/InterruptedTurn";
+import { InterruptedTurn, replyContent } from "../components/chat/InterruptedTurn";
 import { useApplicationAppearance } from "../hooks/useApplicationAppearance";
 import { useWorkRequest } from "../hooks/useWorkRequest";
 import { memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -11,6 +11,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { ApiError, api, createEventSource, errorText } from "../lib/api";
+import { requestedFixture } from "../lib/fixture";
 import { groupChatsByRecency } from "../lib/chat-recency";
 import { rehypeSingleLineBreaks } from "../lib/markdown-line-breaks";
 import { subscribeControlEvents } from "../lib/control-events";
@@ -130,7 +131,7 @@ const popoverTurnStatus: Record<AmpleFileAgentRequestView["phase"], TurnStatus> 
 };
 const pollIntervalMs = 1_500;
 const idlePollIntervalMs = 5_000;
-const popoverFixtureRequested = new URLSearchParams(window.location.search).get("fixture") === "agent";
+const popoverFixtureRequested = requestedFixture() === "agent";
 
 const popoverFixtureMessages: AmpleFileAgentMessage[] = [
   {
@@ -243,6 +244,7 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
   const displayedTranscript = useRef<{ id: string; revision: string } | null>(null);
   const runtimeUpdateRevision = useRef(0);
   const draftsRef = useRef(new Map<string, { text: string; staged: StagedItem[] }>());
+  const fixtureTranscripts = useRef(new Map<string, AmpleFileAgentMessage[]>());
   const transcriptRef = useRef<HTMLElement | null>(null);
   // The transcript mounts only after the first availability read (and again
   // if the agent becomes available later), so its observers follow the
@@ -597,6 +599,27 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
     const content = text.trim();
     const currentRequest = requestRef.current;
     if (!content || sending || loadingChat || stopping || (currentRequest && activePhases.has(currentRequest.phase))) return;
+    if (popoverFixtureRequested) {
+      const messageId = ampleFileAgentTurnIdentity("message");
+      const previousId = selectionRef.current;
+      const id = previousId ?? `fixture-${messageId}`;
+      const title = previousId ? chatTitle : content.slice(0, 60);
+      const createdAt = new Date().toISOString();
+      const transcript = [...messages, { id: messageId, role: "user" as const, content, createdAt }];
+      fixtureTranscripts.current.set(id, transcript);
+      setMessages(transcript);
+      setChats((current) => [{ id, title, updatedAt: createdAt, requestState: "done" }, ...current.filter((chat) => chat.id !== id)]);
+      setChatTitle(title);
+      draftsRef.current.delete(previousId ?? "new");
+      startingNewChatRef.current = false;
+      setStartingNewChat(false);
+      selectionRef.current = id;
+      setConversationId(id);
+      setStaged([]);
+      setText("");
+      followLatest();
+      return;
+    }
     setSending(true);
     setBanner("");
     setActivity("");
@@ -655,7 +678,7 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
     } finally {
       setSending(false);
     }
-  }, [text, staged, sending, loadingChat, stopping, refreshConversation, clearLiveReply, mentionFolders, followLatest]);
+  }, [text, staged, sending, loadingChat, stopping, refreshConversation, clearLiveReply, mentionFolders, followLatest, popoverFixtureRequested, chatTitle, messages]);
 
   // Enter while the AmpleFile Agent is working reaches its running turn after
   // its current step, the way a Connected Folder Chat steers.
@@ -724,7 +747,7 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
     requestRef.current = null;
     setConversationId(id);
     setConversationRuntime(null);
-    setMessages(popoverFixtureRequested && id ? popoverFixtureMessages : []);
+    setMessages(popoverFixtureRequested && id ? fixtureTranscripts.current.get(id) ?? popoverFixtureMessages : []);
     setActivity("");
     clearLiveReply();
     setBanner("");
@@ -751,6 +774,7 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
       } else {
         setChats((current) => current.filter((chat) => chat.id !== id));
         draftsRef.current.delete(id);
+        fixtureTranscripts.current.delete(id);
         if (selectionRef.current === id) {
           selectionRef.current = null;
           displayedTranscript.current = null;
@@ -937,6 +961,10 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
 
   const changeThinkingLevel = async (level: string) => {
     if (requestRunning || loadingChat || level === composerThinking?.thinkingLevel) return;
+    if (popoverFixtureRequested) {
+      setAmpleFileAgentComposer((current) => current && { ...current, thinkingLevel: level });
+      return;
+    }
     const selectedId = selectionRef.current;
     try {
       if (conversationId && conversationRuntime && !startingNewChat) {
@@ -1255,17 +1283,18 @@ const PopoverMarkdown = memo(function PopoverMarkdown({ text }: { text: string }
  */
 const SavedPopoverMessage = memo(function SavedPopoverMessage({ message }: { message: AmpleFileAgentMessage }) {
   const steps = useMemo(() => message.role === "assistant" && message.kind !== "assistant_continuation" ? savedWorkTrailPreviews(message as ChatMessage) : null, [message]);
+  const content = replyContent(message.content, message.interruption);
   return (
     <article
       className={message.kind === "assistant_continuation" || message.kind === "context_compaction" ? "work-continuation" : `popover-message ${message.role}`}
       title={timestampTitle(message.createdAt)}
     >
       {steps ? <RuntimeContextPreview entries={steps} renderText={renderStepText} /> : null}
-      <div className="popover-message-body">
+      {content ? <div className="popover-message-body">
         {message.kind === "assistant_continuation" ? "Continuing with results or questions from delegated work." : message.role === "assistant"
-          ? <PopoverMarkdown text={message.content} />
-          : message.content}
-      </div>
+          ? <PopoverMarkdown text={content} />
+          : content}
+      </div> : null}
       {message.role === "assistant" && message.interruption ? <InterruptedTurn interruption={message.interruption} actor="the AmpleFile Agent" steps={steps?.some((entry) => entry.kind === "tool") ?? false} /> : null}
     </article>
   );

@@ -77,7 +77,9 @@ native app, tests, and what to do when the toolchain is wrong.
   Worker reports back, and asks rather than guesses when it needs something.
   See the [collaboration experience](docs/collaboration-experience.md).
 - **Automations** run fixed steps on a schedule or after chosen files change.
-  They are deterministic, optional, and can be turned off. See
+  They are deterministic, optional, and can be turned off.
+  A step can keep its own model, and a files step can deliver the exact files
+  another step saved in History. See
   [Automations](docs/automations.md).
 - **Nothing is lost.** What a Worker or the AmpleFile Agent does happens right
   away and leaves a record you can read in the app. **History** keeps versions

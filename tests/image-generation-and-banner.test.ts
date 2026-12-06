@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { symlinkSync } from "node:fs";
-import { link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, open, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -105,6 +105,40 @@ test("an image path changed while the provider worked is checked again before sa
   assert.equal(await readFile(join(other, "banner.png"), "utf8"), "original");
 });
 
+test("a partial image write preserves the existing picture and removes the unfinished file", async t => {
+  const root = await mkdtemp(join(tmpdir(), "amplefile-image-full-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, "garden.png");
+  await writeFile(file, "original");
+  const reader = await open(file, "r");
+  const prototype = Object.getPrototypeOf(reader);
+  await reader.close();
+  t.mock.method(prototype, "writeFile", async function (this: typeof reader) {
+    await this.write("partial");
+    throw Object.assign(new Error("Disk full"), { code: "ENOSPC" });
+  });
+  const providers = stubImageProviders(() => ({ body: { data: [{ b64_json: png(2, 2).toString("base64") }] } }));
+  t.after(() => providers.restore());
+  await assert.rejects(generateImageFile({ root, keys: memoryImageKeys({ openai: "test" }), prompt: "A garden", path: "garden.png" }), { code: "ENOSPC" });
+  assert.equal(await readFile(file, "utf8"), "original");
+  assert.deepEqual(await readdir(root), ["garden.png"]);
+});
+
+test("a parent Worker cannot save a picture inside a separately registered Connected Folder", async t => {
+  const sandbox = await mkdtemp(join(tmpdir(), "amplefile-image-ownership-"));
+  const api = await startLocalApi({ port: 0, stateBase: join(sandbox, "state"), connectedFolderBase: join(sandbox, "content"), loadEnv: false });
+  t.after(async () => { await api.close(); await rm(sandbox, { recursive: true, force: true }); });
+  const { connectedFolder } = await api.actFacade.createConnectedFolder({ name: "Pictures" });
+  const root = connectedFolder.connectedFolderRoot;
+  await mkdir(join(root, "Child"));
+  await api.actFacade.registerConnectedFolder({ connectedFolderRoot: join(root, "Child") });
+  const providers = stubImageProviders(() => ({ body: { data: [{ b64_json: png(1, 1).toString("base64") }] } }));
+  t.after(() => providers.restore());
+  await assert.rejects(generateImageFile({ root, keys: memoryImageKeys({ openai: "test" }), prompt: "A garden", path: "Child/Pictures/new.png" }), /belongs to the Child Connected Folder/);
+  assert.equal(providers.calls.length, 0);
+  await assert.rejects(readFile(join(root, "Child/Pictures/new.png")), { code: "ENOENT" });
+});
+
 test("an image transport error exposes only local recovery instructions", async t => {
   t.mock.method(globalThis, "fetch", async () => { throw new Error("Network failure for synthetic-key"); });
   await assert.rejects(
@@ -124,7 +158,13 @@ test("generate_image calls the provider with the stored key and the chosen model
   t.after(() => providers.restore());
   const keys = memoryImageKeys({ openai: "test-openai-key", google: "test-google-key" });
 
+  await mkdir(join(root, "images"));
+  const banner = join(root, "images", "banner.png");
+  await writeFile(banner, "original");
+  const original = await open(banner, "r");
+  t.after(() => original.close());
   const made = await generateImageFile({ root, keys, prompt: "Soft teal paper waves, no text", path: "images/banner.png", shape: "wide" });
+  assert.equal(await original.readFile("utf8"), "original", "a reader of the existing picture keeps the complete original");
   assert.equal(made.path, "images/banner.png");
   assert.deepEqual(await readFile(join(root, "images", "banner.png")), picture);
   assert.equal(made.width, 42);

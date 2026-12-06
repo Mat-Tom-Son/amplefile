@@ -467,6 +467,8 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
     recentlyDeleted,
     close: async () => {
       state.acceptingTurns = false;
+      const stoppingClients = Promise.allSettled([...state.clients.values()].map(client => client.abort()));
+      const stoppingAutomations = state.automations.close();
       forgetOpenLocalApi(state);
       // The indexer stops at its next step and its index worker process ends.
       await indexChange.catch(() => undefined);
@@ -476,11 +478,6 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
       clearInterval(retentionTimer);
       for (const response of state.localEventStreams) response.close();
       for (const response of state.controlStreams) response.close();
-      // Stop the automation executor first: it aborts active runs (they settle
-      // with honest interrupted/stopped receipts through their own domains),
-      // and the drained turn promises below carry any aborted chat hops to
-      // their settled records.
-      state.automations.close();
       // Quitting stops every background job and records it interrupted; only
       // an explicit stop or quit ends one (docs/background-jobs.md).
       await state.jobs.close().catch((error: unknown) => console.warn("Background jobs could not all stop:", errorMessage(error)));
@@ -494,6 +491,8 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
       await Promise.allSettled([...state.turnAcceptances]);
       await Promise.allSettled([...state.clients.values()].map((client) => client.stop()));
       await Promise.allSettled([...state.activeTurnPromises]);
+      await stoppingClients;
+      await stoppingAutomations;
       await state.computerControl?.shutdown().catch((error) => console.warn("Computer helper shutdown:", errorMessage(error)));
       await state.requestSettleChain.catch(() => undefined);
       await flushAllTurnCheckpoints(state);

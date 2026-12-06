@@ -8377,7 +8377,7 @@ textarea:focus-visible,
   box-shadow: none;
 }
 
-:root[data-theme] .app-shell :is(.file-row:not(.selected),.chat-connected-folder-row-shell:not(.active),.history-entry:not(.selected),.automation-list-row:not(.selected),.settings-window .settings-tab:not(.active)):hover {
+:root[data-theme] .app-shell :is(.file-row:not(.selected),.history-entry:not(.selected),.automation-list-row:not(.selected),.settings-window .settings-tab:not(.active)):hover {
   background: var(--ui-surface-hover);
 }
 
@@ -8385,22 +8385,6 @@ textarea:focus-visible,
   background: var(--ui-surface-hover);
   color: var(--ui-text);
 }
-
-
-:root[data-theme] .app-shell :is(.chat-connected-folder-group,.chat-other-connected-folders,.chat-shelves,.chat-other-connected-folder,.chat-connected-folder-row-shell) {
-  border: 0;
-  box-shadow: none;
-  background: transparent;
-}
-
-
-
-:root[data-theme] .app-shell :is(.chat-connected-folder-heading,.chat-other-connected-folder-header,.chat-shelf-toggle) {
-  border: 0;
-}
-
-
-
 
 :root[data-theme] .app-shell .message.user .message-surface {
   border: 0;
@@ -8933,7 +8917,7 @@ textarea:focus-visible,
   color: var(--ui-accent);
 }
 
-:root[data-theme] .app-shell :is(.ui-control:not(.ui-control--primary),.connected-folder-rail-button:not(.active):not([aria-current="page"]),.connected-folder-rail-account-button,.surface-tab-action,.chat-connected-folder-row-actions,.message-copy-button,
+:root[data-theme] .app-shell :is(.ui-control:not(.ui-control--primary),.connected-folder-rail-button:not(.active):not([aria-current="page"]),.connected-folder-rail-account-button,.surface-tab-action,.message-copy-button,
   .chat-actions-menu > button,.chat-actions-back,.chat-rename-actions button:not(.primary),.connected-folder-name-save,.connected-folders-pane-done,.connected-folder-banner-upload-button,.model-catalog-trigger,.model-catalog-option,.composer-menu button,.context-menu button,.connected-folder-header-switcher button,.command-palette-option,.composer-command-menu button,.composer-mention-menu button,.surface-tab-connected-folder-menu button:not([aria-checked="true"])):hover:not(:disabled) {
   background: var(--ui-control-hover,var(--ui-surface-hover));
   color: var(--ui-control-foreground,var(--ui-text));
@@ -8947,7 +8931,7 @@ textarea:focus-visible,
   box-shadow: none;
 }
 
-:root[data-theme] .app-shell :is(.ui-control:not(.ui-control--primary),.connected-folder-rail-button:not(.active):not([aria-current="page"]),.connected-folder-rail-account-button,.surface-tab-action,.chat-connected-folder-row-actions,.message-copy-button,
+:root[data-theme] .app-shell :is(.ui-control:not(.ui-control--primary),.connected-folder-rail-button:not(.active):not([aria-current="page"]),.connected-folder-rail-account-button,.surface-tab-action,.message-copy-button,
   .chat-actions-menu > button,.chat-actions-back,.chat-rename-actions button:not(.primary),.connected-folder-name-save,.connected-folders-pane-done,.connected-folder-banner-upload-button,.model-catalog-trigger,.model-catalog-option,.composer-menu button,.context-menu button,.connected-folder-header-switcher button,.command-palette-option,.composer-command-menu button,.composer-mention-menu button,.surface-tab-connected-folder-menu button:not([aria-checked="true"])):active:not(:disabled) {
   background: var(--ui-control-pressed);
 }
@@ -8996,7 +8980,7 @@ textarea:focus-visible,
   box-shadow: none;
 }
 
-:root[data-theme] .app-shell :is(.file-row,.chat-connected-folder-row-shell) {
+:root[data-theme] .app-shell .file-row {
   min-height: var(--amplefile-list-height);
   padding-block: var(--amplefile-list-padding);
   border: 0;
@@ -9010,7 +8994,7 @@ textarea:focus-visible,
 
 
 
-:root[data-theme] .app-shell :is(.file-row.selected,.chat-connected-folder-row-shell.active):hover {
+:root[data-theme] .app-shell .file-row.selected:hover {
   background: color-mix(in srgb,var(--connected-folder-accent-soft-fill,var(--ui-accent-soft)) 82%,var(--ui-text));
   box-shadow: none;
 }
@@ -9410,7 +9394,7 @@ textarea:focus-visible,
    three heights: small icon actions, buttons with toolbar fields and search,
    and form fields in dialogs and Settings. */
 
-:root[data-theme] .app-shell :is(.chat-connected-folder-row-shell .chat-connected-folder-row-actions, .message-copy-button) {
+:root[data-theme] .app-shell .message-copy-button {
   width: var(--amplefile-control-sm);
   height: var(--amplefile-control-sm);
   min-height: var(--amplefile-control-sm);

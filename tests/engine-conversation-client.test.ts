@@ -6,6 +6,8 @@ import test from "node:test";
 
 import { isTurnCancelledError, isTurnNotRunningError, TurnFailure, type ChatTurnEvent } from "../src/local/agent/chat-turn.js";
 import { copyEngineConversation, EngineConversationClient, engineThreadId, type EngineChats, type EngineConversationClientOptions } from "../src/local/engine/engine-conversation-client.js";
+import { HarnessChoices } from "../src/local/engine/harness-choices.js";
+import { EngineDisconnected } from "../src/local/engine/engine-rpc.js";
 import { appendMessage } from "../src/local/agent/chat-store.js";
 import { startHostToolServer } from "../src/local/engine/host-tools.js";
 import { fakeEngine, reply as scriptedReply } from "./support/engine.js";
@@ -46,7 +48,8 @@ test("a Chat's first turn starts its session with the Chat's instructions, and l
     assert.doesNotMatch(sentText(launch), /pi agent harness/);
 
     assert.deepEqual(events.map(event => [event.type, event.turnId]), [["assistant_delta", "task-1"], ["assistant_message", "task-1"], ["assistant_message", "task-1"]]);
-    assert.deepEqual(client.getTurnUsage(), { provider: "codex", modelId: "some-model", inputTokens: 12, outputTokens: 3 });
+    assert.equal(client.getTurnUsage("next-task"), null);
+    assert.deepEqual(client.getTurnUsage("task-1"), { provider: "codex", modelId: "some-model", inputTokens: 12, outputTokens: 3 });
     assert.equal(client.getTurnPresentation()?.segments.at(-1)?.kind, "final");
 
     await client.prompt("And the list.", turn("task-2"));
@@ -146,18 +149,17 @@ test("a Mac whose computer helper cannot load still chats, without the computer'
 });
 
 test("a finished file change is shown with its diff and reported as a file the turn wrote", async () => {
+  const written: unknown[] = [];
   await withChat((_messageId, send) => {
     send("turn-item.updated", { id: "f1", type: "file_change", status: "completed", fileName: "notes.txt" });
     send("turn-item.updated", { id: "m1", type: "assistant_message", text: "Changed.", streaming: false });
     send("run.updated", { status: "completed" }, false);
   }, async ({ client, events, folder }) => {
-    const written: unknown[] = [];
-    client.on("file-tool-wrote", write => written.push(write));
     await client.prompt("Change it.", turn("task-1"));
     assert.deepEqual(events.find(event => event.type === "tool" && event.phase === "complete")?.edit, { path: "notes.txt", diff: "-red\n+blue", truncated: false });
     assert.deepEqual(written, [{ path: join(folder, "notes.txt"), taskId: "task-1" }]);
     assert.deepEqual(client.getTurnWorkTrail().map(row => [row.toolName, row.phase]), [["edit", "complete"]]);
-  });
+  }, { options: { onFileWrite: async write => { written.push(write); } } });
 });
 
 test("a picture the harness made with its own tool shows on the step that made it", async () => {
@@ -171,7 +173,12 @@ test("a picture the harness made with its own tool shows on the step that made i
       send("turn-item.updated", { id: "p1", type: "dynamic_tool", toolName: "image_gen.imagegen", title: "Generate image", status: "completed", input: { prompt: "A red apple." }, outputOmitted: true });
       send("turn-item.updated", { id: "m1", type: "assistant_message", text: "Made it.", streaming: false });
       send("run.updated", { status: "completed" }, false);
-    }, async ({ client, events }) => {
+    }, async ({ client, events, engine }) => {
+      const stream = engine.rpc.stream.bind(engine.rpc);
+      engine.rpc.stream = (tag, input, receive) => stream(tag, input, frame => {
+        receive(frame);
+        receive(frame);
+      });
       await client.prompt("Draw an apple.", turn("task-1"));
       assert.deepEqual(kept, [{ bytes: "png bytes", mimeType: "image/png" }]);
       const step = events.filter(event => event.type === "tool").at(-1)!;
@@ -218,8 +225,13 @@ test("Stop shows nothing more at once, tells the engine to interrupt the run, an
 
 test("an acknowledged interrupt holds the Chat until the Engine reports the run ended", async t => {
   let finish!: () => void;
+  const writing = Promise.withResolvers<void>();
+  const recorded = Promise.withResolvers<void>();
   await withChat((_id, send) => {
-    finish = () => send("run.updated", { status: "interrupted" }, false);
+    finish = () => {
+      send("turn-item.updated", { id: "late-write", type: "file_change", status: "completed", fileName: "during-stop.md", diffStr: "+written" });
+      send("run.updated", { status: "interrupted" }, false);
+    };
   }, async ({ client, engine }) => {
     const subscribed = Promise.withResolvers<void>();
     const interrupted = Promise.withResolvers<void>();
@@ -248,9 +260,16 @@ test("an acknowledged interrupt holds the Chat until the Engine reports the run 
     await assert.rejects(client.prompt("Next."), /already running/);
     finish();
     t.mock.timers.tick(1_000);
+    await writing.promise;
+    await assert.rejects(client.prompt("While the write is being attributed."), /already running/);
+    recorded.resolve();
     await stopped;
     t.mock.timers.reset();
-  });
+  }, { options: { onFileWrite: async ({ path }) => {
+    assert.ok(path.endsWith("/during-stop.md"));
+    writing.resolve();
+    await recorded.promise;
+  } } });
 });
 
 test("Stop while the message is still being put together sends the harness nothing", async () => {
@@ -329,9 +348,9 @@ test("a message sent mid-turn steers the running turn, and is refused when none 
 
 test("copying a Chat forks its session to the new Chat's thread, and reports when there is none to copy", async () => {
   await withChat(reply("Done."), async ({ client, calls, engine, folder }) => {
-    assert.equal(await copyEngineConversation(engine, folder, "chat-1", "chat-2"), false);
+    assert.equal(await copyEngineConversation(engine, folder, "chat-1", "chat-2", "absent"), false);
     await client.prompt("Hello.", turn("task-1"));
-    assert.equal(await copyEngineConversation(engine, folder, "chat-1", "chat-2"), true);
+    assert.equal(await copyEngineConversation(engine, folder, "chat-1", "chat-2", client.completedRunId("task-1")!), true);
     const fork = calls.at(-1)!.payload;
     assert.deepEqual([fork.sourceThreadId, fork.targetThreadId], [engineThreadId(folder, "chat-1"), engineThreadId(folder, "chat-2")]);
   });
@@ -371,6 +390,12 @@ test("the Chat reports how full the harness says its context is", async () => {
     const shown = events.find(event => event.type === "runtime") as any;
     assert.deepEqual([shown.runtime.usage.contextTokens, shown.runtime.usage.contextWindow, shown.runtime.usage.contextPercent], [50_000, 200_000, 25]);
     assert.equal((await client.getState()).usage.contextPercent, 25);
+    await client.setModel("codex", "smaller");
+    assert.equal((await client.getState()).usage.contextWindow, null);
+    await client.prompt("Another.", { ...turn("task-2"), loadContextAttachments: async budget => {
+      assert.equal(budget, 48_000);
+      return [];
+    } });
   });
 });
 
@@ -472,21 +497,95 @@ test("a Chat follows the harness and model chosen for its Connected Folder, and 
 test("a model named for one Chat must be a harness's own; a provider from elsewhere is refused with the names that work", async () => {
   const folder = await mkdtemp(join(tmpdir(), "amplefile-engine-chat-"));
   const tools = await startHostToolServer();
-  const { rpc, calls } = fakeEngine(reply("Ok."));
-  const choices = {
-    chosen: async () => ({ id: "claudeAgent", model: "sonnet" }),
-    list: async () => [{ id: "codex", name: "Codex", models: [{ id: "deep", name: "Deep" }] }],
-  } as unknown as NonNullable<EngineChats["choices"]>;
+  const { rpc, calls } = fakeEngine(reply("Ok."), { "server.getConfig": { providers: [
+    { instanceId: "codex", installed: true, status: "ready", models: [{ slug: "deep" }] },
+  ] } });
+  const choices = new HarnessChoices(rpc, join(folder, "choices.json"), { id: "claudeAgent", model: "sonnet" });
   const client = new EngineConversationClient("chat-1", folder, { rpc, tools, choices });
   try {
     await assert.rejects(client.setModel("anthropic", "claude-something"), /"anthropic" is not a harness AmpleFile can run a Chat on\. Name one of Claude Code \(claudeAgent\)/);
     await assert.rejects(client.setModel("codex", "shallow"), /Codex has no model named shallow\./);
     await client.setModel("codex", "deep");
-    await client.prompt("One.", turn("task-1"));
+    const rebuilt = new EngineConversationClient("chat-1", folder, { rpc, tools, choices: new HarnessChoices(rpc, join(folder, "choices.json")) });
+    await rebuilt.prompt("One.", turn("task-1"));
+    await rebuilt.stop();
     assert.deepEqual(calls.find(call => call.tag === "orchestration.launchThread")!.payload.modelSelection, { instanceId: "codex", model: "deep" });
   } finally {
     await client.stop();
     await tools.close();
     await rm(folder, { recursive: true, force: true });
   }
+});
+
+test("a lost dispatch acknowledgment is reconciled once, including Stop before or after admission", { timeout: 15_000 }, async () => {
+  for (const existing of [false, true]) {
+    for (const accepted of [false, true]) {
+      for (const stop of [false, true]) {
+        let runs = 0;
+        await withChat((id, send, script) => { runs++; reply("Done.")(id, send, script); }, async ({ client, engine }) => {
+          if (existing) await client.prompt("First.");
+          const dropped = Promise.withResolvers<void>();
+          const recovered = Promise.withResolvers<void>();
+          const rpc = engine.rpc;
+          rpc.bindTurn = async () => ({
+            rpc: { ...rpc, call: async <T>(tag: string, payload?: any): Promise<T> => {
+              const dispatch = existing ? payload?.type === "message.dispatch" : tag === "orchestration.launchThread";
+              if (!dispatch) return rpc.call<T>(tag, payload);
+              if (accepted) await rpc.call(tag, payload);
+              dropped.resolve();
+              throw new EngineDisconnected();
+            } },
+            reconnect: async () => { await recovered.promise; return rpc; },
+          });
+          const second = client.prompt("Next.");
+          await dropped.promise;
+          if (stop) await client.abort();
+          recovered.resolve();
+          if (stop) await assert.rejects(second, isTurnCancelledError);
+          else assert.equal(await second, "Done.");
+          assert.equal(runs, Number(existing) + Number(accepted || !stop));
+        });
+      }
+    }
+  }
+});
+
+test("a retried tool call shares its result and refuses changed arguments", async () => {
+  await withChat((id, send, script) => {
+    void (async () => {
+      const args = { amplefileCall: id.slice(0, -6) + "000001", items: [{ text: "Check", status: "pending" }] };
+      const [first, second] = await Promise.all([script.callTool("checklist", args), script.callTool("checklist", args)]);
+      const conflicting = await script.callTool("checklist", { ...args, items: [] });
+      const repeated = await script.callTool("checklist", args);
+      reply(JSON.stringify([first.result, second.result, repeated.result, conflicting.result.isError]))(id, send, script);
+    })();
+  }, async ({ client, checklists }) => {
+    const [first, second, repeated, refused] = JSON.parse(await client.prompt("Track this.", turn("task")));
+    assert.deepEqual([second, repeated, refused, checklists.length], [first, first, true, 1]);
+  });
+});
+
+test("a harness input request is answered and releases the turn without waiting for a native dialog", { timeout: 3000 }, async () => {
+  let finish!: () => void;
+  await withChat((id, send, script) => {
+    finish = () => reply("I can ask through this Chat.")(id, send, script);
+    send("runtime-request.updated", { id: "ask", kind: "user_input", status: "pending" }, false);
+  }, async ({ client, engine }) => {
+    const call = engine.rpc.call.bind(engine.rpc);
+    engine.rpc.call = async <T>(tag: string, payload?: any) => {
+      if (payload?.type === "runtime-request.respond" && payload.requestId === "ask" && payload.decision === "cancel") finish();
+      return call<T>(tag, payload);
+    };
+    assert.equal(await client.prompt("Ask me."), "I can ask through this Chat.");
+  });
+});
+
+test("a harness that interrupts itself leaves a recoverable failure with the partial reply", async () => {
+  await withChat((_id, send) => {
+    send("turn-item.updated", { id: "note", type: "assistant_message", text: "I found two files." });
+    send("run.updated", { status: "interrupted" }, false);
+  }, async ({ client }) => {
+    await assert.rejects(client.prompt("Which files?"), error => error instanceof TurnFailure &&
+      error.kind === "interrupted" && error.partialText === "I found two files.");
+  });
 });

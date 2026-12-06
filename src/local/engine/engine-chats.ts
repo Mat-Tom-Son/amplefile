@@ -17,19 +17,12 @@ interface EngineChatsLaunch extends Omit<EngineLaunch, "hostTools"> {
   harness?: string;
   /** Defaults to the harness's first model. */
   model?: string;
-  /**
-   * Whether a harness also loads what the person set up for their own use of it:
-   * their plugins, skills, tool servers and personal instructions. Off unless asked for,
-   * so a Chat has AmpleFile's tools and the folder's own files and nothing else.
-   */
-  personalSetup?: boolean;
   /** Where the engine's troubles are reported. */
   warn?: (message: string) => void;
 }
 
 export interface RunningEngineChats {
   chats: EngineChats;
-  origin: string;
   stop(): Promise<void>;
 }
 
@@ -50,7 +43,7 @@ async function withoutPersonalSetup(engineHome: string): Promise<Record<string, 
   await symlink(join(process.env.CODEX_HOME ?? join(homedir(), ".codex"), "auth.json"), join(codexHome, "auth.json")).catch(() => undefined);
   return {
     codex: { driver: "codex", config: { homePath: codexHome } },
-    claudeAgent: { driver: "claudeAgent", config: { launchArgs: "--setting-sources project,local --strict-mcp-config" } },
+    claudeAgent: { driver: "claudeAgent", config: { idleCompaction: "off", launchArgs: "--setting-sources project,local --strict-mcp-config --disallowedTools AskUserQuestion" } },
   };
 }
 
@@ -74,6 +67,7 @@ const RESTART_PAUSE_MS = 10_000;
 export class EngineLink implements EngineConnection {
   private engine: RunningEngine | undefined;
   private engineEnded = true;
+  private configured = false;
   private rpc: EngineRpc | undefined;
   private opening: Promise<EngineRpc> | undefined;
   private failed: { at: number; error: unknown } | undefined;
@@ -86,11 +80,6 @@ export class EngineLink implements EngineConnection {
     private readonly warn: (message: string) => void = console.warn,
   ) {}
 
-  /** The origin of the engine running now. */
-  get origin(): string {
-    return this.engine?.origin ?? "";
-  }
-
   private open(): Promise<EngineRpc> {
     if (this.opening) return this.opening;
     if (!this.closed && !this.engineEnded && this.rpc?.connected) return Promise.resolve(this.rpc);
@@ -98,20 +87,28 @@ export class EngineLink implements EngineConnection {
       if (this.closed) throw new Error("AmpleFile is closing.");
       if (this.failed && Date.now() - this.failed.at < RESTART_PAUSE_MS) throw this.failed.error;
       try {
-        const fresh = this.engineEnded;
-        if (fresh) {
+        if (this.engineEnded) {
           if (this.engine) this.warn("The AmpleFile Engine stopped; starting it again.");
           const engine = await this.start();
           this.engine = engine;
+          this.configured = false;
           this.engineEnded = false;
           void engine.exited.then(() => { if (this.engine === engine) this.engineEnded = true; });
         }
         const rpc = await this.engine!.connect();
-        if (fresh) await this.configure(rpc);
+        if (!this.configured) {
+          try {
+            await this.configure(rpc);
+            this.configured = true;
+          } catch (error) {
+            rpc.close();
+            throw error;
+          }
+        }
         this.failed = undefined;
         return (this.rpc = rpc);
       } catch (error) {
-        this.failed = { at: Date.now(), error };
+        if (this.engineEnded) this.failed = { at: Date.now(), error };
         throw error;
       }
     })().finally(() => { this.opening = undefined; });
@@ -139,8 +136,8 @@ export class EngineLink implements EngineConnection {
     } };
   }
 
-  async call<Result = unknown>(tag: string, payload: unknown = {}): Promise<Result> {
-    return (await this.open()).call<Result>(tag, payload);
+  async call<Result = unknown>(tag: string, payload: unknown = {}, timeoutMs?: number): Promise<Result> {
+    return (await this.open()).call<Result>(tag, payload, timeoutMs);
   }
 
   stream(tag: string, payload: unknown, onValue: (value: unknown) => void): EngineStream {
@@ -164,7 +161,7 @@ export class EngineLink implements EngineConnection {
 }
 
 export async function startEngineChats(launch: EngineChatsLaunch): Promise<RunningEngineChats> {
-  const { harness: wanted, model: wantedModel, personalSetup = false, warn = console.warn, ...engineLaunch } = launch;
+  const { harness: wanted, model: wantedModel, warn = console.warn, ...engineLaunch } = launch;
   const tools = await startHostToolServer();
   const link = new EngineLink(
     () => startEngine({ ...engineLaunch, hostTools: { url: tools.url, token: tools.token } }),
@@ -172,11 +169,11 @@ export async function startEngineChats(launch: EngineChatsLaunch): Promise<Runni
       await rpc.call("server.updateSettings", { patch: { providerInstances: {
         // Antigravity speaks the Agent Client Protocol; the engine runs its command line as that kind of harness.
         antigravity: { driver: "acpRegistry", displayName: "Antigravity", enabled: true, config: { source: "local", commandPath: "agy", commandArgs: ["acp"] } },
-        ...(personalSetup ? {} : await withoutPersonalSetup(engineLaunch.home)),
-        ...(personalSetup ? {} : { pi: { driver: "pi", enabled: true, config: { launchArgs: piWithoutPersonalSetup } } }),
-      } } });
+        ...await withoutPersonalSetup(engineLaunch.home),
+        pi: { driver: "pi", enabled: true, config: { launchArgs: piWithoutPersonalSetup } },
+      } } }, engineLaunch.readyTimeoutMs ?? 30_000);
       // The engine checks each harness's install and sign-in after it starts; ask for that check now.
-      await rpc.call("server.refreshProviders");
+      await rpc.call("server.refreshProviders", {}, engineLaunch.readyTimeoutMs ?? 30_000);
     },
     warn,
   );
@@ -186,17 +183,17 @@ export async function startEngineChats(launch: EngineChatsLaunch): Promise<Runni
     if (!wanted) {
       // With no harness named, a start that fails is not the end: the line starts the engine again
       // when it is next needed, and Settings says what went wrong meanwhile.
-      await link.ready().catch(error => warn(`The AmpleFile Engine did not start; it is started again when it is next needed: ${error instanceof Error ? error.message : String(error)}`));
-      return { chats: { rpc: link, tools, choices: new HarnessChoices(link, choicesFile) }, get origin() { return link.origin; }, stop };
+      void link.ready().catch(error => warn(`The AmpleFile Engine did not start; it is started again when it is next needed: ${error instanceof Error ? error.message : String(error)}`));
+      return { chats: { rpc: link, tools, choices: new HarnessChoices(link, choicesFile) }, stop };
     }
     // A harness asked for by name must be ready, so a start that cannot give it fails now.
     await link.ready();
-    const { providers = [] } = await link.call<{ providers?: EngineProvider[] }>("server.getConfig");
+    const { providers = [] } = await link.call<{ providers?: EngineProvider[] }>("server.getConfig", {}, engineLaunch.readyTimeoutMs ?? 30_000);
     const harness = providers.find(entry => entry.instanceId === wanted);
     if (harness?.status !== "ready") throw new Error(`The ${wanted} harness is not ready${harness?.message ? `: ${harness.message}` : "."}`);
     const model = wantedModel ?? harness.models?.[0]?.slug;
     if (!model) throw new Error(`The ${harness.instanceId} harness offers no model.`);
-    return { chats: { rpc: link, tools, choices: new HarnessChoices(link, choicesFile, { id: harness.instanceId, model }) }, get origin() { return link.origin; }, stop };
+    return { chats: { rpc: link, tools, choices: new HarnessChoices(link, choicesFile, { id: harness.instanceId, model }) }, stop };
   } catch (error) {
     await stop();
     throw error;

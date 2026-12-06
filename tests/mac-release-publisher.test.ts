@@ -267,6 +267,23 @@ test("a draft is published only when it holds these exact bytes", async () => {
   }
 });
 
+test("a changed draft or a newer latest release during final verification leaves the candidate private", async t => {
+  const release = candidate("0.3.6");
+  t.after(release.cleanup);
+  for (const change of ["bytes", "extra asset", "latest"]) {
+    const github = new FakeGitHub();
+    github.repository(sourceSlug).tags.add("v0.3.6");
+    const beforePublic = () => {
+      const draft = github.release(sourceSlug, "v0.3.6")!;
+      if (change === "bytes") draft.assets[0]!.digest = "sha256:changed";
+      if (change === "extra asset") draft.assets.push(asset("extra.zip", "unexpected"));
+      if (change === "latest") github.seedMacRelease(sourceSlug, "v0.3.7", sourceSlug);
+    };
+    await assert.rejects(release.publish(github, { beforePublic }), /remote digest|unexpected asset|not higher/);
+    assert.equal(github.release(sourceSlug, "v0.3.6")!.isDraft, true, change);
+  }
+});
+
 test("the source repository must already hold the tag, and a private or missing feed is refused", async () => {
   const github = new FakeGitHub();
   const release = candidate("0.3.6");

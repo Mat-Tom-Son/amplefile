@@ -18,10 +18,10 @@ export interface ConversationClient {
   setModel(provider: string, modelId: string): Promise<void>;
   setThinkingLevel(level: string): Promise<{ level: string; available: string[] }>;
   generateConversationTitle(): Promise<string | null>;
-  getTurnUsage(): AmpleFileDurableTurnUsage | null;
+  completedRunId(taskId: string): string | undefined;
+  getTurnUsage(taskId: string): AmpleFileDurableTurnUsage | null;
   getTurnWorkTrail(): ChatWorkTrailEntry[];
   getTurnPresentation(): AssistantPresentation | undefined;
   getTurnLivePresentation(taskId?: string): ChatLiveTurnPresentation | undefined;
-  /** `event` carries each Chat stream event; `file-tool-wrote` each file the turn's own file tools placed. */
-  on(event: "event" | "file-tool-wrote", listener: (payload: any) => void): unknown;
+  on(event: "event", listener: (payload: any) => void): unknown;
 }

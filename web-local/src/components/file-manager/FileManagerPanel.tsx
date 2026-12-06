@@ -604,20 +604,25 @@ export function FileManagerComposer({ placeholder, chips, suggestions, modelRow,
   onDragLeaveBox?: (event: DragEvent<HTMLDivElement>) => void;
   onDropBox?: (event: DragEvent<HTMLDivElement>) => void;
   onRemoveChip: (path: string) => void;
-  onSend: (text: string) => void;
+  onSend: (text: string) => Promise<boolean>;
 }) {
   const [draft, setDraft] = useState("");
+  const [preparing, setPreparing] = useState(false);
   const first = chips[0];
   const firstIcon = first ? fileManagerIcon(first) : null;
-  const send = () => {
-    const text = draft.trim();
-    if (!text) return;
-    onSend(text);
-    setDraft("");
+  const send = async (text: string) => {
+    if (preparing || !text.trim()) return;
+    setPreparing(true);
+    setDraft(text);
+    try {
+      if (await onSend(text.trim())) setDraft("");
+    } finally {
+      setPreparing(false);
+    }
   };
   return <div className={`fm-comp${dropActive ? " is-drop-target" : ""}`} onDragOver={onDragOverBox} onDragLeave={onDragLeaveBox} onDrop={onDropBox}>
     {suggestions.length && !draft.trim() ? <div className="fm-suggests">
-      {suggestions.map((suggestion) => <button key={suggestion} type="button" className="fm-btn fm-suggest" title={suggestion} onClick={() => onSend(suggestion)}>
+      {suggestions.map((suggestion) => <button key={suggestion} type="button" className="fm-btn fm-suggest" title={suggestion} onClick={() => void send(suggestion)}>
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2.5 3.25h11v7.5H6.5l-3 2.5v-2.5h-1z" /></svg>
         <span>{suggestion}</span>
       </button>)}
@@ -632,9 +637,9 @@ export function FileManagerComposer({ placeholder, chips, suggestions, modelRow,
       </span>
       {chips.length > 1 ? <span className="fm-cchip is-more">+{chips.length - 1}</span> : null}
     </div> : null}
-    <form className="fm-field" onSubmit={(event) => { event.preventDefault(); send(); }}>
-      <input type="text" aria-label="Message the Worker" placeholder={placeholder} value={draft} onChange={(event) => setDraft(event.target.value)} />
-      <button type="submit" className={`fm-send${draft.trim() ? " is-ready" : ""}`} aria-label="Send" disabled={!draft.trim()}>
+    <form className="fm-field" onSubmit={(event) => { event.preventDefault(); void send(draft); }}>
+      <input type="text" aria-label="Message the Worker" placeholder={placeholder} value={draft} readOnly={preparing} onChange={(event) => setDraft(event.target.value)} />
+      <button type="submit" className={`fm-send${draft.trim() ? " is-ready" : ""}`} aria-label="Send" disabled={preparing || !draft.trim()}>
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 12.5v-9M4.25 7.25 8 3.5l3.75 3.75" /></svg>
       </button>
     </form>

@@ -54,8 +54,8 @@ export interface ComputerControl {
 
 /** The computer itself: what the service asks of the helper. Tests stand in for it. */
 export interface NativeComputer {
-  probe(options: { launch: boolean; signal?: AbortSignal }): Promise<ComputerControlStatus>;
-  setup(action: Exclude<ComputerControlSetupAction, "check" | "start-check">, signal?: AbortSignal): Promise<ComputerControlStatus>;
+  probe(signal?: AbortSignal): Promise<ComputerControlStatus>;
+  setup(action: Exclude<ComputerControlSetupAction, "check">, signal?: AbortSignal): Promise<ComputerControlStatus>;
   /** `observe` starts a readiness check and returns what records its result. */
   tools(chat: ComputerChat & { observe: () => (status: ComputerControlStatus) => void }): ComputerControlTools;
   shutdown(): Promise<void>;
@@ -91,10 +91,17 @@ export function createComputerControl(config: ComputerControlConfiguration, inje
       if (mine === revision) observed = { ...status, checkedAt: new Date().toISOString() };
     };
   };
-  const status = (): ComputerControlStatus => observed
+  const status = (): ComputerControlStatus => {
     // macOS permissions can change outside the app, so older evidence is shown as history.
-    ? { ...observed, stale: Date.now() - Date.parse(observed.checkedAt) >= STALE_AFTER_MS }
-    : { state: "unknown", detail: "Check setup to verify Computer Control on this Mac.", checkedAt: new Date().toISOString() };
+    if (observed) return { ...observed, stale: Date.now() - Date.parse(observed.checkedAt) >= STALE_AFTER_MS };
+    const supportedOS = supportsComputerControl();
+    return {
+      state: supportedOS ? "unknown" : "unavailable",
+      detail: supportedOS ? "Check setup to verify Computer Control on this Mac." : "Computer Control requires macOS 14 or later.",
+      checkedAt: new Date().toISOString(),
+      facts: { supportedOS },
+    };
+  };
 
   return {
     status,
@@ -102,8 +109,8 @@ export function createComputerControl(config: ComputerControlConfiguration, inje
       if (!computerControlSetupActions.includes(action)) throw new Error("Unknown Computer Control setup action.");
       // Starting a check drops earlier evidence even if this attempt throws before it learns anything.
       const finish = beginObservation(true);
-      finish(action === "check" || action === "start-check"
-        ? await computer().probe({ launch: action === "start-check", ...(signal ? { signal } : {}) })
+      finish(action === "check"
+        ? await computer().probe(signal)
         : await computer().setup(action, signal));
       return status();
     },
@@ -150,7 +157,7 @@ function nativeComputer(config: ComputerControlConfiguration): NativeComputer {
     const finish = observe();
     readinessPending = (async () => {
       try {
-        const result = await helper.probe({ launch: false, signal });
+        const result = await helper.probe(signal);
         if (!signal.aborted) { finish(result); readinessAt = Date.now(); }
       } catch { /* Readiness evidence never changes a tool's result. */ }
       finally { readinessPending = undefined; }
@@ -159,12 +166,7 @@ function nativeComputer(config: ComputerControlConfiguration): NativeComputer {
   }
 
   return {
-    async probe({ launch, signal }) {
-      signal?.throwIfAborted();
-      // A deliberate start verifies (or first puts in place) the helper, but never repairs it: repair is its own setup step.
-      if (launch && supportsComputerControl()) await config.prepareComputerHelper?.();
-      return await helper.probe({ launch, ...(signal ? { signal } : {}) });
-    },
+    probe: signal => helper.probe(signal),
     async setup(action, signal) {
       signal?.throwIfAborted();
       if (supportsComputerControl()) {

@@ -18,7 +18,9 @@ Every session has a native `generate_image` tool
 - `model`: an optional `{ provider, id }` naming one image model whose provider has a key.
 
 A save path must stay inside the folder, pass through ordinary directories, and stay outside `.amplefile`, `.pi`, and
-`.git`. An existing image can be replaced only when it is a regular file with one link.
+`.git` and separately registered Connected Folders. AmpleFile writes the complete
+picture beside its destination and renames it into place. An existing picture
+must still be the same writable, single-link regular file when replaced.
 The model decides the format, and the file extension follows it
 (asking for `banner.png` and receiving a JPEG saves `banner.jpg`). Without a
 path the picture stays out of the folder.
@@ -31,10 +33,9 @@ Codex has a picture tool of its own that works under its own sign-in, with no
 image provider's key. A Chat running on Codex may use it instead of
 `generate_image`. The Chat shows that picture under the step that made it, the
 same way, kept in AmpleFile's app state; whether it also becomes a file in the
-folder is the Worker's doing, as with any file it writes. Settings → AI Models
-says so under **Image Model** while Codex is ready, and the Image Model there
-is for Chats on everything else. Claude Code, Antigravity, and Pi have no such
-tool, so their Chats make pictures only with an image provider's key.
+folder is the Worker's doing, as with any file it writes. Settings → AI Models →
+**Image Model** applies whenever a Chat uses `generate_image`, including a Chat
+running on Codex.
 
 ## In the Chat
 

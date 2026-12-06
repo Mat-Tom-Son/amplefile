@@ -9,6 +9,7 @@ import { DesktopSettingsModal, type SettingsPage, type SettingsDestination } fro
 import { subscribeControlEvents } from "./lib/control-events";
 import { FileManagerWelcome } from "./components/file-manager/FileManagerWelcome";
 import { onConnectAiRequested } from "./lib/connect-ai";
+import { requestedFixture } from "./lib/fixture";
 import { FileManagerView } from "./components/file-manager/FileManagerView";
 import type { FileManagerOpenRequest } from "./components/file-manager/file-manager-places";
 import type { ConnectedFolderUiFixture } from "./fixtures/connected-folder-fixture";
@@ -29,7 +30,7 @@ import { readStoredJsonValue, writeStoredJsonValue } from "./lib/storage";
 import { windowStorageKey } from "./lib/window-storage";
 import { showsFileManager, welcomeDoneStorageKey } from "./components/file-manager/file-manager-welcome-model";
 
-const fixtureRequested = new URLSearchParams(window.location.search).get("fixture") === "connected-folder";
+const fixtureRequested = requestedFixture() === "connected-folder";
 /** The Connected Folder this window shows, kept for this window (web-local/src/lib/window-storage.ts). */
 const activeConnectedFolderStorageKey = windowStorageKey("amplefile.connected-folder.active");
 
@@ -47,8 +48,20 @@ export function App() {
   const [createConnectedFolderOpen, setCreateConnectedFolderOpen] = useState(false);
   // Connect your AI: one dialog for every surface that finds no model connected.
   const [connectAiOpen, setConnectAiOpen] = useState(false);
-  const afterConnectAi = useRef<(() => void) | undefined>(undefined);
-  useEffect(() => onConnectAiRequested((then) => { afterConnectAi.current = then; setConnectAiOpen(true); }), []);
+  const completeConnectAi = useRef<((connected: boolean) => void) | undefined>(undefined);
+  const finishConnectAi = (connected: boolean) => {
+    const complete = completeConnectAi.current;
+    completeConnectAi.current = undefined;
+    complete?.(connected);
+  };
+  useEffect(() => {
+    const unsubscribe = onConnectAiRequested((complete) => {
+      finishConnectAi(false);
+      completeConnectAi.current = complete;
+      setConnectAiOpen(true);
+    });
+    return () => { unsubscribe(); finishConnectAi(false); };
+  }, []);
   // Connected Folders just added that still show the Set Up for Me card. It is offered only for an identity the
   // connect made new (the answer's `newIdentity`): a folder that already carried one, such as a folder moved and
   // linked again, had its offer when it was first connected.
@@ -325,7 +338,7 @@ export function App() {
     : <FileManagerWelcome agentConfigured={Boolean(boot.agent?.configured)} fixtureMode={Boolean(fixture)} onBrowse={setWelcomeDone} onAiConnected={aiConnected} onPutToWork={putStandardFolderToWork} onCreateConnectedFolder={() => setCreateConnectedFolderOpen(true)} onOpenFolder={() => void openFolder()} />}
     {error && !fileManagerShown ? <div className="global-error" role="alert"><span>{error}</span><button type="button" onClick={() => setError(null)} aria-label="Dismiss"><X size={15} /></button></div> : null}
     {createConnectedFolderOpen ? <CreateConnectedFolderModal onClose={() => setCreateConnectedFolderOpen(false)} onCreate={createConnectedFolder} /> : null}
-    {connectAiOpen ? <ConnectAiDialog fixtureMode={Boolean(fixture)} onClose={() => { afterConnectAi.current = undefined; setConnectAiOpen(false); }} onConnected={() => { aiConnected(); const then = afterConnectAi.current; afterConnectAi.current = undefined; then?.(); }} /> : null}
+    {connectAiOpen ? <ConnectAiDialog fixtureMode={Boolean(fixture)} onClose={() => { finishConnectAi(false); setConnectAiOpen(false); }} onConnected={() => { aiConnected(); finishConnectAi(true); }} /> : null}
     {settingsDestination ? <DesktopSettingsModal connectedFolders={boot.connectedFolders} fixture={fixture} appearance={appearance} onCustomizeConnectedFolder={(connectedFolderId) => { setSettingsDestination(null); setDesktopAction({ id: Date.now(), command: "customize-connected-folder", connectedFolderId, onBack: () => openSettings("appearance") }); }} connectedFolder={activeConnectedFolder} fixtureMode={Boolean(fixture)} destination={settingsDestination} updateStatus={updateStatus} onUpdateAction={() => void runUpdateAction()} onBackToCustomization={settingsDestination.back ? () => { setSettingsDestination(null); settingsDestination.back?.(); } : undefined} onClose={closeSettings} /> : null}
     <ConfirmDialogHost /><ToastHost />
   </div>;

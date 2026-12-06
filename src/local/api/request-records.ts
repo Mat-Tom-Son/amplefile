@@ -565,7 +565,9 @@ export async function waitForSettledRequest(
   taskId: string,
   signal: AbortSignal,
 ): Promise<SettledTurnRecord> {
-  const requestAbort = (): void => { void stopAmpleFileAgentRequest(state, taskId).catch(() => undefined); };
+  const requestAbort = (): void => {
+    if (state.acceptingTurns) void stopAmpleFileAgentRequest(state, taskId).catch(() => undefined);
+  };
   if (signal.aborted) requestAbort();
   signal.addEventListener("abort", requestAbort, { once: true });
   try {

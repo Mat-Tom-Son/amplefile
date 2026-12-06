@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { createElement, type ComponentProps } from "react";
 import { createDomHarness } from "./support/dom.js";
+import type { AgentHarness } from "../web-local/src/types.js";
 
 const { AiProvidersPane } = await import("../web-local/src/components/panes/AiProvidersPane.js");
 
@@ -20,7 +21,7 @@ interface Request {
   finish: (body: unknown, status?: number) => void;
 }
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext, harnesses: AgentHarness[] = []) {
   const dom = await createDomHarness();
   const previous = globalThis.fetch;
   const requests: Request[] = [];
@@ -34,7 +35,7 @@ async function setup(t: TestContext) {
         for (const { id } of JSON.parse(String(init.body)).subscriptions) controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ subscriptionId: id, ready: true })}\n\n`));
       },
     })));
-    if (String(input).startsWith("/api/agent/models?")) return Promise.resolve(Response.json({ harnesses: [] }));
+    if (String(input).startsWith("/api/agent/models?")) return Promise.resolve(Response.json({ harnesses }));
     return new Promise<Response>((resolve) => {
       requests.push({
         path: String(input), init, body: init.body ? JSON.parse(String(init.body)) : null,
@@ -66,6 +67,18 @@ async function setup(t: TestContext) {
   };
   return { dom, requests, render, finish, type, row, within, button, hint };
 }
+
+test("AI Providers shows what to do when a signed-in app lists no models", async t => {
+  const ui = await setup(t, [{
+    id: "codex", name: "Codex", installed: true, ready: true, signedIn: true, models: [],
+    setupUrl: "https://example.test/codex", signInCommand: "codex", version: null, message: null, installCommand: null,
+  }]);
+  await ui.render();
+  const app = () => ui.dom.container.querySelector('[data-harness-id="codex"]');
+  await ui.dom.waitFor(() => Boolean(app()));
+  assert.match(app()!.textContent!, /Not Ready.*lists no model\. Open it once, then choose Check Again/);
+  await ui.finish(ui.requests[0]!, imageProviderResponse());
+});
 
 test("Image Providers lists Google and OpenAI, each with its status, a key field, and Remove", async t => {
   const ui = await setup(t);

@@ -50,7 +50,7 @@ export class ImageProviderKeyFile implements ImageProviderKeys {
   }
 
   async get(provider: ImageProviderId): Promise<string | undefined> {
-    return (await this.#read()).keys[provider];
+    return (await this.#read()).keys[provider]?.trim();
   }
 
   set(provider: ImageProviderId, key: string): Promise<void> {
@@ -66,14 +66,14 @@ export class ImageProviderKeyFile implements ImageProviderKeys {
   async #read(): Promise<KeyFile> {
     try {
       const parsed = JSON.parse(await readFile(this.#filePath, "utf8")) as Partial<KeyFile>;
-      const keys: KeyFile["keys"] = {};
-      for (const { id } of imageProviderList) {
-        const key = parsed?.keys?.[id];
-        if (typeof key === "string" && key.trim()) keys[id] = key.trim();
+      if (parsed?.version !== 1 || !parsed.keys || typeof parsed.keys !== "object" || Array.isArray(parsed.keys)
+        || !Object.entries(parsed.keys).every(([id, key]) => isImageProviderId(id) && typeof key === "string" && key.trim())) {
+        throw new Error("Invalid image provider keys file.");
       }
-      return { version: 1, keys };
-    } catch {
-      return { version: 1, keys: {} };
+      return { version: 1, keys: parsed.keys };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { version: 1, keys: {} };
+      throw new Error(`AmpleFile could not read the image provider keys. Check or restore ${this.#filePath}, then try again.`);
     }
   }
 

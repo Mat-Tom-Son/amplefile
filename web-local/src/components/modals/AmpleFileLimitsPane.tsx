@@ -129,7 +129,6 @@ export function AmpleFileLimitsPane({ onOpenRecentlyDeleted, fixtureMode = false
   return (
     <details className="settings-section settings-limits">
       <summary className="settings-section-heading settings-limits-summary"><h3 id="amplefile-limits-title">{ampleFileLimitsSettings.heading}</h3></summary>
-      {ampleFileLimitsSettings.frozenNote ? <span className="settings-section-note">{ampleFileLimitsSettings.frozenNote}</span> : null}
 
       <h4 id="amplefile-limits-requests-title">{ampleFileLimitsSettings.requestsHeading}</h4>
       <LimitRows

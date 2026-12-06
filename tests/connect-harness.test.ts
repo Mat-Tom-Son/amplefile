@@ -107,7 +107,7 @@ test("with no harness ready, the first one's next step is open, and coming back 
   assert.match(first.textContent!, /Not Installed.*Install in Terminal.*install-claudeAgent.*Copy.*How to Install Claude Code/);
   assert.doesNotMatch(document.body.textContent!, /sign-in-codex/);
   await dom.act(() => document.querySelector<HTMLButtonElement>('[data-harness-id="codex"] button')!.click());
-  assert.match(document.querySelector('[data-harness-id="codex"]')!.textContent!, /Sign in from Terminal.*sign-in-codex/);
+  assert.match(document.querySelector('[data-harness-id="codex"]')!.textContent!, /Sign In from Terminal.*sign-in-codex/);
 
   installed = true;
   await dom.act(() => { window.dispatchEvent(new window.Event("focus")); });
@@ -126,7 +126,10 @@ test("a row that turns ready keeps the keyboard's place, and a harness with no m
   await dom.render(createElement(ConnectAi, { onConnected: () => {} }));
   await dom.waitFor(() => document.querySelector('[data-harness-id="codex"]') !== null);
 
-  assert.match(document.querySelector('[data-harness-id="codex"]')!.textContent!, /Codex.*No Models Found/);
+  const codex = document.querySelector('[data-harness-id="codex"]')!;
+  assert.match(codex.textContent!, /Codex.*Not Ready/);
+  await dom.act(() => codex.querySelector("button")!.click());
+  assert.match(codex.textContent!, /lists no model\. Open it once, then choose Check Again/);
   assert.doesNotMatch(document.body.textContent!, /Use Codex/);
 
   const row = document.querySelector<HTMLButtonElement>('[data-harness-id="claudeAgent"] button')!;

@@ -12,6 +12,7 @@
  * this client sends, and again after the harness has compacted the session.
  */
 import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { EventEmitter } from "node:events";
 import { readFile } from "node:fs/promises";
 import { basename, extname } from "node:path";
@@ -44,7 +45,7 @@ import { chatContextBudgetTokens } from "../conversation-context.js";
 import { EngineDisconnected, engineRefusal, type EngineConnection, type EngineStream, type EngineTurnConnection } from "./engine-rpc.js";
 import { EngineTurn, harnessImageTool, type EngineTurnEvent } from "./engine-turn.js";
 import { reasoningOf, type EngineHarness, type HarnessChoices, type Reasoning } from "./harness-choices.js";
-import type { HostTool, HostToolServer } from "./host-tools.js";
+import type { HostTool, HostToolResult, HostToolServer } from "./host-tools.js";
 
 
 /** What every engine-run Chat shares: the connection, the tool server, and the harness in use. */
@@ -59,6 +60,7 @@ export interface EngineChats {
 
 export interface EngineConversationClientOptions extends ConversationClientOptions {
   /** The person's own Worker instructions from Customize Connected Folder. */
+  onFileWrite?: (event: FileToolWrite) => Promise<void>;
   workerInstructions?: () => Promise<string>;
   /** The image-provider keys saved in Settings → AI Providers; with them a Chat can make pictures. */
   imageKeys?: ImageProviderKeys;
@@ -150,13 +152,13 @@ async function ensureProject(rpc: EngineConnection, folder: string): Promise<str
  * Gives a new Chat the source Chat's session as it stood at its last finished
  * reply. False when the source has no engine session to copy.
  */
-export async function copyEngineConversation(engine: EngineChats, connectedFolderRoot: string, sourceConversationId: string, targetConversationId: string): Promise<boolean> {
+export async function copyEngineConversation(engine: EngineChats, connectedFolderRoot: string, sourceConversationId: string, targetConversationId: string, runId: string): Promise<boolean> {
   try {
     await engine.rpc.call("orchestration.dispatchCommand", {
       type: "thread.fork", commandId: randomUUID(), createdBy: "user", creationSource: "web",
       sourceThreadId: engineThreadId(connectedFolderRoot, sourceConversationId),
       targetThreadId: engineThreadId(connectedFolderRoot, targetConversationId),
-      sourcePoint: { type: "latest_stable" },
+      sourcePoint: { type: "run", runId },
     });
     return true;
   } catch (error) {
@@ -233,6 +235,7 @@ export class EngineConversationClient extends EventEmitter implements Conversati
           const image = parseChatToolImage(result?.details);
           const path = result?.details?.path;
           turn.view.keepImage(call[1].callId!, { ...(image ? { image } : {}), ...(typeof path === "string" ? { path } : {}) });
+          await this.recordWrites(turn);
         }
         return result;
       },
@@ -274,15 +277,28 @@ export class EngineConversationClient extends EventEmitter implements Conversati
     } catch { /* Not shown; see above. */ }
   }
 
+  private recordWrites(turn: RunningTurn): Promise<void> | undefined {
+    const paths = turn.view.takeWrittenFiles();
+    const record = this.options.onFileWrite;
+    if (record && paths.length) return Promise.all(paths.map(path => record({ path, taskId: turn.taskId ?? null }))).then(() => {});
+  }
+
   private show(turn: RunningTurn, events: EngineTurnEvent[]): void {
+    const writes = this.recordWrites(turn);
+    if (writes) {
+      turn.calls.add(writes);
+      const done = () => { turn.calls.delete(writes); };
+      void writes.then(done, done);
+    }
     if (turn.cancelled || turn.silent) return;
     for (const event of events) this.emit("event", { ...event, conversationId: this.conversationId, turnId: turn.taskId ?? null } satisfies ChatTurnEvent);
-    for (const path of turn.view.takeWrittenFiles()) this.emit("file-tool-wrote", { path, taskId: turn.taskId ?? null } as FileToolWrite);
   }
 
   /** Reads the person's choice afresh, so a change in Settings reaches the Chat's next message. */
   private async useChosenHarness(): Promise<void> {
-    const next = this.pinned ?? (this.engine.choices ? await this.engine.choices.chosen(this.options.connectedFolderId) : this.engine.harness);
+    const next = this.engine.choices
+      ? await this.engine.choices.chosen(this.options.connectedFolderId, this.chatModelKey)
+      : this.pinned ?? this.engine.harness;
     if (!next) throw new Error("No harness is set up to run this Chat.");
     const taken = Boolean(this.harness.id);
     const sameModel = next.id === this.harness.id && next.model === this.harness.model;
@@ -296,6 +312,11 @@ export class EngineConversationClient extends EventEmitter implements Conversati
     this.reasoning = null;
     this.reasoningNow = null;
     this.modelName = null;
+    this.context = null;
+  }
+
+  private get chatModelKey(): string {
+    return engineId("model", this.options.connectedFolderId ?? this.connectedFolderRoot, this.conversationId);
   }
 
   private readReasoning(): Promise<Reasoning | null> {
@@ -332,21 +353,34 @@ export class EngineConversationClient extends EventEmitter implements Conversati
   }
 
   private async send(turn: RunningTurn, text: string, attachments: unknown[], titleSeed?: string): Promise<void> {
-    const rpc = turn.connection?.rpc ?? this.engine.rpc;
+    let rpc = turn.connection?.rpc ?? this.engine.rpc;
     const modelSelection = await this.modelSelection();
-    const dispatch = async (tag: string, payload: unknown) => {
+    const dispatch = async (tag: string, payload: { commandId: string; [key: string]: unknown }) => {
       checkTurn(turn);
-      try {
-        await rpc.call(tag, payload);
-      } catch (error) {
-        // An unacknowledged dispatch can already be running. Observe it by its message id.
-        if (!(error instanceof EngineDisconnected) || !turn.connection) throw error;
-        turn.connection.rpc = await turn.connection.reconnect();
+      let retry = false;
+      for (;;) {
+        try {
+          if (retry && turn.cancelled) {
+            // The engine replays an accepted receipt or records non-admission under the same lock.
+            await rpc.call("orchestration.dispatchCommand", { type: "message.dispatch", commandId: payload.commandId,
+              threadId: this.threadId, messageId: turn.messageId, text: "", attachments: [], createdBy: "user",
+              creationSource: "web", dispatchMode: { type: "start_immediately" }, receiptOnly: true });
+            if (tag !== "orchestration.launchThread") return;
+            // A replayed launch also finishes preparing its admitted initial run.
+          }
+          await rpc.call(tag, payload);
+          return;
+        } catch (error) {
+          if (!(error instanceof EngineDisconnected) || !turn.connection) throw error;
+          rpc = turn.connection.rpc = await turn.connection.reconnect();
+          retry = true;
+        }
       }
     };
     try {
       await dispatch("orchestration.dispatchCommand", { type: "message.dispatch", commandId: randomUUID(), createdBy: "user", creationSource: "web", threadId: this.threadId, messageId: turn.messageId, text, attachments, modelSelection, dispatchMode: { type: "start_immediately" } });
     } catch (error) {
+      checkTurn(turn);
       if (!missingThread(error)) throw error;
       if (titleSeed === undefined) throw new Error("This Chat has nothing to compact yet.");
       // The Chat's first turn on the engine starts its thread. The engine titles it with the Chat's own harness.
@@ -439,12 +473,19 @@ export class EngineConversationClient extends EventEmitter implements Conversati
     // The harness has the Chat's instructions only once a message carrying them was taken.
     if (message.carriesInstructions) this.instructionsDue = false;
     const fetching: Array<Promise<void>> = [];
+    const nativePictures = new Set<string>();
+    const answered = new Set<string>();
+    const runNodes = new Set<string>();
+    let providerThreadId: string | undefined;
     const compactions = new Set<string>();
     let failure: string | undefined;
     const outcome = await new Promise<{ status: string; message?: string }>((resolve, reject) => {
       const onEvent = (type: string, payload: any, runId: string | undefined) => {
         if (type === "run.updated") {
-          if (payload.userMessageId === turn.messageId) turn.runId = payload.id;
+          if (payload.userMessageId === turn.messageId) {
+            turn.runId = payload.id;
+            providerThreadId = payload.providerThreadId ?? providerThreadId;
+          }
           // Let the run's last item updates arrive before the turn closes.
           if (payload.id === turn.runId && ENDED.has(payload.status)) {
             turn.controller.abort();
@@ -453,12 +494,28 @@ export class EngineConversationClient extends EventEmitter implements Conversati
           return;
         }
         // How full the context is comes with a step of the turn or, from some harnesses, with the session itself.
-        const fullness = type === "provider-thread.updated" ? payload.contextUsage : type === "provider-turn.updated" && runId === turn.runId ? payload.tokenUsage : undefined;
+        if (!turn.runId) return;
+        const fullness = type === "provider-thread.updated" && providerThreadId && payload.id === providerThreadId
+          ? payload.contextUsage
+          : type === "provider-turn.updated" && runId === turn.runId ? payload.tokenUsage : undefined;
         if (fullness?.maxTokens) {
           this.context = { used: fullness.usedTokens ?? 0, window: fullness.maxTokens };
           if (!turn.silent) this.emit("event", { type: "runtime", runtime: this.state(), conversationId: this.conversationId, turnId: turn.taskId ?? null } as ChatTurnEvent);
         }
-        if (!turn.runId || runId !== turn.runId) return;
+        if (type === "node.updated" && payload.runId === turn.runId) runNodes.add(payload.id);
+        if (runId !== turn.runId && !(type === "runtime-request.updated" && runNodes.has(payload.nodeId))) return;
+        if (type === "runtime-request.updated" && payload.kind === "user_input" && payload.status === "pending" && !answered.has(payload.id)) {
+          answered.add(payload.id);
+          const command = { type: "runtime-request.respond", commandId: engineId("decline", payload.id), threadId: this.threadId,
+            requestId: payload.id, decision: "cancel", answers: { amplefile: "Ask the person through AmpleFile's chat ask collaboration verb." } };
+          void rpc.call("orchestration.dispatchCommand", command).catch(error => {
+            answered.delete(payload.id);
+            if (error instanceof EngineDisconnected || /is (resolved|cancelled|expired)/.test(engineRefusal(error))) return;
+            failure = "The harness asked for input outside the Chat. Continue and ask the person through AmpleFile.";
+            void this.interrupt(turn);
+          });
+          return;
+        }
         if (type === "provider-turn.updated" && payload.turnTokenUsage) {
           turn.usage = { provider: this.harness.id, modelId: this.harness.model, inputTokens: payload.turnTokenUsage.inputTokens ?? 0, outputTokens: payload.turnTokenUsage.outputTokens ?? 0 };
         }
@@ -483,6 +540,8 @@ export class EngineConversationClient extends EventEmitter implements Conversati
           return;
         }
         if (payload.type === "dynamic_tool" && payload.toolName === harnessImageTool && payload.status === "completed") {
+          if (nativePictures.has(payload.id)) return;
+          nativePictures.add(payload.id);
           // The harness made a picture itself; the Chat shows it as it shows one AmpleFile made.
           this.show(turn, turn.view.apply({ ...payload, status: "inProgress" }));
           fetching.push(this.keepHarnessPicture(rpc, turn, payload.id).then(() => this.show(turn, turn.view.apply(payload))));
@@ -496,12 +555,16 @@ export class EngineConversationClient extends EventEmitter implements Conversati
           const run = (frame.projection?.runs ?? []).find((entry: any) => entry.userMessageId === turn.messageId);
           if (run) {
             turn.runId = run.id;
+            providerThreadId = run.providerThreadId ?? providerThreadId;
             const projection = frame.projection;
             const thread = projection.providerThreads?.find((entry: any) => entry.id === run.providerThreadId);
             if (thread) onEvent("provider-thread.updated", thread, run.id);
-            const nodes = new Set((projection.nodes ?? []).filter((node: any) => node.runId === run.id).map((node: any) => node.id));
+            for (const node of projection.nodes ?? []) if (node.runId === run.id) runNodes.add(node.id);
+            for (const request of projection.runtimeRequests ?? []) {
+              if (runNodes.has(request.nodeId)) onEvent("runtime-request.updated", request, run.id);
+            }
             for (const providerTurn of projection.providerTurns ?? []) {
-              if (nodes.has(providerTurn.nodeId)) onEvent("provider-turn.updated", providerTurn, run.id);
+              if (runNodes.has(providerTurn.nodeId)) onEvent("provider-turn.updated", providerTurn, run.id);
             }
             for (const item of projection.turnItems ?? []) {
               if (item.runId === run.id) onEvent("turn-item.updated", item, run.id);
@@ -531,8 +594,7 @@ export class EngineConversationClient extends EventEmitter implements Conversati
         }
       };
       void watch().catch(reject);
-    });
-    await Promise.all(fetching);
+    }).finally(async () => { await Promise.all(fetching); });
     if (turn.cancelled) throw stopped();
     if (outcome.status === "completed") {
       if (turn.silent && compactions.size === 0) throw new Error("The harness did not confirm that it compacted this Chat.");
@@ -541,10 +603,9 @@ export class EngineConversationClient extends EventEmitter implements Conversati
       if (closing) this.show(turn, [closing]);
       return turn.view.text();
     }
-    if (outcome.status === "failed") {
-      throw new TurnFailure({ message: outcome.message ?? failure ?? "The harness could not finish this turn.", partialText: turn.view.text(), retryAttempts: 0, provider: this.harness.id, model: this.harness.model, activities: [] });
-    }
-    throw stopped();
+    throw new TurnFailure({ kind: outcome.status === "failed" ? "provider" : "interrupted", message: outcome.message ?? failure ?? (outcome.status === "failed"
+      ? "The harness could not finish this turn." : "The harness interrupted this turn. Continue to pick up where it stopped."),
+      partialText: turn.view.text(), retryAttempts: 0, provider: this.harness.id, model: this.harness.model, activities: [] });
   }
 
   async abort(): Promise<boolean> {
@@ -571,7 +632,12 @@ export class EngineConversationClient extends EventEmitter implements Conversati
   async steer(message: string): Promise<void> {
     if (!this.turn || this.turn.controller.signal.aborted) throw named("TurnNotRunningError", "No turn is running in this Chat; send the message normally.");
     if (!this.turn.runId) throw named("TurnNotRunningError", "The harness is starting this turn. Try sending the message again in a moment.");
-    await (this.turn.connection?.rpc ?? this.engine.rpc).call("orchestration.dispatchCommand", { type: "message.dispatch", commandId: randomUUID(), createdBy: "user", creationSource: "web", threadId: this.threadId, messageId: randomUUID(), text: message, attachments: [], dispatchMode: { type: "steer_active", targetRunId: this.turn.runId } });
+    try {
+      await (this.turn.connection?.rpc ?? this.engine.rpc).call("orchestration.dispatchCommand", { type: "message.dispatch", commandId: randomUUID(), createdBy: "user", creationSource: "web", threadId: this.threadId, messageId: randomUUID(), text: message, attachments: [], dispatchMode: { type: "steer_active", targetRunId: this.turn.runId } });
+    } catch (error) {
+      if (error instanceof EngineDisconnected) throw error;
+      throw named("TurnNotRunningError", "The harness could not steer that turn. Send the message again as a new turn.");
+    }
   }
 
   private async offerTools(turn: RunningTurn): Promise<void> {
@@ -579,7 +645,7 @@ export class EngineConversationClient extends EventEmitter implements Conversati
       .catch(error => { console.warn("Computer Control is unavailable in this Chat:", error instanceof Error ? error.message : String(error)); return undefined; });
     checkTurn(turn);
     const callPrefix = turn.messageId.slice(0, -6);
-    const imageCalls = new Set<string>();
+    const calls = new Map<string, { name: string; args: unknown; result: Promise<HostToolResult> }>();
     const tools = [...this.toolsFor(turn), ...(this.computer?.tools ?? [])].map((tool): HostTool => ({
       ...tool,
       parameters: {
@@ -592,13 +658,18 @@ export class EngineConversationClient extends EventEmitter implements Conversati
           !amplefileCall.startsWith(callPrefix) || !/^\d{6}$/.test(amplefileCall.slice(callPrefix.length))) {
           throw new Error("This call does not belong to the running turn. Use the call identifier in the current message.");
         }
-        if (tool.name === "generate_image") {
-          if (imageCalls.has(amplefileCall)) throw new Error("That picture was already requested. Use a fresh call number for a new picture.");
-          imageCalls.add(amplefileCall);
+        const prior = calls.get(amplefileCall);
+        if (prior) {
+          if (prior.name !== tool.name || !isDeepStrictEqual(prior.args, args)) {
+            throw new Error("That call identifier belongs to a different tool or arguments. Use a new call number.");
+          }
+          return prior.result;
         }
-        const call = tool.execute(args, { ...context, signal: AbortSignal.any([context.signal, turn.controller.signal]), callId: amplefileCall });
-        turn.calls.add(call);
-        try { return await call; } finally { turn.calls.delete(call); }
+        const result = Promise.resolve().then(() => tool.execute(args, { ...context,
+          signal: AbortSignal.any([context.signal, turn.controller.signal]), callId: amplefileCall }));
+        calls.set(amplefileCall, { name: tool.name, args: structuredClone(args), result });
+        turn.calls.add(result);
+        try { return await result; } finally { turn.calls.delete(result); }
       },
     }));
     this.withdrawTools = this.engine.tools.offer(this.threadId, { cwd: this.connectedFolderRoot, tools });
@@ -620,7 +691,10 @@ export class EngineConversationClient extends EventEmitter implements Conversati
     if (!this.lastTurn || (taskId !== undefined && taskId !== this.lastTurn.taskId)) return undefined;
     return this.lastTurn.view.live();
   }
-  getTurnUsage() { return this.lastTurn?.usage ?? null; }
+  getTurnUsage(taskId: string) { return this.lastTurn?.taskId === taskId ? this.lastTurn.usage : null; }
+  completedRunId(taskId: string) {
+    return this.lastTurn?.taskId === taskId && this.lastTurn.completed ? this.lastTurn.runId : undefined;
+  }
 
   private state(): ConversationState {
     const { used = null, window = null } = this.context ?? {};
@@ -646,7 +720,9 @@ export class EngineConversationClient extends EventEmitter implements Conversati
     if (this.engine.choices && !offered?.models.some(model => model.id === modelId)) {
       throw new Error(offered ? `${offered.name} has no model named ${modelId}.` : `"${provider}" is not a harness AmpleFile can run a Chat on. Name one of Claude Code (claudeAgent), Codex (codex), Antigravity (antigravity) or Pi (pi), and one of its models.`);
     }
-    this.pinned = { id: provider, model: modelId };
+    const choice = { id: provider, model: modelId };
+    if (this.engine.choices) await this.engine.choices.pinChat(this.chatModelKey, choice);
+    else this.pinned = choice;
     await this.useChosenHarness();
   }
 

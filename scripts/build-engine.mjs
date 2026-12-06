@@ -36,7 +36,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, r
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { applyEngineEdit, engineEdits } from "./engine-edits.mjs";
-import { engineNodeDigest, enginePackageDigest, matchesUnsignedEngine } from "./engine-package.mjs";
+import { engineBundleEnvironment, engineNodeDigest, enginePackageDigest, matchesUnsignedEngine } from "./engine-package.mjs";
 import { forbiddenNamesIn, renameEngineSource } from "./engine-rename.mjs";
 
 const UPSTREAM_REPOSITORY = "https://github.com/pingdotgg/t3code.git";
@@ -62,8 +62,8 @@ const TEXT_FILE = /\.(?:[cm]?[jt]sx?|json|md|mdx|sql|txt|html|css|ya?ml|toml|sh|
 /** Lockfiles name packages by their published names; a rename there breaks the install. */
 const LEFT_ALONE = /(?:^|\/)(?:pnpm-lock\.yaml|package-lock\.json|LICENSE|TRADEMARK\.md)$/;
 
-function run(command, args, cwd) {
-  execFileSync(command, args, { cwd, stdio: "inherit" });
+function run(command, args, cwd, env = process.env) {
+  execFileSync(command, args, { cwd, env, stdio: "inherit" });
 }
 
 function git(...args) {
@@ -175,8 +175,13 @@ if (process.platform !== "darwin" || process.arch !== "arm64") {
 /** The record of a finished build whose folder is still exactly what was built, or null. */
 function finishedBuild(inputs) {
   if (!existsSync(record)) return null;
-  const built = JSON.parse(readFileSync(record, "utf8"));
-  return built.inputs === inputs && matchesUnsignedEngine(packaged, built) ? built : null;
+  try {
+    const built = JSON.parse(readFileSync(record, "utf8"));
+    return built.inputs === inputs && matchesUnsignedEngine(packaged, built) ? built : null;
+  } catch {
+    // An unreadable record or unexpected package entry is a cache miss.
+    return null;
+  }
 }
 
 const inputs = buildInputs();
@@ -202,7 +207,8 @@ console.log(`Applied ${engineEdits.length} edits and the module overrides.`);
 
 // Only the server and the workspace packages it uses; upstream's own apps are not built.
 run("npx", ["--yes", UPSTREAM_PNPM, "install", "--filter", "t3...", "--frozen-lockfile"], checkout);
-run("npx", ["--yes", UPSTREAM_PNPM, "run", "build:bundle"], server);
+const serverVersion = JSON.parse(readFileSync(join(server, "package.json"), "utf8")).version;
+run("npx", ["--yes", UPSTREAM_PNPM, "run", "build:bundle"], server, engineBundleEnvironment(serverVersion));
 
 const leftovers = leftoverNames();
 if (leftovers.length) {

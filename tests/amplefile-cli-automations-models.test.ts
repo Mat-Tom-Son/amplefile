@@ -25,8 +25,8 @@ async function run(argv: string[], facade: Partial<AmpleFileActFacade>) {
 }
 
 const models = [
-  { provider: "anthropic", providerName: "Anthropic", id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5" },
-  { provider: "zai", providerName: "Z.ai", id: "glm-5.3", name: "GLM 5.3" },
+  { provider: "anthropic", providerName: "Anthropic", id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5", seesImages: true },
+  { provider: "zai", providerName: "Z.ai", id: "glm-5.3", name: "GLM 5.3", seesImages: null },
 ];
 
 test("automations models lists the connected models an automation step can name, by provider and id", async () => {
@@ -35,8 +35,8 @@ test("automations models lists the connected models an automation step can name,
   const text = await run(["automations", "models"], facade);
   assert.equal(text.exitCode, 0, text.stderr);
   assert.equal(calls, 1);
-  assert.match(text.stdout, /- Claude Sonnet 4\.5 — "model": \{"provider": "anthropic", "id": "claude-sonnet-4-5"\}$/m);
-  assert.match(text.stdout, /- GLM 5\.3 — "model": \{"provider": "zai", "id": "glm-5\.3"\}$/m);
+  assert.match(text.stdout, /- Claude Sonnet 4\.5 \(Accepts Images\) — "model": \{"provider": "anthropic", "id": "claude-sonnet-4-5"\}$/m);
+  assert.match(text.stdout, /- GLM 5\.3 \(Image Support Unknown\) — "model": \{"provider": "zai", "id": "glm-5\.3"\}$/m);
 
   const json = await run(["automations", "models", "--json"], facade);
   assert.equal(json.exitCode, 0, json.stderr);

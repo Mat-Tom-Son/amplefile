@@ -170,6 +170,8 @@ export class AmpleFileSchedulerService {
   #activeCount = 0;
   #suspended = false;
   #closed = false;
+  #finishClose!: () => void;
+  readonly #drained = new Promise<void>(resolve => { this.#finishClose = resolve; });
 
   constructor(options: AmpleFileSchedulerServiceOptions = {}) {
     this.#maxConcurrency = positiveInteger(options.maxConcurrency ?? defaultMaxConcurrency, "Automation concurrency");
@@ -378,8 +380,8 @@ export class AmpleFileSchedulerService {
     }
   }
 
-  close(): void {
-    if (this.#closed) return;
+  close(): Promise<void> {
+    if (this.#closed) return this.#drained;
     this.#closed = true;
     this.#suspended = false;
     this.#cancelAllPending("closed", "Automation service closed before this run could start.");
@@ -388,6 +390,8 @@ export class AmpleFileSchedulerService {
       this.#abortActive(job, "Automation service closed while this run was active.");
     }
     this.#jobs.clear();
+    if (!this.#unsettled.size) this.#finishClose();
+    return this.#drained;
   }
 
   #requestRun(
@@ -561,7 +565,7 @@ export class AmpleFileSchedulerService {
     try {
       await this.#record(result);
     } finally {
-      this.#unsettled.delete(runId);
+      this.#settled(runId);
     }
     return copyRunResult(result);
   }
@@ -571,8 +575,13 @@ export class AmpleFileSchedulerService {
       await this.#record(result);
       pending.resolve(copyRunResult(result));
     } finally {
-      this.#unsettled.delete(pending.runId);
+      this.#settled(pending.runId);
     }
+  }
+
+  #settled(runId: string): void {
+    this.#unsettled.delete(runId);
+    if (this.#closed && !this.#unsettled.size) this.#finishClose();
   }
 
   async #record(result: AmpleFileSchedulerRunResult): Promise<void> {

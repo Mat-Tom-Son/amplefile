@@ -5,7 +5,7 @@ import type { AgentHarness } from "../../types";
 /** The one thing a person can do next for a harness that is not ready, as a command to run in Terminal. */
 function nextStep(harness: AgentHarness): { label: string; command: string } | null {
   if (!harness.installed) return harness.installCommand ? { label: "Install in Terminal", command: harness.installCommand } : null;
-  if (!harness.ready && harness.signedIn === false) return { label: "Sign in from Terminal", command: harness.signInCommand };
+  if (harness.signedIn === false) return { label: "Sign In from Terminal", command: harness.signInCommand };
   return null;
 }
 
@@ -30,6 +30,7 @@ export function HarnessHelp({ harness }: { harness: AgentHarness }) {
   };
   return <>
     {harness.message ? <p>{harness.message}</p> : null}
+    {!step && harness.ready && !harness.models.length ? <p>{harness.name} is signed in but lists no model. Open it once, then choose Check Again.</p> : null}
     {step ? <p>
       {step.label} <code>{step.command}</code>{" "}
       <button type="button" className="ai-models-text-action" onClick={() => copy(step.command)}>{copied === "copied" ? "Copied" : copied === "failed" ? "Couldn’t Copy" : "Copy"}</button>
@@ -61,20 +62,22 @@ export function HarnessSection({ harnesses, checking, error, onCheck }: {
       {error ? <p className="ai-models-harness-default ai-models-harness-error" role="alert">{error}</p> : null}
       <div className="ai-models-provider-list">
         {harnesses.map((harness) => {
+          const status = providerStatusLabel(harness);
+          const ready = status === "Ready";
           return <div className="ai-models-provider-item ai-models-harness-item" key={harness.id} data-harness-id={harness.id}>
             <div className="ai-models-harness-row">
               <span className="ai-models-provider-row-main">
-                <span className={harness.ready && harness.models.length ? "ai-models-status-dot connected" : "ai-models-status-dot"} aria-hidden="true" />
+                <span className={ready ? "ai-models-status-dot connected" : "ai-models-status-dot"} aria-hidden="true" />
                 <span className="ai-models-provider-name">{harness.name}</span>
-                <span className="ai-models-auth-badge">{providerStatusLabel(harness)}</span>
+                <span className="ai-models-auth-badge">{status}</span>
               </span>
               {harness.version ? <span className="ai-models-harness-version">{harness.version}</span> : null}
             </div>
-            {harness.ready ? null : <div className="ai-models-harness-help"><HarnessHelp harness={harness} /></div>}
+            {ready ? null : <div className="ai-models-harness-help"><HarnessHelp harness={harness} /></div>}
           </div>;
         })}
       </div>
-      {checking || error || !harnesses.length || harnesses.some((harness) => harness.ready && harness.models.length) ? null : <p className="ai-models-harness-default">Install and sign in to one of these, then choose Check Again.</p>}
+      {checking || error || !harnesses.length || harnesses.some((harness) => providerStatusLabel(harness) === "Ready") ? null : <p className="ai-models-harness-default">Follow an app’s setup steps, then choose Check Again.</p>}
     </div>
   </section>;
 }

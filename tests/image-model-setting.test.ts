@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -23,6 +23,22 @@ test("the saved image model is used while its provider has a key, and Automatic 
   assert.equal((await chooseImageModel(keys, undefined, { provider: "openai", id: "gpt-image-2" })).id, "gemini-3.1-flash-image", "a choice without a key falls back to Automatic");
   assert.equal((await chooseImageModel(keys, { provider: "google", id: "gemini-2.5-flash-image" }, { provider: "google", id: "gemini-3-pro-image" })).id, "gemini-2.5-flash-image", "a model the Worker names wins");
   await assert.rejects(() => chooseImageModel(memoryKeys()), /OpenAI or Google API key, added in Settings → AI Providers/, "with no key the tool says what to do");
+});
+
+test("editing a provider preserves an unreadable key file and works after the file is repaired", async t => {
+  const root = await mkdtemp(join(tmpdir(), "amplefile-image-keys-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, "keys.json");
+  const keys = new ImageProviderKeyFile(file);
+  for (const damaged of ["{", JSON.stringify({ version: 1, keys: { google: 42 } })]) {
+    await writeFile(file, damaged);
+    await assert.rejects(keys.set("openai", "new"), /Check or restore/);
+    await assert.rejects(keys.remove("google"), /Check or restore/);
+    assert.equal(await readFile(file, "utf8"), damaged);
+  }
+  await writeFile(file, JSON.stringify({ version: 1, keys: { google: "kept" } }));
+  await keys.set("openai", "new");
+  assert.equal(await keys.get("google"), "kept");
 });
 
 test("Settings saves a key it never returns, one image model for every Worker, refuses a model without a key, and returns to Automatic", async (t) => {

@@ -411,7 +411,7 @@ async function restoreRecentlyDeletedSkill(
     scope: payload.scope,
     ...(connectedFolder ? { connectedFolder: toActConnectedFolderRef(connectedFolder) } : {}),
     name: payload.skillName,
-    path: restored.restored.restoredPath,
+    path: restored,
   };
 }
 

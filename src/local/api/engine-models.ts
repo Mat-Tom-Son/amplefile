@@ -41,11 +41,6 @@ export function engineNotRunning(): Error {
   return unavailable("The AmpleFile Engine is not running.");
 }
 
-/** True when the name is a harness rather than an image provider. */
-export async function isHarness(choices: HarnessChoices, provider: string | undefined): Promise<boolean> {
-  return Boolean(provider) && (await choices.list()).some(harness => harness.id === provider);
-}
-
 export interface EngineModelSettings {
   models: EngineModelSummary[];
   status: { ready: boolean; configured: boolean; provider: string | null; model: string | null; error: string | null };

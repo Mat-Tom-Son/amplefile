@@ -47,7 +47,8 @@ export async function handleConnectedFolderRegistryRoutes({ state, req, res, url
 
   if (method === "GET" && url.pathname === "/api/bootstrap") {
     const connectedFolders = (await state.kernel.getConnectedFolders({ kind: "renderer" })).connectedFolders;
-    const configured = Boolean(await state.engine?.choices?.saved());
+    // Settings reports an unreadable choice file. Browsing folders still works.
+    const configured = Boolean(await state.engine?.choices?.saved().catch(() => undefined));
     sendJson(res, { connectedFolders, agent: { configured }, appearance: state.appearance.snapshot() });
     return true;
   }

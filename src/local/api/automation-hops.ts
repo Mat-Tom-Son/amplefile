@@ -5,10 +5,11 @@
  */
 
 import { engineChoices } from "./engine-models.js";
-import { lstat, readdir, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { lstat, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
+import { tmpdir } from "node:os";
 import { createConversation } from "../agent/chat-store.js";
-import { getConnectedFolderCheckpoint } from "../history.js";
+import { getConnectedFolderCheckpoint, readConnectedFolderBlob } from "../history.js";
 import { resolveFolderTargets } from "../automations/folder-targets.js";
 import { ampleFileAutomationPlacedFileIds } from "../automations/automation-file-observer.js";
 import { ampleFileAutomationBounds } from "../automations/automation-declarations.js";
@@ -134,12 +135,26 @@ export function createAutomationHopPorts(state: LocalApiState): AmpleFileAutomat
           if (from.connectedFolderRoot !== claimed[0]!.connectedFolderRoot || to.connectedFolderRoot !== claimed[1]!.connectedFolderRoot) {
             throw httpError(409, "A Connected Folder in this hop moved while it waited. Try again in a moment.");
           }
-          const absoluteSources = await resolveAutomationFilesSources(from.connectedFolderRoot, source);
           const copied: string[] = [];
           try {
             await withConnectedFolderTouchBatch(async () => {
-              for (const sourcePath of absoluteSources) {
-                copied.push(await copyPathIntoConnectedFolder(sourcePath, to.connectedFolderRoot, step.to));
+              const copy = async (path: string) => {
+                copied.push(await copyPathIntoConnectedFolder(path, to.connectedFolderRoot, step.to));
+              };
+              if (source.kind === "checkpoint") {
+                const stage = await mkdtemp(join(tmpdir(), "amplefile-handoff-"));
+                try {
+                  for (const file of source.files) {
+                    const bytes = await readConnectedFolderBlob(from.connectedFolderRoot, file.hashSha256);
+                    if (!bytes || bytes.length !== file.sizeBytes) throw new Error(`History could not recover ${file.path} for this handoff.`);
+                    const path = join(stage, basename(file.path));
+                    await writeFile(path, bytes, { flag: "wx", mode: 0o600 });
+                    await copy(path);
+                    await rm(path);
+                  }
+                } finally { await rm(stage, { recursive: true, force: true }); }
+              } else {
+                for (const path of await resolveAutomationFilesSources(from.connectedFolderRoot, source)) await copy(path);
               }
             });
           } catch (error) {
@@ -190,7 +205,7 @@ export function createAutomationHopPorts(state: LocalApiState): AmpleFileAutomat
  */
 async function resolveAutomationFilesSources(
   fromConnectedFolderRoot: string,
-  source: Parameters<AmpleFileAutomationHopPorts["files"]>[1],
+  source: Exclude<Parameters<AmpleFileAutomationHopPorts["files"]>[1], { kind: "checkpoint" }>,
 ): Promise<string[]> {
   if (source.kind === "paths") {
     if (source.paths.length === 0) throw new Error("The files hop resolved no source paths.");

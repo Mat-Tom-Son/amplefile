@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -16,7 +16,7 @@ import { HarnessSection } from "../web-local/src/components/panes/HarnessSection
 const providers = [
   { instanceId: "codex", installed: true, status: "ready", version: "1.2.3", auth: { status: "authenticated" }, models: [
     { slug: "fast", name: "Fast", capabilities: null },
-    { slug: "deep", name: "Deep", capabilities: { optionDescriptors: [{ id: "reasoningEffort", type: "select", role: "reasoning", options: [{ id: "low" }, { id: "high", isDefault: true }] }] } },
+    { slug: "deep", name: "Deep", capabilities: { seesImages: true, optionDescriptors: [{ id: "reasoningEffort", type: "select", role: "reasoning", options: [{ id: "low" }, { id: "high", isDefault: true }] }] } },
   ] },
   { instanceId: "claudeAgent", installed: true, status: "error", version: "2.0.0", message: "Not signed in.", auth: { status: "unauthenticated" }, models: [{ slug: "sonnet", name: "Sonnet" }] },
   { instanceId: "pi", installed: false, status: "error", version: null, message: "Pi is not installed.", auth: { status: "unknown" }, models: [] },
@@ -145,7 +145,7 @@ test("the AI Agent Apps section shows one status per harness and, for one that i
     assert.match(html, /Codex<\/span><span[^>]*>Ready/);
     assert.match(html, /Claude Code<\/span><span[^>]*>Sign In Needed/);
     assert.match(html, /Pi<\/span><span[^>]*>Not Installed/);
-    assert.match(html, /Sign in from Terminal[^<]*<code>claude<\/code>/);
+    assert.match(html, /Sign In from Terminal[^<]*<code>claude<\/code>/);
     assert.match(html, /Install(?: it)? in Terminal[^<]*<code>npm install -g --ignore-scripts @earendil-works\/pi-coding-agent<\/code>/);
     assert.match(html, /href="https:\/\/pi\.dev"[^>]*>How to Install Pi/);
     // Which model runs what is Settings → AI Models; this section only says what can run.
@@ -191,6 +191,9 @@ test("Settings → AI Models reads one table of the default, the AmpleFile Agent
   assert.deepEqual(before.agent, { name: "AmpleFile Agent", own: null });
   assert.deepEqual(before.connectedFolders.map((row: any) => [row.name, row.own]).sort(), [["Notes", null], ["Taxes", null]]);
 
+  const modelList = await api.actFacade.automationsModels();
+  assert.deepEqual(Object.fromEntries(modelList.models.map(model => [model.id, model.seesImages])), { fast: null, deep: true });
+
   // With nothing saved, a Connected Folder's own model leaves the default, and so everything else, where it was.
   const first = await (await put({ target: { kind: "connected-folder", connectedFolderId: taxes }, choice: { provider: "codex", model: "deep" } })).json() as any;
   assert.deepEqual([first.default, first.agent.own], [{ provider: "codex", model: "fast" }, null]);
@@ -218,4 +221,27 @@ test("Settings → AI Models reads one table of the default, the AmpleFile Agent
     { choice: null },
   ]) assert.equal((await put(body)).status, 400, JSON.stringify(body));
   assert.deepEqual((await read()).agent.own, { provider: "codex", model: "fast" });
+});
+
+test("reasoning in an inherited composer stays in its scope while the model follows the default", async () => {
+  await withChoices(async choices => {
+    await choices.choose(undefined, { id: "codex", model: "deep" });
+    await choices.setThinking("folder-a", "low");
+    assert.equal(await choices.hasOwn("folder-a"), false);
+    assert.equal((await choices.chosen("folder-b")).thinking, undefined);
+    assert.equal((await choices.chosen("folder-a")).thinking, "low");
+    await choices.choose(undefined, { id: "codex", model: "fast" });
+    assert.deepEqual(await choices.chosen("folder-a"), { id: "codex", model: "fast" });
+  });
+});
+
+test("an unreadable choices file survives an edit", async () => {
+  await withChoices(async (choices, path) => {
+    await mkdir(dirname(path), { recursive: true });
+    for (const contents of ["{", '{"version":1,"scopes":{"folder-a":null}}']) {
+      await writeFile(path, contents);
+      await assert.rejects(choices.choose("folder-b", { id: "codex", model: "deep" }), /restore.*try again/i);
+      assert.equal(await readFile(path, "utf8"), contents);
+    }
+  });
 });

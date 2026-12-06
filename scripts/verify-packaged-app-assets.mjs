@@ -105,15 +105,16 @@ if (packagedPlatform === "darwin") {
   }
   if (existsSync(join(engineDir, "node")) && existsSync(join(engineDir, "bin.mjs"))) {
     const built = JSON.parse(readFileSync(join(rootDir, "out", "engine", "build.json"), "utf8"));
-    const ran = spawnSync(join(engineDir, "node"), ["--version"], { encoding: "utf8" });
-    if (ran.status !== 0 || ran.stdout.trim() !== `v${built.nodeVersion}`) {
-      failures.push(`The packaged AmpleFile Engine Node is not the pinned ${built.nodeVersion}: ${ran.error?.message ?? (ran.stdout.trim() || ran.stderr.trim())}.`);
-    }
-    if (spawnSync(join(engineDir, "node"), [join(engineDir, "bin.mjs"), "--version"], { encoding: "utf8" }).status !== 0) {
-      failures.push("The packaged AmpleFile Engine does not start on its own Node.");
-    }
     if (built.packageDigest !== enginePackageDigest(engineDir)) {
       failures.push("The packaged AmpleFile Engine is not the one its build recorded: a file was added, changed or left out.");
+    } else {
+      const ran = spawnSync(join(engineDir, "node"), ["--version"], { encoding: "utf8" });
+      if (ran.status !== 0 || ran.stdout.trim() !== `v${built.nodeVersion}`) {
+        failures.push(`The packaged AmpleFile Engine Node is not the pinned ${built.nodeVersion}: ${ran.error?.message ?? (ran.stdout.trim() || ran.stderr.trim())}.`);
+      }
+      if (spawnSync(join(engineDir, "node"), [join(engineDir, "bin.mjs"), "--version"], { encoding: "utf8" }).status !== 0) {
+        failures.push("The packaged AmpleFile Engine does not start on its own Node.");
+      }
     }
   }
 }
@@ -189,6 +190,7 @@ if (existsSync(asarPath)) {
     "/node_modules/jszip/package.json",
     "/resources/guides/set-up-connected-folder.md",
     "/dist/desktop/src/local/computer-control/helper.js",
+    "/dist/desktop/src/local/computer-control/bundle-digest.js",
     "/dist/desktop/src/local/computer-control/session.js",
     ...["pdf-lib", "pdfjs-dist", "@napi-rs/canvas"].map((name) => `/node_modules/${name}/package.json`),
     // The index worker's and the PDF reader's entries run from the archive as utility processes, under the fuses.

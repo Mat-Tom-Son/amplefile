@@ -29,7 +29,7 @@ export async function handleComputerControlRoutes({ state, req, res, url, method
       const run = () => computer.setup(body.action!, stopped.signal);
       // Looking never disturbs a Chat. Asking macOS or restarting the helper ends what Chats
       // had observed through it, so those wait for running work and rebuild idle Chats.
-      const status = body.action === "check" || body.action === "start-check"
+      const status = body.action === "check"
         ? await run()
         : await runCapabilityMutation(state, { id: ampleFileAgentScopeId, connectedFolderRoot: ampleFileAgentRoot() }, "global", run);
       sendJson(res, { status });

@@ -99,12 +99,13 @@ test("a saved reply keeps its steps folded above it", async (t) => {
 test("an older partial AmpleFile Agent reply keeps its interruption after a later reply", async (t) => {
   const { dom } = await agentHarness(t, [
     { id: "partial", role: "assistant", content: "I found two notes.", createdAt: "2026-10-11T12:01:00Z",
-      interruption: { reason: "assistant_error", partialResponse: true, retryAttempts: 0 } },
+      interruption: { reason: "assistant_error", partialResponse: true, retryAttempts: 0, message: "Check your model access and try again." } },
     { id: "reply", role: "assistant", content: "The new plan is ready.", createdAt: "2026-10-11T12:03:00Z" },
   ], null);
   const replies = () => dom.container.querySelectorAll(".popover-message.assistant");
   await dom.waitFor(() => replies().length === 2);
   assert.match(replies()[0]!.textContent!, /I found two notes.*Response Failed.*AmpleFile Agent.*reply so far/s);
+  assert.match(replies()[0]!.querySelector(".turn-interruption")!.textContent!, /Check your model access and try again\./);
   assert.equal(replies()[1]!.querySelector(".turn-interruption"), null);
 });
 
@@ -117,26 +118,6 @@ test("the open popover refreshes the Agent's model on a Settings change", async 
   name = "Second Model";
   await dom.act(() => streams.get("/api/amplefile-agent/control-events")!.onmessage?.({ data: '{"type":"models"}' }));
   await dom.waitFor(() => model() === "Second Model");
-});
-
-test("the transcript keeps following the newest entry when a picture loads or a step opens", async (t) => {
-  // The live chat first renders "Connecting…", so the transcript mounts after
-  // the availability read; its observers must attach to that later element.
-  const { dom } = await agentHarness(t);
-  const transcript = dom.container.querySelector<HTMLElement>(".popover-transcript")!;
-  const writes: number[] = [];
-  Object.defineProperty(transcript, "scrollHeight", { configurable: true, get: () => 640 });
-  Object.defineProperty(transcript, "scrollTop", { configurable: true, get: () => 0, set: (value: number) => { writes.push(value); } });
-  await dom.settle();
-  writes.length = 0;
-  const inner = transcript.querySelector("*") ?? transcript;
-  await dom.act(() => { inner.dispatchEvent(new Event("load")); });
-  await dom.settle();
-  assert.deepEqual(writes, [640], "a loaded picture keeps the pinned transcript at the bottom");
-  writes.length = 0;
-  await dom.act(() => { inner.dispatchEvent(new Event("toggle")); });
-  await dom.settle();
-  assert.deepEqual(writes, [640], "so does an opened step");
 });
 
 test("a relative link in an AmpleFile Agent reply is plain text, so a click cannot navigate the popover away", async (t) => {

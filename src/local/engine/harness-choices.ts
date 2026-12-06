@@ -53,7 +53,7 @@ export interface HarnessStatus {
   /** The command that signs in. */
   signInCommand: string;
   /** `group` is the provider a model comes through, when a harness reaches several. */
-  models: Array<{ id: string; name: string; group?: string }>;
+  models: Array<{ id: string; name: string; group?: string; seesImages: boolean | null }>;
 }
 
 /**
@@ -70,14 +70,21 @@ const KNOWN: Record<string, Pick<HarnessStatus, "name" | "setupUrl" | "installCo
 };
 const ORDER = Object.keys(KNOWN);
 
-interface ChoicesFile { version: 1; default?: EngineHarness; scopes: Record<string, EngineHarness> }
+interface ChoicesFile { version: 1; default?: EngineHarness; scopes: Record<string, EngineHarness>; reasoning: Record<string, EngineHarness>; chats: Record<string, EngineHarness> }
 
 function harness(value: unknown): EngineHarness | undefined {
-  const candidate = value as { id?: unknown; model?: unknown } | null;
-  const thinking = (candidate as { thinking?: unknown } | null)?.thinking;
+  const candidate = value as { id?: unknown; model?: unknown; thinking?: unknown } | null;
+  const thinking = candidate?.thinking;
+  if (thinking !== undefined && (typeof thinking !== "string" || !thinking.trim())) return undefined;
   return candidate && typeof candidate.id === "string" && candidate.id.trim() && typeof candidate.model === "string" && candidate.model.trim()
     ? { id: candidate.id.trim(), model: candidate.model.trim(), ...(typeof thinking === "string" && thinking.trim() ? { thinking: thinking.trim() } : {}) }
     : undefined;
+}
+
+function firstReady(harnesses: HarnessStatus[]): EngineHarness {
+  const ready = harnesses.find(entry => entry.ready && entry.models.length);
+  if (!ready) throw new Error("No harness is ready on this Mac. Install and sign in to Claude Code, Codex, Antigravity or Pi in Settings → AI Providers, then choose its model in Settings → AI Models.");
+  return { id: ready.id, model: ready.models[0]!.id };
 }
 
 export class HarnessChoices {
@@ -103,7 +110,7 @@ export class HarnessChoices {
       signedIn: provider.auth?.status === "authenticated" ? true : provider.auth?.status === "unauthenticated" ? false : null,
       version: provider.version ?? null,
       message: provider.status === "ready" ? null : provider.message ?? null,
-      models: (provider.models ?? []).map((model: any) => ({ id: String(model.slug), name: String(model.name ?? model.slug), ...(typeof model.subProvider === "string" ? { group: model.subProvider } : {}) })),
+      models: (provider.models ?? []).map((model: any) => ({ id: String(model.slug), name: String(model.name ?? model.slug), seesImages: model.capabilities?.seesImages ?? null, ...(typeof model.subProvider === "string" ? { group: model.subProvider } : {}) })),
     }));
   }
 
@@ -113,16 +120,17 @@ export class HarnessChoices {
   }
 
   /** The harness and model for a scope: its own choice, else the default, else what was ready at start. */
-  async chosen(scope?: string): Promise<EngineHarness> {
-    const saved = await this.saved(scope);
-    if (saved) return saved;
-    return this.firstReady();
+  async chosen(scope?: string, chat?: string): Promise<EngineHarness> {
+    const file = await this.read();
+    if (chat && file.chats[chat]) return file.chats[chat]!;
+    const model = (scope && file.scopes[scope]) || file.default || this.fallback || firstReady(await this.list());
+    const preference = scope && file.reasoning[scope];
+    return preference && preference.id === model.id && preference.model === model.model ? preference : model;
   }
 
-  private async firstReady(): Promise<EngineHarness> {
-    const ready = (await this.list()).find(entry => entry.ready && entry.models.length);
-    if (!ready) throw new Error("No harness is ready on this Mac. Install and sign in to Claude Code, Codex, Antigravity or Pi in Settings → AI Providers, then choose its model in Settings → AI Models.");
-    return { id: ready.id, model: ready.models[0]!.id };
+  /** An Automation model belongs to the machine-local Chat, across client rebuilds. */
+  async pinChat(chat: string, choice: EngineHarness): Promise<void> {
+    await this.save(file => { file.chats[chat] = choice; });
   }
 
   /**
@@ -140,25 +148,18 @@ export class HarnessChoices {
     return Boolean((await this.read()).scopes[scope]);
   }
 
-  /**
-   * The level the chosen model thinks at from now on. It is saved with the choice the scope
-   * runs on: its own, or the default it follows, which stays the default for the others too.
-   */
+  /** A reasoning choice follows this scope and applies only to the model it was chosen for. */
   async setThinking(scope: string, level: string): Promise<EngineHarness> {
-    const before = await this.read();
-    const own = before.scopes[scope];
-    const saved = own ?? before.default;
-    const current = saved ?? this.fallback ?? await this.firstReady();
+    const current = await this.chosen(scope);
     const reasoning = await this.reasoning(current);
     if (!reasoning?.levels.includes(level)) throw new Error(`This model has no "${level}" reasoning level.`);
     const next = { id: current.id, model: current.model, thinking: level };
-    await this.save(file => {
-      const now = file.scopes[scope] ?? file.default;
-      if (Boolean(own) !== Boolean(file.scopes[scope]) || saved?.id !== now?.id || saved?.model !== now?.model) {
+    await this.save(async file => {
+      const now = file.scopes[scope] ?? file.default ?? this.fallback ?? firstReady(await this.list());
+      if (current.id !== now.id || current.model !== now.model) {
         throw Object.assign(new Error("The model changed. Choose the reasoning level again for the current model."), { statusCode: 409 });
       }
-      if (own) file.scopes[scope] = next;
-      else file.default = next;
+      file.reasoning[scope] = next;
     });
     return next;
   }
@@ -170,27 +171,28 @@ export class HarnessChoices {
    * default again.
    */
   async choose(scope: string | undefined, choice: EngineHarness | null): Promise<void> {
+    const harnesses = choice ? await this.list() : [];
     if (choice) {
-      const offered = (await this.list()).find(entry => entry.id === choice.id);
+      const offered = harnesses.find(entry => entry.id === choice.id);
       if (!offered) throw new Error(`AmpleFile does not know a harness named ${choice.id}.`);
       if (!offered.ready) throw new Error(`${offered.name} is not ready on this Mac${offered.message ? `: ${offered.message}` : "."}`);
       if (!offered.models.some(model => model.id === choice.model)) throw new Error(`${offered.name} has no model named ${choice.model}.`);
     } else if (!scope) {
       throw new Error("Choose a harness and model for the default.");
     }
-    const running = scope && choice ? await this.chosen().catch(() => choice) : undefined;
     await this.save(file => {
       if (!scope) file.default = choice!;
-      else if (choice) file.scopes[scope] = choice;
-      else delete file.scopes[scope];
-      if (running) file.default ??= running;
+      else if (choice) {
+        file.default ??= this.fallback ?? firstReady(harnesses);
+        file.scopes[scope] = choice;
+      } else delete file.scopes[scope];
     });
   }
 
-  private async save(change: (file: ChoicesFile) => void): Promise<void> {
+  private async save(change: (file: ChoicesFile) => void | Promise<void>): Promise<void> {
     const write = this.writing.then(async () => {
       const file = await this.read();
-      change(file);
+      await change(file);
       await mkdir(dirname(this.filePath), { recursive: true });
       const temporary = `${this.filePath}.${process.pid}.tmp`;
       await writeFile(temporary, `${JSON.stringify(file, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
@@ -201,19 +203,22 @@ export class HarnessChoices {
   }
 
   private async read(): Promise<ChoicesFile> {
-    let parsed: any;
     try {
-      parsed = JSON.parse(await readFile(this.filePath, "utf8"));
-    } catch {
-      // No choice made yet, or a file that cannot be read: start from the default.
-      return { version: 1, scopes: {} };
+      const parsed = JSON.parse(await readFile(this.filePath, "utf8"));
+      const choices = (value: unknown): Record<string, EngineHarness> => {
+        if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error();
+        return Object.fromEntries(Object.entries(value).map(([id, entry]) => {
+          const choice = harness(entry);
+          if (!choice) throw new Error();
+          return [id, choice];
+        }));
+      };
+      if (parsed.version !== 1 || (parsed.default !== undefined && !harness(parsed.default))) throw new Error();
+      return { version: 1, default: harness(parsed.default), scopes: choices(parsed.scopes),
+        reasoning: choices(parsed.reasoning), chats: choices(parsed.chats) };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { version: 1, scopes: {}, reasoning: {}, chats: {} };
+      throw new Error(`AmpleFile could not read the saved model choices. Check or restore ${this.filePath}, then try again.`);
     }
-    const scopes: Record<string, EngineHarness> = {};
-    for (const [id, value] of Object.entries(parsed?.scopes ?? {})) {
-      const choice = harness(value);
-      if (choice) scopes[id] = choice;
-    }
-    const fallback = harness(parsed?.default);
-    return { version: 1, ...(fallback ? { default: fallback } : {}), scopes };
   }
 }

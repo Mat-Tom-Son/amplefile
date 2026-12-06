@@ -1,6 +1,6 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { extractFile } from "@electron/asar";
 
@@ -9,8 +9,13 @@ import { extractFile } from "@electron/asar";
 export async function verifyPackagedNativeHelpers(resourcesPath) {
   const temporary = await mkdtemp(join(tmpdir(), "amplefile-built-native-helpers-"));
   try {
-    const implementation = extractFile(join(resourcesPath, "app.asar"), "dist/desktop/desktop/src/computer-helper-installation.js");
-    const modulePath = join(temporary, "installation.mjs"); await writeFile(modulePath, implementation);
+    const modulePath = join(temporary, "desktop/src/computer-helper-installation.js");
+    await writeFile(join(temporary, "package.json"), '{"type":"module"}');
+    for (const file of ["desktop/src/computer-helper-installation.js", "src/local/computer-control/bundle-digest.js"]) {
+      const destination = join(temporary, file);
+      await mkdir(dirname(destination), { recursive: true });
+      await writeFile(destination, extractFile(join(resourcesPath, "app.asar"), `dist/desktop/${file}`));
+    }
     const { ComputerHelperInstallation } = await import(pathToFileURL(modulePath).href);
     const sourceAppPath = join(resourcesPath, "computer-helper", "AmpleFile Computer.app");
     const installation = await ComputerHelperInstallation.create({ sourceAppPath, stateRoot: join(temporary, "state") });

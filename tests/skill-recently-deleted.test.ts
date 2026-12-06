@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -132,6 +132,25 @@ test("a Skill kept in Recently Deleted is listed with its scope and restores int
   assert.equal((restoredJson.data.restored.connectedFolder as { id: string }).id, h.connectedFolder.id);
   assert.equal(existsSync(join(h.skillDir("project", "notes"), "SKILL.md")), true);
   assert.deepEqual((await h.api.recentlyDeleted.list()).entries, []);
+});
+
+test("Put Back keeps a project Skill in Recently Deleted when .pi or skills is a link", async t => {
+  const h = await skillHarness(t);
+  const root = h.connectedFolder.connectedFolderRoot;
+  await h.writeSkill("project", "notes", "# Notes");
+  const id = await h.keepSkill("project", "notes");
+  const outside = await mkdtemp(join(tmpdir(), "amplefile-other-skills-"));
+  t.after(() => rm(outside, { recursive: true, force: true }));
+  for (const dir of [join(root, ".pi"), join(root, ".pi", "skills")]) {
+    await rename(dir, dir + "-held");
+    await symlink(outside, dir);
+    assert.equal((await restoreInSettings(h, id)).status, 409);
+    assert.deepEqual(await readdir(outside), []);
+    assert.equal((await h.api.recentlyDeleted.get(id))?.kind, "skill");
+    await rm(dir);
+    await rename(dir + "-held", dir);
+  }
+  assert.equal((await restoreInSettings(h, id)).status, 200);
 });
 
 test("a Skill of the same name in that scope blocks the restore, and the kept one stays", async (t) => {

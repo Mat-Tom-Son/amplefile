@@ -3,9 +3,11 @@
  * AmpleFile no longer installs or removes Skills; what it removed before stays
  * restorable until its retention ends.
  */
-import { lstat, mkdir, open, readdir, realpath } from "node:fs/promises";
+import { lstat, mkdir, open, readdir } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
+
+import { ordinaryDirectoryRoot, withOrdinaryDirectory } from "../ordinary-directory.js";
 
 function skillFrontmatterName(markdown: string): string | null {
   const frontmatter = /^---\s*\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(markdown)?.[1];
@@ -16,7 +18,6 @@ function skillFrontmatterName(markdown: string): string | null {
   return unquoted.trim() || null;
 }
 
-
 /** Restoring would put a second Skill under a name Pi already loads in that scope, or over an existing folder. */
 export class PiSkillRestoreConflictError extends Error {
   constructor(message: string) {
@@ -25,72 +26,45 @@ export class PiSkillRestoreConflictError extends Error {
   }
 }
 
-/**
- * Puts a removed Skill back into the same scope's import root at the same
- * path inside it, through `putBack`, which moves the kept folder to the
- * destination it is given. The destination is re-derived from the current
- * runtime, never taken from the record, and every folder above it that
- * already exists must be an ordinary directory inside the root.
- *
- * Pi loads only the first Skill of a given name, so a restore that would sit
- * beside a Skill of the same name — such as the same Skill imported again in
- * the meantime — is refused with PiSkillRestoreConflictError rather than
- * renamed into a Skill that silently does not load. An occupied destination
- * folder is refused the same way; nothing is merged or replaced.
- */
-export async function restorePiSkill<R>(
+/** Put the retained Skill back in its original scope, at an unoccupied name and path. */
+export async function restorePiSkill(
   connectedFolderRoot: string,
   input: {
     scope: "user" | "project";
     relativePath: string;
     skillName: string;
-    putBack: (destination: string) => Promise<R>;
+    putBack: (destination: string) => Promise<unknown>;
   },
-): Promise<{ scope: "user" | "project"; restoredPath: string; restored: R }> {
+): Promise<string> {
   const segments = input.relativePath.split("/");
-  if (!segments.length || segments.some((segment) => (
-    !segment || segment === "." || segment === ".." || /[\\\u0000-\u001f:]/.test(segment)
-  ))) {
+  if (segments.some(segment => !segment || segment === "." || segment === ".." || /[\\\u0000-\u001f:]/.test(segment))) {
     throw new Error("The kept Skill's path is invalid.");
   }
-  const root = piSkillsRoot(connectedFolderRoot, input.scope);
-  await mkdir(root, { recursive: true });
-  const realRoot = await realpath(root);
-  const destination = join(root, ...segments);
-  const where = input.scope === "project" ? "in this Connected Folder" : "Everywhere";
-  let ancestor = root;
-  for (const segment of segments.slice(0, -1)) {
-    ancestor = join(ancestor, segment);
-    const info = await lstat(ancestor).catch(() => null);
-    if (!info) break;
-    if (info.isSymbolicLink() || !info.isDirectory()) {
-      throw new PiSkillRestoreConflictError(`${relative(root, ancestor)} is not an ordinary folder, so the Skill cannot go back inside it.`);
+  const project = input.scope === "project";
+  const base = project ? connectedFolderRoot : resolve(process.env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), ".pi", "agent"));
+  const folders = project ? [".pi", "skills"] : ["skills"];
+  const root = join(base, ...folders);
+  if (!project) await mkdir(base, { recursive: true });
+  const where = project ? "in this Connected Folder" : "Everywhere";
+  try {
+    return await withOrdinaryDirectory(await ordinaryDirectoryRoot(base), [...folders, ...segments.slice(0, -1)], async (parent, checkParent) => {
+      const sameName = await findPiSkillNamed(root, input.skillName);
+      if (sameName) throw new PiSkillRestoreConflictError(
+        `A Skill named "${input.skillName}" is already installed ${where} (${relative(root, dirname(sameName)).split(sep).join("/") || "."}). Remove that one first, then restore this one.`,
+      );
+      const destination = join(parent, segments.at(-1)!);
+      const occupied = await lstat(destination).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; });
+      if (occupied) throw new PiSkillRestoreConflictError(`Something is already at ${input.relativePath} ${where}. Remove it, then restore this Skill.`);
+      await checkParent();
+      await input.putBack(destination);
+      return join(root, ...segments);
+    });
+  } catch (error) {
+    if (["ENOTDIR", "ELOOP"].includes((error as NodeJS.ErrnoException).code ?? "")) {
+      throw new PiSkillRestoreConflictError("The Skill's path goes through a link or a file. Restore the ordinary folder and try Put Back again.");
     }
-    const realRelative = relative(realRoot, await realpath(ancestor));
-    if (!realRelative || realRelative.startsWith("..") || isAbsolute(realRelative)) {
-      throw new Error("The Skill's folder resolves outside AmpleFile's import root, so it cannot go back there.");
-    }
+    throw error;
   }
-  const sameName = await findPiSkillNamed(root, input.skillName);
-  if (sameName) {
-    throw new PiSkillRestoreConflictError(
-      `A Skill named "${input.skillName}" is already installed ${where} (${relative(root, dirname(sameName)).split(sep).join("/") || "."}). `
-        + "Remove that one first, then restore this one.",
-    );
-  }
-  if (await lstat(destination).catch(() => null)) {
-    throw new PiSkillRestoreConflictError(
-      `Something is already at ${input.relativePath} ${where}. Remove it, then restore this Skill.`,
-    );
-  }
-  const restored = await input.putBack(destination);
-  return { scope: input.scope, restoredPath: destination, restored };
-}
-
-/** A folder's own Pi Skills, or Pi's Everywhere ones in its profile folder (PI_CODING_AGENT_DIR, else ~/.pi/agent). */
-function piSkillsRoot(connectedFolderRoot: string, scope: "user" | "project"): string {
-  const agentDir = process.env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), ".pi", "agent");
-  return resolve(scope === "project" ? join(connectedFolderRoot, ".pi", "skills") : join(agentDir, "skills"));
 }
 
 /** Pi's rule for a SKILL.md's name: the frontmatter `name`, else the folder that holds it. */

@@ -807,8 +807,8 @@ from the start. **New Connected Folder** is ⌥⌘N.
 
 A fresh profile opens on a short first run: a
 welcome that says what AmpleFile is, **Connect Your AI**, **Let Your Worker
-Use Your Mac** when the app includes Computer Control or the command line
-and something is not yet set up, and **Pick a Folder to Start
+Use Your Mac** when Computer Control is supported on this Mac or the command line
+is available and setup is still needed, and **Pick a Folder to Start
 With**, which offers Desktop, Documents, Downloads, and Pictures in one
 click beside Connect Folder and New Connected Folder. Every step has
 **Browse Files**, which leaves the welcome for good and opens the file
@@ -874,6 +874,9 @@ turn's transcript read fails, the Chat keeps its reply and steps while
 retrying transient failures and shows the Worker as idle; only a successful
 read for the same conversation and turn replaces the preview.
 
+The message box in Info keeps its draft until a Chat takes the message.
+A failed AI status check or closing **Connect Your AI** leaves the draft in Info.
+
 A Chat is **Active**, **Snoozed** (deferred until a future local time, when it
 returns to Active), or **Archived** (kept as reference). Snoozing or archiving
 never deletes or rewrites the transcript; the state is an append-only
@@ -912,11 +915,13 @@ models with their status, and choosing one opens **Settings → AI Providers**.
 These links and **Use Default** stay available when no app offers models.
 Its **Model Settings** link opens **Settings → AI Models** at that Connected
 Folder's row. The Reasoning row lists only the levels the
-model supports, filled before the first send from the saved choice; once
+model supports. Before the first send it saves a preference for that
+Connected Folder and model, including when the folder follows the default. Once
 the Chat exists it reads **Reasoning for This Chat**, and a level set there
 holds for that Chat until the app restarts. `/thinking` does the same from the composer.
 
-The context circle updates from what the harness reports after each step. It opens a
+The context circle updates from what the harness reports after each step.
+Choosing another model clears the meter until that model reports its usage. It opens a
 **Context** popover with the share used, tokens of the window, tokens
 processed in the Chat, and **Compact Chat**, which takes the same route as
 `/compact` and waits for the harness to confirm compaction. Custom compaction instructions are refused before the command runs. After a compaction, asked for by hand or made by
@@ -929,6 +934,7 @@ The Worker's steps show in the order they happened while a turn runs, with
 the active one shimmering and live reasoning in a short panel; once the reply
 starts, they fold into one plain line such as "Read a file, edited a file,
 ran commands" that opens on click, and a "Thought" row opens its reasoning.
+The folded line names completed effects and reports failed or stopped steps.
 Reasoning a model keeps hidden still shows as "Thought for 3s". Successful
 and interrupted Worker messages save their bounded tool trail with terminal
 states. A step still running at settlement is saved as interrupted. A saved
@@ -1089,15 +1095,15 @@ ready the page says so and offers **Open AI Providers**. An **Image Model**
 section closes the page: one machine-wide choice for every Worker and the
 AmpleFile Agent, in a row named **Everything**, with **Automatic** first
 ([Image generation](image-generation.md)). **Check Again** and model changes
-refresh the open model settings and Chat controls in other windows.
+refresh the open model settings and Chat controls in other windows. Connecting,
+renaming, or removing a Connected Folder refreshes the table.
 
 **Customize Connected Folder** shows the same model for that Connected Folder
-and its Worker instructions in its **Worker** section; the model is read and
-saved through the same routes and the same save lock, and Worker instructions
-are edited only there, including while the AmpleFile Engine is unavailable.
-Choosing a suggested replacement for an unavailable model saves it for the
-Worker's next message. A background refresh preserves a newer save.
-Every other model choice is in Settings → AI Models, which the section opens.
+and its Worker instructions in its **Worker** section. Its model picker saves
+through the same route as AI Models. If the model becomes unavailable, the
+section keeps its name and offers **Open AI Models** to choose a replacement.
+Worker instructions are edited only here, including while the Engine is
+unavailable. A background refresh preserves a newer save.
 
 Credentials are shared machine-wide, while model choices and Worker
 instructions are machine-local preferences keyed by portable Connected Folder

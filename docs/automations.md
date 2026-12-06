@@ -21,7 +21,9 @@ Folder's own Worker with that Connected Folder's own authority; the executor
 itself stays deterministic.
 
 Enabling an Automation is one receipted call that pins the declaration digest.
-**Settings → Automations** is the management surface.
+**Settings → Automations** is the management surface. While the page is
+visible, it refreshes the list and the selected Automation's recent runs,
+including runs that start after the page opens.
 
 ## The rule this design enforces
 
@@ -373,17 +375,19 @@ Steps execute strictly in declaration order. Three kinds:
   AmpleFile Agent on a cadence deliberately. An agent hop records no History
   checkpoints and is never a created-files source.
 
+Quitting stops Automation admissions and waits for an admitted files step to
+finish its copy, restore point, and terminal receipts.
+
 **Per-step model.** A `chat` or `agent` step may name its own model,
 `"model": {"provider": "<provider>", "id": "<model id>"}`, in any declaration
-version. It applies only to the new Chat that step starts: the host sets it on
-that session before the first turn, so the Chat's later answers and
-continuations keep it, and no Connected Folder's or the AmpleFile Agent's
-model and not the default model changes. A step without one uses the Connected Folder's (or
+version. The host saves the model with the new Chat's machine-local identity
+before its first turn. Later answers and continuations keep it across app restarts. A step without one uses the Connected Folder's (or
 the AmpleFile Agent's) model. Enabling refuses a step whose model AmpleFile does
 not know or whose provider is not connected, naming the step, so an unattended
 run never meets that first. `amplefile automations models` lists the connected
-models and whether each accepts images, so an automation that looks at
-screenshots, photos, or scans can name one that sees them. The AmpleFile Agent
+models. Each model's `seesImages` field is true or false when its harness
+reports the capability, or null when it is unknown. A step that reads
+screenshots, photos, or scans can choose a model that reports image support. The AmpleFile Agent
 is told to check this and to ask the person when the choice matters. Settings
 → Automations and `automations show` say which model a step uses.
 
@@ -436,8 +440,8 @@ The other declared exception is the **declared created-files handoff**: a
 source (`{"kind": "step-created-files", "step": "<id>"}` plus mandatory bounds
 — `maxFiles` and `maxTotalBytes` required, extension filters optional). It
 resolves host-side and deterministically as the manifest diff between that
-turn's own pre/post checkpoints, filtered by the declared bounds; no model
-output is parsed. Fail-closed edges: a missing checkpoint of the pair, or a
+turn's own pre/post checkpoints. It copies the selected bytes from History
+by their post-turn hashes, even if the source paths subsequently change. Fail-closed edges: a missing checkpoint of the pair, or a
 filter-matching file the capture skipped (oversized or unreadable), fails the
 hop with a typed error naming the gap — a partial handoff is never silently
 delivered.
@@ -704,7 +708,7 @@ machine-wide count, step-count, or exact-path-count quota.
 - Settings surface and pending proposals — `src/local/automations/automation-proposal-scan.ts`, the `automationSettings` facade in `src/local/api/automation-settings.ts`, the `amplefile:automations:*` channels in `desktop/src/`, `web-local/src/components/modals/AutomationsPane.tsx`; `tests/amplefile-automation-proposal-scan.test.ts`, `tests/automations-settings-api.test.ts`, `tests/automations-settings-ui.test.ts`.
 - Per–Connected Folder view and trigger summaries — `src/shared/automation-presentation.ts` (the one trigger summary Settings, the Info panel, and the route share), `ampleFileAutomationConnectedFolderRoles` in `src/local/automations/automation-declarations.ts`, the `/api/connected-folders/:id/automations` routes in `src/local/api/automation-settings.ts`, `web-local/src/hooks/useFolderAutomations.ts`, `web-local/src/components/file-manager/file-manager-automations.ts`; `tests/folder-automations.test.ts`.
 - Ready-made Automations — `src/shared/automation-templates.ts`, `src/local/automations/automation-templates.ts`.
-- Folder watching across runs — the change rule, the comparison after runs, placed-file identities, and the follow-up set in `src/local/automations/automation-file-observer.ts`; the pause, which acts are a run's work, and the follow-up cause in `src/local/automations/automation-service.ts`; what acts and Pi's write and edit tools placed, moved, or removed is recorded through `src/local/api/automation-attribution.ts`, from `src/local/api/act-lane.ts` and every Chat client (`src/local/engine/engine-conversation-client.ts` reports each file edit), a files step's copies from `src/local/api/automation-hops.ts`, and a step's request lineage from `src/local/server.ts`; `tests/amplefile-automation-file-observer.test.ts`, `tests/amplefile-automation-service.test.ts`, `tests/amplefile-automation-run-attribution.test.ts`, `tests/connected-folder-file-verbs.test.ts`.
+- Folder watching across runs — `src/local/automations/automation-file-observer.ts` compares folder changes and detects follow-up arrivals. `src/local/automations/automation-service.ts` owns the pause, run attribution, and follow-up decisions. `src/local/api/automation-attribution.ts` records effects from the act lane, AmpleFile Engine file events, and files steps with their request lineage. Coverage lives in `tests/amplefile-automation-file-observer.test.ts`, `tests/amplefile-automation-service.test.ts`, `tests/amplefile-automation-run-attribution.test.ts`, and `tests/connected-folder-file-verbs.test.ts`.
 - Folder catch-up — `ifMissed` in `src/local/automations/automation-declarations.ts`, the comparison and owed set in `src/local/automations/automation-file-observer.ts`, saved snapshots and running markers in `src/local/automations/automation-file-snapshots.ts`, load/save and the pre-run comparison in `src/local/automations/automation-service.ts`; `tests/amplefile-automation-folder-catch-up.test.ts`.
 
 ## Deliberately not in this design

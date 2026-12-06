@@ -114,6 +114,47 @@ function stubWindowBridge(t: test.TestContext, onOpenLocation: (callback: (locat
 
 const conversationPosts = (requests: Array<{ path: string; method: string }>) => requests.filter((request) => request.method === "POST" && request.path.endsWith("/conversations")).map((request) => request.path);
 
+test("the Info draft survives an AI status failure and a dismissed setup dialog", async (t) => {
+  let status: "offline" | "needs-setup" | "configured" = "offline";
+  const harness = await createFileManagerHarness(t, answers((path) => {
+    if (path.startsWith("/api/agent/status")) {
+      if (status === "offline") throw new Error("Couldn’t read AI status. Try again.");
+      return { status: { ready: true, configured: status === "configured", provider: "test", model: "synthetic" } };
+    }
+    if (path.startsWith("/api/agent/models")) return { harnesses: [] };
+    return bootstrapAnswer(path, {});
+  }));
+  keepStorage(t);
+  stubWindowBridge(t, (location, onTaken) => {
+    location({ place: gardenPlace, path: "", select: null });
+    onTaken?.();
+    return () => {};
+  });
+  const { App } = await import("../web-local/src/App.js");
+  const { dom } = harness;
+  await dom.render(createElement(App));
+  const field = () => dom.container.querySelector<HTMLInputElement>('[aria-label="Message the Worker"]');
+  const sendButton = () => dom.container.querySelector<HTMLButtonElement>("button.fm-send")!;
+  await dom.waitFor(() => Boolean(field()));
+  await send(dom, "Keep my draft");
+  assert.equal(field()?.value, "Keep my draft");
+  assert.equal(sendButton().disabled, false);
+
+  status = "needs-setup";
+  await dom.act(() => sendButton().click());
+  const dialog = () => dom.container.querySelector(".connect-ai-dialog");
+  await dom.waitFor(() => Boolean(dialog()));
+  await dom.act(() => dialog()!.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click());
+  assert.equal(field()?.value, "Keep my draft");
+  assert.deepEqual(conversationPosts(harness.requests), []);
+
+  status = "configured";
+  await dom.act(() => sendButton().click());
+  await dom.waitFor(() => conversationPosts(harness.requests).length === 1);
+  assert.deepEqual(conversationPosts(harness.requests), ["/api/connected-folders/garden/conversations"]);
+  assert.equal(field(), null);
+});
+
 test("a new window handed a Connected Folder after its first read waits for it, draws only it, and sends to its Worker", async (t) => {
   const harness = await createFileManagerHarness(t, answers(bootstrapAnswer));
   // A fresh window: nothing kept for it, so it would otherwise fall back to the first Connected Folder, Lab.

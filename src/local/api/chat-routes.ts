@@ -8,7 +8,6 @@ import { copyEngineConversation } from "../engine/engine-conversation-client.js"
 import { createLocalEventSink } from "../local-event-stream.js";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { engineNotRunning } from "./engine-models.js";
 import {
   conversationsDir,
   createConversation,
@@ -389,11 +388,9 @@ export async function copyConversation(
   const carried = settledChatMessages(messages);
   const forkTitle = (title?.trim() || `${summary.title} (copy)`).slice(0, 200);
   const id = `chat-${randomUUID()}`;
-  if (carried.length) {
-    if (!state.engine) throw engineNotRunning();
-    // A portable Chat can lack a local session. Its transcript seeds the new thread on first use.
-    await copyEngineConversation(state.engine, connectedFolder.connectedFolderRoot, sourceConversationId, id);
-  }
+  const lastReply = carried.at(-1);
+  const runId = lastReply?.turnId && state.clients.get(clientKey(connectedFolder.id, sourceConversationId))?.completedRunId(lastReply.turnId);
+  if (runId && state.engine) await copyEngineConversation(state.engine, connectedFolder.connectedFolderRoot, sourceConversationId, id, runId);
   const conversation = await writeCopiedConversation(connectedFolder.connectedFolderRoot, id, forkTitle, carried);
   return { conversation, copiedMessages: carried.length };
 }

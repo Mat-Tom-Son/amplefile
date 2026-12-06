@@ -43,7 +43,6 @@ test("the engine is started and told its settings once, and one connection serve
   assert.equal(await link.call("a"), "a on engine 1");
   assert.equal(await link.stream("b", {}, () => {}).done, "b on engine 1");
   assert.deepEqual(log, ["start", "connect", "configure"]);
-  assert.equal(link.origin, "http://engine-1");
   await link.close();
   assert.deepEqual(log.slice(3), ["close", "stop"]);
 });
@@ -80,7 +79,6 @@ test("an engine that ended is started again for the next request and told its se
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(await Promise.all([link.call("a"), link.call("b")]), ["a on engine 2", "b on engine 2"], "requests made together share one restart");
   assert.deepEqual(log, ["start", "connect", "configure", "start", "connect", "configure"]);
-  assert.equal(link.origin, "http://engine-2");
   assert.deepEqual(warnings, ["The AmpleFile Engine stopped; starting it again."]);
 });
 
@@ -108,4 +106,21 @@ test("a request cancelled before the connection opened is never made", async () 
   await link.ready();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(asked, []);
+});
+
+test("a surviving process retries configuration after its first connection fails to configure", async () => {
+  const { start, running } = engines();
+  let fail = true;
+  let ready = false;
+  const link = new EngineLink(start, async () => {
+    if (fail) throw new Error("Configuration failed.");
+    ready = true;
+  });
+  try {
+    await assert.rejects(link.ready(), /Configuration failed/);
+    fail = false;
+    assert.equal(await link.call("status"), "status on engine 1");
+    assert.equal(ready, true);
+    assert.equal(running.length, 1);
+  } finally { await link.close(); }
 });

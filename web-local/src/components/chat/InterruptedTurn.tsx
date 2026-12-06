@@ -15,8 +15,15 @@ export function InterruptedTurn({ interruption, steps, actor, onContinue, onSetU
     <section className="turn-interruption" role="status" aria-label={copy.heading}>
       <strong>{copy.heading}</strong>
       <span>{copy.text}</span>
+      {/* What went wrong, as the host saved it. A person's own Stop needs no second line. */}
+      {interruption.reason !== "cancelled" && interruption.message && interruption.message !== copy.text ? <span>{interruption.message}</span> : null}
       {setup && onSetUp ? <button className="ui-control ui-control--primary" type="button" onClick={onSetUp}>Set Up AI</button> : null}
       {canContinue ? <button className="ui-control" type="button" onClick={onContinue}>Continue</button> : null}
     </section>
   );
+}
+
+/** The host can save the card's detail as the transcript placeholder when there is no reply text. */
+export function replyContent(content: string, interruption?: ChatMessageInterruption): string {
+  return interruption?.message && !interruption.partialResponse && content.trim() === interruption.message.trim() ? "" : content;
 }

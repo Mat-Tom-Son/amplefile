@@ -4,14 +4,15 @@
  * JSON line in and one JSON line out. Sources: native/computer-control.
  */
 import { execFile } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
-import { access, lstat, mkdir, readdir, readFile, realpath } from "node:fs/promises";
+import { access, mkdir, realpath } from "node:fs/promises";
 import net from "node:net";
 import { release } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { ComputerControlStatus } from "../../shared/computer-control.js";
+import { computerHelperBundleDigest, HelperArtifactMismatch } from "./bundle-digest.js";
 import { parseLookResponse, type LookResponse } from "./outline.js";
 import {
   toFiniteNumber, toOptionalString,
@@ -196,24 +197,20 @@ export class ComputerHelper {
     return { accessibility: result?.accessibility === true, screenRecording: result?.screenRecordingCapturable === true };
   }
 
-  /**
-   * What the window shows. A plain check asks only a helper that is already
-   * running; `launch` starts it first. Neither asks macOS for anything.
-   */
-  async probe(options: { launch?: boolean; signal?: AbortSignal } = {}): Promise<ComputerControlStatus> {
+  /** Checks only a running helper, without starting it or asking macOS for permission. */
+  async probe(signal?: AbortSignal): Promise<ComputerControlStatus> {
     const checkedAt = new Date().toISOString();
     if (!supportsComputerControl()) {
       return { state: "unavailable", checkedAt, detail: "Computer Control requires macOS 14 or later.", facts: { accessibility: false, screenRecording: false, supportedOS: false } };
     }
     let connected = false;
     try {
-      if (options.launch) await this.ensureProtocol(options.signal);
-      const diagnostics = await this.daemonCommand<any>("diagnostics", {}, 1_000, options.signal);
+      const diagnostics = await this.daemonCommand<any>("diagnostics", {}, 1_000, signal);
       connected = true;
-      if (!await this.isThisHelper({ protocolVersion: diagnostics.protocolVersion, pid: diagnostics.pid, executablePath: toOptionalString(diagnostics.executablePath) }, options.signal)) {
+      if (!await this.isThisHelper({ protocolVersion: diagnostics.protocolVersion, pid: diagnostics.pid, executablePath: toOptionalString(diagnostics.executablePath) }, signal)) {
         throw new Error("The running computer helper does not match this application. Check setup again while no Chat is working.");
       }
-      const permissions = await this.daemonCommand<any>("checkPermissions", {}, 6_000, options.signal);
+      const permissions = await this.daemonCommand<any>("checkPermissions", {}, 6_000, signal);
       const ready = permissions.accessibility === true && permissions.screenRecordingCapturable === true;
       return {
         state: ready ? "ready" : "setup_required", checkedAt,
@@ -229,11 +226,10 @@ export class ComputerHelper {
         },
       };
     } catch (error) {
-      if (options.signal?.aborted) throw error;
-      const idle = !options.launch && !connected;
+      if (signal?.aborted) throw error;
       return {
-        state: idle ? "unknown" : "unavailable", checkedAt,
-        detail: idle ? "The computer helper is idle. It starts when you use Computer Control; an idle helper is not a lost connection." : error instanceof Error ? error.message : String(error),
+        state: !connected ? "unknown" : "unavailable", checkedAt,
+        detail: !connected ? "The computer helper is idle. It starts when you use Computer Control; an idle helper is not a lost connection." : error instanceof Error ? error.message : String(error),
         facts: { accessibility: false, screenRecording: false, path: this.appPath },
       };
     }
@@ -241,7 +237,7 @@ export class ComputerHelper {
 
   /** A setup step the window asked for: ask macOS for both permissions, open one Settings pane, or restart the helper. */
   async setup(action: "request-permissions" | "accessibility" | "screen-recording" | "recheck", signal?: AbortSignal): Promise<ComputerControlStatus> {
-    if (!supportsComputerControl()) return await this.probe({ ...(signal ? { signal } : {}) });
+    if (!supportsComputerControl()) return await this.probe(signal);
     await this.ensureProtocol(signal);
     const options = { ...(signal ? { signal } : {}) };
     // Asking for Accessibility and attempting a capture lists the helper in both Settings panes.
@@ -249,7 +245,7 @@ export class ComputerHelper {
     else if (action === "accessibility") await this.command("openPermissionPane", { kind: "accessibility" }, options);
     else if (action === "screen-recording") await this.command("openPermissionPane", { kind: "screenRecording" }, options);
     else await this.restart(signal);
-    return await this.probe(options);
+    return await this.probe(signal);
   }
 
   async listApps(signal?: AbortSignal): Promise<HelperApp[]> {
@@ -335,8 +331,6 @@ async function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-class HelperArtifactMismatch extends Error {}
-
 /**
  * Whether the executable a running helper reports is this app's helper.
  * Gatekeeper may relocate an exact signed helper without changing its bytes
@@ -367,7 +361,7 @@ export async function verifyHelperExecutable(actual: string, expected: string, s
     if (parts[0] !== "AppTranslocation" || parts.length < 5
       || parts.slice(-3).join(path.sep) !== path.join("Contents", "MacOS", path.basename(expectedPath))
       || path.basename(actualApp) !== path.basename(expectedApp) || !expectedApp.endsWith(".app")) return false;
-    const [actualDigest, expectedDigest] = await Promise.all([bundleDigest(actualApp, signal), bundleDigest(expectedApp, signal)]);
+    const [actualDigest, expectedDigest] = await Promise.all([computerHelperBundleDigest(actualApp, signal), computerHelperBundleDigest(expectedApp, signal)]);
     if (actualDigest !== expectedDigest) return false;
     const executable = await run("/usr/bin/plutil", ["-extract", "CFBundleExecutable", "raw", "-o", "-", path.join(expectedApp, "Contents", "Info.plist")], options);
     if (executable.stdout.trim() !== path.basename(expectedPath)) return false;
@@ -388,24 +382,4 @@ export async function verifyHelperExecutable(actual: string, expected: string, s
     // A failed inspection is no evidence of a different helper: report it rather than restart a possibly busy one.
     throw new Error("Unable to verify the running computer helper identity.", { cause: error });
   }
-}
-
-async function bundleDigest(root: string, signal?: AbortSignal): Promise<string> {
-  const digest = createHash("sha256");
-  let entries = 0, bytes = 0;
-  async function visit(relative: string): Promise<void> {
-    signal?.throwIfAborted();
-    const filename = path.join(root, relative), info = await lstat(filename);
-    if (++entries > 128 || info.isSymbolicLink() || (!info.isDirectory() && !info.isFile())) throw new HelperArtifactMismatch("Unexpected helper contents.");
-    digest.update(`${info.isDirectory() ? "directory" : "file"}\0${relative}\0${info.mode & 0o777}\0`);
-    if (info.isDirectory()) {
-      for (const name of (await readdir(filename)).sort()) await visit(path.join(relative, name));
-    } else {
-      bytes += info.size;
-      if (bytes > 64 * 1024 * 1024) throw new HelperArtifactMismatch("Helper exceeds its expected size.");
-      digest.update(await readFile(filename)); digest.update("\0");
-    }
-  }
-  await visit("");
-  return digest.digest("hex");
 }

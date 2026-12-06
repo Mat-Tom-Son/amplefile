@@ -15,7 +15,7 @@ import { FluentGlyph } from "../chrome/common";
 import { FileTypeIcon } from "../tree/FileTypeIcon";
 import { RuntimeContextPreview, turnChangedFiles, type TurnChangedFile, type ConnectedFolderPathLinkResolver } from "./activity";
 import { GeneratedImages, turnGeneratedImages } from "./GeneratedImages";
-import { InterruptedTurn } from "./InterruptedTurn";
+import { InterruptedTurn, replyContent } from "./InterruptedTurn";
 import { SafeMarkdownAnchor } from "./SafeMarkdownAnchor";
 
 export type { ConnectedFolderPathLinkResolver };
@@ -96,7 +96,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
             renderText={(content, links) => <MarkdownMessage content={content} connectedFolderLinks={links} onOpenConnectedFolderFile={onOpenConnectedFolderFile} />}
           />
         ) : null}
-        {turnView.answer ? <MarkdownMessage
+        {replyContent(turnView.answer, message.interruption) ? <MarkdownMessage
           content={turnView.answer}
           connectedFolderLinks={message.role === "assistant" ? connectedFolderLinks : null}
           onOpenConnectedFolderFile={message.role === "assistant" ? onOpenConnectedFolderFile : undefined}

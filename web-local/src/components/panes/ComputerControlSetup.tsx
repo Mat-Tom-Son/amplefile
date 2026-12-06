@@ -4,8 +4,6 @@ import { Check, Circle, Loader2 } from "../chrome/icons";
 import { computerControlReadiness, type ComputerControlSetupAction, type ComputerControlStatus } from "../../../../src/shared/computer-control";
 import { api, errorText } from "../../lib/api";
 
-type ComputerAction = Exclude<ComputerControlSetupAction, "start-check">;
-
 /** How long Allow keeps watching System Settings for the person's answer. */
 const watchMs = 5 * 60_000;
 
@@ -17,9 +15,9 @@ const watchMs = 5 * 60_000;
  * can offer it before any folder is connected.
  */
 export function ComputerControlSetup() {
-  const [status, setStatus] = useState<ComputerControlStatus | null>(null);
-  const [busy, setBusy] = useState<ComputerAction | null>(null);
-  const [error, setError] = useState<{ source: "read" | ComputerAction; message: string } | null>(null);
+  const [status, setStatus] = useState<ComputerControlStatus | null>();
+  const [busy, setBusy] = useState<ComputerControlSetupAction | null>(null);
+  const [error, setError] = useState<{ source: "read" | ComputerControlSetupAction; message: string } | null>(null);
   const [watching, setWatching] = useState(false);
   const watchUntil = useRef(0);
   const restarted = useRef(false);
@@ -50,7 +48,7 @@ export function ComputerControlSetup() {
     return () => { alive.current = false; controller.abort(); request.current?.abort(); window.clearInterval(timer); window.removeEventListener("focus", read); };
   }, []);
 
-  async function act(action: ComputerAction, quiet = false): Promise<ComputerControlStatus | null> {
+  async function act(action: ComputerControlSetupAction, quiet = false): Promise<ComputerControlStatus | null> {
     if (request.current) return null;
     const controller = new AbortController();
     request.current = controller;
@@ -102,10 +100,11 @@ export function ComputerControlSetup() {
   }, [watching]);
 
   const ready = status?.state === "ready";
-  const unavailable = status?.state === "unavailable" && status.facts?.supportedOS === false;
+  const unavailable = status === null || status?.facts?.supportedOS === false;
+  const canSetUp = Boolean(status) && !unavailable;
   const facts = status?.facts ?? {};
-  const label = busy === "request-permissions" ? "Asking macOS…" : watching ? "Waiting for Your OK" : computerControlReadiness(status).label;
-  const permissions: Array<{ key: "accessibility" | "screenRecording"; action: ComputerAction; title: string; detail: string }> = [
+  const label = busy === "request-permissions" ? "Asking macOS…" : watching ? "Waiting for Your OK" : unavailable ? "Unavailable" : computerControlReadiness(status).label;
+  const permissions: Array<{ key: "accessibility" | "screenRecording"; action: ComputerControlSetupAction; title: string; detail: string }> = [
     { key: "accessibility", action: "accessibility", title: "Accessibility", detail: "lets it click and type" },
     { key: "screenRecording", action: "screen-recording", title: "Screen Recording", detail: "lets it see the screen" },
   ];
@@ -114,10 +113,10 @@ export function ComputerControlSetup() {
   return (
     <section className="computer-control-setup" aria-label="Computer Control setup" aria-busy={Boolean(busy)}>
       <div className="computer-control-status"><strong role="status">{label}</strong></div>
-      {!ready && !unavailable ? <p>Computer Control lets your Worker see your screen and use the mouse and keyboard when you ask it to. macOS needs your OK first.</p> : null}
-      {unavailable ? <p>{status?.detail}</p> : null}
+      {!ready && canSetUp ? <p>Computer Control lets your Worker see your screen and use the mouse and keyboard when you ask it to. macOS needs your OK first.</p> : null}
+      {unavailable ? <p>{status?.detail ?? "Computer Control is unavailable in this app."}</p> : null}
       {ready ? <p>Your Worker can see the screen and use apps when you ask it to.</p> : null}
-      {!ready && !unavailable ? (
+      {!ready && canSetUp ? (
         <>
           {known ? (
             <ul className="setup-checklist" aria-label="Permissions">
@@ -140,7 +139,7 @@ export function ComputerControlSetup() {
       ) : null}
       {ready ? <div className="computer-control-actions"><button className="ui-control" type="button" disabled={Boolean(busy)} onClick={() => void act("check")}>{busy === "check" ? "Checking…" : "Check Again"}</button></div> : null}
       {error ? <p className="computer-control-error" role="alert">{error.message} {error.source === "recheck" && <button className="ui-control" type="button" disabled={Boolean(busy)} onClick={() => void act("recheck")}>Retry Restart</button>}</p> : null}
-      {!unavailable ? (
+      {canSetUp ? (
         <details className="computer-control-optional">
           <summary>Technical Details</summary>
           {facts.helper || facts.path ? (

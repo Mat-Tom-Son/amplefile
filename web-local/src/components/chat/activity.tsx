@@ -144,7 +144,7 @@ function ToolStep({
   const key = toolKey(entry);
   const active = isActivePhase(entry.phase);
   // A step that did not finish says so: it failed, or the turn was stopped while it ran.
-  const status = entry.phase === "error" ? "Failed" : entry.phase === "interrupted" ? "Stopped" : null;
+  const status = toolStepStatus(entry);
   const target = entry.edit?.path ?? entry.detail?.trim() ?? "";
   const command = commandTools.has(key);
   const candidate = !command && target ? connectedFolderRelativeToolPath(target, connectedFolderRoot) : null;
@@ -476,14 +476,18 @@ export function toolVerb(key: string, active: boolean, title = humanizeTool(key)
 }
 
 /** One finished tool call as a sentence fragment: "Read Character Map.md". */
-export function toolStepLabel(entry: RuntimePreviewEntry): string {
+function toolStepLabel(entry: RuntimePreviewEntry): string {
   const key = toolKey(entry);
   const target = entry.detail?.trim() ?? "";
   const display = stepTarget(key, target);
-  // A step the turn was stopped in never finished, so it is not said to have.
-  const stopped = entry.phase === "interrupted";
-  const label = display ? `${toolVerb(key, stopped, toolTitle(entry))} ${display}`.trim() : bareToolVerb(key, stopped, toolTitle(entry));
-  return stopped ? `Stopped: ${label}` : label;
+  const status = toolStepStatus(entry);
+  const unfinished = status !== null || isActivePhase(entry.phase);
+  const label = display ? `${toolVerb(key, unfinished, toolTitle(entry))} ${display}`.trim() : bareToolVerb(key, unfinished, toolTitle(entry));
+  return status ? `${status}: ${label}` : label;
+}
+
+function toolStepStatus(entry: RuntimePreviewEntry): "Failed" | "Stopped" | null {
+  return entry.phase === "error" ? "Failed" : entry.phase === "interrupted" ? "Stopped" : null;
 }
 
 /**
@@ -503,7 +507,14 @@ export function workStepsSummary(entries: RuntimePreviewEntry[]): string {
   const order: string[] = [];
   const touched = new Map<string, Set<string>>();
   const titles = new Map<string, string>();
+  let failed = 0;
+  let stopped = 0;
+  let running = 0;
   for (const tool of tools) {
+    const status = toolStepStatus(tool);
+    if (status === "Failed") { failed++; continue; }
+    if (status === "Stopped") { stopped++; continue; }
+    if (isActivePhase(tool.phase)) { running++; continue; }
     const key = toolKey(tool);
     let targets = touched.get(key);
     if (!targets) {
@@ -514,12 +525,15 @@ export function workStepsSummary(entries: RuntimePreviewEntry[]): string {
     }
     targets.add(commandTools.has(key) ? tool.id : tool.detail?.trim() || tool.id);
   }
-  return order.map((key, index) => {
+  const phrases = order.map((key) => {
     const verbs = toolVerbs[key];
     const count = touched.get(key)?.size ?? 1;
-    const phrase = verbs ? (count > 1 ? verbs.many(count) : verbs.one) : `Used ${titles.get(key) ?? humanizeTool(key)}`;
-    return index === 0 ? phrase : `${phrase.charAt(0).toLowerCase()}${phrase.slice(1)}`;
-  }).join(", ");
+    return verbs ? (count > 1 ? verbs.many(count) : verbs.one) : `Used ${titles.get(key) ?? humanizeTool(key)}`;
+  });
+  if (failed) phrases.push(`${failed} ${failed === 1 ? "step" : "steps"} failed`);
+  if (stopped) phrases.push(`${stopped} ${stopped === 1 ? "step" : "steps"} stopped`);
+  if (running) phrases.push(`${running} ${running === 1 ? "step" : "steps"} in progress`);
+  return phrases.map((phrase, index) => index === 0 ? phrase : `${phrase.charAt(0).toLowerCase()}${phrase.slice(1)}`).join(", ");
 }
 
 /** The first sentence of a finished thought, without Markdown or code. */

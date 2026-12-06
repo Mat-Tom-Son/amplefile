@@ -22,7 +22,7 @@ import { AmpleFileCliError } from "../cli/protocol.js";
 import { getConnectedFolder } from "../connected-folder.js";
 import { createAmpleFileActFacade } from "./act-lane.js";
 import { ampleFileAgentScope } from "./amplefile-agent-routes.js";
-import { composeBackgroundJobLines, deliverBackgroundJobs, settleEndedJobsOnRequest, undeliveredSettledJobs } from "./background-jobs.js";
+import { composeBackgroundJobLines, deliverBackgroundJobs, evaluateTurnAndJobs, undeliveredSettledJobs } from "./background-jobs.js";
 import { publishControlHint } from "./event-streams.js";
 import { badRequest, errorMessage, httpError, match, notFound, readJsonBody, sendJson } from "./http.js";
 import { childTurnAwaitsDelivery, clampUtf8, turnStatusFor } from "./request-records.js";
@@ -173,15 +173,9 @@ export function queueRequestGraphSettle(state: LocalApiState, taskId: string): v
     state.turnsSettledThisRun.delete(oldest);
   }
   state.requestSettleChain = state.requestSettleChain
-    .then(() => evaluateRequestGraphSettle(state, taskId))
+    .then(() => evaluateTurnAndJobs(state, taskId))
     .catch((error: unknown) => {
       console.error(`A request continuation could not be evaluated: ${errorMessage(error)}`);
-    })
-    // A reserved follow-up keeps the request working, so it never reads done between the turn's
-    // end and the turn that reports a job which finished meanwhile.
-    .then(() => settleEndedJobsOnRequest(state, taskId))
-    .catch((error: unknown) => {
-      console.error(`A background job's end could not reach its request: ${errorMessage(error)}`);
     });
 }
 

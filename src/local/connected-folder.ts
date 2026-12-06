@@ -1653,7 +1653,7 @@ export async function registeredConnectedFolderOutline(): Promise<Array<{ id: st
  * registered Connected Folder, or on anything inside one: that content belongs to the
  * nested Connected Folder's own Worker and History.
  */
-async function assertOutsideNestedFolders(connectedFolderRoot: string, relativePath: string): Promise<void> {
+export async function assertOutsideNestedFolders(connectedFolderRoot: string, relativePath: string): Promise<void> {
   const path = comparableRelative(relativePath);
   if (!path) return;
   for (const nested of await nestedRegisteredConnectedFolderPaths(connectedFolderRoot)) {

@@ -129,7 +129,7 @@ try {
   assert.match(await again.client.prompt("Reply with just the word OK.", turn("task-4")), /OK/);
   step("the Chat works again after Stop");
 
-  assert.equal(await copyEngineConversation(engine.chats, folder, "smoke-chat", "smoke-copy"), true);
+  assert.equal(await copyEngineConversation(engine.chats, folder, "smoke-chat", "smoke-copy", again.client.completedRunId("task-4")!), true);
   const copy = chat("smoke-copy");
   assert.match(await copy.client.prompt("Which word did I ask you to remember earlier? Answer with the word.", turn("task-5")), /MARMALADE/);
   step("a copied Chat remembers the original");

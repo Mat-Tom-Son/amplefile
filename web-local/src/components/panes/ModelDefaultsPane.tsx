@@ -4,6 +4,7 @@ import { providerStatusLabel, providersThatMakePictures, type ModelChoice, type 
 import { fixtureHarnesses } from "../../fixtures/settings-fixture";
 import { api, errorText } from "../../lib/api";
 import { subscribeControlEvents } from "../../lib/control-events";
+import { saveModelChoice } from "../../lib/model-choice";
 import type { AgentModel } from "../../types";
 import { ImageModelSection, type ImageModelSettings } from "./ImageModelSection";
 import { ModelCatalogList, modelCatalogKey } from "./ModelCatalogList";
@@ -68,7 +69,9 @@ export function ModelDefaultsPane({ fixtureMode = false, connectedFolders, focus
 
   useEffect(() => {
     if (fixtureMode) return;
-    const unsubscribe = subscribeControlEvents((hint) => { if (hint === "models" || hint === "reset") setRevision((current) => current + 1); });
+    const unsubscribe = subscribeControlEvents((hint) => {
+      if (hint === "models" || hint === "connected-folders" || hint === "reset") setRevision((current) => current + 1);
+    });
     return unsubscribe;
   }, [fixtureMode]);
 
@@ -103,7 +106,7 @@ export function ModelDefaultsPane({ fixtureMode = false, connectedFolders, focus
     setSaving(true);
     setSaveError(null);
     try {
-      setTable(await api<ModelDefaults>("/api/agent/model-defaults", { method: "PUT", body: { target, choice } }));
+      setTable(await saveModelChoice(target, choice));
     } catch (caught) {
       setSaveError(errorText(caught));
     } finally {

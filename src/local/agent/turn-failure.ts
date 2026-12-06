@@ -46,6 +46,7 @@ function isContextOverflow(message: string): boolean {
 }
 
 type TurnFailureCause =
+  | "interrupted"
   | "billing"
   | "credentials"
   | "model_access"
@@ -104,6 +105,7 @@ function retries(count = 0): string {
 
 /** Sorts a failed turn's provider or harness error into a fixed cause and sentence. */
 export function describeProviderFailure(input: ProviderFailureInput): TurnFailureDescription {
+  if (input.kind === "interrupted") return { cause: "interrupted", text: "The harness interrupted this turn. Continue to pick up where it stopped." };
   const message = input.message;
   if (input.kind === "length") {
     return {

@@ -32,15 +32,15 @@ export async function publishMacRelease({
   const tag = `v${version}`;
   github.assertPublic(repository, productName);
   assertTagFree({ repository, tag, existing: github.existingRelease(repository, tag) });
-  const checkBridge = () => {
+  const checkFeeds = () => {
     github.assertPublic(legacyMacBridge.repository, productName);
     const bridge = github.latestRelease(legacyMacBridge.repository);
     if (bridge?.tag !== legacyMacBridge.tag || !sameRepository(bridge.feed, repository)) {
       throw new Error(`Copies through 0.1.4 need ${legacyMacBridge.repository.slug} to serve ${legacyMacBridge.tag} as latest with an update feed of ${repository.slug}. Restore the bridge before publishing.`);
     }
+    assertFeedContinuity({ repository, version, latest: github.latestRelease(repository) });
   };
-  checkBridge();
-  assertFeedContinuity({ repository, version, latest: github.latestRelease(repository) });
+  checkFeeds();
 
   const local = assets.map((asset) => ({
     ...asset,
@@ -64,7 +64,8 @@ export async function publishMacRelease({
 
   // Uploads take time. Recheck authority and bytes at the public effect boundary.
   await beforePublic();
-  checkBridge();
+  checkFeeds();
+  remote(true);
   github.publishDraft(repository, tag, `Could not publish ${productName} macOS release ${tag} in ${repository.slug}`);
   const release = remote(false);
   // Installed copies are offered the release GitHub marks latest, so it must be this one.
@@ -179,6 +180,10 @@ export function assertRemoteRelease({ release, repository, tag, productName, ass
       throw new Error(`${asset.name} has remote digest ${found.digest || "missing"} in ${repository.slug}; expected sha256:${asset.sha256}.`);
     }
   }
+  if (release.assets.length !== assets.length) {
+    const extra = release.assets.find(item => !assets.some(expected => expected.name === item.name));
+    throw new Error(`${productName} Mac release ${tag} contains an unexpected asset${extra ? ` (${extra.name})` : ""}. Inspect the draft before retrying.`);
+  }
   return release;
 }
 
@@ -253,213 +258,12 @@ export function releaseCreateArguments({ repository, tag, title, notes, assetPat
 }
 
 export function releaseNotes({ productName, version, arch, teamId }) {
-  const lines = [
+  return [
     `${productName} ${version} for macOS`,
     "",
     `Signed with Apple Team ID ${teamId}, notarized by Apple, and published for ${arch}.`,
     "Use the DMG for a first install. Existing updater-capable Mac installs consume the ZIP and latest-mac.yml assets.",
-  ];
-  if (version === "0.2.0") {
-    lines.push(
-      "",
-      "## What’s new",
-      "",
-      "- **Cut across windows.** Cut files in one AmpleFile window and paste them as a move in another. Refresh and the AmpleFile Agent shortcut work without a Connected Folder.",
-      "- **Moves and Merge.** Moves between Connected Folders and plain folders preserve the item on the same disk. Across disks, AmpleFile keeps the original when the copy would lose access rules or other checked metadata. Each merged folder follows its own conflict choice, and Undo checks retained copies before removing them.",
-      "- **Extract and Mac packages.** Extract places an archive’s single visible item beside the archive. Mac packages open as one item and keep their contents together. Extract carries a downloaded archive’s quarantine mark to its contents.",
-      "- **Drives and Trash.** Eject checks unfinished work on all volumes that leave with the disk. Drives that stop answering stay listed without a space estimate, and Trash identifies drives it couldn’t check.",
-    );
-  }
-  if (version === "0.2.1") {
-    lines.push(
-      "",
-      "## What’s new",
-      "",
-      "- **GPT‑6.2 Sol and Astra.** Pi 1.6.0 adds both models to the ChatGPT sign-in catalog. The Codex connection uses the selected reasoning effort when a new context starts.",
-      "- **AI Models settings.** Pick a model for This Worker or the AmpleFile Agent and it saves immediately. Manage shared provider connections and see the account details your connection returns.",
-      "- **File manager fixes.** Moves verify copies before removing originals. Restoring from Recently Deleted, merging extracted archives, dragging files back from Finder, and undoing file changes are more reliable.",
-      "- **Chat and window fixes.** Reopening the Chat panel keeps failed drafts without sending them again. Browser tabs keep their window ownership, and quitting waits for an update that is already being prepared.",
-    );
-  }
-  if (version === "0.2.3") {
-    lines.push(
-      "",
-      "## What’s new",
-      "",
-      "- **Get Info.** Choose Get Info from the File menu, an item’s menu, or the folder background, or press ⌘I. It opens the panel at Info for the selection, or for the folder shown.",
-      "- **Undo a Worker’s changes.** After a reply that changed files, Undo puts back only what is still as the Worker left it, and keeps anything you changed since.",
-      "- **Copies into Connected Folders.** Copies made by the `amplefile` command, a handoff, or an Automation keep links as links, leave the source’s own AmpleFile records behind, and name a clash “copy” the way the window does.",
-      "- **Names and History.** A name longer than 240 characters is refused with a message rather than quietly shortened. History restores renames, moves, New Folder, and New File reliably, including names that begin or end with a space.",
-      "- **Windows, Chat, and drives.** A Worker’s browser page opens in the window whose tab in front shows its Connected Folder. “Thought for …” keeps the right length after the window reconnects to a reply. Eject refuses with the same reasons as deleting a Connected Folder while work is running or waiting on that drive. Info no longer prints a note under a folder size it could not finish counting.",
-      "",
-      "Version 0.2.3 matches the Linux preview with the same changes; there is no 0.2.2 for macOS.",
-    );
-  }
-  if (version === "0.2.4") {
-    lines.push(
-      "",
-      "## What’s new",
-      "",
-      "- **Open Terminal Here.** Choose it from the File menu, a folder’s menu, the folder background, or the menu of a Standard Folder or Connected Folder in the sidebar, and a new Terminal window opens in that folder.",
-    );
-  }
-  if (version === "0.2.5") {
-    lines.push(
-      "",
-      "## What’s new",
-      "",
-      "- **Folder watches notice only real changes.** Opening, previewing, tagging, or renaming a file no longer starts an Automation. A file that arrives while an Automation is running now gets one follow-up run instead of being missed.",
-      "- **Run an Automation from the command line without waiting on it.** `amplefile automations run` returns as soon as the run starts, so the run’s own steps can use `amplefile` while it runs. `automations status` and `automations wait` follow it, and a run refused because another is still going says it started nothing.",
-      "- **Agents learn why work failed.** When a model provider refuses a turn, Chats, Automations, and the AmpleFile Agent say why instead of “The model stopped responding”: a model this account can’t use, a rejected key, a rate limit, an image the model can’t take, a conversation too long for the model, or a billing limit. The next turn in a Chat is told how the last one ended.",
-      "- **Trace a command after you stop waiting.** Every `amplefile` act takes `--request-id`, and `amplefile receipts show --id` says whether it ran and how it ended.",
-      "- **Writing Automations.** `amplefile help automations` says what each declaration version adds and shows a shape for every trigger, including a Connected Folder’s own top level.",
-    );
-  }
-  if (version === "0.2.6") {
-    lines.push(
-      "",
-      "## What’s new",
-      "",
-      "- **Names that begin or end with a space.** Restoring a save point, renaming, moving, and deleting now act on exactly that item. Before, the space was dropped, so a whole-folder restore could put a file back under a different name, and an action could reach a file with the same name minus the space.",
-      "- **Answer a Worker’s question right away.** An answer sent while the Worker is still finishing the turn that asked is no longer refused. It waits for that turn and continues the Chat once.",
-      "- **Search by name from the command line.** `amplefile search` finds files and folders by name, beside its matches in file text, and the window’s search uses the same rules. A search that matches more than 500 names stops there; narrow it to find the rest.",
-      "- **Remove a Skill you added.** `amplefile tools remove-skill` moves an imported Skill to Recently Deleted, like Remove Skill in Skills & Extensions. `tools remove` now says so when there is no such package instead of reporting success.",
-      "- **Errors for scripts.** With `--json`, the `amplefile` command reports its own errors as JSON too, with the same exit codes.",
-      "- **Saved keys stay private.** The file that holds your encrypted provider credentials, and its backup, are readable only by your account from the next time a credential is saved.",
-      "",
-      "Version 0.2.6 matches the Linux preview with the same changes.",
-    );
-  }
-  if (version === "0.2.7") {
-    lines.push(
-      "",
-      "## What’s new",
-      "",
-      "- **Search finds everything.** A search keeps going until it reaches the end, adding matches as they arrive, with Stop and Keep Searching. In a Connected Folder it now finds names past the first 20,000 items, and thousands of results scroll quickly.",
-      "- **A new window works in its own folder.** A window opened at a folder shows that folder, and its message box sends to that folder’s Worker, from its first moment. Before, a message sent right away could reach another Connected Folder’s Worker.",
-      "- **Connect This Folder in Info.** Outside a Connected Folder, Info shows a card under the folder with Connect This Folder, and Set Up AI when none is connected, instead of a line at the foot of the panel.",
-      "- **Notices that say what happened.** A move across disks names what moved and what was only copied, with the original still in its folder. A stopped reply, or one a provider refused for billing, mentions a saved reply only when there is one.",
-      "- **Set Up for Me once.** The card is offered once for each Connected Folder, and not again after the folder is moved, relinked, or reconnected.",
-      "- **Delegated work.** A question from handed-out work that the AmpleFile Agent has already shown you isn’t repeated in a later turn, and a result it has already read isn’t delivered to it again. Reads name their turn with `--parent-task`, which `amplefile chat wait` passes on.",
-      "- **Service Connections.** Check says whether a connection is signed in, needs no sign-in, or needs you to sign in, and its details keep saying so when you reopen them.",
-    );
-  }
-  if (version === "0.2.8") {
-    lines.push(
-      "",
-      "## What’s new",
-      "",
-      "- **Search by meaning.** Each Connected Folder keeps an index of its files and Chats on this computer. Search shows **Best Matches** above the usual results: the passages closest to what you typed, with where each is (a page, lines, a heading, a sheet), even when the words differ. Text files, Markdown, PDF, Word, PowerPoint, and spreadsheets are read; code and data files are matched by their words.",
-      "- **Roles.** A Connected Folder can say what it is for: a purpose, what to ask it for, what it produces, and what it accepts. Info shows the Role first and edits it in place, Set Up for Me writes one, and the `@` menu shows each Worker’s purpose. A Worker is told its own folder’s Role, and a parent’s Worker sees the Roles of the Connected Folders inside it.",
-      "- **Recall for Workers.** A Worker can ask the index where to look before it reads, and across the files of Connected Folders nested inside its own. The AmpleFile Agent finds which Worker knows about something with `amplefile search --everywhere --ranked`.",
-      "- **Info.** A Connected Folder’s Info says how much of it is indexed and why the rest was left out, and a selected file lists **Related** files.",
-      "- **@ in a Chat.** The window’s Chat composer offers Workers after `@` again.",
-      "- **A Worker’s first turn.** A Worker whose model comes from an Extension’s provider no longer sometimes fails its first turn with “No API key found” when another Chat starts at the same moment.",
-      "",
-      "The index is built and kept on this computer, using macOS’s own language model; nothing is sent anywhere to build it. Indexing starts when a Connected Folder is first shown and can take a minute or two for a large folder; Search works meanwhile and says when Best Matches are still catching up.",
-    );
-  }
-  if (version === "0.2.9") {
-    lines.push(
-      "",
-      "## What’s new",
-      "",
-      "- **Turn it off.** **Settings → Search → Search by Meaning and Recall** turns the index off for this computer. Off stops its background work, ends its helpers, and deletes the indexes; searching by name and file text works as before. Turning it on again rebuilds them as folders are used.",
-      "- **Recall for the AmpleFile Agent.** The AmpleFile Agent has its own `recall`: it finds which Connected Folder holds something, grouped by each folder’s Role, and searches its own earlier Chats.",
-      "- **A language model that ships with AmpleFile.** Search by meaning now uses a multilingual model inside the app (IBM Granite Embedding, run by llama.cpp) in place of macOS’s own. It runs in a helper of its own that starts when needed and exits about a minute after it was last used.",
-      "- **PDFs.** PDF text is read by a small helper of its own, so a PDF that cannot be read never slows the window. Info says how many PDFs were damaged, need a password, or are too large to read.",
-      "- **Recall only quotes what it may.** A match is shown only if its file is still in that Connected Folder and not ignored at that moment, and a Chat message only if it is still in the Chat. A busy Chat no longer hides the one older match you were looking for.",
-      "- **Roles keep your edits.** Saving a Role in Info changes only what you edited, tells you when that part changed underneath you, and never overwrites a Role file it cannot read.",
-      "- **Quieter in the background.** Nothing is indexed on a timer. A file or passage that could not be read is tried once more and then left until it changes. The index’s helpers always exit when idle, and Info stops checking once indexing has finished.",
-      "- **It says what it knows.** Info, Best Matches, a Worker’s recall, and the command line say when an index is partial, waiting, or could not be read, and no longer say indexing is under way when it is not. Long Chats are indexed without pausing the window.",
-      "",
-      "Search by meaning needs macOS 14 or later; on macOS 12 and 13, Search ranks by words. The download is about 315 MB, larger than 0.2.8’s because the model is inside it. The helper holds between about 0.7 and 1.9 GB of memory while it indexes or answers, depending on the Mac and the folder, and nothing when idle.",
-      "",
-      "After updating, each Connected Folder’s index is built again for the new model the first time the folder is shown or searched: a minute or two for a large folder. Search works meanwhile. Nothing in a Connected Folder is changed by this.",
-    );
-  }
-  if (version === "0.3.0") {
-    lines.push(
-      "",
-      "## What’s new",
-      "",
-      "- **Find words inside pictures and scans.** Smart Search reads English text in receipt photos, scanned PDFs and TIFFs on your Mac. A match in a PDF or multi-page TIFF shows its page number. AmpleFile recognizes up to 300 scanned pages per file. Open Details in Info to see which files are only partly searchable.",
-      "- **Search more documents.** Find text inside Pages, Numbers, Keynote, older Office files, email and EPUBs. An Excel match shows the sheet and row. Workers can use the same search to answer questions about your files.",
-      "- **Control when search runs.** Info shows progress and a time estimate when one is available. Pause a Connected Folder and resume where it left off, or turn Smart Search off for that folder. Settings → Search lets you pause or resume all enabled folders together.",
-      "- **Keep working while search catches up.** AmpleFile notices new and edited files in the background and resumes unfinished indexing after a restart. Updating from 0.2.9 keeps compatible search data and automatically revisits files the new reader can handle.",
-      "- **Edit a Connected Folder’s Role in Customize.** You can dismiss its Role in Info. Opening Settings from Customize now gives you a Back button that returns to where you were.",
-      "",
-      "Search by meaning requires macOS 14 or later. On macOS 12 and 13, Search ranks by words. HEIC and HEIF photos are outside this release’s picture support.",
-    );
-  }
-  if (version === "0.3.1") {
-    lines.push(
-      "",
-      "## What’s new",
-      "",
-      "- **See Smart Search at a glance.** In a Connected Folder’s Info panel, the Smart Search tile shows its status. Open it to pause search, see which files need attention, or change whether AmpleFile reads text in pictures and scans. Changes appear in other open windows.",
-      "- **Customize a Connected Folder in one place.** Choose its icon and color, describe its Role, and pick its Worker’s model and instructions. The Role travels with the folder. Worker instructions stay on this Mac and are also available in Settings → AI Models.",
-      "- **Find text that older indexes missed.** Search can recover spreadsheet cells and small or rotated picture labels, and read scanned text on a PDF page that also has selectable text. PDF matches keep their page numbers.",
-      "- **Search logs and exports.** Search recognizes more UTF-16 files, preserves the ends of long Markdown passages, and can search part of a large JSON export. Details shows when only part of a file was read.",
-      "",
-      "After updating from 0.3.0, Smart Search revisits affected files automatically. It keeps compatible embeddings, so you can leave your existing index in place.",
-    );
-  }
-  if (version === "0.3.2") {
-    lines.push(
-      "",
-      "## What’s new",
-      "",
-      "- **Choose which folders use Smart Search.** Open a Connected Folder’s Info tab and choose **Turn On Smart Search** to start indexing it. Folders indexed only under the old default start off. Explicit saved choices carry forward, and ordinary file search stays available.",
-      "- **Get current search results.** Smart Search notices replaced or edited files even when their size and modification time stay the same. It catches up after a gap in folder monitoring, reuses completed text extraction and OCR for identical documents, and identifies folders where indexing is off.",
-      "- **Find and open the right file.** Live search checks logs across page boundaries. Filename matches take priority as results arrive, each file appears once, and Mac apps and document bundles open correctly from search results.",
-      "- **Run folder Automations more reliably.** A new file at a name vacated during a run can trigger its follow-up even when the replacement has the same size and timestamp. Extension filters, including compound suffixes such as .tar.gz, work consistently at the top level and in watched subfolders.",
-      "- **Review Worker changes in History.** The change card lives above History when nothing is selected. Long filenames fit the card, and **Done** clears the card and change dots across windows. Marking files after a large change is faster.",
-      "- **Navigate large folders faster.** Date and Kind sorting do less work, measured folder sizes sort by the value shown, and typing a search skips redundant sorting. Shift–Arrow selection reverses cleanly, repeated letters cycle through names, and the keyboard keeps the active Search or Recents row in view. Go to Folder completes paths faster and respects Escape even while a request is running.",
-      "- **Get accurate Info and previews.** Folders and links in search results show their own details. Recalculate measures the selected folder, and partial sizes are labeled correctly. Info shows the selected picture immediately or a placeholder while it loads. Edited SVGs refresh, and visible tiles and Info share recovered thumbnails.",
-      "- **Keep your place across tabs and windows.** New folder tabs start at the top and the original tab remembers its scroll position. Reopened Recents tabs load immediately. Restoring tabs keeps the right one in front, disconnecting a folder clears stale navigation history, and menu commands follow the focused window while another opens. Tab dragging stays within its window, and new windows use available space beside an existing one.",
-      "- **Keep Worker settings and Chat input current.** Customize saves replacement models, instructions, and Role edits reliably. Role reads can be retried, and keyboard focus returns to the editor. Chat suggestions respect Shift–Return and Shift–Tab, reveal the chosen command or Worker mention, and keep input-method composition intact in model pickers. Typing a draft skips unnecessary model catalog checks.",
-      "- **Use less memory in image-heavy Chats.** Generated pictures load near the visible conversation and release preview memory when scrolled away or hidden. A picture saved to the folder can still be shown if its local preview is missing. Reopened Chat file links resolve against the current folder.",
-      "- **Type naturally in the Browser pane.** Confirming composed text in the address bar or Find in Page keeps the text in the field. History suggestions wait for a pause in typing, and late results stay dismissed.",
-      "- **Updated dependencies.** This build includes security updates for file pattern matching, archive handling, WebSocket connections, and process launching.",
-      "- **Lighter startup and tab switching.** Sample Connected Folders load only for the demo. File selections and search edits skip rebuilding saved tab histories.",
-    );
-  }
-  if (version === "0.3.3") {
-    lines.push(
-      "",
-      "## What’s new",
-      "",
-      "- **Dock icon.** On macOS Tahoe, AmpleFile uses its layered app icon. The manila folder fills the icon without the extra gray frame.",
-      "- **Info and History.** Smart Search fits on one line in Info. A gray minus shows when it’s off, and clicking it turns it on. Undo and Restore are the same size in History.",
-      "- **AI Models.** Provider Connections is at the top of both This Worker and AmpleFile Agent. Saved provider rows start collapsed, and **+ Connect Provider** is in the section heading.",
-    );
-  }
-  if (version === "0.3.4") {
-    lines.push(
-      "",
-      "## What’s new",
-      "",
-      "- **Faster Worker replies in large folders.** The restore points History takes before and after each reply read only the files that may have changed, not every file in the Connected Folder. Restores and Undo still compare every file they touch.",
-      "- **Online-only files stay in the cloud.** History no longer downloads iCloud Drive or Google Drive files that are online-only. If a Worker changes one, the reply’s changes list it, but Undo leaves it as it is, since History never had its earlier version. Restoring an older restore point still downloads the files it needs.",
-      "- **Less reloading.** Opening or closing a panel, copying or moving files, switching tabs, and minimizing a window no longer reload the folder or the open Chats. A folder you open is listed once, and a Worker Chat is read again only when it has changed.",
-      "- **Long Chats open faster.** A long Worker Chat opens at its newest 50 messages. **Load Earlier Messages** shows more without losing your place.",
-      "- **Large folders and long lists.** Searching a very large folder reads it once, not once per page of results. A long Chat resolves its file links in one pass, and History and the Trash load faster when they hold many entries.",
-      "- **Quieter in the background.** A Chat in a tab behind checks its work every 45 seconds instead of every 2, and the AmpleFile Agent popover stops checking while it’s hidden. The main window starts with less code to load.",
-      "- **Faster `amplefile` commands.** A command sent while AmpleFile is running hands off to it without loading the whole app first.",
-      "- **Fixes.** Shift–Up and Shift–Down in the Trash extend a selection from its moving end. A bare file name in a Chat links to the right file.",
-    );
-  }
-  if (version === "0.3.5") {
-    lines.push(
-      "",
-      "## What’s fixed",
-      "",
-      "- **Clean `amplefile` output when AmpleFile isn’t running.** A command that has to start AmpleFile no longer prints the app’s own startup messages ahead of its answer, so `--json` output is always valid JSON. The command also returns as soon as it has its answer, instead of waiting for the AmpleFile it started to close.",
-      "- **A failed start answers the command.** If AmpleFile can’t start for a command, the command ends at once with the reason, instead of waiting up to 30 minutes.",
-    );
-  }
-  return lines.join("\n");
+  ].join("\n");
 }
 
 /** Compare two release versions (`0.1.5` or `v0.1.5`); a prerelease sorts below its release. */

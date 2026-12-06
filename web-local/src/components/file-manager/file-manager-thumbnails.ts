@@ -1,6 +1,6 @@
 import { useCallback, useSyncExternalStore } from "react";
 
-import { apiUrl } from "../../lib/api";
+import { fetchApi } from "../../lib/api";
 import type { TreeEntry } from "../../types";
 import { placeApiBase, type FileManagerPlace } from "./file-manager-places";
 
@@ -168,8 +168,7 @@ export class ThumbnailCache {
 }
 
 async function fetchThumbnail(path: string, signal: AbortSignal): Promise<ThumbnailOutcome> {
-  const headers = await window.ampleFileDesktop?.api.getSessionHeaders?.();
-  const response = await fetch(apiUrl(path), { headers: headers ?? {}, signal });
+  const response = await fetchApi(path, { signal });
   if (response.ok) return { kind: "image", blob: await response.blob() };
   // Busy, timed out, or a file that changed while it was drawn: worth asking again another time.
   return response.status === 503 || response.status === 409 ? { kind: "retry" } : { kind: "refused" };

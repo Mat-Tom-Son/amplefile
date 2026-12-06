@@ -40,7 +40,7 @@ test("a thought opens, grows and closes as one row", () => {
     ...turn.apply({ id: "r1", type: "reasoning", text: "Hm, yes", streaming: false, status: "completed", startedAt: at(0), completedAt: at(3) }),
   ];
   assert.deepEqual(events.map(event => [event.thinkingPhase, event.text, event.workTrailId]), [
-    ["start", undefined, "thinking:1"], ["delta", "Hm", "thinking:1"], ["delta", ", yes", "thinking:1"], ["end", undefined, "thinking:1"],
+    ["start", undefined, "thinking:r1"], ["delta", "Hm", "thinking:r1"], ["delta", ", yes", "thinking:r1"], ["end", undefined, "thinking:r1"],
   ]);
   assert.equal(events.at(-1)?.durationMs, 3000);
 });
@@ -87,4 +87,31 @@ test("a picture generate_image made shows on the step that finishes it, is saved
   const [other] = turn.apply({ id: "g2", type: "dynamic_tool", toolName: "generate_image", input: JSON.stringify({ prompt: "a tree", amplefileCall: "turn/2" }), status: "completed" });
   assert.equal(other?.image?.name, "tree.png");
   assert.deepEqual(turn.takeWrittenFiles(), ["/folder/art/fox.png"]);
+});
+
+test("a changed ordinal gives the same reply, final segment and trail as the synchronized snapshot", () => {
+  const note = { id: "note", type: "assistant_message", text: "Working.", ordinal: 1 };
+  const tool = { id: "cmd", type: "command_execution", input: "ls", status: "completed", ordinal: 2 };
+  const answer = { id: "answer", type: "assistant_message", text: "Found it.", ordinal: 3 };
+  const live = new EngineTurn("/folder");
+  const snapshot = new EngineTurn("/folder");
+  for (const item of [{ ...answer, ordinal: 0 }, note, tool]) live.apply(item, 100);
+  const revised = live.apply(answer, 100).find(event => event.type === "turn_snapshot");
+  for (const item of [note, tool, answer]) snapshot.apply(item, 100);
+  assert.deepEqual(revised?.presentation, snapshot.live());
+  assert.deepEqual(live.finish(), snapshot.finish());
+  assert.deepEqual(live.workTrail(), snapshot.workTrail());
+  assert.equal(live.presentation(true)?.segments.at(-1)?.kind, "final");
+});
+
+test("a multi-file edit keeps and bounds each file's own diff", () => {
+  const turn = new EngineTurn("/folder");
+  const changes = [{ path: "small.txt" }, { path: "large.txt" }];
+  const diffStr = changes.map(({ path }, i) => `diff --git "a/${path}" "b/${path}"\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old\n+${i ? "🍎".repeat(8000) : "small"}\n`).join("");
+  turn.apply({ id: "edits", type: "file_change", status: "completed", changes, diffStr });
+  const [small, large] = turn.workTrail().map(row => row.edit!);
+  assert.equal(small?.diff, "@@ -1 +1 @@\n-old\n+small\n");
+  assert.equal(small.truncated, false);
+  assert.equal(large?.truncated, true);
+  assert.ok(!large.diff.includes("small") && !large.diff.includes("�") && Buffer.byteLength(large.diff) <= 16 * 1024);
 });

@@ -301,13 +301,6 @@ test("chat copy copies a Chat up to its last finished reply, and a Worker's copy
     await appendMessage(connectedFolder.connectedFolderRoot, source.conversation.id, { id: "m1", role: "user", content: "Draft the intro.", createdAt: at, turnId: "turn-old", requestId: "request-old" });
     await appendMessage(connectedFolder.connectedFolderRoot, source.conversation.id, { id: "m2", role: "assistant", content: "Here is the intro.", createdAt: at, turnId: "turn-old" });
     await appendMessage(connectedFolder.connectedFolderRoot, source.conversation.id, { id: "m3", role: "user", content: "Now the conclusion.", createdAt: at, turnId: "turn-running" });
-    const rpc = h.chats.engine.rpc;
-    const call = rpc.call.bind(rpc);
-    rpc.call = <T>(tag: string, payload?: any) => payload?.type === "thread.fork"
-      ? Promise.reject(new Error("The Engine could not read the source session.")) : call<T>(tag, payload);
-    await assert.rejects(api.actFacade.chatCopy({ connectedFolder: connectedFolder.id, conversationId: source.conversation.id }), /could not read the source/);
-    assert.deepEqual((await api.actFacade.listConversations({ connectedFolder: connectedFolder.id })).conversations.map(chat => chat.id), [source.conversation.id]);
-    rpc.call = call;
     const copy = await api.actFacade.chatCopy({ connectedFolder: connectedFolder.id, conversationId: source.conversation.id });
     assert.notEqual(copy.conversation.id, source.conversation.id);
     assert.match(copy.conversation.title, /\(copy\)$/);
@@ -397,7 +390,7 @@ test("a native report has a recoverable receipt, and native wait delivers settle
     assert.ifError(scriptError);
     const { receiptId } = observations.report;
     assert.equal(receiptId, observations.receiptId);
-    assert.ok(observations.retry.includes(receiptId));
+    assert.deepEqual(observations.retry, observations.report);
     const receipt = await new AmpleFileCliActReceipts({ stateRoot: h.stateBase }).lookup(receiptId);
     assert.equal(receipt.settled?.outcome, "ok");
     assert.equal(receipt.settled?.taskId, reporting.taskId);

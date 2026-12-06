@@ -9,6 +9,111 @@
  */
 export const engineEdits = [
   {
+    why: "A steer is addressed to one run. Refuse it under the dispatch lock if the engine would start or queue another.",
+    file: "apps/server/src/orchestration-v2/Orchestrator.ts",
+    pattern: /    const activeProviderThread = dispatchProviderThread\(\n      projection,\n      \{ \.\.\.command, delegatedCompletion \},/,
+    replacement: "    if (command.dispatchMode.type === \"steer_active\") {\n      return yield* new OrchestratorDispatchError({ commandId: command.commandId, commandType: command.type,\n        cause: \"This message cannot steer the running turn. Send it as a new message.\" });\n    }\n    const activeProviderThread = dispatchProviderThread(\n      projection,\n      { ...command, delegatedCompletion },",
+  },
+  {
+    why: "A provider that declines a person's steer cannot queue the message or start a follow-up.",
+    file: "apps/server/src/orchestration-v2/EffectWorker.ts",
+    pattern: /if \(message === undefined \|\| run === undefined\) return yield\* error;\n                    \/\/ Notifications must be queued messages\./,
+    replacement: `if (message === undefined || run === undefined || message.createdBy === "user") return yield* error;
+                    // Notifications must be queued messages.`,
+  },
+  {
+    why: "A native steer is acknowledged after the provider accepts it, outside the thread and intake locks.",
+    file: "apps/server/src/orchestration-v2/Orchestrator.ts",
+    pattern: /    if \(message\?\.type === "message\.dispatch"\)\n      return yield\* messageIntake\.withLock\(([\s\S]*?)\n      \);\n    \/\/ Answering a message-mode/,
+    replacement: `    if (message?.type === "message.dispatch") {
+      const result = yield* messageIntake.withLock(
+        message.threadId,
+        mayStartSubagentFollowup(message)
+          ? withSubagentParentLock(message.threadId, dispatch)
+          : dispatch,
+      );
+      if (message.dispatchMode.type === "steer_active" && message.createdBy === "user") {
+        const effects = yield* mapDispatchError(message)(effectOutbox.listByCommandId(message.commandId));
+        const steer = effects.find(effect => effect.request.type === "provider-turn.steer");
+        if (steer) {
+          const settled = yield* mapDispatchError(message)(
+            effectOutbox.awaitSettled(steer.id).pipe(Effect.andThen(effectOutbox.get(steer.id))),
+          );
+          if (!Option.exists(settled, effect => effect.status === "succeeded")) {
+            return yield* new OrchestratorDispatchError({ commandId: message.commandId, commandType: message.type,
+              cause: "The harness could not steer that turn. Send the message again as a new turn." });
+          }
+        }
+      }
+      return result;
+    }
+    // Answering a message-mode`,
+  },
+  {
+    why: "A person's unread steer expires with its target run.",
+    file: "apps/server/src/orchestration-v2/Orchestrator.ts",
+    pattern: /if \(yield\* projectionStore\.hasRunInterruptRequest\(threadId, run\.id\)\) \{\n        const now/,
+    replacement: "if (message.createdBy === \"user\" || (yield* projectionStore.hasRunInterruptRequest(threadId, run.id))) {\n        const now",
+  },
+  {
+    why: "The target run may have ended naturally.",
+    file: "apps/server/src/orchestration-v2/Orchestrator.ts",
+    pattern: /before Stop\. It may not have been delivered\./,
+    replacement: "before the run ended. It may not have been delivered.",
+  },
+  {
+    why: "Stop can replay a dispatch receipt without admitting a missing command.",
+    file: "packages/contracts/src/orchestrationV2.ts",
+    pattern: /    type: Schema\.Literal\("message\.dispatch"\),\n    notification:/,
+    replacement: "    type: Schema.Literal(\"message.dispatch\"),\n    receiptOnly: Schema.optional(Schema.Boolean),\n    notification:",
+  },
+  {
+    why: "A cancellation reaching the dispatch lock first leaves a rejected receipt, fencing a late original command.",
+    file: "apps/server/src/orchestration-v2/Orchestrator.ts",
+    pattern: /    yield\* ensureWithinTurnInputLimit\(command, command\.text\);\n    const keepRunIds/,
+    replacement: "    if (command.receiptOnly) {\n      return yield* new OrchestratorDispatchError({ commandId: command.commandId, commandType: command.type,\n        cause: \"The turn was stopped before the engine accepted it.\" });\n    }\n    yield* ensureWithinTurnInputLimit(command, command.text);\n    const keepRunIds",
+  },
+  {
+    why: "Carry the model's reported image capability through the catalog.",
+    file: "packages/contracts/src/model.ts",
+    pattern: /export const ModelCapabilities = Schema\.Struct\(\{\n/,
+    replacement: "export const ModelCapabilities = Schema.Struct({\n  seesImages: Schema.optional(Schema.Boolean),\n",
+  },
+  {
+    why: "Codex reports each model's input modalities.",
+    file: "apps/server/src/provider/CodexProvider.ts",
+    pattern: /  return createModelCapabilities\(\{\n    optionDescriptors,\n  \}\);/,
+    replacement: "  return {\n    ...createModelCapabilities({ optionDescriptors }),\n    ...(model.inputModalities ? { seesImages: model.inputModalities.includes(\"image\") } : {}),\n  };",
+  },
+  {
+    why: "The Codex account catalog can report input modalities for a model the local CLI does not yet know.",
+    file: "apps/server/src/provider/CodexChatGptModels.ts",
+    pattern: /      visibility: Schema\.String,\n/,
+    replacement: '      visibility: Schema.String,\n      input_modalities: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),\n',
+  },
+  {
+    why: "Keep a catalog model's own image capability when its account reports one.",
+    file: "apps/server/src/provider/CodexChatGptModels.ts",
+    pattern: /        capabilities: native\?\.capabilities \?\? catalogCapabilities,/,
+    replacement: `        capabilities: model.input_modalities
+          ? { ...(native?.capabilities ?? catalogCapabilities ?? { optionDescriptors: [] }), seesImages: model.input_modalities.includes("image") }
+          : native?.capabilities ?? catalogCapabilities,`,
+  },
+  {
+    why: "An unreported custom Codex model can borrow reasoning options but has unknown image capability.",
+    file: "apps/server/src/provider/CodexProvider.ts",
+    pattern: /  return providerModelsFromSettings\(models, customModels, fallbackCapabilities\);/,
+    replacement: `  return providerModelsFromSettings(models, customModels, fallbackCapabilities
+    ? createModelCapabilities({ optionDescriptors: fallbackCapabilities.optionDescriptors ?? [] })
+    : null);`,
+  },
+  {
+    why: "Pi reports the input types of its installed models.",
+    file: "packages/provider-pi/src/server/modelCapabilities.ts",
+    pattern: /  return optionDescriptors\.length === 0\n    \? EMPTY_PI_MODEL_CAPABILITIES\n    : createModelCapabilities\(\{ optionDescriptors \}\);/,
+    replacement: "  const input = recordField(model, \"input\");\n  return { ...createModelCapabilities({ optionDescriptors }),\n    ...(Array.isArray(input) ? { seesImages: input.includes(\"image\") } : {}) };",
+  },
+  {
     why: "A model is offered none of the engine's own tools: no thread, delegate, preview-browser, HTML or settings tools. AmpleFile's tools come from the app.",
     file: "apps/server/src/mcp/McpHttpServer.ts",
     pattern: /if \(method !== "tools\/list"\) return true;\n/,

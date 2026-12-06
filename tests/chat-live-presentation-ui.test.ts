@@ -451,7 +451,7 @@ test("a closed Worker model picker does no catalog work during drafting and comp
   const { dom, render } = await chatHarness(t, undefined, (path, options) => {
     if (path.endsWith("/runtime")) return { runtime };
     if (path.includes("/agent/models?")) return { models, status: { configured: true, provider: "fixture", model: "chat" } };
-    if (path === "/api/agent/configure" && options.method === "POST") { saves++; return { status: { configured: true, provider: "fixture", model: "opt-5" } }; }
+    if (path === "/api/agent/model-defaults" && options.method === "PUT") { saves++; return {}; }
     return undefined;
   });
   await render("chat", true, 8);
@@ -526,11 +526,10 @@ test("on the engine the model picker names the default, offers Use Default to a 
   const { dom, render } = await chatHarness(t, undefined, (path, options) => {
     if (path.endsWith("/runtime")) return { runtime: { ...runtime, model: { provider: "codex", id: "deep", name: "Deep" } } };
     if (path.startsWith("/api/agent/models?")) return settings();
-    if (options.method === "POST" && path.startsWith("/api/agent/")) {
+    if (options.method === "PUT" && path === "/api/agent/model-defaults") {
       writes.push({ path, body: options.body });
-      if (path === "/api/agent/harness-default") own = null;
-      else { const body = options.body as { provider: string; model: string }; own = { provider: body.provider, model: body.model }; }
-      return settings();
+      own = (options.body as { choice: typeof own }).choice;
+      return {};
     }
   });
   await render("chat", true, 1, { onOpenModelSettings: page => { opened.push(page); } });
@@ -553,17 +552,18 @@ test("on the engine the model picker names the default, offers Use Default to a 
   await open();
   await dom.act(() => option("Use Default").click());
   await dom.waitFor(() => writes.length === 1);
-  assert.deepEqual(writes, [{ path: "/api/agent/harness-default", body: { scope: "connected-folder", connectedFolderId: "folder", action: "follow-default" } }]);
+  const target = { kind: "connected-folder", connectedFolderId: "folder" };
+  assert.deepEqual(writes, [{ path: "/api/agent/model-defaults", body: { target, choice: null } }]);
 
   // Following the default: the current model is headed Default, and there is nothing to give up.
   await open();
   assert.deepEqual(headings(), ["Default", "Claude Code", "Codex"]);
   assert.deepEqual(options(), ["Sonnet", "Opus", "Deep", "AntigravitySign In Needed", "PiNot Installed"]);
 
-  // Choosing a model gives the Worker its own again.
-  await dom.act(() => option("Opus").click());
+  // Selecting the inherited model pins it as this Worker's own.
+  await dom.act(() => option("Sonnet").click());
   await dom.waitFor(() => writes.length === 2);
-  assert.deepEqual(writes[1], { path: "/api/agent/configure", body: { scope: "connected-folder", connectedFolderId: "folder", provider: "claudeAgent", model: "opus" } });
+  assert.deepEqual(writes[1], { path: "/api/agent/model-defaults", body: { target, choice: { provider: "claudeAgent", model: "sonnet" } } });
   await open();
   assert.ok(options().includes("Use Default"));
 

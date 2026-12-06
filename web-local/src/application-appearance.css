@@ -155,7 +155,7 @@
 :root[data-appearance-palette][data-appearance-messages="quiet"] .app-shell .message.user :is(.message-image-external, .message-image-unavailable) { color: var(--ui-text); }
 
 /* Density changes row padding, not glyph scale or content hierarchy. */
-:root[data-appearance-palette] .app-shell :is(.file-row, .chat-connected-folder-row-shell),
+:root[data-appearance-palette] .app-shell .file-row,
 :root[data-appearance-palette] .app-shell .settings-window .settings-tab,
 :root[data-appearance-palette] .popover .agent-chat-row {
   min-height: var(--amplefile-list-height);
@@ -195,7 +195,7 @@
 :root[data-appearance-transparency="opaque"] .popover { background: var(--fm-panel); }
 :root[data-appearance-transparency="opaque"] :is(.context-menu, .composer-command-menu, .drop-overlay) { backdrop-filter: none; background: var(--ui-surface); }
 
-:root[data-appearance-contrast="more"] .app-shell :is(.message-time, .message-copy-button, .chat-connected-folder-row-actions),
+:root[data-appearance-contrast="more"] .app-shell :is(.message-time, .message-copy-button),
 :root[data-appearance-contrast="more"] .popover .working-elapsed { opacity: 1; color: var(--ui-text-muted); }
 :root[data-appearance-contrast="more"] :is(button, input, select, textarea):focus-visible { outline-width: 3px; outline-style: solid; }
 
@@ -225,7 +225,7 @@
 }
 
 @media (pointer: coarse) {
-  :root[data-appearance-palette] .app-shell :is(.file-row, .chat-connected-folder-row-shell),
+  :root[data-appearance-palette] .app-shell .file-row,
   :root[data-appearance-palette] .app-shell .settings-window .settings-tab,
   :root[data-appearance-palette] .popover .agent-chat-row { min-height: max(44px, var(--amplefile-list-height)); }
 }

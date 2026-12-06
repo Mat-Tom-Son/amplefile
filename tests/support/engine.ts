@@ -35,10 +35,11 @@ type TitleGenerator = (seed: string, selection: { instanceId: string; model: str
 export function fakeEngine(script: TurnScript, answers: Record<string, unknown> = {}, refuse: (tag: string, payload: any) => void = () => {}, tools?: { url: string; token: string }, title?: string | TitleGenerator) {
   const calls: FakeEngineCall[] = [];
   const threads = new Set<string>();
+  const receipts = new Map<string, { rejected?: string }>();
   const settings = { ...(answers["server.getSettings"] as Record<string, unknown> ?? {}) };
   const titleInputs = new Map<string, { seed: string; modelSelection: { instanceId: string; model: string } }>();
   const subscribers = new Map<string, Set<(frame: unknown) => void>>();
-  const projections = new Map<string, { runs: any[]; nodes: any[]; providerTurns: any[]; turnItems: any[] }>();
+  const projections = new Map<string, { runs: any[]; nodes: any[]; runtimeRequests: any[]; providerTurns: any[]; turnItems: any[] }>();
   const emit = (threadId: string, frame: unknown) => {
     for (const listener of subscribers.get(threadId) ?? []) listener(frame);
   };
@@ -52,7 +53,7 @@ export function fakeEngine(script: TurnScript, answers: Record<string, unknown> 
   };
   const begin = (threadId: string, messageId: string, text: string) => {
     const runId = `run-${messageId}`;
-    const projection = projections.get(threadId) ?? { runs: [], nodes: [], providerTurns: [], turnItems: [] };
+    const projection = projections.get(threadId) ?? { runs: [], nodes: [], runtimeRequests: [], providerTurns: [], turnItems: [] };
     projections.set(threadId, projection);
     const run = { id: runId, userMessageId: messageId, status: "running" };
     projection.runs.push(run);
@@ -62,9 +63,14 @@ export function fakeEngine(script: TurnScript, answers: Record<string, unknown> 
     const send: SendFrame = (type, payload, inRun = true) => {
       if (run.status !== "running") return;
       if (type === "run.updated") Object.assign(run, payload);
+      if (type === "runtime-request.updated") {
+        payload = { nodeId, ...payload };
+        projection.runtimeRequests.push(payload);
+      }
       if (type === "provider-turn.updated") projection.providerTurns.push({ nodeId, ...payload });
       if (type === "turn-item.updated") {
         const existing = projection.turnItems.find(entry => entry.id === payload.id && entry.runId === runId);
+        payload = { ordinal: existing?.ordinal ?? projection.turnItems.length, ...payload };
         if (existing) Object.assign(existing, payload);
         else projection.turnItems.push({ runId, ...payload });
       }
@@ -77,41 +83,59 @@ export function fakeEngine(script: TurnScript, answers: Record<string, unknown> 
       listTools: async () => (await ask(threadId, { method: "tools/list" })).result.tools.map((tool: { name: string }) => tool.name),
     });
   };
+  const dispatch = (tag: string, payload: any) => {
+    if (tag === "server.getSettings") return { ...settings };
+    if (tag === "server.updateSettings") Object.assign(settings, payload.patch);
+    // A harness told to stop ends its run as interrupted.
+    if (tag === "orchestration.dispatchCommand" && payload.type === "run.interrupt") {
+      const run = projections.get(payload.threadId)?.runs.find(entry => entry.id === payload.runId);
+      if (!run) throw new Error("No such run.");
+      setTimeout(() => {
+        run.status = "interrupted";
+        emit(payload.threadId, { kind: "event", event: { type: "run.updated", payload: run } });
+      }, 30);
+    }
+    if (tag === "orchestration.launchThread") {
+      threads.add(payload.threadId);
+      if (payload.generateTitle) titleInputs.set(payload.threadId, { seed: payload.title, modelSelection: payload.modelSelection });
+      begin(payload.threadId, payload.initialMessage.messageId, payload.initialMessage.text);
+    }
+    if (tag === "orchestration.dispatchCommand" && payload.type === "message.dispatch") {
+      if (!threads.has(payload.threadId)) throw new Error(`No orchestration projection exists for thread ${payload.threadId}.`);
+      if (payload.dispatchMode.type === "steer_active") {
+        const target = projections.get(payload.threadId)?.runs.find(run => run.id === payload.dispatchMode.targetRunId && run.status === "running");
+        if (!target || /^\/[\w:-]+(?:\s|$)/u.test(payload.text.trim())) {
+          throw new Error("This message cannot steer the running turn. Send it as a new message.");
+        }
+      }
+      if (payload.dispatchMode.type === "start_immediately") begin(payload.threadId, payload.messageId, payload.text);
+    }
+    if (tag === "orchestration.dispatchCommand" && payload.type === "thread.fork") {
+      if (!threads.has(payload.sourceThreadId)) throw new Error(`No orchestration projection exists for thread ${payload.sourceThreadId}.`);
+      if (!projections.get(payload.sourceThreadId)?.runs.some(run => run.id === payload.sourcePoint.runId && run.status === "completed")) throw new Error("No such completed run.");
+      threads.add(payload.targetThreadId);
+    }
+    if (tag === "orchestration.getTurnItem" && answers[tag]) return answers[tag];
+    if (tag === "orchestration.getTurnItem") return { item: { id: payload.itemId, type: "file_change", status: "completed", changes: [{ path: "notes.txt", operation: "update" }], diffStr: "-red\n+blue" } };
+    return answers[tag] ?? {};
+  };
   const rpc = {
     async call(tag: string, payload: any) {
       calls.push({ tag, payload });
       refuse(tag, payload);
-      if (tag === "server.getSettings") return { ...settings };
-      if (tag === "server.updateSettings") Object.assign(settings, payload.patch);
-      // A harness told to stop ends its run as interrupted.
-      if (tag === "orchestration.dispatchCommand" && payload.type === "run.interrupt") {
-        const run = projections.get(payload.threadId)?.runs.find(entry => entry.id === payload.runId);
-        if (!run) throw new Error("No such run.");
-        setTimeout(() => {
-          run.status = "interrupted";
-          emit(payload.threadId, { kind: "event", event: { type: "run.updated", payload: run } });
-        }, 30);
+      if (!payload?.commandId) return dispatch(tag, payload);
+      const prior = receipts.get(payload.commandId);
+      if (prior?.rejected) throw new Error(prior.rejected);
+      if (prior) return {};
+      try {
+        if (payload.receiptOnly) throw new Error("The turn was stopped before the engine accepted it.");
+        const result = dispatch(tag, payload);
+        receipts.set(payload.commandId, {});
+        return result;
+      } catch (error) {
+        receipts.set(payload.commandId, { rejected: String(error) });
+        throw error;
       }
-      if (tag === "orchestration.launchThread") {
-        threads.add(payload.threadId);
-        if (payload.generateTitle) titleInputs.set(payload.threadId, { seed: payload.title, modelSelection: payload.modelSelection });
-        begin(payload.threadId, payload.initialMessage.messageId, payload.initialMessage.text);
-      }
-      if (tag === "orchestration.dispatchCommand" && payload.type === "message.dispatch") {
-        if (!threads.has(payload.threadId)) throw new Error(`No orchestration projection exists for thread ${payload.threadId}.`);
-        if (payload.dispatchMode.type === "steer_active") {
-          const target = projections.get(payload.threadId)?.runs.find(run => run.id === payload.dispatchMode.targetRunId && run.status === "running");
-          if (!target) throw new Error("Steer requires a running targetRunId.");
-        }
-        if (payload.dispatchMode.type === "start_immediately") begin(payload.threadId, payload.messageId, payload.text);
-      }
-      if (tag === "orchestration.dispatchCommand" && payload.type === "thread.fork") {
-        if (!threads.has(payload.sourceThreadId)) throw new Error(`No orchestration projection exists for thread ${payload.sourceThreadId}.`);
-        threads.add(payload.targetThreadId);
-      }
-      if (tag === "orchestration.getTurnItem" && answers[tag]) return answers[tag];
-      if (tag === "orchestration.getTurnItem") return { item: { id: payload.itemId, type: "file_change", status: "completed", changes: [{ path: "notes.txt", operation: "update" }], diffStr: "-red\n+blue" } };
-      return answers[tag] ?? {};
     },
     stream(_tag: string, payload: any, onValue: (frame: unknown) => void) {
       const listeners = subscribers.get(payload.threadId) ?? new Set();

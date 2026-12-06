@@ -16,7 +16,7 @@ const refusedOnce = `${process.env.FAKE_ENGINE_RECORD}.token-refused`;
 if (args[0] === "auth" && (process.env.FAKE_ENGINE_NO_TOKEN || (process.env.FAKE_ENGINE_WARMING_UP && !existsSync(refusedOnce)))) {
   writeFileSync(refusedOnce, "");
   record({ tokenRefused: true });
-  process.stdout.write("ERROR: the server owns its database\n  at somewhere\n");
+  process.stdout.write(process.env.FAKE_ENGINE_NO_TOKEN ? TOKEN : "ERROR: the server owns its database\n");
   process.exit(1);
 } else if (args[0] === "auth") {
   process.stdout.write(`${TOKEN}\n`);
@@ -27,7 +27,7 @@ if (args[0] === "auth" && (process.env.FAKE_ENGINE_NO_TOKEN || (process.env.FAKE
   const settings = JSON.parse(readFileSync(`${process.env.AMPLEFILE_ENGINE_HOME}/userdata/settings.json`, "utf8"));
   const project = settings.projectSettingsOverrides?.existing;
   const resumesThreads = project?.continueThreadsAfterServerUpdate ?? settings.continueThreadsAfterServerUpdate ?? true;
-  record({ started: { args, project, resumesThreads, telemetry: process.env.AMPLEFILE_ENGINE_TELEMETRY_ENABLED, home: process.env.AMPLEFILE_ENGINE_HOME, hostTools: process.env.AMPLEFILE_ENGINE_HOST_TOOLS_URL, hostToolsToken: process.env.AMPLEFILE_ENGINE_HOST_TOOLS_TOKEN } });
+  record({ started: { args, project, resumesThreads, telemetry: process.env.AMPLEFILE_ENGINE_TELEMETRY_ENABLED, cliState: process.env.AMPLEFILE_CLI_STATE_DIR, home: process.env.AMPLEFILE_ENGINE_HOME, hostTools: process.env.AMPLEFILE_ENGINE_HOST_TOOLS_URL, hostToolsToken: process.env.AMPLEFILE_ENGINE_HOST_TOOLS_TOKEN } });
   let warmedUp = false;
   const http = createServer();
   const sockets = new WebSocketServer({ noServer: true });
@@ -55,7 +55,7 @@ if (args[0] === "auth" && (process.env.FAKE_ENGINE_NO_TOKEN || (process.env.FAKE
           });
           return;
         }
-        if (frame.tag === "test.never") return;
+        if (frame.tag === "test.never" || frame.tag === process.env.FAKE_ENGINE_STALLED_RPC) return;
         if (frame.tag === "test.fails") {
           connection.send(JSON.stringify({ _tag: "Exit", requestId: frame.id, exit: { _tag: "Failure", cause: [{ message: "no such thread" }] } }));
           return;

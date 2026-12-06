@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -29,16 +29,16 @@ test("an Automation's turn is told nobody is watching and how to report; a perso
 test("an Automation's chat step names itself to its turn, and the Worker's report sets the step's outcome", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-automation-step-report-"));
   t.after(() => rm(sandbox, { recursive: true, force: true }));
-  // A Pi extension command answers the turn without a model call.
   const prompts: Array<{ taskId: string; connectedFolderId: string; automation?: { title: string } }> = [];
   let report: { outcome: "succeeded" | "partial" | "failed"; summary: string } | null = null;
   let api: Awaited<ReturnType<typeof startLocalApi>>;
+  const chats = await startFakeEngineChats(hold(0));
   api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    engine: (await startFakeEngineChats(hold(0))).engine,
+    engine: chats.engine,
     async beforeAgentPrompt(event) {
       prompts.push(event);
       // What a Worker does with `amplefile chat report` while its turn runs.
@@ -94,5 +94,43 @@ test("an Automation's chat step names itself to its turn, and the Worker's repor
     assert.equal(hop.partial, undefined);
   } finally {
     await api.close();
+    await chats.close();
   }
+});
+
+test("a created-files step copies the captured bytes when a later step replaces the path with a directory", async t => {
+  const root = await mkdtemp(join(tmpdir(), "amplefile-checkpoint-handoff-"));
+  const chats = await startFakeEngineChats();
+  let sourcePath = "";
+  let turn = 0;
+  const api = await startLocalApi({
+    port: 0, stateBase: join(root, "state"), connectedFolderBase: join(root, "folders"), loadEnv: false, engine: chats.engine,
+    async beforeAgentPrompt() {
+      if (++turn === 1) await writeFile(sourcePath, "captured");
+      else {
+        await rm(sourcePath);
+        await mkdir(sourcePath);
+        await writeFile(join(sourcePath, "unexpected.txt"), "too large for the declared bound");
+      }
+    },
+  });
+  t.after(async () => { await api.close(); await chats.close(); await rm(root, { recursive: true, force: true }); });
+  const source = (await api.actFacade.createConnectedFolder({ name: "Source" })).connectedFolder;
+  const target = (await api.actFacade.createConnectedFolder({ name: "Destination" })).connectedFolder;
+  sourcePath = join(source.connectedFolderRoot, "result.txt");
+  await mkdir(join(target.connectedFolderRoot, "Incoming"));
+  const proposalPath = join(root, "handoff.amplefile-automation.json");
+  await writeFile(proposalPath, JSON.stringify({
+    kind: "amplefile.automation-proposal", version: 2, name: "Handoff", createdBy: "assistant", createdAt: new Date().toISOString(),
+    automation: { title: "Handoff", trigger: { kind: "manual" }, steps: [
+      { id: "write", kind: "chat", connectedFolder: source.id, message: "Write a result." },
+      { id: "replace", kind: "chat", connectedFolder: source.id, message: "Replace the result." },
+      { id: "copy", kind: "files", fromConnectedFolder: source.id, toConnectedFolder: target.id, to: "Incoming",
+        from: { kind: "step-created-files", step: "write", extensions: ["txt"], maxFiles: 1, maxTotalBytes: 8 } },
+    ] },
+  }));
+  const { automationId } = await api.actFacade.automationsEnable({ proposalPath, cwd: root, requestId: "enable-handoff" });
+  const run = await api.automations.runNow(automationId);
+  assert.equal(run.outcome, "success", run.error);
+  assert.equal(await readFile(join(target.connectedFolderRoot, "Incoming", "result.txt"), "utf8"), "captured");
 });

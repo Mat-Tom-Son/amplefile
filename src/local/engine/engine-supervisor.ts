@@ -9,7 +9,7 @@
  * the app is gone, however it went, that input ends and the engine stops.
  */
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile, rm } from "node:fs/promises";
 import { createServer, connect as connectSocket } from "node:net";
@@ -47,6 +47,7 @@ function engineEnvironment(launch: EngineLaunch): NodeJS.ProcessEnv {
   return {
     ...process.env,
     AMPLEFILE_ENGINE_HOME: launch.home,
+    AMPLEFILE_CLI_STATE_DIR: dirname(resolve(launch.home)),
     AMPLEFILE_ENGINE_TELEMETRY_ENABLED: "false",
     AMPLEFILE_ENGINE_NO_BROWSER: "1",
     ...(launch.hostTools ? { AMPLEFILE_ENGINE_HOST_TOOLS_URL: launch.hostTools.url, AMPLEFILE_ENGINE_HOST_TOOLS_TOKEN: launch.hostTools.token } : {}),
@@ -148,10 +149,10 @@ export async function startEngine(launch: EngineLaunch): Promise<RunningEngine> 
           await new Promise(resolve => setTimeout(resolve, 250));
           continue;
         }
-        // A refusal is written where the token would be; its first line says why.
-        const failure = error as { code?: unknown; signal?: unknown; stdout?: unknown; stderr?: unknown };
-        const said = (String(failure.stderr ?? "").trim() || String(failure.stdout ?? "").trim().split("\n")[0] || "").slice(0, 500);
-        throw new Error(`The AmpleFile Engine issued no access token (${failure.signal ? `stopped by ${String(failure.signal)}` : `exit ${String(failure.code)}`})${said ? `: ${said}` : "."}`);
+        // Either output stream can contain the credential.
+        const failure = error as { code?: unknown; signal?: unknown };
+        const status = typeof failure.code === "number" ? `exit ${failure.code}` : failure.signal ? "interrupted" : "command failed";
+        throw new Error(`The AmpleFile Engine could not issue an access token (${status}). Restart AmpleFile to try again.`);
       }
     }
     const token = stdout.trim();
@@ -169,7 +170,7 @@ export async function startEngine(launch: EngineLaunch): Promise<RunningEngine> 
     }
     // No calls home: this one setting also stops the hourly model-list fetch.
     try {
-      await settings.call("server.updateSettings", { patch: { enableProviderUpdateChecks: false } });
+      await settings.call("server.updateSettings", { patch: { enableProviderUpdateChecks: false } }, Math.max(1, deadline - Date.now()));
     } finally {
       settings.close();
     }

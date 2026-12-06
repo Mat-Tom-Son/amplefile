@@ -141,7 +141,7 @@ test("a person's own message has the footer a reply has, and a failed reply's no
   const failed: ChatMessage = { id: "a", role: "assistant", createdAt: "2026-10-11T12:00:00Z", content: "Partial.",
     interruption: { reason: "assistant_error", message: "Failed.", retryAttempts: 0, provider: null, model: null, activities: [] } };
   const last = row(failed, () => undefined);
-  assert.match(last, /Continue whenever you’re ready\.<\/span><button[^>]*>Continue<\/button>/);
+  assert.match(last, /Continue whenever you’re ready\.<\/span><span>Failed\.<\/span><button[^>]*>Continue<\/button>/);
   assert.doesNotMatch(last, /try again/i);
   const earlier = row(failed);
   assert.match(earlier, /An error stopped the Worker before it finished\.<\/span>/);

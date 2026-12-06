@@ -38,6 +38,5 @@ export type ModelDefaultsTarget = { kind: "default" } | { kind: "agent" } | { ki
 export function providerStatusLabel(provider: { installed: boolean; ready: boolean; signedIn: boolean | null; models: unknown[] }): string {
   if (!provider.installed) return "Not Installed";
   if (provider.signedIn === false) return "Sign In Needed";
-  if (!provider.ready) return "Not Ready";
-  return provider.models.length ? "Ready" : "No Models Found";
+  return provider.ready && provider.models.length ? "Ready" : "Not Ready";
 }

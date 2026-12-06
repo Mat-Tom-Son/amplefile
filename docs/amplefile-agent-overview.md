@@ -208,4 +208,3 @@ Also deliberately not part of it:
 - Local API routes (`/api/amplefile-agent/overview`, `/overview/seen`, served without AmpleFile Agent readiness) — `src/local/api/overview-routes.ts`; `tests/amplefile-agent-api.test.ts`, `tests/local-server.test.ts`.
 - CLI act command (`agent overview`) — `src/local/cli/act-commands.ts`, `src/local/cli/act-facade.ts`; `tests/amplefile-cli-act-protocol.test.ts`, `tests/amplefile-cli-commands.test.ts` (read-lane guard).
 - Narration teaching in the AmpleFile Agent's instructions — `src/local/amplefile-agent-instructions.ts`; `tests/amplefile-agent-conversation.test.ts`.
-- `tests/amplefile-agent-popover-refresh.test.ts` and `tests/frontend-interaction-contract.test.ts` check that the popover and the main window do not render the digest.

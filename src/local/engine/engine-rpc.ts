@@ -79,10 +79,13 @@ export class EngineRpc implements EngineConnection {
 
   static connect(origin: string, token: string): Promise<EngineRpc> {
     return new Promise((resolve, reject) => {
-      const socket = new WebSocket(`${origin.replace(/^http/, "ws")}/ws?orchestrationProtocol=2`, { headers: { Authorization: `Bearer ${token}` } });
+      const socket = new WebSocket(`${origin.replace(/^http/, "ws")}/ws?orchestrationProtocol=2`, { handshakeTimeout: 30_000, headers: { Authorization: `Bearer ${token}` } });
       socket.once("open", () => resolve(new EngineRpc(socket)));
       socket.once("error", reject);
-      socket.once("unexpected-response", (_request, response) => reject(new Error(`The AmpleFile Engine refused the connection (HTTP ${response.statusCode}).`)));
+      socket.once("unexpected-response", (request, response) => {
+        request.destroy();
+        reject(new Error(`The AmpleFile Engine refused the connection (HTTP ${response.statusCode}).`));
+      });
     });
   }
 
@@ -124,13 +127,26 @@ export class EngineRpc implements EngineConnection {
   }
 
   /** A request with one answer. */
-  call<Result = unknown>(tag: string, payload: unknown = {}): Promise<Result> {
-    return this.stream(tag, payload, () => {}).done as Promise<Result>;
+  async call<Result = unknown>(tag: string, payload: unknown = {}, timeoutMs?: number): Promise<Result> {
+    const request = this.stream(tag, payload, () => {});
+    if (timeoutMs === undefined) return request.done as Promise<Result>;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        request.done as Promise<Result>,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            request.cancel();
+            reject(new Error("The AmpleFile Engine did not answer in time. Try again."));
+          }, timeoutMs);
+        }),
+      ]);
+    } finally { clearTimeout(timer); }
   }
 
   /** A request whose values arrive over time, until it ends or is cancelled. */
   stream(tag: string, payload: unknown, onValue: (value: unknown) => void): EngineStream {
-    if (!this.open) return { done: Promise.reject(new Error("The AmpleFile Engine closed the connection before taking the request.")), cancel: () => undefined };
+    if (!this.open) return { done: Promise.reject(new EngineDisconnected()), cancel: () => undefined };
     const id = String(this.nextId++);
     const done = new Promise<unknown>((resolve, reject) => this.pending.set(id, { resolve, reject, onValue }));
     this.write({ _tag: "Request", id, tag, payload, headers: [] });

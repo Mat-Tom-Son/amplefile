@@ -1,8 +1,7 @@
 /**
  * Running an accepted turn to its settled record: the prompt, the
  * turn-boundary History checkpoints, failure text, the turn count, startup
- * recovery of turns a previous run left unfinished, and background compaction
- * of idle Chats.
+ * recovery of turns a previous run left unfinished.
  */
 
 import type { ConversationClient } from "../agent/conversation-client.js";
@@ -221,7 +220,7 @@ export async function runAgentTurn(
       capturedWorkTrail = client?.getTurnWorkTrail() ?? [];
     }
     const cancelled = isTurnCancelledError(error);
-    closedByApp = cancelled && !state.cancelledTurnTasks.has(taskId) && !state.acceptingTurns;
+    closedByApp = !state.acceptingTurns && !state.cancelledTurnTasks.has(taskId);
     if (promptStarted) {
       promptStarted = false;
       afterCheckpoint = await captureTurnCheckpointSafe(state, connectedFolderId, connectedFolderRoot, conversationId, "post_turn");
@@ -229,7 +228,7 @@ export async function runAgentTurn(
     await flushTurnCheckpoint(state, key, taskId);
     const durable = state.turnStore.get(taskId);
     let failureResultPreserved = false;
-    if (!cancelled) {
+    if (!cancelled && !closedByApp) {
       console.warn(`Turn failed in ${connectedFolderId}/${conversationId}: ${providerCreditFailureDetail(error) ?? errorMessage(error)}`);
     }
     const publicDetail = closedByApp
@@ -287,7 +286,7 @@ export async function runAgentTurn(
     const durableText = state.turnStore.get(taskId)?.assistantText ?? "";
     // Attribution, recorded with the outcome: the model that actually ran this
     // turn and what the harness reported it used.
-    const turnUsage = client?.getTurnUsage() ?? null;
+    const turnUsage = client?.getTurnUsage(taskId) ?? null;
     await state.turnStore.settle(taskId, {
       status: closedByApp ? "interrupted" : settledStatus,
       ...(settledMessageId ? { messageId: settledMessageId } : {}),

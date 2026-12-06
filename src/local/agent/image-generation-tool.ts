@@ -7,11 +7,12 @@
  */
 import { randomUUID } from "node:crypto";
 import { constants, lstatSync, type Stats } from "node:fs";
-import { mkdir, open, realpath, writeFile } from "node:fs/promises";
+import { access, mkdir, open, rename, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, extname, isAbsolute, join } from "node:path";
+import { basename, extname, isAbsolute, join } from "node:path";
 
-import { resolveConnectedFolderPath } from "../connected-folder.js";
+import { ordinaryDirectoryRoot, withOrdinaryDirectory } from "../ordinary-directory.js";
+import { assertOutsideNestedFolders, resolveConnectedFolderPath, withConnectedFolderHistoryOperation } from "../connected-folder.js";
 import { imageDimensions } from "../image-resize.js";
 import type { HostTool } from "../engine/host-tools.js";
 import { directImageModels, generateDirectImage, type DirectImageModel, type ImageShape } from "./direct-image-models.js";
@@ -113,6 +114,38 @@ function imageFileName(name: string, mimeType: string): string {
     : `${extension && imageTypes[extension] ? name.slice(0, -extension.length) : name}${actual}`;
 }
 
+/** Publish only a complete image into the directory that was checked. */
+async function replaceImage(
+  root: string, relativePath: string, bytes: Buffer, before: Stats | undefined, signal?: AbortSignal,
+): Promise<void> {
+  const parts = relativePath.split("/");
+  const fileName = parts.pop()!;
+  await withOrdinaryDirectory(root, parts, async (directory, checkLocation) => {
+    const target = join(directory, fileName);
+    checkImageFile(before);
+    if (before) await access(target, constants.W_OK);
+    const temporary = join(directory, `.amplefile-image-${randomUUID()}.tmp`);
+    const handle = await open(temporary, "wx", before ? 0o600 : 0o666);
+    try {
+      try {
+        await handle.writeFile(bytes, { signal });
+        if (before) await handle.chmod(before.mode & 0o777);
+        await handle.sync();
+      } finally { await handle.close(); }
+      await checkLocation();
+      const now = lstatSync(target, { throwIfNoEntry: false });
+      checkImageFile(now);
+      if (before?.dev !== now?.dev || before?.ino !== now?.ino || before?.ctimeMs !== now?.ctimeMs) {
+        throw new Error("The image destination changed. Choose the file again and retry.");
+      }
+      signal?.throwIfAborted();
+      await rename(temporary, target);
+    } finally {
+      await unlink(temporary).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; });
+    }
+  });
+}
+
 export async function generateImageFile(input: {
   root: string;
   keys: ImageProviderKeys;
@@ -133,10 +166,10 @@ export async function generateImageFile(input: {
   if (!prompt) throw new Error("Describe the image to make.");
   if (prompt.length > maxPromptCharacters) throw new Error(`Keep the description under ${maxPromptCharacters.toLocaleString("en-US")} characters.`);
   const requestedPath = input.path?.trim() ?? "";
-  // Resolve aliases above the Connected Folder once (e.g. macOS /var → /private/var).
-  const root = requestedPath && !input.temporary ? join(await realpath(dirname(input.root)), basename(input.root)) : undefined;
-  // Both providers are asked for PNG. Check the actual format again after the request.
-  if (root) resolveImagePath(root, requestedPath, "image/png");
+  const root = requestedPath && !input.temporary ? await ordinaryDirectoryRoot(input.root) : undefined;
+  const expectedPath = root ? resolveImagePath(root, requestedPath, "image/png") : undefined;
+  if (root && expectedPath) await assertOutsideNestedFolders(input.root, expectedPath);
+  const existing = root && expectedPath ? lstatSync(join(root, expectedPath), { throwIfNoEntry: false }) : undefined;
   const shape = input.shape ?? "square";
   const model = await chooseImageModel(input.keys, input.model, input.preferred);
   const apiKey = await input.keys.get(model.provider);
@@ -148,19 +181,13 @@ export async function generateImageFile(input: {
   const fileName = relativePath ? basename(relativePath) : imageFileName(basename(requestedPath.replace(/\\/g, "/")) || nameFromPrompt(prompt), image.mimeType);
   let file: string | undefined;
   if (root && relativePath) {
-    file = resolveConnectedFolderPath(root, relativePath);
-    await mkdir(dirname(file), { recursive: true });
-    // Darwin's O_NOFOLLOW_ANY protects every component during open, even if a
-    // directory is swapped after the resolver checks it. Node only names O_NOFOLLOW.
-    const noLinks = process.platform === "darwin" ? 0x20000000 : constants.O_NOFOLLOW;
-    const handle = await open(resolveConnectedFolderPath(root, relativePath), constants.O_CREAT | constants.O_WRONLY | constants.O_NONBLOCK | noLinks);
-    try {
-      checkImageFile(await handle.stat());
-      await handle.truncate(0);
-      await handle.writeFile(bytes);
-    } finally {
-      await handle.close();
-    }
+    file = await withConnectedFolderHistoryOperation(input.root, async () => {
+      await assertOutsideNestedFolders(input.root, relativePath);
+      const destination = resolveConnectedFolderPath(root, relativePath);
+      const before = relativePath === expectedPath ? existing : lstatSync(destination, { throwIfNoEntry: false });
+      await replaceImage(root, relativePath, bytes, before, input.signal);
+      return destination;
+    });
   }
   const stored = input.store ? await input.store.save(bytes, image.mimeType, fileName).catch(() => null) : null;
   if (!file && stored) file = stored.file;

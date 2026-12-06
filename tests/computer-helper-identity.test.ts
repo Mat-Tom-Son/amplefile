@@ -89,7 +89,7 @@ test("a relocated helper passes only as the complete current signed helper speak
     override async restart() { this.restarts++; }
   }
   const probed = new Probed(expectedApp, join(root, "unused.sock"));
-  assert.equal((await probed.probe({ launch: false })).state, "ready", "the readiness check accepts the same relocated helper");
+  assert.equal((await probed.probe()).state, "ready", "the readiness check accepts the same relocated helper");
   assert.equal(probed.calls, 2); assert.equal(probed.restarts, 0);
 
   await writeFile(join(expectedApp, "Contents/Resources/icon.txt"), "changed after signing");

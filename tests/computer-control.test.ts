@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { syncBuiltinESMExports } from "node:module";
+import os from "node:os";
 import test from "node:test";
 
 import { createComputerControl, type NativeComputer } from "../src/local/computer-control/index.js";
@@ -24,9 +26,12 @@ function withComputer() {
   return { computer: createComputerControl({ helperAppPath: "/nowhere/Helper.app", stateRoot: "/nowhere" }, native), script };
 }
 
-test("Computer Control says it is unchecked until a check runs, then keeps the last check's result", async () => {
+const uncheckedState = process.platform === "darwin" && Number.parseInt(os.release(), 10) >= 23 ? "unknown" : "unavailable";
+
+test("Computer Control records OS support before any check, then keeps the last check's result", async () => {
   const { computer, script } = withComputer();
-  assert.equal(computer.status().state, "unknown");
+  assert.equal(computer.status().state, uncheckedState);
+  assert.equal(computer.status().facts?.supportedOS, uncheckedState === "unknown");
   await computer.shutdown();
   assert.equal(script.shutdowns, 0, "nothing was started, so nothing is stopped");
 
@@ -34,9 +39,27 @@ test("Computer Control says it is unchecked until a check runs, then keeps the l
   assert.deepEqual({ state: checked.state, detail: checked.detail, facts: checked.facts, stale: checked.stale }, { state: "setup_required", detail: "Allow it.", facts: { accessibility: false }, stale: false });
   assert.equal((await computer.setup("request-permissions")).state, "ready");
   assert.equal(computer.status().state, "ready");
-  await assert.rejects(computer.setup("install" as any), /Unknown Computer Control setup action/);
+  await assert.rejects(computer.setup("start-check" as any), /Unknown Computer Control setup action/);
   await computer.shutdown();
   assert.equal(script.shutdowns, 1);
+});
+
+test("Computer Control reports macOS 13 as unavailable without probing the helper", { skip: process.platform !== "darwin" }, async (t) => {
+  const release = t.mock.method(os, "release", () => "22.6.0");
+  syncBuiltinESMExports();
+  try {
+    const { computer, script } = withComputer();
+    script.probe = async () => { throw new Error("The helper must stay idle."); };
+    const status = computer.status();
+    assert.equal(status.state, "unavailable");
+    assert.equal(status.facts?.supportedOS, false);
+    assert.match(status.detail, /requires macOS 14/);
+    await computer.shutdown();
+    assert.equal(script.shutdowns, 0);
+  } finally {
+    release.mock.restore();
+    syncBuiltinESMExports();
+  }
 });
 
 test("a check that fails leaves no earlier result standing, and a check that started earlier never replaces a later one", async () => {
@@ -44,7 +67,7 @@ test("a check that fails leaves no earlier result standing, and a check that sta
   await computer.setup("request-permissions");
   script.probe = async () => { throw new Error("The helper did not answer."); };
   await assert.rejects(computer.setup("check"), /did not answer/);
-  assert.equal(computer.status().state, "unknown");
+  assert.equal(computer.status().state, uncheckedState);
 
   let finishSlow!: (status: ComputerControlStatus) => void;
   script.probe = () => new Promise(resolve => { finishSlow = resolve; });

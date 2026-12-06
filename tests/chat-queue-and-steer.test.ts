@@ -25,7 +25,7 @@ interface Harness {
   release(): void;
 }
 
-async function startHarness(t: { after: (fn: () => unknown) => void }): Promise<Harness> {
+async function startHarness(t: { after: (fn: () => unknown) => void }, finishBeforeSteer?: string): Promise<Harness> {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-queue-steer-"));
   const replies: Array<{ text: string; held: boolean }> = [];
   let releaseHeld: (() => void) | null = null;
@@ -35,7 +35,12 @@ async function startHarness(t: { after: (fn: () => unknown) => void }): Promise<
     const next = replies.shift() ?? { text: "Done.", held: false };
     const finish = () => says(next.text)(messageId, send, turn);
     if (next.held) releaseHeld = finish; else finish();
-  }, { title: null });
+  }, { title: null, refuse: (_tag, payload) => {
+    if (payload?.dispatchMode?.type === "steer_active" && payload.text === finishBeforeSteer) {
+      releaseHeld?.();
+      releaseHeld = null;
+    }
+  } });
   const api = await startLocalApi({ port: 0, stateBase: join(sandbox, "state"), connectedFolderBase: join(sandbox, "content"), loadEnv: false, engine: chats.engine });
   t.after(async () => {
     releaseHeld?.();
@@ -192,4 +197,20 @@ test("two simultaneous retries of one steer reach the turn once", { timeout: 60_
   await waitFor(() => h.steered().length > 0, "the steering message");
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.equal(h.steered().filter((text) => text.includes("Only once, please.")).length, 1, "the harness received it once");
+});
+
+test("a refused slash or late steer leaves no message or untracked turn", async t => {
+  const h = await startHarness(t, "Too late.");
+  h.reply("Finished.", { held: true });
+  const { connectedFolder } = await h.api.actFacade.createConnectedFolder({ name: "Strict steer" });
+  const sent = await h.api.actFacade.sendMessage({ connectedFolder: connectedFolder.id, newConversation: true, content: "Start." });
+  const path = `/api/connected-folders/${connectedFolder.id}/conversations/${sent.conversationId}/messages`;
+  await waitFor(() => h.requests.length === 1, "the held turn");
+  const steer = (content: string) => call(h.api, path, { method: "POST", body: { content, delivery: "steer" } });
+  assert.equal((await steer("/compact")).status, 409);
+  // The Engine completes the run between the API's admission check and Engine dispatch.
+  assert.equal((await steer("Too late.")).status, 409);
+  await waitFor(async () => (await transcript(h.api, connectedFolder.id, sent.conversationId)).some(m => m.content === "Finished."), "the finished reply");
+  assert.deepEqual((await transcript(h.api, connectedFolder.id, sent.conversationId)).filter(m => m.role === "user" || m.role === "assistant").map(m => m.content), ["Start.", "Finished."]);
+  assert.equal(h.requests.length, 1);
 });

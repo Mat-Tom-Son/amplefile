@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "rea
 
 import { api, errorText } from "../../lib/api";
 import { subscribeControlEvents } from "../../lib/control-events";
-import { resolveModelSelection } from "../../lib/model-selection";
+import { saveModelChoice } from "../../lib/model-choice";
 import { InfoTip } from "../../ui/info-tip";
 import type { AgentModel, AgentStatus, ConnectedFolderSummary } from "../../types";
 import { aiSettingsSaveDone, beginAiSettingsSave, useAiSettingsSaveBusy } from "../../lib/ai-settings-lock";
@@ -37,7 +37,6 @@ export function WorkerSettings({ connectedFolder, fixtureMode, onOpenAiModels }:
   const [instructionLoadError, setInstructionLoadError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
-  const [selection, setSelection] = useState("");
   const [savedInstructions, setSavedInstructions] = useState<string | null>(null);
   const [instructions, setInstructions] = useState("");
   const [modelFeedback, setModelFeedback] = useState<Feedback | null>(null);
@@ -69,7 +68,6 @@ export function WorkerSettings({ connectedFolder, fixtureMode, onOpenAiModels }:
           if (controller.signal.aborted) return;
           setLoaded(result);
           setLoadError(null);
-          setSelection(selectionOf(result));
         }, (caught) => { if (!controller.signal.aborted) setLoadError(errorText(caught)); }),
         instructionsRead.then(({ instructions: saved }) => {
           if (controller.signal.aborted) return;
@@ -89,6 +87,10 @@ export function WorkerSettings({ connectedFolder, fixtureMode, onOpenAiModels }:
 
   const models = loaded?.models;
   const connectedModels = useMemo(() => models?.filter(item => item.authConfigured) ?? [], [models]);
+  const provider = loaded?.status.provider;
+  const model = loaded?.status.model;
+  const selected = models?.find((item) => item.provider === provider && item.id === model);
+  const unavailable = model && !selected?.authConfigured ? selected?.name ?? model : null;
   const instructionsChanged = savedInstructions !== null && instructions.trim() !== savedInstructions;
 
   // A refresh already reading the old settings must read again after the save settles.
@@ -100,26 +102,22 @@ export function WorkerSettings({ connectedFolder, fixtureMode, onOpenAiModels }:
 
   async function chooseModel(key: string) {
     const chosen = connectedModels.find((item) => modelCatalogKey(item) === key);
-    if (!chosen || !loaded || (chosen.provider === loaded.status.provider && chosen.id === loaded.status.model)) return;
+    if (!chosen) return;
     const release = beginAiSettingsSave();
     if (!release) return;
     restartPendingRead();
-    const previous = selection;
-    setSelection(key);
     setSavingModel(true);
     setModelFeedback(null);
     try {
-      const result = fixtureMode
-        ? { status: { ...loaded.status, configured: true, provider: chosen.provider, model: chosen.id } }
-        : await api<{ status: AgentStatus }>("/api/agent/configure", {
-          method: "POST",
-          body: { scope: "connected-folder", connectedFolderId: connectedFolder.id, provider: chosen.provider, model: chosen.id },
-        });
+      if (!fixtureMode) await saveModelChoice(
+        { kind: "connected-folder", connectedFolderId: connectedFolder.id },
+        { provider: chosen.provider, model: chosen.id },
+      );
       if (!live.current) return;
-      setLoaded((current) => current && { ...current, status: result.status });
+      setLoaded((current) => current && { ...current, status: { ...current.status, configured: true, provider: chosen.provider, model: chosen.id } });
       setModelFeedback({ text: "Saved" });
     } catch (caught) {
-      if (live.current) { setSelection(previous); setModelFeedback({ error: true, text: errorText(caught) }); }
+      if (live.current) setModelFeedback({ error: true, text: errorText(caught) });
     } finally {
       if (live.current) setSavingModel(false);
       release();
@@ -165,12 +163,13 @@ export function WorkerSettings({ connectedFolder, fixtureMode, onOpenAiModels }:
         {loadError ? <span className="customize-row-control">
           <span className="customize-row-error" role="alert">{loadError}</span>
           <button type="button" className="fm-btn is-small" onClick={retry}>Try Again</button>
-        </span> : !loaded ? <span className="customize-row-quiet" role="status">Loading Models…</span> : connectedModels.length ? <span className="customize-row-control">
+        </span> : !loaded ? <span className="customize-row-quiet" role="status">Loading Models…</span> : unavailable ? <span className="customize-row-control">
+          <span className="customize-row-quiet">{unavailable} · Unavailable</span>
+        </span> : connectedModels.length ? <span className="customize-row-control">
           <Feedback feedback={modelFeedback} pending={savingModel ? "Saving…" : undefined} />
-          <ModelCatalogList id={`${ids}-model-list`} labelledBy={`${ids}-model`} models={connectedModels} value={selection} disabled={busy} onChange={(key) => void chooseModel(key)} />
+          <ModelCatalogList id={`${ids}-model-list`} labelledBy={`${ids}-model`} models={connectedModels} value={selected ? modelCatalogKey(selected) : ""} disabled={busy} onChange={(key) => void chooseModel(key)} />
         </span> : <span className="customize-row-control">
           <span className="customize-row-quiet">No AI Agent App Ready</span>
-          {onOpenAiModels ? <button type="button" className="fm-btn is-small" onClick={onOpenAiModels}>Open AI Models</button> : null}
         </span>}
       </div>
       <form className="customize-block customize-instructions" onSubmit={(event) => void saveInstructions(event)}>
@@ -200,7 +199,7 @@ export function WorkerSettings({ connectedFolder, fixtureMode, onOpenAiModels }:
         />
       </form>
     </div>
-    {onOpenAiModels && connectedModels.length ? <p className="customize-footnote">
+    {onOpenAiModels ? <p className="customize-footnote">
       <button type="button" className="fm-text-button" onClick={onOpenAiModels}>Open AI Models</button>
     </p> : null}
   </>;
@@ -209,12 +208,4 @@ export function WorkerSettings({ connectedFolder, fixtureMode, onOpenAiModels }:
 function Feedback({ feedback, pending }: { feedback: Feedback | null; pending?: string }) {
   if (!feedback && !pending) return null;
   return <span className={`customize-feedback${feedback?.error ? " is-error" : ""}`} role={feedback?.error ? "alert" : "status"}>{feedback?.text ?? pending}</span>;
-}
-
-/** The model selected for this Worker, as the dropdown keys it: the chosen one, or the first it could use. */
-function selectionOf(result: { models: AgentModel[]; status: AgentStatus }): string {
-  const first = result.models.find((item) => item.provider === result.status.provider && item.id === result.status.model)
-    ?? result.models.find((item) => item.authConfigured);
-  if (!first) return "";
-  return modelCatalogKey({ provider: first.provider, id: resolveModelSelection(result.models, first.provider, result.status.model ?? "") });
 }

@@ -68,15 +68,15 @@ test("the agent API saves a model for a Connected Folder and for the AmpleFile A
     body: JSON.stringify({ name: "Scoped Connected Folder" }),
   }) as { connectedFolder: { id: string } };
 
-  await requestJson(`${api.origin}/api/agent/configure`, {
-    method: "POST",
+  await requestJson(`${api.origin}/api/agent/model-defaults`, {
+    method: "PUT",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ scope: "connected-folder", connectedFolderId: created.connectedFolder.id, provider: "codex", model: "connected-folder-model" }),
+    body: JSON.stringify({ target: { kind: "connected-folder", connectedFolderId: created.connectedFolder.id }, choice: { provider: "codex", model: "connected-folder-model" } }),
   });
-  await requestJson(`${api.origin}/api/agent/configure`, {
-    method: "POST",
+  await requestJson(`${api.origin}/api/agent/model-defaults`, {
+    method: "PUT",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ scope: "agent", provider: "codex", model: "agent-model" }),
+    body: JSON.stringify({ target: { kind: "agent" }, choice: { provider: "codex", model: "agent-model" } }),
   });
 
   const saved = await requestJson(`${api.origin}/api/agent/instructions`, {
@@ -102,9 +102,9 @@ test("the agent API saves a model for a Connected Folder and for the AmpleFile A
     assert.equal(new TextDecoder().decode((await reader.read()).value), 'data: {"type":"models"}\n\n');
     const composer = await requestJson(`${api.origin}/api/agent/composer?scope=connected-folder&connectedFolderId=${created.connectedFolder.id}`) as { composer: { model: { id: string } } };
     assert.equal(composer.composer.model.id, "agent-model");
-    await requestJson(`${api.origin}/api/agent/configure`, {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ scope: "connected-folder", connectedFolderId: created.connectedFolder.id, provider: "codex", model: "connected-folder-model" }),
+    await requestJson(`${api.origin}/api/agent/model-defaults`, {
+      method: "PUT", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ target: { kind: "connected-folder", connectedFolderId: created.connectedFolder.id }, choice: { provider: "codex", model: "connected-folder-model" } }),
     });
     assert.equal(new TextDecoder().decode((await reader.read()).value), 'data: {"type":"models"}\n\n');
     await requestJson(`${api.origin}/api/agent/models?scope=agent&check=1`);

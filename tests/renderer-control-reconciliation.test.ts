@@ -50,10 +50,10 @@ test("an external agent hint refreshes draft models while existing Chat sessions
     if (path.includes("/agent/composer")) return Response.json({ composer: { model, thinkingLevel: "off", thinkingLevels: ["off"] } });
     if (path.includes("/agent/status")) return Response.json({ status: { configured: true, provider: model.provider, model: model.id } });
     if (path.includes("/agent/models")) return Response.json({ models: [model, nextModel].map((item) => ({ ...item, authConfigured: true })), status: { configured: true, provider: model.provider, model: model.id } });
-    if (path.endsWith("/agent/configure")) {
+    if (path.endsWith("/agent/model-defaults") && init?.method === "PUT") {
       configured = JSON.parse(String(init?.body));
       model = nextModel;
-      return Response.json({ status: { configured: true, provider: model.provider, model: model.id } });
+      return Response.json({});
     }
     if (path.endsWith("/conversations")) return Response.json({ conversations: [{ id: "saved", title: "Existing work", createdAt: "2026-09-12T12:00:00.000Z", updatedAt: "2026-09-12T12:00:00.000Z" }] });
     if (path.endsWith("/saved")) return Response.json({ messages: [{ id: "message", role: "assistant", content: "Saved response", createdAt: "2026-09-12T12:00:00.000Z" }] });
@@ -96,7 +96,7 @@ test("an external agent hint refreshes draft models while existing Chat sessions
   await dom.act(() => (document.activeElement as HTMLButtonElement).click());
   await dom.waitFor(() => trigger.textContent?.includes("DeepSeek Flash") === true);
   assert.equal(document.activeElement, trigger, "choosing a model keeps focus when its option unmounts");
-  assert.deepEqual(configured, { scope: "connected-folder", connectedFolderId: "workshop", provider: nextModel.provider, model: nextModel.id });
+  assert.deepEqual(configured, { target: { kind: "connected-folder", connectedFolderId: "workshop" }, choice: { provider: nextModel.provider, model: nextModel.id } });
   await dom.act(async () => { stream.enqueue(new TextEncoder().encode('data: {"type":"models"}\n\n')); await new Promise(setImmediate); });
   await dom.waitFor(() => dom.container.querySelector("#other-draft")?.textContent?.includes("DeepSeek Flash") === true);
   assert.doesNotMatch(dom.container.textContent ?? "", /Old GLM/);

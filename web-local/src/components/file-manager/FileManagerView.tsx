@@ -1018,28 +1018,31 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   }
 
   /** Before a message goes to a Worker, AI must be connected; Set Up AI comes first, then the message goes. */
-  async function withAi(target: ConnectedFolderSummary, send: () => void) {
+  async function withAi(target: ConnectedFolderSummary, send: () => void | false): Promise<boolean> {
     try {
-      if (fixtureMode) { send(); return; }
-      const { status } = await api<{ status: AgentStatus }>(`/api/agent/status?connectedFolderId=${encodeURIComponent(target.id)}`);
-      if (status.configured) send();
-      else requestConnectAi(send);
+      if (!fixtureMode) {
+        const { status } = await api<{ status: AgentStatus }>(`/api/agent/status?connectedFolderId=${encodeURIComponent(target.id)}`);
+        if (!status.configured && !await requestConnectAi()) return false;
+      }
+      return send() !== false;
     } catch (caught) {
       onError(errorText(caught));
+      return false;
     }
   }
 
   /** The message box: a new Chat in the panel, with the selection (or the folder shown) as references. */
-  function startChat(text: string, references: readonly TreeEntry[]) {
-    if (connectedFolder) void withAi(connectedFolder, () => openNewChat(text, references));
-  }
-
-  function openNewChat(text: string, references: readonly TreeEntry[]) {
-    if (!connectedFolder) return;
-    setAttachedPaths([]);
+  async function startChat(text: string, references: readonly TreeEntry[]): Promise<boolean> {
+    if (!connectedFolder) return false;
     const paths = references.length ? references.map((entry) => entry.path) : location.path ? [location.path] : [];
-    const id = Date.now();
-    setPanelChat({ key: id, connectedFolderId: connectedFolder.id, conversationId: null, activeId: null, title: text.length > 42 ? `${text.slice(0, 40)}…` : text, sendRequest: { id, text, paths }, open: true });
+    return withAi(connectedFolder, () => {
+      const current = folderTabs.current();
+      const tab = current.tabs.find((item) => item.id === tabId);
+      if (!tab || current.activeId !== tabId || !samePlace(tab.history.location.place, place)) return false;
+      setAttachedPaths([]);
+      const id = Date.now();
+      setPanelChat({ key: id, connectedFolderId: connectedFolder.id, conversationId: null, activeId: null, title: text.length > 42 ? `${text.slice(0, 40)}…` : text, sendRequest: { id, text, paths }, open: true });
+    });
   }
 
   function openChat(conversationId: string, title: string) {

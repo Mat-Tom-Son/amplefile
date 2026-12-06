@@ -56,6 +56,24 @@ test("an active run exposes Stop and prevents conflicting actions", async (t) =>
   assert.ok(!buttonLabels(dom.container).includes("Delete"), "an active completed occurrence cannot be deleted");
 });
 
+test("an idle scheduled Automation shows Stop and then its receipt without reopening Settings", async (t) => {
+  const dom = await createDomHarness();
+  t.after(() => dom.cleanup());
+  const trigger = { kind: "interval", intervalMinutes: 60 } as const;
+  installAutomationBridge("enabled", false, false, trigger);
+  await dom.render(createElement(AutomationsPane));
+  await dom.waitFor(() => buttonLabels(dom.container).includes("Run a Copy Now"));
+  assert.ok(!buttonLabels(dom.container).includes("Stop"));
+
+  installAutomationBridge("enabled", true, false, trigger);
+  await dom.waitFor(() => buttonLabels(dom.container).includes("Stop"));
+
+  const settled = installAutomationBridge("enabled", false, false, trigger);
+  settled.completeRun();
+  await dom.waitFor(() => dom.container.querySelector(".automation-history")?.textContent?.includes("Succeeded") === true);
+  assert.ok(!buttonLabels(dom.container).includes("Stop"));
+});
+
 test("a completed one-time automation hides Delete until its active run settles", async (t) => {
   const dom = await createDomHarness();
   t.after(() => dom.cleanup());
@@ -253,7 +271,7 @@ test("a folder automation that catches up says so, shows a waiting catch-up, and
   assert.doesNotMatch(text, /changes during sleep or restart/);
 });
 
-function installAutomationBridge(health: AutomationHealthState, running = false, journalDamaged = false): {
+function installAutomationBridge(health: AutomationHealthState, running = false, journalDamaged = false, trigger: AutomationsResponse["automations"][number]["trigger"] = { kind: "manual" }): {
   run: number;
   completeRun: () => void;
 } {
@@ -267,7 +285,7 @@ function installAutomationBridge(health: AutomationHealthState, running = false,
     automationId: "automation-ui-test",
     title: "Prepare the handoff",
     health,
-    trigger: { kind: "manual" as const },
+    trigger,
     stepCount: 1,
     ...(activeRun ? { activeRun } : {}),
   };

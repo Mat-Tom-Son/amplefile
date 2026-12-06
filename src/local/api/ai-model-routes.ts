@@ -14,7 +14,7 @@ import { normalizeImageModelChoice } from "../agent/image-model-preference.js";
 import { ampleFileAgentRoot, ampleFileAgentScopeId } from "../state-paths.js";
 import { getConnectedFolder } from "../connected-folder.js";
 import { detachCachedClient } from "./conversation-clients.js";
-import { engineChoices, engineComposerState, engineModelSettings, isHarness, type EngineModelSettings } from "./engine-models.js";
+import { engineChoices, engineComposerState, engineModelSettings, type EngineModelSettings } from "./engine-models.js";
 import { publishControlHint } from "./event-streams.js";
 import { badRequest, errorMessage, httpError, readJsonBody, sendJson } from "./http.js";
 import { globalCapabilityMutationKey } from "./reservations.js";
@@ -101,45 +101,12 @@ export async function handleAiModelRoutes({ state, req, res, url, method }: Loca
     return true;
   }
   if (method === "POST" && url.pathname === "/api/agent/configure") {
-    const body = await readJsonBody<{ connectedFolderId?: string; scope?: string; provider?: string; model?: string; apiKey?: string }>(state, req);
-    const scope = await modelScope(body.scope, body.connectedFolderId);
-    if (!body.provider?.trim()) throw badRequest("A provider is required.");
-    if (!body.model?.trim() && !body.apiKey?.trim()) throw badRequest("A model or API key is required.");
-    if (body.model?.trim()) {
-      // A Chat's model is a harness's model; choosing one enters no secret.
-      const choices = engineChoices(state);
-      if (body.apiKey?.trim() || !await isHarness(choices, body.provider)) {
-        throw badRequest("Choose a model one of your AI agent apps offers. An image provider's key is saved on its own.");
-      }
-      try {
-        await choices.choose(scope.id, { id: body.provider, model: body.model.trim() });
-      } catch (error) {
-        throw badRequest(errorMessage(error));
-      }
-      publishControlHint(state, "models");
-      sendJson(res, await engineModelSettings(choices, scope.id));
-      return true;
-    }
+    const body = await readJsonBody<{ provider?: string; apiKey?: string }>(state, req);
+    if (typeof body.apiKey !== "string" || !body.apiKey.trim()) throw badRequest("Enter an image provider API key.");
     if (!isImageProviderId(body.provider)) throw badRequest(`Image providers are ${imageProviderList.map((item) => item.name).join(" and ")}.`);
-    await state.imageKeys.set(body.provider, body.apiKey!);
+    await state.imageKeys.set(body.provider, body.apiKey);
     publishControlHint(state, "models");
     sendJson(res, { providers: await imageProviders(state) });
-    return true;
-  }
-  // The composer can return this scope to the default.
-  if (method === "POST" && url.pathname === "/api/agent/harness-default") {
-    const body = await readJsonBody<{ connectedFolderId?: string; scope?: string; action?: unknown }>(state, req);
-    const scope = await modelScope(body.scope, body.connectedFolderId);
-    const choices = engineChoices(state);
-    if (body.action !== "follow-default") throw badRequest("Choose follow-default to use the Default Model.");
-    try {
-      await choices.choose(scope.id, null);
-    } catch (error) {
-      throw badRequest(errorMessage(error));
-    }
-    // Other windows showing AI Models read the choice again.
-    publishControlHint(state, "models");
-    sendJson(res, await engineModelSettings(choices, scope.id));
     return true;
   }
   if (method === "GET" && url.pathname === "/api/agent/auth") {

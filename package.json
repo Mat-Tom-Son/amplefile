@@ -3,7 +3,7 @@
   "version": "0.3.5",
   "private": true,
   "type": "module",
-  "description": "A local-first desktop app powered by Pi.",
+  "description": "A local-first file manager with AI Workers for ordinary folders.",
   "author": "Mat-Tom-Son",
   "license": "MIT",
   "homepage": "https://amplefile.com",

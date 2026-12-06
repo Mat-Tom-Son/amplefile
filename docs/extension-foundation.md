@@ -67,7 +67,9 @@ The status is one Title Case word: **Ready**, **Setup Needed**, **Unavailable**,
 permission evidence after use or an explicit **Check**. A System Settings toggle
 alone does not prove capture works. After five minutes a successful observation
 becomes the neutral **Last Check Passed**, keeping its timestamp, until another
-observation replaces it. An idle helper is unverified rather than unavailable.
+observation replaces it. An idle helper is unverified. On macOS earlier than
+14, the initial status is **Unavailable** and the welcome skips Computer
+Control setup. Reading this status uses the OS version.
 A check that started earlier never replaces a later one, and starting a check
 drops earlier evidence even when the check fails. **Check** never starts,
 repairs, or restarts the helper; the actions that ask macOS or restart the

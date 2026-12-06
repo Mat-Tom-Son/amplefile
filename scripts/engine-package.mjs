@@ -11,10 +11,31 @@ import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import runtimeFiles from "./index-runtime-files.cjs";
 import { join } from "node:path";
 
+/** The pinned bundler reads public settings from its environment and from checkout .env files.
+ * Supply the version from the pinned server manifest and explicitly disable those endpoints. */
+export function engineBundleEnvironment(version, environment = process.env) {
+  return {
+    PATH: environment.PATH, HOME: environment.HOME, TMPDIR: environment.TMPDIR,
+    APP_VERSION: version,
+    NODE_ENV: "production",
+    AMPLEFILE_ENGINE_TELEMETRY_CHANNEL: "dev",
+    AMPLEFILE_ENGINE_RELAY_URL: "",
+    AMPLEFILE_ENGINE_CLERK_PUBLISHABLE_KEY: "",
+    AMPLEFILE_ENGINE_CLERK_CLI_OAUTH_CLIENT_ID: "",
+    AMPLEFILE_ENGINE_RELAY_CLIENT_OTLP_TRACES_URL: "",
+    AMPLEFILE_ENGINE_RELAY_CLIENT_OTLP_TRACES_DATASET: "",
+    AMPLEFILE_ENGINE_RELAY_CLIENT_OTLP_TRACES_TOKEN: "",
+  };
+}
+
 export function enginePackageDigest(folder) {
   const hash = createHash("sha256");
-  const files = readdirSync(folder, { recursive: true, withFileTypes: true })
-    .filter(entry => entry.isFile())
+  if (!lstatSync(folder).isDirectory()) throw new Error("Expected an ordinary Engine package directory.");
+  const entries = readdirSync(folder, { recursive: true, withFileTypes: true });
+  for (const entry of entries) {
+    if (!entry.isDirectory() && !entry.isFile()) throw new Error(`Unexpected Engine package entry: ${join(entry.parentPath, entry.name)}`);
+  }
+  const files = entries.filter(entry => entry.isFile())
     .map(entry => join(entry.parentPath, entry.name).slice(folder.length + 1))
     .filter(file => file !== "node")
     .sort();

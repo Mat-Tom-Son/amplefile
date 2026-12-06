@@ -2,6 +2,9 @@ import { apiGetRetryDelaysMs, eventStreamReconnectDelaysMs } from "../constants"
 import type { LocalEventStream } from "../types";
 import type { LocalEventConnectionFrame, LocalEventEnvelope } from "../../../src/shared/local-event-stream";
 import { createLocalEventMultiplexer } from "./local-event-multiplexer";
+import { requestedFixture } from "./fixture";
+
+type ApiRequestInit = Omit<RequestInit, "headers"> & { headers?: Record<string, string> };
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string, readonly code?: string) {
@@ -17,12 +20,12 @@ export async function api<T>(
   const method = (options.method ?? "GET").toUpperCase();
   const response = await fetchApiWithRetry(
     path,
-    async () => ({
+    {
       method,
-      headers: await apiHeaders(options.body === undefined ? undefined : { "content-type": "application/json" }),
+      headers: options.body === undefined ? undefined : { "content-type": "application/json" },
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
       signal: options.signal,
-    }),
+    },
     method === "GET" || options.idempotent ? [...apiGetRetryDelaysMs] : [],
   );
   if (!response.ok) throw await readApiError(response);
@@ -30,14 +33,14 @@ export async function api<T>(
   return response.json() as Promise<T>;
 }
 
-export async function fetchApiWithRetry(
+async function fetchApiWithRetry(
   path: string,
-  initFactory: () => Promise<RequestInit>,
+  init: ApiRequestInit,
   retryDelaysMs: readonly number[],
 ): Promise<Response> {
   for (let attempt = 0; ; attempt += 1) {
     try {
-      return await fetch(apiUrl(path), await initFactory());
+      return await fetchApi(path, init);
     } catch (error) {
       const message = rawErrorMessage(error);
       const retryDelay = retryDelaysMs[attempt];
@@ -52,7 +55,7 @@ export async function fetchApiWithRetry(
 }
 
 export async function apiForm<T>(path: string, body: FormData): Promise<T> {
-  const response = await fetch(apiUrl(path), { method: "POST", headers: await apiHeaders(), body });
+  const response = await fetchApi(path, { method: "POST", body });
   if (!response.ok) throw await readApiError(response);
   return response.json() as Promise<T>;
 }
@@ -166,13 +169,13 @@ export async function readEventStream(
   onOpen?: () => void,
   request?: { method: string; body: unknown },
 ): Promise<void> {
-  const response = await fetch(apiUrl(path), {
+  const response = await fetchApi(path, {
     ...(request ? { method: request.method, body: JSON.stringify(request.body) } : {}),
-    headers: await apiHeaders({
+    headers: {
       accept: "text/event-stream",
       ...(request ? { "content-type": "application/json" } : {}),
       ...(source.lastEventId ? { "last-event-id": source.lastEventId } : {}),
-    }),
+    },
     signal: controller.signal,
   });
   if (!response.ok) throw await readApiError(response);
@@ -234,14 +237,14 @@ export function dispatchSseFrame(frame: string, source: LocalEventStream): void 
   if (data) source.onmessage?.({ data, ...(source.lastEventId ? { lastEventId: source.lastEventId } : {}) });
 }
 
-export function apiUrl(path: string): string {
+export async function fetchApi(path: string, init: ApiRequestInit = {}): Promise<Response> {
+  if (requestedFixture()) throw new Error("The preview uses sample data.");
   const baseUrl = window.ampleFileDesktop?.api.baseUrl;
-  return baseUrl ? new URL(path, baseUrl).toString() : path;
-}
-
-async function apiHeaders(extra: HeadersInit = {}): Promise<HeadersInit> {
   const sessionHeaders = await window.ampleFileDesktop?.api.getSessionHeaders?.();
-  return { ...extra, ...(sessionHeaders ?? {}) };
+  return fetch(baseUrl ? new URL(path, baseUrl).toString() : path, {
+    ...init,
+    headers: { ...init.headers, ...sessionHeaders },
+  });
 }
 
 async function readApiError(response: Response): Promise<ApiError> {

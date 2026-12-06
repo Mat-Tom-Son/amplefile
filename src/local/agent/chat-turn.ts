@@ -8,7 +8,7 @@ import { describeTurnEnvironment, type TurnEnvironment } from "./turn-environmen
 import type { LoadedConversationContextAttachment } from "../conversation-context.js";
 import { type AttachmentReferenceManifest } from "./attachment-budget.js";
 import { connectedFolderTurnAssignmentMaxBytes, type ConnectedFolderTurnContext } from "./connected-folder-turn-context.js";
-import { type AssistantPresentation, type ChatToolEdit, type ChatToolImage, type ChatWorkTrailEntry } from "../../shared/chat-presentation.js";
+import { type AssistantPresentation, type ChatLiveTurnPresentation, type ChatToolEdit, type ChatToolImage, type ChatWorkTrailEntry } from "../../shared/chat-presentation.js";
 import { type GeneratedImageSink } from "./image-generation-tool.js";
 import {
   ampleFileAgentTaskLines,
@@ -27,16 +27,18 @@ export type { ConnectedFolderTurnContext, ConnectedFolderTurnDelegation } from "
 export interface ChatTurnEvent {
   type:
     | "status"
+    | "turn_snapshot"
     | "assistant_delta"
     | "assistant_message"
     | "assistant_thinking"
     | "tool"
-    | "resources_changed"
     | "runtime"
     | "error"
     | "done";
   conversationId: string;
   runtime?: ConversationState;
+  running?: boolean;
+  presentation?: ChatLiveTurnPresentation;
   message?: string;
   text?: string;
   thinkingPhase?: "start" | "delta" | "end";
@@ -54,7 +56,6 @@ export interface ChatTurnEvent {
   detail?: string;
   edit?: ChatToolEdit;
   image?: ChatToolImage;
-  raw?: unknown;
 }
 
 /**
@@ -72,7 +73,7 @@ interface TurnActivity {
   phase?: ChatWorkTrailEntry["phase"];
 }
 
-export type TurnFailureKind = "provider" | "length" | "context_overflow";
+export type TurnFailureKind = "interrupted" | "provider" | "length" | "context_overflow";
 
 export class TurnFailure extends Error {
   readonly kind: TurnFailureKind;

@@ -382,7 +382,9 @@ What goes there:
 A store may also hold `skill` entries from a build that could remove an
 imported Skill: the Skill's whole folder, with its scope (Everywhere or the
 Connected Folder) and its path inside that scope's skills folder. They restore
-like any other entry until their window ends.
+to their original scope until their window ends. Put Back requires ordinary folders
+from the Connected Folder through `.pi/skills` to the destination. A link there
+leaves the Skill in Recently Deleted.
 
 Each entry has a manifest: id (`trash-<timestamp>-<hex>`), source Connected
 Folder id, original Connected Folder–relative path or folder, kind (`file`,

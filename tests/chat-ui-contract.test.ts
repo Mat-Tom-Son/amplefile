@@ -44,8 +44,6 @@ test("mid-turn Enter steers the running turn; ⌘Enter queues one visible, cance
   assert.match(chatPanel, /body: \{ content, delivery: "steer", requestId, userMessageId \}/);
   assert.match(chatPanel, /caught instanceof ApiError && caught\.status === 409/);
   assert.match(chatPanel, /event\.metaKey \|\| event\.ctrlKey \|\| pendingSendRef\.current \|\| fixtureMode/);
-  assert.match(localServer, /body\.delivery === "steer"/);
-  assert.match(localServer, /await client\.steer\(input\.content\);/);
   assert.match(chatPanel, /const next = queueSync\.append\(content\);/);
   assert.match(chatPanel, /if \(queueSync\.applyEvent\(data\)\) publishQueue\(\);/);
   assert.match(chatPanel, /\/queue`, \{\s*method: "PUT",/);
@@ -62,25 +60,6 @@ test("mid-turn Enter steers the running turn; ⌘Enter queues one visible, cance
   assert.match(chatPanel, /returnQueuedSendToComposer\(\);\s*\n\s*if \(pendingSendRef\.current\)/);
   assert.match(styles, /\.queued-send-bubble \{/);
 });
-
-test("file previews and raw files go through connected-folder-policy routes", () => {
-  // The preview endpoint reads a bounded head under the same path policy as
-  // every entry route, declines binary and oversized content with a reason,
-  // and images ride the existing same-origin raw-file route.
-  assert.match(localServer, /file-preview\$\//);
-  assert.match(localServer, /getConnectedFolderFilePreview\(connectedFolder\.connectedFolderRoot, path\)/);
-  return readFileSyncLike("web-local/src/lib/raw-file.ts").then((source) => {
-    // A blob URL carries the session header and stays inside the renderer's
-    // img-src/frame-src policy, which a direct local API URL would not.
-    assert.match(source, /apiUrl\(`\/api\/connected-folders\/\$\{connectedFolderId\}\/raw-file\?path=/);
-    assert.match(source, /getSessionHeaders/);
-    assert.match(source, /URL\.createObjectURL/);
-  });
-});
-
-function readFileSyncLike(relativePath: string): Promise<string> {
-  return readFile(join(root, relativePath), "utf8");
-}
 
 test("Files exposes folder creation and naming uses in-app UI", () => {
   // Connected Folder creation lives in the right-click menu; Files has no toolbar buttons.

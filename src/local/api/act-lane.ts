@@ -1518,11 +1518,11 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       return { automations: projections.map(toActAutomationSummary) };
     },
     async automationsModels() {
-      // The models a step can name: every ready harness's.
-      const { models } = await engineModelSettings(engineChoices(state), ampleFileAgentScopeId);
+      const harnesses = await engineChoices(state).list();
       return {
-        models: models.filter((model) => model.authConfigured)
-          .map((model) => ({ provider: model.provider, providerName: model.providerName, id: model.id, name: model.name }))
+        models: harnesses.filter(harness => harness.ready).flatMap(harness => harness.models.map(model => ({
+          provider: harness.id, providerName: harness.name, id: model.id, name: model.name, seesImages: model.seesImages,
+        })))
           .sort((a, b) => a.providerName.localeCompare(b.providerName) || a.name.localeCompare(b.name)),
       };
     },

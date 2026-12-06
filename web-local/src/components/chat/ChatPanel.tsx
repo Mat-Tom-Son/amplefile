@@ -40,7 +40,8 @@ import { resolveFixtureConnectedFolderPathCandidates } from "../../lib/connected
 import { connectedFolderIdentityStyle, type ConnectedFolderIdentity } from "../../lib/connected-folder-identity";
 import type { AgentModel, AgentStatus, ComposerState, ChatContextPathRequest,
   ChatLifecycleView, ChatSendFailure, ChatSendRequest, ChatMessage, ChatStreamEvent, ContextAttachment, ConversationRuntime, ConversationSummary, PendingChatSend, RuntimePreviewEntry, TreeEntry, ConnectedFolderCustomizationMap, ConnectedFolderFixtureConversation, ConnectedFolderSummary, AgentHarness } from "../../types";
-import { providerStatusLabel } from "../../../../src/shared/model-defaults";
+import { providerStatusLabel, type ModelChoice } from "../../../../src/shared/model-defaults";
+import { saveModelChoice } from "../../lib/model-choice";
 import type { WorkRequestView } from "../../../../src/shared/request-presentation";
 import { AttachmentChip } from "./AttachmentChip";
 import { Banner, FluentGlyph, ConnectedFolderIconGlyph } from "../chrome/common";
@@ -349,7 +350,7 @@ export function ChatPanel({
   const composerModelPicker: ComposerModelPickerProps = {
     connectedFolderId: connectedFolder.id,
     fixtureMode,
-    revision: modelConfigurationRevision,
+    revision: modelConfigurationRevision + composerModelRevision,
     disabled: running,
     shownModel: conversationRuntime?.model ?? composerState?.model ?? null,
     onSaved: handleComposerModelSaved,
@@ -1542,9 +1543,7 @@ export function ChatPanel({
     }
   }
 
-  function handleComposerModelSaved(status: AgentStatus, model: AgentModel | null): void {
-    setModelStatus(status);
-    setComposerState((current) => current ? { ...current, model: model ? { provider: model.provider, id: model.id, name: model.name } : undefined } : current);
+  function handleComposerModelSaved(): void {
     // Re-read the composer (its reasoning levels follow the model) and this Chat's runtime.
     setComposerModelRevision((current) => current + 1);
   }
@@ -2110,7 +2109,7 @@ type ComposerModelPickerProps = {
   revision: number;
   disabled: boolean;
   shownModel: { provider: string; id: string; name: string } | null;
-  onSaved: (status: AgentStatus, model: AgentModel | null) => void;
+  onSaved: () => void;
   /** Opens Settings → AI Models at this Worker, or Settings → AI Providers for one that needs a sign-in. */
   onOpenModelSettings?: (page?: "providers") => void;
 };
@@ -2272,7 +2271,7 @@ function ComposerModelPicker({
         aria-selected={selected}
         className={selected ? "active" : undefined}
         disabled={Boolean(saving)}
-        onClick={() => void choose(model)}
+        onClick={() => void chooseModel(model)}
       >
         <span className="composer-model-name">{model.name || model.id}</span>
         {saving === key ? <Loader2 className="spin" size={12} aria-hidden="true" /> : null}
@@ -2280,56 +2279,26 @@ function ComposerModelPicker({
     );
   }
 
-  async function choose(model: AgentModel): Promise<void> {
+  function chooseModel(model: AgentModel) {
+    return choose({ provider: model.provider, model: model.id }, `${model.provider}/${model.id}`, model.name || model.id);
+  }
+
+  async function choose(choice: ModelChoice | null, key: string, label: string): Promise<void> {
     if (saving) return;
     // Keep keyboard focus when the selected option is disabled or unmounted.
     triggerRef.current?.focus({ preventScroll: true });
-    if (fixtureMode || (saved?.provider === model.provider && saved.id === model.id)) {
+    if (fixtureMode) {
       setOpen(false);
       return;
     }
-    const key = `${model.provider}/${model.id}`;
     setSaving(key);
     setError(null);
     try {
-      const result = await api<{ status: AgentStatus; harnessOwnChoice?: boolean }>("/api/agent/configure", {
-        method: "POST",
-        body: { scope: "connected-folder", connectedFolderId, provider: model.provider, model: model.id },
-      });
-      const cached = composerModelLists.get(connectedFolderId);
-      if (cached) {
-        const next = { ...cached, status: result.status, ownChoice: result.harnessOwnChoice };
-        composerModelLists.set(connectedFolderId, next);
-        setList(next);
-      }
+      await saveModelChoice({ kind: "connected-folder", connectedFolderId }, choice);
+      composerModelLists.delete(connectedFolderId);
       setOpen(false);
-      onSaved(result.status, model);
-      showToast({ text: `${heading}: ${model.name || model.id}`, tone: "success" });
-    } catch (caught) {
-      setError(errorText(caught));
-    } finally {
-      setSaving(null);
-    }
-  }
-
-  /** Gives up this Worker's own model, so it runs on the default again. */
-  async function useDefault(): Promise<void> {
-    if (saving) return;
-    triggerRef.current?.focus({ preventScroll: true });
-    setSaving("default");
-    setError(null);
-    try {
-      const result = await api<{ models: AgentModel[]; status: AgentStatus; harnesses: AgentHarness[]; harnessOwnChoice: boolean }>("/api/agent/harness-default", {
-        method: "POST",
-        body: { scope: "connected-folder", connectedFolderId, action: "follow-default" },
-      });
-      const next = { connectedFolderId, revision, models: result.models, status: result.status, harnesses: result.harnesses, ownChoice: result.harnessOwnChoice };
-      composerModelLists.set(connectedFolderId, next);
-      setList(next);
-      setOpen(false);
-      const model = result.models.find((item) => item.provider === result.status.provider && item.id === result.status.model);
-      onSaved(result.status, model ?? null);
-      showToast({ text: `${heading}: ${model ? `${model.name || model.id} (Default)` : "Default"}`, tone: "success" });
+      onSaved();
+      showToast({ text: `${heading}: ${label}`, tone: "success" });
     } catch (caught) {
       setError(errorText(caught));
     } finally {
@@ -2383,7 +2352,7 @@ function ComposerModelPicker({
                   // The composer is a form; Enter here picks, never sends.
                   event.preventDefault();
                   const first = query.trim() ? view.groups[0]?.models[0] : undefined;
-                  if (first) void choose(first);
+                  if (first) void chooseModel(first);
                   return;
                 }
                 if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -2403,7 +2372,7 @@ function ComposerModelPicker({
               ) : null}
               {currentList?.ownChoice && !filter.trim() ? (
                 <div className="composer-model-group">
-                  <button type="button" role="option" aria-selected={false} disabled={Boolean(saving)} onClick={() => void useDefault()}>
+                  <button type="button" role="option" aria-selected={false} disabled={Boolean(saving)} onClick={() => void choose(null, "default", "Default")}>
                     <span className="composer-model-name">Use Default</span>
                     {saving === "default" ? <Loader2 className="spin" size={12} aria-hidden="true" /> : null}
                   </button>
@@ -2479,7 +2448,7 @@ function ComposerModelPicker({
 
 /** Set Up AI, where the model would be, when no default or Worker model is saved. */
 function SetUpAiButton({ then }: { then?: () => void }) {
-  return <button className="composer-connect-ai composer-set-up-ai" type="button" onClick={() => requestConnectAi(then)} title="Choose a default AI agent app">Set Up AI</button>;
+  return <button className="composer-connect-ai composer-set-up-ai" type="button" onClick={async () => { if (await requestConnectAi()) then?.(); }} title="Choose a default AI agent app">Set Up AI</button>;
 }
 
 /**
@@ -2534,11 +2503,7 @@ export function WorkerModelRow({ connectedFolder, fixtureMode, revision = 0, onO
     revision: revision + localRevision,
     disabled: false,
     shownModel: composerState.model,
-    onSaved: (status, model) => {
-      setModelStatus(status);
-      setComposerState((current) => current ? { ...current, model: model ? { provider: model.provider, id: model.id, name: model.name } : undefined } : current);
-      reload();
-    },
+    onSaved: reload,
     onOpenModelSettings,
   };
   const reasoning: ComposerReasoning | undefined = (composerState.thinkingLevels?.length ?? 0) > 1

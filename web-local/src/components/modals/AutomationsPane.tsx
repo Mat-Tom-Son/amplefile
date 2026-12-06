@@ -1,5 +1,5 @@
 import { openAmpleFileAgentDraft } from "../../lib/agent-draft";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import { errorText } from "../../lib/api";
 import { formatBytes } from "../../lib/format";
@@ -164,42 +164,45 @@ export function AutomationsPane({ fixtureMode = false }: { fixtureMode?: boolean
     return () => { cancelled = true; };
   }, [reads, selectedId]);
 
-  const hasActiveRun = Boolean(data?.automations.some((automation) => automation.activeRun))
-    || pending.some((key) => key.startsWith("run:"))
-    || Object.keys(runWatches).length > 0;
-  const hasFileWatch = Boolean(data?.automations.some((automation) => automation.trigger.kind === "files-changed" && automation.health === "enabled"));
+  const refreshRuns = useEffectEvent(async () => {
+    const next = await loadList();
+    const selected = selectedIdRef.current;
+    if (selected) await loadSelected(selected);
+    const settled: string[] = [];
+    for (const [automationId, watch] of Object.entries(runWatches)) {
+      const automation = next.automations.find((candidate) => candidate.automationId === automationId);
+      if (!automation || automation.health !== "enabled" || next.status.journalDamaged || Date.now() - watch.startedAt > 10 * 60_000) {
+        settled.push(automationId);
+        continue;
+      }
+      if (automation.activeRun) continue;
+      const recent = await reads().history(automationId).catch(() => null);
+      if (recent?.runs.some((run) => run.outcome !== "accepted" && (
+        watch.runId ? run.runId === watch.runId : Date.parse(run.startedAt) >= watch.startedAt - 1_000
+      ))) settled.push(automationId);
+    }
+    if (settled.length) {
+      setRunWatches((current) => Object.fromEntries(
+        Object.entries(current).filter(([id, watch]) => !settled.includes(id) || watch !== runWatches[id]),
+      ));
+    }
+  });
+
   useEffect(() => {
-    if (!hasActiveRun && !hasFileWatch) return;
-    const timer = window.setInterval(() => {
-      void loadList()
-        .then(async (next) => {
-          const selectedStillExists = selectedId && next.automations.some((automation) => automation.automationId === selectedId);
-          if (selectedStillExists) await loadSelected(selectedId);
-          const settled: string[] = [];
-          for (const [automationId, watch] of Object.entries(runWatches)) {
-            const automation = next.automations.find((candidate) => candidate.automationId === automationId);
-            if (!automation || automation.health !== "enabled" || next.status.journalDamaged || Date.now() - watch.startedAt > 10 * 60_000) {
-              settled.push(automationId);
-              continue;
-            }
-            if (automation.activeRun) continue;
-            const recent = await reads().history(automationId).catch(() => null);
-            if (recent?.runs.some((run) => run.outcome !== "accepted" && (
-              watch.runId ? run.runId === watch.runId : Date.parse(run.startedAt) >= watch.startedAt - 1_000
-            ))) {
-              settled.push(automationId);
-            }
-          }
-          if (settled.length) {
-            setRunWatches((current) => Object.fromEntries(
-              Object.entries(current).filter(([automationId]) => !settled.includes(automationId)),
-            ));
-          }
-        })
-        .catch(() => undefined);
-    }, 1_500);
-    return () => window.clearInterval(timer);
-  }, [hasActiveRun, hasFileWatch, loadList, loadSelected, reads, runWatches, selectedId]);
+    if (fixtureMode) return;
+    let reading = false;
+    const refresh = () => {
+      if (reading || document.visibilityState === "hidden") return;
+      reading = true;
+      void refreshRuns().catch(() => undefined).finally(() => { reading = false; });
+    };
+    const timer = window.setInterval(refresh, 1_500);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [fixtureMode]);
 
   const selectedSummary = useMemo(
     () => data?.automations.find((automation) => automation.automationId === selectedId) ?? null,

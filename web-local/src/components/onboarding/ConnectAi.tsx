@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronRight, Loader2 } from "../chrome/icons";
 
-import { api, errorText } from "../../lib/api";
+import { errorText } from "../../lib/api";
+import { saveModelChoice } from "../../lib/model-choice";
 import type { AgentHarness } from "../../types";
 import { providerStatusLabel } from "../../../../src/shared/model-defaults";
 import { useAiAgentApps } from "../../hooks/useAiAgentApps";
@@ -44,10 +45,7 @@ export function ConnectAi({ onConnected, fixtureMode = false }: {
     setBusy(harness.id);
     setError(null);
     try {
-      if (!fixtureMode) await api("/api/agent/model-defaults", {
-        method: "PUT",
-        body: { target: { kind: "default" }, choice: { provider: harness.id, model: model.id } },
-      });
+      if (!fixtureMode) await saveModelChoice({ kind: "default" }, { provider: harness.id, model: model.id });
       if (live.current) onConnected({ appName: harness.name, modelName: model.name });
     } catch (caught) {
       if (live.current) setError(errorText(caught));
@@ -57,7 +55,7 @@ export function ConnectAi({ onConnected, fixtureMode = false }: {
   }
 
   // An AI agent app is usable when it is ready and has a model to start on.
-  const usable = (harness: AgentHarness) => harness.ready && harness.models.length > 0;
+  const usable = (harness: AgentHarness) => providerStatusLabel(harness) === "Ready";
   const anyReady = harnesses?.some(usable);
   // With nothing ready, the first harness's next step is already open: there is one thing to do.
   const shown = open ?? (anyReady ? null : harnesses?.[0]?.id ?? null);
@@ -92,7 +90,6 @@ export function ConnectAi({ onConnected, fixtureMode = false }: {
                 : <ChevronRight size={16} aria-hidden="true" className={expanded ? "connect-harness-chev is-open" : "connect-harness-chev"} />}
             </button>
             {expanded ? <div className="connect-harness-help">
-              {harness.ready ? <p>{harness.name} is signed in but lists no model. Open it once, then choose Check Again.</p> : null}
               <HarnessHelp harness={harness} />
             </div> : null}
           </li>;

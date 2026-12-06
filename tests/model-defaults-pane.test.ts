@@ -5,6 +5,7 @@ import { createElement } from "react";
 
 import type { ModelChoice, ModelDefaults, ModelDefaultsTarget } from "../src/shared/model-defaults.js";
 import { createDomHarness } from "./support/dom.js";
+import { logicalEventController } from "./support/local-events.js";
 
 const iconNames = Object.keys(createRequire(import.meta.url)("@fluentui/react-icons")).filter((name) => /^[A-Za-z_$][\w$]*$/.test(name));
 const assets = registerHooks({
@@ -24,11 +25,15 @@ const claude = { id: "claudeAgent", name: "Claude Code", ready: false, status: "
 /** Answers the window the way the local API does, keeping the table a save changes. */
 function serve(start: ModelDefaults | { available: false }) {
   let table = start;
+  let controls: ReadableStreamDefaultController<Uint8Array> | undefined;
   const saves: Array<{ target: ModelDefaultsTarget; choice: ModelChoice | null }> = [];
   const original = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).replace(/^https?:\/\/[^/]+/, "");
-    if (path.endsWith("/api/events")) return new Response(new ReadableStream({ start(controller) { init?.signal?.addEventListener("abort", () => controller.close(), { once: true }); } }));
+    if (path.endsWith("/api/events")) return new Response(new ReadableStream<Uint8Array>({ start(controller) {
+      controls = logicalEventController(controller, init);
+      init?.signal?.addEventListener("abort", () => controller.close(), { once: true });
+    } }));
     if (path === "/api/agent/image-models") return Response.json({ selected: null, selectedAvailable: true, automatic: null, models: [] });
     if (path !== "/api/agent/model-defaults") return new Response("{}", { status: 404 });
     if (init?.method === "PUT" && table.available) {
@@ -44,7 +49,14 @@ function serve(start: ModelDefaults | { available: false }) {
     }
     return Response.json(table);
   }) as typeof fetch;
-  return { saves, restore: () => { globalThis.fetch = original; } };
+  return {
+    saves,
+    replaceFolders(connectedFolders: ModelDefaults["connectedFolders"]) {
+      if ("connectedFolders" in table) table = { ...table, connectedFolders };
+      controls!.enqueue(new TextEncoder().encode('data: {"type":"connected-folders"}\n\n'));
+    },
+    restore: () => { globalThis.fetch = original; },
+  };
 }
 
 const row = (id: string) => [...document.querySelectorAll<HTMLElement>("[data-model-defaults-row]")].find((node) => node.dataset.modelDefaultsRow === id)!;
@@ -96,6 +108,10 @@ test("AI Models lists the default, the AmpleFile Agent and each Connected Folder
   assert.deepEqual(api.saves[3], { target: { kind: "agent" }, choice: { provider: "codex", model: "fast" } });
   await dom.waitFor(() => shown()[1]![2] === "Use Default");
   assert.deepEqual(shown(), [["Everything", "Deep", ""], ["AmpleFile Agent", "Fast", "Use Default"], ["Notes", "Deep", "Use Default"], ["Taxes", "Deep", "Default"]]);
+
+  await dom.act(() => api.replaceFolders([{ connectedFolderId: "notes", name: "Research Notes", own: { provider: "codex", model: "deep" } }, { connectedFolderId: "plans", name: "Plans", own: null }]));
+  await dom.waitFor(() => Boolean(row("plans")));
+  assert.deepEqual(shown().slice(2), [["Research Notes", "Deep", "Use Default"], ["Plans", "Deep", "Default"]]);
 });
 
 test("with no provider ready, AI Models says so and opens AI Providers; a model whose provider signed out stays named", async (t) => {

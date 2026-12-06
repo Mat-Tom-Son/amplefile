@@ -1,6 +1,6 @@
 /**
  * Telling a running automation run's own files apart (docs/automations.md):
- * what its steps' verbs and Pi's write and edit tools placed, moved away, or
+ * what its steps' verbs and the harness's file tools placed, moved away, or
  * removed, recorded by device and inode. This is bookkeeping only. Nothing
  * here may change an act's outcome, so every entry point swallows its own
  * failures, synchronous or not, and reserved metadata (`.amplefile/`, `.pi/`)
@@ -81,7 +81,7 @@ export async function noteAutomationRunFiles(
   }
 }
 
-/** A file Pi's own write or edit tool touched, in a turn that is a running step's work. It never throws. */
+/** A file a harness file tool touched, in a turn that is a running step's work. It never throws. */
 export async function noteFileToolWrite(state: LocalApiState, event: FileToolWrite): Promise<void> {
   try {
     if (!event.taskId || !isAutomationRunWork(state, { parentTaskId: event.taskId })) return;

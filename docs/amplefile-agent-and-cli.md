@@ -39,6 +39,10 @@ does is permanent at the moment it happens.
   `agent` step ([Automations](automations.md)). It is not a schedule, a
   watcher, or an event bus.
 
+`amplefile automations models --json` lists each ready harness's models. In
+each model entry, `seesImages` is true for reported image support, false for
+reported text-only input, and null when the harness does not report it.
+
 Terms used across these documents:
 
 - **A request:** the machine-local record that owns one outcome: who asked,

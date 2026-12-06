@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -38,6 +38,7 @@ test("the engine starts on loopback with its own home, reporting off, and update
       assert.match(engine.origin, /^http:\/\/127\.0\.0\.1:\d+$/);
       const [start, settings] = await recorded();
       assert.equal(start.started.home, home);
+      assert.equal(start.started.cliState, dirname(home));
       assert.equal(start.started.resumesThreads, false);
       assert.deepEqual(start.started.project, { threadTitleInstructions: "Use short titles." });
       assert.equal(start.started.telemetry, "false");
@@ -73,6 +74,7 @@ test("a connection answers calls, acknowledges streamed values, and reports the 
       assert.deepEqual(values, [1, 2]);
       assert.ok((await recorded()).some(entry => entry.acknowledged === "Ack"));
 
+      await assert.rejects(rpc.call("test.never", {}, 50), /did not answer in time/);
       await assert.rejects(rpc.call("test.fails"), error => error instanceof EngineCallError && error.message === "no such thread" && /"message":"no such thread"/.test(error.detail));
 
       // A value its reader cannot take ends that request; the connection goes on answering.
@@ -125,7 +127,7 @@ test("an engine that exits before it is ready fails the start with what it said"
 test("an engine that never gives a token fails the start with its reason, and is stopped", async () => {
   await withEngineHome(async (home, recorded) => {
     process.env.FAKE_ENGINE_NO_TOKEN = "1";
-    await assert.rejects(startEngine({ entry: fakeEngine, home, readyTimeoutMs: 1_500 }), /issued no access token \(exit 1\): ERROR: the server owns its database$/);
+    await assert.rejects(startEngine({ entry: fakeEngine, home, readyTimeoutMs: 1_500 }), /^Error: The AmpleFile Engine could not issue an access token \(exit 1\)\. Restart AmpleFile to try again\.$/);
     assert.ok((await recorded()).some(entry => entry.stopped));
   });
 });

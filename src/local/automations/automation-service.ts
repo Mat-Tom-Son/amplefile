@@ -152,6 +152,7 @@ export interface AmpleFileAutomationCheckpointManifest {
  * executor resolved host-side from the chat hop's own checkpoint pair.
  */
 export type AmpleFileAutomationResolvedFilesSource =
+  | { kind: "checkpoint"; files: AmpleFileAutomationCheckpointManifestEntry[] }
   | { kind: "paths"; paths: string[] }
   | { kind: "tree"; path: string; recursive: boolean; extensions: string[] };
 
@@ -646,14 +647,14 @@ export class AmpleFileAutomationService {
     this.#automation.resume();
   }
 
-  close(): void {
-    if (this.#closed) return;
+  close(): Promise<void> {
+    if (this.#closed) return this.#automation.close();
     this.#closed = true;
     if (this.#filePollTimer) clearInterval(this.#filePollTimer);
     this.#resetFileWatches(true);
     this.#suspensionDesired = true;
     this.#suspensionGeneration += 1;
-    this.#automation.close();
+    return this.#automation.close();
   }
 
   async #initialize(): Promise<void> {
@@ -922,7 +923,7 @@ export class AmpleFileAutomationService {
   }
 
   /**
-   * Files an AmpleFile verb or a Pi write placed, and files a verb moved
+   * Files an AmpleFile verb or a harness file tool placed, and files a verb moved
    * away or removed (`vacatedFileIds`), by device and inode. When the act
    * counts as a running automation run's own work (`countsAsRunWork`), the
    * placed files are the run's own and never start a follow-up run, and a
@@ -1382,7 +1383,6 @@ export class AmpleFileAutomationService {
           if (step.kind === "chat") {
             const chat = await this.#ports.chat(step, resolved.message, hopContext);
             this.#notePlaced(chat.placedFileIds);
-            chatResults.set(step.id, chat);
             result = chat;
             evidence = {
               connectedFolderId: step.connectedFolder,
@@ -1412,6 +1412,7 @@ export class AmpleFileAutomationService {
             });
             failure = { hopId: step.id, error };
           } else if (result.outcome === "succeeded" || reported?.outcome === "partial") {
+            if (step.kind === "chat") chatResults.set(step.id, result);
             if (reported?.outcome === "partial") partial = true;
             await this.#receipts.append({
               scope: "hop", outcome: "succeeded", automationId, runId, hopId: step.id, hopKind: step.kind, ...evidence, ...filled,
@@ -1468,7 +1469,8 @@ export class AmpleFileAutomationService {
               hopKind: step.kind,
               fromConnectedFolderId: step.fromConnectedFolder,
               toConnectedFolderId: step.toConnectedFolder,
-              ...(resolved.source.kind === "paths" ? { sourcePaths: [...resolved.source.paths] } : {}),
+              ...(resolved.source.kind === "paths" ? { sourcePaths: resolved.source.paths } : {}),
+              ...(resolved.source.kind === "checkpoint" ? { sourcePaths: resolved.source.files.map(file => file.path) } : {}),
               copiedPaths: [...result.copiedPaths],
               fileCount: result.fileCount,
               totalBytes: result.totalBytes,
@@ -1600,11 +1602,11 @@ export class AmpleFileAutomationService {
         source: { kind: "tree", path: step.from.path, recursive: step.from.recursive, extensions: [...step.from.extensions] },
       };
     }
-    const paths = await this.#resolveCreatedFiles(step, step.from, chatResults);
-    if (paths.length === 0) {
+    const files = await this.#resolveCreatedFiles(step, step.from, chatResults);
+    if (files.length === 0) {
       return { kind: "empty", detail: "The source chat step's turn created or changed no files matching this handoff." };
     }
-    return { kind: "source", source: { kind: "paths", paths } };
+    return { kind: "source", source: { kind: "checkpoint", files } };
   }
 
   /**
@@ -1619,7 +1621,7 @@ export class AmpleFileAutomationService {
     step: AmpleFileAutomationFilesStep,
     source: AmpleFileAutomationStepCreatedFilesSource,
     chatResults: Map<string, AmpleFileAutomationChatHopResult>,
-  ): Promise<string[]> {
+  ): Promise<AmpleFileAutomationCheckpointManifestEntry[]> {
     const created = await this.#createdFiles(source.step, step.fromConnectedFolder, chatResults, source.extensions);
     if (created.length > source.maxFiles) {
       throw new Error(
@@ -1632,7 +1634,7 @@ export class AmpleFileAutomationService {
         `The turn's matching files total ${totalBytes} bytes, more than this handoff's bound of ${source.maxTotalBytes}.`,
       );
     }
-    return created.map((file) => file.path);
+    return created;
   }
 
   /**
@@ -1647,7 +1649,7 @@ export class AmpleFileAutomationService {
     extensions?: string[],
   ): Promise<AmpleFileAutomationCheckpointManifestEntry[]> {
     const chat = chatResults.get(sourceStepId);
-    if (!chat || chat.outcome !== "succeeded") {
+    if (!chat) {
       throw new Error(`The created-files handoff needs chat hop "${sourceStepId}" to have succeeded in this run.`);
     }
     if (chat.preCheckpointId === undefined || chat.postCheckpointId === undefined) {

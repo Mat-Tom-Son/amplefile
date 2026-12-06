@@ -3,7 +3,6 @@ import { builtComputerHelperPath } from "./computer-control/index.js";
 import { loadLocalEnvironmentFile, localDevelopmentServices } from "./server-dev-options.js";
 import { fileURLToPath } from "node:url";
 import { startDevEngineChats } from "./engine/dev-engine.js";
-import { describeChatHarness } from "./engine/engine-chats.js";
 
 // Chats run on the AmpleFile Engine `npm run engine:build` built, on the harness
 // AMPLEFILE_ENGINE_HARNESS names (pi, codex, claudeAgent) or the one chosen in Settings.
@@ -13,7 +12,6 @@ const engine = await startDevEngineChats(options.engineHome).catch((error: unkno
   console.error(error instanceof Error ? error.message : String(error));
   process.exit(1);
 });
-console.log(`AmpleFile Engine listening on ${engine.origin}; Chats run on ${await describeChatHarness(engine.chats)}`);
 
 const api = await startLocalApi({
   ...options.api,

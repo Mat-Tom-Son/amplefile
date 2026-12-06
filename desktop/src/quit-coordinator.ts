@@ -65,7 +65,7 @@ export class GracefulQuitCoordinator {
 
 /** Quit gives Chats a short opportunity to interrupt before closing the Engine
  * connection. Closing it releases outstanding RPCs so the API can finish the
- * helper shutdown and flush its journals within the same desktop deadline. */
+ * helper shutdown, finish admitted file copies, and flush its journals. */
 export async function closeDesktopServices(
   closeApi: () => Promise<void>,
   closeEngine: () => Promise<void>,
@@ -78,16 +78,7 @@ export async function closeDesktopServices(
     clearTimeout(interruptTimer);
     return closeEngine();
   });
-  const cleanup = Promise.allSettled([api, engine, revokeToken()]).then(results => {
+  await Promise.allSettled([api, engine, revokeToken()]).then(results => {
     for (const result of results) if (result.status === "rejected") throw result.reason;
   });
-  let deadline: ReturnType<typeof setTimeout>;
-  const expired = new Promise<never>((_, reject) => {
-    deadline = setTimeout(() => reject(new Error("Desktop services did not finish shutting down within ten seconds.")), 10_000);
-  });
-  try {
-    await Promise.race([cleanup, expired]);
-  } finally {
-    clearTimeout(deadline!);
-  }
 }

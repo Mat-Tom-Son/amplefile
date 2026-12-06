@@ -479,6 +479,7 @@ export type AmpleFileActAutomationStepView =
   | { id: string; kind: "agent"; message: string; model?: { provider: string; id: string } };
 
 export interface AmpleFileActAutomationModel {
+  seesImages: boolean | null;
   provider: string;
   providerName: string;
   id: string;

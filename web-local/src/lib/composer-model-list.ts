@@ -3,7 +3,7 @@ export interface ComposerModelOption {
   providerName?: string;
   id: string;
   name: string;
-  /** The heading this model is listed under, when its provider reaches models through several: "Pi · OpenRouter". */
+  /** The heading for a model group within an AI agent app. */
   group?: string;
 }
 
