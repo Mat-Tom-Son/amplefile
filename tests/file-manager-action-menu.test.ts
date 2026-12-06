@@ -190,3 +190,103 @@ test("the first folder connected from the welcome shows its card even when the p
   assert.equal(hidden.container.querySelector('aside.fm-panel [role="tab"][aria-selected="true"]')?.textContent, "Info");
 });
 
+
+test("the Action menu skips separators with the arrow keys and returns Escape to its button", async t => {
+  const view = await mountWindow(t);
+  const trigger = view.toolbar().querySelector<HTMLButtonElement>('[aria-label="Action"]')!;
+  const press = (key: string) => view.dom.act(() => {
+    document.activeElement!.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  });
+  await view.dom.act(() => trigger.click());
+  assert.equal(document.activeElement?.textContent, "Customize Connected Folder");
+  await press("ArrowUp");
+  assert.equal(document.activeElement?.textContent, "Disconnect…");
+  await press("ArrowUp");
+  assert.equal(document.activeElement?.textContent, "Organize");
+  await press("Escape");
+  assert.equal(view.container.querySelector('[role="menu"]'), null);
+  assert.equal(document.activeElement, trigger);
+});
+
+test("Info discloses the folder’s Automation switches and reports the confirmed count after a change", async t => {
+  let enabled = false;
+  let unavailable = true;
+  const calls: string[] = [];
+  const view = await mountWindow(t, {}, {
+    automations: {
+      enableTemplate: async (id: string, template: string) => { calls.push(`${id}/${template}`); enabled = true; },
+    },
+  }, undefined, path => {
+    if (!path.endsWith("/automations")) return answer(path);
+    if (unavailable) throw new Error("Temporarily unavailable");
+    return { automations: enabled ? [{
+      automationId: "automation-ready-organize-new-files-lab", title: "Organize New Files", state: "on", roles: [],
+    }] : [] };
+  });
+  const summary = view.container.querySelector<HTMLElement>("aside summary")!;
+  assert.equal(summary.textContent, "Automations");
+  assert.equal(summary.closest("details")!.open, false);
+  await view.dom.act(() => summary.click());
+  await view.dom.waitFor(() => /Temporarily unavailable/.test(view.container.querySelector('[role="alert"]')?.textContent ?? ""));
+  unavailable = false;
+  const retry = [...view.container.querySelectorAll("aside button")].find(button => button.textContent === "Try Again") as HTMLButtonElement;
+  await view.dom.act(() => retry.click());
+  await view.dom.waitFor(() => summary.textContent?.includes("0 On") === true);
+  const toggle = [...view.container.querySelectorAll<HTMLButtonElement>('aside [role="switch"]')].find(button => button.textContent === "Organize New Files")!;
+  await view.dom.act(() => toggle.click());
+  assert.deepEqual(calls, ["lab/organize-new-files"]);
+  await view.dom.waitFor(() => toggle.getAttribute("aria-checked") === "true");
+  assert.match(summary.textContent!, /1 On/);
+});
+
+test("History keeps readable Chats beside a failed Changes section and retries it in place", async t => {
+  let failed = true;
+  const view = await mountWindow(t, {}, undefined, undefined, path => {
+    if (path.endsWith("/conversations")) return { conversations: [{ id: "c1", title: "Invoice review", updatedAt: "2026-09-27T12:00:00Z" }] };
+    if (path.includes("/history/checkpoints") && failed) throw new Error("Disk unavailable");
+    return answer(path);
+  });
+  const info = view.container.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')!;
+  await view.dom.act(() => {
+    info.focus();
+    info.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+  });
+  const panel = view.container.querySelector('[role="tabpanel"]')!;
+  await view.dom.waitFor(() => panel.textContent!.includes("Disk unavailable"));
+  assert.equal(document.activeElement?.textContent, "History");
+  assert.match(panel.textContent!, /Invoice review/);
+  assert.doesNotMatch(panel.textContent!, /No changes yet/);
+  failed = false;
+  await view.dom.act(() => [...panel.querySelectorAll("button")].find(button => button.textContent === "Try Again")!.click());
+  await view.dom.waitFor(() => panel.textContent!.includes("No changes yet."));
+  assert.match(panel.textContent!, /Invoice review/);
+  assert.equal(panel.querySelector('[role="alert"]'), null);
+});
+
+test("Recents retries a failed read without offering actions for the folder behind it", async t => {
+  let available = false;
+  const view = await mountWindow(t, {}, undefined, undefined, path => {
+    if (path.includes("/search?")) return { names: [], files: [], truncated: false };
+    if (path !== "/api/recents") return answer(path);
+    if (!available) throw new Error("Drive unavailable");
+    return { recents: [{ name: "Notes.md", path: "Notes.md", place: { kind: "connected-folder", id: "lab" }, where: "Lab" }] };
+  });
+  await view.dom.act(() => view.sidebarItem("Recents").click());
+  const recentFiles = view.container.querySelector('[role="grid"][aria-label="Recent files"]')!;
+  await view.dom.waitFor(() => recentFiles.textContent!.includes("Drive unavailable"));
+  assert.doesNotMatch(recentFiles.textContent!, /Nothing has changed/);
+  assert.equal(view.toolbar().querySelector('[aria-label="View"]'), null);
+  assert.equal(view.toolbar().querySelector('[aria-label="Action"]'), null);
+  assert.equal(view.container.querySelector("aside h2")?.textContent, "Recents");
+  available = true;
+  await view.dom.act(() => [...recentFiles.querySelectorAll("button")].find(button => button.textContent === "Try Again")!.click());
+  await view.dom.waitFor(() => recentFiles.textContent!.includes("Notes.md"));
+  const search = view.toolbar().querySelector<HTMLInputElement>('input[type="search"]')!;
+  await view.dom.act(() => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(search, "Notes");
+    search.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await view.dom.waitFor(() => Boolean(view.container.querySelector('[role="grid"][aria-label="Search results"]')));
+  assert.equal(view.container.querySelector("aside h2")?.textContent, "Recents");
+  assert.equal(view.container.querySelector('aside [role="tablist"]'), null);
+});

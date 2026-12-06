@@ -21,7 +21,7 @@ import { untitledChatLabel } from "../../constants";
 import { desktopPlatform, isMacOS, connectedFolderEntryNativePath } from "../../lib/platform";
 import { desktopShortcutModifierKey, desktopShortcutText } from "../../lib/keyboard";
 import { readStoredJsonValue, writeStoredJsonValue } from "../../lib/storage";
-import { reportWindowLocation, windowStorageKey } from "../../lib/window-storage";
+import { reportWindowLocation } from "../../lib/window-storage";
 import { settleIn } from "../../lib/motion";
 import { useConnectedFolderCustomizations } from "../../hooks/useConnectedFolderCustomizations";
 import { ConnectedFolderAppearanceModal, type ConnectedFolderAppearanceSection } from "../modals/ConnectedFolderAppearanceModal";
@@ -88,16 +88,17 @@ import { useIndexSetting } from "../../hooks/useIndexSetting";
 import { FileManagerPanel } from "./FileManagerPanel";
 import { ChatPanel, WorkerModelRow } from "../chat/ChatPanel";
 import { PaneResizer, panelWidthSpec, sidebarWidthSpec, usePaneWidth } from "./PaneResizer";
-import { BrowserPane, BrowserSplitResizer, type BrowserPaneWorker } from "./BrowserPane";
-import { useBrowserPages } from "../../hooks/useBrowserPages";
-import { browserHost, browserWorkerChat, clampBrowserFraction, effectiveBrowserLayout, type BrowserPaneLayout } from "../../lib/browser-pages";
+import { BrowserPane, BrowserSplitResizer } from "./BrowserPane";
+import type { BrowserPaneWorker } from "./BrowserPageView";
+import { useWindowBrowser } from "./useWindowBrowser";
+import { browserWorkerChat } from "../../lib/browser-pages";
 import { GoToFolderSheet, type GoToFolderLookup } from "./GoToFolderSheet";
 import { UpdateIndicator } from "./UpdateIndicator";
 import { useWorkerChanges } from "./useWorkerChanges";
 import { useFileOperations } from "./useFileOperations";
 import { FileOperationsTray } from "./FileOperationsTray";
 import { useConflictQuestion } from "./ConflictDialog";
-import { TrashGlyph } from "./file-manager-glyphs";
+import { RecentsGlyph, TrashGlyph } from "./file-manager-glyphs";
 import { TintedFolder } from "./file-manager-folder";
 import { useFolderAutomations } from "../../hooks/useFolderAutomations";
 import { useCalendarDay } from "../../hooks/useCalendarDay";
@@ -123,8 +124,8 @@ import { useFileChanges } from "./useFileChanges";
 import { useFileClipboard } from "./useFileClipboard";
 import { useFileDrops } from "./useFileDrops";
 import { useFileManagerMenus } from "./useFileManagerMenus";
-import { ActionMenu, QuickMenu } from "./FileManagerMenus";
-import { FileManagerSidebar, RecentsGlyph } from "./FileManagerSidebar";
+import { QuickMenu } from "./FileManagerMenus";
+import { FileManagerSidebar } from "./FileManagerSidebar";
 import { SidebarFoot } from "./FileManagerSidebarPlaces";
 import { SetUpOffer, SuggestingComposer, WorkerReceipt } from "./FileManagerPanelParts";
 import type { InfoDraft } from "./file-manager-tabs";
@@ -138,16 +139,6 @@ const sortStorageKey = "amplefile.file-manager.sort.v1";
 const showHiddenStorageKey = "amplefile.file-manager.show-hidden.v1";
 /** Icons or List and the sort, remembered for each folder on this computer (file-manager-folder-views.ts). */
 const folderViewsStorageKey = "amplefile.file-manager.folder-views.v1";
-/** The Browser pane's share of the main area when the folder and the browser are both shown. */
-const browserSplitStorageKey = "amplefile.file-manager.browser-split.v1";
-/** How the Browser pane was left, so a window closed and reopened, or reloaded, shows the same tab the same way. Pages do not outlive a quit, so neither does this. Each window keeps its own. */
-const browserPaneStorageKey = windowStorageKey("amplefile.file-manager.browser-pane.v1");
-function readStoredBrowserPane(parsed: unknown): { layout: BrowserPaneLayout; activePageId: string | null } | null {
-  if (!parsed || typeof parsed !== "object") return null;
-  const { layout, activePageId } = parsed as { layout?: unknown; activePageId?: unknown };
-  if (layout !== "collapsed" && layout !== "split" && layout !== "full") return null;
-  return { layout, activePageId: typeof activePageId === "string" ? activePageId : null };
-}
 const typeSelectResetMs = 900;
 const noSetUpOffers: readonly string[] = [];
 const noFolderEntries: readonly TreeEntry[] = [];
@@ -354,13 +345,12 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   const recentsOpen = activeTab.view === "recents";
   const [recentsRefresh, setRecentsRefresh] = useState(0);
   const [recents, setRecents] = useState<RecentItem[] | null>(null);
+  const [recentsError, setRecentsError] = useState<string | null>(null);
   const [recentSelection, setRecentSelection] = useState<string | null>(null);
   // The system Trash, shown in the list area like Recents; the items chosen there, for Info.
   const trashOpen = activeTab.view === "trash";
   /** What the tab's list area shows: the folder, the Trash, or Recents. */
   const setTabView = (next: FolderTabView) => folderTabs.update(tabId, (tab) => tab.view === next ? tab : { ...tab, view: next });
-  const setRecentsOpen = (open: boolean) => folderTabs.update(tabId, (tab) => open ? (tab.view === "recents" ? tab : { ...tab, view: "recents" }) : tab.view === "recents" ? { ...tab, view: "folder" } : tab);
-  const setTrashOpen = (open: boolean) => folderTabs.update(tabId, (tab) => open ? (tab.view === "trash" ? tab : { ...tab, view: "trash" }) : tab.view === "trash" ? { ...tab, view: "folder" } : tab);
   const [trashSelection, setTrashSelection] = useState<TrashItem[]>([]);
   const [trashCount, setTrashCount] = useState<number | null>(null);
   // Mounted drives, kept current by the host's events, and the one being ejected.
@@ -384,74 +374,8 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   // they stay as the folder shown changes. A tab a Worker opens arrives as the
   // tab strip alone; the person decides how much of the area the page takes.
   const mainRef = useRef<HTMLElement | null>(null);
-  const [browserLayoutChoice, setBrowserLayout] = useState<BrowserPaneLayout>("collapsed");
-  const [browserFraction, setBrowserFractionState] = useState(() => readStoredJsonValue(browserSplitStorageKey, clampBrowserFraction, clampBrowserFraction(null)));
-  const setBrowserFraction = (next: number) => { setBrowserFractionState(next); writeStoredJsonValue(browserSplitStorageKey, next); };
-  // The page the person can see right now, as the pane reports it: Workers are told only that.
-  const [browserViewingPageId, setBrowserViewingPageId] = useState<string | null>(null);
-  const browser = useBrowserPages({
-    bridge: fixture ? fixture.browser ?? null : window.ampleFileDesktop?.browser ?? null,
-    viewingPageId: browserViewingPageId,
-    // A link the person followed, or a page a Worker was asked to show, opens the pane if it is folded away.
-    onShow: () => setBrowserLayout((current) => current === "collapsed" || current === "hidden" ? "split" : current),
-  });
-  const browserLayout = effectiveBrowserLayout(browserLayoutChoice, browser.tabs.length);
-  const browserShown = browserLayout === "split" || browserLayout === "full";
-  // With its last tab closed the pane goes away, and the next tab a Worker opens arrives as the strip alone.
-  useEffect(() => { if (browser.ready && !browser.tabs.length) setBrowserLayout("collapsed"); }, [browser.ready, browser.tabs.length]);
-  // The window was closed and reopened, or reloaded, with pages still running: the pane comes back as it was left,
-  // with the same tab in front. Read once, when the desktop's pages are known.
-  const browserRestoredRef = useRef(false);
-  useEffect(() => {
-    if (!browser.ready || browserRestoredRef.current) return;
-    browserRestoredRef.current = true;
-    const stored = readStoredJsonValue(browserPaneStorageKey, readStoredBrowserPane, null);
-    // Pages do not outlive a quit, so the tab that was in front still being here is what says this is the same
-    // launch. A size saved in an earlier launch is not applied: a page the person never opened arrives as the strip.
-    if (!stored?.activePageId || !browser.tabs.some((tab) => tab.pageId === stored.activePageId)) return;
-    browser.select(stored.activePageId);
-    setBrowserLayout(stored.layout);
-  }, [browser.ready]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (!browserRestoredRef.current) return;
-    writeStoredJsonValue(browserPaneStorageKey, browser.tabs.length ? { layout: browserLayout === "hidden" ? "collapsed" : browserLayout, activePageId: browser.activeId } : null);
-  }, [browserLayout, browser.activeId, browser.tabs.length]);
-  // A page asked to be confirmed before it is left (a form half filled in), and the person started the leaving:
-  // the window asks, and tells the desktop the answer. Nothing leaves until they say.
-  const browserLeaveAskedRef = useRef(new Map<string, AbortController | null>());
-  useEffect(() => {
-    const asked = browserLeaveAskedRef.current;
-    const standing = new Set<string>();
-    for (const page of Object.values(browser.pages)) {
-      const question = page.leaveQuestion;
-      if (!question) continue;
-      standing.add(question.requestId);
-      if (asked.has(question.requestId)) continue;
-      const withdraw = new AbortController();
-      asked.set(question.requestId, withdraw);
-      const site = browserHost(page.url);
-      // The keyboard starts on Cancel: the Return that asked for the address must not also answer Leave.
-      void requestConfirm({ title: "Leave This Page?", body: `Changes you made${site ? ` on ${site}` : ""} may not be saved.`, confirmLabel: "Leave", tone: "danger", signal: withdraw.signal })
-        .then((leave) => {
-          // Withdrawn: the page has already gone, or stayed, without the person. There is nothing left to answer.
-          if (withdraw.signal.aborted) return;
-          asked.set(question.requestId, null);
-          return browser.bridge?.command(page.pageId, { type: leave ? "leave-page" : "stay-on-page" });
-        })
-        .catch((caught) => onError(errorText(caught)));
-    }
-    // The question went away on the desktop (a Worker moved the page on, it redirected itself, its tab closed):
-    // the dialog goes with it.
-    for (const [requestId, withdraw] of asked) {
-      if (standing.has(requestId)) continue;
-      withdraw?.abort();
-      asked.delete(requestId);
-    }
-  }, [browser.pages]); // eslint-disable-line react-hooks/exhaustive-deps
-  function toggleBrowser() {
-    if (browserLayout === "hidden") { browser.newTab(); setBrowserLayout("split"); }
-    else setBrowserLayout(browserShown ? "collapsed" : "split");
-  }
+  const { browser, browserShown, browserLayout, setBrowserLayout, browserFraction, setBrowserFraction, setBrowserViewingPageId, toggleBrowser } =
+    useWindowBrowser(fixture ? fixture.browser ?? null : window.ampleFileDesktop?.browser ?? null, onError);
   /** Whose Worker is using a page, and the way to its Chat: the Chat opens in the panel, in its own Connected Folder. */
   function describeBrowserWorker(owner: string): BrowserPaneWorker | null {
     const chat = browserWorkerChat(owner);
@@ -467,7 +391,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
         } else setPanelChat({ ...panelChat, open: true });
         // A Chat belongs to its Connected Folder, so the window goes there when another is shown.
         // Already in it, the person keeps their place, whichever of its folders they are in.
-        if (folder.id === connectedFolder?.id) return;
+        if (folder.id === connectedFolder?.id && activeTab.view === "folder") return;
         // The folder stays beside the browser only if it was already there.
         const keep = browserLayout;
         navigate({ place: { kind: "connected-folder", id: folder.id }, path: "" }, "push", folder);
@@ -479,43 +403,6 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   useEffect(() => {
     if (query.trim() || recentsOpen) setBrowserLayout((current) => current === "full" ? "split" : current);
   }, [query, recentsOpen]);
-  /** Brings one browser tab into view, from a notice; a tab closed since has nothing to show. */
-  function showBrowserTab(pageId: string) {
-    if (!browserTabsRef.current.some((tab) => tab.pageId === pageId)) return;
-    browser.select(pageId);
-    setBrowserLayout((current) => current === "full" ? current : "split");
-  }
-  const browserTabsRef = useRef(browser.tabs);
-  browserTabsRef.current = browser.tabs;
-  // A site is waiting on the person and its page is not in view: the window says so once for each question, and
-  // takes the notice down when the question is answered, dropped by the page, or brought into view.
-  const browserAskedRef = useRef(new Map<string, { pageId: string; dismiss: (() => void) | null }>());
-  useEffect(() => {
-    const asked = browserAskedRef.current;
-    const pending = new Set<string>();
-    for (const page of Object.values(browser.pages)) {
-      const request = page.permissionRequest;
-      if (!request) continue;
-      pending.add(request.requestId);
-      const inView = browserViewingPageId === page.pageId;
-      const known = asked.get(request.requestId);
-      if (known) {
-        // In view, the question is in front of the person, above the page.
-        if (inView && known.dismiss) { known.dismiss(); known.dismiss = null; }
-        continue;
-      }
-      asked.set(request.requestId, {
-        pageId: page.pageId,
-        dismiss: inView ? null : showToast({ text: `${browserHost(request.origin)} is waiting for your answer`, tone: "info", actionLabel: "Show Page", onAction: () => showBrowserTab(page.pageId), durationMs: 12_000 }),
-      });
-    }
-    for (const [requestId, entry] of asked) {
-      if (pending.has(requestId)) continue;
-      entry.dismiss?.();
-      asked.delete(requestId);
-    }
-  }, [browser.pages, browserViewingPageId]); // eslint-disable-line react-hooks/exhaustive-deps
-
   // Another part of the app (the menu bar, a notification) chose a different
   // Connected Folder: show its top level, as choosing it in the sidebar would.
   const knownActiveRef = useRef(activeConnectedFolder?.id ?? null);
@@ -623,8 +510,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   const { navigate, goBack, goForward, goToEnclosingFolder, openNativeFolder, showLocation, canGoBack, canGoForward } = useFileManagerNavigation({
     fixtureMode, history, setHistory, placeRoot, activeConnectedFolderId: activeConnectedFolder?.id ?? null, connectedFolders, onSwitchConnectedFolder,
     onNavigate: () => {
-      setRecentsOpen(false);
-      setTrashOpen(false);
+      setTabView("folder");
       // Going somewhere brings the folder back when the browser had the whole area.
       setBrowserLayout((current) => current === "full" ? "split" : current);
     },
@@ -637,7 +523,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   const drops = useFileDrops({ fixtureMode, place, placeRoot, location, folderName, bridge, selection, selected, byPath, listTakesNoDrop: searchMode || recentsOpen, listing, changes, select, onError });
   const { dropTarget, setDropTarget, isItemDrag } = drops;
   const menus = useFileManagerMenus({
-    mac, fixtureMode, place, location, placeName, bridge, selection, selected, byPath, select, onError, folderShown: activeTab.view === "folder",
+    mac, fixtureMode, place, location, placeName, bridge, selection, selected, byPath, select, onError, folderShown: activeTab.view === "folder" && !searchMode,
     actions: {
       openEntry, openLocal, openTerminal, showOriginal, showPackageContents, copyPaths,
       openEntryInNewTab: (entry) => openEntryInNewTab(entry),
@@ -655,7 +541,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       createConnectedFolder: onCreateConnectedFolder, connectFolder: onOpenFolder,
     },
   });
-  const { openContextMenu, openActionMenu, quickMenu, setQuickMenu, actionMenu, setActionMenu } = menus;
+  const { openContextMenu, openActionMenu, quickMenu } = menus;
   // The window's key handler is installed once; it reaches the current undo through this.
   undoFileChangeRef.current = (redo) => changes.undoFileChange(redo);
 
@@ -1219,7 +1105,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
 
   /** A new Chat with one message for a Connected Folder's Worker, going to that Connected Folder first if it is not the one shown. */
   function sendToWorker(target: ConnectedFolderSummary, text: string, title: string) {
-    if (target.id !== connectedFolder?.id) navigate({ place: { kind: "connected-folder", id: target.id }, path: "" }, "push", target);
+    if (target.id !== connectedFolder?.id || activeTab.view !== "folder") navigate({ place: { kind: "connected-folder", id: target.id }, path: "" }, "push", target);
     setPanelOpen(true);
     const id = Date.now();
     setPanelChat({ key: id, connectedFolderId: target.id, conversationId: null, activeId: null, title, sendRequest: { id, text, paths: [] }, open: true });
@@ -1267,6 +1153,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   useEffect(() => {
     if (!recentsOpen) return;
     setRecentSelection(null);
+    setRecentsError(null);
     if (fixtureMode) { setRecents(fixtureRecents(fixturePlaces())); return; }
     const controller = new AbortController();
     setRecents(null);
@@ -1274,8 +1161,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       .then(result => { if (!controller.signal.aborted) setRecents(result.recents); })
       .catch(caught => {
         if (controller.signal.aborted) return;
-        setRecents([]);
-        onError(errorText(caught));
+        setRecentsError(errorText(caught));
       });
     return () => controller.abort();
   }, [recentsOpen, tabId, recentsRefresh, fixtureMode]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1580,12 +1466,14 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     // Idle in search mode is a search about to start.
     : { ...connectedFolderSearch, status: connectedFolderSearch.status === "done" ? "done" as const : "searching" as const, scannedFiles: 0, incomplete: connectedFolderSearch.status === "done" && connectedFolderSearch.incomplete };
   const searchProgress = { status: search.status, paused: search.paused, found: search.results.length, scannedFiles: search.scannedFiles };
-  const searchNote = searchProgressNote(searchProgress);
+  const searchNote = plainSearch && plainFolderSearch.error ? null : searchProgressNote(searchProgress);
   const searchChosenIndex = useMemo(() => searchMode && searchSelection
     ? search.results.findIndex(result => result.key === searchSelection) : -1, [searchMode, searchSelection, search.results]);
   const searchChosen = search.results[searchChosenIndex] ?? null;
   const searchChosenConnectedFolder = searchChosen ? connectedFolders.find((item) => item.id === searchChosen.connectedFolderId) ?? null : null;
   useEffect(() => { setSearchSelection(null); }, [query, searchScope]);
+  const showingRecents = recentsOpen && !searchMode;
+  const folderPanel = activeTab.view === "folder";
   const recentChosen = recentsOpen && recentSelection ? (recents ?? []).find((item) => recentKey(item) === recentSelection) ?? null : null;
   const crumbs = trashOpen
     ? [{ label: "Trash", path: null, nativePath: "" }]
@@ -1602,12 +1490,12 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     : fileManagerPathBar(placeRoot, location.path, single?.name);
   const status = listing.status;
   const statusText = trashOpen
-    ? trashCount === null ? "Loading…" : fileManagerStatusText(trashCount, trashSelection.length)
+    ? trashCount === null ? "" : fileManagerStatusText(trashCount, trashSelection.length)
     : recentsOpen && !searchMode
-    ? recents ? fileManagerStatusText(recents.length, recentChosen ? 1 : 0) : "Loading…"
+    ? recentsError ? "" : recents ? fileManagerStatusText(recents.length, recentChosen ? 1 : 0) : "Loading…"
     : searchMode
-    ? searchStatusText(searchProgress, searchChosen ? 1 : 0)
-    : status === "ready" ? fileManagerStatusText(visible.length, selected.size) : "";
+    ? plainSearch && plainFolderSearch.error ? "" : searchStatusText(searchProgress, searchChosen ? 1 : 0)
+    : status === "ready" ? fileManagerStatusText(visible.length, selected.size, { partial: listing.truncated }) : "";
   const sidebarStandard = sidebarStandardFolders(standard.folders, connectedFolders);
   const columns: ReadonlyArray<{ key: FileManagerSortKey; label: string }> = [
     { key: "name", label: "Name" },
@@ -1621,7 +1509,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   const statusLine = trashOpen || recentsOpen || searchMode || status !== "ready" ? statusText : statusWithSpace(statusText, volumeSpace);
   const sidebarDrives = useMemo(() => driveRows(drives.volumes, computerName()), [drives.volumes]);
   const currentDrive = recentsOpen || trashOpen ? null : currentDriveKey(sidebarDrives, location);
-  const activity = useFileManagerActivity(connectedFolders, fixtureMode, panelChat?.open && panelChat.activeId ? chatActivityKey(panelChat.connectedFolderId, panelChat.activeId) : null);
+  const activity = useFileManagerActivity(connectedFolders, fixtureMode, folderPanel && panelChat?.open && panelChat.activeId ? chatActivityKey(panelChat.connectedFolderId, panelChat.activeId) : null);
   // Another Connected Folder's folder inside this one belongs to its own Worker.
   // A reply that ran in the background (an Automation, another window) settles here too.
   const runningHere = connectedFolder ? activity.folderStatuses[connectedFolder.id] === "running" : false;
@@ -1647,8 +1535,6 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     contextMenu: (entry, event) => entryHandlersRef.current!.contextMenu(entry, event),
     dragStart: (entry, event) => entryHandlersRef.current!.dragStart(entry, event),
   }), []);
-
-  // Suggestions written from the folder, when AI is connected; the plain ones cover a selection and the wait.
 
   // The message box's references: never a nested Connected Folder or a link.
   const references = [
@@ -1708,20 +1594,19 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     <section className="fm-main" aria-label={folderName} ref={mainRef} data-browser={browserLayout} style={{ "--fm-browser-fraction": browserFraction } as CSSProperties}>
       <header className="fm-toolbar">
         <div className="fm-capsule">
-          <button type="button" className="fm-tool" onClick={goBack} disabled={!canGoBack} aria-label="Back" title="Back"><ChevronLeft size={16} /></button>
-          <button type="button" className="fm-tool" onClick={goForward} disabled={!canGoForward} aria-label="Forward" title="Forward"><ChevronRight size={16} /></button>
+          <button type="button" className="fm-tool" onClick={goBack} disabled={!canGoBack} aria-label="Back" title={`Back (${desktopShortcutText([desktopShortcutModifierKey(), "["])})`}><ChevronLeft size={16} /></button>
+          <button type="button" className="fm-tool" onClick={goForward} disabled={!canGoForward} aria-label="Forward" title={`Forward (${desktopShortcutText([desktopShortcutModifierKey(), "]"])})`}><ChevronRight size={16} /></button>
         </div>
         <h1 className="fm-title">
           {trashOpen ? <span className="fm-title-glyph" aria-hidden="true"><TrashGlyph /></span> : recentsOpen ? <span className="fm-title-glyph" aria-hidden="true"><RecentsGlyph /></span> : !location.path && connectedFolder ? <TintedFolder {...folderLook(connectedFolder)} /> : <span className="fm-ic fm-ic-folder" aria-hidden="true" />}
           <span className="fm-title-text">{trashOpen ? "Trash" : recentsOpen ? "Recents" : folderName}</span>
         </h1>
         <div className="fm-toolbar-space" />
-        <div className="fm-capsule" role="group" aria-label="View">
+        {activeTab.view === "folder" && !searchMode ? <div className="fm-capsule" role="group" aria-label="View">
           <button type="button" className={`fm-tool${view === "icons" ? " is-on" : ""}`} aria-pressed={view === "icons"} aria-label="Icons" title="Icons" onClick={() => setView("icons")}><Grid20Regular /></button>
           <button type="button" className={`fm-tool${view === "list" ? " is-on" : ""}`} aria-pressed={view === "list"} aria-label="List" title="List" onClick={() => setView("list")}><TextBulletListLtr20Regular /></button>
-        </div>
-        {/* The menu holds a Connected Folder's commands; outside one, only the desktop app has something to offer (Show in Finder). */}
-        {connectedFolder || window.ampleFileDesktop ? <div className="fm-capsule">
+        </div> : null}
+        {connectedFolder && activeTab.view === "folder" ? <div className="fm-capsule">
           <button type="button" className="fm-tool" aria-label="Action" title="Action" aria-haspopup="menu" onClick={(event) => void openActionMenu(connectedFolder, event)}><MoreHorizontal20Regular /></button>
         </div> : null}
         {browser.available ? <div className="fm-capsule">
@@ -1729,7 +1614,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
         </div> : null}
         <label className="fm-search">
           <Search size={14} />
-          <input ref={searchFieldRef} type="search" value={query} placeholder="Search names and contents" aria-label={`Search ${folderName}`} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => {
+          <input ref={searchFieldRef} type="search" value={query} placeholder={trashOpen ? "Search Trash" : "Search names and contents"} aria-label={trashOpen ? "Search Trash" : `Search ${folderName}`} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => {
             if (event.key === "Escape") { setQuery(""); contentRef.current?.focus(); }
             if (event.key === "ArrowDown" && !event.nativeEvent.isComposing && searchMode && search.results.length) {
               event.preventDefault();
@@ -1737,7 +1622,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
               chooseListRow("result", searchChosen?.key ?? search.results[0]!.key);
             }
           }} />
-          {query ? <button type="button" className="fm-search-clear" aria-label="Clear search" onClick={() => { setQuery(""); contentRef.current?.focus(); }}><X size={12} /></button> : null}
+          {query ? <button type="button" className="fm-search-clear" aria-label="Clear search" title="Clear Search" onClick={() => { setQuery(""); searchFieldRef.current?.focus(); }}><X size={12} /></button> : null}
         </label>
         {/* The last control, nearest the panel it shows and hides. */}
         <div className="fm-capsule">
@@ -1758,7 +1643,6 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
         onItemDrop={(id, event) => void tabDrop(id, event)}
       /> : null}
       {searching && !trashOpen ? <div className="fm-scope" role="group" aria-label="Search">
-        <span>Search:</span>
         {connectedFolders.length ? <button type="button" className={`fm-pill${searchScope === "all" ? " is-on" : ""}`} aria-pressed={searchScope === "all"} onClick={() => setSearchScope("all")}>All Connected Folders</button> : null}
         <button type="button" className={`fm-pill${searchScope === "here" ? " is-on" : ""}`} aria-pressed={searchScope === "here"} onClick={() => setSearchScope("here")} title={folderName}>“{folderName}”</button>
       </div> : null}
@@ -1773,7 +1657,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
         onDrop={(event) => void drops.dropOnList(event)}
         tabIndex={0}
         role="grid"
-        aria-label={`${folderName} contents`}
+        aria-label={showingRecents ? "Recent files" : searchMode ? "Search results" : `${folderName} contents`}
         aria-multiselectable="true"
         aria-activedescendant={recentsOpen && !searchMode ? (recentSelection ? listItemDomId("recent", recentSelection) : undefined)
           : searchMode ? (searchSelection ? listItemDomId("result", searchSelection) : undefined)
@@ -1798,7 +1682,10 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
             <span role="columnheader" className="fm-col fm-col-match">Date Modified</span>
             <span role="columnheader" className="fm-col fm-col-where">Where</span>
           </div>
-          {recents === null ? <p className="fm-empty">Loading…</p> : !recents.length ? <p className="fm-empty">Nothing has changed in the last 30 days.</p> : null}
+          {recentsError ? <div className="fm-empty" role="alert">
+            <span>Couldn’t load Recents. {recentsError}</span>
+            <button type="button" className="fm-text-button" onClick={openRecents}>Try Again</button>
+          </div> : recents === null ? <p className="fm-empty" role="status">Loading Recents…</p> : !recents.length ? <p className="fm-empty">Nothing has changed in the last 30 days.</p> : null}
           <div className="fm-rows" role="rowgroup">
             {(recents ?? []).map((item, index) => {
               const key = recentKey(item);
@@ -1834,8 +1721,9 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
             <span role="columnheader" className="fm-col fm-col-match">Match</span>
             <span role="columnheader" className="fm-col fm-col-where">{plainSearch ? "Where" : "Connected Folder"}</span>
           </div>
-          {plainSearch && plainFolderSearch.status === "error" ? <div className="fm-empty">
+          {plainSearch && plainFolderSearch.status === "error" ? <div className="fm-empty" role="alert">
             <span className="fm-empty-text">{plainFolderSearch.error ?? "Couldn’t search this folder."}</span>
+            <button type="button" className="fm-text-button" onClick={search.continueSearch}>Try Again</button>
           </div> : search.status === "done" && !search.results.length && !search.paused && !search.incomplete ? <p className="fm-empty">No names or text match “{query.trim()}”</p> : null}
           <FileManagerRows items={search.results} chosenIndex={searchChosenIndex} scrollRef={contentRef} renderRow={(result, index, top) => {
               const entry: TreeEntry = result;
@@ -1904,7 +1792,10 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
           <button type="button" className="fm-text-button" onClick={() => void listing.refresh()}>Try Again</button>
           {location.path ? <button type="button" className="fm-text-button" onClick={() => goToEnclosingFolder()}>Go to Enclosing Folder</button> : null}
         </div> : null}
-        {status === "ready" && !visible.length ? <p className="fm-empty">{query.trim() ? `No items match “${query.trim()}”` : "This folder is empty."}</p> : null}
+        {status === "ready" && !visible.length ? <div className="fm-empty">
+          <span>This folder is empty.</span>
+          {!fixtureMode ? <button type="button" className="fm-text-button" onClick={() => requestNewFolder(location.path)}>New Folder…</button> : null}
+        </div> : null}
 
         {visible.length ? <FileEntries
           view={view}
@@ -1976,7 +1867,6 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       place={place}
       connectedFolder={connectedFolder}
       placeName={placeName}
-      placeRoot={placeRoot}
       folderPath={location.path}
       folderName={folderName}
       folderColor={!location.path && placeIdentity ? placeIdentity.color : null}
@@ -1992,12 +1882,14 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
         onUndo={() => void undoWorkerChanges()}
         onDone={worker.done}
       /> : null}
-      itemCount={sortedEntries.length}
+      itemCount={listing.status === "ready" && !listing.truncated ? sortedEntries.length : null}
       selection={selectedShown}
-      automations={connectedFolder ? folderAutomations.byConnectedFolder[connectedFolder.id] ?? [] : []}
+      automations={connectedFolder ? folderAutomations.byConnectedFolder[connectedFolder.id] ?? (fixtureMode ? [] : undefined) : undefined}
+      automationError={connectedFolder ? folderAutomations.errors[connectedFolder.id] : undefined}
+      onReloadAutomations={folderAutomations.refreshAll}
       fixture={fixture}
       chat={tabChats.length ? {
-        open: Boolean(panelChat && chatConnectedFolder && panelChat.open),
+        open: Boolean(folderPanel && panelChat && chatConnectedFolder && panelChat.open),
         title: panelChat?.title ?? "",
         onBack: () => setPanelChat((current) => current ? { ...current, open: false } : current),
         // Each tab's Chat, the tab in front's shown: a reply running in another tab's Chat goes on out of sight.
@@ -2015,7 +1907,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
               // keeps it instead of starting over. The preview's sample Chats are
               // looked up by this id, so there a new one stays untargeted.
               targetConversationId={fixtureMode ? chat.conversationId : chat.activeId ?? chat.conversationId}
-              active={tab.id === tabId && chat.open}
+              active={folderPanel && tab.id === tabId && chat.open}
               sendRequest={chat.sendRequest}
               onSendRequestConsumed={(id) => {
                 folderTabs.setChat(tab.id, (current) => current?.key === chat.key && current.sendRequest?.id === id
@@ -2044,7 +1936,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
               }}
               onRunningChange={(conversationId, running) => activity.setRunning(keyFor(conversationId), running)}
               // A reply that lands in a Chat out of sight (another tab's, or one put away) waits as a new reply.
-              onSettled={(conversationId, needsAttention) => { activity.setAttention(keyFor(conversationId), needsAttention && !(tab.id === tabId && chat.open && conversationId === shownId)); setTurnsSettled((value) => value + 1); }}
+              onSettled={(conversationId, needsAttention) => { activity.setAttention(keyFor(conversationId), needsAttention && !(folderPanel && tab.id === tabId && chat.open && conversationId === shownId)); setTurnsSettled((value) => value + 1); }}
               onViewed={(conversationId) => activity.setAttention(keyFor(conversationId), false)}
               // A reply can change more than files: a look the Worker applied
               // (Set Up for Me, or a look asked for in words) arrives with the bootstrap read.
@@ -2053,6 +1945,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
           </div>;
         })}</>,
       } : null}
+      showRecents={recentsOpen}
       trashSelection={trashOpen ? trashSelection : null}
       aiConnected={fixtureMode || Boolean(agent?.configured)}
       onSetUpAi={() => requestConnectAi()}
@@ -2069,7 +1962,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
         entry: searchChosen,
         where: [searchChosenConnectedFolder.name, ...searchChosen.path.split("/").slice(0, -1)].join(" › "),
       } : null}
-      composer={connectedFolder && !trashOpen ? ({ showSuggestions }) => <SuggestingComposer
+      composer={connectedFolder && folderPanel ? ({ showSuggestions }) => <SuggestingComposer
         path={location.path}
         draft={infoDraft.text}
         preparing={infoDraft.preparing}
@@ -2100,7 +1993,6 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       onError={onError}
     /> : null}
 
-    {actionMenu ? <ActionMenu menu={actionMenu} onClose={() => setActionMenu(null)} onCommand={menus.runActionCommand} /> : null}
     {customizing && customizingConnectedFolder ? <ConnectedFolderAppearanceModal
       key={customizingConnectedFolder.id}
       connectedFolder={customizingConnectedFolder}
@@ -2149,7 +2041,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       onGo={goTo}
       onClose={() => { setGoToOpen(false); window.requestAnimationFrame(() => contentRef.current?.focus({ preventScroll: true })); }}
     /> : null}
-    {quickMenu ? <QuickMenu menu={quickMenu} onClose={() => setQuickMenu(null)} /> : null}
+    {quickMenu ? <QuickMenu menu={quickMenu} onClose={menus.closeMenu} /> : null}
     {conflictQuestion.element}
     {renaming ? <TextInputModal title="Rename" label="Name" initialValue={renaming.name} confirmLabel="Rename" onSubmit={(name) => renameEntry(renaming, name)} onClose={() => setRenaming(null)} /> : null}
     {newFolderTarget ? <NewFolderModal target={newFolderTarget} fixtureMode={fixtureMode} onCreated={(folder) => { setNewFolderTarget(null); void listing.refresh().then(() => select([folder.path])); }} onClose={() => setNewFolderTarget(null)} /> : null}

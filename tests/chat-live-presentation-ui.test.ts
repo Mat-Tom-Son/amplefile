@@ -68,6 +68,33 @@ async function chatHarness(t: TestContext, readTranscript = async () => ({ messa
   return { dom, stream, streams, emit, render };
 }
 
+test("a failed Chat read can be retried in place", async t => {
+  let ready = false;
+  const { dom } = await chatHarness(t, async () => {
+    if (!ready) throw new Error("Could not read this Chat.");
+    return { messages: [userMessage] };
+  });
+  await dom.waitFor(() => !!dom.container.querySelector('[role="alert"]'));
+  assert.match(dom.container.querySelector('[role="alert"]')!.textContent!, /Could not read this Chat/);
+  const retry = [...dom.container.querySelectorAll("button")].find(button => button.textContent === "Try Again");
+  ready = true;
+  await dom.act(() => retry!.click());
+  await dom.waitFor(() => dom.container.textContent!.includes("Update the notes"));
+  assert.equal(dom.container.querySelector('[role="alert"]'), null);
+});
+
+test("selecting an unavailable Chat clears the previous reply and gives a way back", async t => {
+  const { dom, render } = await chatHarness(t);
+  await dom.waitFor(() => dom.container.textContent!.includes("Update the notes"));
+  await render("removed-chat");
+  await dom.waitFor(() => dom.container.textContent!.includes("This Chat is unavailable."));
+  assert.match(dom.container.textContent!, /choose a Chat in History/);
+  assert.doesNotMatch(dom.container.textContent!, /Update the notes|Loading Chat/);
+  assert.ok(dom.container.querySelector<HTMLButtonElement>('button[aria-label="Send Message"]')?.disabled);
+  await render("chat");
+  await dom.waitFor(() => dom.container.textContent!.includes("Update the notes"));
+});
+
 test("long Worker Chats open at the newest 50 messages and keep revealed history through a refresh", async t => {
   const messages = Array.from({ length: 120 }, (_, index) => ({ ...userMessage, id: String(index), content: `Saved message ${index}.` }));
   const pages: string[] = [];
@@ -402,7 +429,7 @@ test("a Worker steer names the displayed turn and a late refusal stays in the co
     Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(composer, "Use the second note.");
     composer.dispatchEvent(new window.Event("input", { bubbles: true }));
   });
-  await dom.press("Enter");
+  await dom.act(() => dom.container.querySelector<HTMLButtonElement>('button[aria-label="Steer Message"]')!.click());
   assert.equal(writes[0]?.path, "/api/connected-folders/folder/conversations/chat/messages");
   assert.partialDeepStrictEqual(writes[0]?.body, { content: "Use the second note.", delivery: "steer", turnId: "turn-one" });
   await dom.act(() => {
@@ -719,7 +746,7 @@ test("when another window changes the queue, a stale edit keeps the new words an
     Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "My addition");
     textarea.dispatchEvent(new window.Event("input", { bubbles: true }));
   });
-  await dom.press("Enter", { metaKey: true });
+  await dom.act(() => dom.container.querySelector<HTMLButtonElement>('button[aria-label="Queue Message"]')!.click());
   await dom.waitFor(() => textarea.value === "My addition");
   assert.partialDeepStrictEqual(changes[0], { method: "PUT", body: { expectedRevision: 7, content: "First draft\nMy addition" } });
   assert.match(dom.container.querySelector(".queued-send-bubble")!.textContent!, /Newest draft 1/);

@@ -37,3 +37,9 @@
 .app-shell[data-theme="dark"] .turn-interruption span {
   color: #fdba74;
 }
+
+.turn-stopped {
+  margin: 8px 0 0;
+  color: var(--fm-text2);
+  font-size: var(--amplefile-type-xs);
+}

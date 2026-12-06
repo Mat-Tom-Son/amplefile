@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { ArrowClockwise20Regular, Checkmark16Regular } from "@fluentui/react-icons";
+import { ArrowClockwise20Regular } from "@fluentui/react-icons";
 
 import { productIdentity } from "../../../../src/shared/product-identity";
 import { outsideAgentSkill } from "../../../../src/shared/outside-agent-skill";
 import { errorText } from "../../lib/api";
 import { copyToClipboard } from "../../lib/clipboard";
+import { SettingsEmpty, SettingsError, SettingsHeading, SettingsRow, SettingsStatus } from "../../ui/SettingsControls";
 import { showToast } from "../../ui/feedback";
 
 type CommandLineStatus = Awaited<ReturnType<NonNullable<NonNullable<Window["ampleFileDesktop"]>["commandLine"]>["status"]>>;
@@ -41,14 +42,16 @@ export function CommandLinePane({ fixtureMode = false, compact = false }: { fixt
   const [status, setStatus] = useState<CommandLineStatus | null>(() => fixtureMode ? fixtureStatus() : null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, retry] = useState(0);
   const [skillOpen, setSkillOpen] = useState(false);
 
   useEffect(() => {
     if (fixtureMode || !bridge) return;
     let cancelled = false;
+    setError(null);
     void bridge.status().then((next) => { if (!cancelled) setStatus(next); }, (caught: unknown) => { if (!cancelled) setError(errorText(caught)); });
     return () => { cancelled = true; };
-  }, [bridge, fixtureMode]);
+  }, [bridge, fixtureMode, attempt]);
 
   async function run(label: string, action: () => Promise<CommandLineStatus>, done: string) {
     if (fixtureMode) { showToast({ text: "Changing this is disabled in the preview", tone: "info" }); return; }
@@ -73,75 +76,47 @@ export function CommandLinePane({ fixtureMode = false, compact = false }: { fixt
     }
   }
 
-  if (!bridge && !fixtureMode) {
-    return <section className="settings-section command-line-pane"><p>Adding {command} to Terminal and to other AI agents needs the {product} desktop app.</p></section>;
-  }
+  const desktop = Boolean(bridge) || fixtureMode;
   const path = status?.path;
-  const pathLabel = !path ? "Checking" : !path.supported ? "Not available here" : path.state === "installed" ? "Added" : path.state === "elsewhere" ? "Points to another copy" : "Not added";
-
   return (
     <div className={`command-line-pane${compact ? " is-compact" : ""}`}>
-      {compact ? null : <p className="command-line-intro">Other AI agents can use <code>{command}</code> to hand work to your Workers and run Automations.</p>}
-      {error ? <span className="settings-inline-error" role="alert">{error}</span> : null}
-      <section className="settings-section" aria-labelledby="command-line-terminal">
-      <div className="settings-section-heading"><h3 id="command-line-terminal">Terminal</h3></div>
-      <div className="settings-list">
-        <div className="settings-list-row">
-          <div>
-            <strong>Add <code>{command}</code> to Terminal</strong>
-            <small>{path && !path.supported ? path.reason : path?.state === "installed" ? "Open a new Terminal window to use it." : "macOS asks for your password once."}</small>
-          </div>
-          <div className="settings-actions">
-            <span className={`command-line-state${path?.state === "installed" ? " is-on" : ""}`}>{path?.state === "installed" ? <Checkmark16Regular aria-hidden="true" /> : null}{pathLabel}</span>
-            {path?.supported && path.state !== "installed" ? (
-              <button className="ui-control ui-control--primary" type="button" disabled={Boolean(busy)} onClick={() => void run("path", () => bridge!.installPath(), `${command} is in Terminal. Open a new window to use it.`)}>
-                {busy === "path" ? <ArrowClockwise20Regular className="spin" /> : null}{path.state === "elsewhere" ? "Use This Copy" : "Add"}
-              </button>
-            ) : null}
-            {path?.state === "installed" || path?.state === "elsewhere" ? (
-              <button className="ui-control" type="button" disabled={Boolean(busy)} onClick={() => void run("path-remove", () => bridge!.removePath(), `${command} was removed from Terminal.`)}>Remove</button>
-            ) : null}
-          </div>
+      {!desktop && <SettingsEmpty>Open Settings → Command Line in {product} on your Mac to add the command to Terminal.</SettingsEmpty>}
+      {error && <SettingsError onRetry={desktop && !status ? () => retry(n => n + 1) : undefined}>{error}</SettingsError>}
+      {desktop && !status && !error && <span role="status">Checking Command Line Setup…</span>}
+      {path && <section className="settings-section" aria-labelledby="command-line-terminal">
+        <SettingsHeading id="command-line-terminal">Terminal</SettingsHeading>
+        <div className="settings-list">
+          <SettingsRow label={<code>{command}</code>} detail={<small>{!path.supported ? path.reason : path.state === "installed" ? "Open a new Terminal window to use it." : "macOS asks for your password once."}</small>}>
+            {path.state === "installed" && <SettingsStatus>Added</SettingsStatus>}
+            {path.state === "elsewhere" && <SettingsStatus>Points to Another Copy</SettingsStatus>}
+            {path.supported && path.state !== "installed" && <button className="ui-control" type="button" disabled={Boolean(busy)} onClick={() => void run("path", () => bridge!.installPath(), `${command} is in Terminal. Open a new window to use it.`)}>
+              {busy === "path" && <ArrowClockwise20Regular className="spin" />}{path.state === "elsewhere" ? "Use This Copy" : "Add to Terminal"}
+            </button>}
+            {(path.state === "installed" || path.state === "elsewhere") && <button className="ui-control" type="button" disabled={Boolean(busy)} onClick={() => void run("path-remove", () => bridge!.removePath(), `${command} was removed from Terminal.`)}>Remove</button>}
+          </SettingsRow>
         </div>
-      </div>
-      </section>
+      </section>}
       <section className="settings-section" aria-labelledby="command-line-agents">
-      <div className="settings-section-heading"><h3 id="command-line-agents">AI Agents</h3></div>
-      <div className="settings-list">
-        {agents.map(({ target, name }) => {
-          const skill = status?.skills[target];
-          const label = !skill ? "Checking" : skill.installed === "current" ? "Added" : skill.installed === "outdated" ? "Update available" : !skill.available ? "Not found on this Mac" : "Not added";
-          return (
-            <div className="settings-list-row" key={target}>
-              <div>
-                <strong>{name}</strong>
-                <small>{skill?.installed === "none" && !skill.available ? `${name} isn't set up on this Mac.` : `Adds the ${command} skill to ${name}'s skills.`}</small>
-              </div>
-              <div className="settings-actions">
-                <span className={`command-line-state${skill?.installed === "current" ? " is-on" : ""}`}>{skill?.installed === "current" ? <Checkmark16Regular aria-hidden="true" /> : null}{label}</span>
-                {skill && skill.installed !== "current" && (skill.available || skill.installed === "outdated") ? (
-                  <button className="ui-control ui-control--primary" type="button" disabled={Boolean(busy)} onClick={() => void run(target, () => bridge!.installSkill(target), `${name} can use ${product} now.`)}>
-                    {busy === target ? <ArrowClockwise20Regular className="spin" /> : null}{skill.installed === "outdated" ? "Update" : "Add"}
-                  </button>
-                ) : null}
-                {skill && skill.installed !== "none" ? (
-                  <button className="ui-control" type="button" disabled={Boolean(busy)} onClick={() => void run(`${target}-remove`, () => bridge!.removeSkill(target), `The ${command} skill was removed from ${name}.`)}>Remove</button>
-                ) : null}
-              </div>
-            </div>
-          );
-        })}
-        <div className="settings-list-row">
-          <div>
-            <strong>Any Other Agent</strong>
-            <small>Copy the skill into the agent's skills folder or instructions.</small>
-          </div>
-          <div className="settings-actions">
-            <button className="ui-control" type="button" aria-expanded={skillOpen} onClick={() => setSkillOpen((open) => !open)}>{skillOpen ? "Hide Skill" : "Show Skill"}</button>
+        <SettingsHeading id="command-line-agents">AI Agents</SettingsHeading>
+        <div className="settings-list">
+          {status && agents.map(({ target, name }) => {
+            const skill = status.skills[target];
+            return <SettingsRow key={target} label={name}>
+              {skill.installed === "current" && <SettingsStatus>Skill Added</SettingsStatus>}
+              {skill.installed === "none" && !skill.available && <SettingsStatus>Not Installed</SettingsStatus>}
+              {skill.installed !== "current" && (skill.available || skill.installed === "outdated") && (
+                <button className="ui-control" type="button" disabled={Boolean(busy)} onClick={() => void run(target, () => bridge!.installSkill(target), `${name} can use ${product} now.`)}>
+                  {busy === target && <ArrowClockwise20Regular className="spin" />}{skill.installed === "outdated" ? "Update Skill" : "Add Skill"}
+                </button>
+              )}
+              {skill.installed !== "none" && <button className="ui-control" type="button" disabled={Boolean(busy)} onClick={() => void run(`${target}-remove`, () => bridge!.removeSkill(target), `The ${command} skill was removed from ${name}.`)}>Remove</button>}
+            </SettingsRow>;
+          })}
+          <SettingsRow label={desktop ? "Any Other Agent" : "AmpleFile Skill"} detail={<small>Copy the skill into the agent’s skills folder or instructions.</small>}>
+            <button className="ui-control" type="button" aria-expanded={skillOpen} onClick={() => setSkillOpen(open => !open)}>{skillOpen ? "Hide Skill" : "Show Skill"}</button>
             <button className="ui-control" type="button" onClick={() => void copySkill()}>Copy Skill</button>
-          </div>
+          </SettingsRow>
         </div>
-      </div>
       {skillOpen ? <pre className="command-line-skill" tabIndex={0} aria-label="The skill file">{outsideAgentSkill()}</pre> : null}
       </section>
     </div>

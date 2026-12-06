@@ -3,6 +3,8 @@
 `desktop/src/built-in-browser.ts`, `src/shared/browser*.ts`,
 `src/local/agent/browser-tools.ts`,
 `web-local/src/components/file-manager/BrowserPane.tsx`,
+`web-local/src/components/file-manager/BrowserPageView.tsx`,
+`web-local/src/components/file-manager/useWindowBrowser.ts`,
 `web-local/src/hooks/useBrowserPages.ts`, `web-local/src/lib/browser-pages.ts`,
 and their suites are the implementation authority.
 
@@ -95,7 +97,8 @@ keeps the Connected Folder shown and its Chat.
   and a line saying sign-ins are shared by every Worker and the AmpleFile
   Agent. Clear Browsing History… asks first and says it cannot be undone;
   sign-ins stay.
-- **Tab and the keyboard.** The page is a stop in the window's Tab order,
+- **Tab and the keyboard.** In the tab strip, Left and Right select the
+  previous and next tab. Home and End select the first and last. The page is a stop in the window's Tab order,
   after the address row: arriving there hands the keyboard to the page. Tab
   and Shift-Tab then move inside the page, which Chromium keeps there, and ⌘L
   brings the keyboard back to the address field.

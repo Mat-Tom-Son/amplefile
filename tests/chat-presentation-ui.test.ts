@@ -139,22 +139,19 @@ test("a command step opens to its recorded command, which is not offered to copy
   assert.equal(ran!.querySelector(".work-step-target.command")!.textContent, command);
 });
 
-test("a person's own message has the footer a reply has, and a failed reply's notice names its button", () => {
-  const row = (message: ChatMessage, onContinue?: () => void) => renderToStaticMarkup(createElement(ChatMessageRow, { message, copied: false, showLanding: false,
-    suppressEnterAnimation: true, connectedFolderId: "folder", connectedFolderRoot: "/folder",
-    onCopyMessage: () => undefined, onContinue }));
-  const own = row({ id: "u", role: "user", createdAt: "2026-10-11T12:00:00Z", content: "Compare the quotes." });
-  assert.match(own, /<footer class="message-footer">[\s\S]*?aria-label="Copy Message"[\s\S]*?<time class="message-time" dateTime="2026-10-11T12:00:00Z"/);
-
-  const failed: ChatMessage = { id: "a", role: "assistant", createdAt: "2026-10-11T12:00:00Z", content: "Partial.",
-    interruption: { reason: "assistant_error", message: "Failed.", retryAttempts: 0, provider: null, model: null, activities: [] } };
-  const last = row(failed, () => undefined);
-  assert.match(last, /Continue whenever you’re ready\.<\/span><span>Failed\.<\/span><button[^>]*>Continue<\/button>/);
-  assert.doesNotMatch(last, /try again/i);
-  const earlier = row(failed);
-  assert.match(earlier, /An error stopped the Worker before it finished\.<\/span>/);
-  assert.doesNotMatch(earlier, /reply so far|saved this result/, "text the record does not mark as the model's is not claimed as a saved reply");
-  assert.doesNotMatch(earlier, /Continue/, "without the button the notice does not point at one");
+test("a failed turn displays the host's reason and offers Continue only on a resumable reply", async t => {
+  const dom = await createDomHarness(); t.after(dom.cleanup);
+  const message: ChatMessage = { id: "a", role: "assistant", createdAt: "2026-10-11T12:00:00Z", content: "Partial.",
+    interruption: { reason: "assistant_error", message: "Unable to read the file.", retryAttempts: 0, provider: null, model: null, activities: [] } };
+  const row = (onContinue?: () => void) => createElement(ChatMessageRow, { message, connectedFolderId: "folder", onContinue });
+  await dom.render(row());
+  assert.match(dom.container.textContent!, /Unable to read the file/);
+  const button = () => [...dom.container.querySelectorAll("button")].find(el => el.textContent === "Continue");
+  assert.equal(button(), undefined);
+  let continued = false;
+  await dom.render(row(() => { continued = true; }));
+  await dom.act(() => button()!.click());
+  assert.equal(continued, true);
 });
 
 test("a table sits in its sideways scroller, which marks a side only while columns are out of view", async (t) => {

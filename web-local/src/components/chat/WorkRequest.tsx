@@ -2,23 +2,30 @@ import { useId, useRef, useState } from "react";
 import { readQuestionDraft, writeQuestionDraft, clearQuestionDraft } from "../../lib/question-drafts.js";
 import type { WorkQuestionView, WorkRequestView } from "../../../../src/shared/request-presentation";
 
+import type { ChatMessage } from "../../types";
+
 export async function openWorkFile(connectedFolderId: string, path: string): Promise<void> {
   if (window.ampleFileDesktop?.ampleFileAgent?.openResultFile) {
     await window.ampleFileDesktop.ampleFileAgent.openResultFile(connectedFolderId, path);
   } else window.dispatchEvent(new window.CustomEvent("amplefile:open-result-file", { detail: { connectedFolderId, path } }));
 }
 
-export function WorkRequest({ work, error, busy, act, refresh, onOpenFile = openWorkFile, showStop = true, showResultSummary = false, showProgress = true, showResultFiles = true }: {
+export function WorkRequest({ work, error, busy, act, refresh, onOpenFile = openWorkFile, showStop = true, showResultSummary = false, showProgress = true, showResultFiles = true, lastMessage }: {
   work: WorkRequestView | null; error: string | null; busy: boolean;
   act: (action: "answer" | "stop" | "continue", body?: Record<string, unknown>) => Promise<boolean>;
   refresh: () => Promise<void>;
   onOpenFile?: (connectedFolderId: string, path: string) => void | Promise<void>;
+  lastMessage?: ChatMessage;
   showStop?: boolean; showResultSummary?: boolean; showProgress?: boolean; showResultFiles?: boolean;
 }) {
   const [fileError, setFileError] = useState<string | null>(null);
   // A simple completed reply already speaks for itself. Collaboration,
   // questions, deliverables, and recovery earn the extra line.
-  const visible = work && (work.state !== "done" || work.hadQuestions || work.children.length || work.result?.files.length || showResultSummary);
+  const shownInReply = work && (work.state === "failed" || work.state === "stopped") && lastMessage?.interruption
+    && lastMessage.turnId === work.taskId && !work.canStop && !work.canContinue && !work.children.length
+    && !work.questionCount && !work.checklist?.length && !work.result?.files.length && !showResultSummary
+    && (!work.detail || work.detail === lastMessage.interruption.message);
+  const visible = work && !shownInReply && (work.state !== "done" || work.hadQuestions || work.children.length || work.result?.files.length || showResultSummary);
   if (!visible && !error) return null;
   return <section className="work-request" aria-label="Work progress" aria-busy={busy} tabIndex={-1}>
     {work && visible ? <>

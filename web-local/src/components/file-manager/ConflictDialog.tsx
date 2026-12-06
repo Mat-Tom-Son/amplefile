@@ -1,4 +1,4 @@
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import "./file-manager-operations.css";
 
 import { useModalDialog } from "../../hooks/useModalDialog";
@@ -14,6 +14,7 @@ import {
 import type { ConflictChoice, ConflictPolicy, InsideChoice, TransferConflict } from "../../../../src/shared/file-transfer";
 
 interface ConflictQuestion {
+  id: number;
   conflicts: TransferConflict[];
   /** "Copying", "Moving", "Extracting": what is being done. */
   verb: string;
@@ -32,14 +33,26 @@ interface ConflictQuestion {
  * Stop answers null and nothing happens.
  */
 export function useConflictQuestion() {
+  const pending = useRef<ConflictQuestion[]>([]);
+  const nextId = useRef(0);
   const [question, setQuestion] = useState<ConflictQuestion | null>(null);
   const ask = useCallback((conflicts: TransferConflict[], verb: string, where: string) => new Promise<ConflictPolicy | null>((resolve) => {
-    setQuestion({ conflicts, verb, where, resolve });
+    const next = { id: nextId.current++, conflicts, verb, where, resolve };
+    pending.current.push(next);
+    if (pending.current.length === 1) setQuestion(next);
   }), []);
+  useEffect(() => () => {
+    for (const unanswered of pending.current.splice(0)) unanswered.resolve(null);
+  }, []);
   const element = question ? <ConflictDialog
-    key={question.conflicts.map((conflict) => conflict.key).join("\n")}
+    key={question.id}
     question={question}
-    onDone={(policy) => { question.resolve(policy); setQuestion(null); }}
+    onDone={(policy) => {
+      if (pending.current[0] !== question) return;
+      pending.current.shift();
+      question.resolve(policy);
+      setQuestion(pending.current[0] ?? null);
+    }}
   /> : null;
   return { ask, element };
 }
@@ -70,13 +83,13 @@ function ConflictDialog({ question, onDone }: { question: ConflictQuestion; onDo
       <section ref={dialogRef} tabIndex={-1} className="confirm-dialog fm-clash" role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={`${titleId}-body`}>
         <div className="modal-title confirm-dialog-title">
           <div>
-            <h2 id={titleId}>An item named “{conflict.name}” is already in {question.where}</h2>
-            <p id={`${titleId}-body`}>{question.verb} would put another item with the same name there. Choose what to do{question.conflicts.length > 1 ? ` (${question.conflicts.length - remaining.length + 1} of ${question.conflicts.length})` : ""}.</p>
+            <h2 id={titleId}>“{conflict.name}” already exists in {question.where}</h2>
+            <p id={`${titleId}-body`}>{conflict.existing.kind === "folder" ? "Replace removes the existing folder and everything in it." : "Keep Both gives the incoming item a new name."}</p>
           </div>
         </div>
         <dl className="fm-clash-items">
-          <div><dt>Already there</dt><dd>{conflictItemLine(conflict.existing, formatClashDate)}</dd></div>
-          <div><dt>{question.verb === "Extracting" ? "From the archive" : "Coming in"}</dt><dd>{conflictItemLine(conflict.source, formatClashDate)}</dd></div>
+          <div><dt>Existing Item</dt><dd>{conflictItemLine(conflict.existing, formatClashDate)}</dd></div>
+          <div><dt>{question.verb === "Extracting" ? "From Archive" : question.verb}</dt><dd>{conflictItemLine(conflict.source, formatClashDate)}</dd></div>
         </dl>
         {conflict.canMerge && insideCount !== 0 ? <label className="fm-clash-inside">
           <span>{insideCount === null ? "Items inside with the same names" : `${insideCount.toLocaleString()} ${insideCount === 1 ? "item" : "items"} inside with the same name`}, if merged:</span>

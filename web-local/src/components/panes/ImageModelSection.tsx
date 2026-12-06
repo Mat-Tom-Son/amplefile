@@ -1,5 +1,7 @@
 import { useState } from "react";
 
+import { SettingsError } from "../../ui/SettingsControls";
+import { ModelRow } from "./ModelRow";
 import { api, errorText } from "../../lib/api";
 import { ModelCatalogList, modelCatalogKey, modelDisplayName } from "./ModelCatalogList";
 
@@ -20,12 +22,10 @@ const automaticEntry = { provider: "amplefile", id: "automatic" };
  * every Worker and the AmpleFile Agent, saved as soon as it is picked.
  * Automatic follows AmpleFile's own preference among the models of providers with a key.
  */
-export function ImageModelSection({ settings, fixtureMode = false, onChange, onOpenProviders, pictureMakers = [] }: {
+export function ImageModelSection({ settings, fixtureMode = false, onChange, pictureMakers = [] }: {
   settings: ImageModelSettings;
   fixtureMode?: boolean;
   onChange: (settings: ImageModelSettings) => void;
-  /** Opens Settings → AI Providers, where an image provider's key is added. */
-  onOpenProviders: () => void;
   /** The ready AI agent apps whose Chats make pictures themselves, by name. */
   pictureMakers?: string[];
 }) {
@@ -64,18 +64,12 @@ export function ImageModelSection({ settings, fixtureMode = false, onChange, onO
   const value = settings.selected && settings.selectedAvailable ? modelCatalogKey(settings.selected) : modelCatalogKey(automaticEntry);
 
   return (
-    <section className="ai-models-settings-section ai-models-image-section" aria-labelledby="image-model-heading">
-      <div className="ai-models-section-heading"><h3 id="image-model-heading">Image Model</h3></div>
-      <div className="model-defaults-row">
-        <span className="model-defaults-name" id="image-model-label">Everything</span>
-        <div className="model-defaults-choice">
-          <ModelCatalogList id="image-model" labelledBy="image-model-label" models={entries} value={value} disabled={saving} onChange={(key) => { void choose(key); }} />
-        </div>
-      </div>
-      {makers ? <p className="ai-models-row-note">Chats on {makers} use that app’s image tools.</p> : null}
-      {!settings.models.length ? <p className="ai-models-row-note">Add an OpenAI or Google API key to use AmpleFile’s image models. <button type="button" className="ai-models-text-action" onClick={onOpenProviders}>Add a Key</button></p> : null}
-      {settings.selected && !settings.selectedAvailable ? <p className="ai-models-row-note">Using Automatic until the chosen model's provider has an API key again.</p> : null}
-      {error ? <p className="ai-models-row-note error" role="alert">{error}</p> : null}
-    </section>
+    <ModelRow id="image-model" label="Image Model" detail={<>
+      {makers && <small>Chats on {makers} use that app’s image tools.</small>}
+      {error && <SettingsError>{error}</SettingsError>}
+    </>}>
+      <ModelCatalogList id="image-model" labelledBy="image-model-label" models={entries} value={value}
+        disabled={saving || !settings.models.length} onChange={(key) => void choose(key)} />
+    </ModelRow>
   );
 }

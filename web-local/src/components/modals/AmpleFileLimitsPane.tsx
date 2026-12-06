@@ -1,3 +1,4 @@
+import { SettingsError } from "../../ui/SettingsControls";
 import { useEffect, useState } from "react";
 
 import {
@@ -94,7 +95,7 @@ function ContinuationsSwitch({ fixtureMode = false }: { fixtureMode?: boolean })
           {ampleFileLimitsSettings.continuationsLabel}
         </label>
         {notice ? <span className="settings-save-status" role="status">{notice}</span> : null}
-        {error ? <span className="settings-inline-error" role="alert">{error}</span> : null}
+        {error ? <SettingsError>{error}</SettingsError> : null}
       </div>
     </>
   );

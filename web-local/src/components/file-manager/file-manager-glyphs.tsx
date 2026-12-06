@@ -14,6 +14,10 @@ export function StandardFolderGlyph({ id }: { id: string }) {
 
 const lineGlyph = { viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
 
+export function RecentsGlyph() {
+  return <svg {...lineGlyph}><circle cx="8" cy="8" r="6.25" /><path d="M8 4.5V8l2.5 1.5" /></svg>;
+}
+
 /** The sidebar's Trash. */
 export function TrashGlyph() {
   return <svg {...lineGlyph}><path d="M2.5 4.25h11M6.25 4.25V2.75h3.5v1.5" /><path d="M3.75 4.25l.75 9.5h7l.75-9.5" /><path d="M6.5 6.75v4.5M9.5 6.75v4.5" /></svg>;

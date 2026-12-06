@@ -1,3 +1,4 @@
+import { SettingsError } from "../../ui/SettingsControls";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 
 import { api, errorText } from "../../lib/api";
@@ -161,8 +162,7 @@ export function WorkerSettings({ connectedFolder, fixtureMode, onOpenAiModels }:
           <small>Applies to the Worker’s next message</small>
         </span>
         {loadError ? <span className="customize-row-control">
-          <span className="customize-row-error" role="alert">{loadError}</span>
-          <button type="button" className="fm-btn is-small" onClick={retry}>Try Again</button>
+          <SettingsError onRetry={retry}>{loadError}</SettingsError>
         </span> : !loaded ? <span className="customize-row-quiet" role="status">Loading Models…</span> : unavailable ? <span className="customize-row-control">
           <span className="customize-row-quiet">{unavailable} · Unavailable</span>
         </span> : connectedModels.length ? <span className="customize-row-control">
@@ -184,8 +184,7 @@ export function WorkerSettings({ connectedFolder, fixtureMode, onOpenAiModels }:
           </span>
         </div>
         {instructionLoadError ? <div>
-          <span className="customize-row-error" role="alert">{instructionLoadError}</span>{" "}
-          <button type="button" className="fm-btn is-small" onClick={retry}>Try Again</button>
+          <SettingsError onRetry={retry}>{instructionLoadError}</SettingsError>
         </div> : null}
         {savedInstructions === null && !instructionLoadError ? <p role="status">Loading Instructions…</p> : null}
         <textarea
@@ -207,5 +206,6 @@ export function WorkerSettings({ connectedFolder, fixtureMode, onOpenAiModels }:
 
 function Feedback({ feedback, pending }: { feedback: Feedback | null; pending?: string }) {
   if (!feedback && !pending) return null;
-  return <span className={`customize-feedback${feedback?.error ? " is-error" : ""}`} role={feedback?.error ? "alert" : "status"}>{feedback?.text ?? pending}</span>;
+  if (feedback?.error) return <SettingsError>{feedback.text}</SettingsError>;
+  return <span className="customize-feedback" role="status">{feedback?.text ?? pending}</span>;
 }

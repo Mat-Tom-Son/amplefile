@@ -1,29 +1,24 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import { errorText } from "../../lib/api";
-import { formatBytes } from "../../lib/format";
-import { desktopPlatform, type DesktopPlatform } from "../../lib/platform";
+import { AutomationDetails, connectedFolderLabel, lastRunSummary } from "./AutomationDetails";
+import { desktopPlatform } from "../../lib/platform";
 import { notifyFolderAutomationsChanged } from "../../hooks/useFolderAutomations";
 import { createFixtureAutomationReads } from "../../fixtures/settings-fixture";
-import { showToast } from "../../ui/feedback";
+import { SettingsEmpty, SettingsError, SettingsStatus } from "../../ui/SettingsControls";
+import { nextMenuItemIndex } from "../../lib/menu-navigation";
+import { requestConfirm, showToast } from "../../ui/feedback";
 import { folderAutomations } from "../../ui-contract";
 import {
-  automationCatchUpSentence,
-  automationFollowUpSentence,
   formatAutomationDateTime as formatDateTime,
   automationTriggerSummary as triggerSummary,
-  type AutomationOutcome,
 } from "../../../../src/shared/automation-presentation";
 import type {
   AutomationConnectedFolderRef,
   AutomationDetailView,
   AutomationHealthState,
-  AutomationHistoryHopView,
   AutomationHistoryResponse,
-  AutomationHistoryRunView,
   AutomationProposalView,
-  AutomationStepView,
-  AutomationSummaryView,
   AutomationsResponse,
 } from "../../../../src/shared/automation-settings-view";
 
@@ -32,8 +27,8 @@ import type {
  * the menu bar on the Mac, and in the View menu on Linux, where a desktop may
  * not show tray icons.
  */
-export function automationsEmptyText(platform: DesktopPlatform = desktopPlatform()): string {
-  if (platform === "linux") return "No automations yet. To set one up, open View → AmpleFile Agent and ask it. Say what should happen, when, and in which Connected Folders.";
+function automationsEmptyText(): string {
+  if (desktopPlatform() === "linux") return "No automations yet. To set one up, open View → AmpleFile Agent and ask it. Say what should happen, when, and in which Connected Folders.";
   return "No automations yet. To set one up, ask the AmpleFile Agent in the menu bar. Say what should happen, when, and in which Connected Folders.";
 }
 
@@ -47,6 +42,11 @@ const emptyHistory: AutomationHistoryResponse = { runs: [], truncated: false, da
  * instead and changes nothing.
  */
 export function AutomationsPane({ fixtureMode = false }: { fixtureMode?: boolean } = {}) {
+  if (!fixtureMode && !window.ampleFileDesktop?.automations) return <SettingsEmpty>Open Settings → Automations in AmpleFile on your Mac to manage runs. To create an Automation, ask the AmpleFile Agent in the menu bar.</SettingsEmpty>;
+  return <AutomationManagement fixtureMode={fixtureMode} />;
+}
+
+function AutomationManagement({ fixtureMode }: { fixtureMode: boolean }) {
   const [data, setData] = useState<AutomationsResponse | null>(null);
   const [preferredId, selectAutomation] = useState<string | null>(null);
   const [inspector, setInspector] = useState<{ id: string; detail: AutomationDetailView | null; history: AutomationHistoryResponse; error: string | null } | null>(null);
@@ -242,19 +242,20 @@ export function AutomationsPane({ fixtureMode = false }: { fixtureMode?: boolean
 
   return (
     <section className="settings-section automations-pane" aria-label="Automations">
-      {loadError ? <span className="settings-inline-error" role="alert">{loadError}</span> : null}
+      {loadError && <SettingsError onRetry={() => void loadList().catch(caught => setLoadError(errorText(caught)))}>{loadError}</SettingsError>}
+      {!data && !loadError && <span role="status">Loading Automations…</span>}
       {status?.storeDamaged ? (
-        <span className="settings-inline-error" role="alert">
+        <SettingsError>
           {status.storeDamageReason ?? "The automation records could not be read."} Nothing will run until they are recovered.
-        </span>
+        </SettingsError>
       ) : null}
       {status?.journalDamaged ? (
-        <span className="settings-inline-error" role="alert">
+        <SettingsError>
           {status.journalDamageReason ?? "Run history could not be verified."} New runs are unavailable.
-        </span>
+        </SettingsError>
       ) : null}
       {notice ? <span className="settings-save-status" role="status">{notice}</span> : null}
-      {actionError ? <span className="settings-inline-error" role="alert">{actionError}</span> : null}
+      {actionError ? <SettingsError>{actionError}</SettingsError> : null}
       {proposals.length ? (
         <section className="automation-proposals" aria-labelledby="automation-proposals-title">
           <h5 id="automation-proposals-title">{proposals.some((proposal) => proposal.valid) ? "Ready to Turn On" : "Automation Files"}</h5>
@@ -280,10 +281,10 @@ export function AutomationsPane({ fixtureMode = false }: { fixtureMode?: boolean
                 </button>
               </li>
             ) : (
-              <li className="automation-proposal invalid" key={proposal.path} title={proposal.problem}>
+              <li className="automation-proposal invalid" key={proposal.path}>
                 <div>
                   <strong>{proposal.fileName}</strong>
-                  <small>Can&apos;t Be Turned On</small>
+                  <small>{proposal.problem || "Can’t Be Turned On"}</small>
                 </div>
               </li>
             ))}
@@ -291,7 +292,7 @@ export function AutomationsPane({ fixtureMode = false }: { fixtureMode?: boolean
         </section>
       ) : null}
       {data && !allAutomations.length ? (
-        <div className="automations-empty">{automationsEmptyText()}</div>
+        <SettingsEmpty>{automationsEmptyText()}</SettingsEmpty>
       ) : null}
       {showFolderFilter ? (
         <div className="capabilities-type-chips automation-folder-filter" role="group" aria-label="Connected Folder">
@@ -311,7 +312,15 @@ export function AutomationsPane({ fixtureMode = false }: { fixtureMode?: boolean
       ) : null}
       {automations.length ? (
         <div className="automations-workbench">
-          <div className="automation-list" role="listbox" aria-label="Automations">
+          <div className="automation-list" role="listbox" aria-label="Automations" onKeyDown={event => {
+            if (event.key !== "ArrowDown" && event.key !== "ArrowUp" && event.key !== "Home" && event.key !== "End") return;
+            const options = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+            const next = nextMenuItemIndex(options.indexOf(document.activeElement as HTMLButtonElement), options.length, event.key);
+            if (next === null) return;
+            event.preventDefault();
+            options[next]?.focus();
+            options[next]?.click();
+          }}>
             {automations.map((automation) => (
               <button
                 className={automation.automationId === selectedId ? "automation-list-row selected" : "automation-list-row"}
@@ -319,6 +328,7 @@ export function AutomationsPane({ fixtureMode = false }: { fixtureMode?: boolean
                 type="button"
                 role="option"
                 aria-selected={automation.automationId === selectedId}
+                tabIndex={automation.automationId === selectedId ? 0 : -1}
                 key={automation.automationId}
                 onClick={() => {
                   selectAutomation(automation.automationId);
@@ -346,101 +356,30 @@ export function AutomationsPane({ fixtureMode = false }: { fixtureMode?: boolean
             ))}
           </div>
           <div className="automation-inspector" aria-live="polite">
-            {detailError ? <span className="settings-inline-error" role="alert">{detailError}</span> : null}
-            {!detail && !detailError ? <div className="automation-loading">Loading</div> : null}
+            {detailError ? <SettingsError onRetry={() => selectedId && void loadSelected(selectedId)}>{detailError}</SettingsError> : null}
+            {!detail && !detailError && <span role="status">Loading Automation…</span>}
             {detail && selectedSummary ? (
-              <>
-                <header className="automation-inspector-header">
-                  <div>
-                    <h4>{detail.title}</h4>
-                    <span>{triggerSummary(detail.trigger)}</span>
-                  </div>
-                  <div className="automation-inspector-actions">
-                    <AutomationHealth
-                      health={selectedSummary.health}
-                      running={Boolean(selectedSummary.activeRun)}
-                      starting={Boolean(runWatches[selectedSummary.automationId]) && !selectedSummary.activeRun}
-                    />
-                    <button className="ui-control" type="button" onClick={() => void openAutomationDraft(detail)} disabled={drafting}>Edit with AmpleFile Agent</button>
-                  </div>
-                </header>
-
-                {detail.health === "suspended" ? (
-                  <p className="automation-suspension">
-                    {detail.suspension?.reason ?? missingConnectedFoldersMessage(detail.suspension?.missingConnectedFolders)}
-                  </p>
-                ) : null}
-
-                {detail.trigger.kind === "files-changed" ? <section className="automation-detail-section">
-                  <h5>Watched Folder</h5>
-                  <p>{detail.trigger.watch.path || "Top level of the Connected Folder"}{detail.trigger.watch.recursive ? " and subfolders" : ""} · {detail.trigger.watch.extensions.join(", ")}</p>
-                  <p>{watchStateLabel(detail.fileWatch?.state)}{detail.fileWatch?.detail ? ` · ${detail.fileWatch.detail}` : ""}</p>
-                  {detail.fileWatch?.followingUp ? (
-                    <p className="automation-follow-up-pending">
-                      {automationFollowUpSentence(detail.fileWatch.followingUp.count, true)}.
-                    </p>
-                  ) : null}
-                  {detail.trigger.ifMissed === "run" ? <>
-                    <p className="automation-catch-up">
-                      Catches up after AmpleFile was closed: files added or changed while AmpleFile was closed, the computer was asleep, or this automation was off start one run when AmpleFile is back.
-                    </p>
-                    {detail.fileWatch?.catchingUp ? (
-                      <p className="automation-catch-up-pending">
-                        {automationCatchUpSentence(detail.fileWatch.catchingUp.count, detail.fileWatch.catchingUp.reason, true)}.
-                      </p>
-                    ) : null}
-                    <p className="automation-catch-up-last">
-                      Last catch-up: {detail.lastCatchUp
-                        ? `${formatDateTime(detail.lastCatchUp.at)} · ${automationCatchUpSentence(detail.lastCatchUp.count, detail.lastCatchUp.reason)}`
-                        : "none yet"}
-                    </p>
-                    {detail.fileWatch?.notice ? <p className="automation-catch-up-notice">{detail.fileWatch.notice}</p> : null}
-                    <p>New files that arrive during a run can start one follow-up run. Edits and renames during the run are skipped.</p>
-                  </> : <p>New files that arrive during a run can start one follow-up run. AmpleFile skips edits and renames during a run and changes during sleep or restart.</p>}
-                </section> : null}
-                <dl className="automation-facts">
-                  <div><dt>Next</dt><dd>{detail.nextScheduledAt ? formatDateTime(detail.nextScheduledAt) : "—"}</dd></div>
-                  <div><dt>Last Run</dt><dd>{detail.lastRun ? `${outcomeLabel(detail.lastRun.outcome, detail.lastRun.partial)} · ${formatDateTime(detail.lastRun.startedAt)}` : "Not Run Yet"}</dd></div>
-                </dl>
-
-                <section className="automation-detail-section" aria-labelledby="automation-steps-title">
-                  <h5 id="automation-steps-title">Steps</h5>
-                  <ol className="automation-step-list">
-                    {detail.steps.map((step) => <AutomationStep key={step.id} step={step} />)}
-                  </ol>
-                  <AutomationResiduals steps={detail.steps} />
-                </section>
-
-                <AutomationActions
-                  automation={detail}
-                  fixtureMode={fixtureMode}
-                  pending={pending}
-                  storeUnavailable={storeUnavailable}
-                  wideningUnavailable={wideningUnavailable}
-                  runQueued={Boolean(runWatches[detail.automationId]) && !detail.activeRun}
-                  onRun={(key, operation) => void runAction(key, operation)}
-                  onRunAdmitted={(automationId, runId) => {
-                    setRunWatches((current) => ({
-                      ...current,
-                      [automationId]: { startedAt: current[automationId]?.startedAt ?? Date.now(), runId },
-                    }));
-                  }}
-                  onDeleted={() => selectAutomation(null)}
-                />
-
-                <section className="automation-detail-section automation-history" aria-labelledby="automation-history-title">
-                  <div className="automation-section-heading">
-                    <h5 id="automation-history-title">Recent Runs</h5>
-                    {history.truncated ? <span>Newest shown</span> : null}
-                  </div>
-                  {history.damagedLineCount ? <small className="settings-inline-error">Some older run records could not be read.</small> : null}
-                  {!history.runs.length ? <p>Nothing has run yet.</p> : (
-                    <div className="automation-run-list">
-                      {history.runs.map((run) => <AutomationRun key={run.runId} run={run} />)}
-                    </div>
-                  )}
-                </section>
-              </>
+              <AutomationDetails detail={detail} history={history}
+                editAction={<button className="ui-control" type="button" onClick={() => void openAutomationDraft(detail)} disabled={drafting}>Edit with AmpleFile Agent</button>}
+                actions={
+                  <AutomationActions
+                    automation={detail}
+                    fixtureMode={fixtureMode}
+                    pending={pending}
+                    storeUnavailable={storeUnavailable}
+                    wideningUnavailable={wideningUnavailable}
+                    runQueued={Boolean(runWatches[detail.automationId]) && !detail.activeRun}
+                    onRun={(key, operation) => void runAction(key, operation)}
+                    onRunAdmitted={(automationId, runId) => {
+                      setRunWatches((current) => ({
+                        ...current,
+                        [automationId]: { startedAt: current[automationId]?.startedAt ?? Date.now(), runId },
+                      }));
+                    }}
+                    onDeleted={() => selectAutomation(null)}
+                  />
+                }
+              />
             ) : null}
           </div>
         </div>
@@ -526,8 +465,8 @@ function AutomationActions({ automation, fixtureMode, pending, storeUnavailable,
             className="ui-control danger"
             type="button"
             disabled={storeUnavailable || anyPending}
-            onClick={() => {
-              if (!fixtureMode && !window.confirm(`Delete “${automation.title}”? Its run history will remain.`)) return;
+            onClick={async () => {
+              if (!fixtureMode && !await requestConfirm({ title: `Delete “${automation.title}”?`, body: "This cannot be undone. Its run history will remain.", confirmLabel: "Delete Automation", tone: "danger" })) return;
               onRun(`delete:${automation.automationId}`, async () => {
                 await automationBridge().delete(automation.automationId);
                 onDeleted();
@@ -555,148 +494,7 @@ function AutomationHealth({ health, running, starting = false }: { health: Autom
         : health === "completed"
           ? "Done"
           : "Suspended";
-  return <span className={`automation-health ${running ? "running" : health}`}>{label}</span>;
-}
-
-/**
- * What stays true for as long as this automation is on (docs/automations.md).
- * These are residuals rather than gates: a created-files handoff is a
- * standing, content-dependent channel from one Connected Folder into another, and a chat
- * step's turn runs with whatever Worker authority its Connected Folder holds at that
- * moment. `automations show` states the same two things in the terminal.
- */
-function AutomationResiduals({ steps }: { steps: AutomationStepView[] }) {
-  const handoffs = steps.flatMap((step) => step.kind === "files" && step.source.kind === "step-created-files"
-    ? [{ id: step.id, from: step.source.step, toConnectedFolder: step.toConnectedFolder }]
-    : []);
-  const hasChat = steps.some((step) => step.kind === "chat");
-  if (!handoffs.length && !hasChat) return null;
-  return (
-    <div className="automation-residuals">
-      <h6>While This Automation Is On</h6>
-      <ul>
-        {handoffs.map((handoff) => (
-          <li key={`residual-${handoff.id}`}>
-            Standing channel: whatever step {handoff.from}&apos;s turn writes is copied into{" "}
-            {connectedFolderLabel(handoff.toConnectedFolder)} on every run.
-          </li>
-        ))}
-        {hasChat ? (
-          <li key="residual-authority">
-            Each Worker turn uses the permissions its Connected Folder has at that moment, not the
-            permissions it had when this automation was turned on.
-          </li>
-        ) : null}
-      </ul>
-    </div>
-  );
-}
-
-function AutomationStep({ step }: { step: AutomationStepView }) {
-  if (step.kind === "chat") {
-    return (
-      <li>
-        <div className="automation-step-heading"><strong>Worker</strong><span>{connectedFolderLabel(step.connectedFolder)}</span></div>
-        <blockquote>{step.message}</blockquote>
-        {step.model ? <p className="automation-step-model">Uses {step.model.id} ({step.model.provider}) for this step</p> : null}
-      </li>
-    );
-  }
-  if (step.kind === "files") {
-    return (
-      <li>
-        <div className="automation-step-heading"><strong>Copy Files</strong><span>{connectedFolderLabel(step.fromConnectedFolder)} → {connectedFolderLabel(step.toConnectedFolder)}</span></div>
-        <p>{filesSourceSummary(step.source)} into <code>{step.to || "/"}</code></p>
-      </li>
-    );
-  }
-  return (
-    <li>
-      <div className="automation-step-heading"><strong>Message AmpleFile Agent</strong><span>Starts a new chat</span></div>
-      <blockquote>{step.message}</blockquote>
-      {step.model ? <p className="automation-step-model">Uses {step.model.id} ({step.model.provider}) for this step</p> : null}
-    </li>
-  );
-}
-
-function AutomationRun({ run }: { run: AutomationHistoryRunView }) {
-  return (
-    <details className="automation-run">
-      <summary>
-        <span className={`automation-run-dot ${run.partial ? "partial" : run.outcome}`} aria-hidden="true" />
-        <strong>{outcomeLabel(run.outcome, run.partial)}</strong>
-        <span>{formatDateTime(run.startedAt)}</span>
-      </summary>
-      <div className="automation-run-detail">
-        {run.cause ? <p>{run.cause}</p> : null}
-        {run.detail ? <p>{run.detail}</p> : null}
-        {run.hops.length ? (
-          <ol>
-            {run.hops.map((hop) => (
-              <li key={hop.hopId}>
-                <div><strong>{hopLabel(hop.kind)}</strong><span>{outcomeLabel(hop.outcome, hop.partial)}{hop.connectedFolderName ? ` · ${hop.connectedFolderName}` : ""}</span></div>
-                {hop.detail ? <small>{hop.detail}</small> : null}
-                {hop.evidence?.map((item) => <small key={`${hop.hopId}:${item.label}:${item.value}`}>{item.label}: <code>{item.value}</code></small>)}
-              </li>
-            ))}
-          </ol>
-        ) : null}
-      </div>
-    </details>
-  );
-}
-
-function filesSourceSummary(source: Extract<AutomationStepView, { kind: "files" }>["source"]): string {
-  if (source.kind === "paths") return source.paths.join(", ");
-  if (source.kind === "tree") {
-    const suffix = source.extensions.length ? ` (${source.extensions.join(", ")})` : "";
-    return `${source.path || "/"}${source.recursive ? " and its folders" : ""}${suffix}`;
-  }
-  const suffix = source.extensions?.length ? ` matching ${source.extensions.join(", ")}` : "";
-  return `Files created by ${source.step}${suffix} · up to ${source.maxFiles} files / ${formatBytes(source.maxTotalBytes)}`;
-}
-
-function lastRunSummary(automation: AutomationSummaryView): string {
-  if (!automation.lastRun) return automation.health === "completed" ? "Completed" : "Not Run Yet";
-  return `${outcomeLabel(automation.lastRun.outcome, automation.lastRun.partial)} · ${formatDateTime(automation.lastRun.startedAt)}`;
-}
-
-function missingConnectedFoldersMessage(connectedFolders: AutomationConnectedFolderRef[] | undefined): string {
-  if (!connectedFolders?.length) return "A referenced Connected Folder is no longer available. Review the automation before turning it on again.";
-  return `${connectedFolders.map(connectedFolderLabel).join(", ")} ${connectedFolders.length === 1 ? "is" : "are"} no longer available. Review the automation before turning it on again.`;
-}
-
-function connectedFolderLabel(connectedFolder: AutomationConnectedFolderRef): string {
-  return connectedFolder.connectedFolderName ?? connectedFolder.connectedFolderId;
-}
-
-/** A succeeded run or step whose Worker reported finishing only partly reads "Partly done". */
-function outcomeLabel(outcome: AutomationOutcome, partial?: true): string {
-  if (partial && outcome === "succeeded") return "Partly Done";
-  return ({
-    accepted: "Started",
-    succeeded: "Succeeded",
-    failed: "Failed",
-    stopped: "Stopped",
-    interrupted: "Interrupted",
-    skipped: "Skipped",
-    lapsed: "Missed",
-  })[outcome];
-}
-
-/** The folder watch in plain words. */
-function watchStateLabel(state: "starting" | "watching" | "paused" | "error" | undefined): string {
-  if (state === "watching") return "Watching for changes";
-  if (state === "starting") return "Starting to watch";
-  if (state === "paused") return "Paused while an Automation runs";
-  if (state === "error") return "Can't watch this folder";
-  return "Not watching";
-}
-
-function hopLabel(kind: AutomationHistoryHopView["kind"]): string {
-  if (kind === "chat") return "Chat";
-  if (kind === "files") return "Copy Files";
-  return "Message AmpleFile Agent";
+  return <SettingsStatus>{label}</SettingsStatus>;
 }
 
 function sameProposals(left: AutomationProposalView[], right: AutomationProposalView[]): boolean {

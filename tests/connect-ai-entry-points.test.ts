@@ -15,7 +15,7 @@ const assets = registerHooks({
   },
 });
 const { ChatMessageRow } = await import("../web-local/src/components/chat/messages.js");
-const { onConnectAiRequested } = await import("../web-local/src/lib/connect-ai.js");
+const { onConnectAiRequested, requestConnectAi } = await import("../web-local/src/lib/connect-ai.js");
 assets.deregister();
 
 test("a turn that stopped for want of a model offers Connect AI instead of repeating itself", async (t) => {
@@ -30,10 +30,10 @@ test("a turn that stopped for want of a model offers Connect AI instead of repea
       interruption: { reason: "setup_error", message: "The Worker couldn’t reach an AI model. Check the selected app in Settings → AI Models, then try again." },
     } as never,
     copied: false, showLanding: false, suppressEnterAnimation: true,
-    connectedFolderId: "w", connectedFolderRoot: "/synthetic/w", onCopyMessage: () => {},
+    connectedFolderId: "w", connectedFolderRoot: "/synthetic/w", onCopyMessage: () => {}, onSetUp: requestConnectAi,
   }));
-  const card = document.querySelector<HTMLElement>('[aria-label="Connect Your AI to Continue"]')!;
-  assert.equal(card.querySelector("strong")?.textContent, "Connect Your AI to Continue");
+  const card = document.querySelector<HTMLElement>('[aria-label="AI Setup Needed"]')!;
+  assert.equal(card.querySelector("strong")?.textContent, "AI Setup Needed");
   assert.match(card.textContent!, /Settings → AI Models/);
   assert.equal(dom.container.textContent!.match(/Settings → AI Models/g)?.length, 1);
   await dom.act(() => card.querySelector("button")!.click());

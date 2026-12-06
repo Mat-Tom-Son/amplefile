@@ -16,14 +16,6 @@ import { useStandardFolders } from "./useFileManagerPlaces";
 
 type Step = "welcome" | "connect" | "tools" | "folder";
 
-/** What putting each Standard Folder to work is good for, in a few words. */
-const standardFolderPitch: Record<string, string> = {
-  downloads: "Sort what you download, and keep it tidy",
-  documents: "Find, sum up, and organize your documents",
-  desktop: "Clear the clutter and file what’s there",
-  pictures: "Name, sort, and find your pictures",
-};
-
 /**
  * First run in the file manager: what AmpleFile is, connecting an AI, the Mac
  * tools, and the first folder, shown in a file manager window, as macOS's Setup
@@ -100,8 +92,8 @@ export function FileManagerWelcome({ agentConfigured, fixtureMode, onBrowse, onA
           <div key={step} className="fm-welcome-step" data-from={stepFrom}>
           {step === "welcome" ? <>
             <AmpleFileLockup className="fm-welcome-lockup" />
-            <h2>Put your folders to work</h2>
-            <p>AmpleFile gives any folder on your {computerNoun} its own AI Worker. Ask it to sort, write, research, or build, right where your files live.</p>
+            <h2>Welcome to AmpleFile</h2>
+            <p>Browse files on your {computerNoun}, or connect a folder to give it a Worker that can organize and edit its files.</p>
           </> : null}
 
           {step === "connect" ? <>
@@ -140,13 +132,13 @@ export function FileManagerWelcome({ agentConfigured, fixtureMode, onBrowse, onA
           </> : null}
 
           {step === "folder" ? <>
-            <h2>Pick a Folder to Start With</h2>
-            <p>Connect a folder to give it a Worker. Your files stay where they are.</p>
+            <h2>Connect Your First Folder</h2>
+            <p>Your files stay where they are when you connect a folder.</p>
             <div className="fm-welcome-list">
               {startable.map((folder) => <button key={folder.id} type="button" className="fm-welcome-row" disabled={busy !== null} onClick={() => void putToWork(folder.id)}>
                 <span className="fm-welcome-row-icon is-folder"><StandardFolderGlyph id={folder.id} /></span>
-                <span className="fm-welcome-row-text"><strong>{folder.name}</strong><span>{standardFolderPitch[folder.id] ?? "Put this folder to work"}</span></span>
-                <span className="fm-welcome-row-action">{busy === folder.id ? "Starting…" : "Put to Work"}</span>
+                <span className="fm-welcome-row-text"><strong>{folder.name}</strong></span>
+                <span className="fm-welcome-row-action">{busy === folder.id ? "Connecting…" : "Connect"}</span>
               </button>)}
               <button type="button" className="fm-welcome-row" disabled={busy !== null} onClick={onOpenFolder}>
                 <span className="fm-welcome-row-icon"><FolderOpen20Regular /></span>

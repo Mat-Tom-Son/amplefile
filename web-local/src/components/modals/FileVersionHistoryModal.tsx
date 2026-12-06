@@ -4,7 +4,8 @@ import { HistoryFileComparison } from "../panes/HistoryFileComparison";
 import { api, errorText } from "../../lib/api";
 import { queueHistoryRequest } from "../../lib/history-queue";
 import { formatBytes, formatDateTime, formatTimeAgo, splitConfirmMessage } from "../../lib/format";
-import { useModalDialog } from "../../hooks/useModalDialog";
+import { SettingsError } from "../../ui/SettingsControls";
+import { ModalShell } from "../../ui/ModalShell";
 import { requestConfirm, showToast } from "../../ui/feedback";
 import type { FileVersionEntry, FileVersionRestoreOutcome, ConnectedFolderSummary } from "../../types";
 
@@ -27,6 +28,7 @@ function FileVersionHistoryModal({
 }) {
   const [versions, setVersions] = useState<FileVersionEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [restoringHash, setRestoringHash] = useState<string | null>(null);
   const [undoing, setUndoing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -37,22 +39,20 @@ function FileVersionHistoryModal({
   const loadRequestRef = useRef(0);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const busy = restoringHash !== null || undoing;
-  const dialogRef = useModalDialog({ onClose, blocked: busy, initialFocusRef: closeButtonRef });
 
   const loadVersions = useCallback(async (): Promise<void> => {
     const requestId = loadRequestRef.current + 1;
     loadRequestRef.current = requestId;
-    setError(null);
+    setLoadError(null);
     try {
       const body = await queueHistoryRequest(connectedFolder.id, () => api<{ path: string; versions: FileVersionEntry[] }>(
         `/api/connected-folders/${connectedFolder.id}/history/file-versions?path=${encodeURIComponent(filePath)}`,
       ));
       if (loadRequestRef.current !== requestId) return;
       setVersions(body.versions);
-    } catch (loadError) {
+    } catch (caught) {
       if (loadRequestRef.current !== requestId) return;
-      setError(errorText(loadError));
-      setVersions([]);
+      setLoadError(errorText(caught));
     }
   }, [connectedFolder.id, filePath]);
 
@@ -116,22 +116,8 @@ function FileVersionHistoryModal({
   }
 
   return (
-    <div
-      className="publish-review-backdrop"
-      role="presentation"
-      onMouseDown={() => {
-        if (!busy) onClose();
-      }}
-    >
-      <section
-        ref={dialogRef}
-        tabIndex={-1}
-        className="publish-review-modal file-history-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="file-history-title"
-        onMouseDown={(event) => event.stopPropagation()}
-      >
+    <ModalShell labelledBy="file-history-title" className="publish-review-modal file-history-modal" backdropClassName="publish-review-backdrop"
+      onClose={onClose} blocked={busy} initialFocusRef={closeButtonRef}>
         <div className="publish-review-heading">
           <span className="publish-review-icon"><History size={15} /></span>
           <span>
@@ -142,7 +128,8 @@ function FileVersionHistoryModal({
             <X size={15} />
           </button>
         </div>
-        {error ? <div className="publish-review-alert error">{error}</div> : null}
+        {error && <SettingsError>{error}</SettingsError>}
+        {loadError && <SettingsError onRetry={() => void loadVersions()}>{loadError}</SettingsError>}
         {notice ? (
           <div className="publish-review-alert info file-history-notice">
             <span>{notice}</span>
@@ -155,8 +142,8 @@ function FileVersionHistoryModal({
           </div>
         ) : null}
         <div className="file-history-list">
-          {versions === null ? (
-            <div className="readiness-rail-empty"><Loader2 size={16} className="spin" aria-hidden="true" /> Loading versions</div>
+          {versions === null ? !loadError && (
+            <div className="readiness-rail-empty" role="status"><Loader2 size={16} className="spin" aria-hidden="true" /> Loading versions</div>
           ) : versions.length ? (
             versions.map((version, index) => (
               <div className="file-history-row" key={version.hashSha256}>
@@ -194,8 +181,7 @@ function FileVersionHistoryModal({
           </label>
           <HistoryFileComparison connectedFolderId={connectedFolder.id} path={filePath} fromCheckpointId={comparisonVersion.checkpointId} toCheckpointId={comparisonTarget || undefined} refreshRequest={comparisonRevision} />
         </div> : null}
-      </section>
-    </div>
+    </ModalShell>
   );
 }
 

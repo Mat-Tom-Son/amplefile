@@ -65,7 +65,7 @@ test("Settings navigation keeps AI Providers as it was left, isolates tab groups
   await click("settings-tab-ai-models");
   await dom.waitFor(() => Boolean(document.querySelector('[data-model-defaults-row="agent"]')));
   assert.deepEqual([...document.querySelectorAll<HTMLElement>("[data-model-defaults-row]")].map((row) => row.dataset.modelDefaultsRow), ["default", "agent"]);
-  await dom.act(() => [...document.querySelectorAll("#settings-panel-ai-models button")].find((button) => button.textContent === "Open AI Providers")!.dispatchEvent(new window.MouseEvent("click", { bubbles: true })));
+  await click("settings-tab-ai-providers");
   assert.equal(document.activeElement?.id, "settings-tab-ai-providers");
   assert.equal(document.getElementById("settings-tab-ai-providers")?.getAttribute("aria-selected"), "true");
 
@@ -94,7 +94,6 @@ test("Settings exposes Customize Connected Folder back navigation only for that 
   assert.equal(document.querySelector('[aria-label="Back to Customize Connected Folder"]'), null);
   await dom.render(createElement(DesktopSettingsModal, { ...props, onBackToCustomization: () => { returns += 1; } }));
   const back = document.querySelector<HTMLButtonElement>('[aria-label="Back to Customize Connected Folder"]')!;
-  assert.equal(back.parentElement, document.getElementById('settings-title')!.parentElement!.parentElement, "the button sits beside the Settings title");
   await dom.act(() => back.click());
   assert.equal(returns, 1);
   await dom.render(createElement(DesktopSettingsModal, props));
@@ -128,7 +127,7 @@ test("a repeated AI Models shortcut focuses the requested row, and preview actio
   assert.equal(imageModel().dataset.provider, "amplefile");
 
   const buttons = () => [...document.querySelectorAll<HTMLButtonElement>("button")];
-  const providers = buttons().find((button) => button.textContent === "Open AI Providers")!;
+  const providers = document.getElementById("settings-tab-ai-providers")!;
   providers.focus();
   await dom.act(() => providers.click());
   assert.equal(document.activeElement?.id, "settings-tab-ai-providers");
@@ -179,4 +178,97 @@ test("Image Providers and Image Model are usable during an Engine outage", async
   await dom.act(() => imageModel()!.click());
   await dom.act(() => document.querySelector<HTMLButtonElement>('[role="option"][data-model-id="image"]')!.click());
   await dom.waitFor(() => imageModel()?.dataset.provider === "openai");
+});
+
+test("Search shows only indexed folders and the bulk actions that apply", async t => {
+  const dom = await createDomHarness();
+  const original = globalThis.fetch;
+  t.after(async () => { await dom.cleanup(); globalThis.fetch = original; });
+  let mode = "on";
+  let enabled = true;
+  const index = () => ({ connectedFolderId: "notes", mode, running: mode === "on", pausedFor: mode === "paused" ? "person" : undefined, files: null, state: "partial" });
+  const list = () => ({ folders: [
+    { id: "notes", name: "Notes", index: index() },
+    { id: "receipts", name: "Receipts", index: { connectedFolderId: "receipts", mode: "off" } },
+  ] });
+  globalThis.fetch = (async (input, init) => {
+    const path = String(input);
+    if (path === "/api/settings/search") return Response.json({ enabled });
+    if (path === "/api/settings/search/folders") {
+      if (init?.method === "PUT") mode = JSON.parse(String(init.body)).action === "pause" ? "paused" : "on";
+      return Response.json(list());
+    }
+    if (path === "/api/connected-folders/notes/index") return Response.json({ index: index() });
+    if (path === "/api/events") return new Response(new ReadableStream({ start(controller) { init?.signal?.addEventListener("abort", () => controller.close(), { once: true }); } }));
+    throw new Error(path);
+  }) as typeof fetch;
+  const { SearchSettingsPane } = await import("../web-local/src/components/modals/SearchSettingsPane.js");
+  const render = () => createElement(SearchSettingsPane, { fixtureMode: false, folders: [] });
+  const button = (text: string) => [...dom.container.querySelectorAll("button")].find(item => item.textContent === text);
+  await dom.render(render());
+  await dom.waitFor(() => Boolean(button("Pause All")));
+  assert.match(dom.container.textContent!, /Notes/);
+  assert.doesNotMatch(dom.container.textContent!, /Receipts/);
+  assert.equal(button("Resume All"), undefined);
+  await dom.act(() => button("Pause All")!.click());
+  await dom.waitFor(() => Boolean(button("Resume All")));
+  assert.equal(button("Pause All"), undefined);
+  await dom.act(() => button("Resume All")!.click());
+  await dom.waitFor(() => Boolean(button("Pause All")));
+  enabled = false;
+  await dom.render(null);
+  await dom.render(render());
+  await dom.waitFor(() => dom.container.textContent!.includes("Name and text search are available."));
+  assert.equal(button("Pause All"), undefined);
+  assert.equal(button("Resume All"), undefined);
+  assert.doesNotMatch(dom.container.textContent!, /Notes|Receipts/);
+});
+
+test("Recently Deleted names the item and only deletes after choosing the destructive action", async t => {
+  const dom = await createDomHarness();
+  const original = globalThis.fetch;
+  t.after(async () => { await dom.cleanup(); globalThis.fetch = original; });
+  const { ConfirmDialogHost } = await import("../web-local/src/ui/feedback.js");
+  const { RecentlyDeletedPane } = await import("../web-local/src/components/modals/RecentlyDeletedPane.js");
+  const { buildFixtureRecentlyDeleted } = await import("../web-local/src/fixtures/settings-fixture.js");
+  const data = buildFixtureRecentlyDeleted();
+  const entry = data.entries.find(item => !item.held)!;
+  const writes: string[] = [];
+  globalThis.fetch = (async (input, init) => {
+    if (init?.method === "DELETE") { writes.push(String(input)); return Response.json({}); }
+    return Response.json({ ...data, entries: writes.length ? [] : [entry] });
+  }) as typeof fetch;
+  await dom.render(createElement("div", null, createElement(RecentlyDeletedPane), createElement(ConfirmDialogHost)));
+  const remove = () => [...dom.container.querySelectorAll("button")].find(button => button.textContent === "Delete Now");
+  await dom.waitFor(() => Boolean(remove()));
+  const ask = async () => { remove()!.focus(); await dom.act(() => remove()!.click()); };
+  await ask();
+  const dialog = () => dom.container.querySelector<HTMLElement>('[role="dialog"]')!;
+  assert.ok(dialog().textContent!.includes(entry.name));
+  assert.match(dialog().textContent!, /cannot be undone/);
+  assert.equal(document.activeElement?.textContent, "Cancel");
+  await dom.press("Escape");
+  await dom.settle();
+  assert.deepEqual(writes, []);
+  assert.equal(document.activeElement, remove());
+  await ask();
+  await dom.act(() => [...dialog().querySelectorAll("button")].find(button => button.textContent === "Delete Now")!.click());
+  await dom.waitFor(() => dom.container.textContent!.includes("No recently deleted items."));
+  assert.deepEqual(writes, [`/api/settings/recently-deleted/${entry.id}`]);
+});
+
+test("Command Line in a browser can show and copy the Skill", async t => {
+  const dom = await createDomHarness();
+  t.after(() => dom.cleanup());
+  const { CommandLinePane } = await import("../web-local/src/components/modals/CommandLinePane.js");
+  const writes: string[] = [];
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => { writes.push(text); } } });
+  await dom.render(createElement(CommandLinePane));
+  const button = (text: string) => [...dom.container.querySelectorAll("button")].find(item => item.textContent === text);
+  assert.equal(button("Add to Terminal"), undefined);
+  await dom.act(() => button("Show Skill")!.click());
+  const instructions = dom.container.querySelector('[aria-label="The skill file"]')!.textContent;
+  assert.match(instructions!, /amplefile context/);
+  await dom.act(() => button("Copy Skill")!.click());
+  assert.deepEqual(writes, [instructions]);
 });

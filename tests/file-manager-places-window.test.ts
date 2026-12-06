@@ -188,6 +188,31 @@ test("items a search skipped are added up across every page, never read off the 
   assert.ok(!skippedNote(), "two clean pages never say something was skipped");
 });
 
+test("the folder shown in Info can be measured on request and a failed measurement retried", async (t) => {
+  const measurements: string[] = [];
+  const { dom, module } = await createFileManagerHarness(t, answers(path => {
+    if (!path.startsWith("/api/standard-folders/home/folder-size?")) return undefined;
+    measurements.push(path);
+    if (measurements.length === 1) throw new Error("Folder is unavailable");
+    return { folderSize: size({ path: "", bytes: 2048, items: 3 }) };
+  }));
+  await dom.render(view(module));
+  const info = dom.container.querySelector('aside[aria-label="Info"]')!;
+  const button = (label: string) => [...info.querySelectorAll("button")].find(item => item.textContent === label);
+  const calculate = await find(dom, () => button("Calculate Size"));
+  assert.deepEqual(measurements, []);
+  await dom.act(() => calculate.click());
+  const retry = await find(dom, () => button("Try Again"));
+  assert.match(info.textContent!, /Couldn’t measure/);
+  await dom.act(() => retry.click());
+  await dom.waitFor(() => info.textContent!.includes("2.0 KB"));
+  assert.match(info.textContent!, /Contains3 items/);
+  assert.deepEqual(measurements, ["/api/standard-folders/home/folder-size?path=", "/api/standard-folders/home/folder-size?path=&fresh=1"]);
+  await dom.act(() => button("Hide Size")!.click());
+  assert.equal(button("Calculate Size")?.getAttribute("aria-expanded"), "false");
+  assert.doesNotMatch(info.textContent!, /2.0 KB/);
+});
+
 test("Info measures a selected folder, saying Calculating… first, and the list's Size column fills in", async (t) => {
   let release: (() => void) | null = null;
   const { dom, module, requests } = await createFileManagerHarness(t, answers((path) => {

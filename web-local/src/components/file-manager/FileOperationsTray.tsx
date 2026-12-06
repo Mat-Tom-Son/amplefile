@@ -32,7 +32,7 @@ export function FileOperationsTray({ operations, onStop }: { operations: readonl
               <span style={fraction === null ? undefined : { width: `${Math.round(fraction * 1000) / 10}%` }} />
             </div>
           </div>
-          <button type="button" className="fm-op-stop" disabled={!canStop(operation)} onClick={() => onStop(operation.id)}>
+          <button type="button" className="fm-op-stop" aria-label={`Stop: ${operation.title}`} disabled={!canStop(operation)} onClick={() => onStop(operation.id)}>
             {operation.stopping ? "Stopping…" : "Stop"}
           </button>
         </div>;

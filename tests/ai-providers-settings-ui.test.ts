@@ -76,7 +76,7 @@ test("AI Providers shows what to do when a signed-in app lists no models", async
   await ui.render();
   const app = () => ui.dom.container.querySelector('[data-harness-id="codex"]');
   await ui.dom.waitFor(() => Boolean(app()));
-  assert.match(app()!.textContent!, /Not Ready.*lists no model\. Open it once, then choose Check Again/);
+  assert.match(app()!.textContent!, /Not Ready.*No Models.*Check Sign-In in Terminal.*codex.*Copy/);
   await ui.finish(ui.requests[0]!, imageProviderResponse());
 });
 
@@ -161,4 +161,22 @@ test("outside changes refresh a clean pane, and wait behind a key being typed", 
   await ui.finish(ui.requests.at(-1)!, imageProviderResponse());
   assert.match(ui.row("google").textContent!, /API Key Saved/);
   assert.equal(ui.dom.container.querySelector("#ai-models-api-key"), null);
+});
+
+test("an incompatible Pi offers its update command through the Mac clipboard", async t => {
+  const command = "npm install -g --ignore-scripts @earendil-works/pi-coding-agent";
+  const ui = await setup(t, [{
+    id: "pi", name: "Pi", installed: true, ready: false, signedIn: null, models: [], version: "0.75.4",
+    message: "Update Pi to >=1.0.0, then retry.", installCommand: command, signInCommand: "pi", setupUrl: "https://pi.dev",
+  }]);
+  const writes: unknown[] = [];
+  Object.defineProperty(window, "ampleFileDesktop", { configurable: true, value: { api: {}, clipboard: { write: async (value: unknown) => { writes.push(value); } } } });
+  await ui.render();
+  const copy = () => ui.dom.container.querySelector<HTMLButtonElement>('[aria-label="Copy Pi Command"]');
+  await ui.dom.waitFor(() => Boolean(copy()));
+  assert.match(ui.dom.container.textContent!, /Not Ready.*Update in Terminal/);
+  await ui.dom.act(() => copy()!.click());
+  assert.deepEqual(writes, [{ text: command }]);
+  assert.equal(copy()!.textContent, "Copied");
+  await ui.finish(ui.requests[0]!, imageProviderResponse());
 });

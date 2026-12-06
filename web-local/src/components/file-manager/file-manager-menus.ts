@@ -7,7 +7,7 @@ import type { FileManagerPlace } from "./file-manager-places";
 export interface QuickMenuItem { label: string; command: string }
 
 /** The window's own menu at a point, and what runs when an item is chosen (null when the menu is dismissed). */
-export interface QuickMenuState { x: number; y: number; items: QuickMenuItem[]; run: (command: string | null) => void }
+export interface QuickMenuState { x: number; y: number; trigger: HTMLElement; items: QuickMenuItem[]; run: (command: string | null) => void }
 
 /** What one row (or the folder shown, when `isItem` is false) offers in its menu. */
 export function itemMenuCapabilities(target: TreeEntry, isItem: boolean, where: { place: FileManagerPlace; fixtureMode: boolean; canPaste: boolean; newWindow?: boolean }): FileMenuCapabilities {

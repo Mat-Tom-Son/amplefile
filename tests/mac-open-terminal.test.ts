@@ -206,7 +206,6 @@ test("on a Mac a Connected Folder's sidebar menu offers it, the toolbar's Action
   await dom.act(() => { dom.container.querySelector<HTMLButtonElement>(".fm-sidebar-top .fm-sidebar-item")!.click(); });
   await dom.waitFor(() => dom.container.querySelector('.fm-sidebar-top .fm-sidebar-item[aria-current="page"]') !== null);
   await rightClick(dom.container.querySelector(".fm-content")!);
-  await dom.waitFor(() => fileMenus.length === 1);
-  assert.equal(fileMenus[0]!.capabilities.terminal, undefined);
+  assert.equal(fileMenus.length, 0, "Recents offers no commands targeting the folder behind it");
   assert.equal(opened.length, 1);
 });

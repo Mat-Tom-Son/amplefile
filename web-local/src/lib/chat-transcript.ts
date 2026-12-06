@@ -1,6 +1,10 @@
 import type { ChatMessage } from "../types";
 import { api, ApiError } from "./api";
 
+export function visibleChatMessage(message: ChatMessage) {
+  return message.kind === "context_compaction" || message.role !== "system" && (!message.kind || message.kind === "assistant_continuation");
+}
+
 interface Page {
   messages: Array<ChatMessage & { byteOffset?: number }>;
   before: number | null;

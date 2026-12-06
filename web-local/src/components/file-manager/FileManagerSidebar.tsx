@@ -1,3 +1,4 @@
+import { ActivityDot } from "../chrome/ActivityDot";
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import { Add16Regular } from "@fluentui/react-icons";
 
@@ -8,7 +9,7 @@ import { closedSidebarParents, sidebarConnectedFolderRows } from "./file-manager
 import { placeKey, type FileManagerLocation, type FileManagerPlace, type StandardFolderSummary } from "./file-manager-places";
 import type { DriveRow, MountableVolume } from "./file-manager-drives";
 import { SidebarDrives, SidebarTrashRow } from "./FileManagerSidebarPlaces";
-import { StandardFolderGlyph } from "./file-manager-glyphs";
+import { RecentsGlyph, StandardFolderGlyph } from "./file-manager-glyphs";
 import { TintedFolder } from "./file-manager-folder";
 import type { FolderLook } from "./FileEntries";
 
@@ -110,14 +111,14 @@ export function FileManagerSidebar({ connectedFolders, shownConnectedFolder, sta
   return <nav className="fm-sidebar" aria-label="Sidebar">
     <div className="fm-sidebar-inset" aria-hidden="true" />
     <div className="fm-sidebar-scroll">
-      <ul className="fm-sidebar-list fm-sidebar-top" aria-label="Recents">
+      <ul className="fm-sidebar-list fm-sidebar-top" aria-label="Places">
         <li><button type="button" className={`fm-sidebar-item${recentsOpen ? " is-current" : ""}`} aria-current={recentsOpen ? "page" : undefined} {...newTabProps("recents", onOpenRecents)}>
           <span className="fm-sidebar-icon"><RecentsGlyph /></span>
           <span className="fm-sidebar-name">Recents</span>
         </button></li>
         <SidebarTrashRow current={trashOpen} openProps={newTabProps("trash", onOpenTrash)} />
       </ul>
-      <div className="fm-sidebar-heading"><span id="fm-standard-heading">Standard Folders</span><button type="button" className="fm-heading-add" aria-label="Add a Folder to the Sidebar" title="Add a Folder" onClick={onAddStandardFolder}><Add16Regular /></button></div>
+      <div className="fm-sidebar-heading"><span id="fm-standard-heading">Standard Folders</span><button type="button" className="fm-heading-add" aria-label="Add a Folder to the Sidebar" title="Add a Folder to the Sidebar" onClick={onAddStandardFolder}><Add16Regular /></button></div>
       {standardFolders.length ? <>
         <ul className="fm-sidebar-list" aria-labelledby="fm-standard-heading">
           {standardFolders.map((folder) => {
@@ -166,7 +167,7 @@ export function FileManagerSidebar({ connectedFolders, shownConnectedFolder, sta
               onDrop={(event) => drop.drop(target, item.name, event)}>
               <span className="fm-sidebar-icon"><TintedFolder color={look.color} symbol={look.symbol} /></span>
               <span className="fm-sidebar-name">{item.name}</span>
-              <ActivityDot status={status} />
+              {status ? <ActivityDot status={status} /> : null}
             </button>
           </li>;
         })}
@@ -175,15 +176,4 @@ export function FileManagerSidebar({ connectedFolders, shownConnectedFolder, sta
     </div>
     {foot}
   </nav>;
-}
-
-/** Recents' clock, drawn as the sidebar's other line glyphs are. */
-export function RecentsGlyph() {
-  return <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6.25" /><path d="M8 4.5V8l2.5 1.5" /></svg>;
-}
-
-/** The design's activity dot: pulsing while a Worker runs, green for a reply nobody has read. */
-function ActivityDot({ status }: { status?: "running" | "attention" }) {
-  if (!status) return null;
-  return <span className={`fm-dot ${status === "running" ? "is-run" : "is-done"}`} aria-label={status === "running" ? "Working" : "New reply"} role="img" />;
 }

@@ -1,37 +1,50 @@
-import type { ConnectedFolderSummary } from "../../types";
+import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import type { QuickMenuState } from "./file-manager-menus";
-import type { ActionMenuState } from "./useFileManagerMenus";
 
-/** The window's own small menu at the pointer (everywhere but the Mac, which shows the native one). */
+/** The renderer menu used wherever the host has no native menu. */
 export function QuickMenu({ menu, onClose }: { menu: QuickMenuState; onClose: () => void }) {
-  return <>
-    <div className="fm-menu-back" onClick={() => { menu.run(null); onClose(); }} onContextMenu={(event) => { event.preventDefault(); onClose(); }} />
-    <div className="fm-menu" role="menu" style={{ left: menu.x, top: menu.y }} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); onClose(); } }}>
-      {menu.items.map((item, index) => item.command === "-"
-        ? <div key={`-${index}`} className="fm-menu-sep" role="separator" />
-        : <button key={item.command} type="button" className="fm-menu-i" role="menuitem" autoFocus={index === 0} onClick={() => { const { run } = menu; onClose(); run(item.command); }}>{item.label}</button>)}
-    </div>
-  </>;
-}
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = ref.current!;
+    const { width, height } = element.getBoundingClientRect();
+    element.style.left = `${Math.max(4, Math.min(menu.x, window.innerWidth - width - 4))}px`;
+    element.style.top = `${Math.max(4, Math.min(menu.y, window.innerHeight - height - 4))}px`;
+    element.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+  }, [menu]);
 
-/** The window's own Action menu: the Connected Folder's commands. */
-export function ActionMenu({ menu, onClose, onCommand }: { menu: ActionMenuState; onClose: () => void; onCommand: (command: string, target: ConnectedFolderSummary | null) => void }) {
-  const run = (command: string, target: ConnectedFolderSummary | null) => { onClose(); onCommand(command, target); };
+  function dismiss() {
+    onClose();
+    const trigger = menu.trigger;
+    (trigger.closest<HTMLElement>('[role="grid"]') ?? trigger).focus({ preventScroll: true });
+  }
+
+  function keyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === "Escape" || event.key === "Tab") {
+      event.preventDefault();
+      dismiss();
+      return;
+    }
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+    const index = items.indexOf(event.target as HTMLButtonElement);
+    let next: number;
+    switch (event.key) {
+      case "ArrowDown": next = (index + 1) % items.length; break;
+      case "ArrowUp": next = (index - 1 + items.length) % items.length; break;
+      case "Home": next = 0; break;
+      case "End": next = items.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    items[next]?.focus();
+  }
+
   return <>
-    <div className="fm-menu-back" onClick={onClose} onContextMenu={(event) => { event.preventDefault(); onClose(); }} />
-    <div className="fm-menu" role="menu" style={{ left: menu.x, top: menu.y }} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); onClose(); } }}>
-      {menu.target ? <>
-        {menu.sidebar ? <>
-          <button type="button" className="fm-menu-i" role="menuitem" autoFocus onClick={() => run("open-in-new-tab", menu.target)}>Open in New Tab</button>
-          {menu.newWindow ? <button type="button" className="fm-menu-i" role="menuitem" onClick={() => run("open-in-new-window", menu.target)}>Open in New Window</button> : null}
-          <div className="fm-menu-sep" />
-        </> : null}
-        <button type="button" className="fm-menu-i" role="menuitem" autoFocus={!menu.sidebar} onClick={() => run("customize", menu.target)}>Customize Connected Folder</button>
-        <button type="button" className="fm-menu-i" role="menuitem" onClick={() => run("organize", menu.target)}>Organize</button>
-        {menu.terminal ? <button type="button" className="fm-menu-i" role="menuitem" onClick={() => run("open-terminal", menu.target)}>Open Terminal Here</button> : null}
-        <div className="fm-menu-sep" />
-        <button type="button" className="fm-menu-i" role="menuitem" onClick={() => run("remove-connected-folder", menu.target)}>{menu.target.location.storage === "linked" ? "Disconnect…" : "Delete Connected Folder…"}</button>
-      </> : null}
+    <div className="fm-menu-back" onClick={dismiss} onContextMenu={event => { event.preventDefault(); dismiss(); }} />
+    <div ref={ref} className="fm-menu" role="menu" onKeyDown={keyDown}>
+      {menu.items.map((item, index) => item.command === "-"
+        ? <div key={index} className="fm-menu-sep" role="separator" />
+        : <button key={item.command} type="button" className="fm-menu-i" role="menuitem" tabIndex={-1}
+            onClick={() => { dismiss(); menu.run(item.command); }}>{item.label}</button>)}
     </div>
   </>;
 }

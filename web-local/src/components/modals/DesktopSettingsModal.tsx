@@ -18,11 +18,11 @@ import {
   Subtract20Regular,
   WindowConsole20Regular,
 } from "@fluentui/react-icons";
-import { IndexStatusRow, pauseOrResumeSampleIndexes } from "../file-manager/ConnectedFolderIndex";
+import { SearchSettingsPane } from "./SearchSettingsPane";
+import { SettingsEmpty, SettingsError, SettingsHeading } from "../../ui/SettingsControls";
 import type { ConnectedFolderUiFixture } from "../../fixtures/connected-folder-fixture";
-import { useIndexSetting, saveIndexSetting } from "../../hooks/useIndexSetting";
-import { useModalDialog } from "../../hooks/useModalDialog";
-import { api, errorText } from "../../lib/api";
+import { ModalShell } from "../../ui/ModalShell";
+import { errorText } from "../../lib/api";
 import { nextMenuItemIndex, type MenuNavigationKey } from "../../lib/menu-navigation";
 import type { DesktopUpdateStatus } from "../../../../src/shared/desktop-ipc";
 import type { ConnectedFolderSummary } from "../../types";
@@ -49,7 +49,9 @@ export interface SettingsDestination {
   modelRow?: string;
 }
 
-export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, connectedFolders = [], fixture, connectedFolder, fixtureMode = false, destination, onClose, onBackToCustomization, updateStatus, onUpdateAction }: {
+const noFolders: ConnectedFolderSummary[] = [];
+
+export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, connectedFolders = noFolders, fixture, connectedFolder, fixtureMode = false, destination, onClose, onBackToCustomization, updateStatus, onUpdateAction }: {
   appearance: ApplicationAppearanceController;
   connectedFolders?: ConnectedFolderSummary[];
   fixture?: ConnectedFolderUiFixture | null;
@@ -75,7 +77,7 @@ export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, c
   const [closeToTrayError, setCloseToTrayError] = useState<string | null>(null);
   const [closeToTrayNotice, setCloseToTrayNotice] = useState<string | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const dialogRef = useModalDialog({ onClose, onBack: onBackToCustomization, initialFocusRef: closeRef });
+  const dialogRef = useRef<HTMLElement>(null);
   // The browser preview stands in for the shipped app: its version, and a check that found nothing newer.
   const [fixtureUpdateStatus] = useState(() => fixtureMode ? buildFixtureUpdateStatus() : null);
   const shownUpdateStatus = updateStatus ?? fixtureUpdateStatus;
@@ -156,12 +158,12 @@ export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, c
           </button>
         </div>
       </div>
-      {closeToTrayError ? <p className="appearance-settings-error" role="alert">{closeToTrayError}</p> : null}
+      {closeToTrayError ? <SettingsError>{closeToTrayError}</SettingsError> : null}
     </>
   ) : null;
   return (
-    <div className="modal-backdrop settings-backdrop" role="presentation" onMouseDown={onClose}>
-      <section ref={dialogRef} tabIndex={-1} className={`settings-modal settings-window${onBackToCustomization ? " has-parent" : ""}`} role="dialog" aria-modal="true" aria-labelledby="settings-title" onMouseDown={(event) => event.stopPropagation()}>
+    <ModalShell labelledBy="settings-title" className={`settings-modal settings-window${onBackToCustomization ? " has-parent" : ""}`} backdropClassName="settings-backdrop"
+      onClose={onClose} onBack={onBackToCustomization} surfaceRef={dialogRef} initialFocusRef={closeRef}>
         <div className="modal-title settings-title">
           <div className="settings-title-copy">
             {onBackToCustomization ? <button className="ui-control settings-customization-back" type="button" onClick={onBackToCustomization} aria-label="Back to Customize Connected Folder" title="Back to Customize Connected Folder"><ArrowLeft20Regular /> Back</button> : null}
@@ -191,7 +193,7 @@ export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, c
           <div className="settings-content" ref={contentRef}>
             {/* Every Settings page opens with its name, so the page in view is never in doubt. */}
             <h2 className="settings-page-title" aria-hidden="true">{tabs.find((tab) => tab.id === page)?.label}</h2>
-            {page === "search" && <div className="settings-tab-panel" id="settings-panel-search" role="tabpanel" aria-labelledby="settings-tab-search"><SearchSettings fixtureMode={fixtureMode} folders={connectedFolders} fixture={fixture} /></div>}
+            {page === "search" && <div className="settings-tab-panel" id="settings-panel-search" role="tabpanel" aria-labelledby="settings-tab-search"><SearchSettingsPane fixtureMode={fixtureMode} folders={connectedFolders} fixture={fixture} /></div>}
             {page === "appearance" ? (
               <div className="settings-tab-panel" id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance">
                 <AppearanceSettingsPane appearance={appearance} connectedFolder={connectedFolder} onCustomizeConnectedFolder={onCustomizeConnectedFolder} interfaceExtra={closeWindowControl} />
@@ -214,7 +216,7 @@ export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, c
             ) : null}
             {page === "computer-control" ? (
               <div className="settings-tab-panel" id="settings-panel-computer-control" role="tabpanel" aria-labelledby="settings-tab-computer-control">
-                <section className="settings-section">{fixtureMode ? <p>Computer Control is set up in the desktop app.</p> : <ComputerControlSetup />}</section>
+                {fixtureMode ? <SettingsEmpty>Open AmpleFile on your Mac to allow screen and keyboard access.</SettingsEmpty> : <ComputerControlSetup />}
               </div>
             ) : null}
             {page === "automations" ? (
@@ -246,15 +248,14 @@ export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, c
                   <IconCredits />
                 </section>
                 <section className="settings-section update-settings-section" aria-labelledby="desktop-update-settings-title">
-                  <div><div className="settings-section-heading"><h3 id="desktop-update-settings-title">Updates</h3></div><p>{shownUpdateStatus?.message ?? "Updates require the desktop app."}</p>{shownUpdateStatus?.error ? <span className="settings-inline-error" role="alert">{shownUpdateStatus.error}</span> : null}{shownUpdateStatus?.phase === "downloading" && shownUpdateStatus.progressPercent !== null ? <progress max={100} value={shownUpdateStatus.progressPercent}>{Math.round(shownUpdateStatus.progressPercent)}%</progress> : null}</div>
+                  <div><SettingsHeading id="desktop-update-settings-title">Updates</SettingsHeading><p>{shownUpdateStatus?.message ?? "Updates require the desktop app."}</p>{shownUpdateStatus?.error ? <SettingsError>{shownUpdateStatus.error}</SettingsError> : null}{shownUpdateStatus?.phase === "downloading" && shownUpdateStatus.progressPercent !== null ? <progress max={100} value={shownUpdateStatus.progressPercent}>{Math.round(shownUpdateStatus.progressPercent)}%</progress> : null}</div>
                   {updateAction && shownUpdateStatus?.supported ? <button className="ui-control" type="button" disabled={updateIsBusy(shownUpdateStatus.phase)} onClick={updateAction}><ArrowClockwise20Regular className={shownUpdateStatus.phase === "checking" || shownUpdateStatus.phase === "downloading" ? "spin" : undefined} />{updateActionLabel(shownUpdateStatus)}</button> : null}
                 </section>
               </div>
             ) : null}
           </div>
         </div>
-      </section>
-    </div>
+    </ModalShell>
   );
 }
 
@@ -273,45 +274,4 @@ function settingsRovingKeyDown(event: React.KeyboardEvent<HTMLElement>) {
   event.preventDefault();
   items[next]?.focus();
   items[next]?.click();
-}
-
-function SearchSettings({ fixtureMode, folders, fixture }: { fixtureMode: boolean; folders: ConnectedFolderSummary[]; fixture?: ConnectedFolderUiFixture | null }) {
-  const enabled = useIndexSetting(fixtureMode);
-  const [revision, setRevision] = useState(0);
-  async function changeAll(action: "pause" | "resume") {
-    setBusy(true);
-    setError("");
-    try {
-      if (fixtureMode) pauseOrResumeSampleIndexes(fixture?.recall?.index ?? {}, action);
-      else await api("/api/settings/search/folders", { method: "PUT", body: { action } });
-      setRevision(value => value + 1);
-    } catch (caught) { setError(errorText(caught)); }
-    finally { setBusy(false); }
-  }
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  async function change(value: boolean) {
-    setBusy(true);
-    setError("");
-    try { await saveIndexSetting(value, fixtureMode); }
-    catch (caught) { setError(errorText(caught)); }
-    finally { setBusy(false); }
-  }
-  return <section className="settings-section">
-    <label className="settings-section-heading">
-      <strong>Smart Search</strong>
-      <input type="checkbox" role="switch" checked={enabled === true} disabled={enabled === undefined || busy} onChange={(event) => void change(event.target.checked)} />
-    </label>
-    <p>Enable Smart Search in a Connected Folder’s Info tab to find related files and earlier Chat messages. Turning it off here deletes this computer’s indexes. Name and text search stay available.</p>
-    {enabled !== undefined && folders.length > 0 && <>
-      {enabled && <div className="smart-search-actions"><button disabled={busy} onClick={() => void changeAll("pause")}>Pause All</button>
-        <button disabled={busy} onClick={() => void changeAll("resume")}>Resume All</button></div>}
-      {folders.map(folder => {
-        const sample = fixture?.recall?.index[folder.id];
-        return <section className="smart-search-setting-folder" key={folder.id}><h3>{folder.name}</h3>
-          {enabled ? <IndexStatusRow key={revision} connectedFolderId={folder.id} fixtureMode={fixtureMode} fixtureStatus={sample ?? null} /> : <p>Smart Search Is Off on This Computer</p>}</section>;
-      })}
-    </>}
-    {error && <p role="alert">{error}</p>}
-  </section>;
 }

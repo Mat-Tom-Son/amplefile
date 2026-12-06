@@ -1,10 +1,7 @@
 .computer-control-setup { min-width: 0; padding: 0; margin: 0; color: var(--ui-text); }
 .computer-control-setup p { line-height: 1.5; margin: 10px 0; }
-.computer-control-setup > .ui-control { margin-top: 12px; }
-.computer-control-status, .computer-control-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.computer-control-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .computer-control-setup .ui-control { height: auto; max-width: 100%; min-height: 36px; padding-block: 8px; white-space: normal; line-height: 1.35; }
-.computer-control-status strong { font-size: var(--amplefile-type-base); }
-.computer-control-setup .computer-control-error { color: var(--ui-danger, #b13b3b); overflow-wrap: anywhere; }
 .computer-control-facts { font-size: var(--amplefile-type-xs); margin-top: 16px; }
 .computer-control-facts div { display: grid; grid-template-columns: minmax(0, 125px) minmax(0, 1fr); gap: 12px; margin: 6px 0; }
 .computer-control-facts dd { margin: 0; overflow-wrap: anywhere; }
@@ -15,7 +12,7 @@
 
 /* The two macOS permissions, each with its own way into System Settings. */
 .setup-checklist { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 8px; }
-.setup-checklist li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--ui-border); border-radius: 8px; background: var(--ui-surface); }
+.setup-checklist li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--ui-border); }
 .setup-checklist li > svg { color: var(--ui-text-subtle); }
 .setup-checklist li.done > svg { color: var(--ui-success); }
 .setup-checklist li span { color: var(--ui-text-muted); }
@@ -23,4 +20,5 @@
 .setup-checklist-state { color: var(--ui-success); font-size: var(--amplefile-type-xs); font-weight: 600; }
 .setup-checklist .ui-control { min-height: 30px; padding-block: 4px; }
 .computer-control-setup .setup-hint { color: var(--ui-text-muted); font-size: var(--amplefile-type-sm); }
-.computer-control-setup .setup-waiting { display: inline-flex; align-items: center; gap: 8px; color: var(--ui-text-muted); }
+.setup-checklist li small { display: block; }
+.computer-control-actions > [role="status"] { margin-right: auto; }

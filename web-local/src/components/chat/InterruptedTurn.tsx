@@ -1,29 +1,32 @@
 import type { ChatMessageInterruption } from "../../types";
-import { interruptionCopy } from "./interruption-copy";
 
-export function InterruptedTurn({ interruption, steps, actor, onContinue, onSetUp }: {
+/** Keep the host's reason and the action available on this Chat together. */
+export function InterruptedTurn({ interruption, onContinue, onSetUp, setupLabel }: {
   interruption: ChatMessageInterruption;
-  steps: boolean;
-  actor?: string;
   onContinue?: () => void;
   onSetUp?: () => void;
+  setupLabel?: string;
 }) {
+  if (interruption.reason === "cancelled") return <p className="turn-stopped" role="status">Response Stopped</p>;
   const setup = interruption.reason === "setup_error";
-  const canContinue = Boolean(onContinue) && !setup && interruption.reason !== "cancelled";
-  const copy = interruptionCopy(interruption, { steps, canContinue, actor });
-  return (
-    <section className="turn-interruption" role="status" aria-label={copy.heading}>
-      <strong>{copy.heading}</strong>
-      <span>{copy.text}</span>
-      {/* What went wrong, as the host saved it. A person's own Stop needs no second line. */}
-      {interruption.reason !== "cancelled" && interruption.message && interruption.message !== copy.text ? <span>{interruption.message}</span> : null}
-      {setup && onSetUp ? <button className="ui-control ui-control--primary" type="button" onClick={onSetUp}>Set Up AI</button> : null}
-      {canContinue ? <button className="ui-control" type="button" onClick={onContinue}>Continue</button> : null}
-    </section>
-  );
+  const engineUnavailable = setup && interruption.message?.startsWith("The AmpleFile Engine ");
+  const heading = {
+    setup_error: engineUnavailable ? "Engine Unavailable" : "AI Setup Needed",
+    provider_error: "Response Interrupted",
+    assistant_error: "Response Failed",
+    app_interrupted: "AmpleFile Closed During This Reply",
+  }[interruption.reason];
+  return <section className="turn-interruption" role="status" aria-label={heading}>
+    <strong>{heading}</strong>
+    {interruption.message && <span>{interruption.message}</span>}
+    {interruption.reason === "app_interrupted" && <span>Check any file changes before continuing.</span>}
+    {interruption.retryAttempts > 0 && <span>{interruption.retryAttempts === 1 ? "1 automatic retry" : `${interruption.retryAttempts} automatic retries`}</span>}
+    {setup && !engineUnavailable && onSetUp && <button className="ui-control ui-control--primary" type="button" onClick={onSetUp}>{setupLabel || "Set Up AI"}</button>}
+    {!setup && onContinue && <button className="ui-control" type="button" onClick={onContinue}>Continue</button>}
+  </section>;
 }
 
-/** The host can save the card's detail as the transcript placeholder when there is no reply text. */
+/** A turn with no model text can have the host's own placeholder in its transcript. */
 export function replyContent(content: string, interruption?: ChatMessageInterruption): string {
   if (!interruption || interruption.partialResponse) return content;
   const text = content.trim();

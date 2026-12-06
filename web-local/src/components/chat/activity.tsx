@@ -1,6 +1,6 @@
 import { api, errorText } from "../../lib/api";
 import { TranscriptPath } from "./TranscriptRows";
-import { useContext, useEffect, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 // The window's rows use the 16px glyphs, so the steps do too. Thinking and
@@ -51,16 +51,18 @@ export function RuntimeContextPreview({ entries, running = false, replyStarted =
   const working = running && !replyStarted;
   // A saved reply starts with just its summary. Once shown, keep the rows so
   // folding animates and an opened command or edit keeps its place.
-  const [disclosure, setDisclosure] = useState<"unseen" | "closed" | "open">(working ? "closed" : "unseen");
-  if (working && disclosure === "unseen") setDisclosure("closed");
+  const [expanded, setExpanded] = useState<boolean | null>(null);
   const steps = entries.filter(isVisibleStep);
+  // A turn that ended with only progress may have no answer outside this section.
+  const open = working || (expanded ?? (!replyStarted && steps.some(step => step.kind === "progress" || step.kind === "command")));
+  const wasOpen = useRef(false);
+  if (open) wasOpen.current = true;
   if (!steps.length && !working) return null;
-  const open = working || disclosure === "open";
   const summary = working ? "" : workStepsSummary(steps);
   return (
-    <section className={`work-steps ${working ? "running" : "settled"}${open ? " open" : ""}`} aria-label="Worker steps">
+    <section className={`work-steps ${working ? "running" : "settled"}${open ? " open" : ""}`} aria-label="Turn Steps">
       {summary ? (
-        <button type="button" className="work-steps-summary" aria-expanded={open} onClick={() => setDisclosure(open ? "closed" : "open")}>
+        <button type="button" className="work-steps-summary" aria-expanded={open} onClick={() => setExpanded(!open)}>
           <FluentGlyph icon={summaryIcon(steps)} size={16} filled={false} className="work-steps-icon" />
           <span className="work-steps-label">{summary}</span>
           <FluentGlyph icon={ChevronRight16Regular} size={14} filled={false} className="work-steps-chevron" />
@@ -68,7 +70,7 @@ export function RuntimeContextPreview({ entries, running = false, replyStarted =
       ) : null}
       <div className="work-steps-rows" inert={!open || undefined}>
         <div className="work-steps-list">
-          {disclosure !== "unseen" && <WorkStepRows entries={steps} working={working} {...targets} />}
+          {wasOpen.current && <WorkStepRows entries={steps} working={working} {...targets} />}
         </div>
       </div>
     </section>
@@ -140,13 +142,13 @@ function ToolStep({
   const key = toolKey(entry);
   const active = isActivePhase(entry.phase);
   // A step that did not finish says so: it failed, or the turn was stopped while it ran.
-  const status = toolStepStatus(entry);
   const target = entry.edit?.path ?? entry.detail?.trim() ?? "";
   const command = commandTools.has(key);
   const checklist = key === "todo_list";
   const candidate = !command && !checklist && target ? connectedFolderRelativeToolPath(target, connectedFolderRoot) : null;
   const resolved = candidate ? connectedFolderLinks?.get(candidate) ?? null : null;
   const display = stepTarget(key, target);
+  const verb = stepVerb(entry, Boolean(display));
   const shimmer = active ? " work-step-shimmer" : "";
   const canOpen = command && Boolean(display) || checklist && Boolean(target);
   const showCommand = command && open;
@@ -155,14 +157,14 @@ function ToolStep({
       <FluentGlyph icon={toolIcon(key)} size={16} filled={false} className="work-step-icon" />
       <div className="work-step-body">
         {canOpen ? (
-          <button type="button" className="work-step-line work-step-toggle" aria-expanded={open} onClick={onToggle}>
-            <span className={`work-step-verb${shimmer}`}>{toolVerb(key, active, toolTitle(entry))}</span>
+          <button type="button" className="work-step-line work-step-toggle" aria-label={command ? `${verb} ${display}` : undefined}
+            aria-expanded={open} onClick={onToggle}>
+            <span className={`work-step-verb${shimmer}`}>{verb}</span>
             {open || checklist ? null : <span className={`work-step-target command${shimmer}`} title={target}>{display}</span>}
-            {status ? <span className="work-step-status">{status}</span> : null}
           </button>
         ) : (
           <div className="work-step-line">
-            <span className={`work-step-verb${shimmer}`}>{display ? toolVerb(key, active, toolTitle(entry)) : bareToolVerb(key, active, toolTitle(entry))}</span>
+            <span className={`work-step-verb${shimmer}`}>{verb}</span>
             {display ? (resolved && onOpenConnectedFolderFile ? (
               <button type="button" className={`work-step-target file${shimmer}`} title={resolved} onClick={() => onOpenConnectedFolderFile(resolved)}>
                 {display}
@@ -170,7 +172,6 @@ function ToolStep({
             ) : (
               <span className={`work-step-target${shimmer}`} title={target}>{display}</span>
             )) : null}
-            {status ? <span className="work-step-status">{status}</span> : null}
           </div>
         )}
         {checklist && open ? <ul className="work-step-checklist">{target.split("\n").map((line, index) => <li key={index}>{line}</li>)}</ul> : null}
@@ -415,7 +416,7 @@ function summaryIcon(steps: RuntimePreviewEntry[]): FluentIcon {
   return firstTool ? toolIcon(toolKey(firstTool)) : Thinking20Regular;
 }
 
-export function toolKey(entry: RuntimePreviewEntry): string {
+function toolKey(entry: RuntimePreviewEntry): string {
   const key = (entry.toolName?.trim() || entry.text
     .replace(/\s+(?:queued|running|updating|finished|failed)$/i, "")
     .trim() || "tool").toLowerCase();
@@ -425,10 +426,29 @@ export function toolKey(entry: RuntimePreviewEntry): string {
 /** What a step names after its verb: a command, a web address, or a file's name; nothing for clicks and typing in a page. */
 function stepTarget(key: string, target: string): string {
   if (!target || key === "todo_list") return "";
-  if (commandTools.has(key)) return target;
+  if (commandTools.has(key)) return commandLabel(target);
   if (addressTools.has(key)) return compactAddress(target);
   if (key.startsWith("browser")) return "";
   return targetFileName(target);
+}
+
+/** Strip only shell launchers around a single quoted script. The disclosure
+ * always uses the original bounded command record, including its quoting. */
+function commandLabel(command: string): string {
+  let text = command.trim();
+  for (;;) {
+    const match = /^(?:\/(?:usr\/)?bin\/)?(?:ba|z|da|k)?sh\s+-(?:l?c|cl)\s+(['"])([\s\S]*)$/u.exec(text);
+    if (!match) return text;
+    const [, quote, body] = match;
+    const complete = body!.endsWith(quote!);
+    if (!complete && !/(?:…|\.\.\.)$/.test(body!)) return text;
+    const script = complete ? body!.slice(0, -1) : body!;
+    // An interior closing quote could introduce another argument or command.
+    if (quote === "'" ? script.replaceAll("'\\''", "").includes("'") : /(?:^|[^\\])(?:\\\\)*"/u.test(script)) return text;
+    const decoded = quote === "'" ? script.replaceAll("'\\''", "'") : script.replace(/\\(["\\`$])/gu, "$1");
+    if (!decoded.trim()) return text;
+    text = decoded.trim();
+  }
 }
 
 /** A step with nothing to name still reads as a phrase: "Read a web page", not "Read". */
@@ -454,11 +474,11 @@ function humanizeTool(key: string): string {
   return key.replace(/[_-]+/g, " ").replace(/\b\w/g, (character) => character.toUpperCase());
 }
 
-export function toolTitle(entry: RuntimePreviewEntry): string {
+function toolTitle(entry: RuntimePreviewEntry): string {
   return entry.toolTitle?.trim() || humanizeTool(toolKey(entry));
 }
 
-export function toolVerb(key: string, active: boolean, title = humanizeTool(key)): string {
+function toolVerb(key: string, active: boolean, title = humanizeTool(key)): string {
   const verbs = toolVerbs[key];
   if (verbs) return active ? verbs.running : verbs.done;
   return `${active ? "Using" : "Used"} ${title}`;
@@ -469,10 +489,19 @@ function toolStepLabel(entry: RuntimePreviewEntry): string {
   const key = toolKey(entry);
   const target = entry.detail?.trim() ?? "";
   const display = stepTarget(key, target);
+  return [stepVerb(entry, Boolean(display)), display].filter(Boolean).join(" ");
+}
+
+function stepVerb(entry: RuntimePreviewEntry, hasTarget: boolean): string {
+  const key = toolKey(entry);
   const status = toolStepStatus(entry);
-  const unfinished = status !== null || isActivePhase(entry.phase);
-  const label = display ? `${toolVerb(key, unfinished, toolTitle(entry))} ${display}`.trim() : bareToolVerb(key, unfinished, toolTitle(entry));
-  return status ? `${status}: ${label}` : label;
+  if (status && commandTools.has(key)) {
+    if (!hasTarget) return `Command ${status.toLowerCase()}`;
+    return status === "Stopped" ? "Stopped" : "Failed to run";
+  }
+  const active = status !== null || isActivePhase(entry.phase);
+  const verb = hasTarget ? toolVerb(key, active, toolTitle(entry)) : bareToolVerb(key, active, toolTitle(entry));
+  return status ? `${status} while ${verb[0]!.toLowerCase()}${verb.slice(1)}` : verb;
 }
 
 function toolStepStatus(entry: RuntimePreviewEntry): "Failed" | "Stopped" | null {
@@ -487,7 +516,7 @@ export function workStepsSummary(entries: RuntimePreviewEntry[]): string {
   const tools = entries.filter((entry) => entry.kind === "tool");
   const thoughts = entries.filter((entry) => entry.kind === "thinking");
   if (!tools.length) {
-    if (entries.some((entry) => entry.kind === "progress" || entry.kind === "command")) return "Worker updates";
+    if (entries.some((entry) => entry.kind === "progress" || entry.kind === "command")) return "Progress Updates";
     if (thoughts.some((entry) => entry.text.trim())) return "Thought it through";
     const total = thoughts.reduce((sum, entry) => sum + (entry.durationMs ?? 0), 0);
     return total > 0 ? `Thought for ${formatDuration(total)}` : "";
@@ -570,7 +599,7 @@ function repairReasoningMarkdownArtifacts() {
   });
 }
 
-export function cleanReasoningTextNode(value: string): string {
+function cleanReasoningTextNode(value: string): string {
   return value.replace(/(^|[\s(—:])(?:\*\*|__)(?=[\p{L}\p{N}_])/gu, "$1");
 }
 

@@ -628,10 +628,9 @@ AmpleFile Agent's working folder — no subfolders, at most 1,000
 with the proposal schema, and lists the ones not already stored at the same
 digest under **Ready to Turn On**, each with its title, trigger, and a **Turn
 On** button. A file that does not validate, names an unregistered Connected
-Folder, or has a one-time instant outside the enablement horizon shows only its
-file name, with the problem as a tooltip and no button; when every file is
-invalid the section is titled **Automation Files** so the repair reason stays
-visible. Turn On re-reads that exact file — the path must resolve directly
+Folder, or has a one-time instant outside the enablement horizon shows its
+file name and the problem beneath it. When every file is invalid the
+section is titled **Automation Files**. Turn On re-reads that exact file — the path must resolve directly
 inside the AmpleFile Agent's working folder. Reads reject symbolic links and
 files that change while being read, and never admit more than 64 MiB. The
 action takes the same enable path as `automations enable --proposal`
@@ -647,9 +646,9 @@ list client-side by the Connected Folders each automation's trigger and steps
 name. It is a view over the one list, not a per–Connected Folder place:
 automations stay above Connected Folders.
 
-A Connected Folder's Info panel in the file manager shows the automations that
-touch it at its top level, each with an on/off switch, followed by the
-ready-made ones it has not turned on. The renderer reads
+A Connected Folder's Info panel shows how many of its Automations are on.
+Open **Automations** to see the switches for the Automations that touch it
+and its ready-made Automations. A read failure offers **Try Again**. The renderer reads
 `GET /api/connected-folders/:id/automations` and caches the list per Connected
 Folder; changes in Settings or the Info panel refresh it at once. The switches
 take the same enable and disable path as Settings. The session-authenticated

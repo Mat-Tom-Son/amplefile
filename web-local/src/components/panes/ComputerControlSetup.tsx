@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Circle, Loader2 } from "../chrome/icons";
+import { Check, Circle } from "../chrome/icons";
 
 import { computerControlReadiness, type ComputerControlSetupAction, type ComputerControlStatus } from "../../../../src/shared/computer-control";
+import { SettingsEmpty, SettingsError, SettingsStatus } from "../../ui/SettingsControls";
 import { api, errorText } from "../../lib/api";
 
 /** How long Allow keeps watching System Settings for the person's answer. */
 const watchMs = 5 * 60_000;
+const permissions = [
+  { key: "accessibility", action: "accessibility", title: "Accessibility", detail: "Click and type" },
+  { key: "screenRecording", action: "screen-recording", title: "Screen Recording", detail: "See the screen" },
+] as const;
 
 /**
  * Computer Control setup: one Allow button that asks macOS, then
@@ -23,6 +28,8 @@ export function ComputerControlSetup() {
   const restarted = useRef(false);
   const request = useRef<AbortController | null>(null);
   const alive = useRef(true);
+  const generation = useRef(0);
+  const [readAttempt, retryRead] = useState(0);
 
   function publish(next: ComputerControlStatus | null) {
     setStatus(next);
@@ -34,23 +41,25 @@ export function ComputerControlSetup() {
     const controller = new AbortController();
     const read = () => {
       if (request.current || document.visibilityState === "hidden") return;
+      const current = ++generation.current;
       void api<{ status: ComputerControlStatus | null }>("/api/computer-control", { signal: controller.signal })
         .then(({ status: next }) => {
-          if (!alive.current || request.current) return;
+          if (!alive.current || controller.signal.aborted || current !== generation.current) return;
           publish(next);
           setError((current) => current?.source === "read" ? null : current);
         })
-        .catch((caught) => { if (alive.current && !controller.signal.aborted) setError({ source: "read", message: errorText(caught) }); });
+        .catch((caught) => { if (alive.current && !controller.signal.aborted && current === generation.current) setError({ source: "read", message: errorText(caught) }); });
     };
     read();
     const timer = window.setInterval(read, 5_000);
     window.addEventListener("focus", read);
     return () => { alive.current = false; controller.abort(); request.current?.abort(); window.clearInterval(timer); window.removeEventListener("focus", read); };
-  }, []);
+  }, [readAttempt]);
 
   async function act(action: ComputerControlSetupAction, quiet = false): Promise<ComputerControlStatus | null> {
     if (request.current) return null;
     const controller = new AbortController();
+    ++generation.current;
     request.current = controller;
     if (!quiet) { setBusy(action); setError(null); }
     try {
@@ -103,42 +112,35 @@ export function ComputerControlSetup() {
   const unavailable = status === null || status?.facts?.supportedOS === false;
   const canSetUp = Boolean(status) && !unavailable;
   const facts = status?.facts ?? {};
-  const label = busy === "request-permissions" ? "Asking macOS…" : watching ? "Waiting for Your OK" : unavailable ? "Unavailable" : computerControlReadiness(status).label;
-  const permissions: Array<{ key: "accessibility" | "screenRecording"; action: ComputerControlSetupAction; title: string; detail: string }> = [
-    { key: "accessibility", action: "accessibility", title: "Accessibility", detail: "lets it click and type" },
-    { key: "screenRecording", action: "screen-recording", title: "Screen Recording", detail: "lets it see the screen" },
-  ];
-  const known = "accessibility" in facts || watching;
-
+  const label = unavailable ? "Unavailable" : computerControlReadiness(status).label;
   return (
     <section className="computer-control-setup" aria-label="Computer Control setup" aria-busy={Boolean(busy)}>
-      <div className="computer-control-status"><strong role="status">{label}</strong></div>
-      {!ready && canSetUp ? <p>Computer Control lets your Worker see your screen and use the mouse and keyboard when you ask it to. macOS needs your OK first.</p> : null}
-      {unavailable ? <p>{status?.detail ?? "Computer Control is unavailable in this app."}</p> : null}
-      {ready ? <p>Your Worker can see the screen and use apps when you ask it to.</p> : null}
-      {!ready && canSetUp ? (
-        <>
-          {known ? (
-            <ul className="setup-checklist" aria-label="Permissions">
-              {permissions.map((item) => {
-                const allowed = facts[item.key] === true;
-                return (
-                  <li key={item.key} className={allowed ? "done" : ""}>
-                    {allowed ? <Check size={16} aria-hidden="true" /> : <Circle size={16} aria-hidden="true" />}
-                    <span><strong>{item.title}</strong> {item.detail}</span>
-                    {allowed ? <span className="setup-checklist-state">Allowed</span> : <button className="ui-control" type="button" disabled={Boolean(busy)} onClick={() => void act(item.action)}>Open Settings</button>}
-                  </li>
-                );
-              })}
-            </ul>
-          ) : null}
-          <p className="setup-hint">In System Settings → Privacy &amp; Security, turn on <strong>AmpleFile Computer</strong>. That is the small helper, part of AmpleFile, that does the clicking and typing.</p>
-          {watching ? <p className="setup-waiting" role="status"><Loader2 className="spin" size={14} aria-hidden="true" />Watching for your OK. This updates by itself.</p>
-            : <button className="ui-control ui-control--primary" type="button" disabled={Boolean(busy)} onClick={() => void allow()}>{busy === "request-permissions" ? "Asking macOS…" : "Allow Computer Control"}</button>}
-        </>
-      ) : null}
-      {ready ? <div className="computer-control-actions"><button className="ui-control" type="button" disabled={Boolean(busy)} onClick={() => void act("check")}>{busy === "check" ? "Checking…" : "Check Again"}</button></div> : null}
-      {error ? <p className="computer-control-error" role="alert">{error.message} {error.source === "recheck" && <button className="ui-control" type="button" disabled={Boolean(busy)} onClick={() => void act("recheck")}>Retry Restart</button>}</p> : null}
+      {status === undefined ? !error && <span role="status">Reading Permissions…</span> : <div className="computer-control-actions">
+        <SettingsStatus announce>{label}</SettingsStatus>
+        {canSetUp && !ready && !watching && <button className="ui-control ui-control--primary" type="button" disabled={Boolean(busy)} onClick={() => void allow()}>
+          {busy === "request-permissions" ? "Asking macOS…" : "Allow Computer Control"}
+        </button>}
+        {canSetUp && !watching && <button className="ui-control" type="button" disabled={Boolean(busy)} onClick={() => void act("check")}>{busy === "check" ? "Checking…" : "Check"}</button>}
+      </div>}
+      {unavailable && <SettingsEmpty>{status?.detail || "Open AmpleFile on a supported Mac to set up Computer Control."}</SettingsEmpty>}
+      {canSetUp && <>
+        <p className="setup-hint">{ready ? <>macOS permissions for <strong>AmpleFile Computer</strong></> : <>In System Settings → Privacy &amp; Security, turn on <strong>AmpleFile Computer</strong>.</>}</p>
+        <ul className="setup-checklist" aria-label="Permissions">
+          {permissions.map(({ key, action, title, detail }) => {
+            const allowed = facts[key] === true;
+            return <li key={key} className={allowed ? "done" : ""}>
+              {allowed ? <Check size={16} aria-hidden="true" /> : <Circle size={16} aria-hidden="true" />}
+              <span><strong>{title}</strong><small>{detail}</small></span>
+              {allowed ? <span className="setup-checklist-state">Allowed</span>
+                : (facts[key] === false || watching) && <button className="ui-control" type="button" aria-label={`Open ${title} Settings`} disabled={Boolean(busy)} onClick={() => void act(action)}>Open Settings</button>}
+            </li>;
+          })}
+        </ul>
+        {watching && <p role="status">Waiting for macOS permissions…</p>}
+      </>}
+      {error && <SettingsError onRetry={error.source === "read" ? () => retryRead(n => n + 1) : undefined}>
+        {error.message} {error.source === "recheck" && <button className="ui-control" type="button" disabled={Boolean(busy)} onClick={() => void act("recheck")}>Retry Restart</button>}
+      </SettingsError>}
       {canSetUp ? (
         <details className="computer-control-optional">
           <summary>Technical Details</summary>

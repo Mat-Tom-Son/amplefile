@@ -433,8 +433,8 @@ model, and `/api/agent/thinking` saves reasoning preferences. The composer,
 Customize Connected Folder, and AI Models all save model choices through
 `PUT /api/agent/model-defaults`. **Settings → AI Providers** shows `harnesses` as **AI
 Agent Apps**: one status per harness (Ready, Sign In Needed, Not Installed,
-Not Ready), the command that installs it or signs in, a link
-to its setup page, and **Check Again**. Under it, **Image Providers** shows
+Not Ready), the install, update, or sign-in command with **Copy**, and
+**Check Again**. Apps without an install command link to their setup page. Under it, **Image Providers** shows
 the `providers` list from `GET /api/agent/auth` (Google and OpenAI, with each
 key's configured status). `POST /api/agent/configure` saves a key and
 `DELETE /api/agent/auth` removes one. Both return the updated provider status.

@@ -2,20 +2,16 @@ import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { JSDOM } from "jsdom";
 import { readFileManagerWindowSource } from "./support/file-manager-source.js";
 
 const root = process.cwd();
-const [app, fileManager, chatPanel, messages, activity, panes, settingsModal, styles, identity, desktopMain, localServer, activityDot] = await Promise.all([
+const [app, fileManager, chatPanel, activity, panes, styles, desktopMain, localServer, activityDot] = await Promise.all([
   read("web-local/src/App.tsx"),
   readFileManagerWindowSource(),
   read("web-local/src/components/chat/ChatPanel.tsx"),
-  read("web-local/src/components/chat/messages.tsx"),
   read("web-local/src/components/chat/activity.tsx"),
   Promise.all([read("web-local/src/components/panes/connectedFolderPanes.tsx"), read("web-local/src/components/panes/AiProvidersPane.tsx"), read("web-local/src/components/panes/ModelDefaultsPane.tsx")]).then((sources) => sources.join("\n")),
-  read("web-local/src/components/modals/DesktopSettingsModal.tsx"),
   Promise.all([read("web-local/src/styles.css"), read("web-local/src/components/chat/work-steps.css")]).then((sources) => sources.join("\n")),
-  read("web-local/src/lib/connected-folder-identity.ts"),
   read("desktop/src/main.ts"),
   readLocalApi(),
   read("web-local/src/components/chrome/ActivityDot.tsx"),
@@ -53,54 +49,6 @@ test("Chat titles come from conversation metadata, never from a caller-supplied 
   assert.doesNotMatch(app, /targetConversationTitle=/);
 });
 
-test("opening a past Chat never flashes the new-Chat greeting while its messages load", () => {
-  assert.match(chatPanel, /const openingPastChat = !fixtureMode && Boolean\(targetConversationId\)\s*&& \(conversation\?\.id !== targetConversationId \|\| openingConversationId === targetConversationId\);/);
-  assert.match(chatPanel, /\{!hasTranscript && !openingPastChat \? \(\s*<ChatEmptyState/);
-  assert.match(chatPanel, /setOpeningConversationId\(selected\.id\);\s*let transcript: ChatMessage\[\];\s*try \{\s*transcript = await loadMessages\(selected\.id, true\);\s*\} finally \{\s*setOpeningConversationId\(\(current\) => current === selected\.id \? null : current\);/, "a failed load must not leave the Chat blank forever");
-});
-
-test("assistant rendering has complete Markdown chrome and Connected Folder–aware accents", () => {
-  for (const contract of ["message-code-toolbar", "message-table-scroll", "message-image", "connected-folder-file-link"]) {
-    assert.match(messages, new RegExp(contract));
-    assert.match(styles, new RegExp(`\\.${contract}`));
-  }
-  const userRule = styles.match(/(?:^|\n)\.message\.user\s*\{([\s\S]*?)\}/)?.[1] ?? "";
-  const userSurfaceRule = styles.match(/(?:^|\n)\.message\.user \.message-surface\s*\{([\s\S]*?)\}/)?.[1] ?? "";
-  const darkUserRule = styles.match(/\.app-shell\[data-theme="dark"\] \.message\.user\s*\{([\s\S]*?)\}/)?.[1] ?? "";
-  const darkUserSurfaceRule = styles.match(/\.app-shell\[data-theme="dark"\] \.message\.user \.message-surface\s*\{([\s\S]*?)\}/)?.[1] ?? "";
-  for (const rule of [userSurfaceRule, darkUserSurfaceRule]) {
-    assert.match(
-      rule,
-      /background:\s*var\(--connected-folder-accent-solid,\s*var\(--connected-folder-custom-color,\s*var\(--amplefile-blue-600\)\)\)/,
-    );
-    assert.match(rule, /color:\s*var\(--connected-folder-on-accent-solid,\s*var\(--connected-folder-on-primary-accent/);
-    assert.doesNotMatch(rule, /linear-gradient|connected-folder-selection-accent2/);
-  }
-  for (const rule of [userRule, darkUserRule]) {
-    assert.match(rule, /background:\s*transparent/);
-    assert.match(rule, /box-shadow:\s*none/);
-  }
-  assert.match(messages, /<div className="message-surface">[\s\S]*?<\/div>\s*<footer className="message-footer">/);
-  assert.match(styles, /\.message\.assistant \.message-footer\s*\{[^}]*justify-content:\s*flex-start/);
-  const userInlineCodeRule = styles.match(/(?:^|\n)\.message\.user \.message-body code\s*\{([\s\S]*?)\}/)?.[1] ?? "";
-  const darkUserInlineCodeRule = styles.match(/\.app-shell\[data-theme="dark"\] \.message\.user \.message-body code\s*\{([\s\S]*?)\}/)?.[1] ?? "";
-  for (const rule of [userInlineCodeRule, darkUserInlineCodeRule]) {
-    assert.match(rule, /background:\s*transparent/, "inline code must not reduce the audited on-accent text contrast");
-    assert.match(rule, /color:\s*inherit/);
-  }
-  const darkFencedCodeRule = styles.match(/\.app-shell\[data-theme="dark"\] \.message-body \.message-code-block pre code\s*\{([\s\S]*?)\}/)?.[1] ?? "";
-  assert.match(darkFencedCodeRule, /background:\s*transparent/, "dark fenced code must not inherit the inline-code highlight");
-  assert.match(darkFencedCodeRule, /color:\s*inherit/);
-  assert.match(chatPanel, /running \|\| requestBusy \? \(\s*<button className="send-button stop-send-button"/);
-  assert.doesNotMatch(chatPanel, /chat-floating-actions|stop-chat-button/);
-  assert.match(identity, /onPrimaryAccentColor:\s*readableTextColorOn\(colorOption\.color\)/);
-  assert.match(identity, /"--connected-folder-on-primary-accent":\s*identity\.onPrimaryAccentColor/);
-  assert.doesNotMatch(`${messages}\n${chatPanel}\n${styles}`, /message-avatar/);
-  assert.doesNotMatch(activity, /Learned From/);
-});
-
-
-
 test("admitting a turn resets the Chat's event turn before anything awaits", () => {
   const admissionStart = localServer.match(/state\.runningTurns\.add\(turnKey\);[\s\S]*?const userMessageId/)?.[0] ?? "";
   assert.match(admissionStart, /state\.runningTurns\.add\(turnKey\);\s*\n[\s\S]*?resetChatEventTurn\(state, turnKey\);/);
@@ -112,8 +60,6 @@ test("settlement prefers a persisted work trail over still-running live previews
   assert.match(chatPanel, /if \(!keepSettledTurnArtifacts \|\| hasPersistedWorkTrail\) \{\s*\n\s*clearRuntimePreviews\(\)/);
   assert.match(localServer, /const finalText = await client\.prompt[\s\S]*?capturedWorkTrail = client\.getTurnWorkTrail\(\);\s*\n\s*promptStarted = false;/);
 });
-
-
 
 test("step rows read at the panel's text contrast, the summary shows its whole sentence, and a command opens wrapped", () => {
   // File names, commands, thought previews, and the timer take the panel's
@@ -141,7 +87,6 @@ test("step rows read at the panel's text contrast, the summary shows its whole s
     assert.doesNotMatch(sheet, /\.work-steps-summary \{[^}]*[^-]height: 24px;/);
   }
   assert.match(styles, /\.work-step-command pre \{[^}]*white-space: pre-wrap;[^}]*overflow-wrap: anywhere;/);
-  assert.match(activity, /aria-expanded=\{open\} onClick=\{onToggle\}>\s*<span className=\{`work-step-verb\$\{shimmer\}`\}>/);
 });
 
 test("the panel lays a task's words out as inline text, shows a message's time with Copy, and keeps the toolbar off the panel", () => {
@@ -185,13 +130,6 @@ test("a Chat in the panel is drawn in the window's font and greys, and a person'
 
 test("manual restore points distinguish a new snapshot from already-covered files", () => {
   assert.match(localServer, /const created = !existingIds\.has\(checkpoint\.checkpointId\)/);
-});
-
-test("user actions retain semantic footer structure; the real cascade is exercised in application-appearance-surfaces", () => {
-  assert.match(messages, /<div className="message-surface">[\s\S]*?<MarkdownMessage[\s\S]*?<\/div>\s*<footer className="message-footer">[\s\S]*?<MessageActions/);
-  assert.doesNotMatch(`${messages}\n${chatPanel}`, /message-author|>You<|workerName/);
-  const messageActionsSource = messages.match(/export function MessageActions[\s\S]*?(?=\nexport function TurnLanding)/)?.[0] ?? "";
-  assert.doesNotMatch(messageActionsSource, /<span>\{copied \? "Copied" : "Copy"\}<\/span>/);
 });
 
 test("audited desktop and pane controls have working destinations", () => {

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { nextMenuItemIndex, type MenuNavigationKey } from "../../lib/menu-navigation";
 import type { AgentModel } from "../../types";
 
-type CatalogModel = Pick<AgentModel, "id" | "name" | "provider" | "providerName" | "group">;
+type CatalogModel = Pick<AgentModel, "id" | "name" | "provider" | "providerName" | "group"> & Partial<Pick<AgentModel, "authConfigured">>;
 
 /** Under its group heading, a model is displayed without a repeated name prefix. */
 export function modelDisplayName(model: Pick<CatalogModel, "id" | "name">): string {
@@ -16,6 +16,7 @@ const modelNameOrder = new Intl.Collator(undefined, { numeric: true });
 function modelCatalogGroups(models: CatalogModel[]) {
   const groups = new Map<string, CatalogModel[]>();
   for (const model of models) {
+    if (model.authConfigured === false) continue;
     const label = model.group || model.providerName || model.provider;
     const list = groups.get(label) ?? [];
     list.push(model);
@@ -166,6 +167,7 @@ export function ModelCatalogList({ id, labelledBy, models, value, disabled = fal
     items[next]?.scrollIntoView?.({ block: "nearest" });
   }
 
+  const providerLabel = selected?.providerName || selected?.provider;
   const label = selected ? modelDisplayName(selected) : models.length ? "Choose a Model" : "No Models Available";
   return (
     <div
@@ -194,7 +196,7 @@ export function ModelCatalogList({ id, labelledBy, models, value, disabled = fal
       >
         <span className="model-catalog-trigger-text">
           <span className="model-catalog-name">{label}</span>
-          {selected ? <span className="model-catalog-id">{selected.providerName || selected.provider}</span> : null}
+          {providerLabel && providerLabel !== label && <span className="model-catalog-id">{providerLabel}</span>}
         </span>
         <svg className="model-catalog-chevron" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" /></svg>
       </button>

@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent, type MouseEvent } from "react";
 import { Add16Regular, Dismiss12Regular } from "@fluentui/react-icons";
 
 import "./file-manager-tabs.css";
-import { cssEscape } from "./file-manager-view-helpers";
+import { navigateTabList } from "./navigate-tab-list";
+import { desktopShortcutModifierKey, desktopShortcutText } from "../../lib/keyboard";
 
 /** One tab as the strip draws it. */
 export interface FolderTabItem {
@@ -39,7 +40,6 @@ export function FolderTabStrip({ tabs, activeId, onSelect, onClose, onNew, onMov
   onItemDragOver: (id: string, event: DragEvent<HTMLElement>) => void;
   onItemDrop: (id: string, event: DragEvent<HTMLElement>) => void;
 }) {
-  const stripRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef<string | null>(null);
   const [dropMark, setDropMark] = useState<{ id: string; side: "before" | "after" } | null>(null);
   const [itemOver, setItemOver] = useState<string | null>(null);
@@ -114,34 +114,15 @@ export function FolderTabStrip({ tabs, activeId, onSelect, onClose, onNew, onMov
     onItemDrop(id, event);
   }
 
-  function tabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-    if (event.key === "Home" || event.key === "End") {
-      event.preventDefault();
-      const next = event.key === "Home" ? tabs[0] : tabs.at(-1);
-      if (next) choose(next.id, true);
-      return;
-    }
-    if (!step) return;
-    event.preventDefault();
-    const next = tabs[(index + step + tabs.length) % tabs.length];
-    if (next) choose(next.id, true);
-  }
-
-  function choose(id: string, focus = false) {
-    onSelect(id);
-    if (focus) window.requestAnimationFrame(() => stripRef.current?.querySelector<HTMLElement>(`[data-folder-tab="${cssEscape(id)}"] [role="tab"]`)?.focus());
-  }
-
   function auxClick(id: string, event: MouseEvent<HTMLElement>) {
     if (event.button !== 1 || !canClose) return;
     event.preventDefault();
     onClose(id);
   }
 
-  return <div className="fm-folder-tabs" ref={stripRef}>
-    <div className="fm-folder-tabs-list" role="tablist" aria-label="Folder Tabs">
-      {tabs.map((tab, index) => {
+  return <div className="fm-folder-tabs">
+    <div className="fm-folder-tabs-list" role="tablist" aria-label="Folder Tabs" onKeyDown={navigateTabList}>
+      {tabs.map(tab => {
         const on = tab.id === activeId;
         const mark = dropMark?.id === tab.id ? dropMark.side : null;
         return <div
@@ -158,19 +139,18 @@ export function FolderTabStrip({ tabs, activeId, onSelect, onClose, onNew, onMov
           onAuxClick={(event) => auxClick(tab.id, event)}
           title={tab.detail}
         >
-          {canClose ? <button type="button" className="fm-folder-tab-close" aria-label={`Close ${tab.title}`} title="Close Tab" tabIndex={-1} onClick={() => onClose(tab.id)}><Dismiss12Regular /></button> : null}
+          {canClose ? <button type="button" className="fm-folder-tab-close" aria-label={`Close ${tab.title}`} title={on ? `Close Tab (${desktopShortcutText([desktopShortcutModifierKey(), "W"])})` : "Close Tab"} tabIndex={-1} onClick={() => onClose(tab.id)}><Dismiss12Regular /></button> : null}
           <button
             type="button"
             role="tab"
             className="fm-folder-tab-main"
             aria-selected={on}
             tabIndex={on ? 0 : -1}
-            onClick={() => choose(tab.id)}
-            onKeyDown={(event) => tabKeyDown(event, index)}
+            onClick={() => onSelect(tab.id)}
           ><span className="fm-folder-tab-title">{tab.title}</span></button>
         </div>;
       })}
     </div>
-    <button type="button" className="fm-folder-tabs-new" aria-label="New Tab" title="New Tab" onClick={onNew}><Add16Regular /></button>
+    <button type="button" className="fm-folder-tabs-new" aria-label="New Tab" title={`New Tab (${desktopShortcutText([desktopShortcutModifierKey(), "T"])})`} onClick={onNew}><Add16Regular /></button>
   </div>;
 }

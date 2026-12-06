@@ -6,6 +6,8 @@ import { api, errorText } from "../../lib/api";
 import { subscribeControlEvents } from "../../lib/control-events";
 import { saveModelChoice } from "../../lib/model-choice";
 import type { AgentModel } from "../../types";
+import { SettingsError, SettingsStatus } from "../../ui/SettingsControls";
+import { ModelRow } from "./ModelRow";
 import { ImageModelSection, type ImageModelSettings } from "./ImageModelSection";
 import { ModelCatalogList, modelCatalogKey } from "./ModelCatalogList";
 
@@ -125,51 +127,40 @@ export function ModelDefaultsPane({ fixtureMode = false, connectedFolders, focus
     }} />;
   };
 
-  const row = (item: ModelDefaultsRow, target: ModelDefaultsTarget, id: string) => <div className="model-defaults-row" key={id} data-model-defaults-row={item.connectedFolderId ?? "agent"}>
-    <span className="model-defaults-name" id={`${id}-label`} title={item.name}>{item.name}</span>
-    <div className="model-defaults-choice">
+  const row = (item: ModelDefaultsRow, target: ModelDefaultsTarget, id: string) => (
+    <ModelRow key={id} id={id} label={item.name} target={item.connectedFolderId ?? "agent"} action={item.own
+      ? <button type="button" className="ai-models-text-action" disabled={saving} onClick={() => void choose(target, null)} aria-label={`Use the default for ${item.name}`}>Use Default</button>
+      : <SettingsStatus>Default</SettingsStatus>}>
       {picker(id, `${id}-label`, item.own ?? table?.default ?? null, (choice) => void choose(target, choice))}
-      {item.own
-        ? <button type="button" className="ai-models-text-action" disabled={saving} onClick={() => void choose(target, null)} aria-label={`Use the default for ${item.name}`}>Use Default</button>
-        : <span className="model-defaults-following">Default</span>}
-    </div>
-  </div>;
+    </ModelRow>
+  );
 
   const retry = () => setRevision((current) => current + 1);
+  const needsChatApp = table && !models.length && !loadError;
+  const needsImageKey = imageModels && (!imageModels.models.length || !imageModels.selectedAvailable);
 
-  return <div ref={root} className="assistant-settings-panel professional-setup model-defaults">
-    {loadError ? <section className="ai-models-settings-section">
-      <p className="ai-models-row-note error" role="alert">{loadError}</p>
-      <button className="ui-control" type="button" onClick={retry}>Try Again</button>
-    </section> : null}
-    {!table && !loadError ? <div className="professional-loading-row" role="status">Loading Chat Models…</div> : null}
-    {table && !models.length && !loadError ? <section className="ai-models-settings-section">
-      <p className="ai-models-row-note">No AI agent app is ready on this Mac.</p>
-      <button className="ui-control ui-control--primary" type="button" onClick={onOpenProviders}>Open AI Providers</button>
-    </section> : null}
-    {saveError ? <p className="ai-models-row-note error" role="alert">{saveError}</p> : null}
-    {table ? <>
-      <section className="ai-models-settings-section" aria-labelledby="model-defaults-default-heading">
-        <div className="ai-models-section-heading"><h3 id="model-defaults-default-heading">Default Model</h3></div>
-        <div className="model-defaults-row" data-model-defaults-row="default">
-          <span className="model-defaults-name" id="model-defaults-default-label">Everything</span>
-          <div className="model-defaults-choice">{picker("model-defaults-default", "model-defaults-default-label", table.default, (choice) => void choose({ kind: "default" }, choice))}</div>
-        </div>
-        <p className="ai-models-row-note">Used by everything below that has no model of its own.</p>
-      </section>
-      <section className="ai-models-settings-section" aria-labelledby="model-defaults-own-heading">
-        <div className="ai-models-section-heading"><h3 id="model-defaults-own-heading">AmpleFile Agent and Connected Folders</h3></div>
+  return <div ref={root} className="settings-models">
+    {loadError && <SettingsError onRetry={retry}>{loadError}</SettingsError>}
+    {saveError && <SettingsError>{saveError}</SettingsError>}
+    <table className="settings-model-table" aria-label="AI Models"><tbody>
+      {table ? <>
+        <ModelRow id="model-defaults-default" label="Default Model" target="default">
+          {picker("model-defaults-default", "model-defaults-default-label", table.default, (choice) => void choose({ kind: "default" }, choice))}
+        </ModelRow>
         {row(table.agent, { kind: "agent" }, "model-defaults-agent")}
         {table.connectedFolders.map((item) => row(item, { kind: "connected-folder", connectedFolderId: item.connectedFolderId! }, `model-defaults-folder-${item.connectedFolderId}`))}
-      </section>
-    </> : null}
-    {imageModels ? <ImageModelSection settings={imageModels} fixtureMode={fixtureMode} onChange={setImageModels} onOpenProviders={onOpenProviders} pictureMakers={(table?.providers ?? []).filter((provider) => provider.ready && providersThatMakePictures.includes(provider.id)).map((provider) => provider.name)} /> : null}
-    {imageError ? <section className="ai-models-settings-section">
-      <h3>Image Model</h3>
-      <p className="ai-models-row-note error" role="alert">{imageError}</p>
-      <button className="ui-control" type="button" onClick={retry}>Try Again</button>
-    </section> : null}
-    {!imageModels && !imageError ? <div className="professional-loading-row" role="status">Loading Image Models…</div> : null}
-    {models.length > 0 ? <button type="button" className="ai-models-text-action" onClick={onOpenProviders}>Open AI Providers</button> : null}
+      </> : !loadError && <tr><td colSpan={2} role="status">Loading Chat Models…</td></tr>}
+      {imageModels && <ImageModelSection settings={imageModels} fixtureMode={fixtureMode} onChange={setImageModels}
+        pictureMakers={(table?.providers ?? []).filter((provider) => provider.ready && providersThatMakePictures.includes(provider.id)).map((provider) => provider.name)} />}
+      {!imageModels && !imageError && <tr><td colSpan={2} role="status">Loading Image Models…</td></tr>}
+    </tbody></table>
+    {imageError && <SettingsError onRetry={retry}>Image Model · {imageError}</SettingsError>}
+    {(needsChatApp || needsImageKey) && <div className="model-setup-note">
+      {needsChatApp && <p>No AI agent app is ready on this Mac.</p>}
+      {needsImageKey && <p>{imageModels.selected && !imageModels.selectedAvailable
+        ? "Automatic is in use until the selected model’s provider has a key."
+        : "An OpenAI or Google API key enables AmpleFile’s image models."}</p>}
+      <button type="button" className="ai-models-text-action" onClick={onOpenProviders}>Open AI Providers</button>
+    </div>}
   </div>;
 }

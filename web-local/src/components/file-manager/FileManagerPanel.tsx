@@ -1,22 +1,19 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
-import { Chat16Regular, ChevronLeft20Regular, ChevronRight16Regular, History16Regular, Options16Regular } from "@fluentui/react-icons";
+import { ActivityDot } from "../chrome/ActivityDot";
+import { useEffect, useId, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
+import { ChevronLeft20Regular, ChevronRight16Regular, Options16Regular } from "@fluentui/react-icons";
 
 import { api, errorText } from "../../lib/api";
 import { formatBytes } from "../../lib/format";
-import { queueHistoryRequest } from "../../lib/history-queue";
 import { desktopPlatform } from "../../lib/platform";
 import { rawFileObjectUrlAt } from "../../lib/raw-file";
 import { readStoredJsonValue, writeStoredJsonValue } from "../../lib/storage";
 import { showToast } from "../../ui/feedback";
-import { subscribeControlEvents } from "../../lib/control-events";
-import { notifyFolderAutomationsChanged } from "../../hooks/useFolderAutomations";
-import { restorePointTitle } from "../panes/connectedFolderPanes";
 import type { ConnectedFolderUiFixture } from "../../fixtures/connected-folder-fixture";
 import type { ConnectedFolderIndexStatus } from "../../../../src/local/index/indexer";
 import type { FolderAutomationView } from "../../../../src/shared/automation-presentation";
 import { automationCardRows, type AutomationCardRow } from "./file-manager-automations";
-import type { ConversationSummary, FileVersionEntry, TreeEntry, ConnectedFolderCheckpoint, ConnectedFolderSummary } from "../../types";
-import { fileKindLabel, fileManagerIcon, formatFileManagerDate, historyTimeLabel } from "./file-manager-model";
+import type { TreeEntry, ConnectedFolderSummary } from "../../types";
+import { fileKindLabel, fileManagerIcon, formatFileManagerDate } from "./file-manager-model";
 import { isComputerPlace, placeApiBase, type FileManagerPlace } from "./file-manager-places";
 import { linkKindLabel } from "./file-manager-layout";
 import { TintedFolder } from "./file-manager-folder";
@@ -24,20 +21,16 @@ import { IndexStatusTile, RelatedFiles } from "./ConnectedFolderIndex";
 import type { ConnectedFolderIconOption } from "../../connected-folder-icons";
 import { filePreviewKey } from "./file-preview-model";
 import { canThumbnail, thumbnailSize, useThumbnail } from "./file-manager-thumbnails";
-import { folderSizeText, useFolderSize } from "./file-manager-folder-size";
-import { trashDifferenceText, trashLocationText, trashSizeText, type TrashItem } from "./file-manager-trash";
+import { canMeasureFolder, folderSizeText, useFolderSize } from "./file-manager-folder-size";
+import { trashLocationText, trashSizeText, type TrashItem } from "./file-manager-trash";
+import { RecentsGlyph, TrashGlyph } from "./file-manager-glyphs";
+import { FolderHistoryList } from "./FolderHistoryList";
+import { navigateTabList } from "./navigate-tab-list";
 import "./file-manager-places.css";
 
 type PanelTab = "info" | "history";
 const tabStorageKey = "amplefile.file-manager.panel-tab.v1";
 const previewableImage = /\.(png|jpe?g|gif|webp|svg|bmp)$/i;
-
-type HistoryAction =
-  | { kind: "undo" | "restore"; checkpointId: string }
-  | { kind: "version"; path: string; hashSha256: string }
-  | { kind: "current" };
-
-interface HistoryRow { id: string; kind: "chat" | "change"; conversationId?: string; title: string; at: string; detail?: string; action?: HistoryAction }
 
 /**
  * The file manager's right panel (docs/product-model.md, "The file
@@ -45,12 +38,11 @@ interface HistoryRow { id: string; kind: "chat" | "change"; conversationId?: str
  * the selection is and History lists its Chats and changes. A Standard Folder's
  * top, and any folder shown in the computer place, offers to connect it.
  */
-export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeName, folderPath, folderName, folderColor, folderSymbol, setUpOffer, workerReceipt, infoRequest = 0, arriving = false, itemCount, selection, automations, fixture, chat, composer, chatStatuses, searchItem, historyRefreshKey, onPutToWork, onOpenChat, onShowFile, onCustomize, onRestored, onError, trashSelection = null, aiConnected = true, onSetUpAi }: {
+export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeName, folderPath, folderName, folderColor, folderSymbol, setUpOffer, workerReceipt, infoRequest = 0, arriving = false, itemCount, selection, automations, automationError, onReloadAutomations, fixture, chat, composer, chatStatuses, searchItem, historyRefreshKey, onPutToWork, onOpenChat, onShowFile, onCustomize, onRestored, onError, trashSelection = null, showRecents = false, aiConnected = true, onSetUpAi }: {
   indexEnabled: boolean;
   place: FileManagerPlace;
   connectedFolder: ConnectedFolderSummary | null;
   placeName: string;
-  placeRoot: string;
   folderPath: string;
   folderName: string;
   /** The Connected Folder's color when the panel describes its top level. */
@@ -61,9 +53,11 @@ export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeNa
   workerReceipt?: ReactNode;
   /** Bumped to bring Info forward: a folder was just connected and its set-up card is there. */
   infoRequest?: number;
-  itemCount: number;
+  itemCount: number | null;
   selection: TreeEntry[];
-  automations: FolderAutomationView[];
+  automations: FolderAutomationView[] | undefined;
+  automationError: string | undefined;
+  onReloadAutomations: () => Promise<void>;
   fixture: ConnectedFolderUiFixture | null;
   /**
    * The Chat the panel holds. While `open`, it replaces Info and History, as
@@ -89,6 +83,7 @@ export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeNa
   onRestored: () => void;
   onError: (message: string | null) => void;
   /** While the Trash is shown: the Trash items selected there (Info describes them), else null. */
+  showRecents?: boolean;
   trashSelection?: readonly TrashItem[] | null;
   /** Whether an AI model is connected; outside a Connected Folder the panel's foot offers Set Up AI when not. */
   aiConnected?: boolean;
@@ -98,9 +93,12 @@ export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeNa
   const setTab = (next: PanelTab) => { setTabState(next); writeStoredJsonValue(tabStorageKey, next); };
   useEffect(() => { if (infoRequest) setTab("info"); }, [infoRequest]);
   // Only a Connected Folder has a Worker and History; elsewhere the panel is Info alone.
-  const tabsShown = Boolean(connectedFolder) && !trashSelection;
+  const panelId = useId();
+  const tabsShown = Boolean(connectedFolder) && !trashSelection && !showRecents;
   const tab = tabsShown ? storedTab : "info";
   const single = selection.length === 1 ? selection[0]! : null;
+  const historySelection = searchItem ? (searchItem.place.kind === "connected-folder" && searchItem.place.id === connectedFolder?.id ? searchItem.entry : null) : single;
+  const historyFile = historySelection?.kind === "file" && !historySelection.link ? historySelection : null;
   const apiBase = placeApiBase(place);
   const fixtureMode = Boolean(fixture);
   // A folder shown in the computer place stands on its own, as a Standard Folder's top does: it offers Connect This Folder.
@@ -112,6 +110,8 @@ export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeNa
     info = <TrashInfo selection={trashSelection} />;
   } else if (searchItem) {
     info = <ItemInfo apiBase={placeApiBase(searchItem.place)} place={searchItem.place} entry={searchItem.entry} where={searchItem.where} fixtureMode={fixtureMode} />;
+  } else if (showRecents) {
+    info = <InfoHeader name="Recents" detail="Files changed in the last 30 days" icon={<RecentsGlyph />} />;
   } else if (single) {
     info = <>
       <ItemInfo apiBase={apiBase} place={place} entry={single} where={where(single.path)} fixtureMode={fixtureMode} />
@@ -121,19 +121,20 @@ export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeNa
         : null}
     </>;
   } else if (selection.length > 1) {
-    info = <SelectionInfo selection={selection} sizeOf={(entry) => entry.kind === "folder" ? "--" : typeof entry.sizeBytes === "number" ? formatBytes(entry.sizeBytes) : ""} />;
+    info = <SelectionInfo selection={selection} />;
   } else if (folderPath && !computerFolder) {
     info = <ItemInfo apiBase={apiBase} place={place} entry={{ name: folderName, path: folderPath, kind: "folder" }} where={where(folderPath)} fixtureMode={fixtureMode} itemCount={itemCount} />;
-  } else if (connectedFolder) {
-    info = <ConnectedFolderInfo onCustomize={onCustomize} indexEnabled={indexEnabled} connectedFolderId={connectedFolder.id} name={folderName} color={folderColor} symbol={folderSymbol ?? null} itemCount={itemCount} automations={automations} fixtureMode={fixtureMode} fixtureIndex={fixture?.recall?.index[connectedFolder.id] ?? null} onError={onError} />;
   } else {
-    // A Standard Folder's top, or the disk itself; Connect This Folder is in the card under it.
-    info = <FolderHeader name={folderName} color={null} itemCount={itemCount} />;
+    info = <>
+      <FolderHeader key={JSON.stringify([place.kind, place.id, folderPath])} place={place} path={folderPath} live={!fixtureMode}
+        name={folderName} color={folderColor} symbol={folderSymbol ?? null} itemCount={itemCount} />
+      {connectedFolder ? <ConnectedFolderActions key={connectedFolder.id} automationError={automationError} onReloadAutomations={onReloadAutomations} onCustomize={onCustomize} indexEnabled={indexEnabled} connectedFolderId={connectedFolder.id} automations={automations} fixtureMode={fixtureMode} fixtureIndex={fixture?.recall?.index[connectedFolder.id] ?? null} onError={onError} /> : null}
+    </>;
   }
   // Outside a Connected Folder there is no Worker to message: under Info, a card offers to connect the folder shown
   // (never the disk itself) and, with no AI connected, to set one up.
-  const connectable = !trashSelection && !(computerFolder && !folderPath);
-  const connectCard = !connectedFolder && !composer && (connectable || !aiConnected) ? <section className="fm-sec">
+  const connectable = !showRecents && !trashSelection && !(computerFolder && !folderPath);
+  const connectCard = !showRecents && !trashSelection && !connectedFolder && !composer && (connectable || !aiConnected) ? <section className="fm-sec">
     <div className="fm-cta">
       <p className="fm-cta-s">{connectable ? "Connect this folder to add a Worker and History." : "Set up an AI agent app to message Workers."}</p>
       <div className="fm-cta-actions">
@@ -156,26 +157,26 @@ export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeNa
   useEffect(() => { shownRef.current = { tab, chat: chatShown }; });
   return <aside className={`fm-panel${chatShown ? " is-chat" : ""}${arriving ? " is-arriving" : ""}`} aria-label={chatShown ? "Chat" : tabsShown ? "Info and History" : "Info"}>
     {chatShown && chat ? <div className="fm-ph">
-      <button type="button" className="fm-capbtn" onClick={chat.onBack} aria-label="Back to Info" title="Back"><ChevronLeft20Regular /></button>
+      <button type="button" className="fm-capbtn" onClick={chat.onBack} aria-label={tab === "history" ? "Back to History" : "Back to Info"} title={tab === "history" ? "Back to History" : "Back to Info"}><ChevronLeft20Regular /></button>
       <div className="fm-ph-t" title={chat.title}>{chat.title}</div>
     </div> : null}
     {!chatShown && tabsShown ? <div className="fm-tabs">
-      <div className="fm-seg has-thumb" role="tablist" aria-label="Panel" style={{ "--fm-seg-index": tab === "history" ? 1 : 0 } as CSSProperties}>
+      <div className="fm-seg has-thumb" role="tablist" aria-label="Panel" onKeyDown={navigateTabList} style={{ "--fm-seg-index": tab === "history" ? 1 : 0 } as CSSProperties}>
         <span className="fm-seg-thumb" aria-hidden="true" />
-        <button type="button" role="tab" aria-selected={tab === "info"} className={`fm-seg-b${tab === "info" ? " is-on" : ""}`} onClick={() => setTab("info")}>Info</button>
-        <button type="button" role="tab" aria-selected={tab === "history"} className={`fm-seg-b${tab === "history" ? " is-on" : ""}`} onClick={() => setTab("history")}>
+        <button type="button" role="tab" id={`${panelId}-info`} aria-controls={panelId} tabIndex={tab === "info" ? 0 : -1} aria-selected={tab === "info"} className={`fm-seg-b${tab === "info" ? " is-on" : ""}`} onClick={() => setTab("info")}>Info</button>
+        <button type="button" role="tab" id={`${panelId}-history`} aria-controls={panelId} tabIndex={tab === "history" ? 0 : -1} aria-selected={tab === "history"} className={`fm-seg-b${tab === "history" ? " is-on" : ""}`} onClick={() => setTab("history")}>
           <span>History</span>
-          {connectedFolder && Object.entries(chatStatuses).some(([key, status]) => status === "attention" && key.startsWith(`${connectedFolder.id}:`)) ? <span className="fm-dot is-done" aria-label="New reply" role="img" /> : null}
+          {connectedFolder && Object.entries(chatStatuses).some(([key, status]) => status === "attention" && key.startsWith(`${connectedFolder.id}:`)) ? <ActivityDot status="attention" /> : null}
         </button>
       </div>
     </div> : null}
-    {chatShown ? null : <div className={`fm-panel-scroll${tabsShown ? "" : " is-untabbed"}`} role={tabsShown ? "tabpanel" : undefined}>
+    {chatShown ? null : <div className={`fm-panel-scroll${tabsShown ? "" : " is-untabbed"}`} id={panelId} aria-labelledby={tabsShown ? `${panelId}-${tab}` : undefined} role={tabsShown ? "tabpanel" : undefined}>
       <div key={tab} className="fm-pane" data-from={paneFromRef.current}>
         {tab === "info" || !connectedFolder
           ? <>{setUpOffer}{info}{connectCard}</>
           : <>
             {workerReceipt}
-            <HistoryList connectedFolder={connectedFolder} file={single?.kind === "file" && !single.link ? single : null} fixture={fixture} chatStatuses={chatStatuses} refreshKey={historyRefreshKey} onOpenChat={onOpenChat} onRestored={onRestored} onError={onError} />
+            <FolderHistoryList key={JSON.stringify([connectedFolder.id, historyFile?.path])} connectedFolder={connectedFolder} file={historyFile} fixture={fixture} chatStatuses={chatStatuses} refreshKey={historyRefreshKey} onOpenChat={onOpenChat} onRestored={onRestored} onError={onError} />
           </>}
       </div>
     </div>}
@@ -184,29 +185,37 @@ export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeNa
   </aside>;
 }
 
-function FolderHeader({ name, color, symbol = null, itemCount }: { name: string; color: string | null; symbol?: ConnectedFolderIconOption["Icon"] | null; itemCount: number }) {
-  return <div className="fm-hd">
-    <div className="fm-pv">
-      {color ? <TintedFolder color={color} symbol={symbol} /> : <span className="fm-ic fm-ic-folder" aria-hidden="true" />}
+function InfoHeader({ name, detail, icon, preview }: { name: string; detail: ReactNode; icon: ReactNode; preview?: string | null }) {
+  return <header className={preview ? "fm-hd" : "fm-info-header"}>
+    {preview ? <div className="fm-pv"><img className="fm-pv-image" src={preview} alt="" /></div> : icon}
+    <div className="fm-info-heading">
+      <h2 className="fm-pv-name" title={name}>{name}</h2>
+      <div className="fm-pv-meta">{detail}</div>
     </div>
-    <div className="fm-pv-name" title={name}>{name}</div>
-    <div className="fm-pv-meta">{itemCount === 1 ? "1 item" : `${itemCount} items`}</div>
-  </div>;
+  </header>;
 }
 
-/**
- * A Connected Folder's top level: two tiles side by side, Smart Search (its state as one
- * mark) and Customize, each opening Customize Connected Folder; then its Automations, each with
- * its on/off switch, then the ready-made ones it hasn't turned on, which Turn on creates. A new
- * section is one more <section className="fm-sec"> in the fragment.
- */
-function ConnectedFolderInfo({ onCustomize, indexEnabled, connectedFolderId, name, color, symbol, itemCount, automations, fixtureMode, fixtureIndex, onError }: {
+function FolderHeader({ name, color, symbol, itemCount, place, path, live }: {
+  name: string; color: string | null; symbol: ConnectedFolderIconOption["Icon"] | null; itemCount: number | null;
+  place: FileManagerPlace; path: string; live: boolean;
+}) {
+  const [requested, setRequested] = useState(false);
+  const kind = place.kind === "connected-folder" ? "Connected Folder" : "Folder";
+  return <>
+    <InfoHeader name={name} detail={<span className="fm-folder-meta">
+      <span>{kind}{itemCount === null ? "" : ` · ${itemCount.toLocaleString()} ${itemCount === 1 ? "item" : "items"}`}</span>
+      {live && canMeasureFolder(place, path)
+        ? <button type="button" className="fm-text-button" aria-expanded={requested} onClick={() => setRequested(!requested)}>{requested ? "Hide Size" : "Calculate Size"}</button> : null}
+    </span>} icon={color ? <TintedFolder color={color} symbol={symbol} /> : <span className="fm-ic fm-ic-folder" aria-hidden="true" />} />
+    {requested ? <div className="fm-card"><FolderSizeRows place={place} path={path} /></div> : null}
+  </>;
+}
+
+function ConnectedFolderActions({ onCustomize, indexEnabled, connectedFolderId, automations, automationError, onReloadAutomations, fixtureMode, fixtureIndex, onError }: {
   connectedFolderId: string;
-  name: string;
-  color: string | null;
-  symbol: ConnectedFolderIconOption["Icon"] | null;
-  itemCount: number;
-  automations: FolderAutomationView[];
+  automations: FolderAutomationView[] | undefined;
+  automationError: string | undefined;
+  onReloadAutomations: () => Promise<void>;
   fixtureMode: boolean;
   /** Opens Customize Connected Folder for the folder shown, at Smart Search when asked. */
   onCustomize?: (section?: "search") => void;
@@ -214,13 +223,14 @@ function ConnectedFolderInfo({ onCustomize, indexEnabled, connectedFolderId, nam
   fixtureIndex: ConnectedFolderIndexStatus | null;
   onError: (message: string | null) => void;
 }) {
-  const [busy, setBusy] = useState<string | null>(null);
-  const rows = automationCardRows(connectedFolderId, automations);
+  const [busy, setBusy] = useState(false);
+  const rows = automationCardRows(connectedFolderId, automations ?? []);
+  const enabled = rows.filter(row => row.on).length;
   async function toggle(row: AutomationCardRow, on: boolean) {
     const bridge = window.ampleFileDesktop?.automations;
     if (fixtureMode) { showToast({ text: "Automations are disabled in the preview", tone: "info" }); return; }
     if (!bridge) { showToast({ text: "Automations are available in the Mac app", tone: "info" }); return; }
-    setBusy(row.automationId);
+    setBusy(true);
     try {
       if (!on) await bridge.disable(row.automationId);
       else if (row.templateId && !row.existing) {
@@ -228,15 +238,14 @@ function ConnectedFolderInfo({ onCustomize, indexEnabled, connectedFolderId, nam
         await bridge.enableTemplate(connectedFolderId, row.templateId);
       } else if (row.templateId && bridge.enableTemplate) await bridge.enableTemplate(connectedFolderId, row.templateId);
       else await bridge.enable(row.automationId);
-      notifyFolderAutomationsChanged();
+      await onReloadAutomations();
     } catch (caught) {
       onError(errorText(caught).replace(/^Error invoking remote method '[^']*': (?:Error: )?/, ""));
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   }
   return <>
-    <FolderHeader name={name} color={color} symbol={symbol} itemCount={itemCount} />
     {onCustomize ? <div className="fm-info-tiles">
       {indexEnabled && <IndexStatusTile key={connectedFolderId} connectedFolderId={connectedFolderId} fixtureMode={fixtureMode} fixtureStatus={fixtureIndex} onOpen={() => onCustomize("search")} />}
       <button type="button" className="fm-info-tile" onClick={() => onCustomize()}>
@@ -244,30 +253,30 @@ function ConnectedFolderInfo({ onCustomize, indexEnabled, connectedFolderId, nam
         <span>Customize</span>
       </button>
     </div> : null}
-    <section className="fm-sec">
-      <h2 className="fm-sec-h">Automations</h2>
-      <div className="fm-card">
-        {rows.map((row) => <div className="fm-crow" key={row.automationId}>
-          <span className="fm-crow-n" title={row.description ?? row.title}>{row.title}</span>
-          <button
-            type="button"
-            className={`fm-sw${row.on ? " is-on" : ""}`}
-            role="switch"
-            aria-checked={row.on}
-            aria-label={row.title}
-            disabled={busy === row.automationId}
-            onClick={() => void toggle(row, !row.on)}
-          ><span className="fm-sw-knob" /></button>
-        </div>)}
-      </div>
-    </section>
+    <details className="fm-automations">
+      <summary>
+        <ChevronRight16Regular aria-hidden="true" />
+        <span>Automations</span>
+        {automations && !automationError ? <span className="fm-automations-count">{enabled} On</span> : null}
+      </summary>
+      {automationError ? <div className="fm-read-error" role="alert">
+        <span>Couldn’t load Automations. {automationError}</span>
+        <button type="button" className="fm-text-button" onClick={() => void onReloadAutomations()}>Try Again</button>
+      </div> : !automations ? <p className="fm-read-error" role="status">Loading Automations…</p> :
+        <div className="fm-card">{rows.map(row => <button key={row.automationId} type="button" role="switch"
+          className="fm-crow fm-crow-btn" aria-checked={row.on} disabled={busy} title={row.description}
+          onClick={() => void toggle(row, !row.on)}>
+          <span className="fm-automation-name">{row.title}</span>
+          <span className={`fm-sw${row.on ? " is-on" : ""}`} aria-hidden="true"><span className="fm-sw-knob" /></span>
+        </button>)}</div>}
+    </details>
   </>;
 }
 
 /** One file or folder: the preview (a picture shows itself), then where it is, when it changed, and its size. */
 interface ItemDetails { modifiedAt: string; createdAt?: string | null; permissions?: string; owner?: string; group?: string }
 
-function ItemInfo({ apiBase, place = null, entry, where, fixtureMode, itemCount }: { apiBase: string | null; place?: FileManagerPlace | null; entry: TreeEntry; where: string; fixtureMode: boolean; itemCount?: number }) {
+function ItemInfo({ apiBase, place, entry, where, fixtureMode, itemCount }: { apiBase: string | null; place: FileManagerPlace; entry: TreeEntry; where: string; fixtureMode: boolean; itemCount?: number | null }) {
   const [itemDetails, setItemDetails] = useState<{ url: string; details: ItemDetails } | null>(null);
   const [count, setCount] = useState<number | null>(null);
   const [rawImage, setRawImage] = useState<{ key: string; url: string } | null>(null);
@@ -299,7 +308,6 @@ function ItemInfo({ apiBase, place = null, entry, where, fixtureMode, itemCount 
   const thumbnail = useThumbnail(apiBase ?? "", entry, thumbnailSize("info"), Boolean(apiBase) && !fixtureMode && !link);
   const rawKey = apiBase && !fixtureMode && !link && entry.kind === "file" && previewableImage.test(entry.name) && !canThumbnail(entry)
     ? filePreviewKey(apiBase, entry) : null;
-  const folderSize = useFolderSize(place, apiBase, entry.path, entry.kind === "folder" && !link && !fixtureMode && Boolean(place));
   useEffect(() => {
     setRawImage(null);
     if (!apiBase || !rawKey) return;
@@ -312,32 +320,21 @@ function ItemInfo({ apiBase, place = null, entry, where, fixtureMode, itemCount 
   }, [apiBase, entry.path, rawKey]);
   const icon = fileManagerIcon(entry);
   const shownImage = thumbnail ?? (rawImage?.key === rawKey ? rawImage.url : null);
-  const measured = folderSize.state.status === "done" ? folderSizeText(folderSize.state.size) : null;
   const modifiedAt = details?.modifiedAt ?? entry.updatedAt;
   const folderCount = itemCount ?? count;
   const meta = link ? linkKindLabel(link, entry.package) : entry.package ? fileKindLabel(entry) : entry.kind === "folder"
     ? folderCount === null ? "Folder" : folderCount === 1 ? "1 item" : `${folderCount} items`
-    : `${fileKindLabel(entry)}${typeof entry.sizeBytes === "number" ? ` · ${formatBytes(entry.sizeBytes)}` : ""}`;
+    : fileKindLabel(entry);
   return <>
-    <div className="fm-hd">
-      <div className="fm-pv">{shownImage ? <img className="fm-pv-image" src={shownImage} alt="" /> : <span className={icon.className} data-label={icon.label} aria-hidden="true" />}</div>
-      <div className="fm-pv-name" title={entry.name}>{entry.name}</div>
-      <div className="fm-pv-meta">{meta}</div>
-    </div>
-    <section className="fm-sec">
-      <h2 className="fm-sec-h">Information</h2>
+    <InfoHeader name={entry.name} detail={meta} preview={shownImage} icon={<span className={icon.className} data-label={icon.label} aria-hidden="true" />} />
+    <section className="fm-sec" aria-label="Item Details">
       <div className="fm-card">
         <div className="fm-crow"><span className="fm-crow-l">Where</span><span className="fm-crow-v" title={where}>{where}</span></div>
         {link ? <div className="fm-crow"><span className="fm-crow-l">{link.target === "missing" ? "Missing" : "Original"}</span><span className="fm-crow-v" title={link.targetPath}>{link.targetPath}</span></div> : null}
         {details?.createdAt ? <div className="fm-crow"><span className="fm-crow-l">Created</span><span className="fm-crow-v">{formatFileManagerDate(details.createdAt)}</span></div> : null}
         {modifiedAt ? <div className="fm-crow"><span className="fm-crow-l">Modified</span><span className="fm-crow-v">{formatFileManagerDate(modifiedAt)}</span></div> : null}
         {entry.kind === "file" && typeof entry.sizeBytes === "number" ? <div className="fm-crow"><span className="fm-crow-l">Size</span><span className="fm-crow-v">{formatBytes(entry.sizeBytes)}</span></div> : null}
-        {folderSize.state.status === "calculating" ? <div className="fm-crow"><span className="fm-crow-l">Size</span><span className="fm-crow-v" aria-live="polite">Calculating…</span></div> : null}
-        {measured ? <>
-          <div className="fm-crow"><span className="fm-crow-l">Size</span><span className="fm-crow-v" title={measured.detail ?? measured.items}>{measured.size}</span><button type="button" className="fm-text-button" title="Measure again" onClick={folderSize.recalculate}>Recalculate</button></div>
-          <div className="fm-crow"><span className="fm-crow-l">Contains</span><span className="fm-crow-v">{measured.items}</span></div>
-        </> : null}
-        {folderSize.state.status === "error" ? <div className="fm-crow"><span className="fm-crow-l">Size</span><span className="fm-crow-v" title={folderSize.state.message}>Couldn’t measure</span><button type="button" className="fm-text-button" onClick={folderSize.recalculate}>Try Again</button></div> : null}
+        {entry.kind === "folder" && !link && !fixtureMode ? <FolderSizeRows key={detailUrl ?? entry.path} place={place} path={entry.path} /> : null}
         {details?.permissions ? <div className="fm-crow"><span className="fm-crow-l">Permissions</span><span className="fm-crow-v">{details.permissions}</span></div> : null}
         {details?.owner ? <div className="fm-crow"><span className="fm-crow-l">Owner</span><span className="fm-crow-v" title={details.owner}>{details.owner}</span></div> : null}
         {details?.group ? <div className="fm-crow"><span className="fm-crow-l">Group</span><span className="fm-crow-v" title={details.group}>{details.group}</span></div> : null}
@@ -346,28 +343,28 @@ function ItemInfo({ apiBase, place = null, entry, where, fixtureMode, itemCount 
   </>;
 }
 
+function FolderSizeRows({ place, path }: { place: FileManagerPlace; path: string }) {
+  const { state, recalculate } = useFolderSize(place, placeApiBase(place), path, true);
+  if (state.status === "idle") return null;
+  if (state.status === "calculating") return <div className="fm-crow" role="status"><span className="fm-crow-l">Size</span><span className="fm-crow-v">Calculating…</span></div>;
+  if (state.status === "error") return <div className="fm-crow"><span className="fm-crow-l">Size</span><span className="fm-crow-v" title={state.message}>Couldn’t measure</span><button type="button" className="fm-text-button" onClick={recalculate}>Try Again</button></div>;
+  const measured = folderSizeText(state.size);
+  return <>
+    <div className="fm-crow"><span className="fm-crow-l">Size</span><span className="fm-crow-v" title={measured.detail ?? measured.items}>{measured.size}</span><button type="button" className="fm-text-button" title="Measure again" onClick={recalculate}>Recalculate</button></div>
+    <div className="fm-crow"><span className="fm-crow-l">Contains</span><span className="fm-crow-v">{measured.items}</span></div>
+  </>;
+}
+
 /** Info while the Trash is shown: what it is, or the item chosen there. */
 function TrashInfo({ selection }: { selection: readonly TrashItem[] }) {
   if (selection.length !== 1) {
-    return <>
-      <div className="fm-hd">
-        <div className="fm-pv"><span className="fm-ic fm-ic-folder" aria-hidden="true" /></div>
-        <div className="fm-pv-name">{selection.length ? `${selection.length} items` : "Trash"}</div>
-        <div className="fm-pv-meta">{selection.length ? "In the Trash" : "The computer’s Trash"}</div>
-      </div>
-      <section className="fm-sec"><p className="fm-size-note">{trashDifferenceText}</p></section>
-    </>;
+    return <InfoHeader name={selection.length ? `${selection.length} items` : "Trash"} detail={selection.length ? "In the Trash" : "The computer’s Trash"} icon={<TrashGlyph />} />;
   }
   const item = selection[0]!;
   const icon = fileManagerIcon({ name: item.name, kind: item.kind === "folder" ? "folder" : "file" });
   return <>
-    <div className="fm-hd">
-      <div className="fm-pv"><span className={icon.className} data-label={icon.label} aria-hidden="true" /></div>
-      <div className="fm-pv-name" title={item.name}>{item.name}</div>
-      <div className="fm-pv-meta">In the Trash</div>
-    </div>
-    <section className="fm-sec">
-      <h2 className="fm-sec-h">Information</h2>
+    <InfoHeader name={item.name} detail="In the Trash" icon={<span className={icon.className} data-label={icon.label} aria-hidden="true" />} />
+    <section className="fm-sec" aria-label="Item Details">
       <div className="fm-card">
         <div className="fm-crow"><span className="fm-crow-l">Was in</span><span className="fm-crow-v" title={item.originalPath ?? undefined}>{trashLocationText(item)}</span></div>
         {item.deletedAt ? <div className="fm-crow"><span className="fm-crow-l">Deleted</span><span className="fm-crow-v">{formatFileManagerDate(item.deletedAt)}</span></div> : null}
@@ -378,211 +375,23 @@ function TrashInfo({ selection }: { selection: readonly TrashItem[] }) {
   </>;
 }
 
-function SelectionInfo({ selection, sizeOf }: { selection: TreeEntry[]; sizeOf: (entry: TreeEntry) => string }) {
-  const sameKind = selection.every((entry) => fileKindLabel(entry) === fileKindLabel(selection[0]!));
+function SelectionInfo({ selection }: { selection: TreeEntry[] }) {
   return <>
-    <div className="fm-hd">
-      <div className="fm-multi" aria-hidden="true">
-        {selection.slice(0, 3).map((entry, index) => {
-          const icon = fileManagerIcon(entry);
-          return <span key={entry.path} className={`${icon.className} fm-multi-${index}`} data-label={icon.label} />;
-        })}
-      </div>
-      <div className="fm-pv-name">{selection.length} items</div>
-      <div className="fm-pv-meta">{sameKind ? `${selection.length} ${pluralKind(fileKindLabel(selection[0]!))}` : "Different kinds"}</div>
-    </div>
     <section className="fm-sec">
-      <h2 className="fm-sec-h">Selected</h2>
+      <h2 className="fm-sec-h">{selection.length.toLocaleString()} Items Selected</h2>
       <div className="fm-card">
         {selection.slice(0, 8).map((entry) => {
           const icon = fileManagerIcon(entry);
           return <div className="fm-crow" key={entry.path}>
             <span className="fm-crow-icon"><span className={icon.className} data-label={icon.label} aria-hidden="true" /></span>
             <span className="fm-crow-n" title={entry.name}>{entry.name}</span>
-            <span className="fm-crow-s">{sizeOf(entry)}</span>
+            <span className="fm-crow-s">{typeof entry.sizeBytes === "number" && entry.kind === "file" ? formatBytes(entry.sizeBytes) : ""}</span>
           </div>;
         })}
+        {selection.length > 8 ? <div className="fm-crow fm-crow-s">{selection.length - 8} more</div> : null}
       </div>
     </section>
   </>;
-}
-
-/**
- * History as the design draws it: Chats open in the panel; a change says
- * Undo ("Before …") or Restore; one file's versions mark the Current one and
- * offer Restore on the others. Every restore leaves its own restore point,
- * and the toast's Undo goes back to it.
- */
-function HistoryList({ connectedFolder, file, fixture, chatStatuses, refreshKey, onOpenChat, onRestored, onError }: {
-  connectedFolder: ConnectedFolderSummary;
-  file: TreeEntry | null;
-  fixture: ConnectedFolderUiFixture | null;
-  chatStatuses: Readonly<Record<string, "running" | "attention">>;
-  refreshKey: number;
-  onOpenChat: (conversationId: string, title: string) => void;
-  onRestored: () => void;
-  onError: (message: string | null) => void;
-}) {
-  const [rows, setRows] = useState<HistoryRow[] | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [revision, setRevision] = useState(0);
-  // A Worker turn starting or ending adds a Chat or a restore point.
-  useEffect(() => {
-    if (fixture) return;
-    let timer: number | null = null;
-    const unsubscribe = subscribeControlEvents((hint) => {
-      if (hint !== "activity") return;
-      if (timer !== null) window.clearTimeout(timer);
-      timer = window.setTimeout(() => { timer = null; setRevision((value) => value + 1); }, 300);
-    });
-    return () => { unsubscribe(); if (timer !== null) window.clearTimeout(timer); };
-  }, [fixture]);
-  const [loadedKey, setLoadedKey] = useState<string | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    // A reload keeps the rows on screen; only a different list starts from Loading.
-    const key = `${connectedFolder.id}\0${file?.path ?? ""}`;
-    if (key !== loadedKey) setRows(null);
-    async function load(): Promise<HistoryRow[]> {
-      if (fixture) {
-        const chats = file ? [] : (fixture.conversations[connectedFolder.id] ?? []).map((chat) => chatRow(chat));
-        const changes = file ? [] : (fixture.checkpoints[connectedFolder.id] ?? []).map(changeRow);
-        return [...chats, ...changes];
-      }
-      if (file) {
-        const [body, current] = await Promise.all([
-          queueHistoryRequest(connectedFolder.id, () => api<{ versions: FileVersionEntry[] }>(`/api/connected-folders/${connectedFolder.id}/history/file-versions?path=${encodeURIComponent(file.path)}`)),
-          api<{ hashSha256: string | null }>(`/api/connected-folders/${connectedFolder.id}/file-info?path=${encodeURIComponent(file.path)}`).catch(() => ({ hashSha256: null })),
-        ]);
-        let currentShown = false;
-        return body.versions.map((version, index) => {
-          const isCurrent = !currentShown && Boolean(current.hashSha256) && version.hashSha256 === current.hashSha256;
-          if (isCurrent) currentShown = true;
-          return {
-            id: `version:${version.checkpointId}:${index}`,
-            kind: "change" as const,
-            title: version.checkpointLabel ? restorePointTitle({ label: version.checkpointLabel, reason: "" }) : "Saved version",
-            at: version.capturedAt || version.modifiedAt,
-            detail: formatBytes(version.sizeBytes),
-            action: isCurrent ? { kind: "current" as const } : { kind: "version" as const, path: file.path, hashSha256: version.hashSha256 },
-          };
-        });
-      }
-      const [chats, checkpoints] = await Promise.all([
-        api<{ conversations: ConversationSummary[] }>(`/api/connected-folders/${connectedFolder.id}/conversations`).then((body) => body.conversations).catch(() => [] as ConversationSummary[]),
-        queueHistoryRequest(connectedFolder.id, () => api<{ checkpoints: ConnectedFolderCheckpoint[] }>(`/api/connected-folders/${connectedFolder.id}/history/checkpoints?view=panel`)).then((body) => body.checkpoints),
-      ]);
-      return [...chats.filter((chat) => !chat.archivedAt).map(chatRow), ...checkpoints.map(changeRow)];
-    }
-    load()
-      .then((loaded) => { if (!cancelled) { setRows(loaded); setLoadedKey(key); } })
-      .catch((caught) => { if (!cancelled) { setRows([]); onError(errorText(caught)); } });
-    return () => { cancelled = true; };
-  }, [file?.path, fixture, revision, refreshKey, connectedFolder.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Changes on top and Chats below, newest first in each, with no filter.
-  const sections = useMemo(() => {
-    const sorted = [...(rows ?? [])].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-    return { changes: sorted.filter((row) => row.kind === "change"), chats: sorted.filter((row) => row.kind === "chat") };
-  }, [rows]);
-  // Each section shows its newest few until the person asks for the rest.
-  const [expanded, setExpanded] = useState<{ changes: boolean; chats: boolean }>({ changes: false, chats: false });
-  useEffect(() => { setExpanded({ changes: false, chats: false }); }, [connectedFolder.id, file?.path]);
-
-  async function restoreRestorePoint(checkpointId: string): Promise<{ safetyCheckpointId: string }> {
-    return queueHistoryRequest(connectedFolder.id, () => api<{ safetyCheckpointId: string }>(`/api/connected-folders/${connectedFolder.id}/history/checkpoints/${encodeURIComponent(checkpointId)}/restore`, { method: "POST", body: {} }));
-  }
-
-  async function run(row: HistoryRow) {
-    const action = row.action;
-    if (!action || action.kind === "current") return;
-    if (fixture) { showToast({ text: "Restoring is disabled in the preview", tone: "info" }); return; }
-    setBusy(row.id);
-    try {
-      const result = action.kind === "version"
-        ? (await queueHistoryRequest(connectedFolder.id, () => api<{ result: { safetyCheckpointId: string } }>(`/api/connected-folders/${connectedFolder.id}/history/file-versions`, { method: "POST", body: { path: action.path, hashSha256: action.hashSha256 } }))).result
-        : await restoreRestorePoint(action.checkpointId);
-      onRestored();
-      setRevision((value) => value + 1);
-      showToast({
-        // "Before deleting budget.md" undone reads "Undid deleting budget.md".
-        text: action.kind === "version" ? `Restored ${file?.name ?? "the file"}` : action.kind === "undo" ? `Undid ${row.title.replace(/^Before\s+/, "").replace(/^a /, "")}` : `Restored “${row.title}”`,
-        tone: "success",
-        actionLabel: "Undo",
-        durationMs: 8000,
-        onAction: () => {
-          void restoreRestorePoint(result.safetyCheckpointId)
-            .then(() => { onRestored(); setRevision((value) => value + 1); })
-            .catch((caught) => onError(errorText(caught)));
-        },
-      });
-    } catch (caught) {
-      onError(errorText(caught));
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  const changeView = (row: HistoryRow) => <div className="fm-crow" key={row.id}>
-    <span className="fm-crow-glyph" aria-hidden="true"><History16Regular /></span>
-    <span className="fm-crow-t"><span title={row.title}>{row.title}</span><span className="fm-crow-s">{historyTimeLabel(row.at)}{row.detail ? ` · ${row.detail}` : ""}</span></span>
-    {row.action?.kind === "current" ? <span className="fm-crow-tag">Current</span> : null}
-    {row.action && row.action.kind !== "current" ? <button type="button" className="fm-btn is-small fm-history-action" disabled={busy !== null} onClick={() => void run(row)}>{row.action.kind === "undo" ? "Undo" : "Restore"}</button> : null}
-  </div>;
-  const chatView = (row: HistoryRow) => {
-    const status = chatStatuses[`${connectedFolder.id}:${row.conversationId}`];
-    return <button type="button" className="fm-crow fm-crow-btn" key={row.id} onClick={() => onOpenChat(row.conversationId!, row.title)}>
-      <span className="fm-crow-glyph" aria-hidden="true"><Chat16Regular /></span>
-      <span className="fm-crow-t"><span title={row.title}>{row.title}</span><span className="fm-crow-s">{historyTimeLabel(row.at)}</span></span>
-      {status ? <span className={`fm-dot ${status === "running" ? "is-run" : "is-done"}`} aria-label={status === "running" ? "Working" : "New reply"} role="img" /> : null}
-      <ChevronRight16Regular className="fm-crow-chev" aria-hidden="true" />
-    </button>;
-  };
-  const section = (key: "changes" | "chats", title: string, items: HistoryRow[], empty: string, view: (row: HistoryRow) => ReactNode) => {
-    const open = expanded[key] || items.length <= historySectionRows + 1;
-    const shown = open ? items : items.slice(0, historySectionRows);
-    return <section className="fm-sec" key={key}>
-      <h2 className="fm-sec-h">{title}</h2>
-      {items.length ? <div className="fm-card">
-        {shown.map(view)}
-        {items.length > historySectionRows + 1 ? <button type="button" className="fm-crow fm-crow-btn fm-crow-more" aria-expanded={expanded[key]} onClick={() => setExpanded((current) => ({ ...current, [key]: !current[key] }))}>
-          {expanded[key] ? "Show Less" : `Show ${items.length - historySectionRows} More`}
-        </button> : null}
-      </div> : <p className="fm-sec-empty">{empty}</p>}
-    </section>;
-  };
-
-  if (rows === null) return <p className="fm-panel-empty">Loading…</p>;
-  return file
-    ? section("changes", "Versions", sections.changes, "No earlier versions yet.", changeView)
-    : <>
-      {section("changes", "Changes", sections.changes, "No changes yet.", changeView)}
-      {section("chats", "Chats", sections.chats, "No Chats yet.", chatView)}
-    </>;
-}
-
-/** How many rows a History section shows before "Show More". */
-const historySectionRows = 5;
-
-function chatRow(chat: Pick<ConversationSummary, "id" | "title" | "updatedAt">): HistoryRow {
-  return { id: `chat:${chat.id}`, kind: "chat", conversationId: chat.id, title: chat.title || "New Chat", at: chat.updatedAt };
-}
-
-function changeRow(checkpoint: ConnectedFolderCheckpoint): HistoryRow {
-  const title = restorePointTitle(checkpoint);
-  return {
-    id: `change:${checkpoint.checkpointId}`,
-    kind: "change",
-    title,
-    at: checkpoint.createdAt,
-    detail: checkpoint.fileCount === 1 ? "1 file" : `${checkpoint.fileCount} files`,
-    // A "Before …" restore point undoes what came after it; any other goes back to it.
-    action: { kind: /^Before\b/.test(title) ? "undo" : "restore", checkpointId: checkpoint.checkpointId },
-  };
-}
-
-function pluralKind(kind: string): string {
-  return kind.endsWith("s") ? kind : `${kind}s`;
 }
 
 /**

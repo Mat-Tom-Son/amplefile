@@ -62,7 +62,7 @@ export function TrashView({ fixtureMode, query, onShow, onSelectionChange, onCou
   /** Put Back's Show: the item in its folder, selected. */
   onShow: (location: FileManagerLocation, select: string | null) => void;
   onSelectionChange?: (items: TrashItem[]) => void;
-  /** How many items the Trash holds, for the path bar's status. */
+  /** How many items match the current Trash search, for the path bar. */
   onCount?: (count: number | null) => void;
   onError: (message: string | null) => void;
   /**
@@ -92,6 +92,8 @@ export function TrashView({ fixtureMode, query, onShow, onSelectionChange, onCou
       setLoadError(null);
     } catch (caught) {
       if (request !== requestRef.current) return;
+      setListing(null);
+      setSelection([]);
       setLoadError(errorText(caught));
     }
   }, [fixtureMode]);
@@ -112,7 +114,7 @@ export function TrashView({ fixtureMode, query, onShow, onSelectionChange, onCou
   const chosen = useMemo(() => shown.filter((item) => selectedIds.has(item.id)), [selectedIds, shown]);
   const chosenIndex = order.indexOf(selection.at(-1) ?? "");
   useEffect(() => { onSelectionChange?.(chosen); }, [chosen]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { onCount?.(listing ? listing.items.length : null); }, [listing]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { onCount?.(listing ? shown.length : null); }, [listing, shown.length, onCount]);
   useEffect(() => () => onSelectionChange?.([]), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   function select(ids: string[], anchor = ids.at(-1) ?? null) {
@@ -275,7 +277,7 @@ export function TrashView({ fixtureMode, query, onShow, onSelectionChange, onCou
       {loadError && !listing ? <div className="fm-empty">
         <span className="fm-empty-text">{loadError}</span>
         <button type="button" className="fm-text-button" onClick={() => void load()}>Try Again</button>
-      </div> : !listing ? <p className="fm-empty">Loading…</p>
+      </div> : !listing ? <p className="fm-empty" role="status">Loading Trash…</p>
         : empty ? <p className="fm-empty">{unavailable ? "No items found on the drives AmpleFile checked." : "The Trash is empty."}</p>
         : !shown.length ? <p className="fm-empty">No items in the Trash match “{query.trim()}”</p> : null}
       <FileManagerRows items={shown} chosenIndex={chosenIndex} scrollRef={listRef} renderRow={(item, index, top) => {

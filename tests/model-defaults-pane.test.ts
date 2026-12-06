@@ -62,9 +62,9 @@ function serve(start: ModelDefaults | { available: false }) {
 const row = (id: string) => [...document.querySelectorAll<HTMLElement>("[data-model-defaults-row]")].find((node) => node.dataset.modelDefaultsRow === id)!;
 /** What a row shows: its name, the model in its closed picker, and whether it follows the default. */
 const shown = () => [...document.querySelectorAll<HTMLElement>("[data-model-defaults-row]")].map((node) => [
-  node.querySelector(".model-defaults-name")!.textContent,
+  node.querySelector("th")!.textContent,
   /Fast|Deep|sonnet/.exec(node.querySelector('[aria-haspopup="listbox"]')!.textContent!)?.[0] ?? null,
-  node.querySelector(".model-defaults-following") ? "Default" : [...node.querySelectorAll("button")].some((button) => button.textContent === "Use Default") ? "Use Default" : "",
+  node.textContent?.endsWith("Default") && !node.textContent.endsWith("Use Default") ? "Default" : [...node.querySelectorAll("button")].some((button) => button.textContent === "Use Default") ? "Use Default" : "",
 ]);
 
 test("AI Models lists the default, the AmpleFile Agent and each Connected Folder; choosing a model saves that row alone, and Use Default takes it back", async (t) => {
@@ -79,7 +79,9 @@ test("AI Models lists the default, the AmpleFile Agent and each Connected Folder
   await dom.render(createElement(ModelDefaultsPane, { connectedFolders: [], focus: { modelRow: "taxes" }, onOpenProviders() {} }));
   await dom.waitFor(() => Boolean(row("taxes")));
 
-  assert.deepEqual(shown(), [["Everything", "Fast", ""], ["AmpleFile Agent", "Fast", "Default"], ["Notes", "Fast", "Default"], ["Taxes", "Deep", "Use Default"]]);
+  assert.deepEqual(shown(), [["Default Model", "Fast", ""], ["AmpleFile Agent", "Fast", "Default"], ["Notes", "Fast", "Default"], ["Taxes", "Deep", "Use Default"]]);
+  assert.equal(document.querySelector("#image-model")?.textContent, "Automatic");
+  assert.equal([...document.querySelectorAll("button")].filter(button => button.textContent === "Open AI Providers").length, 1);
   assert.ok(row("taxes").contains(document.activeElement), "opened for one Connected Folder, the keyboard starts at its model");
 
   const pick = async (id: string, model: string) => {
@@ -93,7 +95,7 @@ test("AI Models lists the default, the AmpleFile Agent and each Connected Folder
   await dom.waitFor(() => api.saves.length === 1);
   await dom.waitFor(() => shown()[2]![2] === "Use Default");
   assert.deepEqual(api.saves[0], { target: { kind: "connected-folder", connectedFolderId: "notes" }, choice: { provider: "codex", model: "deep" } });
-  assert.deepEqual(shown(), [["Everything", "Fast", ""], ["AmpleFile Agent", "Fast", "Default"], ["Notes", "Deep", "Use Default"], ["Taxes", "Deep", "Use Default"]]);
+  assert.deepEqual(shown(), [["Default Model", "Fast", ""], ["AmpleFile Agent", "Fast", "Default"], ["Notes", "Deep", "Use Default"], ["Taxes", "Deep", "Use Default"]]);
 
   await dom.act(() => [...row("taxes").querySelectorAll("button")].find((button) => button.textContent === "Use Default")!.click());
   await dom.waitFor(() => api.saves.length === 2);
@@ -107,7 +109,7 @@ test("AI Models lists the default, the AmpleFile Agent and each Connected Folder
   await dom.waitFor(() => api.saves.length === 4);
   assert.deepEqual(api.saves[3], { target: { kind: "agent" }, choice: { provider: "codex", model: "fast" } });
   await dom.waitFor(() => shown()[1]![2] === "Use Default");
-  assert.deepEqual(shown(), [["Everything", "Deep", ""], ["AmpleFile Agent", "Fast", "Use Default"], ["Notes", "Deep", "Use Default"], ["Taxes", "Deep", "Default"]]);
+  assert.deepEqual(shown(), [["Default Model", "Deep", ""], ["AmpleFile Agent", "Fast", "Use Default"], ["Notes", "Deep", "Use Default"], ["Taxes", "Deep", "Default"]]);
 
   await dom.act(() => api.replaceFolders([{ connectedFolderId: "notes", name: "Research Notes", own: { provider: "codex", model: "deep" } }, { connectedFolderId: "plans", name: "Plans", own: null }]));
   await dom.waitFor(() => Boolean(row("plans")));
@@ -122,10 +124,10 @@ test("with no provider ready, AI Models says so and opens AI Providers; a model 
   });
   t.after(async () => { await dom.cleanup(); api.restore(); });
   let opened = 0;
-  await dom.render(createElement(ModelDefaultsPane, { connectedFolders: [], onOpenProviders: () => { opened += 1; }, unavailable: "no table" }));
+  await dom.render(createElement(ModelDefaultsPane, { connectedFolders: [], onOpenProviders: () => { opened += 1; } }));
   await dom.waitFor(() => Boolean(row("agent")));
   assert.match(document.body.textContent!, /No AI agent app is ready on this Mac\./);
-  assert.deepEqual(shown(), [["Everything", null, ""], ["AmpleFile Agent", "sonnet", "Use Default"]]);
+  assert.deepEqual(shown(), [["Default Model", null, ""], ["AmpleFile Agent", "sonnet", "Use Default"]]);
   assert.equal(row("default").querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!.disabled, true);
   await dom.act(() => [...document.querySelectorAll("button")].find((button) => button.textContent === "Open AI Providers")!.click());
   assert.equal(opened, 1);
@@ -134,9 +136,9 @@ test("with no provider ready, AI Models says so and opens AI Providers; a model 
 test("the preview's table follows the Connected Folders it is given and keeps a choice made in it", async (t) => {
   const dom = await createDomHarness();
   t.after(() => dom.cleanup());
-  await dom.render(createElement(ModelDefaultsPane, { fixtureMode: true, connectedFolders: [{ id: "a", name: "Home projects" }, { id: "b", name: "Bathroom remodel" }], onOpenProviders() {}, unavailable: null }));
+  await dom.render(createElement(ModelDefaultsPane, { fixtureMode: true, connectedFolders: [{ id: "a", name: "Home projects" }, { id: "b", name: "Bathroom remodel" }], onOpenProviders() {} }));
   await dom.waitFor(() => Boolean(row("b")));
   assert.deepEqual([...document.querySelectorAll<HTMLElement>("[data-model-defaults-row]")].map((node) => node.dataset.modelDefaultsRow), ["default", "agent", "a", "b"]);
   await dom.act(() => [...row("b").querySelectorAll("button")].find((button) => button.textContent === "Use Default")!.click());
-  assert.ok(row("b").querySelector(".model-defaults-following"));
+  assert.match(row("b").textContent!, /Default$/);
 });

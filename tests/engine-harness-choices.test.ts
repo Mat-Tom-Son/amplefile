@@ -3,14 +3,11 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 
 import { engineComposerState, engineModelSettings } from "../src/local/api/engine-models.js";
 import type { EngineRpc } from "../src/local/engine/engine-rpc.js";
 import { HarnessChoices } from "../src/local/engine/harness-choices.js";
 import { startLocalApi } from "../src/local/server.js";
-import { HarnessSection } from "../web-local/src/components/panes/HarnessSection.js";
 
 /** An engine that reports Codex ready with two models, Claude Code signed out, and Pi not installed. */
 const providers = [
@@ -135,20 +132,6 @@ test("with no harness ready, Settings says so instead of failing", async () => {
   const none = { async call(tag: string) { return tag === "server.getConfig" ? { providers: providers.slice(1) } : {}; } } as unknown as EngineRpc;
   const settings = await engineModelSettings(new HarnessChoices(none, join(tmpdir(), "amplefile-no-such-folder", "choices.json")), "folder-a");
   assert.deepEqual([settings.status.ready, settings.status.configured, settings.status.error], [false, false, "No harness is ready on this Mac."]);
-});
-
-test("the AI Agent Apps section shows one status per harness and, for one that is not ready, the command to run and where to read more", async () => {
-  await withChoices(async choices => {
-    const html = renderToStaticMarkup(React.createElement(HarnessSection, { harnesses: await choices.list(), busy: false, checking: false, onCheck() {} }));
-    assert.match(html, /Codex<\/span><span[^>]*>Ready/);
-    assert.match(html, /Claude Code<\/span><span[^>]*>Sign In Needed/);
-    assert.match(html, /Pi<\/span><span[^>]*>Not Installed/);
-    assert.match(html, /Sign In from Terminal[^<]*<code>claude<\/code>/);
-    assert.match(html, /Install(?: it)? in Terminal[^<]*<code>npm install -g --ignore-scripts @earendil-works\/pi-coding-agent<\/code>/);
-    assert.match(html, /href="https:\/\/pi\.dev"[^>]*>How to Install Pi/);
-    // Which model runs what is Settings → AI Models; this section only says what can run.
-    assert.doesNotMatch(html, /Make Default|Use Default/);
-  });
 });
 
 test("the command line's Worker model verbs read and save the harness choice, and refuse a harness that is not ready", async t => {

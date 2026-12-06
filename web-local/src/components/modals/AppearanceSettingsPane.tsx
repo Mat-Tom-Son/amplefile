@@ -1,3 +1,4 @@
+import { SettingsError } from "../../ui/SettingsControls";
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { applicationPalettes, builtInAppearancePresets, defaultApplicationAppearance, type ApplicationAppearance, type AppearancePreset } from "../../../../src/shared/application-appearance.js";
@@ -54,7 +55,7 @@ export function AppearanceSettingsPane({ appearance, connectedFolder, onCustomiz
   return <div className="appearance-settings">
     <section className="appearance-settings-section" aria-labelledby="appearance-preview-title">
       <div className="appearance-settings-section-heading"><h3 id="appearance-preview-title">Preview</h3><div className="appearance-settings-actions"><button type="button" disabled={!appearance.canUndo} onClick={store.undo}>Undo</button><button type="button" disabled={atDefaults} onClick={store.reset}>Reset</button></div></div>
-      {appearance.error ? <p className="appearance-settings-error" role="alert">{appearance.error}</p> : null}
+      {appearance.error ? <SettingsError>{appearance.error}</SettingsError> : null}
       <FileManagerPreview />
       <h3 className="appearance-settings-presets-heading" id="appearance-presets-title">Presets</h3>
       <div className="appearance-settings-presets" role="group" aria-labelledby="appearance-presets-title">
@@ -78,7 +79,7 @@ export function AppearanceSettingsPane({ appearance, connectedFolder, onCustomiz
         <select aria-label="Accent Source" value={p.accent === "system" ? "system" : "custom"} onChange={(event) => { update({ accent: event.target.value === "system" ? "system" : applicationPalettes[p.palette].accent }); setAccentError(null); setAccentDraft(null); }}><option value="system">Device Accent</option><option value="custom">Custom Color</option></select>
         {p.accent !== "system" ? <><input type="color" aria-label="Choose Accent Color" value={p.accent} onChange={(event) => { update({ accent: event.target.value }); setAccentDraft(null); setAccentError(null); }} /><input className="appearance-accent-hex" aria-label="Accent Hex Color" maxLength={7} value={accentDraft ?? p.accent} onChange={(event) => setAccentDraft(event.target.value)} onBlur={() => { if (accentDraft === null) return; if (/^#[0-9a-f]{6}$/i.test(accentDraft)) { update({ accent: accentDraft }); setAccentDraft(null); setAccentError(null); } else setAccentError("Use a color such as #397451."); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} /></> : null}
       </div></div>
-      {accentError ? <p className="appearance-settings-error" role="alert">{accentError}</p> : null}
+      {accentError ? <SettingsError>{accentError}</SettingsError> : null}
     </section>
     <section className="appearance-settings-section" aria-labelledby="appearance-interface-title">
       <h3 id="appearance-interface-title">Interface</h3>
@@ -94,7 +95,7 @@ export function AppearanceSettingsPane({ appearance, connectedFolder, onCustomiz
       <Choice label="Reading Width" value={p.measure} onChange={(measure) => update({ measure })} options={[["focused", "Focused"], ["standard", "Standard"], ["wide", "Wide"]]} />
       <Choice label="Line Spacing" value={p.spacing} onChange={(spacing) => update({ spacing })} options={[["tight", "Tight"], ["standard", "Standard"], ["relaxed", "Relaxed"]]} />
       <Choice label="Your Messages" value={p.messages} onChange={(messages) => update({ messages })} options={[["tinted", "Tinted"], ["quiet", "Quiet"]]} />
-      <Choice label="Worker Steps" detail="Shown while a Worker is working" value={p.chatSteps} onChange={(chatSteps) => update({ chatSteps })} options={[["every", "Show Every Step"], ["current", "Show the Current Step Only"]]} />
+      <Choice label="Worker Steps" value={p.chatSteps} onChange={(chatSteps) => update({ chatSteps })} options={[["every", "Show Every Step"], ["current", "Show the Current Step Only"]]} />
       <Choice label="Code Font" value={p.codeFont} onChange={(codeFont) => update({ codeFont })} options={[["system", "System Monospace"], ["menlo", "Menlo"], ["consolas", "Consolas"]]} />
     </section>
     <section className="appearance-settings-section" aria-labelledby="appearance-accessibility-title">
@@ -110,7 +111,7 @@ export function AppearanceSettingsPane({ appearance, connectedFolder, onCustomiz
         <input ref={fileRef} hidden type="file" accept=".json,application/json" aria-label="Import Appearance Preset" onChange={(event) => { void importFile(event.target.files?.[0]); event.currentTarget.value = ""; }} />
       </form>
       {appearance.presets.map((preset) => <div className="appearance-settings-saved" key={preset.name}><span>{preset.name}</span><div className="appearance-settings-actions"><button type="button" aria-label={`Apply ${preset.name}`} onClick={() => store.applyPreset(preset.preferences)}>Apply</button><button type="button" aria-label={`Export ${preset.name}`} onClick={() => runPreset(() => exportPreset(preset))}>Export</button><button type="button" aria-label={`Remove ${preset.name}`} onClick={() => runPreset(() => store.removePreset(preset.name))}>Remove</button></div></div>)}
-      {presetError || appearance.presetsError ? <p className="appearance-settings-error" role="alert">{presetError ?? appearance.presetsError}</p> : null}
+      {presetError || appearance.presetsError ? <SettingsError>{presetError ?? appearance.presetsError}</SettingsError> : null}
     </section>
     {connectedFolder && onCustomizeConnectedFolder ? <section className="appearance-settings-connected-folder"><div><h3>{connectedFolder.name}</h3></div><button type="button" onClick={() => onCustomizeConnectedFolder(connectedFolder.id)}>Customize This Connected Folder</button></section> : null}
   </div>;

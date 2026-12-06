@@ -64,11 +64,10 @@ test("the popover preview starts a sample Chat and changes reasoning locally", a
   assert.equal(dom.container.querySelector(".popover-message.user")?.textContent, "Preview message");
   assert.equal(dom.container.querySelector("textarea")?.value, "");
 
-  const reasoning = dom.container.querySelector<HTMLSelectElement>("select.composer-thinking")!;
-  await dom.act(() => {
-    reasoning.value = "high";
-    reasoning.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  assert.match(reasoning.getAttribute("aria-label")!, /: high$/);
+  const model = () => dom.container.querySelector<HTMLButtonElement>('button[aria-label^="Change the model"]')!;
+  await dom.act(() => model().click());
+  const high = [...dom.container.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(option => option.textContent === "High")!;
+  await dom.act(() => high.click());
+  assert.match(model().getAttribute("aria-label")!, /Reasoning: High/);
   assert.deepEqual(fetches, []);
 });

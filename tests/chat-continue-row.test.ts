@@ -55,7 +55,7 @@ test("an interrupted reply's row shows Continue as soon as it is offered, and ca
   assert.deepEqual(calls, ["second"], "the row never keeps an old handler");
 });
 
-test("a stopped reply's card claims a saved reply only when the record marks one, and names kept steps on their own", async (t) => {
+test("Stop shows one status and preserves the actual partial reply and recorded command", async (t) => {
   const ChatMessageRow = await loadChatMessageRow(t);
   const dom = await createDomHarness();
   t.after(() => dom.cleanup());
@@ -65,17 +65,18 @@ test("a stopped reply's card claims a saved reply only when the record marks one
     copied: false, showLanding: false, suppressEnterAnimation: true,
     connectedFolderId: "space-0123456789abcdef", connectedFolderRoot: "/tmp/connected-folder", onCopyMessage: () => {},
   });
-  const card = () => dom.container.querySelector(".turn-interruption")!.textContent!;
-
+  const status = () => dom.container.querySelector('[role="status"]')?.textContent;
   await dom.render(row({}));
-  assert.match(card(), /You stopped the Worker before it finished\./);
-  assert.doesNotMatch(card(), /saved the response|reply so far|steps it took/, "no text and no steps: nothing is claimed as kept");
+  assert.equal(status(), "Response Stopped");
+  assert.doesNotMatch(dom.container.textContent!, /The agent was stopped/);
 
-  await dom.render(row({ workTrail: [{ kind: "tool", text: "Ran sleep 90", toolName: "bash", phase: "complete" }] }));
-  assert.match(card(), /The steps it took are kept above\./);
-  assert.doesNotMatch(card(), /reply so far/);
-
-  await dom.render(row({ content: "I moved the first two notes and", interruption: { ...stopped, partialResponse: true } }));
-  assert.match(card(), /Its reply so far is kept above\./);
+  const command = "/bin/zsh -lc 'sleep 60'";
+  await dom.render(row({ content: "I found two notes.", interruption: { ...stopped, partialResponse: true },
+    workTrail: [{ kind: "tool", text: "Running", toolName: "bash", detail: command, phase: "interrupted" }] }));
+  assert.equal(status(), "Response Stopped");
+  assert.match(dom.container.textContent!, /I found two notes/);
+  const button = (text: string) => [...dom.container.querySelectorAll("button")].find(el => el.textContent === text)!;
+  await dom.act(() => button("Stopped sleep 60").click());
+  await dom.act(() => dom.container.querySelector<HTMLButtonElement>('button[aria-label="Stopped sleep 60"]')!.click());
+  assert.equal(dom.container.querySelector("pre")?.textContent, command);
 });
-

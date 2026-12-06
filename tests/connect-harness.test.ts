@@ -55,7 +55,7 @@ test("with a harness ready, Connect AI offers it in one click and makes it the d
   await dom.render(createElement(ConnectAi, { onConnected: () => { completed = true; } }));
   const useCodex = () => document.querySelector<HTMLButtonElement>('[data-harness-id="codex"] button');
   await dom.waitFor(() => Boolean(useCodex()));
-  assert.match(useCodex()!.textContent!, /Codex.*Ready · First Model.*Use Codex/);
+  assert.match(useCodex()!.textContent!, /Use Codex.*Ready · First Model/);
   await dom.act(() => useCodex()!.click());
   await dom.waitFor(() => completed);
 
@@ -104,7 +104,7 @@ test("with no harness ready, the first one's next step is open, and coming back 
   await dom.waitFor(() => document.querySelector('[data-harness-id="claudeAgent"]') !== null);
 
   const first = document.querySelector('[data-harness-id="claudeAgent"]')!;
-  assert.match(first.textContent!, /Not Installed.*Install in Terminal.*install-claudeAgent.*Copy.*How to Install Claude Code/);
+  assert.match(first.textContent!, /Not Installed.*Install in Terminal.*install-claudeAgent.*Copy/);
   assert.doesNotMatch(document.body.textContent!, /sign-in-codex/);
   await dom.act(() => document.querySelector<HTMLButtonElement>('[data-harness-id="codex"] button')!.click());
   assert.match(document.querySelector('[data-harness-id="codex"]')!.textContent!, /Sign In from Terminal.*sign-in-codex/);
@@ -129,7 +129,7 @@ test("a row that turns ready keeps the keyboard's place, and a harness with no m
   const codex = document.querySelector('[data-harness-id="codex"]')!;
   assert.match(codex.textContent!, /Codex.*Not Ready/);
   await dom.act(() => codex.querySelector("button")!.click());
-  assert.match(codex.textContent!, /lists no model\. Open it once, then choose Check Again/);
+  assert.match(codex.textContent!, /No Models.*Check Sign-In in Terminal.*sign-in-codex/);
   assert.doesNotMatch(document.body.textContent!, /Use Codex/);
 
   const row = document.querySelector<HTMLButtonElement>('[data-harness-id="claudeAgent"] button')!;

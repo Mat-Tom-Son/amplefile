@@ -126,7 +126,7 @@ test("the Image model section shows Automatic with its pick, and saves a choice 
   const { ImageModelSection } = await import("../web-local/src/components/panes/ImageModelSection.js");
   function Host() {
     const [settings, setSettings] = useState({ selected: null, selectedAvailable: true, automatic: models[0]!, models } as never);
-    return createElement(ImageModelSection, { settings, onChange: setSettings });
+    return createElement("table", null, createElement("tbody", null, createElement(ImageModelSection, { settings, onChange: setSettings })));
   }
   await dom.render(createElement(Host));
   assert.equal(dom.container.querySelector(".model-catalog-name")?.textContent, "Nano Banana 2", "Automatic shows its current pick without the vendor prefix");

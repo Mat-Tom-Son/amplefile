@@ -270,11 +270,11 @@
 }
 
 /* A card's own heading sits above it, as the right panel's "Automations" does. */
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section:has(> :is(h3, h4, h5, .settings-section-heading, .ai-models-section-heading):first-child):not(.keyboard-shortcuts-group):not(.appearance-settings-section) {
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section:has(> :is(h3, h4, h5, .settings-section-heading):first-child):not(.keyboard-shortcuts-group):not(.appearance-settings-section) {
   margin-top: 22px;
 }
 
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section:not(.keyboard-shortcuts-group):not(.appearance-settings-section) > :is(h3, h4, h5, .settings-section-heading, .ai-models-section-heading):first-child {
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section:not(.keyboard-shortcuts-group):not(.appearance-settings-section) > :is(h3, h4, h5, .settings-section-heading):first-child {
   position: absolute;
   top: -21px;
   left: 4px;
@@ -562,44 +562,23 @@
 }
 
 /* AI Models inset cards: uniform edge-to-edge rows and clean section spacing. */
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-connection-section > .ai-models-connection-panel,
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-image-section {
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .ai-models-connection-section > :is(.ai-models-connection-panel, .ai-models-provider-list) {
   padding: 0;
   border: 0.5px solid var(--fm-card-line);
   border-radius: 10px;
   background: var(--fm-card);
 }
 
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-image-section .ai-models-row-note {
-  margin: 0;
-  padding: 0 14px 10px;
-}
-
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-connection-section .ai-models-provider-item + .ai-models-provider-item,
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-connection-section .ai-models-connection-panel > * + .ai-models-provider-list {
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-connection-section .ai-models-provider-item + .ai-models-provider-item {
   border-top: 0.5px solid var(--fm-card-line);
 }
 
-
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel section.ai-models-connection-section .ai-models-provider-row:first-child {
-  border-top-left-radius: 10px;
-  border-top-right-radius: 10px;
-}
 
 :root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .ai-models-text-action {
   color: var(--fm-link);
 }
 
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .ai-models-auth-badge {
-  background: var(--fm-cap);
-  color: var(--fm-text2);
-}
 
-
-
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .ai-models-section-heading {
-  justify-content: space-between;
-}
 
 /* Lists inside a card: each item a row, as History's. */
 :root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel :is(.settings-list, .automation-run-list) {
@@ -651,9 +630,8 @@
 }
 
 :root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .settings-list-row :is(strong, small) {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 :root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .settings-list-row strong {
@@ -1207,7 +1185,7 @@
  * close button, a quiet field label, and buttons sized to their words at the
  * bottom right, the default one in the accent.
  */
-:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.create-connected-folder-modal, .text-input-modal, .confirm-dialog, .connect-ai-dialog) {
+:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.text-input-modal, .confirm-dialog, .connect-ai-dialog) {
   width: min(420px, calc(100vw - 48px));
   max-width: none;
   margin: 0;
@@ -1220,7 +1198,7 @@
   font-size: calc(13px * var(--fm-scale));
 }
 
-:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.create-connected-folder-modal, .text-input-modal, .confirm-dialog, .connect-ai-dialog) :is(form, .text-input-modal-form, .create-connected-folder-form) {
+:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.text-input-modal, .confirm-dialog, .connect-ai-dialog) form {
   display: block;
   margin: 0;
   padding: 0;
@@ -1228,7 +1206,7 @@
   background: transparent;
 }
 
-:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.create-connected-folder-modal, .text-input-modal, .confirm-dialog, .connect-ai-dialog) .modal-title {
+:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.text-input-modal, .confirm-dialog, .connect-ai-dialog) .modal-title {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1238,7 +1216,7 @@
   border: 0;
 }
 
-:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.create-connected-folder-modal, .text-input-modal, .confirm-dialog, .connect-ai-dialog) .modal-title :is(h2, h3) {
+:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.text-input-modal, .confirm-dialog, .connect-ai-dialog) .modal-title :is(h2, h3) {
   margin: 0;
   color: var(--fm-text);
   font-size: calc(13px * var(--fm-scale));
@@ -1246,7 +1224,7 @@
   letter-spacing: 0;
 }
 
-:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.create-connected-folder-modal, .text-input-modal, .confirm-dialog, .connect-ai-dialog) .modal-title .ui-control--icon {
+:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.text-input-modal, .confirm-dialog, .connect-ai-dialog) .modal-title .ui-control--icon {
   display: grid;
   flex: none;
   place-items: center;
@@ -1259,19 +1237,19 @@
   color: var(--fm-text2);
 }
 
-:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.create-connected-folder-modal, .text-input-modal, .confirm-dialog, .connect-ai-dialog) .modal-title .ui-control--icon svg {
+:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.text-input-modal, .confirm-dialog, .connect-ai-dialog) .modal-title .ui-control--icon svg {
   width: 12px;
   height: 12px;
 }
 
-:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.create-connected-folder-modal, .text-input-modal, .confirm-dialog, .connect-ai-dialog) :is(p, .confirm-dialog-body) {
+:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.text-input-modal, .confirm-dialog, .connect-ai-dialog) :is(p, .confirm-dialog-body) {
   margin: 0 0 4px;
   color: var(--fm-text2);
   font-size: calc(13px * var(--fm-scale));
   line-height: 1.45;
 }
 
-:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.create-connected-folder-modal, .text-input-modal, .confirm-dialog, .connect-ai-dialog) .settings-field {
+:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.text-input-modal, .confirm-dialog, .connect-ai-dialog) .settings-field {
   display: grid;
   gap: 6px;
   margin: 0;
@@ -1280,7 +1258,7 @@
   font-weight: 500;
 }
 
-:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.create-connected-folder-modal, .text-input-modal, .confirm-dialog, .connect-ai-dialog) .settings-field :is(input, textarea) {
+:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.text-input-modal, .confirm-dialog, .connect-ai-dialog) .settings-field :is(input, textarea) {
   height: 30px;
   min-height: 30px;
   padding: 0 10px;
@@ -1293,13 +1271,13 @@
   font-weight: 400;
 }
 
-:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.create-connected-folder-modal, .text-input-modal, .confirm-dialog, .connect-ai-dialog) .settings-field :is(input, textarea):focus-visible {
+:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.text-input-modal, .confirm-dialog, .connect-ai-dialog) .settings-field :is(input, textarea):focus-visible {
   border-color: var(--fm-accent);
   outline: none;
   box-shadow: 0 0 0 3px var(--fm-accent-soft);
 }
 
-:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.create-connected-folder-modal, .text-input-modal, .confirm-dialog, .connect-ai-dialog) :is(.create-connected-folder-footer, .text-input-modal-footer, .confirm-dialog-footer) {
+:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.text-input-modal, .confirm-dialog, .connect-ai-dialog) :is(.text-input-modal-footer, .confirm-dialog-footer) {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
@@ -1309,14 +1287,14 @@
   background: transparent;
 }
 
-:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.create-connected-folder-modal, .text-input-modal, .confirm-dialog, .connect-ai-dialog) :is(.create-connected-folder-footer, .text-input-modal-footer, .confirm-dialog-footer) > .ui-control {
+:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.text-input-modal, .confirm-dialog, .connect-ai-dialog) :is(.text-input-modal-footer, .confirm-dialog-footer) > .ui-control {
   flex: 0 0 auto;
   width: auto;
   min-width: 84px;
   height: 28px;
 }
 
-:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.create-connected-folder-modal, .text-input-modal, .confirm-dialog, .connect-ai-dialog) :is(.create-connected-folder-footer, .text-input-modal-footer, .confirm-dialog-footer) > .ui-control.danger {
+:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.text-input-modal, .confirm-dialog, .connect-ai-dialog) :is(.text-input-modal-footer, .confirm-dialog-footer) > .ui-control.danger {
   background: var(--ui-danger);
   box-shadow: none;
   color: #ffffff;
@@ -1416,7 +1394,7 @@
   color: var(--fm-text);
 }
 
-:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.create-connected-folder-modal, .text-input-modal, .confirm-dialog, .connect-ai-dialog) :is(.create-connected-folder-content, .text-input-modal-content) {
+:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.text-input-modal, .confirm-dialog, .connect-ai-dialog) .text-input-modal-content {
   display: grid;
   gap: 10px;
   margin: 0;
@@ -1424,7 +1402,7 @@
 }
 
 /* Dialog buttons carry their words only, as the Mac's do; a busy one keeps its spinner. */
-:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.create-connected-folder-modal, .text-input-modal, .confirm-dialog, .connect-ai-dialog) :is(.create-connected-folder-footer, .text-input-modal-footer, .confirm-dialog-footer) > .ui-control svg:not(.spin) {
+:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.text-input-modal, .confirm-dialog, .connect-ai-dialog) :is(.text-input-modal-footer, .confirm-dialog-footer) > .ui-control svg:not(.spin) {
   display: none;
 }
 
@@ -1440,36 +1418,12 @@
   gap: 30px;
 }
 
-:root[data-theme] .app-shell.layout-file-manager .command-line-intro {
-  margin: 0 0 -8px;
-  color: var(--fm-text2);
-  font-size: calc(13px * var(--fm-scale));
-  line-height: 1.45;
-}
-
 :root[data-theme] .app-shell.layout-file-manager .command-line-pane code {
   padding: 0 4px;
   border-radius: 4px;
   background: var(--fm-cap);
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
   font-size: 0.92em;
-}
-
-:root[data-theme] .app-shell.layout-file-manager .command-line-state {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--fm-text3);
-  font-size: calc(12px * var(--fm-scale));
-  white-space: nowrap;
-}
-
-:root[data-theme] .app-shell.layout-file-manager .command-line-state.is-on {
-  color: var(--fm-text2);
-}
-
-:root[data-theme] .app-shell.layout-file-manager .command-line-state svg {
-  color: var(--fm-green, #1e9e4a);
 }
 
 :root[data-theme] .app-shell.layout-file-manager .command-line-skill {
@@ -1493,11 +1447,6 @@
   text-align: left;
 }
 
-/* Here the list is each card's only content, so it starts at the card's top edge. */
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .command-line-pane .settings-section-heading + .settings-list {
-  margin-top: -12px;
-  border-top: 0;
-}
 
 /* Settings' sidebar: the selection eases between pages. */
 :root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab {
@@ -1518,3 +1467,39 @@
 .smart-search-actions { display: flex; align-items: center; gap: 10px; }
 .smart-search-setting-folder { margin-block: 12px; }
 .smart-search-setting-folder h3 { margin: 0; }
+
+.settings-group-heading, .settings-error-line, .model-setup-note {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.settings-group-heading { justify-content: space-between; }
+.settings-value-status, .settings-empty { color: var(--ui-text-muted); }
+.settings-value-status { font-size: var(--amplefile-type-xs); }
+.settings-error-line { color: var(--ui-danger); overflow-wrap: anywhere; }
+.settings-models { container-type: inline-size; min-width: 0; }
+.settings-models .ai-models-text-action { padding: 0; border: 0; background: transparent; font: inherit; }
+.settings-model-table { width: 100%; table-layout: fixed; border-spacing: 0; background: var(--ui-surface); border: 1px solid var(--ui-border); border-radius: 10px; }
+.settings-model-table th, .settings-model-table td { padding: 10px 12px; text-align: left; }
+.settings-model-table th { width: 32%; overflow-wrap: anywhere; font-weight: 500; }
+.settings-model-table tr + tr > * { border-top: 1px solid var(--ui-border); }
+.settings-model-choice { display: grid; grid-template-columns: minmax(0, 1fr) 76px; align-items: center; gap: 8px; }
+.settings-model-choice > button { justify-self: start; }
+.settings-model-table td > small { display: block; margin-top: 6px; }
+.model-setup-note { margin-top: 10px; }
+.model-setup-note p { margin: 0; }
+@container (max-width: 430px) {
+  .settings-model-table th { width: 34%; }
+  .settings-model-table th, .settings-model-table td { padding: 8px; }
+  .settings-model-choice { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+}
+.harness-step { display: grid; gap: 6px; min-width: 0; }
+.harness-command { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.harness-command code { min-width: 0; overflow-wrap: anywhere; user-select: text; }
+.search-setting { padding: 10px 14px; border-radius: 10px; background: var(--ui-surface); }
+.search-setting label { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.search-setting p, .search-indexes > p { margin: 4px 0 0; }
+
+.settings-window .professional-setup .ai-models-harness-help { padding-left: 14px; }
+.settings-window .settings-model-table th { white-space: normal; }

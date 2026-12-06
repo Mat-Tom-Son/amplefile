@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Check, Loader2, X } from "../chrome/icons";
+import { Loader2, X } from "../chrome/icons";
 
-import { useModalDialog } from "../../hooks/useModalDialog";
+import { ModalShell } from "../../ui/ModalShell";
 import { errorText } from "../../lib/api";
-import { Banner } from "../chrome/common";
+import { SettingsError } from "../../ui/SettingsControls";
 
 export function TextInputModal({
   title,
@@ -32,14 +32,16 @@ export function TextInputModal({
   const inputRef = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const inputId = useId();
-  const dialogRef = useModalDialog({ onClose, blocked: saving, initialFocusRef: inputRef });
 
   useEffect(() => {
     inputRef.current?.select();
   }, []);
 
+  useEffect(() => { if (error) inputRef.current?.focus(); }, [error]);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving) return;
     const nextValue = value.trim();
     if (!nextValue) {
       setError(`Enter ${label.toLocaleLowerCase()}.`);
@@ -57,8 +59,7 @@ export function TextInputModal({
   }
 
   return (
-    <div className="modal-backdrop text-input-modal-backdrop" role="presentation" onMouseDown={saving ? undefined : onClose}>
-      <section ref={dialogRef} tabIndex={-1} className="text-input-modal" role="dialog" aria-modal="true" aria-labelledby={titleId} onMouseDown={(event) => event.stopPropagation()}>
+    <ModalShell labelledBy={titleId} className="text-input-modal" backdropClassName="text-input-modal-backdrop" onClose={onClose} blocked={saving} initialFocusRef={inputRef}>
         <form className="text-input-modal-form" onSubmit={(event) => void submit(event)}>
           <div className="modal-title">
             <div><h2 id={titleId}>{title}</h2>{description ? <p>{description}</p> : null}</div>
@@ -70,6 +71,7 @@ export function TextInputModal({
                 ref={inputRef}
                 id={inputId}
                 value={value}
+                aria-invalid={error ? true : undefined}
                 maxLength={maxLength}
                 autoComplete="off"
                 placeholder={placeholder}
@@ -80,16 +82,15 @@ export function TextInputModal({
                 }}
               />
             </label>
-            {error ? <Banner tone="error" text={error} /> : null}
+            {error && <SettingsError>{error}</SettingsError>}
           </div>
           <div className="text-input-modal-footer">
             <button className="ui-control" type="button" onClick={onClose} disabled={saving}>Cancel</button>
             <button className="ui-control ui-control--primary" type="submit" disabled={saving || !value.trim()} aria-busy={saving ? "true" : undefined}>
-              {saving ? <Loader2 className="spin" size={16} /> : <Check size={16} />}{confirmLabel}
+              {saving && <Loader2 className="spin" size={16} aria-hidden="true" />}{confirmLabel}
             </button>
           </div>
         </form>
-      </section>
-    </div>
+    </ModalShell>
   );
 }

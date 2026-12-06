@@ -233,7 +233,8 @@ has two parts, and nothing changes until the person clicks:
 - **AI Agents** writes the Skill to `~/.claude/skills/<command>/SKILL.md`
   (Claude Code) or `~/.codex/skills/<command>/SKILL.md` (Codex), shows when an
   app update changed it, and removes only a Skill whose front matter names
-  this one. **Copy Skill** hands it to any other agent. `amplefile skill`
+  this one. **Show Skill** and **Copy Skill** also work in the browser preview.
+  **Copy Skill** hands the instructions to any other agent. `amplefile skill`
   prints the same file.
 
 The Skill (`src/shared/outside-agent-skill.ts`) is short on purpose: the
@@ -618,16 +619,18 @@ is a compact conversation: the person's messages are colored bubbles on the
 right, agent replies are unboxed on the left, and there are no speaker labels
 or divider lines. It follows streamed text while pinned near the bottom but
 respects deliberate scrollback. The header shows the current Chat title with
-**Previous** and **New Chat**. The stream renders replay-safe
+**Chats** and **New Chat**. The stream renders replay-safe
 `turn_snapshot`, incremental `assistant_delta`, and final
 `assistant_message` text in place; when the request settles, the persisted
-transcript replaces that projection. The model label opens
-**Settings → AI Models** at the **AmpleFile Agent** row; the reasoning
-selector is filled from the AmpleFile Agent's selected model before the first
-send and is saved with the choice; once the conversation exists, a level set
-there holds for that Chat until the app restarts. The send action becomes **Stop** while
-the request is active, and the text area stays available for drafting; one
-compact live line carries the current activity. Dropping on the menu-bar icon
+transcript replaces that projection. **Model for Next Message** offers the
+AmpleFile Agent's models and their supported reasoning levels. **Model Settings**
+opens **Settings → AI Models** at its row. Before the first send a reasoning
+level is saved with the model choice. A level set in an existing Chat holds
+for that Chat until the app restarts. While a request runs, the send action
+becomes **Stop**. **Steer** (Return) sends text to the displayed turn.
+A draft with references or addressed Workers stays in the composer for the
+next send. Progress appears with the steps and stays visible if the turn ends
+without a final answer. Dropping on the menu-bar icon
 stages bounded references, and dragging over the popover turns its whole
 surface into the drop target; neither sends anything. Its sandboxed renderer
 has a dedicated preload exposing only the local API session, dropped-file

@@ -52,7 +52,7 @@ test("first run says what AmpleFile is, connects AI, then picks the first folder
     onCreateConnectedFolder: () => { chosen.push("create"); },
     onOpenFolder: () => { chosen.push("open"); },
   }));
-  assert.equal(heading(), "Put your folders to work");
+  assert.equal(heading(), "Welcome to AmpleFile");
   await dom.act(() => button("Get Started")!.click());
   await dom.waitFor(() => Boolean(button(/Use Claude Code/)));
   assert.equal(heading(), "Connect Your AI");
@@ -64,7 +64,7 @@ test("first run says what AmpleFile is, connects AI, then picks the first folder
   assert.match(document.body.textContent!, /Default Model set to Claude Sonnet 5.5 via Claude Code/);
 
   await dom.act(() => button("Continue")!.click());
-  assert.equal(heading(), "Pick a Folder to Start With");
+  assert.equal(heading(), "Connect Your First Folder");
   assert.equal(stepLabel(), "Step 3 of 3");
   await dom.act(() => button(/^Connect Folder/)!.click());
   await dom.act(() => button(/^New Connected Folder/)!.click());
@@ -77,7 +77,7 @@ test("first run skips the AI step when the default model is already set, and let
   stubApi(t);
   await dom.render(welcome({ agentConfigured: true, onAiConnected: () => {}, onCreateConnectedFolder: () => {}, onOpenFolder: () => {} }));
   await dom.act(() => button("Get Started")!.click());
-  assert.equal(heading(), "Pick a Folder to Start With");
+  assert.equal(heading(), "Connect Your First Folder");
   assert.equal(stepLabel(), "Step 2 of 2");
   assert.doesNotMatch(document.body.textContent!, /set up AI when you first message/);
 
@@ -85,7 +85,7 @@ test("first run skips the AI step when the default model is already set, and let
   await dom.act(() => button("Get Started")!.click());
   await dom.waitFor(() => Boolean(button("Skip for Now")));
   await dom.act(() => button("Skip for Now")!.click());
-  assert.equal(heading(), "Pick a Folder to Start With");
+  assert.equal(heading(), "Connect Your First Folder");
   assert.match(document.body.textContent!, /You can set up AI when you first message a Worker\./);
   await dom.act(() => button("Back")!.click());
   assert.equal(heading(), "Connect Your AI");

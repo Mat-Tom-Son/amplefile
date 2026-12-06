@@ -1,83 +1,68 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { providerStatusLabel } from "../../../../src/shared/model-defaults";
+import { copyToClipboard } from "../../lib/clipboard";
 import type { AgentHarness } from "../../types";
+import { SettingsEmpty, SettingsError, SettingsHeading, SettingsRow, SettingsStatus } from "../../ui/SettingsControls";
 
-/** The one thing a person can do next for a harness that is not ready, as a command to run in Terminal. */
-function nextStep(harness: AgentHarness): { label: string; command: string } | null {
-  if (!harness.installed) return harness.installCommand ? { label: "Install in Terminal", command: harness.installCommand } : null;
-  if (harness.signedIn === false) return { label: "Sign In from Terminal", command: harness.signInCommand };
-  return null;
+function terminalStep(app: AgentHarness) {
+  if (!app.installed) return { label: "Install in Terminal", command: app.installCommand };
+  // The Engine supplies a version requirement in its diagnostic, and the official command separately.
+  if (app.installCommand && app.message?.includes(`Update ${app.name} to `)) return { label: "Update in Terminal", command: app.installCommand };
+  if (app.signedIn === false) return { label: "Sign In from Terminal", command: app.signInCommand };
+  return { label: app.ready && !app.models.length ? "No Models · Check Sign-In in Terminal" : "Check Sign-In in Terminal", command: app.signInCommand };
 }
 
-/**
- * What to do about a harness that is not ready: what it says is wrong, the one
- * command to run in Terminal with Copy, and where its own help is. Settings and
- * first run show the same step.
- */
+/** First run and Settings show the same single recovery step. */
 export function HarnessHelp({ harness }: { harness: AgentHarness }) {
-  const [copied, setCopied] = useState<"copied" | "failed" | null>(null);
-  const reset = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(reset.current), []);
-  const step = nextStep(harness);
-  const copy = (command: string) => {
-    const said = (result: "copied" | "failed") => {
-      setCopied(result);
-      window.clearTimeout(reset.current);
-      reset.current = window.setTimeout(() => setCopied(null), 2000);
-    };
-    // The command stays selectable beside the button when the clipboard refuses.
-    void navigator.clipboard.writeText(command).then(() => said("copied"), () => said("failed"));
-  };
-  return <>
-    {harness.message ? <p>{harness.message}</p> : null}
-    {!step && harness.ready && !harness.models.length ? <p>{harness.name} is signed in but lists no model. Open it once, then choose Check Again.</p> : null}
-    {step ? <p>
-      {step.label} <code>{step.command}</code>{" "}
-      <button type="button" className="ai-models-text-action" onClick={() => copy(step.command)}>{copied === "copied" ? "Copied" : copied === "failed" ? "Couldn’t Copy" : "Copy"}</button>
-    </p> : null}
-    <p><a href={harness.setupUrl} target="_blank" rel="noreferrer">{harness.installed ? `${harness.name} Help` : `How to Install ${harness.name}`}</a></p>
-  </>;
+  const [copied, setCopied] = useState("");
+  const [error, setError] = useState("");
+  const step = terminalStep(harness);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(""), 1800);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  async function copy() {
+    try {
+      await copyToClipboard({ text: step.command });
+      setCopied(step.command);
+      setError("");
+    } catch {
+      setCopied("");
+      setError("Select the command and copy it manually.");
+    }
+  }
+  if (!step.command) return <a href={harness.setupUrl} target="_blank" rel="noreferrer">How to Install {harness.name}</a>;
+  return <div className="harness-step">
+    <span>{step.label}</span>
+    <div className="harness-command"><code>{step.command}</code>
+      <button type="button" className="ui-control" aria-label={`Copy ${harness.name} Command`} onClick={() => void copy()}>{copied === step.command ? "Copied" : "Copy"}</button>
+    </div>
+    {error && <SettingsError>{error}</SettingsError>}
+    {harness.message && harness.installed && harness.signedIn !== false && step.label !== "Update in Terminal" && <details><summary>Details</summary><p>{harness.message}</p></details>}
+  </div>;
 }
 
-/**
- * Settings → AI Providers → AI Agent Apps: the harnesses on this Mac that can
- * run Chats, whether each is installed and signed in, and how to get one that
- * is not. AmpleFile bundles none of them. Settings → AI Models chooses among
- * the models of every one that is ready.
- */
 export function HarnessSection({ harnesses, checking, error, onCheck }: {
   harnesses: AgentHarness[];
   checking: boolean;
-  /** Why the last look at this Mac failed, when it did. */
   error?: string | null;
   onCheck: () => void;
 }) {
   return <section className="ai-models-connection-section" aria-labelledby="ai-models-harness-heading">
-    <header className="ai-models-connections-header">
-      <h3 id="ai-models-harness-heading">AI Agent Apps</h3>
-      <button type="button" className="ai-models-text-action" disabled={checking} onClick={onCheck}>{checking ? "Checking…" : "Check Again"}</button>
-    </header>
-    <p className="ai-models-row-note">Sign in to the apps you want to use for Chats.</p>
-    <div className="ai-models-connection-panel">
-      {error ? <p className="ai-models-harness-default ai-models-harness-error" role="alert">{error}</p> : null}
-      <div className="ai-models-provider-list">
-        {harnesses.map((harness) => {
-          const status = providerStatusLabel(harness);
-          const ready = status === "Ready";
-          return <div className="ai-models-provider-item ai-models-harness-item" key={harness.id} data-harness-id={harness.id}>
-            <div className="ai-models-harness-row">
-              <span className="ai-models-provider-row-main">
-                <span className={ready ? "ai-models-status-dot connected" : "ai-models-status-dot"} aria-hidden="true" />
-                <span className="ai-models-provider-name">{harness.name}</span>
-                <span className="ai-models-auth-badge">{status}</span>
-              </span>
-              {harness.version ? <span className="ai-models-harness-version">{harness.version}</span> : null}
-            </div>
-            {ready ? null : <div className="ai-models-harness-help"><HarnessHelp harness={harness} /></div>}
-          </div>;
-        })}
-      </div>
-      {checking || error || !harnesses.length || harnesses.some((harness) => providerStatusLabel(harness) === "Ready") ? null : <p className="ai-models-harness-default">Follow an app’s setup steps, then choose Check Again.</p>}
-    </div>
+    <SettingsHeading id="ai-models-harness-heading" action={<button type="button" className="ai-models-text-action" disabled={checking} onClick={onCheck}>{checking ? "Checking…" : "Check Again"}</button>}>AI Agent Apps</SettingsHeading>
+    {error && <SettingsError>{error}</SettingsError>}
+    {!checking && !error && !harnesses.length && <SettingsEmpty>No AI agent apps found. Install an app, then choose Check Again.</SettingsEmpty>}
+    {harnesses.length > 0 && <div className="ai-models-connection-panel">
+      {harnesses.map((harness) => {
+        const status = providerStatusLabel(harness);
+        return <div className="ai-models-provider-item" key={harness.id} data-harness-id={harness.id}>
+          <SettingsRow label={<span title={harness.version ?? undefined}>{harness.name}</span>}>
+            <SettingsStatus>{status}</SettingsStatus>
+          </SettingsRow>
+          {status !== "Ready" && <div className="ai-models-harness-help"><HarnessHelp harness={harness} /></div>}
+        </div>;
+      })}
+    </div>}
   </section>;
 }

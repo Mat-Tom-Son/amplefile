@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckmarkCircle16Filled, ErrorCircle16Filled, Info16Filled } from "@fluentui/react-icons";
 import { X } from "../components/chrome/icons";
-import { useModalDialog } from "../hooks/useModalDialog";
+import { ModalShell } from "./ModalShell";
 
 export type ConfirmTone = "default" | "danger";
 
@@ -108,25 +108,16 @@ function ConfirmationDialog({ request: activeRequest, onSettle }: { request: Con
   const cancelButtonRef = useRef<HTMLButtonElement | null>(null);
   const confirmButtonRef = useRef<HTMLButtonElement | null>(null);
   const danger = activeRequest.tone === "danger";
-  const dialogRef = useModalDialog({ onClose: () => onSettle(false), initialFocusRef: danger ? cancelButtonRef : confirmButtonRef, restoreFocus: false });
 
   const titleId = `confirm-dialog-title-${activeRequest.id}`;
 
   return (
-    <div className="modal-backdrop confirm-dialog-backdrop" role="presentation" onMouseDown={() => onSettle(false)}>
-      <section
-        ref={dialogRef}
-        tabIndex={-1}
-        className={danger ? "confirm-dialog confirm-dialog-danger" : "confirm-dialog"}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        onMouseDown={(event) => event.stopPropagation()}
-      >
+    <ModalShell labelledBy={titleId} describedBy={activeRequest.body ? `${titleId}-body` : undefined} className={danger ? "confirm-dialog confirm-dialog-danger" : "confirm-dialog"}
+      backdropClassName="confirm-dialog-backdrop" onClose={() => onSettle(false)} initialFocusRef={danger ? cancelButtonRef : confirmButtonRef} restoreFocus={false}>
         <div className="modal-title confirm-dialog-title">
           <div>
             <h2 id={titleId}>{activeRequest.title}</h2>
-            {activeRequest.body ? <p>{activeRequest.body}</p> : null}
+            {activeRequest.body ? <p id={`${titleId}-body`}>{activeRequest.body}</p> : null}
           </div>
         </div>
         <div className="confirm-dialog-footer">
@@ -142,8 +133,7 @@ function ConfirmationDialog({ request: activeRequest, onSettle }: { request: Con
             {activeRequest.confirmLabel}
           </button>
         </div>
-      </section>
-    </div>
+    </ModalShell>
   );
 }
 

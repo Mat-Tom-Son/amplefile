@@ -6,6 +6,7 @@ import { saveModelChoice } from "../../lib/model-choice";
 import type { AgentHarness } from "../../types";
 import { providerStatusLabel } from "../../../../src/shared/model-defaults";
 import { useAiAgentApps } from "../../hooks/useAiAgentApps";
+import { SettingsEmpty, SettingsError } from "../../ui/SettingsControls";
 import { HarnessHelp } from "../panes/HarnessSection";
 
 export interface ConnectedAi {
@@ -60,11 +61,12 @@ export function ConnectAi({ onConnected, fixtureMode = false }: {
   // With nothing ready, the first harness's next step is already open: there is one thing to do.
   const shown = open ?? (anyReady ? null : harnesses?.[0]?.id ?? null);
   return <div className="connect-ai connect-harness">
-    {harnesses ? <p className="connect-ai-hint">{anyReady
-      ? "Choose an AI agent app for your default model. You can change it in Settings → AI Models."
+    {harnesses?.length ? <p className="connect-ai-hint">{anyReady
+      ? "Choose the app for your default model."
       : "Install an AI agent app and sign in. AmpleFile checks again when you return."}</p> : null}
     {!harnesses && checking && !loadError ? <p className="connect-ai-loading" role="status"><Loader2 className="spin" size={16} aria-hidden="true" />Loading AI Agent Apps…</p> : null}
-    {harnesses ? <>
+    {harnesses?.length === 0 && !checking && !loadError && <SettingsEmpty>No AI agent apps found. Install an app, then choose Check Again.</SettingsEmpty>}
+    {harnesses?.length ? <>
       <ul className="connect-harness-list" aria-label="AI Agent Apps">
         {harnesses.map((harness) => {
           const ready = usable(harness);
@@ -80,13 +82,13 @@ export function ConnectAi({ onConnected, fixtureMode = false }: {
               onClick={() => { if (ready) void use(harness); else setOpen(expanded ? "" : harness.id); }}
             >
               <span className="connect-harness-text">
-                <strong>{harness.name}</strong>
+                <strong>{ready ? `Use ${harness.name}` : harness.name}</strong>
                 {ready
                   ? <span className="connect-ai-connected"><Check size={14} aria-hidden="true" />Ready · {harness.models[0]!.name}</span>
                   : <span>{providerStatusLabel(harness)}</span>}
               </span>
               {ready
-                ? <span className="connect-harness-action">{busy === harness.id ? <Loader2 className="spin" size={16} aria-hidden="true" /> : null}Use {harness.name}</span>
+                ? busy === harness.id && <Loader2 className="spin" size={16} aria-hidden="true" />
                 : <ChevronRight size={16} aria-hidden="true" className={expanded ? "connect-harness-chev is-open" : "connect-harness-chev"} />}
             </button>
             {expanded ? <div className="connect-harness-help">
@@ -97,7 +99,7 @@ export function ConnectAi({ onConnected, fixtureMode = false }: {
       </ul>
       <p className="sr-only" role="status">{harnesses.filter(usable).map((harness) => `${harness.name} is ready.`).join(" ")}</p>
     </> : null}
-    {error || loadError ? <p className="connect-ai-error" role="alert">{error ?? loadError}</p> : null}
+    {error || loadError ? <SettingsError>{error ?? loadError}</SettingsError> : null}
     <div className="connect-ai-key-actions">
       <button className="ui-control" type="button" disabled={checking || Boolean(busy)} onClick={() => { setError(null); void check(); }}>{checking ? "Checking…" : "Check Again"}</button>
     </div>

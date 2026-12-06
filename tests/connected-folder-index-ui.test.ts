@@ -421,7 +421,7 @@ test("Related is fetched when the selection settles, not on every move, and is h
   await view.click(view.row("b.md"));
   await view.dom.act(() => new Promise((resolve) => setTimeout(resolve, 450)));
   assert.equal(view.container.querySelector(".fm-related"), null);
-  assert.ok(view.container.querySelector(".fm-hd"), "Info is still showing the file");
+  assert.ok([...view.container.querySelectorAll("aside h2")].some(heading => heading.textContent === "b.md"), "Info still identifies the selected file");
   assert.deepEqual(state.similar, ["c.md", "a.md", "b.md"]);
 });
 

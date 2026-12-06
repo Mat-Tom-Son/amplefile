@@ -52,26 +52,27 @@ test("reasoning cleanup removes orphan emphasis without damaging valid Markdown 
   assert.match(html, /class="work-step-thought live"/);
 });
 
-test("steps keep the order they happened and fold into a plain summary once the reply starts", () => {
+test("steps stay in order and fold when the final reply starts", async t => {
+  const dom = await createDomHarness();
+  t.after(() => dom.cleanup());
   const entries = [
     thought("t1", "Let me read the notes first."),
     read("r1", "/Users/mat/Folder/notes.md"),
     thought("t2", "Now the budget."),
     bash("b1", "rg -n total budget.csv"),
   ];
-  const running = render({ entries, running: true, connectedFolderRoot: "/Users/mat/Folder" });
-  const order = ["Let me read the notes first.", ">Read<", "notes.md", "Now the budget.", ">Ran<", "rg -n total budget.csv"]
-    .map((needle) => running.indexOf(needle));
-  assert.ok(order.every((index) => index >= 0), running);
-  assert.deepEqual([...order].sort((a, b) => a - b), order);
-  assert.match(running, /class="work-steps running open"/);
-  assert.doesNotMatch(running, /work-steps-summary/);
-
-  const folded = render({ entries, running: true, replyStarted: true });
-  assert.match(folded, /class="work-steps settled"/);
-  assert.match(folded, /class="work-steps-summary" aria-expanded="false"/);
-  assert.match(folded, />Read a file, ran a command</);
-  assert.match(folded, /class="work-steps-rows" inert=""/);
+  const show = (replyStarted: boolean) => dom.render(createElement(RuntimeContextPreview, {
+    entries, running: true, replyStarted, connectedFolderRoot: "/Users/mat/Folder", renderText: text => text,
+  }));
+  await show(false);
+  const text = dom.container.textContent!;
+  assert.match(text, /Let me read the notes first\..*Read.*notes\.md.*Now the budget\..*Ran.*rg -n total budget\.csv/s);
+  await show(true);
+  const summary = Array.from(dom.container.querySelectorAll("button")).find(button => button.textContent === "Read a file, ran a command");
+  assert.equal(summary?.getAttribute("aria-expanded"), "false");
+  await dom.act(() => summary!.click());
+  assert.equal(summary?.getAttribute("aria-expanded"), "true");
+  assert.ok(dom.container.querySelector('button[aria-label="Ran rg -n total budget.csv"]'));
 });
 
 test("the summary names tool kinds in first-use order and counts what they touched", () => {
@@ -145,22 +146,21 @@ test("opening saved steps resolves their file links and shows the finished thoug
   assert.equal(dom.container.querySelector('span[title="/elsewhere/secret.txt"]')?.textContent, "secret.txt");
 });
 
-test("a command step is a closed row that can open; a step with nothing more to show is plain text", () => {
-  const html = render({ running: true, entries: [bash("b1", "rg -n total budget.csv"), read("r1", "/elsewhere/a.md"), { id: "b2", kind: "tool", toolName: "bash", text: "Bash finished", detail: "", phase: "complete" }] });
-  assert.match(html, /<button type="button" class="work-step-line work-step-toggle" aria-expanded="false"><span class="work-step-verb">Ran<\/span><span class="work-step-target command" title="rg -n total budget\.csv">rg -n total budget\.csv<\/span><\/button>/);
-  assert.doesNotMatch(html, /work-step-command"/, "the whole command stays out of the closed row");
-  assert.match(html, /<div class="work-step-line"><span class="work-step-verb">Read<\/span>/);
-  assert.match(html, /<div class="work-step-line"><span class="work-step-verb">Ran<\/span><\/div>/, "a command step with no recorded command has nothing to open");
+test("a nested shell command shows its script and an ambiguous launcher keeps its arguments", () => {
+  for (const [command, label] of [
+    [`/bin/zsh -lc "bash -c 'set -e; ls -l'"`, "set -e; ls -l"],
+    [`/bin/zsh -lc "bash -c 'set -e; ls …`, "set -e; ls …"],
+    [`/bin/zsh -lc 'ls' && echo 'next'`, `/bin/zsh -lc 'ls' && echo 'next'`],
+  ]) {
+    assert.equal(workStepsSummary([bash("b1", command!)]), `Ran ${label}`);
+  }
 });
 
 test("a step the turn was stopped in says Stopped, and a failed one Failed", () => {
-  const html = render({ running: true, entries: [{ ...bash("b1", "sleep 600"), phase: "interrupted" }, { ...read("r1", "/elsewhere/a.md"), phase: "error" }] });
-  assert.match(html, /class="work-step tool interrupted[^"]*">.*?<span class="work-step-status">Stopped<\/span>/s);
-  assert.equal(workStepsSummary([{ ...bash("b1", "sleep 600"), phase: "interrupted" }]), "Stopped: Running sleep 600");
+  assert.equal(workStepsSummary([{ ...bash("b1", "/bin/zsh -lc 'sleep 600'"), phase: "interrupted" }]), "Stopped sleep 600");
   const failedWrite = { ...read("write", "draft.md"), toolName: "write", phase: "error" } as const;
-  assert.equal(workStepsSummary([failedWrite]), "Failed: Writing draft.md");
-  assert.equal(workStepsSummary([read("read", "notes.md"), failedWrite, { ...bash("b1", "sleep 600"), phase: "interrupted" }]), "Read a file, 1 step failed, 1 step stopped");
-  assert.match(html, /class="work-step tool error[^"]*">.*?<span class="work-step-status">Failed<\/span>/s);
+  assert.equal(workStepsSummary([failedWrite]), "Failed while writing draft.md");
+  assert.equal(workStepsSummary([read("read", "notes.md"), failedWrite, { ...bash("b1", "/bin/zsh -lc 'sleep 600'"), phase: "interrupted" }]), "Read a file, 1 step failed, 1 step stopped");
 });
 
 test("tool paths become Connected Folder–relative only when they sit inside the Connected Folder", () => {

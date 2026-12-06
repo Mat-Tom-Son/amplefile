@@ -430,10 +430,8 @@ test("missing desktop bridge leaves Automations readable instead of crashing Set
   const dom = await createDomHarness();
   t.after(() => dom.cleanup());
   await dom.render(createElement(AutomationsPane));
-  await dom.waitFor(() => Boolean(dom.container.querySelector('[role="alert"]')));
-  assert.match(dom.container.textContent ?? "", /available in the desktop app/);
-  assert.ok(dom.container.querySelector(".automations-pane"), "Settings remains readable");
-  assert.equal(dom.container.querySelector(".automation-proposals"), null, "no bridge, no pending section");
+  assert.match(dom.container.textContent!, /Open Settings → Automations in AmpleFile on your Mac/);
+  assert.equal(dom.container.querySelector("button"), null);
 });
 
 test("the Connected Folder preview reads its sample Automations without calling the local API", async (t) => {
@@ -521,7 +519,7 @@ test("pending proposal files list above the automations and Turn on moves one in
   assert.equal(rows.length, 2);
   const invalid = rows.find((row) => row.classList.contains("invalid"))!;
   assert.match(invalid.textContent ?? "", /broken\.amplefile-automation\.json/);
-  assert.equal(invalid.getAttribute("title"), "Not valid JSON.");
+  assert.match(invalid.textContent!, /Not valid JSON\./);
   assert.equal(invalid.querySelector("button"), null, "an invalid file has no button");
   const ready = rows.find((row) => !row.classList.contains("invalid"))!;
   assert.match(ready.textContent ?? "", /Hourly hello/);
@@ -559,7 +557,7 @@ test("invalid-only proposal files remain visible with their repair reason", asyn
   assert.equal(section.querySelector("h5")?.textContent, "Automation Files");
   const invalid = section.querySelector(".automation-proposal.invalid")!;
   assert.match(invalid.textContent ?? "", /broken\.amplefile-automation\.json/);
-  assert.equal(invalid.getAttribute("title"), "Not valid JSON.");
+  assert.match(invalid.textContent!, /Not valid JSON\./);
   assert.equal(invalid.querySelector("button"), null);
 });
 
@@ -604,6 +602,14 @@ test("the Connected Folder filter keeps selection and controls on visible Automa
   assert.deepEqual(chips().map((chip) => chip.textContent), ["All", "Alpha", "Beta"]);
   assert.equal(chips()[0]?.getAttribute("aria-pressed"), "true");
   assert.deepEqual(rows(), ["Alpha only", "Alpha to Beta", "Beta only"]);
+
+  const options = [...dom.container.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+  options[0]!.focus();
+  await dom.press("End");
+  assert.equal(document.activeElement, options[2]);
+  assert.equal(options[2]!.getAttribute("aria-selected"), "true");
+  await dom.press("Home");
+  assert.equal(document.activeElement, options[0]);
 
   const callsBefore = listCalls.count;
   await dom.act(async () => { chips()[2]!.click(); });

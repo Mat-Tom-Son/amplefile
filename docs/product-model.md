@@ -244,7 +244,8 @@ other surface.
   top, **Trash**, or **Recents**); two tabs on different folders of the same
   name each add as few of the folders above as tell them apart, as **Notes —
   Lab** and **Notes — Work**, and the full path is its tooltip. Tabs reorder
-  by dragging within their own window. Items dropped on a tab move or copy into its folder under the
+  by dragging within their own window. With the strip focused, Left and Right
+  select adjacent tabs and Home and End select the first and last. Items dropped on a tab move or copy into its folder under the
   same rules as dropping on the list, and items held over a tab bring it to
   the front. The tabs, their folders, Back and Forward, and the one in front
   come back when the window reopens, from this computer only, each window
@@ -274,8 +275,10 @@ other surface.
   shown when nothing is selected.
 - **Folder sizes:** Info measures the folder it describes (a selected folder,
   a folder selected in Search, or the folder shown), saying **Calculating…** meanwhile,
-  then its size and how many items it holds. **Recalculate** measures that folder
-  again. Other selections can reuse a recent measurement. The host
+  then its size and how many items it holds. At the top of a Connected Folder
+  or Standard Folder, or in an other folder, **Calculate Size** beside the item
+  count starts the measurement. **Recalculate** measures the folder again.
+  Other selections can reuse a recent measurement. The host
   stops after 10 seconds or a million items; then Info says "At least …" and
   "More than … items". Why the figure is a minimum, and that some items could
   not be read or another drive attached inside is not counted, is on the Size
@@ -396,6 +399,8 @@ other surface.
     **Keep Both** (the " copy" name), **Skip**, **Replace**, or for two
     folders **Merge** (with what to do about same-named items inside), with
     **Apply to All** while more wait, and **Stop**, which does nothing.
+    If two transfers encounter a taken name, the window presents their
+    questions in order. Each answer applies only to its transfer.
     Apply to All never replaces a folder with a file or a file with a
     folder; those are replaced only when chosen for that item. Duplicate
     always keeps both with the " copy" name. An item that is, holds, or sits
@@ -657,18 +662,23 @@ other surface.
   larger thumbnail, an SVG shows itself; files show Where, Modified, and
   Size; folders add their measured size, see **Folder sizes**; a file of a
   Connected Folder adds up to five **Related** files from the index when it
-  has any). Info shows the Trash
-  item chosen in the Trash, or, at a Connected Folder's top
-  level, two tiles side by side, **Smart Search** (its state as one
+  has any). Items without a thumbnail show their icon beside their name and kind.
+  In Recents and Trash, Info describes the place or the selected item. Their
+  lists and search results have a fixed list view. A background click in these
+  lists offers no commands for the folder previously shown.
+  At a Connected Folder's top level its icon, name, and item count sit above
+  two tiles side by side, **Smart Search** (its state as one
   mark: a green check when up to date, amber while it works, waits, or needs
   the person, red when search cannot open, gray when off) and **Customize**,
-  followed by its Automations with their
-  on/off switches, followed by the ready-made ones it has not turned on
+  followed by an **Automations** disclosure with the number enabled. Open it
+  for the folder's switches, including its ready-made Automations
   ([Automations](automations.md)). Smart Search starts off. Choosing its tile enables indexing
   for that folder. Once enabled, choosing the tile opens Smart Search in Customize.
   **History** lists the Connected Folder's changes, then its Chats, newest
   first, each row carrying its own day and time; each section shows its five
-  newest until **Show More**. A Chat row opens that Chat at its newest
+  newest until **Show More**. With the panel tabs focused, Left and Right
+  switch between Info and History. A section that couldn't be read offers **Try Again**
+  while the other section remains available. A Chat row opens that Chat at its newest
   messages. Both the Worker Chat and the AmpleFile Agent popover read the newest
   50 messages first. **Load Earlier Messages** reads the preceding page
   and keeps the reader's place. A change offers **Undo** (a "Before …" restore
@@ -810,8 +820,8 @@ from the start. **New Connected Folder** is ⌥⌘N.
 A fresh profile opens on a short first run: a
 welcome that says what AmpleFile is, **Connect Your AI**, **Let Your Worker
 Use Your Mac** when Computer Control is supported on this Mac or the command line
-is available and setup is still needed, and **Pick a Folder to Start
-With**, which offers Desktop, Documents, Downloads, and Pictures in one
+is available and setup is still needed, and **Connect Your First Folder**,
+which offers Desktop, Documents, Downloads, and Pictures in one
 click beside Connect Folder and New Connected Folder. Every step has
 **Browse Files**, which leaves the welcome for good and opens the file
 manager at the home folder with nothing connected. Connecting a folder ends
@@ -831,8 +841,8 @@ on this Mac (Claude Code, Codex, Antigravity, Pi). One that is ready is a
 single button, such as **Use Claude Code**, which saves it with its first
 model as the default. Workers and the AmpleFile Agent follow that default
 until given a model of their own. One that is not
-ready shows its status and the one Terminal step that installs it or signs it
-in, with **Copy**; with none ready the first app's step is already open, and
+ready shows the same recovery step as Settings, with **Copy** for a Terminal
+command; with none ready the first app's step is already open, and
 the list looks again when the window gets focus back. **Check Again** retries
 a failed check. The step is skipped when a default model is already saved
 and can be skipped by the person. A Connected Folder
@@ -923,7 +933,7 @@ Connected Folder and model, including when the folder follows the default. Once
 the Chat exists it reads **Reasoning for This Chat**, and a level set there
 holds for that Chat and model until the app restarts.
 
-The context circle updates from what the harness reports after each step.
+The **Context** button shows a circle that updates from what the harness reports after each step.
 Choosing another model clears the meter until that model reports its usage. It opens a
 **Context** popover with the share used, tokens of the window, tokens
 processed in the Chat, and **Compact Chat**, which takes the same route as
@@ -939,6 +949,9 @@ the active one shimmering and live reasoning in a short panel; once the reply
 starts, they fold into one plain line such as "Read a file, edited a file,
 ran commands" that opens on click, and a "Thought" row opens its reasoning.
 The folded line names completed effects and reports failed or stopped steps.
+A command label shows the command inside a recognized shell launcher. Expand
+the step to read the command as recorded. With no final answer, progress
+text stays visible with the steps. A stopped reply ends with **Response Stopped**.
 Reasoning a model keeps hidden still shows as "Thought for 3s". Successful
 and interrupted Worker messages save their bounded tool trail with terminal
 states. A step still running at settlement is saved as interrupted. A saved
@@ -971,10 +984,10 @@ Attached PNG, JPEG, GIF, or WebP files are handed to the engine and reach
 the model as image content. Missing files and invalid paths are
 errors, never a successful chip.
 
-**Steering and queued messages.** Enter during a turn delivers the message
+**Steering and queued messages.** **Steer** (Return) during a turn delivers a plain-text message
 to the turn shown in the Chat. The agent reads it after its current step,
 and the transcript records it as sent mid-turn. If that turn ends before the
-message reaches it, the message stays in the composer. ⌘Enter queues one
+message reaches it, the message stays in the composer. **Queue** (⌘Return) queues one
 follow-up message behind the running turn as a visible, cancellable draft
 that sends when the turn settles. Stop returns it to the composer. The app
 holds the queued draft (`PUT`/`DELETE …/conversations/:id/queue`, a
@@ -989,7 +1002,7 @@ window or the running turn changed the draft first, the host returns HTTP 409
 with the current draft and revision. Windows also use the revision to discard
 older events. Quitting AmpleFile drops it. The
 AmpleFile Agent's running turn takes steering the same way in the popover;
-attachments wait for the next message.
+a draft with attachments or addressed Workers stays in its composer for the next message. In a Worker Chat, **Queue** or Return queues such a draft. Shift-Return inserts a line break in either Chat.
 
 **Addressing Workers.** Typing `@` in a Chat or in the AmpleFile Agent's
 popover offers Connected Folder Workers (nested Connected Folders first) and
@@ -1069,14 +1082,15 @@ Line** adds the `amplefile` command to Terminal and writes the Skill for
 Claude Code or Codex, so other AI agents can use AmpleFile
 ([details](amplefile-agent-and-cli.md#other-ai-agents-settings--command-line)).
 
-**Search** holds the computer-wide **Smart Search** switch, on by default. Each Connected Folder starts off until the person chooses **Smart Search** in Info. Turning it off removes this computer’s search indexes. Ordinary name and file-text search stays available.
+**Search** holds the computer-wide **Smart Search** switch, on by default. Each Connected Folder starts off until the person chooses **Smart Search** in Info. Settings lists folders with an index. **Pause All** appears while work is running or scheduled, and **Resume All** appears for indexes the person paused. Turning the switch off removes this computer’s search indexes. Ordinary name and file-text search stays available.
 
 **AI Providers** is what can run a Chat and what can make a picture.
 **AI Agent Apps** lists Claude Code, Codex, Antigravity, and Pi, each with one
 status (**Ready**, **Sign In Needed**, **Not Installed**, or **Not Ready**)
-and its version. One that is not ready shows what it
-said was wrong, the one command to run in Terminal with **Copy**, and a link
-to its own help; **Check Again** looks at this computer again. Each app signs
+beside its name. Hovering over the name shows the installed version. An app
+that needs setup shows its install, update, or sign-in command with **Copy**.
+An app installed from its website links to its installation instructions.
+**Check Again** reads the apps’ status again. Each app signs
 in on its own, and AmpleFile never sees the sign-in. **Image Providers** comes
 next and serves only image generation: one row each for Google and OpenAI,
 saying **API Key Saved** or **Not Connected**, with **Add Key** (or **Change
@@ -1086,9 +1100,8 @@ Image keys and the Image Model remain available while the AmpleFile Engine
 is unavailable.
 
 **AI Models** is one table of what runs on which model. **Default Model**
-comes first, in a row named **Everything**: whatever has no model of its own
-runs on it. **AmpleFile Agent and Connected Folders** follows, one row for
-the AmpleFile Agent and one for each Connected Folder. A row that follows
+comes first and applies wherever a model has not been chosen. The AmpleFile
+Agent and each Connected Folder have a row below it. A row that follows
 the default shows the default's model and the word **Default**; choosing a
 model gives that row its own, and **Use Default** gives it up. Giving one row
 its own model leaves every other row where it was; the default changes only
@@ -1097,9 +1110,9 @@ a dropdown: closed, it shows the chosen model; open, it starts with a search
 box and lists the models of every AI agent app that is ready under the app's
 name, and choosing one closes it and saves immediately. A row whose app has
 since signed out keeps naming its model under that app's status. With no app
-ready the page says so and offers **Open AI Providers**. An **Image Model**
-section closes the page: one machine-wide choice for every Worker and the
-AmpleFile Agent, in a row named **Everything**, with **Automatic** first
+ready, or when an image key is needed, the page offers **Open AI Providers**.
+The **Image Model** row closes the table. It holds one machine-wide choice
+for every Worker and the AmpleFile Agent, with **Automatic** first
 ([Image generation](image-generation.md)). **Check Again** and model changes
 refresh the open model settings and Chat controls in other windows. Connecting,
 renaming, or removing a Connected Folder refreshes the table.
@@ -1233,8 +1246,9 @@ slate, creates a saved transcript on first send, and never deletes a prior
 transcript. The message box is the file manager's: a rounded field with
 Send inside, and the model and reasoning level in a small row beneath it.
 Dragging files, folders, or links over it stages inert reference chips; the
-person adds an instruction, and sending stays the explicit act. Its model
-label opens **Settings → AI Models** at the AmpleFile Agent's row. While a
+person adds an instruction, and sending stays the explicit act. The model
+button opens **Model for Next Message** with the AmpleFile Agent's models
+and reasoning levels. **Model Settings** opens its row in **Settings → AI Models**. While a
 turn runs, the send action becomes **Stop** and the draft stays usable. A request whose delegated
 Connected Folder turn is still running shows **handed off**, never done; a
 failed child fails the request, Stop names every recorded child it aborts,

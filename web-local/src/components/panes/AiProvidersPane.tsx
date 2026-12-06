@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useAiAgentApps } from "../../hooks/useAiAgentApps";
+import { SettingsHeading, SettingsRow, SettingsStatus, SettingsError } from "../../ui/SettingsControls";
 import { HarnessSection } from "./HarnessSection";
 import { RefreshCw } from "../chrome/icons";
 import { Eye20Regular, EyeOff20Regular } from "@fluentui/react-icons";
@@ -141,27 +142,20 @@ export function AiProvidersPane({ fixtureMode = false }: {
     {externalChange ? <div className="ai-models-external-change"><span>Image keys changed in another window.</span><button className="ui-control" type="button" disabled={mutationBusy} onClick={() => { localRevision.current += 1; openKey(null); setLoading(true); setLoadAttempt((current) => current + 1); }}>Reload</button></div> : null}
     <HarnessSection harnesses={harnesses ?? []} checking={checking} error={appError} onCheck={() => void check()} />
     <section className="ai-models-connection-section" aria-labelledby="ai-models-connection-heading">
-      <header className="ai-models-connections-header">
-        <h3 id="ai-models-connection-heading">Image Providers</h3>
-      </header>
-      <p className="ai-models-row-note">API keys for image generation.</p>
+      <SettingsHeading id="ai-models-connection-heading">Image Providers</SettingsHeading>
       {loading ? <div className="professional-loading-row" role="status"><RefreshCw className="spin" />Loading Image Providers…</div> : null}
-      {loadError ? <div><Status feedback={{ provider: "", error: true, text: loadError }} /> <button className="ui-control" type="button" onClick={() => setLoadAttempt((current) => current + 1)}>Try Again</button></div> : null}
+      {loadError ? <SettingsError onRetry={() => setLoadAttempt((current) => current + 1)}>{loadError}</SettingsError> : null}
       <div className="ai-models-provider-list">
         {providers.map((item) => {
           const busy = mutationBusy || saving !== null;
           return <div className="ai-models-provider-item" key={item.id} data-provider-id={item.id}>
-            <div className="ai-models-provider-row">
-              <span className="ai-models-provider-row-main">
-                <span className={item.configured ? "ai-models-status-dot connected" : "ai-models-status-dot"} aria-hidden="true" />
-                <span className="ai-models-provider-name">{item.name}</span>
-                <span className="ai-models-auth-badge">{item.configured ? "API Key Saved" : "Not Connected"}</span>
-              </span>
+            <SettingsRow label={item.name}>
+              <SettingsStatus>{item.configured ? "API Key Saved" : "Not Connected"}</SettingsStatus>
               {editing === item.id ? null : <span className="ai-models-drawer-actions">
                 <button className="ui-control" type="button" disabled={busy} onClick={() => openKey(item.id)}>{item.configured ? "Change Key" : "Add Key"}</button>
                 {item.configured ? <button className="ui-control danger ai-models-remove-credential" type="button" disabled={busy} onClick={() => void change(item.id, "remove")}>{saving?.provider === item.id && saving.kind === "remove" ? "Removing…" : "Remove"}</button> : null}
               </span>}
-            </div>
+            </SettingsRow>
             {editing === item.id ? <form className="ai-models-key-connection" onSubmit={(event) => { event.preventDefault(); void change(item.id, "save"); }}>
               <label className="professional-field"><span className="professional-field-label">{item.configured ? "New API Key" : "API Key"}</span>
                 <span className="ai-models-key-input"><input ref={apiKeyField} id="ai-models-api-key" type={showApiKey ? "text" : "password"} value={apiKey} onChange={(event) => { setApiKey(event.target.value); setFeedback(null); }} placeholder={`Paste ${item.name} API key`} autoComplete="off" spellCheck={false} disabled={busy} />
@@ -175,7 +169,7 @@ export function AiProvidersPane({ fixtureMode = false }: {
                 </div>
               </div>
             </form> : null}
-            {feedback?.provider === item.id ? <Status feedback={feedback} /> : null}
+            {feedback?.provider === item.id && (feedback.error ? <SettingsError>{feedback.text}</SettingsError> : <span className="sr-only" role="status">{feedback.text}</span>)}
           </div>;
         })}
       </div>
@@ -188,10 +182,6 @@ function fixtureAiProviders(): ImageProvidersResponse {
   return {
     providers: [{ id: "google", name: "Google", configured: true }, { id: "openai", name: "OpenAI", configured: false }],
   };
-}
-
-function Status({ feedback }: { feedback: Feedback }) {
-  return <span className={feedback.error ? "ai-models-operation-status error" : "ai-models-operation-status"} role={feedback.error ? "alert" : "status"}>{feedback.text}</span>;
 }
 
 /**

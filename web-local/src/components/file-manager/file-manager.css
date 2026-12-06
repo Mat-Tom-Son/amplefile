@@ -786,8 +786,7 @@
   overflow: hidden;
   color: var(--fm-text3);
   text-align: center;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .fm-note {
@@ -955,9 +954,19 @@
   height: 124px;
 }
 
-.fm-pv .fm-ic {
-  font-size: 92px;
+.fm-info-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 4px;
 }
+
+.fm-info-header > .fm-ic { font-size: 38px; }
+.fm-info-header > svg { width: 34px; height: 34px; flex: none; color: var(--fm-text2); }
+.fm-info-heading { min-width: 0; }
+.fm-info-header .fm-pv-name { margin: 0; white-space: normal; overflow-wrap: anywhere; }
+.fm-folder-meta { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; }
+.fm-folder-meta .fm-text-button { font-size: inherit; }
 
 .fm-pv-image {
   max-width: 100%;
@@ -968,7 +977,7 @@
 }
 
 .fm-pv-name {
-  margin-top: 8px;
+  margin: 8px 0 0;
   overflow: hidden;
   font-size: calc(15px * var(--fm-scale));
   font-weight: 600;
@@ -985,22 +994,6 @@
   text-overflow: ellipsis;
 }
 
-.fm-multi {
-  position: relative;
-  height: 124px;
-}
-
-.fm-multi .fm-ic {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  font-size: 76px;
-}
-
-.fm-multi .fm-multi-0 { transform: translate(-50%, -50%); }
-.fm-multi .fm-multi-1 { transform: translate(-22%, -44%) rotate(7deg); }
-.fm-multi .fm-multi-2 { transform: translate(-78%, -46%) rotate(-7deg); }
-
 .fm-sec {
   margin-top: 20px;
 }
@@ -1015,7 +1008,6 @@
 }
 
 /* History's Changes and Chats sections: the first starts at the top of the tab. */
-.fm-panel-scroll > .fm-sec:first-child,
 .fm-panel-scroll > .fm-pane > .fm-sec:first-child {
   margin-top: 4px;
 }
@@ -1171,6 +1163,30 @@
   flex: initial;
 }
 
+.fm-automations {
+  margin-top: 12px;
+  border-top: 1px solid var(--fm-line);
+}
+
+.fm-automations summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 4px;
+  list-style: none;
+  cursor: pointer;
+  font-size: calc(13px * var(--fm-scale));
+  font-weight: 600;
+}
+
+.fm-automations summary:focus-visible { outline: 2px solid var(--fm-accent); outline-offset: -2px; border-radius: 5px; }
+.fm-automations summary::-webkit-details-marker { display: none; }
+.fm-automations summary svg { width: 12px; height: 12px; color: var(--fm-text2); }
+.fm-automations[open] summary svg { transform: rotate(90deg); }
+.fm-automations-count { margin-left: auto; color: var(--fm-text2); font-weight: 400; }
+.fm-automation-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.fm-read-error { display: grid; justify-items: start; gap: 6px; margin: 6px 4px; overflow-wrap: anywhere; }
+
 /* The design's on/off switch for an Automation. */
 .fm-sw {
   position: relative;
@@ -1204,7 +1220,7 @@
   transform: translateX(14px);
 }
 
-.fm-sw:disabled {
+.fm-crow-btn:disabled .fm-sw {
   opacity: 0.6;
 }
 
@@ -2097,7 +2113,9 @@
 .fm-menu {
   position: fixed;
   z-index: 31;
-  min-width: 228px;
+  min-width: min(228px, calc(100vw - 8px));
+  max-height: calc(100vh - 8px);
+  overflow-y: auto;
   padding: 5px;
   box-sizing: border-box;
   border-radius: 10px;

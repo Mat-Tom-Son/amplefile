@@ -228,17 +228,6 @@
   color: inherit;
 }
 
-.work-step-status {
-  flex: 0 0 auto;
-  color: #a94444;
-  font-size: var(--amplefile-type-2xs);
-  font-weight: 600;
-}
-
-.work-step.interrupted .work-step-status {
-  color: inherit;
-  opacity: 0.7;
-}
 
 .work-step.error .work-step-verb {
   color: #a94444;
@@ -440,7 +429,6 @@ from {
   color: var(--fm-text, #e2e8f0);
 }
 
-:root[data-theme="dark"] .work-step.error .work-step-verb,
-:root[data-theme="dark"] .work-step-status {
+:root[data-theme="dark"] .work-step.error .work-step-verb {
   color: #f0a1a1;
 }

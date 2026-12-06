@@ -1,3 +1,4 @@
+import { SettingsError } from "../../ui/SettingsControls";
 
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { ArrowDownload20Regular, ArrowClockwise20Regular, ArrowReset20Regular, ArrowUndo20Regular, ArrowUpload20Regular, Checkmark20Regular, ChevronDown20Regular, ChevronLeft20Regular, ChevronRight20Regular, Search20Regular, Warning20Regular } from "@fluentui/react-icons";
@@ -95,7 +96,7 @@ function ConnectedFolderNameEditor({
           {saving ? <ArrowClockwise20Regular className="spin" aria-hidden="true" /> : "Save"}
         </button>
       </form>
-      {error ? <span className="connected-folder-name-error" role="alert">{error}</span> : null}
+      {error ? <SettingsError>{error}</SettingsError> : null}
     </div>
   );
 }
@@ -223,7 +224,7 @@ function ConnectedFolderAppearancePanel({
         </div>
       </div>
       <input ref={proposalFileInputRef} className="connected-folder-banner-file-input" type="file" accept=".json,application/json" onChange={(event) => void importAppearanceProposal(event)} tabIndex={-1} aria-hidden="true" />
-      {proposalImportError ? <div className="connected-folder-appearance-import-error" role="alert">{proposalImportError}</div> : null}
+      {proposalImportError ? <SettingsError>{proposalImportError}</SettingsError> : null}
       {!appearancePasses ? <div className="connected-folder-appearance-audit warning" role="status"><Warning20Regular aria-hidden="true" /><span>Choose a higher-contrast accent.</span></div> : null}
       {/* One page with a section each; the folder and its name above stay in view. */}
       <div className="connected-folder-appearance-sections">

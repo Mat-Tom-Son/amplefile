@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Check, X } from "../chrome/icons";
 
-import { useModalDialog } from "../../hooks/useModalDialog";
+import { ModalShell } from "../../ui/ModalShell";
 import { ConnectAi, type ConnectedAi } from "../onboarding/ConnectAi";
 
 /** The Connect your AI dialog any surface can open with requestConnectAi(). */
@@ -11,10 +11,8 @@ export function ConnectAiDialog({ onClose, onConnected, fixtureMode = false }: {
   fixtureMode?: boolean;
 }) {
   const [connected, setConnected] = useState<ConnectedAi | null>(null);
-  const dialogRef = useModalDialog({ onClose });
   return (
-    <div className="modal-backdrop" role="presentation" onMouseDown={onClose}>
-      <section ref={dialogRef} tabIndex={-1} className="connect-ai-dialog" role="dialog" aria-modal="true" aria-labelledby="connect-ai-title" onMouseDown={(event) => event.stopPropagation()}>
+    <ModalShell labelledBy="connect-ai-title" className="connect-ai-dialog" onClose={onClose}>
         <div className="modal-title">
           <div><h2 id="connect-ai-title">Connect Your AI</h2></div>
           <button className="ui-control ui-control--icon" type="button" onClick={onClose} aria-label="Close"><X size={16} /></button>
@@ -30,7 +28,6 @@ export function ConnectAiDialog({ onClose, onConnected, fixtureMode = false }: {
             onConnected={(result) => { setConnected(result); onConnected(); }}
           />
         )}
-      </section>
-    </div>
+    </ModalShell>
   );
 }

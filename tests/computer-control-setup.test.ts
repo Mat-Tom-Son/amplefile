@@ -64,10 +64,10 @@ test("Allow asks macOS, watches for the person's OK, and restarts the helper onc
   assert.match(document.body.textContent!, /turn on AmpleFile Computer/);
 
   await dom.act(() => button("Allow Computer Control")!.click());
-  await dom.waitFor(() => /Watching for your OK/.test(document.body.textContent!));
+  await dom.waitFor(() => /Waiting for macOS permissions/.test(document.body.textContent!));
   assert.deepEqual(posts[0], { action: "request-permissions" });
-  assert.deepEqual([...document.querySelectorAll(".setup-checklist li")].map((item) => item.textContent), [
-    "Accessibility lets it click and typeOpen Settings", "Screen Recording lets it see the screenOpen Settings",
+  assert.deepEqual([...document.querySelectorAll('[aria-label="Permissions"] li')].map((item) => item.textContent), [
+    "AccessibilityClick and typeOpen Settings", "Screen RecordingSee the screenOpen Settings",
   ]);
 
   phase = "allowed";
@@ -76,7 +76,8 @@ test("Allow asks macOS, watches for the person's OK, and restarts the helper onc
   busy = false;
   await dom.waitFor(() => document.querySelector('[role="status"]')?.textContent === "Ready", 8_000);
   assert.equal(document.querySelector('[role="alert"]'), null);
-  assert.match(document.body.textContent!, /Your Worker can see the screen/);
+  assert.ok(button("Check"));
+  assert.equal(button("Allow Computer Control"), undefined);
 });
 
 test("a failed status read clears once the next read succeeds", async (t) => {
@@ -89,10 +90,10 @@ test("a failed status read clears once the next read succeeds", async (t) => {
     : Response.json({ available: true, status: { state: "setup_required", detail: "", checkedAt: "" } })) as typeof fetch;
   t.after(() => { globalThis.fetch = original; });
   await dom.render(createElement(ComputerControlSetup, {}));
-  await dom.waitFor(() => Boolean(document.querySelector(".computer-control-error")));
+  await dom.waitFor(() => Boolean(document.querySelector('[role="alert"]')));
   failing = false;
   await dom.act(() => { window.dispatchEvent(new Event("focus")); });
-  await dom.waitFor(() => !document.querySelector(".computer-control-error"));
+  await dom.waitFor(() => !document.querySelector('[role="alert"]'));
 });
 
 test("first run offers Computer Control", async (t) => {
@@ -110,7 +111,7 @@ test("first run offers Computer Control", async (t) => {
   await dom.act(() => button(/^Computer Control/)!.click());
   await dom.waitFor(() => Boolean(button(/^Allow Computer Control$/)));
   await dom.act(() => button(/^Continue$/)!.click());
-  assert.equal(heading(), "Pick a Folder to Start With");
+  assert.equal(heading(), "Connect Your First Folder");
 });
 
 test("an unsupported Mac offers no Computer Control setup in the welcome or Settings", async (t) => {
@@ -125,7 +126,7 @@ test("an unsupported Mac offers no Computer Control setup in the welcome or Sett
   await dom.settle();
   const start = [...document.querySelectorAll("button")].find((item) => item.textContent === "Get Started");
   await dom.act(() => start!.click());
-  assert.equal(document.querySelector(".fm-welcome-step h2")?.textContent, "Pick a Folder to Start With");
+  assert.equal(document.querySelector(".fm-welcome-step h2")?.textContent, "Connect Your First Folder");
 
   await dom.render(createElement(ComputerControlSetup));
   await dom.waitFor(() => document.querySelector('[role="status"]')?.textContent === "Unavailable");

@@ -91,3 +91,12 @@ export function TranscriptRows({ messages, children }: {
     {range.end < messages.length && <div aria-hidden="true" style={{ height: range.below }} />}
   </div>;
 }
+
+/** Repeated clicks while an earlier page is loading share the pending read. */
+export function EarlierMessages({ load }: { load: () => Promise<void> }) {
+  const [pending, setPending] = useState(false);
+  return <button type="button" className="fm-btn chat-earlier-messages" disabled={pending} onClick={async () => {
+    setPending(true);
+    try { await load(); } finally { setPending(false); }
+  }}>{pending ? "Loading Earlier Messages…" : "Load Earlier Messages"}</button>;
+}

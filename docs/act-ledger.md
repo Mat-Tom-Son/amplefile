@@ -392,7 +392,7 @@ entry whose payload exists.
 | Restore an entry | Settings → Recently Deleted → Restore, the toast's **Undo** | direct verb | `recently-deleted restore --entry <id>` | entry id, kind, restored path or Connected Folder id; the additive restore point for a file or folder | file or folder: its restore point; Connected Folder: `connected-folders delete` | an occupied destination is renamed, never overwritten (`stem (2).ext` / `name-2`); refused when the source Connected Folder is no longer registered and the entry is not itself a Connected Folder, or when the entry's portable Connected Folder identity is registered elsewhere |
 
 No verb empties Recently Deleted. **Delete Now** in Settings is the only way
-to remove one entry early. Retention (default 30 days, 1 to 365, set in
+to remove one entry early. Its confirmation names the item, states that removal is permanent, and starts on **Cancel**. Retention (default 30 days, 1 to 365, set in
 Settings → Recently Deleted) is the only automatic purge; it runs at startup
 and about once a day while the app is awake. A tree the store cannot fully
 list is never erased by the purge or **Delete Now**: the entry is marked held

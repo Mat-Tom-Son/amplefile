@@ -317,10 +317,6 @@
   color: var(--fm-text2);
 }
 
-:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal .customize-row-error {
-  color: var(--ui-danger);
-}
-
 :root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal .customize-feedback {
   flex: none;
   overflow: hidden;
@@ -328,12 +324,6 @@
   font-size: calc(12px * var(--fm-scale));
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal .customize-feedback.is-error {
-  flex: 0 1 auto;
-  color: var(--ui-danger);
-  white-space: normal;
 }
 
 /* A block: a row's head over a field that takes the card's width. */

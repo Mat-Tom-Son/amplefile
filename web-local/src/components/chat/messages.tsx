@@ -4,7 +4,7 @@ import remarkGfm from "remark-gfm";
 import { Checkmark20Regular, Copy20Regular, Sparkle20Regular } from "@fluentui/react-icons";
 
 import { copyToClipboard } from "../../lib/clipboard";
-import { requestConnectAi } from "../../lib/connect-ai";
+import type { LiveReply } from "./live-reply-model";
 import { formatDateTime } from "../../lib/format";
 import { resolveMessageImageSource } from "../../lib/message-images";
 import { assistantTurnView, savedWorkTrailPreviews } from "../../lib/chat-work-trail";
@@ -22,17 +22,19 @@ export type { ConnectedFolderPathLinkResolver };
 
 interface ChatMessageRowProps {
   message: ChatMessage;
-  copied: boolean;
-  showLanding: boolean;
-  suppressEnterAnimation: boolean;
+  copied?: boolean;
+  showLanding?: boolean;
+  suppressEnterAnimation?: boolean;
   runtimePreviews?: RuntimePreviewEntry[];
-  connectedFolderId: string;
-  connectedFolderRoot: string;
+  connectedFolderId?: string;
+  connectedFolderRoot?: string;
   onOpenConnectedFolderFile?: (path: string) => void;
   resolveConnectedFolderPathLinks?: ConnectedFolderPathLinkResolver;
-  onCopyMessage: (messageId: string, content: string) => void | Promise<void>;
+  onCopyMessage?: (messageId: string, content: string) => void | Promise<void>;
   /** Present only on the Chat's last message while nothing runs: an interrupted reply can be continued. */
   onContinue?: () => void;
+  onSetUp?: () => void;
+  setupLabel?: string;
 }
 
 export const ChatMessageRow = memo(function ChatMessageRow({
@@ -46,19 +48,20 @@ export const ChatMessageRow = memo(function ChatMessageRow({
   onOpenConnectedFolderFile,
   resolveConnectedFolderPathLinks,
   onCopyMessage,
-  onContinue,
+  onContinue, onSetUp, setupLabel,
 }: ChatMessageRowProps) {
+  const popover = !connectedFolderId;
   // A mounted reply owns its file links. Reopening a Chat checks the folder again.
   const resolveLinks = message.role === "assistant" && onOpenConnectedFolderFile ? resolveConnectedFolderPathLinks : undefined;
   const [resolvedLinks, setResolvedLinks] = useState<{
-    folderId: string; messageId: string; content: string; resolver: ConnectedFolderPathLinkResolver; links: Map<string, string>;
+    folderId?: string; messageId: string; content: string; resolver: ConnectedFolderPathLinkResolver; links: Map<string, string>;
   } | null>(null);
-  const messageTime = message.createdAt ? formatDateTime(message.createdAt) : "";
+  const messageTime = Number.isFinite(Date.parse(message.createdAt)) ? formatDateTime(message.createdAt) : "";
   const savedRuntimePreviews = savedWorkTrailPreviews(message);
   const visibleRuntimePreviews = runtimePreviews ?? savedRuntimePreviews;
   const turnView = assistantTurnView(message.content, message.role === "assistant" ? message.assistantPresentation : undefined, visibleRuntimePreviews);
   const answer = replyContent(turnView.answer, message.interruption);
-  const connectedFolderLinks = resolvedLinks?.folderId === connectedFolderId && resolvedLinks.messageId === message.id
+  const connectedFolderLinks = resolvedLinks && resolvedLinks.folderId === connectedFolderId && resolvedLinks.messageId === message.id
     && resolvedLinks.content === answer && resolvedLinks.resolver === resolveLinks ? resolvedLinks.links : null;
   const generatedImages = message.role === "assistant" ? turnGeneratedImages(visibleRuntimePreviews) : [];
   const changedFiles = message.role === "assistant" && onOpenConnectedFolderFile && resolveConnectedFolderPathLinks
@@ -80,34 +83,35 @@ export const ChatMessageRow = memo(function ChatMessageRow({
   if (message.kind === "context_compaction") return <p className="work-continuation" role="note">{message.content}</p>;
 
   return (
-    <article className={`message ${message.role}${suppressEnterAnimation ? " settled" : ""}`}>
+    <article className={`${popover ? "popover-message" : "message"} ${message.role}${suppressEnterAnimation ? " settled" : ""}`} title={popover ? messageTime : undefined}>
       {message.role === "user" && message.attachments?.length ? <SentAttachments attachments={message.attachments} onOpenConnectedFolderFile={onOpenConnectedFolderFile} /> : null}
       <div className="message-surface">
         {turnView.steps.length ? (
           <RuntimeContextPreview
             entries={turnView.steps}
+            replyStarted={Boolean(answer)}
             connectedFolderRoot={connectedFolderRoot}
             onOpenConnectedFolderFile={message.role === "assistant" ? onOpenConnectedFolderFile : undefined}
             resolveConnectedFolderPathLinks={message.role === "assistant" ? resolveConnectedFolderPathLinks : undefined}
             renderText={(content, links) => <MarkdownMessage content={content} connectedFolderLinks={links} onOpenConnectedFolderFile={onOpenConnectedFolderFile} />}
           />
         ) : null}
-        {answer ? <MarkdownMessage
+        {answer && popover && message.role === "user" ? <div className="popover-message-body">{answer}</div> : answer ? <MarkdownMessage
           content={answer}
           connectedFolderLinks={message.role === "assistant" ? connectedFolderLinks : null}
           onOpenConnectedFolderFile={message.role === "assistant" ? onOpenConnectedFolderFile : undefined}
         /> : null}
-        {generatedImages.length ? <GeneratedImages images={generatedImages} connectedFolderId={connectedFolderId} onOpenConnectedFolderFile={onOpenConnectedFolderFile} /> : null}
+        {generatedImages.length && connectedFolderId ? <GeneratedImages images={generatedImages} connectedFolderId={connectedFolderId} onOpenConnectedFolderFile={onOpenConnectedFolderFile} /> : null}
         {changedFiles.length && onOpenConnectedFolderFile && resolveConnectedFolderPathLinks
           ? <TurnFiles files={changedFiles} resolveConnectedFolderPathLinks={resolveConnectedFolderPathLinks} onOpenConnectedFolderFile={onOpenConnectedFolderFile} />
           : null}
         {message.role === "assistant" && showLanding && message.landing ? <TurnLanding landing={message.landing} /> : null}
-        {message.role === "assistant" && message.interruption ? <InterruptedTurn interruption={message.interruption} steps={savedRuntimePreviews.some((entry) => entry.kind === "tool")} onContinue={onContinue} onSetUp={() => requestConnectAi()} /> : null}
+        {message.role === "assistant" && message.interruption ? <InterruptedTurn interruption={message.interruption} onContinue={onContinue} onSetUp={onSetUp} setupLabel={setupLabel} /> : null}
       </div>
-      <footer className="message-footer">
+      {onCopyMessage && <footer className="message-footer">
         <span className="message-footer-meta">
           <MessageActions
-            copied={copied}
+            copied={Boolean(copied)}
             onCopy={() => void onCopyMessage(message.id, message.content)}
           />
           {message.createdAt && messageTime ? (
@@ -119,38 +123,28 @@ export const ChatMessageRow = memo(function ChatMessageRow({
             <span className="message-delivery" title="Sent while the Worker was working; it applied after the step in progress.">Sent Mid-Turn</span>
           ) : null}
         </span>
-      </footer>
+      </footer>}
     </article>
   );
-}, areChatMessageRowPropsEqual);
+});
 
-function areChatMessageRowPropsEqual(previous: ChatMessageRowProps, next: ChatMessageRowProps): boolean {
-  const previousMessage = previous.message;
-  const nextMessage = next.message;
-  const sameMessage = previousMessage === nextMessage || (
-    previousMessage.id === nextMessage.id
-    && previousMessage.role === nextMessage.role
-    && previousMessage.content === nextMessage.content
-    && previousMessage.createdAt === nextMessage.createdAt
-    && previousMessage.kind === nextMessage.kind
-    && previousMessage.landing === nextMessage.landing
-    && previousMessage.workTrail === nextMessage.workTrail
-    && previousMessage.assistantPresentation === nextMessage.assistantPresentation
-    && previousMessage.interruption === nextMessage.interruption
-    && previousMessage.attachments === nextMessage.attachments
-    && previousMessage.delivery === nextMessage.delivery
-  );
-  return sameMessage
-    && previous.copied === next.copied
-    && previous.showLanding === next.showLanding
-    && previous.suppressEnterAnimation === next.suppressEnterAnimation
-    && previous.runtimePreviews === next.runtimePreviews
-    && previous.connectedFolderId === next.connectedFolderId
-    && previous.connectedFolderRoot === next.connectedFolderRoot
-    && previous.onOpenConnectedFolderFile === next.onOpenConnectedFolderFile
-    && previous.resolveConnectedFolderPathLinks === next.resolveConnectedFolderPathLinks
-    && previous.onCopyMessage === next.onCopyMessage
-    && previous.onContinue === next.onContinue;
+/** The same ordered progress and final answer are used during streaming and after paging back. */
+export function LiveReplyRow({ reply, running, connectedFolderRoot, onOpenConnectedFolderFile, resolveConnectedFolderPathLinks }:
+  Pick<ChatMessageRowProps, "connectedFolderRoot" | "onOpenConnectedFolderFile" | "resolveConnectedFolderPathLinks"> & {
+    reply: LiveReply;
+    running: boolean;
+  }) {
+  const view = assistantTurnView(reply.text, reply.canonical.metadata, reply.steps, {
+    canonicalText: reply.canonical.text, pendingOrder: reply.pendingOrder,
+  });
+  return <>
+    <RuntimeContextPreview entries={view.steps} running={running} replyStarted={view.hasFinal}
+      connectedFolderRoot={connectedFolderRoot} onOpenConnectedFolderFile={onOpenConnectedFolderFile}
+      resolveConnectedFolderPathLinks={resolveConnectedFolderPathLinks}
+      renderText={(content, links) => <MarkdownMessage content={content} connectedFolderLinks={links} onOpenConnectedFolderFile={onOpenConnectedFolderFile} />} />
+    {reply.truncated && <p className="work-step-evidence-note" role="note">Earlier activity will appear in the saved reply.</p>}
+    {view.answer && <MarkdownMessage content={view.answer} />}
+  </>;
 }
 
 /** How many changed files a reply lists before "Show all". */
@@ -230,7 +224,7 @@ function SentAttachments({ attachments, onOpenConnectedFolderFile }: {
   );
 }
 
-export function MessageActions({ copied, onCopy }: { copied: boolean; onCopy: () => void }) {
+function MessageActions({ copied, onCopy }: { copied: boolean; onCopy: () => void }) {
   return (
     <div className="message-actions">
       <button
@@ -246,7 +240,7 @@ export function MessageActions({ copied, onCopy }: { copied: boolean; onCopy: ()
   );
 }
 
-export function TurnLanding({ landing }: { landing: ChatMessageLanding }) {
+function TurnLanding({ landing }: { landing: ChatMessageLanding }) {
   return (
     <section className="turn-landing" aria-label="Turn Summary">
       <div className="turn-landing-heading">
@@ -525,7 +519,7 @@ const codeLanguageNames: Record<string, string> = {
 };
 
 /** A code block's language as people name it ("Python", "Plain Text"), not shouted in capitals. */
-export function codeLanguageName(language: string): string {
+function codeLanguageName(language: string): string {
   const key = language.trim().toLowerCase();
   return codeLanguageNames[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
 }

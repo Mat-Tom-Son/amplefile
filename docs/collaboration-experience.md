@@ -91,5 +91,6 @@ AmpleFile Agent conversations, with titles, dates, and quiet working/answer indi
 a chat pins its transcript, request, model state, and next message to that id;
 background refresh never switches the selection. New chat opens a clean draft
 without a success alert or confirmation. Text and attachment drafts remain with
-their conversation while this renderer lives. A compact return link keeps
-background work reachable, including its Stop action.
+their conversation while this renderer lives. The working-Chat button opens a
+single background Chat directly. When several are working, it opens **Chats**
+so the person can choose which to view or stop.
