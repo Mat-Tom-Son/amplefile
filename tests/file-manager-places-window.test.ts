@@ -74,7 +74,7 @@ test("the tour makes an ordinary Documents folder and only the Info button posts
   assert.deepEqual(writes(), [creation, { method: "POST", path: "/api/standard-folders/documents/connected-folders", body: { path: "AmpleFile" } }]);
 });
 
-test("with no Connected Folder the window is a file manager at the home folder, with Trash, Drives, and free space", async (t) => {
+test("with no Connected Folder the window is a file manager at the home folder, with Trash and Drives", async (t) => {
   const { dom, module, requests } = await createFileManagerHarness(t, answers());
   await dom.render(view(module));
   await dom.waitFor(() => dom.container.querySelector('[data-fm-path="budget.txt"]') !== null);
@@ -84,7 +84,7 @@ test("with no Connected Folder the window is a file manager at the home folder, 
   assert.match(sidebar, /Drives/);
   assert.match(sidebar, /USB Stick/);
   assert.ok(dom.container.querySelector('[aria-label="Eject USB Stick"]'), "an ejectable drive has Eject");
-  await dom.waitFor(() => dom.container.querySelector(".fm-status")?.textContent === "2 items, 40.2 GB available");
+  assert.equal(dom.container.querySelector(".fm-status"), null, "the path bar carries no counts or free space");
   // Where a Chat would be: Connect This Folder, and Set Up AI since none is connected.
   assert.ok(buttons(dom).includes("Connect This Folder"));
   assert.ok(buttons(dom).includes("Set Up AI…"));

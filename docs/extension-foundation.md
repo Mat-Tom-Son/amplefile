@@ -1,6 +1,6 @@
 # Extensions and computer work
 
-AmpleFile's Chats run on agent harnesses (Claude Code, Codex, Antigravity,
+AmpleFile's Chats run on agent harnesses (Claude Code, Codex, Antigravity, GitHub Copilot,
 Pi) through the AmpleFile Engine. Each harness brings its own file and shell
 tools. AmpleFile adds its own tools to every Chat through one host tool server,
 so they work the same whichever harness runs the Chat: the collaboration verbs,

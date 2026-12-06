@@ -69,7 +69,7 @@ export function buildConnectedFolderFixture(): ConnectedFolderUiFixture {
       [bathroom.id]: [{ name: "tile-options.md", path: "tile-options.md", kind: "file", sizeBytes: 3120, updatedAt: now }, { name: "quote.pdf", path: "quote.pdf", kind: "file", sizeBytes: 154000, updatedAt: now }],
       [trip.id]: [{ name: "Bookings", path: "Bookings", kind: "folder", hasChildren: true, children: [{ name: "hotel.pdf", path: "Bookings/hotel.pdf", kind: "file", sizeBytes: 222000, updatedAt: now }] }, { name: "itinerary.md", path: "itinerary.md", kind: "file", sizeBytes: 8430, updatedAt: now }],
     },
-    chatActivity: { unread: [`${home.id}:fixture-chat-1`], questions: [`${bathroom.id}:fixture-tile`] },
+    chatActivity: { unread: [`${home.id}:fixture-chat-1`], questions: [`${bathroom.id}:fixture-tile`, `${home.id}:fixture-weekend-plan`] },
     conversations: {
       [bathroom.id]: [{
         ...pastChat("fixture-tile", "Choose the shower tile", 1, "Compare the two tile quotes."),
@@ -79,6 +79,12 @@ export function buildConnectedFolderFixture(): ConnectedFolderUiFixture {
         ],
       }],
       [home.id]: [
+        { ...pastChat("fixture-weekend-plan", "Plan the weekend work", 0.1, "Make a checklist for the weekend."),
+          running: true, streamingAssistant: "", runtimeQuestion: { requestId: "weekend-plan", questions: [
+            { id: "day", question: "Which day should I plan for?", options: [{ label: "Saturday" }, { label: "Sunday" }] },
+            { id: "projects", question: "Which projects should I include?", multiSelect: true, required: true,
+              options: [{ label: "Kitchen" }, { label: "Garden" }, { label: "Bathroom" }] },
+          ] } },
         { id: "fixture-chat-1", children: fixtureChildLinks, title: "Compare contractor estimates", createdAt: ago(0.4), updatedAt: ago(0.4), runtimePreviews: [
           ...fixtureChildRows.map(row => ({ ...row, id: row.child.id })),
           { id: "thinking-1", kind: "thinking", text: "I compared the scope and **checked the allowance assumptions before summarizing the tradeoffs.", phase: "complete", durationMs: 4_200 },

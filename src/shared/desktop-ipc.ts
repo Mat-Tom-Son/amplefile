@@ -320,7 +320,7 @@ export interface DesktopInvokeChannels {
   "amplefile:standard-folder:trash": (request: { standardFolderId: string; paths: string[] }) => StandardFolderTrashResult;
   "amplefile:standard-folder:add": () => { id: string; name: string } | null;
   "amplefile:place:open-link": (request: { place: FileManagerPlace; path: string; action: "open" | "reveal" }) => void;
-  "amplefile:setup:open-terminal": (app: "claudeAgent", action: "install" | "signIn") => void;
+  "amplefile:setup:open-terminal": (app: "claudeAgent" | "copilot" | "pi", action: "install" | "signIn") => void;
   "amplefile:place:open-terminal": (location: Pick<WindowLocation, "place" | "path">) => void;
 
   "amplefile:file-clipboard:write": (request: FileClipboardWriteRequest) => boolean;

@@ -37,7 +37,7 @@ import { detachCachedClient, getClient } from "./conversation-clients.js";
 import { openChatStream } from "./event-streams.js";
 import { badRequest, boundedOptionalId, errorMessage, httpError, match, notFound, readJsonBody, sendJson } from "./http.js";
 import { forgetAmpleFileAgentChatInIndex, scheduleAmpleFileAgentChatIndex } from "./recall.js";
-import { turnStatusFor } from "./request-records.js";
+import { currentChatRequest, runtimeQuestionsForRequest, turnStatusFor } from "./request-records.js";
 import { requestLimitStopMessage, requestPresentation, stopAmpleFileAgentRequest } from "./request-routes.js";
 import { requestHasUnsettledWork } from "./reservations.js";
 import { clientKey, conversationRuntimeState, type LocalApiRequest, type LocalApiState } from "./state.js";
@@ -62,7 +62,7 @@ export async function handleAmpleFileAgentRoutes({ state, req, res, url, method 
     if (selectedId && !conversation && !popover) throw notFound("This AmpleFile Agent chat is no longer available.");
     // The selected transcript and its request must describe the same work,
     // even when another surface has started a newer AmpleFile Agent.
-    const latest = conversation ? state.requests.latestForConversation(conversation.id) : null;
+    const latest = conversation ? currentChatRequest(state, conversation.id) : null;
     const summary = {
       available: true,
       conversation: conversation ? toActConversationRef(conversation) : null,
@@ -537,9 +537,10 @@ function agentChatList(state: LocalApiState, conversations: ConversationSummary[
 
 /** Person-facing work is scoped to one request and its deliberately linked work. */
 async function ampleFileAgentConversationAttention(state: LocalApiState, conversationId: string) {
-  const record = state.requests.latestForConversation(conversationId);
+  const record = currentChatRequest(state, conversationId);
+  const runtimeQuestion = runtimeQuestionsForRequest(state, record).length > 0;
   const work = record?.state === "waiting" ? await requestPresentation(state, record) : null;
-  return { requestState: record?.state ?? null, needsAnswer: (work?.questionCount ?? 0) > 0 };
+  return { requestState: record?.state ?? null, needsAnswer: runtimeQuestion || (work?.questionCount ?? 0) > 0 };
 }
 
 /** The act executor's lineage resolution: an explicitly named management parent is valid while its turn is active. */

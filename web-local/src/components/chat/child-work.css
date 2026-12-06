@@ -90,7 +90,7 @@
 .popover .child-meta-status .chat-activity-indicator .sr-only { display: none; }
 .child-chat-scroll > :is(.message-list, .popover-transcript) { min-width: 0; }
 .child-work-view .work-steps, .child-work-view .work-question { margin-block: 0; }
-.child-work-view .work-request { --work-accent: var(--fm-accent); --accent-contrast: var(--fm-on-accent); padding-block: 4px; }
+.child-work-view .work-request { padding-block: 4px; }
 .child-chat-footer, .child-note { margin: 0; color: var(--fm-text2); font-size: var(--amplefile-type-xs); line-height: 1.45; }
 .child-chat-footer { padding: 10px 16px 12px; border-top: 1px solid var(--fm-line); }
 

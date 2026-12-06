@@ -35,7 +35,7 @@ async function setup(t: TestContext, harnesses: AgentHarness[] = []) {
         for (const { id } of JSON.parse(String(init.body)).subscriptions) controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ subscriptionId: id, ready: true })}\n\n`));
       },
     })));
-    if (String(input).startsWith("/api/agent/apps")) return Promise.resolve(Response.json({ harnesses }));
+    if (String(input).startsWith("/api/agent/apps") && init.method !== "POST") return Promise.resolve(Response.json({ harnesses }));
     return new Promise<Response>((resolve) => {
       requests.push({
         path: String(input), init, body: init.body ? JSON.parse(String(init.body)) : null,
@@ -163,20 +163,20 @@ test("outside changes refresh a clean pane, and wait behind a key being typed", 
   assert.equal(ui.dom.container.querySelector("#ai-models-api-key"), null);
 });
 
-test("an incompatible Pi offers its update command through the Mac clipboard", async t => {
-  const command = "npm install -g --ignore-scripts @earendil-works/pi-coding-agent";
+test("an installed Pi with an available update remains in the main list and updates in place", async t => {
   const ui = await setup(t, [{
     id: "pi", name: "Pi", installed: true, ready: false, signedIn: null, models: [], version: "0.75.4",
-    message: "Update Pi to >=1.0.0, then retry.", installCommand: command, signInCommand: "pi", setupUrl: "https://pi.dev",
+    message: "Update Pi to >=1.0.0, then retry.", installCommand: "", signInCommand: "pi", setupUrl: "https://pi.dev",
+    update: { phase: "available", version: "1.0.0" },
   }]);
-  const writes: unknown[] = [];
-  Object.defineProperty(window, "ampleFileDesktop", { configurable: true, value: { api: {}, clipboard: { write: async (value: unknown) => { writes.push(value); } } } });
   await ui.render();
-  const copy = () => ui.dom.container.querySelector<HTMLButtonElement>('[aria-label="Copy Pi Command"]');
-  await ui.dom.waitFor(() => Boolean(copy()));
-  assert.match(ui.dom.container.textContent!, /Other AI Agent Apps.*Pi.*Not Ready.*Copy.*Update/);
-  await ui.dom.act(() => copy()!.click());
-  assert.deepEqual(writes, [{ text: command }]);
-  assert.equal(copy()!.textContent, "Copied");
+  const row = () => ui.dom.container.querySelector('[data-harness-id="pi"]');
+  await ui.dom.waitFor(() => Boolean(row()));
+  assert.equal(row()!.closest("details"), null);
+  assert.match(row()!.textContent!, /PiNot Ready.*Version 1.0.0 is available/);
+  await ui.dom.act(() => ui.button("Update").click());
+  const update = ui.requests.at(-1)!;
+  assert.deepEqual([update.path, update.body], ["/api/agent/apps/update", { app: "pi" }]);
+  await ui.finish(update, {});
   await ui.finish(ui.requests[0]!, imageProviderResponse());
 });

@@ -39,6 +39,9 @@ export function enginePackageDigest(folder, { afterSigning = false } = {}) {
     .sort();
   for (const file of files) {
     const path = join(folder, file);
+    if (file.startsWith("lib/node_modules/npm/") && runtimeFiles.isMachO(path)) {
+      throw new Error(`The bundled npm contains a native Mac executable: ${file}`);
+    }
     hash.update(`${file}\0`);
     // Signing rewrites native addons and helpers. Their paths and type still count after
     // signing; their original bytes are checked in full immediately before signing.

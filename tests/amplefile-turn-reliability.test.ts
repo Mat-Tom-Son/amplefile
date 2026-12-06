@@ -117,6 +117,7 @@ test("startup converts an orphaned running turn into a durable interruption with
     requestId,
   });
   await store.markRunning(accepted.record.turnId);
+  await store.setRuntimeQuestionWait(accepted.record.turnId, true);
   await store.checkpoint(accepted.record.turnId, "A partial answer saved before the crash.");
 
   const recovered = await startLocalApi({ port: 0, stateBase: stateRoot, connectedFolderBase: join(sandbox, "content"), loadEnv: false });
@@ -126,6 +127,7 @@ test("startup converts an orphaned running turn into a durable interruption with
     const interruption = transcript.messages.find((message) => message.turnId === accepted.record.turnId && message.role === "assistant");
     assert.equal(interruption.content, "A partial answer saved before the crash.");
     assert.equal(interruption.interruption.reason, "app_interrupted");
+    assert.match(interruption.interruption.message, /The question was not answered/);
     assert.match(interruption.interruption.message, /not run again/i);
 
     const status = await recovered.actFacade.turnStatus({ connectedFolder: created.connectedFolder.id, taskId: accepted.record.turnId });

@@ -1,12 +1,13 @@
+import { harnessApps } from "../../shared/harness-setup.js";
 import { parseChatChild, type ChatChild, type ChatChildWork } from "../../shared/chat-child.js";
+import { pendingRuntimeQuestions } from "./runtime-questions.js";
 import type { EngineConnection } from "./engine-rpc.js";
 
-const harnesses: Record<string, string> = { claudeAgent: "Claude Code", codex: "Codex", antigravity: "Antigravity", pi: "Pi" };
 const label = (value: unknown) => typeof value === "string" ? value.trim().replace(/\s+/g, " ").slice(0, 200) : "";
 const nativeLabel = (value: string) => value.toLowerCase().replaceAll("_", " ").replace(/^./, first => first.toUpperCase());
 const stamp = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value)) ? Date.parse(value) : null;
 
-export const harnessName = (id: string) => harnesses[id] ?? label(id);
+export const harnessName = (id: string) => Object.hasOwn(harnessApps, id) ? harnessApps[id as keyof typeof harnessApps].name : label(id);
 
 export function engineChild(row: any, previous?: ChatChild): ChatChild | undefined {
   const driver = row.providerInstanceId ?? row.driver;
@@ -92,9 +93,7 @@ export async function readChildWork(rpc: EngineConnection, rootId: string, path:
     }
   }
   if (agent.result && !steps.some(step => step.text === agent.result)) steps.push({ id: "result", title: "Result", text: agent.result });
-  const pending = new Set((projection?.runtimeRequests ?? []).filter((r: any) => r.kind === "user_input" && r.status === "pending").map((r: any) => r.id));
-  return { child, prompt: agent.prompt, steps, earlier: projection?.historyCursor ?? null, questions: items.filter(item => item.type === "user_input_request" && pending.has(item.requestId))
-    .map(item => ({ requestId: item.requestId, questions: item.questions })), children: (projection?.subagents ?? []).flatMap((row: any) => engineChild(row) ?? []) };
+  return { child, prompt: agent.prompt, steps, earlier: projection?.historyCursor ?? null, questions: pendingRuntimeQuestions(projection?.runtimeRequests ?? [], items, true), children: (projection?.subagents ?? []).flatMap((row: any) => engineChild(row) ?? []) };
 }
 
 /** A session can ask for tools before its first subagent event reaches the host.

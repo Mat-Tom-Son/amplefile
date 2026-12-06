@@ -9,7 +9,7 @@ import { addressedFolderIds } from "../../lib/folder-mentions";
 import { useConnectedFolderIdentityResolver } from "../../lib/connected-folder-appearance-context";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useWorkRequest } from "../../hooks/useWorkRequest";
-import { WorkRequest, openWorkFile } from "./WorkRequest";
+import { RuntimeQuestionForm, WorkRequest, openWorkFile } from "./WorkRequest";
 import type * as React from "react";
 import { ArrowDown20Regular } from "@fluentui/react-icons";
 import { Archive, Clock3, Loader2 } from "../chrome/icons";
@@ -79,7 +79,7 @@ export function ChatPanel({
   onAgentFinished,
   onOpenModelSettings,
   fixtureMode = false,
-  fixtureConversations,
+  fixtureConversations, fixtureQuestion, onFixtureQuestionClosed,
   fixtureTreeEntries = emptyFixtureTreeEntries,
   mentionFolders = emptyMentionFolders,
 }: {
@@ -107,6 +107,8 @@ export function ChatPanel({
   onAgentFinished: () => void | Promise<void>;
   onOpenModelSettings?: (page?: "providers") => void;
   fixtureMode?: boolean;
+  fixtureQuestion?: import("../../../../src/shared/runtime-question").RuntimeQuestion;
+  onFixtureQuestionClosed?: () => void;
   fixtureConversations?: ConnectedFolderFixtureConversation[];
   fixtureTreeEntries?: TreeEntry[];
   /** Workers this composer can address with @, nested Connected Folders first. */
@@ -114,6 +116,7 @@ export function ChatPanel({
 }) {
   const [conversation, setConversation] = useState<ConversationSummary | null>(null);
   const workState = useWorkRequest(!fixtureMode && conversation ? `/api/connected-folders/${encodeURIComponent(connectedFolder.id)}/conversations/${encodeURIComponent(conversation.id)}/work` : null, { shown: active });
+  const hasRuntimeQuestion = Boolean(fixtureQuestion || workState.work?.runtimeQuestions?.length);
   const requestBusy = Boolean(workState.work?.canStop && workState.work.state !== "waiting");
   const activeRef = useRef(active);
   const onRunningChangeRef = useRef(onRunningChange);
@@ -1165,6 +1168,7 @@ export function ChatPanel({
       return;
     }
     if (fixtureMode) {
+      if (fixtureQuestion) onFixtureQuestionClosed?.();
       cancelScriptPlayback();
       setRunning(false);
       liveReply.clearText();
@@ -1264,7 +1268,7 @@ export function ChatPanel({
         <TurnAnnouncer
           conversationKey={conversation?.id ?? null}
           // Unknown until the Chat's transcript and request record have been read.
-          status={openingConversationId || !workState.loaded ? null : chatTurnStatus(running || settlementPending, workState.work?.state, messages.at(-1), workState.work?.questionCount)}
+          status={openingConversationId || !workState.loaded ? null : chatTurnStatus(running || settlementPending, workState.work?.state, messages.at(-1), workState.work?.questionCount, hasRuntimeQuestion)}
           who="The Worker"
         />
         <TranscriptPath.Provider value={conversation ? `/api/connected-folders/${connectedFolder.id}/conversations/${conversation.id}` : ""}>
@@ -1292,7 +1296,7 @@ export function ChatPanel({
           }}</TranscriptRows>
           {running || settlementPending ? (
             <article className="message assistant streaming">
-              <LiveReplyRow reply={liveReply.reply} running={running} connectedFolderRoot={connectedFolder.connectedFolderRoot}
+              <LiveReplyRow reply={liveReply.reply} running={running && !hasRuntimeQuestion} connectedFolderRoot={connectedFolder.connectedFolderRoot}
                 onOpenConnectedFolderFile={onOpenConnectedFolderFile} resolveConnectedFolderPathLinks={resolveConnectedFolderPathLinks} />
             </article>
           ) : null}
@@ -1313,6 +1317,10 @@ export function ChatPanel({
               </button>
             </div>
           ) : null}
+          {fixtureQuestion && <section className="work-request" aria-label="Question" tabIndex={-1}>
+            <RuntimeQuestionForm key={fixtureQuestion.requestId} question={fixtureQuestion} from={connectedFolder.name}
+              url={surfaceTabId} fixture onAnswered={() => onFixtureQuestionClosed?.()} />
+          </section>}
           <WorkRequest {...workState} messages={messages} showProgress={!running} showStop={!running && !requestBusy} onOpenFile={(connectedFolderId, path) => {
             if (connectedFolderId === connectedFolder.id && onOpenConnectedFolderFile) onOpenConnectedFolderFile(path); else return openWorkFile(connectedFolderId, path);
           }} />

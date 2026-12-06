@@ -419,10 +419,10 @@ export function viewProviders({ h = 680 } = {}) {
 <div class="se a-dlg"${at({ in: 2 })}><header class="se-h"><span class="se-t">Settings</span><span class="se-sp"></span><span class="se-x">${glyph.x}</span></header>
 <div class="se-two"><nav class="se-nav">${pages.map((t) => `<span${t === "AI Providers" ? ' class="on"' : ""}>${t}</span>`).join("")}</nav>
 <div class="se-b"><div class="se-pt">AI Providers</div>
-${heading("AI Agent Apps", "Your Workers and the AmpleFile Agent run on these", "Check Again")}<div class="se-card">${app("Claude Code", "Ready", "ok", "Signed in")}${app("Codex", "Ready", "ok", "Signed in")}${app("Antigravity", "Sign In Needed", "warn", "Sign in from Terminal")}${app("Pi", "Not Installed", "", "Install it in Terminal")}</div>
+${heading("AI Agent Apps", "Your Workers and the AmpleFile Agent run on these", "Check Again")}<div class="se-card">${app("Claude Code", "Ready", "ok", "Signed in")}${app("Codex", "Ready", "ok", "Signed in")}${app("Antigravity", "Sign In Needed", "warn", "Sign in from Terminal")}${app("GitHub Copilot", "Not Installed", "", "Install")}${app("Pi", "Not Installed", "", "Install it in Terminal")}</div>
 ${heading("Image Providers", "Only for generating pictures", "Connect Provider")}<div class="se-card">${app("ChatGPT", "Account", "ok", "Connected")}</div></div></div></div>`;
   const body = `${side}${main({ title: "Home Renovation", icon: folderTitle("Home Renovation"), lists: rows(list), path: HR_PATH, count: "9 items" })}<aside class="mw-panel">${info}</aside>`;
-  return win({ label: "Settings for AmpleFile, opened from the foot of the sidebar on AI Providers: Claude Code and Codex are ready, Antigravity needs a sign-in, and Pi is not installed; ChatGPT is connected for generating pictures", h, steps, start: "40,46", body, extra: dialog });
+  return win({ label: "Settings for AmpleFile, opened from the foot of the sidebar on AI Providers: Claude Code and Codex are ready, Antigravity needs a sign-in, and GitHub Copilot and Pi are not installed; ChatGPT is connected for generating pictures", h, steps, start: "40,46", body, extra: dialog });
 }
 
 

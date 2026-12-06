@@ -18,7 +18,7 @@ export interface ConnectedAi {
 /**
  * Connect Your AI lets a person choose a default from the setup dialog.
  * Workers run on an AI agent app
- * already on this Mac (Claude Code, Codex, Antigravity or Pi) with its own
+ * already on this Mac (Claude Code, Codex, Antigravity, GitHub Copilot, or Pi) with its own
  * sign-in; AmpleFile bundles none and asks for no key. One that is ready is
  * one click; one that is not shows the single next step, and the list looks
  * again by itself when the person comes back to the window from installing or

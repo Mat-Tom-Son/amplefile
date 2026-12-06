@@ -1,12 +1,11 @@
-import { Add16Regular, Dismiss12Regular, Globe16Regular, PanelBottomContract20Regular, PanelBottomExpand20Regular, PanelTopContract20Regular, PanelTopExpand20Regular, Speaker216Regular, SpeakerMute16Regular, WindowNew16Regular } from "@fluentui/react-icons";
+import { Globe16Regular, PanelBottomContract20Regular, LayoutRowTwo20Regular, PanelTopContract20Regular, Speaker216Regular, SpeakerMute16Regular, WindowNew16Regular } from "@fluentui/react-icons";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 
 import "./file-manager-browser.css";
-import { navigateTabList } from "./navigate-tab-list";
+import { TabStrip } from "./TabStrip";
 import { keepKeyboardOutOfFields, type BrowserPages } from "../../hooks/useBrowserPages";
 import { browserErrorText, browserSplitLimits, browserTabTitle, clampBrowserFraction, type BrowserPaneLayout, type BrowserTab } from "../../lib/browser-pages";
 import { isMacOS } from "../../lib/platform";
-import { createTabChromeMotion, settleTabStrip } from "../../lib/tab-chrome-motion";
 
 import { BrowserPageView, type BrowserPaneWorker } from "./BrowserPageView";
 
@@ -17,13 +16,15 @@ import { BrowserPageView, type BrowserPaneWorker } from "./BrowserPageView";
  * the pane is collapsed. The page itself is the desktop host's, drawn over
  * the placeholder at the bottom, and keeps running whatever is shown here.
  */
-export function BrowserPane({ browser, layout, onLayout, onViewing, sample = false, describeWorker, onError }: {
+export function BrowserPane({ browser, layout, leaving = false, onLayout, onViewing, sample = false, describeWorker, onError }: {
   browser: BrowserPages;
   /** The page the person can see right now, or null: folded away, under a dialog, in a hidden window, or showing an error instead. */
   onViewing: (pageId: string | null) => void;
   /** The preview: no host draws a page, so the placeholder says where one would be. */
   sample?: boolean;
   layout: Exclude<BrowserPaneLayout, "hidden">;
+  /** Turned off: the strip slides away and takes no input until it is gone. */
+  leaving?: boolean;
   onLayout: (layout: Exclude<BrowserPaneLayout, "hidden">) => void;
   describeWorker: (owner: string) => BrowserPaneWorker | null;
   onError: (message: string) => void;
@@ -32,10 +33,6 @@ export function BrowserPane({ browser, layout, onLayout, onViewing, sample = fal
   const collapsed = layout === "collapsed";
   const active = tabs.find((tab) => tab.pageId === activeId) ?? null;
   const paneRef = useRef<HTMLElement>(null);
-  const stripRef = useRef<HTMLDivElement>(null);
-  const chromeRef = useRef<HTMLSpanElement>(null);
-  const motionRef = useRef<ReturnType<typeof createTabChromeMotion> | null>(null);
-  const shownRef = useRef<string | null>(null);
   /** What the tab in front can do for the pane's keys: go to its address field, open its find bar. */
   const pageActionsRef = useRef<{ focusAddress: () => void; openFind: () => void } | null>(null);
   /** A tab chosen with a key pressed in a page: the page that comes forward takes the keyboard, as the one that had it did. */
@@ -45,40 +42,6 @@ export function BrowserPane({ browser, layout, onLayout, onViewing, sample = fal
   // and it must not wait for whichever page shows next.
   useEffect(() => { if (collapsed || !active || !(pages[active.pageId] || active.url)) focusNextPageRef.current = false; }, [collapsed, activeId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onViewing(null), []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // The frame behind the tab in front slides to the tab you choose.
-  useLayoutEffect(() => {
-    const strip = stripRef.current;
-    const chrome = chromeRef.current;
-    if (!strip || !chrome) return;
-    const motion = createTabChromeMotion(strip, chrome);
-    motionRef.current = motion;
-    return () => { motion.dispose(); motionRef.current = null; };
-  }, []);
-  const shownId = collapsed ? null : activeId;
-  useLayoutEffect(() => {
-    const strip = stripRef.current;
-    const tab = shownId ? strip?.querySelector<HTMLElement>(`[data-browser-tab="${shownId}"]`) ?? null : null;
-    motionRef.current?.select(tab, Boolean(shownRef.current && shownId && shownRef.current !== shownId));
-    shownRef.current = shownId;
-  }, [shownId, tabs.length]);
-
-  // With more tabs than fit, the strip scrolls. The tab in front always stays inside it, and a fade at an edge says
-  // there are more tabs that way.
-  useLayoutEffect(() => {
-    const strip = stripRef.current;
-    if (!strip) return;
-    const front = () => activeId ? strip.querySelector<HTMLElement>(`[data-browser-tab="${activeId}"]`) : null;
-    const settle = () => settleTabStrip(strip, front());
-    settle();
-    // A new tab grows in and a closed one shrinks away, so the strip is measured again when they have.
-    const timer = window.setTimeout(settle, 260);
-    const observer = typeof window.ResizeObserver === "function" ? new window.ResizeObserver(settle) : null;
-    observer?.observe(strip);
-    const scrolled = () => settleTabStrip(strip, null);
-    strip.addEventListener("scroll", scrolled, { passive: true });
-    return () => { window.clearTimeout(timer); observer?.disconnect(); strip.removeEventListener("scroll", scrolled); };
-  }, [activeId, tabs.length, layout]);
 
   // Notices rise from the bottom of the window, where the page is: keep them above it.
   useLayoutEffect(() => {
@@ -123,8 +86,8 @@ export function BrowserPane({ browser, layout, onLayout, onViewing, sample = fal
   };
   useEffect(() => bridge?.onShortcut((shortcut) => keysRef.current(shortcut)), [bridge]);
 
-  function choose(tab: BrowserTab): void {
-    browser.select(tab.pageId);
+  function choose(pageId: string): void {
+    browser.select(pageId);
     if (collapsed) onLayout("split");
   }
 
@@ -154,7 +117,7 @@ export function BrowserPane({ browser, layout, onLayout, onViewing, sample = fal
     const next = tabs[(index + step + tabs.length) % tabs.length];
     if (!next) return;
     focusNextPageRef.current = fromPage;
-    choose(next);
+    choose(next.pageId);
   }
 
   /** ⌘1 to ⌘8 choose a tab by its place, and ⌘9 the last one, as browsers do. */
@@ -162,7 +125,7 @@ export function BrowserPane({ browser, layout, onLayout, onViewing, sample = fal
     const tab = key === "9" ? tabs.at(-1) : tabs[Number(key) - 1];
     if (!tab) return false;
     focusNextPageRef.current = fromPage && tab.pageId !== activeId;
-    choose(tab);
+    choose(tab.pageId);
     return true;
   }
 
@@ -200,57 +163,30 @@ export function BrowserPane({ browser, layout, onLayout, onViewing, sample = fal
     }
   }
 
-  return <section className="fm-browser" data-layout={layout} ref={paneRef} aria-label="Browser" onKeyDown={paneKeyDown}>
-    <header className="fm-browser-bar">
-      <div className="fm-browser-tabs" role="tablist" aria-label="Browser Tabs" ref={stripRef} onKeyDown={navigateTabList}>
-        <span className="fm-browser-tab-chrome" aria-hidden="true" ref={chromeRef} />
-        {tabs.map(tab => {
-          const page = pages[tab.pageId];
-          const title = browserTabTitle(tab, page);
-          const selected = !collapsed && tab.pageId === activeId;
-          const state = [page?.permissionRequest ? "the site is waiting for your answer" : "", page?.blockedPopup ? "a pop-up was held" : "", page?.worker ? "a Worker is using it" : "", page?.audible && !page.muted ? "playing sound" : ""].filter(Boolean).join(", ");
-          return <div
-            key={tab.pageId}
-            className={`fm-browser-tab${selected ? " is-on" : ""}`}
-            role="presentation"
-            data-browser-tab={tab.pageId}
-            data-exit-motion="collapse-inline"
-            onContextMenu={(event) => tabMenu(tab, event)}
-            onAuxClick={(event) => { if (event.button === 1) { event.preventDefault(); browser.close(tab.pageId); } }}
-          >
-            <button
-              type="button"
-              role="tab"
-              className="fm-browser-tab-main"
-              aria-selected={selected}
-              aria-label={state ? `${title}, ${state}` : title}
-              title={title}
-              tabIndex={tab.pageId === activeId ? 0 : -1}
-              onClick={() => choose(tab)}
-            >
-              <span className="fm-browser-tab-icon" aria-hidden="true">
-                {page?.loading ? <span className="fm-browser-spinner" /> : page?.favicon ? <img src={page.favicon} alt="" draggable={false} /> : <Globe16Regular />}
-              </span>
-              <span className="fm-browser-tab-title">{title}</span>
-              {page?.muted ? <SpeakerMute16Regular className="fm-browser-tab-sound" aria-hidden="true" /> : page?.audible ? <Speaker216Regular className="fm-browser-tab-sound" aria-hidden="true" /> : null}
-              {page?.blockedPopup && !page.permissionRequest ? <WindowNew16Regular className="fm-browser-tab-sound fm-browser-tab-held" aria-hidden="true" /> : null}
-              {page?.permissionRequest ? <span className="fm-dot is-ask" aria-hidden="true" /> : page?.worker ? <span className="fm-dot is-run" aria-hidden="true" /> : null}
-            </button>
-            <button type="button" className="fm-browser-tab-close" aria-label={`Close ${title}`} title="Close Tab" tabIndex={-1} onClick={() => browser.close(tab.pageId)}><Dismiss12Regular /></button>
-          </div>;
-        })}
-      </div>
-      <button type="button" className="fm-browser-tool fm-browser-new" aria-label="New Tab" title="New Tab" onClick={newTab}><Add16Regular /></button>
+  return <section className="fm-browser" data-layout={layout} data-leaving={leaving || undefined} inert={leaving || undefined} ref={paneRef} aria-label="Browser" onKeyDown={paneKeyDown}>
+    <TabStrip label="Browser Tabs" activeId={activeId} collapsed={collapsed} onSelect={choose} onClose={browser.close} onNew={newTab}
+      tabs={tabs.map(tab => {
+        const page = pages[tab.pageId];
+        const title = browserTabTitle(tab, page);
+        const state = [page?.permissionRequest ? "the site is waiting for your answer" : "", page?.blockedPopup ? "a pop-up was held" : "", page?.worker ? "a Worker is using it" : "", page?.audible && !page.muted ? "playing sound" : ""].filter(Boolean).join(", ");
+        return {
+          id: tab.pageId, title, accessibleName: state ? `${title}, ${state}` : title,
+          icon: page?.loading ? <span className="fm-browser-spinner" /> : page?.favicon ? <img src={page.favicon} alt="" draggable={false} /> : <Globe16Regular />,
+          marks: <>
+            {page?.muted ? <SpeakerMute16Regular className="fm-browser-sound" aria-hidden="true" /> : page?.audible ? <Speaker216Regular className="fm-browser-sound" aria-hidden="true" /> : null}
+            {page?.blockedPopup && !page.permissionRequest ? <WindowNew16Regular className="fm-browser-popup-held" aria-hidden="true" /> : null}
+            {page?.permissionRequest ? <span className="fm-dot is-ask" aria-hidden="true" /> : page?.worker ? <span className="fm-dot is-run" aria-hidden="true" /> : null}
+          </>,
+          rowProps: { onContextMenu: event => tabMenu(tab, event) },
+        };
+      })}>
       <div className="fm-browser-bar-space" />
       <div className="fm-capsule fm-browser-layout" role="group" aria-label="Browser Layout">
-        {layout === "full"
-          ? <button type="button" className="fm-tool" aria-label="Show Folder" title="Show Folder" onClick={() => onLayout("split")}><PanelTopExpand20Regular /></button>
-          : <button type="button" className="fm-tool" aria-label="Hide Folder" title="Hide Folder" onClick={() => onLayout("full")}><PanelTopContract20Regular /></button>}
-        {collapsed
-          ? <button type="button" className="fm-tool" aria-label="Show Browser" title="Show Browser" aria-expanded={false} onClick={() => onLayout("split")}><PanelBottomExpand20Regular /></button>
-          : <button type="button" className="fm-tool" aria-label="Hide Browser" title="Hide Browser" aria-expanded={true} onClick={() => onLayout("collapsed")}><PanelBottomContract20Regular /></button>}
+        <button type="button" className={`fm-tool${layout === "full" ? " is-on" : ""}`} aria-label="Hide Folder" title="Hide Folder" aria-pressed={layout === "full"} onClick={() => onLayout("full")}><PanelTopContract20Regular /></button>
+        <button type="button" className={`fm-tool${layout === "split" ? " is-on" : ""}`} aria-label="Split View" title="Split View" aria-pressed={layout === "split"} onClick={() => onLayout("split")}><LayoutRowTwo20Regular /></button>
+        <button type="button" className={`fm-tool${collapsed ? " is-on" : ""}`} aria-label="Hide Browser" title="Hide Browser" aria-pressed={collapsed} onClick={() => onLayout("collapsed")}><PanelBottomContract20Regular /></button>
       </div>
-    </header>
+    </TabStrip>
     {!collapsed && active && bridge ? <BrowserPageView
       key={active.pageId}
       bridge={bridge}

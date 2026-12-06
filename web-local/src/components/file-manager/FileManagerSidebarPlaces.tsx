@@ -1,6 +1,8 @@
 import type { MouseEvent, ReactNode } from "react";
 
 import "./file-manager-places.css";
+import { useAiAgentApps } from "../../hooks/useAiAgentApps";
+import { HarnessUpdate } from "../panes/HarnessUpdate";
 import type { DriveRow, MountableVolume } from "./file-manager-drives";
 import { DriveGlyph, EjectGlyph, SettingsGlyph, TrashGlyph } from "./file-manager-glyphs";
 
@@ -25,9 +27,11 @@ export function SidebarTrashRow({ current, openProps }: { current: boolean; open
   </button></li>;
 }
 
-/** The sidebar's foot: the update indicator while an update needs the person, then Settings. */
-export function SidebarFoot({ update, onOpenSettings }: { update: ReactNode; onOpenSettings: () => void }) {
+/** Available provider updates sit above AmpleFile’s update and Settings. */
+export function SidebarFoot({ update, fixture, onOpenSettings }: { update: ReactNode; fixture: boolean; onOpenSettings: () => void }) {
+  const { harnesses } = useAiAgentApps(fixture, true);
   return <div className="fm-sidebar-foot">
+    {harnesses?.filter(app => app.update).map(app => <HarnessUpdate key={app.id} app={app} sidebar />)}
     {update}
     <button type="button" className="fm-sidebar-item" data-tour-target="settings" onClick={onOpenSettings}>
       <span className="fm-sidebar-icon"><SettingsGlyph /></span>

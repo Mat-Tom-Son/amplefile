@@ -43,9 +43,11 @@ import type { AmpleFileDurableTurnUsage } from "../agent/turn-store.js";
 import { createWorktreeTool } from "../agent/worktree-tool.js";
 import { readConnectedFolderRole } from "../connected-folder-role.js";
 import { chatContextBudgetTokens } from "../conversation-context.js";
-import { EngineDisconnected, EngineTimeout, engineRefusal, followEngineThread, runHistory, type EngineConnection, type EngineTurnConnection } from "./engine-rpc.js";
+import { EngineStopped, EngineDisconnected, EngineTimeout, engineRefusal, followEngineThread, runHistory, type EngineConnection, type EngineTurnConnection } from "./engine-rpc.js";
 import { activeChild, type ChatChild } from "../../shared/chat-child.js";
 import { DelegatedTasks, type DelegationHost } from "./delegated-tasks.js";
+import { unansweredRuntimeQuestion, type RuntimeQuestion } from "../../shared/runtime-question.js";
+import { pendingRuntimeQuestions, questionUnavailable, respondToRuntimeQuestion } from "./runtime-questions.js";
 import { engineChild } from "./child-work.js";
 import { EngineRun, EngineTurn, engineRunEnded, harnessImageTool, type EngineTurnEvent } from "./engine-turn.js";
 import { catalogModel, harnessCatalog, type EngineHarness, type HarnessChoices, type HarnessStatus } from "./harness-choices.js";
@@ -68,6 +70,7 @@ export interface EngineConversationClientOptions extends ConversationClientOptio
   /** Mirrors engine child lifetimes into the active-work registry. */
   delegations?: DelegationHost;
   onChildTask?: (child: ChatChild) => () => void;
+  onQuestionWaitChanged?: (taskId: string, waiting: boolean) => Promise<void>;
   onChildrenChanged?: () => void;
   onFileWrite?: (event: FileToolWrite) => Promise<void>;
   /** The person's own Worker instructions from Customize Connected Folder. */
@@ -99,6 +102,8 @@ interface RunningTurn {
   runId?: string;
   delegations?: DelegatedTasks;
   wakeMessages: Set<string>;
+  questions: RuntimeQuestion[];
+  answering: Set<string>;
   childTasks: Map<string, () => void>;
   view: EngineTurn;
   usage: AmpleFileDurableTurnUsage | null;
@@ -191,6 +196,10 @@ export class EngineTurnReadError extends TurnFailure {
   constructor(message: string, partialText: string) {
     super({ message, partialText, retryAttempts: 0, provider: null, model: null, activities: [] });
   }
+}
+
+export class InterruptedRuntimeQuestion extends EngineTurnReadError {
+  constructor(partialText: string) { super(unansweredRuntimeQuestion, partialText); }
 }
 
 export class EngineConversationClient extends EventEmitter implements ConversationClient {
@@ -506,7 +515,7 @@ export class EngineConversationClient extends EventEmitter implements Conversati
   ): Promise<string> {
     if (this.turn) throw new Error("This Chat is already running a turn.");
     const turn: RunningTurn = {
-      messageId: randomUUID(), childTasks: new Map(), wakeMessages: new Set(), view: new EngineTurn(this.connectedFolderRoot), usage: null,
+      messageId: randomUUID(), questions: [], answering: new Set(), childTasks: new Map(), wakeMessages: new Set(), view: new EngineTurn(this.connectedFolderRoot), usage: null,
       cancelled: false, controller: new AbortController(), calls: new Set(), ...about,
     };
     if (turn.taskId && this.options.delegations) {
@@ -524,6 +533,7 @@ export class EngineConversationClient extends EventEmitter implements Conversati
       if (!turn.providerDrained) turn.controller.abort();
       // Quit may close the Engine connection while the harness is acknowledging Stop.
       checkTurn(turn);
+      if (turn.questions.length && error instanceof EngineStopped) throw new InterruptedRuntimeQuestion(turn.view.message().text);
       throw error;
     } finally {
       turn.over = true;
@@ -548,6 +558,7 @@ export class EngineConversationClient extends EventEmitter implements Conversati
     if (message.carriesInstructions) this.instructionsDue = false;
     const connection = turn.connection ?? { rpc: this.engine.rpc, reconnect: async () => { throw new EngineDisconnected(); } };
     let records = new EngineRun(turn.messageId);
+    const questionItems = new Map<string, any>();
     const handled = new Set<string>();
     const compactions = new Set<string>();
     const enriched = new Set<string>();
@@ -612,6 +623,7 @@ export class EngineConversationClient extends EventEmitter implements Conversati
     };
 
     const itemUpdated = async (rpc: EngineConnection, item: any) => {
+      if (item.type === "user_input_request") questionItems.set(item.requestId, item);
       if (item.type === "compaction" && item.status === "completed" && !compactions.has(item.id)) {
         compactions.add(item.id);
         this.instructionsDue = true;
@@ -655,6 +667,7 @@ export class EngineConversationClient extends EventEmitter implements Conversati
         const projection = frame.projection;
         const run = projection.runs.find((entry: any) => entry.userMessageId === turn.messageId);
         if (!run) return false;
+        questionItems.clear();
         records = new EngineRun(turn.messageId);
         runs.clear();
         runRows.clear();
@@ -686,7 +699,15 @@ export class EngineConversationClient extends EventEmitter implements Conversati
       }
       // Replay can contain both the question and its resolution.
       if (!synchronized) return false;
-      for (const request of [...runs.values()].flatMap(record => record.pendingRequests())) {
+      const pending = [...runs.values()].flatMap(run => run.pendingRequests());
+      if (!turn.silent && !turn.cancelled) {
+        const questions = pendingRuntimeQuestions(pending, questionItems.values());
+        const waitingChanged = Boolean(questions.length) !== Boolean(turn.questions.length);
+        if (waitingChanged && turn.taskId) await this.options.onQuestionWaitChanged?.(turn.taskId, Boolean(questions.length));
+        turn.questions = questions;
+      }
+      for (const request of pending) {
+        if (!turn.silent && request.kind === "user_input" && request.responseCapability.type !== "message") continue;
         if (handled.has(request.id) || turn.cancelled) continue;
         handled.add(request.id);
         try {
@@ -751,6 +772,21 @@ export class EngineConversationClient extends EventEmitter implements Conversati
       providerFailure: failure.class ? { class: failure.class, code: failure.code } : undefined,
       message: failure.message ?? "The harness could not finish this turn.", partialText: turn.view.message().text,
       retryAttempts: 0, provider: records.run.providerInstanceId, model: records.run.modelSelection?.model, activities: [] });
+  }
+
+  runtimeQuestions(taskId: string): RuntimeQuestion[] {
+    const turn = this.turn;
+    return turn && turn.taskId === taskId && !turn.cancelled && !turn.over ? turn.questions : [];
+  }
+
+  async answerRuntimeQuestion(taskId: string, id: string, answers: unknown): Promise<void> {
+    const turn = this.turn;
+    const question = this.runtimeQuestions(taskId).find(q => q.requestId === id);
+    if (!turn || !question || turn.answering.has(id)) throw questionUnavailable();
+    turn.answering.add(id);
+    try {
+      await respondToRuntimeQuestion(turn.connection?.rpc ?? this.engine.rpc, this.threadId, question, answers);
+    } finally { turn.answering.delete(id); }
   }
 
   async abort(): Promise<boolean> {
@@ -922,7 +958,7 @@ export class EngineConversationClient extends EventEmitter implements Conversati
   async setModel(provider: string, modelId: string): Promise<void> {
     const offered = (await this.engine.choices?.list())?.find(harness => harness.id === provider);
     if (this.engine.choices && !offered?.models.some(model => model.id === modelId)) {
-      throw new Error(offered ? `${offered.name} has no model named ${modelId}.` : `"${provider}" is not a harness AmpleFile can run a Chat on. Name one of Claude Code (claudeAgent), Codex (codex), Antigravity (antigravity) or Pi (pi), and one of its models.`);
+      throw new Error(offered ? `${offered.name} has no model named ${modelId}.` : `"${provider}" is not a harness AmpleFile can run a Chat on. Name one of Claude Code (claudeAgent), Codex (codex), Antigravity (antigravity), GitHub Copilot (copilot) or Pi (pi), and one of its models.`);
     }
     const choice = { id: provider, model: modelId };
     if (this.engine.choices) await this.engine.choices.pinChat(this.chatModelKey, choice);

@@ -89,10 +89,10 @@ async function mountWindow(t: test.TestContext, options: { answer?: ApiAnswer; d
       await dom.waitFor(() => Boolean(container.querySelector("nav.fm-sidebar")));
     },
     updateFolders: async (next: ConnectedFolderSummary[]) => { folders = next; await render(); },
-    stripShown: () => Boolean(container.querySelector(".fm-folder-tabs")),
-    tabs: () => [...container.querySelectorAll<HTMLElement>('.fm-folder-tabs [role="tab"]')].map((tab) => tab.textContent),
-    activeTab: () => container.querySelector<HTMLElement>('.fm-folder-tabs [role="tab"][aria-selected="true"]')?.textContent ?? null,
-    tab: (index: number) => container.querySelectorAll<HTMLButtonElement>('.fm-folder-tabs [role="tab"]')[index]!,
+    stripShown: () => Boolean(container.querySelector('[role="tablist"][aria-label="Folder Tabs"]')),
+    tabs: () => [...container.querySelectorAll<HTMLElement>('[aria-label="Folder Tabs"] [role="tab"]')].map((tab) => tab.textContent),
+    activeTab: () => container.querySelector<HTMLElement>('[aria-label="Folder Tabs"] [role="tab"][aria-selected="true"]')?.textContent ?? null,
+    tab: (index: number) => container.querySelectorAll<HTMLButtonElement>('[aria-label="Folder Tabs"] [role="tab"]')[index]!,
     row: (path: string) => container.querySelector<HTMLElement>(`[data-fm-path="${path}"]`),
     contents: () => container.querySelector<HTMLElement>(".fm-content")!,
     title: () => container.querySelector(".fm-title-text")?.textContent ?? null,
@@ -139,6 +139,57 @@ test("New Tab opens at the folder shown, and each tab keeps its own folder, Back
   await view.dom.act(() => { window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "t", code: "KeyT", ctrlKey: true, bubbles: true, cancelable: true })); });
   await view.dom.waitFor(() => view.tabs().length === 3);
   assert.deepEqual(view.tabs(), ["Lab", "Lab", "Notes"], "right after the tab it was opened from");
+});
+
+test("the visible tab bar opens a tab, keeps keyboard focus on the chosen tab, and protects the last tab from middle-click", async t => {
+  const view = await mountWindow(t);
+  await view.command("toggle-tab-bar");
+  assert.deepEqual(view.tabs(), ["Lab"]);
+  assert.ok(!view.button("Close Lab"));
+  await view.dom.act(() => view.button("New Tab")!.click());
+  await view.dom.act(() => view.row("Notes")!.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true })));
+  await view.dom.waitFor(() => view.activeTab() === "Notes");
+
+  await view.dom.act(() => {
+    view.tab(1).focus();
+    view.tab(1).dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+  });
+  assert.equal(view.activeTab(), "Lab");
+  assert.ok(document.activeElement === view.tab(0));
+  assert.equal(view.tab(0).title, "/tmp/lab");
+  assert.match(view.button("Close Lab")!.title, /Close Tab \(.+W\)/);
+  assert.equal(view.button("Close Notes")!.title, "Close Tab");
+
+  const middleClick = (index: number) => view.dom.act(() => view.tab(index).dispatchEvent(new window.MouseEvent("auxclick", { button: 1, bubbles: true })));
+  await middleClick(1);
+  await middleClick(0);
+  assert.deepEqual(view.tabs(), ["Lab"]);
+  assert.deepEqual(view.closes, []);
+});
+
+test("dragging a folder tab reorders it, and resting a file on another tab brings its folder forward", async t => {
+  const view = await mountWindow(t);
+  await view.command("new-tab");
+  await view.dom.act(() => view.row("Notes")!.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true })));
+  await view.dom.waitFor(() => view.activeTab() === "Notes");
+  const data = new Map<string, string>();
+  const transfer = {
+    get types() { return [...data.keys()]; },
+    setData: (type: string, value: string) => data.set(type, value),
+  };
+  const drag = (index: number, type: string, dataTransfer: object) => view.dom.act(() => {
+    const event = new window.MouseEvent(type, { bubbles: true, cancelable: true, clientX: 20 });
+    Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
+    view.tab(index).dispatchEvent(event);
+  });
+  await drag(0, "dragstart", transfer);
+  await drag(1, "dragover", transfer);
+  await drag(1, "drop", transfer);
+  assert.deepEqual(view.tabs(), ["Notes", "Lab"]);
+  assert.equal(view.activeTab(), "Notes");
+
+  await drag(1, "dragover", { types: ["Files"] });
+  await view.dom.waitFor(() => view.activeTab() === "Lab" && Boolean(view.row("a.md")));
 });
 
 for (const place of ["Recents", "Trash"]) {

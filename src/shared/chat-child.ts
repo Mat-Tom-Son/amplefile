@@ -1,3 +1,5 @@
+import type { RuntimeQuestion } from "./runtime-question.js";
+
 /** The small part of an engine child that travels with a turn step. Work and answers stay on the engine. */
 export interface ChatChild {
   id: string;
@@ -36,18 +38,12 @@ export function parseChatChild(value: unknown): ChatChild | undefined {
   return { id, threadId, origin, title, harness, model, status, startedAt, completedAt };
 }
 
-export interface ChildQuestion {
-  requestId: string;
-  questions: Array<{ id: string; question: string; options: { label: string; value?: string; description?: string; preview?: string }[];
-    multiSelect?: boolean; minSelections?: number; allowCustomAnswer?: boolean; initialAnswer?: string; required?: boolean }>;
-}
-
 export interface ChatChildWork {
   child: ChatChild;
   prompt: string;
   steps: Array<{ id: string; title: string; text?: string }>;
   earlier?: string | null;
-  questions: ChildQuestion[];
+  questions: RuntimeQuestion[];
   children: ChatChild[];
 }
 

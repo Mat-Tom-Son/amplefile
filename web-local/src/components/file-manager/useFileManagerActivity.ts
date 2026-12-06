@@ -105,6 +105,7 @@ export function useFileManagerActivity(connectedFolders: readonly ConnectedFolde
 
   const folderStatuses = useMemo(() => folderActivityStatuses(activity.statuses, conversations), [activity.statuses, conversations]);
   return { conversations, questions, folderStatuses, chatStatuses: activity.statuses, updateChat, deleteChat, childAnswered,
+    closeFixtureQuestion: (key: string) => setQuestions(current => { const next = new Set(current); next.delete(key); return next; }),
     setRunning: activity.setRunning, setAttention: activity.setAttention };
 }
 

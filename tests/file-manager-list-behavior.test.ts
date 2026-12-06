@@ -61,6 +61,12 @@ const row = (container: HTMLElement, path: string) => container.querySelector<HT
 const contents = (container: HTMLElement) => container.querySelector<HTMLElement>(".fm-content")!;
 const treeRequests = (requests: Array<{ path: string }>) => requests.filter((request) => request.path.includes("/tree"));
 
+/** How many items are selected, as Info says it ("5,000 Items Selected"), or the drawn rows chosen when Info describes one. */
+function selectedCount(container: HTMLElement): number {
+  const heading = [...container.querySelectorAll(".fm-sec-h")].map(item => item.textContent ?? "").find(text => /Items Selected$/.test(text));
+  return heading ? Number(heading.replace(/\D/g, "")) : rows(container).filter(item => item.getAttribute("aria-selected") === "true").length;
+}
+
 test("Show Hidden Files: hidden items appear dimmed on the system's key, and a Standard Folder asks for them", async (t) => {
   const { dom, module, requests, streams } = await createFileManagerHarness(t, answers((path) => path.startsWith("/api/standard-folders/downloads")
     ? [file("invoice.pdf"), ...(path.includes("includeHidden=1") ? [file(".partial", { hidden: true })] : [])]
@@ -136,7 +142,7 @@ test("a folder of thousands draws only the rows in view, and selection, keys, an
 
   grid.focus();
   await dom.press("a", { ctrlKey: true });
-  assert.equal(dom.container.querySelector(".fm-status")!.textContent, "5000 of 5000 selected");
+  assert.equal(selectedCount(dom.container), 5000);
   await dom.press("Escape");
 
   // Arrow up with nothing selected goes to the last item: the list scrolls there and draws it.
@@ -159,7 +165,7 @@ test("a folder of thousands draws only the rows in view, and selection, keys, an
   // Shift-Arrow extends from there.
   await dom.press("ArrowDown", { shiftKey: true });
   await dom.press("ArrowDown", { shiftKey: true });
-  assert.equal(dom.container.querySelector(".fm-status")!.textContent, "3 of 5000 selected");
+  assert.equal(selectedCount(dom.container), 3);
 
   // Icon view draws rows of tiles the same way, and its arrows step a row of tiles.
   const icons = dom.container.querySelector<HTMLButtonElement>('button[aria-label="Icons"]')!;
@@ -172,7 +178,7 @@ test("a folder of thousands draws only the rows in view, and selection, keys, an
   await dom.press("Escape");
   await dom.press("ArrowDown");
   await dom.press("ArrowDown");
-  assert.equal(dom.container.querySelector(".fm-status")!.textContent, "1 of 5000 selected");
+  assert.equal(selectedCount(dom.container), 1);
   await dom.settle();
   assert.equal(document.getElementById(grid.getAttribute("aria-activedescendant")!)?.dataset.fmPath, `item-${String(columns).padStart(5, "0")}.txt`);
 });
@@ -352,7 +358,7 @@ test("holding a rectangle at the list's bottom edge scrolls on, selecting rows t
   await dom.act(() => { grid.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, clientX: 400, clientY: 26 * 3 + 5 })); });
   // 515px is inside the bottom 28px of the 520px view.
   await dom.act(() => { window.dispatchEvent(new MouseEvent("mousemove", { clientX: 400, clientY: 515 })); });
-  const status = () => Number(/^(\d+) of/.exec(dom.container.querySelector(".fm-status")!.textContent ?? "")?.[1] ?? 0);
+  const status = () => selectedCount(dom.container);
   // jsdom's frames run slowly while other suites run alongside; wait for a few dozen rows of scrolling.
   await dom.waitFor(() => grid.scrollTop > 26 * 30 && status() > 40, 20_000);
   await dom.act(() => { window.dispatchEvent(new MouseEvent("mouseup", { clientX: 400, clientY: 515 })); });

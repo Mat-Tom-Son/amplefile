@@ -431,7 +431,7 @@ journal across restarts. `chat status --task` and `chat result --task` read
 it, and `chat wait --task` is a poll in the shim that finishes with that
 turn's own result: a failed or aborted turn exits non-zero instead of
 presenting an older transcript message as success (a wait timeout exits 7).
-Task status includes `waitState` (`running`, `waiting`, or `settled`). After Stop,
+Task status includes `waitState` (`running`, `waiting`, or `settled`). A live harness question in the followed Chat yields `waitState: "waiting"` and `waitingForRuntimeAnswer: true` while the turn runs. Answer it in that Chat. The `waiting` question reference is reserved for collaboration answers. After Stop,
 wait follows the request through its final turn's cleanup and reports the stop (exit 5).
 The failure message names its cause in fixed words, never the provider's own
 text, and is followed by the report the turn filed before it ended or the
@@ -722,7 +722,7 @@ report, an answer, or a handoff.
 Waiting is a host state. `chat wait` and `agent wait` settle when the
 followed turn reaches a terminal state **or** when its task is waiting on an
 answer, and say which; a waiting settle exits 0 and prints the status
-document with its `waiting` field, because waiting is not a failure. A parent
+document. A live harness question leaves the collaboration record working and has no collaboration question id. A parent
 turn never blocks on a child that is waiting for input: it finishes and
 reports the request as `waiting`. When the owning Chat is idle, its children
 have settled, and selected child results have not been delivered, the host

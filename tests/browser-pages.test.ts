@@ -112,7 +112,7 @@ test("the Chat a Worker uses a page from is read from the host's owner", () => {
 test("the pane is not drawn without a tab, and its share of the area stays between the limits", () => {
   assert.equal(effectiveBrowserLayout("split", 0), "hidden");
   assert.equal(effectiveBrowserLayout("full", 0), "hidden");
-  assert.equal(effectiveBrowserLayout("hidden", 2), "collapsed");
+  assert.equal(effectiveBrowserLayout("hidden", 2), "hidden", "turned off, the pane stays off with its tabs open");
   assert.equal(effectiveBrowserLayout("full", 1), "full");
   assert.equal(clampBrowserFraction(0.4), 0.4);
   assert.equal(clampBrowserFraction(0.55 + 0.03), 0.58, "steps from the keyboard stay round");

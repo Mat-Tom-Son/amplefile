@@ -117,6 +117,11 @@ export class EngineTimeout extends Error {
   constructor() { super("The AmpleFile Engine did not answer in time. Try again."); }
 }
 
+/** Reconnecting a bound turn found that its original Engine process has ended. */
+export class EngineStopped extends Error {
+  constructor() { super("The AmpleFile Engine stopped during this turn."); }
+}
+
 export class EngineDisconnected extends Error {
   constructor() { super("The AmpleFile Engine closed the connection."); }
 }

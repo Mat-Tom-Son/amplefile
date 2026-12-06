@@ -2371,7 +2371,8 @@ function humanActOutput(name: AmpleFileCliActCommandName, data: AmpleFileCliJson
                 : [`Answer it with: amplefile agent answer --question ${terminalText(waiting.questionId)} --answer "<text>" --json`]),
               "",
             ].join("\n")
-          : "";
+          : record.waitingForRuntimeAnswer === true
+            ? "Answer the question in the Chat.\n" : "";
         return `${waitingLines}Task ${terminalText(task.taskId)} — ${terminalText(task.state)}${conversation}${error}${requestLines ? `\n${requestLines}` : ""}\n`;
       }
       const conversation = record.conversation;

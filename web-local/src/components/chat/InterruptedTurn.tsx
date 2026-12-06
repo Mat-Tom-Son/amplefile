@@ -1,3 +1,4 @@
+import { unansweredRuntimeQuestion } from "../../../../src/shared/runtime-question";
 import type { WorkRequestView } from "../../../../src/shared/request-presentation";
 import type { ChatMessage, ChatMessageInterruption } from "../../types";
 
@@ -28,7 +29,7 @@ type Recovery = { heading: string; detail?: string; action?: "continue" | "retry
 function recoveryFor({ reason, message = "", partialResponse }: ChatMessageInterruption): Recovery {
   if (reason === "cancelled") return { heading: "Response Stopped" };
   if (reason === "app_interrupted") return {
-    heading: "AmpleFile Closed During This Reply", detail: "Check any file changes before continuing.", action: "continue",
+    heading: "AmpleFile Closed During This Reply", detail: message.startsWith(unansweredRuntimeQuestion) ? unansweredRuntimeQuestion : "Check any file changes before continuing.", action: "continue",
   };
   if (reason === "setup_error" && message.startsWith("The AmpleFile Engine ")) return {
     heading: "The Engine Couldn’t Start", detail: "If it happens again, quit and reopen AmpleFile.", action: "retry",

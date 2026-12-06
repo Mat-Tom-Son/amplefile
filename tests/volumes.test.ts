@@ -25,7 +25,6 @@ import {
   setVolumeDiskSourceForTests,
   volumeHolds,
   volumesEjectedWith,
-  volumeSpaceForPath,
   type EjectCommand,
   type MountedVolume,
   type ToolCommand,
@@ -261,11 +260,7 @@ test("Eject runs the system's tools without a shell, falling back from eject to 
     error.statusCode === 500 && /couldn’t be ejected: Error: Not authorized/.test(error.message));
 });
 
-test("the space on a volume is measured at the nearest existing folder, and paths are matched to their drive", async (t) => {
-  const sandbox = await mkdtemp(join(tmpdir(), "amplefile-volumes-space-"));
-  t.after(() => rm(sandbox, { recursive: true, force: true }));
-  const space = await volumeSpaceForPath(join(sandbox, "not", "there", "yet"));
-  assert.ok(space && space.totalBytes > 0 && space.freeBytes >= 0 && space.freeBytes <= space.totalBytes);
+test("paths are matched to their drive", () => {
   assert.ok(volumeHolds({ mountPath: "/media/ana/Photos" }, "/media/ana/Photos/2024/a.jpg", "linux"));
   assert.ok(volumeHolds({ mountPath: "/media/ana/Photos" }, "/media/ana/Photos", "linux"));
   assert.ok(!volumeHolds({ mountPath: "/media/ana/Photos" }, "/media/ana/Photos 2", "linux"));

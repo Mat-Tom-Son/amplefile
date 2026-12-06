@@ -9,7 +9,7 @@ implementation and fixture evidence.
 ## Decision
 
 The primitive is an operation returning useful observations to the same
-conversation. The harness that runs a Chat (Claude Code, Codex, Antigravity,
+conversation. The harness that runs a Chat (Claude Code, Codex, Antigravity, GitHub Copilot,
 or Pi) runs the model and tool loop; AmpleFile adds its own tools to that loop
 and returns their text and images as ordinary tool results. A tool may perform
 an action and return its observed result, or the Worker may explicitly follow

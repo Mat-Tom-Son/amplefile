@@ -15,7 +15,7 @@ suites are the implementation authority. This document holds the closed source
 inventory, the section and ordering rules, the marker contract, and the
 non-goals.
 
-**Needs you** carries recorded questions, due snoozes, and requests waiting on
+**Needs you** carries live harness questions, recorded collaboration questions, due snoozes, and requests waiting on
 a person's answer, and nothing else. Nothing in the digest waits to be allowed,
 so no surface that renders it offers a control that allows an action.
 
@@ -64,7 +64,7 @@ turn must not be hidden by churn.
 
 **Needs you** — only things structurally waiting on the person's answer:
 
-- `request-question`: one item per **open question** on a request whose
+- `request-question`: a live harness question links to its owning Chat while the turn runs. A collaboration request contributes one item per **open question** on a request whose
   respondent is the person, not one item per request phase. A request with two
   open questions contributes two items, and a question addressed to its parent
   request belongs to that parent and never appears here. A **settled

@@ -27,7 +27,7 @@ import { ampleFileAgentScope } from "./amplefile-agent-routes.js";
 import { composeBackgroundJobLines, deliverBackgroundJobs, evaluateTurnAndJobs, undeliveredSettledJobs } from "./background-jobs.js";
 import { publishControlHint } from "./event-streams.js";
 import { badRequest, errorMessage, httpError, match, notFound, readJsonBody, sendJson } from "./http.js";
-import { childTurnAwaitsDelivery, clampUtf8, turnStatusFor } from "./request-records.js";
+import { childTurnAwaitsDelivery, clampUtf8, currentChatRequest, runtimeQuestionsForRequest, turnStatusFor } from "./request-records.js";
 import { clientKey, type LocalApiRequest, type LocalApiState } from "./state.js";
 import { acceptConversationTurn, holdQueuedMessage } from "./turn-acceptance.js";
 
@@ -39,8 +39,7 @@ export async function handleRequestRoutes({ state, req, res, url, method }: Loca
   if (method === "GET" && (connectedFolderWorkMatch || ampleFileAgentWorkMatch || taskWorkMatch)) {
     if (connectedFolderWorkMatch) await getConnectedFolder(connectedFolderWorkMatch[1]);
     const record = taskWorkMatch ? state.requests.byTaskId(taskWorkMatch[1])
-      : state.requests.latestForConversation(connectedFolderWorkMatch?.[2] ?? ampleFileAgentWorkMatch![1],
-        connectedFolderWorkMatch ? { connectedFolderId: connectedFolderWorkMatch[1] } : {});
+      : currentChatRequest(state, connectedFolderWorkMatch?.[2] ?? ampleFileAgentWorkMatch![1], connectedFolderWorkMatch?.[1]);
     sendJson(res, { work: record ? await requestPresentation(state, record) : null });
     return true;
   }
@@ -336,14 +335,15 @@ export async function requestPresentation(state: LocalApiState, record: AmpleFil
     }
     if (files.length && !result) result = { summary: "Files from the completed work.", outcome: requestResultOutcome(record.state), files };
   }
-  return { version: 1, requestId: record.requestId, taskId: latest.taskId, owner: record.owner,
-    state: record.state, label: inBackground ? "Running in the background" : workRequestLabel(record.state, questionCount - savedAnswerCount, savedAnswerCount), detail,
+  const runtimeQuestions = runtimeQuestionsForRequest(state, record);
+  return { version: 1, ...(runtimeQuestions.length ? { runtimeQuestions } : {}), requestId: record.requestId, taskId: latest.taskId, owner: record.owner,
+    state: record.state, label: runtimeQuestions.length ? "Question" : inBackground ? "Running in the background" : workRequestLabel(record.state, questionCount - savedAnswerCount, savedAnswerCount), detail,
     canStop: outstanding && !record.stopRequestedAt, canContinue, questions, questionCount,
     hadQuestions: family.some((item) => item.questionIds.length > 0), result,
     ...(record.checklist?.items.length ? { checklist: record.checklist.items.map((item) => ({ ...item })) } : {}),
     children: state.requests.children(record.requestId).map((child) => ({ requestId: child.requestId,
       title: child.owner.connectedFolderName ?? "AmpleFile", state: child.state,
-      label: workRequestLabel(child.state,
+      label: runtimeQuestionsForRequest(state, child).length ? "Question" : workRequestLabel(child.state,
         state.requests.questions(child.requestId).filter((q) => q.respondent === "person" && q.state === "open").length,
         state.requests.questions(child.requestId).filter((q) => q.respondent === "person" && q.state === "answered" && !q.continuationTaskId).length) })) };
 }

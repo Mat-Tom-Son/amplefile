@@ -128,7 +128,7 @@ async function mountWindow(t: Parameters<typeof createFileManagerHarness>[0], ho
     allow: () => [...container.querySelectorAll<HTMLButtonElement>(".fm-browser-strip.is-question button")].find((item) => item.textContent === "Allow") ?? null,
     pane: () => container.querySelector<HTMLElement>(".fm-browser"),
     layout: () => container.querySelector<HTMLElement>(".fm-main")!.dataset.browser,
-    tabs: () => [...container.querySelectorAll<HTMLButtonElement>('.fm-browser-tab [role="tab"]')],
+    tabs: () => [...container.querySelectorAll<HTMLButtonElement>('[aria-label="Browser Tabs"] [role="tab"]')],
     toasts: () => [...container.ownerDocument.querySelectorAll<HTMLElement>(".toast")],
   };
 }
@@ -192,7 +192,7 @@ test("a tab a Worker opens arrives as the tab strip alone, and the person decide
   assert.equal(host.named("mount").length, 0, "the page stays in the background");
   assert.equal(view.tabs()[0]!.getAttribute("aria-label"), "Supplier, a Worker is using it");
   assert.equal(view.tabs()[0]!.getAttribute("aria-selected"), "false");
-  assert.ok(pane.querySelector(".fm-browser-tab .fm-dot.is-run"), "with the running dot");
+  assert.ok(view.tabs()[0]!.querySelector(".fm-dot.is-run"), "with the running dot");
   assert.equal(host.lastSync()!.viewingPageId, null, "the Worker is not told the person is looking");
 
   // Choosing the tab opens the pane beside the folder and shows the page.
@@ -221,7 +221,7 @@ test("a tab a Worker opens arrives as the tab strip alone, and the person decide
   const files = view.container.querySelector<HTMLElement>(".fm-files")!;
   assert.equal(files.hasAttribute("inert"), true);
   assert.equal(view.container.querySelector(".fm-browser-divide"), null, "no band when the folder is folded away");
-  await view.press("Show Folder");
+  await view.press("Split View");
   assert.equal(view.layout(), "split");
   assert.equal(files.hasAttribute("inert"), false);
 
@@ -231,7 +231,7 @@ test("a tab a Worker opens arrives as the tab strip alone, and the person decide
   assert.deepEqual(host.named("unmount").map((call) => call.args[0]), ["worker1"]);
   assert.equal(host.named("close").length, 0, "folding the pane never closes a page");
   assert.equal(view.tabs().length, 1);
-  await view.press("Show Browser");
+  await view.press("Split View");
   assert.equal(view.layout(), "split");
 
   // The Worker closes its own tab: the pane goes with its last tab.
@@ -251,7 +251,7 @@ test("a site's question shows above the page, is announced when the page is out 
   });
   assert.equal(view.layout(), "collapsed");
   assert.equal(view.tabs()[0]!.getAttribute("aria-label"), "Maps, the site is waiting for your answer");
-  assert.ok(view.pane()!.querySelector(".fm-browser-tab .fm-dot.is-ask"));
+  assert.ok(view.tabs()[0]!.querySelector(".fm-dot.is-ask"));
   await view.dom.waitFor(() => view.toasts().length === 1);
   const notice = view.toasts()[0]!;
   assert.match(notice.textContent ?? "", /maps\.example\.com is waiting for your answer/);
@@ -349,7 +349,7 @@ test("pages the host already has come back as tabs, closing a tab closes its pag
   const view = await mountWindow(t, host);
   await view.dom.waitFor(() => view.tabs().length === 2);
   assert.equal(view.layout(), "collapsed", "pages that outlived a window reload wait in the strip");
-  await view.press("Show Browser");
+  await view.press("Split View");
   await view.dom.waitFor(() => host.named("mount").length === 1);
   assert.equal((host.named("mount")[0]!.args[0] as BrowserViewRequest).pageId, "first1");
 
@@ -392,7 +392,7 @@ test("the slider keeps the browser's share of the area, and going to another pla
   const host = createBridge([page("first1")]);
   const view = await mountWindow(t, host);
   await view.dom.waitFor(() => view.tabs().length === 1);
-  await view.press("Show Browser");
+  await view.press("Split View");
   const main = view.container.querySelector<HTMLElement>(".fm-main")!;
   assert.equal(main.style.getPropertyValue("--fm-browser-fraction"), "0.55");
   const slider = view.container.querySelector<HTMLElement>(".fm-browser-resize")!;
@@ -419,7 +419,7 @@ test("the page is placed over its placeholder, steps aside for the window's over
   const host = createBridge([page("first1")]);
   const view = await mountWindow(t, host);
   await view.dom.waitFor(() => view.tabs().length === 1);
-  await view.press("Show Browser");
+  await view.press("Split View");
   await view.dom.waitFor(() => host.named("mount").length === 1);
   const mounted = host.named("mount")[0]!.args[0] as BrowserViewRequest;
   assert.deepEqual({ pageId: mounted.pageId, bounds: mounted.bounds, active: mounted.active, occluded: mounted.occluded },
@@ -486,7 +486,7 @@ test("keys pressed in a page reach the window's own controls: the address field,
   const host = createBridge([page("first1"), page("second")]);
   const view = await mountWindow(t, host);
   await view.dom.waitFor(() => view.tabs().length === 2);
-  await view.press("Show Browser");
+  await view.press("Split View");
   await view.dom.waitFor(() => host.named("mount").length === 1);
   const pane = view.pane()!;
   const address = () => pane.querySelector<HTMLInputElement>('input[aria-label="Address"]')!;
@@ -540,7 +540,7 @@ test("a tab duplicated or reopened from the folded strip is shown, an address th
   await view.dom.waitFor(() => host.named("mount").some((call) => (call.args[0] as BrowserViewRequest).url === "https://first1.example.com/"), 3_000);
 
   // Close it, fold the browser, and reopen it from the menu.
-  await view.dom.act(async () => { view.pane()!.querySelectorAll<HTMLButtonElement>(".fm-browser-tab-close")[1]!.click(); });
+  await view.dom.act(async () => { view.pane()!.querySelector<HTMLButtonElement>('[aria-label="Close first1.example.com"]')!.click(); });
   await view.press("Hide Browser");
   host.menuAnswers.push("reopen-closed");
   await view.dom.act(async () => { view.tabs()[0]!.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 300, clientY: 700 })); });
@@ -580,7 +580,7 @@ test("a refusal from the desktop is said in its own words, without Electron's pr
   const host = createBridge([page("first1")]);
   const view = await mountWindow(t, host);
   await view.dom.waitFor(() => view.tabs().length === 1);
-  await view.press("Show Browser");
+  await view.press("Split View");
   host.failures.set("command", new Error("Error invoking remote method 'amplefile:browser:command': Error: The browser command is invalid."));
   await view.press("Reload");
   await view.dom.waitFor(() => view.errors.length === 1);
@@ -591,7 +591,7 @@ test("a page that asks before it is left: the window asks, and tells the desktop
   const host = createBridge([page("first1")]);
   const view = await mountWindow(t, host);
   await view.dom.waitFor(() => view.tabs().length === 1);
-  await view.press("Show Browser");
+  await view.press("Split View");
   const dialog = () => document.querySelector<HTMLElement>('[role="alertdialog"], [role="dialog"]');
   const choose = async (label: string) => { await view.dom.act(async () => { [...dialog()!.querySelectorAll("button")].find((item) => item.textContent === label)!.click(); }); };
   const commands = () => host.named("command").map((call) => [call.args[0], (call.args[1] as { type: string }).type]);
@@ -620,7 +620,7 @@ test("the address field shows the address being loaded, takes a click as select-
   const host = createBridge([page("first1")]);
   const view = await mountWindow(t, host);
   await view.dom.waitFor(() => view.tabs().length === 1);
-  await view.press("Show Browser");
+  await view.press("Split View");
   const address = () => view.pane()!.querySelector<HTMLInputElement>('input[aria-label="Address"]')!;
   const type = (text: string) => view.dom.act(async () => {
     Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(address(), text);
@@ -666,7 +666,7 @@ test("a page that did not load says why in plain words, with Chromium's own name
   const host = createBridge([page("first1", { url: "http://no-such-host.invalid/", error: { code: -105, description: "ERR_NAME_NOT_RESOLVED", url: "http://no-such-host.invalid/" } })]);
   const view = await mountWindow(t, host);
   await view.dom.waitFor(() => view.tabs().length === 1);
-  await view.press("Show Browser");
+  await view.press("Split View");
   const message = view.pane()!.querySelector<HTMLElement>(".fm-browser-state")!;
   assert.equal(message.querySelector("strong")!.textContent, "This Page Couldn’t Load");
   assert.equal(message.querySelector("span")!.textContent, "This site’s address couldn’t be found.");
@@ -678,7 +678,7 @@ test("Tab reaches the page, a held pop-up shows on its tab, and a download is na
   const host = createBridge([page("first1"), page("second", { blockedPopup: { url: "https://ads.example.com/", origin: "https://second.example.com" } })]);
   const view = await mountWindow(t, host);
   await view.dom.waitFor(() => view.tabs().length === 2);
-  await view.press("Show Browser");
+  await view.press("Split View");
   await view.dom.waitFor(() => host.named("mount").length === 1);
 
   // The page is a stop in the keyboard's order, after the address row; arriving there hands the keyboard to the page.
@@ -711,7 +711,7 @@ test("a window closed and reopened, or reloaded, shows the pane as it was left, 
   // The test window has no storage of its own; this one lasts as long as the test, as the app's lasts between windows.
   Object.defineProperty(harnessWindow(), "localStorage", { configurable: true, value: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value); }, removeItem: (key: string) => { stored.delete(key); } } });
   await view.dom.waitFor(() => view.tabs().length === 3);
-  await view.press("Show Browser");
+  await view.press("Split View");
   await view.dom.act(() => view.tabs()[2]!.click());
   await view.press("Hide Folder");
   assert.equal(view.layout(), "full");
@@ -759,7 +759,7 @@ test("the address field shows the typed target immediately and looks up history 
   const host = createBridge([page("first1")], () => new Promise(resolve => { resolveHistory = resolve; }));
   const view = await mountWindow(t, host);
   await view.dom.waitFor(() => view.tabs().length === 1);
-  await view.press("Show Browser");
+  await view.press("Split View");
   const input = view.pane()!.querySelector<HTMLInputElement>('input[aria-label="Address"]')!;
   await view.dom.act(() => {
     input.focus();

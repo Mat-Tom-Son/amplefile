@@ -46,7 +46,7 @@ test("two restored windows offer first launch once between them", async t => {
 });
 
 test("the tour runs over the file manager, reveals each target, and replays from About", async t => {
-  const { dom, click, title, button, requests } = await mount(t);
+  const { dom, click, title, button, requests } = await mount(t, "&appUpdates=codex");
   const cardFocused = () => document.activeElement?.matches(".fm-tour-card");
   assert.equal(cardFocused(), true);
   assert.ok(document.querySelector(".fm-title-text")?.textContent);
@@ -66,7 +66,15 @@ test("the tour runs over the file manager, reveals each target, and replays from
     assert.notEqual(document.querySelector<HTMLElement>(".fm-tour")!.dataset.side, "center", expected);
     if (expected === "AI Agent App") {
       assert.equal(document.querySelector(".fm-tour-ready")?.textContent, "Ready: Claude Code, Codex");
+      const codex = document.querySelector('.fm-tour-card [data-harness-id="codex"]')!;
+      await dom.act(() => button("Update", codex)!.click());
+      assert.ok(button("Updating Codex…", document.querySelector(".fm-sidebar-foot")!));
+      await dom.act(() => button("Cancel", codex)!.click());
+      assert.ok(button("Update", codex));
       const others = document.querySelector<HTMLDetailsElement>(".fm-tour-other-apps")!;
+      const copilot = document.querySelector('[data-harness-id="copilot"]')!;
+      assert.ok(button("Install", copilot));
+      assert.equal(copilot.closest("details"), null);
       assert.equal(others.open, false);
       await dom.act(() => others.querySelector("summary")!.click());
       assert.equal(others.querySelectorAll("[data-harness-id]").length, 2);
@@ -170,7 +178,14 @@ test("an empty profile can continue without a ready app", async t => {
   assert.equal(title(), "AI Agent App");
   assert.ok(document.querySelector(".fm-comp .composer-set-up-ai"));
   const rows = document.querySelectorAll(".fm-tour-apps [data-harness-id]");
-  assert.equal(rows.length, 4);
+  assert.equal(rows.length, 5);
+  const copilot = document.querySelector('.fm-tour-apps [data-harness-id="copilot"]')!;
+  assert.equal(copilot.closest("details"), null);
+  assert.match(copilot.textContent!, /GitHub CopilotNot InstalledUses a GitHub account with Copilot\./);
+  await dom.act(() => button("Install", copilot)!.click());
+  assert.match(copilot.textContent!, /Installing…/);
+  await dom.act(() => button("Cancel", copilot)!.click());
+  assert.ok(button("Install", copilot));
   assert.equal(document.querySelector(".fm-tour-model"), null);
   const codex = document.querySelector('.fm-tour-apps [data-harness-id="codex"]')!;
   assert.ok(button("Install", codex));
@@ -178,11 +193,10 @@ test("an empty profile can continue without a ready app", async t => {
   const others = pi.closest("details")!;
   assert.equal(others.open, false);
   await dom.act(() => others.querySelector("summary")!.click());
-  assert.match(pi.querySelector("code")!.textContent!, /pi-coding-agent/);
-  let copied = "";
-  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => { copied = value; } } });
-  await dom.act(() => button("Copy", pi)!.click());
-  assert.equal(copied, pi.querySelector("code")!.textContent);
+  await dom.act(() => button("Install", pi)!.click());
+  assert.match(pi.textContent!, /Installing…/);
+  await dom.act(() => button("Cancel", pi)!.click());
+  assert.ok(button("Install", pi));
   await click("Set Up Later");
   assert.equal(title(), "Message the Worker");
   assert.equal(button("What’s in here?")?.disabled, true);
@@ -282,6 +296,7 @@ test("reduced motion reveals the new step immediately", async t => {
   css.textContent = await readFile("web-local/src/components/file-manager/file-manager-tour.css", "utf8");
   document.head.append(css);
   await click("Start Tour");
+  assert.equal(getComputedStyle(document.querySelector(".fm-tour-ring")!).transition, "none", "the spotlight never exposes the space between targets");
   await dom.act(() => { motion.matches = true; motion.dispatchEvent(new window.Event("change")); });
   assert.equal(document.documentElement.dataset.appearanceMotion, "reduce");
   assert.equal(getComputedStyle(document.querySelector(".fm-tour-ring")!).transition, "none");

@@ -25,7 +25,8 @@ function turnAnnouncement(status: TurnStatus, who: string): string {
  * A Worker Chat's turn status: the durable request's state when it is known,
  * otherwise the last reply (an interrupted one did not simply reply).
  */
-export function chatTurnStatus(busy: boolean, workState: WorkRequestState | null | undefined, lastMessage: ChatMessage | undefined, questionCount?: number): TurnStatus {
+export function chatTurnStatus(busy: boolean, workState: WorkRequestState | null | undefined, lastMessage: ChatMessage | undefined, questionCount?: number, liveQuestion = false): TurnStatus {
+  if (liveQuestion) return "question";
   if (busy) return "working";
   switch (workState) {
     case "working": return "working";

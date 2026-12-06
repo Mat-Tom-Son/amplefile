@@ -9,8 +9,6 @@ import {
   formatCapacity,
   locationIsOnDrive,
   parseVolumesEvent,
-  statusWithSpace,
-  volumeSpacePath,
   type VolumeSummary,
 } from "../web-local/src/components/file-manager/file-manager-drives.js";
 import {
@@ -63,12 +61,8 @@ test("the row holding the folder shown is current: the deepest drive, else the d
 });
 
 test("free space joins the status line as Finder's does, and the drive list is read only from a well-formed event", () => {
-  assert.equal(statusWithSpace("12 items", { totalBytes: null, freeBytes: 40.2 * 1024 ** 3 }), "12 items, 40.2 GB available");
-  assert.equal(statusWithSpace("12 items", { totalBytes: 1, freeBytes: null }), "12 items");
-  assert.equal(statusWithSpace("12 items", null), "12 items");
   assert.equal(formatCapacity(512), "512 B");
   assert.equal(formatCapacity(3 * 1024 ** 4), "3 TB");
-  assert.equal(volumeSpacePath({ kind: "standard", id: "home" }, "Notes"), "/api/volume-space?placeKind=standard&placeId=home&path=Notes");
   assert.deepEqual(parseVolumesEvent(JSON.stringify({ type: "volumes", volumes: [usb, { id: 4 }] })), { volumes: [usb], mountable: [] });
   assert.equal(parseVolumesEvent("{"), null);
   assert.equal(parseVolumesEvent(JSON.stringify({ type: "other" })), null);

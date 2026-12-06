@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 
+import { providerStatusLabel } from "../src/shared/model-defaults.js";
 import { engineComposerState, engineModelSettings } from "../src/local/api/engine-models.js";
 import { EngineConversationClient } from "../src/local/engine/engine-conversation-client.js";
 import { EngineTimeout, type EngineRpc } from "../src/local/engine/engine-rpc.js";
@@ -39,7 +41,6 @@ test("the harnesses AmpleFile knows are listed with whether each is installed, s
       ["codex", "Codex", true, true, true, null],
       ["pi", "Pi", false, false, null, "Pi is not installed."],
     ]);
-    assert.match(list[2]!.installCommand, /npm install/);
     assert.match(list[0]!.setupUrl, /^https:\/\//);
   });
 });
@@ -257,4 +258,30 @@ test("a missing model in an existing Chat resolves to the same Default Model sho
       assert.deepEqual((await engineComposerState(choices, "folder")).model, (await chat.getState()).model);
     }
   });
+});
+
+test("Copilot readiness and model choices follow its registry snapshot, and Terminal uses the Engine's Node for its npm launcher", async t => {
+  const provider = { instanceId: "copilot", installed: false, status: "error", auth: { status: "unknown" },
+    version: "1.0.121", models: [] as { slug: string; name: string }[] };
+  const engine = { call: async () => ({ providers: [provider] }) } as unknown as EngineRpc;
+  const home = await mkdtemp(join(tmpdir(), "Engine's Data-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const bin = join(home, "tools/github-copilot-cli/1.0.121/npm/bin");
+  await mkdir(bin, { recursive: true });
+  await writeFile(join(bin, "loader.cjs"), "console.log(process.argv[2], process.env.PATH)");
+  await symlink("loader.cjs", join(bin, "copilot"));
+  await symlink(process.execPath, join(home, "node"));
+  const choices = new HarnessChoices(engine, join(home, "choices.json"), undefined, join(home, "bin"));
+  const list = async () => (await choices.list({ check: true }))[0]!;
+  const missing = await list();
+  assert.deepEqual([missing.name, providerStatusLabel(missing)], ["GitHub Copilot", "Not Installed"]);
+  Object.assign(provider, { installed: true, status: "warning", auth: { status: "unauthenticated" } });
+  const signedOut = await list();
+  assert.equal(providerStatusLabel(signedOut), "Sign In Needed");
+  assert.equal(execFileSync("/bin/sh", ["-c", signedOut.signInCommand], {
+    encoding: "utf8", env: { HOME: home, PATH: "/usr/bin:/bin" },
+  }).trim(), "login /usr/bin:/bin");
+  Object.assign(provider, { status: "ready", auth: { status: "unknown" }, models: [{ slug: "model", name: "Copilot model" }] });
+  assert.equal(providerStatusLabel(await list()), "Ready");
+  assert.deepEqual(await choices.chosen(), { id: "copilot", model: "model" });
 });

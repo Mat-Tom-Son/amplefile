@@ -99,7 +99,8 @@ export function AgentChatHistory({ chats, conversationId, busy, hasDraft, onSele
           {groupedChats.map((chat) => {
             const attention = childAttention(chat.children);
             const working = attention === "running" || chat.requestState === "working" || chat.requestState === "handed_off";
-            const status = attention === "question" || chat.needsAnswer ? "Needs Your Answer" : working ? "Working" : chat.archivedAt ? "Archived" : chat.snoozedUntil && Date.parse(chat.snoozedUntil) > now ? "Snoozed" : hasDraft(chat.id) ? "Draft" : null;
+            const liveQuestion = attention === "question" || (chat.needsAnswer && chat.requestState === "working");
+            const status = liveQuestion ? "Question" : chat.needsAnswer ? "Needs Your Answer" : working ? "Working" : chat.archivedAt ? "Archived" : chat.snoozedUntil && Date.parse(chat.snoozedUntil) > now ? "Snoozed" : hasDraft(chat.id) ? "Draft" : null;
             return (
             <div key={chat.id} className="agent-chat-item">
             {!!chat.children?.length && <ChildDisclosure title={chat.title} open={opened.has(chat.id)} onToggle={() => toggle(chat.id)} />}
@@ -109,7 +110,7 @@ export function AgentChatHistory({ chats, conversationId, busy, hasDraft, onSele
                 <small><time dateTime={chat.updatedAt}>{chatDateLabel(chat.updatedAt)}</time>{status ? <em>{` · ${status}`}</em> : null}</small>
               </span>
               {/* The file manager's activity dots: pulsing while it works, green when it needs you. */}
-              {working ? <span className="popover-dot is-run" aria-hidden="true" /> : chat.needsAnswer ? <span className="popover-dot is-done" aria-hidden="true" /> : null}
+              {chat.needsAnswer || liveQuestion ? <span className="popover-dot is-done" aria-hidden="true" /> : working ? <span className="popover-dot is-run" aria-hidden="true" /> : null}
             </button>
             <button className="agent-chat-options" ref={element => { if (element) triggers.current.set(chat.id, element); else triggers.current.delete(chat.id); }} type="button" aria-label={`Actions for ${chat.title || "Untitled Chat"}`} aria-expanded={chatAction?.id === chat.id} disabled={busy || working} onClick={() => setChatAction(chatAction?.id === chat.id ? null : { id: chat.id, mode: "menu", title: chat.title })}><MoreHorizontal aria-hidden="true" /></button>
             {opened.has(chat.id) && childBranches(chat.children).map(branch => childRow(chat.id, branch))}

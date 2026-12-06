@@ -33,14 +33,16 @@ keeps the Connected Folder shown and its Chat.
   or a page a Worker opens with `show`, opens the pane.
 - **Sharing the area.** A band between two lines separates the folder above
   from the browser below, and the browser's tab strip and address row are
-  one surface over the page. The pane has three sizes, chosen with the two
-  buttons at the end of its tab strip. Beside the folder, the band is a
+  one surface over the page. The pane has three sizes, chosen with the three
+  buttons at the end of its tab strip, the one in use shown pressed. Beside the folder, the band is a
   slider with a grip at its middle that sets the browser's share of the
   height (kept between 15 and 85 percent, and
   remembered; double-click resets it, and the arrow keys move it). **Hide
-  Folder** folds the folder up so the page has the whole area, and **Show
-  Folder** brings it back. **Hide Browser** folds the browser down to its tab
-  strip, and **Show Browser** or choosing a tab brings it back. Folding the
+  Folder** folds the folder up so the page has the whole area, **Split View**
+  shows the folder above the page, and **Hide Browser** folds the browser down
+  to its tab strip; choosing a tab also brings it back. The toolbar's
+  **Browser** button turns the pane on and off: off, it is put away entirely
+  with its tabs still open, and on, it comes back as it was left. Folding the
   browser never closes a page. Choosing a place in the sidebar, searching, or
   opening Recents brings a folded folder back.
 - **Tabs.** The strip shows each tab's site icon and title, and tabs share

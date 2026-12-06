@@ -1507,7 +1507,10 @@
 
 .harness-setup-row { display: grid; gap: 4px; min-width: 0; padding: 6px 0; }
 .ai-models-connection-panel .harness-setup-row, .ai-models-connection-panel > .harness-other-apps { padding: 8px 14px; }
-.harness-setup-main, .harness-code { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; }
+.harness-setup-main, .harness-update, .harness-code { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; }
+.harness-update small { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* Every row's action is the same size, whatever its label, so the buttons line up in a column. */
+:is(.harness-setup-main, .harness-update, .harness-code) > .ui-control { flex: none; box-sizing: border-box; min-width: 84px; justify-content: center; text-align: center; }
 .harness-setup-row small { display: block; color: var(--ui-text-muted); }
 .harness-setup-status { margin-inline-start: 8px; font-size: var(--amplefile-type-xs); color: var(--ui-text-muted); }
 .harness-setup-row code { overflow-wrap: anywhere; user-select: text; }

@@ -150,9 +150,9 @@ export function browserWorkerChat(owner: string): { connectedFolderId: string; c
  */
 export type BrowserPaneLayout = "hidden" | "collapsed" | "split" | "full";
 
-/** The layout drawn: a pane with no tabs is not drawn at all. */
+/** The layout drawn: a pane with no tabs is not drawn at all, and one the person turned off stays off. */
 export function effectiveBrowserLayout(layout: BrowserPaneLayout, tabCount: number): BrowserPaneLayout {
-  return tabCount ? (layout === "hidden" ? "collapsed" : layout) : "hidden";
+  return tabCount ? layout : "hidden";
 }
 
 /** The Browser pane's share of the height under the toolbar when nothing is saved. */

@@ -19,7 +19,7 @@ if (process.env.FAKE_ENGINE_FAILS) {
   const settings = JSON.parse(readFileSync(`${process.env.AMPLEFILE_ENGINE_HOME}/userdata/settings.json`, "utf8"));
   const project = settings.projectSettingsOverrides?.existing;
   const resumesThreads = project?.continueThreadsAfterServerUpdate ?? settings.continueThreadsAfterServerUpdate ?? true;
-  record({ started: { mode: envelope.mode, host: envelope.host, tailscale: envelope.tailscaleServeEnabled, updates: settings.enableProviderUpdateChecks, project, resumesThreads, telemetry: process.env.AMPLEFILE_ENGINE_TELEMETRY_ENABLED, cliState: process.env.AMPLEFILE_CLI_STATE_DIR, home: process.env.AMPLEFILE_ENGINE_HOME, hostTools: process.env.AMPLEFILE_ENGINE_HOST_TOOLS_URL, hostToolsToken: process.env.AMPLEFILE_ENGINE_HOST_TOOLS_TOKEN } });
+  record({ started: { path: process.env.PATH, mode: envelope.mode, host: envelope.host, tailscale: envelope.tailscaleServeEnabled, updates: settings.enableProviderUpdateChecks, project, resumesThreads, telemetry: process.env.AMPLEFILE_ENGINE_TELEMETRY_ENABLED, cliState: process.env.AMPLEFILE_CLI_STATE_DIR, home: process.env.AMPLEFILE_ENGINE_HOME, hostTools: process.env.AMPLEFILE_ENGINE_HOST_TOOLS_URL, hostToolsToken: process.env.AMPLEFILE_ENGINE_HOST_TOOLS_TOKEN } });
   let warmedUp = false;
   let accessToken;
   let exchangeCount = 0;

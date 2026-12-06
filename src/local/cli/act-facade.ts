@@ -233,8 +233,8 @@ export interface AmpleFileActQuestionRef {
 }
 
 /**
- * The followed task is waiting on an answer. Absent when nothing is
- * owed. This is a fact about the task's request, never a turn state — the
+ * The followed task has a durable collaboration answer due. Live harness
+ * questions use waitingForRuntimeAnswer. This is a fact about the task's request, never a turn state — the
  * turn may still be running or may already have ended.
  */
 export interface AmpleFileActWaitingRef {
@@ -552,6 +552,7 @@ export interface AmpleFileActFacade {
     connectedFolder: AmpleFileActConnectedFolderRef;
     task: AmpleFileActTurnStatus;
     waitState: "running" | "waiting" | "settled";
+    waitingForRuntimeAnswer?: true;
     /** Set while this task's request waits on an answer to a question this task asked. */
     waiting: AmpleFileActWaitingRef | null;
     request: AmpleFileActRequestRef | null;
@@ -1229,6 +1230,7 @@ export interface AmpleFileActFacade {
   agentTurnStatus(input: { taskId: string; parentTaskId?: string }): Promise<{
     task: AmpleFileActTurnStatus;
     waitState: "running" | "waiting" | "settled";
+    waitingForRuntimeAnswer?: true;
     /** The shipped attachment-and-actions projection `agent status` keeps. */
     request: AmpleFileActAgentRequest | null;
     /** Set while this task's request waits on an answer to a question this task asked. */

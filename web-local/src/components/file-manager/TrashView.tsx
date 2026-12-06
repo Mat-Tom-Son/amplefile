@@ -57,7 +57,7 @@ function fixtureTrash(): TrashListing {
  * The list is read again whenever it is shown and when the window comes back,
  * so an item just moved to the Trash is there.
  */
-export function TrashView({ fixtureMode, query, selection, setSelection, onShow, onSelectionChange, onCount, onError, runDeletion }: {
+export function TrashView({ fixtureMode, query, selection, setSelection, onShow, onSelectionChange, onError, runDeletion }: {
   fixtureMode: boolean;
   /** The toolbar's Search text: the Trash shows the items whose names hold it. */
   query: string;
@@ -67,7 +67,6 @@ export function TrashView({ fixtureMode, query, selection, setSelection, onShow,
   onShow: (location: FileManagerLocation, select: string | null) => void;
   onSelectionChange?: (items: TrashItem[]) => void;
   /** How many items match the current Trash search, for the path bar. */
-  onCount?: (count: number | null) => void;
   onError: (message: string | null) => void;
   /**
    * Runs Empty Trash or Delete Immediately as a file operation, with progress
@@ -118,7 +117,6 @@ export function TrashView({ fixtureMode, query, selection, setSelection, onShow,
   const chosen = useMemo(() => shown.filter((item) => selectedIds.has(item.id)), [selectedIds, shown]);
   const chosenIndex = order.indexOf(selection.at(-1) ?? "");
   useEffect(() => { onSelectionChange?.(chosen); }, [chosen]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { onCount?.(listing ? shown.length : null); }, [listing, shown.length, onCount]);
   useEffect(() => () => onSelectionChange?.([]), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   function select(ids: string[], anchor = ids.at(-1) ?? null) {

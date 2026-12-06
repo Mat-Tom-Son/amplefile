@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import macUpdate from "../scripts/mac-update-metadata.cjs";
@@ -28,10 +28,17 @@ test("Electron Builder copies the Engine's runtime node_modules into Resources",
   await mkdir(join(source, nested), { recursive: true });
   await writeFile(join(source, "bin.mjs"), "entry");
   await writeFile(join(source, nested, "index.js"), "dependency");
+  const npmFiles = ["bin/npm", "bin/npx", "LICENSE-npm", "lib/node_modules/npm/bin/npm-cli.js",
+    "lib/node_modules/npm/node_modules/@npmcli/config/lib/index.js"];
+  for (const file of npmFiles) {
+    await mkdir(dirname(join(source, file)), { recursive: true });
+    await writeFile(join(source, file), file);
+  }
   const matchers = getFileMatchers(builder, "extraResources", resources, {
     defaultSrc: root, customBuildOptions: builder.mac, macroExpander: (path: string) => path, globalOutDir: join(root, "out"),
   });
   await copyFiles(matchers.filter((matcher: { from: string }) => matcher.from === source || matcher.from.startsWith(source + "/")));
+  for (const file of npmFiles) assert.equal(await readFile(join(resources, "engine", file), "utf8"), file);
   assert.equal(await readFile(join(resources, "engine/bin.mjs"), "utf8"), "entry");
   assert.equal(await readFile(join(resources, "engine", nested, "index.js"), "utf8"), "dependency");
 });

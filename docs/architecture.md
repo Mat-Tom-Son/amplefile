@@ -14,7 +14,7 @@ one shared in-process management plane:
    lifecycle, and packaging.
 
 The AmpleFile Engine is a separate process the app starts and stops. It runs
-the AI agent apps on this Mac (Claude Code, Codex, Antigravity, Pi) as outside
+the AI agent apps on this Mac (Claude Code, Codex, Antigravity, GitHub Copilot, Pi) as outside
 processes behind one protocol, and every Chat's turns run on it
 ([Development](development.md#amplefile-engine)).
 

@@ -39,6 +39,9 @@ export function FileManagerTour({ tour, fixture, folders, hasChats, standard, fi
   const apps = harnesses ?? [];
   const ready = apps.filter(app => providerStatusLabel(app) === "Ready");
   const others = apps.filter(app => providerStatusLabel(app) !== "Ready");
+  const copilot = ready.length ? others.find(app => app.id === "copilot") : undefined;
+  const visibleApps = apps.filter(app => app === copilot || app.update || (app.id === "pi" && app.installed && !ready.includes(app)));
+  const setupApps = others.filter(app => !visibleApps.includes(app));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [choice, setChoice] = useState(() => fixture ? modelCatalogKey(fixtureDefaultModel()) : "");
@@ -69,7 +72,7 @@ export function FileManagerTour({ tour, fixture, folders, hasChats, standard, fi
   const next = steps[index + 1];
   const action = step === "opening" ? copy.start : step === "model" && !ready.length ? copy.later : next ? copy.next : copy.done;
   const setup = step === "model" && <div className="fm-tour-apps">
-    {others.map(app => <HarnessHelp key={app.id} harness={app} compact />)}
+    {setupApps.map(app => <HarnessHelp key={app.id} harness={app} compact />)}
     {!checking && !error && !apps.length && <span>{copy.apps.empty}</span>}
     <button className="fm-text-button" type="button" disabled={checking} onClick={() => void check()}>{checking ? copy.apps.checking : copy.apps.check}</button>
   </div>;
@@ -109,8 +112,11 @@ export function FileManagerTour({ tour, fixture, folders, hasChats, standard, fi
             })))}
             onChange={value => void selectModel(value)} />
         </div>
-        {others.length > 0 && <details className="fm-tour-other-apps"><summary>{copy.apps.others}</summary>{setup}</details>}
-      </> : setup}
+      </> : null}
+      {visibleApps.map(app => <HarnessHelp key={app.id} harness={app} compact />)}
+      {ready.length > 0
+        ? setupApps.length > 0 && <details className="fm-tour-other-apps"><summary>{copy.apps.others}</summary>{setup}</details>
+        : setup}
       {(error || problem) && <SettingsError>{error || problem}</SettingsError>}
     </>}
     {step === "message" && <div className="fm-tour-options">{suggestions.map(text =>

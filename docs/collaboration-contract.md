@@ -15,7 +15,7 @@ across Chats and the AmpleFile Agent.
 [Worker tools](worker-tools.md) add typed adapters over these same verbs,
 asynchronous questions whose answers queue behind active work, managed Git
 working copies registered as ordinary Connected Folders, and turn-scoped
-read-only helpers. An ordinary question ends its turn. An asynchronous question
+read-only helpers. A synchronous collaboration question ends its turn. An asynchronous question
 reads working during its asking turn and waiting afterward; an accepted answer
 starts its single continuation only when the Chat is idle.
 
@@ -56,8 +56,16 @@ starts its single continuation only when the Chat is idle.
   answer, or a handoff. The person's free-text Chat reply is still a way to
   answer. Automations are the only unattended cross–Connected Folder work on a
   trigger.
+- **Live questions in a Chat.** A Worker or the AmpleFile Agent can use its
+  harness’s own question tool to ask the person. Its Chat shows **Question**
+  and the fields and choices the harness supplied. **Send Answer** delivers
+  all the answers to the running turn. Stop interrupts that turn. A request
+  the Engine resolves, cancels, expires, or can no longer answer leaves the
+  Chat. The collaboration record stays working. The turn journal keeps a
+  marker while a live answer is due. If AmpleFile or the Engine restarts,
+  the interrupted Chat says the question was not answered. Nothing replays.
 - **Waiting is a host state.** `chat wait` and `agent wait` return when the
-  followed task reaches a terminal state or `waiting`, and say which. For a collaboration handoff, the parent
+  followed task reaches a terminal state, has a live harness question, or reaches durable `waiting`, and say which. For a collaboration handoff, the parent
   turn finishes when a child is waiting for input; it
   reports the request as `waiting`. When an owning Chat is idle and its
   children have settled or asked questions, the host can start one
@@ -313,7 +321,7 @@ amplefile requests list|show --request <id> --json                          # re
 
 A request owns the work; a turn is one execution within it. Status, waits,
 and automation hops follow the request across answer and synthesis turns. An
-unanswered question or an accepted answer without a linked turn remains
+unanswered collaboration question or an accepted answer without a linked turn remains
 outstanding, including after restart. If the turn that asked is still
 finishing, the answer is recorded and queued until the Chat is idle. An
 asynchronous question can also queue its answer behind other work in the

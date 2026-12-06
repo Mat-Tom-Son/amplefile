@@ -154,7 +154,7 @@
   background: var(--fm-cap2);
 }
 
-.fm-sidebar-icon {
+.fm-sidebar-icon, .fm-folder-identity {
   display: grid;
   flex: none;
   place-items: center;
@@ -167,7 +167,7 @@
   color: var(--fm-link);
 }
 
-.fm-sidebar-icon .fm-ic {
+.fm-sidebar-icon .fm-ic, .fm-folder-identity .fm-ic {
   font-size: calc(15px * var(--fm-scale));
 }
 
@@ -234,18 +234,18 @@
 .fm-chat-row .fm-sidebar-item:active,
 .fm-chats :is(.fm-chats-disclosure, .fm-heading-add, .fm-chats-limit):active,
 .fm-shell .fm-ph-t:active { background: var(--fm-cap2); }
-.fm-chat-row .fm-sidebar-icon { position: relative; }
-.fm-chat-symbol {
+.fm-chat-row .fm-folder-identity { position: relative; }
+.fm-folder-identity.has-symbol {
   grid-template: 18px / 100%;
   /* Keep the folder hue. Bound lightness and chroma so saturated colors also
      retain contrast on the combined selection and hover fills. */
   color: light-dark(
-    oklch(from var(--fm-chat-symbol-color) min(l, 0.50) min(c, 0.15) h),
-    oklch(from var(--fm-chat-symbol-color) max(l, 0.75) min(c, 0.15) h)
+    oklch(from var(--fm-symbol-color) min(l, 0.50) min(c, 0.15) h),
+    oklch(from var(--fm-symbol-color) max(l, 0.75) min(c, 0.15) h)
   );
 }
 /* Fluent's artwork includes its own inset. Center it in the existing icon gutter. */
-.fm-chat-symbol > svg {
+.fm-folder-identity.has-symbol > svg {
   width: calc(21px * var(--fm-scale));
   height: calc(21px * var(--fm-scale));
   color: inherit;
@@ -285,7 +285,7 @@
   animation: amplefile-menu-in var(--amplefile-motion-base) var(--amplefile-ease-smooth);
 }
 .fm-chat-badge .chat-activity-indicator { animation: none; }
-.fm-chat-symbol > .fm-chat-badge { right: -4px; bottom: -3px; }
+.fm-folder-identity.has-symbol > .fm-chat-badge { right: -4px; bottom: -3px; }
 .fm-chat-badge.is-question, .fm-chat-row .fm-chat-badge.is-question {
   width: 12px;
   height: 12px;
@@ -330,11 +330,11 @@
   flex-direction: column;
 }
 
-/* The sidebar's foot, below the scrolling lists: Settings, and above it the
-   update indicator while an update needs the person. No rule divides it from
-   the lists; its rows line up with the rows above. */
+/* App updates and Settings sit beneath the scrolling lists at the same inset. */
 .fm-sidebar-foot {
-  flex: none;
+  flex: 0 1 auto;
+  max-height: 48%;
+  overflow-y: auto;
   padding-top: 6px;
 }
 
@@ -359,6 +359,7 @@
   align-items: center;
   gap: 8px;
   width: 100%;
+  min-width: 0;
   height: 100%;
   padding: 0 8px 0 var(--fm-sidebar-gutter, 21px);
   border: 0;
@@ -385,6 +386,19 @@
 .fm-update-button[aria-disabled="true"] {
   cursor: default;
 }
+
+.fm-app-update-retry { flex: none; font-size: .9em; }
+.fm-app-update-cancel {
+  flex: none;
+  align-self: stretch;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--fm-accent);
+  font-size: .9em;
+}
+.fm-app-update-cancel:hover { background: var(--fm-hover); }
 
 .fm-update-mark {
   display: grid;
@@ -561,6 +575,25 @@
   height: 16px;
 }
 
+/* An on/off toolbar control (the Browser): pressed in, it sinks into its
+   capsule in the accent colour; off, it is a plain icon. The icon settles
+   with a small turn as it changes. */
+.fm-tool.fm-tool-toggle svg {
+  transition: rotate var(--amplefile-motion-base) var(--amplefile-ease-smooth), color 110ms ease-out;
+}
+.fm-tool.fm-tool-toggle.is-pressed {
+  background: var(--fm-accent-soft);
+  color: var(--fm-accent);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12), inset 0 0 0 0.5px color-mix(in srgb, var(--fm-accent) 35%, transparent);
+}
+.fm-tool.fm-tool-toggle.is-pressed svg { rotate: -20deg; }
+.fm-tool.fm-tool-toggle.is-pressed:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--fm-accent-soft), var(--fm-accent) 8%);
+  color: var(--fm-accent);
+}
+:root[data-appearance-motion="reduce"] .fm-tool.fm-tool-toggle svg { transition: none; rotate: none; }
+@media (prefers-reduced-motion: reduce) { .fm-tool.fm-tool-toggle svg { transition: none; rotate: none; } }
+
 .fm-title {
   display: flex;
   flex: 0 0 auto;
@@ -603,7 +636,13 @@
   color: var(--fm-text2);
 }
 
-.fm-search:focus-within {
+/* Focused, a capsule field turns into the composer's field: white, an accent
+   edge, and the soft ring. The toolbar search and the browser's address share it. */
+:is(.fm-search, .fm-browser-address) {
+  transition: background-color var(--amplefile-motion-base) ease-out, box-shadow var(--amplefile-motion-base) ease-out;
+}
+:is(.fm-search, .fm-browser-address):focus-within {
+  background: var(--fm-field);
   box-shadow: 0 0 0 3px var(--fm-accent-soft), inset 0 0 0 1px var(--fm-accent);
 }
 
@@ -1025,19 +1064,9 @@
   opacity: 0.55;
 }
 
-.fm-change-key {
-  display: inline-flex;
-  align-items: center;
-  color: var(--fm-text2);
-}
-@container fm-main (max-width: 620px) {
-  .fm-pathbar:has(.fm-change-key) { height: auto; min-height: 28px; flex-wrap: wrap; padding-block: 3px; }
-  .fm-pathbar:has(.fm-change-key) .fm-crumbs { flex-basis: calc(100% - 38px); }
-  .fm-pathbar .fm-change-key + .fm-status { margin-left: auto; }
-}
-
 .fm-status {
   flex: none;
+  margin-left: auto;
   padding-left: 12px;
 }
 

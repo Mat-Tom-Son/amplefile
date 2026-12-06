@@ -177,8 +177,9 @@ Use `-- --arch x64` after a build command when an Intel candidate is required. A
 
 `npm run engine:build` (in `desktop:prepare`, after the index model) builds the
 [AmpleFile Engine](development.md#amplefile-engine) into the ignored
-`out/engine/package/`: the built server and its runtime `node_modules/`, the official Node that runs it, the
-upstream license (`LICENSE`), Node's (`LICENSE-node`), and the licenses of the
+`out/engine/package/`: the built server and its runtime `node_modules/`, the official Node that runs it and the npm from its verified archive.
+Its private `bin/` launches Node, npm and npx. The payload includes the upstream
+license (`LICENSE`), Node’s (`LICENSE-node`), npm’s (`LICENSE-npm`), and the licenses of the
 server packages (`THIRD_PARTY_LICENSES.md`). The Node archive is
 fetched from nodejs.org at the version pinned in `scripts/build-engine.mjs` and
 checked against its pinned SHA-256; a mismatch or a failed fetch fails the

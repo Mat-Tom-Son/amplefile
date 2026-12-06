@@ -85,7 +85,7 @@ for (const agent of [false, true]) {
       if (tag === "orchestration.getThreadProjection" && c) return {
         thread: { id: c.threadId, forkedFrom: { nodeId: c.taskId }, lineage: { parentThreadId: c.parentThreadId, relationshipToParent: "subagent" } },
         runs: [], subagents: c === child ? [{ ...row(nested), status: stopped ? "cancelled" : "running" }] : [],
-        providerTurns: [], runtimeRequests: c === nested && !answered ? [{ id: requestId, kind: "user_input", status: "pending" }] : [],
+        providerTurns: [], runtimeRequests: c === nested && !answered ? [{ id: requestId, kind: "user_input", status: "pending", responseCapability: { type: "live" } }] : [],
         turnItems: c === nested ? [{ type: "user_input_request", requestId, questions: [{ id: "format", question: "Which format?", options: [] }] }] : [],
       } as T;
       return call(tag, args);
@@ -156,3 +156,61 @@ test("Stop reaches a delegated child after its parent's reply and drains its tur
   assert.equal(api.requests.byEngineTaskId(child.taskId)?.engineChild?.status, "interrupted");
   assert.ok(chats.calls.some(({ payload }) => payload?.type === "thread.stop" && payload.threadId === record.engineChild!.parentThreadId));
 });
+
+for (const agent of [false, true]) {
+  test(`a live question in the ${agent ? "AmpleFile Agent" : "Worker"} Chat settles wait and answers the same turn`, async t => {
+    const root = await mkdtemp(join(tmpdir(), "amplefile-live-question-"));
+    const fields = [
+      { id: "day", question: "Which day?", options: [{ label: "Saturday", value: "sat" }] },
+      { id: "projects", question: "Which projects?", multiSelect: true, required: true, minSelections: 2,
+        options: [{ label: "Kitchen" }, { label: " Garden " }] },
+      { id: "note", question: "What should I include?", options: [] },
+    ];
+    const launched = Promise.withResolvers<{ threadId: string; finish: () => void }>();
+    const chats = await startFakeEngineChats((_id, send, script) => {
+      send("runtime-request.updated", { id: "ask", kind: "user_input", status: "pending" });
+      send("turn-item.updated", { type: "user_input_request", id: "item", requestId: "ask", questions: fields });
+      launched.resolve({ threadId: script.threadId, finish: () => {
+        send("turn-item.updated", { id: "reply", type: "assistant_message", text: "The checklist is ready." });
+        send("run.updated", { status: "completed" });
+      } });
+    });
+    const api = await startLocalApi({ port: 0, stateBase: join(root, "state"), connectedFolderBase: join(root, "folders"), engine: chats.engine, loadEnv: false });
+    t.after(async () => { await api.close(); await chats.close(); await rm(root, { recursive: true, force: true }); });
+    const folder = agent ? undefined : (await api.actFacade.createConnectedFolder({ name: "Projects" })).connectedFolder.id;
+    const message = { newConversation: true, content: "Plan the weekend work." };
+    const turn = folder ? await api.actFacade.sendMessage({ ...message, connectedFolder: folder }) : await api.actFacade.agentSend(message);
+    const status = () => folder ? api.actFacade.turnStatus({ connectedFolder: folder, taskId: turn.taskId }) : api.actFacade.agentTurnStatus({ taskId: turn.taskId });
+    const chat = api.origin + "/api/" + (folder ? "connected-folders/" + folder : "amplefile-agent") + "/conversations/" + turn.conversationId;
+    const { threadId, finish } = await launched.promise;
+    await t.waitFor(async () => assert.equal((await status()).waitState, "waiting"));
+    assert.equal((await status()).waitingForRuntimeAnswer, true);
+    const work = await (await fetch(chat + "/work")).json();
+    assert.deepEqual(work.work.runtimeQuestions, [{ requestId: "ask", questions: fields }]);
+    assert.equal(work.work.label, "Question");
+    const overview = await api.kernel.getOverview({ kind: "system" });
+    assert.ok(overview.needsYou.some(item => item.ref?.taskId === turn.taskId && !item.ref.questionId));
+    assert.equal(api.requests.byTaskId(turn.taskId)?.state, "working");
+    if (folder) {
+      const activity = await (await fetch(api.origin + "/api/connected-folders/activity")).json();
+      assert.deepEqual(activity.questions, [{ connectedFolderId: folder, conversationId: turn.conversationId }]);
+    }
+    const answers = { day: "sat", projects: ["Garden", "Kitchen"], note: "Include the cost." };
+    const answer = (taskId: string, values: unknown) => fetch(chat + "/runtime-questions", { method: "POST",
+      headers: { "content-type": "application/json" }, body: JSON.stringify({ taskId, requestId: "ask", answers: values }) });
+    assert.equal((await answer("another-task", answers)).status, 409);
+    assert.equal((await answer(turn.taskId, { day: "sat" })).status, 409);
+    const delivered = await answer(turn.taskId, answers);
+    assert.equal(delivered.status, 200, await delivered.text());
+    const responses = chats.calls.filter(call => call.payload?.type === "runtime-request.respond");
+    assert.equal(responses.length, 1);
+    const { commandId, ...command } = responses[0]!.payload;
+    assert.equal(typeof commandId, "string");
+    assert.deepEqual(command, { type: "runtime-request.respond", threadId, requestId: "ask", answers });
+    await t.waitFor(async () => assert.equal((await status()).waitState, "running"));
+    assert.equal((await answer(turn.taskId, answers)).status, 409);
+    finish();
+    await t.waitFor(async () => assert.equal((await status()).waitState, "settled"));
+    assert.equal(api.requests.byTaskId(turn.taskId)?.turns.length, 1);
+  });
+}

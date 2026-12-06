@@ -8,7 +8,7 @@ import test from "node:test";
 import { isTurnCancelledError, TurnFailure, type ChatTurnEvent } from "../src/local/agent/chat-turn.js";
 import { copyEngineConversation, EngineConversationClient, engineThreadId, type EngineChats, type EngineConversationClientOptions } from "../src/local/engine/engine-conversation-client.js";
 import { HarnessChoices } from "../src/local/engine/harness-choices.js";
-import { EngineDisconnected, EngineTimeout } from "../src/local/engine/engine-rpc.js";
+import { EngineDisconnected, EngineStopped, EngineTimeout } from "../src/local/engine/engine-rpc.js";
 import { appendMessage } from "../src/local/agent/chat-store.js";
 import { startHostToolServer } from "../src/local/engine/host-tools.js";
 import { delegationIds, fakeEngine, reply as scriptedReply } from "./support/engine.js";
@@ -724,19 +724,39 @@ test("a retried tool call shares its result and refuses changed arguments", asyn
   });
 });
 
-test("a harness input request is answered and releases the turn without waiting for a native dialog", { timeout: 3000 }, async () => {
-  let finish!: () => void;
-  await withChat((id, send, script) => {
-    finish = () => reply("I can ask through this Chat.")(id, send, script);
-    send("runtime-request.updated", { id: "ask", kind: "user_input", status: "pending" }, false);
-  }, async ({ client, engine }) => {
-    const call = engine.rpc.call.bind(engine.rpc);
-    engine.rpc.call = async <T>(tag: string, payload?: any) => {
-      if (payload?.type === "runtime-request.respond" && payload.requestId === "ask" && payload.decision === "cancel") finish();
-      return call<T>(tag, payload);
-    };
-    assert.equal(await client.prompt("Ask me."), "I can ask through this Chat.");
-  });
+test("Stop and loss of the Engine withdraw a live question without answering or replaying it", { timeout: 5000 }, async () => {
+  for (const stop of [true, false]) {
+    const waiting = Promise.withResolvers<void>();
+    const disconnected = Promise.withResolvers<void>();
+    await withChat((_id, send) => {
+      send("runtime-request.updated", { id: "ask", kind: "user_input", status: "pending" });
+      send("turn-item.updated", { id: "field", type: "user_input_request", requestId: "ask",
+        questions: [{ id: "note", question: "What should I include?", options: [] }] });
+    }, async ({ client, engine, calls }) => {
+      const rpc = engine.rpc;
+      const stream = rpc.stream.bind(rpc);
+      const bound = { ...rpc, stream: (...args: Parameters<typeof stream>) => {
+        const subscription = stream(...args);
+        return { ...subscription, done: Promise.race([subscription.done, disconnected.promise]) };
+      } };
+      rpc.bindTurn = async () => ({ rpc: bound, reconnect: async () => { throw new EngineStopped(); } });
+      const pending = client.prompt("Ask me.", turn("task"));
+      await waiting.promise;
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(client.runtimeQuestions("task")[0]?.requestId, "ask");
+      if (stop) {
+        await client.abort();
+        await assert.rejects(pending, isTurnCancelledError);
+      } else {
+        disconnected.resolve();
+        await assert.rejects(pending, /The question was not answered/);
+      }
+      assert.deepEqual(client.runtimeQuestions("task"), []);
+      await assert.rejects(client.answerRuntimeQuestion("task", "ask", { note: "The date" }));
+      assert.equal(calls.filter(call => call.tag === "orchestration.launchThread").length, 1);
+      assert.equal(calls.filter(call => call.payload?.type === "runtime-request.respond").length, 0);
+    }, { options: { onQuestionWaitChanged: async () => waiting.resolve() } });
+  }
 });
 
 test("a harness that interrupts itself leaves a recoverable failure with the partial reply", async () => {
@@ -932,15 +952,33 @@ test("a native permission request is declined and a resumed message question is 
   });
 });
 
-test("a question the provider cannot resume ends with actionable Chat text", { timeout: 3000 }, async () => {
-  await withChat((_id, send) => {
-    send("runtime-request.updated", { id: "expired-session", kind: "user_input", status: "pending",
-      responseCapability: { type: "not_resumable", reason: "no native session" } });
-  }, async ({ client }) => {
-    await assert.rejects(client.prompt("Go."), /Continue the Chat.*chat ask/);
-  });
+test("a question that becomes unanswerable leaves the form while its turn follows the Engine", { timeout: 5000 }, async () => {
+  for (const outcome of ["not_resumable", "expired", "resolved", "cancelled"]) {
+    const shown = Promise.withResolvers<void>();
+    const hidden = Promise.withResolvers<void>();
+    let retire!: () => void;
+    let finish!: () => void;
+    await withChat((id, send, script) => {
+      const request = { id: "question", kind: "user_input", status: "pending" };
+      send("turn-item.updated", { id: "field", type: "user_input_request", requestId: "question",
+        questions: [{ id: "day", question: "Which day?", options: [] }] });
+      send("runtime-request.updated", request);
+      retire = () => send("runtime-request.updated", outcome === "not_resumable"
+        ? { ...request, responseCapability: { type: outcome, reason: "session ended" } } : { ...request, status: outcome });
+      finish = () => reply("Done.")(id, send, script);
+    }, async ({ client, calls }) => {
+      const result = client.prompt("Plan.", turn("task"));
+      await shown.promise;
+      retire();
+      await hidden.promise;
+      await new Promise(resolve => setImmediate(resolve));
+      assert.deepEqual(client.runtimeQuestions("task"), []);
+      finish();
+      assert.equal(await result, "Done.");
+      assert.ok(!calls.some(call => ["run.interrupt", "runtime-request.respond"].includes(call.payload?.type)));
+    }, { options: { onQuestionWaitChanged: async (_id, waiting) => { (waiting ? shown : hidden).resolve(); } } });
+  }
 });
-
 
 test("a dispatch deadline checks the receipt, and repeated socket losses fence the original command", { timeout: 5000 }, async () => {
   for (const deadline of [false, true]) {

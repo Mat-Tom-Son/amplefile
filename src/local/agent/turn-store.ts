@@ -44,6 +44,8 @@ export interface AmpleFileDurableTurnRecord {
   actorKind: "assistant" | "cli" | "renderer" | "system";
   status: AmpleFileDurableTurnStatus;
   userMessagePersisted: boolean;
+  /** Recovery marker only. The Engine owns the live question and its answer. */
+  waitingForRuntimeAnswer?: boolean;
   acceptedAt: string;
   updatedAt: string;
   assistantText: string;
@@ -179,6 +181,10 @@ export class AmpleFileTurnStore {
     }, { unpersistedOnly: true });
   }
 
+  setRuntimeQuestionWait(turnId: string, waiting: boolean): Promise<AmpleFileDurableTurnRecord | null> {
+    return this.#update(turnId, record => ({ ...record, waitingForRuntimeAnswer: waiting }), { activeOnly: true });
+  }
+
   checkpoint(turnId: string, assistantText: string): Promise<AmpleFileDurableTurnRecord | null> {
     return this.#update(turnId, (record) => ({
       ...record,
@@ -193,6 +199,7 @@ export class AmpleFileTurnStore {
     return this.#update(turnId, (record) => ({
       ...record,
       status: input.status,
+      waitingForRuntimeAnswer: undefined,
       userMessagePersisted: record.userMessagePersisted,
       assistantText: (input.assistantText ?? record.assistantText).slice(0, maxDurableTurnTextChars),
       ...(input.messageId ? { messageId: input.messageId } : {}),
@@ -366,6 +373,7 @@ function parseRecord(value: unknown): AmpleFileDurableTurnRecord {
   if (typeof record.assistantText !== "string" || record.assistantText.length > maxDurableTurnTextChars) throw new Error("Turn checkpoint is invalid.");
   if (record.messageId !== undefined) validateStableId(record.messageId, "response message id");
   if (record.error !== undefined && (typeof record.error !== "string" || record.error.length > 2_048)) throw new Error("Turn error is invalid.");
+  if (record.waitingForRuntimeAnswer !== undefined && typeof record.waitingForRuntimeAnswer !== "boolean") throw new Error("Turn question state is invalid.");
   if (record.usage !== undefined) record.usage = parseTurnUsage(record.usage);
   // Helper runs an earlier AmpleFile recorded are attribution nothing reads now.
   delete (record as { helpers?: unknown }).helpers;

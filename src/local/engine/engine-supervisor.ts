@@ -1,10 +1,9 @@
 /**
  * Starts and stops the AmpleFile Engine: the separate process that runs agent
- * harnesses (Claude Code, Codex, Antigravity, Pi) on the app's behalf.
+ * harnesses (Claude Code, Codex, Antigravity, GitHub Copilot, Pi) on the app's behalf.
  *
  * The app owns the engine's whole life. It listens on loopback only, keeps its
- * state under the app's own state root, and is told not to report usage or
- * check for updates. Its access token is minted per start and held in memory.
+ * state under the app's own state root, and checks for provider updates with usage reporting off. Its access token is minted per start and held in memory.
  * Desktop bootstrap binds the loopback listener to this launch. In desktop
  * mode the Engine watches its parent and stops if the app exits.
  */
@@ -16,6 +15,9 @@ import { mkdir, readFile, rename, writeFile, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import type { Writable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
+import { copilotInstance } from "./copilot.js";
+import { piPrefix } from "./pi-install.js";
 import { EngineRpc } from "./engine-rpc.js";
 
 export interface EngineLaunch {
@@ -44,10 +46,14 @@ export interface RunningEngine {
 }
 
 function engineEnvironment(launch: EngineLaunch, environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const tools = [join(dirname(launch.entry), "bin"), join(piPrefix(launch.home), "bin")].join(":");
   return {
     ...environment,
-    // A native Claude Code installation becomes discoverable without restarting AmpleFile.
-    ...(process.platform === "darwin" ? { PATH: [environment.PATH || "/usr/bin:/bin", join(environment.HOME || homedir(), ".local", "bin")].join(":") } : {}),
+    ...(process.platform === "darwin" ? {
+      // T3 re-reads the login shell on provider refresh. Keep the private tools first then too.
+      AMPLEFILE_ENGINE_TOOL_PATH: tools,
+      PATH: [tools, environment.PATH || "/usr/bin:/bin", join(environment.HOME || homedir(), ".local", "bin")].join(":"),
+    } : {}),
     AMPLEFILE_ENGINE_HOME: launch.home,
     AMPLEFILE_CLI_STATE_DIR: dirname(resolve(launch.home)),
     AMPLEFILE_ENGINE_TELEMETRY_ENABLED: "false",
@@ -86,8 +92,10 @@ async function prepareStartupSettings(home: string): Promise<void> {
   });
   const settings = JSON.parse(raw);
   const projects = Object.values(settings.projectSettingsOverrides ?? {}) as Record<string, unknown>[];
-  if (settings.enableProviderUpdateChecks === false && settings.continueThreadsAfterServerUpdate === false && projects.every(project => project.continueThreadsAfterServerUpdate !== true)) return;
-  settings.enableProviderUpdateChecks = false;
+  const hasCopilot = isDeepStrictEqual(settings.providerInstances?.copilot, copilotInstance);
+  if (hasCopilot && settings.enableProviderUpdateChecks === true && settings.continueThreadsAfterServerUpdate === false && projects.every(project => project.continueThreadsAfterServerUpdate !== true)) return;
+  settings.providerInstances = { ...settings.providerInstances, copilot: copilotInstance };
+  settings.enableProviderUpdateChecks = true;
   settings.continueThreadsAfterServerUpdate = false;
   for (const project of projects) {
     delete project.continueThreadsAfterServerUpdate;

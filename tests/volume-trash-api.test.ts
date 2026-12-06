@@ -136,19 +136,6 @@ test("the window's one event connection can subscribe to the drives list", async
   assert.match(text, /"subscriptionId":"drives","event":\{"type":"volumes","volumes":\[\{"id":"volume-00000000000000000001"/);
 });
 
-test("the space on the volume holding a place's folder", async (t) => {
-  const { call, sandbox } = await sandboxApi(t);
-  const relative = sandbox.split("/").filter(Boolean).join("/");
-  const space = await call(`/api/volume-space?placeKind=standard&placeId=computer&path=${encodeURIComponent(relative)}`);
-  assert.equal(space.status, 200, JSON.stringify(space.body));
-  assert.ok(space.body!.totalBytes > 0 && space.body!.freeBytes >= 0);
-  assert.deepEqual(Object.keys(space.body!).sort(), ["freeBytes", "totalBytes"]);
-  const top = await call("/api/volume-space?placeKind=standard&placeId=computer&path=");
-  assert.equal(top.status, 200, "the disk's own top");
-  assert.equal((await call("/api/volume-space?placeKind=somewhere&placeId=x")).status, 400);
-  assert.equal((await call(`/api/volume-space?placeKind=standard&placeId=computer&path=${encodeURIComponent("../etc")}`)).status, 400);
-});
-
 test("Eject refuses a drive that isn't listed or can't be ejected, and one holding a Connected Folder with unfinished work", async (t) => {
   const { api, call, sandbox } = await sandboxApi(t);
   const ran: EjectCommand[] = [];

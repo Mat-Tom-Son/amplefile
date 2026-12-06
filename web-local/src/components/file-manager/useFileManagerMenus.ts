@@ -102,7 +102,7 @@ export function useFileManagerMenus(context: FileManagerMenusContext) {
   }
 
   /** Folder tabs use the tab strip's commands from the same menu the desktop presents. */
-  async function openTabMenu(event: MouseEvent<HTMLElement>, hasOthers: boolean, hasRight: boolean, run: (command: string | null) => void) {
+  async function openTabMenu(event: MouseEvent<HTMLDivElement>, hasOthers: boolean, hasRight: boolean, run: (command: string | null) => void) {
     event.preventDefault();
     event.stopPropagation();
     const point = { x: event.clientX, y: event.clientY };
@@ -117,7 +117,7 @@ export function useFileManagerMenus(context: FileManagerMenusContext) {
       if (item.type === "item") return [{ label: item.label, command: item.command, disabled: item.enabled === false }];
       return [];
     });
-    setQuickMenu({ ...point, trigger: event.currentTarget, items, run });
+    setQuickMenu({ ...point, trigger: event.currentTarget.querySelector<HTMLButtonElement>('[role="tab"]') ?? event.currentTarget, items, run });
   }
 
   /** Sidebar places and path segments can open in another tab or window. */

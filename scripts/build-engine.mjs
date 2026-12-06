@@ -13,7 +13,7 @@
  * The engine ships with the Node that runs it. A packaged app is locked so it
  * cannot act as Node itself, and the engine starts Node for its own helpers, so
  * the build fetches the official Node upstream pins, checks it against the
- * SHA-256 below, and puts the `node` program beside the server.
+ * SHA-256 below, and puts Node and its npm beside the server.
  *
  * A build whose inputs have not changed is kept: the script says so and stops.
  *
@@ -116,7 +116,7 @@ const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 function buildInputs() {
   const hash = createHash("sha256").update(JSON.stringify([UPSTREAM_COMMIT, UPSTREAM_PNPM, NODE]));
   const scripts = join(root, "scripts");
-  const files = ["build-engine.mjs", "engine-package.mjs", "engine-runtime-dependencies.mjs", "check-engine-start.ts", "../src/local/engine/engine-supervisor.ts", "engine-rename.mjs", "engine-edits.mjs", ...readdirSync(join(scripts, "engine-overrides"), { recursive: true }).map(file => join("engine-overrides", file)).sort()];
+  const files = ["build-engine.mjs", "engine-package.mjs", "engine-runtime-dependencies.mjs", "check-engine-start.ts", "../src/local/engine/engine-supervisor.ts", "../src/local/engine/copilot.ts", "../src/local/engine/pi-install.ts", "../src/shared/harness-setup.ts", "engine-rename.mjs", "engine-edits.mjs", ...readdirSync(join(scripts, "engine-overrides"), { recursive: true }).map(file => join("engine-overrides", file)).sort()];
   for (const file of files) {
     const path = join(scripts, file);
     if (statSync(path).isFile()) hash.update(file).update(readFileSync(path));
@@ -154,16 +154,25 @@ function thirdPartyLicenses() {
   return `# Licenses of the packages built into the AmpleFile Engine\n\n${sections.join("\n\n")}\n`;
 }
 
-/** Puts `node` and Node's license beside the server. */
+/** Stage only Node, its npm distribution and their licenses from the verified archive. */
 async function addNode(packaged) {
   const archive = await verifiedNodeArchive();
   const unpacked = join(engineRoot, "node-unpacked");
   rmSync(unpacked, { recursive: true, force: true });
   mkdirSync(unpacked);
-  run("tar", ["-xzf", archive, "-C", unpacked, "--strip-components", "1", `${NODE.archive}/bin/node`, `${NODE.archive}/LICENSE`], engineRoot);
+  run("tar", ["-xzf", archive, "-C", unpacked, "--strip-components", "1", `${NODE.archive}/bin/node`, `${NODE.archive}/LICENSE`, `${NODE.archive}/lib/node_modules/npm`], engineRoot);
   const nodeSha256 = engineNodeDigest(join(unpacked, "bin"));
   cpSync(join(unpacked, "bin", "node"), join(packaged, "node"));
   cpSync(join(unpacked, "LICENSE"), join(packaged, "LICENSE-node"));
+  const npm = "lib/node_modules/npm";
+  cpSync(join(unpacked, npm), join(packaged, npm), { recursive: true });
+  cpSync(join(unpacked, npm, "LICENSE"), join(packaged, "LICENSE-npm"));
+  mkdirSync(join(packaged, "bin"));
+  for (const command of ["node", "npm", "npx"]) {
+    // Resolve from the launcher so moving or renaming the .app works, including paths with spaces.
+    const cli = command === "node" ? "" : ` "\${0%/*}/../${npm}/bin/${command}-cli.js"`;
+    writeFileSync(join(packaged, "bin", command), `#!/bin/sh\nexec "\${0%/*}/../node"${cli} "$@"\n`, { mode: 0o755 });
+  }
   rmSync(unpacked, { recursive: true, force: true });
   return nodeSha256;
 }

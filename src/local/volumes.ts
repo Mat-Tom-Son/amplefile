@@ -736,23 +736,6 @@ export async function listMacTrashTops(options: Pick<VolumeListOptions, "mountTa
     .map((mount) => mount.mountPoint);
 }
 
-/**
- * Space on the volume holding a path: total and what the person can still
- * use. The path need not exist; its nearest existing folder is measured, and a
- * link is never followed (its own folder is measured instead).
- */
-export async function volumeSpaceForPath(path: string): Promise<{ totalBytes: number; freeBytes: number } | null> {
-  let current = resolve(path);
-  for (let depth = 0; depth < 4_096; depth += 1) {
-    const info = await lstat(current).catch(() => null);
-    if (info && info.isDirectory() && !info.isSymbolicLink()) return measureVolume(current);
-    const parent = dirname(current);
-    if (parent === current) return null;
-    current = parent;
-  }
-  return null;
-}
-
 // Eject ------------------------------------------------------------------
 
 /**

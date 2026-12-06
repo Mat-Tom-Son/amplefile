@@ -2,8 +2,8 @@ import { useId, useRef, useState } from "react";
 import { readQuestionDraft, writeQuestionDraft, clearQuestionDraft } from "../../lib/question-drafts.js";
 import type { WorkQuestionView, WorkRequestView } from "../../../../src/shared/request-presentation";
 
-import type { ChildQuestion } from "../../../../src/shared/chat-child";
-import { errorText } from "../../lib/api";
+import { acceptsCustomAnswer, runtimeAnswer, runtimeOptionValue, type RuntimeQuestion, type RuntimeAnswers } from "../../../../src/shared/runtime-question";
+import { api, errorText } from "../../lib/api";
 import type { ChatMessage } from "../../types";
 
 export async function openWorkFile(connectedFolderId: string, path: string): Promise<void> {
@@ -35,7 +35,7 @@ export function WorkRequest({ work, error, busy, act, refresh, onOpenFile = open
   const showSummary = summary && !(work?.result?.files.length && summary === "Files from the completed work.") && !messages.some(message => message.role === "assistant" && message.turnId === work?.taskId && message.content.trim() === summary.trim());
   const showStatus = showProgress && !sameOutcome && work && (work.state !== "done" || work.hadQuestions || work.children.length || work.result?.files.length || showSummary);
   const showStopButton = showStop && work?.canStop;
-  const visible = work && (showStatus || showStopButton || requestDetail || work.canContinue || work.questionCount || work.children.length || work.checklist?.length || work.result?.files.length || showSummary);
+  const visible = work && (showStatus || showStopButton || requestDetail || work.canContinue || work.runtimeQuestions?.length || work.questionCount || work.children.length || work.checklist?.length || work.result?.files.length || showSummary);
   if (!visible && !error) return null;
   return <section className="work-request" aria-label="Work progress" aria-busy={busy} tabIndex={-1}>
     {work && visible ? <>
@@ -53,6 +53,10 @@ export function WorkRequest({ work, error, busy, act, refresh, onOpenFile = open
           {item.status === "doing" ? <span className="visually-hidden"> (in progress)</span> : item.status === "done" ? <span className="visually-hidden"> (done)</span> : null}
         </li>)}
       </ol> : null}
+      {work.runtimeQuestions?.map(question => <RuntimeQuestionForm key={question.requestId} question={question}
+        from={work.owner.connectedFolderName ?? (work.owner.connectedFolderId ? "Worker" : "AmpleFile Agent")}
+        url={`/api/${work.owner.connectedFolderId ? "connected-folders/" + encodeURIComponent(work.owner.connectedFolderId) : "amplefile-agent"}/conversations/${encodeURIComponent(work.owner.conversationId)}/runtime-questions`}
+        taskId={work.taskId} onAnswered={refresh} />)}
       {work.questions.map((question) => <WorkQuestion key={`${question.id}:${question.state}`} question={question} busy={busy} answer={(text) => act("answer", { questionId: question.id, answer: text })} />)}
       {work.questionCount > work.questions.length ? <p className="work-detail">{work.questionCount - work.questions.length} more questions follow these answers.</p> : null}
       {work.children.length ? <details className="work-details">
@@ -80,12 +84,19 @@ function WorkQuestion({ question, busy, answer }: { question: WorkQuestionView; 
     submit={answers => answer(String(answers[question.id]))} />;
 }
 
-type QuestionField = ChildQuestion["questions"][number];
-type Answer = string | string[];
-
-function choiceMinimum(field: QuestionField) {
-  return field.multiSelect && field.required ? field.minSelections : undefined;
+export function RuntimeQuestionForm({ question, from, url, taskId, fixture, onAnswered }: {
+  question: RuntimeQuestion; from: string; url: string; taskId?: string; fixture?: boolean; onAnswered: () => void;
+}) {
+  async function submit(answers: RuntimeAnswers) {
+    if (!fixture) await api(url, { method: "POST", body: { requestId: question.requestId, answers, ...(taskId ? { taskId } : {}) } });
+    onAnswered();
+    return true;
+  }
+  return <WorkQuestionCard from={from} fields={question.questions} draftScope={JSON.stringify(taskId ? [url, taskId, question.requestId] : [url, question.requestId])} submit={submit} />;
 }
+
+type QuestionField = RuntimeQuestion["questions"][number];
+type Answer = string | string[];
 
 /** Both request lanes use the same question card. An Engine request can require
  * several answers in one response, so its choices stay editable until submission. */
@@ -121,22 +132,13 @@ export function WorkQuestionCard({ from, fields, draftScope, recorded, busy = fa
   function resolve(field: QuestionField): Answer | undefined {
     if (recorded !== undefined) return recorded;
     const value = drafts[field.id] ?? "";
-    if (Array.isArray(value)) {
-      const valid = value.filter(choice => field.options.some(o => (o.value ?? o.label) === choice));
-      if (!valid.length && (field.required === false || field.multiSelect && !field.required)) return field.multiSelect ? [] : "";
-      if (valid.length < (field.minSelections ?? 1)) return;
-      return field.multiSelect ? valid : valid[0];
-    }
-    if (field.allowCustomAnswer !== false && choiceMinimum(field) === undefined) {
-      if (field.initialAnswer !== undefined) return value;
-      if (value.trim()) return draftScope ? value.trim() : value;
-    }
-    if (field.multiSelect && !field.required) return [];
-    if (field.required === false) return "";
+    if (draftScope) return runtimeAnswer(field, value);
+    return typeof value === "string" && value.trim() ? value : undefined;
   }
   const answers = Object.fromEntries(fields.map(field => [field.id, resolve(field)]));
+  const incomplete = fields.some(field => field.required !== false && answers[field.id] === undefined);
   async function send(values: Record<string, Answer | undefined>) {
-    if (disabled || pending.current || Object.values(values).some(value => value === undefined)) return;
+    if (disabled || pending.current) return;
     const form = formRef.current;
     const container = form?.closest<HTMLElement>(".work-request");
     const fallback = form?.closest<HTMLElement>(".message-list, .popover-transcript");
@@ -144,7 +146,7 @@ export function WorkQuestionCard({ from, fields, draftScope, recorded, busy = fa
     setSending(true);
     setError("");
     try {
-      if (await submit(values as Record<string, Answer>)) {
+      if (await submit(Object.fromEntries(Object.entries(values).filter((entry): entry is [string, Answer] => entry[1] !== undefined)))) {
         for (const field of fields) clearQuestionDraft(draftKey(field.id));
         setDrafts({});
         setSent(true);
@@ -156,20 +158,21 @@ export function WorkQuestionCard({ from, fields, draftScope, recorded, busy = fa
     finally { pending.current = false; setSending(false); }
   }
   return <form ref={formRef} className="work-question" aria-busy={sending || busy}
-    onSubmit={event => { event.preventDefault(); void send(answers); }}>
+    onSubmit={event => { event.preventDefault(); if (!incomplete) void send(answers); }}>
     <span className="work-question-origin">{from} asks</span>
     {fields.map((field, index) => {
       const id = inputId + "-" + index;
       const value = drafts[field.id];
       const choices = Array.isArray(value) ? value : [];
-      const custom = recorded === undefined && field.allowCustomAnswer !== false && choiceMinimum(field) === undefined;
+      const custom = recorded === undefined && acceptsCustomAnswer(field);
       return <div className="work-question-field" key={field.id} role="group" aria-labelledby={id + "-label"}>
+        {field.header && <small>{field.header}</small>}
         <label id={id + "-label"} htmlFor={custom ? id : undefined}>{field.question}</label>
         {recorded !== undefined ? <blockquote className="work-saved-answer" tabIndex={0} aria-label="Your saved answer">{recorded}</blockquote> : <>
           {field.multiSelect && (field.minSelections ?? 1) > 1 && <small>Choose at least {field.minSelections}.</small>}
           {!!field.options.length && <div className="work-question-choices" role="group" aria-label="Choices">
             {field.options.map(option => {
-              const key = option.value ?? option.label;
+              const key = draftScope ? runtimeOptionValue(option) : option.label;
               const selected = choices.includes(key);
               return <button key={key} type="button" className="work-choice-button" disabled={disabled}
                 aria-pressed={instant ? undefined : selected} onClick={() => {
@@ -185,7 +188,7 @@ export function WorkQuestionCard({ from, fields, draftScope, recorded, busy = fa
     })}
     {reason && <p className="work-detail">{reason}</p>}
     {error && <p className="work-error" role="alert">{error}</p>}
-    <button type="submit" className="work-primary-button" disabled={disabled || Object.values(answers).some(value => value === undefined)}>
+    <button type="submit" className="work-primary-button" disabled={disabled || incomplete}>
       {sent ? "Answer Sent" : busy || sending ? "Sending…" : recorded !== undefined ? "Continue with Saved Answer" : "Send Answer"}
     </button>
   </form>;

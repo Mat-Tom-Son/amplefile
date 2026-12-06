@@ -498,7 +498,7 @@ export class EngineRun {
   private get providerThread() { return this.providerThreads.get(this.run?.providerThreadId); }
 
   pendingRequests() {
-    return [...this.requests.values()].filter(row => this.nodes.has(row.nodeId));
+    return [...this.requests.values()].filter(row => this.nodes.has(row.nodeId) && !(this.ended && row.kind === "user_input" && row.responseCapability.type === "live"));
   }
 
   constructor(readonly messageId: string) {}

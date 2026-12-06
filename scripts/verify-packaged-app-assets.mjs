@@ -100,7 +100,7 @@ if (packagedPlatform === "darwin") {
 // its licenses, and that Node is the pinned version and runs from inside the bundle.
 if (packagedPlatform === "darwin") {
   const engineDir = join(resourcesDir, "engine");
-  for (const [file, label] of [["bin.mjs", "AmpleFile Engine entry"], ["node", "AmpleFile Engine Node"], ["LICENSE", "AmpleFile Engine upstream license"], ["LICENSE-node", "Node license"], ["THIRD_PARTY_LICENSES.md", "AmpleFile Engine package licenses"]]) {
+  for (const [file, label] of [["bin.mjs", "AmpleFile Engine entry"], ["node", "AmpleFile Engine Node"], ["LICENSE", "AmpleFile Engine upstream license"], ["LICENSE-node", "Node license"], ["LICENSE-npm", "npm license"], ["bin/npm", "Engine npm launcher"], ["bin/npx", "Engine npx launcher"], ["THIRD_PARTY_LICENSES.md", "AmpleFile Engine package licenses"]]) {
     assertPath(join(engineDir, file), label);
   }
   if (existsSync(join(engineDir, "node")) && existsSync(join(engineDir, "bin.mjs"))) {

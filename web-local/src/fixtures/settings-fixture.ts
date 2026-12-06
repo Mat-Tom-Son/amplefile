@@ -8,7 +8,7 @@ import type {
   AutomationConnectedFolderRef,
 } from "../../../src/shared/automation-settings-view";
 import type { RecentlyDeletedResponse } from "../components/modals/RecentlyDeletedPane";
-import { harnessApps, type AppSetupState, type ManagedApp, type SetupRequest } from "../../../src/shared/harness-setup";
+import { harnessApps, type AppSetupState, type HarnessApp, type ManagedApp, type SetupRequest } from "../../../src/shared/harness-setup";
 import type { AgentHarness } from "../types";
 import type { DesktopUpdateStatus } from "../../../src/shared/desktop-ipc";
 
@@ -270,10 +270,10 @@ export function setFixtureDefaultModel(provider: string, id: string) {
   if (model) defaultModel = { provider, id, name: model.name };
 }
 
-interface FixtureSetup { installed?: boolean; ready?: boolean; started: number; state?: AppSetupState }
-const setups = new WeakMap<Window, Map<ManagedApp, FixtureSetup>>();
+interface FixtureSetup { updating?: number; updated?: boolean; installed?: boolean; ready?: boolean; started: number; state?: AppSetupState }
+const setups = new WeakMap<Window, Map<HarnessApp, FixtureSetup>>();
 function fixtureOperations() {
-  const map = setups.get(window) ?? new Map<ManagedApp, FixtureSetup>();
+  const map = setups.get(window) ?? new Map<HarnessApp, FixtureSetup>();
   setups.set(window, map);
   return map;
 }
@@ -292,6 +292,14 @@ export function changeFixtureSetup(app: ManagedApp, request: SetupRequest) {
   map.set(app, entry);
 }
 
+export function changeFixtureUpdate(app: HarnessApp, cancelId?: string) {
+  const map = fixtureOperations();
+  const entry = map.get(app) ?? { started: 0 };
+  if (cancelId === undefined) entry.updating ??= Date.now();
+  else if ((app === "codex" || app === "antigravity") && String(entry.updating) === cancelId) entry.updating = undefined;
+  map.set(app, entry);
+}
+
 export function fixtureHarnesses(): AgentHarness[] {
   const none = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("ai") === "none";
   const map = typeof window !== "undefined" ? fixtureOperations() : undefined;
@@ -299,21 +307,27 @@ export function fixtureHarnesses(): AgentHarness[] {
     claudeAgent: [["claude-opus-5-5", "Claude Opus 5.5"], ["claude-sonnet-5-5", "Claude Sonnet 5.5"], ["claude-haiku-5-5", "Claude Haiku 5.5"]],
     codex: [["gpt-5.5", "GPT-5.5"], ["gpt-5.5-mini", "GPT-5.5 Mini"]],
     antigravity: [["gemini-pro", "Gemini Pro"]],
+    copilot: [["gpt-5.5", "GPT-5.5"]],
+    pi: [["claude-sonnet-5-5", "Claude Sonnet 5.5"]],
   };
   return Object.entries(harnessApps).map(([id, app]) => {
     const entry = map?.get(id as ManagedApp);
+    if (entry?.updating && Date.now() - entry.updating >= 3000) { entry.updated = true; entry.updating = undefined; }
     const setup = entry?.state;
     if (entry && setup) {
       const elapsed = Date.now() - entry.started;
       if (setup.action === "install") {
-        setup.percent = Math.min(100, Math.floor(elapsed / 100));
-        if (setup.percent >= 100) { entry.installed = true; entry.state = undefined; }
+        if (id !== "copilot" && id !== "pi") setup.percent = Math.min(100, Math.floor(elapsed / 100));
+        if (elapsed >= 10_000) { entry.installed = true; entry.state = undefined; }
       } else if (id === "antigravity") setup.phase = "code";
       else if (elapsed >= 5000) { entry.ready = true; entry.state = undefined; }
     }
     const installed = entry?.installed ?? (none ? id === "antigravity" : id === "claudeAgent" || id === "codex");
-    const ready = entry?.ready ?? (installed && !none && id !== "antigravity");
-    return { id, ...app, installed, ready, signedIn: installed ? ready : null, setup: entry?.state && { ...entry.state },
+    const ready = entry?.ready ?? (installed && !none && (id === "codex" || id === "claudeAgent"));
+    const offer = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("appUpdates")?.split(",").includes(id);
+    const update = installed && offer && !entry?.updated ? { phase: entry?.updating ? "working" as const : "available" as const, version: "3.1.4",
+      cancelId: entry?.updating && (id === "codex" || id === "antigravity") ? String(entry.updating) : undefined } : undefined;
+    return { id, ...app, installed, ready, update, signedIn: installed ? ready : null, setup: entry?.state && { ...entry.state },
       version: installed ? ({ claudeAgent: "2.4.1", codex: "0.61.0", antigravity: "1.3.0" }[id] ?? null) : null,
       message: null, models: (models[id] ?? []).map(([id, name]) => ({ id, name })) };
   });

@@ -139,6 +139,7 @@ export function PopoverApp() {
   const [savingChat, setSavingChat] = useState(false);
   const [loadingChat, setLoadingChat] = useState(false);
   const workState = useWorkRequest(!popoverFixtureRequested && conversationId && !startingNewChat && !missingChat ? `/api/amplefile-agent/conversations/${encodeURIComponent(conversationId)}/work` : null, { shown: shown && !historyOpen && !childPath.length });
+  const hasRuntimeQuestion = Boolean(workState.work?.runtimeQuestions?.length);
   const [stopping, setStopping] = useState(false);
   const [banner, setBanner] = useState<string>("");
   const [dropActive, setDropActive] = useState(false);
@@ -795,7 +796,7 @@ export function PopoverApp() {
         }}
         onSelect={selectChat} onChangeChat={changeChat} error={historyError} refresh={refreshConversation} />}
 
-      {!historyOpen && backgroundChats.length ? <button type="button" className="agent-background-work" onClick={() => backgroundChats.length === 1 ? selectChat(backgroundChats[0].id) : setHistoryOpen(true)} disabled={navigationBusy}><span className="popover-dot is-run" aria-hidden="true" /><span>{backgroundChats.length === 1 ? backgroundChats[0].title : `${backgroundChats.length} chats`} · Working</span><ChevronRight aria-hidden="true" size={14} /></button> : null}
+      {!historyOpen && backgroundChats.length ? <button type="button" className="agent-background-work" onClick={() => backgroundChats.length === 1 ? selectChat(backgroundChats[0].id) : setHistoryOpen(true)} disabled={navigationBusy}><span className="popover-dot is-run" aria-hidden="true" /><span>{backgroundChats.length === 1 ? backgroundChats[0].title : `${backgroundChats.length} chats`} · {backgroundChats.some(chat => chat.needsAnswer) ? "Question" : "Working"}</span><ChevronRight aria-hidden="true" size={14} /></button> : null}
 
       <TranscriptPath.Provider value={conversationId ? `/api/amplefile-agent/conversations/${encodeURIComponent(conversationId)}` : ""}>
       <div className="child-chat-stack" hidden={historyOpen} ref={childChatStack}>
@@ -820,7 +821,7 @@ export function PopoverApp() {
               onContinue={message === resumable ? () => { composerRef.current?.focus(); void send(true); } : undefined} />
           }</TranscriptRows>
           <div className="popover-live-reply">
-            <LiveReplyRow reply={liveReply.reply} running={request?.phase === "working"} />
+            <LiveReplyRow reply={liveReply.reply} running={request?.phase === "working" && !hasRuntimeQuestion} />
           </div>
           {!missingChat && <AgentRequestDetails request={request} workState={workState} messages={messages} />}
         </section>
@@ -829,7 +830,7 @@ export function PopoverApp() {
           ) : null}
           <TurnAnnouncer conversationKey={conversationId} status={loadingChat || !workState.loaded ? null
             : workState.work && (!request || workState.work.taskId === request.taskId)
-              ? chatTurnStatus(false, workState.work.state, lastMessage, workState.work.questionCount)
+              ? chatTurnStatus(false, workState.work.state, lastMessage, workState.work.questionCount, hasRuntimeQuestion)
               : request ? popoverTurnStatus[request.phase] : chatTurnStatus(false, null, lastMessage)} who="The AmpleFile Agent" />
       </section>
 

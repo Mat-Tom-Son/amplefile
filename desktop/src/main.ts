@@ -845,9 +845,14 @@ function registerIpc(): void {
   // Open Terminal Here: a new Terminal window in a folder of a Connected Folder or of the computer, resolved under
   // that place's path policy and checked twice before Terminal is asked to open it (desktop/src/open-terminal.ts).
   if (process.platform === "darwin") {
-    ipcMain.handle("amplefile:setup:open-terminal", async (event, app: unknown, action: unknown) => {
+    ipcMain.handle("amplefile:setup:open-terminal", async (event, harness: unknown, action: unknown) => {
       assertTrustedMainRenderer(event);
-      await openHarnessTerminal(app, action, launchOpenWith);
+      await openHarnessTerminal(harness, action, launchOpenWith, async id => {
+        const apps = await engineLifetime.current?.chats?.choices?.list();
+        const installed = apps?.find(row => row.id === id && row.installed);
+        if (!installed) throw new Error("Install the AI agent app in Settings.");
+        return installed.signInCommand;
+      });
     });
     ipcMain.handle("amplefile:place:open-terminal", async (event, value: unknown) => {
       assertTrustedMainRenderer(event);

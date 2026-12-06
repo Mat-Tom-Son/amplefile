@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import type { AppSetupState, ManagedApp, SetupAction, SetupRequest } from "../../shared/harness-setup.js";
+import { copilotInstance } from "./copilot.js";
+import { installPi, piInstance } from "./pi-install.js";
 import type { EngineConnection, EngineStream } from "./engine-rpc.js";
 
 type Provider = { instanceId: string; installed: boolean; status: string; auth?: { status: string }; models: unknown[]; setup?: { canInstall?: boolean } };
@@ -24,11 +26,12 @@ interface Operation {
   interactionId?: string;
   browserOpened?: boolean;
   cancelled?: boolean;
+  abort?: AbortController;
   stream?: EngineStream;
   settled?: () => void;
 }
 
-function managedInstance(app: ManagedApp, home: string) {
+function managedInstance(app: "codex" | "antigravity", home: string) {
   return { driver: app, enabled: true, config: app === "codex"
     ? { setupMode: "managed", homePath: join(home, "codex-managed") }
     : {} };
@@ -52,13 +55,15 @@ export class HarnessSetup {
   private readonly operations = new Map<ManagedApp, Operation>();
 
   constructor(private readonly rpc: EngineConnection, private readonly home: string,
-    private readonly openUrl: (url: string) => Promise<unknown> = url => openBrowser("/usr/bin/open", [url])) {}
+    private readonly openUrl: (url: string) => Promise<unknown> = url => openBrowser("/usr/bin/open", [url]),
+    private readonly engineBin?: string) {}
 
   state(app: ManagedApp) { return this.operations.get(app)?.state; }
 
   async act(app: ManagedApp, request: SetupRequest, settled?: () => void): Promise<void> {
     const current = this.operations.get(app);
     if (request.action === "install" || request.action === "signIn") {
+      if ((app === "copilot" || app === "pi") && request.action === "signIn") throw new Error("Invalid setup action.");
       if (current && current.state.phase !== "failed") return;
       const operation: Operation = { state: { id: randomUUID(), action: request.action, phase: "working" }, rpc: this.rpc, settled };
       this.operations.set(app, operation);
@@ -67,6 +72,12 @@ export class HarnessSetup {
     }
     if (!current || !("id" in request) || request.id !== current.state.id) return;
     if (request.action === "cancel") {
+      if (app === "copilot" || app === "pi") {
+        current.abort?.abort();
+        current.cancelled = true;
+        current.stream?.cancel();
+        return;
+      }
       // Hold the row until a late start has returned its id and been cancelled.
       if (!current.engineId) { current.cancelled = true; return; }
       await this.cancelEngine(app, current);
@@ -87,6 +98,31 @@ export class HarnessSetup {
     if (!provider) throw new Error("Unknown provider");
     const action = op.state.action;
     if (nextAction(provider) !== action) return this.finish(app, op);
+    if (app === "pi") {
+      if (op.cancelled) return this.finish(app, op);
+      if (!this.engineBin) throw new Error("The Engine npm is unavailable.");
+      op.abort = new AbortController();
+      await installPi(this.home, this.engineBin, op.abort.signal);
+      // Recreate the Pi driver so its cached maintenance resolver sees the installed prefix.
+      await rpc.call("server.updateSettings", { patch: {}, providerInstanceMutation: {
+        operation: "upsert", instanceId: app, instance: await piInstance(this.home),
+      } });
+      await snapshot(true);
+      return this.finish(app, op);
+    }
+    if (app === "copilot") {
+      if (op.cancelled) return this.finish(app, op);
+      // Registry preparation is one interruptible RPC. It reports completion, without byte counts.
+      const prepare = rpc.stream("server.prepareAcpRegistryAgent", { agentId: copilotInstance.config.agentId }, () => {});
+      op.stream = prepare;
+      try {
+        await prepare.done;
+      } catch {
+        return this.finish(app, op, !op.cancelled);
+      }
+      if (!op.cancelled) await snapshot(true);
+      return this.finish(app, op);
+    }
     if (!provider.setup?.canInstall) {
       if (op.cancelled) return this.finish(app, op);
       await rpc.call("server.updateSettings", { patch: {}, providerInstanceMutation: {

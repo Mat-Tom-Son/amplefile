@@ -11,7 +11,7 @@ import { ChatStatusBadge } from "../chrome/ActivityDot";
 import type { ChatActivityStatus, ConnectedFolderSummary, ConversationSummary } from "../../types";
 import { chatActivityKey } from "../../lib/chat-lifecycle";
 import type { FolderLook } from "./FileEntries";
-import { TintedFolder } from "./file-manager-folder";
+import { FolderIdentityIcon } from "./file-manager-folder";
 import type { QuickMenuState } from "./file-manager-menus";
 
 type ChatStatus = ChatActivityStatus | "question";
@@ -181,7 +181,6 @@ export function SidebarChats({ touring = false, rows, selectedKey, folderLook, o
           style={{ "--fm-chat-count": visible.length, "--fm-selected-row": Math.max(0, selectedIndex) } as CSSProperties}>
           {visible.map(({row, children}, index) => {
             const { folder, chat, key, status, child } = row;
-            const { color, symbol: SymbolIcon } = folderLook(folder);
             const title = row.child?.title || chat.title || untitledChatLabel;
             const current = selectedKey === key;
             const statusKey = status && JSON.stringify([key, status]);
@@ -195,11 +194,9 @@ export function SidebarChats({ touring = false, rows, selectedKey, folderLook, o
               })} />}
               <button type="button" className={`fm-sidebar-item${current ? " is-current" : ""}`} aria-current={current ? "page" : undefined}
                 title={label} aria-label={label} onClick={() => onOpen(row)} onContextMenu={row.child ? undefined : event => actions(event, row)}>
-                {child ? <ChildMark /> : <span className={`fm-sidebar-icon${SymbolIcon ? " fm-chat-symbol" : ""}`}
-                  style={SymbolIcon ? { "--fm-chat-symbol-color": color } as CSSProperties : undefined} aria-hidden="true">
-                  {SymbolIcon ? <SymbolIcon filled /> : <TintedFolder color={color} />}
+                {child ? <ChildMark /> : <FolderIdentityIcon look={folderLook(folder)}>
                   {status && <ChatStatusBadge key={status} status={status} exitKey={statusKey} />}
-                </span>}
+                </FolderIdentityIcon>}
                 <span className="fm-chat-lines"><span className="fm-chat-name">{title}</span>
                   {child ? <ChildDetail child={child} /> : <span className="fm-chat-detail">
                     <span className="fm-chat-words" aria-hidden="true">{status && <span key={status} data-exit-motion="fade" data-exit-key={statusKey}><StatusWords status={status} />{" · "}</span>}</span>

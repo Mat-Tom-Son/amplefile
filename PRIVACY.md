@@ -4,7 +4,7 @@ Last updated: December 6, 2026
 
 AmpleFile is a local-first desktop application. It does not use an AmpleFile account or a hosted AmpleFile service. The application does not include first-party analytics, advertising, or usage telemetry.
 
-This document describes the behavior of the open-source AmpleFile application. AI agent apps (Claude Code, Codex, Antigravity, Pi), model providers, GitHub, package hosts, cloud-sync software, and third-party Skills or Extensions have their own privacy terms.
+This document describes the behavior of the open-source AmpleFile application. AI agent apps (Claude Code, Codex, Antigravity, GitHub Copilot, Pi), model providers, GitHub, package hosts, cloud-sync software, and third-party Skills or Extensions have their own privacy terms.
 
 ## What stays on this computer
 
@@ -119,13 +119,13 @@ request graph are not sent anywhere else by AmpleFile.
 
 ### Model providers
 
-Choosing **Install** contacts the app vendor’s download service. Choosing **Sign In** for Codex or Antigravity opens the vendor’s sign-in page in your browser. The Engine keeps managed Codex sign-in data on this Mac. Antigravity keeps its sign-in in its Engine profile. If Google returns a one-time code, the setup row passes it to the active Antigravity sign-in. Setup data stays outside Chats and Connected Folders.
+The Engine reads the public ACP Registry to check GitHub Copilot availability. Choosing **Install** downloads the listed Copilot package from npm. **Sign In** opens the installed Copilot CLI in Terminal. The Engine checks installed AI agent apps for newer versions through their installers or vendors. Choosing **Update** uses the same installer. Pi installs through npm into the Engine’s state folder. npm uses the person’s registry configuration. Other apps contact their vendors for installation. Choosing **Sign In** for Codex or Antigravity opens the vendor’s sign-in page in your browser. The Engine keeps managed Codex sign-in data on this Mac. Antigravity keeps its sign-in in its Engine profile. If Google returns a one-time code, the setup row passes it to the active Antigravity sign-in. Setup data stays outside Chats and Connected Folders.
 
 A delegated task sends its assignment and selected context to the child harness
 and model. The engine keeps its transcript on this Mac. The host stores its
 harness, model, status and result summary in the parent request’s graph.
 
-When a user sends an agent message, AmpleFile hands it to the AI agent app chosen in Settings → AI Models (Claude Code, Codex, Antigravity, or Pi), which sends the request to its own model provider under its own sign-in. The request can include the message, relevant conversation history and instructions, explicitly selected text attachments, and tool results produced during the turn. A Connected Folder's optional **Connected Folder instructions** stay in machine-local application state rather than the Connected Folder's folder, but they are appended to every subsequent model request for that Connected Folder and therefore sent to that provider. Management attachments are references: readable text files can be included directly within the shared context budget; folders, binaries, and oversized files are initially path-only; and attached links are listed as data. If the agent later inspects one with filesystem or network tools, information those tools return may become part of model context. If the agent uses filesystem or other tools, information those tools return may likewise become part of later model context.
+When a user sends an agent message, AmpleFile hands it to the AI agent app chosen in Settings → AI Models (Claude Code, Codex, Antigravity, GitHub Copilot, or Pi), which sends the request to its own model provider under its own sign-in. The request can include the message, relevant conversation history and instructions, explicitly selected text attachments, and tool results produced during the turn. A Connected Folder's optional **Connected Folder instructions** stay in machine-local application state rather than the Connected Folder's folder, but they are appended to every subsequent model request for that Connected Folder and therefore sent to that provider. Management attachments are references: readable text files can be included directly within the shared context budget; folders, binaries, and oversized files are initially path-only; and attached links are listed as data. If the agent later inspects one with filesystem or network tools, information those tools return may become part of model context. If the agent uses filesystem or other tools, information those tools return may likewise become part of later model context.
 
 When a Worker or the AmpleFile Agent makes a picture with [image generation](docs/image-generation.md), the picture's description, with the chosen model and shape, goes directly from AmpleFile to OpenAI's or Google's image API with the API key saved for it. A Worker's picture is kept in AmpleFile's machine-local app state (`generated-images/`) so its Chat can show it; the Chat log records only the picture's id, name, type, and size. It becomes a file in the Connected Folder only when the person adds it or asked for it there. The image model chosen in Settings → AI Models is a machine-local preference outside every Connected Folder.
 
@@ -189,7 +189,7 @@ request.
 ### Requests and drafts
 
 The [collaboration contract](docs/collaboration-contract.md#completion-delivery-and-recovery)
-tracks work across model turns: durable questions and answer delivery, bounded
+covers live harness questions within their owning Chat. Only the running turn can take their answers. The turn journal keeps a wait marker for interruption recovery. The contract also tracks work across model turns: durable collaboration questions and answer delivery, bounded
 continuations for each owner, and selected request results. The request graph
 and original assignments remain machine-local. Only deliberately released
 child reports enter a Connected Folder Chat. See the contract for stop, expiry and restart behavior.

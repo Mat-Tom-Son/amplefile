@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { providerStatusLabel } from "../../../src/shared/model-defaults";
-import { isManagedApp, type SetupRequest } from "../../../src/shared/harness-setup";
-import { changeFixtureSetup, fixtureHarnesses } from "../fixtures/settings-fixture";
+import { isHarnessApp, isManagedApp, type SetupRequest } from "../../../src/shared/harness-setup";
+import { changeFixtureSetup, changeFixtureUpdate, fixtureHarnesses } from "../fixtures/settings-fixture";
 import { api, errorText } from "../lib/api";
 import { subscribeControlEvents } from "../lib/control-events";
 import type { AgentHarness } from "../types";
@@ -10,9 +10,10 @@ export interface SetupRow extends AgentHarness {
   fixture: boolean;
   hasReadyApp: boolean;
   act: (request: SetupRequest) => Promise<void>;
+  updateApp: (cancelId?: string) => Promise<void>;
 }
 
-export function useAiAgentApps(fixtureMode: boolean) {
+export function useAiAgentApps(fixtureMode: boolean, sidebar = false) {
   const [harnesses, setHarnesses] = useState<AgentHarness[] | null>(() => fixtureMode ? fixtureHarnesses() : null);
   const [checking, setChecking] = useState(!fixtureMode);
   const [error, setError] = useState<string | null>(null);
@@ -38,30 +39,37 @@ export function useAiAgentApps(fixtureMode: boolean) {
     }
   }, [fixtureMode]);
 
-  const working = Boolean(harnesses?.some(app => app.setup && app.setup.phase !== "failed"));
+  const working = Boolean(harnesses?.some(app => (app.setup && app.setup.phase !== "failed") || app.update?.phase === "working" || app.update?.phase === "waiting"));
   useEffect(() => {
     const read = () => { void check(false, { background: true }); };
     const refresh = () => { void check(true, { background: true }); };
     const changed = () => { void check(false, { background: true, replace: true }); };
     read();
-    window.addEventListener("focus", refresh);
+    const onFocus = sidebar ? read : refresh;
+    window.addEventListener("focus", onFocus);
     window.addEventListener("amplefile-app-setup", changed);
-    const timer = window.setInterval(working ? read : refresh, working ? 2000 : 5000);
+    const timer = window.setInterval(working || sidebar ? read : refresh, working ? 2000 : sidebar ? 30_000 : 5000);
     const unsubscribe = fixtureMode ? undefined : subscribeControlEvents(hint => {
       if (hint === "models" || hint === "reset") read();
     });
     return () => {
       pending.current?.abort(); pending.current = null;
       unsubscribe?.();
-      window.removeEventListener("focus", refresh);
+      window.removeEventListener("focus", onFocus);
       window.removeEventListener("amplefile-app-setup", changed);
       window.clearInterval(timer);
     };
-  }, [check, fixtureMode, working]);
+  }, [check, fixtureMode, sidebar, working]);
 
   const hasReadyApp = harnesses?.some(row => providerStatusLabel(row) === "Ready") ?? false;
   const rows: SetupRow[] | null = harnesses?.map(app => ({
     ...app, fixture: fixtureMode, hasReadyApp,
+    async updateApp(cancelId) {
+      if (!isHarnessApp(app.id)) return;
+      if (fixtureMode) changeFixtureUpdate(app.id, cancelId);
+      else await api("/api/agent/apps/update", { method: "POST", body: { app: app.id, ...(cancelId && { cancelId }) } });
+      window.dispatchEvent(new Event("amplefile-app-setup"));
+    },
     async act(request) {
       if (!isManagedApp(app.id)) return;
       if (fixtureMode) changeFixtureSetup(app.id, request);

@@ -415,24 +415,24 @@ export function BrowserPageView({ bridge, tab, sample, page, worker, onNavigate,
       {worker ? <div className="fm-browser-worker" role="status" title={worker.title}>
         <span className="fm-dot is-run" aria-hidden="true" />
         <span className="fm-browser-worker-text">{worker.label}</span>
-        {worker.onOpen ? <button type="button" className="fm-browser-tool" onClick={worker.onOpen} aria-label="Open the Chat" title="Open the Chat"><Chat16Regular /></button> : null}
+        {worker.onOpen ? <button type="button" className="fm-round-tool" onClick={worker.onOpen} aria-label="Open the Chat" title="Open the Chat"><Chat16Regular /></button> : null}
       </div> : null}
-      <button type="button" className="fm-browser-tool" disabled={!hasPage} onClick={openFind} aria-label="Find in Page" title="Find in Page"><Search16Regular /></button>
-      <button type="button" className="fm-browser-tool" disabled={!external} onClick={() => { const open = window.ampleFileDesktop?.shell.openExternal(url); if (open) run(open, "The page could not open."); }} aria-label="Open in Your Web Browser" title="Open in Your Web Browser"><Open16Regular /></button>
+      <button type="button" className="fm-round-tool" disabled={!hasPage} onClick={openFind} aria-label="Find in Page" title="Find in Page"><Search16Regular /></button>
+      <button type="button" className="fm-round-tool" disabled={!external} onClick={() => { const open = window.ampleFileDesktop?.shell.openExternal(url); if (open) run(open, "The page could not open."); }} aria-label="Open in Your Web Browser" title="Open in Your Web Browser"><Open16Regular /></button>
     </div>
     {question ? <SiteQuestion key={question.requestId} request={question} onAnswer={(decision) => answer(question, decision)} /> : null}
     {page?.notice ? <div className="fm-browser-strip" role="status">
       <Warning16Regular aria-hidden="true" />
       <span className="fm-browser-strip-text">{page.notice.text}</span>
       {isMacOS() ? <button type="button" className="fm-btn is-small" onClick={() => run(bridge.command(tab.pageId, { type: "open-privacy-settings", kind: page.notice!.kind }), "System Settings could not open.")}>Open System Settings</button> : null}
-      <button type="button" className="fm-browser-tool" onClick={() => run(bridge.command(tab.pageId, { type: "dismiss-notice" }), "The notice could not be dismissed.")} aria-label="Dismiss" title="Dismiss"><Dismiss16Regular /></button>
+      <button type="button" className="fm-round-tool" onClick={() => run(bridge.command(tab.pageId, { type: "dismiss-notice" }), "The notice could not be dismissed.")} aria-label="Dismiss" title="Dismiss"><Dismiss16Regular /></button>
     </div> : null}
     {page?.blockedPopup ? <div className="fm-browser-strip" role="status">
       <WindowNew16Regular aria-hidden="true" />
       <span className="fm-browser-strip-text">Pop-up blocked{page.blockedPopup.origin ? ` from ${browserHost(page.blockedPopup.origin)}` : ""}: <span className="fm-browser-strip-url">{page.blockedPopup.url}</span></span>
       <button type="button" className="fm-btn is-small" disabled={!page.blockedPopup.origin} onClick={() => run(bridge.command(tab.pageId, { type: "allow-popups" }), "The pop-up could not open.")}>Always Allow on This Site</button>
       <button type="button" className="fm-btn is-small is-primary" onClick={() => run(bridge.command(tab.pageId, { type: "open-blocked-popup" }), "The pop-up could not open.")}>Open It</button>
-      <button type="button" className="fm-browser-tool" onClick={() => run(bridge.command(tab.pageId, { type: "dismiss-blocked-popup" }), "The notice could not be dismissed.")} aria-label="Dismiss" title="Dismiss"><Dismiss16Regular /></button>
+      <button type="button" className="fm-round-tool" onClick={() => run(bridge.command(tab.pageId, { type: "dismiss-blocked-popup" }), "The notice could not be dismissed.")} aria-label="Dismiss" title="Dismiss"><Dismiss16Regular /></button>
     </div> : null}
     {findOpen ? <div className="fm-browser-strip is-find" role="search">
       <input
@@ -446,9 +446,9 @@ export function BrowserPageView({ bridge, tab, sample, page, worker, onNavigate,
         onKeyDown={findKeyDown}
       />
       <span className="fm-browser-find-count" aria-live="polite">{findText && findResult ? (findResult.matches ? `${findResult.activeMatch} of ${findResult.matches}` : "No Matches") : ""}</span>
-      <button type="button" className="fm-browser-tool" disabled={!findResult?.matches} onClick={() => find(findText, { forward: false, newSearch: false })} aria-label="Previous Match" title="Previous Match"><ChevronUp16Regular /></button>
-      <button type="button" className="fm-browser-tool" disabled={!findResult?.matches} onClick={() => find(findText, { forward: true, newSearch: false })} aria-label="Next Match" title="Next Match"><ChevronDown16Regular /></button>
-      <button type="button" className="fm-browser-tool" onClick={closeFind} aria-label="Close Find" title="Close Find"><Dismiss16Regular /></button>
+      <button type="button" className="fm-round-tool" disabled={!findResult?.matches} onClick={() => find(findText, { forward: false, newSearch: false })} aria-label="Previous Match" title="Previous Match"><ChevronUp16Regular /></button>
+      <button type="button" className="fm-round-tool" disabled={!findResult?.matches} onClick={() => find(findText, { forward: true, newSearch: false })} aria-label="Next Match" title="Next Match"><ChevronDown16Regular /></button>
+      <button type="button" className="fm-round-tool" onClick={closeFind} aria-label="Close Find" title="Close Find"><Dismiss16Regular /></button>
     </div> : null}
     <div
       className="fm-browser-viewport"

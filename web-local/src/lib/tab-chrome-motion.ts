@@ -1,12 +1,12 @@
 /**
- * The frame behind the tab in front (the Browser pane's tab strip): it slides
- * and resizes from the tab it was on to the tab chosen, while the labels stay
- * still. Honours both reduce-motion switches.
+ * Keep the front tab in view as the strip changes size or order. Its frame
+ * slides between selections unless the app or system requests reduced motion.
  */
 export function createTabChromeMotion(strip: HTMLElement, chrome: HTMLElement) {
   const view = strip.ownerDocument.defaultView!;
   const root = strip.ownerDocument.documentElement;
   const systemMotion = typeof view.matchMedia === "function" ? view.matchMedia("(prefers-reduced-motion: reduce)") : null;
+  let front: HTMLElement | null = null;
   let selected: HTMLElement | null = null;
   let geometry: { left: number; top: number; width: number; height: number } | null = null;
   let animation: Animation | null = null;
@@ -52,42 +52,46 @@ export function createTabChromeMotion(strip: HTMLElement, chrome: HTMLElement) {
     animation = chrome.animate([
       { transform: `translateX(${previous.left - tabBox.left}px)`, width: `${previous.width}px` },
       { transform: "translateX(0px)", width: `${next.width}px` },
-    ], { duration: 180, easing: "cubic-bezier(.2,.8,.2,1)" });
+    ], { duration: 180, easing: "cubic-bezier(.2,0,0,1)" });
   }
 
-  const resize = typeof view.ResizeObserver === "function" ? new view.ResizeObserver(() => position(false)) : null;
+  function layout(animate = false): void {
+    position(animate);
+    settleTabStrip(strip, front);
+  }
+
+  // A neighbour can move the frame without resizing the selected tab. Observe
+  // every tab, including the in-flow copies that shrink away on close.
+  const resize = typeof view.ResizeObserver === "function" ? new view.ResizeObserver(() => layout()) : null;
   resize?.observe(strip);
+  for (const child of strip.children) if (child !== chrome) resize?.observe(child);
+  const children = new view.MutationObserver(records => {
+    for (const record of records) {
+      for (const node of record.removedNodes) if (node instanceof view.HTMLElement) resize?.unobserve(node);
+      for (const node of record.addedNodes) if (node instanceof view.HTMLElement) resize?.observe(node);
+    }
+    layout();
+  });
+  children.observe(strip, { childList: true });
+  const scrolled = () => settleTabStrip(strip, null);
+  strip.addEventListener("scroll", scrolled, { passive: true });
+
   const preferenceObserver = new view.MutationObserver(() => { if (reduceMotion()) settle(); });
   preferenceObserver.observe(root, { attributes: true, attributeFilter: ["data-appearance-motion"] });
   const onSystemMotionChange = () => { if (reduceMotion()) settle(); };
   systemMotion?.addEventListener("change", onSystemMotionChange);
-  // A closed tab shrinks away (lib/motion.ts) and moves its neighbours without
-  // resizing them, so the frame follows the selected tab until the copy is gone.
-  let follow = 0;
-  const followLeavingTabs = () => {
-    position(false);
-    follow = strip.querySelector("[data-exit-ghost]") ? view.requestAnimationFrame(followLeavingTabs) : 0;
-  };
-  const leaving = new view.MutationObserver((records) => {
-    if (follow || !records.some((record) => [...record.addedNodes].some((node) => node instanceof view.HTMLElement && "exitGhost" in node.dataset))) return;
-    follow = view.requestAnimationFrame(followLeavingTabs);
-  });
-  leaving.observe(strip, { childList: true, subtree: true });
-
   return {
-    select(tab: HTMLElement | null, animate = false): void {
-      if (!animate) settle();
-      if (selected !== tab) {
-        if (selected) resize?.unobserve(selected);
-        selected = tab;
-        if (selected) resize?.observe(selected);
-      }
-      position(animate);
+    select(tab: HTMLElement | null, showFrame: boolean): void {
+      const next = showFrame ? tab : null;
+      const animate = Boolean(selected && next && selected !== next);
+      front = tab;
+      selected = next;
+      layout(animate);
     },
     dispose(): void {
       settle();
-      view.cancelAnimationFrame(follow);
-      leaving.disconnect();
+      strip.removeEventListener("scroll", scrolled);
+      children.disconnect();
       resize?.disconnect();
       preferenceObserver.disconnect();
       systemMotion?.removeEventListener("change", onSystemMotionChange);
@@ -100,7 +104,7 @@ export function createTabChromeMotion(strip: HTMLElement, chrome: HTMLElement) {
  * inside the strip and marks which edges hold more tabs (`data-more`: none,
  * start, end, or both), which the stylesheet fades.
  */
-export function settleTabStrip(strip: HTMLElement, front: HTMLElement | null): void {
+function settleTabStrip(strip: HTMLElement, front: HTMLElement | null): void {
   if (front) {
     const box = strip.getBoundingClientRect();
     const tab = front.getBoundingClientRect();

@@ -13,7 +13,7 @@ const browserPaneStorageKey = windowStorageKey("amplefile.file-manager.browser-p
 function readStoredBrowserPane(parsed: unknown): { layout: BrowserPaneLayout; activePageId: string | null } | null {
   if (!parsed || typeof parsed !== "object") return null;
   const { layout, activePageId } = parsed as { layout?: unknown; activePageId?: unknown };
-  if (layout !== "collapsed" && layout !== "split" && layout !== "full") return null;
+  if (layout !== "hidden" && layout !== "collapsed" && layout !== "split" && layout !== "full") return null;
   return { layout, activePageId: typeof activePageId === "string" ? activePageId : null };
 }
 
@@ -32,6 +32,11 @@ export function useWindowBrowser(bridge: BrowserBridge | null, onError: (message
   });
   const browserLayout = effectiveBrowserLayout(browserLayoutChoice, browser.tabs.length);
   const browserShown = browserLayout === "split" || browserLayout === "full";
+  // The toolbar's Browser button: on while the pane is drawn in any layout, off while it is put away.
+  const browserOn = browserLayout !== "hidden";
+  // Turned back on, the pane comes back as it was left: split, folded to its strip, or full.
+  const lastShownRef = useRef<BrowserPaneLayout>("split");
+  useEffect(() => { if (browserLayout !== "hidden") lastShownRef.current = browserLayout; }, [browserLayout]);
   // With its last tab closed the pane goes away, and the next tab a Worker opens arrives as the strip alone.
   useEffect(() => { if (browser.ready && !browser.tabs.length) setBrowserLayout("collapsed"); }, [browser.ready, browser.tabs.length]);
   // The window was closed and reopened, or reloaded, with pages still running: the pane comes back as it was left,
@@ -49,7 +54,7 @@ export function useWindowBrowser(bridge: BrowserBridge | null, onError: (message
   }, [browser.ready]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!browserRestoredRef.current) return;
-    writeStoredJsonValue(browserPaneStorageKey, browser.tabs.length ? { layout: browserLayout === "hidden" ? "collapsed" : browserLayout, activePageId: browser.activeId } : null);
+    writeStoredJsonValue(browserPaneStorageKey, browser.tabs.length ? { layout: browserLayout, activePageId: browser.activeId } : null);
   }, [browserLayout, browser.activeId, browser.tabs.length]);
   // A page asked to be confirmed before it is left (a form half filled in), and the person started the leaving:
   // the window asks, and tells the desktop the answer. Nothing leaves until they say.
@@ -84,8 +89,8 @@ export function useWindowBrowser(bridge: BrowserBridge | null, onError: (message
     }
   }, [browser.pages]); // eslint-disable-line react-hooks/exhaustive-deps
   function toggleBrowser() {
-    if (browserLayout === "hidden") { browser.newTab(); setBrowserLayout("split"); }
-    else setBrowserLayout(browserShown ? "collapsed" : "split");
+    if (!browser.tabs.length) { browser.newTab(); setBrowserLayout("split"); }
+    else setBrowserLayout(browserOn ? "hidden" : lastShownRef.current);
   }
   /** Brings one browser tab into view, from a notice; a tab closed since has nothing to show. */
   function showBrowserTab(pageId: string) {
@@ -131,5 +136,5 @@ export function useWindowBrowser(bridge: BrowserBridge | null, onError: (message
     browserAskedRef.current.clear();
   }, []);
 
-  return { browser, browserShown, browserLayout, setBrowserLayout, browserFraction, setBrowserFraction, setBrowserViewingPageId, toggleBrowser };
+  return { browser, browserShown, browserOn, browserLayout, setBrowserLayout, browserFraction, setBrowserFraction, setBrowserViewingPageId, toggleBrowser };
 }

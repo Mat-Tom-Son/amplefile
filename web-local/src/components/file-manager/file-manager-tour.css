@@ -4,7 +4,6 @@
   z-index: 75;
   pointer-events: none;
   overflow: hidden;
-  --tour-glide: var(--amplefile-motion-slow) var(--amplefile-ease-smooth);
   --tour-dim: rgb(0 0 0 / 64%);
 }
 :root[data-theme="dark"] .fm-tour { --tour-dim: rgb(0 0 0 / 78%); }
@@ -16,7 +15,8 @@
   height: var(--spot-height);
   border-radius: 8px;
   box-shadow: 0 0 0 200vmax var(--tour-dim);
-  transition: left var(--tour-glide), top var(--tour-glide), width var(--tour-glide), height var(--tour-glide);
+  /* The opening always exposes the target. Interpolating its bounds exposes unrelated files between steps. */
+  transition: none;
 }
 .fm-tour-outline {
   position: absolute;
@@ -25,8 +25,8 @@
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--fm-accent) 78%, white), 0 0 0 5px var(--fm-accent-soft);
   animation: amplefile-fade-in var(--amplefile-motion-base) ease-out;
 }
-.fm-tour[data-step="opening"] { background: var(--tour-dim); }
-.fm-tour[data-step="opening"] .fm-tour-ring { visibility: hidden; }
+.fm-tour[data-step="opening"], .fm-tour[data-target-visible="false"] { background: var(--tour-dim); }
+.fm-tour[data-step="opening"] .fm-tour-ring, .fm-tour[data-target-visible="false"] .fm-tour-ring { visibility: hidden; }
 .fm-tour-shield { position: absolute; inset: 0; pointer-events: auto; -webkit-app-region: no-drag; }
 .fm-tour[data-live="true"] .fm-tour-shield {
   --r: calc(var(--spot-x) + var(--spot-width));
@@ -65,7 +65,7 @@
 .fm-tour[data-side="bottom"] .fm-tour-card::before { top: -5px; left: calc(var(--arrow) - 6px); }
 .fm-tour-scroll { position: relative; overflow: auto; height: 100%; max-height: calc(100dvh - 24px); border-radius: inherit; }
 .fm-tour-content {
-  padding: 19px 20px 15px;
+  padding: 20px;
   background: var(--fm-card);
 }
 /* Only the outgoing content dissolves. The next step already occupies its
@@ -125,9 +125,7 @@
 .fm-tour-app-row code { display: block; margin: 4px 0 0 12px; overflow-wrap: anywhere; user-select: text; }
 .fm-tour-app-row .settings-error-line { grid-column: 1 / -1; }
 
-:root[data-appearance-motion="reduce"] .fm-tour-ring { transition: none; }
 :root[data-appearance-motion="reduce"] .fm-tour-outline { animation: none; }
 @media (prefers-reduced-motion: reduce) {
-  .fm-tour-ring { transition: none; }
   .fm-tour-outline { animation: none; }
 }

@@ -169,11 +169,13 @@ test("keyboard focus holds the order through arrivals, deletions and status chan
 });
 
 test("one click reuses a folder tab at its subfolder or takes the front tab to the root; the title menu stays folder-scoped", async t => {
-  const view = await mount(t, { storage: {
+  const view = await mount(t, { customizations: { garden: { iconName: "wrench", color: "#0f8a8a" } }, storage: {
     "amplefile.file-manager.tabs.v1": JSON.stringify({ tabs: [folderTab("studio"), folderTab("garden", "Seeds")], active: 0 }),
     "amplefile.file-manager.panel.v1": "false",
   } });
   const tabs = () => [...view.dom.container.querySelectorAll<HTMLElement>('[aria-label="Folder Tabs"] [role="tab"]')];
+  assert.ok(tabs()[0]!.querySelector(".fm-ic-folder.is-tinted"));
+  assert.equal(tabs()[1]!.querySelector<HTMLElement>(".fm-folder-identity.has-symbol")?.style.getPropertyValue("--fm-symbol-color"), "#0f8a8a");
   const listReads = () => view.requests.filter(req => req.path.endsWith("/conversations")).length;
   assert.equal(listReads(), 2);
   await view.click(view.row("Garden beds"));
@@ -288,7 +290,8 @@ test("the sidebar omits Chats when every Connected Folder has an empty list", as
 
 test("preview Chats show bare symbols or tinted folders with activity badges and open the sample transcript offline", async t => {
   const view = await mount(t, { fixture: true });
-  assert.deepEqual(view.rows().slice(0, 3).map(button => button.title), [
+  assert.deepEqual(view.rows().slice(0, 4).map(button => button.title), [
+    "Plan the weekend work — Home projects · Asked You a Question",
     "Compare contractor estimates — Home projects · Asked You a Question",
     "Choose the shower tile — Bathroom remodel · Asked You a Question",
     "Compare JR Pass options — Japan trip · Working",
@@ -297,20 +300,36 @@ test("preview Chats show bare symbols or tinted folders with activity badges and
   const unread = view.row("Compare contractor estimates");
   assert.ok(home.querySelector(".fm-ic-folder.is-tinted .fm-folder-symbol"));
   for (const [row, status, color] of [[unread, "question", "#0d74ce"], [view.row("Choose the shower tile"), "question", "#0f8a8a"]] as const) {
-    const symbol = row.querySelector<HTMLElement>(".fm-chat-symbol");
-    assert.equal(symbol?.style.getPropertyValue("--fm-chat-symbol-color"), color);
+    const symbol = row.querySelector<HTMLElement>(".fm-folder-identity.has-symbol");
+    assert.equal(symbol?.style.getPropertyValue("--fm-symbol-color"), color);
     assert.ok(symbol.querySelector(`.fm-chat-badge.is-${status}`));
     assert.equal(row.querySelector(".fm-ic-folder"), null);
   }
   const running = view.row("Compare JR Pass options");
-  const plain = running.querySelector<HTMLElement>(".fm-sidebar-icon > .fm-ic-folder.is-tinted");
+  const plain = running.querySelector<HTMLElement>(".fm-folder-identity > .fm-ic-folder.is-tinted");
   assert.equal(plain?.style.getPropertyValue("--fold-base"), "#6550b9");
   assert.equal(plain?.childElementCount, 0);
-  assert.ok(running.querySelector(".fm-sidebar-icon > .fm-chat-badge.is-running"));
+  assert.ok(running.querySelector(".fm-folder-identity > .fm-chat-badge.is-running"));
   await view.click(unread);
   assert.match(view.dom.container.querySelector(".message-list")!.textContent!, /cabinetry/);
   assert.ok(!view.row("Compare contractor estimates").textContent!.includes("New Reply"));
   assert.ok(!view.requests.some(request => request.path.includes("/conversations")));
+});
+
+test("a parent Chat collects its single and multiple choices before sending one answer", async t => {
+  const view = await mount(t, { fixture: true });
+  const title = "Plan the weekend work";
+  assert.equal(view.titleButton().textContent, title);
+  const form = view.dom.container.querySelector<HTMLFormElement>("form.work-question")!;
+  assert.match(form.textContent!, /Which day should I plan for/);
+  assert.match(form.textContent!, /Which projects should I include/);
+  await view.click(view.button("Sunday", form));
+  assert.equal(view.button("Send Answer", form).disabled, true);
+  await view.click(view.button("Kitchen", form));
+  await view.click(view.button("Garden", form));
+  await view.click(view.button("Send Answer", form));
+  assert.equal(view.dom.container.querySelector("form.work-question"), null);
+  assert.match(view.row(title).textContent!, /Working/);
 });
 
 test("both Chat lists fold children independently and open the selected child's work", async t => {
@@ -318,6 +337,9 @@ test("both Chat lists fold children independently and open the selected child's 
   const title = "Compare contractor estimates";
   const disclosure = (root: ParentNode) => root.querySelector<HTMLButtonElement>(`button[aria-label$="Children of ${title}"]`)!;
   const detail = () => view.dom.container.querySelector<HTMLElement>('[aria-label="Subagent Work"]')!;
+  await view.click(disclosure(view.section()!));
+  await view.click(view.row("Compare Prices"));
+  await view.click(disclosure(view.section()!));
   assert.equal(view.titleButton().textContent, "Compare Prices");
   assert.match(detail().querySelector(".message.user")!.textContent!, /Compare the two contractor estimates/);
   assert.equal(detail().querySelector(".message.assistant strong")?.textContent, "cabinetry allowances");
@@ -330,7 +352,7 @@ test("both Chat lists fold children independently and open the selected child's 
   const prices = view.row("Compare Prices");
   assert.equal(prices.querySelector(".fm-chat-detail")?.textContent, "Question · GPT-6.2 Astra");
   assert.match(prices.getAttribute("aria-label")!, /Codex/);
-  assert.equal(prices.querySelector(".fm-sidebar-icon"), null);
+  assert.equal(prices.querySelector(".fm-folder-identity"), null);
   await view.click(view.row("Check the Scope"));
   assert.equal(view.titleButton().textContent, "Check the Scope");
   assert.match(detail().querySelector(".child-meta")!.textContent!, /Done.*Claude Code · Sonnet 5 · 9s/);
@@ -447,6 +469,10 @@ test("a large Chat family keeps nested assignments distinct and submits a comple
 
 test("Chat and menu exits preserve the outgoing view and both motion preferences clear it immediately", async t => {
   const view = await mount(t, { fixture: true });
+  const disclosure = view.section()!.querySelector<HTMLButtonElement>('[aria-label="Show Children of Compare contractor estimates"]')!;
+  await view.click(disclosure);
+  await view.click(view.row("Compare Prices"));
+  await view.click(disclosure);
   const { startExitMotion } = await import("../web-local/src/lib/motion.js");
   const device = Object.assign(new window.EventTarget(), { matches: false });
   Object.defineProperty(window, "matchMedia", { configurable: true, value: () => device });
@@ -551,7 +577,7 @@ test("Chat rows fit their status and overlay their actions, and a long menu fits
     const q = selector => document.querySelector(selector), shell = q('.fm-shell'), row = q('.fm-chat-row');
     const folder = row.querySelector('.fm-chat-folder'), detail = row.querySelector('.fm-chat-detail');
     const more = row.querySelector('.fm-chat-more'), title = row.querySelector('.fm-chat-name');
-    const symbol = row.querySelector('.fm-chat-symbol'), corner = row.querySelector('.fm-chat-badge');
+    const symbol = row.querySelector('.fm-folder-identity.has-symbol'), corner = row.querySelector('.fm-chat-badge');
     const statuses = [...q('.fm-chat-list').querySelectorAll('.fm-chat-status')];
     // Even Reduce Motion can leave a sub-millisecond CSS transition on the sidebar.
     function settleTransitions() {
@@ -605,7 +631,7 @@ test("Chat rows fit their status and overlay their actions, and a long menu fits
         getComputedStyle(q('.fm-chat-list'),'::before').backgroundColor,getComputedStyle(shell).getPropertyValue('--fm-hover'));
       const badge = getComputedStyle(q('.fm-chat-badge'));
       const symbolInks = ['#0f8a8a', '#ffffff', '#000000', '#00ff00', '#0000ff'].map(color => {
-        symbol.style.setProperty('--fm-chat-symbol-color', color);
+        symbol.style.setProperty('--fm-symbol-color', color);
         return pixel(getComputedStyle(symbol).color);
       });
       return {mode,palette,bg,symbolInks,title:pixel(getComputedStyle(title).color),detail:pixel(getComputedStyle(detail).color),

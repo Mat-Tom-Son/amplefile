@@ -26,7 +26,7 @@ organizing metaphor.
 | **Files** | The ordinary folder contents shown for a Connected Folder. | Files are not a separate container or proprietary format. |
 | **Chats** | Conversations grounded in one Connected Folder. | A Chat does not automatically receive every file in the Connected Folder. |
 | **History** | Restore points and recoverable changes for a Connected Folder. | It is distinct from Chat history. |
-| **Worker** | The AI helper in a Connected Folder, run by an AI agent app on this Mac (Claude Code, Codex, Antigravity, or Pi). | Each app keeps its own sign-in; model choices are saved separately for each Connected Folder and for the AmpleFile Agent, apart from Connected Folder content. |
+| **Worker** | The AI helper in a Connected Folder, run by an AI agent app on this Mac (Claude Code, Codex, Antigravity, GitHub Copilot, or Pi). | Each app keeps its own sign-in; model choices are saved separately for each Connected Folder and for the AmpleFile Agent, apart from Connected Folder content. |
 | **Role** | What a Connected Folder is for: a one-line purpose and, optionally, what to ask it for, what it produces, and what it accepts. A person or the Worker writes it, and the AmpleFile Agent and a parent's Worker read it to route work. | It lives in the folder's own `.amplefile/role.json`, so it is portable, and it is the one thing a Connected Folder says about itself for others to read. It describes the folder; a person's lasting preferences for how to work there stay in Worker instructions, and a Role grants no access to anything. |
 | **Computer Control** | Seeing the screen and using the mouse and keyboard, for a Worker or the AmpleFile Agent, once the person allows it in Settings → Computer Control. | It is not a continuous recorder, and its setup never happens inside a Chat. |
 | **AmpleFile Agent** | The agent above all Connected Folders: one conversation scope, shown in the menu-bar popover. | It is not a Connected Folder or a second Worker ([what it is](amplefile-agent-and-cli.md#what-the-amplefile-agent-is)). |
@@ -42,8 +42,9 @@ other surface.
 - **Window:** a sidebar, a toolbar (Back and Forward, the folder's name,
   Icons or List, Action, the **Browser** button, Search, and the panel
   button), the folder's contents, and Finder's path bar (the disk down to
-  the selected item) with an item count and the space available on the
-  folder's drive ("12 items, 40.2 GB available"), then the Browser pane while a
+  the selected item), which carries no counts and shows only a search's
+  progress; while the browser is split it waits under the folder and rises
+  when the pointer is over the folder. Then the Browser pane while a
   browser tab is open, and the right panel. The panel button is the
   toolbar's last control, to the right of Search and nearest the panel: it
   hides the panel (**Hide Panel**) and shows it again (**Show Panel**). The
@@ -103,10 +104,12 @@ other surface.
   with a **Settings** row with a gear, drawn as the rows above it are and
   starting at the section headings' inset. It opens Settings. No rule is
   drawn above the foot.
-- **Update indicator:** while an update needs the person, the foot of the
-  sidebar holds one button with a dot in the window's accent, above
-  Settings and in the same row shape. It shows one
-  of these:
+- **AI agent app updates** appear in the sidebar foot, one row per installed
+  app with an available update. **Update Claude Code**, for example, runs
+  the update in place. The row shows progress, offers **Try Again** after a
+  failure, and leaves when the update finishes.
+- **AmpleFile’s update** sits directly above Settings, below the AI agent app
+  updates. Its button shows one of these:
   - **Update Available** with the version. A click downloads the update, and
     AmpleFile then restarts into it on its own.
   - **Downloading** with its progress. A click opens Settings → About.
@@ -129,7 +132,7 @@ other surface.
   keeps what it showed before. A screen reader hears when an update becomes
   available, becomes ready, or fails. At the sidebar's narrowest the label
   shortens (Update, Restart, Restarting, Failed). While AmpleFile is up to
-  date or has no updater, the sidebar shows nothing there. **AmpleFile >
+  date or has no updater, its own row is hidden. **AmpleFile >
   Check for Updates…** and Settings → About are where to check. If About cannot read the updater’s status, **Try Again** reads it again.
 - **Nested Connected Folders:** a Connected Folder registered inside another
   sits under it, indented, behind a caret in the left gutter. The caret (or
@@ -161,7 +164,7 @@ other surface.
   opens by its path from the disk, which the path bar names first. Opening a
   folder that is a Standard Folder shows that Standard Folder. An other folder
   has no sidebar row, so no row is highlighted; Back and Forward, the path
-  bar, the toolbar's title, and the item count work as anywhere else.
+  bar, and the toolbar's title work as anywhere else.
   Nothing is registered and nothing is kept about it: the panel offers
   **Connect This Folder** for the folder shown (never for the
   disk itself), in a card under Info. The path policy is the same as everywhere: no path through
@@ -667,12 +670,12 @@ other surface.
   person remembers; Return with nothing chosen does the same.
 - **Browser pane:** the built-in browser's tabs, under the folder's contents
   ([Built-in browser](built-in-browser.md#the-browser-pane)). The toolbar's
-  **Browser** button opens it with a new tab and shows or folds it afterward;
-  with no tab open the window has no pane. Its tab strip is always there
-  while a tab is open, and two buttons at the strip's end share the area: a
-  slider sets how much the folder and the browser each take, **Hide Folder**
-  gives the page the whole area, and **Hide Browser** folds the browser down
-  to its tab strip. The tabs belong to no Connected Folder: the sidebar and
+  **Browser** button turns it on, with a new tab if none is open, and off,
+  which puts it away with its tabs still open; with no tab open the window
+  has no pane. Three buttons at the strip's end choose its size, the one in
+  use pressed: **Hide Folder** gives the page the whole area, **Split View**
+  shows the folder above it with a slider between, and **Hide Browser** folds
+  the browser down to its tab strip. The tabs belong to no Connected Folder: the sidebar and
   the panel keep the Connected Folder shown, so a Chat can be watched beside
   the page its Worker is using. A tab a Worker opens arrives as the strip
   alone, with the running dot; the page shows a **Worker in …** marker that
@@ -733,7 +736,7 @@ end. **Load Earlier Messages** reads the preceding page
   selection and the wait.
 - **What the Worker changed:** after a Worker reply (an Automation's Chat
   step included), the files it added, moved, or changed carry a small dot in
-  the list and icon view. **Worker Changes** in the path bar identifies the dot while the folder contains marked items. With no selection, the Connected Folder's **History** tab shows a
+  the list and icon view. With no selection, the Connected Folder's **History** tab shows a
   receipt above its changes, listing the first few filenames with **Undo** and
   **Done**. The receipt compares the turn's own "Before turn" and "After
   turn" restore points, so nothing changed after the reply (a paste, a move
@@ -859,9 +862,10 @@ Folder…**. Open one and connect it through Info. **New Folder…** opens the
 usual form for creating a managed Connected Folder. The same choices are
 available if Documents can’t be opened or the folder can’t be made.
 
-**AI Agent App** shows
-the ready apps and a searchable **Default Model** chooser. **Other AI Agent
-Apps** opens the remaining apps’ setup rows. When none is ready, each row shows
+**AI Agent App** shows the ready apps and a searchable **Default Model** chooser.
+Installed apps with a compatible newer version offer **Update** here. GitHub
+Copilot has a setup row when it needs installation or sign-in. **Other AI
+Agent Apps** opens the remaining apps’ setup rows. When none is ready, each row shows
 its account and setup action. Status refreshes while setup is open. Choose
 **Set Up Later** to continue without signing in. At **Message the Worker**,
 clicking a suggestion ends the tour and sends the request if an app is ready.
@@ -876,7 +880,7 @@ Disconnecting the last Connected Folder leaves the window open,
 at the home folder.
 
 Connect Your AI asks for no provider and no key: it lists the AI agent apps
-on this Mac (Claude Code, Codex, Antigravity, Pi). One that is ready is a
+on this Mac (Claude Code, Codex, Antigravity, GitHub Copilot, Pi). One that is ready is a
 single button, such as **Use Claude Code**, which saves it with its first
 model as the default. Workers and the AmpleFile Agent follow that default
 until given a model of their own. One that is not
@@ -1066,6 +1070,12 @@ ask asynchronous questions while independent work continues, send input to
 terminal jobs, and create managed Git working copies
 ([Worker tools](worker-tools.md)).
 
+A Worker or the AmpleFile Agent can ask a question in its Chat using its
+harness’s question tool. The Chat shows **Question**. Choose the requested
+options or type an answer where offered, then select **Send Answer**. The
+same turn continues. Stop ends it. If AmpleFile or the Engine restarts while
+the question is open, the Chat says the question was not answered.
+
 ### Child Chats
 
 When a Worker uses subagents, each has a row in the parent’s work trail.
@@ -1131,17 +1141,25 @@ Claude Code or Codex, so other AI agents can use AmpleFile
 **Search** holds the computer-wide **Smart Search** switch, on by default. Each Connected Folder starts off until the person chooses **Smart Search** in Info. Settings lists folders with an index. **Pause All** appears while work is running or scheduled, and **Resume All** appears for indexes the person paused. Turning the switch off removes this computer’s search indexes. Ordinary name and file-text search stays available.
 
 **AI Providers** is what can run a Chat and what can make a picture.
-**AI Agent Apps** lists Claude Code, Codex, Antigravity, and Pi, each with one
+**AI Agent Apps** lists Claude Code, Codex, Antigravity, GitHub Copilot, and Pi, each with one
 status (**Ready**, **Sign In Needed**, **Not Installed**, or **Not Ready**)
 beside its name. Hovering over the name shows the installed version.
 **Install** downloads Codex or Antigravity through the Engine. An installed
 app can go straight to **Sign In**. The row shows download progress and
-offers **Cancel**. Sign-in opens the system browser. Codex receives the ChatGPT
+offers **Cancel**. Codex and Antigravity sign in through the system browser. Codex receives the ChatGPT
 callback on this Mac. When Google gives a code, enter it in the Antigravity row.
+GitHub Copilot’s **Install** uses the ACP Registry and the Engine’s npm.
+Its row shows **Installing…** and **Cancel** while npm runs. **Sign In** opens
+the installed Copilot CLI in Terminal.
 Claude Code’s **Install** opens Anthropic’s native installer in Terminal.
 **Sign In** opens Claude Code there. The browser preview offers **Copy** for
-those commands. Pi’s npm install and sign-in commands have **Copy** under
-**Other AI Agent Apps**. Rows refresh automatically and on return to the window.
+Terminal actions. Under **Other AI Agent Apps**, Pi’s **Install** uses the
+Engine’s npm. Once installed, Pi joins the main list and **Sign In** opens
+Pi in Terminal. Settings and the tour offer **Update** for an installed app
+when its installer offers a compatible release. The row shows progress.
+Managed Codex and Antigravity downloads also offer **Cancel** and keep the
+running version available. The Engine waits for running work before an in-place update. Rows refresh
+automatically and on return to the window.
 **Image Providers** comes
 next and serves only image generation: one row each for Google and OpenAI,
 saying **API Key Saved** or **Not Connected**, with **Add Key** (or **Change
@@ -1217,7 +1235,7 @@ execute" must never collapse into one invisible state.
 ## Agent model
 
 AmpleFile hosts agent harnesses instead of recreating an agent framework. A
-Chat runs on Claude Code, Codex, Antigravity, or Pi through the AmpleFile
+Chat runs on Claude Code, Codex, Antigravity, GitHub Copilot, or Pi through the AmpleFile
 Engine, and the harness owns its model behavior and its own file and shell
 tools. AmpleFile supplies the desktop experience: setup, secure credential
 storage, folder selection, the Connected Folder registry, and
@@ -1323,8 +1341,8 @@ the outcome across however many turns and Connected Folders it takes
 agent hands a piece of it to a Connected Folder's Worker, the Worker hands
 one result shape back (a plain-language summary, optional structured
 details, the files it chose, and whether it finished, finished partly, or
-failed), and either side can ask a question instead of guessing. A question
-stops that task rather than the person's day: the turn ends, the request says
+failed), and either side can ask a collaboration question. Its asking turn
+ends, the request says
 it is waiting, and one accepted answer starts exactly one continuation turn
 carrying it. A parent turn never sits on a waiting child; it finishes and
 says what is outstanding, and when the work it handed out settles, AmpleFile
@@ -1547,7 +1565,7 @@ not a complete or transactional backup.
   added at the size of an online-only file it removed is treated the same
   way, since it may be that file moved.
 - Run Chats on an AI agent app already on the Mac (Claude Code, Codex,
-  Antigravity, or Pi) with its own sign-in and tools, and choose the model
+  Antigravity, GitHub Copilot, or Pi) with its own sign-in and tools, and choose the model
   for everything, the AmpleFile Agent, or one Connected Folder.
 - Add an OpenAI or Google API key for image generation.
 - See the active model and context-window pressure during a conversation.

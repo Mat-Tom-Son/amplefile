@@ -1,4 +1,4 @@
-import type { AppSetupState } from "../../src/shared/harness-setup";
+import type { AppSetupState, AppUpdate } from "../../src/shared/harness-setup";
 import type { AccentIdentity, ConnectedFolderAppearanceState } from "../../src/shared/connected-folder-appearance";
 export type AppTypographyFont = "default" | "stable" | "verdana" | "aptos";
 
@@ -176,6 +176,7 @@ export interface PendingChatSend {
   addressedConnectedFolderIds?: string[];
 }
 export interface ConnectedFolderFixtureConversation extends ConversationSummary {
+  runtimeQuestion?: import("../../src/shared/runtime-question").RuntimeQuestion;
   messages: ChatMessage[];
   runtimePreviews?: RuntimePreviewEntry[];
   running?: boolean;
@@ -204,6 +205,7 @@ export interface AgentModel {
 /** A harness on this Mac that can run Chats, when Chats run on the AmpleFile Engine. */
 export interface AgentHarness {
   setup?: AppSetupState;
+  update?: AppUpdate;
   id: string;
   name: string;
   installed: boolean;

@@ -65,7 +65,7 @@ stops with the build instruction when the engine is not built. It is a live deve
 **AmpleFile Development** profile, separate from an installed AmpleFile, but
 the folders you connect are real: use test folders. A real turn runs on an AI
 agent app installed and signed in on your Mac (Claude Code, Codex,
-Antigravity, or Pi); **Settings → AI Providers** shows which are ready.
+Antigravity, GitHub Copilot, or Pi); **Settings → AI Providers** shows which are ready.
 
 If port 5173 is already in use, Vite says so and serves on the next free port,
 but the local API only accepts the UI from port 5173: the app loads and then

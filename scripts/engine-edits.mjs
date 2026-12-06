@@ -7,7 +7,144 @@
  * renamed source. An upstream change that moves the text fails the build
  * rather than quietly leaving the old behaviour in.
  */
+import { harnessApps } from "../src/shared/harness-setup.ts";
+
+const registrySupport = "packages/provider-acp-registry/src/server/AcpRegistrySupport.ts";
+
 export const engineEdits = [
+  {
+    why: "A refreshed login shell can add installed providers, but its npm must never displace the Engine’s npm.",
+    file: "apps/server/src/os-jank.ts",
+    pattern: /    env\.PATH = mergedPath;/,
+    replacement: "    env.PATH = mergePathEntries(env.AMPLEFILE_ENGINE_TOOL_PATH, mergedPath, platform);",
+  },
+  {
+    why: "An offered registry package can be unprepared just like a binary.",
+    file: registrySupport,
+    pattern: /readonly distribution: "binary";\n    }\n  \| \{\n      readonly status: "ready";/,
+    replacement: 'readonly distribution: AcpRegistryDistributionKind;\n    }\n  | {\n      readonly status: "ready";',
+  },
+  {
+    why: "Copilot is offered before Install. Only a prepared package can be probed for sign-in and models.",
+    file: registrySupport,
+    pattern: /      const available =\n        \(yield\* resolveExecutable\(runner, environment \?\? hostEnvironment\)\) !== undefined;/,
+    replacement: `      const manager = yield* resolveExecutable(runner, environment ?? hostEnvironment);
+      const available = manager !== undefined;
+      if (agentId === "github-copilot-cli" && manager && distribution.kind === "npx") {
+        const installed = yield* preparedCopilot(agent, distribution.packageName!, manager);
+        if (Option.isNone(installed)) {
+          return { status: "unprepared", agentId, version: agent.version, distribution: distribution.kind } as const;
+        }
+        return { status: "ready", agentId, version: installed.value.agentVersion, latestVersion: agent.version,
+          distribution: distribution.kind, launchIdentity: launchIdentity + installed.value.agentVersion, documentationUrl } as const;
+      }`,
+  },
+  {
+    why: "Select the newest verified registry installation using the same version ordering as provider updates.",
+    file: registrySupport,
+    pattern: /import \* as HostProcess from/,
+    replacement: 'import { compareSemverVersions } from "@t3tools/shared/semver";\nimport * as HostProcess from',
+  },
+  {
+    why: "Keep a prepared Copilot available while the registry offers a newer version or the app moves.",
+    file: registrySupport,
+    pattern: /  const ensureGlobalPackage = Effect.fn/,
+    replacement: `  const preparedCopilot = Effect.fn("AcpRegistryCatalog.preparedCopilot")(function* (
+    agent: AcpRegistryAgent, packageSpec: string, managerPath: string,
+  ) {
+    const current = yield* readPackageReceipt(agent, "npx", packageSpec, managerPath);
+    if (Option.isSome(current)) return current;
+    // A receipt is keyed by the npm path. Revalidate earlier receipts against their versioned
+    // prefix and package manifest; never execute the manager named in an old receipt.
+    const files = yield* fileSystem.readDirectory(packageReceiptsDirectory).pipe(Effect.orElseSucceed(() => [] as string[]));
+    let best = Option.none<AcpRegistryPackageInstallReceipt>();
+    for (const file of files.filter(name => name.startsWith(agent.id + "-") && name.endsWith(".json"))) {
+      const entry = yield* fileSystem.readFileString(path.join(packageReceiptsDirectory, file)).pipe(
+        Effect.map(decodePackageInstallReceipt), Effect.orElseSucceed(() => Option.none<AcpRegistryPackageInstallReceipt>()));
+      if (Option.isNone(entry)) continue;
+      const prior = entry.value;
+      if (prior.agentId !== agent.id || prior.distribution !== "npx" ||
+          parseNpxPackageSpec(prior.packageSpec).name !== parseNpxPackageSpec(packageSpec).name) continue;
+      const verified = yield* readPackageReceipt({ ...agent, version: prior.agentVersion }, "npx", prior.packageSpec, prior.managerPath);
+      if (Option.isSome(verified) && (Option.isNone(best) ||
+          compareSemverVersions(prior.agentVersion, best.value.agentVersion) > 0)) best = verified;
+    }
+    return best;
+  });
+
+  const ensureGlobalPackage = Effect.fn`,
+  },
+  {
+    why: "Report the registry version separately from the installed Copilot version.",
+    file: registrySupport,
+    pattern: /readonly launchIdentity\?: string;/,
+    replacement: "readonly latestVersion?: string;\n      readonly launchIdentity?: string;",
+  },
+  {
+    why: "Only Install may fetch a missing Copilot package, even if the registry changes between inspection and launch.",
+    file: registrySupport,
+    pattern: /    const receipt = yield\* readPackageReceipt\(agent, distribution, packageSpec, managerPath\);\n    if \(Option.isSome\(receipt\) && distribution === "npx"\) return receipt.value;/,
+    replacement: `    const receipt = yield* readPackageReceipt(agent, distribution, packageSpec, managerPath);
+    if (Option.isSome(receipt) && distribution === "npx") return receipt.value;
+    if (agent.id === "github-copilot-cli" && !preparing) {
+      const previous = yield* preparedCopilot(agent, packageSpec, managerPath);
+      if (Option.isSome(previous)) return previous.value;
+      return yield* new AcpRegistryError({ reason: "install_failed", detail: "Install GitHub Copilot in Settings." });
+    }`,
+  },
+  {
+    why: "Distinguish explicit registry preparation from resolving a provider for a Chat.",
+    file: registrySupport,
+    pattern: /    environment: NodeJS\.ProcessEnv,\n  \) \{\n    const managerName = packageManagerFor\(distribution\)!;/,
+    replacement: '    environment: NodeJS.ProcessEnv,\n    preparing = false,\n  ) {\n    const managerName = packageManagerFor(distribution)!;',
+  },
+  {
+    why: "The registry preparation RPC owns the npm install.",
+    file: registrySupport,
+    pattern: /ensureGlobalPackage\(agent, distribution.kind, distribution.packageName!, hostEnvironment\)/,
+    replacement: "ensureGlobalPackage(agent, distribution.kind, distribution.packageName!, hostEnvironment, true)",
+  },
+  {
+    why: "Use the Engine maintenance runner for a registry update into a new versioned prefix.",
+    file: "packages/provider-acp-registry/src/server/driver.ts",
+    pattern: /resolveMaintenance: \(\) => Effect.succeed\(MAINTENANCE\),/,
+    replacement: `resolveMaintenance: () => effectiveConfig.agentId !== "github-copilot-cli" ? Effect.succeed(MAINTENANCE)
+        : catalog.inspect(effectiveConfig, processEnvironment).pipe(
+          Effect.map(inspection => inspection.status === "ready" && inspection.latestVersion ? {
+            ...MAINTENANCE, latestVersion: inspection.latestVersion,
+            managedUpdate: { lockKey: "github-copilot-cli-registry",
+              run: () => catalog.prepare({ agentId: effectiveConfig.agentId }).pipe(Effect.asVoid) },
+          } : MAINTENANCE),
+          Effect.orElseSucceed(() => MAINTENANCE),
+        ),`,
+  },
+  {
+    why: "Project the registry advisory from the same installed version used by Chats.",
+    file: "packages/provider-acp-registry/src/server/driver.ts",
+    pattern: /import \{ makeManualOnlyProviderMaintenanceCapabilities \}/,
+    replacement: "import { createProviderVersionAdvisory, makeManualOnlyProviderMaintenanceCapabilities }",
+  },
+  {
+    why: "Publish a registry update only for an installed Copilot with a newer release.",
+    file: "packages/provider-acp-registry/src/server/driver.ts",
+    pattern: /  return baseSnapshot\(\{\n    \.\.\.input,\n    \.\.\.\(input.inspection/,
+    replacement: `  const snapshot = baseSnapshot({
+    ...input,
+    ...(input.inspection`,
+  },
+  {
+    why: "Use the same version comparison for registry and package maintenance.",
+    file: "packages/provider-acp-registry/src/server/driver.ts",
+    pattern: /\n}\n\nexport const checkAcpRegistryProviderStatus/,
+    replacement: `
+  if (input.inspection.status !== "ready" || !input.inspection.latestVersion) return snapshot;
+  const advisory = createProviderVersionAdvisory({ driver: DRIVER_KIND, currentVersion: snapshot.version,
+    latestVersion: input.inspection.latestVersion, checkedAt: snapshot.checkedAt });
+  return { ...snapshot, versionAdvisory: { ...advisory, canUpdate: true, message: null } };
+}
+
+export const checkAcpRegistryProviderStatus`,
+  },
   {
     why: "An installed agy keeps its own sign-in and uses its dedicated adapter's version check and prompt boundary when steering.",
     file: "packages/provider-acp-registry/src/server/adapter.ts",
@@ -273,7 +410,14 @@ export const layerTools = Layer.mergeAll(
     why: "Capabilities and delegation read only the Ready AI agent apps on this Mac.",
     file: "apps/server/src/mcp/OrchestratorMcpService.ts",
     pattern: /const loadProviders = providerRegistry.getProviders;/,
-    replacement: 'const readyProviders = (providers: ReadonlyArray<ServerProvider>) => providers.filter(p => p.status === "ready" && ["claudeAgent", "codex", "pi", "antigravity"].includes(p.instanceId));\n  const loadProviders = providerRegistry.getProviders.pipe(Effect.map(readyProviders));',
+    replacement: `const readyProviders = (providers: ReadonlyArray<ServerProvider>) => readyChatProviders(providers, ${JSON.stringify(Object.keys(harnessApps))});
+  const loadProviders = providerRegistry.getProviders.pipe(Effect.map(readyProviders));`,
+  },
+  {
+    why: "The settings catalog also defines which Ready apps a Chat can delegate to.",
+    file: "apps/server/src/mcp/OrchestratorMcpService.ts",
+    pattern: /import \* as Clock from "effect\/Clock";/,
+    replacement: 'import { readyChatProviders } from "./AmpleFileProviders.ts";\nimport * as Clock from "effect/Clock";',
   },
   {
     why: "A health recheck resolves against the same local provider catalogue.",

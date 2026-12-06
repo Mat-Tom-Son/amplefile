@@ -2,6 +2,7 @@
  * What the rest of the app asks of a Chat: a client that runs its turns on the
  * AmpleFile Engine, on whichever AI agent app the engine drives.
  */
+import type { RuntimeQuestion } from "../../shared/runtime-question.js";
 import type { AssistantPresentation, ChatLiveTurnPresentation, ChatToolEdit, ChatWorkTrailEntry } from "../../shared/chat-presentation.js";
 import type { ConversationState, TurnContext } from "./chat-turn.js";
 import type { AmpleFileDurableTurnUsage } from "./turn-store.js";
@@ -20,6 +21,8 @@ export interface ConversationClient {
   generateConversationTitle(): Promise<string | null>;
   completedRunId(taskId: string): string | undefined;
   getTurnUsage(taskId: string): AmpleFileDurableTurnUsage | null;
+  runtimeQuestions?(taskId: string): RuntimeQuestion[];
+  answerRuntimeQuestion?(taskId: string, requestId: string, answers: unknown): Promise<void>;
   readLiveEdit?(itemId: string, revision: string, step: number): Promise<ChatToolEdit | undefined>;
   getTurnWorkTrail(): ChatWorkTrailEntry[];
   getTurnPresentation(): AssistantPresentation | undefined;

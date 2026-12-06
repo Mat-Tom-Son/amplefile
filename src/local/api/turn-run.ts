@@ -5,7 +5,8 @@
  */
 
 import { EngineStartError } from "../engine/engine-supervisor.js";
-import { EngineTurnReadError } from "../engine/engine-conversation-client.js";
+import { unansweredRuntimeQuestion } from "../../shared/runtime-question.js";
+import { EngineTurnReadError, InterruptedRuntimeQuestion } from "../engine/engine-conversation-client.js";
 import type { ConversationClient } from "../agent/conversation-client.js";
 import { turnFileChanges } from "../agent/turn-file-changes.js";
 import { randomUUID } from "node:crypto";
@@ -81,6 +82,7 @@ export async function runAgentTurn(
   let settledStatus: SettledTurnRecord["status"] = "succeeded";
   // Quitting mid-turn is recorded like a crash (interrupted), never as a Stop the person asked for.
   let closedByApp = false;
+  let lostRuntimeQuestion = false;
   let settledMessageId: string | undefined;
   let settledError: string | undefined;
   let capturedWorkTrail: ReturnType<ConversationClient["getTurnWorkTrail"]> = [];
@@ -220,6 +222,7 @@ export async function runAgentTurn(
       capturedWorkTrail = client?.getTurnWorkTrail() ?? [];
     }
     const cancelled = isTurnCancelledError(error);
+    lostRuntimeQuestion = error instanceof InterruptedRuntimeQuestion;
     closedByApp = !state.acceptingTurns && !state.cancelledTurnTasks.has(taskId);
     if (promptStarted) {
       promptStarted = false;
@@ -229,7 +232,7 @@ export async function runAgentTurn(
     const durable = state.turnStore.get(taskId);
     let failureResultPreserved = false;
     const publicDetail = closedByApp
-      ? appClosedTurnDetail
+      ? closedTurnDetail(durable?.waitingForRuntimeAnswer)
       : cancelled
         ? "The agent was stopped before it completed this response."
         : assistantFailurePublicDetail(error);
@@ -267,7 +270,7 @@ export async function runAgentTurn(
     } catch (preservationError) {
       console.error(`Could not preserve an interrupted Worker result: ${errorMessage(preservationError)}`);
     }
-    const message = closedByApp ? appClosedTurnDetail : assistantTurnFailureMessage(error, failureResultPreserved, Boolean(partial));
+    const message = closedByApp ? publicDetail : assistantTurnFailureMessage(error, failureResultPreserved, Boolean(partial));
     settledStatus = cancelled && !closedByApp ? "aborted" : "failed";
     settledError = message;
     // A provider failure settles the harness's conversation cleanly after its bounded retry
@@ -285,7 +288,7 @@ export async function runAgentTurn(
     // turn and what the harness reported it used.
     const turnUsage = client?.getTurnUsage(taskId) ?? null;
     await state.turnStore.settle(taskId, {
-      status: closedByApp ? "interrupted" : settledStatus,
+      status: closedByApp || lostRuntimeQuestion ? "interrupted" : settledStatus,
       ...(settledMessageId ? { messageId: settledMessageId } : {}),
       ...(settledError ? { error: settledError } : {}),
       assistantText: durableText,
@@ -299,7 +302,7 @@ export async function runAgentTurn(
     // task-scoped record, so a waiter or the overview reads a current request
     // state on the next tick.
     await state.requests.settleTurn(taskId, {
-      status: closedByApp ? "interrupted" : settledStatus,
+      status: closedByApp || lostRuntimeQuestion ? "interrupted" : settledStatus,
       ...(settledMessageId ? { messageId: settledMessageId } : {}),
       ...(settledError ? { error: settledError } : {}),
       ...(turnUsage ? { usage: turnUsage } : {}),
@@ -358,6 +361,10 @@ function resolveTurnRequestId(state: LocalApiState, taskId: string): string {
 
 const appClosedTurnDetail = "AmpleFile closed before this turn finished. It was not run again because completed tools may already have changed something.";
 
+function closedTurnDetail(waiting?: boolean) {
+  return waiting ? unansweredRuntimeQuestion + " " + appClosedTurnDetail : appClosedTurnDetail;
+}
+
 export async function recoverDurableTurnState(state: LocalApiState): Promise<void> {
   const records = state.turnStore.list().sort((left, right) => left.updatedAt.localeCompare(right.updatedAt));
   for (const record of records.filter((candidate) => candidate.status !== "accepted" && candidate.status !== "running").slice(-maxSettledTurnRecords)) {
@@ -380,6 +387,7 @@ export async function recoverDurableTurnState(state: LocalApiState): Promise<voi
     if (existingResponse) {
       const status = existingResponse.interruption?.reason === "cancelled"
         ? "aborted" as const
+        : existingResponse.interruption?.reason === "app_interrupted" ? "interrupted" as const
         : existingResponse.interruption ? "failed" as const : "succeeded" as const;
       const settled = await state.turnStore.settle(record.turnId, {
         status,
@@ -398,7 +406,7 @@ export async function recoverDurableTurnState(state: LocalApiState): Promise<voi
       if (settled) rememberDurableSettledTurn(state, settled);
       continue;
     }
-    const detail = appClosedTurnDetail;
+    const detail = closedTurnDetail(record.waitingForRuntimeAnswer);
     const partial = record.assistantText.trim();
     const recoveredMessage: ChatMessage = {
       id: randomUUID(),

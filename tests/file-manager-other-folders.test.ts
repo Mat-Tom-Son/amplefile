@@ -76,7 +76,6 @@ test("a folder handed to AmpleFile opens in the computer place with its file sel
   assert.equal(dom.container.querySelector('.fm-sidebar [aria-current="page"]'), null, "the location belongs to no sidebar row");
   const crumbs = [...dom.container.querySelectorAll(".fm-crumb")].map((crumb) => crumb.textContent);
   assert.deepEqual(crumbs.slice(-3), ["srv", "shared", "report.pdf"]);
-  assert.equal(dom.container.querySelector(".fm-status")?.textContent, "1 of 2 selected", "the item count counts the folder shown");
   // The folder stands on its own, so with nothing selected the panel offers to connect it.
   await dom.act(() => { dom.container.querySelector<HTMLElement>('[role="grid"]')!.click(); });
   await dom.waitFor(() => [...dom.container.querySelectorAll("button")].some((button) => button.textContent === "Connect This Folder"));

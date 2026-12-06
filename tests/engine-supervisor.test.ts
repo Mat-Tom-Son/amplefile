@@ -27,24 +27,37 @@ async function withEngineHome<Result>(body: (home: string, recorded: () => Promi
   }
 }
 
-test("the engine starts on loopback with its own home, reporting off, and update checks off", async () => {
+test("the engine starts on loopback with its own home, a private PATH, reporting off, and provider update checks on", async () => {
   await withEngineHome(async (home, recorded) => {
     const directory = join(home, "userdata");
     await mkdir(directory, { recursive: true });
     await writeFile(join(directory, "settings.json"), JSON.stringify({
+      enableProviderUpdateChecks: false,
       continueThreadsAfterServerUpdate: true,
+      providerInstances: { codex: { driver: "codex", enabled: true, config: { setupMode: "managed" } } },
       projectSettingsOverrides: { existing: { continueThreadsAfterServerUpdate: true, threadTitleInstructions: "Use short titles." } },
     }));
+    const hostPath = process.env.PATH;
     const engine = await startEngine({ entry: fakeEngine, home });
     try {
       assert.match(engine.origin, /^http:\/\/127\.0\.0\.1:\d+$/);
+      const settings = JSON.parse(await readFile(join(directory, "settings.json"), "utf8"));
+      assert.equal(settings.providerInstances.copilot.driver, "acpRegistry");
+      assert.equal(settings.providerInstances.copilot.enabled, true);
+      assert.equal(settings.providerInstances.copilot.config.agentId, "github-copilot-cli");
+      assert.equal(settings.providerInstances.copilot.config.distribution, "auto");
+      assert.equal(settings.providerInstances.copilot.config.commandPath, undefined);
+      assert.equal(settings.providerInstances.codex.config.setupMode, "managed");
       const [start] = await recorded();
+      if (process.platform === "darwin") assert.deepEqual(start.started.path.split(":").slice(0, 2),
+        [join(dirname(fakeEngine), "bin"), join(home, "tools", "pi", "bin")]);
+      assert.equal(process.env.PATH, hostPath);
       assert.equal(start.started.home, home);
       assert.equal(start.started.cliState, dirname(home));
       assert.equal(start.started.resumesThreads, false);
       assert.deepEqual(start.started.project, { threadTitleInstructions: "Use short titles." });
       assert.equal(start.started.telemetry, "false");
-      assert.deepEqual([start.started.mode, start.started.host, start.started.tailscale, start.started.updates], ["desktop", "127.0.0.1", false, false]);
+      assert.deepEqual([start.started.mode, start.started.host, start.started.tailscale, start.started.updates], ["desktop", "127.0.0.1", false, true]);
     } finally {
       await engine.stop();
     }

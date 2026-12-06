@@ -37,7 +37,7 @@ Delegated tasks appear in the [request record](docs/collaboration-contract.md#de
 1. [Download the latest release](https://github.com/Mat-Tom-Son/amplefile/releases/latest)
    for an Apple-silicon Mac running macOS 13.5 or later and drag AmpleFile to Applications.
 2. Open it. First run connects your AI: it lists the AI agent apps on your
-   Mac (Claude Code, Codex, Antigravity, or Pi). Pick a ready app or use its
+   Mac (Claude Code, Codex, Antigravity, GitHub Copilot, or Pi). Pick a ready app or use its
    setup row in the tour or **Settings → AI Providers**. Chats use the account
    connected to that app and may incur charges. Change the model anytime in
    **Settings → AI Models**.
@@ -73,7 +73,7 @@ native app, tests, and what to do when the toolchain is wrong.
   with its own Worker and Chats. It is never moved or converted; it stays usable
   in Finder and your other tools. Connected Folders can nest, and `@` in a
   message box addresses a Worker. Open a Worker Chat with one click under **Chats** in the sidebar.
-  Its row shows when the Worker has a question or a new reply.
+  Its row shows when the Worker has a question or a new reply. Answer a live harness question in the Chat to continue the same turn.
 - **Any folder.** The window also opens your Desktop, Documents, Downloads,
   and any other folder on your computer, from Go to Folder, the path bar, or
   Finder, as plain folders with no Worker until you connect one.

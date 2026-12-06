@@ -1,7 +1,7 @@
 /**
  * Settings → AI Providers and the composer's model picker.
  *
- * Chats run on the harnesses on this Mac (Claude Code, Codex, Antigravity, Pi),
+ * Chats run on the harnesses on this Mac (Claude Code, Codex, Antigravity, GitHub Copilot, Pi),
  * and the models offered are theirs, grouped by harness. `harnesses` says
  * whether each is installed and signed in, and how to get it.
  */

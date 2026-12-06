@@ -109,10 +109,11 @@ export function TourSpotlight({ step, live, children, onClose }: {
       const contentHeight = step === "model" ? Math.min(content.offsetHeight, vh / 2) : content.offsetHeight;
       const { x, y, side, arrow, height } = tourPlacement(rect, panel.offsetWidth, contentHeight, window.innerWidth, vh);
       const bounds = [rect ? rect.left - 3 : 0, rect ? rect.top - 3 : 0, rect ? rect.width + 6 : 0, rect ? rect.height + 6 : 0];
-      const signature = [x, y, side, arrow, height, ...bounds].join(",");
+      const signature = [Boolean(rect), x, y, side, arrow, height, ...bounds].join(",");
       if (signature !== previous) {
         previous = signature;
         layer.dataset.side = side;
+        layer.dataset.targetVisible = String(Boolean(rect && rect.width && rect.height));
         ["--spot-x", "--spot-y", "--spot-width", "--spot-height", "--card-x", "--card-y", "--arrow", "--card-height"].forEach((key, i) =>
           layer.style.setProperty(key, `${[...bounds, x, y, arrow, height][i]}px`));
         schedule();

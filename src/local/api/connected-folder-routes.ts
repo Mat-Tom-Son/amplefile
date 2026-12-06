@@ -39,11 +39,15 @@ import { runConnectedFolderMutations, runSettledConnectedFolderDeletion } from "
 import { clientKey, connectedFolderRootKey, type LocalApiRequest, type LocalApiState } from "./state.js";
 
 /** Content-free activity for the window, including Worker Chats no tab shows. */
-export function workerChatActivity({ activeTurnTasks, requests }: Pick<LocalApiState, "activeTurnTasks" | "requests">) {
+export function workerChatActivity({ activeTurnTasks, requests, clients }: Pick<LocalApiState, "activeTurnTasks" | "requests" | "clients">) {
   const running = [...activeTurnTasks.values()]
     .filter(task => task.connectedFolderId !== ampleFileAgentScopeId)
     .map(({ connectedFolderId, conversationId }) => ({ connectedFolderId, conversationId }));
   const questions = new Map<string, { connectedFolderId: string; conversationId: string }>();
+  for (const [taskId, owner] of activeTurnTasks) {
+    const key = clientKey(owner.connectedFolderId, owner.conversationId);
+    if (owner.connectedFolderId !== ampleFileAgentScopeId && clients.get(key)?.runtimeQuestions?.(taskId).length) questions.set(key, owner);
+  }
   for (const question of requests.openQuestions()) {
     if (question.respondent !== "person" || (question.expiresAt && Date.parse(question.expiresAt) <= Date.now())) continue;
     const owner = requests.get(question.requestId)?.owner;

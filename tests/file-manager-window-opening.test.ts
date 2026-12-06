@@ -266,7 +266,7 @@ test("a window that comes back with kept tabs and is handed a place shows the pl
   await harness.dom.render(windowWithPlace(harness, { id: 9, location: { place: gardenPlace, path: "" }, select: null }, record));
   assert.deepEqual(record.firstFrame, { title: "Garden", info: "Garden", placeholder: "Work in Garden" });
   assert.deepEqual(record.switched, ["garden"]);
-  await harness.dom.waitFor(() => harness.dom.container.querySelectorAll(".fm-folder-tabs [role=\"tab\"]").length === 2);
+  await harness.dom.waitFor(() => harness.dom.container.querySelectorAll('[aria-label="Folder Tabs"] [role="tab"]').length === 2);
   // Back returns the front tab to the folder it was showing.
   await harness.dom.act(() => harness.dom.container.querySelector<HTMLButtonElement>('button[aria-label="Back"]')!.click());
   await harness.dom.waitFor(() => shown(harness.dom.container).title === "Notes");

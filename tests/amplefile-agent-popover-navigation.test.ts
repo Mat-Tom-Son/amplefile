@@ -106,7 +106,7 @@ test("fold history pins replies, preserves per-chat drafts, and ignores late rea
   assert.equal(document.activeElement?.getAttribute("aria-label"), "Search chats");
   const disclosure = dom.container.querySelector<HTMLButtonElement>('[aria-label="Show Children of Workshop plan"]')!;
   assert.equal(disclosure.getAttribute("aria-expanded"), "false");
-  assert.match(dom.container.querySelector("#agent-chat-history")!.textContent!, /Needs Your Answer/);
+  assert.match(dom.container.querySelector(".agent-chat-row")!.textContent!, /Workshop plan.*Question/);
   await dom.act(() => disclosure.click());
   assert.match(dom.container.querySelector(".agent-child-row")!.textContent!, /Question · Codex · Astra/);
   await click(".agent-child-row button");

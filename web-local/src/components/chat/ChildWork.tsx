@@ -11,7 +11,7 @@ import { ChildNavigation, ChildStatus, childAt, childElapsed } from "./ChildChat
 import { useTranscriptScroll } from "./useTranscriptScroll";
 import { ChatMessageRow } from "./messages";
 import { EarlierMessages, TranscriptRows } from "./TranscriptRows";
-import { WorkQuestionCard } from "./WorkRequest";
+import { RuntimeQuestionForm } from "./WorkRequest";
 
 function ChildMetadata({ child, question }: { child: ChatChild; question: boolean }) {
   const [now, setNow] = useState(Date.now);
@@ -142,16 +142,11 @@ function ChildView({ url, path, parentTitle, back, fixture, fixtureStatus, onAns
     </div>
     {work ? <ChildTranscript work={work} url={url} folder={folder}>
       {work.questions.map(request => <section className="work-request" key={request.requestId} aria-label="Question" tabIndex={-1}>
-        <WorkQuestionCard from={work.child.title} fields={request.questions} draftScope={JSON.stringify([url, request.requestId])}
-          submit={async answers => {
-            if (fixture) setWork({ ...work, questions: work.questions.filter(q => q.requestId !== request.requestId), child: { ...work.child, status: "running" } });
-            else {
-              await api(url, { method: "POST", body: { requestId: request.requestId, answers } });
-              refresh(n => n + 1);
-            }
-            onAnswered();
-            return true;
-          }} />
+        <RuntimeQuestionForm question={request} from={work.child.title} url={url} fixture={fixture} onAnswered={() => {
+          if (fixture) setWork({ ...work, questions: work.questions.filter(q => q.requestId !== request.requestId), child: { ...work.child, status: "running" } });
+          else refresh(n => n + 1);
+          onAnswered();
+        }} />
       </section>)}
       {readError}
     </ChildTranscript> : <div className="child-chat-loading">{readError || <p className="child-note" role="status">Loading Chat…</p>}</div>}

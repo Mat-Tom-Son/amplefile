@@ -201,6 +201,10 @@ export async function getClient(
         actor: { kind: "assistant", connectedFolderId, conversationId, cwd: connectedFolderRoot } });
       return () => { state.kernel.finishTask(task.id); };
     },
+    async onQuestionWaitChanged(taskId, waiting) {
+      await state.turnStore.setRuntimeQuestionWait(taskId, waiting);
+      publishControlHint(state, "activity", connectedFolderId);
+    },
     onChildrenChanged: () => publishControlHint(state, "connected-folders", connectedFolderId),
     onFileWrite: event => noteFileToolWrite(state, event),
     connectedFolderId,

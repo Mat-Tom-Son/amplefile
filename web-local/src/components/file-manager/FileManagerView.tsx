@@ -38,7 +38,6 @@ import {
   fileKindLabel,
   collapseCrumbs,
   fileManagerPathBar,
-  fileManagerStatusText,
   formatFileManagerDate,
   nextFileManagerSort,
   fileManagerSuggestions,
@@ -100,12 +99,12 @@ import { useFileOperations } from "./useFileOperations";
 import { FileOperationsTray } from "./FileOperationsTray";
 import { useConflictQuestion } from "./ConflictDialog";
 import { RecentsGlyph, TrashGlyph } from "./file-manager-glyphs";
-import { TintedFolder } from "./file-manager-folder";
+import { FolderIdentityIcon, TintedFolder } from "./file-manager-folder";
 import { useFolderAutomations } from "../../hooks/useFolderAutomations";
 import { useCalendarDay } from "../../hooks/useCalendarDay";
 // Drives, the Trash, thumbnails, folder sizes, plain-folder search, and the window with no Connected Folder.
-import { currentDriveKey, driveLocation, driveRows, ejectMessage, locationIsOnDrive, statusWithSpace, type DriveRow, type MountableVolume } from "./file-manager-drives";
-import { useDrives, useVolumeSpace } from "./useDrives";
+import { currentDriveKey, driveLocation, driveRows, ejectMessage, locationIsOnDrive, type DriveRow, type MountableVolume } from "./file-manager-drives";
+import { useDrives } from "./useDrives";
 import { TrashView } from "./TrashView";
 import { type TrashItem } from "./file-manager-trash";
 import { useRememberedFolderSizes } from "./file-manager-folder-size";
@@ -360,7 +359,6 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
   /** What the tab's list area shows: the folder, the Trash, or Recents. */
   const setTabView = (next: FolderTabView) => folderTabs.update(tabId, (tab) => tab.view === next ? tab : { ...tab, view: next, resultKey: null });
   const [trashSelection, setTrashSelection] = useState<TrashItem[]>([]);
-  const [trashCount, setTrashCount] = useState<number | null>(null);
   // Mounted drives, kept current by the host's events, and the one being ejected.
   const drives = useDrives(fixtureMode);
   const [ejecting, setEjecting] = useState<string | null>(null);
@@ -383,8 +381,15 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
   // they stay as the folder shown changes. A tab a Worker opens arrives as the
   // tab strip alone; the person decides how much of the area the page takes.
   const mainRef = useRef<HTMLElement | null>(null);
-  const { browser, browserShown, browserLayout, setBrowserLayout, browserFraction, setBrowserFraction, setBrowserViewingPageId, toggleBrowser } =
+  const { browser, browserShown, browserOn, browserLayout, setBrowserLayout, browserFraction, setBrowserFraction, setBrowserViewingPageId, toggleBrowser } =
     useWindowBrowser(fixture ? fixture.browser ?? null : window.ampleFileDesktop?.browser ?? null, onError);
+  // Turned off, the pane slides away before it leaves the page.
+  const [browserPaneLingers, setBrowserPaneLingers] = useState(browserLayout !== "hidden");
+  useEffect(() => {
+    if (browserLayout !== "hidden") { setBrowserPaneLingers(true); return; }
+    const timer = window.setTimeout(() => setBrowserPaneLingers(false), 240);
+    return () => window.clearTimeout(timer);
+  }, [browserLayout]);
   /** Whose Worker is using a page, and the way to its Chat: the Chat opens in the panel, in its own Connected Folder. */
   function describeBrowserWorker(owner: string): BrowserPaneWorker | null {
     const chat = browserWorkerChat(owner);
@@ -551,7 +556,6 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
     if (shownTabRef.current === tabId) return;
     shownTabRef.current = tabId;
     setTrashSelection([]);
-    setTrashCount(null);
   }, [tabId]);
 
   /** Keeps where the tab in front is scrolled, for when it comes back. */
@@ -613,16 +617,16 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
 
   function restoreTabFocusAfterClose() {
     const previous = document.activeElement;
-    if (!previous?.closest(".fm-folder-tabs")) return;
+    if (!previous?.closest(".fm-files .fm-tab-bar")) return;
     window.requestAnimationFrame(() => {
       if (previous.isConnected || document.activeElement !== document.body) return;
-      const target = document.querySelector<HTMLElement>('.fm-folder-tabs [role="tab"][aria-selected="true"]')
+      const target = document.querySelector<HTMLElement>('[aria-label="Folder Tabs"] [role="tab"][aria-selected="true"]')
         ?? document.querySelector<HTMLElement>('.fm-files [role="grid"]:not([hidden])');
       target?.focus({ preventScroll: true });
     });
   }
 
-  function openFolderTabMenu(id: string, event: MouseEvent<HTMLButtonElement>) {
+  function openFolderTabMenu(id: string, event: MouseEvent<HTMLDivElement>) {
     if (tabItems.length === 1 && !window.ampleFileDesktop?.window?.control) { event.preventDefault(); return; }
     void menus.openTabMenu(event, tabItems.length > 1, tabItems.at(-1)?.id !== id, command => {
       if (!folderTabs.current().tabs.some(tab => tab.id === id)) return;
@@ -1003,11 +1007,11 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
     });
   }
 
-  const openedFixtureChild = useRef(false);
+  const openedFixtureChat = useRef(false);
   useEffect(() => {
-    if (!fixture || openedFixtureChild.current || !connectedFolders.some(folder => folder.id === "fixture-home")) return;
-    openedFixtureChild.current = true;
-    openChat("fixture-home", "fixture-chat-1", "Compare contractor estimates", ["pricing"]);
+    if (!fixture || openedFixtureChat.current || !connectedFolders.some(folder => folder.id === "fixture-home")) return;
+    openedFixtureChat.current = true;
+    openChat("fixture-home", "fixture-weekend-plan", "Plan the weekend work");
   }, [fixture, connectedFolders]);
 
   function newChat() {
@@ -1055,7 +1059,7 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
         if (!browserShown || !browser.activeId) return;
         browser.close(browser.activeId);
         // The keyboard stays in the tab strip, so the next ⌘W closes the next tab.
-        window.requestAnimationFrame(() => document.querySelector<HTMLElement>('.fm-browser-tab [role="tab"][tabindex="0"]')?.focus());
+        window.requestAnimationFrame(() => document.querySelector<HTMLElement>('[aria-label="Browser Tabs"] [role="tab"][tabindex="0"]')?.focus());
         return;
       }
       closeTab();
@@ -1239,7 +1243,6 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
   function openTrash() {
     setQuery("");
     setTrashSelection([]);
-    setTrashCount(null);
     setTabView("trash");
     setBrowserLayout((current) => current === "full" ? "split" : current);
   }
@@ -1474,13 +1477,10 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
       : [{ label: searchScope === "here" ? `Searching “${folderName}”` : "Searching all Connected Folders", path: null, nativePath: "" }]
     : fileManagerPathBar(placeRoot, location.path, single?.name);
   const status = listing.status;
-  const statusText = trashOpen
-    ? trashCount === null ? "" : fileManagerStatusText(trashCount, trashSelection.length)
-    : recentsOpen && !searchMode
-    ? recentsError ? "" : recents ? fileManagerStatusText(recents.length, recentChosen ? 1 : 0) : "Loading…"
-    : searchMode
+  // The path bar carries no counts: only a search says how far it has got.
+  const statusLine = searchMode
     ? plainSearch && plainFolderSearch.error ? "" : searchStatusText(searchProgress, searchChosen ? 1 : 0)
-    : status === "ready" ? fileManagerStatusText(visible.length, selected.size, { partial: listing.truncated }) : "";
+    : recentsOpen && !recents && !recentsError ? "Loading…" : "";
   const sidebarStandard = sidebarStandardFolders(standard.folders, connectedFolders).filter(folder =>
     !fixtureMode || !connectedFolders.some(connected => sameFolder(folder.root, connected.connectedFolderRoot)));
   const columns: ReadonlyArray<{ key: FileManagerSortKey; label: string }> = [
@@ -1490,9 +1490,6 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
     { key: "kind", label: "Kind" },
   ];
   const isCurrent = (candidate: FileManagerPlace) => !recentsOpen && !trashOpen && samePlace(candidate, place);
-  // The path bar adds the free space on the folder's drive, as Finder's status bar does.
-  const volumeSpace = useVolumeSpace(trashOpen || recentsOpen ? null : place, location.path, listing.changeCount, fixtureMode);
-  const statusLine = trashOpen || recentsOpen || searchMode || status !== "ready" ? statusText : statusWithSpace(statusText, volumeSpace);
   const sidebarDrives = useMemo(() => driveRows(drives.volumes, computerName()), [drives.volumes]);
   const currentDrive = recentsOpen || trashOpen ? null : currentDriveKey(sidebarDrives, location);
   const parentChatKey = panelOpen && folderPanel && panelChat?.open && panelChat.connectedFolderId === connectedFolder?.id && panelChat.activeId
@@ -1512,7 +1509,6 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
   const workerChanges = runningHere ? null : worker.changes;
   const markedPaths = workerChanges?.markedPaths ?? null;
   // Rows are memoised on their entry; the day keeps "Today at…" true after midnight.
-  const hasWorkerMarks = useMemo(() => markedPaths && visible.some(entry => markedPaths.has(entry.path)), [markedPaths, visible]);
   const calendarDay = useCalendarDay();
 
   // Row handlers stay the same object for the window's life, so a selection
@@ -1552,7 +1548,14 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
   // The strip: each tab's title, with enough of the path to tell two same-named folders apart.
   const tabNamings = folderTabs.tabs.map(tabNaming);
   const tabTitles = folderTabTitles(tabNamings);
-  const tabItems: FolderTabItem[] = folderTabs.tabs.map((tab, index) => ({ id: tab.id, title: tabTitles[index]!, detail: tabNamings[index]!.detail, takesDrop: tab.view === "folder" }));
+  const tabItems: FolderTabItem[] = folderTabs.tabs.map((tab, index) => {
+    const { place } = tab.history.location;
+    const folder = tab.view === "folder" && place.kind === "connected-folder" ? connectedFolders.find(item => item.id === place.id) : undefined;
+    return {
+      id: tab.id, title: tabTitles[index]!, tooltip: tabNamings[index]!.detail, takesDrop: tab.view === "folder",
+      icon: <FolderIdentityIcon look={folder && folderLook(folder)} />,
+    };
+  });
 
   const firstFolder = useFirstFolderTour({
     tour, location, folderShown: folderPanel && !searchMode && browserLayout !== "full", panelOpen: panelOpen && !panelChat?.open,
@@ -1621,7 +1624,7 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
       chats={<SidebarChats touring={tour?.step === "chats"} rows={chatRows} selectedKey={selectedChildKey ?? watchedKey} folderLook={folderLook}
         onOpen={openChatRow} onNew={folderPanel && connectedFolder ? newChat : undefined}
         onRename={setRenamingChat} onDelete={row => void deleteChat(row)} showMenu={menus.showMenu} />}
-      foot={<SidebarFoot onOpenSettings={() => { if (tour?.step === "settings") tour.finish(); onOpenSettings(); }} update={onUpdateAction ? <UpdateIndicator status={updateStatus} onUpdateAction={onUpdateAction} onOpenAbout={() => onOpenSettings("about")} /> : null} />}
+      foot={<SidebarFoot fixture={fixtureMode} onOpenSettings={() => { if (tour?.step === "settings") tour.finish(); onOpenSettings(); }} update={onUpdateAction ? <UpdateIndicator status={updateStatus} onUpdateAction={onUpdateAction} onOpenAbout={() => onOpenSettings("about")} /> : null} />}
     />
 
     <PaneResizer spec={sidebarWidthSpec} side="left" width={sidebarWidth} label="Resize the sidebar" shellRef={shellRef} otherPaneWidth={panelOpen ? panelWidth : 0} onCommit={setSidebarWidth} />
@@ -1644,7 +1647,7 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
           <button type="button" className="fm-tool" aria-label="Action" title="Action" aria-haspopup="menu" onClick={(event) => void openActionMenu(connectedFolder, event)}><MoreHorizontal20Regular /></button>
         </div> : null}
         {browser.available ? <div className="fm-capsule">
-          <button type="button" className={`fm-tool${browserShown ? " is-on" : ""}`} aria-pressed={browserShown} data-tour-target="browser" aria-label="Browser" title={browserShown ? "Hide Browser" : "Show Browser"} onClick={toggleBrowser}><Globe20Regular /></button>
+          <button type="button" className={`fm-tool fm-tool-toggle${browserOn ? " is-pressed" : ""}`} aria-pressed={browserOn} data-tour-target="browser" aria-label="Browser" title="Browser" onClick={toggleBrowser}><Globe20Regular /></button>
         </div> : null}
         <label className="fm-search">
           <Search size={14} />
@@ -1683,7 +1686,7 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
       </div> : null}
 
       {trashOpen ? <TrashView key={tabId} fixtureMode={fixtureMode} query={query}
-        selection={activeTab.trashIds ?? noTrashIds} setSelection={ids => folderTabs.update(tabId, tab => ({ ...tab, trashIds: ids }))} onShow={(next, selectPath) => showLocation(next, selectPath)} onSelectionChange={setTrashSelection} onCount={setTrashCount} onError={onError} runDeletion={runTrashDeletion} /> : null}
+        selection={activeTab.trashIds ?? noTrashIds} setSelection={ids => folderTabs.update(tabId, tab => ({ ...tab, trashIds: ids }))} onShow={(next, selectPath) => showLocation(next, selectPath)} onSelectionChange={setTrashSelection} onError={onError} runDeletion={runTrashDeletion} /> : null}
       <div
         className={`fm-content${searchMode || showingRecents ? " is-search" : ""}${dropTarget === location.path ? " is-drop-target" : ""}`}
         ref={contentRef}
@@ -1830,16 +1833,16 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
             >{crumb.label}</button>
           </span>)}
         </nav>
-        {folderPanel && !searchMode && hasWorkerMarks && <span className="fm-change-key"><span className="fm-changed-dot" aria-hidden="true" />Worker Changes</span>}
-        <span className="fm-status">{statusLine}</span>
+        {statusLine ? <span className="fm-status">{statusLine}</span> : null}
       </footer>
       </div>
       {/* The band between the folder and the browser: the slider beside the folder, a plain band over the folded strip. */}
       {browserLayout === "split" ? <BrowserSplitResizer fraction={browserFraction} mainRef={mainRef} onCommit={setBrowserFraction} />
         : browserLayout === "collapsed" ? <div className="fm-browser-divide" aria-hidden="true" /> : null}
-      {browserLayout !== "hidden" ? <BrowserPane
+      {browserLayout !== "hidden" || (browserPaneLingers && browser.tabs.length > 0) ? <BrowserPane
         browser={browser}
-        layout={browserLayout}
+        layout={browserLayout === "hidden" ? "collapsed" : browserLayout}
+        leaving={browserLayout === "hidden"}
         onLayout={setBrowserLayout}
         onViewing={setBrowserViewingPageId}
         sample={fixtureMode}
@@ -1929,6 +1932,9 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
               onOpenModelSettings={(page) => page === "providers" ? onOpenSettings("ai-providers") : onOpenSettings("ai-models", folder.id)}
               fixtureMode={fixtureMode}
               mentionFolders={mentionFoldersFor(folder)}
+              fixtureQuestion={fixtureMode && summary && activity.questions.has(keyFor(summary.id))
+                ? fixture?.conversations[folder.id]?.find(item => item.id === summary.id)?.runtimeQuestion : undefined}
+              onFixtureQuestionClosed={() => { if (summary) activity.closeFixtureQuestion(keyFor(summary.id)); }}
               fixtureConversations={chat.conversationId ? fixture?.conversations[folder.id] : undefined}
               fixtureTreeEntries={fixture?.trees[folder.id]}
               onOpenConnectedFolderFile={showChatFile}

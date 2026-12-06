@@ -65,7 +65,7 @@ test("Worker activity identifies only Chats with open questions for the person, 
   const identity = { connectedFolderId: "studio", conversationId: "same" };
   const child = await requests.beginChild({ parentTaskId: "agent", kind: "connected-folder", owner: { ...identity, connectedFolderName: "Studio" }, surface: "cli", taskId: "worker" });
   await requests.ask({ requestId: child.requestId, taskId: "worker", respondent: "parent", text: "What is my assignment?" });
-  const read = () => workerChatActivity({ requests, activeTurnTasks: new Map([["worker", identity]]) });
+  const read = () => workerChatActivity({ requests, clients: new Map(), activeTurnTasks: new Map([["worker", identity]]) });
   assert.deepEqual(read(), { running: [identity] });
   const questions = [];
   for (const text of ["Which format?", "Which size?"]) {

@@ -210,7 +210,7 @@ test("on a Mac a Connected Folder's sidebar menu offers it, the toolbar's Action
   assert.equal(opened.length, 1);
 });
 
-test("Terminal receives only the two Claude Code catalog commands", async () => {
+test("Terminal runs the selected catalog action and refuses a Copilot install or arbitrary command", async () => {
   for (const [action, command] of [["install", "curl -fsSL https://claude.ai/install.sh | bash"], ["signIn", "claude"]]) {
     await openHarnessTerminal("claudeAgent", action, async plan => {
       assert.equal(plan.command, "/usr/bin/open");
@@ -220,7 +220,13 @@ test("Terminal receives only the two Claude Code catalog commands", async () => 
       finally { await rm(dirname(path), { recursive: true, force: true }); }
     });
   }
-  for (const [app, action] of [["pi", "install"], ["claudeAgent", "echo arbitrary"], ["__proto__", "install"], ["claudeAgent", {}]]) {
+  const managedLogin = "'/Users/test/App Support/engine/tools/github-copilot-cli/1.0.121/npm/bin'/copilot login";
+  await openHarnessTerminal("copilot", "signIn", async plan => {
+    const path = plan.args[2]!;
+    try { assert.equal((await readFile(path, "utf8")).trimEnd().split("\n").at(-1), managedLogin); }
+    finally { await rm(dirname(path), { recursive: true, force: true }); }
+  }, async () => managedLogin);
+  for (const [app, action] of [["copilot", "install"], ["pi", "install"], ["claudeAgent", "echo arbitrary"], ["__proto__", "install"], ["claudeAgent", {}]]) {
     await assert.rejects(openHarnessTerminal(app, action, async () => assert.fail("Terminal must stay closed")), /Unknown Terminal action/);
   }
 });

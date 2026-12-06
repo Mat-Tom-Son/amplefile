@@ -8,7 +8,7 @@
  */
 
 import { providerStatusLabel } from "../../shared/model-defaults.js";
-import { isManagedApp, type SetupRequest } from "../../shared/harness-setup.js";
+import { isHarnessApp, isManagedApp, usesHarnessTerminal, type SetupRequest } from "../../shared/harness-setup.js";
 import { normalizeWorkerInstructions } from "../agent/worker-instructions.js";
 import { chooseImageModel, listImageModels } from "../agent/image-generation-tool.js";
 import { imageProviderList, imageProviderName, isImageProviderId } from "../agent/image-provider-keys.js";
@@ -38,11 +38,21 @@ export async function handleAiModelRoutes({ state, req, res, url, method }: Loca
     }) });
     return true;
   }
+  if (url.pathname === "/api/agent/apps/update" && method === "POST") {
+    const { app, cancelId } = await readJsonBody<{ app?: unknown; cancelId?: unknown }>(state, req);
+    if (!isHarnessApp(app)) throw badRequest("Unknown AI agent app.");
+    if (cancelId !== undefined && (typeof cancelId !== "string" || !cancelId)) throw badRequest("Invalid update operation.");
+    const choices = engineChoices(state);
+    try { await choices.updates.start(app, () => publishControlHint(state, "models"), cancelId); }
+    catch { throw badRequest("Update failed."); }
+    sendJson(res, {});
+    return true;
+  }
   if (url.pathname === "/api/agent/apps/setup" && method === "POST") {
     const { app, action, id, code } = await readJsonBody<Record<string, unknown>>(state, req, 24_576);
     if (!isManagedApp(app)) throw badRequest("Unknown AI agent app.");
     let request: SetupRequest;
-    if (action === "install" || action === "signIn") request = { action };
+    if ((action === "install" || action === "signIn") && !usesHarnessTerminal(app, action)) request = { action };
     else if (action === "cancel" && typeof id === "string") request = { action, id };
     else if (action === "submitCode" && app === "antigravity" && typeof id === "string" && typeof code === "string" && code.trim() && code.length <= 16_384) {
       request = { action, id, code: code.trim() };

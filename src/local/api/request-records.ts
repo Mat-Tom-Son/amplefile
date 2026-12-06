@@ -43,7 +43,7 @@ import { normalizeConnectedFolderRelativePath, pathContainsPath } from "./file-c
 import { errorMessage } from "./http.js";
 import { stopAmpleFileAgentRequest } from "./request-routes.js";
 import { requestHasUnsettledWork } from "./reservations.js";
-import { conversationRuntimeState, type LocalApiState } from "./state.js";
+import { clientKey, conversationRuntimeState, type LocalApiState } from "./state.js";
 
 /** A stopped request can still have a turn draining or a job stopping in its subtree. */
 function requestIsDraining(state: LocalApiState, request: AmpleFileRequestRecord): boolean {
@@ -51,15 +51,30 @@ function requestIsDraining(state: LocalApiState, request: AmpleFileRequestRecord
     || (request.state === "stopped" && requestHasUnsettledWork(state, request));
 }
 
-export function turnWaitState(
+/** A continuation may be running in an older request in this Chat. */
+export function currentChatRequest(state: LocalApiState, conversationId: string, connectedFolderId?: string) {
+  const taskId = state.activeTurnIdsByKey.get(clientKey(connectedFolderId ?? ampleFileAgentScopeId, conversationId));
+  const active = taskId ? state.requests.byTaskId(taskId) : null;
+  return active ?? state.requests.latestForConversation(conversationId, { connectedFolderId });
+}
+
+export function runtimeQuestionsForRequest(state: LocalApiState, record: AmpleFileRequestRecord | null) {
+  const latest = record?.turns.at(-1);
+  if (!record || !latest || latest.settledAt || record.stopRequestedAt || state.cancelledTurnTasks.has(latest.taskId)) return [];
+  const key = clientKey(record.owner.connectedFolderId ?? ampleFileAgentScopeId, record.owner.conversationId);
+  return state.clients.get(key)?.runtimeQuestions?.(latest.taskId) ?? [];
+}
+
+export function turnWaitStatus(
   state: LocalApiState,
   task: AmpleFileActTurnStatus,
   request: AmpleFileRequestRecord | null,
   waiting: AmpleFileActWaitingRef | null,
-): "running" | "waiting" | "settled" {
-  if (waiting || request?.state === "waiting") return "waiting";
-  if (task.state === "running" || (request && (!isAmpleFileRequestTerminalState(request.state) || requestIsDraining(state, request)))) return "running";
-  return "settled";
+): { waitState: "running" | "waiting" | "settled"; waitingForRuntimeAnswer?: true } {
+  if (runtimeQuestionsForRequest(state, request).length) return { waitState: "waiting", waitingForRuntimeAnswer: true };
+  if (waiting || request?.state === "waiting") return { waitState: "waiting" };
+  if (task.state === "running" || (request && (!isAmpleFileRequestTerminalState(request.state) || requestIsDraining(state, request)))) return { waitState: "running" };
+  return { waitState: "settled" };
 }
 
 export async function turnResultForScope(
@@ -74,7 +89,7 @@ export async function turnResultForScope(
   const request = record && (record.owner.connectedFolderId ?? ampleFileAgentScopeId) === scopeId ? record : null;
   taskId = request?.turns.at(-1)?.taskId ?? taskId;
   const task = turnStatusFor(state, scopeId, taskId);
-  if (turnWaitState(state, task, request, null) !== "settled") {
+  if (turnWaitStatus(state, task, request, null).waitState !== "settled") {
     const group = scopeId === ampleFileAgentScopeId ? "agent" : "chat";
     throw new AmpleFileCliError("conflict", `The request is still outstanding. Use ${group} wait or ${group} status --task.`);
   }

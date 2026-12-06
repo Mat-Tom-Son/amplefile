@@ -85,7 +85,7 @@ identity by default. Follow the [candidate guidance](macos-build.md#interactive-
 before launching one.
 
 Real Worker and AmpleFile Agent turns run on an AI agent app installed and
-signed in on this Mac (Claude Code, Codex, Antigravity, or Pi) and may incur
+signed in on this Mac (Claude Code, Codex, Antigravity, GitHub Copilot, or Pi) and may incur
 charges. Exported in the shell, `AMPLEFILE_ENGINE_HARNESS` and `AMPLEFILE_ENGINE_MODEL` name the
 harness and model a development run uses; otherwise it uses the one chosen in
 Settings, or the first that is ready. The browser development host and unpackaged desktop load the root
@@ -282,7 +282,7 @@ settle so newly armed timers can run.
 ## AmpleFile Engine
 
 The **AmpleFile Engine** is a separate server process that runs agent harnesses
-(Claude Code, Codex, Antigravity, Pi) as outside processes behind one protocol.
+(Claude Code, Codex, Antigravity, GitHub Copilot, Pi) as outside processes behind one protocol.
 Every Chat runs on it. The packaged Mac app ships it; an unpackaged app, the
 browser development lane, and `amplefile:drive` run the one
 `npm run engine:build` left under `out/engine/` and stop with that instruction
@@ -315,7 +315,7 @@ build instead of quietly leaving the old behaviour in.
 
 The build leaves the engine as it runs and ships in `out/engine/package/`: the
 built server without its source maps, its runtime dependencies under `node_modules/`,
-the Node that runs it, both licenses, and
+its Node, npm under `lib/node_modules/npm/`, their licenses, and
 `THIRD_PARTY_LICENSES.md`, the license of every package the server is built
 from as the package manager reads them. The folder is put together beside its
 place and moved in whole.
@@ -340,7 +340,7 @@ A Chat's turns run on the engine:
 - `src/local/engine/engine-supervisor.ts` owns the engine's life: it listens on
   loopback only, keeps its state in an `engine` folder under the app state root,
   starts with automatic continuation disabled globally and for every project.
-  Usage reporting and update checks are off. The app passes per-launch secrets
+  Provider update checks are on. Usage reporting is off. The app passes per-launch secrets
   through a private bootstrap pipe. It verifies the Engine's readiness challenge
   on loopback and exchanges a desktop bootstrap token for an expiring access token
   held in memory. The Engine watches its parent and stops when the app exits. `engine-rpc.ts` is one connection to it. `engine-chats.ts`
@@ -384,7 +384,7 @@ A Chat's turns run on the engine:
 - `harness-choices.ts` keeps which harness and model run Chats. AmpleFile
   bundles no harness: it uses the ones already installed, and the engine
   reports which are installed and signed in. It offers them in the order
-  Claude Code, Codex, Antigravity, Pi, and with no choice made a Chat runs on
+  Claude Code, Codex, Antigravity, GitHub Copilot, Pi, and with no choice made a Chat runs on
   the first that is ready. A working local Codex or Antigravity installation
   keeps its driver and sign-in. Choosing setup switches Codex to its managed
   provider or Antigravity to its dedicated ACP driver. Both resolve local
@@ -431,8 +431,28 @@ model, and `/api/agent/thinking` saves reasoning preferences. The composer,
 Customize Connected Folder, and AI Models all save model choices through
 `PUT /api/agent/model-defaults`. **Settings → AI Providers** and the tour read
 `GET /api/agent/apps` for app readiness and setup progress. Codex and Antigravity
-actions use `POST /api/agent/apps/setup`. Claude Code setup opens Terminal on the
-Mac. Pi and the browser preview of Claude Code offer **Copy**.
+actions and GitHub Copilot and Pi installation use `POST /api/agent/apps/setup`.
+The Engine registers `copilot` with the ACP Registry driver for `github-copilot-cli`.
+**Install** calls `server.prepareAcpRegistryAgent`. The registry chooses the
+distribution. The Engine’s private `bin/` supplies Node, npm and npx. npm reads the person’s
+`~/.npmrc`. The registry package lives in
+the Engine’s versioned tools directory. The row shows **Installing…** until
+the call completes. **Cancel** interrupts that request. Copilot’s **Sign In**
+runs the installed CLI’s `login` command in Terminal. Claude Code setup also
+opens Terminal on the Mac. Pi installs with npm’s `--ignore-scripts` in
+`engine/tools/pi`. Its configured binary path lets the driver recognize its
+global npm prefix. Pi sign-in opens Terminal. A JavaScript launcher for a
+managed app uses the Engine’s Node by absolute path. The browser offers
+**Copy** for Terminal actions. Settings, the tour and the sidebar read update
+availability and progress from `GET /api/agent/apps`. For managed Codex and
+Antigravity, `POST /api/agent/apps/update` starts the vendor download with
+`provider.install.start`. Its subscription reports the offered and installed
+versions, download progress and the operation ID for `provider.install.cancel`.
+Other updates use the provider snapshot’s version advisory and
+`server.updateProvider` by driver and instance. T3 waits for work using a
+shared executable before replacing it. Managed downloads install beside
+the versions held by open sessions. Copilot prepares the new
+registry version in its own prefix while Chats can use the prepared copy.
 Under it, **Image Providers** shows
 the `providers` list from `GET /api/agent/auth` (Google and OpenAI, with each
 key's configured status). `POST /api/agent/configure` saves a key and
@@ -505,7 +525,7 @@ refs under `refs/amplefile-engine/`.
   harness open and read a page in the built-in browser in Electron.
 - `npm run local:dev`, `npm run desktop:smoke` and
   `npm run amplefile:drive -- …` run Chats on the built engine.
-  `AMPLEFILE_ENGINE_HARNESS` (`claudeAgent`, `codex`, `antigravity`, `pi`) and
+  `AMPLEFILE_ENGINE_HARNESS` (`claudeAgent`, `codex`, `antigravity`, `copilot`, `pi`) and
   `AMPLEFILE_ENGINE_MODEL` name what runs Chats until a choice is made in
   Settings; otherwise the first ready harness and its first model do.
 

@@ -1,6 +1,6 @@
 import { lstat, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { harnessApps } from "../../src/shared/harness-setup.js";
+import { harnessApps, usesHarnessTerminal } from "../../src/shared/harness-setup.js";
 import { isAbsolute, join } from "node:path";
 import type { OpenWithLaunchPlan } from "./open-with.js";
 
@@ -52,11 +52,16 @@ export async function openFolderInTerminal(options: {
 }
 
 /** LaunchServices opens this fixed command in a new Terminal without Apple Events permission. */
-export async function openHarnessTerminal(app: unknown, action: unknown, launch: (plan: OpenWithLaunchPlan) => Promise<void>) {
-  if (app !== "claudeAgent" || (action !== "install" && action !== "signIn")) throw new Error("Unknown Terminal action.");
-  const command = action === "install" ? harnessApps.claudeAgent.installCommand : harnessApps.claudeAgent.signInCommand;
+export async function openHarnessTerminal(app: unknown, action: unknown,
+  launch: (plan: OpenWithLaunchPlan) => Promise<void>, installedSignIn?: (app: "copilot" | "pi") => Promise<string>) {
+  if ((action !== "install" && action !== "signIn") || !usesHarnessTerminal(app, action)) throw new Error("Unknown Terminal action.");
+  let command = action === "install" ? harnessApps[app].installCommand : harnessApps[app].signInCommand;
+  if (app === "copilot" || app === "pi") {
+    if (!installedSignIn) throw new Error("Install the AI agent app in Settings.");
+    command = await installedSignIn(app);
+  }
   const directory = await mkdtemp(join(tmpdir(), "amplefile-setup-"));
-  const path = join(directory, "Claude Code.command");
+  const path = join(directory, `${harnessApps[app].name}.command`);
   try {
     // Remove the launcher once Terminal has opened it. The renderer supplies no script or path.
     const lines = ["#!/bin/zsh -l", '/bin/rm -f -- "$0"', '/bin/rmdir -- "${0:h}"', 'cd ~ || exit 1',

@@ -88,7 +88,7 @@ page, and the Store listing first in the Download menu.
 The menu bar that arrives on scroll has two menus: **Download**, with the Mac
 release, the Windows Store listing, the Linux preview, and all releases, and **Help**, with the docs,
 Contributing, Privacy, and the license. The page shows Settings → AI
-Providers with the four AI agent apps in the order Settings lists them, and
+Providers with the five AI agent apps in the order Settings lists them, and
 every window it draws has **Settings** at the sidebar's foot.
 
 Download links open the latest release of `Mat-Tom-Son/amplefile`, the

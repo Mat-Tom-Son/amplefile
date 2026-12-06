@@ -1,14 +1,14 @@
 // Engine threads are machine-local. Always resolve the portable Chat first,
 // then follow only its recorded subagent edges when reading or answering.
-import { randomUUID } from "node:crypto";
+import { pendingRuntimeQuestions, questionUnavailable, respondToRuntimeQuestion } from "../engine/runtime-questions.js";
 import { childStatusLabels, type ChatChildLink } from "../../shared/chat-child.js";
 import { conversationTranscriptRevision, type ConversationSummary } from "../agent/chat-store.js";
 import { getConnectedFolder } from "../connected-folder.js";
 import { childProjection, earlierChildWork, harnessName, readChildWork } from "../engine/child-work.js";
 import { engineThreadId } from "../engine/engine-conversation-client.js";
-import { ampleFileAgentRoot } from "../state-paths.js";
+import { ampleFileAgentScopeId, ampleFileAgentRoot } from "../state-paths.js";
 import { badRequest, match, notFound, readJsonBody, sendJson } from "./http.js";
-import type { LocalApiRequest, LocalApiState } from "./state.js";
+import { clientKey, type LocalApiRequest, type LocalApiState } from "./state.js";
 import { engineNotRunning } from "./engine-models.js";
 
 export async function chatChildren(state: LocalApiState, root: string, chat: ConversationSummary, connectedFolderId?: string): Promise<ChatChildLink[]> {
@@ -43,11 +43,24 @@ export async function chatChildren(state: LocalApiState, root: string, chat: Con
 }
 
 export async function handleChildRoutes({ state, url, req, res, method }: LocalApiRequest): Promise<boolean> {
-  const route = match(url.pathname, /^\/api\/(?:connected-folders\/([^/]+)|amplefile-agent)\/conversations\/([^/]+)\/children$/);
+  const route = match(url.pathname, /^\/api\/(?:connected-folders\/([^/]+)|amplefile-agent)\/conversations\/([^/]+)\/(children|runtime-questions)$/);
   if (!route || (method !== "GET" && method !== "POST")) return false;
   const root = route[1] ? (await getConnectedFolder(route[1])).connectedFolderRoot : ampleFileAgentRoot();
   if (!await conversationTranscriptRevision(root, route[2]!)) throw notFound("Chat not found.");
   if (!state.engine) throw engineNotRunning();
+  if (route[3] === "runtime-questions") {
+    if (method !== "POST") return false;
+    const { taskId, requestId, answers } = await readJsonBody<Record<string, unknown>>(state, req);
+    const client = state.clients.get(clientKey(route[1] || ampleFileAgentScopeId, route[2]!));
+    if (!client?.answerRuntimeQuestion || typeof taskId !== "string" || typeof requestId !== "string" ||
+      state.cancelledTurnTasks.has(taskId)) throw questionUnavailable();
+    const record = state.requests.byTaskId(taskId);
+    if (!record || record.owner.conversationId !== route[2] || record.owner.connectedFolderId !== (route[1] || undefined)) throw questionUnavailable();
+    state.requests.assertCanContinue(record.requestId);
+    await client.answerRuntimeQuestion(taskId, requestId, answers);
+    sendJson(res, { answered: true });
+    return true;
+  }
   const path = url.searchParams.getAll("child");
   const rpc = state.engine.rpc;
   const rootThread = engineThreadId(root, route[2]!);
@@ -73,9 +86,9 @@ export async function handleChildRoutes({ state, url, req, res, method }: LocalA
     const { projection, threadId } = await childProjection(rpc, rootThread, path);
     const saved = state.requests.byEngineTaskId(path.at(-1)!);
     if (saved?.engineChild?.threadId === threadId && saved?.turns[0]?.settledAt) throw badRequest("This child has finished.");
-    const pending = projection?.runtimeRequests.find((r: any) => r.id === requestId && r.kind === "user_input" && r.status === "pending");
-    if (!pending || !answers || typeof answers !== "object" || Array.isArray(answers)) throw badRequest("This question needs a current answer.");
-    await rpc.call("orchestration.dispatchCommand", { type: "runtime-request.respond", threadId, requestId, answers, commandId: randomUUID() });
+    const question = pendingRuntimeQuestions(projection?.runtimeRequests ?? [], projection?.turnItems ?? [], true).find(q => q.requestId === requestId);
+    if (!question) throw questionUnavailable();
+    await respondToRuntimeQuestion(rpc, threadId, question, answers);
     sendJson(res, { answered: true });
   }
   return true;

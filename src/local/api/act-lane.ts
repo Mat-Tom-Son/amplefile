@@ -135,7 +135,7 @@ import {
   toActRequestRefForConnectedFolder,
   turnResultForScope,
   turnStatusFor,
-  turnWaitState,
+  turnWaitStatus,
   waitingRefForTask,
 } from "./request-records.js";
 import { canQueueAnswerWhileBusy, queueConversationRequestEvaluation, stopAmpleFileAgentRequest } from "./request-routes.js";
@@ -536,7 +536,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       return {
         connectedFolder: toActConnectedFolderRef(connectedFolder),
         task,
-        waitState: turnWaitState(state, task, owned ? record : null, waiting),
+        ...turnWaitStatus(state, task, owned ? record : null, waiting),
         waiting,
         request: owned ? toActRequestRefForConnectedFolder(state, record) : null,
       };
@@ -1667,7 +1667,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       const task = turnStatusFor(state, ampleFileAgentScopeId, taskId);
       return {
         task,
-        waitState: turnWaitState(state, task, record?.owner.connectedFolderId === undefined ? record : null, waiting),
+        ...turnWaitStatus(state, task, record?.owner.connectedFolderId === undefined ? record : null, waiting),
         request: await ampleFileAgentRequestView(state, taskId),
         waiting,
         requestGraph: record ? toActRequestRef(state, record) : null,

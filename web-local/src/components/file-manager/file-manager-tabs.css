@@ -1,70 +1,232 @@
-/*
- * Folder tabs (docs/product-model.md, "Folder tabs"): a strip at the top of
- * the folder area, as Finder's and GNOME Files' are. Tabs share its width
- * and stay flat until hovered; the tab in front wears the window's surface
- * and the button shape. It wears the file manager's tokens
- * (file-manager-tokens.css).
- */
+/* Folder and browser tabs share the same bar, frame, and scrolling list. */
+.fm-main {
+  --fm-tab-bar-height: 38px;
+}
 
-.fm-folder-tabs {
-  flex: none;
+.fm-tab-bar {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 4px;
-  height: calc(34px * var(--fm-scale));
-  padding: 0 8px 0 12px;
-  border-top: 1px solid var(--fm-line);
-  border-bottom: 1px solid var(--fm-line);
+  height: var(--fm-tab-bar-height);
+  padding: 0 10px 0 5px;
   background: var(--fm-stripe);
 }
 
-.fm-folder-tabs-list {
+.fm-files > .fm-tab-bar {
+  border-block: 1px solid var(--fm-line);
+}
+
+.fm-tab-list {
+  position: relative;
   display: flex;
-  flex: 1;
+  flex: 0 1 auto;
   align-items: center;
   gap: 2px;
   min-width: 0;
   height: 100%;
+  /* Room inside the scrolling strip so the edge tabs' frames aren't clipped. */
+  padding-inline: 3px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
-.fm-folder-tab {
-  position: relative;
-  display: flex;
-  flex: 1 1 0;
-  align-items: center;
-  min-width: 0;
-  max-width: 320px;
-  height: calc(26px * var(--fm-scale));
-  border-radius: 6px;
-  color: var(--fm-text2);
-  transition: background-color 110ms ease-out, color 110ms ease-out, box-shadow 110ms ease-out;
-  animation: fm-folder-tab-in 180ms var(--amplefile-ease-smooth);
+.fm-tab-list::-webkit-scrollbar {
+  display: none;
 }
 
-@keyframes fm-folder-tab-in {
-  from { opacity: 0; transform: scaleX(0.6); }
+/* More tabs than fit: the strip scrolls, and fades at the edge that holds more. */
+.fm-tab-list[data-more="end"] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
 }
 
-.fm-folder-tab:hover:not(.is-on) {
-  background: var(--fm-hover);
-  color: var(--fm-text);
+.fm-tab-list[data-more="start"] {
+  mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent);
 }
 
-.fm-folder-tab.is-on {
+.fm-tab-list[data-more="both"] {
+  mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+}
+
+/* The tab in front keeps room for its name however many tabs share the strip. */
+.fm-tab.is-on {
+  min-width: min(132px, 100%);
+}
+
+/* The frame behind the tab in front; lib/tab-chrome-motion.ts slides it to the tab chosen. */
+.fm-tab-frame {
+  position: absolute;
+  z-index: 0;
+  visibility: hidden;
+  border-radius: 7px;
   background: var(--fm-btn);
   box-shadow: var(--fm-btn-shadow);
+  pointer-events: none;
+}
+
+/* Tabs share the strip: each takes up to 200px and gives way as more open. */
+.fm-tab {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 0 1 200px;
+  align-items: center;
+  box-sizing: border-box;
+  width: 200px;
+  min-width: 38px;
+  max-width: 200px;
+  height: 28px;
+  border-radius: 7px;
+  container: fm-tab / inline-size;
+  animation: fm-tab-in var(--amplefile-motion-base) var(--amplefile-ease-smooth);
+}
+
+@keyframes fm-tab-in {
+  from { flex-basis: 0; width: 0; min-width: 0; max-width: 0; opacity: 0; }
+}
+
+.fm-tab:hover:not(.is-on, .is-drop-target) {
+  background: var(--fm-hover);
+}
+
+/* Until the sliding frame is placed, the tab in front draws its own. */
+.fm-tab-list:not([data-active-chrome]) .fm-tab.is-on {
+  background: var(--fm-btn);
+  box-shadow: var(--fm-btn-shadow);
+}
+
+.fm-tab-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 4px 0 9px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--fm-text2);
+  font-size: calc(12px * var(--fm-scale));
+  text-align: left;
+}
+
+.fm-tab.is-on .fm-tab-main {
   color: var(--fm-text);
+}
+
+.fm-tab-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+}
+
+.fm-tab-icon img {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+}
+
+.fm-tab-icon > svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* A long title fades out at the tab's edge instead of ending in dots. */
+.fm-tab-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent);
+}
+
+.fm-tab-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-right: 5px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--fm-text2);
+  opacity: 0;
+  transition: opacity 110ms ease-out, background-color 110ms ease-out;
+}
+
+.fm-tab:hover .fm-tab-close,
+.fm-tab.is-on .fm-tab-close,
+.fm-tab-close:focus-visible {
+  opacity: 1;
+}
+
+.fm-tab-close:hover {
+  background: var(--fm-cap2);
+  color: var(--fm-text);
+}
+
+.fm-tab-close svg {
+  width: 10px;
+  height: 10px;
+}
+
+/* A tab too narrow for both shows its icon, not its close button over the icon; the tab in front always has room. */
+@container fm-tab (max-width: 72px) {
+  .fm-tab-close {
+    display: none;
+  }
+
+  .fm-tab-main {
+    padding-right: 9px;
+  }
+}
+
+.fm-round-tool {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fm-text2);
+  transition: background-color 110ms ease-out, color 110ms ease-out, scale 160ms var(--amplefile-ease-smooth);
+}
+
+.fm-round-tool:hover:not(:disabled) {
+  background: var(--fm-cap2);
+  color: var(--fm-text);
+}
+
+.fm-round-tool:active:not(:disabled) {
+  scale: 0.94;
+}
+
+.fm-round-tool:disabled {
+  opacity: 0.35;
+}
+
+.fm-round-tool svg {
+  width: 16px;
+  height: 16px;
 }
 
 /* A drag of items over a tab whose folder takes them. */
-.fm-folder-tab.is-drop-target {
+.fm-tab.is-drop-target {
   background: var(--fm-accent-soft);
   box-shadow: inset 0 0 0 1px var(--fm-accent);
 }
 
 /* Where a tab dragged in the strip will land. */
-.fm-folder-tab.is-drop-before::before,
-.fm-folder-tab.is-drop-after::after {
+.fm-tab.is-drop-before::before,
+.fm-tab.is-drop-after::after {
   position: absolute;
   top: 3px;
   bottom: 3px;
@@ -74,82 +236,12 @@
   content: "";
 }
 
-.fm-folder-tab.is-drop-before::before {
+.fm-tab.is-drop-before::before {
   left: -2px;
 }
 
-.fm-folder-tab.is-drop-after::after {
+.fm-tab.is-drop-after::after {
   right: -2px;
-}
-
-.fm-folder-tab-main {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
-  min-width: 0;
-  height: 100%;
-  padding: 0 24px;
-  border: 0;
-  border-radius: inherit;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: calc(12px * var(--fm-scale));
-}
-
-.fm-folder-tab-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* The ×, at the tab's leading edge as in Finder, shows on hover and on the tab in front. */
-.fm-folder-tab-close {
-  position: absolute;
-  z-index: 1;
-  top: 50%;
-  left: 5px;
-  display: inline-grid;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--fm-text2);
-  opacity: 0;
-  transform: translateY(-50%);
-}
-
-.fm-folder-tab:hover .fm-folder-tab-close,
-.fm-folder-tab.is-on .fm-folder-tab-close,
-.fm-folder-tab-close:focus-visible {
-  opacity: 1;
-}
-
-.fm-folder-tab-close:hover {
-  background: var(--fm-cap2);
-  color: var(--fm-text);
-}
-
-.fm-folder-tabs-new {
-  flex: none;
-  display: inline-grid;
-  place-items: center;
-  width: 26px;
-  height: calc(26px * var(--fm-scale));
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--fm-text2);
-}
-
-.fm-folder-tabs-new:hover {
-  background: var(--fm-hover);
-  color: var(--fm-text);
 }
 
 /* A tab's Chat, kept while another tab is in front so a reply in it keeps showing where it was. */

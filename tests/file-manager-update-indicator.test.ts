@@ -80,3 +80,41 @@ test("with no Connected Folder in a browser the toolbar has no Action button, an
   assert.equal(opened, 1);
 });
 
+
+test("each AI agent app updates from its own sidebar row above AmpleFile and Settings", async t => {
+  const apps = ["Claude Code", "Codex", "Pi"].map((name, i) => ({
+    id: ["claudeAgent", "codex", "pi"][i], name, installed: true, ready: true, models: [{ id: "model" }],
+    update: { phase: "available", version: "2" } as { phase: string; version: string } | undefined,
+  }));
+  const codex = apps[1]!;
+  const { dom, module, requests } = await createFileManagerHarness(t, (path, options) => {
+    if (path === "/api/agent/apps/update") {
+      assert.deepEqual(options.body, { app: "codex" });
+      codex.update!.phase = "working";
+      return {};
+    }
+    if (path.startsWith("/api/agent/apps")) return { harnesses: structuredClone(apps) };
+    return answer(path);
+  });
+  await dom.render(createElement(module.FileManagerView, {
+    connectedFolder: lab, connectedFolders: [lab], agent: { ready: true, configured: true } as never, fixture: null,
+    onSwitchConnectedFolder() {}, onOpenSettings() {}, onRefreshBootstrap: async () => {}, onCreateConnectedFolder() {}, onOpenFolder() {}, onError() {},
+    updateStatus: status("ready"), onUpdateAction() {},
+  }));
+  const buttons = () => [...dom.container.querySelectorAll<HTMLButtonElement>(".fm-sidebar-foot button")];
+  const refresh = () => dom.act(() => { window.dispatchEvent(new Event("amplefile-app-setup")); });
+  await dom.waitFor(() => buttons().length === 5);
+  assert.deepEqual(buttons().map(b => b.getAttribute("aria-label") || b.textContent).slice(0, 3), ["Update Claude Code", "Update Codex", "Update Pi"]);
+  assert.match(buttons()[3]!.textContent!, /Restart/);
+  assert.equal(buttons()[4]!.textContent, "Settings");
+  await dom.act(() => buttons()[1]!.click());
+  await dom.waitFor(() => buttons()[1]?.textContent === "Updating Codex…");
+  assert.equal(buttons()[1]!.getAttribute("aria-disabled"), "true");
+  await dom.act(() => buttons()[1]!.click());
+  codex.update!.phase = "failed"; await refresh();
+  assert.match(buttons()[1]!.textContent!, /Codex update failed\.Try Again/);
+  await dom.act(() => buttons()[1]!.click());
+  assert.equal(requests.filter(r => r.path === "/api/agent/apps/update").length, 2);
+  codex.update = undefined; await refresh();
+  assert.deepEqual(buttons().slice(0, 2).map(b => b.textContent), ["Update Claude Code", "Update Pi"]);
+});

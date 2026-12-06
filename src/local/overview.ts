@@ -162,7 +162,8 @@ export interface AmpleFileOverviewAgentRequestRecord {
   endedAt: string | null;
   /** Every turn under this request's descendants, for running-item folding. */
   childTaskIds: string[];
-  /** Questions still open on this request, by id and respondent (needs you). */
+  liveQuestion?: boolean;
+  /** Collaboration questions still open on this request. */
   openQuestions: Array<{ questionId: string; respondent: "person" | "parent"; askedAt: string }>;
   questionCount: number;
   resultCount: number;
@@ -473,19 +474,10 @@ function composeNeedsYou(input: {
         ref: { taskId: request.taskId, conversationId: request.conversationId, requestId: request.requestId, questionId: question.questionId },
       }));
     }
-    // The closing-question heuristic on a FINISHED AmpleFile Agent reply, and
-    // nothing else. Only an AmpleFile Agent request's phase comes from that
-    // heuristic; every other kind derives `needs_you` straight from state
-    // `waiting`, which a request also reaches on a question addressed to its
-    // parent agent — a question that belongs to that parent and never to the
-    // person (docs/amplefile-agent-overview.md). A request that is
-    // still waiting has a recorded question somewhere, and that question's own
-    // record carries the item with its question id, so the generic form would
-    // only double-list it.
-    if (personQuestions.length
-      || request.kind !== "agent"
-      || request.state === "waiting"
-      || request.phase !== "needs_you") continue;
+    // These questions open the owning Chat. Only collaboration questions have
+    // a durable answer id. An open collaboration question already links here.
+    const closingQuestion = request.kind === "agent" && request.state !== "waiting" && request.phase === "needs_you";
+    if (personQuestions.length || !(request.liveQuestion || closingQuestion)) continue;
     others.push(overviewItem({
       id: `agent-requests:${request.requestId}`,
       at: request.endedAt ?? request.startedAt,

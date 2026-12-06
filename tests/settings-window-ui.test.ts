@@ -318,6 +318,11 @@ test("AI Providers follows an install, retries a failure, cancels sign-in and re
   let signedIn = false;
   let setup: { id: string; action: string; phase: string; percent?: number } | undefined;
   const actions: unknown[] = [];
+  const terminal: unknown[] = [];
+  Object.defineProperty(window, "ampleFileDesktop", { configurable: true, value: {
+    api: {},
+    openHarnessTerminal: async (app: string, action: string) => { terminal.push([app, action]); },
+  } });
   let tick: (() => void) | undefined;
   // Drive the interval the mounted pane registered, so this covers a change while the window stays focused.
   const interval = window.setInterval.bind(window);
@@ -339,10 +344,19 @@ test("AI Providers follows an install, retries a failure, cancels sign-in and re
     }
     if (path.includes("/api/agent/apps")) return Response.json({ harnesses: [{
       id: "codex", name: "Codex", installed, ready: signedIn, signedIn, models: signedIn ? [{ id: "model" }] : [], setup,
+    }, {
+      id: "copilot", name: "GitHub Copilot", installed: true, ready: false, signedIn: false, models: [],
     }] });
     throw new Error("Unexpected request");
   }) as typeof fetch;
   await dom.render(createElement(AiProvidersPane));
+  const copilot = () => document.querySelector<HTMLElement>('[data-harness-id="copilot"]');
+  await dom.waitFor(() => copilot()?.querySelector("button")?.textContent === "Sign In");
+  assert.equal(copilot()!.closest("details"), null);
+  await dom.act(() => copilot()!.querySelector("button")!.click());
+  assert.match(copilot()!.textContent!, /Continue in Terminal\./);
+  assert.deepEqual(terminal, [["copilot", "signIn"]]);
+  assert.deepEqual(actions, []);
   const row = () => document.querySelector<HTMLElement>('[data-harness-id="codex"]')!;
   const button = () => row()?.querySelector("button");
   const click = async (label: string) => {

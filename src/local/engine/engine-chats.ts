@@ -5,17 +5,19 @@
  */
 import { mkdir, symlink } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { EngineChats } from "./engine-conversation-client.js";
+import { piInstance } from "./pi-install.js";
+import { copilotInstance } from "./copilot.js";
 import { configuredManagedInstances } from "./harness-setup.js";
 import { HarnessChoices, harnessCatalog } from "./harness-choices.js";
-import { EngineDisconnected, EngineTimeout, type EngineConnection, type EngineRpc, type EngineStream, type EngineTurnConnection } from "./engine-rpc.js";
+import { EngineStopped, EngineDisconnected, EngineTimeout, type EngineConnection, type EngineRpc, type EngineStream, type EngineTurnConnection } from "./engine-rpc.js";
 import { startEngine, type EngineLaunch, type RunningEngine } from "./engine-supervisor.js";
 import { childToolOwner } from "./child-work.js";
 import { startHostToolServer } from "./host-tools.js";
 
 interface EngineChatsLaunch extends Omit<EngineLaunch, "hostTools"> {
-  /** The harness (`claudeAgent`, `codex`, `antigravity`, `pi`) that runs Chats until the person chooses one in Settings. Defaults to the first one ready. */
+  /** The harness (`claudeAgent`, `codex`, `antigravity`, `copilot`, `pi`) that runs Chats until the person chooses one in Settings. Defaults to the first one ready. */
   harness?: string;
   /** Defaults to the harness's first model. */
   model?: string;
@@ -27,9 +29,6 @@ export interface RunningEngineChats {
   chats: EngineChats;
   stop(): Promise<void>;
 }
-
-// Pi keeps its sign-in beside its extensions, so it stays in its own folder and is told not to look for them.
-const piWithoutPersonalSetup = "--no-extensions --no-skills --no-prompt-templates";
 
 /**
  * Codex and Claude Code set to run a Chat without the person's own setup, keeping their sign-in.
@@ -137,7 +136,7 @@ export class EngineLink implements EngineConnection {
         }
         await new Promise(resolve => setTimeout(resolve, 250));
       }
-      throw new Error("The AmpleFile Engine stopped during this turn.");
+      throw new EngineStopped();
     } };
   }
 
@@ -205,19 +204,21 @@ export async function startEngineChats(launch: EngineChatsLaunch): Promise<Runni
         antigravity: { driver: "acpRegistry", displayName: "Antigravity", enabled: true, config: { source: "local", commandPath: "agy", commandArgs: ["acp"] } },
         ...await withoutPersonalSetup(engineLaunch.home),
         ...await configuredManagedInstances(rpc, engineLaunch.home),
-        pi: { driver: "pi", enabled: true, config: { launchArgs: piWithoutPersonalSetup } },
+        copilot: copilotInstance,
+        pi: await piInstance(engineLaunch.home),
       } } }, engineLaunch.readyTimeoutMs ?? 30_000);
     },
     warn,
   );
   const stop = async () => { await link.close(); await tools.close(); };
+  const engineBin = join(dirname(engineLaunch.entry), "bin");
   const choicesFile = join(engineLaunch.home, "harness-choices.json");
   try {
     if (!wanted) {
       // With no harness named, a start that fails is not the end: the line starts the engine again
       // when it is next needed, and Settings says what went wrong meanwhile.
       void link.ready().catch(error => warn(`The AmpleFile Engine did not start; it is started again when it is next needed: ${error instanceof Error ? error.message : String(error)}`));
-      return { chats: { rpc: link, tools, choices: new HarnessChoices(link, choicesFile) }, stop };
+      return { chats: { rpc: link, tools, choices: new HarnessChoices(link, choicesFile, undefined, engineBin) }, stop };
     }
     // A harness asked for by name must be ready, so a start that cannot give it fails now.
     await link.ready();
@@ -228,7 +229,7 @@ export async function startEngineChats(launch: EngineChatsLaunch): Promise<Runni
     if (!model || !harness.models.some(entry => entry.id === model || entry.aliases?.includes(model))) {
       throw new Error(`${harness.name} does not offer ${model ?? "a model"}. Check its models in Settings → AI Models.`);
     }
-    return { chats: { rpc: link, tools, choices: new HarnessChoices(link, choicesFile, { id: harness.id, model }) }, stop };
+    return { chats: { rpc: link, tools, choices: new HarnessChoices(link, choicesFile, { id: harness.id, model }, engineBin) }, stop };
   } catch (error) {
     await stop();
     throw error;

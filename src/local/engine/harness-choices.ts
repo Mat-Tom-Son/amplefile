@@ -9,10 +9,14 @@
  * Folder.
  */
 import { harnessApps } from "../../shared/harness-setup.js";
+import { copilotExecutable } from "./copilot.js";
+import { piPrefix } from "./pi-install.js";
+import { HarnessUpdates, providerMaintenance, type MaintenanceSnapshot } from "./harness-updates.js";
+import type { AppUpdate } from "../../shared/harness-setup.js";
 import { HarnessSetup } from "./harness-setup.js";
 import { connectAiMessage, connectAiRequired, providerStatusLabel } from "../../shared/model-defaults.js";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { mkdir, readFile, realpath, rename, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { EngineTimeout, type EngineConnection } from "./engine-rpc.js";
 
 export interface EngineHarness {
@@ -30,9 +34,9 @@ interface CatalogOption {
   options?: { id: string; isDefault?: boolean }[];
 }
 
-interface ProviderSnapshot {
+interface ProviderSnapshot extends MaintenanceSnapshot {
   instanceId: string; installed: boolean; status: string; message?: string;
-  auth?: { status: string }; version?: string; setup?: { documentationUrl?: string };
+  auth?: { status: string }; version?: string;
   models: { slug: string; aliases?: string[]; name?: string; subProvider?: string;
     capabilities?: { seesImages?: boolean; optionDescriptors?: CatalogOption[] } | null }[];
   slashCommands?: { name: string; input?: { hint: string } }[];
@@ -48,6 +52,7 @@ function reasoningOf(descriptors: CatalogOption[] = []): Reasoning | null {
 
 /** What Settings shows for one harness. */
 export interface HarnessStatus {
+  update?: AppUpdate;
   id: string;
   name: string;
   installed: boolean;
@@ -81,22 +86,23 @@ const ORDER = Object.keys(KNOWN);
 export async function harnessCatalog(rpc: EngineConnection, check = false, timeoutMs?: number, instanceId?: string): Promise<HarnessStatus[]> {
   const { providers } = await rpc.call<{ providers: ProviderSnapshot[] }>(
     check ? "server.refreshProviders" : "server.getConfig", instanceId ? { instanceId } : {}, timeoutMs);
-  return providers.filter(provider => Object.hasOwn(KNOWN, provider.instanceId))
+  return Promise.all(providers.filter(provider => Object.hasOwn(KNOWN, provider.instanceId))
     .sort((a, b) => ORDER.indexOf(a.instanceId) - ORDER.indexOf(b.instanceId))
-    .map(provider => {
+    .map(async provider => {
+      const { update, installedVersion } = await providerMaintenance(rpc, provider);
       const compact = provider.slashCommands?.find(command => command.name === "compact");
       return {
-        id: provider.instanceId, ...KNOWN[provider.instanceId]!,
+        id: provider.instanceId, update, ...KNOWN[provider.instanceId]!,
         ...(provider.setup?.documentationUrl ? { setupUrl: provider.setup.documentationUrl } : {}),
-        installed: provider.installed === true, ready: provider.status === "ready",
+        installed: provider.installed === true || Boolean(installedVersion), ready: provider.status === "ready",
         signedIn: provider.auth?.status === "authenticated" ? true : provider.auth?.status === "unauthenticated" ? false : null,
-        version: provider.version ?? null, message: provider.status === "ready" ? null : provider.message ?? null,
+        version: installedVersion ?? provider.version ?? null, message: provider.status === "ready" ? null : provider.message ?? null,
         compaction: !compact ? "unavailable" : compact.input && provider.instanceId === "pi" ? "instructions" : "command",
         models: provider.models.map(model => ({ id: model.slug, name: model.name ?? model.slug,
           seesImages: model.capabilities?.seesImages ?? null, reasoning: reasoningOf(model.capabilities?.optionDescriptors),
           ...(model.aliases ? { aliases: model.aliases } : {}), ...(model.subProvider ? { group: model.subProvider } : {}) })),
       };
-    });
+    }));
 }
 
 export function catalogModel(catalog: HarnessStatus[], harness: Pick<EngineHarness, "id" | "model">) {
@@ -122,8 +128,18 @@ function firstReady(harnesses: HarnessStatus[]): EngineHarness {
   return { id: ready.id, model: ready.models[0]!.id };
 }
 
+/** An npm bin may be a JavaScript entry point or a native executable. Terminal
+ * uses the Engine's Node for JavaScript without changing the person's PATH. */
+async function terminalExecutable(executable: string, engineBin?: string, fallback?: string) {
+  const target = await realpath(executable).catch(() => undefined);
+  if (!target && fallback) return fallback;
+  const words = engineBin && target && /\.[cm]?js$/i.test(target) ? [join(engineBin, "..", "node"), executable] : [executable];
+  return words.map(word => "'" + word.replaceAll("'", "'\\''") + "'").join(" ");
+}
+
 export class HarnessChoices {
   readonly setup: HarnessSetup;
+  readonly updates: HarnessUpdates;
   private checking?: Promise<HarnessStatus[]>;
   private writing: Promise<void> = Promise.resolve();
 
@@ -132,11 +148,29 @@ export class HarnessChoices {
     private readonly filePath: string,
     /** What runs Chats until the person chooses; without one, the first harness that is ready. */
     private readonly fallback?: EngineHarness,
-  ) { this.setup = new HarnessSetup(rpc, dirname(filePath)); }
+    private readonly engineBin?: string,
+  ) {
+    this.setup = new HarnessSetup(rpc, dirname(filePath), undefined, engineBin);
+    this.updates = new HarnessUpdates(rpc);
+  }
+
+  private async apps(check: boolean) {
+    const apps = await harnessCatalog(this.rpc, check);
+    const home = dirname(this.filePath);
+    const copilot = apps.find(app => app.id === "copilot");
+    if (copilot?.installed && copilot.version) {
+      const command = await terminalExecutable(copilotExecutable(home, copilot.version), this.engineBin);
+      copilot.signInCommand = command + " login";
+    }
+    const pi = apps.find(app => app.id === "pi");
+    if (pi?.installed) pi.signInCommand = await terminalExecutable(join(piPrefix(home), "bin", "pi"), this.engineBin, pi.signInCommand);
+    for (const app of apps) app.update = this.updates.state(app.id, app.update);
+    return apps;
+  }
 
   list(options: { check?: boolean } = {}): Promise<HarnessStatus[]> {
-    if (!options.check) return harnessCatalog(this.rpc);
-    return this.checking ??= harnessCatalog(this.rpc, true).finally(() => { this.checking = undefined; });
+    if (!options.check) return this.apps(false);
+    return this.checking ??= this.apps(true).finally(() => { this.checking = undefined; });
   }
 
   /** A cold snapshot can still be waiting for sign-in checks to finish. */

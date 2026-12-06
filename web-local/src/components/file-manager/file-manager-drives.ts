@@ -22,8 +22,6 @@ export interface VolumeSummary {
 export interface MountableVolume { id: string; name: string }
 export interface DriveListing { volumes: VolumeSummary[]; mountable: MountableVolume[] }
 
-/** Space on the volume holding a folder, from `GET /api/volume-space`. */
-export interface VolumeSpace { totalBytes: number | null; freeBytes: number | null }
 
 /** One row of the sidebar's Drives section. */
 export interface DriveRow {
@@ -101,25 +99,6 @@ function trimDecimal(value: number): string {
 function spaceDetail(volume: VolumeSummary): string | null {
   if (volume.freeBytes === null) return null;
   return volume.totalBytes === null ? `${formatCapacity(volume.freeBytes)} free` : `${formatCapacity(volume.freeBytes)} free of ${formatCapacity(volume.totalBytes)}`;
-}
-
-/** The path bar's free space, after the item count: "40.2 GB available". */
-function freeSpaceText(space: VolumeSpace | null): string | null {
-  if (!space || space.freeBytes === null) return null;
-  return `${formatCapacity(space.freeBytes)} available`;
-}
-
-/** The path bar's status line with free space added, as Finder's reads ("12 items, 40.2 GB available"). */
-export function statusWithSpace(status: string, space: VolumeSpace | null): string {
-  const free = freeSpaceText(space);
-  if (!free) return status;
-  return status ? `${status}, ${free}` : free;
-}
-
-/** The volume-space route's query for a place and a folder inside it. */
-export function volumeSpacePath(place: FileManagerPlace, path: string): string {
-  const query = new URLSearchParams({ placeKind: place.kind, placeId: place.id, path });
-  return `/api/volume-space?${query.toString()}`;
 }
 
 /** What the window says after Eject: done, or the host's own plain reason. */

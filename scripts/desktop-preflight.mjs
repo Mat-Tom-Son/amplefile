@@ -33,6 +33,9 @@ if (desktopReleasePlatform() === "darwin") {
   assertPath("out/engine/package/node");
   assertPath("out/engine/package/LICENSE");
   assertPath("out/engine/package/LICENSE-node");
+  assertPath("out/engine/package/LICENSE-npm");
+  assertPath("out/engine/package/bin/npm");
+  assertPath("out/engine/package/bin/npx");
   assertPath("out/engine/package/THIRD_PARTY_LICENSES.md");
   // The folder about to be shipped is the one the build finished and recorded.
   try {
