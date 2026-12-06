@@ -49,6 +49,10 @@ export function useAiAgentApps(fixtureMode: boolean, sidebar = false) {
     window.addEventListener("focus", onFocus);
     window.addEventListener("amplefile-app-setup", changed);
     const timer = window.setInterval(working || sidebar ? read : refresh, working ? 2000 : sidebar ? 30_000 : 5000);
+    // The Engine looks up a harness's newest version only on a full check, so the sidebar
+    // asks for one soon after launch and then rarely; its other polls only read.
+    const firstCheck = sidebar && !fixtureMode ? window.setTimeout(refresh, 15_000) : undefined;
+    const checks = sidebar && !fixtureMode ? window.setInterval(refresh, 30 * 60_000) : undefined;
     const unsubscribe = fixtureMode ? undefined : subscribeControlEvents(hint => {
       if (hint === "models" || hint === "reset") read();
     });
@@ -58,6 +62,8 @@ export function useAiAgentApps(fixtureMode: boolean, sidebar = false) {
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("amplefile-app-setup", changed);
       window.clearInterval(timer);
+      window.clearTimeout(firstCheck);
+      window.clearInterval(checks);
     };
   }, [check, fixtureMode, sidebar, working]);
 

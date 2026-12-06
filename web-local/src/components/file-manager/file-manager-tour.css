@@ -90,7 +90,12 @@
 .fm-tour-app-list { margin-top: 4px; border: 1px solid var(--fm-line); border-radius: 10px; overflow: hidden; }
 .fm-tour-app-list > [role="listitem"] + [role="listitem"] { border-top: 1px solid var(--fm-line); }
 .fm-tour-app-list .harness-setup-row { padding: 9px 12px; gap: 6px; }
-.fm-tour-app-list .harness-update { padding-top: 6px; border-top: 1px dashed var(--fm-line); }
+.fm-tour-app-list .harness-setup-main { flex-wrap: nowrap; }
+.fm-tour-app-list .harness-setup-main > div { min-width: 0; }
+/* Ready sits where the buttons do, so the right edge reads as each app's state. */
+.fm-tour-app-list .harness-row-end { display: flex; flex: none; align-items: center; gap: 10px; }
+.fm-tour-app-list .harness-row-end > .ui-control { min-width: 84px; justify-content: center; }
+.fm-tour-app-list .harness-ready { flex: none; color: var(--ui-success); font-weight: 600; font-size: calc(12px * var(--fm-scale)); }
 .fm-tour-model { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 10px; margin: 10px 0; }
 .fm-tour-model .model-catalog-trigger { height: 30px; border-radius: 6px; }
 .fm-tour-model .model-catalog-popover { grid-template-rows: auto minmax(0, 1fr); }

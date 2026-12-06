@@ -399,6 +399,23 @@
   font-size: .9em;
 }
 .fm-app-update-cancel:hover { background: var(--fm-hover); }
+/* Hide shows on hover or keyboard focus, so the row stays one quiet line. */
+.fm-update-hide {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-inline-start: -24px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--fm-text2);
+  opacity: 0;
+  transition: opacity var(--amplefile-motion-fast, 120ms) ease-out;
+}
+.fm-update:is(:hover, :focus-within) .fm-update-hide { opacity: 1; }
+.fm-update-hide:hover { background: var(--fm-hover); color: var(--fm-text); }
 
 .fm-update-mark {
   display: grid;

@@ -101,7 +101,7 @@ test("each AI agent app updates from its own sidebar row above AmpleFile and Set
     onSwitchConnectedFolder() {}, onOpenSettings() {}, onRefreshBootstrap: async () => {}, onCreateConnectedFolder() {}, onOpenFolder() {}, onError() {},
     updateStatus: status("ready"), onUpdateAction() {},
   }));
-  const buttons = () => [...dom.container.querySelectorAll<HTMLButtonElement>(".fm-sidebar-foot button")];
+  const buttons = () => [...dom.container.querySelectorAll<HTMLButtonElement>(".fm-sidebar-foot button:not(.fm-update-hide)")].filter(b => !b.closest("[data-exit-ghost]"));
   const refresh = () => dom.act(() => { window.dispatchEvent(new Event("amplefile-app-setup")); });
   await dom.waitFor(() => buttons().length === 5);
   assert.deepEqual(buttons().map(b => b.getAttribute("aria-label") || b.textContent).slice(0, 3), ["Update Claude Code", "Update Codex", "Update Pi"]);
@@ -117,4 +117,12 @@ test("each AI agent app updates from its own sidebar row above AmpleFile and Set
   assert.equal(requests.filter(r => r.path === "/api/agent/apps/update").length, 2);
   codex.update = undefined; await refresh();
   assert.deepEqual(buttons().slice(0, 2).map(b => b.textContent), ["Update Claude Code", "Update Pi"]);
+  // Hide keeps that version out of the sidebar on this computer; a newer one comes back.
+  const hide = () => dom.container.querySelector<HTMLButtonElement>('.fm-sidebar-foot button[aria-label="Hide Pi Update"]')!;
+  await dom.act(() => hide().click());
+  await dom.waitFor(() => !buttons().some(b => b.textContent === "Update Pi"));
+  await refresh();
+  assert.ok(!buttons().some(b => b.textContent === "Update Pi"));
+  apps[2]!.update = { phase: "available", version: "3" }; await refresh();
+  await dom.waitFor(() => buttons().some(b => b.textContent === "Update Pi"));
 });

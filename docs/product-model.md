@@ -107,7 +107,10 @@ other surface.
 - **AI agent app updates** appear in the sidebar foot, one row per installed
   app with an available update. **Update Claude Code**, for example, runs
   the update in place. The row shows progress, offers **Try Again** after a
-  failure, and leaves when the update finishes.
+  failure, and leaves when the update finishes. The × that appears on hover
+  hides that version's row on this computer until a newer version arrives;
+  Settings still offers the update. The sidebar asks the AI agent apps for
+  new versions shortly after launch and every 30 minutes.
 - **AmpleFile’s update** sits directly above Settings, below the AI agent app
   updates. Its button shows one of these:
   - **Update Available** with the version. A click downloads the update, and
@@ -871,8 +874,10 @@ available if Documents can’t be opened or the folder can’t be made.
 
 **AI Agent Apps** shows a searchable **Default Model** chooser above one list
 with a row per app: the ready apps first, then any app with an update, then
-GitHub Copilot when it needs installation or sign-in. Each row names the app,
-its status and account, and its own **Update**, **Install**, or **Sign In**. **Other AI
+GitHub Copilot when it needs installation or sign-in. Each app is one line:
+its name and account, then at the right a green **Ready** for a ready app and
+its own **Update**, **Install**, or **Sign In**. Hover over **Update** for the
+version. **Other AI
 Agent Apps** opens the remaining apps’ setup rows. When none is ready, each row shows
 its account and setup action. Status refreshes while setup is open. Choose
 **Set Up Later** to continue without signing in. At **Message the Worker**,

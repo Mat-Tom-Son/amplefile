@@ -55,7 +55,7 @@ export function HarnessHelp({ harness, compact = false, embedded = false }: { ha
   const row = <div className="harness-setup-row" data-harness-id={embedded ? undefined : id}>
     <div className="harness-setup-main">
       <div>{!embedded && <strong title={harness.version ?? undefined}>{harness.name}</strong>}
-        {(!embedded || working) && <span className="harness-setup-status" role="status">{stateLabel}</span>}
+        {(!embedded || working) && !(compact && status === "Ready" && !working) && <span className="harness-setup-status" role="status">{stateLabel}</span>}
         <small>{account}</small>
       </div>
       {manualUpdate && !harness.installCommand ? <a className="ui-control" href={harness.setupUrl} target="_blank" rel="noreferrer">{copy.update}</a>
@@ -63,9 +63,12 @@ export function HarnessHelp({ harness, compact = false, embedded = false }: { ha
         aria-label={useCopy ? copy.copyCommand(harness.name) : undefined}
         onClick={() => void run(working ? { action: "cancel", id: setup.id } : { action })}>
         {working ? copy.cancel : useCopy ? (notice === copy.copied ? notice : copy.copy) : failed || error ? copy.retry : label}
-      </button> : null}
+      </button> : compact && (harness.update || status === "Ready") ? <span className="harness-row-end">
+        {status === "Ready" && <span className="harness-ready" role="status">{status}</span>}
+        {harness.update && <HarnessUpdate app={harness} inline />}
+      </span> : null}
     </div>
-    {harness.update && <HarnessUpdate app={harness} />}
+    {harness.update && !compact && <HarnessUpdate app={harness} />}
     {useCopy && status !== "Ready" && <details open={error ? true : undefined}><summary>{copy.showCommand}</summary><code>{command}</code></details>}
     {notice === copy.terminal && <small role="status">{notice}</small>}
     {setup?.phase === "code" && <form className="harness-code" onSubmit={event => {

@@ -68,6 +68,10 @@ test("the tour runs over the file manager, reveals each target, and replays from
     if (expected === "AI Agent Apps") {
       const rows = [...document.querySelectorAll('.fm-tour-app-list [role="listitem"] [data-harness-id]')].map(row => row.getAttribute("data-harness-id"));
       assert.deepEqual(rows.slice(0, 2), ["claudeAgent", "codex"]);
+      // One line per app: Ready in green beside the Update button, the version as its tooltip.
+      const claude = document.querySelector('.fm-tour-card [data-harness-id="claudeAgent"]')!;
+      assert.equal(claude.querySelector(".harness-ready")?.textContent, "Ready");
+      assert.equal(claude.querySelector(".harness-update"), null);
       const codex = document.querySelector('.fm-tour-card [data-harness-id="codex"]')!;
       await dom.act(() => button("Update", codex)!.click());
       assert.ok(button("Updating Codex…", document.querySelector(".fm-sidebar-foot")!));

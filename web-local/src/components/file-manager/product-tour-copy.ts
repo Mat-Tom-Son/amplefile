@@ -36,6 +36,7 @@ export const tourCopy = {
     installing: (percent?: number) => percent === undefined ? "Installing…" : `Installing… ${percent}%`,
     signingIn: "Signing in…", cancel: "Cancel", retry: "Try Again", submit: "Submit Code", code: "Antigravity Sign-In Code",
     versionAvailable: (version: string) => `Version ${version} is available.`,
+    updating: "Updating…", hide: "Hide", hideUpdate: (name: string) => `Hide ${name} Update`,
     updateApp: (name: string) => `Update ${name}`, updatingApp: (name: string) => `Updating ${name}…`,
     waitingApp: (name: string) => `Waiting to Update ${name}…`, updateFailed: "Update failed.",
     appUpdateFailed: (name: string) => `${name} update failed.`,

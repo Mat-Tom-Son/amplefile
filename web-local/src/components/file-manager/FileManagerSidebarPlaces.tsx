@@ -1,4 +1,5 @@
-import type { MouseEvent, ReactNode } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
+import { readStoredJsonValue, writeStoredJsonValue } from "../../lib/storage";
 
 import "./file-manager-places.css";
 import { useAiAgentApps } from "../../hooks/useAiAgentApps";
@@ -27,11 +28,25 @@ export function SidebarTrashRow({ current, openProps }: { current: boolean; open
   </button></li>;
 }
 
+const hiddenUpdatesKey = "amplefile.file-manager.hidden-app-updates.v1";
+function readHiddenUpdates(): Record<string, string> {
+  return readStoredJsonValue(hiddenUpdatesKey, value => value && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).filter(([, version]) => typeof version === "string")) as Record<string, string> : {}, {});
+}
+
 /** Available provider updates sit above AmpleFile’s update and Settings. */
 export function SidebarFoot({ update, fixture, onOpenSettings }: { update: ReactNode; fixture: boolean; onOpenSettings: () => void }) {
   const { harnesses } = useAiAgentApps(fixture, true);
+  const [hidden, setHidden] = useState(readHiddenUpdates);
+  // A hidden update stays hidden until a newer version arrives; Settings still offers it.
+  const shown = harnesses?.filter(app => app.update && (app.update.phase !== "available" || hidden[app.id] !== (app.update.version ?? "")));
+  function hide(app: string, version = "") {
+    const next = { ...hidden, [app]: version };
+    setHidden(next);
+    writeStoredJsonValue(hiddenUpdatesKey, next);
+  }
   return <div className="fm-sidebar-foot">
-    {harnesses?.filter(app => app.update).map(app => <HarnessUpdate key={app.id} app={app} sidebar />)}
+    {shown?.map(app => <HarnessUpdate key={app.id} app={app} sidebar onHide={() => hide(app.id, app.update?.version)} />)}
     {update}
     <button type="button" className="fm-sidebar-item" data-tour-target="settings" onClick={onOpenSettings}>
       <span className="fm-sidebar-icon"><SettingsGlyph /></span>
