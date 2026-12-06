@@ -59,7 +59,7 @@ async function chatHarness(t: TestContext, readTranscript = async () => ({ messa
   HTMLElement.prototype.scrollTo = () => {};
   const { ChatPanel } = await import("../web-local/src/components/chat/ChatPanel.js");
   const render = (target: string | null, active = true, modelConfigurationRevision = 0, more: { onOpenModelSettings?: (page?: "providers") => void } = {}) => dom.render(createElement(ChatPanel, { ...more, surfaceTabId: "chat-tab", active, modelConfigurationRevision, connectedFolder: { id: "folder", name: "Notes", connectedFolderRoot: "/folder" } as ConnectedFolderSummary,
-    connectedFolderCustomizations: {}, targetConversationId: target, contextPathRequest: null, selectedPath: null, onAgentFinished() {} }));
+    connectedFolderCustomizations: {}, targetConversationId: target, onAgentFinished() {} }));
   await render(targetConversationId);
   if (targetConversationId) await dom.waitFor(() => streams.has("/api/connected-folders/folder/conversations/chat/events"));
   const stream = streams.get("/api/connected-folders/folder/conversations/chat/events")!;
@@ -318,6 +318,59 @@ function savedReply(text: string): ChatMessage {
   return { id: "saved-reply", role: "assistant", content: text, createdAt: "2026-09-27T12:00:01Z",
     workTrail: [{ kind: "tool", toolName: "read", text: "Read", detail: "notes.txt", phase: "complete", order: 1 }] };
 }
+
+test("a Worker steer names the displayed turn and a late refusal stays in the composer", async (t) => {
+  const { ApiError } = await import("../web-local/src/lib/api.js");
+  const writes: Array<{ path: string; body: unknown }> = [];
+  const steerResponse = Promise.withResolvers<unknown>();
+  const { dom, emit } = await chatHarness(t, undefined, (path, options) => {
+    if (options.method !== "POST" && options.method !== "PUT") return;
+    writes.push({ path, body: options.body });
+    return steerResponse.promise;
+  });
+  await emit({ type: "turn_state", running: true, turnId: "turn-one" });
+  const composer = dom.container.querySelector<HTMLTextAreaElement>(".composer textarea")!;
+  await dom.act(() => {
+    composer.focus();
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(composer, "Use the second note.");
+    composer.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await dom.press("Enter");
+  assert.equal(writes[0]?.path, "/api/connected-folders/folder/conversations/chat/messages");
+  assert.partialDeepStrictEqual(writes[0]?.body, { content: "Use the second note.", delivery: "steer", turnId: "turn-one" });
+  await dom.act(() => {
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(composer, "Check the date.");
+    composer.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await emit({ type: "turn_state", running: true, turnId: "turn-two" });
+  await dom.act(() => steerResponse.reject(new ApiError(409, "That turn has ended. Send a new message to continue.", "turn_settled")));
+  await dom.waitFor(() => composer.value === "Use the second note.\nCheck the date.");
+  assert.equal(writes.length, 1);
+  assert.equal(dom.container.querySelector(".queued-send-row"), null);
+});
+
+test("reopening the model menu reads the current catalog and Use Default state", async (t) => {
+  let folderHasChoice = true;
+  const { dom, emit } = await chatHarness(t, undefined, (path) => {
+    if (path.endsWith("/runtime")) return { runtime };
+    if (path.startsWith("/api/agent/models")) return {
+      models: [{ ...runtime.model, name: folderHasChoice ? "Previous Catalog Model" : "Current Catalog Model", authConfigured: true }],
+      status: { ready: true, configured: true, provider: runtime.model?.provider, model: runtime.model?.id },
+      harnessOwnChoice: folderHasChoice,
+    };
+  });
+  await emit({ type: "runtime", runtime });
+  const trigger = () => dom.container.querySelector<HTMLButtonElement>(".composer-model-chip")!;
+  const menuText = () => dom.container.querySelector(".composer-model-menu")?.textContent ?? "";
+  await dom.act(() => trigger().click());
+  await dom.waitFor(() => menuText().includes("Previous Catalog Model"));
+  assert.match(menuText(), /Use Default/);
+  await dom.act(() => trigger().click());
+  folderHasChoice = false;
+  await dom.act(() => trigger().click());
+  await dom.waitFor(() => menuText().includes("Current Catalog Model"));
+  assert.doesNotMatch(menuText(), /Previous Catalog Model|Use Default/);
+});
 
 test("a failed settlement read preserves the reply and steps, ends running state, and retries into the saved transcript", async (t) => {
   let read = async (): Promise<{ messages: ChatMessage[] }> => ({ messages: [userMessage] });

@@ -59,6 +59,7 @@ import { maxAmpleFileAgentAttachments, type AmpleFileAgentAttachmentRef } from "
 import {
   computeAmpleFileRequestState,
   isAmpleFileRequestSettled,
+  latestTurnReport,
   isAmpleFileRequestTerminalState,
   parseAmpleFileChecklistItems,
   parseAmpleFileQuestionRecord,
@@ -1165,6 +1166,7 @@ export class AmpleFileRequestStore {
     // Completion can change when a descendant legitimately continues. Stop
     // and expiry remain final; they cannot be undone by a later child settle.
     if (record.state === "stopped" || record.state === "expired") return record;
+    const report = latestTurnReport(record);
     const state = computeAmpleFileRequestState({
       stopRequestedAt: record.stopRequestedAt,
       turnStates: [record.turns.at(-1)!.state,
@@ -1175,7 +1177,7 @@ export class AmpleFileRequestStore {
       // A child the read cache trimmed is still on record with its settled
       // state; only a child on record nowhere reads as lost.
       childStates: record.childRequestIds.map((id) => this.#records.get(id)?.state ?? this.#trimmed.get(id)?.state ?? null),
-      resultOutcomes: record.results.filter((ref) => ref.taskId === record.turns.at(-1)!.taskId).slice(-1).map((ref) => ref.outcome),
+      resultOutcome: report?.outcome,
       limitHit: record.limitHit,
       jobStates: (record.jobs ?? []).filter(job => !job.service).map((job) => job.state),
     });

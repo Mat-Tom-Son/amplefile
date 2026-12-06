@@ -139,6 +139,7 @@ export interface AmpleFileCliActParsedCommand {
   connectedFolder?: string;
   conversation?: string;
   task?: string;
+  targetTaskId?: string;
   /** Explicit AmpleFile Agent request lineage for downstream mutation commands. */
   parentTaskId?: string;
   newConversation?: boolean;
@@ -400,6 +401,7 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
   const valueFlags = new Set([
     "--connected-folder",
     "--conversation",
+    "--target-task",
     "--task",
     "--parent-task",
     "--message",
@@ -954,7 +956,7 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
       // One more message into a Chat's running turn, delivered after its
       // current step. --task names the caller's own running turn when a
       // Worker redirects work its Chat handed off.
-      allowOnlyFlags("--connected-folder", "--conversation", "--task", "--message", "--message-from-payload", "--parent-task");
+      allowOnlyFlags("--connected-folder", "--target-task", "--task", "--message", "--message-from-payload", "--parent-task");
       const message = stringFlag("--message");
       const messageFromPayload = flags.get("--message-from-payload") === true;
       if (message !== undefined && messageFromPayload) throw usageError("Use either --message <text> or --message-file <path>, not both.");
@@ -964,7 +966,7 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
         name: "chat.steer",
         output,
         connectedFolder: requireConnectedFolder(),
-        conversation: requireConversation(),
+        targetTaskId: requireBoundedFlag("--target-task", "task-id"),
         ...(task ? { task } : {}),
         ...(message !== undefined ? { message } : {}),
         ...(messageFromPayload ? { messageFromPayload } : {}),
@@ -2048,7 +2050,7 @@ async function runActCommand(
       const content = command.messageFromPayload ? request.payload?.messageFile ?? "" : command.message ?? "";
       return toTerminalSafeJson(await facade.chatSteer({
         connectedFolder: command.connectedFolder!,
-        conversationId: command.conversation!,
+        targetTaskId: command.targetTaskId!,
         message: content,
         ...(command.task ? { taskId: command.task } : {}),
         requestId: request.id,

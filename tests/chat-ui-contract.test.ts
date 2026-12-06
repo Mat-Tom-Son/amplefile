@@ -6,12 +6,11 @@ import { JSDOM } from "jsdom";
 import { readFileManagerWindowSource } from "./support/file-manager-source.js";
 
 const root = process.cwd();
-const [app, fileManager, chatPanel, messages, workTrail, activity, panes, settingsModal, styles, identity, desktopMain, localServer, activityDot] = await Promise.all([
+const [app, fileManager, chatPanel, messages, activity, panes, settingsModal, styles, identity, desktopMain, localServer, activityDot] = await Promise.all([
   read("web-local/src/App.tsx"),
   readFileManagerWindowSource(),
   read("web-local/src/components/chat/ChatPanel.tsx"),
   read("web-local/src/components/chat/messages.tsx"),
-  read("web-local/src/lib/chat-work-trail.ts"),
   read("web-local/src/components/chat/activity.tsx"),
   Promise.all([read("web-local/src/components/panes/connectedFolderPanes.tsx"), read("web-local/src/components/panes/AiProvidersPane.tsx"), read("web-local/src/components/panes/ModelDefaultsPane.tsx")]).then((sources) => sources.join("\n")),
   read("web-local/src/components/modals/DesktopSettingsModal.tsx"),
@@ -28,38 +27,6 @@ const [panelStyles, popoverStyles, workStepStyles, fileManagerTokens, appearance
   read("web-local/src/components/file-manager/file-manager-tokens.css"),
   read("web-local/src/hooks/useApplicationAppearance.ts"),
 ]);
-
-test("mid-turn Enter steers the running turn; ⌘Enter queues one visible, cancellable draft the app sends on settle", () => {
-  // Plain Enter while a turn runs delivers the text through Pi's steering
-  // queue (the agent reads it after its current step) and shows it as a
-  // mid-turn user message; if the turn settles first (409) it becomes the
-  // queued draft. ⌘/Ctrl+Enter holds the draft as a dashed queued bubble;
-  // further Enters append; the queued draft fires through the ordinary send
-  // path when the turn settles; Stop and the bubble's cancel return it to the
-  // composer ahead of any newer text. The app holds the
-  // queued draft (every window shows it and the app sends it when the turn
-  // ends, never after a Stop); a window holds it only while its own turn has
-  // not been accepted yet.
-  assert.match(chatPanel, /void steerMessage\(content\);/);
-  assert.match(chatPanel, /body: \{ content, delivery: "steer", requestId, userMessageId \}/);
-  assert.match(chatPanel, /caught instanceof ApiError && caught\.status === 409/);
-  assert.match(chatPanel, /event\.metaKey \|\| event\.ctrlKey \|\| pendingSendRef\.current \|\| fixtureMode/);
-  assert.match(chatPanel, /const next = queueSync\.append\(content\);/);
-  assert.match(chatPanel, /if \(queueSync\.applyEvent\(data\)\) publishQueue\(\);/);
-  assert.match(chatPanel, /\/queue`, \{\s*method: "PUT",/);
-  // Cancel is ordered after any queue write still in flight, so a late write
-  // cannot re-queue a cancelled message, and its echo is ignored meanwhile.
-  assert.match(chatPanel, /const cancel = queueWritesRef\.current\.catch\(\(\) => undefined\)\s*\.then\(\(\) => api<\{ revision: number \}>\(path, \{ method: "DELETE" \}\)\);/);
-  assert.match(chatPanel, /const \{ content, needsDelete \} = queueSync\.cancel\(\);/);
-  assert.match(chatPanel, /addressedConnectedFolderIds: addressedFolderIds\(next, mentionFolders\)/);
-  assert.match(chatPanel, /if \(data\.type === "queued_message"\)/);
-  // A window never sends the message itself while its own queue writes or Cancel are unanswered.
-  assert.match(chatPanel, /if \(running \|\| workState\.work\?\.canStop \|\| !queuedSend \|\| queuedOnServer \|\| queueUnsettled \|\| lifecycleView !== "active"\) return;/);
-  assert.match(chatPanel, /className="queued-send-row"/);
-  assert.match(chatPanel, /aria-label="Cancel Queued Message"/);
-  assert.match(chatPanel, /returnQueuedSendToComposer\(\);\s*\n\s*if \(pendingSendRef\.current\)/);
-  assert.match(styles, /\.queued-send-bubble \{/);
-});
 
 test("Files exposes folder creation and naming uses in-app UI", () => {
   // Connected Folder creation lives in the right-click menu; Files has no toolbar buttons.
@@ -147,32 +114,6 @@ test("settlement prefers a persisted work trail over still-running live previews
 });
 
 
-
-test("reasoning and real tool calls form one chronological steps strip", () => {
-  // Rows keep the order events arrived in; the strip folds into a plain
-  // summary once a native final reply is known; hidden reasoning keeps its duration.
-  assert.match(activity, /entry\.kind === "thinking"/);
-  assert.match(activity, /entry\.kind === "tool"/);
-  assert.match(activity, /className="work-steps-summary"/);
-  assert.match(activity, /Thinking…/);
-  assert.match(activity, /Working…/);
-  assert.match(activity, /Thought for \$\{formatDuration\(entry\.durationMs \?\? 0\)\}/);
-  assert.match(activity, /className=\{`work-step-thought\$\{live \? " live" : ""\}`\}[\s\S]*?<ReactMarkdown/);
-  assert.match(activity, /repairReasoningMarkdownArtifacts/);
-  assert.match(activity, /node\.type === "text"/);
-  assert.match(activity, /connectedFolderPathCandidate\(value\.slice\(root\.length \+ 1\)/);
-  assert.match(chatPanel, /if \(data\.type === "tool"\)/);
-  assert.match(chatPanel, /replyStarted=\{liveTurnView\.hasFinal\}/);
-  assert.match(messages, /connectedFolderRoot=\{connectedFolderRoot\}/);
-  assert.doesNotMatch(activity, /Brain|["']THINKING["']|Working through the request|AgentActivityEvent/);
-  assert.doesNotMatch(activity, /return "Complete"/);
-  assert.doesNotMatch(chatPanel, /agent-activity-toggle|agent-activity-log|>Activity</);
-  assert.doesNotMatch(chatPanel, /typing-line|working-message/);
-  assert.match(styles, /\.work-step-thought \{[^}]*min-width: 0;/);
-  assert.match(styles, /\.work-step-thought pre \{[^}]*white-space: pre-wrap;/);
-  assert.match(styles, /\.work-steps\.settled:not\(\.open\) \.work-steps-rows \{[^}]*grid-template-rows: 0fr;/);
-  assert.doesNotMatch(styles, /\.runtime-preview|\.runtime-tool-|\.runtime-thinking|\.typing-line/);
-});
 
 test("step rows read at the panel's text contrast, the summary shows its whole sentence, and a command opens wrapped", () => {
   // File names, commands, thought previews, and the timer take the panel's

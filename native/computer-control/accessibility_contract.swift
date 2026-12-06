@@ -42,29 +42,39 @@ func dispatchAXValueWrite(_ operation: String, dispatch: () -> AXError) throws -
 enum AXTextRead: Equatable {
     case string(String)
     case empty
+    case withheld
     case gone
     case unknown
 
     init(status: AXError, value: CFTypeRef?) {
         switch status {
-        case .success: self = (value as? String).map { .string($0) } ?? .empty
-        case .attributeUnsupported, .noValue, .notImplemented: self = .empty
+        case .success: self = (value as? String).map { .string($0) } ?? .unknown
+        case .attributeUnsupported, .noValue: self = .empty
         case .invalidUIElement: self = .gone
         default: self = .unknown
         }
+    }
+
+    var stringValue: String? {
+        if case .string(let value) = self { return value }
+        return nil
     }
 
     var text: String? {
         switch self {
         case .string(let value): return value
         case .empty: return ""
-        case .gone, .unknown: return nil
+        case .withheld, .gone, .unknown: return nil
         }
     }
 }
 
-func axIsSecureText(role: String, subrole: String) -> Bool {
-    role == "AXSecureTextField" || subrole == "AXSecureTextField"
+/// Values and selected text are private until the app identifies the control.
+func axControlText(role: AXTextRead, subrole: AXTextRead, read: () -> AXTextRead) -> AXTextRead {
+    if role == .gone || subrole == .gone { return .gone }
+    guard let role = role.text, !role.isEmpty, let subrole = subrole.text else { return .unknown }
+    if role == "AXSecureTextField" || subrole == "AXSecureTextField" { return .withheld }
+    return read()
 }
 
 /// Whether one element satisfies a wait condition: true, false, or nil when a
@@ -78,14 +88,12 @@ func axConditionMatch(role expectedRole: String?, text: String?, value expectedV
     if let expectedRole, !expectedRole.isEmpty, role != expectedRole { return false }
     let wantsText = text?.isEmpty == false, wantsValue = expectedValue?.isEmpty == false
     guard wantsText || wantsValue else { return true }
-    let subroleRead = read(kAXSubroleAttribute as CFString)
-    if subroleRead == .gone { return false }
-    guard let subrole = subroleRead.text else { return nil }
-    let secure = axIsSecureText(role: role, subrole: subrole)
-    let valueRead: AXTextRead = secure ? .empty : read(kAXValueAttribute as CFString)
+    let valueRead = axControlText(role: roleRead, subrole: read(kAXSubroleAttribute as CFString)) {
+        read(kAXValueAttribute as CFString)
+    }
     if valueRead == .gone { return false }
     if let expectedValue, wantsValue {
-        if secure { return false }
+        if valueRead == .withheld { return false }
         guard let value = valueRead.text else { return nil }
         if value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != expectedValue { return false }
     }
@@ -170,17 +178,12 @@ func axBatchOutcome(_ outcomes: [String]) -> String {
     outcomes.contains("unknown") ? "unknown" : outcomes.contains("didnt") ? "didnt" : "worked"
 }
 
-func axGoneIsVerified(matchFound: Bool, complete: Bool) -> Bool {
-    !matchFound && complete
-}
-
 struct AXTreeTraversal<Node> {
     let nodes: [Node]
     /// The depth or node limit stopped the walk before the whole tree.
     let cut: Bool
     /// A child list could not be read.
     let readFailed: Bool
-    var complete: Bool { !cut && !readFailed }
 }
 
 func boundedAXTree<Node, Identity: Hashable>(root: Node, maxDepth: Int, maxNodes: Int,

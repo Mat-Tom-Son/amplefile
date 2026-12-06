@@ -6,13 +6,11 @@
  * other change (docs/image-generation.md).
  */
 import { randomUUID } from "node:crypto";
-import { constants, lstatSync, type Stats } from "node:fs";
-import { access, mkdir, open, rename, unlink, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, extname, isAbsolute, join } from "node:path";
+import { basename, join } from "node:path";
 
-import { ordinaryDirectoryRoot, withOrdinaryDirectory } from "../ordinary-directory.js";
-import { assertOutsideNestedFolders, resolveConnectedFolderPath, withConnectedFolderHistoryOperation } from "../connected-folder.js";
+import { imageFileName, prepareImagePublication } from "./image-publication.js";
 import { imageDimensions } from "../image-resize.js";
 import type { HostTool } from "../engine/host-tools.js";
 import { directImageModels, generateDirectImage, type DirectImageModel, type ImageShape } from "./direct-image-models.js";
@@ -26,8 +24,6 @@ const preferredImageModelIds = [
   "gpt-image-1-mini",
 ];
 
-const imageTypes: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" };
-const typeExtensions: Record<string, string> = { "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp" };
 const maxPromptCharacters = 32_000;
 
 /** The image models of every provider with a saved key. */
@@ -87,65 +83,6 @@ export async function chooseImageModel(
   return first;
 }
 
-/** A save path inside `root`, with an image extension that matches what the model returned. */
-export function resolveImagePath(root: string, requested: string, mimeType: string): string {
-  const trimmed = requested.trim().replace(/\\/g, "/");
-  if (!trimmed || isAbsolute(trimmed) || trimmed.split("/").some((segment) => !segment || segment === "." || segment === "..")) {
-    throw new Error("Save the image to a relative path inside this folder, for example images/banner.png.");
-  }
-  if (trimmed.split("/").some((part) => part.toLowerCase() === ".git")) throw new Error("Choose an image path outside hidden Git folders.");
-  resolveConnectedFolderPath(root, trimmed);
-  const relativePath = imageFileName(trimmed, mimeType);
-  const file = resolveConnectedFolderPath(root, relativePath);
-  checkImageFile(lstatSync(file, { throwIfNoEntry: false }));
-  return relativePath;
-}
-
-function checkImageFile(info?: Stats): void {
-  if (info && (!info.isFile() || info.nlink !== 1)) throw new Error("Choose an ordinary image file with a single link.");
-}
-
-function imageFileName(name: string, mimeType: string): string {
-  const extension = extname(name).toLowerCase();
-  const actual = typeExtensions[mimeType] ?? ".png";
-  // The model decides the format; the file name follows it rather than lying about it.
-  return imageTypes[extension] === mimeType
-    ? name
-    : `${extension && imageTypes[extension] ? name.slice(0, -extension.length) : name}${actual}`;
-}
-
-/** Publish only a complete image into the directory that was checked. */
-async function replaceImage(
-  root: string, relativePath: string, bytes: Buffer, before: Stats | undefined, signal?: AbortSignal,
-): Promise<void> {
-  const parts = relativePath.split("/");
-  const fileName = parts.pop()!;
-  await withOrdinaryDirectory(root, parts, async (directory, checkLocation) => {
-    const target = join(directory, fileName);
-    checkImageFile(before);
-    if (before) await access(target, constants.W_OK);
-    const temporary = join(directory, `.amplefile-image-${randomUUID()}.tmp`);
-    const handle = await open(temporary, "wx", before ? 0o600 : 0o666);
-    try {
-      try {
-        await handle.writeFile(bytes, { signal });
-        if (before) await handle.chmod(before.mode & 0o777);
-        await handle.sync();
-      } finally { await handle.close(); }
-      await checkLocation();
-      const now = lstatSync(target, { throwIfNoEntry: false });
-      checkImageFile(now);
-      if (before?.dev !== now?.dev || before?.ino !== now?.ino || before?.ctimeMs !== now?.ctimeMs) {
-        throw new Error("The image destination changed. Choose the file again and retry.");
-      }
-      signal?.throwIfAborted();
-      await rename(temporary, target);
-    } finally {
-      await unlink(temporary).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; });
-    }
-  });
-}
-
 export async function generateImageFile(input: {
   root: string;
   keys: ImageProviderKeys;
@@ -166,29 +103,17 @@ export async function generateImageFile(input: {
   if (!prompt) throw new Error("Describe the image to make.");
   if (prompt.length > maxPromptCharacters) throw new Error(`Keep the description under ${maxPromptCharacters.toLocaleString("en-US")} characters.`);
   const requestedPath = input.path?.trim() ?? "";
-  const root = requestedPath && !input.temporary ? await ordinaryDirectoryRoot(input.root) : undefined;
-  const expectedPath = root ? resolveImagePath(root, requestedPath, "image/png") : undefined;
-  if (root && expectedPath) await assertOutsideNestedFolders(input.root, expectedPath);
-  const existing = root && expectedPath ? lstatSync(join(root, expectedPath), { throwIfNoEntry: false }) : undefined;
+  const publish = requestedPath && !input.temporary ? await prepareImagePublication(input.root, requestedPath) : undefined;
   const shape = input.shape ?? "square";
   const model = await chooseImageModel(input.keys, input.model, input.preferred);
   const apiKey = await input.keys.get(model.provider);
   if (!apiKey) throw new Error(`${model.name} needs an API key for ${imageProviderName(model.provider)}. Add one in Settings → AI Providers.`);
   const image = await generateDirectImage({ model, prompt, shape, apiKey, signal: input.signal });
   input.signal?.throwIfAborted();
-  const bytes = Buffer.from(image.data, "base64");
-  const relativePath = root ? resolveImagePath(root, requestedPath, image.mimeType) : undefined;
-  const fileName = relativePath ? basename(relativePath) : imageFileName(basename(requestedPath.replace(/\\/g, "/")) || nameFromPrompt(prompt), image.mimeType);
-  let file: string | undefined;
-  if (root && relativePath) {
-    file = await withConnectedFolderHistoryOperation(input.root, async () => {
-      await assertOutsideNestedFolders(input.root, relativePath);
-      const destination = resolveConnectedFolderPath(root, relativePath);
-      const before = relativePath === expectedPath ? existing : lstatSync(destination, { throwIfNoEntry: false });
-      await replaceImage(root, relativePath, bytes, before, input.signal);
-      return destination;
-    });
-  }
+  const { bytes } = image;
+  const saved = await publish?.(image.mimeType, bytes, input.signal);
+  const fileName = saved ? basename(saved.path) : imageFileName(basename(requestedPath.replace(/\\/g, "/")) || nameFromPrompt(prompt), image.mimeType);
+  let file = saved?.file;
   const stored = input.store ? await input.store.save(bytes, image.mimeType, fileName).catch(() => null) : null;
   if (!file && stored) file = stored.file;
   if (!file) {
@@ -199,7 +124,7 @@ export async function generateImageFile(input: {
   }
   const size = await imageDimensions(bytes);
   return {
-    ...(relativePath ? { path: relativePath } : {}),
+    ...(saved ? { path: saved.path } : {}),
     file,
     name: fileName,
     ...(stored ? { imageId: stored.id } : {}),

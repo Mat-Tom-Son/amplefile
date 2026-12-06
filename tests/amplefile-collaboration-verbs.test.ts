@@ -273,17 +273,17 @@ test("chat steer reaches a handed-off Chat's running turn, and refuses other Cha
     const parent = await api.actFacade.sendMessage({ connectedFolder: parentFolder.id, newConversation: true, content: "/hold" });
     const child = await api.actFacade.chatHandoff({ connectedFolder: parentFolder.id, taskId: parent.taskId, toConnectedFolder: childFolder.id, message: "/hold", files: [] });
     await waitFor(async () => h.pending.some((turn) => turn.taskId === child.taskId));
-    const delivered = await api.actFacade.chatSteer({ connectedFolder: childFolder.id, conversationId: child.conversationId, message: "Also check Q4.", taskId: parent.taskId });
+    const delivered = await api.actFacade.chatSteer({ connectedFolder: childFolder.id, targetTaskId: child.taskId, requestId: "steer-q4", message: "Also check Q4.", taskId: parent.taskId });
     assert.equal(delivered.taskId, child.taskId);
     assert.deepEqual(steered, ["Also check Q4."]);
     const messages = await connectedFolderMessages(api, childFolder.id, child.conversationId);
     assert.ok(messages.some((message) => message.content === "Also check Q4."), "the redirect is in the child's transcript");
     const unrelated = await api.actFacade.sendMessage({ connectedFolder: childFolder.id, newConversation: true, content: "/hold" });
-    await assert.rejects(api.actFacade.chatSteer({ connectedFolder: childFolder.id, conversationId: unrelated.conversationId, message: "No.", taskId: parent.taskId }),
+    await assert.rejects(api.actFacade.chatSteer({ connectedFolder: childFolder.id, targetTaskId: unrelated.taskId, requestId: "steer-unrelated", message: "No.", taskId: parent.taskId }),
       conflict(/not one this Chat handed work to/));
     await h.release(child.taskId); await settled(api, childFolder.id, child.taskId);
-    await assert.rejects(api.actFacade.chatSteer({ connectedFolder: childFolder.id, conversationId: child.conversationId, message: "Too late.", taskId: parent.taskId }),
-      conflict(/no turn running/));
+    await assert.rejects(api.actFacade.chatSteer({ connectedFolder: childFolder.id, targetTaskId: child.taskId, requestId: "steer-late", message: "Too late.", taskId: parent.taskId }),
+      conflict(/turn has ended/));
   } finally {
     EngineConversationClient.prototype.steer = originalSteer;
     h.releaseAll();

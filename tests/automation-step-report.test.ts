@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { hold, startFakeEngineChats } from "./support/engine.js";
+import { fail, hold, startFakeEngineChats } from "./support/engine.js";
 
 import { buildTurnContextMessage } from "../src/local/agent/chat-turn.js";
 import { buildConnectedFolderTurnContext } from "../src/local/agent/connected-folder-turn-context.js";
@@ -103,9 +103,15 @@ test("a created-files step copies the captured bytes when a later step replaces 
   const chats = await startFakeEngineChats();
   let sourcePath = "";
   let turn = 0;
+  let failAfterReport = false;
   const api = await startLocalApi({
     port: 0, stateBase: join(root, "state"), connectedFolderBase: join(root, "folders"), loadEnv: false, engine: chats.engine,
-    async beforeAgentPrompt() {
+    async beforeAgentPrompt(event) {
+      if (failAfterReport) {
+        await api.actFacade.chatReport({ connectedFolder: event.connectedFolderId, taskId: event.taskId,
+          outcome: "partial", summary: "Some files are ready.", files: [] });
+        return;
+      }
       if (++turn === 1) await writeFile(sourcePath, "captured");
       else {
         await rm(sourcePath);
@@ -133,4 +139,12 @@ test("a created-files step copies the captured bytes when a later step replaces 
   const run = await api.automations.runNow(automationId);
   assert.equal(run.outcome, "success", run.error);
   assert.equal(await readFile(join(target.connectedFolderRoot, "Incoming", "result.txt"), "utf8"), "captured");
+
+  failAfterReport = true;
+  chats.play(fail("The harness stopped."));
+  const failed = await api.automations.runNow(automationId);
+  assert.equal(failed.outcome, "failure");
+  const receipts = (await api.actFacade.automationsReceipts({ automation: automationId })).receipts.filter(row => row.runId === failed.runId);
+  assert.ok(receipts.some(row => row.hopId === "write" && row.outcome === "failed"));
+  assert.ok(receipts.some(row => row.hopId === "copy" && row.outcome === "skipped"));
 });

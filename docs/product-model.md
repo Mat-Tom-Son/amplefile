@@ -874,7 +874,8 @@ turn's transcript read fails, the Chat keeps its reply and steps while
 retrying transient failures and shows the Worker as idle; only a successful
 read for the same conversation and turn replaces the preview.
 
-The message box in Info keeps its draft until a Chat takes the message.
+The message box in Info keeps its draft and staged file references with the
+tab and folder where they were entered, until a Chat takes the message.
 A failed AI status check or closing **Connect Your AI** leaves the draft in Info.
 
 A Chat is **Active**, **Snoozed** (deferred until a future local time, when it
@@ -918,7 +919,7 @@ Folder's row. The Reasoning row lists only the levels the
 model supports. Before the first send it saves a preference for that
 Connected Folder and model, including when the folder follows the default. Once
 the Chat exists it reads **Reasoning for This Chat**, and a level set there
-holds for that Chat until the app restarts. `/thinking` does the same from the composer.
+holds for that Chat and model until the app restarts.
 
 The context circle updates from what the harness reports after each step.
 Choosing another model clears the meter until that model reports its usage. It opens a
@@ -968,12 +969,12 @@ the model as image content. Missing files and invalid paths are
 errors, never a successful chip.
 
 **Steering and queued messages.** Enter during a turn delivers the message
-to the running turn; the agent reads it after its current step, and
-the transcript records it as sent mid-turn. If the turn settles first, the
-message becomes the queued draft instead. ⌘Enter queues one follow-up message
-behind the running turn as a visible, cancellable draft that sends when the
-turn settles; Stop returns it to the composer. The app, not the window, holds
-that queued draft (`PUT`/`DELETE …/conversations/:id/queue`, a
+to the turn shown in the Chat. The agent reads it after its current step,
+and the transcript records it as sent mid-turn. If that turn ends before the
+message reaches it, the message stays in the composer. ⌘Enter queues one
+follow-up message behind the running turn as a visible, cancellable draft
+that sends when the turn settles. Stop returns it to the composer. The app
+holds the queued draft (`PUT`/`DELETE …/conversations/:id/queue`, a
 `queued_message` Chat event): every window on the Chat shows it, it outlives
 the window that queued it, and the app sends it as an ordinary turn when the
 running turn ends, with the files staged when it was queued and the Workers
@@ -1118,8 +1119,7 @@ there and skips an exact repeat, and says what it saved.
 
 **Image Providers** never changes what runs a Chat. AmpleFile keeps the keys
 itself, in encrypted machine-local storage; only whether each provider has a
-key reaches Settings. It reads no other app's credentials, so a key that was
-kept in Pi's auth storage is entered again once.
+key reaches Settings. Removing a key updates the encrypted settings and their recovery copy.
 
 [Application appearance](application-appearance.md) covers editable presets,
 palettes and accent, interface and conversation typography, reading width and
@@ -1215,11 +1215,12 @@ Folders and the door through which material enters them. Its transcript is
 machine-local, and AmpleFile sends its instructions with its Chat. It is a full-trust agent with ordinary local
 tools, taught to prefer receipted `amplefile` commands for work that touches
 Connected Folders. It is reached through `amplefile agent …` and the
-menu-bar popover. The popover is drawn as a Chat in the file manager's
-panel, in the same design tokens, so Settings → Appearance restyles both:
-the person's messages are soft accent-tinted bubbles on the right and agent
-replies are unboxed on the left. Its header shows the current Chat title
-over a hairline, with icon buttons for **Chats** and **New Chat**; **Chats**
+menu-bar popover. The popover and the file manager's Chat panel share
+the same styling, and Settings → Appearance applies to both. The person's
+messages are soft accent-tinted bubbles on the right and agent replies are
+unboxed on the left. Progress appears alongside tool steps, and the final
+reply folds the steps above it. The header shows the current Chat title
+over a hairline, with icon buttons for **Chats** and **New Chat**. **Chats**
 replaces the title with a back button and lists saved Chats by day in
 grouped cards, with the file manager's pulsing dot for a working Chat and
 its green dot for one that needs an answer. **New Chat** makes a clean

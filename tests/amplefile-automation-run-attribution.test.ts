@@ -80,7 +80,7 @@ test("every Chat client sends its turn's file writes to the automation executor 
     requests: {},
     // What the Chat's own event stream needs; nobody is listening here.
     activeTurnIdsByKey: new Map(),
-    chatEventLogs: new Map(),
+    chatStreamStates: new Map(),
     chatStreams: new Map(),
     turnCheckpointWriter: { schedule: () => {} },
   });

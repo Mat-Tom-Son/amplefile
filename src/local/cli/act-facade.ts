@@ -712,10 +712,10 @@ export interface AmpleFileActFacade {
    */
   chatSteer(input: {
     connectedFolder: string;
-    conversationId: string;
+    targetTaskId: string;
     message: string;
     taskId?: string;
-    requestId?: string;
+    requestId: string;
     parentTaskId?: string;
   }): Promise<{
     connectedFolder: AmpleFileActConnectedFolderRef;

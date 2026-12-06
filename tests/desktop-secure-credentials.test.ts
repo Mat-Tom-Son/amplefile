@@ -67,7 +67,7 @@ test("secure settings writes make both credentials copies owner-only", { skip: p
   await store.set("openai", "sk-third");
   assert.equal(await mode(file), 0o600);
   assert.equal(await mode(backup), 0o600);
-  assert.equal(JSON.parse(safeStorage.decryptString(await readFile(backup))).credentials.openai.key, "sk-second");
+  assert.equal(JSON.parse(safeStorage.decryptString(await readFile(backup))).credentials.openai.key, "sk-third");
 
   await rm(file);
   await chmod(backup, 0o644);
@@ -112,6 +112,20 @@ test("undecryptable settings and backup are set aside, never deleted, and a new 
   assert.deepEqual(await readFile(`${file}.bak.unreadable-${stamp}.superseded`), oldBackup);
 });
 
+test("recovery keeps other providers without restoring a removed key", async t => {
+  const root = await tempRoot(t);
+  const safeStorage = new FakeSafeStorage();
+  const file = join(root, "secure-settings.bin");
+  const store = new SecureSettingsStore(file, { safeStorage });
+  await store.set("google", "keep");
+  await store.set("openai", "remove");
+  await store.remove("openai");
+  await rm(file);
+  const recovered = new SecureSettingsStore(file, { safeStorage });
+  assert.equal(await recovered.get("openai"), undefined);
+  assert.equal(await recovered.get("google"), "keep");
+});
+
 test("a readable backup still wins over a corrupt main file", async (t) => {
   const root = await tempRoot(t);
   const safeStorage = new FakeSafeStorage();
@@ -122,7 +136,7 @@ test("a readable backup still wins over a corrupt main file", async (t) => {
   await writeFile(file, "garbage");
 
   const reopened = new SecureSettingsStore(file, { safeStorage });
-  assert.equal(await reopened.get("openai"), "sk-1");
+  assert.equal(await reopened.get("openai"), "sk-2");
   assert.equal((await reopened.status()).credentialsNeedReentry, false);
   assert.deepEqual((await readdir(root)).filter((name) => name.includes("unreadable")), []);
 });

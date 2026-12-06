@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import { symlinkSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { link, mkdir, mkdtemp, open, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import test from "node:test";
 import { deflateSync } from "node:zlib";
 
-import { chooseImageModel, createImageGenerationTool, generateImageFile, listImageModels, resolveImagePath } from "../src/local/agent/image-generation-tool.js";
+import { chooseImageModel, createImageGenerationTool, generateImageFile, listImageModels } from "../src/local/agent/image-generation-tool.js";
 import { parseAmpleFileCliActArgv } from "../src/local/cli/act-commands.js";
 import { AmpleFileCliError } from "../src/local/cli/protocol.js";
 import { startLocalApi } from "../src/local/server.js";
@@ -49,14 +50,12 @@ test("AmpleFile picks a preferred model among the providers with a key, and says
   assert.deepEqual(await listImageModels(memoryImageKeys()), [], "no key, nothing listed");
 });
 
-test("image paths stay inside the folder, avoid hidden folders, and follow the format the model returned", () => {
-  const root = "/tmp/connected-folder";
-  assert.equal(resolveImagePath(root, "images/banner.png", "image/png"), "images/banner.png");
-  assert.equal(resolveImagePath(root, "images/banner.png", "image/jpeg"), "images/banner.jpg");
-  assert.equal(resolveImagePath(root, "images/banner", "image/webp"), "images/banner.webp");
-  assert.equal(resolveImagePath(root, "notes.v2", "image/png"), "notes.v2.png");
-  for (const bad of ["/etc/banner.png", "../banner.png", "images/../../x.png", ".amplefile/banner.png", ".git/x.png", ""]) {
-    assert.throws(() => resolveImagePath(root, bad, "image/png"), /relative path inside this folder|hidden|reserved/, bad);
+test("invalid image paths are refused before requesting a picture", async t => {
+  const root = await mkdtemp(join(tmpdir(), "amplefile-image-path-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const keys = memoryImageKeys();
+  for (const path of ["/etc/banner.png", "../banner.png", "images/../../x.png", ".amplefile/banner.png", ".git/x.png"]) {
+    await assert.rejects(generateImageFile({ root, keys, prompt: "A garden", path }), /relative path inside this folder|hidden|reserved/);
   }
 });
 
@@ -105,6 +104,86 @@ test("an image path changed while the provider worked is checked again before sa
   assert.equal(await readFile(join(other, "banner.png"), "utf8"), "original");
 });
 
+test("generation keeps its destination directory when another folder takes the same name", async t => {
+  const root = await mkdtemp(join(tmpdir(), "amplefile-image-directory-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const directory = join(root, "Pictures");
+  await mkdir(directory);
+  const providers = stubImageProviders(() => {
+    renameSync(directory, join(root, "Original"));
+    mkdirSync(directory);
+    return { body: { data: [{ b64_json: png(2, 2).toString("base64") }] } };
+  });
+  t.after(() => providers.restore());
+  await assert.rejects(generateImageFile({ root, keys: memoryImageKeys({ openai: "test" }), prompt: "A garden", path: "Pictures/new/banner.png" }), /destination changed/);
+  assert.deepEqual(await readdir(directory), []);
+});
+
+test("a generated image only replaces the unchanged file named before generation", async t => {
+  const root = await mkdtemp(join(tmpdir(), "amplefile-image-destination-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+  const target = join(root, "garden.jpg");
+  const keys = memoryImageKeys({ openai: "test" });
+  let writeDuringGeneration = true;
+  const providers = stubImageProviders(() => {
+    if (writeDuringGeneration) writeFileSync(target, "my picture");
+    return { body: { data: [{ b64_json: jpeg.toString("base64") }] } };
+  });
+  t.after(() => providers.restore());
+  for (const path of ["garden.png", "garden.jpg"]) {
+    await assert.rejects(generateImageFile({ root, keys, prompt: "A garden", path }), /destination changed|already exists/i);
+    assert.equal(await readFile(target, "utf8"), "my picture");
+    await rm(target);
+  }
+  await writeFile(target, "my existing picture");
+  await assert.rejects(generateImageFile({ root, keys, prompt: "A garden", path: "garden.jpg" }), /destination changed/);
+  assert.equal(await readFile(target, "utf8"), "my picture");
+  writeDuringGeneration = false;
+  await assert.rejects(generateImageFile({ root, keys, prompt: "A garden", path: "garden" }), /already exists/i);
+  const saved = await generateImageFile({ root, keys, prompt: "A garden", path: "garden.jpg" });
+  assert.equal(saved.path, "garden.jpg");
+  assert.deepEqual(await readFile(target), jpeg);
+});
+
+test("a provider's format label cannot replace a PNG with GIF bytes", async t => {
+  const root = await mkdtemp(join(tmpdir(), "amplefile-image-format-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, "garden.png"), "original");
+  const gif = Buffer.from("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==", "base64");
+  const providers = stubImageProviders(() => ({ body: { output_image: { data: gif.toString("base64"), mime_type: "image/png" } } }));
+  t.after(() => providers.restore());
+  const saved = await generateImageFile({ root, keys: memoryImageKeys({ google: "test" }), prompt: "A garden", path: "garden.png" });
+  assert.equal(saved.path, "garden.gif");
+  assert.deepEqual(await readFile(saved.file), gif);
+  assert.equal(await readFile(join(root, "garden.png"), "utf8"), "original");
+});
+
+test("replacing an image keeps its Finder tags, resource fork, extended attributes and explicit ACL", { skip: process.platform !== "darwin" }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "amplefile-image-metadata-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, "garden.png");
+  await writeFile(file, "original");
+  const tags = "com.apple.metadata:_kMDItemUserTags";
+  execFileSync("/usr/bin/xattr", ["-w", tags, '<plist version="1.0"><array><string>Garden</string></array></plist>', file]);
+  execFileSync("/usr/bin/xattr", ["-w", "org.amplefile.test", "my attribute", file]);
+  execFileSync("/bin/chmod", ["+a", "everyone allow readattr", file]);
+  await writeFile(file + "/..namedfork/rsrc", "my fork");
+  const metadata = () => [
+    execFileSync("/usr/bin/xattr", ["-px", tags, file], { encoding: "utf8" }),
+    execFileSync("/usr/bin/xattr", ["-p", "org.amplefile.test", file], { encoding: "utf8" }),
+    execFileSync("/bin/ls", ["-le", file], { encoding: "utf8" }).split("\n").slice(1),
+  ];
+  const original = metadata();
+  const picture = png(2, 2);
+  const providers = stubImageProviders(() => ({ body: { data: [{ b64_json: picture.toString("base64") }] } }));
+  t.after(() => providers.restore());
+  await generateImageFile({ root, keys: memoryImageKeys({ openai: "test" }), prompt: "A garden", path: "garden.png" });
+  assert.deepEqual(await readFile(file), picture);
+  assert.equal(await readFile(file + "/..namedfork/rsrc", "utf8"), "my fork");
+  assert.deepEqual(metadata(), original);
+});
+
 test("a partial image write preserves the existing picture and removes the unfinished file", async t => {
   const root = await mkdtemp(join(tmpdir(), "amplefile-image-full-"));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -130,13 +209,16 @@ test("a parent Worker cannot save a picture inside a separately registered Conne
   t.after(async () => { await api.close(); await rm(sandbox, { recursive: true, force: true }); });
   const { connectedFolder } = await api.actFacade.createConnectedFolder({ name: "Pictures" });
   const root = connectedFolder.connectedFolderRoot;
-  await mkdir(join(root, "Child"));
-  await api.actFacade.registerConnectedFolder({ connectedFolderRoot: join(root, "Child") });
+  await mkdir(join(root, "Café"));
+  await symlink(dirname(root), join(sandbox, "alias"));
+  await api.actFacade.registerConnectedFolder({ connectedFolderRoot: join(sandbox, "alias", basename(root), "Café") });
   const providers = stubImageProviders(() => ({ body: { data: [{ b64_json: png(1, 1).toString("base64") }] } }));
   t.after(() => providers.restore());
-  await assert.rejects(generateImageFile({ root, keys: memoryImageKeys({ openai: "test" }), prompt: "A garden", path: "Child/Pictures/new.png" }), /belongs to the Child Connected Folder/);
+  for (const name of process.platform === "linux" ? ["Café"] : ["Café", "Café".normalize("NFD")]) {
+    await assert.rejects(generateImageFile({ root, keys: memoryImageKeys({ openai: "test" }), prompt: "A garden", path: name + "/Pictures/new.png" }), /belongs to the .* Connected Folder/);
+  }
   assert.equal(providers.calls.length, 0);
-  await assert.rejects(readFile(join(root, "Child/Pictures/new.png")), { code: "ENOENT" });
+  await assert.rejects(readFile(join(root, "Café/Pictures/new.png")), { code: "ENOENT" });
 });
 
 test("an image transport error exposes only local recovery instructions", async t => {

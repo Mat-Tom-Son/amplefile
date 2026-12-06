@@ -52,7 +52,7 @@ test("a running Chat withdraws its running report when it unmounts or shows anot
   const running = new Map<string, boolean>();
   const render = (target: string | null) => dom.render(target === null ? null : createElement(ChatPanel, {
     surfaceTabId: "chat-tab", connectedFolder: { id: "folder", name: "Notes", connectedFolderRoot: "/folder" } as ConnectedFolderSummary,
-    connectedFolderCustomizations: {}, targetConversationId: target, contextPathRequest: null, onAgentFinished() {},
+    connectedFolderCustomizations: {}, targetConversationId: target, onAgentFinished() {},
     onRunningChange: (conversationId: string, value: boolean) => { running.set(conversationId, value); },
   }));
   const startTurn = async (conversationId: string) => {
@@ -104,7 +104,7 @@ for (const state of ["done", "failed", "stopped", "partial", "waiting"] as const
     const { ChatPanel } = await import("../web-local/src/components/chat/ChatPanel.js");
     await dom.render(createElement(ChatPanel, {
       surfaceTabId: "chat-tab", connectedFolder: { id: "folder", name: "Notes", connectedFolderRoot: "/folder" } as ConnectedFolderSummary,
-      connectedFolderCustomizations: {}, targetConversationId: "saved", contextPathRequest: null, onAgentFinished() {},
+      connectedFolderCustomizations: {}, targetConversationId: "saved", onAgentFinished() {},
     }));
     await dom.waitFor(() => /Earlier reply/.test(dom.container.textContent ?? ""));
     await dom.act(async () => { answerWork(); await new Promise((resolve) => setTimeout(resolve, 30)); });

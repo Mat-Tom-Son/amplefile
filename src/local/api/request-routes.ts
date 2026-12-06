@@ -9,6 +9,8 @@ import { randomUUID } from "node:crypto";
 import { workRequestLabel, type WorkRequestView } from "../../shared/request-presentation.js";
 import {
   isAmpleFileRequestTerminalState,
+  latestTurnReport,
+  requestResultOutcome,
   ampleFileRequestLimitsSection,
   ampleFileAnswerMatchesRecorded,
   type AmpleFileQuestionRecord,
@@ -300,7 +302,7 @@ export async function requestPresentation(state: LocalApiState, record: AmpleFil
   else if (record.state === "failed" && !detail) detail = latest.error ?? "The agent could not finish. Its saved work remains in the Chat.";
   let result: WorkRequestView["result"] = null;
   if (isAmpleFileRequestTerminalState(record.state) && record.state !== "stopped" && record.state !== "expired") {
-    const selected = [...record.results].reverse().find((item) => item.taskId === latest.taskId);
+    const selected = latestTurnReport(record);
     if (selected) {
       const read = await state.requests.result(selected.resultId);
       if (read?.state === "ok") {
@@ -309,18 +311,14 @@ export async function requestPresentation(state: LocalApiState, record: AmpleFil
         if (record.owner.connectedFolderId) for (const file of envelope.files ?? []) {
           files.push({ ...file, connectedFolderId: record.owner.connectedFolderId, connectedFolderName: record.owner.connectedFolderName ?? "Connected Folder" });
         }
-        result = { summary: envelope.summary, outcome: record.state === "partial" ? "partial" : envelope.outcome, files };
+        result = { summary: envelope.summary, outcome: requestResultOutcome(record.state), files };
       } else detail = "The selected result could not be read. Its receipt remains; try again or open the Chat.";
     }
-  }
-  // Direct-child reports are deliberately released deliverables. AmpleFile Agent
-  // requests have no Connected Folder file root of their own; retain each file's origin.
-  if (isAmpleFileRequestTerminalState(record.state) && record.state !== "stopped" && record.state !== "expired") {
+    // Released child files retain their original Connected Folder.
     const files = result?.files ?? [];
     const seen = new Set(files.map((file) => `${file.connectedFolderId}:${file.path}`));
     for (const child of state.requests.children(record.requestId)) {
-      const childTurn = child.turns.at(-1)!;
-      const selected = [...child.results].reverse().find((item) => item.taskId === childTurn.taskId);
+      const selected = latestTurnReport(child);
       if (!selected || !child.owner.connectedFolderId) continue;
       const read = await state.requests.result(selected.resultId);
       if (read?.state !== "ok") continue;
@@ -330,7 +328,7 @@ export async function requestPresentation(state: LocalApiState, record: AmpleFil
         seen.add(key); files.push({ ...file, connectedFolderId: child.owner.connectedFolderId, connectedFolderName: child.owner.connectedFolderName ?? "Connected Folder" });
       }
     }
-    if (files.length && !result) result = { summary: "Files from the completed work.", outcome: record.state === "done" ? "succeeded" : record.state === "partial" ? "partial" : "failed", files };
+    if (files.length && !result) result = { summary: "Files from the completed work.", outcome: requestResultOutcome(record.state), files };
   }
   return { version: 1, requestId: record.requestId, taskId: latest.taskId, owner: record.owner,
     state: record.state, label: inBackground ? "Running in the background" : workRequestLabel(record.state, questionCount - savedAnswerCount, savedAnswerCount), detail,
@@ -469,7 +467,7 @@ export async function composeContinuationMessage(
   for (const child of batch) {
     const turn = child.turns.at(-1)!;
     const where = `${child.owner.connectedFolderName ?? child.owner.connectedFolderId ?? "a Connected Folder"} [${child.owner.connectedFolderId ?? ""}]`;
-    const ref = [...child.results].reverse().find((result) => result.taskId === turn.taskId);
+    const ref = latestTurnReport(child);
     const newest = ref ? await state.requests.result(ref.resultId) : null;
     if (ref && newest?.state !== "ok") throw new Error("The selected child result is unavailable; its receipt remains on record.");
     const unsuccessful = turn.state === "failed" || turn.state === "aborted"

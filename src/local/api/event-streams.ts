@@ -1,9 +1,6 @@
 /**
- * The local API's event streams: the renderer's event connection and the
- * content-free control hints, a Chat's replayable event log and broadcast, and
- * the file-change streams for Connected Folders and Standard Folders. They use
- * the stream sets, Chat event logs, and turn checkpoint writer in
- * `LocalApiState`.
+ * Renderer event streams, Chat snapshots and live events, control hints and
+ * file changes for Connected Folders and Standard Folders.
  */
 
 import { boundedLiveTurnPresentation } from "../agent/turn-live-presentation.js";
@@ -42,8 +39,7 @@ import { getConnectedFolder, resolveConnectedFolderPath } from "../connected-fol
 import { assertAmpleFileAgentReadyForRoutes } from "./amplefile-agent-routes.js";
 import { badRequest, errorMessage, httpError, notFound, readJsonBody } from "./http.js";
 import {
-  type ChatEventLog,
-  type ChatEventLogEntry,
+  type ChatStreamState,
   type LocalApiRequest,
   type LocalApiState,
   streamKey,
@@ -140,7 +136,7 @@ async function openLocalEventSubscription(
       assertAmpleFileAgentReadyForRoutes(state);
       if (!await readConversationSummary(ampleFileAgentRoot(), target.conversationId)) throw notFound("Conversation not found.");
       if (channel.closed) return;
-      openChatStream(state, channel, ampleFileAgentScopeId, target.conversationId, subscription.lastEventId);
+      openChatStream(state, channel, ampleFileAgentScopeId, target.conversationId);
     } else {
       const connectedFolder = await getConnectedFolder(target.connectedFolderId);
       if (channel.closed) return;
@@ -150,7 +146,7 @@ async function openLocalEventSubscription(
         const registered = await getConnectedFolder(target.connectedFolderId);
         if (registered.connectedFolderRoot !== connectedFolder.connectedFolderRoot) throw notFound("Connected Folder changed while opening this Chat.");
         if (channel.closed) return;
-        openChatStream(state, channel, target.connectedFolderId, target.conversationId, subscription.lastEventId);
+        openChatStream(state, channel, target.connectedFolderId, target.conversationId);
       }
     }
     if (!channel.closed) connection.send({ subscriptionId: subscription.id, ready: true } satisfies LocalEventEnvelope);
@@ -188,12 +184,11 @@ export function openChatStream(
   res: LocalEventSink,
   connectedFolderId: string,
   conversationId: string,
-  _lastEventId?: string | string[],
 ): void {
   if (res.closed) return;
   const key = streamKey(connectedFolderId, conversationId);
-  writeSseData(res, { type: "status", conversationId, message: "Connected." });
-  const log = chatEventLog(state, key);
+  res.send({ type: "status", conversationId, message: "Connected." });
+  const log = chatStreamState(state, key);
   // The conflict reservation precedes persistence. A new subscriber must not
   // mistake that reservation for a readable accepted message/answer.
   const turnId = state.activeTurnIdsByKey.get(key);
@@ -204,15 +199,15 @@ export function openChatStream(
   const presentation = (running && turnId ? state.clients.get(key)?.getTurnLivePresentation(turnId) : undefined)
     ?? boundedLiveTurnPresentation({ text: log.assistantText, workTrail: [], truncated: false });
   const snapshotId = log.nextId - 1;
-  writeSseData(res, {
+  res.send({
     type: "turn_snapshot", conversationId, running,
     turnId: turnId ?? log.turnId ?? null,
     text: presentation.text, presentation,
   }, snapshotId > 0 ? snapshotId : undefined);
-  // Older consumers retain their original handshake alongside the richer view.
-  writeSseData(res, turnStateEvent(conversationId, running, turnId ?? log.turnId ?? null), snapshotId > 0 ? snapshotId : undefined);
+  // The running-state notification follows the snapshot at the same sequence.
+  res.send(turnStateEvent(conversationId, running, turnId ?? log.turnId ?? null), snapshotId > 0 ? snapshotId : undefined);
   // Current state, like turn_state: it carries the snapshot's cursor.
-  writeSseData(res, queuedMessageEvent(state, connectedFolderId, conversationId), snapshotId > 0 ? snapshotId : undefined);
+  res.send(queuedMessageEvent(state, connectedFolderId, conversationId), snapshotId > 0 ? snapshotId : undefined);
   const streams = state.chatStreams.get(key) ?? new Set<LocalEventSink>();
   streams.add(res);
   state.chatStreams.set(key, streams);
@@ -346,39 +341,35 @@ export async function openStandardFolderFileStream(
   res.onClose(close);
 }
 
-const maxChatEventEntries = 512;
-const maxChatEventBytes = 1024 * 1024;
-const maxIdleChatEventLogs = 200;
+const maxIdleChats = 200;
 const maxChatStreamQueuedBytes = 512 * 1024;
 
 export function resetChatEventTurn(state: LocalApiState, key: string): void {
-  const log = chatEventLog(state, key);
-  log.events = [];
-  log.bytes = 0;
+  const log = chatStreamState(state, key);
   log.assistantText = "";
   delete log.turnId;
 }
 
-export function chatEventLog(state: LocalApiState, key: string): ChatEventLog {
-  let log = state.chatEventLogs.get(key);
+export function chatStreamState(state: LocalApiState, key: string): ChatStreamState {
+  let log = state.chatStreamStates.get(key);
   if (log) {
-    state.chatEventLogs.delete(key);
-    state.chatEventLogs.set(key, log);
+    state.chatStreamStates.delete(key);
+    state.chatStreamStates.set(key, log);
     return log;
   }
-  while (state.chatEventLogs.size >= maxIdleChatEventLogs) {
-    const removable = [...state.chatEventLogs.keys()].find((candidate) =>
+  while (state.chatStreamStates.size >= maxIdleChats) {
+    const removable = [...state.chatStreamStates.keys()].find((candidate) =>
       !state.runningTurns.has(candidate) && !state.chatStreams.has(candidate));
     if (!removable) break;
-    state.chatEventLogs.delete(removable);
+    state.chatStreamStates.delete(removable);
   }
-  log = { nextId: 1, events: [], bytes: 0, assistantText: "" };
-  state.chatEventLogs.set(key, log);
+  log = { nextId: 1, assistantText: "" };
+  state.chatStreamStates.set(key, log);
   return log;
 }
 
-function appendChatEvent(state: LocalApiState, key: string, data: unknown): ChatEventLogEntry {
-  const log = chatEventLog(state, key);
+function recordChatEvent(state: LocalApiState, key: string, data: unknown): number {
+  const log = chatStreamState(state, key);
   if (data && typeof data === "object" && !Array.isArray(data)) {
     const event = data as { type?: unknown; text?: unknown; turnId?: unknown };
     if (typeof event.turnId === "string" && event.turnId) log.turnId = event.turnId;
@@ -389,25 +380,9 @@ function appendChatEvent(state: LocalApiState, key: string, data: unknown): Chat
     if (event.type === "assistant_message" && typeof event.text === "string") {
       log.assistantText = event.text.slice(0, maxDurableTurnTextChars);
     }
+    if (event.type === "assistant_delta" || event.type === "assistant_message") state.turnCheckpointWriter.schedule(key);
   }
-  const bytes = Buffer.byteLength(JSON.stringify(data));
-  const entry = { id: log.nextId++, data, bytes };
-  log.events.push(entry);
-  log.bytes += bytes;
-  while (log.events.length > maxChatEventEntries || log.bytes > maxChatEventBytes) {
-    const removed = log.events.shift();
-    if (!removed) break;
-    log.bytes -= removed.bytes;
-  }
-  if (data && typeof data === "object" && !Array.isArray(data)) {
-    const type = (data as { type?: unknown }).type;
-    if (type === "assistant_delta" || type === "assistant_message") scheduleTurnCheckpoint(state, key);
-  }
-  return entry;
-}
-
-function scheduleTurnCheckpoint(state: LocalApiState, key: string): void {
-  state.turnCheckpointWriter.schedule(key);
+  return log.nextId++;
 }
 
 export async function flushTurnCheckpoint(state: LocalApiState, key: string, taskId: string): Promise<void> {
@@ -418,23 +393,15 @@ export async function flushAllTurnCheckpoints(state: LocalApiState): Promise<voi
   await state.turnCheckpointWriter.close();
 }
 
-function writeSseEntry(response: LocalEventSink, entry: ChatEventLogEntry): void {
-  writeSseData(response, entry.data, entry.id);
-}
-
-function writeSseData(response: LocalEventSink, data: unknown, id?: number): void {
-  response.send(data, id);
-}
-
 export function broadcast(state: LocalApiState, key: string, event: unknown): void {
   if (event && typeof event === "object" && !Array.isArray(event)) {
     const activeTurnId = state.activeTurnIdsByKey.get(key);
     const supplied = (event as { turnId?: unknown }).turnId;
     // Native callbacks from a draining earlier turn cannot alter a newer view.
     if (typeof supplied === "string" && activeTurnId && supplied !== activeTurnId) return;
-    if (supplied === undefined || supplied === null) event = { ...event, turnId: activeTurnId ?? chatEventLog(state, key).turnId ?? null };
+    if (supplied === undefined || supplied === null) event = { ...event, turnId: activeTurnId ?? chatStreamState(state, key).turnId ?? null };
   }
-  const entry = appendChatEvent(state, key, event);
+  const id = recordChatEvent(state, key, event);
   const streams = state.chatStreams.get(key);
   if (!streams) return;
   for (const response of [...streams]) {
@@ -444,7 +411,7 @@ export function broadcast(state: LocalApiState, key: string, event: unknown): vo
         streams.delete(response);
         continue;
       }
-      writeSseEntry(response, entry);
+      response.send(event, id);
     } catch {
       streams.delete(response);
     }

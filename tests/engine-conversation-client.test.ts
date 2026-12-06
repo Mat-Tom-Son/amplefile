@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { isTurnCancelledError, isTurnNotRunningError, TurnFailure, type ChatTurnEvent } from "../src/local/agent/chat-turn.js";
+import { isTurnCancelledError, TurnFailure, type ChatTurnEvent } from "../src/local/agent/chat-turn.js";
 import { copyEngineConversation, EngineConversationClient, engineThreadId, type EngineChats, type EngineConversationClientOptions } from "../src/local/engine/engine-conversation-client.js";
 import { HarnessChoices } from "../src/local/engine/harness-choices.js";
 import { EngineDisconnected } from "../src/local/engine/engine-rpc.js";
@@ -203,6 +203,27 @@ test("a run the harness fails is a turn failure that keeps what was written so f
   });
 });
 
+test("a large Chat recovers a missed completion from its last observed Engine sequence", async () => {
+  let userMessageId = "";
+  await withChat(id => { userMessageId = id; }, async ({ client, engine }) => {
+    const rpc = engine.rpc;
+    const runId = "large-chat-run";
+    const connection = { ...rpc, stream(_tag: string, input: any, receive: (frame: unknown) => void) {
+      if (!input.acceptBoundedSnapshot) throw new Error("Full thread exceeds the socket frame limit.");
+      if (input.afterSequence === undefined) {
+        receive({ kind: "snapshot", snapshotSequence: 40, projection: { runs: [{ id: runId, userMessageId, status: "running" }] } });
+        receive({ kind: "event", sequence: 41, event: { type: "turn-item.updated", runId, payload: { id: "answer", type: "assistant_message", text: "Recovered.", streaming: false } } });
+        return { done: Promise.reject(new EngineDisconnected()), cancel() {} };
+      }
+      if (input.afterSequence !== 41) throw new Error("Unexpected replay cursor.");
+      receive({ kind: "event", sequence: 42, event: { type: "run.updated", payload: { id: runId, status: "completed" } } });
+      return { done: new Promise(() => {}), cancel() {} };
+    } };
+    rpc.bindTurn = async () => ({ rpc: connection, reconnect: async () => connection });
+    assert.equal(await client.prompt("Finish.", turn("task")), "Recovered.");
+  });
+});
+
 test("Stop shows nothing more at once, tells the engine to interrupt the run, and ends the turn once the harness has stopped", async () => {
   await withChat((_messageId, send) => {
     send("turn-item.updated", { id: "m1", type: "assistant_message", text: "Working", streaming: true });
@@ -335,16 +356,51 @@ test("a first message the engine did not take leaves the instructions owed to th
   }, { refuse: tag => { if (down && tag === "orchestration.launchThread") throw new Error("The engine is busy."); } });
 });
 
-test("a message sent mid-turn steers the running turn, and is refused when none is running", async () => {
-  await withChat((_messageId, send) => { setTimeout(() => { send("turn-item.updated", { id: "m1", type: "assistant_message", text: "Ok.", streaming: false }); send("run.updated", { status: "completed" }, false); }, 60); }, async ({ client, calls }) => {
-    await assert.rejects(client.steer("Use blue."), isTurnNotRunningError);
-    const running = client.prompt("Go.", turn("task-1"));
-    await new Promise(resolve => setTimeout(resolve, 20));
-    await client.steer("Use blue.");
-    assert.equal(calls.at(-1)?.payload.text, "Use blue.");
-    await running;
+for (const delivered of [true, false]) {
+  test(delivered ? "a steer recovers its Engine acknowledgement after its target turn ends"
+    : "Stop fences an undelivered steer while its connection is interrupted", async () => {
+    let finish!: () => void;
+    await withChat((id, send, context) => { finish = () => reply("Adjusted.")(id, send, context); }, async ({ client, engine }) => {
+      const rpc = engine.rpc;
+      const ready = Promise.withResolvers<void>();
+      rpc.bindTurn = async () => ({
+        rpc: {
+          ...rpc,
+          stream(tag, input, receive) {
+            const subscription = rpc.stream(tag, input, receive);
+            ready.resolve();
+            return subscription;
+          },
+          async call<T>(tag: string, input?: any) {
+            if (input?.dispatchMode?.type === "steer_active") {
+              if (delivered) {
+                await rpc.call<T>(tag, input);
+                finish();
+              } else {
+                await client.abort();
+              }
+              throw new EngineDisconnected();
+            }
+            return rpc.call<T>(tag, input);
+          },
+        },
+        reconnect: async () => rpc,
+      });
+      await assert.rejects(client.steer("Use blue.", "task-1", "steer-1"), { code: "turn_settled" });
+      const running = client.prompt("Go.", turn("task-1"));
+      await ready.promise;
+      await assert.rejects(client.steer("Wrong turn.", "task-2", "steer-2"), { code: "turn_settled" });
+      const steering = client.steer("Use blue.", "task-1", "steer-1");
+      if (delivered) {
+        await steering;
+        assert.equal(await running, "Adjusted.");
+      } else {
+        await assert.rejects(steering, { code: "turn_settled" });
+        await assert.rejects(running, isTurnCancelledError);
+      }
+    });
   });
-});
+}
 
 test("copying a Chat forks its session to the new Chat's thread, and reports when there is none to copy", async () => {
   await withChat(reply("Done."), async ({ client, calls, engine, folder }) => {
@@ -361,14 +417,19 @@ const reasoningConfig = { "server.getConfig": { providers: [{ instanceId: "codex
 ] } }] }] } };
 
 test("a Chat offers its model's reasoning levels, and a chosen level goes with the next message", async () => {
-  await withChat(reply("Ok."), async ({ client, calls }) => {
+  await withChat(reply("Ok."), async ({ client, calls, engine, folder }) => {
     const state = await client.getState();
     assert.deepEqual([state.thinkingLevel, state.thinkingLevels], ["medium", ["low", "medium", "high"]]);
     await assert.rejects(client.setThinkingLevel("enormous"), /no "enormous" reasoning level/);
     assert.deepEqual(await client.setThinkingLevel("high"), { level: "high", available: ["low", "medium", "high"] });
+    engine.harness = { ...engine.harness!, thinking: "low" };
+    assert.equal((await client.getState()).thinkingLevel, "high");
     await client.prompt("Think it through.", turn("task-1"));
     assert.deepEqual(calls.find(call => call.tag === "orchestration.launchThread")!.payload.modelSelection, { instanceId: "codex", model: "some-model", options: [{ id: "reasoningEffort", value: "high" }] });
-    assert.equal((await client.getState()).thinkingLevel, "high");
+    const rebuilt = new EngineConversationClient("chat-1", folder, engine);
+    assert.equal((await rebuilt.getState()).thinkingLevel, "high");
+    const other = new EngineConversationClient("chat-2", folder, engine);
+    assert.equal((await other.getState()).thinkingLevel, "low");
   }, { answers: reasoningConfig });
 });
 

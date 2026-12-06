@@ -9,7 +9,9 @@ import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const idPattern = /^[0-9a-f]{32}$/;
-const extensions: Record<string, string> = { "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif" };
+export const generatedImageExtensions = new Map([
+  ["image/png", ".png"], ["image/jpeg", ".jpg"], ["image/webp", ".webp"], ["image/gif", ".gif"],
+]);
 
 interface GeneratedImageRecord {
   id: string;
@@ -36,7 +38,7 @@ export class GeneratedImageStore {
 
   /** Saves the bytes and returns the record plus the absolute path of the stored file. */
   async save(bytes: Buffer, mimeType: string, name: string): Promise<GeneratedImageRecord & { file: string }> {
-    const extension = extensions[mimeType];
+    const extension = generatedImageExtensions.get(mimeType);
     if (!extension) throw new Error(`Unsupported picture type ${mimeType}.`);
     const id = randomBytes(16).toString("hex");
     const record: GeneratedImageRecord = {
@@ -58,7 +60,7 @@ export class GeneratedImageStore {
     if (!isGeneratedImageId(id)) return null;
     try {
       const parsed = JSON.parse(await readFile(join(this.root, `${id}.json`), "utf8")) as GeneratedImageRecord;
-      return parsed?.id === id && typeof parsed.mimeType === "string" && extensions[parsed.mimeType]
+      return parsed?.id === id && typeof parsed.mimeType === "string" && generatedImageExtensions.has(parsed.mimeType)
         && typeof parsed.size === "number" && typeof parsed.sha256 === "string" ? parsed : null;
     } catch {
       return null;
@@ -87,7 +89,7 @@ export class GeneratedImageStore {
   }
 
   filePath(id: string, mimeType: string): string {
-    return join(this.root, `${id}${extensions[mimeType] ?? ".png"}`);
+    return join(this.root, `${id}${generatedImageExtensions.get(mimeType) ?? ".png"}`);
   }
 
   async #writeRecord(record: GeneratedImageRecord): Promise<void> {

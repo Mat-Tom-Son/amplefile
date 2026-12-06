@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { imageProviderList, type ImageProviderId, type ImageProviderKeys } from "../../src/local/agent/image-provider-keys.js";
@@ -172,30 +172,18 @@ export class SecureSettingsStore implements ImageProviderKeys {
   private async write(data: SecureSettingsFile): Promise<void> {
     this.assertEncryptionAvailable();
     await mkdir(dirname(this.filePath), { recursive: true });
-    const temporaryPath = `${this.filePath}.${randomUUID()}.tmp`;
-    const temporaryBackup = `${temporaryPath}.bak`;
-    const privateFile = { mode: 0o600, flag: "wx" };
-    const backupPath = this.backupPath();
-    try {
-      const previous = await readFile(this.filePath).catch((error: unknown) => {
-        if (errorCode(error) === "ENOENT") return null;
-        throw error;
-      });
-      await writeFile(temporaryPath, this.safeStorage.encryptString(JSON.stringify(data)), privateFile);
-      if (previous) {
-        await writeFile(temporaryBackup, previous, privateFile);
-        await rename(temporaryBackup, backupPath);
-      } else {
-        // A backup may be the only usable copy when the primary is missing.
-        await chmod(backupPath, 0o600).catch((error: unknown) => {
-          if (errorCode(error) !== "ENOENT") throw error;
-        });
+    const encrypted = this.safeStorage.encryptString(JSON.stringify(data));
+    // Recovery must have the same keys, including removals, before the save succeeds.
+    for (const destination of [this.backupPath(), this.filePath]) {
+      const temporary = `${destination}.${randomUUID()}.tmp`;
+      try {
+        await writeFile(temporary, encrypted, { mode: 0o600, flag: "wx" });
+        await rename(temporary, destination);
+      } finally {
+        await unlink(temporary).catch(() => undefined);
       }
-      await rename(temporaryPath, this.filePath);
-      this.cache = structuredClone(data);
-    } finally {
-      await Promise.all([temporaryPath, temporaryBackup].map((path) => unlink(path).catch(() => undefined)));
     }
+    this.cache = structuredClone(data);
     await this.supersedeSetAsideFiles();
   }
 

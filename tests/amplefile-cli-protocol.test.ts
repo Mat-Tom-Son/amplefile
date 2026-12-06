@@ -349,8 +349,8 @@ test("the act parser accepts the four collaboration verbs and the request reads"
     "chat-7",
   );
   assert.deepEqual(
-    parseAmpleFileCliActArgv(["chat", "steer", "--connected-folder", "connected-folder-2", "--conversation", "chat-7", "--task", "task-1", "--message", "Also check Q4."]),
-    { name: "chat.steer", output: "human", connectedFolder: "connected-folder-2", conversation: "chat-7", task: "task-1", message: "Also check Q4." },
+    parseAmpleFileCliActArgv(["chat", "steer", "--connected-folder", "connected-folder-2", "--target-task", "task-7", "--task", "task-1", "--message", "Also check Q4."]),
+    { name: "chat.steer", output: "human", connectedFolder: "connected-folder-2", targetTaskId: "task-7", task: "task-1", message: "Also check Q4." },
   );
   assert.deepEqual(
     parseAmpleFileCliActArgv(["chat", "copy", "--connected-folder", "connected-folder-1", "--conversation", "chat-7", "--title", "Plan B"]),
@@ -387,7 +387,7 @@ test("the act parser refuses malformed collaboration arguments with stable usage
     [["chat", "ask", "--connected-folder", "connected-folder-1", "--task", "task-1", "--question", "Which?", "--option", "A", "--option", "A"], /--option: A question offers the same choice twice\./],
     [["chat", "ask", "--connected-folder", "connected-folder-1", "--task", "task-1", "--question", "Which?", "--option", "  "], /--option: A question choice cannot be empty\./],
     [["chat", "send", "--connected-folder", "connected-folder-1", "--new", "--message", "hi", "--option", "A"], /--option cannot be used with 'chat send'\./],
-    [["chat", "steer", "--connected-folder", "connected-folder-1", "--conversation", "chat-1"], /Provide --message <text> or --message-file <path>\./],
+    [["chat", "steer", "--connected-folder", "connected-folder-1", "--target-task", "task-7"], /Provide --message <text> or --message-file <path>\./],
     [["chat", "copy", "--connected-folder", "connected-folder-1", "--conversation", "chat-1", "--task", "task-1"], /needs --message <text> with its assignment/],
     [["chat", "copy", "--connected-folder", "connected-folder-1"], /--conversation/],
     [["chat", "report", "--connected-folder", "connected-folder-1", "--task", "task-1", "--summary", "Done.", "--outcome", "great"], /--outcome must be succeeded, partial, or failed\./],

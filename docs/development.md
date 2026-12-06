@@ -142,7 +142,7 @@ argument; none imports from `server.ts`.
 | Path under `src/local/api/` | Holds |
 |---|---|
 | `state.ts`, `http.ts` | `LocalApiState`, `LocalApiOptions`, and `LocalApiRequest`; request authorization, body reading, and JSON and error responses |
-| `event-streams.ts` | The event connection, control hints, Chat event logs, and file-change streams |
+| `event-streams.ts` | The event connection, control hints, Chat snapshots and live events, and file-change streams |
 | `reservations.ts` | The active-work and Connected Folder mutation reservations, the settled-deletion check, and the History restore and safety wrappers |
 | `conversation-clients.ts`, `turn-acceptance.ts`, `turn-run.ts`, `chat-routes.ts` | A Chat's client on the engine, turn acceptance with steering and the queued message, running a turn to its settled record, and a Connected Folder's Chat routes |
 | `request-routes.ts`, `request-records.ts`, `background-jobs.ts` | Request routes, the request-level stop, and settle evaluation; the collaboration verbs' ownership rules, views, and results; the host side of background jobs |
@@ -324,7 +324,7 @@ own program: a packaged app's `runAsNode` fuse is off, and the engine starts
 Node for its own helpers. Two native libraries upstream loads at start, its
 terminal library and its file finder, are loaded only when asked for and are
 not shipped, so the engine's own terminals and file search fail when called;
-AmpleFile uses neither. `out/engine/build.json` records the entry, the Node,
+AmpleFile uses neither. `out/engine/build.json` records the upstream commit, the Node version and checksum,
 a digest of the build's inputs, and a digest of the folder's files
 (`scripts/engine-package.mjs`). A build whose inputs have not changed and whose
 folder still matches is kept; `desktop:preflight` and the packaged-app check
@@ -448,8 +448,10 @@ only the folder's own settings and uses no tool server but the Chat's; Pi is
 told to load no extensions, skills or prompt templates. Each keeps its sign-in.
 
 The desktop opens the file manager while the Engine initializes in the background.
-Engine setup requests time out if the process stops answering. The app stops the Engine on quit. Quit gives active Chats one second to interrupt, then closes the Engine
-connection so the local API can finish shutting down Computer Control and saving turn records.
+Engine setup requests time out if the process stops answering. Desktop Quit,
+stopping the development server, and closing the real-turn driver's own server
+give active Chats up to one second to interrupt. They then disconnect the Engine
+and wait for the API to finish file operations, close Computer Control and save turn records.
 A packaged app runs
 `engine/bin.mjs` on `engine/node` from its resources, and an unpackaged app
 runs the built engine. With no engine to run, the app says so in a dialog and

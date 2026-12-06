@@ -375,8 +375,10 @@ Steps execute strictly in declaration order. Three kinds:
   AmpleFile Agent on a cadence deliberately. An agent hop records no History
   checkpoints and is never a created-files source.
 
-Quitting stops Automation admissions and waits for an admitted files step to
-finish its copy, restore point, and terminal receipts.
+Stop and Quit let an admitted files step finish its copy and save its restore point.
+The step keeps its successful receipt. The run records `stopped` on Stop and
+`interrupted` on Quit. A stopped Chat or Agent step waits for its request’s
+turns and background jobs to finish cleanup, including History capture.
 
 **Per-step model.** A `chat` or `agent` step may name its own model,
 `"model": {"provider": "<provider>", "id": "<model id>"}`, in any declaration
@@ -396,13 +398,12 @@ instruction, and the Worker reports back in the one result shape
 ([the collaboration contract](collaboration-contract.md)). Its turn context
 names the Automation that sent the message, says nobody is watching while it
 runs, and asks it to finish with `chat report`: a summary, the files it made or
-changed, and an outcome. The step takes that outcome. A reported `failed`
-fails the step in the Worker's own words, and so the run, like any failed hop.
-A reported `partial` keeps the step and the run `succeeded` but marks both
-`partial`, shown as **Partly done**. The reported summary becomes the step
-receipt's detail. A turn that ends with only a reply keeps the turn's own
-outcome, so a Worker that answers with a question instead of doing the work
-does not read as done. An `agent` step gets the same unattended framing; the
+changed, and an outcome. The step follows the settled request. A failed request
+fails the run and skips later steps, even if the Worker filed a partial report
+before its harness failed. A partial request lets later steps run and marks
+the step and run **Partly done**. A report matching the request outcome
+supplies the step receipt’s detail. A request waiting for an answer ends
+the run at that step. An `agent` step gets the same unattended framing; the
 AmpleFile Agent has no report verb, so its final reply is the record.
 
 ### Placeholders and the created-files handoff

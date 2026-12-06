@@ -68,7 +68,7 @@ import {
   handleConnectedFolderRegistryRoutes,
   recoverPendingConnectedFolderRemovals,
 } from "./api/connected-folder-routes.js";
-import { chatEventLog, flushAllTurnCheckpoints, handleEventStreamRoutes, publishControlHint } from "./api/event-streams.js";
+import { chatStreamState, flushAllTurnCheckpoints, handleEventStreamRoutes, publishControlHint } from "./api/event-streams.js";
 import { clearRankedWork, handleFileRoutes, handleSearchRoutes } from "./api/file-routes.js";
 import { handleHistoryRoutes } from "./api/history-routes.js";
 import { authorize, closeServer, errorMessage, listen, notFound, numberFromEnv, sendError, setCorsHeaders } from "./api/http.js";
@@ -220,14 +220,13 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
     controlStreams: new Set(),
     localEventStreams: new Set(),
     localEventConnections: new Map(),
-    chatEventLogs: new Map(),
+    chatStreamStates: new Map(),
     activeTurnIdsByKey: new Map(),
-    steeredMessages: new Map(),
     steeringInFlight: new Map(),
     turnCheckpointWriter: new TurnCheckpointWriter({
       activeTask: (key) => state.activeTurnIdsByKey.get(key),
       activeTasks: () => state.activeTurnIdsByKey,
-      currentText: (key) => chatEventLog(state, key).assistantText,
+      currentText: (key) => chatStreamState(state, key).assistantText,
       writeCheckpoint: (taskId, text) => turnStore.checkpoint(taskId, text),
       reportFailure: (error, operation) => {
         console.error(`Could not ${operation === "checkpoint" ? "persist" : "flush"} agent stream checkpoint: ${errorMessage(error)}`);

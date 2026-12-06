@@ -71,8 +71,6 @@ test("raw progress stays open until canonical final classification; stopped prog
   assert.match(html, /work-steps running open/); assert.doesNotMatch(html, /work-steps-summary/);
   const stopped = assistantTurnView(input.content, input.presentation, [tool]);
   assert.equal(stopped.steps[0]?.text, "Checking."); assert.equal(stopped.hasFinal, false);
-  const currentOnly = renderToStaticMarkup(createElement(RuntimeContextPreview, { entries: continued.steps, running: true, runningView: "current-step" }));
-  assert.match(currentOnly, /Next step/); assert.doesNotMatch(currentOnly, /Checking\./);
   const whitespace = assistantTurnView("  Checking.\n\nNext", input.presentation, [tool], { canonicalText: input.content, pendingOrder: 3 });
   assert.equal(whitespace.answer, "  Checking.\n\nNext"); assert.equal(whitespace.segmented, false, "mismatched canonical whitespace never hides pending text");
 });

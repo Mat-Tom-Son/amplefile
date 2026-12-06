@@ -8,8 +8,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { isTurnNotRunningError } from "../agent/chat-turn.js";
-import type { ConversationClient } from "../agent/conversation-client.js";
+import { SteerRefusedError } from "../agent/chat-turn.js";
 import { AmpleFileTurnReplayConflictError, type AmpleFileDurableTurnRecord } from "../agent/turn-store.js";
 import {
   appendMessage,
@@ -439,79 +438,49 @@ async function answerPersonQuestionsWithReply(state: LocalApiState, questionIds:
   }
 }
 
-/**
- * Delivers a message into the Chat's running turn, where the harness takes it,
- * and records it in the transcript as part of that turn. When no turn is
- * running (or it settles first) the caller receives 409 and sends normally;
- * nothing is appended in that case.
- */
+/** A steer belongs to the turn the caller observed. Its saved message is its delivery receipt. */
 export async function steerConversationTurn(
   state: LocalApiState,
   connectedFolder: { id: string; connectedFolderRoot: string },
   conversationId: string,
-  input: { content: string; requestId?: string; userMessageId?: string },
+  input: { content: string; taskId: string; requestId: string; userMessageId?: string },
 ): Promise<{ message: ChatMessage; taskId: string; replayed: boolean }> {
   const key = clientKey(connectedFolder.id, conversationId);
-  const taskId = state.activeTurnIdsByKey.get(key);
-  const client = state.clients.get(key);
-  if (!taskId || !client || !state.runningTurns.has(key)) {
-    throw httpError(409, "No turn is running in this Chat; send the message normally.");
-  }
-  const requestId = turnIdentity(input.requestId ?? `steer-${randomUUID()}`, "request id");
+  const { taskId, requestId, content } = input;
   const replayKey = `${key}\u0000${requestId}`;
-  const prior = state.steeredMessages.get(replayKey);
-  if (prior) return { message: prior, taskId, replayed: true };
   const inFlight = state.steeringInFlight.get(replayKey);
-  if (inFlight) return { message: await inFlight, taskId, replayed: true };
-  const delivery = deliverSteer(state, connectedFolder, conversationId, client, taskId, requestId, replayKey, input);
-  state.steeringInFlight.set(replayKey, delivery);
-  try {
-    return { message: await delivery, taskId, replayed: false };
-  } finally {
-    state.steeringInFlight.delete(replayKey);
-  }
-}
-
-async function deliverSteer(
-  state: LocalApiState,
-  connectedFolder: { id: string; connectedFolderRoot: string },
-  conversationId: string,
-  client: ConversationClient,
-  taskId: string,
-  requestId: string,
-  replayKey: string,
-  input: { content: string; userMessageId?: string },
-): Promise<ChatMessage> {
-  const message: ChatMessage = {
-    id: turnIdentity(input.userMessageId ?? `message-${randomUUID()}`, "user message id"),
-    role: "user",
-    content: input.content,
-    createdAt: new Date().toISOString(),
-    turnId: taskId,
-    requestId,
-    delivery: "steer",
+  const deliver = async () => {
+    const messages = await readConversation(connectedFolder.connectedFolderRoot, conversationId);
+    if (!messages.length) throw notFound("Chat not found.");
+    const prior = messages.find(message => message.delivery === "steer" && message.requestId === requestId);
+    if (prior) return { message: prior, replayed: true };
+    if (state.activeTurnIdsByKey.get(key) !== taskId) throw new SteerRefusedError("turn_settled");
+    const client = state.clients.get(key);
+    if (!client) throw new SteerRefusedError("steer_unavailable", "That turn is starting. Try again in a moment.");
+    const message: ChatMessage = {
+      id: input.userMessageId ?? randomUUID(), role: "user", content,
+      createdAt: new Date().toISOString(), turnId: taskId, requestId, delivery: "steer",
+    };
+    await client.steer(content, taskId, requestId);
+    await appendMessage(connectedFolder.connectedFolderRoot, conversationId, message, false);
+    broadcast(state, key, { type: "status", conversationId, turnId: taskId, message: "Your message will reach the agent after its current step." });
+    return { message, replayed: false };
   };
+  const delivery = inFlight ?? deliver();
+  if (!inFlight) state.steeringInFlight.set(replayKey, delivery);
   try {
-    await client.steer(input.content);
+    const { message, replayed } = await delivery;
+    if (message.turnId !== taskId || message.content !== content || (input.userMessageId && message.id !== input.userMessageId)) {
+      throw httpError(409, "That steering request ID was used for a different message. Use a new request ID.");
+    }
+    return { message, taskId, replayed: replayed || Boolean(inFlight) };
   } catch (error) {
-    if (isTurnNotRunningError(error)) throw httpError(409, errorMessage(error));
+    if (error instanceof SteerRefusedError) throw Object.assign(httpError(409, error.message), { apiCode: error.code });
     throw error;
+  } finally {
+    if (!inFlight) state.steeringInFlight.delete(replayKey);
   }
-  await appendMessage(connectedFolder.connectedFolderRoot, conversationId, message);
-  state.steeredMessages.set(replayKey, message);
-  if (state.steeredMessages.size > maxRememberedSteeredMessages) {
-    const oldest = state.steeredMessages.keys().next().value;
-    if (oldest !== undefined) state.steeredMessages.delete(oldest);
-  }
-  broadcast(state, streamKey(connectedFolder.id, conversationId), {
-    type: "status",
-    conversationId,
-    message: "Your message will reach the agent after its current step.",
-  });
-  return message;
 }
-
-const maxRememberedSteeredMessages = 500;
 
 function assistantTurnRequestDigest(input: {
   content: string;
@@ -526,8 +495,6 @@ function assistantTurnRequestDigest(input: {
   return createHash("sha256").update(JSON.stringify({
     content: input.content,
     contextPaths: input.contextPaths,
-    // Kept constant so digests from before the selected path was dropped still match.
-    selectedPath: null,
     actorKind: input.actorKind ?? null,
     continuedFromAmpleFileAgentTaskId: input.continuedFromAmpleFileAgentTaskId ?? null,
     ampleFileAgentAttachments: (input.ampleFileAgentAttachments ?? []).map((attachment) => ({
@@ -542,7 +509,7 @@ export function optionalTurnIdentity(value: unknown, label: string): string | un
   return value === undefined ? undefined : turnIdentity(value, label);
 }
 
-function turnIdentity(value: unknown, label: string): string {
+export function turnIdentity(value: unknown, label: string): string {
   if (typeof value !== "string" || value.length < 1 || value.length > 160 || !/^[A-Za-z0-9._:-]+$/.test(value)) {
     throw badRequest(`${label} is invalid.`);
   }

@@ -368,11 +368,10 @@ export class AmpleFileJobService {
             // it stoppable even if ps cannot observe a very short-lived shell.
             live.terminalGroupId = pid;
             terminal = { terminalPid: pid, terminalGroupId: pid };
-            const identity = await processStartTime(pid);
-            const group = Number((await execFileAsync("ps", ["-o", "pgid=", "-p", String(pid)]).catch(() => ({ stdout: "" }))).stdout.trim());
-            if (identity && group > 1 && group !== process.pid) {
-              live.terminalGroupId = group;
-              terminal = { terminalPid: pid, terminalGroupId: group, terminalProcessStartedAt: identity };
+            const identity = await processIdentity(pid);
+            if (identity && identity.pgid > 1 && identity.pgid !== process.pid) {
+              live.terminalGroupId = identity.pgid;
+              terminal = { terminalPid: pid, terminalGroupId: identity.pgid, terminalProcessStartedAt: identity.startedAt };
             }
             break;
           }

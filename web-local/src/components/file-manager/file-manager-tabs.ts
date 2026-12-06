@@ -12,6 +12,12 @@ import { placeKey, sameLocation, type FileManagerLocation, type FileManagerPlace
 /** What a tab's list area shows: the folder, the computer's Trash, or Recents. */
 export type FolderTabView = "folder" | "trash" | "recents";
 
+export interface InfoDraft {
+  text: string;
+  attachedPaths: string[];
+  preparing: boolean;
+}
+
 export interface FolderTab {
   id: string;
   /** Where the tab is, and its Back and Forward. */
@@ -23,6 +29,8 @@ export interface FolderTab {
   /** The search field's text, and where it searches. */
   query: string;
   searchScope: "here" | "all";
+  /** The Info composer, by location within this tab. */
+  infoDrafts?: Record<string, InfoDraft>;
 }
 
 export interface FolderTabs {

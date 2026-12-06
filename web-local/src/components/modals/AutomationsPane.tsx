@@ -1,4 +1,3 @@
-import { openAmpleFileAgentDraft } from "../../lib/agent-draft";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import { errorText } from "../../lib/api";
@@ -49,11 +48,9 @@ const emptyHistory: AutomationHistoryResponse = { runs: [], truncated: false, da
  */
 export function AutomationsPane({ fixtureMode = false }: { fixtureMode?: boolean } = {}) {
   const [data, setData] = useState<AutomationsResponse | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<AutomationDetailView | null>(null);
-  const [history, setHistory] = useState<AutomationHistoryResponse>(emptyHistory);
+  const [preferredId, selectAutomation] = useState<string | null>(null);
+  const [inspector, setInspector] = useState<{ id: string; detail: AutomationDetailView | null; history: AutomationHistoryResponse; error: string | null } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [detailError, setDetailError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [drafting, setDrafting] = useState(false);
@@ -62,6 +59,8 @@ export function AutomationsPane({ fixtureMode = false }: { fixtureMode?: boolean
   const [proposals, setProposals] = useState<AutomationProposalView[]>([]);
   const [folderFilter, setFolderFilter] = useState<string | null>(null);
   const selectedIdRef = useRef<string | null>(null);
+  const listRead = useRef(0);
+  const detailRead = useRef(0);
   const fixtureReads = useMemo(() => fixtureMode ? createFixtureAutomationReads() : null, [fixtureMode]);
   const reads = useCallback(() => fixtureReads ?? automationBridge(), [fixtureReads]);
 
@@ -95,79 +94,34 @@ export function AutomationsPane({ fixtureMode = false }: { fixtureMode?: boolean
     };
   }, [fixtureReads]);
 
-  const selectAutomation = useCallback((automationId: string | null) => {
-    selectedIdRef.current = automationId;
-    setSelectedId(automationId);
-  }, []);
-
-  const loadList = useCallback(async () => {
-    const next = await reads().list();
-    setData(next);
-    setLoadError(null);
-    const current = selectedIdRef.current;
-    selectAutomation(current && next.automations.some((automation) => automation.automationId === current)
-      ? current
-      : next.automations[0]?.automationId ?? null);
-    return next;
-  }, [reads, selectAutomation]);
-
   const loadSelected = useCallback(async (automationId: string) => {
-    const [nextDetail, nextHistory] = await Promise.all([
-      reads().show(automationId),
-      reads().history(automationId),
-    ]);
-    if (selectedIdRef.current !== automationId) return;
-    setDetail(nextDetail.automation);
-    setHistory(nextHistory);
-    setDetailError(null);
+    const read = ++detailRead.current;
+    try {
+      const [nextDetail, nextHistory] = await Promise.all([reads().show(automationId), reads().history(automationId)]);
+      if (read !== detailRead.current || selectedIdRef.current !== automationId) return;
+      setInspector({ id: automationId, detail: nextDetail.automation, history: nextHistory, error: null });
+    } catch (caught) {
+      if (read !== detailRead.current || selectedIdRef.current !== automationId) return;
+      setInspector({ id: automationId, detail: null, history: emptyHistory, error: errorText(caught) });
+    }
   }, [reads]);
 
-  useEffect(() => {
-    let cancelled = false;
-    void Promise.resolve().then(() => reads().list())
-      .then((next) => {
-        if (cancelled) return;
-        setData(next);
-        setLoadError(null);
-        const current = selectedIdRef.current;
-        selectAutomation(current && next.automations.some((automation) => automation.automationId === current)
-          ? current
-          : next.automations[0]?.automationId ?? null);
-      })
-      .catch((caught) => { if (!cancelled) setLoadError(errorText(caught)); });
-    return () => { cancelled = true; };
-  }, [reads, selectAutomation]);
+  const loadList = useCallback(async () => {
+    const read = ++listRead.current;
+    const next = await reads().list();
+    if (read !== listRead.current) return null;
+    setData(next);
+    setLoadError(null);
+    const selected = selectedIdRef.current;
+    if (selected && next.automations.some((automation) => automation.automationId === selected)) await loadSelected(selected);
+    return next;
+  }, [reads, loadSelected]);
 
-  useEffect(() => {
-    selectedIdRef.current = selectedId;
-    if (!selectedId) {
-      setDetail(null);
-      setHistory(emptyHistory);
-      setDetailError(null);
-      return;
-    }
-    let cancelled = false;
-    setDetail(null);
-    setHistory(emptyHistory);
-    setDetailError(null);
-    void Promise.resolve().then(() => Promise.all([
-      reads().show(selectedId),
-      reads().history(selectedId),
-    ]))
-      .then(([nextDetail, nextHistory]) => {
-        if (cancelled) return;
-        setDetail(nextDetail.automation);
-        setHistory(nextHistory);
-        setDetailError(null);
-      })
-      .catch((caught) => { if (!cancelled) setDetailError(errorText(caught)); });
-    return () => { cancelled = true; };
-  }, [reads, selectedId]);
+  useEffect(() => { void loadList().catch((caught) => setLoadError(errorText(caught))); }, [loadList]);
 
   const refreshRuns = useEffectEvent(async () => {
     const next = await loadList();
-    const selected = selectedIdRef.current;
-    if (selected) await loadSelected(selected);
+    if (!next) return;
     const settled: string[] = [];
     for (const [automationId, watch] of Object.entries(runWatches)) {
       const automation = next.automations.find((candidate) => candidate.automationId === automationId);
@@ -204,11 +158,6 @@ export function AutomationsPane({ fixtureMode = false }: { fixtureMode?: boolean
     };
   }, [fixtureMode]);
 
-  const selectedSummary = useMemo(
-    () => data?.automations.find((automation) => automation.automationId === selectedId) ?? null,
-    [data?.automations, selectedId],
-  );
-
   async function runAction(key: string, operation: () => Promise<string | null>) {
     if (pending.includes(key)) return;
     if (fixtureMode) {
@@ -226,15 +175,7 @@ export function AutomationsPane({ fixtureMode = false }: { fixtureMode?: boolean
       const nextNotice = await operation();
       notifyFolderAutomationsChanged();
       await loadProposals().catch(() => undefined);
-      const next = await loadList();
-      const nextSelectedId = selectedId && next.automations.some((automation) => automation.automationId === selectedId)
-        ? selectedId
-        : next.automations[0]?.automationId ?? null;
-      if (nextSelectedId) await loadSelected(nextSelectedId);
-      else {
-        setDetail(null);
-        setHistory(emptyHistory);
-      }
+      await loadList();
       if (nextNotice) setNotice(nextNotice);
     } catch (caught) {
       if (watchedAutomationId) {
@@ -254,7 +195,9 @@ export function AutomationsPane({ fixtureMode = false }: { fixtureMode?: boolean
     setActionError(null);
     try {
       const draft = `Review the automation “${existing.title}” (id: ${existing.automationId}). Its current trigger is: ${triggerSummary(existing.trigger)}. Preserve it until I give a clear instruction to change it.`;
-      await openAmpleFileAgentDraft(draft);
+      const openDraft = window.ampleFileDesktop?.agent?.openAmpleFileAgentDraft;
+      if (!openDraft) throw new Error("Open the AmpleFile Agent to continue.");
+      await openDraft(draft);
     } catch (caught) {
       setActionError(errorText(caught));
     } finally {
@@ -286,16 +229,16 @@ export function AutomationsPane({ fixtureMode = false }: { fixtureMode?: boolean
   const automations = activeFolder
     ? allAutomations.filter((automation) => automation.connectedFolders?.some((connectedFolder) => connectedFolder.connectedFolderId === activeFolder))
     : allAutomations;
+  const selectedSummary = automations.find((automation) => automation.automationId === preferredId) ?? automations[0] ?? null;
+  const selectedId = selectedSummary?.automationId ?? null;
+  if (preferredId !== selectedId) selectAutomation(selectedId);
+  selectedIdRef.current = selectedId;
+  const selectedInspector = inspector?.id === selectedId ? inspector : null;
+  const detail = selectedInspector?.detail?.automationId === selectedId ? selectedInspector.detail : null;
+  const history = selectedInspector?.history ?? emptyHistory;
+  const detailError = selectedInspector?.error;
 
-  function chooseFolder(connectedFolderId: string | null) {
-    setFolderFilter(connectedFolderId);
-    const visible = connectedFolderId
-      ? allAutomations.filter((automation) => automation.connectedFolders?.some((connectedFolder) => connectedFolder.connectedFolderId === connectedFolderId))
-      : allAutomations;
-    if (!visible.some((automation) => automation.automationId === selectedIdRef.current)) {
-      selectAutomation(visible[0]?.automationId ?? null);
-    }
-  }
+  useEffect(() => { if (selectedId) void loadSelected(selectedId); }, [loadSelected, selectedId]);
 
   return (
     <section className="settings-section automations-pane" aria-label="Automations">
@@ -352,14 +295,14 @@ export function AutomationsPane({ fixtureMode = false }: { fixtureMode?: boolean
       ) : null}
       {showFolderFilter ? (
         <div className="capabilities-type-chips automation-folder-filter" role="group" aria-label="Connected Folder">
-          <button type="button" className={activeFolder === null ? "active" : ""} aria-pressed={activeFolder === null} onClick={() => chooseFolder(null)}>All</button>
+          <button type="button" className={activeFolder === null ? "active" : ""} aria-pressed={activeFolder === null} onClick={() => setFolderFilter(null)}>All</button>
           {folderChips.map((connectedFolder) => (
             <button
               key={connectedFolder.connectedFolderId}
               type="button"
               className={activeFolder === connectedFolder.connectedFolderId ? "active" : ""}
               aria-pressed={activeFolder === connectedFolder.connectedFolderId}
-              onClick={() => chooseFolder(connectedFolder.connectedFolderId)}
+              onClick={() => setFolderFilter(connectedFolder.connectedFolderId)}
             >
               {connectedFolderLabel(connectedFolder)}
             </button>

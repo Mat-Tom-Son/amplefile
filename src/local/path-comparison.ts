@@ -14,7 +14,12 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 /** A path as written, made comparable: absolute, no trailing slash, and outside Linux in composed Unicode and lower case. */
 export function comparablePath(value: string): string {
   const resolved = resolve(value).replace(/[\\/]+$/, "") || sep;
-  return process.platform === "linux" ? resolved : resolved.normalize("NFC").toLocaleLowerCase();
+  return comparableSpelling(resolved);
+}
+
+/** Compare the spelling of a path without changing its base. */
+export function comparableSpelling(path: string): string {
+  return process.platform === "linux" ? path : path.normalize("NFC").toLocaleLowerCase();
 }
 
 /**
@@ -31,7 +36,7 @@ export async function comparableRealPath(value: string, options: { finalLink?: b
 }
 
 /** The real path of the deepest part of `path` that exists, with the rest as written. */
-async function existingRealPath(path: string): Promise<string> {
+export async function existingRealPath(path: string): Promise<string> {
   const rest: string[] = [];
   for (let current = path; ;) {
     const real = await realpath(current).catch(() => null);

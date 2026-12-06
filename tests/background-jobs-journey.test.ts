@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
+import { withConnectedFolderHistoryOperation } from "../src/local/connected-folder.js";
 import { listConnectedFolderCheckpoints } from "../src/local/history.js";
 import { startLocalApi, type LocalApiHandle } from "../src/local/server.js";
 import { reply, startFakeEngineChats, type ScriptedTurn } from "./support/engine.js";
@@ -94,6 +95,43 @@ const starts = (job: Record<string, unknown>, says: string): Step => async (turn
   await turn.callTool("job_start", job);
   return says;
 };
+
+test("a stopped Automation holds its terminal receipt until its job's History is saved", async t => {
+  const j = await startJourney(t);
+  const folder = (await j.api.actFacade.createConnectedFolder({ name: "Job drain" })).connectedFolder;
+  const proposalPath = join(j.sandbox, "drain.amplefile-automation.json");
+  await writeFile(proposalPath, JSON.stringify({
+    kind: "amplefile.automation-proposal", version: 2, name: "Job drain", createdBy: "assistant", createdAt: new Date().toISOString(),
+    automation: { title: "Job drain", trigger: { kind: "manual" }, steps: [
+      { id: "start", kind: "chat", connectedFolder: folder.id, message: "Start the job." },
+    ] },
+  }));
+  const { automationId } = await j.api.actFacade.automationsEnable({ proposalPath, cwd: j.sandbox, requestId: "enable-drain" });
+  j.script([starts({ command: "sleep 30", name: "Held job", wait: 0 }, "The job is running.")]);
+  const run = j.api.automations.runNow(automationId);
+  const terminal = async () => (await j.api.actFacade.automationsReceipts({ automation: automationId })).receipts
+    .filter(receipt => receipt.scope === "run" && receipt.outcome !== "accepted");
+  await waitFor(() => j.api.jobs.list().length > 0, "the job to start");
+  const job = j.api.jobs.list()[0]!;
+  await turnSettled(j, folder.id, job.taskId);
+  const held = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const history = withConnectedFolderHistoryOperation(folder.connectedFolderRoot, () => {
+    held.resolve();
+    return release.promise;
+  });
+  await held.promise;
+  try {
+    j.api.automations.stopRun(automationId);
+    await waitFor(() => j.api.jobs.get(job.jobId)?.state === "stopped", "the process to exit");
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal(j.api.jobs.get(job.jobId)?.settledAt, null);
+    assert.deepEqual(await terminal(), []);
+  } finally { release.resolve(); await history; }
+  await run;
+  assert.equal(j.api.jobs.get(job.jobId)?.history?.status, "captured");
+  assert.deepEqual((await terminal()).map(receipt => receipt.outcome), ["stopped"]);
+});
 
 test("a job that outlives its turn wakes its Chat once with its exit, History, and output", async (t) => {
   const j = await startJourney(t);

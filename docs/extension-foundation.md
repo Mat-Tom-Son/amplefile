@@ -114,7 +114,7 @@ with an uncertain outcome, without replay or physical fallback; a write the app
 refuses before acting is reported as not applied. Text results wait out a short
 settle window, and a field that still lacks its text stops the batch. Readable
 successor values that show a lost or reverted write override a claimed success;
-password values are never read into evidence. Incomplete trees and failed reads
+the helper reads a control’s value or selected text only when its role and subrole identify it as safe to read. Password fields and failed classification yield no text. Incomplete trees and failed reads
 remain incomplete through scoped observations and cannot establish that a
 condition disappeared, while number-valued controls do not count as failed
 reads. The service and the helper's protocol (version 7, one JSON line per

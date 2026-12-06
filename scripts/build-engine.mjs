@@ -229,6 +229,5 @@ rmSync(packaged, { recursive: true, force: true });
 renameSync(staged, packaged);
 
 const entry = join(packaged, "bin.mjs");
-const node = join(packaged, "node");
-writeFileSync(record, `${JSON.stringify({ upstreamRepository: UPSTREAM_REPOSITORY, upstreamCommit: UPSTREAM_COMMIT, nodeVersion: NODE.version, nodeSha256, inputs, packageDigest: enginePackageDigest(packaged), entry, node }, null, 2)}\n`);
+writeFileSync(record, `${JSON.stringify({ upstreamRepository: UPSTREAM_REPOSITORY, upstreamCommit: UPSTREAM_COMMIT, nodeVersion: NODE.version, nodeSha256, inputs, packageDigest: enginePackageDigest(packaged) }, null, 2)}\n`);
 console.log(`AmpleFile Engine built from ${UPSTREAM_COMMIT.slice(0, 12)}, with Node ${NODE.version}: ${entry}`);

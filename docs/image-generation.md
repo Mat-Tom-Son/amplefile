@@ -18,12 +18,13 @@ Every session has a native `generate_image` tool
 - `model`: an optional `{ provider, id }` naming one image model whose provider has a key.
 
 A save path must stay inside the folder, pass through ordinary directories, and stay outside `.amplefile`, `.pi`, and
-`.git` and separately registered Connected Folders. AmpleFile writes the complete
-picture beside its destination and renames it into place. An existing picture
-must still be the same writable, single-link regular file when replaced.
-The model decides the format, and the file extension follows it
-(asking for `banner.png` and receiving a JPEG saves `banner.jpg`). Without a
-path the picture stays out of the folder.
+`.git` and separately registered Connected Folders. AmpleFile stages the complete picture beside
+its destination. Before replacing the named image, AmpleFile checks that it is
+the same unchanged, writable, single-link file it saw before generation. On a Mac, replacement preserves
+Finder tags, the resource fork, access rules and extended attributes. If the
+returned PNG, JPEG, WebP or GIF bytes need a different extension, the matching name must be free. For
+example, a JPEG returned for `banner.png` can create `banner.jpg` only if
+that name is available. Without a path the picture stays out of the folder.
 The result gives the picture's absolute file path (for example, to apply it as
 a banner), its dimensions, and the model.
 
@@ -75,8 +76,7 @@ Image Providers** and kept in AmpleFile's own credential store
 (`src/local/agent/image-provider-keys.ts`; the desktop app encrypts it with the
 operating system's secure storage, the browser-only development lane keeps an
 owner-only file). A key is sent only to its own provider and never returned to
-the window, a Chat, or the CLI. Provider errors give local recovery instructions. AmpleFile reads no other app's credentials, so a
-key once kept in Pi's auth storage is entered again once. These models are
+the window, a Chat, or the CLI. Provider errors give local recovery instructions. Removing a desktop key removes it from both the encrypted settings and their recovery copy. These models are
 listed only while their provider has a key:
 
 - **OpenAI** (Images API, `POST /images/generations`): `gpt-image-2`,

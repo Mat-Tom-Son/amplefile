@@ -63,7 +63,7 @@ test("a Chat rereads its transcript only when the transcript's revision changed"
     if (path.endsWith("/saved/work")) return Response.json({ work: null });
     throw new Error(`Unexpected request: ${path}`);
   }) as typeof fetch;
-  await dom.render(createElement(ChatPanel, { connectedFolder: connectedFolder("workshop"), connectedFolderCustomizations: {}, contextPathRequest: null, selectedPath: null, onAgentFinished() {}, surfaceTabId: "saved", targetConversationId: "saved" }));
+  await dom.render(createElement(ChatPanel, { connectedFolder: connectedFolder("workshop"), connectedFolderCustomizations: {}, onAgentFinished() {}, surfaceTabId: "saved", targetConversationId: "saved" }));
   await dom.waitFor(() => Boolean(send) && dom.container.textContent?.includes("Previous reply") === true);
   assert.equal(transcriptReads[0], null, "the first read has no revision to offer");
   await dom.settle();

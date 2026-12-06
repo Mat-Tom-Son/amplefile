@@ -4,13 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { closeDesktopServices } from "../desktop/src/quit-coordinator.js";
+import { closeApiAndEngine } from "../src/local/server-shutdown.js";
 import { AmpleFileTurnStore } from "../src/local/agent/turn-store.js";
 import { ComputerHelper } from "../src/local/computer-control/helper.js";
 import { startLocalApi } from "../src/local/server.js";
 import { startFakeEngineChats } from "./support/engine.js";
 
-test("Quit closes a stalled Engine, shuts down the helper and persists the interrupted turn", { timeout: 12_000 }, async t => {
+test("API shutdown closes a stalled Engine, shuts down the helper and persists the interrupted turn", { timeout: 12_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "amplefile-quit-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   let running!: () => void;
@@ -45,7 +45,7 @@ test("Quit closes a stalled Engine, shuts down the helper and persists the inter
   const { conversation } = await api.actFacade.createConversation({ connectedFolder: connectedFolder.id });
   const { taskId } = await api.actFacade.sendMessage({ connectedFolder: connectedFolder.id, conversationId: conversation.id, content: "Start working." });
   await started;
-  await closeDesktopServices(api.close, async () => { ended(); await fake.close(); }, async () => {});
+  await closeApiAndEngine(api.close, async () => { ended(); await fake.close(); });
   assert.ok(interruptRequested);
   assert.ok(helperStopped);
   assert.equal((await AmpleFileTurnStore.create({ stateRoot })).get(taskId)?.status, "interrupted");

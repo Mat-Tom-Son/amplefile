@@ -24,7 +24,7 @@ import {
 import { ampleFileAgentScopeForRoutes } from "./amplefile-agent-routes.js";
 import { getClient } from "./conversation-clients.js";
 import { httpError } from "./http.js";
-import { completedRequestEnvelope, turnReportedResult, waitForSettledRequest } from "./request-records.js";
+import { waitForSettledRequest } from "./request-records.js";
 import { checkpointAdditiveWritesOrUndo, reserveCapabilityMutation } from "./reservations.js";
 import type { LocalApiState, TurnCheckpointEvent } from "./state.js";
 import { acceptConversationTurn } from "./turn-acceptance.js";
@@ -62,15 +62,11 @@ export function createAutomationHopPorts(state: LocalApiState): AmpleFileAutomat
         });
         // Acts and file writes in this turn's request lineage are the run's own.
         context.turnAccepted(taskId);
-        const settled = await waitForSettledRequest(state, connectedFolder.id, conversation.id, taskId, context.signal);
-        const result = await completedRequestEnvelope(state, taskId);
+        const settled = await waitForSettledRequest(state, taskId, context.signal);
         return {
           conversationId: conversation.id,
           turnTaskId: taskId,
-          outcome: settled.status,
-          result,
-          ...(result && turnReportedResult(state, taskId) ? { reported: result } : {}),
-          ...(settled.error !== undefined ? { error: settled.error } : {}),
+          ...settled,
           ...(checkpoints.pre !== undefined ? { preCheckpointId: checkpoints.pre } : {}),
           ...(checkpoints.post !== undefined ? { postCheckpointId: checkpoints.post } : {}),
         };
@@ -98,13 +94,11 @@ export function createAutomationHopPorts(state: LocalApiState): AmpleFileAutomat
       });
       // Acts and file writes in this turn's request lineage are the run's own.
       context.turnAccepted(taskId);
-      const settled = await waitForSettledRequest(state, scope.id, conversation.id, taskId, context.signal);
+      const settled = await waitForSettledRequest(state, taskId, context.signal);
       return {
         conversationId: conversation.id,
         turnTaskId: taskId,
-        outcome: settled.status,
-        result: await completedRequestEnvelope(state, taskId),
-        ...(settled.error !== undefined ? { error: settled.error } : {}),
+        ...settled,
       };
     },
     async modelProblem(model) {

@@ -42,6 +42,7 @@ import {
   acceptConversationTurn,
   cancelQueuedMessage,
   optionalTurnIdentity,
+  turnIdentity,
   queueChatMessage,
   steerConversationTurn,
 } from "./turn-acceptance.js";
@@ -151,7 +152,7 @@ export async function handleChatRoutes({ state, req, res, url, method }: LocalAp
   const eventsMatch = match(url.pathname, /^\/api\/connected-folders\/([^/]+)\/conversations\/([^/]+)\/events$/);
   if (method === "GET" && eventsMatch) {
     await getConnectedFolder(eventsMatch[1]);
-    openChatStream(state, createLocalEventSink(res), eventsMatch[1], eventsMatch[2], req.headers["last-event-id"]);
+    openChatStream(state, createLocalEventSink(res), eventsMatch[1], eventsMatch[2]);
     return true;
   }
   const queueMatch = match(url.pathname, /^\/api\/connected-folders\/([^/]+)\/conversations\/([^/]+)\/queue$/);
@@ -178,11 +179,10 @@ export async function handleChatRoutes({ state, req, res, url, method }: LocalAp
     const body = await readJsonBody<{
       content?: string;
       contextPaths?: string[];
-      /** Ignored: the file selected in Files never reaches the Worker. */
-      selectedPath?: unknown;
       requestId?: unknown;
       userMessageId?: unknown;
       delivery?: unknown;
+      turnId?: unknown;
       addressedConnectedFolderIds?: unknown;
     }>(state, req);
     const content = body.content?.trim();
@@ -191,7 +191,8 @@ export async function handleChatRoutes({ state, req, res, url, method }: LocalAp
     if (body.delivery === "steer") {
       const steered = await steerConversationTurn(state, connectedFolder, conversationId, {
         content,
-        requestId: optionalTurnIdentity(body.requestId, "requestId"),
+        taskId: turnIdentity(body.turnId, "turnId"),
+        requestId: turnIdentity(body.requestId, "requestId"),
         userMessageId: optionalTurnIdentity(body.userMessageId, "userMessageId"),
       });
       sendJson(res, { accepted: true, delivery: "steer", message: steered.message, taskId: steered.taskId, replayed: steered.replayed }, 202);

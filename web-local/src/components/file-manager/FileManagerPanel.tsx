@@ -591,8 +591,10 @@ function pluralKind(kind: string): string {
  * shown as a removable chip. The selection goes to the Worker as path
  * references it reads with its own tools.
  */
-export function FileManagerComposer({ placeholder, chips, suggestions, modelRow, dropActive = false, onDragOverBox, onDragLeaveBox, onDropBox, onRemoveChip, onSend }: {
+export function FileManagerComposer({ placeholder, draft, preparing, chips, suggestions, modelRow, dropActive = false, onDragOverBox, onDragLeaveBox, onDropBox, onDraftChange, onRemoveChip, onSend }: {
   placeholder: string;
+  draft: string;
+  preparing: boolean;
   chips: readonly TreeEntry[];
   /** Push buttons above the field that send at once; hidden while the person is typing. */
   suggestions: readonly string[];
@@ -603,26 +605,15 @@ export function FileManagerComposer({ placeholder, chips, suggestions, modelRow,
   onDragOverBox?: (event: DragEvent<HTMLDivElement>) => void;
   onDragLeaveBox?: (event: DragEvent<HTMLDivElement>) => void;
   onDropBox?: (event: DragEvent<HTMLDivElement>) => void;
+  onDraftChange: (text: string) => void;
   onRemoveChip: (path: string) => void;
-  onSend: (text: string) => Promise<boolean>;
+  onSend: (text: string) => void;
 }) {
-  const [draft, setDraft] = useState("");
-  const [preparing, setPreparing] = useState(false);
   const first = chips[0];
   const firstIcon = first ? fileManagerIcon(first) : null;
-  const send = async (text: string) => {
-    if (preparing || !text.trim()) return;
-    setPreparing(true);
-    setDraft(text);
-    try {
-      if (await onSend(text.trim())) setDraft("");
-    } finally {
-      setPreparing(false);
-    }
-  };
   return <div className={`fm-comp${dropActive ? " is-drop-target" : ""}`} onDragOver={onDragOverBox} onDragLeave={onDragLeaveBox} onDrop={onDropBox}>
     {suggestions.length && !draft.trim() ? <div className="fm-suggests">
-      {suggestions.map((suggestion) => <button key={suggestion} type="button" className="fm-btn fm-suggest" title={suggestion} onClick={() => void send(suggestion)}>
+      {suggestions.map((suggestion) => <button key={suggestion} type="button" className="fm-btn fm-suggest" title={suggestion} disabled={preparing} onClick={() => onSend(suggestion)}>
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2.5 3.25h11v7.5H6.5l-3 2.5v-2.5h-1z" /></svg>
         <span>{suggestion}</span>
       </button>)}
@@ -631,14 +622,14 @@ export function FileManagerComposer({ placeholder, chips, suggestions, modelRow,
       <span className="fm-cchip is-removable" title={first.name}>
         <span className={firstIcon.className} data-label="" aria-hidden="true" />
         <span className="fm-cchip-n">{first.name}</span>
-        <button type="button" className="fm-cx" aria-label={`Remove ${first.name}`} onClick={() => onRemoveChip(first.path)}>
+        <button type="button" className="fm-cx" aria-label={`Remove ${first.name}`} disabled={preparing} onClick={() => onRemoveChip(first.path)}>
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7" /></svg>
         </button>
       </span>
       {chips.length > 1 ? <span className="fm-cchip is-more">+{chips.length - 1}</span> : null}
     </div> : null}
-    <form className="fm-field" onSubmit={(event) => { event.preventDefault(); void send(draft); }}>
-      <input type="text" aria-label="Message the Worker" placeholder={placeholder} value={draft} readOnly={preparing} onChange={(event) => setDraft(event.target.value)} />
+    <form className="fm-field" onSubmit={(event) => { event.preventDefault(); onSend(draft); }}>
+      <input type="text" aria-label="Message the Worker" placeholder={placeholder} value={draft} readOnly={preparing} onChange={(event) => onDraftChange(event.target.value)} />
       <button type="submit" className={`fm-send${draft.trim() ? " is-ready" : ""}`} aria-label="Send" disabled={preparing || !draft.trim()}>
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 12.5v-9M4.25 7.25 8 3.5l3.75 3.75" /></svg>
       </button>

@@ -13,8 +13,11 @@ import {
   AmpleFileRequestLimitError,
   AmpleFileRequestLineageError,
   isAmpleFileRequestTerminalState,
+  latestTurnReport,
+  requestResultOutcome,
   ampleFileRequestLimitMessage,
   type AmpleFileRequestRecord,
+  type AmpleFileRequestResultRef,
   type AmpleFileQuestionRecord,
   type AmpleFileResultEnvelope,
 } from "../requests/request-records.js";
@@ -39,7 +42,8 @@ import { runActOperation } from "./act-support.js";
 import { normalizeConnectedFolderRelativePath, pathContainsPath } from "./file-changes.js";
 import { errorMessage } from "./http.js";
 import { stopAmpleFileAgentRequest } from "./request-routes.js";
-import { conversationRuntimeState, type LocalApiState, type SettledTurnRecord } from "./state.js";
+import { requestHasUnsettledWork } from "./reservations.js";
+import { conversationRuntimeState, type LocalApiState } from "./state.js";
 
 export async function turnResultForScope(
   state: LocalApiState,
@@ -89,7 +93,7 @@ const unfinishedReplyExcerptChars = 600;
 /** What a turn that ended without an answer left behind, as sentences to append to its error. */
 async function unfinishedTurnLeftovers(state: LocalApiState, taskId: string): Promise<string> {
   const request = state.requests.byTaskId(taskId);
-  const ref = request ? [...request.results].reverse().find((item) => item.taskId === taskId) : undefined;
+  const ref = request ? latestTurnReport(request, taskId) : undefined;
   const read = ref ? await state.requests.result(ref.resultId).catch(() => null) : null;
   let left = "";
   if (read?.state === "ok") {
@@ -170,29 +174,23 @@ export function childTurnAwaitsDelivery(state: LocalApiState, parent: AmpleFileR
   return !(waiting.length > 0 && waiting.every((question) => question.respondent === "person" && seen.has(question.questionId)));
 }
 
-/** Only a request's selected report/final reply, never its transcript or graph. */
-/** Whether the request's latest turn filed its own result with `chat report`, rather than ending with only a reply. */
-export function turnReportedResult(state: LocalApiState, taskId: string): boolean {
-  const request = state.requests.byTaskId(taskId);
-  const latest = request?.turns.at(-1);
-  return Boolean(request && latest && request.results.some((item) => item.taskId === latest.taskId));
+async function readReport(state: LocalApiState, ref: AmpleFileRequestResultRef): Promise<AmpleFileResultEnvelope> {
+  const read = await state.requests.result(ref.resultId);
+  if (read?.state !== "ok") throw new AmpleFileCliError("failure", "The selected result is unavailable. Its receipt remains on record.");
+  return read.record.envelope;
 }
 
-export async function completedRequestEnvelope(state: LocalApiState, taskId: string): Promise<AmpleFileResultEnvelope | null> {
+/** Only a request's selected report/final reply, never its transcript or graph. */
+async function completedRequestEnvelope(state: LocalApiState, taskId: string): Promise<AmpleFileResultEnvelope | null> {
   const request = state.requests.byTaskId(taskId);
   if (!request || !isAmpleFileRequestTerminalState(request.state)) return null;
   const latest = request.turns.at(-1)!;
-  const ref = [...request.results].reverse().find((item) => item.taskId === latest.taskId);
-  if (ref) {
-    const read = await state.requests.result(ref.resultId);
-    if (read?.state !== "ok") throw new AmpleFileCliError("failure", "The selected result is unavailable; its receipt remains on record.");
-    return { ...read.record.envelope,
-      ...(request.state === "partial" && read.record.envelope.outcome === "succeeded" ? { outcome: "partial" as const } : {}) };
-  }
+  const ref = latestTurnReport(request);
+  if (ref) return { ...await readReport(state, ref), outcome: requestResultOutcome(request.state) };
   const turn = state.turnStore.get(latest.taskId);
   return {
     summary: clampUtf8(turn?.assistantText || latest.error || "The request ended without a reported result.", ampleFileRequestLimits.maxResultSummaryBytes),
-    outcome: request.state === "done" ? "succeeded" : request.state === "partial" ? "partial" : "failed",
+    outcome: requestResultOutcome(request.state),
   };
 }
 
@@ -551,20 +549,12 @@ function toActChatMessage(message: ChatMessage): AmpleFileActChatMessage {
   };
 }
 
-/**
- * Follows one accepted turn to its settled record, honoring the automation
- * run's abort signal through the same cancellation path `agent stop` uses.
- * The accepted turn always settles (its runner records an outcome in a
- * finally block), so the wait terminates; a record evicted by the bounded
- * settled-turn history reports honestly as lost.
- */
+/** Wait for the request graph and return the outcome and detail its Automation step records. */
 export async function waitForSettledRequest(
   state: LocalApiState,
-  connectedFolderId: string,
-  conversationId: string,
   taskId: string,
   signal: AbortSignal,
-): Promise<SettledTurnRecord> {
+): Promise<{ outcome: "succeeded" | "partial" | "failed" | "aborted"; detail?: string }> {
   const requestAbort = (): void => {
     if (state.acceptingTurns) void stopAmpleFileAgentRequest(state, taskId).catch(() => undefined);
   };
@@ -576,30 +566,24 @@ export async function waitForSettledRequest(
       // admitting the next automation hop.
       await state.requestSettleChain;
       const request = state.requests.byTaskId(taskId);
-      // A stop fences the graph before native abort cleanup finishes. A
-      // automation's terminal receipt must wait for that cleanup, so its next
-      // observer cannot see completed automation work with live kernel tasks.
-      // Asking a question puts the request in `waiting` without ending the
-      // asking turn (docs/collaboration-contract.md), so a waiting hop also
-      // returns only once no turn in its graph is still running.
-      if (request && (request.state === "waiting" || isAmpleFileRequestTerminalState(request.state))
-        && [request, ...state.requests.subtree(request.requestId)].some((item) => item.turns.some((turn) => state.activeTurnTasks.has(turn.taskId)))) {
-        await settleDelay(25);
-        continue;
-      }
       if (request && (request.state === "waiting" || isAmpleFileRequestTerminalState(request.state))) {
+        const turnsDraining = [request, ...state.requests.subtree(request.requestId)]
+          .some(item => item.turns.some(turn => state.activeTurnTasks.has(turn.taskId)));
+        if (turnsDraining || (request.state === "stopped" && requestHasUnsettledWork(state, request))) {
+          await settleDelay(25);
+          continue;
+        }
+        if (request.state === "waiting") return { outcome: "failed", detail: "The Worker request needs an answer in its Chat. This Automation ended here. Answering does not replay later steps." };
+        if (request.state === "stopped") return { outcome: "aborted" };
+        const outcome = requestResultOutcome(request.state);
         const latest = request.turns.at(-1)!;
-        const settled = state.settledTurns.get(latest.taskId);
-        return {
-          ...(settled ?? { taskId: latest.taskId, connectedFolderId, conversationId, endedAt: new Date().toISOString() }),
-          status: request.state === "done" ? "succeeded" : request.state === "stopped" ? "aborted" : "failed",
-          ...(request.state === "done" ? {} : { error: request.state === "waiting"
-            ? "The Worker request needs an answer in its Chat. This automation ended here; answering does not replay later hops."
-            : `The Worker request ended ${request.state}.` }),
-        };
+        const report = latestTurnReport(request);
+        const detail = report && report.outcome === outcome ? (await readReport(state, report)).summary
+          : outcome === "failed" ? latest.error ?? `The Worker request ended ${request.state}.` : undefined;
+        return { outcome, ...(detail ? { detail } : {}) };
       }
       if (!request && !state.activeTurnTasks.has(taskId)) {
-        return { taskId, connectedFolderId, conversationId, status: "failed", endedAt: new Date().toISOString(), error: "AmpleFile lost track of this request." };
+        return { outcome: "failed", detail: "AmpleFile lost track of this request." };
       }
       await settleDelay(25);
     }

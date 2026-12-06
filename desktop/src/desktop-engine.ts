@@ -7,9 +7,8 @@
  * again when a Chat or Settings next needs it. Chats run nowhere else: with no
  * engine to run, starting fails and says why.
  */
-import { access } from "node:fs/promises";
 import { join } from "node:path";
-import { startDevEngineChats } from "../../src/local/engine/dev-engine.js";
+import { engineExecutables, startDevEngineChats } from "../../src/local/engine/dev-engine.js";
 import { startEngineChats, type RunningEngineChats } from "../../src/local/engine/engine-chats.js";
 
 interface DesktopEngineOptions {
@@ -20,21 +19,11 @@ interface DesktopEngineOptions {
   userData: string;
 }
 
-/**
- * The packaged app's engine and the Node shipped beside it, or null when it ships without one.
- * The app's own program cannot run the engine: a packaged app is locked so it never acts as Node.
- */
-export async function packagedEngine(resourcesPath: string): Promise<{ entry: string; nodePath: string } | null> {
-  const entry = join(resourcesPath, "engine", "bin.mjs");
-  const nodePath = join(resourcesPath, "engine", "node");
-  return await Promise.all([access(entry), access(nodePath)]).then(() => ({ entry, nodePath }), () => null);
-}
-
 /** The engine set up to run Chats. Throws, saying why, when there is no engine to run or it cannot be set up. */
 export async function startDesktopEngine({ packaged, resourcesPath, userData }: DesktopEngineOptions, warn: (message: string) => void = console.warn): Promise<RunningEngineChats> {
   const home = join(userData, "engine");
   if (!packaged) return startDevEngineChats(home);
-  const engine = await packagedEngine(resourcesPath);
+  const engine = await engineExecutables(join(resourcesPath, "engine"));
   if (!engine) throw new Error("This copy of AmpleFile has no AmpleFile Engine in it. Install AmpleFile again.");
   return startEngineChats({ ...engine, home, warn });
 }

@@ -19,7 +19,6 @@ import { useModelConfigurationRevision } from "./hooks/useModelConfigurationRevi
 import { useBootstrapRefresh } from "./hooks/useBootstrapRefresh";
 import { api, errorText } from "./lib/api";
 import { readConnectedFolderSetUpOffers, writeConnectedFolderSetUpOffers } from "./lib/connected-folder-setup";
-import { ampleFileAgentDraftEvent } from "./lib/agent-draft";
 import { desktopPlatform, isMacOS } from "./lib/platform";
 import type { DesktopUpdateStatus } from "../../src/shared/desktop-ipc";
 import type { BootstrapResponse, ConnectedFolderSummary } from "./types";
@@ -88,14 +87,6 @@ export function App() {
   // `&setUp=offer` previews the card on the sample Connected Folder shown first.
   const [fixtureSetUpOffer, setFixtureSetUpOffer] = useState(() => fixtureRequested && new URLSearchParams(window.location.search).get("setUp") === "offer");
   const [settingsDestination, setSettingsDestination] = useState<(SettingsDestination & { back?: () => void }) | null>(null);
-  // A draft headed for the agent panel should not land behind Settings.
-  useEffect(() => {
-    function revealAgentPanel(event: Event): void {
-      queueMicrotask(() => { if (event.defaultPrevented) setSettingsDestination(null); });
-    }
-    window.addEventListener(ampleFileAgentDraftEvent, revealAgentPanel);
-    return () => window.removeEventListener(ampleFileAgentDraftEvent, revealAgentPanel);
-  }, []);
   const settingsReturnFocusRef = useRef<HTMLElement | null>(null);
   const [modelConfigurationRevision, modelConfigurationChanged] = useModelConfigurationRevision(!fixtureRequested);
   // A folder or file the system asked AmpleFile to open, held until the window shows it.

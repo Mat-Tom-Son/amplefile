@@ -9,4 +9,22 @@ function finalizeMacUpdateMetadata(manifest, dmgName, blockmap) {
   manifest.minimumSystemVersion = minimumMacVersion.darwin;
 }
 
-module.exports = { minimumMacVersion, finalizeMacUpdateMetadata };
+/** Every download the updater can select must describe that archive's bytes. */
+function verifyMacUpdateMetadata(manifest, { version, zip, dmg, releaseBuild }) {
+  if (manifest?.version !== version) throw new Error("latest-mac.yml has the wrong version.");
+  if (releaseBuild && manifest.minimumSystemVersion !== minimumMacVersion.darwin) {
+    throw new Error("latest-mac.yml has the wrong minimum system version for automatic updates.");
+  }
+  if (!Array.isArray(manifest.files) || manifest.files.length !== 2) throw new Error("latest-mac.yml must list the ZIP and DMG.");
+  for (const archive of [zip, dmg]) {
+    const file = manifest.files.find(entry => entry?.url === archive.url);
+    if (!file || file.sha512 !== archive.sha512 || file.size !== archive.size) {
+      throw new Error(`latest-mac.yml must list the size and SHA-512 of ${archive.url} together.`);
+    }
+  }
+  if (manifest.path !== zip.url || manifest.sha512 !== zip.sha512) {
+    throw new Error(`The update path and SHA-512 in latest-mac.yml must match ${zip.url}.`);
+  }
+}
+
+module.exports = { minimumMacVersion, finalizeMacUpdateMetadata, verifyMacUpdateMetadata };

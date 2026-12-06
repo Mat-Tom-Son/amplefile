@@ -172,8 +172,6 @@ export interface WaitForResponse {
   /** False when part of the root could not be read, so an absence is unconfirmed. */
   complete?: boolean;
   gone?: boolean;
-  timedOut?: boolean;
-  nodeCount?: number;
 }
 
 export interface ReadTextResponse {

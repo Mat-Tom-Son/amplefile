@@ -35,7 +35,7 @@ final class AXRefStore {
 		return ref
 	}
 
-	func storeElement(_ element: AXUIElement, snapshot: Snapshot? = nil) -> String {
+	func storeElement(_ element: AXUIElement, snapshot: Snapshot) -> String {
 		lock.lock()
 		defer { lock.unlock() }
 		nextId += 1
@@ -76,13 +76,6 @@ private struct CGWindowCandidate {
 private struct CGWindowOwnerSummary {
 	let pid: Int32
 	let name: String
-}
-
-private struct AXDescendant {
-	let element: AXUIElement
-	let depth: Int
-	let insideWebArea: Bool
-	let axVisible: Bool
 }
 
 private struct WindowPairing {
@@ -1183,8 +1176,8 @@ final class Bridge {
 		let title = titleRead.text ?? ""
 		let description = descriptionRead.text ?? ""
 		// Password values are never read.
-		let valueRead: AXTextRead? = isSecureTextElement(role: role, subrole: subrole) ? nil : readText(element, kAXValueAttribute as CFString)
-		let value = valueRead?.text ?? ""
+		let valueRead = controlText(element, role: roleRead, subrole: subroleRead)
+		let value = valueRead.text ?? ""
 		let screenRect = frameForElement(element) ?? .zero
 		let identity = controlIdentity(element, role: roleRead, subrole: subroleRead, identifier: identifierRead, title: titleRead, description: descriptionRead)
 		let node = LookNode(
@@ -1208,7 +1201,7 @@ final class Bridge {
 			focused: boolAttribute(element, attribute: kAXFocusedAttribute as CFString) == true,
 			offscreen: offscreen
 		)
-        if case .string? = valueRead { node.valueReadable = true }
+        if case .string = valueRead { node.valueReadable = true }
         // A node whose role could not be read is incomplete evidence.
         if roleRead.text == nil { node.truncated = true }
 		if node.canScroll {
@@ -1487,6 +1480,14 @@ final class Bridge {
         return AXTextRead(status: status, value: value)
     }
 
+    private func controlText(_ element: AXUIElement, _ attribute: CFString = kAXValueAttribute as CFString,
+        role: AXTextRead? = nil, subrole: AXTextRead? = nil) -> AXTextRead {
+        axControlText(role: role ?? readText(element, kAXRoleAttribute as CFString),
+            subrole: subrole ?? readText(element, kAXSubroleAttribute as CFString)) {
+            readText(element, attribute)
+        }
+    }
+
     /// Only a destroyed element counts as gone; a busy app is not proof of change.
     private func axElementIsGone(_ element: AXUIElement) -> Bool {
         readText(element, kAXRoleAttribute as CFString) == .gone
@@ -1520,10 +1521,6 @@ final class Bridge {
             current = parent
         }
         return nil
-    }
-
-    private func rememberElement(_ element: AXUIElement) -> String {
-        refStore.storeElement(element, snapshot: AXRefStore.Snapshot(identity: controlIdentity(element), parents: controlParents(element)))
     }
 
     private func pinnedControl(_ ref: String, root: AXUIElement?) -> AXUIElement? {
@@ -1584,8 +1581,9 @@ final class Bridge {
                 throw BridgeFailure(message: "The observed control or its parent chain changed. Observe again.", code: "stale_ref")
             }
 			element = stored
-			beforeValue = stringAttribute(stored, attribute: kAXValueAttribute as CFString)
-			beforeSelected = stringAttribute(stored, attribute: kAXSelectedTextAttribute as CFString)
+			let comparesSelection = action == "press" || action == "click"
+			beforeValue = (comparesSelection || action == "typeText") ? controlText(stored).stringValue : nil
+			beforeSelected = comparesSelection ? controlText(stored, kAXSelectedTextAttribute as CFString).stringValue : nil
 		} else if let xNumber = target["x"] as? NSNumber, let yNumber = target["y"] as? NSNumber {
             if let current = currentWindowBounds(windowId: record.windowId), current != record.windowFrame {
                 throw BridgeFailure(message: "Window geometry changed after observation. Observe again before coordinate input.", code: "stale_geometry")
@@ -1620,10 +1618,7 @@ final class Bridge {
         }
 
         func settledTextValue(_ target: AXUIElement, done: (String) -> Bool) throws -> String? {
-            let role = stringAttribute(target, attribute: kAXRoleAttribute as CFString) ?? ""
-            let subrole = stringAttribute(target, attribute: kAXSubroleAttribute as CFString) ?? ""
-            if isSecureTextElement(role: role, subrole: subrole) { return nil }
-            return try axSettledRead(attempts: 9, read: { stringAttribute(target, attribute: kAXValueAttribute as CFString) },
+            return try axSettledRead(attempts: 9, read: { controlText(target).stringValue },
                 done: done, pause: { usleep(30_000); try checkRequestActive() })
         }
 
@@ -1815,11 +1810,11 @@ final class Bridge {
 				try focusTargetForPhysicalInput()
 				try checkRequestActive()
 				_ = AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
-				let currentValue = stringAttribute(element, attribute: kAXValueAttribute as CFString) ?? ""
-				var range = CFRange(location: 0, length: (currentValue as NSString).length)
-				let selected = try AXValueCreate(.cfRange, &range).map {
+				let selected = try controlText(element).stringValue.flatMap { currentValue in
+					var range = CFRange(location: 0, length: (currentValue as NSString).length)
+					guard let selection = AXValueCreate(.cfRange, &range) else { return false }
 					try checkRequestActive()
-					return AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, $0) == .success
+					return AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, selection) == .success
 				} ?? false
 				if !selected {
 					try postKeyPress(keys: ["cmd", "a"], pid: pid, delivery: delivery)
@@ -1883,8 +1878,8 @@ final class Bridge {
 				// counts as didnt, which stops the batch and is the one case that
 				// may retry in the foreground. Password or unreadable fields stay
 				// unknown and are never retyped.
-				let original = beforeValue ?? ""
-				guard let afterValue = try settledTextValue(element, done: { $0 != original }) else {
+				guard let original = beforeValue,
+				      let afterValue = try settledTextValue(element, done: { $0 != original }) else {
 					return finish(["outcome": "unknown", "performed": performed])
 				}
 				let changed = afterValue != original
@@ -1907,7 +1902,7 @@ final class Bridge {
 				if normalizedKeys.count == 2,
 					normalizedKeys.last == "a",
 					["cmd", "command", "meta"].contains(normalizedKeys.first ?? ""),
-					let value = stringAttribute(element, attribute: kAXValueAttribute as CFString)
+					let value = controlText(element).stringValue
 				{
 					var range = CFRange(location: 0, length: (value as NSString).length)
 					try checkRequestActive()
@@ -1943,9 +1938,10 @@ final class Bridge {
 		var outcome = "unknown"
 		var evidence: [String: Any] = [:]
 		if let element, action == "press" || action == "click" {
-			let afterValue = stringAttribute(element, attribute: kAXValueAttribute as CFString)
-			let afterSelected = stringAttribute(element, attribute: kAXSelectedTextAttribute as CFString)
-			if beforeValue != afterValue || beforeSelected != afterSelected || windowChanged {
+			let afterValue = controlText(element).stringValue
+			let afterSelected = controlText(element, kAXSelectedTextAttribute as CFString).stringValue
+			if (beforeValue != nil && afterValue != nil && beforeValue != afterValue)
+				|| (beforeSelected != nil && afterSelected != nil && beforeSelected != afterSelected) || windowChanged {
 				outcome = "worked"
 			}
 		} else if windowChanged {
@@ -2052,8 +2048,14 @@ final class Bridge {
 	}
 
 	private func scrollPositionSignature(_ element: AXUIElement) -> String {
-		let names: [CFString] = ["AXVerticalScrollBar" as CFString, "AXHorizontalScrollBar" as CFString, kAXValueAttribute as CFString]
-		return names.map { String(describing: copyAttribute(element, attribute: $0) ?? "" as CFTypeRef) }.joined(separator: "|")
+		let bars = ["AXVerticalScrollBar", "AXHorizontalScrollBar"].map {
+			String(describing: copyAttribute(element, attribute: $0 as CFString) ?? "" as CFTypeRef)
+		}
+		// Scroll positions may be numeric. Apply the same privacy rule before reading one.
+		let position = axControlText(role: readText(element, kAXRoleAttribute as CFString), subrole: readText(element, kAXSubroleAttribute as CFString)) {
+			.string(String(describing: copyAttribute(element, attribute: kAXValueAttribute as CFString) ?? "" as CFTypeRef))
+		}
+		return (bars + [position.stringValue ?? ""]).joined(separator: "|")
 	}
 
 	private func axWaitFor(_ request: [String: Any]) throws -> [String: Any] {
@@ -2091,50 +2093,33 @@ final class Bridge {
             axConditionMatch(role: role, text: text, value: expectedValue) { readText(element, $0) }
         }
 
-		var lastCount = 0, lastComplete = false
+		var lastComplete = false
 		repeat {
 			let changeGeneration = rootChangeGeneration(pid: pid)
             // The scan matches the observation outline: no depth cut short of
             // the node limit, and no visibility reads, which the check never uses.
             let collected = scopeExact
-                ? AXTreeTraversal(nodes: [AXDescendant(element: rootElement, depth: 0,
-                    insideWebArea: stringAttribute(rootElement, attribute: kAXRoleAttribute as CFString) == "AXWebArea", axVisible: true)], cut: false, readFailed: false)
-                : collectDescendantsWithStatus(startingAt: rootElement, maxDepth: 64, maxNodes: 2000, includeVisibility: false)
-            let descendants = collected.nodes
-            lastCount = descendants.count
+                ? AXTreeTraversal(nodes: [rootElement], cut: false, readFailed: false)
+                : collectDescendants(startingAt: rootElement, maxDepth: 64, maxNodes: 2000)
             var readFailed = collected.readFailed
-            var match: AXDescendant?
-            for candidate in descendants {
-                guard let result = matches(candidate.element) else { readFailed = true; continue }
-                if result { match = candidate; break }
+            let found = collected.nodes.contains { node in
+                guard let result = matches(node) else { readFailed = true; return false }
+                return result
             }
             lastComplete = !collected.cut && !readFailed
-            if let match {
-				if waitForGone {
-					waitForRootChange(pid: pid, since: changeGeneration, until: deadline)
-					continue
-				}
-				let candidateRole = self.stringAttribute(match.element, attribute: kAXRoleAttribute as CFString) ?? ""
-				let isBrowser = isBrowser(pid: pid)
-				let containsWebArea = descendants.contains { self.stringAttribute($0.element, attribute: kAXRoleAttribute as CFString) == "AXWebArea" }
-				return [
-					"found": true,
-					"target": self.elementPayload(
-						element: match.element,
-						key: "target",
-						source: self.axSource(role: candidateRole, insideWebArea: match.insideWebArea, isBrowser: isBrowser, containsWebArea: containsWebArea)
-					),
-					"nodeCount": lastCount,
-				]
-			}
+            if found {
+                if !waitForGone { return ["found": true] }
+                waitForRootChange(pid: pid, since: changeGeneration, until: deadline)
+                continue
+            }
 			if waitForGone {
-				if axGoneIsVerified(matchFound: false, complete: lastComplete) {
-					return ["found": true, "gone": true, "nodeCount": lastCount, "complete": true]
+				if lastComplete {
+					return ["found": true, "gone": true, "complete": true]
 				}
 				if !readFailed {
 					// Only the node limit hid part of the root. Scanning again cannot
 					// see further, so answer now rather than wait out the timeout.
-					return ["found": false, "nodeCount": lastCount, "complete": false, "reason": "scan_limit"]
+					return ["found": false, "complete": false]
 				}
 				// A failed read (often an app busy right after the action) can
 				// clear up: look again shortly instead of waiting for a change.
@@ -2144,7 +2129,7 @@ final class Bridge {
 			waitForRootChange(pid: pid, since: changeGeneration, until: deadline)
 		} while Date() < deadline
 
-		return ["found": false, "timedOut": true, "nodeCount": lastCount, "complete": lastComplete]
+		return ["found": false, "complete": lastComplete]
 	}
 
 	private func hitTestElement(at point: CGPoint) -> AXUIElement? {
@@ -2257,9 +2242,9 @@ final class Bridge {
 		return ["chrome", "chromium", "brave", "edge", "vivaldi", "opera", "firefox", "helium"].contains { name.contains($0) }
 	}
 
-	private func collectDescendants(startingAt root: AXUIElement, maxDepth: Int, maxNodes: Int = 5000) -> [AXUIElement] {
-		collectDescendantsWithContext(startingAt: root, maxDepth: maxDepth, maxNodes: maxNodes).map(\.element)
-	}
+    private func collectDescendants(startingAt root: AXUIElement, maxDepth: Int, maxNodes: Int) -> AXTreeTraversal<AXUIElement> {
+        boundedAXTree(root: root, maxDepth: maxDepth, maxNodes: maxNodes, identity: ObjectIdentifier.init, children: readAXChildren)
+    }
 
     private func readAXChildren(_ element: AXUIElement) -> (nodes: [AXUIElement], complete: Bool) {
         var value: CFTypeRef?
@@ -2275,104 +2260,11 @@ final class Bridge {
         }
     }
 
-    private func collectDescendantsWithContext(startingAt root: AXUIElement, maxDepth: Int, maxNodes: Int = 5000) -> [AXDescendant] {
-        collectDescendantsWithStatus(startingAt: root, maxDepth: maxDepth, maxNodes: maxNodes).nodes
-    }
-
-    private func collectDescendantsWithStatus(startingAt root: AXUIElement, maxDepth: Int, maxNodes: Int, includeVisibility: Bool = true) -> AXTreeTraversal<AXDescendant> {
-        let rootNode = AXDescendant(element: root, depth: 0,
-            insideWebArea: stringAttribute(root, attribute: kAXRoleAttribute as CFString) == "AXWebArea", axVisible: true)
-        return boundedAXTree(root: rootNode, maxDepth: maxDepth, maxNodes: maxNodes,
-            identity: { ObjectIdentifier($0.element) }, children: { node in
-                let read = self.readAXChildren(node.element)
-                let visible = includeVisibility ? self.visibleAXChildren(node.element) : nil
-                let children = read.nodes.map { child in
-                    AXDescendant(element: child, depth: node.depth + 1,
-                        insideWebArea: node.insideWebArea || self.stringAttribute(child, attribute: kAXRoleAttribute as CFString) == "AXWebArea",
-                        axVisible: node.axVisible && (visible.map { set in set.contains { self.sameElement($0, child) } } ?? true))
-                }
-                return (children, read.complete)
-            })
-    }
-
-	private func visibleAXChildren(_ element: AXUIElement) -> [AXUIElement]? {
-		let attributes: [CFString] = [
-			kAXVisibleChildrenAttribute as CFString,
-			kAXVisibleRowsAttribute as CFString,
-			kAXVisibleColumnsAttribute as CFString,
-			kAXVisibleCellsAttribute as CFString,
-		]
-		let visible = attributes.flatMap { axElementArray(element, attribute: $0) }
-		return visible.isEmpty ? nil : visible
-	}
-
-	private func axSource(role: String, insideWebArea: Bool, isBrowser: Bool, containsWebArea: Bool) -> String {
-		if insideWebArea || role == "AXWebArea" { return "web_content_ax" }
-		if isBrowser || containsWebArea { return "browser_chrome_ax" }
-		return "desktop_ax"
-	}
-
 	private func frameForElement(_ element: AXUIElement) -> CGRect? {
 		let origin = pointAttribute(element, attribute: kAXPositionAttribute as CFString)
 		let size = sizeAttribute(element, attribute: kAXSizeAttribute as CFString)
 		guard let origin, let size, size.width > 0, size.height > 0 else { return nil }
 		return CGRect(origin: origin, size: size)
-	}
-
-	private func elementPayload(element: AXUIElement, key: String, score: Double? = nil, source: String? = nil, axVisible: Bool = true) -> [String: Any] {
-		let role = stringAttribute(element, attribute: kAXRoleAttribute as CFString) ?? ""
-		let subrole = stringAttribute(element, attribute: kAXSubroleAttribute as CFString) ?? ""
-		let title = stringAttribute(element, attribute: kAXTitleAttribute as CFString) ?? ""
-		let description = stringAttribute(element, attribute: kAXDescriptionAttribute as CFString) ?? ""
-		let identifier = stringAttribute(element, attribute: "AXIdentifier" as CFString) ?? ""
-		let value = displayValue(element, role: role, subrole: subrole)
-		let frame = frameForElement(element)
-		let parentFrame = copyAttribute(element, attribute: kAXParentAttribute as CFString).flatMap(asAXElement).flatMap(frameForElement)
-		let centerX = frame.map { $0.midX } ?? 0
-		let centerY = frame.map { $0.midY } ?? 0
-		var valueSettable = DarwinBoolean(false)
-		let valueStatus = AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &valueSettable)
-		var focusedSettable = DarwinBoolean(false)
-		let focusedStatus = AXUIElementIsAttributeSettable(element, kAXFocusedAttribute as CFString, &focusedSettable)
-		let actions = actionNames(element)
-		let canSetValue = valueStatus == .success && valueSettable.boolValue
-		let textRoles: Set<String> = [
-			"AXTextField", "AXTextArea", "AXTextView", "AXSearchField", "AXComboBox", "AXEditableText", "AXSecureTextField",
-		]
-		var payload: [String: Any] = [
-			key: true,
-			"elementRef": rememberElement(element),
-			"role": role,
-			"subrole": subrole,
-			"title": title,
-			"description": description,
-			"identifier": identifier,
-			"value": value,
-			"actions": actions,
-			"isTextInput": textRoles.contains(role),
-			"canSetValue": canSetValue,
-			"canFocus": focusedStatus == .success && focusedSettable.boolValue,
-			"canPress": actions.contains(kAXPressAction as String),
-			"canScroll": supportsAnyScrollAction(element),
-			"canIncrement": actions.contains(kAXIncrementAction as String),
-			"canDecrement": actions.contains(kAXDecrementAction as String),
-			"axVisible": axVisible,
-			"x": centerX,
-			"y": centerY,
-		]
-		if let frame {
-			payload["frame"] = ["x": frame.origin.x, "y": frame.origin.y, "w": frame.width, "h": frame.height]
-		}
-		if let parentFrame {
-			payload["parentFrame"] = ["x": parentFrame.origin.x, "y": parentFrame.origin.y, "w": parentFrame.width, "h": parentFrame.height]
-		}
-		if let score {
-			payload["score"] = score
-		}
-		if let source {
-			payload["source"] = source
-		}
-		return payload
 	}
 
 	private func pidForElement(_ element: AXUIElement) -> Int32? {
@@ -2436,13 +2328,12 @@ final class Bridge {
 		guard let element = refStore.element(for: elementRef) else {
 			throw BridgeFailure(message: "Element reference is no longer valid", code: "element_ref_invalid")
 		}
-		let role = stringAttribute(element, attribute: kAXRoleAttribute as CFString) ?? ""
-		let subrole = stringAttribute(element, attribute: kAXSubroleAttribute as CFString) ?? ""
-		guard !isSecureTextElement(role: role, subrole: subrole) else {
-			throw BridgeFailure(message: "Refers to a secure text field; refusing to read its value", code: "secure_text_unreadable")
+		let result = controlText(element)
+		if result == .withheld {
+			throw BridgeFailure(message: "This is a secure text field. Choose another control.", code: "secure_text_unreadable")
 		}
-		guard let value = stringAttribute(element, attribute: kAXValueAttribute as CFString) else {
-			throw BridgeFailure(message: "Element has no readable AXValue. Call snapshot/screenshot and choose a text-bearing ref.", code: "text_unavailable")
+		guard let value = result.stringValue else {
+			throw BridgeFailure(message: "This control has no readable text. Observe again and choose a text field.", code: "text_unavailable")
 		}
 		let characters = Array(value)
 		if offset >= characters.count {
@@ -2478,17 +2369,6 @@ final class Bridge {
 
 	private func stringAttribute(_ element: AXUIElement, attribute: CFString) -> String? {
 		copyAttribute(element, attribute: attribute) as? String
-	}
-
-	// Secure fields can expose plaintext through AX value in non-native apps,
-	// and serialized values flow into the model conversation. Never emit them.
-	private func isSecureTextElement(role: String, subrole: String) -> Bool {
-		axIsSecureText(role: role, subrole: subrole)
-	}
-
-	private func displayValue(_ element: AXUIElement, role: String, subrole: String) -> String {
-		if isSecureTextElement(role: role, subrole: subrole) { return "" }
-		return stringAttribute(element, attribute: kAXValueAttribute as CFString) ?? ""
 	}
 
 	// kAXSheetsAttribute is unsupported (-25205) on recent macOS; sheets are
@@ -2676,7 +2556,7 @@ final class Bridge {
 	private func openMenuElements(pid: Int32, messagingTimeout: Float = 1.0) -> [AXUIElement] {
 		let app = AXUIElementCreateApplication(pid)
 		AXUIElementSetMessagingTimeout(app, messagingTimeout)
-		let descendants = collectDescendants(startingAt: app, maxDepth: 6)
+		let descendants = collectDescendants(startingAt: app, maxDepth: 6, maxNodes: 5000).nodes
 		var menus = descendants.filter { (stringAttribute($0, attribute: kAXRoleAttribute as CFString) ?? "") == "AXMenu" }
 		if menus.isEmpty,
 			let focused = copyAttribute(app, attribute: kAXFocusedUIElementAttribute as CFString).flatMap(asAXElement)

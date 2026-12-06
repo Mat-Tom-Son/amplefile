@@ -475,9 +475,12 @@ test("parent file mutations respect nested ownership while allowing siblings and
   const childRoot = join(parent.connectedFolderRoot, "Group", "Child");
   await mkdir(childRoot, { recursive: true });
   await writeFile(join(childRoot, "note.txt"), "child original");
-  await registerLinkedConnectedFolder(childRoot);
+  const alias = join(sandbox, "nested-parent-alias");
+  await symlink(parent.connectedFolderRoot, alias);
+  await registerLinkedConnectedFolder(join(alias, "Group", "Child"));
   const childPath = "Group//./Child";
 
+  await assert.rejects(beginConnectedFolderRemoval(parent.id, contentRoot), /nested Connected Folder/);
   await assert.rejects(writeConnectedFolderTextFile(parent.connectedFolderRoot, `${childPath}/note.txt`, "parent overwrite"), /belongs to.*Connected Folder/);
   await assert.rejects(createConnectedFolderTextFile(parent.connectedFolderRoot, childPath, "new.txt", "parent create"), /belongs to.*Connected Folder/);
   await assert.rejects(createConnectedFolderFolder(parent.connectedFolderRoot, childPath, "new-folder"), /belongs to.*Connected Folder/);
@@ -525,6 +528,9 @@ test("a pending managed deletion cannot gain a newly registered nested Connected
   await writeFile(join(childRoot, "note.txt"), "still present");
   await beginConnectedFolderRemoval(parent.id, contentRoot);
   await assert.rejects(registerLinkedConnectedFolder(childRoot), /still being removed/);
+  const alias = join(sandbox, "removing-parent-alias");
+  await symlink(parent.connectedFolderRoot, alias);
+  await assert.rejects(registerLinkedConnectedFolder(join(alias, "Child")), /still being removed/);
   assert.equal(existsSync(connectedFolderManifestFile(childRoot)), false, "the refused registration creates no portable identity");
   assert.equal(await readFile(join(childRoot, "note.txt"), "utf8"), "still present");
   assert.equal((await finalizeConnectedFolderRemoval(parent.id)).cleanupPending, false);

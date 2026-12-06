@@ -142,13 +142,6 @@ export interface ContextAttachment {
   userLabel: string;
   detail: string;
 }
-export interface ChatContextPathRequest {
-  id: number;
-  /** One file, or several attached together from Files. */
-  paths: readonly string[];
-  connectedFolderId: string;
-  surfaceTabId: string;
-}
 /**
  * Sends a message at once with these Connected Folder paths as references: the
  * file manager's message box hands its words and selection to

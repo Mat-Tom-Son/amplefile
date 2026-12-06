@@ -39,7 +39,7 @@ import { turnStatusFor } from "./request-records.js";
 import { requestLimitStopMessage, requestPresentation, stopAmpleFileAgentRequest } from "./request-routes.js";
 import { requestHasUnsettledWork } from "./reservations.js";
 import { clientKey, conversationRuntimeState, type LocalApiRequest, type LocalApiState } from "./state.js";
-import { acceptConversationTurn, cancelQueuedMessage, optionalTurnIdentity, steerConversationTurn } from "./turn-acceptance.js";
+import { acceptConversationTurn, cancelQueuedMessage, optionalTurnIdentity, turnIdentity, steerConversationTurn } from "./turn-acceptance.js";
 
 /** The AmpleFile Agent's conversation surface: the same acceptance path, task records, and event stream as Connected Folder Chats, under the AmpleFile Agent scope id. */
 export async function handleAmpleFileAgentRoutes({ state, req, res, url, method }: LocalApiRequest): Promise<boolean> {
@@ -96,19 +96,20 @@ export async function handleAmpleFileAgentRoutes({ state, req, res, url, method 
       userMessageId?: unknown;
       addressedConnectedFolderIds?: unknown;
       delivery?: unknown;
+      turnId?: unknown;
     }>(state, req);
     const content = body.content?.trim();
     if (!content) throw badRequest("Message content is required.");
     if (body.delivery !== undefined && body.delivery !== "steer") throw badRequest("Message delivery must be \"steer\" when present.");
     if (body.delivery === "steer") {
-      // The menu-bar panel and the agent panel reach a running turn the way a Connected Folder Chat does.
       const steerConversationId = boundedOptionalId(body.conversationId, "conversationId");
       if (!steerConversationId) throw badRequest("Steering needs the conversationId of the running Chat.");
       if (Array.isArray(body.attachments) && body.attachments.length) throw badRequest("Attachments cannot be added to a running turn.");
       const scope = ampleFileAgentScopeForRoutes(state);
       const steered = await steerConversationTurn(state, { id: scope.id, connectedFolderRoot: scope.rootPath }, steerConversationId, {
         content,
-        requestId: optionalTurnIdentity(body.requestId, "requestId"),
+        taskId: turnIdentity(body.turnId, "turnId"),
+        requestId: turnIdentity(body.requestId, "requestId"),
         userMessageId: optionalTurnIdentity(body.userMessageId, "userMessageId"),
       });
       sendJson(res, { accepted: true, delivery: "steer", conversationId: steerConversationId, message: steered.message, taskId: steered.taskId, replayed: steered.replayed }, 202);
@@ -257,7 +258,7 @@ export async function handleAmpleFileAgentRoutes({ state, req, res, url, method 
   const ampleFileAgentEventsMatch = match(url.pathname, /^\/api\/amplefile-agent\/conversations\/([^/]+)\/events$/);
   if (ampleFileAgentEventsMatch && method === "GET") {
     assertAmpleFileAgentReadyForRoutes(state);
-    openChatStream(state, createLocalEventSink(res), ampleFileAgentScopeId, ampleFileAgentEventsMatch[1], req.headers["last-event-id"]);
+    openChatStream(state, createLocalEventSink(res), ampleFileAgentScopeId, ampleFileAgentEventsMatch[1]);
     return true;
   }
   return false;

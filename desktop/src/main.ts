@@ -44,6 +44,7 @@ import {
   type Rectangle,
 } from "electron";
 
+import { closeApiAndEngine } from "../../src/local/server-shutdown.js";
 import { startLocalApi, transferFileEntries } from "../../src/local/server.js";
 import { setSystemTrashHandler } from "../../src/local/move-to-system-trash.js";
 import { existsOnDisk, FileClipboard, parseCutItems } from "./file-clipboard.js";
@@ -92,7 +93,7 @@ import {
 import { openFileWithPickedApp, openWithDialogOptions, type OpenWithLaunchPlan } from "./open-with.js";
 import { openFolderInTerminal } from "./open-terminal.js";
 import { desktopWindowMaterial, shouldUseMacVibrancy, shouldUseWindowsMica } from "./window-material.js";
-import { closeDesktopServices, GracefulQuitCoordinator, type QuitPreparationOutcome } from "./quit-coordinator.js";
+import { GracefulQuitCoordinator, type QuitPreparationOutcome } from "./quit-coordinator.js";
 import { RailTooltipOverlay } from "./rail-tooltip-overlay.js";
 import { macSpellingGuesses } from "./mac-spelling.js";
 import { BuiltInBrowser, parseBrowserCommand, parseBrowserTabsSync, parseBrowserViewRequest } from "./built-in-browser.js";
@@ -2145,11 +2146,12 @@ async function shutdown(): Promise<void> {
   actToken = "";
   resolveAmpleFileAgentLineageParent = null;
   updateAgentPowerState(0);
-  shutdownPromise = closeDesktopServices(
-    () => localApiLifetime.close(),
-    () => engineLifetime.close(),
-    () => removeAmpleFileCliActTokenFile(app.getPath("userData")),
-  ).catch(error => console.warn(`${productName} shutdown cleanup failed: ${errorMessage(error)}`));
+  shutdownPromise = Promise.allSettled([
+    closeApiAndEngine(() => localApiLifetime.close(), () => engineLifetime.close()),
+    removeAmpleFileCliActTokenFile(app.getPath("userData")),
+  ]).then(results => {
+    for (const result of results) if (result.status === "rejected") console.warn(`${productName} shutdown cleanup failed: ${errorMessage(result.reason)}`);
+  });
   return shutdownPromise;
 }
 

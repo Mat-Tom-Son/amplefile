@@ -643,7 +643,7 @@ test("failed and stopped scheduled one-time runs still consume their occurrence"
         conversationId: "conversation-failed-at",
         turnTaskId: "turn-task-failed-at",
         outcome: "failed",
-        error: "The provider refused this turn.",
+        detail: "The provider refused this turn.",
       })
     : harness.ports.abortableChat(step, context);
 
@@ -865,7 +865,7 @@ test("a failed hop fails the run, later hops are recorded skipped naming it, and
     conversationId: `conversation-${context.hopId}`,
     turnTaskId: `turn-task-${context.hopId}`,
     outcome: "failed",
-    error: "The Worker turn failed.",
+    detail: "The Worker turn failed.",
   });
 
   const result = await harness.service.runNow("automation-weekly-handoff", { requestId: "request-1" });
@@ -889,60 +889,6 @@ test("a failed hop fails the run, later hops are recorded skipped naming it, and
   harness.ports.chatImpl = harness.ports.defaultChat;
   const retry = await harness.service.runNow("automation-weekly-handoff", { requestId: "request-2" });
   assert.equal(retry.outcome, "success", "there are no automatic retries; the next trigger occurrence is the retry");
-});
-
-test("a chat step takes the outcome its Worker reported, in the Worker's own words", async (t) => {
-  const harness = await createHarness(t);
-  await harness.enable(declarationInput("automation-weekly-handoff", { steps: pipelineSteps }));
-  const titles: string[] = [];
-  let runId = "";
-  const reporting = (
-    outcome: "succeeded" | "partial" | "failed",
-    summary: string,
-    turn: "succeeded" | "failed" = "succeeded",
-  ) => async (_step: AmpleFileAutomationChatStep, context: AmpleFileAutomationHopContext): Promise<AmpleFileAutomationChatHopResult> => {
-    titles.push(context.title);
-    runId = context.runId;
-    return {
-      conversationId: `conversation-${context.hopId}`,
-      turnTaskId: `turn-task-${context.hopId}`,
-      outcome: turn,
-      result: { summary, outcome },
-      reported: { summary, outcome },
-    };
-  };
-  const runReceipts = async () => (await harness.journal()).filter((line) => line.runId === runId);
-
-  // The Worker could not do it: the step fails in its words and later steps never run.
-  harness.ports.chatImpl = reporting("failed", "I could not open the chapters: the folder was empty.", "failed");
-  const failed = await harness.service.runNow("automation-weekly-handoff", { requestId: "request-1" });
-  assert.equal(failed.outcome, "failure");
-  let lines = await runReceipts();
-  assert.equal(lines.find((line) => line.hopId === "review" && line.outcome === "failed")?.detail, "I could not open the chapters: the folder was empty.");
-  assert.equal(lines.find((line) => line.scope === "run" && line.outcome === "failed")?.detail, "I could not open the chapters: the folder was empty.");
-  assert.ok(lines.some((line) => line.hopId === "handoff" && line.outcome === "skipped"));
-
-  // Partly done: the request ended partial, yet the step succeeds, marked, and the run goes on.
-  harness.ports.chatImpl = reporting("partial", "Reviewed two of three chapters; chapter 3 would not open.", "failed");
-  const partial = await harness.service.runNow("automation-weekly-handoff", { requestId: "request-2" });
-  assert.equal(partial.outcome, "success");
-  lines = await runReceipts();
-  const partialHop = lines.find((line) => line.hopId === "review" && line.outcome === "succeeded");
-  assert.equal(partialHop?.partial, true);
-  assert.equal(partialHop?.detail, "Reviewed two of three chapters; chapter 3 would not open.");
-  assert.ok(lines.some((line) => line.hopId === "verify" && line.outcome === "succeeded"), "later steps still run");
-  assert.equal(lines.find((line) => line.scope === "run" && line.outcome === "succeeded")?.partial, true);
-
-  // Done: the summary lands on the step, unmarked.
-  harness.ports.chatImpl = reporting("succeeded", "Reviewed all three chapters and wrote reports/weekly.md.");
-  await harness.service.runNow("automation-weekly-handoff", { requestId: "request-3" });
-  lines = await runReceipts();
-  const doneHop = lines.find((line) => line.hopId === "review" && line.outcome === "succeeded");
-  assert.equal(doneHop?.detail, "Reviewed all three chapters and wrote reports/weekly.md.");
-  assert.equal(doneHop?.partial, undefined);
-  assert.equal(lines.find((line) => line.scope === "run" && line.outcome === "succeeded")?.partial, undefined);
-
-  assert.deepEqual([...new Set(titles)], ["Automation automation-weekly-handoff"], "each Chat learns which Automation sent it");
 });
 
 test("stop aborts the current hop through its domain path, skips later hops, and names the aborted hop task", async (t) => {
@@ -1054,31 +1000,37 @@ test("suspension interrupts the active run honestly and skips admissions while s
   assert.equal(afterResume.outcome, "success");
 });
 
-test("closing waits for an admitted files step and its terminal receipts", async t => {
-  const h = await createHarness(t);
-  const id = "automation-closing-handoff";
-  await h.enable(declarationInput(id, { steps: [pipelineSteps[1]] }));
-  const copying = deferred();
-  const release = deferred();
-  const copy = h.ports.filesImpl;
-  h.ports.filesImpl = async (...args) => {
-    copying.resolve();
-    await release.promise;
-    return copy(...args);
-  };
-  const run = h.service.runNow(id);
-  await copying.promise;
-  let closed = false;
-  const drain = h.service.close().then(() => { closed = true; });
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(closed, false);
-  release.resolve();
-  await drain;
-  const result = await run;
-  const receipts = (await h.journal()).filter(receipt => receipt.runId === result.runId);
-  assert.ok(receipts.some(receipt => receipt.scope === "hop" && receipt.restorePointId === "restore-handoff"));
-  assert.ok(receipts.some(receipt => receipt.scope === "run" && receipt.outcome !== "accepted"));
-});
+for (const action of ["Stop", "Quit"] as const) {
+  test(`${action} during the final files step preserves the copy receipt and ends the run`, async t => {
+    const h = await createHarness(t);
+    const id = "automation-closing-handoff";
+    await h.enable(declarationInput(id, { steps: [pipelineSteps[1]] }));
+    const copying = deferred();
+    const release = deferred();
+    const copy = h.ports.filesImpl;
+    h.ports.filesImpl = async (...args) => {
+      copying.resolve();
+      await release.promise;
+      return copy(...args);
+    };
+    const run = h.service.runNow(id);
+    await copying.promise;
+    let closed = false;
+    const drain = action === "Quit" ? h.service.close().then(() => { closed = true; }) : h.service.stopRun(id);
+    if (action === "Quit") {
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(closed, false, "Quit waits for the admitted copy");
+    }
+    release.resolve();
+    await drain;
+    const result = await run;
+    assert.equal(result.outcome, action === "Quit" ? "cancelled" : "failure");
+    const receipts = (await h.journal()).filter(receipt => receipt.runId === result.runId);
+    assert.ok(receipts.some(receipt => receipt.scope === "hop" && receipt.outcome === "succeeded" && receipt.restorePointId === "restore-handoff"));
+    assert.deepEqual(receipts.filter(receipt => receipt.scope === "run").map(receipt => receipt.outcome),
+      ["accepted", action === "Quit" ? "interrupted" : "stopped"]);
+  });
+}
 
 test("the created-files handoff resolves host-side from the checkpoint pair and fails closed on every gap", async (t) => {
   const harness = await createHarness(t);
@@ -1114,8 +1066,7 @@ test("the created-files handoff resolves host-side from the checkpoint pair and 
   harness.ports.manifests.set(`${connectedFolderA}/post-review`, postManifest);
 
   harness.ports.chatImpl = async (step, context) => ({
-    ...await harness.ports.defaultChat(step, context), outcome: "failed",
-    reported: { outcome: "partial", summary: "Two reports are ready." },
+    ...await harness.ports.defaultChat(step, context), outcome: "partial", detail: "Two reports are ready.",
   });
   const first = await harness.service.runNow("automation-created-files", { requestId: "request-1" });
   assert.equal(first.outcome, "success");
@@ -1930,14 +1881,15 @@ test("files a run places itself never start another run: a harness's write and e
   }));
   harness.ports.chatImpl = async (step, context) => {
     context.turnAccepted(`turn-task-${context.hopId}`);
-    // The harness's write tool: the port reports the file's device and inode.
+    // The harness's completed write is attributed to its turn.
     folders.write(connectedFolderB, "Inbox/summary.md");
     // `amplefile files create --connected-folder <B>`: the act lane notes it.
     folders.write(connectedFolderB, "Inbox/index.md");
     harness.service.notePlacedFiles({ connectedFolderId: connectedFolderB, fileIds: [folders.id(connectedFolderB, "Inbox/index.md")] });
     // A name typed differently, or renamed later, still matches by identity.
     folders.rename(connectedFolderB, "Inbox/index.md", "Inbox/Index of the week.md");
-    return { ...(await harness.ports.defaultChat(step, context)), placedFileIds: [folders.id(connectedFolderB, "Inbox/summary.md")] };
+    harness.service.notePlacedFiles({ taskId: `turn-task-${context.hopId}`, fileIds: [folders.id(connectedFolderB, "Inbox/summary.md")] });
+    return harness.ports.defaultChat(step, context);
   };
   harness.ports.filesImpl = async () => {
     for (const path of ["Inbox/weekly.md", "Inbox/batch/one.md", "Inbox/batch/two.md"]) folders.write(connectedFolderB, path);
@@ -1954,7 +1906,8 @@ test("files a run places itself never start another run: a harness's write and e
     folders.write(connectedFolderB, "Inbox/digest.md");
     harness.service.notePlacedFiles({ connectedFolderId: connectedFolderA, taskId: "agent-turn-digest", fileIds: [folders.id(connectedFolderB, "Inbox/digest.md")] });
     folders.write(connectedFolderB, "Inbox/digest notes.md");
-    return { conversationId: "agent-conversation", turnTaskId: "agent-turn-digest", outcome: "succeeded", placedFileIds: [folders.id(connectedFolderB, "Inbox/digest notes.md")] };
+    harness.service.notePlacedFiles({ taskId: "agent-turn-digest", fileIds: [folders.id(connectedFolderB, "Inbox/digest notes.md")] });
+    return { conversationId: "agent-conversation", turnTaskId: "agent-turn-digest", outcome: "succeeded" };
   };
 
   assert.equal((await harness.service.runNow(id)).outcome, "success");

@@ -119,7 +119,7 @@ function queueBackgroundJobSettle(state: LocalApiState, job: AmpleFileJobRecord)
 export async function evaluateTurnAndJobs(state: LocalApiState, taskId: string): Promise<void> {
   const ended = (state.requests.byTaskId(taskId)?.jobs ?? []).flatMap(ref => {
     const job = state.jobs.get(ref.jobId);
-    return ref.state === "running" && job && jobSettled(job) && state.jobsSettledThisRun.has(job.jobId) ? [job] : [];
+    return ref.state === "running" && job && jobSettled(job) ? [job] : [];
   });
   await evaluateRequestGraphSettle(state, taskId);
   for (const job of ended) await settleBackgroundJobOnRequest(state, job);

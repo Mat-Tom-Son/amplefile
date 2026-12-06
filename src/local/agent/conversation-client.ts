@@ -9,7 +9,7 @@ import type { AmpleFileDurableTurnUsage } from "./turn-store.js";
 export interface ConversationClient {
   /** Runs one turn and resolves with the assistant's final text. */
   prompt(message: string, context?: TurnContext): Promise<string>;
-  steer(message: string): Promise<void>;
+  steer(message: string, taskId: string, requestId: string): Promise<void>;
   /** True when a turn was running and has been told to stop. */
   abort(): Promise<boolean>;
   stop(): Promise<void>;

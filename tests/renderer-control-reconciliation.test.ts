@@ -68,7 +68,7 @@ test("an external agent hint refreshes draft models while existing Chat sessions
   }) as typeof fetch;
   function Chat() {
     const [revision] = useModelConfigurationRevision();
-    const props = { connectedFolder: connectedFolder("workshop"), connectedFolderCustomizations: {}, modelConfigurationRevision: revision, contextPathRequest: null, selectedPath: null, onAgentFinished() {} };
+    const props = { connectedFolder: connectedFolder("workshop"), connectedFolderCustomizations: {}, modelConfigurationRevision: revision, onAgentFinished() {} };
     return createElement("div", null,
       createElement("section", { id: "draft" }, createElement(ChatPanel, { ...props, surfaceTabId: "draft" })),
       createElement("section", { id: "other-draft" }, createElement(ChatPanel, { ...props, surfaceTabId: "other-draft", active: false })),
@@ -118,47 +118,6 @@ async function loadChatPanel(t: { after: (cleanup: () => void) => void }) {
   return import("../web-local/src/components/chat/ChatPanel.js");
 }
 
-test("attached file references show only the file icon, name and removal control, and deduplicate paths", async (t) => {
-  const { ChatPanel } = await loadChatPanel(t);
-  const dom = await createDomHarness();
-  HTMLElement.prototype.scrollIntoView = () => {};
-  const previousFetch = globalThis.fetch;
-  t.after(async () => { await dom.cleanup(); globalThis.fetch = previousFetch; });
-  const target = connectedFolder("workshop");
-  const path = "Notes/Review.pdf";
-  let attachmentRequests = 0;
-  globalThis.fetch = (async (input, init) => {
-    const url = String(input);
-    if (url === "/api/events") return closedStream(init);
-    if (url.endsWith("/context-attachments")) {
-      attachmentRequests++;
-      return Response.json({ attachment: { sourcePath: path, sourceFileName: "Review.pdf", mode: "path_only_reference", includedInPrompt: false, reason: null, warnings: [] } });
-    }
-    if (url.endsWith("/conversations")) return Response.json({ conversations: [] });
-    if (url.includes("/agent/status")) return Response.json({ status: { configured: true, provider: "test", model: "synthetic" } });
-    if (url.includes("/agent/composer")) return Response.json({ composer: { thinkingLevel: "off", thinkingLevels: ["off"] } });
-    throw new Error(`Unexpected request: ${url}`);
-  }) as typeof fetch;
-  const chatProps = {
-    connectedFolder: target, connectedFolderCustomizations: {},
-    selectedPath: null, onAgentFinished() {}, surfaceTabId: "attachment-chat",
-  };
-  const request = (id: number) => ({ id, paths: [path], connectedFolderId: target.id, surfaceTabId: "attachment-chat" });
-  await dom.render(createElement(ChatPanel, { ...chatProps, contextPathRequest: request(1) }));
-  await dom.waitFor(() => dom.container.querySelector(".context-chip-name")?.textContent === "Review.pdf");
-  const chip = dom.container.querySelector<HTMLElement>(".context-chip")!;
-  assert.equal(chip.className, "context-chip", "a normal reference has no error or extraction state styling");
-  assert.equal(chip.title, path);
-  assert.ok(chip.querySelector(".file-icon"));
-  assert.equal(chip.querySelectorAll("button").length, 1, "the only chip action is removal");
-  assert.equal(chip.querySelector(".context-chip-status"), null);
-  await dom.render(createElement(ChatPanel, { ...chatProps, contextPathRequest: request(2) }));
-  assert.equal(dom.container.querySelectorAll(".context-chip").length, 1);
-  assert.equal(attachmentRequests, 1);
-  await dom.act(() => { chip.querySelector<HTMLButtonElement>("button")!.click(); });
-  assert.equal(dom.container.querySelector('[aria-label="Attached files"]'), null);
-});
-
 test("an externally accepted answer is visible during its continuation and an older settlement cannot restore the previous reply", async (t) => {
   const { ChatPanel } = await loadChatPanel(t);
   const dom = await createDomHarness();
@@ -195,7 +154,7 @@ test("an externally accepted answer is visible during its continuation and an ol
     if (path.endsWith("/saved/work")) return Response.json({ work: null });
     throw new Error(`Unexpected request: ${path}`);
   }) as typeof fetch;
-  const chatProps = { connectedFolder: connectedFolder("workshop"), connectedFolderCustomizations: {}, contextPathRequest: null, selectedPath: null, onAgentFinished() {}, surfaceTabId: "saved", targetConversationId: "saved" };
+  const chatProps = { connectedFolder: connectedFolder("workshop"), connectedFolderCustomizations: {}, onAgentFinished() {}, surfaceTabId: "saved", targetConversationId: "saved" };
   await dom.render(createElement(ChatPanel, chatProps));
   await dom.waitFor(() => Boolean(send) && dom.container.textContent?.includes("Previous reply") === true);
   messages = [...messages, { id: "answer", role: "user", content: "Accepted answer: CAD", createdAt: stamp }];

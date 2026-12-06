@@ -685,26 +685,19 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
     async chatSteer(input) {
       assertAmpleFileAgentParentAccepting(state, input.parentTaskId);
       const connectedFolder = await resolveConnectedFolder(input.connectedFolder);
-      const conversationId = input.conversationId.trim();
+      const taskId = input.targetTaskId.trim();
+      const owner = state.requests.byTaskId(taskId)?.owner;
+      if (owner?.connectedFolderId !== connectedFolder.id) throw new AmpleFileCliError("notFound", "That task is not on record in this Connected Folder.");
+      const { conversationId } = owner;
       const content = input.message.trim();
       if (!content) throw new AmpleFileCliError("usage", "Message content is required.");
       return runActOperation(async () => {
-        if (!(await readConversationSummary(connectedFolder.connectedFolderRoot, conversationId))) throw new AmpleFileCliError("notFound", "Conversation not found.");
         const callerTaskId = input.taskId?.trim();
         if (callerTaskId) assertCallerHandedWorkTo(state, callerTaskId, { connectedFolderId: connectedFolder.id, conversationId });
-        const running = state.runningTurns.has(clientKey(connectedFolder.id, conversationId));
-        let steered: Awaited<ReturnType<typeof steerConversationTurn>>;
-        try {
-          steered = await steerConversationTurn(state, connectedFolder, conversationId, { content, ...(input.requestId ? { requestId: input.requestId } : {}) });
-        } catch (error) {
-          if ((error as { statusCode?: unknown })?.statusCode === 409) {
-            throw new AmpleFileCliError("conflict", running
-              ? "That Chat's turn is starting or finishing and cannot take a message right now. Try again in a moment, or follow up once it ends."
-              : "That Chat has no turn running. Follow up with chat handoff --to-conversation, or chat send.");
-          }
-          throw error;
-        }
-        await recordFacadeAction(state, input.parentTaskId, { command: "chat.steer", connectedFolder, conversationId, taskId: steered.taskId });
+        const steered = await steerConversationTurn(state, connectedFolder, conversationId, {
+          content, taskId, requestId: input.requestId,
+        });
+        if (!steered.replayed) await recordFacadeAction(state, input.parentTaskId, { command: "chat.steer", connectedFolder, conversationId, taskId: steered.taskId });
         return { connectedFolder: toActConnectedFolderRef(connectedFolder), conversationId, taskId: steered.taskId, messageId: steered.message.id, replayed: steered.replayed };
       });
     },

@@ -53,10 +53,8 @@ async function agentHarness(
     },
   });
   t.after(async () => { await dom.cleanup(); hook.deregister(); delete scope.__agentChatApi; });
-  const controls = document.createElement("div");
-  document.body.append(controls);
-  const { AmpleFileAgentChat } = await import("../web-local/src/popover/PopoverApp.js");
-  await dom.render(createElement(AmpleFileAgentChat, { host: "panel", controlsTarget: controls, visible: true }));
+  const { PopoverApp } = await import("../web-local/src/popover/PopoverApp.js");
+  await dom.render(createElement(PopoverApp));
   const path = `/api/amplefile-agent/conversations/${conversationId}/events`;
   await dom.waitFor(() => streams.has(path));
   const stream = streams.get(path)!;
@@ -64,10 +62,10 @@ async function agentHarness(
     await dom.act(async () => { stream.onmessage?.({ data: JSON.stringify({ conversationId, ...value }) }); await Promise.resolve(); });
     await dom.settle();
   };
-  return { dom, emit, controls, stream, streams };
+  return { dom, emit, stream, streams };
 }
 
-test("the AmpleFile Agent shows its thinking and tool steps as they stream, then folds them under the reply", async (t) => {
+test("the AmpleFile Agent keeps live progress open and folds it when the final reply arrives", async (t) => {
   const { dom, emit } = await agentHarness(t);
   await emit({ type: "turn_state", running: true, turnId: "turn-1" });
   await emit({ type: "assistant_thinking", turnId: "turn-1", thinkingPhase: "start", workTrailId: "thinking:1", order: 0 });
@@ -81,19 +79,50 @@ test("the AmpleFile Agent shows its thinking and tool steps as they stream, then
   assert.equal(dom.container.querySelectorAll(".work-step.tool").length, 1, "an update replaces its row");
   assert.ok(dom.container.querySelector(".work-step.tool.complete"));
 
-  await emit({ type: "assistant_delta", turnId: "turn-1", text: "Here is the plan.", order: 2 });
-  assert.match(dom.container.querySelector(".popover-message.streaming")?.textContent ?? "", /Here is the plan\./);
-  assert.ok(dom.container.querySelector(".work-steps.settled"), "reply text folds the steps into one summary line");
+  const progress = "I’ll check the files.";
+  const answer = "Here is the plan.";
+  await emit({ type: "assistant_delta", turnId: "turn-1", text: progress, order: 2 });
+  await emit({ type: "tool", turnId: "turn-1", workTrailId: "tool:read", toolName: "read", message: "Read", phase: "complete", order: 3 });
+  assert.match(dom.container.querySelector(".work-steps.running.open")?.textContent ?? "", /I’ll check the files\./);
+  assert.equal(dom.container.querySelector(".popover-message.streaming"), null);
+
+  const content = `${progress}\n\n${answer}`;
+  await emit({ type: "assistant_message", turnId: "turn-1", text: content, assistantPresentation: { version: 1, truncated: false,
+    segments: [{ start: 0, end: progress.length, kind: "progress", order: 2 }, { start: progress.length + 2, end: content.length, kind: "final", order: 4 }] } });
+  assert.equal(dom.container.querySelector(".popover-message.streaming")?.textContent, answer);
+  assert.ok(dom.container.querySelector(".work-steps.settled"));
 });
 
-test("a saved reply keeps its steps folded above it", async (t) => {
+test("a saved reply keeps its progress with the folded tools and displays its final answer once", async (t) => {
+  const progress = "Checking the files.";
+  const answer = "Here is the plan.";
+  const content = `${progress}\n\n${answer}`;
   const { dom } = await agentHarness(t, [
     { id: "ask", role: "user", content: "Plan the week", createdAt: "2026-10-11T12:00:00Z" },
-    { id: "reply", role: "assistant", content: "Here is the plan.", createdAt: "2026-10-11T12:01:00Z",
-      workTrail: [{ kind: "tool", toolName: "read", text: "Read", detail: "notes.md", phase: "complete" }] },
+    { id: "reply", role: "assistant", content, createdAt: "2026-10-11T12:01:00Z",
+      assistantPresentation: { version: 1, truncated: false, segments: [
+        { start: 0, end: progress.length, kind: "progress", order: 0 },
+        { start: progress.length + 2, end: content.length, kind: "final", order: 2 },
+      ] },
+      workTrail: [{ kind: "tool", toolName: "read", text: "Read", detail: "notes.md", phase: "complete", order: 1 }] },
   ], null);
   await dom.waitFor(() => Boolean(dom.container.querySelector(".work-steps-summary")));
-  assert.ok(dom.container.querySelector(".popover-message.assistant .work-steps.settled"));
+  assert.equal(dom.container.querySelector(".popover-message.assistant > .popover-message-body")?.textContent, answer);
+  await dom.act(() => dom.container.querySelector<HTMLButtonElement>(".work-steps-summary")!.click());
+  const steps = [...dom.container.querySelectorAll(".popover-message.assistant .work-step")];
+  assert.match(steps[0]?.textContent ?? "", /Checking the files\./);
+  assert.match(steps[1]?.textContent ?? "", /notes\.md/);
+});
+
+test("a saved Stop before any reply shows only the interruption notice", async (t) => {
+  const { dom } = await agentHarness(t, [
+    { id: "stopped", role: "assistant", turnId: request.taskId, content: "The agent was stopped before it completed a response.", createdAt: "2026-10-11T12:01:00Z",
+      interruption: { reason: "cancelled", partialResponse: false, retryAttempts: 0, message: "The agent was stopped before it completed this response." } },
+  ], { ...request, phase: "stopped", endedAt: "2026-10-11T12:01:00Z" });
+  await dom.waitFor(() => Boolean(dom.container.querySelector(".turn-interruption")));
+  assert.match(dom.container.querySelector(".popover-message.assistant")?.textContent ?? "", /Response Stopped/);
+  assert.equal(dom.container.querySelector(".popover-message.assistant > .popover-message-body"), null);
+  assert.doesNotMatch(dom.container.textContent ?? "", /Stopped before it finished\./);
 });
 
 test("an older partial AmpleFile Agent reply keeps its interruption after a later reply", async (t) => {
@@ -212,9 +241,8 @@ for (const phase of ["done", "needs_you", "failed", "stopped", "handed_off"] as 
     const scope = globalThis as unknown as Record<string, unknown>;
     scope.__agentChatApi = { ...realApi, api, createEventSource: () => ({ onmessage: null, onopen: null, onerror: null, lastEventId: "", close() {} }) };
     t.after(async () => { await dom.cleanup(); delete scope.__agentChatApi; });
-    const controls = document.createElement("div"); document.body.append(controls);
-    const { AmpleFileAgentChat } = await import("../web-local/src/popover/PopoverApp.js");
-    await dom.render(createElement(AmpleFileAgentChat, { host: "panel", controlsTarget: controls, visible: true }));
+    const { PopoverApp } = await import("../web-local/src/popover/PopoverApp.js");
+    await dom.render(createElement(PopoverApp));
     await dom.waitFor(() => /First reply/.test(dom.container.textContent ?? ""));
     await dom.act(() => (document.querySelector<HTMLButtonElement>('[aria-controls="agent-chat-history"]'))!.click());
     await dom.waitFor(() => [...document.querySelectorAll<HTMLButtonElement>(".agent-chat-row")].some((row) => row.textContent?.includes("Second chat")));
@@ -228,14 +256,15 @@ for (const phase of ["done", "needs_you", "failed", "stopped", "handed_off"] as 
 test("the AmpleFile Agent's streamed words wait for a frame, a reconnect snapshot replaces the reply and steps, and the whole message replaces streamed words", async (t) => {
   const { dom, emit, stream } = await agentHarness(t);
   const reply = () => dom.container.querySelector(".popover-message.streaming")?.textContent ?? "";
+  const progress = () => dom.container.querySelector(".work-step.progress")?.textContent ?? "";
   await emit({ type: "turn_state", running: true, turnId: "turn-1" });
   await emit({ type: "tool", turnId: "turn-1", workTrailId: "tool:stale", toolName: "bash", message: "Running", phase: "running", order: 0 });
   await dom.act(() => {
     for (const text of ["Here", " is"]) stream.onmessage?.({ data: JSON.stringify({ conversationId, type: "assistant_delta", turnId: "turn-1", text, order: 1 }) });
   });
-  assert.equal(reply(), "", "streamed words wait for the next frame");
+  assert.equal(progress(), "", "streamed words wait for the next frame");
   await dom.settle();
-  assert.match(reply(), /Here is/);
+  assert.match(progress(), /Here is/);
 
   const snapshot: Omit<ChatStreamEvent, "conversationId"> = { type: "turn_snapshot", running: true, turnId: "turn-1", text: "Here is the plan", presentation: {
     text: "Here is the plan", truncated: false,
@@ -260,10 +289,31 @@ test("the AmpleFile Agent's live reply and steps go once its request is no longe
   await emit({ type: "turn_state", running: true, turnId: "turn-1" });
   await emit({ type: "tool", turnId: "turn-1", workTrailId: "tool:list", toolName: "bash", message: "Ran", phase: "complete", order: 0 });
   await emit({ type: "assistant_delta", turnId: "turn-1", text: "Partial plan", order: 1 });
-  assert.ok(dom.container.querySelector(".popover-message.streaming"));
+  assert.match(dom.container.querySelector(".work-step.progress")?.textContent ?? "", /Partial plan/);
   latest = { ...request, phase: "done", endedAt: new Date().toISOString() };
   await emit({ type: "done", turnId: "turn-1" });
-  await dom.waitFor(() => !dom.container.querySelector(".popover-message.streaming") && !dom.container.querySelector(".work-step.tool"));
+  await dom.waitFor(() => !dom.container.querySelector(".work-step.progress") && !dom.container.querySelector(".work-step.tool"));
+});
+
+test("the popover steers the turn it shows and keeps the draft when that turn is gone", async (t) => {
+  const { ApiError } = await import("../web-local/src/lib/api.js");
+  const requests: unknown[] = [];
+  const { dom } = await agentHarness(t, undefined, request, (path, options) => {
+    if (path !== "/api/amplefile-agent/messages") return;
+    requests.push(options.body);
+    throw new ApiError(409, "That turn has ended. Send a new message to continue.", "turn_settled");
+  });
+  const composer = dom.container.querySelector<HTMLTextAreaElement>(".composer-input textarea")!;
+  await dom.act(() => {
+    composer.focus();
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(composer, "Start with Wednesday");
+    composer.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await dom.press("Enter");
+  await dom.waitFor(() => /That turn has ended/.test(dom.container.textContent ?? ""));
+  assert.equal(composer.value, "Start with Wednesday");
+  assert.equal(requests.length, 1);
+  assert.partialDeepStrictEqual(requests[0], { content: "Start with Wednesday", conversationId, delivery: "steer", turnId: request.taskId });
 });
 
 test("sending from the popover clears the last turn's steps and returns to the newest entry", async (t) => {

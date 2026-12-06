@@ -179,13 +179,11 @@ export interface LocalApiState {
   localEventStreams: Set<LocalEventSink>;
   /** Open `/api/events` connections by the id their first frame named, with their open subscriptions. */
   localEventConnections: Map<string, { sink: LocalEventSink; channels: Map<string, LocalEventSink> }>;
-  /** In-process subscribers riding the same publish point as the SSE streams. */
-  chatEventLogs: Map<string, ChatEventLog>;
+  /** Current turn text and event sequence for reconnecting Chat subscribers. */
+  chatStreamStates: Map<string, ChatStreamState>;
   activeTurnIdsByKey: Map<string, string>;
-  /** Mid-turn steering messages already appended, keyed by client key + request id, for idempotent retries. */
-  steeredMessages: Map<string, ChatMessage>;
-  /** A steer still being delivered, so a concurrent retry with its request id waits for it instead of steering twice. */
-  steeringInFlight: Map<string, Promise<ChatMessage>>;
+  /** Concurrent deliveries of the same steer share the transcript lookup and Engine command. */
+  steeringInFlight: Map<string, Promise<{ message: ChatMessage; replayed: boolean }>>;
   turnCheckpointWriter: TurnCheckpointWriter;
   clients: Map<string, ConversationClient>;
   /** The AmpleFile Engine, which runs every Chat; absent when it could not be started. */
@@ -262,17 +260,9 @@ export interface SettledTurnRecord {
   error?: string;
 }
 
-export interface ChatEventLogEntry {
-  id: number;
-  data: unknown;
-  bytes: number;
-}
-
-export interface ChatEventLog {
+export interface ChatStreamState {
   nextId: number;
   turnId?: string;
-  events: ChatEventLogEntry[];
-  bytes: number;
   assistantText: string;
 }
 

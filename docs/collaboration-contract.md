@@ -180,7 +180,7 @@ above.
   its context. It becomes a new child of the caller's request, and it is
   refused while that Chat is working. The AmpleFile Agent follows up with
   `chat send --conversation`.
-- **Redirect.** `chat steer --conversation <id> --message <text>` adds one
+- **Redirect.** `chat steer --target-task <running-task-id> --message <text>` adds one
   message to a Chat's running turn, delivered after its current step through
   the same steering path the desktop uses. With `--task`, a Worker can steer
   only a Chat its own Chat handed work to; an idle Chat is refused by name.
@@ -226,7 +226,7 @@ amplefile chat report  --connected-folder <id> --task <own-task-id> --summary "<
 amplefile chat ask     --connected-folder <id> --task <own-task-id> --question "<text>" [--option "<choice>"]... [--to person|parent] --json
 amplefile chat answer  --connected-folder <id> --question <id> --answer "<text>" [--parent-task <id>] --json
 amplefile chat handoff --connected-folder <id> --task <own-task-id> --to-connected-folder <id> [--to-conversation <id>] --message "<text>" [--file <connected-folder-path>]... --json
-amplefile chat steer   --connected-folder <id> --conversation <id> [--task <own-task-id>] --message "<text>" --json
+amplefile chat steer   --connected-folder <id> --target-task <running-task-id> [--task <own-task-id>] --message "<text>" --json
 amplefile chat copy    --connected-folder <id> --conversation <id> [--task <own-task-id>] [--message "<text>"] [--title "<title>"] --json
 amplefile chat wait    --connected-folder <id> --task <id> [--timeout <s>] --json     # settles on terminal OR waiting
 amplefile agent ask   --task <own-task-id> --question "<text>" [--option "<choice>"]... --json
@@ -306,8 +306,9 @@ with `requests show`. A parent's follow-up turn names a failed child the same
 way, keeping that child's report. A
 Connected Folder can read a named child's released result through that child's
 Connected Folder and task id; it cannot read the machine-wide request graph.
-The latest turn's latest report describes its outcome; old partial reports
-remain history rather than permanently preventing a later successful result.
+The latest turn’s latest report supplies its outcome when the turn succeeds.
+A failed report fails the request. A failed turn takes precedence over a
+partial or successful report. Earlier reports remain in its history.
 File paths belong to the reporting Connected Folder until explicitly copied.
 Synthesis selects that same latest-turn report and its files. An older success
 cannot describe a failed answer turn or a new turn with no report; failed,

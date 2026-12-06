@@ -4,31 +4,23 @@
  */
 import { access, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { findPackageJSON } from "node:module";
 import { startEngineChats, type RunningEngineChats } from "./engine-chats.js";
 
-/**
- * A file in the checkout, found by walking up from this module: the source
- * and the compiled desktop files sit at different depths under the same root.
- */
-async function inCheckout(...path: string[]): Promise<string | null> {
-  for (let folder = dirname(fileURLToPath(import.meta.url)); folder !== dirname(folder); folder = dirname(folder)) {
-    const candidate = join(folder, ...path);
-    if (await access(candidate).then(() => true, () => false)) return candidate;
-  }
-  return null;
+/** The same two executables in a development build and in the packaged app. */
+export async function engineExecutables(folder: string): Promise<{ entry: string; nodePath: string } | null> {
+  const entry = join(folder, "bin.mjs");
+  const nodePath = join(folder, "node");
+  return Promise.all([access(entry), access(nodePath)]).then(() => ({ entry, nodePath }), () => null);
 }
 
-/** The built engine's entry file and the Node built beside it. */
-async function builtEngine(): Promise<{ entry: string; nodePath: string }> {
-  let record: { entry?: string; node?: string };
-  try {
-    record = JSON.parse(await readFile(await inCheckout("out", "engine", "build.json") ?? "", "utf8"));
-  } catch {
-    throw new Error("The AmpleFile Engine is not built. Run `npm run engine:build` first.");
-  }
-  if (!record.entry || !record.node) throw new Error("The AmpleFile Engine build record is from an older build. Run `npm run engine:build` again.");
-  return { entry: record.entry, nodePath: record.node };
+export async function builtEngine(checkout: string): Promise<{ entry: string; nodePath: string }> {
+  const output = join(checkout, "out", "engine");
+  const complete = await readFile(join(output, "build.json"), "utf8")
+    .then(text => typeof JSON.parse(text)?.packageDigest === "string").catch(() => false);
+  const files = complete && await engineExecutables(join(output, "package"));
+  if (!files) throw new Error("The AmpleFile Engine is not built. Run `npm run engine:build` first.");
+  return files;
 }
 
 /**
@@ -39,7 +31,7 @@ async function builtEngine(): Promise<{ entry: string; nodePath: string }> {
  */
 export async function startDevEngineChats(home: string): Promise<RunningEngineChats> {
   return startEngineChats({
-    ...(await builtEngine()), home,
+    ...(await builtEngine(dirname(findPackageJSON(import.meta.url)!))), home,
     ...(process.env.AMPLEFILE_ENGINE_HARNESS ? { harness: process.env.AMPLEFILE_ENGINE_HARNESS } : {}),
     ...(process.env.AMPLEFILE_ENGINE_MODEL ? { model: process.env.AMPLEFILE_ENGINE_MODEL } : {}),
   });

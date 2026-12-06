@@ -156,6 +156,68 @@ test("a new tab in the same folder starts at the top and the original tab keeps 
   assert.equal(view.contents().scrollTop, 720);
 });
 
+test("Info keeps a draft and its dragged reference in their tab and folder until a Chat takes them", async (t) => {
+  const status = { status: { ready: true, configured: true, provider: "test", model: "synthetic" } };
+  const pendingStatus = Promise.withResolvers<typeof status>();
+  let delaySend = false;
+  const writes: string[] = [];
+  const view = await mountWindow(t, {
+    desktop: { connectedFolder: { startDrag: async () => true } },
+    answer: (path, options) => {
+      if (path === "/api/standard-folders") return { folders: [{ id: "documents", name: "Documents", root: "/tmp/Documents", connectedFolderId: null }] };
+      if (path === "/api/agent/status?connectedFolderId=lab" && delaySend) return pendingStatus.promise;
+      if (path.endsWith("/conversations") && options.method === "POST") {
+        writes.push(path);
+        return { conversation: { id: "info-chat", title: "New Chat", createdAt: "2026-09-27T12:00:00Z", updatedAt: "2026-09-27T12:00:00Z" } };
+      }
+      if (path.endsWith("/context-attachments")) return { attachment: { sourcePath: "a.md", sourceFileName: "a.md", mode: "path_only_reference", warnings: [] } };
+      if (path.includes("/conversations/info-chat")) return { messages: [] };
+    },
+  });
+  const { dom, container } = view;
+  const field = () => container.querySelector<HTMLInputElement>('[aria-label="Message the Worker"]');
+  const staged = () => container.querySelector(".fm-comp .fm-cchip-n")?.textContent;
+  const sidebar = (name: string) => [...container.querySelectorAll<HTMLButtonElement>(".fm-sidebar-item")].find((item) => item.textContent?.trim() === name)!;
+  await dom.waitFor(() => Boolean(field() && view.row("a.md")));
+  function drag(type: string, target: Element) {
+    const event = new window.Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", { value: { types: ["Files"], files: [{ name: "a.md" }] } });
+    target.dispatchEvent(event);
+  }
+  await dom.act(() => {
+    drag("dragstart", view.row("a.md")!);
+    drag("drop", container.querySelector(".fm-comp")!);
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(field(), "Keep this with Lab");
+    field()!.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  assert.equal(staged(), "a.md");
+  delaySend = true;
+  await dom.act(() => container.querySelector<HTMLButtonElement>(".fm-send")!.click());
+  await view.command("new-tab");
+  await dom.act(() => sidebar("Garden").click());
+  assert.equal(field()?.value, "");
+  assert.equal(staged(), undefined);
+  await dom.act(() => { delaySend = false; pendingStatus.resolve(status); });
+  assert.deepEqual(writes, []);
+
+  await dom.act(() => view.tab(0).click());
+  await dom.waitFor(() => view.row("Notes") !== null);
+  await dom.act(() => view.row("Notes")!.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true })));
+  assert.equal(field()?.value, "", "a subfolder in the same tab has its own draft");
+  await dom.act(() => sidebar("Documents").click());
+  assert.equal(field(), null);
+  await dom.act(() => view.back().click());
+  await dom.act(() => view.back().click());
+  assert.equal(field()?.value, "Keep this with Lab");
+  assert.equal(staged(), "a.md");
+  await dom.act(() => container.querySelector<HTMLButtonElement>(".fm-send")!.click());
+  await dom.waitFor(() => writes.length === 1);
+  assert.deepEqual(writes, ["/api/connected-folders/lab/conversations"]);
+  await dom.act(() => view.button("Back to Info")!.click());
+  assert.equal(field()?.value, "");
+  assert.equal(staged(), undefined);
+});
+
 test("a restored Recents tab loads its rows without another click", async t => {
   const view = await mountWindow(t, { storage: new Map(), answer: path => path === "/api/recents" ? {
     recents: [{ place: { kind: "connected-folder", id: "lab" }, name: "report.md", path: "report.md", where: "Lab" }],

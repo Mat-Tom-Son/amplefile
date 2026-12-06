@@ -62,23 +62,3 @@ export class GracefulQuitCoordinator {
     });
   }
 }
-
-/** Quit gives Chats a short opportunity to interrupt before closing the Engine
- * connection. Closing it releases outstanding RPCs so the API can finish the
- * helper shutdown, finish admitted file copies, and flush its journals. */
-export async function closeDesktopServices(
-  closeApi: () => Promise<void>,
-  closeEngine: () => Promise<void>,
-  revokeToken: () => Promise<void>,
-): Promise<void> {
-  const api = closeApi();
-  let interruptTimer: ReturnType<typeof setTimeout>;
-  const grace = new Promise<void>(resolve => { interruptTimer = setTimeout(resolve, 1_000); });
-  const engine = Promise.race([api, grace]).finally(() => {
-    clearTimeout(interruptTimer);
-    return closeEngine();
-  });
-  await Promise.allSettled([api, engine, revokeToken()]).then(results => {
-    for (const result of results) if (result.status === "rejected") throw result.reason;
-  });
-}

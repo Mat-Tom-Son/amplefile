@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import feedModule from "./mac-release-feed.cjs";
@@ -153,27 +153,25 @@ async function verifyUnpackedNativeCode() {
 }
 
 function verifyUpdateManifest() {
-  const manifest = readFileSync(updatePath, "utf8");
-  if (releaseBuild && yaml.load(manifest).minimumSystemVersion !== macUpdate.minimumMacVersion.darwin) {
-    failures.push("latest-mac.yml has the wrong minimum system version for automatic updates.");
-  }
-  if (!new RegExp(`^version:\\s*${escapeRegExp(version)}\\s*$`, "m").test(manifest)) failures.push("latest-mac.yml has the wrong version.");
-  for (const path of [dmgPath, zipPath]) {
-    if (!existsSync(path)) continue;
-    const name = path.slice(builderDir.length + 1);
-    if (!manifest.includes(name)) failures.push(`latest-mac.yml does not reference ${name}.`);
-    if (!manifest.includes(digest(path, "sha512", "base64"))) failures.push(`latest-mac.yml SHA-512 does not match ${name}.`);
-    if (!manifest.includes(`size: ${lstatSync(path).size}`)) failures.push(`latest-mac.yml size does not match ${name}.`);
+  try {
+    const manifest = yaml.load(readFileSync(updatePath, "utf8"));
+    const archive = path => ({ url: basename(path), sha512: digest(path, "sha512", "base64"), size: lstatSync(path).size });
+    macUpdate.verifyMacUpdateMetadata(manifest, { version, zip: archive(zipPath), dmg: archive(dmgPath), releaseBuild });
+  } catch (error) {
+    failures.push(`Could not verify latest-mac.yml: ${errorMessage(error)}`);
   }
 }
 
 function verifyEmbeddedUpdateFeed() {
-  const text = readFileSync(join(resourcesPath, "app-update.yml"), "utf8");
-  expectYamlScalar(text, "provider", "github", "embedded updater provider");
-  expectYamlScalar(text, "owner", feed.owner, "embedded updater owner");
-  expectYamlScalar(text, "repo", feed.repo, "embedded updater repository");
-  expectYamlScalar(text, "releaseType", "release", "embedded updater channel");
-  expectYamlScalar(text, "updaterCacheDirName", identity.updaterCacheDirectoryName, "embedded updater cache directory");
+  try {
+    const config = yaml.load(readFileSync(join(resourcesPath, "app-update.yml"), "utf8"));
+    const expected = { provider: "github", owner: feed.owner, repo: feed.repo, releaseType: "release", updaterCacheDirName: identity.updaterCacheDirectoryName };
+    for (const [key, value] of Object.entries(expected)) {
+      if (config?.[key] !== value) failures.push(`The packaged app's updater ${key} must be ${value}.`);
+    }
+  } catch (error) {
+    failures.push(`Could not verify the packaged app's updater feed: ${errorMessage(error)}`);
+  }
 }
 
 function verifyReleaseManifest() {
@@ -234,17 +232,6 @@ async function verifyDmg() {
   }
 }
 
-function expectYamlScalar(source, key, expected, label) {
-  const actual = readYamlScalar(source, key);
-  if (actual !== expected) failures.push(`${label} is ${actual ?? "missing"}; expected ${expected}.`);
-}
-
-function readYamlScalar(source, key) {
-  const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const match = source.match(new RegExp(`^\\s*(?:-\\s+)?${escaped}:\\s*(.+?)\\s*$`, "m"));
-  return match?.[1]?.replace(/^['"]|['"]$/g, "");
-}
-
 async function commandValue(command, args) {
   try {
     const result = await run(command, args);
@@ -257,10 +244,6 @@ async function commandValue(command, args) {
 
 function digest(path, algorithm, encoding) {
   return createHash(algorithm).update(readFileSync(path)).digest(encoding);
-}
-
-function escapeRegExp(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function decodeXml(value) {

@@ -30,8 +30,7 @@
  *   --json                  Emit a machine-readable JSON report on stdout.
  *   --quiet                 Suppress live event narration on stderr.
  *
- * Provider credentials come from Pi's auth storage or standard provider
- * environment variables. In-process runs use temporary AmpleFile app state
+ * The selected AI agent app supplies its own sign-in. In-process runs use temporary AmpleFile app state
  * unless AMPLEFILE_STATE_DIR is explicitly set.
  *
  * Exit codes: 0 = turn completed, 1 = turn errored, 2 = timeout, 3 = usage.
@@ -40,6 +39,8 @@ import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+
+import { closeApiAndEngine, closeOnSignal } from "../src/local/server-shutdown.js";
 
 interface DriveArgs {
   connectedFolder?: string;
@@ -147,9 +148,9 @@ async function readPrompt(args: DriveArgs): Promise<string> {
   return (await readFile(args.promptFile!, "utf8")).trim();
 }
 
-async function api<T>(origin: string, method: string, path: string, body?: unknown): Promise<T> {
+async function api<T>(origin: string, method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`${origin}${path}`, {
-    method,
+    method, signal,
     headers: body === undefined ? undefined : { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -288,28 +289,35 @@ async function main(): Promise<void> {
   let origin: string;
   let closeServer: (() => Promise<void>) | null = null;
   let temporaryStateRoot: string | null = null;
-  if (args.attach) {
-    origin = args.attach.replace(/\/+$/, "");
-    await api(origin, "GET", "/api/health");
-    narrate(`amplefile-drive: attached to ${origin}`);
-  } else {
-    if (args.connectedFolderId && !process.env.AMPLEFILE_STATE_DIR) {
-      usage("--connected-folder-id with an in-process server requires AMPLEFILE_STATE_DIR, or use --attach");
-    }
-    const stateBase = process.env.AMPLEFILE_STATE_DIR?.trim()
-      ? resolve(process.env.AMPLEFILE_STATE_DIR)
-      : (temporaryStateRoot = await mkdtemp(join(tmpdir(), "amplefile-drive-state-")));
-    const { startLocalApi } = await import("../src/local/server.js");
-    // The turn runs on the AmpleFile Engine (docs/development.md); AMPLEFILE_ENGINE_HARNESS and AMPLEFILE_ENGINE_MODEL name a harness and model.
-    const engine = await (await import("../src/local/engine/dev-engine.js")).startDevEngineChats(join(stateBase, "engine"));
-    narrate(`amplefile-drive: AmpleFile Engine on ${await (await import("../src/local/engine/engine-chats.js")).describeChatHarness(engine.chats)}`);
-    const handle = await startLocalApi({ port: args.port ?? 0, appMode: "dev", stateBase, engine: engine.chats });
-    origin = handle.origin;
-    closeServer = async () => { await handle.close(); await engine.stop(); };
-    narrate(`amplefile-drive: local API started at ${origin}`);
-  }
-
+  const cleanup = async () => {
+    try { await closeServer?.(); }
+    finally { if (temporaryStateRoot) await rm(temporaryStateRoot, { recursive: true, force: true }); }
+  };
+  let finish = cleanup;
   try {
+    if (args.attach) {
+      origin = args.attach.replace(/\/+$/, "");
+      await api(origin, "GET", "/api/health");
+      narrate(`amplefile-drive: attached to ${origin}`);
+    } else {
+      if (args.connectedFolderId && !process.env.AMPLEFILE_STATE_DIR) {
+        usage("--connected-folder-id with an in-process server requires AMPLEFILE_STATE_DIR, or use --attach");
+      }
+      const stateBase = process.env.AMPLEFILE_STATE_DIR?.trim()
+        ? resolve(process.env.AMPLEFILE_STATE_DIR)
+        : (temporaryStateRoot = await mkdtemp(join(tmpdir(), "amplefile-drive-state-")));
+      const { startLocalApi } = await import("../src/local/server.js");
+      // The turn runs on the AmpleFile Engine (docs/development.md); AMPLEFILE_ENGINE_HARNESS and AMPLEFILE_ENGINE_MODEL name a harness and model.
+      const engine = await (await import("../src/local/engine/dev-engine.js")).startDevEngineChats(join(stateBase, "engine"));
+      closeServer = engine.stop;
+      const handle = await startLocalApi({ port: args.port ?? 0, appMode: "dev", stateBase, engine: engine.chats });
+      origin = handle.origin;
+      closeServer = () => closeApiAndEngine(handle.close, engine.stop);
+      finish = closeOnSignal(cleanup, 1);
+      narrate(`amplefile-drive: AmpleFile Engine on ${await (await import("../src/local/engine/engine-chats.js")).describeChatHarness(engine.chats)}`);
+      narrate(`amplefile-drive: local API started at ${origin}`);
+    }
+
     let connectedFolder: { id: string; connectedFolderRoot: string };
     if (args.connectedFolderId) {
       const result = await api<{ connectedFolders: Array<{ id: string; connectedFolderRoot: string }> }>(origin, "GET", "/api/bootstrap");
@@ -369,7 +377,7 @@ async function main(): Promise<void> {
     if (timeoutHandle) clearTimeout(timeoutHandle);
     if (outcome === "timeout") {
       narrate(`amplefile-drive: timed out after ${args.timeoutSeconds}s, aborting turn`);
-      await api(origin, "POST", `/api/connected-folders/${encodeURIComponent(connectedFolder.id)}/conversations/${encodeURIComponent(conversationId)}/abort`, {}).catch(() => undefined);
+      await api(origin, "POST", `/api/connected-folders/${encodeURIComponent(connectedFolder.id)}/conversations/${encodeURIComponent(conversationId)}/abort`, {}, AbortSignal.timeout(1_000)).catch(() => undefined);
     }
     stream.close();
     const durationMs = Date.now() - startedAt;
@@ -406,8 +414,7 @@ async function main(): Promise<void> {
     console.log(args.json ? JSON.stringify(report, null, 2) : renderMarkdownReport(report));
     process.exitCode = report.outcome === "completed" ? 0 : report.outcome === "error" ? 1 : 2;
   } finally {
-    await closeServer?.();
-    if (temporaryStateRoot) await rm(temporaryStateRoot, { recursive: true, force: true });
+    await finish();
   }
 }
 

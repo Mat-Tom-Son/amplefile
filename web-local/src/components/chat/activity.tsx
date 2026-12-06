@@ -25,7 +25,6 @@ import type { AgentActivityPhase, RuntimePreviewEntry } from "../../types";
 import { FluentGlyph } from "../chrome/common";
 
 export type ConnectedFolderPathLinkResolver = (paths: string[], signal?: AbortSignal) => Promise<Map<string, string>>;
-export type WorkStepsRunningView = "every-step" | "current-step";
 
 interface RuntimeContextPreviewProps {
   entries: RuntimePreviewEntry[];
@@ -33,8 +32,6 @@ interface RuntimeContextPreviewProps {
   running?: boolean;
   /** Reply text has started, so the steps fold into their summary line. */
   replyStarted?: boolean;
-  /** Which rows stay visible while the turn runs. */
-  runningView?: WorkStepsRunningView;
   connectedFolderRoot?: string;
   onOpenConnectedFolderFile?: (path: string) => void;
   resolveConnectedFolderPathLinks?: ConnectedFolderPathLinkResolver;
@@ -55,7 +52,6 @@ export function RuntimeContextPreview({
   entries,
   running = false,
   replyStarted = false,
-  runningView = "every-step",
   connectedFolderRoot,
   onOpenConnectedFolderFile,
   resolveConnectedFolderPathLinks,
@@ -72,7 +68,6 @@ export function RuntimeContextPreview({
   const connectedFolderLinks = useConnectedFolderPathLinks(steps, connectedFolderRoot, resolveConnectedFolderPathLinks, resolvedConnectedFolderPaths);
   if (!steps.length && !working) return null;
   const summary = workStepsSummary(steps);
-  const rows = working && runningView === "current-step" ? steps.slice(-1) : steps;
   const open = !settled || expanded;
   const toggleStep = (id: string) => setOpenSteps((current) => {
     const next = new Set(current);
@@ -97,7 +92,7 @@ export function RuntimeContextPreview({
               <div className="work-step-line"><span className="work-step-verb work-step-shimmer">Working…</span></div>
             </div>
           ) : null}
-          {rows.map((entry) => (entry.kind === "tool" ? (
+          {steps.map((entry) => (entry.kind === "tool" ? (
             <ToolStep
               entry={entry}
               open={openSteps.has(entry.id)}

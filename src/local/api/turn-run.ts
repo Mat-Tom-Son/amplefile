@@ -239,10 +239,9 @@ export async function runAgentTurn(
     const workTrail = capturedWorkTrail;
     // The saved content is the model's own reply so far, or a placeholder
     // that says what happened; the interruption records which.
-    const interrupted = closedByApp
-      ? durable?.assistantText.trim() ? { content: durable.assistantText.trim(), partialResponse: true } : { content: appClosedTurnDetail, partialResponse: false }
-      : assistantFailureTranscriptContent(error, durable?.assistantText ?? "", cancelled);
-    const interruptedContent = interrupted.content;
+    const partial = !closedByApp && error instanceof TurnFailure && error.partialText.trim()
+      ? error.partialText : durable?.assistantText.trim();
+    const interruptedContent = partial || publicDetail;
     const interruptedPresentation = parseAssistantPresentation(capturedPresentation, interruptedContent);
     const interruptedMessage = {
       id: randomUUID(),
@@ -260,7 +259,7 @@ export async function runAgentTurn(
         provider: error instanceof TurnFailure ? error.provider : null,
         model: error instanceof TurnFailure ? error.model : null,
         activities: error instanceof TurnFailure ? error.activities : [],
-        ...(interrupted.partialResponse ? { partialResponse: true as const } : {}),
+        ...(partial ? { partialResponse: true as const } : {}),
       },
     };
     try {
@@ -270,7 +269,7 @@ export async function runAgentTurn(
     } catch (preservationError) {
       console.error(`Could not preserve an interrupted Worker result: ${errorMessage(preservationError)}`);
     }
-    const message = closedByApp ? appClosedTurnDetail : assistantTurnFailureMessage(error, failureResultPreserved, interrupted.partialResponse);
+    const message = closedByApp ? appClosedTurnDetail : assistantTurnFailureMessage(error, failureResultPreserved, Boolean(partial));
     settledStatus = cancelled && !closedByApp ? "aborted" : "failed";
     settledError = message;
     // A provider failure settles the harness's conversation cleanly after its bounded retry
@@ -543,16 +542,6 @@ function previousTurnEnding(
 function assistantFailureReason(error: unknown): "provider_error" | "setup_error" | "assistant_error" {
   if (error instanceof TurnFailure) return "provider_error";
   return isModelSetupError(error) ? "setup_error" : "assistant_error";
-}
-
-/** What an interrupted turn saves as its reply: the model's text so far when there is any, else a placeholder saying what happened. */
-function assistantFailureTranscriptContent(error: unknown, checkpointText = "", cancelled = false): { content: string; partialResponse: boolean } {
-  const checkpoint = checkpointText.trim();
-  const partial = error instanceof TurnFailure && error.partialText.trim() ? error.partialText : checkpoint;
-  if (partial) return { content: partial, partialResponse: true };
-  if (error instanceof TurnFailure) return { content: describeTurnFailure(error).text, partialResponse: false };
-  if (cancelled) return { content: "The agent was stopped before it completed a response.", partialResponse: false };
-  return { content: assistantFailurePublicDetail(error), partialResponse: false };
 }
 
 export function assistantFailurePublicDetail(error: unknown): string {

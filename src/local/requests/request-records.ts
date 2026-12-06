@@ -65,7 +65,7 @@ export type AmpleFileRequestState =
 /** No outstanding work. Done/partial/failed may reopen through explicit continuation; stop and expiry do not. */
 export const ampleFileRequestTerminalStates = ["done", "partial", "failed", "stopped", "expired"] as const;
 
-export function isAmpleFileRequestTerminalState(state: AmpleFileRequestState): boolean {
+export function isAmpleFileRequestTerminalState(state: AmpleFileRequestState): state is typeof ampleFileRequestTerminalStates[number] {
   return (ampleFileRequestTerminalStates as readonly string[]).includes(state);
 }
 
@@ -90,6 +90,14 @@ export type AmpleFileRequestTurnState =
   | "interrupted";
 
 export type AmpleFileResultOutcome = "succeeded" | "partial" | "failed";
+
+export function requestResultOutcome(state: typeof ampleFileRequestTerminalStates[number]): AmpleFileResultOutcome {
+  return state === "done" ? "succeeded" : state === "partial" ? "partial" : "failed";
+}
+
+export function latestTurnReport(record: AmpleFileRequestRecord, taskId = record.turns.at(-1)!.taskId): AmpleFileRequestResultRef | undefined {
+  return [...record.results].reverse().find(report => report.taskId === taskId);
+}
 
 export interface AmpleFileRequestOwner {
   /** Absent exactly for the AmpleFile Agent scope; present for every Connected Folder–owned request. */
@@ -532,7 +540,7 @@ export interface AmpleFileRequestStateInput {
   openDescendantQuestions: number;
   /** One entry per recorded child id; `null` when that id resolves to no record. */
   childStates: readonly (AmpleFileRequestState | null)[];
-  resultOutcomes: readonly AmpleFileResultOutcome[];
+  resultOutcome?: AmpleFileResultOutcome;
   limitHit: AmpleFileRequestLimitHit | null;
   /** This request's background jobs. A running one is outstanding work. */
   jobStates?: readonly AmpleFileRequestJobState[];
@@ -552,7 +560,7 @@ export interface AmpleFileRequestStateInput {
  *  8. a turn failed, a background job was interrupted, a child failed, or a
  *     child id resolves to nothing                → failed
  *  9. a child was stopped or ran out of time      → stopped
- * 10. a recorded result came back partial or failed → partial
+ * 10. the latest reported result failed or was partial → failed or partial
  * 11. otherwise                                   → done
  *
  * Rules 1-3 dominate so a stop or a spending stop is never narrated as done.
@@ -585,7 +593,7 @@ export function computeAmpleFileRequestState(input: AmpleFileRequestStateInput):
   if (jobStates.includes("interrupted")) return "failed";
   if (input.childStates.some((state) => state === null || state === "failed")) return "failed";
   if (input.childStates.some((state) => state === "stopped" || state === "expired")) return "stopped";
-  if (input.resultOutcomes.some((outcome) => outcome === "partial" || outcome === "failed")) return "partial";
+  if (input.resultOutcome === "failed" || input.resultOutcome === "partial") return input.resultOutcome;
   if (input.childStates.some((state) => state === "partial")) return "partial";
   return "done";
 }

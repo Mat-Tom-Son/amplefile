@@ -1,3 +1,4 @@
+import { closeApiAndEngine, closeOnSignal } from "./server-shutdown.js";
 import { startLocalApi } from "./server.js";
 import { builtComputerHelperPath } from "./computer-control/index.js";
 import { loadLocalEnvironmentFile, localDevelopmentServices } from "./server-dev-options.js";
@@ -18,10 +19,7 @@ const api = await startLocalApi({
   loadEnv: false,
   engine: engine.chats,
   computerControl: { stateRoot: options.computerControlRoot, helperAppPath: builtComputerHelperPath() },
-});
+}).catch(async error => { await engine.stop(); throw error; });
 console.log(`AmpleFile local API listening on ${api.origin}`);
 
-// Ctrl-C stops what this run started: the Chats, the Computer Control helper, then the engine.
-const stop = () => void api.close().catch(() => undefined).then(() => engine.stop()).then(() => process.exit(0));
-for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, stop);
-process.once("exit", () => void engine.stop());
+closeOnSignal(() => closeApiAndEngine(api.close, engine.stop), 0);

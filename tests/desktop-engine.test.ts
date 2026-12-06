@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -7,22 +7,40 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { startEngineChats } from "../src/local/engine/engine-chats.js";
 import { startLocalApi } from "../src/local/server.js";
-import { packagedEngine, startDesktopEngine } from "../desktop/src/desktop-engine.js";
+import { builtEngine } from "../src/local/engine/dev-engine.js";
+import { closeApiAndEngine } from "../src/local/server-shutdown.js";
+import { startDesktopEngine } from "../desktop/src/desktop-engine.js";
 
 test("a packaged app runs the engine in its resources, and refuses to start when it ships without one", async () => {
   const resources = await mkdtemp(join(tmpdir(), "amplefile-desktop-engine-"));
   try {
     const options = { packaged: true, resourcesPath: resources, userData: join(resources, "state") };
-    assert.equal(await packagedEngine(resources), null);
     await assert.rejects(startDesktopEngine(options), /has no AmpleFile Engine in it\. Install AmpleFile again\./);
     await mkdir(join(resources, "engine"));
     await writeFile(join(resources, "engine", "bin.mjs"), "");
-    assert.equal(await packagedEngine(resources), null);
-    await writeFile(join(resources, "engine", "node"), "");
-    assert.deepEqual(await packagedEngine(resources), { entry: join(resources, "engine", "bin.mjs"), nodePath: join(resources, "engine", "node") });
+    await assert.rejects(startDesktopEngine(options), /has no AmpleFile Engine/);
   } finally {
     await rm(resources, { recursive: true, force: true });
   }
+});
+
+test("a moved checkout runs the Engine in its own completed package", async t => {
+  const root = await mkdtemp(join(tmpdir(), "amplefile-moved-engine-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const checkout = join(root, "original");
+  const output = join(checkout, "out", "engine");
+  const folder = join(output, "package");
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, "bin.mjs"), "");
+  await writeFile(join(folder, "node"), "");
+  await assert.rejects(builtEngine(checkout), /engine:build/);
+  await writeFile(join(output, "build.json"), "{");
+  await assert.rejects(builtEngine(checkout), /engine:build/);
+  await writeFile(join(output, "build.json"), JSON.stringify({ packageDigest: "test" }));
+  const moved = join(root, "moved");
+  await rename(checkout, moved);
+  const pkg = join(moved, "out", "engine", "package");
+  assert.deepEqual(await builtEngine(moved), { entry: join(pkg, "bin.mjs"), nodePath: join(pkg, "node") });
 });
 
 test("an engine that will not start is still the app's engine: it says why, and what asks it next gets the reason", async () => {
@@ -58,8 +76,7 @@ test("the file manager can bootstrap while Engine setup is unresponsive, and set
   });
   const api = await startLocalApi({ port: 0, stateBase: state, connectedFolderBase: join(state, "content"), engine: engine.chats, loadEnv: false });
   t.after(async () => {
-    await api.close();
-    await engine.stop();
+    await closeApiAndEngine(api.close, engine.stop);
     delete process.env.FAKE_ENGINE_RECORD;
     delete process.env.FAKE_ENGINE_STALLED_RPC;
     await rm(state, { recursive: true, force: true });

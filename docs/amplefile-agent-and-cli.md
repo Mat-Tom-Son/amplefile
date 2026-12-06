@@ -165,7 +165,7 @@ The desktop and local browser renderer share one authenticated
 Chat, Connected Folder file-monitoring, and control subscriptions. The
 request carries at most 128 uniquely identified subscriptions to exact
 supported local stream paths, within a 64 KiB body. Each Chat consumer keeps
-its own replay cursor, including two consumers of the same Chat. The
+its own event sequence, including two consumers of the same Chat. The
 connection's first frame names it, and a subscription opened or closed later
 is added or removed on it with `POST /api/events/<id>/subscriptions`
 (`{ add, remove }`, the same exact paths and limits, under the same session
@@ -193,8 +193,7 @@ replies locally. `GET /api/connected-folders/outline` reads registered ids,
 names, and roots without rewriting portable manifests; composers use it to
 address Workers. File watchers have no replay log and refresh the file list
 after every ready signal, covering changes during reconnection; a folder shown
-with a new watcher waits up to 300 ms for that ready and is listed once. Chat replay
-keeps its event log.
+with a new watcher waits up to 300 ms for that ready and is listed once. A reconnecting Chat receives the current turn’s snapshot, then live events.
 
 A removed or failed subscription closes independently; removing a Connected
 Folder also closes its file watchers. Parent disconnect disposes every child
@@ -326,6 +325,9 @@ Computer Control has no act verb: its setup and macOS permissions stay with
 the person, in Settings → Computer Control. See
 [Extensions and computer work](extension-foundation.md#computer-control).
 
+`chat steer --target-task <running-task-id>` delivers to that turn. Retrying the same
+steer returns its saved message, including after the turn ends.
+
 The four collaboration verbs are Connected Folder–scoped, receipted, and
 delivered by the host: `chat report` attaches one result envelope to the
 caller's own running turn; `chat ask` records a question and puts that task's
@@ -380,7 +382,8 @@ Connected Folder–targeted act commands never resolve a Connected Folder from
 the working directory; every write names its Connected Folder.
 `connected-folders worker show` is a content-bearing act read that returns
 the current default, only already-connected model choices, and instruction
-text; `connected-folders worker model` saves the default for new Chats, and
+text. `connected-folders worker model` sets the model for the next turn of each
+Chat following that Connected Folder’s choice, and
 `connected-folders worker instructions` changes subsequent turns. Both
 setters reserve the Connected Folder–scoped agent mutation fence across
 validation, write, and client invalidation, and their receipts contain model

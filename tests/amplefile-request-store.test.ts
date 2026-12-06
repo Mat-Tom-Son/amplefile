@@ -53,7 +53,6 @@ function stateInput(overrides: Partial<AmpleFileRequestStateInput> = {}): AmpleF
     openQuestions: 0,
     openDescendantQuestions: 0,
     childStates: [],
-    resultOutcomes: [],
     limitHit: null,
     ...overrides,
   };
@@ -311,8 +310,10 @@ test("the state ladder decides the same facts the same way every time", () => {
   assert.equal(computeAmpleFileRequestState(stateInput({ turnStates: ["interrupted"] })), "failed");
   assert.equal(computeAmpleFileRequestState(stateInput({ childStates: [null] })), "failed");
   assert.equal(computeAmpleFileRequestState(stateInput({ childStates: ["expired"] })), "stopped");
-  assert.equal(computeAmpleFileRequestState(stateInput({ resultOutcomes: ["partial"] })), "partial");
-  assert.equal(computeAmpleFileRequestState(stateInput({ resultOutcomes: ["succeeded"] })), "done");
+  assert.equal(computeAmpleFileRequestState(stateInput({ resultOutcome: "partial" })), "partial");
+  assert.equal(computeAmpleFileRequestState(stateInput({ resultOutcome: "succeeded" })), "done");
+
+  assert.equal(computeAmpleFileRequestState(stateInput({ resultOutcome: "failed" })), "failed");
 
   // The phase vocabulary keeps its meaning.
   assert.equal(ampleFileRequestStateToAgentPhase("waiting"), "needs_you");

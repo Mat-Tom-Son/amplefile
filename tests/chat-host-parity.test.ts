@@ -39,7 +39,7 @@ test("steering requires a running turn and never appends a message it could not 
     const idle = await fetch(messages, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ content: "redirect please", delivery: "steer" }),
+      body: JSON.stringify({ content: "redirect please", delivery: "steer", turnId: "ended-turn", requestId: "late" }),
     });
     assert.equal(idle.status, 409, "with no turn running the caller must send normally");
 

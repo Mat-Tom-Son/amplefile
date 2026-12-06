@@ -594,10 +594,6 @@ button.composer-action.primary:disabled { opacity: 1; background: var(--fm-cap2)
 /* Chats: the search pill of the file manager's toolbar, then the chats
    grouped by day in the cards History uses. */
 .agent-chat-history { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 12px; padding: 12px 12px 0; }
-.agent-history-heading { display: flex; align-items: center; gap: 8px; }
-.agent-history-heading h1 { margin: 0; font-size: calc(13px * var(--fm-scale)); font-weight: 600; }
-.agent-back { display: grid; place-items: center; padding: 6px; border: none; background: none; }
-.agent-back svg { width: 16px; height: 16px; }
 .agent-chat-search {
   flex: none;
   display: flex;

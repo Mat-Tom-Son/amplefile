@@ -107,6 +107,7 @@ test("a turn ending during a job's History capture leaves its request working", 
     assert.equal(request.jobs[0]!.state, "running");
   } finally { release.resolve(); }
   await h.service.wait(job.jobId, { seconds: 10 });
+  jobsSettledThisRun.clear(); // The delivery window elapsed before the owning turn finished.
   await evaluateTurnAndJobs(state, job.taskId);
   assert.notEqual(request.jobs[0]!.state, "running");
 });

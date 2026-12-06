@@ -134,13 +134,6 @@ test("the public feed is read the way an installed copy reads it", async () => {
   );
 });
 
-test("the updater takes its feed from the packaged app and ignores prereleases", () => {
-  const updater = read("desktop/src/updater.ts");
-  assert.doesNotMatch(updater, /setFeedURL|amplefile-mac-releases|Mat-Tom-Son/, "nothing at run time names a feed");
-  assert.match(updater, /this\.updater\.allowPrerelease = false;/, "so prereleases in the source repository are never offered");
-  assert.match(updater, /this\.updater\.allowDowngrade = false;/);
-});
-
 function read(path: string): string {
   return readFileSync(join(rootDir, path), "utf8");
 }

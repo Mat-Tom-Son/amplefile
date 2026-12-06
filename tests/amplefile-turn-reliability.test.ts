@@ -35,7 +35,6 @@ test("renderer turn acceptance is idempotent across retries and app restarts", a
   const body = {
     content: "/reliable",
     contextPaths: [],
-    selectedPath: null,
     requestId: "request-reliable-1",
     userMessageId: "message-reliable-1",
   };
@@ -95,7 +94,6 @@ test("startup converts an orphaned running turn into a durable interruption with
   const requestDigest = createHash("sha256").update(JSON.stringify({
     content,
     contextPaths: [],
-    selectedPath: null,
     actorKind: "assistant",
     continuedFromAmpleFileAgentTaskId: null,
     ampleFileAgentAttachments: [],
@@ -137,7 +135,7 @@ test("startup converts an orphaned running turn into a durable interruption with
     const replay = await json(recovered.origin, `${transcriptPath}/messages`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ content, contextPaths: [], selectedPath: null, requestId, userMessageId }),
+      body: JSON.stringify({ content, contextPaths: [], requestId, userMessageId }),
     }) as { taskId: string; replayed: boolean };
     assert.equal(replay.replayed, true);
     assert.equal(replay.taskId, accepted.record.turnId);
@@ -170,7 +168,6 @@ test("an explicit retry resumes a durable acceptance that never reached the tran
     requestDigest: createHash("sha256").update(JSON.stringify({
       content,
       contextPaths: [],
-      selectedPath: null,
       actorKind: "assistant",
       continuedFromAmpleFileAgentTaskId: null,
       ampleFileAgentAttachments: [],

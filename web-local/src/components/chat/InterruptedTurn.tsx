@@ -25,5 +25,9 @@ export function InterruptedTurn({ interruption, steps, actor, onContinue, onSetU
 
 /** The host can save the card's detail as the transcript placeholder when there is no reply text. */
 export function replyContent(content: string, interruption?: ChatMessageInterruption): string {
-  return interruption?.message && !interruption.partialResponse && content.trim() === interruption.message.trim() ? "" : content;
+  if (!interruption || interruption.partialResponse) return content;
+  const text = content.trim();
+  if (text === interruption.message?.trim()) return "";
+  if (interruption.reason === "cancelled" && text === "The agent was stopped before it completed a response.") return "";
+  return content;
 }

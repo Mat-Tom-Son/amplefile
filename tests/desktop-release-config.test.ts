@@ -29,6 +29,20 @@ test("the public update is offered only on Macs that can start the bundled Engin
   assert.equal(isSupported(), true);
 });
 
+test("update verification binds each archive to its own size and digest", () => {
+  const zip = { url: "AmpleFile.zip", size: 10, sha512: "zip digest" };
+  const dmg = { url: "AmpleFile.dmg", size: 20, sha512: "dmg digest" };
+  const expected = { version: "1.2.3", zip, dmg, releaseBuild: true };
+  const manifest = { version: expected.version, minimumSystemVersion: "22.6.0", path: zip.url, sha512: zip.sha512, files: [dmg, zip] };
+  macUpdate.verifyMacUpdateMetadata(manifest, expected);
+  for (const files of [
+    [{ ...dmg, sha512: zip.sha512 }, { ...zip, sha512: dmg.sha512 }],
+    [{ ...dmg, size: zip.size }, { ...zip, size: dmg.size }],
+    [zip, zip],
+  ]) assert.throws(() => macUpdate.verifyMacUpdateMetadata({ ...manifest, files }, expected), /size and SHA-512/);
+  assert.throws(() => macUpdate.verifyMacUpdateMetadata({ ...manifest, sha512: dmg.sha512 }, expected), /must match AmpleFile.zip/);
+});
+
 // Data-loss guard: the reset deletes Keychain items and app data, so it must stay pinned to AmpleFile's own names.
 test("the macOS Safe Storage reset can target only the AmpleFile identity", () => {
   const reset = read("scripts/reset-mac-safe-storage.mjs");

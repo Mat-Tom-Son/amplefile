@@ -69,7 +69,7 @@ function createCollaborationToolHost(state: LocalApiState, connectedFolderId: st
       switch (operation) {
         case "children": return facade.chatChildren({ connectedFolder: connectedFolderId, taskId });
         case "handoff": return facade.chatHandoff({ requestId, connectedFolder: connectedFolderId, taskId, toConnectedFolder: target, message: required("message"), files, ...(typeof input.conversation === "string" ? { toConversationId: input.conversation } : {}) });
-        case "steer": return facade.chatSteer({ requestId, connectedFolder: target, taskId, conversationId: required("conversation"), message: required("message") });
+        case "steer": return facade.chatSteer({ requestId, connectedFolder: target, taskId, targetTaskId: required("task"), message: required("message") });
         case "copy": return facade.chatCopy({ requestId, connectedFolder: target, taskId, conversationId: typeof input.conversation === "string" ? input.conversation : conversationId, ...(typeof input.message === "string" ? { message: input.message } : {}), ...(typeof input.title === "string" ? { title: input.title } : {}) });
         case "stop": {
           const destination = resolveAmpleFileCliConnectedFolderSelector(await listConnectedFolders(), target)!;

@@ -38,7 +38,7 @@ import { useLiveReply } from "./useLiveReply";
 import { batchChatFileLinks } from "../../lib/chat-file-link-batches";
 import { resolveFixtureConnectedFolderPathCandidates } from "../../lib/connected-folder-path-links";
 import { connectedFolderIdentityStyle, type ConnectedFolderIdentity } from "../../lib/connected-folder-identity";
-import type { AgentModel, AgentStatus, ComposerState, ChatContextPathRequest,
+import type { AgentModel, AgentStatus, ComposerState,
   ChatLifecycleView, ChatSendFailure, ChatSendRequest, ChatMessage, ChatStreamEvent, ContextAttachment, ConversationRuntime, ConversationSummary, PendingChatSend, RuntimePreviewEntry, TreeEntry, ConnectedFolderCustomizationMap, ConnectedFolderFixtureConversation, ConnectedFolderSummary, AgentHarness } from "../../types";
 import { providerStatusLabel, type ModelChoice } from "../../../../src/shared/model-defaults";
 import { saveModelChoice } from "../../lib/model-choice";
@@ -56,7 +56,7 @@ import { showToast } from "../../ui/feedback";
 const emptyFixtureTreeEntries: TreeEntry[] = [];
 
 /** The message box while the Worker replies: Enter steers it, the command key with Enter queues the message. */
-export function steerQueuePlaceholder(platform: DesktopPlatform = desktopPlatform()): string {
+function steerQueuePlaceholder(platform: DesktopPlatform = desktopPlatform()): string {
   if (isMacOS(platform)) return "Steer (Enter) · Queue (⌘Enter)";
   return `Steer (Enter) · Queue (${desktopShortcutText([desktopShortcutModifierKey(platform), "Enter"], platform)})`;
 }
@@ -112,7 +112,6 @@ export function ChatPanel({
   modelConfigurationRevision = 0,
   active = true,
   targetConversationId = null,
-  contextPathRequest,
   sendRequest = null,
   onSendRequestConsumed,
   failedSend,
@@ -140,7 +139,6 @@ export function ChatPanel({
   modelConfigurationRevision?: number;
   active?: boolean;
   targetConversationId?: string | null;
-  contextPathRequest: ChatContextPathRequest | null;
   /** Sends at once with these references (the file manager's message box). */
   sendRequest?: ChatSendRequest | null;
   onSendRequestConsumed?: (id: number) => void;
@@ -350,7 +348,7 @@ export function ChatPanel({
   const composerModelPicker: ComposerModelPickerProps = {
     connectedFolderId: connectedFolder.id,
     fixtureMode,
-    revision: modelConfigurationRevision + composerModelRevision,
+    revision: modelConfigurationRevision,
     disabled: running,
     shownModel: conversationRuntime?.model ?? composerState?.model ?? null,
     onSaved: handleComposerModelSaved,
@@ -724,11 +722,6 @@ export function ChatPanel({
       liveReply.streamClosed();
     };
   }, [conversation?.id, shouldKeepEventStreamOpen, connectedFolder.id]);
-
-  useEffect(() => {
-    if (!contextPathRequest) return;
-    void (async () => { for (const path of contextPathRequest.paths) await attachContextPath(path); })();
-  }, [contextPathRequest?.id]);
 
   // A send request goes out once, after this Chat has loaded. Scheduling it
   // lets a cleanup cancel a run React repeats, so it can never send twice.
@@ -1305,8 +1298,8 @@ export function ChatPanel({
     }
   }
 
-  async function steerMessage(content: string): Promise<void> {
-    if (!conversation || fixtureMode) return;
+  async function steerMessage(content: string, turnId: string): Promise<void> {
+    if (!conversation) return;
     const requestId = clientTurnIdentity("request");
     const userMessageId = clientTurnIdentity("message");
     const localMessage: ChatMessage = {
@@ -1314,6 +1307,7 @@ export function ChatPanel({
       role: "user",
       content,
       createdAt: new Date().toISOString(),
+      turnId,
       delivery: "steer",
     };
     setMessages((current) => [...current, localMessage]);
@@ -1322,21 +1316,14 @@ export function ChatPanel({
       const result = await api<{ accepted: boolean; message: ChatMessage }>(`/api/connected-folders/${connectedFolder.id}/conversations/${conversation.id}/messages`, {
         method: "POST",
         idempotent: true,
-        body: { content, delivery: "steer", requestId, userMessageId },
+        body: { content, delivery: "steer", turnId, requestId, userMessageId },
       });
       suppressMessageEnterIdsRef.current.add(result.message.id);
       setMessages((current) => current.map((message) => message.id === localMessage.id ? result.message : message));
     } catch (caught) {
       setMessages((current) => current.filter((message) => message.id !== localMessage.id));
-      if (caught instanceof ApiError && caught.status === 409) {
-        // The turn settled before the message could reach it: send it as the
-        // next message instead, which the queued-send effect does the moment
-        // `running` clears.
-        queueFollowUp(content);
-        return;
-      }
       setError(errorText(caught));
-      setDraft((current) => (current.trim() ? current : content));
+      setDraft((current) => current.trim() ? `${content}\n${current}` : content);
       window.requestAnimationFrame(() => composerTextareaRef.current?.focus());
     }
   }
@@ -1911,17 +1898,15 @@ export function ChatPanel({
                   // A message that addresses another Worker starts its own turn:
                   // steering cannot carry the mention, so it waits like ⌘Enter.
                   if (event.metaKey || event.ctrlKey || pendingSendRef.current || fixtureMode || addressedFolderIds(content, mentionFolders).length) {
-                    // ⌘/Ctrl+Enter holds the draft for after this turn; a turn
-                    // that has not been accepted yet cannot be steered either.
                     queueFollowUp(content);
                     setDraft("");
                     scrollMessagesToBottom("auto");
                     return;
                   }
-                  // Plain Enter mid-turn steers: the Worker reads it after
-                  // its current step, the way typing during a turn does.
+                  const turnId = activeStreamTurnIdRef.current;
+                  if (!turnId) return;
                   setDraft("");
-                  void steerMessage(content);
+                  void steerMessage(content, turnId);
                   return;
                 }
                 void sendMessage();
@@ -2123,12 +2108,7 @@ type ComposerReasoning = {
   onChange: (level: string) => void | Promise<void>;
 };
 
-/** `harnesses` and `ownChoice` come only when Chats run on the AmpleFile Engine. */
 type ComposerModelList = { connectedFolderId: string; revision: number; models: AgentModel[]; status: AgentStatus; harnesses?: AgentHarness[]; ownChoice?: boolean };
-
-// One lazily read model list per Connected Folder, reused across Chat tabs until the
-// model configuration revision moves.
-const composerModelLists = new Map<string, ComposerModelList>();
 
 function ComposerModelPicker({
   connectedFolderId,
@@ -2145,7 +2125,7 @@ function ComposerModelPicker({
   children,
 }: ComposerModelPickerProps & { reasoning?: ComposerReasoning; className: string; ariaLabel: string; title: string; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
-  const [list, setList] = useState<ComposerModelList | null>(() => composerModelLists.get(connectedFolderId) ?? null);
+  const [list, setList] = useState<ComposerModelList | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
@@ -2162,19 +2142,13 @@ function ComposerModelPicker({
   }, [disabled]);
   useEffect(() => {
     if (open) return;
+    setList(null);
     setError(null);
     setQuery("");
     setFocusedLevel(null);
   }, [open]);
   useEffect(() => {
     if (!open || fixtureMode) return;
-    const cached = composerModelLists.get(connectedFolderId);
-    if (cached && cached.revision === revision) {
-      setLoading(false);
-      setError(null);
-      setList(cached);
-      return;
-    }
     const controller = new AbortController();
     setLoading(true);
     setError(null);
@@ -2182,9 +2156,7 @@ function ComposerModelPicker({
     void api<{ models: AgentModel[]; status: AgentStatus; harnesses?: AgentHarness[]; harnessOwnChoice?: boolean }>(`/api/agent/models?${params.toString()}`, { signal: controller.signal })
       .then((result) => {
         if (controller.signal.aborted) return;
-        const next = { connectedFolderId, revision, models: result.models, status: result.status, harnesses: result.harnesses, ownChoice: result.harnessOwnChoice };
-        composerModelLists.set(connectedFolderId, next);
-        setList(next);
+        setList({ connectedFolderId, revision, models: result.models, status: result.status, harnesses: result.harnesses, ownChoice: result.harnessOwnChoice });
       })
       .catch((caught) => {
         if (!controller.signal.aborted) setError(errorText(caught));
@@ -2295,7 +2267,6 @@ function ComposerModelPicker({
     setError(null);
     try {
       await saveModelChoice({ kind: "connected-folder", connectedFolderId }, choice);
-      composerModelLists.delete(connectedFolderId);
       setOpen(false);
       onSaved();
       showToast({ text: `${heading}: ${label}`, tone: "success" });
@@ -2500,7 +2471,7 @@ export function WorkerModelRow({ connectedFolder, fixtureMode, revision = 0, onO
   const picker: ComposerModelPickerProps = {
     connectedFolderId: connectedFolder.id,
     fixtureMode,
-    revision: revision + localRevision,
+    revision,
     disabled: false,
     shownModel: composerState.model,
     onSaved: reload,

@@ -204,8 +204,12 @@ export function isTurnCancelledError(error: unknown): boolean {
   return error instanceof Error && error.name === "TurnCancelledError";
 }
 
-export function isTurnNotRunningError(error: unknown): boolean {
-  return error instanceof Error && error.name === "TurnNotRunningError";
+export class SteerRefusedError extends Error {
+  constructor(readonly code: "turn_settled" | "steer_unavailable", message?: string) {
+    super(message ?? (code === "turn_settled"
+      ? "That turn has ended. Send a new message to continue."
+      : "The harness could not steer that turn. Send a new message to continue."));
+  }
 }
 
 function previousTurnLines(previous: PreviousTurnEnding): string[] {

@@ -68,6 +68,7 @@ import {
   placeApiBase,
   placeKey,
   placeNativePath,
+  sameLocation,
   samePlace,
   sidebarStandardFolders,
   standardFolderNames,
@@ -126,6 +127,7 @@ import { ActionMenu, QuickMenu } from "./FileManagerMenus";
 import { FileManagerSidebar, RecentsGlyph } from "./FileManagerSidebar";
 import { SidebarFoot } from "./FileManagerSidebarPlaces";
 import { SetUpOffer, SuggestingComposer, WorkerReceipt } from "./FileManagerPanelParts";
+import type { InfoDraft } from "./file-manager-tabs";
 import { fixtureLookup, fixtureRecents, type FixturePlaces } from "./file-manager-fixture-places";
 import { chatTitleOrNull, desktopErrorText, hiddenKey, joinNative, letterKey, listItemDomId, placeFileBridge, recentKey, sameFolder, type RecentItem } from "./file-manager-view-helpers";
 
@@ -149,6 +151,7 @@ function readStoredBrowserPane(parsed: unknown): { layout: BrowserPaneLayout; ac
 const typeSelectResetMs = 900;
 const noSetUpOffers: readonly string[] = [];
 const noFolderEntries: readonly TreeEntry[] = [];
+const emptyInfoDraft: InfoDraft = { text: "", attachedPaths: [], preparing: false };
 
 /**
  * The file manager layout (docs/product-model.md, "The file manager
@@ -369,8 +372,6 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   // Copies, moves, Compresses, and Extracts running now, with their progress and Stop; and the name-clash question.
   const fileOperations = useFileOperations(!fixtureMode);
   const conflictQuestion = useConflictQuestion();
-  // Files dropped onto the message box, referenced alongside the selection.
-  const [attachedPaths, setAttachedPaths] = useState<string[]>([]);
   // Bumped when a Worker reply ends here, so the receipt reads what it changed.
   const [turnsSettled, setTurnsSettled] = useState(0);
   // The Chat the panel holds (docs/product-model.md): one per tab, in the Connected Folder it belongs to
@@ -541,9 +542,6 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     onSwitchConnectedFolder(folder);
   }
 
-  // Files dropped on the message box belong to the folder shown, in its tab.
-  useEffect(() => { setAttachedPaths([]); }, [tabId, placeKey(place), location.path]); // eslint-disable-line react-hooks/exhaustive-deps
-
   // A Chat belongs to its Connected Folder; leaving it for another place closes it.
   useEffect(() => {
     if (panelChat && panelChat.connectedFolderId !== connectedFolder?.id) setPanelChat(null);
@@ -588,6 +586,16 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   // Selection belongs to the folder shown; the tab starts it fresh when it goes elsewhere (withTabHistory). Coming
   // back to a tab keeps its selection, with Shift-click extending from its last item. The Preview is put away.
   const locationKey = `${placeKey(place)}\0${location.path}`;
+  const infoDraft = activeTab.infoDrafts?.[locationKey] ?? emptyInfoDraft;
+  function updateInfoDraft(change: (draft: InfoDraft) => InfoDraft) {
+    folderTabs.update(tabId, (tab) => {
+      const drafts = { ...tab.infoDrafts };
+      const next = change(drafts[locationKey] ?? emptyInfoDraft);
+      if (next.text || next.attachedPaths.length || next.preparing) drafts[locationKey] = next;
+      else delete drafts[locationKey];
+      return { ...tab, infoDrafts: drafts };
+    });
+  }
   const shownFolderRef = useRef({ tabId, key: locationKey });
   useEffect(() => {
     const previous = shownFolderRef.current;
@@ -1032,17 +1040,21 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   }
 
   /** The message box: a new Chat in the panel, with the selection (or the folder shown) as references. */
-  async function startChat(text: string, references: readonly TreeEntry[]): Promise<boolean> {
-    if (!connectedFolder) return false;
+  async function startChat(draft: string, references: readonly TreeEntry[]): Promise<void> {
+    const text = draft.trim();
+    if (!connectedFolder || !text || infoDraft.preparing) return;
     const paths = references.length ? references.map((entry) => entry.path) : location.path ? [location.path] : [];
-    return withAi(connectedFolder, () => {
+    updateInfoDraft((current) => ({ ...current, text: draft, preparing: true }));
+    const handedOff = await withAi(connectedFolder, () => {
       const current = folderTabs.current();
       const tab = current.tabs.find((item) => item.id === tabId);
-      if (!tab || current.activeId !== tabId || !samePlace(tab.history.location.place, place)) return false;
-      setAttachedPaths([]);
+      if (!tab || current.activeId !== tabId || tab.view !== activeTab.view || !sameLocation(tab.history.location, location)) return false;
       const id = Date.now();
       setPanelChat({ key: id, connectedFolderId: connectedFolder.id, conversationId: null, activeId: null, title: text.length > 42 ? `${text.slice(0, 40)}…` : text, sendRequest: { id, text, paths }, open: true });
     });
+    updateInfoDraft((current) => handedOff
+      ? { ...emptyInfoDraft, attachedPaths: current.attachedPaths.filter((path) => !paths.includes(path)) }
+      : { ...current, preparing: false });
   }
 
   function openChat(conversationId: string, title: string) {
@@ -1641,7 +1653,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   // The message box's references: never a nested Connected Folder or a link.
   const references = [
     ...selectedShown.filter((entry) => !entry.nestedFolder && !entry.link),
-    ...attachedPaths.filter((path) => !selected.has(path)).map((path) => byPath.get(path) ?? { name: path.slice(path.lastIndexOf("/") + 1), path, kind: "file" as const }),
+    ...infoDraft.attachedPaths.filter((path) => !selected.has(path)).map((path) => byPath.get(path) ?? { name: path.slice(path.lastIndexOf("/") + 1), path, kind: "file" as const }),
   ];
   const composerPlaceholder = references.length === 1
     ? `Work on this ${references[0]!.kind === "folder" ? "folder" : "file"}`
@@ -2003,7 +2015,6 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
               // keeps it instead of starting over. The preview's sample Chats are
               // looked up by this id, so there a new one stays untargeted.
               targetConversationId={fixtureMode ? chat.conversationId : chat.activeId ?? chat.conversationId}
-              contextPathRequest={null}
               active={tab.id === tabId && chat.open}
               sendRequest={chat.sendRequest}
               onSendRequestConsumed={(id) => {
@@ -2060,16 +2071,24 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       } : null}
       composer={connectedFolder && !trashOpen ? ({ showSuggestions }) => <SuggestingComposer
         path={location.path}
+        draft={infoDraft.text}
+        preparing={infoDraft.preparing}
+        onDraftChange={(text) => updateInfoDraft((current) => ({ ...current, text }))}
         showSuggestions={showSuggestions}
         automationsOn={(folderAutomations.byConnectedFolder[connectedFolder.id] ?? []).some((automation) => automation.state === "on" || automation.state === "running")}
         placeholder={composerPlaceholder}
         chips={references}
         modelRow={<WorkerModelRow key={connectedFolder.id} connectedFolder={connectedFolder} fixtureMode={fixtureMode} revision={modelConfigurationRevision} onOpenModelSettings={(page) => page === "providers" ? onOpenSettings("ai-providers") : onOpenSettings("ai-models", connectedFolder.id)} />}
-        onRemoveChip={(path) => { setSelection((current) => current.filter((item) => item !== path)); setAttachedPaths((current) => current.filter((item) => item !== path)); }}
+        onRemoveChip={(path) => {
+          setSelection((current) => current.filter((item) => item !== path));
+          updateInfoDraft((current) => ({ ...current, attachedPaths: current.attachedPaths.filter((item) => item !== path) }));
+        }}
         dropActive={drops.composerDrop}
         onDragOverBox={(event) => { if (!connectedFolder || !isItemDrag(event)) return; event.preventDefault(); event.dataTransfer.dropEffect = "copy"; drops.setComposerDrop(true); }}
         onDragLeaveBox={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) drops.setComposerDrop(false); }}
-        onDropBox={(event) => void drops.composerDropFiles(event, (paths) => setAttachedPaths((current) => [...new Set([...current, ...paths])]))}
+        onDropBox={(event) => void drops.composerDropFiles(event, (paths) => updateInfoDraft((current) => ({
+          ...current, attachedPaths: [...new Set([...current.attachedPaths, ...paths])],
+        })))}
         onSend={(text) => startChat(text, references)}
       /> : null}
       onPutToWork={() => void putToWork(location.path)}

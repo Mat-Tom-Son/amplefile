@@ -245,7 +245,7 @@ npm run desktop:release:mac:check
 npm run desktop:make:mac:release
 ```
 
-The release lane signs/notarizes the app, signs/notarizes/staples the final DMG, then regenerates the DMG blockmap and `latest-mac.yml` checksum after those byte-changing operations. Strict verification requires the expected Developer ID team, hardened runtime, stapling, Gatekeeper acceptance, feed, manifest, CLI, DMG layout, and exact artifact hashes.
+The release lane signs/notarizes the app, signs/notarizes/staples the final DMG, then regenerates the DMG blockmap and `latest-mac.yml` checksum after those byte-changing operations. Strict verification requires the expected Developer ID team, hardened runtime, stapling, Gatekeeper acceptance, feed, manifest, CLI, DMG layout, and exact artifact hashes. The ZIP and DMG entries in `latest-mac.yml` each have to match that download’s own byte size and SHA-512. The top-level update path and SHA-512 identify the ZIP.
 
 ## Timings and resumable release work
 

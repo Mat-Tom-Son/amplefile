@@ -4,6 +4,7 @@
  * Images API) and Google (Nano Banana, through the Gemini Interactions API).
  * See docs/image-generation.md.
  */
+import { sniffImageMimeType } from "../conversation-context.js";
 import type { ImageProviderId } from "./image-provider-keys.js";
 
 export type ImageShape = "wide" | "square" | "tall";
@@ -56,7 +57,7 @@ export async function generateDirectImage(input: {
   shape: ImageShape;
   apiKey: string;
   signal?: AbortSignal;
-}): Promise<{ data: string; mimeType: string }> {
+}): Promise<{ bytes: Buffer; mimeType: string }> {
   const base = baseUrls[input.model.provider];
   const openai = input.model.provider === "openai";
   const request: { url: string; headers: Record<string, string>; body: unknown } = openai
@@ -96,39 +97,26 @@ export async function generateDirectImage(input: {
     throw new Error(`${input.model.name} refused the request (HTTP ${response.status}). ${recovery}`);
   }
   const payload = await response.json().catch(() => null) as Record<string, unknown> | null;
-  const [image] = openai ? openAIImages(payload) : googleImages(payload);
-  if (!image) throw new Error(`${input.model.name} returned no image. Try another description or image model.`);
-  return image;
+  const data = openai ? openAIImageData(payload) : googleImageData(payload);
+  if (!data) throw new Error(`${input.model.name} returned no image. Try another description or image model.`);
+  const bytes = Buffer.from(data, "base64");
+  const mimeType = sniffImageMimeType(bytes);
+  if (!mimeType) throw new Error(`${input.model.name} returned an unsupported picture format. Try another image model.`);
+  return { bytes, mimeType };
 }
 
-function openAIImages(payload: Record<string, unknown> | null): Array<{ data: string; mimeType: string }> {
-  const data = Array.isArray(payload?.data) ? payload!.data as Array<Record<string, unknown>> : [];
-  return data.flatMap((item) => typeof item.b64_json === "string" && item.b64_json
-    ? [{ data: item.b64_json, mimeType: sniffImageType(item.b64_json) ?? "image/png" }]
-    : []);
+function openAIImageData(payload: Record<string, unknown> | null): string | undefined {
+  if (!Array.isArray(payload?.data)) return;
+  return payload.data.find(item => typeof item?.b64_json === "string" && item.b64_json)?.b64_json;
 }
 
-/** Image blocks from an interaction: each model_output step's content, then the output_image convenience field. */
-function googleImages(payload: Record<string, unknown> | null): Array<{ data: string; mimeType: string }> {
-  const found: Array<{ data: string; mimeType: string }> = [];
-  const take = (block: unknown) => {
-    if (!block || typeof block !== "object") return;
-    const value = block as Record<string, unknown>;
-    if (value.type !== "image" || typeof value.data !== "string" || !value.data) return;
-    const declared = typeof value.mime_type === "string" ? value.mime_type : typeof value.mimeType === "string" ? value.mimeType : undefined;
-    found.push({ data: value.data, mimeType: declared ?? sniffImageType(value.data) ?? "image/png" });
-  };
-  for (const step of Array.isArray(payload?.steps) ? payload!.steps as Array<Record<string, unknown>> : []) {
-    for (const block of Array.isArray(step.content) ? step.content : []) take(block);
+/** Each model_output step's image content, then the output_image convenience field. */
+function googleImageData(payload: Record<string, unknown> | null): string | undefined {
+  for (const step of Array.isArray(payload?.steps) ? payload.steps : []) {
+    for (const block of Array.isArray(step?.content) ? step.content : []) {
+      if (block?.type === "image" && typeof block.data === "string" && block.data) return block.data;
+    }
   }
-  if (!found.length) take({ type: "image", ...(payload?.output_image as Record<string, unknown> | undefined) });
-  return found;
-}
-
-function sniffImageType(base64: string): string | undefined {
-  if (base64.startsWith("iVBOR")) return "image/png";
-  if (base64.startsWith("/9j/")) return "image/jpeg";
-  if (base64.startsWith("UklGR")) return "image/webp";
-  if (base64.startsWith("R0lGOD")) return "image/gif";
-  return undefined;
+  const output = payload?.output_image as { data?: unknown } | undefined;
+  return typeof output?.data === "string" ? output.data : undefined;
 }
