@@ -42,7 +42,6 @@ test("a CLI launch that hands its request to the running app loads only the ligh
     "desktop/src/early-launch.ts",
     "desktop/src/held-events.ts",
     "desktop/src/launch-arguments.ts",
-    "desktop/src/shell-environment.ts",
     "desktop/src/user-data-path.ts",
     "src/local/cli/protocol.ts",
     "src/local/path-comparison.ts",
@@ -66,13 +65,13 @@ test("everything that must precede ready happens in the early launch, once", asy
   assert.doesNotMatch(earlyLaunch, /codeCache:\s*true/);
   const order = [
     "loadLocalEnvironmentFile(",
+    '"SQLitePersistentCookieStoreEarlyInit"',
     "registerSchemesAsPrivileged(",
     "configureStableUserDataPath(productName);",
     "app.requestSingleInstanceLock(",
     "app.exit(0);",
     'app.on("open-file"',
     'app.on("second-instance"',
-    "prepareLoginShellEnvironment();",
   ].map((marker) => [marker, earlyLaunch.indexOf(marker)] as const);
   for (const [marker, index] of order) assert.notEqual(index, -1, marker);
   for (let index = 1; index < order.length; index += 1) {
@@ -83,7 +82,17 @@ test("everything that must precede ready happens in the early launch, once", asy
   }
   assert.match(main, /const earlyLaunch = beginEarlyLaunch\(\);/, "main.ts run directly still does the early work");
   assert.match(main, /onOpenFile\(\(path\) => \{/);
-  assert.match(main, /\(earlyLaunch\.loginShellEnvironment \?\? prepareLoginShellEnvironment\(\)\)\.apply\(\)/);
+});
+
+test("the first file manager can paint before the shell, Engine, local API or updater starts", async () => {
+  const main = await read("desktop/src/main.ts");
+  const startup = main.slice(main.indexOf("async function startInteractiveApp()"), main.indexOf("function removeLeftoverChromeRegistrationOnce()"));
+  assert.match(startup, /await ensureWindow\(\);\s*await ensureInteractiveLocalApi\(\);[\s\S]*configureUpdater\(\);/);
+  const createWindow = main.slice(main.indexOf("async function createFileManagerWindow("), main.indexOf("function defaultWindowPlacement("));
+  assert.doesNotMatch(createWindow, /ensureInteractiveLocalApi|ensureLoginShellEnvironment|api-base-url/);
+  assert.match(createWindow, /window\.once\("show", \(\) => markFirstWindowShown\(\)\)/);
+  const api = main.slice(main.indexOf("async function ensureInteractiveLocalApi()"), main.indexOf("interface FileManagerWindowOptions"));
+  assert.match(api, /await firstFileManagerWindowShown;[\s\S]+await ensureLoginShellEnvironment\(\);[\s\S]+await startDesktopEngine\([\s\S]+await startLocalApi\(/);
 });
 
 test("events that arrive before main.ts loads are handed over once each, in order, then delivered live", () => {

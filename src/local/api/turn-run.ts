@@ -4,6 +4,7 @@
  * recovery of turns a previous run left unfinished.
  */
 
+import { EngineStartError } from "../engine/engine-supervisor.js";
 import { EngineTurnReadError } from "../engine/engine-conversation-client.js";
 import type { ConversationClient } from "../agent/conversation-client.js";
 import { turnFileChanges } from "../agent/turn-file-changes.js";
@@ -540,11 +541,12 @@ function previousTurnEnding(
 
 function assistantFailureReason(error: unknown): "provider_error" | "setup_error" | "assistant_error" {
   if (error instanceof TurnFailure) return "provider_error";
-  return isModelSetupError(error) ? "setup_error" : "assistant_error";
+  return error instanceof EngineStartError || isModelSetupError(error) ? "setup_error" : "assistant_error";
 }
 
 export function assistantFailurePublicDetail(error: unknown): string {
   if (error instanceof TurnFailure) return describeTurnFailure(error).text;
+  if (error instanceof EngineStartError) return "The AmpleFile Engine could not start. Quit and reopen AmpleFile, then send your message again. If it still fails, reinstall AmpleFile.";
   const creditFailure = providerCreditFailureDetail(error);
   if (creditFailure) return creditFailure;
   if (isModelSetupError(error)) {

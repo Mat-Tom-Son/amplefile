@@ -16,7 +16,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { lstat, realpath, stat } from "node:fs/promises";
-import { basename, delimiter, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import {
@@ -68,7 +68,7 @@ import { WorkerInstructions } from "../../src/local/agent/worker-instructions.js
 import type { ComputerControlConfiguration } from "../../src/local/computer-control/index.js";
 import { ComputerHelperInstallation } from "./computer-helper-installation.js";
 import { leftoverChromeCleanupApplies, removeLeftoverChromeRegistration } from "./chrome-registration-cleanup.js";
-import { formatLoginShellEnvironmentResult, prepareLoginShellEnvironment, type LoginShellEnvironmentResult } from "./shell-environment.js";
+import { applyLoginShellEnvironment, formatLoginShellEnvironmentResult, type LoginShellEnvironmentResult } from "./shell-environment.js";
 import { SecureSettingsStore } from "./settings.js";
 import { DesktopUpdater } from "./updater.js";
 import { HeadlessQuitSequence } from "./headless-quit.js";
@@ -199,9 +199,10 @@ let ampleFileAgentPopover: AmpleFileAgentPopover | null = null;
 let ampleFileAgentPopoverPromise: Promise<AmpleFileAgentPopover | null> | null = null;
 let trayWarmupTimer: NodeJS.Timeout | null = null;
 const localApiLifetime = new AppLifetimeResource<Awaited<ReturnType<typeof startLocalApi>>>();
+let markFirstWindowShown!: () => void;
+const firstFileManagerWindowShown = new Promise<void>((resolveShown) => { markFirstWindowShown = resolveShown; });
 // The AmpleFile Engine, when this app runs one: the harness processes behind every Chat.
 const engineLifetime = new AppLifetimeResource<{ chats: NonNullable<Parameters<typeof startLocalApi>[0]>["engine"]; close: () => Promise<void> }>();
-let secureSettings: SecureSettingsStore | null = null;
 let apiSessionToken = "";
 let actFacade: AmpleFileActFacade | null = null;
 let actToken = "";
@@ -318,8 +319,6 @@ if (ownsInstance) {
   app.whenReady().then(async () => {
     configureStableUserDataPath(productName);
     configureAmpleFileStateRoot(app.getPath("userData"));
-    await ensureLoginShellEnvironment();
-    configureCliEnvironment();
     if (initialCliArgumentError) throw initialCliArgumentError;
     if (initialCliRequestId) {
       await processAmpleFileCliRequest(initialCliRequestId);
@@ -378,7 +377,7 @@ let loginShellEnvironmentPromise: Promise<LoginShellEnvironmentResult> | null = 
  * CLI PATH pin can observe process.env; a terminal launch is left untouched.
  */
 function ensureLoginShellEnvironment(): Promise<LoginShellEnvironmentResult> {
-  loginShellEnvironmentPromise ??= (earlyLaunch.loginShellEnvironment ?? prepareLoginShellEnvironment()).apply().then((result) => {
+  loginShellEnvironmentPromise ??= applyLoginShellEnvironment().then((result) => {
     const line = formatLoginShellEnvironmentResult(result);
     if (result.status === "failed") console.warn(`${productName}: ${line}`);
     else console.log(`${productName}: ${line}`);
@@ -390,7 +389,6 @@ function ensureLoginShellEnvironment(): Promise<LoginShellEnvironmentResult> {
 async function ensureDesktopHost(): Promise<DesktopHost> {
   if (desktopHostPromise) return desktopHostPromise;
   desktopHostPromise = (async () => {
-    await ensureLoginShellEnvironment();
     const userData = app.getPath("userData");
     configureAmpleFileStateRoot(userData);
     const settings = new SecureSettingsStore(join(userData, "secure-settings"));
@@ -416,7 +414,6 @@ async function ensureDesktopHost(): Promise<DesktopHost> {
     resolveLineageParent: (taskId) => resolveAmpleFileAgentLineageParent?.(taskId) ?? null,
     });
     await cli.initialize();
-    secureSettings = settings;
     return {
       settings, workerInstructions, kernel, cli, computerControl,
     };
@@ -450,20 +447,19 @@ async function startInteractiveApp(): Promise<void> {
     // A headless CLI host may be tearing down; it re-checks for this launch
     // afterwards and stays up, but the new act token must not race it.
     await headlessQuit.whenTeardownSettled();
-    await ensureDesktopHost();
-    removeLeftoverChromeRegistrationOnce();
-    await ensureInteractiveLocalApi();
     loadDesktopPreferences();
     registerRendererProtocol();
     registerIpc();
-    await ensureWindow();
-    configureUpdater();
-    createTrayIfSupported();
     if (!activateRegistered) {
       activateRegistered = true;
       // The Dock icon: the windows that were open come back when none is, else the front one comes forward.
       app.on("activate", () => { showFrontWindow(); });
     }
+    await ensureWindow();
+    await ensureInteractiveLocalApi();
+    removeLeftoverChromeRegistrationOnce();
+    configureUpdater();
+    createTrayIfSupported();
     await drainPendingOpenPaths();
   })();
   return interactiveStartupPromise;
@@ -522,8 +518,14 @@ function reportStartupError(error: unknown): void {
   void (initialCliRequestId ? answerCliRequestAfterFailedStart(initialCliRequestId, reason) : Promise.resolve()).finally(() => app.quit());
 }
 
-function ensureInteractiveLocalApi(): Promise<Awaited<ReturnType<typeof startLocalApi>>> {
+async function ensureInteractiveLocalApi(): Promise<Awaited<ReturnType<typeof startLocalApi>>> {
+  // A login shell can run credential helpers, and the Engine checks its harnesses'
+  // sign-ins. Neither belongs between a Finder launch and a visible file manager.
+  await firstFileManagerWindowShown;
+  if (quitting || quittingForUpdate) throw new Error("AmpleFile is quitting.");
   return localApiLifetime.ensure(async () => {
+    await ensureLoginShellEnvironment();
+    configureCliEnvironment();
     const userData = app.getPath("userData");
     const host = await ensureDesktopHost();
     const engine = await engineLifetime.ensure(async () => {
@@ -604,8 +606,6 @@ interface FileManagerWindowOptions {
  * menus, replies, and handed-over folders.
  */
 async function createFileManagerWindow(options: FileManagerWindowOptions = {}): Promise<BrowserWindow> {
-  const api = await ensureInteractiveLocalApi();
-
   // No await from here until the window is registered, so two windows opened at once never share a slot or a place.
   const requestedSlot = options.placement?.slot;
   const slot = requestedSlot && !fileManagerWindows.live().some((entry) => entry.slot === requestedSlot) ? requestedSlot : fileManagerWindows.nextSlot();
@@ -654,7 +654,6 @@ async function createFileManagerWindow(options: FileManagerWindowOptions = {}): 
       backgroundThrottling: true,
       additionalArguments: [
         ...productRendererArguments(),
-        rendererArgument("api-base-url", api.origin),
         rendererArgument("app-version", applicationVersion),
         rendererArgument("window-material", nativeWindowMaterial),
         // Which window this is, for the renderer's per-window storage (web-local/src/lib/window-storage.ts).
@@ -664,6 +663,7 @@ async function createFileManagerWindow(options: FileManagerWindowOptions = {}): 
     },
   });
   const entry = fileManagerWindows.add(window, slot);
+  window.once("show", () => markFirstWindowShown());
   // Where the window opens is settled before its renderer can ask: never a fallback Connected Folder first.
   if (options.openAt) queueOpenLocation(window, options.openAt);
   else if (options.awaitingOpenLocation) openPaths.owe(window);
@@ -772,7 +772,7 @@ function registerRendererProtocol(): void {
   protocol.handle(appProtocol, (request) => handleRendererRequest(request, {
     rendererRoot,
     desktopAssets,
-    fetchFile: (fileUrl) => net.fetch(fileUrl),
+    fetchFile: (fileUrl) => net.fetch(fileUrl, { credentials: "omit" }),
   }));
 }
 
@@ -789,18 +789,15 @@ function registerIpc(): void {
     // The pasteboard holds something else now, so nothing is cut.
     fileClipboard.replaced();
   });
-  ipcMain.handle("amplefile:api:session-headers", (event) => {
+  ipcMain.handle("amplefile:api:connection", async (event) => {
     assertMainOrAgentPopoverRenderer(event);
-    return { "x-amplefile-session": apiSessionToken };
+    const api = await ensureInteractiveLocalApi();
+    return { baseUrl: api.origin, headers: { "x-amplefile-session": apiSessionToken } };
   });
   ipcMain.handle("amplefile:connected-folder:choose-folder", async (event) => {
     assertTrustedMainRenderer(event);
-    const window = senderWindow(event);
-    const result = window
-      ? await dialog.showOpenDialog(window, { title: "Choose a Folder", properties: ["openDirectory", "createDirectory"] })
-      : await dialog.showOpenDialog({ title: "Choose a Folder", properties: ["openDirectory", "createDirectory"] });
-    const connectedFolderRoot = result.filePaths[0];
-    if (result.canceled || !connectedFolderRoot) return null;
+    const connectedFolderRoot = await chooseFolder(senderWindow(event), "Choose a Folder");
+    if (!connectedFolderRoot) return null;
     return { path: connectedFolderRoot, folderGrantId: createFolderGrant(connectedFolderRoot) };
   });
   // The facade's own types (src/local/api/automation-settings.ts) describe a trigger as one flat record with every
@@ -1063,11 +1060,8 @@ function registerIpc(): void {
   // The file manager's + beside Standard Folders: the person chooses a folder in the picker, and only that adds it.
   ipcMain.handle("amplefile:standard-folder:add", async (event): Promise<{ id: string; name: string } | null> => {
     assertTrustedMainRenderer(event);
-    const window = BrowserWindow.fromWebContents(event.sender);
-    const options = { title: "Add a Folder to the Sidebar", buttonLabel: "Add", properties: ["openDirectory", "createDirectory"] as Array<"openDirectory" | "createDirectory"> };
-    const choice = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
-    const folderPath = choice.filePaths[0];
-    if (choice.canceled || !folderPath) return null;
+    const folderPath = await chooseFolder(senderWindow(event), "Add a Folder to the Sidebar", "Add");
+    if (!folderPath) return null;
     return addSidebarFolder(folderPath);
   });
   ipcMain.handle("amplefile:standard-folder:trash", async (event, value: unknown): Promise<{ trashed: string[]; failed: { path: string; error: string } | null }> => {
@@ -1228,9 +1222,9 @@ function registerIpc(): void {
   // Other AI agents (Settings → Command Line): the command on Terminal's PATH
   // and the skill in Claude Code's and Codex's skills folders, each on a click.
   registerCommandLineIpc({ ipcMain, assertTrusted: assertTrustedMainRenderer, isPackaged: app.isPackaged });
-  ipcMain.handle("amplefile:settings:status", (event) => {
+  ipcMain.handle("amplefile:settings:status", async (event) => {
     assertTrustedMainRenderer(event);
-    return secureSettings?.status() ?? { credentialsNeedReentry: false };
+    return (await ensureDesktopHost()).settings.status();
   });
   onRendererMessage("amplefile:window:rail-tooltip-show", (event, value: unknown) => {
     railTooltipOverlays.get(senderWindow(event)?.id ?? -1)?.show(value);
@@ -2222,6 +2216,7 @@ function ensureWindow(options: { awaitingOpenLocation?: boolean } = {}): Promise
 interface DesktopPreferences {
   closeToTray: boolean;
   trayNoticeShown: boolean;
+  folderPickerDirectory?: string;
 }
 
 let desktopPreferences: DesktopPreferences = { closeToTray: true, trayNoticeShown: false };
@@ -2238,6 +2233,8 @@ function loadDesktopPreferences(): void {
     desktopPreferences = {
       closeToTray: typeof parsed.closeToTray === "boolean" ? parsed.closeToTray : true,
       trayNoticeShown: parsed.trayNoticeShown === true,
+      ...(typeof parsed.folderPickerDirectory === "string" && isAbsolute(parsed.folderPickerDirectory)
+        ? { folderPickerDirectory: parsed.folderPickerDirectory } : {}),
     };
   } catch (error) {
     console.warn(`${productName} could not read desktop preferences: ${errorMessage(error)}`);
@@ -2251,6 +2248,18 @@ function updateDesktopPreferences(update: Partial<DesktopPreferences>): void {
   } catch (error) {
     console.warn(`${productName} could not save desktop preferences: ${errorMessage(error)}`);
   }
+}
+
+async function chooseFolder(window: BrowserWindow | null, title: string, buttonLabel?: string): Promise<string | null> {
+  const options: Electron.OpenDialogOptions = {
+    title, buttonLabel, properties: ["openDirectory", "createDirectory"],
+    defaultPath: desktopPreferences.folderPickerDirectory ?? app.getPath("home"),
+  };
+  const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+  const folder = result.filePaths[0];
+  if (result.canceled || !folder) return null;
+  updateDesktopPreferences({ folderPickerDirectory: dirname(folder) });
+  return folder;
 }
 
 function createTrayIfSupported(): void {
@@ -2390,14 +2399,13 @@ async function ensureAmpleFileAgentPopover(): Promise<AmpleFileAgentPopover | nu
   if (quitting || quittingForUpdate) return null;
   if (ampleFileAgentPopover) return ampleFileAgentPopover;
   ampleFileAgentPopoverPromise ??= (async () => {
-    const api = await ensureInteractiveLocalApi();
+    await ensureInteractiveLocalApi();
     if (quitting || quittingForUpdate) return null;
     ampleFileAgentPopover = new AmpleFileAgentPopover({
       appProtocol,
       preloadPath: resolveAmpleFileAgentPopoverPreloadPath(),
       additionalArguments: [
         ...productRendererArguments(),
-        rendererArgument("api-base-url", api.origin),
         rendererArgument("app-version", applicationVersion),
         rendererArgument("window-material", process.platform === "darwin" && macVibrancySupported ? "vibrancy" : "none"),
       ],

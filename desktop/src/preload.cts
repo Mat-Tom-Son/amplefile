@@ -28,7 +28,6 @@ function argumentValue(name: string): string {
   }
 }
 
-const apiBaseUrl = argumentValue("api-base-url");
 const appVersion = argumentValue("app-version");
 const productName = argumentValue("product-name");
 const internalProtocol = argumentValue("internal-protocol");
@@ -45,8 +44,7 @@ contextBridge.exposeInMainWorld("ampleFileDesktop", {
     write: (content: ClipboardContent) => ipcRenderer.invoke("amplefile:clipboard:write", content),
   },
   api: {
-    baseUrl: apiBaseUrl,
-    getSessionHeaders: () => ipcRenderer.invoke("amplefile:api:session-headers"),
+    getConnection: () => ipcRenderer.invoke("amplefile:api:connection"),
   },
   app: {
     name: productName,

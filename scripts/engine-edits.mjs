@@ -241,33 +241,6 @@ import { createAntigravityPromptSteerBoundary } from "../../../../apps/server/sr
     replacement: '    if (operation !== "generateThreadTitle" && (unusable || exhaustedUsageWindow(selected, now, selection.model))) {',
   },
   {
-    why: "The engine starts without its terminal library, which AmpleFile does not ship: a terminal the engine is asked for fails to open instead.",
-    file: "apps/server/src/terminal/NodePtyAdapter.ts",
-    pattern: /  const nodePty = yield\* Effect\.tryPromise\(\{[\s\S]*?\}\)\.pipe\(Effect\.orDie\);\n/,
-    replacement: "",
-  },
-  {
-    why: "The terminal library is loaded when a terminal is opened.",
-    file: "apps/server/src/terminal/NodePtyAdapter.ts",
-    pattern: /      yield\* ensureSpawnHelperExecutable;\n/,
-    replacement: `      yield* ensureSpawnHelperExecutable;
-      const nodePty = yield* Effect.tryPromise({
-        try: loadNodePtyModule,
-        catch: (cause) => new PtyAdapter.PtySpawnError({ adapter: "node-pty", shell: input.shell, cause }),
-      });
-`,
-  },
-  {
-    why: "The engine starts without its native file finder, which AmpleFile does not ship: the engine's own file search fails when asked instead. AmpleFile searches folders itself.",
-    file: "apps/server/src/workspace/WorkspaceSearchIndex.ts",
-    pattern: /const \{ FileFinder \} = requireForFff\("@ff-labs\/fff-node"\) as typeof import\("@ff-labs\/fff-node"\);\n/,
-    replacement: `const FileFinder = {
-  create: (...input: Parameters<typeof FileFinderType.create>) =>
-    (requireForFff("@ff-labs/fff-node") as typeof import("@ff-labs/fff-node")).FileFinder.create(...input),
-};
-`,
-  },
-  {
     why: "What AmpleFile hands the engine alone leaves the environment before anything is started, so no harness or tool the engine runs can read the app's tool-server address and token.",
     file: "apps/server/src/bin.ts",
     pattern: /import \{ isEntrypoint \} from "\.\/entrypoint\.ts";\n/,

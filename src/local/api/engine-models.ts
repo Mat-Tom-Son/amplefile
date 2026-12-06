@@ -6,7 +6,7 @@
  * whether each is installed and signed in, and how to get it.
  */
 import { catalogModel, type HarnessChoices, type HarnessStatus } from "../engine/harness-choices.js";
-import { unavailable } from "./http.js";
+import { EngineStartError } from "../engine/engine-supervisor.js";
 import type { LocalApiState } from "./state.js";
 
 /** A model a harness offers, as the pickers list it. */
@@ -38,7 +38,7 @@ export function engineChoices(state: LocalApiState): HarnessChoices {
 
 /** The one answer for a route reached while the AmpleFile Engine is not running: 503. */
 export function engineNotRunning(): Error {
-  return unavailable("The AmpleFile Engine is not running.");
+  return Object.assign(new EngineStartError("The AmpleFile Engine is not running."), { statusCode: 503 });
 }
 
 export interface EngineModelSettings {

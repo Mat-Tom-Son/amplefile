@@ -269,65 +269,39 @@ export async function resolveLoginShellEnvironment(
  * `process.env` by default). Never throws: a profile that fails or hangs
  * leaves the launch environment untouched and reports why.
  */
-export function applyLoginShellEnvironment(
+export async function applyLoginShellEnvironment(
   options: LoginShellEnvironmentOptions & { target?: NodeJS.ProcessEnv } = {},
 ): Promise<LoginShellEnvironmentResult> {
-  return prepareLoginShellEnvironment(options).apply();
-}
-
-/** A login-shell query already under way, whose answer reaches `target` only when applied. */
-export interface PreparedLoginShellEnvironment {
-  /** Merges the answer into `target` once, when it arrives; later calls return the same result. */
-  apply(): Promise<LoginShellEnvironmentResult>;
-}
-
-/**
- * Starts asking the login shell for its environment now, and changes `target`
- * only when `apply` is called. The desktop entry starts the query before it
- * loads the rest of the app, so the shell's startup overlaps that load, while
- * nothing read before `apply` sees a variable the shell added.
- */
-export function prepareLoginShellEnvironment(
-  options: LoginShellEnvironmentOptions & { target?: NodeJS.ProcessEnv } = {},
-): PreparedLoginShellEnvironment {
   const startedAt = Date.now();
   const target = options.target ?? process.env;
   const env = options.env ?? target;
   const decision = shouldResolveLoginShellEnvironment(env, options.platform ?? process.platform);
   if (!decision.resolve) {
-    const skipped: LoginShellEnvironmentResult = { status: "skipped", reason: decision.reason, importedKeys: [], pathEntriesAdded: 0, durationMs: Date.now() - startedAt };
-    return { apply: () => Promise.resolve(skipped) };
+    return { status: "skipped", reason: decision.reason, importedKeys: [], pathEntriesAdded: 0, durationMs: Date.now() - startedAt };
   }
-  const resolving = resolveLoginShellEnvironment({ ...options, env })
-    .then((resolved) => ({ resolved, durationMs: Date.now() - startedAt }));
-  // Nothing may be left unhandled while the query waits for its `apply`.
-  resolving.catch(() => undefined);
-  let applied: Promise<LoginShellEnvironmentResult> | null = null;
+  const resolved = await resolveLoginShellEnvironment({ ...options, env });
+  const durationMs = Date.now() - startedAt;
+  if ("error" in resolved) {
+    return {
+      status: "failed",
+      reason: resolved.error,
+      ...(resolved.shell ? { shell: resolved.shell } : {}),
+      importedKeys: [],
+      pathEntriesAdded: 0,
+      durationMs,
+    };
+  }
+  const merged = mergeLoginShellEnvironment(target, resolved.env);
+  for (const [key, value] of Object.entries(merged.env)) target[key] = value;
   return {
-    apply: () => applied ??= resolving.then(({ resolved, durationMs }): LoginShellEnvironmentResult => {
-      if ("error" in resolved) {
-        return {
-          status: "failed",
-          reason: resolved.error,
-          ...(resolved.shell ? { shell: resolved.shell } : {}),
-          importedKeys: [],
-          pathEntriesAdded: 0,
-          durationMs,
-        };
-      }
-      const merged = mergeLoginShellEnvironment(target, resolved.env);
-      for (const [key, value] of Object.entries(merged.env)) target[key] = value;
-      return {
-        status: "applied",
-        reason: merged.importedKeys.length
-          ? `Imported ${merged.importedKeys.length} variable${merged.importedKeys.length === 1 ? "" : "s"} from ${resolved.shell}.`
-          : `${resolved.shell} reported no additional environment.`,
-        shell: resolved.shell,
-        importedKeys: merged.importedKeys,
-        pathEntriesAdded: merged.pathEntriesAdded,
-        durationMs,
-      };
-    }),
+    status: "applied",
+    reason: merged.importedKeys.length
+      ? `Imported ${merged.importedKeys.length} variable${merged.importedKeys.length === 1 ? "" : "s"} from ${resolved.shell}.`
+      : `${resolved.shell} reported no additional environment.`,
+    shell: resolved.shell,
+    importedKeys: merged.importedKeys,
+    pathEntriesAdded: merged.pathEntriesAdded,
+    durationMs,
   };
 }
 

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -12,6 +14,26 @@ test("the Mac app ships the AmpleFile Engine with its own Node, and the app's pr
   const builder = createRequire(import.meta.url)(join(rootDir, "electron-builder.desktop.cjs"));
   assert.deepEqual(builder.mac.extraResources.find((entry: { to: string }) => entry.to === "engine"), { from: "out/engine/package", to: "engine" });
   assert.equal(builder.electronFuses.runAsNode, false);
+});
+
+test("Electron Builder copies the Engine's runtime node_modules into Resources", async t => {
+  const require = createRequire(import.meta.url);
+  const builder = require(join(rootDir, "electron-builder.desktop.cjs"));
+  const { getFileMatchers, copyFiles } = require("app-builder-lib/out/fileMatcher.js");
+  const root = await mkdtemp(join(tmpdir(), "amplefile-engine-builder-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const source = join(root, "out/engine/package");
+  const resources = join(root, "Resources");
+  const nested = "node_modules/@scope/example/node_modules/helper";
+  await mkdir(join(source, nested), { recursive: true });
+  await writeFile(join(source, "bin.mjs"), "entry");
+  await writeFile(join(source, nested, "index.js"), "dependency");
+  const matchers = getFileMatchers(builder, "extraResources", resources, {
+    defaultSrc: root, customBuildOptions: builder.mac, macroExpander: (path: string) => path, globalOutDir: join(root, "out"),
+  });
+  await copyFiles(matchers.filter((matcher: { from: string }) => matcher.from === source || matcher.from.startsWith(source + "/")));
+  assert.equal(await readFile(join(resources, "engine/bin.mjs"), "utf8"), "entry");
+  assert.equal(await readFile(join(resources, "engine", nested, "index.js"), "utf8"), "dependency");
 });
 
 test("the public update is offered only on Macs that can start the bundled Engine", t => {

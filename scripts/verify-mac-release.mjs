@@ -124,15 +124,15 @@ async function verifyApplication() {
  */
 async function verifyUnpackedNativeCode() {
   const unpacked = join(resourcesPath, "app.asar.unpacked");
-  if (!existsSync(unpacked)) return;
-  const files = readdirSync(unpacked, { recursive: true, withFileTypes: true })
+  const files = [unpacked, join(resourcesPath, "engine")].filter(existsSync)
+    .flatMap(folder => readdirSync(folder, { recursive: true, withFileTypes: true }))
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath ?? entry.path, entry.name))
     .filter((path) => isMachO(path));
   if (!files.some((path) => path.endsWith("llama-addon.node"))) failures.push("No llama.cpp addon was found among the unpacked native files.");
   const appTeam = releaseBuild ? (await run("/usr/bin/codesign", ["--display", "--verbose=4", appPath]).then((result) => `${result.stdout}\n${result.stderr}`.match(/TeamIdentifier=(\S+)/)?.[1], () => undefined)) : undefined;
   for (const file of files) {
-    const name = file.slice(unpacked.length + 1);
+    const name = file.slice(resourcesPath.length + 1);
     try {
       await run("/usr/bin/codesign", ["--verify", "--strict", file]);
       const signature = await run("/usr/bin/codesign", ["--display", "--verbose=4", file]);

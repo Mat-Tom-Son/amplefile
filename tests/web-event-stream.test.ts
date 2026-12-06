@@ -49,6 +49,7 @@ test("idempotent GET requests use bounded transient retries while mutations do n
     },
   });
   globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    assert.equal(init?.credentials, "omit", "a local API request must not load Chromium's cookie store");
     if (init?.method === "GET") {
       getAttempts += 1;
       if (getAttempts <= apiGetRetryDelaysMs.length) throw new TypeError("Failed to fetch");
@@ -73,6 +74,28 @@ test("idempotent GET requests use bounded transient retries while mutations do n
     globalThis.fetch = originalFetch;
     restoreGlobal("window", originalWindow);
   }
+});
+
+test("desktop requests wait for the host's origin and session token before fetching", async t => {
+  const connection = Promise.withResolvers<{ baseUrl: string; headers: Record<string, string> }>();
+  const originalWindow = globalThis.window;
+  Object.defineProperty(globalThis, "window", {
+    configurable: true, writable: true,
+    value: { ampleFileDesktop: { api: { getConnection: () => connection.promise } } },
+  });
+  t.after(() => restoreGlobal("window", originalWindow));
+  const fetch = t.mock.method(globalThis, "fetch", async (input, init) => {
+    assert.equal(input, "http://127.0.0.1:12345/api/bootstrap");
+    assert.equal(new Headers(init?.headers).get("x-amplefile-session"), "test-session");
+    assert.equal(init?.credentials, "omit");
+    return Response.json({ ready: true });
+  });
+  const bootstrap = api("/api/bootstrap");
+  await Promise.resolve();
+  assert.equal(fetch.mock.callCount(), 0);
+  connection.resolve({ baseUrl: "http://127.0.0.1:12345", headers: { "x-amplefile-session": "test-session" } });
+  assert.deepEqual(await bootstrap, { ready: true });
+  assert.equal(fetch.mock.callCount(), 1);
 });
 
 test("event streams suppress transient errors, reset after open, and revive after wake", async () => {

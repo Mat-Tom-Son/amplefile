@@ -299,7 +299,7 @@ type Point = { x: number; y: number };
 /** Renderer → main requests: each channel's arguments and what it answers. */
 export interface DesktopInvokeChannels {
   "amplefile:clipboard:write": (content: ClipboardContent) => void;
-  "amplefile:api:session-headers": () => Record<string, string>;
+  "amplefile:api:connection": () => { baseUrl: string; headers: Record<string, string> };
   "amplefile:settings:status": () => SecureSettingsStatus;
   "amplefile:shell:open-external": (url: string) => void;
 
@@ -464,8 +464,7 @@ export interface AmpleFileDesktopBridge {
   desktop: true;
   clipboard?: ClipboardWriter;
   api: {
-    baseUrl: string;
-    getSessionHeaders: Invoke<"amplefile:api:session-headers">;
+    getConnection: Invoke<"amplefile:api:connection">;
   };
   app: {
     name: string;

@@ -45,20 +45,11 @@ installed copies. Do not suppress the advisories or apply npm audit's obsolete
 PptxGenJS 1.1.5 downgrade. Remove the patch only after a reviewed upstream fix
 passes the same compatibility and packaged checks.
 
-The September 30, 2026 release review advances brace-expansion to 5.0.12 for
-bounded expansion.
-Electron advances within major 42 to 42.11.10, which includes the sandboxed
-preload-cache fix and upstream Chromium fixes. The reviewed image-size source
-patch remains in place with its malformed-input and packaged-byte tests.
-Upstream references: [brace-expansion 5.0.12](https://github.com/juliangruber/brace-expansion/releases/tag/v5.0.12) and
-[Electron 42.11.10](https://github.com/electron/electron/releases/tag/v42.11.10).
-
-The October 23, 2026 Mac release review advances Electron within major 42 to
-42.11.18. It includes the block for compromised eMudhra intermediate certificates in both
-Chromium and Node TLS clients, as required by
-[GHSA-jr5w-w6x2-84p9](https://github.com/electron/electron/security/advisories/GHSA-jr5w-w6x2-84p9).
-The reviewed document patches above remain unchanged;
-this is not a claim that the remaining upstream audit advisories are resolved.
+The lockfile includes [brace-expansion 5.0.12](https://github.com/juliangruber/brace-expansion/releases/tag/v5.0.12)
+for bounded expansion. [Electron 43.9.1](https://github.com/electron/electron/releases/tag/v43.9.1)
+includes the sandboxed preload-cache fix and the block for compromised eMudhra
+intermediate certificates in Chromium and Node TLS clients
+([GHSA-jr5w-w6x2-84p9](https://github.com/electron/electron/security/advisories/GHSA-jr5w-w6x2-84p9)).
 
 ## Native build tools and tar 8
 

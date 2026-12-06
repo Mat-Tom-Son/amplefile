@@ -22,9 +22,8 @@
  *   upstream/apps/server/dist/     the built server, with its source maps
  *   node-<version>.tar.gz          the verified Node download, kept between builds
  *   package/                       the engine as the app runs and ships it:
- *                                  the built server, `node`, both licenses and
- *                                  the licenses of the packages built into the
- *                                  server; bin.mjs is its entry
+ *                                  the built server, its runtime dependencies, `node`, and
+ *                                  their licenses; bin.mjs is the entry
  *   build.json                     what was built, for the app to find and the
  *                                  packaging checks to compare against
  *
@@ -37,6 +36,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { applyEngineEdit, engineEdits } from "./engine-edits.mjs";
 import { engineBundleEnvironment, engineNodeDigest, enginePackageDigest, matchesUnsignedEngine } from "./engine-package.mjs";
+import { stageEngineDependencies } from "./engine-runtime-dependencies.mjs";
 import { forbiddenNamesIn, renameEngineSource } from "./engine-rename.mjs";
 
 const UPSTREAM_REPOSITORY = "https://github.com/pingdotgg/t3code.git";
@@ -116,7 +116,7 @@ const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 function buildInputs() {
   const hash = createHash("sha256").update(JSON.stringify([UPSTREAM_COMMIT, UPSTREAM_PNPM, NODE]));
   const scripts = join(root, "scripts");
-  const files = ["build-engine.mjs", "engine-package.mjs", "engine-rename.mjs", "engine-edits.mjs", ...readdirSync(join(scripts, "engine-overrides"), { recursive: true }).map(file => join("engine-overrides", file)).sort()];
+  const files = ["build-engine.mjs", "engine-package.mjs", "engine-runtime-dependencies.mjs", "check-engine-start.ts", "../src/local/engine/engine-supervisor.ts", "engine-rename.mjs", "engine-edits.mjs", ...readdirSync(join(scripts, "engine-overrides"), { recursive: true }).map(file => join("engine-overrides", file)).sort()];
   for (const file of files) {
     const path = join(scripts, file);
     if (statSync(path).isFile()) hash.update(file).update(readFileSync(path));
@@ -215,19 +215,25 @@ if (leftovers.length) {
   throw new Error(`The built engine still carries an upstream product name:\n  ${leftovers.slice(0, 20).join("\n  ")}`);
 }
 
-// The engine as it runs: the built server, its Node, and nothing else. The development lane starts
-// this same folder, so an engine that needs something outside it fails here, not in a packaged app.
-// It is put together beside its place and moved in whole.
+// Assemble beside the finished payload. Only publish its record after an isolated desktop start.
 const staged = `${packaged}.new`;
 rmSync(staged, { recursive: true, force: true });
 cpSync(join(server, "dist"), staged, { recursive: true, filter: source => !source.endsWith(".map") });
 cpSync(join(checkout, "LICENSE"), join(staged, "LICENSE"));
-writeFileSync(join(staged, "THIRD_PARTY_LICENSES.md"), thirdPartyLicenses());
+const runtimeLicenses = await stageEngineDependencies(checkout, staged, directory => {
+  run("npx", ["--yes", UPSTREAM_PNPM, "install", "--prod", "--frozen-lockfile", "--ignore-scripts"], directory);
+});
+writeFileSync(join(staged, "THIRD_PARTY_LICENSES.md"), thirdPartyLicenses() + runtimeLicenses);
 const nodeSha256 = await addNode(staged);
-execFileSync(join(staged, "node"), [join(staged, "bin.mjs"), "--version"], { cwd: engineRoot, stdio: "ignore" });
+run(process.execPath, ["--import", "tsx", "scripts/check-engine-start.ts", staged], root);
 rmSync(packaged, { recursive: true, force: true });
 renameSync(staged, packaged);
 
 const entry = join(packaged, "bin.mjs");
-writeFileSync(record, `${JSON.stringify({ upstreamRepository: UPSTREAM_REPOSITORY, upstreamCommit: UPSTREAM_COMMIT, nodeVersion: NODE.version, nodeSha256, inputs, packageDigest: enginePackageDigest(packaged) }, null, 2)}\n`);
+const built = {
+  upstreamRepository: UPSTREAM_REPOSITORY, upstreamCommit: UPSTREAM_COMMIT, nodeVersion: NODE.version, nodeSha256, inputs,
+  packageDigest: enginePackageDigest(packaged),
+  signedResourceDigest: enginePackageDigest(packaged, { afterSigning: true }),
+};
+writeFileSync(record, `${JSON.stringify(built, null, 2)}\n`);
 console.log(`AmpleFile Engine built from ${UPSTREAM_COMMIT.slice(0, 12)}, with Node ${NODE.version}: ${entry}`);

@@ -168,8 +168,8 @@ a page while it is drawn in front in any window.
 One persistent Chromium profile serves every browser page and every Connected
 Folder. It lives in AmpleFile's machine-local app data, apart from any other
 browser on the Mac, from the app's own window, and from every Connected Folder;
-cookies are encrypted with the operating system's keychain like the rest of the
-app's Chromium data.
+the packaged app encrypts persistent cookie values using a key protected by
+the operating system. The browser opens this partition on its first page.
 A sign-in in one page holds for every page.
 
 The browser identifies itself the way Claude's own browser does: Chromium's

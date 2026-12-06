@@ -64,7 +64,7 @@ test("only the channels the AmpleFile Agent popover preload uses accept the popo
     "amplefile:agent:hide",
     "amplefile:agent:open-ai-models-settings",
     "amplefile:agent:open-main",
-    "amplefile:api:session-headers",
+    "amplefile:api:connection",
     "amplefile:connected-folder:open-path",
     "amplefile:window:accent-color",
   ]);

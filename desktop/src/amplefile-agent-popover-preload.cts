@@ -35,8 +35,7 @@ contextBridge.exposeInMainWorld("ampleFileDesktop", {
     write: (content: ClipboardContent) => ipcRenderer.invoke("amplefile:clipboard:write", content),
   },
   api: {
-    baseUrl: argumentValue("api-base-url"),
-    getSessionHeaders: () => ipcRenderer.invoke("amplefile:api:session-headers"),
+    getConnection: () => ipcRenderer.invoke("amplefile:api:connection"),
   },
   app: {
     name: productName,

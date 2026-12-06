@@ -47,7 +47,6 @@ async function verifyPreload(filename, ampleFileAgentOnly) {
       additionalArguments: [
         rendererArgument("product-name", expected.productName),
         rendererArgument("internal-protocol", expected.internalProtocol),
-        rendererArgument("api-base-url", expected.apiBaseUrl),
         rendererArgument("app-version", expected.appVersion),
         rendererArgument("window-material", "vibrancy"),
       ],
@@ -73,16 +72,20 @@ async function verifyPreload(filename, ampleFileAgentOnly) {
       return { automationId: "automation-smoke-test", enabled: true, alreadyEnabled: false };
     });
   }
+  const connection = { baseUrl: expected.apiBaseUrl, headers: { "x-amplefile-session": "smoke" } };
+  ipcMain.handle("amplefile:api:connection", (event) => {
+    assert.equal(event.sender, window.webContents);
+    return connection;
+  });
   try {
     const document = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'">'
       + "<title>preload smoke</title>";
     await window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(document)}`);
-    const bridge = await window.webContents.executeJavaScript(`(() => {
+    const bridge = await window.webContents.executeJavaScript(`(async () => {
       const value = window.ampleFileDesktop;
       return {
         desktop: value?.desktop,
-        apiBaseUrl: value?.api?.baseUrl,
-        hasSessionHeaders: typeof value?.api?.getSessionHeaders === "function",
+        connection: await value.api.getConnection(),
         name: value?.app?.name,
         version: value?.app?.version,
         platform: value?.app?.platform,
@@ -102,8 +105,7 @@ async function verifyPreload(filename, ampleFileAgentOnly) {
     assert.deepEqual(errors, [], `${filename} must load without sandbox console errors`);
     assert.deepEqual(bridge, {
       desktop: true,
-      apiBaseUrl: expected.apiBaseUrl,
-      hasSessionHeaders: true,
+      connection,
       name: expected.productName,
       version: expected.appVersion,
       platform: process.platform,
@@ -133,6 +135,7 @@ async function verifyPreload(filename, ampleFileAgentOnly) {
       assert.deepEqual(openWithRequests, [{ connectedFolderId: "connected-folder-fixture", path: "files/a b.pdf" }]);
     }
   } finally {
+    ipcMain.removeHandler("amplefile:api:connection");
     if (!ampleFileAgentOnly) {
       ipcMain.removeHandler("amplefile:connected-folder:open-path-with");
       ipcMain.removeHandler("amplefile:automations:proposals");

@@ -76,11 +76,12 @@ its temporary profile and keep test folders you want to retain. A data-directory
 override shares the same macOS Keychain. The desktop lists configured Image Providers
 from file names. Reading or saving a key uses asynchronous secure storage, and
 the built-in browser creates its persistent partition when its first page opens.
-Electron 42 with the packaged cookie-encryption fuse also requests a Keychain key
-when Chromium starts its network service. This can block an ad hoc build on a
-fresh profile. Choose **Deny** if a development build asks for access to the
-installed app's **AmpleFile Safe Storage** item. A signed Mac candidate uses the
-production identity by default—follow the [candidate guidance](macos-build.md#interactive-packaged-smoke)
+The file manager loads its assets and calls the local API without cookies.
+The first file manager window can paint while its renderer waits for the local
+API address and session header over IPC. Once the window is visible, the host
+loads the login-shell environment, starts the Engine and local API, and starts
+the updater on supported builds. A signed Mac candidate uses the production
+identity by default. Follow the [candidate guidance](macos-build.md#interactive-packaged-smoke)
 before launching one.
 
 Real Worker and AmpleFile Agent turns run on an AI agent app installed and
@@ -315,7 +316,8 @@ newer upstream, change `UPSTREAM_COMMIT`; an edit whose text has moved fails the
 build instead of quietly leaving the old behaviour in.
 
 The build leaves the engine as it runs and ships in `out/engine/package/`: the
-built server without its source maps, the Node that runs it, both licenses, and
+built server without its source maps, its runtime dependencies under `node_modules/`,
+the Node that runs it, both licenses, and
 `THIRD_PARTY_LICENSES.md`, the license of every package the server is built
 from as the package manager reads them. The folder is put together beside its
 place and moved in whole.
@@ -323,10 +325,12 @@ The Node is the official build of the version upstream pins (`NODE` in the
 script), fetched from nodejs.org once, kept under `out/engine/`, and checked
 against its pinned SHA-256 on every build. The engine never runs on the app's
 own program: a packaged app's `runAsNode` fuse is off, and the engine starts
-Node for its own helpers. Two native libraries upstream loads at start, its
-terminal library and its file finder, are loaded only when asked for and are
-not shipped, so the engine's own terminals and file search fail when called;
-AmpleFile uses neither. `out/engine/build.json` records the upstream commit, the Node version and checksum,
+Node for its own helpers. The build uses upstream's bundler external list and the
+emitted chunks to stage a hoisted production install from upstream's frozen
+lockfile, including native packages for Apple silicon. Before recording a build,
+it copies the payload outside the checkout and verifies desktop readiness with
+its own Node. To repeat that proof, run `node --import tsx scripts/check-engine-start.ts`.
+`out/engine/build.json` records the upstream commit, the Node version and checksum,
 a digest of the build's inputs, and a digest of the folder's files
 (`scripts/engine-package.mjs`). A build whose inputs have not changed and whose
 folder still matches is kept; `desktop:preflight` and the packaged-app check

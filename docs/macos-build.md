@@ -11,8 +11,9 @@ contacts the production feed.
 
 Use Node 24 and npm 11.16.0 or newer for contributor and release work.
 The packaged app requires macOS 13.5, the minimum declared by the Engine’s
-bundled Node. Preflight and the pre-signing check verify that minimum and
-compare the Node executable with the SHA-256 recorded from the verified archive.
+bundled Node. Electron 43.9.1 supports macOS 12 and later. Preflight and the
+pre-signing check verify the Engine's minimum and compare the Node executable
+with the SHA-256 recorded from the verified archive.
 The public update manifest expresses the same minimum as a Darwin kernel version
 so installed copies on older systems skip the update.
 The application's Node runtime minimum is 22.19.0. The Computer Control
@@ -176,9 +177,9 @@ Use `-- --arch x64` after a build command when an Intel candidate is required. A
 
 `npm run engine:build` (in `desktop:prepare`, after the index model) builds the
 [AmpleFile Engine](development.md#amplefile-engine) into the ignored
-`out/engine/package/`: the built server, the official Node that runs it, the
+`out/engine/package/`: the built server and its runtime `node_modules/`, the official Node that runs it, the
 upstream license (`LICENSE`), Node's (`LICENSE-node`), and the licenses of the
-packages built into the server (`THIRD_PARTY_LICENSES.md`). The Node archive is
+server packages (`THIRD_PARTY_LICENSES.md`). The Node archive is
 fetched from nodejs.org at the version pinned in `scripts/build-engine.mjs` and
 checked against its pinned SHA-256; a mismatch or a failed fetch fails the
 build. The build needs a network connection the first time and whenever its
@@ -188,12 +189,11 @@ engine, or when the folder is not the one the build recorded in
 `out/engine/build.json`. The builder copies the folder to
 `Contents/Resources/engine/`, outside the archive: it is a separate program the
 app starts, covered by the bundle's code signature and not by ASAR integrity.
-`node` is signed with the app, with the same entitlements as the app's other
-nested programs. The folder adds about 168 MB to the installed app, 147 MB of
-it Node. `scripts/verify-packaged-app-assets.mjs` checks that the packaged
-engine's files are exactly the ones the build recorded (all but `node`, which
-signing rewrites), that its Node is the pinned version, and that the engine
-starts on it from inside the bundle.
+The pre-sign check compares all payload bytes with the build record. The app
+signs Node, native addons, libraries and helpers. After signing, the packaged-app
+check compares the resource bytes and native file paths, checks Node's version,
+and runs the entry inside the bundle. Release verification checks the signatures
+on the Engine's native code.
 
 ## Interactive packaged smoke
 
@@ -353,6 +353,11 @@ fix forward with a higher unique version, commit, and tag.
 See [macOS release runbook](macos-release.md) for the exact repeatable procedure and recovery rules.
 
 ## Keychain behavior
+
+The first file manager window opens without a Keychain operation. Chromium
+acquires the packaged browser's cookie encryption key on a worker thread when
+it loads persistent cookies. The file manager uses a session header for its
+local API, and AmpleFile opens the browser partition when its first page opens.
 
 Provider credentials use Electron `safeStorage`, backed by Keychain. Stable Developer ID signing gives macOS one durable requester identity. An ad hoc app that used the production name can leave a Safe Storage access-control entry that repeatedly asks for a password. Local smoke builds use `AmpleFile Local Smoke`, a separate bundle id and application-data directory, and never start the production updater; do not rename them to `AmpleFile.app`.
 

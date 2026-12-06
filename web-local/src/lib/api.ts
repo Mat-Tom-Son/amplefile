@@ -244,11 +244,12 @@ export function dispatchSseFrame(frame: string, source: LocalEventStream): void 
 
 export async function fetchApi(path: string, init: ApiRequestInit = {}): Promise<Response> {
   if (requestedFixture()) throw new Error("The preview uses sample data.");
-  const baseUrl = window.ampleFileDesktop?.api.baseUrl;
-  const sessionHeaders = await window.ampleFileDesktop?.api.getSessionHeaders?.();
-  return fetch(baseUrl ? new URL(path, baseUrl).toString() : path, {
+  const connection = await window.ampleFileDesktop?.api.getConnection?.();
+  return fetch(connection ? new URL(path, connection.baseUrl).toString() : path, {
     ...init,
-    headers: { ...init.headers, ...sessionHeaders },
+    // The local API authenticates the desktop with its session header alone.
+    credentials: "omit",
+    headers: { ...init.headers, ...connection?.headers },
   });
 }
 

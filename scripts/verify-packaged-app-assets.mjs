@@ -105,7 +105,7 @@ if (packagedPlatform === "darwin") {
   }
   if (existsSync(join(engineDir, "node")) && existsSync(join(engineDir, "bin.mjs"))) {
     const built = JSON.parse(readFileSync(join(rootDir, "out", "engine", "build.json"), "utf8"));
-    if (built.packageDigest !== enginePackageDigest(engineDir)) {
+    if (built.signedResourceDigest !== enginePackageDigest(engineDir, { afterSigning: true })) {
       failures.push("The packaged AmpleFile Engine is not the one its build recorded: a file was added, changed or left out.");
     } else {
       const ran = spawnSync(join(engineDir, "node"), ["--version"], { encoding: "utf8" });

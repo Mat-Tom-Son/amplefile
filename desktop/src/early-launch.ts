@@ -10,7 +10,6 @@ import {
   ampleFileCliRequestIdFromArgv,
 } from "./launch-arguments.js";
 import { HeldEvents } from "./held-events.js";
-import { prepareLoginShellEnvironment, type PreparedLoginShellEnvironment } from "./shell-environment.js";
 import {
   ampleFileDesktopStateOverride,
   ampleFileDesktopUserDataPath,
@@ -47,8 +46,6 @@ interface EarlyLaunch {
   /** The launch asked for the context inspector. */
   /** This process holds the single-instance lock. Otherwise it has handed its launch over and is exiting. */
   ownsInstance: boolean;
-  /** The login-shell query, started early in the primary; applied when the app is ready (main.ts). */
-  loginShellEnvironment: PreparedLoginShellEnvironment | null;
 }
 
 let launch: EarlyLaunch | null = null;
@@ -68,6 +65,11 @@ export function beginEarlyLaunch(): EarlyLaunch {
   // so a third window's first request would wait forever behind two windows' streams. The limit is lifted for the
   // local API's loopback address alone (it never listens elsewhere; src/local/server.ts).
   app.commandLine.appendSwitch("ignore-connections-limit", localApiHost);
+
+  // The default session keeps the windows' localStorage across launches. Opening it must
+  // not speculatively load the encrypted cookie database, even on an existing profile.
+  const disabledFeatures = app.commandLine.getSwitchValue("disable-features");
+  app.commandLine.appendSwitch("disable-features", [disabledFeatures, "SQLitePersistentCookieStoreEarlyInit"].filter(Boolean).join(","));
 
   const localMacSmokeBuild = process.platform === "darwin" && app.isPackaged && packagedBuildChannel() === "mac-local-smoke";
   const productName = localMacSmokeBuild ? productIdentity.macSmokeProductName : productIdentity.productName;
@@ -106,7 +108,6 @@ export function beginEarlyLaunch(): EarlyLaunch {
     initialCliRequestId,
     initialCliArgumentError,
     ownsInstance,
-    loginShellEnvironment: null,
   };
   // Chromium has delivered the request to the primary. This forwarding process
   // owns no windows, workers or state to drain through interactive shutdown.
@@ -125,10 +126,6 @@ export function beginEarlyLaunch(): EarlyLaunch {
   app.on("second-instance", (_event, argv, _workingDirectory, additionalData) => {
     secondInstances.deliver(argv, additionalData);
   });
-  // Dock, Finder, Spotlight, and `open` launches need the person's login-shell
-  // environment before any Chat starts. The shell starts now, so its
-  // profile runs while the rest of the app loads; main.ts applies its answer.
-  launch.loginShellEnvironment = prepareLoginShellEnvironment();
   return launch;
 }
 

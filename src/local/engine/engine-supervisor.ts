@@ -42,9 +42,9 @@ export interface RunningEngine {
   stop(): Promise<void>;
 }
 
-function engineEnvironment(launch: EngineLaunch): NodeJS.ProcessEnv {
+function engineEnvironment(launch: EngineLaunch, environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return {
-    ...process.env,
+    ...environment,
     AMPLEFILE_ENGINE_HOME: launch.home,
     AMPLEFILE_CLI_STATE_DIR: dirname(resolve(launch.home)),
     AMPLEFILE_ENGINE_TELEMETRY_ENABLED: "false",
@@ -98,9 +98,17 @@ async function prepareStartupSettings(home: string): Promise<void> {
   }
 }
 
-export async function startEngine(launch: EngineLaunch): Promise<RunningEngine> {
+export class EngineStartError extends Error {}
+
+export function startEngine(launch: EngineLaunch, environment = process.env): Promise<RunningEngine> {
+  return launchEngine(launch, environment).catch(cause => {
+    throw new EngineStartError(cause instanceof Error ? cause.message : String(cause), { cause });
+  });
+}
+
+async function launchEngine(launch: EngineLaunch, environment: NodeJS.ProcessEnv): Promise<RunningEngine> {
   const node = launch.nodePath ?? process.execPath;
-  const env = engineEnvironment(launch);
+  const env = engineEnvironment(launch, environment);
   await mkdir(launch.home, { recursive: true, mode: 0o700 });
   await prepareStartupSettings(launch.home);
   const port = await freeLoopbackPort();

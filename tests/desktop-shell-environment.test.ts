@@ -11,7 +11,6 @@ import {
   loginShellProbeCommand,
   mergeLoginShellEnvironment,
   parseLoginShellEnvironment,
-  prepareLoginShellEnvironment,
   resolveLoginShellEnvironment,
   shouldResolveLoginShellEnvironment,
 } from "../desktop/src/shell-environment.js";
@@ -147,26 +146,9 @@ test("the default login shell follows $SHELL and falls back to a platform shell 
   assert.equal(defaultLoginShell({ SHELL: "/bin/sh" }, "darwin"), "/bin/sh");
 });
 
-test("an early login-shell query changes nothing until it is applied, and applies once", async () => {
-  const sandbox = mkdtempSync(join(tmpdir(), "amplefile-shell-env-"));
-  try {
-    const fakeShell = join(sandbox, "fake-shell");
-    writeFileSync(fakeShell, ["#!/bin/sh", 'export PATH="/fake/early:$PATH"', "export EDITOR=nano", 'eval "$2"'].join("\n"));
-    chmodSync(fakeShell, 0o755);
-    const target: NodeJS.ProcessEnv = { PATH: launchdPath, HOME: sandbox };
-    const prepared = prepareLoginShellEnvironment({ shell: fakeShell, target, env: target, platform: "darwin", timeoutMs: 10_000 });
-    await new Promise<void>((resolveDelay) => setTimeout(resolveDelay, 300));
-    assert.deepEqual(target, { PATH: launchdPath, HOME: sandbox }, "the shell's answer waits for apply");
-    const first = prepared.apply();
-    assert.equal(prepared.apply(), first, "one apply, however often it is asked for");
-    const result = await first;
-    assert.equal(result.status, "applied", result.reason);
-    assert.equal(target.PATH, `/fake/early:${launchdPath}`);
-    assert.equal(target.EDITOR, "nano");
-
-    const skipped = prepareLoginShellEnvironment({ shell: fakeShell, target: { PATH: launchdPath, TERM: "xterm" }, platform: "darwin" });
-    assert.equal((await skipped.apply()).status, "skipped");
-  } finally {
-    rmSync(sandbox, { recursive: true, force: true });
-  }
+test("a terminal launch keeps its environment without executing the login shell", async () => {
+  const target = { PATH: launchdPath, TERM: "xterm" };
+  const result = await applyLoginShellEnvironment({ shell: "/does/not/exist", target, platform: "darwin" });
+  assert.equal(result.status, "skipped");
+  assert.equal(target.PATH, launchdPath);
 });

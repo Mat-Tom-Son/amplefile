@@ -217,7 +217,7 @@ test("hovering a picture offers Copy and Add to folder, then Show in Files", asy
   }) as typeof fetch;
   t.after(() => { globalThis.fetch = originalFetch; });
   (window as unknown as Record<string, unknown>).ampleFileDesktop = {
-    api: { baseUrl: "http://amplefile.test/", getSessionHeaders: async () => ({ "x-amplefile-session": "session-1" }) },
+    api: { getConnection: async () => ({ baseUrl: "http://amplefile.test/", headers: { "x-amplefile-session": "session-1" } }) },
     clipboard: { write: async (content: unknown) => { clipboard.push(content); } },
   };
 

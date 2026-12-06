@@ -5,6 +5,12 @@ and the search index's model identified below retain their separate licenses;
 the MIT license does not replace these terms. These notices ship with the application, and the same credits are
 available in Settings → About → Icon Credits.
 
+## Electron
+
+AmpleFile uses Electron 43.9.1, copyright Electron contributors and
+2013–2020 GitHub Inc., under the [MIT License](https://github.com/electron/electron/blob/v43.9.1/LICENSE).
+Its Chromium and Node.js components retain their respective licenses.
+
 ## File type icons
 
 The file and folder icons in Files, attachments, and file details are
@@ -112,14 +118,24 @@ Copyright (c) 2026 T3 Tools Inc.) at the commit pinned in
 `scripts/build-engine.mjs`, renamed and changed as that script and
 `docs/development.md` describe. Its license ships beside it as `LICENSE`. The
 engine is not T3 Code and is not affiliated with or endorsed by T3 Tools Inc.
-The packages the server is built from are listed with their licenses in
+The bundled and file-backed packages are listed with their versions and licenses in
 `THIRD_PARTY_LICENSES.md` in the same folder. AmpleFile's Engine client also
 adapts T3 Code's desktop readiness proof and rotating bootstrap token algorithm.
 The installed Antigravity integration uses T3 Code's native prompt-steering and
 turn-boundary implementations.
 
+The Engine also ships the following upstream runtime packages in `engine/node_modules/`.
+Their distributed license files and notices accompany the packages.
+
+| License | Packages |
+| --- | --- |
+| MIT | Undici 8.12.4, Zod, node-pty, node-addon-api, node-gyp-build, bufferutil, utf-8-validate, ffi-rs and its Apple-silicon binding, @ff-labs/fff-node and its Apple-silicon library, transcribe-cpp and its Apple-silicon Metal libraries, Koffi and its Apple-silicon addon |
+| Apache-2.0 | playwright-core |
+| ISC | @statsig/js-client, @statsig/client-core |
+| Cursor SDK license | @cursor/sdk and @cursor/sdk-darwin-arm64 (`@cursor/sdk/LICENSE.md`) |
+
 The engine reaches each AI agent app the way T3 Code does. That includes the
-vendors' own client libraries built into T3 Code's server, such as Anthropic's
+vendors' own client libraries distributed with T3 Code's server, such as Anthropic's
 Claude Agent SDK and Cursor's SDK, which ship under their vendors' terms, not
 an open-source license. No AI agent app itself ships with AmpleFile: Claude
 Code, Codex, Antigravity, and Pi are the person's own installations.

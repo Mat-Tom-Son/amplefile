@@ -5,6 +5,25 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { engineBundleEnvironment, engineNodeDigest, enginePackageDigest, verifyUnsignedEngine } from "../scripts/engine-package.mjs";
+import { engineExternalSpecifiers } from "../scripts/engine-runtime-dependencies.mjs";
+
+test("external discovery includes emitted imports, exports and named require calls", () => {
+  const source = `
+    import { createRequire } from "node:module";
+    import "first";
+    export * from "@scope/second/subpath";
+    const load = createRequire(import.meta.url);
+    load("third");
+    createRequire(import.meta.url)("inline");
+    load.resolve("third/package.json");
+    __require("fourth");
+    import("fifth");
+    import("./chunk.mjs");
+    require("fs");
+    Symbol.for("@scope/second.startupPhase");
+  `;
+  assert.deepEqual(engineExternalSpecifiers("chunk.mjs", source).sort(), ["@scope/second/subpath", "fifth", "first", "fourth", "inline", "third", "third/package.json"]);
+});
 
 test("the bundle version, mode and embedded endpoints are independent of the invoking shell", () => {
   const workstation = { PATH: "/bin", HOME: "/home/build", TMPDIR: "/tmp" };
@@ -40,6 +59,29 @@ test("a built engine folder is identified by every file in it but the Node that 
   assert.notEqual(enginePackageDigest(folder), built);
   await rm(join(folder, "extra.mjs"));
   assert.equal(enginePackageDigest(folder), built);
+});
+
+test("the signed resource check retains native module paths and all JavaScript bytes", async t => {
+  const folder = await mkdtemp(join(tmpdir(), "amplefile-engine-signed-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const module = join(folder, "node_modules", "example");
+  await mkdir(module, { recursive: true });
+  const addon = join(module, "example.node");
+  const macho = Buffer.from([0xcf, 0xfa, 0xed, 0xfe]);
+  await writeFile(addon, macho);
+  await writeFile(join(module, "index.js"), "original");
+  const before = enginePackageDigest(folder);
+  const signed = () => enginePackageDigest(folder, { afterSigning: true });
+  const expected = signed();
+
+  await writeFile(addon, Buffer.concat([macho, Buffer.from("signature")]));
+  assert.notEqual(enginePackageDigest(folder), before);
+  assert.equal(signed(), expected);
+  await writeFile(join(module, "index.js"), "altered");
+  assert.notEqual(signed(), expected);
+  await writeFile(join(module, "index.js"), "original");
+  await rm(addon);
+  assert.notEqual(signed(), expected);
 });
 
 test("packaging refuses a substituted Node or a Node that requires a newer Mac", async t => {

@@ -1503,7 +1503,7 @@ not a complete or transactional backup.
 - Run an agent turn without a wall-clock cap.
 - Give the agent's shell tools the person's real login-shell environment: a
   Dock, Finder, Spotlight, or `open` launch asks the login shell for its
-  environment once at startup (profile-provided `PATH` entries such as
+  environment once the file manager window appears (profile-provided `PATH` entries such as
   Homebrew or nvm included) before any Chat runs, while a terminal
   launch keeps the environment it was given;
   `AMPLEFILE_DISABLE_LOGIN_SHELL_ENV=1` opts out.

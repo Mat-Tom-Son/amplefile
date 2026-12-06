@@ -1,10 +1,8 @@
 /**
- * What identifies a built AmpleFile Engine folder: one digest of every file in it but `node`.
- *
- * The build records it, and the packaging checks read it again from the folder they are about to
- * ship and from the finished app, so the engine in an app is the one that was built and checked.
- * `node` is left out because signing an app rewrites it; the build checks its download against a
- * pinned SHA-256. The extracted executable is checked separately until signing.
+ * Preflight and the pre-sign hook compare every payload byte against the build record.
+ * Node has its own pinned checksum. For the signed app, the resource digest retains each
+ * native module's path and type and hashes the other files in full. Release verification
+ * checks the signatures of Node and the native modules.
  */
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync } from "node:fs";
@@ -28,7 +26,7 @@ export function engineBundleEnvironment(version, environment = process.env) {
   };
 }
 
-export function enginePackageDigest(folder) {
+export function enginePackageDigest(folder, { afterSigning = false } = {}) {
   const hash = createHash("sha256");
   if (!lstatSync(folder).isDirectory()) throw new Error("Expected an ordinary Engine package directory.");
   const entries = readdirSync(folder, { recursive: true, withFileTypes: true });
@@ -39,7 +37,15 @@ export function enginePackageDigest(folder) {
     .map(entry => join(entry.parentPath, entry.name).slice(folder.length + 1))
     .filter(file => file !== "node")
     .sort();
-  for (const file of files) hash.update(`${file}\0`).update(readFileSync(join(folder, file))).update("\0");
+  for (const file of files) {
+    const path = join(folder, file);
+    hash.update(`${file}\0`);
+    // Signing rewrites native addons and helpers. Their paths and type still count after
+    // signing; their original bytes are checked in full immediately before signing.
+    if (afterSigning && runtimeFiles.isMachO(path)) hash.update("mach-o\0");
+    else hash.update("file\0").update(readFileSync(path));
+    hash.update("\0");
+  }
   return hash.digest("hex");
 }
 

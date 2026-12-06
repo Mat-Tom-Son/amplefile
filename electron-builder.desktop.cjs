@@ -37,6 +37,8 @@ module.exports = {
   ],
   electronFuses: {
     runAsNode: false,
+    // The built-in browser keeps website sign-ins on disk. Electron 43 supplies
+    // their key on cookie-store access, independently of network-service startup.
     enableCookieEncryption: true,
     enableNodeOptionsEnvironmentVariable: false,
     enableNodeCliInspectArguments: false,
@@ -113,6 +115,8 @@ module.exports = {
       // the archive, covered by the bundle's signature. The app's own program
       // cannot run it: the runAsNode fuse above is off.
       { from: "out/engine/package", to: "engine" },
+      // Electron Builder filters node_modules at the root of each extraResources source.
+      { from: "out/engine/package/node_modules", to: "engine/node_modules" },
     ],
     // The afterPack hook signs this Swift app without Electron JIT entitlements.
     signIgnore: ["/computer-helper/"],

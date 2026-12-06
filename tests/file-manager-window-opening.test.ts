@@ -95,7 +95,7 @@ function stubWindowBridge(t: test.TestContext, onOpenLocation: (callback: (locat
   const activeSent: Array<string | null> = [];
   const scope = window as unknown as { ampleFileDesktop?: unknown };
   scope.ampleFileDesktop = {
-    api: { baseUrl: "http://127.0.0.1:1", getSessionHeaders: async () => ({}) },
+    api: { getConnection: async () => ({ baseUrl: "http://127.0.0.1:1", headers: {} }) },
     app: { platform: "darwin" },
     window: { setTheme() {}, getAccentColor: async () => "#3478f6", onAccentColorChanged: () => () => {} },
     windows: { slot: 2, fresh: true, setLocation() {} },
@@ -113,6 +113,22 @@ function stubWindowBridge(t: test.TestContext, onOpenLocation: (callback: (locat
 }
 
 const conversationPosts = (requests: Array<{ path: string; method: string }>) => requests.filter((request) => request.method === "POST" && request.path.endsWith("/conversations")).map((request) => request.path);
+
+test("the file manager draws its first frame while the desktop API is still starting", async t => {
+  const bootstrap = Promise.withResolvers<unknown>();
+  const { dom } = await createFileManagerHarness(t, answers(path => path === "/api/bootstrap" ? bootstrap.promise : undefined));
+  keepStorage(t);
+  stubWindowBridge(t, (location, taken) => {
+    location({ place: gardenPlace, path: "", select: null });
+    taken?.();
+    return () => {};
+  });
+  const { App } = await import("../web-local/src/App.js");
+  await dom.render(createElement(App));
+  assert.match(dom.container.textContent ?? "", /Loading your Connected Folders and Workers/);
+  await dom.act(() => bootstrap.resolve(bootstrapAnswer("/api/bootstrap", {})));
+  await dom.waitFor(() => Boolean(dom.container.querySelector('[aria-label="Message the Worker"]')));
+});
 
 test("the Info draft survives an AI status failure and a dismissed setup dialog", async (t) => {
   let status: "offline" | "needs-setup" | "configured" = "offline";

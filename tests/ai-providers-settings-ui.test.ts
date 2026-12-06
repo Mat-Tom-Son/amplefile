@@ -132,7 +132,7 @@ test("AI Providers asks the person to connect again when saved credentials could
   const ui = await setup(t);
   let status = { credentialsNeedReentry: true };
   const desktop = window as unknown as { ampleFileDesktop?: unknown };
-  desktop.ampleFileDesktop = { api: { getSessionHeaders: async () => ({}) }, settings: { getStatus: async () => status } };
+  desktop.ampleFileDesktop = { api: {}, settings: { getStatus: async () => status } };
   t.after(() => { delete desktop.ampleFileDesktop; });
   await ui.render();
   await ui.dom.waitFor(() => ui.requests.length > 0);

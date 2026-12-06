@@ -43,20 +43,30 @@ test("a moved checkout runs the Engine in its own completed package", async t =>
   assert.deepEqual(await builtEngine(moved), { entry: join(pkg, "bin.mjs"), nodePath: join(pkg, "node") });
 });
 
-test("an engine that will not start is still the app's engine: it says why, and what asks it next gets the reason", async () => {
+test("a packaged Engine start failure reaches the Chat and its turn record with recovery instructions", async t => {
   const resources = await mkdtemp(join(tmpdir(), "amplefile-desktop-engine-"));
   const warnings: string[] = [];
   try {
     await mkdir(join(resources, "engine"));
-    await writeFile(join(resources, "engine", "bin.mjs"), "process.exit(3);\n");
+    await writeFile(join(resources, "engine", "bin.mjs"), `throw new Error("Cannot find module 'missing-engine-dependency'");\n`);
     await symlink(process.execPath, join(resources, "engine", "node"));
     const engine = await startDesktopEngine({ packaged: true, resourcesPath: resources, userData: join(resources, "state") }, message => warnings.push(message));
-    assert.ok(engine);
+    const api = await startLocalApi({ port: 0, stateBase: join(resources, "state"), connectedFolderBase: join(resources, "folders"), engine: engine.chats, loadEnv: false });
     try {
       await assert.rejects(engine.chats.choices!.list(), /The AmpleFile Engine stopped before it was ready/);
       assert.match(warnings.join("\n"), /The AmpleFile Engine did not start; it is started again when it is next needed: The AmpleFile Engine stopped before it was ready/);
+      assert.match(warnings.join("\n"), /missing-engine-dependency/);
+      const { connectedFolder } = await api.actFacade.createConnectedFolder({ name: "Engine test" });
+      const scope = { connectedFolder: connectedFolder.id };
+      const turn = await api.actFacade.sendMessage({ ...scope, newConversation: true, content: "Hello" });
+      await t.waitFor(async () => assert.equal((await api.actFacade.turnStatus({ ...scope, taskId: turn.taskId })).task.state, "failed"));
+      const { task } = await api.actFacade.turnStatus({ ...scope, taskId: turn.taskId });
+      const transcript = await api.actFacade.conversationResult({ ...scope, conversationId: turn.conversationId });
+      assert.match(task.error ?? "", /AmpleFile Engine could not start.*reopen AmpleFile.*reinstall AmpleFile/);
+      assert.equal(transcript.lastAssistant, task.error);
+      assert.doesNotMatch(task.error!, /missing-engine-dependency/);
     } finally {
-      await engine.stop();
+      await closeApiAndEngine(api.close, engine.stop);
     }
   } finally {
     await rm(resources, { recursive: true, force: true });
