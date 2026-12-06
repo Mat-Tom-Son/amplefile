@@ -220,6 +220,9 @@ const staged = `${packaged}.new`;
 rmSync(staged, { recursive: true, force: true });
 cpSync(join(server, "dist"), staged, { recursive: true, filter: source => !source.endsWith(".map") });
 cpSync(join(checkout, "LICENSE"), join(staged, "LICENSE"));
+// Node looks for the nearest package.json above each module. One here ends that search inside the payload, so an
+// app kept in Downloads, Desktop or Documents never waits on macOS's folder-access prompt before the engine listens.
+writeFileSync(join(staged, "package.json"), `${JSON.stringify({ name: "amplefile-engine", version: serverVersion, private: true, type: "module" }, null, 2)}\n`);
 const runtimeLicenses = await stageEngineDependencies(checkout, staged, directory => {
   run("npx", ["--yes", UPSTREAM_PNPM, "install", "--prod", "--frozen-lockfile", "--ignore-scripts"], directory);
 });
