@@ -15,7 +15,7 @@ export type UpdateCall = "check" | "updateNow" | "install";
  * An error with a version is a download, staging, or install that failed;
  * one without is a check that failed, with nothing being updated.
  */
-export function updateFailedWithVersion(status: Pick<DesktopUpdateStatus, "phase" | "availableVersion">): boolean {
+function updateFailedWithVersion(status: Pick<DesktopUpdateStatus, "phase" | "availableVersion">): boolean {
   return status.phase === "error" && status.availableVersion !== null;
 }
 

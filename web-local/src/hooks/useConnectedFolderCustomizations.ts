@@ -12,7 +12,7 @@ import type { ConnectedFolderCustomization, ConnectedFolderCustomizationMap, Con
 import { showToast } from "../ui/feedback";
 import { connectedFolderIconOptions } from "../connected-folder-icons";
 
-export const supportedConnectedFolderIconNames = new Set(connectedFolderIconOptions.flatMap((option) => [option.name, ...(option.aliases ?? [])]));
+const supportedConnectedFolderIconNames = new Set(connectedFolderIconOptions.flatMap((option) => [option.name, ...(option.aliases ?? [])]));
 
 /**
  * Each Connected Folder's name, colors, icon, and banner as this window shows and

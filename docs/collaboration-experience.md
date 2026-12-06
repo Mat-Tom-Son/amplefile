@@ -18,6 +18,7 @@ only when useful. None of this is a navigation destination or an approval step.
 **Interaction thesis:** progress updates in place without moving focus or
 resetting a draft; disclosure opens with native keyboard behavior; new replies
 follow the existing scroll pin instead of pulling someone away from reading.
+Sending, steering, or queuing a message brings it into view in either Chat. A single tool step opens directly to its recorded details. A command label shows the command inside its shell wrappers, and expanding it shows the recorded text.
 Respect reduced motion and retain input through reconnects and failed sends.
 Question drafts stay in session storage for the current renderer;
 acceptance clears them. Typing alone never sends an answer to the host or model.

@@ -522,6 +522,7 @@ export function PopoverApp() {
     const content = text.trim();
     if (!content || sending || request?.phase !== "working" || request.conversationId !== selectionRef.current) return;
     const { conversationId, taskId: turnId } = request;
+    followLatest();
     setSending(true);
     setBanner("");
     try {
@@ -533,7 +534,7 @@ export function PopoverApp() {
     } finally {
       setSending(false);
     }
-  }, [text, sending, request, refreshConversation]);
+  }, [text, sending, request, refreshConversation, followLatest]);
 
   const selectChat = useCallback((id: string | null) => {
     if (sending || stopping || workState.busy || savingChat) return;
@@ -863,7 +864,7 @@ export function PopoverApp() {
           <AgentRequestDetails request={request} workState={workState} lastMessage={messages.at(-1)} interruptedReply={interruptedReply} />
         </section>
           {!transcriptPinned ? (
-            <button className="agent-jump-latest" type="button" onClick={() => followLatest("smooth")}><ArrowDown aria-hidden="true" size={13} />Latest</button>
+            <button className="agent-jump-latest" type="button" onClick={() => followLatest()}><ArrowDown aria-hidden="true" size={13} />Latest</button>
           ) : null}
           <TurnAnnouncer conversationKey={conversationId} status={request && !loadingChat ? popoverTurnStatus[request.phase] : null} who="The AmpleFile Agent" />
       </section>

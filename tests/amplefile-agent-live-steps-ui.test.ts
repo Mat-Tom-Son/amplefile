@@ -388,10 +388,13 @@ test("sending from the popover clears the last turn's steps and returns to the n
     return { taskId: "task-2", conversationId };
   });
   const transcript = dom.container.querySelector<HTMLElement>(".popover-transcript")!;
-  const scrolls: unknown[] = [];
-  transcript.scrollTo = ((options: ScrollToOptions) => { scrolls.push(options.top); }) as typeof transcript.scrollTo;
+  Object.defineProperties(transcript, { clientHeight: { value: 256 }, scrollHeight: { value: 1200 } });
+  transcript.scrollTop = 120;
+  await dom.act(() => transcript.dispatchEvent(new Event("scroll")));
+  const latestButton = () => [...dom.container.querySelectorAll("button")].find(button => button.textContent === "Latest");
+  assert.ok(latestButton());
   await emit({ type: "tool", workTrailId: "tool:left-over", toolName: "read", message: "Read", phase: "complete", order: 0 });
-  await dom.act(() => dom.container.querySelector<HTMLButtonElement>(".work-steps-summary")!.click());
+  assert.equal(transcript.scrollTop, 120, "incoming work keeps the reader’s place");
   assert.equal(dom.container.querySelectorAll(".work-step.tool").length, 1);
   const composer = dom.container.querySelector<HTMLTextAreaElement>(".composer-input textarea")!;
   await dom.act(() => {
@@ -402,5 +405,6 @@ test("sending from the popover clears the last turn's steps and returns to the n
   await dom.waitFor(() => posts.length === 1 && Boolean(dom.container.querySelector(".composer-stop")));
   assert.equal(dom.container.querySelectorAll(".work-step.tool").length, 0, "the last turn's steps are gone");
   await dom.settle();
-  assert.ok(scrolls.length > 0, "the transcript returns to its newest entry");
+  assert.ok(transcript.scrollTop + transcript.clientHeight >= transcript.scrollHeight);
+  assert.equal(latestButton(), undefined);
 });

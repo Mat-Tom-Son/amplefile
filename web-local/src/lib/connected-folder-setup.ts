@@ -11,7 +11,7 @@ import { readStoredJsonValue, writeStoredJsonValue } from "./storage";
 export const connectedFolderSetUpMessage = "Set up this Connected Folder for me.";
 
 /** Connected Folders just added whose set-up card is still showing; either button removes one for good. */
-export const connectedFolderSetUpOffersKey = "amplefile.connected-folder.setup-offers.v1";
+const connectedFolderSetUpOffersKey = "amplefile.connected-folder.setup-offers.v1";
 
 export function readConnectedFolderSetUpOffers(): string[] {
   return readStoredJsonValue(

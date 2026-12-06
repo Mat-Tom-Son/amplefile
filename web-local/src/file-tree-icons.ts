@@ -20,7 +20,7 @@ import { fileIconGlyphs, type FileIconGlyph } from "./file-icons-data";
 
 export { fileIconArtworkMarkup } from "./file-icons-data";
 
-export interface FileTreeIconSpec {
+interface FileTreeIconSpec {
   /** Vendored glyph id, for example `vs:file-type-docker`. */
   glyph: string;
   label: string;

@@ -1,7 +1,7 @@
 import type { ChatMessage, RuntimePreviewEntry } from "../types";
 import type { AssistantPresentation } from "../../../src/shared/chat-presentation";
 
-export interface AssistantTurnView {
+interface AssistantTurnView {
   steps: RuntimePreviewEntry[];
   answer: string;
   hasFinal: boolean;

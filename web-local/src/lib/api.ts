@@ -276,7 +276,7 @@ export function rawErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function userFriendlyErrorText(message: string): string {
+function userFriendlyErrorText(message: string): string {
   return isTransientNetworkError(message)
     ? "AmpleFile is still reconnecting. Wait a moment and try again; your local files remain available."
     : message;

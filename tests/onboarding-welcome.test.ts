@@ -35,8 +35,8 @@ function stubApi(t: TestContext) {
 
 const buttons = () => [...document.querySelectorAll("button")];
 const button = (text: string | RegExp) => buttons().find((item) => typeof text === "string" ? item.textContent === text : text.test(item.textContent ?? ""));
-const heading = () => document.querySelector(".fm-welcome-step h2")?.textContent;
-const stepLabel = () => document.querySelector(".fm-welcome-dots")?.getAttribute("aria-label");
+const heading = () => document.querySelector("h1")?.textContent;
+const stepLabel = () => document.querySelector('header [role="status"]')?.textContent;
 const welcome = (props: { key?: string; agentConfigured: boolean; onAiConnected: () => void; onCreateConnectedFolder: () => void; onOpenFolder: () => void }) =>
   createElement(FileManagerWelcome, { fixtureMode: false, onPutToWork: async () => {}, ...props });
 

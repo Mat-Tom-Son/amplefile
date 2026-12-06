@@ -18,7 +18,6 @@
   font-size: calc(13px * var(--fm-scale));
   line-height: 1.35;
   -webkit-font-smoothing: antialiased;
-  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -275,7 +274,6 @@
   width: 12px;
   height: 12px;
   background: conic-gradient(var(--fm-accent) var(--fm-update-progress, 0%), color-mix(in srgb, var(--fm-text) 16%, transparent) 0);
-  -webkit-mask: radial-gradient(circle, transparent 3px, #000 3.5px);
   mask: radial-gradient(circle, transparent 3px, #000 3.5px);
 }
 
@@ -913,10 +911,10 @@
 
 .fm-seg-b {
   display: inline-flex;
-  flex: 1;
   align-items: center;
   justify-content: center;
   gap: 6px;
+  flex: 1;
   height: 24px;
   padding: 0 10px;
   border: 0;
@@ -1874,12 +1872,6 @@
   color: var(--fm-text);
 }
 
-/* On the tint a link is mixed toward the text color. At 68 percent it stays
-   above 4.5:1 on every palette, in both modes (application-appearance-surfaces.test.ts measures it). */
-:root[data-appearance-palette] .app-shell .fm-chat .chat-panel.is-in-panel .message.user .message-body :is(a, .connected-folder-file-link) {
-  color: color-mix(in srgb, var(--fm-link) 68%, var(--fm-text));
-}
-
 :root[data-appearance-palette] .app-shell .fm-chat .chat-panel.is-in-panel .message.assistant .message-body,
 :root .app-shell .fm-chat .chat-panel.is-in-panel .message.assistant .message-surface {
   color: var(--fm-text);
@@ -1935,17 +1927,6 @@
   color: var(--fm-text3);
 }
 
-:root[data-theme] .app-shell .fm-chat .composer-capability-bar {
-  flex: none;
-  gap: 0;
-  padding: 0;
-  pointer-events: auto;
-}
-
-:root[data-theme] .app-shell .fm-chat .composer-capability-spacer {
-  display: none;
-}
-
 :root[data-theme] .app-shell .fm-chat .send-button {
   position: static;
   display: grid;
@@ -1973,16 +1954,16 @@
 /* Suggested messages above the message box (Info tab only), as push buttons. */
 .fm-suggests {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: 10px;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
 }
 
 .fm-btn.fm-suggest {
-  justify-content: flex-start;
-  width: 100%;
-  height: 32px;
-  padding: 0 12px;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 12px;
   font-weight: 400;
   text-align: left;
 }
@@ -2002,9 +1983,6 @@
 }
 
 /* A panel Chat opens with its first message already on its way, so the new-Chat greeting never shows. */
-.fm-chat .chat-empty-state {
-  display: none;
-}
 
 /* The design's activity dots (their colors are in file-manager-tokens.css): pulsing while a Worker runs, green for a new reply. */
 .fm-dot {
@@ -2016,7 +1994,6 @@
 
 .fm-dot.is-run {
   background: var(--fm-accent);
-  animation: fm-pulse 1.2s ease-in-out infinite;
 }
 
 .fm-dot.is-done {
@@ -2030,13 +2007,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .fm-dot.is-run { animation: none; }
-}
-
-.fm-seg-b {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
 }
 
 /* Search names and contents: the scope bar and the design's search columns. */
@@ -2120,7 +2090,6 @@
   box-sizing: border-box;
   border-radius: 10px;
   background: color-mix(in srgb, var(--fm-window) 84%, transparent);
-  -webkit-backdrop-filter: blur(24px) saturate(1.6);
   backdrop-filter: blur(24px) saturate(1.6);
   box-shadow: 0 12px 34px rgba(0, 0, 0, 0.22), 0 0 0 0.5px var(--fm-line);
 }
@@ -2471,10 +2440,6 @@
   color: var(--fm-text);
 }
 
-.fm-crumb:disabled {
-  opacity: 1;
-}
-
 /* Go to Folder: Finder's sheet near the top of the window, a large path field over its completions. */
 .fm-goto-back {
   position: fixed;
@@ -2522,7 +2487,6 @@
   font: inherit;
   font-size: calc(17px * var(--fm-scale));
   outline: none;
-  -webkit-user-select: text;
   user-select: text;
 }
 
@@ -2855,7 +2819,7 @@
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.12);
 }
 
-.fm-welcome-card h2 {
+.fm-welcome-card h1 {
   margin: 0 0 8px;
   font-size: calc(22px * var(--fm-scale));
   font-weight: 700;
@@ -2871,28 +2835,6 @@
   font-size: calc(13px * var(--fm-scale));
   line-height: 1.5;
   text-align: center;
-}
-
-.fm-welcome-dots {
-  display: flex;
-  justify-content: center;
-  gap: 6px;
-  margin-bottom: 18px;
-}
-
-.fm-welcome-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--fm-cap2);
-}
-
-.fm-welcome-dot.is-done {
-  background: color-mix(in srgb, var(--fm-accent) 45%, transparent);
-}
-
-.fm-welcome-dot.is-on {
-  background: var(--fm-accent);
 }
 
 .fm-welcome-lockup {
@@ -3141,7 +3083,6 @@
   align-self: center;
   background: currentColor;
   content: "";
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 1.75h5l3.25 3.25v9.25H4z' fill='none' stroke='black' stroke-width='1.5' stroke-linejoin='round'/%3E%3Cpath d='M9 1.75V5h3.25' fill='none' stroke='black' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 1.75h5l3.25 3.25v9.25H4z' fill='none' stroke='black' stroke-width='1.5' stroke-linejoin='round'/%3E%3Cpath d='M9 1.75V5h3.25' fill='none' stroke='black' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
@@ -3295,7 +3236,6 @@
   border-radius: 4px;
   background: var(--fm-field);
   appearance: none;
-  -webkit-appearance: none;
 }
 
 :root[data-theme] .app-shell .fm-chat .chat-panel.is-in-panel .message-body .task-list-item input[type="checkbox"]:checked {
@@ -3708,7 +3648,7 @@
   transition-duration: 110ms, 110ms, 110ms, 70ms;
 }
 
-/* First run: each step slides in from the side you went; the step dots ease. */
+/* Slide each welcome step in from the direction of travel. */
 .fm-welcome-step {
   display: contents;
 }
@@ -3730,14 +3670,6 @@
 .fm-welcome-step > :nth-child(2) { animation-delay: 30ms; }
 .fm-welcome-step > :nth-child(3) { animation-delay: 60ms; }
 .fm-welcome-step > :nth-child(n + 4) { animation-delay: 90ms; }
-
-.fm-welcome-dot {
-  transition: background-color var(--amplefile-motion-base) var(--amplefile-ease-smooth), scale var(--amplefile-motion-base) var(--amplefile-ease-smooth);
-}
-
-.fm-welcome-dot.is-on {
-  scale: 1.25;
-}
 
 /* Highlights ease in: the message box's focus ring and every drop target. */
 .fm-field {

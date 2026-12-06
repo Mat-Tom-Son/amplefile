@@ -54,13 +54,20 @@ test("Customize Connected Folder isolates its popup and routes edits to the Conn
   assert.equal(document.getElementById("work")!.inert, true);
   await dom.act(() => document.querySelector<HTMLButtonElement>('[aria-label="Use Blue Color"]')!.click());
   await dom.act(() => document.querySelector<HTMLButtonElement>('[title="Undo the last appearance change"]')!.click());
-  await dom.act(() => {
-    const field = document.querySelector<HTMLInputElement>('[aria-label="Connected Folder name for Trip"]')!;
-    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(field, "Holiday");
+  const field = document.querySelector<HTMLInputElement>('[aria-label="Connected Folder name for Trip"]')!;
+  const typeName = (name: string) => dom.act(() => {
+    field.focus();
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(field, name);
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
+  await typeName("Unfinished");
+  await dom.press("Escape");
+  assert.equal(closes, 0);
+  assert.equal(field.value, "Trip");
+  await typeName("Holiday");
   await dom.act(() => document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
   assert.deepEqual(edits, ["customize:other-folder", "undo:other-folder", "rename:other-folder:Holiday"]);
+  await dom.act(() => dialog.querySelector<HTMLButtonElement>('[aria-label="Close Customize Connected Folder"]')!.focus());
   await dom.press("Escape");
   assert.equal(closes, 1);
   await dom.render(screen(false));

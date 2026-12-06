@@ -6,7 +6,7 @@ import type { TreeEntry, ConnectedFolderFileEvent } from "../../types";
 import { placeApiBase, placeEventsUrl, placeKey, type FileManagerPlace } from "./file-manager-places";
 import { folderListingMaxEntries, isHiddenName } from "./file-manager-layout";
 
-export type FolderListingStatus = "loading" | "ready" | "error";
+type FolderListingStatus = "loading" | "ready" | "error";
 
 interface ListingState {
   key: string;

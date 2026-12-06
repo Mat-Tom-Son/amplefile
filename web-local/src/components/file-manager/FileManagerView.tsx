@@ -85,7 +85,7 @@ import { useStandardFolders } from "./useFileManagerPlaces";
 import { useFileManagerActivity } from "./useFileManagerActivity";
 import { chatActivityKey } from "../../lib/chat-lifecycle";
 import { useIndexSetting } from "../../hooks/useIndexSetting";
-import { FileManagerPanel } from "./FileManagerPanel";
+import { FileManagerComposer, FileManagerPanel } from "./FileManagerPanel";
 import { ChatPanel, WorkerModelRow } from "../chat/ChatPanel";
 import { PaneResizer, panelWidthSpec, sidebarWidthSpec, usePaneWidth } from "./PaneResizer";
 import { BrowserPane, BrowserSplitResizer } from "./BrowserPane";
@@ -127,7 +127,7 @@ import { useFileManagerMenus } from "./useFileManagerMenus";
 import { QuickMenu } from "./FileManagerMenus";
 import { FileManagerSidebar } from "./FileManagerSidebar";
 import { SidebarFoot } from "./FileManagerSidebarPlaces";
-import { SetUpOffer, SuggestingComposer, WorkerReceipt } from "./FileManagerPanelParts";
+import { SetUpOffer, WorkerReceipt } from "./FileManagerPanelParts";
 import type { InfoDraft } from "./file-manager-tabs";
 import { fixtureLookup, fixtureRecents, type FixturePlaces } from "./file-manager-fixture-places";
 import { chatTitleOrNull, desktopErrorText, hiddenKey, joinNative, letterKey, listItemDomId, placeFileBridge, recentKey, sameFolder, type RecentItem } from "./file-manager-view-helpers";
@@ -188,7 +188,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   onError: (message: string | null) => void;
 }) {
   const fixtureMode = Boolean(fixture);
-  const indexEnabled = useIndexSetting(fixtureMode) !== false;
+  const indexEnabled = useIndexSetting(fixtureMode).enabled !== false;
   const mac = isMacOS();
   // Space asks Quick Look on the Mac; on another desktop (and in its sample
   // window) the window draws its own Preview. The plain browser has neither.
@@ -201,7 +201,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     connectedFolderIds: connectedFolders.map((item) => item.id).join("|"),
   });
   const { customizations } = connectedFolderCustomizations;
-  const [customizing, setCustomizing] = useState<{ connectedFolderId: string; section: ConnectedFolderAppearanceSection; onBack?: () => void } | null>(null);
+  const [customizing, setCustomizing] = useState<{ connectedFolderId: string; section?: ConnectedFolderAppearanceSection; onBack?: () => void } | null>(null);
   const customizingConnectedFolder = customizing ? connectedFolders.find((item) => item.id === customizing.connectedFolderId) ?? null : null;
   const standard = useStandardFolders(fixtureMode);
 
@@ -339,7 +339,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   const [renaming, setRenaming] = useState<TreeEntry | null>(null);
   const [newFolderTarget, setNewFolderTarget] = useState<NewFolderTarget | null>(null);
   const [newStandardFolderParent, setNewStandardFolderParent] = useState<string | null>(null);
-  const [versionHistory, setVersionHistory] = useState<TreeEntry | null>(null);
+  const [versionHistory, setVersionHistory] = useState<{ folder: ConnectedFolderSummary; file: TreeEntry } | null>(null);
   const [goToOpen, setGoToOpen] = useState(false);
   // Recents: files changed lately across the Connected Folders and the top of Desktop, Documents, and Downloads.
   const recentsOpen = activeTab.view === "recents";
@@ -530,13 +530,13 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       openPlaceInNewTab: (target) => openInNewTab({ place: target, path: "" }),
       openInNewWindow: !fixtureMode && window.ampleFileDesktop?.windows?.openInNewWindow ? (where) => openInNewWindow(where) : null,
       openEntryInNewWindow: (entry) => { const where = folderLocationOf(entry); if (where) openInNewWindow(where); },
-      showVersionHistory: connectedFolder ? setVersionHistory : null,
+      showVersionHistory: connectedFolder ? file => setVersionHistory({ folder: connectedFolder, file }) : null,
       showInfo,
       requestNewFolder, refresh: listing.refresh, putToWork, requestRename,
       deletePaths, copySelection: clipboard.copySelection, cutSelection: clipboard.cutSelection, pasteInto: clipboard.pasteInto,
       duplicateSelection, compressSelection: changes.compressSelection, extractArchive: changes.extractArchive, groupSelection: changes.groupSelection,
       canPaste: clipboard.canPaste,
-      customize: (target) => setCustomizing({ connectedFolderId: target.id, section: "banner" }),
+      customize: (target) => setCustomizing({ connectedFolderId: target.id }),
       removeConnectedFolder, organize, removeStandardFolder,
       createConnectedFolder: onCreateConnectedFolder, connectFolder: onOpenFolder,
     },
@@ -965,7 +965,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       if (!document.querySelector('[role="dialog"], .modal-backdrop')) showInfo();
     }
     else if (command === "toggle-hidden-files") toggleShowHiddenRef.current();
-    else if (command === "customize-connected-folder" && desktopAction.connectedFolderId) setCustomizing({ connectedFolderId: desktopAction.connectedFolderId, section: "banner", onBack: desktopAction.onBack });
+    else if (command === "customize-connected-folder" && desktopAction.connectedFolderId) setCustomizing({ connectedFolderId: desktopAction.connectedFolderId, onBack: desktopAction.onBack });
     // Close Tab (⌘W): nothing behind a dialog. While the Browser pane has the keyboard it closes the browser tab in
     // front, as it always has (a page that has the keyboard sends its own Close Tab through the desktop host, naming
     // itself). Anywhere else (the folder's list, a Chat's message box, the sidebar) it closes the folder tab in front,
@@ -1861,7 +1861,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
 
     {panelOpen ? <PaneResizer spec={panelWidthSpec} side="right" width={panelWidth} label="Resize the panel" shellRef={shellRef} otherPaneWidth={sidebarWidth} onCommit={setPanelWidth} /> : null}
     {panelOpen ? <FileManagerPanel indexEnabled={indexEnabled}
-      onCustomize={(section) => connectedFolder && setCustomizing({ connectedFolderId: connectedFolder.id, section: section ?? "banner" })}
+      onCustomize={(section) => connectedFolder && setCustomizing({ connectedFolderId: connectedFolder.id, section })}
       arriving={panelArriving}
       infoRequest={infoRequest}
       place={place}
@@ -1962,13 +1962,11 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
         entry: searchChosen,
         where: [searchChosenConnectedFolder.name, ...searchChosen.path.split("/").slice(0, -1)].join(" › "),
       } : null}
-      composer={connectedFolder && folderPanel ? ({ showSuggestions }) => <SuggestingComposer
-        path={location.path}
+      composer={connectedFolder && folderPanel ? ({ showSuggestions }) => <FileManagerComposer
         draft={infoDraft.text}
         preparing={infoDraft.preparing}
         onDraftChange={(text) => updateInfoDraft((current) => ({ ...current, text }))}
         showSuggestions={showSuggestions}
-        automationsOn={(folderAutomations.byConnectedFolder[connectedFolder.id] ?? []).some((automation) => automation.state === "on" || automation.state === "running")}
         placeholder={composerPlaceholder}
         chips={references}
         modelRow={<WorkerModelRow key={connectedFolder.id} connectedFolder={connectedFolder} fixtureMode={fixtureMode} revision={modelConfigurationRevision} onOpenModelSettings={(page) => page === "providers" ? onOpenSettings("ai-providers") : onOpenSettings("ai-models", connectedFolder.id)} />}
@@ -2006,8 +2004,6 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       onReplaceConnectedFolder={connectedFolderCustomizations.replace}
       onUndoConnectedFolder={connectedFolderCustomizations.undo}
       onResetConnectedFolder={connectedFolderCustomizations.reset}
-      // The file manager draws no banner: its Connected Folders are folders in their color, with their icon.
-      preview={<div className="fm-customize-preview"><TintedFolder {...folderLook(customizingConnectedFolder)} /></div>}
       onClose={() => setCustomizing(null)}
     >
       {/* Its Worker's model and instructions; Back from Settings → AI Models returns here. */}
@@ -2046,6 +2042,6 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     {renaming ? <TextInputModal title="Rename" label="Name" initialValue={renaming.name} confirmLabel="Rename" onSubmit={(name) => renameEntry(renaming, name)} onClose={() => setRenaming(null)} /> : null}
     {newFolderTarget ? <NewFolderModal target={newFolderTarget} fixtureMode={fixtureMode} onCreated={(folder) => { setNewFolderTarget(null); void listing.refresh().then(() => select([folder.path])); }} onClose={() => setNewFolderTarget(null)} /> : null}
     {newStandardFolderParent !== null ? <TextInputModal title="New Folder" label="Name" initialValue="untitled folder" confirmLabel="Create" onSubmit={(name) => createStandardFolder(newStandardFolderParent, name)} onClose={() => setNewStandardFolderParent(null)} /> : null}
-    {versionHistory && connectedFolder ? <FileVersionHistoryModal connectedFolder={connectedFolder} filePath={versionHistory.path} fileName={versionHistory.name} onClose={() => setVersionHistory(null)} onRestored={() => void listing.refresh()} /> : null}
+    {versionHistory ? <FileVersionHistoryModal connectedFolder={versionHistory.folder} filePath={versionHistory.file.path} fileName={versionHistory.file.name} onClose={() => setVersionHistory(null)} onRestored={() => void listing.refresh()} /> : null}
   </div>;
 }

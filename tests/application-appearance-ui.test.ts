@@ -29,6 +29,8 @@ test("appearance controls affect the shared document, preserve explicit Connecte
   assert.ok(document.querySelector(".appearance-settings-preview")!.compareDocumentPosition(document.querySelector(".appearance-settings-presets")!) & Node.DOCUMENT_POSITION_FOLLOWING);
   await dom.act(() => document.querySelector<HTMLButtonElement>('[aria-label="Paper Preset"]')!.click());
   assert.equal(document.querySelector(".appearance-settings-status-row"), null, "applying a preset does not reserve a notice strip above Preview");
+  const paper = document.querySelector<HTMLButtonElement>('[aria-label="Paper Preset"]')!;
+  assert.equal(paper.getAttribute("aria-pressed"), "true");
   assert.equal(document.documentElement.dataset.appearancePalette, "paper");
   assert.equal(document.documentElement.getAttribute("data-appearance-reading-font"), "serif", "the stylesheets can tell which Reading Font is chosen");
   assert.equal(document.documentElement.getAttribute("data-amplefile-font"), "default", "App Font reaches the attribute the stylesheets select");
@@ -37,6 +39,7 @@ test("appearance controls affect the shared document, preserve explicit Connecte
   await dom.act(() => { changeSelect("Reading Size", "22"); changeSelect("List Density", "spacious"); changeSelect("Your Messages", "quiet"); });
   assert.equal(document.documentElement.style.getPropertyValue("--amplefile-reading-size"), "22px");
   assert.equal(document.documentElement.dataset.appearanceDensity, "spacious");
+  assert.equal(paper.getAttribute("aria-pressed"), "false");
   assert.equal(document.documentElement.dataset.appearanceMessages, "quiet");
   await dom.act(() => Array.from(document.querySelectorAll("button")).find((button) => button.textContent === "Undo")!.click());
   assert.equal(document.documentElement.dataset.appearanceMessages, "tinted");

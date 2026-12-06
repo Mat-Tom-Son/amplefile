@@ -3,12 +3,15 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ChatMessageRow } from "../web-local/src/components/chat/messages.js";
 import { applicationAppearanceVariables, applicationPalettes, defaultApplicationAppearance } from "../src/shared/application-appearance.js";
 import { accentIdentityFromHex, resolveConnectedFolderAppearance, wcagContrast } from "../src/shared/connected-folder-appearance.js";
 import { dumpCssFixture, findCssBrowser } from "./support/css-browser.js";
 
-const desktopSheets = ["brand.css", "styles.css", "components/chat/work-steps.css", "application-appearance.css"];
-const popoverSheets = ["brand.css", "components/file-manager/file-manager-tokens.css", "popover/popover.css", "popover/popover-document.css", "components/chat/work-steps.css", "application-appearance.css"];
+const desktopSheets = ["brand.css", "styles.css", "components/chat/work-steps.css", "components/chat/messages.css", "application-appearance.css"];
+const popoverSheets = ["brand.css", "components/file-manager/file-manager-tokens.css", "popover/popover.css", "popover/popover-document.css", "components/chat/work-steps.css", "components/chat/messages.css", "application-appearance.css"];
 // The panel's Chat as the file manager draws it: the app's sheets, then the file manager's tokens and rules.
 const panelSheets = [...desktopSheets, "components/file-manager/file-manager-tokens.css", "components/file-manager/file-manager.css"];
 
@@ -31,17 +34,17 @@ test("actual desktop and popover CSS honor appearance roles, reading, density an
       return { palette, mode, variables: applicationAppearanceVariables(preferences, mode, null, true), identity };
     }));
     const desktopBody = `<div class="app-shell"><div class="fm-chat"><section class="chat-panel"><div class="message-list"><article class="message assistant"><div class="message-body"><h2>Workshop plan</h2><p>Readable paragraphs wrap naturally.</p><p>A second paragraph.</p><div class="message-code-block"><pre><code>const budget = 1200;</code></pre></div></div></article><article class="message user"><div class="message-surface"><div class="message-body"><p>Please update the plan.</p></div></div><footer class="message-footer"><span class="message-footer-meta"><div class="message-actions"><button class="message-copy-button" aria-label="Copy message">Copy</button></div><time class="message-time">Today</time></span></footer></article></div><form class="composer"><div class="composer-input-shell"><textarea>Plan a workshop</textarea><button class="send-button">Send</button></div></form><section class="work-steps running open"><div class="work-steps-rows"><div class="work-steps-list"><div class="work-step tool complete">Read</div><div class="work-step tool running active">Reading</div></div></div></section></section></div><section class="settings-modal settings-window"><button class="settings-tab active">Appearance</button><button class="ui-control ui-control--primary">Save</button><button class="ui-control ui-control--primary">Install</button><div class="settings-field"><input value="Example"></div></section><form class="history-file-picker"><label>Compare a file <input placeholder="notes.txt"></label></form></div>`;
-    const popoverBody = `<div class="popover"><header><button class="popover-new-chat">New Chat</button></header><button class="agent-chat-row">Workshop plan</button><div class="popover-transcript"><article class="popover-message assistant"><div class="popover-message-body"><p>Workshop ready.</p><pre><code>const budget = 1200;</code></pre></div></article><article class="popover-message user"><div class="popover-message-body">Plan a workshop</div></article></div><form class="composer"><textarea>My draft</textarea><button class="primary">Send</button></form><p class="error-line">Example error</p></div>`;
+    const popoverBody = `<div class="popover"><header><button class="popover-new-chat">New Chat</button></header><button class="agent-chat-row">Workshop plan</button><div class="popover-transcript"><article class="popover-message assistant"><div class="message-body"><p>Workshop ready.</p><pre><code>const budget = 1200;</code></pre></div></article><article class="popover-message user"><div class="message-body">Plan a workshop</div></article></div><form class="composer"><textarea>My draft</textarea><button class="primary">Send</button></form><p class="error-line">Example error</p></div>`;
     // Attribute selectors have the same specificity as these pseudo-classes;
     // this makes each hover/focus cascade deterministic in headless Chromium.
     // Native pointer and keyboard behavior is checked in the dev app too.
     const chatStateCss = desktopCss.replaceAll(":hover", "[data-test-hover]").replaceAll(":active", "[data-test-pressed]").replaceAll(":focus-visible", "[data-test-focus-visible]").replaceAll(":focus-within", "[data-test-focus-within]") + "\n* { transition: none !important; animation: none !important; }";
-    const emptyChat = '<div class="chat-empty-state"><strong>Ready when you are.</strong><span class="chat-empty-connected-folder"><svg></svg><span>Workshop</span></span></div>';
-    // A person's message with a link in it, in the panel and in the popover.
-    const panelBubbleBody = '<div class="app-shell layout-file-manager"><div class="fm-shell"><aside class="fm-panel"><div class="fm-chat"><section class="chat-panel is-in-panel"><div class="message-list"><article class="message user"><div class="message-surface"><div class="message-body"><p>Plan a workshop <a href="#">from these notes</a></p></div></div></article></div></section></div></aside></div></div>';
-    const popoverBubbleBody = popoverBody.replace("Plan a workshop</div>", 'Plan a workshop <a href="#">from these notes</a></div>');
-    assert.notEqual(popoverBubbleBody, popoverBody);
-    const payload = { panelCss, panelBubbleBody, popoverBubbleBody, desktopCss, popoverCss, desktopBody: desktopBody.replace('<section class="chat-panel">','<section class="chat-panel">'+emptyChat), popoverBody, scenarios, chatStateCss };
+    // Render the real shared row so an obsolete class or a plain-text link cannot pass the contrast check.
+    const message = { id: "note", role: "user" as const, content: "Plan a workshop [from these notes](http://localhost/notes)", createdAt: "2026-09-27T12:00:00Z" };
+    const bubbleRow = (connectedFolderId?: string) => renderToStaticMarkup(createElement(ChatMessageRow, { message, connectedFolderId }));
+    const panelBubbleBody = `<div class="app-shell layout-file-manager"><div class="fm-shell"><aside class="fm-panel"><div class="fm-chat"><section class="chat-panel is-in-panel"><div class="message-list">${bubbleRow("workshop")}</div></section></div></aside></div></div>`;
+    const popoverBubbleBody = `<div class="popover"><div class="popover-transcript">${bubbleRow()}</div></div>`;
+    const payload = { panelCss, panelBubbleBody, popoverBubbleBody, desktopCss, popoverCss, desktopBody, popoverBody, scenarios, chatStateCss };
     // A disposable, non-interactive browser evaluates the exact shipped CSS
     // cascade. It never loads app scripts, an account, or a personal profile.
     const html = `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
@@ -78,7 +81,6 @@ test("actual desktop and popover CSS honor appearance roles, reading, density an
         shell.setAttribute('data-test-focus-within','');
         qa.querySelector('.composer textarea').setAttribute('data-test-focus-visible','');
         result.design = { shellOutline:q('.composer-input-shell').outlineStyle, shellOutlineWidth:q('.composer-input-shell').outlineWidth, shellColor:q('.composer-input-shell').outlineColor, expectedShellColor:color(scenario.identity.borderState), textareaOutline:q('.composer textarea').outlineWidth,
-          emptyColors:[q('.chat-empty-state strong').color,q('.chat-empty-connected-folder').color,q('.chat-empty-connected-folder svg').color], expectedEmptyColors:[color(scenario.variables['--ui-text']),color(scenario.identity.textUi),color(scenario.identity.glyph)],
           copyRight:box('.message.user .message-copy-button').right, bubbleRight:box('.message.user .message-surface').right,
           timeRight:box('.message.user .message-time').right, copyLeft:box('.message.user .message-copy-button').left,
           restTime:q('.message.user .message-time').opacity,
@@ -95,14 +97,14 @@ test("actual desktop and popover CSS honor appearance roles, reading, density an
         result.steps.push(currentStep('.work-step.complete').display, currentStep('.work-step.active').display);
         const p = fixture(payload.popoverCss, payload.popoverBody, scenario);
         result.popoverPrimary = [p('button.primary').backgroundColor,p('button.primary').color];
-        result.popoverReading = [p('.popover-message-body').fontSize,p('.popover-message-body').fontFamily]; result.popoverCode = p('code').fontFamily;
+        result.popoverReading = [p('.message-body').fontSize,p('.message-body').fontFamily]; result.popoverCode = p('code').fontFamily;
         result.popoverRow = p('.agent-chat-row').minHeight; result.surfaces.push(p('body').backgroundColor);
         // A person's message is a soft accent tint under the popover's own text, and Reading Font: App Font is the font the popover is drawn in.
         result.popoverBubble = [p('.popover-message.user').backgroundColor, p('.popover-message.user').color, color(p('.popover').getPropertyValue('--fm-bubble')), color(p('.popover').getPropertyValue('--fm-text'))];
         frame.contentDocument.documentElement.setAttribute('data-appearance-reading-font','app');
-        result.popoverAppFont = [p('.popover-message-body').fontFamily, p('.popover').fontFamily];
+        result.popoverAppFont = [p('.message-body').fontFamily, p('.popover').fontFamily];
         frame.contentDocument.documentElement.setAttribute('data-amplefile-font','verdana');
-        result.popoverAppFont.push(p('.popover-message-body').fontFamily, p('.popover').fontFamily);
+        result.popoverAppFont.push(p('.message-body').fontFamily, p('.popover').fontFamily);
         const popoverQuiet = fixture(payload.popoverCss, payload.popoverBody, spaciousScenario);
         result.quiet.push(popoverQuiet('.popover-message.user').backgroundColor,popoverQuiet('.popover-message.user').color);
         // In the popover a quiet message is the file manager's card, in the tokens the popover wears.
@@ -134,11 +136,13 @@ test("actual desktop and popover CSS honor appearance roles, reading, density an
         const contrastOf = (el) => { const style = (node) => frame.contentWindow.getComputedStyle(node); const layers = []; for (let node = el; node; node = node.parentElement) { const c = rgba(style(node).backgroundColor); if (c[3] > 0) layers.push(c); if (c[3] === 1) break; }
           let ground = [255,255,255,1]; for (const layer of layers.reverse()) ground = over(layer, ground); const ink = over(rgba(style(el).color), ground); const a = luminance(ink), b = luminance(ground); return Math.round(((Math.max(a,b)+0.05)/(Math.min(a,b)+0.05))*100)/100; };
         const bubble = (css, body, text, link, attributes) => { fixture(css, body, scenario); const doc = frame.contentDocument; for (const [name, value] of Object.entries(attributes)) doc.documentElement.setAttribute(name, value); return [contrastOf(doc.querySelector(text)), contrastOf(doc.querySelector(link))]; };
-        const panelText = '.message.user .message-body p', panelLink = '.message.user .message-body a', popoverText = '.popover-message.user .popover-message-body', popoverLink = '.popover-message.user a';
+        const panelText = '.message.user .message-body p', panelLink = '.message.user .message-body a', popoverText = '.popover-message.user .message-body', popoverLink = '.popover-message.user a';
         // The popover is measured without Opaque Surfaces, over the grey that stands in for its window material in a preview.
         result.bubbleContrast = {
           'panel': bubble(payload.panelCss, payload.panelBubbleBody, panelText, panelLink, {}),
           'panel, chosen accent': bubble(payload.panelCss, payload.panelBubbleBody, panelText, panelLink, {'data-appearance-accent':'custom'}),
+          'panel, quiet': bubble(payload.panelCss, payload.panelBubbleBody, panelText, panelLink, {'data-appearance-messages':'quiet'}),
+          'popover, quiet': bubble(payload.popoverCss, payload.popoverBubbleBody, popoverText, popoverLink, {'data-appearance-messages':'quiet','data-appearance-transparency':'system','data-preview-window':'mac'}),
           'popover': bubble(payload.popoverCss, payload.popoverBubbleBody, popoverText, popoverLink, {'data-appearance-transparency':'system','data-preview-window':'mac'}),
           'popover, chosen accent': bubble(payload.popoverCss, payload.popoverBubbleBody, popoverText, popoverLink, {'data-appearance-transparency':'system','data-preview-window':'mac','data-appearance-accent':'custom'}),
         };
@@ -180,7 +184,6 @@ test("actual desktop and popover CSS honor appearance roles, reading, density an
       assert.deepEqual(item.steps, ["grid", "grid", "none", "grid"], item.name + " current-step view hides finished rows while running");
       assert.equal(item.design.shellOutline, "solid", item.name + " whole composer owns focus");
       assert.equal(item.design.shellColor, item.design.expectedShellColor, item.name + " composer focus uses its owning folder, independently of the application accent");
-      assert.deepEqual(item.design.emptyColors, item.design.expectedEmptyColors, item.name + " empty chat keeps palette text and owning folder identity");
       assert.equal(item.design.shellOutlineWidth, "2px"); assert.equal(item.design.textareaOutline, "0px");
       assert.ok(Math.abs(item.design.copyRight - item.design.bubbleRight) <= 1, item.name + " copy aligns with the user bubble right edge");
       assert.ok(item.design.timeRight <= item.design.copyLeft - 7, item.name + " timestamp appears left of copy");

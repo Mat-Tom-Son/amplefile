@@ -104,10 +104,10 @@ test("first run offers Computer Control", async (t) => {
   Object.defineProperty(window, "ampleFileDesktop", { value: { app: { platform: "darwin" }, api: {} }, configurable: true });
   await dom.render(createElement(FileManagerWelcome, { agentConfigured: true, fixtureMode: false, onAiConnected: () => {}, onPutToWork: async () => {}, onCreateConnectedFolder: () => {}, onOpenFolder: () => {} }));
   const button = (text: RegExp) => [...document.querySelectorAll("button")].find((item) => text.test(item.textContent ?? ""));
-  const heading = () => document.querySelector(".fm-welcome-step h2")?.textContent;
+  const heading = () => document.querySelector("h1")?.textContent;
   await dom.act(() => button(/^Get Started$/)!.click());
   await dom.waitFor(() => heading() === "Let Your Worker Use Your Mac");
-  assert.equal(document.querySelector(".fm-welcome-dots")?.getAttribute("aria-label"), "Step 2 of 3");
+  assert.equal(document.querySelector('header [role="status"]')?.textContent, "Step 2 of 3");
   await dom.act(() => button(/^Computer Control/)!.click());
   await dom.waitFor(() => Boolean(button(/^Allow Computer Control$/)));
   await dom.act(() => button(/^Continue$/)!.click());
@@ -126,7 +126,7 @@ test("an unsupported Mac offers no Computer Control setup in the welcome or Sett
   await dom.settle();
   const start = [...document.querySelectorAll("button")].find((item) => item.textContent === "Get Started");
   await dom.act(() => start!.click());
-  assert.equal(document.querySelector(".fm-welcome-step h2")?.textContent, "Connect Your First Folder");
+  assert.equal(document.querySelector("h1")?.textContent, "Connect Your First Folder");
 
   await dom.render(createElement(ComputerControlSetup));
   await dom.waitFor(() => document.querySelector('[role="status"]')?.textContent === "Unavailable");

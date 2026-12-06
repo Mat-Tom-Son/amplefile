@@ -15,7 +15,7 @@ import { desktopErrorText, internalDragType, type PlaceFileBridge } from "./file
 import { moveResultMessage } from "./move-result";
 import type { FileChanges } from "./useFileChanges";
 
-export interface FileDropsContext {
+interface FileDropsContext {
   fixtureMode: boolean;
   place: FileManagerPlace;
   placeRoot: string;

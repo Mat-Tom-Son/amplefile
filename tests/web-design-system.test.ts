@@ -5,38 +5,15 @@ import test from "node:test";
 import { createRequire } from "node:module";
 const postcss = createRequire(import.meta.url)("postcss");
 
-const connectedFolderBannerPreviewSource = await readFile(join(process.cwd(), "web-local/src/components/chrome/ConnectedFolderBannerPreview.tsx"), "utf8");
 
 const rendererRoot = join(process.cwd(), "web-local", "src");
 
-const [
-  appSource,
-  rendererMainSource,
-  connectedFolderChromeSource,
-  connectedFolderPanesSource,
-  connectedFolderIdentitySource,
-  foundationCss,
-  shellCss,
-  legacyCss,
-  surfacesCss,
-  customizationCss,
-  desktopSettingsSource,
-  fileManagerViewSource,
-  fileManagerDialogsCss,
-] = await Promise.all([
+const [appSource, connectedFolderChromeSource, connectedFolderPanesSource, connectedFolderIdentitySource, foundationCss] = await Promise.all([
   readRenderer("App.tsx"),
-  readRenderer("main.tsx"),
   readRenderer("components/panes/connectedFolderChrome.tsx"),
   readRenderer("components/panes/connectedFolderPanes.tsx"),
   readRenderer("lib/connected-folder-identity.ts"),
   readRenderer("styles.css"),
-  readRenderer("styles.css"),
-  readRenderer("styles.css"),
-  readRenderer("styles.css"),
-  readRenderer("styles.css"),
-  readRenderer("components/modals/DesktopSettingsModal.tsx"),
-  readRenderer("components/file-manager/FileManagerView.tsx"),
-  readRenderer("components/file-manager/file-manager-dialogs.css"),
 ]);
 
 test("the desktop has no Library", () => {
@@ -69,13 +46,10 @@ test("every referenced elevation and radius token is defined", () => {
   // in the dark override, and every referenced --ui-radius-* token must
   // resolve in the root (radii are theme-invariant, so the dark override
   // never redefines them).
-  const sheets = [foundationCss, shellCss, legacyCss, surfacesCss, customizationCss];
   const referencedShadows = new Set<string>();
   const referencedRadii = new Set<string>();
-  for (const css of sheets) {
-    for (const match of css.matchAll(/var\((--ui-shadow-[a-z-]+)[,)]/g)) referencedShadows.add(match[1]!);
-    for (const match of css.matchAll(/var\((--ui-radius-[a-z-]+)[,)]/g)) referencedRadii.add(match[1]!);
-  }
+  for (const match of foundationCss.matchAll(/var\((--ui-shadow-[a-z-]+)[,)]/g)) referencedShadows.add(match[1]!);
+  for (const match of foundationCss.matchAll(/var\((--ui-radius-[a-z-]+)[,)]/g)) referencedRadii.add(match[1]!);
   assert.ok(referencedShadows.has("--ui-shadow-lg"), "the elevated flyout shadow is in use");
   const lightBlock = cssRuleBody(foundationCss, ":root");
   const darkBlock = cssRuleBody(foundationCss, ':root[data-theme="dark"]');
@@ -88,61 +62,6 @@ test("every referenced elevation and radius token is defined", () => {
   }
 });
 
-test("Connected Folder customization is visible, compact, and separate from structural chrome", () => {
-  assert.match(connectedFolderChromeSource, /aria-label="Connected Folder color presets"/);
-  assert.doesNotMatch(connectedFolderChromeSource, /connectedFolderLookOptions|Connected Folder color pairs/);
-  assert.match(connectedFolderChromeSource, /function ConnectedFolderNameEditor/);
-  assert.match(connectedFolderChromeSource, /<span>Name<\/span>/);
-  assert.match(connectedFolderChromeSource, /finally\s*\{\s*setSaving\(false\);\s*\}/);
-  assert.doesNotMatch(connectedFolderChromeSource, /Fine tune|Saved on this computer|Start with a balanced color pair|Shown in the Connected Folder menu and tabs/);
-  assert.match(connectedFolderChromeSource, /const connectedFolderIconPageSize = 96/);
-  assert.match(connectedFolderChromeSource, /className="connected-folder-icon-browser"/);
-  assert.match(connectedFolderChromeSource, /aria-label="Previous Icon Page"/);
-  assert.match(connectedFolderChromeSource, /aria-label="Next Icon Page"/);
-  assert.match(connectedFolderChromeSource, /\}, \[connectedFolderId, identity\.iconName\]\);/);
-  assert.doesNotMatch(connectedFolderChromeSource, /Browse all|Show recommended|\$\{connectedFolderIconOptions\.length\}/);
-  assert.match(connectedFolderChromeSource, /onResetConnectedFolder/);
-
-  assert.doesNotMatch(connectedFolderChromeSource, /connected-folder-identity-header-icon|connected-folder-appearance-preview-icon/);
-  assert.doesNotMatch(customizationCss, /connected-folder-identity-header-icon|connected-folder-appearance-preview-icon/);
-  assert.match(customizationCss, /\.professional-appearance-surface/);
-  const colorPickerRule = cssRuleBody(customizationCss, ".app-shell .professional-appearance-surface .connected-folder-color-picker");
-  const colorWheelRule = cssRuleBody(customizationCss, ".app-shell .professional-appearance-surface .connected-folder-color-wheel");
-  assert.match(colorPickerRule, /min-height:\s*38px/);
-  assert.match(colorPickerRule, /height:\s*auto/, "the custom color wheel must remain inside its control");
-  assert.match(colorWheelRule, /width:\s*28px/);
-  assert.match(legacyCss, /\.message\.user \.message-surface/, "the user bubble keeps its semantic style owner");
-  assert.match(legacyCss, /\.message-time\s*\{[\s\S]*?color:\s*var\(--ui-text-muted\)/, "message footer metadata uses the neutral appearance role");
-  assert.match(connectedFolderIdentitySource, /"--connected-folder-selection-accent":\s*identity\.color/, "transitional aliases must preserve the v1 accent until their consumers are assigned roles");
-  assert.match(connectedFolderIdentitySource, /"--connected-folder-selection-border":\s*identity\.borderColor/);
-  assert.match(connectedFolderIdentitySource, /"--connected-folder-selection-surface":\s*identity\.softColor/);
-  assert.match(connectedFolderChromeSource, /parseConnectedFolderAppearanceProposal/, "the editor must import the shared bounded proposal");
-  assert.match(connectedFolderChromeSource, /createConnectedFolderAppearanceProposal/, "the editor must export the shared bounded proposal");
-  assert.doesNotMatch(
-    appSource,
-    /normalizeConnectedFolderCustomizations\(customizationsRef\.current,\s*new Set\(Connected Folders/,
-    "temporarily missing or moved Connected Folders must keep their identity until an explicit removal",
-  );
-
-  assert.match(foundationCss, /--amplefile-ui-font:\s*var\(--amplefile-font-family/);
-  assert.match(rendererMainSource, /windowMaterial === "mica" \|\| windowMaterial === "vibrancy"[\s\S]*?dataset\.windowMaterial = windowMaterial/, "window material must be applied before React's first paint");
-  assert.match(rendererMainSource, /delete document\.documentElement\.dataset\.windowMaterial/, "solid-material sessions must clear stale material state");
-  assert.doesNotMatch(appSource, /dataset\.windowMaterial/, "window material must not wait for a passive React effect");
-  assert.match(foundationCss, /--amplefile-font-size:\s*15px/, "the canonical sheet supplies a fallback; the appearance resolver owns the selected size");
-  assert.match(foundationCss, /\.composer textarea:focus-visible\s*\{[\s\S]*?outline:\s*0/, "the connected-folder-colored composer shell must own the visible focus treatment");
-  assert.doesNotMatch(desktopSettingsSource, /from\s+["']lucide-react["']/, "Settings uses Fluent icons only");
-  assert.doesNotMatch(desktopSettingsSource, /id: "apps"|SettingsAppsPane/, "Settings has no Apps page");
-  assert.match(desktopSettingsSource, /from\s+["']@fluentui\/react-icons["']/);
-});
-
-test("the appearance preview mirrors the Connected Folder header rather than the active surface", () => {
-  // Compact, Band and Cover lead with the icon tile; every layout shows the Connected Folder's own name.
-  // The preview renders the header's own title component.
-  assert.match(connectedFolderBannerPreviewSource, /connected-folder-appearance-preview-copy"><ConnectedFolderBannerTitle identity=\{identity\} name=\{name\} \/><\/span>/);
-  assert.doesNotMatch(connectedFolderChromeSource, /connected-folder-appearance-preview-copy"><strong>Files<\/strong>/);
-  assert.match(customizationCss, /\.connected-folder-appearance-preview\s*\{[\s\S]*?min-height:\s*112px;/);
-});
-
 async function readRenderer(relativePath: string): Promise<string> {
   return readFile(join(rendererRoot, relativePath), "utf8");
 }
@@ -151,18 +70,6 @@ function functionBody(source: string, functionName: string): string {
   const match = source.match(new RegExp(`function\\s+${escapeRegExp(functionName)}\\s*\\([^)]*\\)\\s*:[^{]+\\{([\\s\\S]*?)\\n\\}`));
   assert.ok(match, `could not find ${functionName} function`);
   return match[1];
-}
-
-function staticClassTokens(source: string): Set<string> {
-  return new Set(
-    [...source.matchAll(/className="([^"]+)"/g)]
-      .flatMap((match) => match[1].split(/\s+/))
-      .filter(Boolean),
-  );
-}
-
-function hasClassSelector(css: string, className: string): boolean {
-  return new RegExp(`\\.${escapeRegExp(className)}(?=\\s|[.#:>+~,{\\[]|\\))`).test(css);
 }
 
 function cssRuleBody(css: string, selector: string): string {

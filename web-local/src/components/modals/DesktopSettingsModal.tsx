@@ -51,7 +51,7 @@ export interface SettingsDestination {
 
 const noFolders: ConnectedFolderSummary[] = [];
 
-export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, connectedFolders = noFolders, fixture, connectedFolder, fixtureMode = false, destination, onClose, onBackToCustomization, updateStatus, onUpdateAction }: {
+export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, connectedFolders = noFolders, fixture, connectedFolder, fixtureMode = false, destination, onClose, onBackToCustomization, updateStatus, updateReadFailure, onUpdateAction }: {
   appearance: ApplicationAppearanceController;
   connectedFolders?: ConnectedFolderSummary[];
   fixture?: ConnectedFolderUiFixture | null;
@@ -62,6 +62,7 @@ export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, c
   onClose: () => void;
   onBackToCustomization?: () => void;
   updateStatus: DesktopUpdateStatus | null;
+  updateReadFailure?: { message: string; retry: () => void };
   onUpdateAction?: () => void;
 }) {
   const [narrowNavigation, setNarrowNavigation] = useState(() => window.matchMedia("(max-width: 700px)").matches);
@@ -244,11 +245,19 @@ export function DesktopSettingsModal({ appearance, onCustomizeConnectedFolder, c
               <div className="settings-tab-panel" id="settings-panel-about" role="tabpanel" aria-labelledby="settings-tab-about">
                 <section className="settings-section">
                   <AmpleFileLockup className="about-amplefile-brand" />
-                  <dl className="context-meta-grid"><div><dt>Version</dt><dd>{window.ampleFileDesktop?.app.version ?? (fixtureMode ? fixtureAppVersion : "Development")}</dd></div><div><dt>Storage</dt><dd>Local</dd></div><div><dt>License</dt><dd>MIT</dd></div></dl>
+                  <dl className="context-meta-grid"><div><dt>Version</dt><dd>{window.ampleFileDesktop?.app.version ?? (fixtureMode ? fixtureAppVersion : "Development")}</dd></div><div><dt>License</dt><dd>MIT</dd></div></dl>
                   <IconCredits />
                 </section>
                 <section className="settings-section update-settings-section" aria-labelledby="desktop-update-settings-title">
-                  <div><SettingsHeading id="desktop-update-settings-title">Updates</SettingsHeading><p>{shownUpdateStatus?.message ?? "Updates require the desktop app."}</p>{shownUpdateStatus?.error ? <SettingsError>{shownUpdateStatus.error}</SettingsError> : null}{shownUpdateStatus?.phase === "downloading" && shownUpdateStatus.progressPercent !== null ? <progress max={100} value={shownUpdateStatus.progressPercent}>{Math.round(shownUpdateStatus.progressPercent)}%</progress> : null}</div>
+                  <div>
+                    <SettingsHeading id="desktop-update-settings-title">Updates</SettingsHeading>
+                    {!shownUpdateStatus && updateReadFailure
+                      ? <SettingsError onRetry={updateReadFailure.retry}>Couldn’t read update status. {updateReadFailure.message}</SettingsError>
+                      : <p role="status">{shownUpdateStatus?.message ?? (window.ampleFileDesktop?.updates ? "Reading update status…" : "Updates require the desktop app.")}</p>}
+                    {shownUpdateStatus?.error && <SettingsError>{shownUpdateStatus.error}</SettingsError>}
+                    {shownUpdateStatus?.phase === "downloading" && shownUpdateStatus.progressPercent !== null &&
+                      <progress aria-label="Update Download" max={100} value={shownUpdateStatus.progressPercent}>{Math.round(shownUpdateStatus.progressPercent)}%</progress>}
+                  </div>
                   {updateAction && shownUpdateStatus?.supported ? <button className="ui-control" type="button" disabled={updateIsBusy(shownUpdateStatus.phase)} onClick={updateAction}><ArrowClockwise20Regular className={shownUpdateStatus.phase === "checking" || shownUpdateStatus.phase === "downloading" ? "spin" : undefined} />{updateActionLabel(shownUpdateStatus)}</button> : null}
                 </section>
               </div>

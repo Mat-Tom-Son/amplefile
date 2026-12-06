@@ -108,8 +108,10 @@ test("Save sends only edited fields and their originals, preserving a Worker’s
   await view.type(purpose, "Household tax paperwork.");
   await view.dom.act(() => view.button("Add Accepts Entry").click());
   const accepts = view.container.querySelector<HTMLInputElement>('input[aria-label="Accepts, entry 1"]')!;
+  assert.equal(document.activeElement, accepts);
   await view.type(accepts, "Pay stubs");
   await view.dom.act(() => view.button("Remove Produces entry 1").click());
+  assert.equal(document.activeElement, view.button("Add Produces Entry"));
   // Eight entries is the bound: the eighth Add Entry leaves no ninth.
   for (let i = 0; i < 7; i += 1) await view.dom.act(() => view.button("Add Ask It For Entry").click());
   assert.equal(view.button("Add Ask It For Entry").disabled, true);

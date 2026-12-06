@@ -39,7 +39,7 @@ function animate(element: Element, frames: Keyframe[], options: KeyframeAnimatio
   return animation;
 }
 
-export function motionReduced(doc: Document = document): boolean {
+function motionReduced(doc: Document = document): boolean {
   return doc.documentElement.dataset.appearanceMotion === "reduce"
     || Boolean(doc.defaultView?.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 }

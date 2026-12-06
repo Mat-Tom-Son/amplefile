@@ -29,7 +29,7 @@ import {
  * this computer between launches, under this window's own key
  * (lib/window-storage.ts): two windows never restore each other's tabs.
  */
-export const folderTabsStorageKey = () => windowStorageKey("amplefile.file-manager.tabs.v1");
+const folderTabsStorageKey = () => windowStorageKey("amplefile.file-manager.tabs.v1");
 
 /**
  * The Chat a tab's panel holds (docs/product-model.md): one per tab, in the

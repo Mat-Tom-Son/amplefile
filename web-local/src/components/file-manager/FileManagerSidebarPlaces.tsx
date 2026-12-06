@@ -12,7 +12,7 @@ import { DriveGlyph, EjectGlyph, SettingsGlyph, TrashGlyph } from "./file-manage
  */
 
 /** A sidebar row's click handlers: its own click, and ⌘-click (Ctrl-click) or a middle click for a new tab. */
-export interface SidebarOpenProps {
+interface SidebarOpenProps {
   onClick: (event: MouseEvent<HTMLElement>) => void;
   onMouseDown?: (event: MouseEvent<HTMLElement>) => void;
   onAuxClick?: (event: MouseEvent<HTMLElement>) => void;

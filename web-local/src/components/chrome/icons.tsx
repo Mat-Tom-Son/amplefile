@@ -1,14 +1,12 @@
 import type { CSSProperties } from "react";
 import {
   Warning16Regular, Warning20Regular,
-  AddCircle16Regular, AddCircle20Regular,
   Archive16Regular, Archive20Regular,
   ArrowClockwise16Regular, ArrowClockwise20Regular,
   ArrowDown16Regular, ArrowDown20Regular,
   ArrowUndo16Regular, ArrowUndo20Regular,
   ArrowUp16Regular, ArrowUp20Regular,
   Checkmark16Regular, Checkmark20Regular,
-  ChevronDown16Regular, ChevronDown20Regular,
   ChevronLeft16Regular, ChevronLeft20Regular,
   ChevronRight16Regular, ChevronRight20Regular,
   Circle16Regular, Circle20Regular,
@@ -56,11 +54,9 @@ export const Archive = icon("Archive", Archive16Regular, Archive20Regular);
 export const ArrowDown = icon("ArrowDown", ArrowDown16Regular, ArrowDown20Regular);
 export const ArrowUp = icon("ArrowUp", ArrowUp16Regular, ArrowUp20Regular);
 export const Check = icon("Check", Checkmark16Regular, Checkmark20Regular);
-export const ChevronDown = icon("ChevronDown", ChevronDown16Regular, ChevronDown20Regular);
 export const ChevronLeft = icon("ChevronLeft", ChevronLeft16Regular, ChevronLeft20Regular);
 export const ChevronRight = icon("ChevronRight", ChevronRight16Regular, ChevronRight20Regular);
 export const Circle = icon("Circle", Circle16Regular, Circle20Regular);
-export const CirclePlus = icon("CirclePlus", AddCircle16Regular, AddCircle20Regular);
 export const Clock3 = icon("Clock3", Clock16Regular, Clock20Regular);
 export const File = icon("File", Document16Regular, Document20Regular);
 export const Folder = icon("Folder", Folder16Regular, Folder20Regular);

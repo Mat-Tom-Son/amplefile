@@ -148,8 +148,9 @@ test("opening saved steps resolves their file links and shows the finished thoug
 
 test("a nested shell command shows its script and an ambiguous launcher keeps its arguments", () => {
   for (const [command, label] of [
-    [`/bin/zsh -lc "bash -c 'set -e; ls -l'"`, "set -e; ls -l"],
-    [`/bin/zsh -lc "bash -c 'set -e; ls …`, "set -e; ls …"],
+    [`/bin/zsh -lc "bash -c 'set -e; ls -l'"`, "ls -l"],
+    [`/bin/zsh -lc "bash -c 'set -e; ls …`, "ls …"],
+    [`/bin/zsh -lc "bash -c ' set -e [[ -f notes.txt ]] && cat notes.tx`, "[[ -f notes.txt ]] && cat notes.tx"],
     [`/bin/zsh -lc 'ls' && echo 'next'`, `/bin/zsh -lc 'ls' && echo 'next'`],
   ]) {
     assert.equal(workStepsSummary([bash("b1", command!)]), `Ran ${label}`);

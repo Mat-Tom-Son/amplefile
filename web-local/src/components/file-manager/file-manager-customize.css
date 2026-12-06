@@ -215,7 +215,7 @@
   box-shadow: none;
 }
 
-:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal :is(.connected-folder-appearance-import-error, .connected-folder-appearance-audit) {
+:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal .connected-folder-appearance-audit {
   flex: none;
   margin: 10px 24px 0;
 }
@@ -813,7 +813,6 @@
   border-radius: 999px;
   background: var(--fm-cap2);
   appearance: none;
-  -webkit-appearance: none;
   transition: background 0.2s;
 }
 

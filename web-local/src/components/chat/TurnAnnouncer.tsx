@@ -8,7 +8,7 @@ const visuallyHidden: CSSProperties = { position: "absolute", width: 1, height: 
 /** Where a Chat's turn stands, as a screen reader hears it. */
 export type TurnStatus = "working" | "replied" | "partial" | "question" | "handed_off" | "failed" | "stopped";
 
-export function turnAnnouncement(status: TurnStatus, who: string): string {
+function turnAnnouncement(status: TurnStatus, who: string): string {
   switch (status) {
     case "working": return `${who} is working.`;
     case "replied": return `${who} replied.`;

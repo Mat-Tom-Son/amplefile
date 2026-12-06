@@ -249,7 +249,7 @@ export function conflictItemLine(item: ConflictItemSummary, formatDate: (iso: st
   return `${kind}${size}, modified ${formatDate(item.modifiedAt)}`;
 }
 
-export function formatSize(bytes: number): string {
+function formatSize(bytes: number): string {
   if (bytes < 1000) return `${bytes} byte${bytes === 1 ? "" : "s"}`;
   const units = ["KB", "MB", "GB", "TB"];
   let value = bytes / 1000;

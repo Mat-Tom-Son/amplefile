@@ -860,6 +860,10 @@ lines, 64 KiB per line, and sixteen million diff work cells. Unsupported or
 incomplete comparison stays explicit in JSON and human output. Connected
 Folder History and file Version History offer the same read-only comparison,
 including coverage explanations and available saved and current text.
+Version History stays with the file and Connected Folder it opened for.
+**Compare** opens the selected version against the current
+file. Choose another saved version to compare two snapshots. **Back to Versions**
+or Escape returns focus to the selected version’s Compare button.
 
 Search and History retrieval budgets are per call, with explicit
 continuation. `history list` and `history versions` accept `--limit`

@@ -9,6 +9,7 @@ import "@fontsource/poppins/700.css";
 import "./brand.css";
 import "./styles.css";
 import "./components/chat/work-steps.css";
+import "./components/chat/messages.css";
 import "./components/chat/interrupted-turn.css";
 import "./work-request.css";
 import "./popover/popover.css";

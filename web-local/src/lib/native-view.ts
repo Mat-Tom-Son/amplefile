@@ -6,7 +6,7 @@
  * step the page aside for as long as the overlay is there.
  */
 
-export interface NativeViewBounds { x: number; y: number; width: number; height: number }
+interface NativeViewBounds { x: number; y: number; width: number; height: number }
 
 /** The placeholder's inner box, in the window's CSS pixels. */
 export function nativeViewBounds(element: HTMLElement, box: DOMRect = element.getBoundingClientRect()): NativeViewBounds {

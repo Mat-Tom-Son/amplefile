@@ -26,7 +26,7 @@ const number = new Intl.NumberFormat("en-US");
 const count = (value: number) => number.format(value);
 
 /** A hit's place in its source in plain words: "Page 3", "Lines 12–18", a sheet, a heading. */
-export function recallLocationText(hit: Pick<RecallHit, "location"> & { path?: string }): string {
+function recallLocationText(hit: Pick<RecallHit, "location"> & { path?: string }): string {
   const { location } = hit;
   const range = (start: number, end: number, one: string, many: string) => start === end ? `${one} ${start}` : `${many} ${start}–${end}`;
   const place = location.page !== undefined ? `Page ${location.page}`
@@ -179,7 +179,7 @@ const pollMs = 1200;
  * up to date, amber while it works, waits, or is paused, amber with a warning
  * when something needs the person, red when search cannot open, gray when off.
  */
-export type IndexTone = "ready" | "working" | "waiting" | "paused" | "attention" | "problem" | "off";
+type IndexTone = "ready" | "working" | "waiting" | "paused" | "attention" | "problem" | "off";
 
 /** The phase's words and its mark, decided together so the two never disagree. */
 function indexPhase(s: ConnectedFolderIndexStatus): { text: string; tone: IndexTone } {
@@ -211,23 +211,28 @@ function IndexMark({ tone }: { tone: IndexTone }) {
 }
 
 /** Every view of one folder's index in this window hears a change made in any of them at once. */
-const indexStatusChanged = "amplefile-index-status";
+export const indexStatusChanged = "amplefile-index-status";
 type FolderIndexUpdate = { mode?: "on" | "paused" | "off"; pictures?: boolean };
 
 // Sample folders have no API. Keep the same choice as their Info and Settings views remount.
 const sampleIndexStatuses = new WeakMap<ConnectedFolderIndexStatus, ConnectedFolderIndexStatus>();
+export function currentSampleIndex(sample: ConnectedFolderIndexStatus) {
+  return sampleIndexStatuses.get(sample) ?? sample;
+}
+
 function changeSampleIndex(sample: ConnectedFolderIndexStatus, update: FolderIndexUpdate) {
-  const current = sampleIndexStatuses.get(sample) ?? sample;
+  const current = currentSampleIndex(sample);
   const next = { ...current, ...update,
     pausedFor: update.mode === "paused" ? "person" as const : update.mode ? undefined : current.pausedFor,
-    disabledReason: update.mode ? undefined : current.disabledReason, running: false };
+    disabledReason: update.mode ? undefined : current.disabledReason,
+    ...(update.mode ? { running: false, scheduled: update.mode === "on", queued: undefined } : {}) };
   sampleIndexStatuses.set(sample, next);
   window.dispatchEvent(new CustomEvent(indexStatusChanged, { detail: next }));
 }
 
 export function pauseOrResumeSampleIndexes(samples: Record<string, ConnectedFolderIndexStatus>, action: "pause" | "resume") {
   for (const sample of Object.values(samples)) {
-    const mode = (sampleIndexStatuses.get(sample) ?? sample).mode ?? "on";
+    const mode = currentSampleIndex(sample).mode ?? "on";
     if (mode === (action === "pause" ? "on" : "paused")) changeSampleIndex(sample, { mode: action === "pause" ? "paused" : "on" });
   }
 }
@@ -242,7 +247,7 @@ function useIndexStatus(connectedFolderId: string, fixtureMode: boolean, fixture
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const [revision, setRevision] = useState(0);
-  const status = loaded?.connectedFolderId === connectedFolderId ? loaded : fixtureMode && fixtureStatus ? sampleIndexStatuses.get(fixtureStatus) ?? fixtureStatus : null;
+  const status = loaded?.connectedFolderId === connectedFolderId ? loaded : fixtureMode && fixtureStatus ? currentSampleIndex(fixtureStatus) : null;
   const endpoint = `/api/connected-folders/${encodeURIComponent(connectedFolderId)}/index`;
   useEffect(() => { setFailure(""); }, [connectedFolderId]);
   useEffect(() => {

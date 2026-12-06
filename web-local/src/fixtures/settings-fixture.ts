@@ -26,7 +26,7 @@ export const fixtureAvailableVersion: string = fixtureAppVersion.replace(/(\d+)$
 
 /** The update phases the preview can show with `&update=<phase>`. */
 export const fixtureUpdatePhases = ["not_available", "available", "downloading", "ready", "installing", "error"] as const satisfies readonly DesktopUpdateStatus["phase"][];
-export type FixtureUpdatePhase = typeof fixtureUpdatePhases[number];
+type FixtureUpdatePhase = typeof fixtureUpdatePhases[number];
 
 /** The `&update=` phase in a preview URL's query, or null when it names none of them. */
 export function fixtureUpdatePhaseFromQuery(search: string): FixtureUpdatePhase | null {
@@ -134,7 +134,7 @@ const trip: AutomationConnectedFolderRef = { connectedFolderId: "fixture-trip", 
  * is on and watches Home projects, and "Budget check-in" is off and has not
  * run. One file the AmpleFile Agent wrote is ready to turn on.
  */
-export interface FixtureAutomationReads {
+interface FixtureAutomationReads {
   list: () => Promise<AutomationsResponse>;
   proposals: () => Promise<AutomationProposalsResponse>;
   show: (automationId: string) => Promise<AutomationDetailResponse>;

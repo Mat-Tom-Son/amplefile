@@ -180,10 +180,30 @@ test("Image Providers and Image Model are usable during an Engine outage", async
   await dom.waitFor(() => imageModel()?.dataset.provider === "openai");
 });
 
+test("About offers to reread an unavailable updater and shows its answer in place", async t => {
+  const dom = await createDomHarness();
+  t.after(dom.cleanup);
+  HTMLElement.prototype.scrollIntoView = () => {};
+  window.matchMedia = (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+  const { buildFixtureUpdateStatus } = await import("../web-local/src/fixtures/settings-fixture.js");
+  const status = buildFixtureUpdateStatus();
+  function Screen() {
+    const [received, setReceived] = useState(false);
+    return createElement(DesktopSettingsModal, { connectedFolder, destination: { page: "about" },
+      updateStatus: received ? status : null, updateReadFailure: { message: "Updater is unavailable.", retry: () => setReceived(true) }, onClose() {} });
+  }
+  await dom.render(createElement(Screen));
+  assert.match(dom.container.querySelector('[role="alert"]')!.textContent!, /Updater is unavailable/);
+  await dom.act(() => [...dom.container.querySelectorAll("button")].find(button => button.textContent === "Try Again")!.click());
+  assert.ok(dom.container.textContent!.includes(status.message));
+  assert.equal(dom.container.querySelector('[role="alert"]'), null);
+});
+
 test("Search shows only indexed folders and the bulk actions that apply", async t => {
   const dom = await createDomHarness();
   const original = globalThis.fetch;
   t.after(async () => { await dom.cleanup(); globalThis.fetch = original; });
+  let failRead = true;
   let mode = "on";
   let enabled = true;
   const index = () => ({ connectedFolderId: "notes", mode, running: mode === "on", pausedFor: mode === "paused" ? "person" : undefined, files: null, state: "partial" });
@@ -193,7 +213,7 @@ test("Search shows only indexed folders and the bulk actions that apply", async 
   ] });
   globalThis.fetch = (async (input, init) => {
     const path = String(input);
-    if (path === "/api/settings/search") return Response.json({ enabled });
+    if (path === "/api/settings/search") return failRead ? Response.json({ error: "Could not read preferences" }, { status: 409 }) : Response.json({ enabled });
     if (path === "/api/settings/search/folders") {
       if (init?.method === "PUT") mode = JSON.parse(String(init.body)).action === "pause" ? "paused" : "on";
       return Response.json(list());
@@ -206,6 +226,11 @@ test("Search shows only indexed folders and the bulk actions that apply", async 
   const render = () => createElement(SearchSettingsPane, { fixtureMode: false, folders: [] });
   const button = (text: string) => [...dom.container.querySelectorAll("button")].find(item => item.textContent === text);
   await dom.render(render());
+  await dom.waitFor(() => Boolean(button("Try Again")));
+  assert.match(dom.container.textContent!, /Couldn’t read Search settings/);
+  assert.doesNotMatch(dom.container.textContent!, /Reading Search Settings/);
+  failRead = false;
+  await dom.act(() => button("Try Again")!.click());
   await dom.waitFor(() => Boolean(button("Pause All")));
   assert.match(dom.container.textContent!, /Notes/);
   assert.doesNotMatch(dom.container.textContent!, /Receipts/);
@@ -224,6 +249,28 @@ test("Search shows only indexed folders and the bulk actions that apply", async 
   assert.doesNotMatch(dom.container.textContent!, /Notes|Receipts/);
 });
 
+test("turning on a sample folder in Info makes it available to Pause All in Search", async t => {
+  const dom = await createDomHarness();
+  t.after(dom.cleanup);
+  const { buildConnectedFolderFixture } = await import("../web-local/src/fixtures/connected-folder-fixture.js");
+  const { IndexStatusTile } = await import("../web-local/src/components/file-manager/ConnectedFolderIndex.js");
+  const { SearchSettingsPane } = await import("../web-local/src/components/modals/SearchSettingsPane.js");
+  const fixture = buildConnectedFolderFixture();
+  const folder = fixture.connectedFolders[0]!;
+  const sample = fixture.recall!.index[folder.id]!;
+  sample.mode = "off";
+  const button = (label: string) => [...dom.container.querySelectorAll("button")].find(item => item.textContent === label);
+  await dom.render(createElement(IndexStatusTile, { connectedFolderId: folder.id, fixtureMode: true, fixtureStatus: sample, onOpen() {} }));
+  await dom.act(() => dom.container.querySelector<HTMLButtonElement>('[aria-label="Turn On Smart Search"]')!.click());
+  await dom.render(createElement(SearchSettingsPane, { fixtureMode: true, folders: [folder], fixture }));
+  await dom.waitFor(() => Boolean(button("Pause All")));
+  await dom.act(() => button("Pause All")!.click());
+  assert.ok(button("Resume All"));
+  assert.equal(button("Pause All"), undefined);
+  await dom.act(() => button("Resume All")!.click());
+  assert.ok(button("Pause All"));
+});
+
 test("Recently Deleted names the item and only deletes after choosing the destructive action", async t => {
   const dom = await createDomHarness();
   const original = globalThis.fetch;
@@ -233,9 +280,11 @@ test("Recently Deleted names the item and only deletes after choosing the destru
   const { buildFixtureRecentlyDeleted } = await import("../web-local/src/fixtures/settings-fixture.js");
   const data = buildFixtureRecentlyDeleted();
   const entry = data.entries.find(item => !item.held)!;
+  let failRefresh = true;
   const writes: string[] = [];
   globalThis.fetch = (async (input, init) => {
     if (init?.method === "DELETE") { writes.push(String(input)); return Response.json({}); }
+    if (writes.length && failRefresh) return Response.json({ error: "Couldn’t reload deleted items." }, { status: 409 });
     return Response.json({ ...data, entries: writes.length ? [] : [entry] });
   }) as typeof fetch;
   await dom.render(createElement("div", null, createElement(RecentlyDeletedPane), createElement(ConfirmDialogHost)));
@@ -253,6 +302,11 @@ test("Recently Deleted names the item and only deletes after choosing the destru
   assert.equal(document.activeElement, remove());
   await ask();
   await dom.act(() => [...dialog().querySelectorAll("button")].find(button => button.textContent === "Delete Now")!.click());
+  const retry = () => [...dom.container.querySelectorAll("button")].find(item => item.textContent === "Try Again");
+  await dom.waitFor(() => Boolean(retry()));
+  assert.ok(dom.container.querySelector('[role="status"]')?.textContent?.includes(entry.name));
+  failRefresh = false;
+  await dom.act(() => retry()!.click());
   await dom.waitFor(() => dom.container.textContent!.includes("No recently deleted items."));
   assert.deepEqual(writes, [`/api/settings/recently-deleted/${entry.id}`]);
 });

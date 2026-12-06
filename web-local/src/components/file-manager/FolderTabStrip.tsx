@@ -18,7 +18,7 @@ export interface FolderTabItem {
 /** What the window puts on a tab dragged inside the strip. */
 const folderTabDragType = "application/x-amplefile-folder-tab";
 /** How long a drag of items rests over a tab before that tab comes to the front, as Finder's spring-loaded tabs do. */
-export const tabSpringDelayMs = 600;
+const tabSpringDelayMs = 600;
 
 /**
  * The folder tab strip at the top of the folder area (docs/product-model.md,

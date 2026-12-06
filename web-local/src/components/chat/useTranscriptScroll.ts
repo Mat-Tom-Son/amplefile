@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type UIEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type UIEvent } from "react";
 
 /** Keep streamed text, late images and expanding rows in view until the reader scrolls back. */
 export function useTranscriptScroll(conversationId: string | null, shown: boolean) {
@@ -11,14 +11,17 @@ export function useTranscriptScroll(conversationId: string | null, shown: boolea
   }, []);
   useEffect(() => { setPinned(true); }, [conversationId, setPinned]);
 
-  const followLatest = useCallback((behavior: ScrollBehavior = "auto") => {
+  // A send can mount a viewport or change its height. Jump after its rows commit,
+  // before a pending scroll event from the old layout can unpin the transcript.
+  const [jump, requestJump] = useReducer((value: number) => value + 1, 0);
+  const lastJump = useRef(0);
+  const followLatest = useCallback(() => { requestJump(); }, []);
+  useLayoutEffect(() => {
+    if (!viewport || !shown || jump === lastJump.current) return;
+    lastJump.current = jump;
+    viewport.scrollTop = viewport.scrollHeight;
     setPinned(true);
-    window.requestAnimationFrame(() => {
-      if (!viewport?.isConnected || !pinnedRef.current) return;
-      if (viewport.scrollTo) viewport.scrollTo({ top: viewport.scrollHeight, behavior });
-      else viewport.scrollTop = viewport.scrollHeight;
-    });
-  }, [viewport, setPinned]);
+  }, [viewport, shown, jump, setPinned]);
 
   useEffect(() => {
     if (!viewport || !shown) return;

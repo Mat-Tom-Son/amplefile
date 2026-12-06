@@ -90,7 +90,7 @@ test("the Trash view lists the system Trash, and a permanent action sends nothin
   assert.match(row!.textContent!, /old\.txt/);
   assert.match(row!.textContent!, /\/home\/ana/);
   assert.equal(dom.container.querySelector(".fm-title-text")?.textContent, "Trash");
-  assert.match(dom.container.querySelector(".fm-trash-about")!.textContent!, /Recently Deleted in Settings/);
+  assert.match(dom.container.querySelector(".fm-trash-about")!.textContent!, /Settings → Recently Deleted/);
   await dom.act(() => { row!.click(); });
   const deleteButton = [...dom.container.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Delete Immediately…")!;
   assert.equal(deleteButton.disabled, false);

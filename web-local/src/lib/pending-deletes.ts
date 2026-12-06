@@ -16,7 +16,7 @@ export interface PendingDelete {
  * present when History could not keep a copy of everything, so the entry is
  * waiting in Settings → Recently Deleted instead of being gone.
  */
-export interface DeleteLocalFileResult {
+interface DeleteLocalFileResult {
   recentlyDeleted?: { entryId: string; restoreBy: string; uncoveredCount: number };
 }
 
@@ -24,7 +24,7 @@ export interface DeleteLocalFileResult {
  * Several rows under one History restore point. `failed` is set when a row
  * failed after earlier rows were deleted; the rows after it were left alone.
  */
-export interface DeleteLocalFilesResult {
+interface DeleteLocalFilesResult {
   deleted: Array<{ path: string; kind: "file" | "folder" } & DeleteLocalFileResult>;
   safetyCheckpointId: string;
   failed?: { path: string; error: string };

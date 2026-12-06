@@ -246,10 +246,10 @@ export function TrashView({ fixtureMode, query, onShow, onSelectionChange, onCou
 
   return <div className="fm-trash">
     <div className="fm-trash-bar">
-      <p className="fm-trash-about">{trashDifferenceText}</p>
+      <p className="fm-trash-about">{blocker && chosen.length ? blocker : trashDifferenceText}</p>
       <div className="fm-trash-actions">
-        <button type="button" className="fm-btn" disabled={!chosen.length || Boolean(busy) || Boolean(blocker)} title={blocker ?? "Return the selected items to where they were"} onClick={() => void putBack()}>Put Back</button>
-        <button type="button" className="fm-btn" disabled={!chosen.length || Boolean(busy)} onClick={() => void deleteImmediately()}>Delete Immediately…</button>
+        {chosen.length > 0 && listing?.putBackAvailable && <button type="button" className="fm-btn" disabled={Boolean(busy) || Boolean(blocker)} title={blocker ?? "Return the selected items to where they were"} onClick={() => void putBack()}>Put Back</button>}
+        {chosen.length > 0 && <button type="button" className="fm-btn" disabled={Boolean(busy)} onClick={() => void deleteImmediately()}>Delete Immediately…</button>}
         <button type="button" className="fm-btn is-danger" disabled={!listing || empty || Boolean(busy)} onClick={() => void emptyTrash()}>Empty Trash…</button>
       </div>
     </div>
@@ -257,7 +257,6 @@ export function TrashView({ fixtureMode, query, onShow, onSelectionChange, onCou
       <span className="fm-trash-spinner" aria-hidden="true" />
       {busy === "empty" ? "Emptying the Trash…" : busy === "delete" ? "Deleting…" : "Putting back…"}
     </div> : null}
-    {blocker && chosen.length && listing?.putBackAvailable === false ? <p className="fm-trash-note" role="note">{blocker}</p> : null}
     <div className="fm-content is-trash" ref={listRef} tabIndex={0} role="grid" aria-label="Trash contents" aria-multiselectable="true"
       aria-activedescendant={chosenIndex >= 0 ? rowPrefix + order[chosenIndex] : undefined} onKeyDown={handleKey} onClick={() => select([])}>
       <div className="fm-list-head" role="row">
@@ -275,7 +274,7 @@ export function TrashView({ fixtureMode, query, onShow, onSelectionChange, onCou
         </button>)}
       </div>
       {loadError && !listing ? <div className="fm-empty">
-        <span className="fm-empty-text">{loadError}</span>
+        <span className="fm-empty-text" role="alert">Couldn’t load the Trash. {loadError}</span>
         <button type="button" className="fm-text-button" onClick={() => void load()}>Try Again</button>
       </div> : !listing ? <p className="fm-empty" role="status">Loading Trash…</p>
         : empty ? <p className="fm-empty">{unavailable ? "No items found on the drives AmpleFile checked." : "The Trash is empty."}</p>

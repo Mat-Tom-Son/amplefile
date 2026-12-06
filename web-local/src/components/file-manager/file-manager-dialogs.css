@@ -1,3 +1,5 @@
+@import "../panes/history-file-comparison.css";
+
 /*
  * Settings, Connect AI, and the other dialogs over the
  * file manager (docs/product-model.md, the file manager window) wear
@@ -18,10 +20,8 @@
   --ui-border-strong: var(--fm-field-line);
   --ui-accent: var(--fm-link);
   --ui-accent-solid: var(--fm-accent);
-  --ui-accent-hover: color-mix(in srgb, var(--fm-accent) 88%, #000);
   --ui-accent-soft: var(--fm-accent-soft);
   --ui-accent-text-ui: var(--fm-link);
-  --ui-accent-contrast: var(--fm-on-accent);
   --ui-on-accent: var(--fm-on-accent);
   --ui-primary-hover: color-mix(in srgb, var(--fm-accent) 88%, #000);
   --ui-primary-pressed: color-mix(in srgb, var(--fm-accent) 76%, #000);
@@ -38,15 +38,11 @@
   --ui-radius-sm: 6px;
   --ui-radius-md: 8px;
   --ui-radius-lg: 10px;
-  --ui-radius-xl: 12px;
   --ui-shadow-menu: 0 12px 34px rgba(0, 0, 0, 0.22), 0 0 0 0.5px rgba(0, 0, 0, 0.12);
   --ui-shadow-lg: 0 24px 70px rgba(0, 0, 0, 0.26), 0 0 0 0.5px rgba(0, 0, 0, 0.14);
   --connected-folder-accent-solid: var(--fm-accent);
   --connected-folder-selection-accent: var(--fm-accent);
   --surface-tab-accent: var(--fm-accent);
-  --fmd-side: var(--fm-side-solid);
-  --fmd-card: var(--fm-card);
-  --fmd-line: var(--fm-line);
   background: rgba(0, 0, 0, 0.18);
   font-family: var(--fm-font);
   -webkit-font-smoothing: antialiased;
@@ -204,6 +200,35 @@
   white-space: nowrap;
 }
 
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-form:has(> [aria-orientation="horizontal"]) {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tabs[aria-orientation="horizontal"] {
+  flex-direction: row;
+  align-items: center;
+  padding: 8px 10px;
+  overflow: auto hidden;
+  border: 0;
+  border-bottom: 0.5px solid var(--fm-line);
+  scroll-padding-inline: 10px;
+}
+
+:root[data-theme] .app-shell.layout-file-manager .settings-window:not(.has-parent) .settings-tabs[aria-orientation="horizontal"] {
+  margin-right: 56px;
+  min-height: 52px;
+}
+
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tabs[aria-orientation="horizontal"]::before {
+  content: none;
+}
+
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tabs[aria-orientation="horizontal"] .settings-tab {
+  flex: none;
+  width: max-content;
+}
+
 :root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab:hover:not(.active) {
   background: var(--fm-hover);
 }
@@ -318,7 +343,7 @@
   margin: 0 4px 6px;
 }
 
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel :is(p, small, .settings-help, [class$="-description"]) {
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel :is(p, small, [class$="-description"]) {
   color: var(--fm-text2);
   font-size: calc(12px * var(--fm-scale));
   line-height: 1.45;
@@ -442,7 +467,6 @@
   color: var(--fm-text);
   font-size: calc(13px * var(--fm-scale));
   appearance: none;
-  -webkit-appearance: none;
 }
 
 :root[data-theme] .app-shell.layout-file-manager .settings-modal.settings-window .settings-tab-panel.settings-tab-panel.settings-tab-panel .model-catalog-trigger {
@@ -490,7 +514,6 @@
   border-radius: 999px;
   background: var(--fm-cap2);
   appearance: none;
-  -webkit-appearance: none;
   transition: background 0.2s;
 }
 
@@ -516,7 +539,7 @@
 }
 
 /* Segmented controls, as the panel's Info and History. */
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel :is(.theme-segmented-control, .capabilities-type-chips, .connected-folder-segmented) {
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel :is(.theme-segmented-control, .capabilities-type-chips) {
   display: flex;
   gap: 0;
   width: fit-content;
@@ -530,7 +553,7 @@
   box-shadow: none;
 }
 
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel :is(.theme-segmented-control, .capabilities-type-chips, .connected-folder-segmented) > button {
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel :is(.theme-segmented-control, .capabilities-type-chips) > button {
   display: inline-flex;
   flex: 1 1 auto;
   align-items: center;
@@ -551,12 +574,12 @@
   white-space: nowrap;
 }
 
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel :is(.theme-segmented-control, .capabilities-type-chips, .connected-folder-segmented) > button:is(.active, [aria-checked="true"], [aria-pressed="true"]) {
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel :is(.theme-segmented-control, .capabilities-type-chips) > button:is(.active, [aria-checked="true"], [aria-pressed="true"]) {
   background: var(--fm-btn);
   box-shadow: var(--fm-btn-shadow);
 }
 
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel :is(.theme-segmented-control, .capabilities-type-chips, .connected-folder-segmented) > button svg {
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel :is(.theme-segmented-control, .capabilities-type-chips) > button svg {
   width: 14px;
   height: 14px;
 }
@@ -594,7 +617,7 @@
 }
 
 /* A field's name: small and quiet above the field, as the Mac's forms label them. */
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel :is(.settings-field > span:first-child, .professional-field-label, .settings-field-label) {
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel :is(.settings-field > span:first-child, .professional-field-label) {
   color: var(--fm-text2);
   font-size: calc(12px * var(--fm-scale));
   font-weight: 500;
@@ -734,18 +757,21 @@
 
 :root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .keyboard-shortcuts-grid {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
   margin: 0;
   padding: 0;
 }
 
 :root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .keyboard-shortcuts-group {
+  min-width: 0;
   padding: 0;
   border: 0;
   background: transparent;
 }
 
 :root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .keyboard-shortcuts-group > h3 {
+  line-height: 1.2;
   margin: 0 4px 6px;
 }
 
@@ -781,11 +807,13 @@
 
 :root[data-theme] .app-shell.layout-file-manager .settings-modal.settings-window .settings-tab-panel .keyboard-shortcut-keys {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
   gap: 3px;
 }
 
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel kbd {
+:root[data-theme] .app-shell.layout-file-manager .settings-window .keyboard-shortcut-keys kbd {
   display: inline-grid;
   place-items: center;
   min-width: 20px;
@@ -909,15 +937,6 @@
   flex-direction: row;
   align-items: center;
   gap: 10px;
-}
-
-:root[data-theme] .app-shell.layout-file-manager .settings-modal.settings-window .settings-tab-panel .automation-health {
-  font-size: calc(12px * var(--fm-scale));
-  font-weight: 600;
-}
-
-:root[data-theme] .app-shell.layout-file-manager .settings-modal.settings-window .settings-tab-panel .automation-health.enabled {
-  color: var(--fm-green);
 }
 
 :root[data-theme] .app-shell.layout-file-manager .settings-modal.settings-window .settings-tab-panel dl.automation-facts {
@@ -1242,7 +1261,7 @@
   height: 12px;
 }
 
-:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.text-input-modal, .confirm-dialog, .connect-ai-dialog) :is(p, .confirm-dialog-body) {
+:root[data-theme] .app-shell.layout-file-manager .modal-backdrop :is(.text-input-modal, .confirm-dialog, .connect-ai-dialog)[role="dialog"] :where(p) {
   margin: 0 0 4px;
   color: var(--fm-text2);
   font-size: calc(13px * var(--fm-scale));

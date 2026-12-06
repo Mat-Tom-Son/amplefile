@@ -108,7 +108,7 @@ test("a Connected Folder's right-click menu offers the same, names a managed one
   });
   await view.dom.act(() => { view.sidebarItem("Garden").dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 200 })); });
   // From the sidebar it starts with Open in New Tab.
-  assert.deepEqual(view.menuItems(), ["Open in New Tab", "—", "Customize Connected Folder", "Organize", "—", "Delete Connected Folder…"]);
+  assert.deepEqual(view.menuItems(), ["Open in New Tab", "Customize Connected Folder", "Organize", "—", "Delete Connected Folder…"]);
   await view.dom.act(async () => { view.menuItem("Organize").click(); });
   assert.deepEqual(view.switched, ["garden"], "the Chat belongs to the Connected Folder the menu was opened for");
 });

@@ -167,14 +167,10 @@ test("Shift-click selects a range and typing jumps to a name", () => {
   assert.equal(typeSelectMatch(rows, "z", null), null);
 });
 
-test("suggested messages are plain fallbacks: up to four, two when Automations are on", () => {
-  assert.deepEqual(fileManagerSuggestions({ selection: [], inSubfolder: false }), ["What’s in here?", "What changed this week?", "Organize this folder", "Find duplicate files"]);
-  assert.deepEqual(fileManagerSuggestions({ selection: [], inSubfolder: false, automationsOn: true }), ["What’s in here?", "What changed this week?"]);
-  assert.deepEqual(fileManagerSuggestions({ selection: [], inSubfolder: true }), ["What’s in here?", "Organize this folder", "What changed this week?"]);
-  assert.deepEqual(fileManagerSuggestions({ selection: [{ kind: "file" }], inSubfolder: false, automationsOn: true }), ["Summarize", "Give it a clearer name", "Where should this go?"],
-    "a selection fills the panel, so Automations don't shorten its list");
-  assert.deepEqual(fileManagerSuggestions({ selection: [{ kind: "folder" }], inSubfolder: false }), ["What’s in here?", "Organize this folder"]);
-  assert.deepEqual(fileManagerSuggestions({ selection: [{ kind: "file" }, { kind: "file" }], inSubfolder: false }), ["Summarize each", "Put these in a folder", "Give them clearer names"]);
+test("Info offers prompts for the items that will accompany the message", () => {
+  assert.deepEqual(fileManagerSuggestions([]), ["What’s in here?", "Organize this folder"]);
+  assert.deepEqual(fileManagerSuggestions([{ kind: "file" }]), ["Summarize", "Suggest a name"]);
+  assert.deepEqual(fileManagerSuggestions([{ kind: "file" }, { kind: "folder" }]), ["Summarize each", "Put these in a folder"]);
 });
 
 test("nested Connected Folders sit under their parent behind a caret, shown only while their parents are open", () => {

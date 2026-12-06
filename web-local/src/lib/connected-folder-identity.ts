@@ -53,7 +53,7 @@ export function defaultConnectedFolderColor(connectedFolderId: string): Connecte
   return connectedFolderColor(label, hex);
 }
 
-export function connectedFolderColor(label: string, color: string): ConnectedFolderColorOption {
+function connectedFolderColor(label: string, color: string): ConnectedFolderColorOption {
   const normalizedColor = normalizeConnectedFolderColor(color);
   return {
     label,
@@ -68,11 +68,11 @@ export function normalizeConnectedFolderColor(color: string, fallback = "#60646c
   return /^#[0-9a-fA-F]{6}$/.test(normalized) ? normalized.toLowerCase() : fallback;
 }
 
-export function hexColorToRgba(color: string, alpha: number): string {
+function hexColorToRgba(color: string, alpha: number): string {
   return `rgba(${hexColorToRgbTriple(color)}, ${alpha})`;
 }
 
-export function hexColorToRgbTriple(color: string): string {
+function hexColorToRgbTriple(color: string): string {
   const normalized = color.replace("#", "");
   const red = Number.parseInt(normalized.slice(0, 2), 16);
   const green = Number.parseInt(normalized.slice(2, 4), 16);
@@ -80,7 +80,7 @@ export function hexColorToRgbTriple(color: string): string {
   return `${red}, ${green}, ${blue}`;
 }
 
-export function blendHexColors(first: string, second: string): string {
+function blendHexColors(first: string, second: string): string {
   if (first === second) return first;
   const channel = (color: string, offset: number) => Number.parseInt(color.replace("#", "").slice(offset, offset + 2), 16);
   const mixed = [0, 2, 4].map((offset) => Math.round((channel(first, offset) + channel(second, offset)) / 2));
@@ -201,14 +201,9 @@ function connectedFolderIdentityStyle(identity: ConnectedFolderIdentity, mode?: 
   } as CSSProperties;
 }
 
-export function connectedFolderBannerImageStyle(framing: ConnectedFolderAppearanceBannerFraming): CSSProperties {
-  return { objectPosition: `${framing.x}% ${framing.y}%`, transform: `scale(${framing.zoom})`, transformOrigin: `${framing.x}% ${framing.y}%` };
-}
-
 function defaultConnectedFolderIconName(_connectedFolder: ConnectedFolderSummary): string {
   return "folder";
 }
 
-export { readableTextColorOn } from "./color-contrast";
 export { connectedFolderIdentityFor, connectedFolderIdentityStyle };
 export type { ConnectedFolderIdentity };

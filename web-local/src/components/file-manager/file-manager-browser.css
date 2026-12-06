@@ -135,17 +135,14 @@
 
 /* More tabs than fit: the strip scrolls, and fades at the edge that holds more. */
 .fm-browser-tabs[data-more="end"] {
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
   mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
 }
 
 .fm-browser-tabs[data-more="start"] {
-  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent);
   mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent);
 }
 
 .fm-browser-tabs[data-more="both"] {
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
   mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
 }
 
@@ -240,7 +237,6 @@
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent);
   mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent);
 }
 
@@ -446,7 +442,6 @@
   color: var(--fm-text);
   font: inherit;
   outline: none;
-  -webkit-user-select: text;
   user-select: text;
 }
 
@@ -512,7 +507,6 @@
   box-sizing: border-box;
   border-radius: 10px;
   background: color-mix(in srgb, var(--fm-window) 92%, transparent);
-  -webkit-backdrop-filter: blur(24px) saturate(1.6);
   backdrop-filter: blur(24px) saturate(1.6);
   box-shadow: 0 12px 34px rgba(0, 0, 0, 0.22), 0 0 0 0.5px var(--fm-line);
   animation: amplefile-menu-in 150ms var(--amplefile-ease-smooth);

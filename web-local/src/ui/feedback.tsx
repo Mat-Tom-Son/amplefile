@@ -3,7 +3,7 @@ import { CheckmarkCircle16Filled, ErrorCircle16Filled, Info16Filled } from "@flu
 import { X } from "../components/chrome/icons";
 import { ModalShell } from "./ModalShell";
 
-export type ConfirmTone = "default" | "danger";
+type ConfirmTone = "default" | "danger";
 
 export interface ConfirmDialogOptions {
   title: string;
@@ -14,17 +14,17 @@ export interface ConfirmDialogOptions {
   signal?: AbortSignal;
 }
 
-export interface ConfirmDialogRequest extends ConfirmDialogOptions {
+interface ConfirmDialogRequest extends ConfirmDialogOptions {
   id: number;
   resolve: (confirmed: boolean) => void;
   returnFocusTo: HTMLElement | null;
 }
 
-export type ToastTone = "info" | "success" | "error";
+type ToastTone = "info" | "success" | "error";
 
-export type ToastCloseReason = "action" | "dismiss" | "timeout";
+type ToastCloseReason = "action" | "dismiss" | "timeout";
 
-export interface ToastOptions {
+interface ToastOptions {
   text: string;
   tone?: ToastTone;
   actionLabel?: string;
@@ -33,7 +33,7 @@ export interface ToastOptions {
   onClose?: (reason: ToastCloseReason) => void;
 }
 
-export interface ToastEntry extends ToastOptions {
+interface ToastEntry extends ToastOptions {
   id: number;
   tone: ToastTone;
 }
@@ -187,7 +187,7 @@ export function ToastHost() {
   );
 }
 
-export function ToastItem({ toast, onDismiss }: { toast: ToastEntry; onDismiss: () => void }) {
+function ToastItem({ toast, onDismiss }: { toast: ToastEntry; onDismiss: () => void }) {
   // An error stays long enough to read; anything else leaves after four and a half seconds unless it says otherwise.
   const remainingMsRef = useRef(toast.durationMs ?? (toast.tone === "error" ? 9000 : 4500));
   const startedAtRef = useRef(0);

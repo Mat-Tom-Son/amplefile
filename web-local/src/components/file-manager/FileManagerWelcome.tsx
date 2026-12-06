@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Checkmark16Regular, ChevronRight16Regular, FolderAdd20Regular, FolderOpen20Regular, CursorClick20Regular, WindowConsole20Regular } from "@fluentui/react-icons";
 
 import "./file-manager.css";
@@ -52,6 +52,12 @@ export function FileManagerWelcome({ agentConfigured, fixtureMode, onBrowse, onA
   const stepMotionRef = useRef<{ index: number; from: "left" | "right" | "none" }>({ index, from: "none" });
   if (stepMotionRef.current.index !== index) stepMotionRef.current = { index, from: index > stepMotionRef.current.index ? "right" : "left" };
   const stepFrom = stepMotionRef.current.from;
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const previousStep = useRef(step);
+  useEffect(() => {
+    if (previousStep.current !== step) headingRef.current?.focus();
+    previousStep.current = step;
+  }, [step]);
   const next = () => setStep(steps[Math.min(index + 1, steps.length - 1)]!);
   const back = () => setStep(steps[Math.max(index - 1, 0)]!);
 
@@ -80,24 +86,20 @@ export function FileManagerWelcome({ agentConfigured, fixtureMode, onBrowse, onA
 
     <section className="fm-main fm-welcome-main" aria-label="Welcome">
       <header className="fm-toolbar fm-welcome-toolbar">
-        <h1 className="fm-title"><span className="fm-title-text">{step === "welcome" ? "Welcome" : step === "connect" ? "Connect Your AI" : step === "tools" ? `Your ${computerName}` : "Your First Folder"}</span></h1>
+        <span className="fm-title" role="status">Step {index + 1} of {steps.length}</span>
       </header>
 
       <div className="fm-welcome-stage">
-        <article className="fm-welcome-card" aria-live="polite">
-          {steps.length > 1 ? <div className="fm-welcome-dots" aria-label={`Step ${index + 1} of ${steps.length}`}>
-            {steps.map((item, position) => <span key={item} className={`fm-welcome-dot${position === index ? " is-on" : position < index ? " is-done" : ""}`} />)}
-          </div> : null}
-
+        <article className="fm-welcome-card">
           <div key={step} className="fm-welcome-step" data-from={stepFrom}>
           {step === "welcome" ? <>
             <AmpleFileLockup className="fm-welcome-lockup" />
-            <h2>Welcome to AmpleFile</h2>
+            <h1 ref={headingRef} tabIndex={-1}>Welcome to AmpleFile</h1>
             <p>Browse files on your {computerNoun}, or connect a folder to give it a Worker that can organize and edit its files.</p>
           </> : null}
 
           {step === "connect" ? <>
-            <h2>Connect Your AI</h2>
+            <h1 ref={headingRef} tabIndex={-1}>Connect Your AI</h1>
             {connected ? <>
               <p className="fm-welcome-ok"><Checkmark16Regular aria-hidden="true" />Default Model set to {connected.modelName} via {connected.appName}.</p>
             </> : <>
@@ -108,7 +110,7 @@ export function FileManagerWelcome({ agentConfigured, fixtureMode, onBrowse, onA
           </> : null}
 
           {step === "tools" ? <>
-            <h2>Let Your Worker Use Your {computerName}</h2>
+            <h1 ref={headingRef} tabIndex={-1}>Let Your Worker Use Your {computerName}</h1>
             <p>You can finish setup later in Settings.</p>
             <div className="fm-welcome-list">
               {offersComputerControl ? <div className={`fm-welcome-tool${openTool === "computer" ? " is-open" : ""}`}>
@@ -132,7 +134,7 @@ export function FileManagerWelcome({ agentConfigured, fixtureMode, onBrowse, onA
           </> : null}
 
           {step === "folder" ? <>
-            <h2>Connect Your First Folder</h2>
+            <h1 ref={headingRef} tabIndex={-1}>Connect Your First Folder</h1>
             <p>Your files stay where they are when you connect a folder.</p>
             <div className="fm-welcome-list">
               {startable.map((folder) => <button key={folder.id} type="button" className="fm-welcome-row" disabled={busy !== null} onClick={() => void putToWork(folder.id)}>
@@ -142,7 +144,7 @@ export function FileManagerWelcome({ agentConfigured, fixtureMode, onBrowse, onA
               </button>)}
               <button type="button" className="fm-welcome-row" disabled={busy !== null} onClick={onOpenFolder}>
                 <span className="fm-welcome-row-icon"><FolderOpen20Regular /></span>
-                <span className="fm-welcome-row-text"><strong>Connect Folder…</strong><span>A folder you already have, anywhere on your {computerNoun}</span></span>
+                <span className="fm-welcome-row-text"><strong>Connect Folder…</strong></span>
                 <ChevronRight16Regular className="fm-welcome-chev" aria-hidden="true" />
               </button>
               <button type="button" className="fm-welcome-row" disabled={busy !== null} onClick={onCreateConnectedFolder}>

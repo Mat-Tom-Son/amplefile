@@ -5,7 +5,7 @@ import { saveIndexSetting, useIndexSetting } from "../../hooks/useIndexSetting";
 import { api, errorText } from "../../lib/api";
 import { subscribeControlEvents } from "../../lib/control-events";
 import { SettingsError } from "../../ui/SettingsControls";
-import { IndexStatusRow, pauseOrResumeSampleIndexes } from "../file-manager/ConnectedFolderIndex";
+import { currentSampleIndex, indexStatusChanged, IndexStatusRow, pauseOrResumeSampleIndexes } from "../file-manager/ConnectedFolderIndex";
 import type { ConnectedFolderSummary } from "../../types";
 
 type SearchFolder = { id: string; name: string; index: ConnectedFolderIndexStatus };
@@ -14,7 +14,7 @@ const foldersPath = "/api/settings/search/folders";
 export function SearchSettingsPane({ fixtureMode, folders, fixture }: {
   fixtureMode: boolean; folders: ConnectedFolderSummary[]; fixture?: ConnectedFolderUiFixture | null;
 }) {
-  const enabled = useIndexSetting(fixtureMode);
+  const { enabled, error: readError, retry } = useIndexSetting(fixtureMode);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function change(value: boolean) {
@@ -30,7 +30,7 @@ export function SearchSettingsPane({ fixtureMode, folders, fixture }: {
         <input type="checkbox" role="switch" checked={enabled === true} disabled={enabled === undefined || busy}
           onChange={(event) => void change(event.target.checked)} />
       </label>
-      {enabled === undefined ? <p role="status">Reading Search Settings…</p> : <p>{enabled
+      {readError ? <SettingsError onRetry={retry}>Couldn’t read Search settings. {readError}</SettingsError> : enabled === undefined ? <p role="status">Reading Search Settings…</p> : <p>{enabled
         ? "Turning this off deletes this computer’s search indexes."
         : "Name and text search are available."}</p>}
       {error && <SettingsError>{error}</SettingsError>}
@@ -51,13 +51,13 @@ function SearchFolders({ fixtureMode, folders, fixture }: {
   useEffect(() => {
     if (fixtureMode) {
       const samples = fixture?.recall?.index ?? {};
-      setItems(folders.flatMap(folder => samples[folder.id] ? [{ ...folder, index: samples[folder.id]! }] : []));
+      setItems(folders.flatMap(folder => samples[folder.id] ? [{ ...folder, index: currentSampleIndex(samples[folder.id]!) }] : []));
       const changed = (event: Event) => {
         const index = (event as CustomEvent<ConnectedFolderIndexStatus>).detail;
         setItems(previous => previous?.map(item => item.id === index.connectedFolderId ? { ...item, index } : item) ?? null);
       };
-      window.addEventListener("amplefile-index-status", changed);
-      return () => window.removeEventListener("amplefile-index-status", changed);
+      window.addEventListener(indexStatusChanged, changed);
+      return () => window.removeEventListener(indexStatusChanged, changed);
     }
     let request: AbortController;
     let timer: number | undefined;

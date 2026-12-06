@@ -95,7 +95,8 @@ test("saved rows expose captured edit text safely, and Copy retains progress plu
   assert.equal(lookedUp.filter(path => path === "source.txt").length, 0, "the folded progress note waits to resolve its link");
   await dom.act(() => summary.click()); assert.equal(summary.getAttribute("aria-expanded"), "true");
   const details = dom.container.querySelector<HTMLDetailsElement>(".work-step-edit")!;
-  details.open = true;
+  await dom.act(() => details.querySelector("summary")!.click());
+  await dom.waitFor(() => Boolean(details.querySelector("pre")));
   await dom.act(() => summary.click());
   await dom.act(() => summary.click());
   assert.ok(dom.container.querySelector<HTMLDetailsElement>(".work-step-edit")?.open, "folding and reopening keeps the edit open");
@@ -107,6 +108,22 @@ test("saved rows expose captured edit text safely, and Copy retains progress plu
   assert.deepEqual(opened, ["source.txt"], "progress keeps ordinary Connected Folder file links");
   await dom.act(() => dom.container.querySelector<HTMLButtonElement>('[aria-label="Copy Message"]')!.click());
   assert.deepEqual(copies, [input.content]);
+});
+
+test("both Chats open a saved command directly from its readable label", async t => {
+  const dom = await createDomHarness();
+  t.after(dom.cleanup);
+  const recorded = `/bin/zsh -lc "bash -c ' set -e [[ -f notes.txt ]] && cat notes.tx`;
+  const message: ChatMessage = { id: "answer", role: "assistant", content: "Done.", createdAt: "2026-09-27T12:00:00Z",
+    workTrail: [{ kind: "tool", toolName: "bash", text: "Bash finished", phase: "complete", detail: recorded }] };
+  for (const connectedFolderId of ["notes", undefined]) {
+    await dom.render(createElement(ChatMessageRow, { key: connectedFolderId ?? "agent", message, connectedFolderId }));
+    const labels = [...dom.container.querySelectorAll("button")].filter(button => button.getAttribute("aria-label") === "Ran [[ -f notes.txt ]] && cat notes.tx");
+    assert.equal(labels.length, 1, dom.container.innerHTML);
+    assert.doesNotMatch(dom.container.textContent!, /zsh/);
+    await dom.act(() => labels[0]!.click());
+    assert.equal(dom.container.querySelector("pre")?.textContent, recorded);
+  }
 });
 
 test("a command step opens to its recorded command, which is not offered to copy, and an opened thought drops its preview", async (t) => {

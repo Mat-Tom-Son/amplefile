@@ -4,9 +4,9 @@ import { api, errorText } from "../lib/api";
 import { subscribeControlEvents } from "../lib/control-events";
 
 /** How often a shown Chat re-reads work that can change at any moment. */
-export const workRequestActivePollMs = 2_000;
+const workRequestActivePollMs = 2_000;
 /** The safety re-read otherwise; control hints, focus, and visibility cover the rest. */
-export const workRequestQuietPollMs = 45_000;
+const workRequestQuietPollMs = 45_000;
 const changingStates = new Set<WorkRequestView["state"]>(["working", "waiting", "handed_off"]);
 
 /**

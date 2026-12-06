@@ -64,7 +64,7 @@ export function AppearanceSettingsPane({ appearance, connectedFolder, onCustomiz
           const fileManagerOriginal = patch.palette === "original";
           const grounds = fileManagerOriginal ? fileManagerOriginalGrounds[appearance.theme] : applicationPalettes[patch.palette][appearance.theme];
           const accent = fileManagerOriginal ? fileManagerBlue : applicationPalettes[patch.palette].accent;
-          const active = p.palette === patch.palette;
+          const active = (Object.keys(patch) as (keyof typeof patch)[]).every(key => p[key] === patch[key]);
           return <button type="button" key={name} className={active ? "appearance-preset active" : "appearance-preset"} aria-label={`${name} Preset`} aria-pressed={active} onClick={() => store.applyPreset({ ...p, ...patch })}>
             <span aria-hidden="true" className="appearance-preset-swatch" style={{ "--preset-canvas": grounds.canvas, "--preset-surface": grounds.surface, "--preset-text": grounds.text, "--preset-accent": accent } as CSSProperties}><span><i /><b /><b /></span></span><span>{name}</span>
           </button>;
@@ -134,7 +134,7 @@ const fileManagerBlue = "#0a64d6";
  * look: palette, accent, font, text size, density, contrast, and the Chat.
  */
 function FileManagerPreview() {
-  return <div className="appearance-settings-preview fmp" aria-label="Appearance preview">
+  return <div className="appearance-settings-preview fmp" role="img" aria-label="Preview of folders, a selected file and a Chat">
     <div className="fmp-side">
       <span className="fmp-head">Connected Folders</span>
       <div className="fmp-item is-current"><span className="fm-ic fm-ic-folder is-tinted" style={{ "--fold-base": "#8e5bd8" } as CSSProperties} aria-hidden="true" /><span>Workshop</span></div>

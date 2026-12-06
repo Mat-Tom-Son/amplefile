@@ -289,7 +289,6 @@
   justify-content: flex-end;
   max-height: 7.6em;
   overflow: hidden;
-  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 34%);
   mask-image: linear-gradient(180deg, transparent 0, #000 34%);
 }
 
@@ -299,7 +298,6 @@
   color: transparent !important;
   background: linear-gradient(90deg, var(--work-step-shimmer-base) 0%, var(--work-step-shimmer-base) 38%, var(--work-step-shimmer-glint) 50%, var(--work-step-shimmer-base) 62%, var(--work-step-shimmer-base) 100%);
   background-size: 260% 100%;
-  -webkit-background-clip: text;
   background-clip: text;
   animation: work-step-shimmer 1.7s linear infinite;
 }

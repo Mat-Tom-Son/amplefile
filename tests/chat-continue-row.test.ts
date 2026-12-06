@@ -75,8 +75,7 @@ test("Stop shows one status and preserves the actual partial reply and recorded 
     workTrail: [{ kind: "tool", text: "Running", toolName: "bash", detail: command, phase: "interrupted" }] }));
   assert.equal(status(), "Response Stopped");
   assert.match(dom.container.textContent!, /I found two notes/);
-  const button = (text: string) => [...dom.container.querySelectorAll("button")].find(el => el.textContent === text)!;
-  await dom.act(() => button("Stopped sleep 60").click());
+  assert.equal(dom.container.querySelectorAll('[aria-label="Stopped sleep 60"]').length, 1);
   await dom.act(() => dom.container.querySelector<HTMLButtonElement>('button[aria-label="Stopped sleep 60"]')!.click());
   assert.equal(dom.container.querySelector("pre")?.textContent, command);
 });

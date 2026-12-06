@@ -13,7 +13,7 @@ import type { ConnectedFolderIndexStatus } from "../../../../src/local/index/ind
 import type { FolderAutomationView } from "../../../../src/shared/automation-presentation";
 import { automationCardRows, type AutomationCardRow } from "./file-manager-automations";
 import type { TreeEntry, ConnectedFolderSummary } from "../../types";
-import { fileKindLabel, fileManagerIcon, formatFileManagerDate } from "./file-manager-model";
+import { fileKindLabel, fileManagerIcon, fileManagerSuggestions, formatFileManagerDate } from "./file-manager-model";
 import { isComputerPlace, placeApiBase, type FileManagerPlace } from "./file-manager-places";
 import { linkKindLabel } from "./file-manager-layout";
 import { TintedFolder } from "./file-manager-folder";
@@ -400,13 +400,13 @@ function SelectionInfo({ selection }: { selection: TreeEntry[] }) {
  * shown as a removable chip. The selection goes to the Worker as path
  * references it reads with its own tools.
  */
-export function FileManagerComposer({ placeholder, draft, preparing, chips, suggestions, modelRow, dropActive = false, onDragOverBox, onDragLeaveBox, onDropBox, onDraftChange, onRemoveChip, onSend }: {
+export function FileManagerComposer({ placeholder, draft, preparing, chips, showSuggestions, modelRow, dropActive = false, onDragOverBox, onDragLeaveBox, onDropBox, onDraftChange, onRemoveChip, onSend }: {
   placeholder: string;
   draft: string;
   preparing: boolean;
   chips: readonly TreeEntry[];
   /** Push buttons above the field that send at once; hidden while the person is typing. */
-  suggestions: readonly string[];
+  showSuggestions: boolean;
   /** The small row under the field: the Worker's model, or Set Up AI. */
   modelRow?: ReactNode;
   /** Files dragged onto the box join the message's references. */
@@ -421,9 +421,8 @@ export function FileManagerComposer({ placeholder, draft, preparing, chips, sugg
   const first = chips[0];
   const firstIcon = first ? fileManagerIcon(first) : null;
   return <div className={`fm-comp${dropActive ? " is-drop-target" : ""}`} onDragOver={onDragOverBox} onDragLeave={onDragLeaveBox} onDrop={onDropBox}>
-    {suggestions.length && !draft.trim() ? <div className="fm-suggests">
-      {suggestions.map((suggestion) => <button key={suggestion} type="button" className="fm-btn fm-suggest" title={suggestion} disabled={preparing} onClick={() => onSend(suggestion)}>
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2.5 3.25h11v7.5H6.5l-3 2.5v-2.5h-1z" /></svg>
+    {showSuggestions && !draft.trim() ? <div className="fm-suggests">
+      {fileManagerSuggestions(chips).map((suggestion) => <button key={suggestion} type="button" className="fm-btn fm-suggest" disabled={preparing} onClick={() => onSend(suggestion)}>
         <span>{suggestion}</span>
       </button>)}
     </div> : null}

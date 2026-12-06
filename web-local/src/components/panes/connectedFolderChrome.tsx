@@ -7,7 +7,7 @@ import { filterConnectedFolderIconOptions, connectedFolderIconOptions, connected
 import { errorText } from "../../lib/api";
 import { normalizeConnectedFolderCustomizations } from "../../lib/connected-folder-customization";
 import { normalizeConnectedFolderColor, connectedFolderColorOptions, connectedFolderIdentityStyle, type ConnectedFolderIdentity } from "../../lib/connected-folder-identity";
-import { ConnectedFolderBannerPreview } from "../chrome/ConnectedFolderBannerPreview";
+import { TintedFolder } from "../file-manager/file-manager-folder";
 import { readableTextColorOn } from "../../lib/color-contrast";
 import type { ConnectedFolderCustomization, ConnectedFolderCustomizationPatch, ConnectedFolderSummary } from "../../types";
 import { ConnectedFolderIconGlyph } from "../chrome/common";
@@ -80,6 +80,7 @@ function ConnectedFolderNameEditor({
         <label>
           <span>Name</span>
           <input
+            data-escape-cancels={name !== connectedFolder.name ? "" : undefined}
             value={name}
             maxLength={80}
             autoComplete="off"
@@ -112,16 +113,13 @@ function ConnectedFolderAppearancePanel({
   onReplaceConnectedFolder,
   onUndoConnectedFolder,
   onResetConnectedFolder,
-  preview, nameEditor, children,
+  onRenameConnectedFolder, children,
 }: {
   connectedFolder: ConnectedFolderSummary;
   identity: ConnectedFolderIdentity;
   customization?: ConnectedFolderCustomization;
   canUndo: boolean;
-  /** Shown in place of the banner previews, for a layout that draws no banner. */
-  preview?: ReactNode;
-  /** The name field, beside the preview at the top. */
-  nameEditor?: ReactNode;
+  onRenameConnectedFolder: (connectedFolder: ConnectedFolderSummary, name: string) => Promise<void>;
   children?: ReactNode;
   onCustomizeConnectedFolder: (connectedFolderId: string, patch: ConnectedFolderCustomizationPatch) => void;
   onReplaceConnectedFolder: (connectedFolderId: string, customization: ConnectedFolderCustomization) => void;
@@ -204,10 +202,10 @@ function ConnectedFolderAppearancePanel({
       {/* The folder, its name, and the appearance's Undo, Reset, and More stay put while the sections scroll. */}
       <div className="customize-identity">
         <div className="customize-identity-preview">
-          {preview ?? <ConnectedFolderBannerPreview identity={identity} name={connectedFolder.name} onFrame={(bannerFraming) => onCustomizeConnectedFolder(connectedFolderId, { bannerFraming })} />}
+          <div className="fm-customize-preview"><TintedFolder color={identity.color} symbol={customization?.iconName ? identity.Icon : null} /></div>
         </div>
         <div className="customize-identity-fields">
-          {nameEditor}
+          <ConnectedFolderNameEditor connectedFolder={connectedFolder} onRenameConnectedFolder={onRenameConnectedFolder} />
           <div className="connected-folder-appearance-toolbar">
             <button type="button" disabled={!canUndo} onClick={() => onUndoConnectedFolder(connectedFolderId)} title="Undo the last appearance change"><ArrowUndo20Regular />Undo</button>
             <div className="connected-folder-appearance-toolbar-actions">
@@ -319,4 +317,4 @@ function ConnectedFolderAppearancePanel({
   );
 }
 
-export { ConnectedFolderAppearancePanel, ConnectedFolderNameEditor, CustomizeSection };
+export { ConnectedFolderAppearancePanel, CustomizeSection };

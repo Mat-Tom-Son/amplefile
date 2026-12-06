@@ -31,7 +31,7 @@ export interface FolderSize {
   cached: boolean;
 }
 
-export type FolderSizeState =
+type FolderSizeState =
   | { status: "idle" }
   | { status: "calculating" }
   | { status: "done"; size: FolderSize }
@@ -76,13 +76,13 @@ function sizeKey(place: FileManagerPlace, path: string): string {
   return `${placeKey(place)}\0${path}`;
 }
 
-export function rememberFolderSize(place: FileManagerPlace, path: string, size: FolderSize): void {
+function rememberFolderSize(place: FileManagerPlace, path: string, size: FolderSize): void {
   const key = placeKey(place);
   measured.set(key, new Map(measured.get(key)).set(path, size));
   for (const listener of listeners) listener();
 }
 
-export function rememberedFolderSize(place: FileManagerPlace, path: string): FolderSize | undefined {
+function rememberedFolderSize(place: FileManagerPlace, path: string): FolderSize | undefined {
   return measured.get(placeKey(place))?.get(path);
 }
 

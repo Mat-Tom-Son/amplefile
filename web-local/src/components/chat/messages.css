@@ -1,0 +1,6 @@
+/* Keep links distinct and legible on the person's tinted or quiet bubble. */
+:root[data-appearance-palette] :is(.app-shell .fm-chat .chat-panel.is-in-panel .message, .popover .popover-message).user .message-body :is(a, .connected-folder-file-link) {
+  color: var(--fm-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

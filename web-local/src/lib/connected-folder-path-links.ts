@@ -1,7 +1,7 @@
 import type { TreeEntry } from "../types";
 import { maxChatFileLinkCandidates } from "../../../src/shared/chat-presentation";
 
-export interface ConnectedFolderPathMention {
+interface ConnectedFolderPathMention {
   start: number;
   end: number;
   text: string;

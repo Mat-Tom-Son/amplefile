@@ -56,7 +56,7 @@ interface SearchPage {
 export interface BestMatches { matches: BestMatch[]; coverages: RecallCoverage[]; pending: boolean }
 
 /** What one Connected Folder's search has found so far, and where its next page starts. */
-export interface ConnectedFolderSearchPages {
+interface ConnectedFolderSearchPages {
   connectedFolderId: string;
   path: string;
   names: FileManagerSearchResult[];
@@ -106,7 +106,7 @@ export function mergeFolderSearchPage(place: FileManagerPlace, previous: SearchR
   return { names: [...names.values()], texts: [...texts.values()] };
 }
 
-export interface FileManagerSearchState {
+interface FileManagerSearchState {
   results: FileManagerSearchResult[];
   status: "idle" | "searching" | "done";
   /** Set when the search stopped short of its end: Keep Searching goes on from there. */

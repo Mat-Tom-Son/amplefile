@@ -10,19 +10,13 @@ button {
   color: #29322f;
   background: #e9eae6;
   --amplefile-blue-50: #eaf3fe;
-  --amplefile-blue-100: #d3e7fc;
   --amplefile-blue-300: #7abaf3;
   --amplefile-blue-500: #0b6fd6;
   --amplefile-blue-600: #095cb4;
   --amplefile-blue-700: #0a4c92;
-  --amplefile-blue-800: #0e386c;
-  --amplefile-green-50: #edf9f0;
-  --amplefile-green-100: #dbf4e3;
   --amplefile-green-500: #1f9e55;
-  --amplefile-green-700: #187941;
   --amplefile-chat-surface: rgba(255, 255, 255, 0.94);
   --amplefile-chat-border: #d7e1ee;
-  --amplefile-chat-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
   --amplefile-ease-smooth: cubic-bezier(0.2, 0, 0, 1);
   --amplefile-ease-pop: cubic-bezier(0.34, 1.4, 0.64, 1);
   --amplefile-motion-base: 180ms;
@@ -140,7 +134,6 @@ button {
   user-select: none;
 }
 
-.connected-folder-header-switcher,
 .modal-title,
 .settings-tabs,
 .settings-section-heading,
@@ -308,10 +301,6 @@ body:has(> #root > .desktop-chrome-shell) {
   font-weight: 700;
 }
 
-.ui-control.compact {
-  margin-bottom: 12px;
-}
-
 .ui-control--primary:disabled,
 .send-button:disabled {
   opacity: 0.5;
@@ -386,23 +375,6 @@ body:has(> #root > .desktop-chrome-shell) {
   align-items: center;
   gap: 8px;
 }
-
-.connect-ai-error {
-  margin: 0;
-  color: var(--ui-danger);
-  font-size: var(--amplefile-type-sm);
-}
-
-/* A provider sign-in waiting on the browser: one line with Paste Link and Cancel, then the link's field. */
-
-
-
-
-
-
-
-
-
 
 .connect-ai-dialog {
   width: min(560px, calc(100vw - 32px));
@@ -497,16 +469,6 @@ body:has(> #root > .desktop-chrome-shell) {
   cursor: default;
 }
 
-.connect-harness-action {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ui-accent);
-  font-size: var(--amplefile-type-sm);
-  font-weight: 600;
-}
-
 .connect-harness-chev {
   flex: none;
   color: var(--ui-text-muted);
@@ -580,98 +542,6 @@ body:has(> #root > .desktop-chrome-shell) {
   border: 1px solid #cfd8e3;
   border-radius: 8px;
   box-shadow: 0 24px 48px rgba(0, 0, 0, 0.18);
-}
-
-.create-connected-folder-modal {
-  width: min(460px, calc(100vw - 32px));
-  overflow: hidden;
-  background: #ffffff;
-  border: 1px solid #cfd8e3;
-  border-radius: 8px;
-  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.18);
-}
-
-.keyboard-shortcuts-grid {
-  min-height: 0;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  overflow: auto;
-  padding: 16px;
-}
-
-.keyboard-shortcuts-group {
-  min-width: 0;
-  display: grid;
-  align-content: start;
-  gap: 8px;
-  padding: 12px;
-}
-
-.keyboard-shortcuts-group h3 {
-  margin: 0;
-  color: var(--ui-text, #253044);
-  font-size: var(--amplefile-type-sm);
-  line-height: 1.2;
-}
-
-.keyboard-shortcuts-list {
-  display: grid;
-  gap: 8px;
-}
-
-.keyboard-shortcut-row {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(112px, auto) minmax(0, 1fr);
-  align-items: center;
-  gap: 12px;
-  color: var(--ui-text-muted, #475467);
-  font-size: var(--amplefile-type-xs);
-  line-height: 1.35;
-}
-
-.keyboard-shortcut-keys {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-}
-
-.keyboard-shortcut-keys kbd {
-  min-width: 26px;
-  min-height: 24px;
-  display: inline-grid;
-  place-items: center;
-  padding: 2px 7px;
-  color: #253044;
-  background: #ffffff;
-  border: 1px solid #cfd8e3;
-  border-radius: 4px;
-  box-shadow: 0 1px 0 rgba(16, 24, 40, 0.08);
-  font: inherit;
-  font-size: var(--amplefile-type-2xs);
-  font-weight: 700;
-  line-height: 1;
-}
-
-.create-connected-folder-form {
-  display: grid;
-}
-
-.create-connected-folder-content {
-  display: grid;
-  gap: 12px;
-  padding: 16px;
-}
-
-.create-connected-folder-footer {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-  gap: 10px;
-  padding: 12px 16px;
-  border-top: 1px solid #dde3ea;
-  background: #f8fafc;
 }
 
 .text-input-modal-backdrop {
@@ -974,50 +844,6 @@ body:has(> #root > .desktop-chrome-shell) {
   color: rgba(255, 255, 255, 0.78);
 }
 
-.tool-card:hover {
-  outline: none;
-  border-color: #9fb5d6;
-  background: #eef4fb;
-  box-shadow: 0 0 0 2px rgba(53, 81, 150, 0.1);
-}
-
-.tool-card:focus-visible {
-  border-color: #9fb5d6;
-  background: #eef4fb;
-  box-shadow: 0 0 0 2px rgba(53, 81, 150, 0.1);
-}
-
-.tool-card {
-  min-width: 0;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: 6px;
-  height: 132px;
-  padding: 10px;
-  border: 1px solid #e3e8ee;
-  border-radius: 4px;
-  background: #fbfcfd;
-  color: inherit;
-  text-align: left;
-  cursor: default;
-  overflow: hidden;
-}
-
-.tool-card strong {
-  color: var(--ui-text, #253044);
-  font-size: var(--amplefile-type-sm);
-}
-
-.tool-card > span {
-  color: var(--ui-text-muted, #5c6460);
-  font-size: var(--amplefile-type-xs);
-  line-height: 1.4;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
 
 
 .settings-field {
@@ -1088,48 +914,6 @@ body:has(> #root > .desktop-chrome-shell) {
 
 .connected-folder-banner-surface {
   --connected-folder-banner-base-rgb: 255, 255, 255;
-}
-
-.connected-folder-pane-switch-caret {
-  position: absolute;
-  top: 50%;
-  right: 20px;
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  opacity: 0.72;
-  transform: translateY(-50%);
-  transition: opacity 0.16s var(--amplefile-ease-smooth),
-    transform 0.16s var(--amplefile-ease-smooth);
-}
-
-.connected-folder-header-switcher {
-  position: absolute;
-  z-index: 25;
-  top: calc(100% + 8px);
-  left: 0;
-  right: 0;
-  padding: 6px;
-  background: rgba(255, 255, 255, 0.98);
-  border: 1px solid var(--connected-folder-selection-border);
-  border-radius: 8px;
-  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.14),
-    0 0 0 1px rgba(255, 255, 255, 0.76);
-  animation: connected-folder-switcher-slide-down 0.14s var(--amplefile-ease-smooth);
-}
-
-@keyframes connected-folder-switcher-slide-down {
-
-from {
-  opacity: 0;
-  transform: translateY(-6px);
-}
-
-to {
-  opacity: 1;
-  transform: translateY(0);
-}
 }
 
 .connected-folder-color-picker {
@@ -1368,16 +1152,6 @@ to {
   box-shadow: 0 0 0 2px var(--swatch-color);
 }
 
-
-.connected-folder-color-picker.secondary.matched .connected-folder-color-wheel-current {
-  background: linear-gradient(135deg, var(--connected-folder-picker-color) 0 50%, transparent 50%),
-    repeating-linear-gradient(135deg, #e2e8f0 0 3px, #ffffff 3px 6px);
-}
-
-.connected-folder-color-picker.secondary.matched .connected-folder-color-value {
-  color: var(--ui-text-muted, #5c6460);
-}
-
 .connected-folder-banner-file-input {
   position: absolute;
   width: 1px;
@@ -1385,48 +1159,6 @@ to {
   opacity: 0;
   pointer-events: none;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-/* Titles are regular weight so the open Chat's semi-bold title stands out. */
-
-
-
-
-
-
-
-
-
-
 
 .chat-activity-indicator {
   width: 7px;
@@ -1483,83 +1215,6 @@ to {
   box-shadow: 0 0 0 2px rgba(49, 133, 104, 0.13);
 }
 
-.chat-activity-indicator.labeled {
-  width: auto;
-  height: 18px;
-  display: inline-flex;
-  gap: 4px;
-  color: #3d7095;
-  font-size: var(--amplefile-type-2xs);
-  font-weight: 600;
-  line-height: 1;
-  white-space: nowrap;
-}
-
-.chat-activity-indicator.labeled.attention {
-  color: #237054;
-}
-
-
-
-
-
-
-
-
-
-
-
-
-
-.surface-tab-connected-folder-menu {
-  position: absolute;
-  z-index: 46;
-  top: calc(100% + 6px);
-  right: 0;
-  width: 220px;
-  max-height: min(70vh, 560px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  display: grid;
-  gap: 0;
-  padding: 4px;
-  color: var(--ui-text, #253044);
-  border: 1px solid #cfd8e3;
-  border-radius: 8px;
-  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.14);
-}
-
-.surface-tab-connected-folder-menu button {
-  --surface-tab-accent: var(--connected-folder-selection-accent);
-  min-width: 0;
-  min-height: 32px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
-  color: var(--ui-text, #253044);
-  background: transparent;
-  border: 0;
-  border-radius: 4px;
-  text-align: left;
-}
-
-.surface-tab-connected-folder-menu button:hover {
-  background: rgba(0, 0, 0, 0.05);
-  outline: 0;
-}
-
-.surface-tab-connected-folder-menu button:focus-visible {
-  background: rgba(0, 0, 0, 0.05);
-}
-
-.surface-tab-connected-folder-menu button > span:last-child {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .context-menu {
   position: fixed;
   z-index: 40;
@@ -1598,91 +1253,6 @@ to {
 .context-menu button.danger:hover,
 .context-menu button.danger:focus-visible {
   background: #fff1f1;
-}
-
-.chat-rename-popover {
-  position: fixed;
-  z-index: 45;
-  width: 280px;
-  padding: 10px;
-}
-
-.chat-rename-popover form,
-.chat-rename-popover label {
-  min-width: 0;
-  display: grid;
-  gap: 8px;
-}
-
-.chat-rename-popover label > span {
-  color: var(--ui-text-muted, #5c6460);
-  font-size: var(--amplefile-type-2xs);
-  font-weight: 700;
-}
-
-.chat-rename-popover input {
-  min-width: 0;
-  height: 34px;
-  padding: 0 10px;
-  font: inherit;
-  font-size: var(--amplefile-type-xs);
-  font-weight: 600;
-  outline: 0;
-}
-
-.chat-rename-popover input:focus {
-  background: #ffffff;
-  border-color: #8db4d2;
-  box-shadow: 0 0 0 3px rgba(141, 180, 210, 0.18);
-}
-
-
-
-
-
-
-
-.chat-rename-popover input:disabled {
-  opacity: 0.65;
-  cursor: default;
-}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-.file-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.file-name {
-  flex: 1 1 auto;
-  max-width: 100%;
-}
-
-.file-name mark {
-  padding: 0 1px;
-  color: inherit;
-  background: #fff2a8;
-  border-radius: 3px;
 }
 
 .file-icon {
@@ -2022,10 +1592,6 @@ to {
   line-height: 1.35;
 }
 
-/* "Show current step only" keeps just the newest row while the Worker runs. */
-
-/* Outranks the file-link and command rules so the gradient stays clipped to text. */
-
 .message-body {
   color: var(--ui-text, #253044);
   line-height: var(--amplefile-readable-line-height);
@@ -2203,17 +1769,14 @@ to {
 /* A table scrolled sideways fades at the edge that still has columns out of view. */
 
 .message-table-scroll[data-more="end"] {
-  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 32px), transparent);
   mask-image: linear-gradient(90deg, #000 calc(100% - 32px), transparent);
 }
 
 .message-table-scroll[data-more="start"] {
-  -webkit-mask-image: linear-gradient(270deg, #000 calc(100% - 32px), transparent);
   mask-image: linear-gradient(270deg, #000 calc(100% - 32px), transparent);
 }
 
 .message-table-scroll[data-more="both"] {
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 32px, #000 calc(100% - 32px), transparent);
   mask-image: linear-gradient(90deg, transparent, #000 32px, #000 calc(100% - 32px), transparent);
 }
 
@@ -2750,21 +2313,6 @@ to {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
 }
 
-.context-chip.full_original_text {
-  border-color: #bfe6bf;
-  background: #f2fbef;
-}
-
-.context-chip.full_extracted_text {
-  border-color: #bfd2ef;
-  background: #eef4fd;
-}
-
-.context-chip.path_only_reference {
-  border-color: #f4c98b;
-  background: #fff8e8;
-}
-
 .context-chip.checking {
   display: flex;
   gap: 6px;
@@ -2885,22 +2433,6 @@ button.context-chip.message-attachment:focus-visible {
   overflow-wrap: anywhere;
 }
 
-/* Narrower tabs keep every action but drop the words from Copy and Attach
-   to Chat (their tooltips and accessible names stay); a very narrow tab
-   puts the actions on their own row. */
-
-/* The file itself is the tab's main content, read-only, in one quiet frame
-   that fills the rest of the tab. */
-
-.file-preview {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 60vh;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
 .message-end-sentinel {
   flex: 0 0 1px;
 }
@@ -2971,16 +2503,6 @@ button.context-chip.message-attachment:focus-visible {
   text-align: left;
 }
 
-.composer-capability-bar {
-  position: static;
-  padding: 0 60px 8px 10px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  pointer-events: none;
-}
-
 .composer-model-chip {
   min-width: 0;
   display: inline-flex;
@@ -2993,9 +2515,6 @@ button.context-chip.message-attachment:focus-visible {
   color: var(--ui-text-muted, #5c6460);
   background: transparent;
   pointer-events: auto;
-}
-
-.composer-model-chip {
   max-width: min(260px, 50%);
   cursor: default;
   font-family: inherit;
@@ -3166,9 +2685,6 @@ button.context-chip.message-attachment:focus-visible {
 .composer-model-error {
   padding: 8px 10px;
   font-size: var(--amplefile-type-xs);
-}
-
-.composer-model-error {
   color: #b42318;
 }
 
@@ -3190,8 +2706,6 @@ button.context-chip.message-attachment:focus-visible {
 }
 
 .conversation-context-meter svg {
-  width: 17px;
-  height: 17px;
   flex: 0 0 auto;
   transform: rotate(-90deg);
 }
@@ -3207,7 +2721,6 @@ button.context-chip.message-attachment:focus-visible {
 
 .conversation-context-meter circle.value {
   stroke: var(--surface-tab-accent, var(--connected-folder-selection-accent, var(--amplefile-blue-600)));
-  stroke-linecap: round;
 }
 
 .conversation-context-meter.warning circle.value {
@@ -3380,11 +2893,9 @@ button.context-chip.message-attachment:focus-visible {
 
 .settings-tab:focus-visible,
 .theme-segmented-control button:focus-visible,
-.tool-card:focus-visible,
 .connected-folder-icon-option:focus-visible,
 .connected-folder-color-swatch:focus-visible,
 .context-menu button:focus-visible,
-.surface-tab-connected-folder-menu button:focus-visible,
 .chat-lifecycle-gate button:focus-visible,
 .message-copy-button:focus-visible,
 .context-chip-main:focus-visible,
@@ -3415,19 +2926,13 @@ to {
   color: #e6eae7;
   background: #202425;
   --amplefile-blue-50: #0e2440;
-  --amplefile-blue-100: #123056;
   --amplefile-blue-300: #58afff;
   --amplefile-blue-500: #1ea0ff;
   --amplefile-blue-600: #4db5ff;
   --amplefile-blue-700: #8eccff;
-  --amplefile-blue-800: #c4e4ff;
-  --amplefile-green-50: rgba(70, 213, 134, 0.12);
-  --amplefile-green-100: rgba(70, 213, 134, 0.18);
   --amplefile-green-500: #46d586;
-  --amplefile-green-700: #7fe7af;
   --amplefile-chat-surface: rgba(21, 31, 46, 0.92);
   --amplefile-chat-border: rgba(148, 163, 190, 0.24);
-  --amplefile-chat-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
   --amplefile-scrollbar-thumb: rgba(148, 163, 184, 0.42);
   --amplefile-scrollbar-thumb-strong: rgba(203, 213, 225, 0.64);
 }
@@ -3442,8 +2947,6 @@ to {
 .app-shell[data-theme="dark"] .modal-title h2,
 .app-shell[data-theme="dark"] .settings-section-heading h3,
 .app-shell[data-theme="dark"] .context-menu button,
-.app-shell[data-theme="dark"] .surface-tab-connected-folder-menu button,
-.app-shell[data-theme="dark"] .chat-rename-popover input,
 .app-shell[data-theme="dark"] .message-body,
 .app-shell[data-theme="dark"] .chat-panel .message-body h1,
 .app-shell[data-theme="dark"] .chat-panel .message-body h2,
@@ -3452,8 +2955,7 @@ to {
 .app-shell[data-theme="dark"] .chat-panel .message-body h5,
 .app-shell[data-theme="dark"] .chat-panel .message-body h6,
 .app-shell[data-theme="dark"] .context-meta-grid dd,
-.app-shell[data-theme="dark"] .publish-review-heading strong,
-.app-shell[data-theme="dark"] .tool-card strong {
+.app-shell[data-theme="dark"] .publish-review-heading strong {
   color: #e5edf7;
 }
 
@@ -3475,7 +2977,6 @@ to {
 .app-shell[data-theme="dark"] .muted,
 .app-shell[data-theme="dark"] .modal-title p,
 .app-shell[data-theme="dark"] .settings-section-heading span,
-.app-shell[data-theme="dark"] .tool-card span,
 .app-shell[data-theme="dark"] .chat-empty-state,
 .app-shell[data-theme="dark"] .context-meta-grid dt,
 .app-shell[data-theme="dark"] .publish-review-heading small {
@@ -3488,7 +2989,6 @@ to {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
 }
 
-.app-shell[data-theme="dark"] .create-connected-folder-modal,
 .app-shell[data-theme="dark"] .text-input-modal,
 .app-shell[data-theme="dark"] .settings-modal,
 .app-shell[data-theme="dark"] .publish-review-modal {
@@ -3500,26 +3000,10 @@ to {
   background: rgba(17, 24, 39, 0.96);
 }
 
-.app-shell[data-theme="dark"] .surface-tab-connected-folder-menu {
-  border-color: rgba(148, 163, 184, 0.24);
-}
-
-.app-shell[data-theme="dark"] .create-connected-folder-modal,
 .app-shell[data-theme="dark"] .text-input-modal,
 .app-shell[data-theme="dark"] .settings-modal,
 .app-shell[data-theme="dark"] .publish-review-modal {
   box-shadow: 0 24px 48px rgba(0, 0, 0, 0.55);
-}
-
-.app-shell[data-theme="dark"] .surface-tab-connected-folder-menu {
-  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.45);
-}
-
-.app-shell[data-theme="dark"] .connected-folder-header-switcher {
-  background: rgba(15, 23, 42, 0.98);
-  border-color: var(--connected-folder-selection-border);
-  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.45),
-    0 0 0 1px rgba(255, 255, 255, 0.04);
 }
 
 .app-shell[data-theme="dark"] .connected-folder-banner-surface {
@@ -3587,36 +3071,12 @@ to {
   color: #94a3b8;
 }
 
-.app-shell[data-theme="dark"] .connected-folder-color-picker.secondary.matched .connected-folder-color-wheel-current {
-  background: linear-gradient(135deg, var(--connected-folder-picker-color) 0 50%, transparent 50%),
-    repeating-linear-gradient(135deg, #334155 0 3px, #0f172a 3px 6px);
-}
-
 .app-shell[data-theme="dark"] .publish-review-backdrop {
   background: rgba(2, 6, 23, 0.68);
 }
 
-.app-shell[data-theme="dark"] .create-connected-folder-footer {
-  border-color: rgba(148, 163, 184, 0.18);
-}
-
 .app-shell[data-theme="dark"] .settings-modal .modal-title {
   background: linear-gradient(180deg, rgba(30, 41, 59, 0.76), rgba(15, 23, 42, 0.88));
-}
-
-.app-shell[data-theme="dark"] .keyboard-shortcuts-group h3,
-.app-shell[data-theme="dark"] .keyboard-shortcut-keys kbd {
-  color: #e5edf7;
-}
-
-.app-shell[data-theme="dark"] .keyboard-shortcut-row {
-  color: #cbd5e1;
-}
-
-.app-shell[data-theme="dark"] .keyboard-shortcut-keys kbd {
-  background: rgba(30, 41, 59, 0.92);
-  border-color: rgba(148, 163, 184, 0.28);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 .app-shell[data-theme="dark"] .settings-tab.active {
@@ -3626,10 +3086,6 @@ to {
 .app-shell[data-theme="dark"] .settings-section {
   background: rgba(15, 23, 42, 0.72);
   box-shadow: none;
-}
-
-.app-shell[data-theme="dark"] .create-connected-folder-footer {
-  background: rgba(15, 23, 42, 0.88);
 }
 
 .app-shell[data-theme="dark"] .text-input-modal-footer {
@@ -3709,12 +3165,6 @@ to {
   color: #bfdbfe;
   background: rgba(30, 64, 175, 0.22);
   border-color: rgba(96, 165, 250, 0.26);
-}
-
-.app-shell[data-theme="dark"] .context-chip.path_only_reference {
-  color: #fde68a;
-  background: rgba(113, 63, 18, 0.22);
-  border-color: rgba(251, 191, 36, 0.28);
 }
 
 .app-shell[data-theme="dark"] .settings-field,
@@ -3797,69 +3247,10 @@ to {
     0 14px 30px rgba(0, 0, 0, 0.24);
 }
 
-.app-shell[data-theme="dark"] .tool-card {
-  background: rgba(30, 41, 59, 0.68);
-  border-color: rgba(148, 163, 184, 0.18);
-}
-
-.app-shell[data-theme="dark"] .tool-card:hover,
-.app-shell[data-theme="dark"] .tool-card:focus-visible {
-  background: rgba(30, 64, 175, 0.26);
+.app-shell[data-theme="dark"] .context-menu button:hover,
+.app-shell[data-theme="dark"] .context-menu button:focus-visible {
   border-color: rgba(96, 165, 250, 0.38);
   box-shadow: none;
-}
-
-.app-shell[data-theme="dark"] .context-menu button:hover,
-.app-shell[data-theme="dark"] .context-menu button:focus-visible,
-.app-shell[data-theme="dark"] .surface-tab-connected-folder-menu button:hover,
-.app-shell[data-theme="dark"] .surface-tab-connected-folder-menu button:focus-visible {
-  border-color: rgba(96, 165, 250, 0.38);
-  box-shadow: none;
-}
-
-
-
-
-
-
-
-
-.app-shell[data-theme="dark"] .chat-rename-popover label > span {
-  color: #94a3b8;
-}
-
-.app-shell[data-theme="dark"] .chat-rename-popover input {
-  background: rgba(15, 23, 42, 0.72);
-  border-color: rgba(148, 163, 184, 0.28);
-}
-
-.app-shell[data-theme="dark"] .chat-rename-popover input:focus {
-  background: rgba(15, 23, 42, 0.9);
-  border-color: rgba(96, 165, 250, 0.5);
-  box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.18);
-}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-.app-shell[data-theme="dark"] .context-menu button:hover,
-.app-shell[data-theme="dark"] .context-menu button:focus-visible,
-.app-shell[data-theme="dark"] .surface-tab-connected-folder-menu button:hover,
-.app-shell[data-theme="dark"] .surface-tab-connected-folder-menu button:focus-visible {
   background: rgba(255, 255, 255, 0.06);
 }
 
@@ -3874,11 +3265,6 @@ to {
 
 .app-shell[data-theme="dark"] .file-icon-glyph-dark {
   display: block;
-}
-
-.app-shell[data-theme="dark"] .file-name mark {
-  color: #fef9c3;
-  background: rgba(202, 138, 4, 0.46);
 }
 
 :root:not([data-platform="darwin"]) .app-shell[data-theme="dark"] .settings-content::-webkit-scrollbar-thumb,
@@ -4062,16 +3448,6 @@ to {
   box-shadow: 0 0 0 3px rgba(var(--connected-folder-selection-accent-rgb, 96, 165, 250), 0.14);
 }
 
-.app-shell[data-theme="dark"] .context-chip.full_original_text {
-  border-color: rgba(74, 222, 128, 0.32);
-  background: rgba(22, 101, 52, 0.22);
-}
-
-.app-shell[data-theme="dark"] .context-chip.full_extracted_text {
-  border-color: rgba(96, 165, 250, 0.32);
-  background: rgba(30, 64, 175, 0.24);
-}
-
 .app-shell[data-theme="dark"] .context-chip.checking {
   background: rgba(30, 41, 59, 0.8);
   border-color: rgba(148, 163, 184, 0.18);
@@ -4174,16 +3550,6 @@ to {
   overflow-x: hidden;
 }
 
-.keyboard-shortcuts-grid {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.keyboard-shortcut-row {
-  grid-template-columns: minmax(0, 1fr);
-  align-items: start;
-  gap: 6px;
-}
-
 .chat-lifecycle-gate {
   grid-template-columns: auto minmax(0, 1fr);
 }
@@ -4258,48 +3624,14 @@ to {
 }
 }
 
-/* ---------- Readiness cockpit ---------- */
-
 :root {
-  --readiness-pass-fg: #266f2f;
-  --readiness-pass-bg: #f1faef;
-  --readiness-pass-border: #b7e2b0;
-  --readiness-warn-fg: #8a5300;
-  --readiness-warn-bg: #fff7e8;
-  --readiness-warn-border: #f0d9a8;
-  --readiness-fail-fg: #912018;
-  --readiness-fail-bg: #fff3f1;
-  --readiness-fail-border: #f2b8b5;
-  --readiness-override-fg: #5b3a94;
-  --readiness-override-bg: #f6f1fd;
-  --readiness-override-border: #d8c6f2;
   --readiness-muted-fg: #5b6572;
-  --readiness-muted-bg: #f0f3f7;
   --readiness-muted-border: #d7dee6;
-  --readiness-text-fg: #17202f;
-  --readiness-surface: #ffffff;
-  --readiness-surface-border: #dde3ea;
 }
 
 :root[data-theme="dark"] {
-  --readiness-pass-fg: #86efac;
-  --readiness-pass-bg: rgba(74, 222, 128, 0.12);
-  --readiness-pass-border: rgba(74, 222, 128, 0.35);
-  --readiness-warn-fg: #fcd34d;
-  --readiness-warn-bg: rgba(251, 191, 36, 0.12);
-  --readiness-warn-border: rgba(251, 191, 36, 0.35);
-  --readiness-fail-fg: #fca5a5;
-  --readiness-fail-bg: rgba(248, 113, 113, 0.12);
-  --readiness-fail-border: rgba(248, 113, 113, 0.35);
-  --readiness-override-fg: #c4b5fd;
-  --readiness-override-bg: rgba(167, 139, 250, 0.12);
-  --readiness-override-border: rgba(167, 139, 250, 0.35);
   --readiness-muted-fg: #94a3b8;
-  --readiness-muted-bg: rgba(148, 163, 184, 0.12);
   --readiness-muted-border: rgba(148, 163, 184, 0.3);
-  --readiness-text-fg: #e5edf7;
-  --readiness-surface: rgba(15, 23, 42, 0.72);
-  --readiness-surface-border: rgba(148, 163, 184, 0.26);
 }
 
 .readiness-rail-empty {
@@ -4333,9 +3665,6 @@ to {
   opacity: 0.65;
   cursor: default;
 }
-
-/* Check IDs are the public contract and stay visible, but as fine print —
-   never as the label a knowledge worker has to read. */
 
 .history-restore-button {
   flex: 0 0 auto;
@@ -4482,10 +3811,6 @@ to {
 .toast-dismiss:focus-visible {
   color: var(--amplefile-blue-700);
   background: #eef2f9;
-}
-
-.toast-action:focus-visible,
-.toast-dismiss:focus-visible {
   outline: 2px solid var(--amplefile-accent);
   outline-offset: 1px;
 }
@@ -4514,9 +3839,6 @@ to {
   color: #e2e8f0;
   background: linear-gradient(180deg, rgba(30, 41, 59, 0.96), rgba(15, 23, 42, 0.98));
   border-color: rgba(148, 163, 184, 0.22);
-}
-
-.app-shell[data-theme="dark"] .toast {
   box-shadow: 0 8px 16px rgba(0, 0, 0, 0.45);
 }
 
@@ -4562,7 +3884,6 @@ to {
   transform: none !important;
 }
 
-.connected-folder-header-switcher,
 .message,
 .publish-review-modal {
   opacity: 1;
@@ -4577,9 +3898,6 @@ to {
 
 .about-amplefile-brand {
   margin-bottom: 18px;
-}
-
-.about-amplefile-brand {
   --amplefile-lockup-height: 32px;
 }
 
@@ -4609,13 +3927,6 @@ to {
 .update-settings-section > .ui-control {
   width: auto;
   min-width: 180px;
-}
-
-.settings-inline-error {
-  display: block;
-  margin-top: 5px;
-  color: #b42318;
-  font-size: var(--amplefile-type-xs);
 }
 
 .settings-save-status {
@@ -4728,35 +4039,6 @@ to {
   font-size: var(--amplefile-type-xs);
 }
 
-.recently-deleted-empty {
-  margin: 0;
-  padding: 3px 0;
-  color: var(--ui-text-muted, #5c6460);
-  font-size: var(--amplefile-type-xs);
-}
-
-/* One line of actions per item: putting it back leads; Delete Now (always
-   last) is a quiet red text button, so the two never read as equals. */
-.app-shell .settings-window .settings-list-row .recently-deleted-row-actions {
-  display: flex;
-  width: auto;
-  flex: 0 0 auto;
-  flex-wrap: nowrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 4px;
-}
-
-.app-shell .settings-window .settings-list-row .recently-deleted-row-actions .ui-control {
-  flex: 0 0 auto;
-  min-width: 0;
-}
-
-.settings-list-row:has(.recently-deleted-row-actions) {
-  align-items: flex-start;
-  padding-block: 12px;
-}
-
 .global-error {
   position: fixed;
   z-index: 300;
@@ -4819,10 +4101,6 @@ to {
   background: #202733;
   color: #e5edf7;
 }
-
-.app-shell[data-theme="dark"] .recently-deleted-empty {
-  color: #94a3b8;
-}
 @media (max-width: 420px) {
 
 .recently-deleted-retention {
@@ -4831,11 +4109,6 @@ to {
 
 .recently-deleted-retention .ui-control {
   flex: 0 0 auto;
-}
-
-.recently-deleted-row-actions .ui-control {
-  flex: 0 1 auto;
-  min-width: 0;
 }
 }
 
@@ -4896,16 +4169,6 @@ to {
 
 .automation-inspector-actions .ui-control {
   font-size: var(--amplefile-type-xs);
-}
-
-.automations-empty {
-  border: 1px dashed #d8e0e8;
-  border-radius: 8px;
-  padding: 18px 14px;
-  color: var(--ui-text-muted, #5c6460);
-  font-size: var(--amplefile-type-xs);
-  line-height: 1.5;
-  text-align: center;
 }
 
 /* Proposal files the AmpleFile Agent wrote, waiting for one-click Turn on. */
@@ -5019,54 +4282,20 @@ to {
 .automation-list-heading {
   min-width: 0;
   display: flex;
-  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
 }
-
-/* A title gets two lines before it shortens, and reads above its details. */
 .automation-list-heading strong {
   min-width: 0;
-  display: -webkit-box;
-  overflow: hidden;
   font-size: var(--amplefile-type-sm);
   line-height: 1.35;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
 }
 
 .automation-list-row small {
   min-width: 0;
-  display: -webkit-box;
-  overflow: hidden;
   color: var(--ui-text-muted, #5c6460);
   font-size: var(--amplefile-type-xs);
   line-height: 1.4;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.automation-health {
-  flex: 0 0 auto;
-  padding: 2px 6px;
-  color: var(--ui-text-muted, #5c6460);
-  font-size: var(--amplefile-type-2xs);
-  font-weight: 700;
-  line-height: 1.2;
-}
-
-.automation-health.enabled {
-  color: #0f5b46;
-}
-
-.automation-health.running {
-  color: #184e77;
-  border-color: #b7d6e8;
-  background: #eef6fb;
-}
-
-.automation-health.suspended {
-  color: #8a4213;
 }
 
 .automation-inspector {
@@ -5076,20 +4305,8 @@ to {
   gap: 16px;
 }
 
-.automation-loading {
-  min-height: 180px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  color: var(--ui-text-muted, #5c6460);
-  font-size: var(--amplefile-type-xs);
-}
-
 .automation-inspector-header {
   min-width: 0;
-  display: flex;
-  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
 }
@@ -5440,10 +4657,6 @@ to {
 }
 }
 
-.app-shell[data-theme="dark"] .automations-empty {
-  border-color: #3c4655;
-}
-
 .app-shell[data-theme="dark"] .automation-list-row {
   color: #cbd5e1;
 }
@@ -5495,24 +4708,6 @@ to {
 
 .app-shell[data-theme="dark"] .automation-step-list blockquote {
   border-color: #3c5b74;
-}
-
-.app-shell[data-theme="dark"] .automation-health {
-  color: #cbd5e1;
-}
-
-.app-shell[data-theme="dark"] .automation-health.enabled {
-  color: #8fe0c0;
-}
-
-.app-shell[data-theme="dark"] .automation-health.running {
-  color: #bfdbfe;
-  border-color: #315e7c;
-  background: #162b3b;
-}
-
-.app-shell[data-theme="dark"] .automation-health.suspended {
-  color: #f0cb7a;
 }
 
 .app-shell[data-theme="dark"] .automation-suspension {
@@ -5586,14 +4781,11 @@ to {
   --ui-text-muted: #6b736e;
   --ui-text-subtle: #8a93a1;
   --ui-accent: #0b6fd6;
-  --ui-accent-hover: #095cb4;
   --ui-accent-soft: #e3f0fd;
   --ui-success: #1f7a44;
   --ui-attention: #9a6a00;
   --ui-attention-soft: #fdf2d4;
   --ui-danger: #b42318;
-  --ui-tooltip-background: #16233b;
-  --ui-tooltip-text: #ffffff;
   --ui-shadow-menu: 0 8px 16px rgba(23, 29, 39, 0.14);
   --ui-shadow-lg: 0 16px 32px rgba(23, 29, 39, 0.18);
 }
@@ -5609,14 +4801,11 @@ to {
   --ui-text-muted: #a9b3ae;
   --ui-text-subtle: #7a8598;
   --ui-accent: #1ea0ff;
-  --ui-accent-hover: #4db5ff;
   --ui-accent-soft: rgba(30, 160, 255, 0.16);
   --ui-success: #46d586;
   --ui-attention: #f6b516;
   --ui-attention-soft: rgba(246, 181, 22, 0.14);
   --ui-danger: #ff9b92;
-  --ui-tooltip-background: #f4f6fa;
-  --ui-tooltip-text: #16233b;
   --ui-shadow-menu: 0 8px 16px rgba(0, 0, 0, 0.28);
   --ui-shadow-lg: 0 16px 32px rgba(0, 0, 0, 0.44);
 }
@@ -5701,7 +4890,6 @@ textarea:focus-visible,
 /* Shell chrome is not document content: identity bands, tab strips, and
    switchers should not be text-selectable, matching native controls. */
 
-.app-shell .connected-folder-header-switcher,
 .app-shell [role="tablist"] {
   user-select: none;
 }
@@ -5756,88 +4944,6 @@ textarea:focus-visible,
   font-size: var(--amplefile-type-xs);
 }
 
-.professional-setup .ai-models-settings-section {
-  min-width: 0;
-  padding: 14px 0;
-  border-top: 1px solid var(--ui-border);
-}
-
-.professional-setup .ai-models-section-heading,
-.professional-setup .ai-models-connections-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.professional-setup .ai-models-connections-header {
-  align-items: center;
-  margin: 0 4px;
-}
-
-.professional-setup .ai-models-section-heading h3,
-.professional-setup .ai-models-connections-header h3 {
-  margin: 0;
-  font-family: var(--amplefile-ui-font);
-  color: var(--ui-text);
-  font-size: var(--amplefile-type-sm);
-  font-weight: 600;
-}
-
-.professional-setup .ai-models-row-note {
-  margin: 8px 0 0;
-  color: var(--ui-text-muted);
-  font-size: var(--amplefile-type-xs);
-}
-
-/* Settings → AI Models: a name on the left, its model on the right, one row each. */
-.model-defaults-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr);
-  align-items: center;
-  gap: 12px;
-  padding: 6px 0;
-}
-
-.model-defaults-name {
-  overflow: hidden;
-  font-size: var(--amplefile-type-sm);
-  font-weight: 500;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.model-defaults-choice {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 88px;
-  align-items: center;
-  gap: 10px;
-}
-
-.model-defaults-following {
-  color: var(--ui-text-muted);
-  font-size: var(--amplefile-type-xs);
-}
-
-.professional-setup .ai-models-row-note.error {
-  color: var(--ui-danger);
-}
-
-
-
-.professional-setup .ai-models-operation-status {
-  min-width: 0;
-  color: var(--ui-text-muted);
-  font-size: var(--amplefile-type-xs);
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-
-.professional-setup .ai-models-operation-status.error {
-  color: var(--ui-danger);
-}
-
 .professional-setup .ai-models-connection-section {
   display: grid;
   gap: 6px;
@@ -5858,94 +4964,13 @@ textarea:focus-visible,
   border-top: 1px solid var(--ui-border);
 }
 
-.professional-setup .ai-models-provider-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  padding: 10px 14px;
-  border: 0;
-  background: transparent;
-  color: var(--ui-text);
-  font: inherit;
-  font-size: var(--amplefile-type-sm);
-  text-align: left;
-  cursor: default;
-  transition: background-color 110ms ease;
-}
-
-.professional-setup .ai-models-provider-row:hover:not(:disabled) {
-  background: var(--ui-surface-hover);
-}
-
-.professional-setup .ai-models-provider-row-main {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.professional-setup .ai-models-status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex: none;
-  background: var(--ui-text-muted);
-}
-
-.professional-setup .ai-models-status-dot.connected {
-  background: #2ea043;
-}
-
-.professional-setup .ai-models-provider-name {
-  font-weight: 500;
-  color: var(--ui-text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.professional-setup .ai-models-auth-badge {
-  flex: none;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--ui-surface-subtle);
-  color: var(--ui-text-muted);
-  font-size: var(--amplefile-type-2xs);
-  font-weight: 500;
-}
-
 /* Settings → AI Models → Harnesses: a row is a status, not a button. */
-.professional-setup .ai-models-harness-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px;
-  font-size: var(--amplefile-type-sm);
-}
 
-.professional-setup .ai-models-harness-version {
-  flex: none;
-  color: var(--ui-text-muted);
-  font-size: var(--amplefile-type-2xs);
-}
-
-.professional-setup .ai-models-harness-help,
-.professional-setup .ai-models-harness-default {
+.professional-setup .ai-models-harness-help {
   margin: 0;
   padding: 0 14px 10px 29px;
   color: var(--ui-text-muted);
   font-size: var(--amplefile-type-xs);
-}
-
-.professional-setup .ai-models-harness-default {
-  padding: 10px 14px;
-}
-
-.professional-setup .ai-models-harness-error {
-  color: var(--ui-danger);
 }
 
 .professional-setup .ai-models-harness-help p {
@@ -6086,10 +5111,6 @@ textarea:focus-visible,
   color: var(--ui-text);
 }
 
-.professional-setup .inline-error {
-  grid-column: 1 / -1;
-}
-
 .professional-field-label {
   color: var(--ui-text);
   font-size: var(--amplefile-type-sm);
@@ -6120,15 +5141,6 @@ textarea:focus-visible,
 
 .professional-field input::placeholder {
   color: var(--ui-text-subtle);
-}
-
-.professional-setup .inline-error {
-  padding: 8px 12px;
-  color: var(--ui-danger);
-  background: color-mix(in srgb, var(--ui-danger) 8%, var(--ui-surface));
-  border: 1px solid color-mix(in srgb, var(--ui-danger) 34%, var(--ui-border));
-  border-radius: var(--ui-radius-md);
-  font-size: var(--amplefile-type-sm);
 }
 
 
@@ -6202,13 +5214,6 @@ textarea:focus-visible,
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-md);
   font-size: var(--amplefile-type-sm);
-}
-
-@container space-pane (max-width: 520px) {
-
-.professional-setup .inline-error {
-  grid-column: 1;
-}
 }
 
 
@@ -6393,9 +5398,6 @@ textarea:focus-visible,
   --connected-folder-banner-wash: none;
 }
 
-/* The banner is the persistent identity of the selected Connected Folder. The name, image, and
-   preset stay contained to this left-pane header; the identity icon stays in navigation. */
-
 .connected-folder-banner-surface.banner-none {
   --connected-folder-banner-layers: none;
 }
@@ -6443,26 +5445,6 @@ textarea:focus-visible,
 
 .connected-folder-banner-surface.banner-bold {
   --connected-folder-banner-layers: linear-gradient(120deg, rgba(var(--connected-folder-banner-primary-rgb), 0.94), rgba(var(--connected-folder-banner-secondary-rgb), 0.82));
-}
-
-.connected-folder-appearance-preview-image {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  overflow: hidden;
-}
-
-.connected-folder-appearance-preview-image img {
-  width: 100%;
-  height: 100%;
-  display: block;
-  object-fit: cover;
-}
-
-.connected-folder-appearance-preview-image > span {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, rgba(9, 14, 24, 0.16), rgba(9, 14, 24, 0.52));
 }
 
 /* Per–Connected Folder appearance editor */
@@ -6534,7 +5516,6 @@ textarea:focus-visible,
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 0 12px;
   font: inherit;
   font-size: var(--amplefile-type-xs);
   font-weight: 600;
@@ -6552,11 +5533,6 @@ textarea:focus-visible,
 .connected-folder-name-save svg {
   width: 16px;
   height: 16px;
-}
-
-.connected-folder-name-error {
-  color: var(--ui-danger);
-  font-size: var(--amplefile-type-xs);
 }
 
 .app-shell .professional-appearance-surface .connected-folder-appearance-inner {
@@ -6637,32 +5613,6 @@ textarea:focus-visible,
   font-size: var(--amplefile-type-xs);
 }
 
-.connected-folder-appearance-import-error {
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-  margin: -2px 0 12px;
-  padding: 8px 10px;
-  color: var(--ui-danger);
-  background: color-mix(in srgb, var(--ui-danger) 7%, var(--ui-surface));
-  border: 1px solid color-mix(in srgb, var(--ui-danger) 24%, var(--ui-border));
-  border-radius: var(--ui-radius-sm);
-  font-size: var(--amplefile-type-xs);
-  line-height: 1.4;
-}
-
-.connected-folder-appearance-import-error svg {
-  width: 16px;
-  height: 16px;
-}
-
-.connected-folder-appearance-previews {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
 .connected-folder-appearance-preview {
   position: relative;
   isolation: isolate;
@@ -6695,48 +5645,9 @@ textarea:focus-visible,
   --connected-folder-banner-base-rgb: 23, 26, 33;
 }
 
-.connected-folder-appearance-preview > :not(.connected-folder-appearance-preview-image) {
-  position: relative;
-  z-index: 1;
-}
-
-.connected-folder-appearance-preview-copy {
-  min-width: 0;
-  max-width: 100%;
-  display: grid;
-  justify-items: center;
-  text-align: center;
-}
-
-.connected-folder-appearance-preview-copy strong,
-.connected-folder-appearance-preview-copy small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.connected-folder-appearance-preview-copy strong {
-  max-width: 100%;
-  font-size: var(--connected-folder-identity-title-size);
-  font-weight: 600;
-  line-height: 1.3;
-  letter-spacing: var(--connected-folder-identity-tracking);
-  padding-block: 2px;
-}
-
-.connected-folder-appearance-preview-copy small {
-  color: var(--ui-text-muted);
-  font-size: var(--amplefile-type-xs);
-}
-
 .connected-folder-appearance-preview.banner-bold,
 .connected-folder-appearance-preview.has-banner-image {
   color: #ffffff;
-}
-
-.connected-folder-appearance-preview.banner-bold .connected-folder-appearance-preview-copy small,
-.connected-folder-appearance-preview.has-banner-image .connected-folder-appearance-preview-copy small {
-  color: rgba(255, 255, 255, 0.82);
 }
 
 .connected-folder-appearance-audit {
@@ -6751,10 +5662,6 @@ textarea:focus-visible,
   background: var(--ui-surface-subtle);
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-md);
-}
-
-.connected-folder-appearance-audit.passes > svg {
-  color: var(--ui-success);
 }
 
 .connected-folder-appearance-audit.warning > svg {
@@ -7000,10 +5907,6 @@ textarea:focus-visible,
   justify-content: flex-start;
 }
 
-.connected-folder-appearance-previews {
-  grid-template-columns: 1fr;
-}
-
 .connected-folder-appearance-preview {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -7049,7 +5952,6 @@ textarea:focus-visible,
 
 :root[data-platform="darwin"] {
   --amplefile-window-inset-top: 32px;
-  --amplefile-window-gutter-top: 0px;
 }
 
 /* Leave overlay-scrollbar sizing, visibility, and gutter policy to macOS. */
@@ -7230,142 +6132,9 @@ textarea:focus-visible,
   justify-content: flex-start !important;
 }
 
-.connected-folder-preview-region {
-  position: relative;
-  flex: 0 0 auto;
-}
-
-.connected-folder-appearance-modal .connected-folder-appearance-previews {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.connected-folder-preview-mode-label {
-  display: block;
-  height: 32px;
-  padding-top: 8px;
-  margin-bottom: 0;
-  box-sizing: border-box;
-  color: var(--ui-text-muted);
-  font-size: var(--amplefile-type-2xs);
-}
-
-.connected-folder-appearance-modal .connected-folder-appearance-preview {
-  min-height: 90px;
-  height: 90px;
-  padding-inline: 32px;
-}
-
-.connected-folder-appearance-preview.is-framing {
-  touch-action: none;
-  cursor: grab;
-}
-
-.connected-folder-appearance-preview.is-framing:active {
-  cursor: grabbing;
-}
-
 .connected-folder-appearance-preview.has-banner-image:focus-visible {
   outline: 2px solid var(--connected-folder-accent-border-state);
   outline-offset: 3px;
-}
-
-.connected-folder-appearance-preview.has-banner-preset .connected-folder-appearance-preview-image > span {
-  background: var(--connected-folder-image-scrim);
-}
-
-.connected-folder-appearance-preview.has-banner-preset .connected-folder-appearance-preview-copy strong {
-  padding: 3px 10px;
-  border-radius: 6px;
-  color: var(--connected-folder-image-title);
-  background: var(--connected-folder-image-button);
-  text-shadow: none;
-}
-
-.connected-folder-framing-trigger,
-.connected-folder-framing-popover-actions button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  width: auto;
-  min-height: 32px;
-  padding: 6px 10px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ui-text-muted);
-  font: inherit;
-  font-size: var(--amplefile-type-xs);
-  cursor: default;
-}
-
-.connected-folder-framing-trigger {
-  position: absolute;
-  right: 0;
-  top: -2px;
-}
-
-.connected-folder-framing-trigger[hidden] {
-  display: none;
-}
-
-.connected-folder-framing-trigger:disabled {
-  opacity: .4;
-  cursor: default;
-}
-
-.connected-folder-framing-trigger:hover:not(:disabled),
-.connected-folder-framing-popover-actions button:hover {
-  color: var(--ui-text);
-  background: var(--ui-surface-hover);
-}
-
-.connected-folder-framing-trigger svg,
-.connected-folder-framing-popover-actions svg {
-  width: 16px;
-  height: 16px;
-}
-
-.connected-folder-framing-popover {
-  position: absolute;
-  z-index: 10;
-  top: 34px;
-  right: 0;
-  width: min(300px, 100%);
-  padding: 16px;
-  border: 1px solid var(--ui-border);
-  border-radius: 10px;
-  background: var(--ui-surface);
-  box-shadow: var(--ui-shadow-menu);
-}
-
-.connected-folder-framing-controls {
-  display: grid;
-  gap: 16px;
-}
-
-.connected-folder-framing-controls label {
-  min-width: 0;
-  display: grid;
-  gap: 6px;
-  font-size: var(--amplefile-type-xs);
-  color: var(--ui-text-muted);
-}
-
-.connected-folder-framing-controls input {
-  width: 100%;
-  height: 18px;
-  padding: 0;
-  margin: 0;
-  accent-color: var(--connected-folder-accent-solid);
-  background: transparent;
-}
-
-.connected-folder-framing-popover-actions {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 14px;
 }
 
 /* Color is an accent picker; image and pattern choices live only in Banner. */
@@ -7534,10 +6303,6 @@ textarea:focus-visible,
   padding: 12px 16px 0;
 }
 
-.connected-folder-appearance-modal .connected-folder-appearance-preview-copy strong {
-  font-size: var(--amplefile-type-lg);
-}
-
 .connected-folder-appearance-modal-title {
   flex-wrap: wrap;
   gap: 8px;
@@ -7552,27 +6317,6 @@ textarea:focus-visible,
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-.connected-folder-framing-controls {
-  gap: 10px;
-}
-
-}
-
-.app-shell .connected-folder-pane-breadcrumb-menu {
-  position: absolute;
-  top: 32px;
-  left: 50%;
-  z-index: 30;
-  min-width: 140px;
-  max-width: calc(100% - 24px);
-  display: grid;
-  gap: 4px;
-  padding: 6px;
-  background: var(--ui-surface);
-  border: 1px solid var(--ui-border);
-  border-radius: 8px;
-  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.22);
-  transform: translateX(-50%);
 }
 
 /* The @ menu: Workers by their Connected Folder's icon and name, nothing else to read. */
@@ -7623,28 +6367,6 @@ textarea:focus-visible,
   white-space: nowrap;
 }
 
-/* Chats: the Connected Folders inside this one sit under its own Chats,
-   indented like the Connected Folder switcher, and Snoozed and Archived are quiet
-   closed rows at the bottom rather than a tab bar. */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-/* Snoozed and Archived rows name their Connected Folder and time on a second line, so
-   the title keeps the full width. */
-
-
-
 /* Menu items stay on one line; the menu grows a little for longer labels. */
 
 .app-shell .context-menu {
@@ -7656,10 +6378,6 @@ textarea:focus-visible,
 .app-shell .context-menu button {
   white-space: nowrap;
 }
-
-/* The menu-bar mark beside "Connect This Folder", drawn in the menu's text
-   color so it matches both themes (desktop/assets/brand/amplefile-menubar.svg). */
-
 
 /* Settings is a preferences window, with one navigation rail and content surface. */
 
@@ -7891,29 +6609,6 @@ textarea:focus-visible,
   height: calc(100dvh - 20px);
   max-height: calc(100dvh - 20px);
   border-radius: 10px;
-}
-
-.app-shell .settings-window .settings-form {
-  flex-direction: column;
-}
-
-.app-shell .settings-window .settings-tabs {
-  flex: 0 0 auto;
-  flex-direction: row;
-  flex-wrap: nowrap;
-  gap: 4px;
-  padding: 10px 14px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scroll-padding-inline: 14px;
-}
-
-.app-shell .settings-window .settings-tab {
-  flex: 0 0 auto;
-  min-height: 34px;
-  padding: 7px 10px;
-  gap: 8px;
-  white-space: nowrap;
 }
 
 .app-shell .settings-window .settings-content {
@@ -8210,12 +6905,6 @@ textarea:focus-visible,
   flex-shrink: 0;
 }
 
-.appearance-settings-error {
-  color: var(--ui-danger, #b64b43);
-  font-size: .86em;
-  line-height: 1.5;
-}
-
 .appearance-settings-connected-folder {
   padding: 22px 0;
   display: flex;
@@ -8271,59 +6960,10 @@ textarea:focus-visible,
 }
 }
 
-.history-comparison-heading {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
 .history-file-picker {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-}
-
-.history-comparison-heading {
-  justify-content: space-between;
-}
-
-.history-file-comparison p {
-  line-height: 1.5;
-}
-
-.history-comparison-observations {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin: 16px 0;
-}
-
-.history-comparison-observation {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.history-comparison-observation code {
-  overflow-wrap: anywhere;
-  display: block;
-}
-
-.history-file-comparison pre {
-  max-height: 360px;
-  overflow: auto;
-  padding: 12px;
-  background: var(--ui-surface-subtle);
-  font-size: var(--amplefile-type-xs);
-  white-space: pre;
-}
-
-.history-file-comparison details {
-  margin-top: 8px;
-}
-
-.history-file-comparison summary {
-  cursor: default;
 }
 
 .history-file-picker input {
@@ -8343,11 +6983,6 @@ textarea:focus-visible,
   width: min(900px, calc(100vw - 40px));
   overflow-y: auto;
 }
-@media (max-width: 600px) {
-
-.history-comparison-observations {
-  grid-template-columns: minmax(0, 1fr);
-} }
 
 
 :root[data-theme] .app-shell .chat-panel {
@@ -8365,10 +7000,6 @@ textarea:focus-visible,
   box-shadow: 0 12px 32px rgb(0 0 0 / .14);
 }
 
-:root[data-theme] .app-shell .modal {
-  border-color: transparent;
-}
-
 :root[data-theme] .app-shell :is(.professional-field,.settings-field) :is(input,select,textarea) {
   border: 1px solid transparent;
   background: var(--ui-surface-subtle);
@@ -8377,11 +7008,11 @@ textarea:focus-visible,
   box-shadow: none;
 }
 
-:root[data-theme] .app-shell :is(.file-row:not(.selected),.history-entry:not(.selected),.automation-list-row:not(.selected),.settings-window .settings-tab:not(.active)):hover {
+:root[data-theme] .app-shell :is(.automation-list-row:not(.selected),.settings-window .settings-tab:not(.active)):hover {
   background: var(--ui-surface-hover);
 }
 
-:root[data-theme] .app-shell :is(.connected-folder-appearance-tabs,.connected-folder-icon-categories) button:not([aria-selected="true"]):not([aria-pressed="true"]):not(.active):hover {
+:root[data-theme] .app-shell .connected-folder-icon-categories button:not([aria-selected="true"]):not([aria-pressed="true"]):not(.active):hover {
   background: var(--ui-surface-hover);
   color: var(--ui-text);
 }
@@ -8407,18 +7038,12 @@ textarea:focus-visible,
   font-weight: 500;
 }
 
-:root[data-theme] .app-shell :is(.composer-command-menu,.composer-model-menu,.context-menu,.command-palette,.chat-rename-popover,.surface-tab-connected-folder-menu,.composer-mention-menu,.composer-menu,.command-palette-modal,.connected-folder-header-switcher,.connected-folder-icon-picker) {
+:root[data-theme] .app-shell :is(.composer-command-menu,.composer-model-menu,.context-menu,.composer-mention-menu,.composer-menu,.connected-folder-icon-picker) {
   border: 0;
   border-radius: 8px;
   background: var(--ui-surface);
   color: var(--ui-text);
   box-shadow: 0 10px 35px rgb(0 0 0 / .16);
-}
-
-.history-review h1 {
-  font: 600 23px/1.3 var(--amplefile-ui-font);
-  letter-spacing: -.03em;
-  margin: 0;
 }
 
 .history-file-picker {
@@ -8435,145 +7060,6 @@ textarea:focus-visible,
 
 .history-file-picker input {
   padding: 7px 9px;
-}
-
-.history-file-comparison {
-  border: 0;
-  margin: 0;
-  padding: 20px 0;
-  min-width: 0;
-}
-
-.history-comparison-heading strong {
-  font-size: var(--amplefile-type-sm);
-  font-weight: 500;
-}
-
-.history-file-comparison p {
-  font-size: var(--amplefile-type-xs);
-  color: var(--ui-text-muted);
-}
-
-.history-comparison-observations {
-  background: var(--ui-surface-subtle);
-  padding: 18px;
-  border-radius: 6px;
-  gap: 24px;
-}
-
-.history-comparison-observation {
-  font-size: var(--amplefile-type-xs);
-  gap: 6px;
-}
-
-.history-comparison-observation small {
-  font-size: var(--amplefile-type-xs);
-  color: var(--ui-text-muted);
-}
-
-.history-file-comparison pre {
-  border: 0;
-  border-radius: 5px;
-  line-height: 1.8;
-}
-
-/* Compare reads like a change list: one summary line, then the changed lines
-   marked added or removed, with the raw evidence under Technical Details. */
-.history-comparison-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.history-comparison-title {
-  min-width: 0;
-  display: grid;
-  gap: 2px;
-}
-
-.history-comparison-title strong {
-  font-size: var(--amplefile-type-sm);
-  font-weight: 600;
-}
-
-.history-comparison-title span {
-  color: var(--ui-text-muted);
-  font-size: var(--amplefile-type-xs);
-}
-
-.history-file-comparison > * + * {
-  margin-top: 12px;
-}
-
-.history-diff {
-  overflow: auto;
-  max-height: 420px;
-  padding: 6px 0;
-  border: 1px solid var(--ui-border);
-  border-radius: 8px;
-  background: var(--ui-surface);
-  font: var(--amplefile-type-xs) / 1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-
-.history-diff:focus-visible {
-  outline: 2px solid var(--ui-focus, var(--ui-accent));
-  outline-offset: 2px;
-}
-
-.history-diff-row {
-  display: grid;
-  grid-template-columns: 26px minmax(0, 1fr);
-  min-width: max-content;
-}
-
-.history-diff-row.add {
-  background: color-mix(in srgb, var(--ui-success, #2f8a5b) 13%, transparent);
-}
-
-.history-diff-row.remove {
-  background: color-mix(in srgb, var(--ui-danger, #b3251f) 11%, transparent);
-}
-
-.history-diff-sign {
-  text-align: center;
-  color: var(--ui-text-muted);
-  user-select: none;
-}
-
-.history-diff-row.add .history-diff-sign {
-  color: color-mix(in srgb, var(--ui-success, #2f8a5b) 72%, var(--ui-text));
-}
-
-.history-diff-row.remove .history-diff-sign {
-  color: color-mix(in srgb, var(--ui-danger, #b3251f) 80%, var(--ui-text));
-}
-
-.history-diff-text {
-  padding-right: 14px;
-  white-space: pre;
-}
-
-.history-diff-row.same .history-diff-text {
-  color: var(--ui-text-muted);
-}
-
-.history-diff-gap,
-.history-diff-note {
-  padding: 3px 12px 3px 26px;
-  color: var(--ui-text-muted);
-  font-family: var(--amplefile-ui-font, inherit);
-  font-size: var(--amplefile-type-2xs);
-}
-
-.history-diff-gap:not(:first-child) {
-  margin-top: 6px;
-  border-top: 1px dashed var(--ui-border);
-}
-
-.history-comparison-path,
-.history-comparison-hash {
-  overflow-wrap: anywhere;
 }
 
 .file-history-row {
@@ -8626,19 +7112,13 @@ textarea:focus-visible,
   background: var(--ui-surface);
 }
 
-:root[data-theme] .app-shell .automation-health {
-  border: 0;
-  background: transparent;
-  padding: 0;
-}
-
 .appearance-settings-section + .appearance-settings-section {
   border: 0;
   padding-top: 28px;
 }
 
 :is(.appearance-settings-actions,.appearance-settings-save,.appearance-settings-connected-folder,.connected-folder-appearance-toolbar-actions) button,
-:is(.connected-folder-name-save,.connected-folders-pane-done,.connected-folder-banner-upload-button) {
+.connected-folder-name-save {
   border: 0;
   background: var(--ui-surface-subtle);
   color: var(--ui-text);
@@ -8649,7 +7129,7 @@ textarea:focus-visible,
 
 /* The same legible disabled state as other buttons. */
 :root[data-theme] .app-shell :is(.appearance-settings-actions,.appearance-settings-save,.appearance-settings-connected-folder,.connected-folder-appearance-toolbar-actions) button:disabled,
-:root[data-theme] .app-shell :is(.connected-folder-name-save,.connected-folders-pane-done,.connected-folder-banner-upload-button):disabled {
+:root[data-theme] .app-shell .connected-folder-name-save:disabled {
   opacity: 1;
   color: color-mix(in srgb, var(--ui-text-muted) 80%, var(--ui-surface));
 }
@@ -8758,7 +7238,7 @@ textarea:focus-visible,
   border-radius: 6px;
 }
 
-:is(.connected-folder-card-shell,.connected-folder-name-form,.connected-folder-appearance-inner,.connected-folder-appearance-toolbar,.connected-folder-icon-browser,.connected-folder-icon-grid,.connected-folder-icon-picker) {
+:is(.connected-folder-name-form,.connected-folder-appearance-inner,.connected-folder-appearance-toolbar,.connected-folder-icon-browser,.connected-folder-icon-grid,.connected-folder-icon-picker) {
   border: 0;
   box-shadow: none;
 }
@@ -8779,12 +7259,6 @@ textarea:focus-visible,
   background: var(--ui-surface);
 }
 
-.keyboard-shortcuts-group {
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
 .modal-title {
   border: 0;
 }
@@ -8795,50 +7269,7 @@ textarea:focus-visible,
   color: var(--ui-text);
 }
 
-.connected-folder-appearance-modal .connected-folder-preview-region {
-  border: 0;
-}
-
-/* The previews show the header's frosted name pill over the picture. */
-
-.connected-folder-appearance-preview.has-banner-image .connected-folder-appearance-preview-copy strong {
-  padding: 4px 14px;
-  border-radius: 999px;
-  color: #1c2530;
-  background: rgb(255 255 255 / .82);
-  -webkit-backdrop-filter: blur(8px) saturate(1.2);
-  backdrop-filter: blur(8px) saturate(1.2);
-  box-shadow: 0 1px 2px rgb(14 24 20 / .14), 0 6px 18px rgb(14 24 20 / .14);
-  text-shadow: none;
-}
-
-.connected-folder-appearance-preview.preview-dark.has-banner-image .connected-folder-appearance-preview-copy strong {
-  color: #f1f4f6;
-  background: rgb(22 26 30 / .74);
-  box-shadow: 0 6px 18px rgb(0 0 0 / .3);
-}
-
-.connected-folder-appearance-preview.has-banner-image .connected-folder-appearance-preview-image > span {
-  background: linear-gradient(0deg,rgb(10 20 25 / .18),rgb(10 20 25 / .12));
-}
-
-
-
-:is(.chat-actions-menu > button,.chat-actions-back,.chat-rename-popover label) {
-  color: var(--ui-text);
-}
-
-
-.chat-rename-popover input {
-  background: var(--ui-surface-subtle);
-  color: var(--ui-text);
-  border: 1px solid transparent;
-  border-radius: 5px;
-}
-
-
-
-:is(.command-palette-search,.command-palette-footer,.publish-review-heading,.text-input-modal-footer,.create-connected-folder-footer) {
+:is(.publish-review-heading,.text-input-modal-footer) {
   border: 0;
   box-shadow: none;
 }
@@ -8846,10 +7277,6 @@ textarea:focus-visible,
 .composer {
   border: 0;
   background: var(--ui-surface);
-}
-
-.composer-capability-bar {
-  border: 0;
 }
 
 .file-history-row {
@@ -8862,10 +7289,6 @@ textarea:focus-visible,
   --ui-radius-sm: 5px;
   --ui-radius-md: 7px;
   --ui-radius-lg: 10px;
-  --ui-radius-xl: 10px;
-  --ui-tab-rest: color-mix(in srgb, var(--ui-surface-hover) 35%, var(--ui-surface-subtle));
-  --ui-tab-active: var(--ui-surface);
-  --ui-tab-active-edge: color-mix(in srgb, var(--ui-accent) 45%, var(--ui-border-strong));
   --ui-control-pressed: #cbd5c7;
   --ui-primary-hover: color-mix(in srgb, var(--ui-accent) 28%, var(--ui-surface));
   --ui-primary-pressed: color-mix(in srgb, var(--ui-accent) 38%, var(--ui-surface));
@@ -8902,9 +7325,6 @@ textarea:focus-visible,
 :root[data-theme] .app-shell .ui-control--icon {
   background: transparent;
   color: var(--ui-text-muted);
-}
-
-:root[data-theme] .app-shell .ui-control--icon {
   width: 30px;
   height: 30px;
   min-height: 30px;
@@ -8912,37 +7332,35 @@ textarea:focus-visible,
   flex-shrink: 0;
 }
 
-:root[data-theme] .app-shell :is(.ui-control--primary,.chat-rename-actions button.primary) {
+:root[data-theme] .app-shell button.ui-control.ui-control--primary {
   background: var(--ui-accent-soft);
   color: var(--ui-accent);
 }
 
-:root[data-theme] .app-shell :is(.ui-control:not(.ui-control--primary),.connected-folder-rail-button:not(.active):not([aria-current="page"]),.connected-folder-rail-account-button,.surface-tab-action,.message-copy-button,
-  .chat-actions-menu > button,.chat-actions-back,.chat-rename-actions button:not(.primary),.connected-folder-name-save,.connected-folders-pane-done,.connected-folder-banner-upload-button,.model-catalog-trigger,.model-catalog-option,.composer-menu button,.context-menu button,.connected-folder-header-switcher button,.command-palette-option,.composer-command-menu button,.composer-mention-menu button,.surface-tab-connected-folder-menu button:not([aria-checked="true"])):hover:not(:disabled) {
+:root[data-theme] .app-shell :is(.ui-control:enabled:not(.ui-control--primary),.message-copy-button,.connected-folder-name-save,.model-catalog-trigger,.model-catalog-option,.composer-menu button,.context-menu button,.composer-command-menu button,.composer-mention-menu button):hover:not(:disabled) {
   background: var(--ui-control-hover,var(--ui-surface-hover));
   color: var(--ui-control-foreground,var(--ui-text));
   box-shadow: none;
   transform: none;
 }
 
-:root[data-theme] .app-shell :is(.ui-control--primary,.chat-rename-actions button.primary):hover:not(:disabled) {
+:root[data-theme] .app-shell button.ui-control.ui-control--primary:hover:not(:disabled) {
   background: var(--ui-primary-hover);
   color: var(--ui-text);
   box-shadow: none;
 }
 
-:root[data-theme] .app-shell :is(.ui-control:not(.ui-control--primary),.connected-folder-rail-button:not(.active):not([aria-current="page"]),.connected-folder-rail-account-button,.surface-tab-action,.message-copy-button,
-  .chat-actions-menu > button,.chat-actions-back,.chat-rename-actions button:not(.primary),.connected-folder-name-save,.connected-folders-pane-done,.connected-folder-banner-upload-button,.model-catalog-trigger,.model-catalog-option,.composer-menu button,.context-menu button,.connected-folder-header-switcher button,.command-palette-option,.composer-command-menu button,.composer-mention-menu button,.surface-tab-connected-folder-menu button:not([aria-checked="true"])):active:not(:disabled) {
+:root[data-theme] .app-shell :is(.ui-control:enabled:not(.ui-control--primary),.message-copy-button,.connected-folder-name-save,.model-catalog-trigger,.model-catalog-option,.composer-menu button,.context-menu button,.composer-command-menu button,.composer-mention-menu button):active:not(:disabled) {
   background: var(--ui-control-pressed);
 }
 
-:root[data-theme] .app-shell :is(.ui-control--primary,.chat-rename-actions button.primary):active:not(:disabled) {
+:root[data-theme] .app-shell button.ui-control.ui-control--primary:active:not(:disabled) {
   background: var(--ui-primary-pressed);
   color: var(--ui-text);
   box-shadow: none;
 }
 
-:root[data-theme] .app-shell :is(.ui-control.danger,.chat-actions-menu > button.danger,.context-menu button.danger) {
+:root[data-theme] .app-shell :is(.ui-control.danger,.context-menu button.danger) {
   --ui-control-foreground: var(--ui-danger);
   color: var(--ui-danger);
 }
@@ -8972,30 +7390,11 @@ textarea:focus-visible,
 }
 /* Editable boundaries remain clear; menus and toolbars use the same neutral ground. */
 
-:root[data-theme] .app-shell :is(.professional-field,.settings-field,.appearance-settings,.history-file-picker,.chat-rename-popover,.recently-deleted-retention) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),select,textarea) {
+:root[data-theme] .app-shell :is(.professional-field,.settings-field,.appearance-settings,.history-file-picker,.recently-deleted-retention) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),select,textarea) {
   background: var(--ui-surface-subtle);
   color: var(--ui-text);
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-sm);
-  box-shadow: none;
-}
-
-:root[data-theme] .app-shell .file-row {
-  min-height: var(--amplefile-list-height);
-  padding-block: var(--amplefile-list-padding);
-  border: 0;
-  border-radius: var(--ui-radius-sm);
-  font-size: var(--amplefile-type-sm);
-  box-shadow: none;
-}
-
-
-
-
-
-
-:root[data-theme] .app-shell .file-row.selected:hover {
-  background: color-mix(in srgb,var(--connected-folder-accent-soft-fill,var(--ui-accent-soft)) 82%,var(--ui-text));
   box-shadow: none;
 }
 /* The entire composer, including its footer, owns focus. */
@@ -9029,10 +7428,6 @@ textarea:focus-visible,
   background: transparent;
 }
 
-:root[data-theme] .app-shell .composer-capability-bar {
-  border: 0;
-}
-
 /* The composer starts one line tall and grows with the draft. Its bar keeps
    what you add (attach, Commands) on the left and how the Worker runs (model
    and reasoning) beside Send on the right. */
@@ -9044,24 +7439,6 @@ textarea:focus-visible,
 :root[data-theme] .app-shell .composer-input-shell textarea {
   min-height: 0;
   padding: 13px 16px 6px;
-}
-
-:root[data-theme] .app-shell .composer-capability-bar {
-  padding: 0 8px 8px;
-  gap: 4px;
-}
-
-.composer-capability-spacer {
-  flex: 1 1 auto;
-}
-
-:root[data-theme] .app-shell .composer-capability-bar .send-button {
-  position: static;
-  flex: 0 0 auto;
-  width: 32px;
-  height: 32px;
-  margin-left: 2px;
-  pointer-events: auto;
 }
 
 /* The files a reply wrote or edited close the reply as one bounded list, each
@@ -9224,19 +7601,17 @@ textarea:focus-visible,
   box-shadow: none;
 }
 
-:root[data-theme] .app-shell :is(.message.user, .message.app-request) .message-footer {
+:root[data-theme] .app-shell .message.user .message-footer {
   justify-content: flex-end;
 }
 
-:root[data-theme] .app-shell :is(.message.user, .message.app-request) .message-footer-meta {
+:root[data-theme] .app-shell .message.user .message-footer-meta {
   flex-direction: row-reverse;
   gap: 8px;
 }
 
 :root[data-theme] .app-shell .message-copy-button {
   opacity: .6;
-  width: 28px;
-  height: 28px;
 }
 
 :root[data-theme] .app-shell .message-copy-button:is(:hover,:focus-visible) {
@@ -9251,67 +7626,15 @@ textarea:focus-visible,
 :root[data-theme] .app-shell .message:is(:hover,:focus-within) .message-time {
   opacity: 1;
 }
-
-:root[data-theme] .app-shell .file-preview {
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  min-height: 0;
-  overflow: auto;
-}
-
-/* The page fills its tab and scrolls itself; growing to fit its content let
-   the tab clip everything below the fold, Restore included. */
-:root[data-theme] .app-shell .history-review {
-  height: 100%;
-  padding: 30px 36px 40px;
-  gap: 20px;
-  grid-template-columns: minmax(0, 960px);
-}
-
-:root[data-theme] .app-shell .keyboard-shortcuts-pane h2 {
-  margin: 0 0 24px;
-  font-size: var(--amplefile-type-xl);
-  font-weight: 600;
-}
-
-:root[data-theme] .app-shell .keyboard-shortcuts-grid {
-  grid-template-columns: minmax(0,1fr);
-  gap: 24px;
-}
-
-:root[data-theme] .app-shell .keyboard-shortcuts-group {
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  padding: 0;
-}
-
-:root[data-theme] .app-shell .keyboard-shortcut-row {
-  grid-template-columns: minmax(110px,auto) minmax(0,1fr);
-  padding: 8px 0;
-  border: 0;
-  background: transparent;
-  gap: 20px;
-}
 @media(max-width:700px) {
-
-:root[data-theme] .app-shell .history-review {
-  padding: 24px;
-}
 
 :root[data-theme] .app-shell .settings-window .settings-content {
   padding: 20px;
 }
-
-:root[data-theme] .app-shell .keyboard-shortcut-row {
-  grid-template-columns: 1fr;
-  gap: 6px;
-}
 }
 @media(prefers-reduced-motion:reduce) {
 
-:root[data-theme] .app-shell :is(button,.file-row,.surface-tab) {
+:root[data-theme] .app-shell :is(button,.file-row) {
   transition: none;
 }
 }
@@ -9324,12 +7647,6 @@ textarea:focus-visible,
 :root[data-theme] .app-shell .settings-window .settings-tab.active {
   background: var(--ui-surface);
   color: var(--ui-text);
-}
-
-@media (min-width: 701px) {
-  :root[data-theme] .app-shell .settings-window .settings-tabs {
-    flex-basis: 194px;
-  }
 }
 
 :root[data-theme] .app-shell .send-button.stop-send-button {
@@ -9370,26 +7687,6 @@ textarea:focus-visible,
   line-height: 1.4;
 }
 
-
-:root[data-theme] .app-shell .file-preview {
-  flex: 1 1 0;
-}
-
-.browser-tab-site-menu {
-  position: absolute;
-  z-index: 30;
-  top: calc(100% + 6px);
-  left: 0;
-  min-width: 280px;
-  display: grid;
-  gap: 2px;
-  padding: 8px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-md);
-  background: var(--ui-surface);
-  box-shadow: var(--ui-shadow-menu);
-}
-
 /* Control sizes (docs/visual-design.md). Every control is one of
    three heights: small icon actions, buttons with toolbar fields and search,
    and form fields in dialogs and Settings. */
@@ -9400,12 +7697,6 @@ textarea:focus-visible,
   min-height: var(--amplefile-control-sm);
 }
 
-:root[data-theme] .app-shell :is(.composer-capability-bar .send-button, .surface-tab-new-chat > .surface-tab-action, .window-chrome .window-chrome-button) {
-  width: var(--amplefile-control-md);
-  height: var(--amplefile-control-md);
-  min-height: var(--amplefile-control-md);
-}
-
 :root[data-theme] .app-shell .recently-deleted-retention input {
   height: var(--amplefile-control-md);
   min-height: var(--amplefile-control-md);
@@ -9414,50 +7705,6 @@ textarea:focus-visible,
 :root[data-theme] .app-shell .settings-window :is(select, .model-catalog-trigger, .settings-field > input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"])) {
   height: var(--amplefile-control-lg);
   min-height: var(--amplefile-control-lg);
-}
-
-/* The same layouts in Customize's light and dark previews. */
-.app-shell .connected-folder-appearance-modal .connected-folder-appearance-preview:is(.banner-layout-compact, .banner-layout-band, .banner-layout-cover) {
-  place-items: center start;
-  padding-inline: 16px;
-}
-
-.app-shell .connected-folder-appearance-modal .connected-folder-appearance-preview.banner-layout-compact { height: 64px; min-height: 64px; }
-.app-shell .connected-folder-appearance-modal .connected-folder-appearance-preview.banner-layout-band { height: 56px; min-height: 56px; background: var(--ui-surface); }
-.app-shell .connected-folder-appearance-modal .connected-folder-appearance-preview.banner-layout-cover { height: 120px; min-height: 120px; place-items: end start; padding-block: 14px; }
-
-.app-shell .connected-folder-appearance-modal .connected-folder-appearance-preview.preview-light.banner-layout-band { --ui-surface: #ffffff; }
-.app-shell .connected-folder-appearance-modal .connected-folder-appearance-preview.preview-dark.banner-layout-band { --ui-surface: #1b1e25; }
-
-.app-shell .connected-folder-appearance-modal .connected-folder-appearance-preview.banner-layout-band::before {
-  content: "";
-  position: absolute;
-  z-index: 0;
-  inset: 0 0 auto;
-  height: 6px;
-  background: var(--connected-folder-banner-wash, none), var(--connected-folder-banner-layers, none), rgb(var(--connected-folder-banner-base-rgb));
-  background-size: auto, var(--connected-folder-banner-size, auto);
-}
-
-.app-shell .connected-folder-appearance-modal .connected-folder-appearance-preview.banner-layout-band.banner-none::before {
-  background: var(--connected-folder-accent-solid, var(--ui-accent));
-}
-
-.app-shell .connected-folder-appearance-modal .connected-folder-appearance-preview.banner-layout-band .connected-folder-appearance-preview-image {
-  inset: 0 0 auto;
-  height: 6px;
-}
-
-.app-shell .connected-folder-appearance-modal .connected-folder-appearance-preview.banner-layout-band .connected-folder-appearance-preview-copy strong {
-  color: var(--ui-text);
-}
-
-.app-shell .connected-folder-appearance-modal .connected-folder-appearance-preview:is(.banner-layout-compact, .banner-layout-band, .banner-layout-cover) .connected-folder-appearance-preview-copy {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 10px;
-  text-align: left;
 }
 
 /* Inside Customize the icon picker is part of the page, not a popover. */
@@ -9474,14 +7721,6 @@ textarea:focus-visible,
   border-radius: 0;
   box-shadow: none;
 }
-
-/* Chats: date headings in a long history, and Snoozed and Archived rows
-   aligned with every other row. */
-
-
-
-
-
 
 /* Chat: task lists, prose code blocks, and the context meter. */
 .message-body li.task-list-item {
@@ -9664,200 +7903,12 @@ textarea:focus-visible,
   contain: inline-size;
 }
 
-/* Banner title (docs/connected-folder-customization.md). The header and
-   Customize's previews render the same icon, name, and arrow, so they share
-   these rules. Light and dark come from variables rather than the app theme,
-   so the Dark preview matches a dark header while the app is light. */
-
-.connected-folder-banner-surface {
-  --banner-title-frosted: rgb(255 255 255 / .82);
-  --banner-title-frosted-hover: rgb(255 255 255 / .94);
-  --banner-title-solid: #ffffff;
-  --banner-title-solid-hover: #eef1f4;
-  --banner-title-ink: #1c2530;
-  --banner-title-shadow: 0 1px 2px rgb(14 24 20 / .14), 0 6px 18px rgb(14 24 20 / .14);
-  --banner-title-icon-size: 28px;
-}
-
-.app-shell .connected-folder-appearance-preview.preview-dark {
-  --banner-title-frosted: rgb(22 26 30 / .74);
-  --banner-title-frosted-hover: rgb(22 26 30 / .88);
-  --banner-title-solid: #1d2126;
-  --banner-title-solid-hover: #262b31;
-  --banner-title-ink: #f1f4f6;
-  --banner-title-shadow: 0 6px 18px rgb(0 0 0 / .3);
-}
-
-:root[data-appearance-contrast="more"] .app-shell .connected-folder-appearance-preview.connected-folder-banner-surface {
-  --banner-title-frosted: #17212e;
-  --banner-title-frosted-hover: #17212e;
-  --banner-title-ink: #ffffff;
-}
-
-:root[data-theme] .app-shell .connected-folder-appearance-preview .connected-folder-banner-title.connected-folder-banner-title {
-  min-width: 0;
-  max-width: 100%;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0;
-  color: var(--ui-text);
-  background: none;
-  border-radius: 999px;
-  box-shadow: none;
-  text-shadow: none;
-  transition: background-color 150ms var(--amplefile-ease-smooth);
-}
-
-:root[data-theme] .app-shell .connected-folder-appearance-preview .connected-folder-banner-title.connected-folder-banner-title > strong {
-  min-width: 0;
-  max-width: none;
-  overflow: hidden;
-  padding: 0;
-  color: inherit;
-  background: none;
-  border-radius: 0;
-  box-shadow: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  font-size: var(--connected-folder-identity-title-size, 17px);
-  font-weight: 600;
-  line-height: 1.3;
-  letter-spacing: var(--connected-folder-identity-tracking, 0.01em);
-  text-overflow: ellipsis;
-  text-shadow: inherit;
-  white-space: nowrap;
-}
-
-/* None: the name sits on the banner. Over a picture it needs a soft shadow. */
-:root[data-theme] .app-shell .connected-folder-appearance-preview.banner-bold .connected-folder-banner-title.fill-none {
-  color: var(--connected-folder-on-accent, #ffffff);
-}
-
-:root[data-theme] .app-shell .connected-folder-appearance-preview.has-banner-image:not(.banner-layout-band) .connected-folder-banner-title.fill-none {
-  color: #ffffff;
-  text-shadow: 0 1px 2px rgb(9 14 24 / .55), 0 6px 18px rgb(9 14 24 / .4);
-}
-
-/* Frosted, Solid, and Accent put the name on a pill. */
-:root[data-theme] .app-shell .connected-folder-appearance-preview .connected-folder-banner-title:is(.fill-frosted, .fill-solid, .fill-accent) {
-  padding: 4px 8px 4px 14px;
-  box-shadow: var(--banner-title-shadow);
-}
-
-:root[data-theme] .app-shell .connected-folder-appearance-preview .connected-folder-banner-title:is(.fill-frosted, .fill-solid, .fill-accent):has(> .connected-folder-banner-title-icon) {
-  padding-left: 4px;
-}
-
-:root[data-theme] .app-shell .connected-folder-appearance-preview .connected-folder-banner-title.icon-plain:is(.fill-frosted, .fill-solid, .fill-accent) {
-  padding-left: 12px;
-}
-
-:root[data-theme] .app-shell .connected-folder-appearance-preview .connected-folder-banner-title:is(.fill-frosted, .fill-solid, .fill-accent):not(:has(> .connected-folder-pane-switch-caret)) {
-  padding-right: 14px;
-}
-
-:root[data-theme] .app-shell .connected-folder-appearance-preview .connected-folder-banner-title.fill-frosted {
-  color: var(--banner-title-ink);
-  background: var(--banner-title-frosted);
-  -webkit-backdrop-filter: blur(8px) saturate(1.2);
-  backdrop-filter: blur(8px) saturate(1.2);
-}
-
-:root[data-theme] .app-shell .connected-folder-appearance-preview .connected-folder-banner-title.fill-solid {
-  color: var(--banner-title-ink);
-  background: var(--banner-title-solid);
-}
-
-/* Accent is the Connected Folder's color, with whichever text color reads on it. */
-:root[data-theme] .app-shell .connected-folder-appearance-preview .connected-folder-banner-title.fill-accent {
-  color: var(--connected-folder-on-accent-solid, #ffffff);
-  background: var(--connected-folder-accent-solid, var(--ui-accent-solid));
-}
-
-/* Icon: None, Plain (the glyph alone), Square, or Circle. */
-:root[data-theme] .app-shell .connected-folder-appearance-preview .connected-folder-banner-title .connected-folder-banner-title-icon {
-  width: var(--banner-title-icon-size);
-  height: var(--banner-title-icon-size);
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  color: var(--connected-folder-on-accent-solid, #ffffff);
-  background: var(--connected-folder-accent-solid, var(--ui-accent-solid));
-  border-radius: 8px;
-  text-shadow: none;
-}
-
-:root[data-theme] .app-shell .connected-folder-appearance-preview .connected-folder-banner-title .connected-folder-banner-title-icon svg {
-  width: calc(var(--banner-title-icon-size) * .64);
-  height: calc(var(--banner-title-icon-size) * .64);
-}
-
-:root[data-theme] .app-shell .connected-folder-appearance-preview .connected-folder-banner-title.icon-circle .connected-folder-banner-title-icon {
-  border-radius: 999px;
-}
-
-:root[data-theme] .app-shell .connected-folder-appearance-preview .connected-folder-banner-title.icon-plain .connected-folder-banner-title-icon {
-  width: auto;
-  height: auto;
-  color: inherit;
-  background: none;
-  border-radius: 0;
-}
-
-:root[data-theme] .app-shell .connected-folder-appearance-preview .connected-folder-banner-title.icon-plain .connected-folder-banner-title-icon svg {
-  width: 20px;
-  height: 20px;
-  filter: drop-shadow(0 0 0 transparent);
-}
-
-:root[data-theme] .app-shell .connected-folder-appearance-preview .connected-folder-banner-title.fill-accent:is(.icon-square, .icon-circle) .connected-folder-banner-title-icon {
-  background: color-mix(in srgb, var(--connected-folder-on-accent-solid, #ffffff) 20%, transparent);
-}
-
-/* The arrow follows the name. */
-:root[data-theme] .app-shell .connected-folder-appearance-preview .connected-folder-banner-title .connected-folder-pane-switch-caret {
-  position: static;
-  inset: auto;
-  flex: 0 0 auto;
-  width: 20px;
-  height: 20px;
-  margin: 0 0 0 -2px;
-  color: inherit;
-  background: none;
-  border: 0;
-  opacity: .72;
-  transform: none;
-  filter: none;
-}
-
-/* The previews use the header's sizes and positions. */
-.app-shell .connected-folder-appearance-modal .connected-folder-appearance-preview {
-  padding: 12px 14px;
-}
-
-.app-shell .connected-folder-appearance-modal .connected-folder-appearance-preview:is(.banner-layout-compact, .banner-layout-band, .banner-layout-cover) {
-  padding-inline: 14px;
-}
-
-.app-shell .connected-folder-appearance-modal .connected-folder-appearance-preview.banner-layout-cover {
-  height: 148px;
-  min-height: 148px;
-  padding-block: 0 14px;
-}
-
-.app-shell .connected-folder-appearance-modal .connected-folder-appearance-preview-copy {
-  max-width: 100%;
-}
-
 /* Popovers in dark mode get a hairline edge and a deeper shadow, so they read
    as containers above the window. */
-:root[data-theme="dark"] .app-shell :is(.composer-command-menu,.composer-model-menu,.context-menu,.command-palette,.chat-rename-popover,.surface-tab-connected-folder-menu,.composer-mention-menu,.composer-menu,.command-palette-modal,.connected-folder-header-switcher) {
+:root[data-theme="dark"] .app-shell :is(.composer-command-menu,.composer-model-menu,.context-menu,.composer-mention-menu,.composer-menu) {
   box-shadow: 0 0 0 1px rgb(255 255 255 / .12), 0 14px 36px rgb(0 0 0 / .5);
 }
 
-/* Customize is one page: Banner, Title, Icon, and Color each
-   get a section, and the previews above stay in view. */
 .connected-folder-appearance-sections {
   flex: 1;
   min-width: 0;
@@ -9878,13 +7929,6 @@ textarea:focus-visible,
   border-top: 1px solid var(--ui-border);
 }
 
-.connected-folder-appearance-section > h3 {
-  margin: 0 0 14px;
-  color: var(--ui-text);
-  font-size: var(--amplefile-type-md);
-  font-weight: 600;
-}
-
 /* Buttons. Every text button has a visible shape at rest: a
    fill and a hairline edge that read in light and dark, and hover with the
    same fill as every other control. Icon-only toolbar buttons, rows, tabs,
@@ -9903,10 +7947,6 @@ textarea:focus-visible,
 :root[data-theme] .app-shell :is(
   .ui-control:not(.ui-control--primary):not(.ui-control--icon),
   .connected-folder-name-save,
-  .connected-folders-pane-done,
-  .connected-folder-banner-upload-button,
-  .connected-folder-framing-trigger,
-  .connected-folder-framing-popover-actions button,
   .connected-folder-appearance-toolbar > button,
   .connected-folder-appearance-toolbar-actions > button,
   .connected-folder-appearance-more > summary,
@@ -9923,10 +7963,6 @@ textarea:focus-visible,
 :root[data-theme] .app-shell :is(
   .ui-control:not(.ui-control--primary):not(.ui-control--icon),
   .connected-folder-name-save,
-  .connected-folders-pane-done,
-  .connected-folder-banner-upload-button,
-  .connected-folder-framing-trigger,
-  .connected-folder-framing-popover-actions button,
   .connected-folder-appearance-toolbar > button,
   .connected-folder-appearance-toolbar-actions > button,
   .connected-folder-appearance-more > summary,
@@ -9942,10 +7978,6 @@ textarea:focus-visible,
 :root[data-theme] .app-shell :is(
   .ui-control:not(.ui-control--primary):not(.ui-control--icon),
   .connected-folder-name-save,
-  .connected-folders-pane-done,
-  .connected-folder-banner-upload-button,
-  .connected-folder-framing-trigger,
-  .connected-folder-framing-popover-actions button,
   .connected-folder-appearance-toolbar > button,
   .connected-folder-appearance-toolbar-actions > button,
   .connected-folder-appearance-more > summary,
@@ -9959,10 +7991,6 @@ textarea:focus-visible,
 :root[data-theme] .app-shell :is(
   .ui-control:not(.ui-control--primary):not(.ui-control--icon),
   .connected-folder-name-save,
-  .connected-folders-pane-done,
-  .connected-folder-banner-upload-button,
-  .connected-folder-framing-trigger,
-  .connected-folder-framing-popover-actions button,
   .connected-folder-appearance-toolbar > button,
   .connected-folder-appearance-toolbar-actions > button,
   .connected-folder-appearance-more > summary,
@@ -9989,7 +8017,6 @@ textarea:focus-visible,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  -webkit-line-clamp: unset;
 }
 
 .automation-list-heading {
@@ -10002,12 +8029,6 @@ textarea:focus-visible,
 
 :root[data-theme] .app-shell .technical-details > summary:hover {
   color: var(--ui-text);
-}
-
-
-/* History → Compare: the heading's text block and Compare Again share a center line. */
-:root[data-theme] .app-shell .history-comparison-heading {
-  align-items: center;
 }
 
 /* Settings → Automations: the trigger line runs under the title and the
@@ -10037,55 +8058,7 @@ textarea:focus-visible,
   grid-area: actions;
 }
 
-:root[data-theme] .app-shell .history-file-comparison details > summary {
-  color: var(--ui-text-muted);
-}
-
-:root[data-theme] .app-shell .history-file-comparison details > summary:hover {
-  color: var(--ui-text);
-}
-
-/* ---------- Files multiple selection ---------- */
-
-/* The composer's model chip shares one height, type, and rounded hover with
-   the round buttons beside it. */
-:root[data-theme] .app-shell .composer-capability-bar .composer-model-chip {
-  height: var(--amplefile-control-md);
-  min-height: var(--amplefile-control-md);
-  padding: 0 9px;
-  gap: 6px;
-  border: 0;
-  border-radius: 8px;
-  font-size: var(--amplefile-type-xs);
-  font-weight: 600;
-}
-
-:root[data-theme] .app-shell .composer-capability-bar .composer-model-chip .composer-model-reasoning {
-  font-weight: 500;
-}
-
 /* A notice's kind icon is hidden here; the file manager's notices show it (file-manager-dialogs.css). */
 .toast-icon {
   display: none;
-}
-
-/* Settings → Command Line: the command's state and the skill text. */
-.command-line-state {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--ui-text-muted);
-  font-size: var(--amplefile-type-xs);
-  white-space: nowrap;
-}
-
-.command-line-skill {
-  max-height: 280px;
-  margin: 0;
-  overflow: auto;
-  padding: 12px;
-  border: 1px solid var(--ui-border);
-  border-radius: 8px;
-  font-size: var(--amplefile-type-xs);
-  white-space: pre-wrap;
 }

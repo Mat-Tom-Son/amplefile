@@ -53,7 +53,7 @@ export interface PermanentDeletionResult {
 export const trashChangedEvent = "amplefile:system-trash-changed";
 
 /** The one line that tells the system Trash and AmpleFile's Recently Deleted apart. */
-export const trashDifferenceText = "Items moved to the Trash from any app, including this window. Connected Folders and Chats AmpleFile removes go to Recently Deleted in Settings instead.";
+export const trashDifferenceText = "Find deleted Chats and Connected Folders in Settings → Recently Deleted.";
 
 export type TrashSortKey = "name" | "location" | "deleted" | "size";
 export interface TrashSort { key: TrashSortKey; ascending: boolean }
@@ -101,7 +101,7 @@ export function filterTrashItems(items: readonly TrashItem[], query: string): Tr
   return needle ? items.filter((item) => item.name.toLocaleLowerCase().includes(needle)) : [...items];
 }
 
-export interface PermanentConfirm { title: string; body: string; confirmLabel: string; tone: "danger" }
+interface PermanentConfirm { title: string; body: string; confirmLabel: string; tone: "danger" }
 
 /** Delete Immediately's question: names the items, and says it cannot be undone. */
 export function deleteImmediatelyConfirm(items: readonly TrashItem[]): PermanentConfirm {

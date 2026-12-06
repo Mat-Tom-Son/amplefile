@@ -112,7 +112,7 @@ other surface.
   available, becomes ready, or fails. At the sidebar's narrowest the label
   shortens (Update, Restart, Restarting, Failed). While AmpleFile is up to
   date or has no updater, the sidebar shows nothing there. **AmpleFile >
-  Check for Updates…** and Settings → About are where to check.
+  Check for Updates…** and Settings → About are where to check. If About cannot read the updater’s status, **Try Again** reads it again.
 - **Nested Connected Folders:** a Connected Folder registered inside another
   sits under it, indented, behind a caret in the left gutter. The caret (or
   the arrow keys) shows and hides the Connected Folders inside, the sidebar
@@ -599,7 +599,7 @@ other surface.
   or a name inside the folder shown) over the names that complete it; Tab
   completes a suggestion, the arrow keys choose, and Return opens the chosen
   path. Escape dismisses the sheet even during a lookup. Editing the path
-  discards its old suggestions. A file's path opens its
+  discards its old suggestions and shows the result of the new lookup as it arrives. A file's path opens its
   folder with the file selected. It opens any folder or file on the
   computer, completes names in any folder, and says so plainly when nothing
   is at the path or it is hidden AmpleFile or Pi data.
@@ -727,7 +727,7 @@ other surface.
   sent. A folder
   connected while the window is open brings the panel to Info, so the card
   is in view.
-- **A message needs AI:** with no AI connected, sending from the message box,
+- **A message needs AI:** Info offers two short prompts above the message box, chosen for the current selection. With no AI connected, sending from the message box,
   a suggestion, Organize, or Set Up for Me opens Set Up AI first and then
   sends.
 - **Notices:** one card for everything the window says, errors included: an

@@ -19,9 +19,9 @@ type TransferResult = TransferAnswer;
  * pasteboard. With the desktop app a Cut is the host's, for every window;
  * `cut` is set only in the plain browser, which has no host.
  */
-export interface FileClipboardContents { place: FileManagerPlace; paths: string[]; nativePaths: string[]; cut: boolean }
+interface FileClipboardContents { place: FileManagerPlace; paths: string[]; nativePaths: string[]; cut: boolean }
 
-export interface FileClipboardContext {
+interface FileClipboardContext {
   fixtureMode: boolean;
   place: FileManagerPlace;
   placeRoot: string;

@@ -126,7 +126,7 @@ export interface RuntimePreviewEntry extends Omit<import("../../src/shared/chat-
 export type ChatActivityStatus = "running" | "attention";
 export type ChatLifecycleView = "active" | "snoozed" | "archived";
 
-export type ContextAttachmentMode = "full_original_text" | "full_extracted_text" | "image" | "path_only_reference";
+type ContextAttachmentMode = "full_original_text" | "full_extracted_text" | "image" | "path_only_reference";
 export interface ContextAttachment {
   sourcePath: string;
   /** A folder reference ("Work on this folder" in the file manager). */
@@ -308,5 +308,5 @@ export interface ChatStreamEvent {
 }
 
 export interface BootstrapResponse { connectedFolders: ConnectedFolderSummary[]; agent: Pick<AgentStatus, "configured">; appearance?: ConnectedFolderAppearanceState }
-export interface ShortcutRow { keys: string[]; action: string }
+interface ShortcutRow { keys: string[]; action: string }
 export interface ShortcutGroup { title: string; rows: ShortcutRow[] }

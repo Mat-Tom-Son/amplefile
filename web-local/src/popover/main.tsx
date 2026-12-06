@@ -12,6 +12,7 @@ import "../components/file-manager/file-manager-tokens.css";
 import "./popover.css";
 import "./popover-document.css";
 import "../components/chat/work-steps.css";
+import "../components/chat/messages.css";
 import "../components/chat/interrupted-turn.css";
 import "../work-request.css";
 import "../application-appearance.css";

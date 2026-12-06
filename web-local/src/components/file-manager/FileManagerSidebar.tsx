@@ -17,10 +17,10 @@ import type { FolderLook } from "./FileEntries";
 const sidebarOpenStorageKey = "amplefile.file-manager.sidebar-open.v1";
 
 /** What a sidebar row opens in a new tab: a place's top, a drive's folder, the Trash, or Recents. */
-export type SidebarTabTarget = FileManagerLocation | "recents" | "trash";
+type SidebarTabTarget = FileManagerLocation | "recents" | "trash";
 
 /** Dropping on a sidebar place: what the window's drops do there. */
-export interface SidebarDropHandlers {
+interface SidebarDropHandlers {
   /** The place a drag is over, by placeKey, or null. */
   over: string | null;
   dragOver: (target: FileManagerPlace, event: DragEvent<HTMLElement>) => void;

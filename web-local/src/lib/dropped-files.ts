@@ -1,5 +1,5 @@
 /** A file dropped from Finder or File Explorer, with its path inside any dropped folder. */
-export interface DroppedUploadFile { file: File; relativePath: string }
+interface DroppedUploadFile { file: File; relativePath: string }
 
 /**
  * Every file in a drop, folders read through to their files. Call it before

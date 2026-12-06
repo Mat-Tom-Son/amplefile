@@ -56,8 +56,7 @@ function diffRows(text: string): { rows: DiffRow[]; added: number; removed: numb
   return { rows, added, removed };
 }
 
-function DiffView({ text }: { text: string }) {
-  const { rows } = diffRows(text);
+function DiffView({ rows }: { rows: DiffRow[] }) {
   return <div className="history-diff" tabIndex={0} role="group" aria-label="Line changes">
     {rows.map((row, index) => row.kind === "gap"
       ? <div className="history-diff-gap" key={index}>{row.text}</div>
@@ -75,10 +74,8 @@ function lineCount(count: number, word: string): string {
 }
 
 /** Read-only, explicitly selected evidence. Changing the target invalidates late responses. */
-export function HistoryFileComparison({ connectedFolderId, path, fromCheckpointId, toCheckpointId, refreshRequest = 0, fixtureComparison }: {
-  connectedFolderId: string; path: string; fromCheckpointId: string; toCheckpointId?: string; refreshRequest?: number;
-  /** The preview's comparison, shown instead of asking the host. */
-  fixtureComparison?: Comparison;
+export function HistoryFileComparison({ connectedFolderId, path, fromCheckpointId, toCheckpointId }: {
+  connectedFolderId: string; path: string; fromCheckpointId: string; toCheckpointId?: string;
 }) {
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<Comparison | null>(null);
@@ -86,7 +83,6 @@ export function HistoryFileComparison({ connectedFolderId, path, fromCheckpointI
   useEffect(() => {
     let cancelled = false;
     setResult(null); setError("");
-    if (fixtureComparison) { setResult(fixtureComparison); return; }
     const query = new URLSearchParams({ path, fromCheckpointId, ...(toCheckpointId ? { toCheckpointId } : {}) });
     // A comparison already sent is never aborted: the host keeps reading, and
     // holding its History lock, after the app stops listening. It finishes in
@@ -101,25 +97,22 @@ export function HistoryFileComparison({ connectedFolderId, path, fromCheckpointI
       setResult(comparison);
     }).catch((failure) => { if (!cancelled) setError(errorText(failure)); });
     return () => { cancelled = true; };
-  }, [connectedFolderId, path, fromCheckpointId, toCheckpointId, refreshRequest, revision, fixtureComparison]);
+  }, [connectedFolderId, path, fromCheckpointId, toCheckpointId, revision]);
   const counts = result?.diff.text ? diffRows(result.diff.text) : null;
-  const summary = result ? [
-    result.before.capturedAt ? `Since ${formatDateTime(result.before.capturedAt)}` : null,
-    counts && (counts.added || counts.removed) ? [counts.added ? lineCount(counts.added, "added") : null, counts.removed ? lineCount(counts.removed, "removed") : null].filter(Boolean).join(", ") : null,
-  ].filter(Boolean).join(" · ") : "";
+  const summary = counts ? [counts.added && lineCount(counts.added, "added"), counts.removed && lineCount(counts.removed, "removed")].filter(Boolean).join(", ") : "";
   return <section className="history-file-comparison" aria-label={`Comparison for ${path}`}>
     <div className="history-comparison-heading">
       <div className="history-comparison-title">
-        {error ? <strong>Comparison</strong> : !result ? <strong>Comparing…</strong> : <strong role="status">{changes[result.change]}</strong>}
+        {error ? <strong>Comparison</strong> : !result ? <strong role="status">Comparing Versions…</strong> : <strong role="status">{changes[result.change]}</strong>}
         {summary ? <span>{summary}</span> : null}
       </div>
-      <button type="button" className="ui-control" onClick={() => setRevision((value) => value + 1)}>Compare Again</button>
+      {(result || error) && <button type="button" className="ui-control" onClick={() => setRevision((value) => value + 1)}>{error ? "Try Again" : "Compare Again"}</button>}
     </div>
-    {error ? <p role="alert">{error}</p> : !result ? <p role="status">Reading both versions…</p> : <>
-      {unusual(result.before) || unusual(result.after) ? <div className="history-comparison-observations"><Observation title="Saved Version" value={result.before} /><Observation title={toCheckpointId ? "Other Saved Version" : "Current File"} value={result.after} /></div> : null}
-      {result.diff.reason ? <p>{diffReasons[result.diff.reason]}</p> : null}
-      {result.diff.truncated ? <p role="status">The text difference is incomplete. Coverage and content limits apply.</p> : null}
-      {result.diff.text ? <DiffView text={result.diff.text} /> : null}
+    {error ? <p role="alert">{error}</p> : !result ? null : <>
+      {[result.before, result.after].map((side, index) => unusual(side) && <p key={index}><strong>{index === 0 ? "Saved Version" : toCheckpointId ? "Other Saved Version" : "Current File"}</strong> · {side.reason ? reasons[side.reason] : side.status.replaceAll("_", " ")}</p>)}
+      {result.diff.reason && result.diff.reason !== "output_limit" ? <p>{diffReasons[result.diff.reason]}</p> : null}
+      {result.diff.truncated ? <p role="status">The text difference is incomplete. Only the first changes are shown.</p> : null}
+      {counts ? <DiffView rows={counts.rows} /> : null}
       <details><summary>Technical Details</summary>
         <p className="history-comparison-path">{path}</p>
         <div className="history-comparison-observations"><Observation title="Saved Version" value={result.before} /><Observation title={toCheckpointId ? "Other Saved Version" : "Current File"} value={result.after} /></div>

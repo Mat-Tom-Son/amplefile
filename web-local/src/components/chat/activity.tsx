@@ -8,6 +8,7 @@ import remarkGfm from "remark-gfm";
 import {
   BookOpen16Regular,
   Chat16Regular,
+  ChevronDown16Regular,
   ChevronRight16Regular,
   DocumentAdd16Regular,
   DocumentEdit16Regular,
@@ -54,11 +55,12 @@ export function RuntimeContextPreview({ entries, running = false, replyStarted =
   const [expanded, setExpanded] = useState<boolean | null>(null);
   const steps = entries.filter(isVisibleStep);
   // A turn that ended with only progress may have no answer outside this section.
-  const open = working || (expanded ?? (!replyStarted && steps.some(step => step.kind === "progress" || step.kind === "command")));
+  const single = steps.length === 1 && steps[0]!.kind !== "progress" && steps[0]!.kind !== "command";
+  const open = single || working || (expanded ?? (!replyStarted && steps.some(step => step.kind === "progress" || step.kind === "command")));
   const wasOpen = useRef(false);
   if (open) wasOpen.current = true;
   if (!steps.length && !working) return null;
-  const summary = working ? "" : workStepsSummary(steps);
+  const summary = single || working ? "" : workStepsSummary(steps);
   return (
     <section className={`work-steps ${working ? "running" : "settled"}${open ? " open" : ""}`} aria-label="Turn Steps">
       {summary ? (
@@ -161,6 +163,7 @@ function ToolStep({
             aria-expanded={open} onClick={onToggle}>
             <span className={`work-step-verb${shimmer}`}>{verb}</span>
             {open || checklist ? null : <span className={`work-step-target command${shimmer}`} title={target}>{display}</span>}
+            <FluentGlyph icon={open ? ChevronDown16Regular : ChevronRight16Regular} size={12} filled={false} />
           </button>
         ) : (
           <div className="work-step-line">
@@ -438,10 +441,13 @@ function commandLabel(command: string): string {
   let text = command.trim();
   for (;;) {
     const match = /^(?:\/(?:usr\/)?bin\/)?(?:ba|z|da|k)?sh\s+-(?:l?c|cl)\s+(['"])([\s\S]*)$/u.exec(text);
-    if (!match) return text;
+    if (!match) {
+      // The turn record folds newlines into spaces, including the one after set -e.
+      return text.replace(/^set -e(?:\s*;\s*|\s+(?![-+;|&]))(?=\S)/u, "") || text;
+    }
     const [, quote, body] = match;
     const complete = body!.endsWith(quote!);
-    if (!complete && !/(?:…|\.\.\.)$/.test(body!)) return text;
+    // Saved command records can end mid-script, without a closing quote or ellipsis.
     const script = complete ? body!.slice(0, -1) : body!;
     // An interior closing quote could introduce another argument or command.
     if (quote === "'" ? script.replaceAll("'\\''", "").includes("'") : /(?:^|[^\\])(?:\\\\)*"/u.test(script)) return text;

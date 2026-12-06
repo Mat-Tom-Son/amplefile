@@ -23,7 +23,7 @@ top; the **Icon**, **Color**, **Worker**, **Role**, and **Smart Search** section
 **Customize** tile opens it at the top and its enabled **Smart Search** tile at the Smart Search section; a section asked for
 stays in view while the sections above it load. The file manager draws each Connected Folder as a
 folder in its color with its icon stamped on it, as macOS draws a symbol on a folder, so the preview
-shows exactly that. The editor keeps the common path direct:
+shows exactly that. Escape in an edited name field restores the saved name. Adding a Role entry focuses its field, and removing one returns focus to a remaining entry or its Add button. The editor keeps the common path direct:
 
 - browse Popular, Nature, Life, Creative, Travel, Work, or All in the searchable Fluent icon catalog;
 - choose a labeled accent preset or a custom color;

@@ -5,12 +5,12 @@
  * the text un-addresses it and nothing hidden rides along with a send.
  */
 
-export interface MentionableFolder {
+interface MentionableFolder {
   id: string;
   name: string;
 }
 
-export interface ActiveMention {
+interface ActiveMention {
   /** Text typed after the `@`, up to the caret. */
   query: string;
   /** Index of the `@` in the draft. */

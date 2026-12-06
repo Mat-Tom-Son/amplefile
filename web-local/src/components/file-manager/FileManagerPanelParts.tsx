@@ -1,7 +1,4 @@
-import type { ComponentProps } from "react";
-
-import { historyTimeLabel, fileManagerSuggestions } from "./file-manager-model";
-import { FileManagerComposer } from "./FileManagerPanel";
+import { historyTimeLabel } from "./file-manager-model";
 import { workerChangesSummary, type useWorkerChanges } from "./useWorkerChanges";
 
 /**
@@ -53,14 +50,4 @@ export function SetUpOffer({ name, onSetUp, onDismiss }: { name: string; onSetUp
       <button type="button" className="fm-btn is-small" onClick={onDismiss}>No Thanks</button>
     </div>
   </section>;
-}
-
-/** The panel's message box, with the suggestions for what is selected. */
-export function SuggestingComposer({ path, showSuggestions, automationsOn, ...composer }: Omit<ComponentProps<typeof FileManagerComposer>, "suggestions"> & {
-  path: string;
-  showSuggestions: boolean;
-  automationsOn: boolean;
-}) {
-  const suggestions = showSuggestions ? fileManagerSuggestions({ selection: composer.chips, inSubfolder: Boolean(path), automationsOn }) : [];
-  return <FileManagerComposer {...composer} suggestions={suggestions} />;
 }

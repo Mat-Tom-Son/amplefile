@@ -19,7 +19,7 @@ export const chatDraftDebounceMs = 300;
 export const chatDraftMaxStoredChars = 500_000;
 export const apiGetRetryDelaysMs = [500, 1_500, 3_500] as const;
 export const eventStreamReconnectDelaysMs = [250, 750, 1_500, 3_000, 5_000] as const;
-export const typographyFontOptions: Array<{ value: AppTypographyFont; label: string; detail: string }> = [
+const typographyFontOptions: Array<{ value: AppTypographyFont; label: string; detail: string }> = [
   { value: "default", label: "Default", detail: "Inter" },
   { value: "stable", label: "Segoe UI", detail: "Non-variable" },
   { value: "verdana", label: "Verdana", detail: "Wide letters" },
@@ -30,13 +30,6 @@ export function typographyFontOptionsForPlatform(platform: NodeJS.Platform | und
   return typographyFontOptions.filter((option) => option.value !== "stable");
 }
 export const untitledChatLabel = "Untitled chat";
-export const genericChatEmptyGreetings = [
-  "What should we work on?",
-  "Ready when you are.",
-  "Where should we start?",
-  "New chat, clean slate.",
-  "Let's make some progress.",
-];
 export const defaultConnectedFolderBannerName = "classic";
 export const connectedFolderBannerOptions: ConnectedFolderBannerOption[] = connectedFolderAppearanceBannerNames.map((name) => ({
   name,

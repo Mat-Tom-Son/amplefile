@@ -12,7 +12,7 @@ import type { FileManagerLocation } from "./file-manager-places";
 export interface FolderViewSettings { view: FileManagerView; sort: FileManagerSort }
 
 /** One remembered folder: its settings and when they were last chosen, so the oldest go first. */
-export interface RememberedFolderView extends FolderViewSettings { at: number }
+interface RememberedFolderView extends FolderViewSettings { at: number }
 
 /** Folders whose view is remembered on this computer; past this the least recently chosen are dropped. */
 export const folderViewLimit = 400;

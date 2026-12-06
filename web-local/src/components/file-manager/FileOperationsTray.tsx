@@ -25,6 +25,7 @@ export function FileOperationsTray({ operations, onStop }: { operations: readonl
               className={`fm-op-bar${fraction === null ? " is-indeterminate" : ""}`}
               role="progressbar"
               aria-label={operation.title}
+              aria-valuetext={detail}
               aria-valuemin={0}
               aria-valuemax={100}
               {...(fraction === null ? {} : { "aria-valuenow": Math.round(fraction * 100) })}
@@ -32,9 +33,7 @@ export function FileOperationsTray({ operations, onStop }: { operations: readonl
               <span style={fraction === null ? undefined : { width: `${Math.round(fraction * 1000) / 10}%` }} />
             </div>
           </div>
-          <button type="button" className="fm-op-stop" aria-label={`Stop: ${operation.title}`} disabled={!canStop(operation)} onClick={() => onStop(operation.id)}>
-            {operation.stopping ? "Stopping…" : "Stop"}
-          </button>
+          {canStop(operation) && <button type="button" className="fm-op-stop" aria-label={`Stop: ${operation.title}`} onClick={() => onStop(operation.id)}>Stop</button>}
         </div>;
       })}
     </div>

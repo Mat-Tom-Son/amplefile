@@ -375,8 +375,7 @@ test("a saved edit loads only when View Edit opens and reuses the captured excer
     reads.push(path);
     return { edit: { path: "notes.txt", diff: "+A saved change", firstChangedLine: 3, truncated: false } };
   });
-  await dom.waitFor(() => !!dom.container.querySelector(".work-steps-summary"));
-  await dom.act(() => dom.container.querySelector<HTMLButtonElement>(".work-steps-summary")!.click());
+  await dom.waitFor(() => dom.container.textContent!.includes("View Edit at Line 3"));
   const toggle = dom.container.querySelector<HTMLElement>(".work-step-edit summary")!;
   assert.equal(toggle.textContent, "View Edit at Line 3");
   assert.deepEqual(reads, []);
@@ -423,6 +422,13 @@ test("a Worker steer names the displayed turn and a late refusal stays in the co
     return steerResponse.promise;
   });
   await emit({ type: "turn_state", running: true, turnId: "turn-one" });
+  const viewport = dom.container.querySelector<HTMLElement>(".message-list")!;
+  Object.defineProperties(viewport, { clientHeight: { value: 200 }, scrollHeight: { value: 1500 } });
+  viewport.scrollTop = 100;
+  await dom.act(() => viewport.dispatchEvent(new Event("scroll")));
+  await emit({ type: "assistant_delta", conversationId: "chat", turnId: "turn-one", text: "Checking." });
+  assert.equal(viewport.scrollTop, 100);
+  assert.ok([...dom.container.querySelectorAll("button")].some(button => button.textContent?.trim() === "Latest"));
   const composer = dom.container.querySelector<HTMLTextAreaElement>(".composer textarea")!;
   await dom.act(() => {
     composer.focus();
@@ -430,6 +436,7 @@ test("a Worker steer names the displayed turn and a late refusal stays in the co
     composer.dispatchEvent(new window.Event("input", { bubbles: true }));
   });
   await dom.act(() => dom.container.querySelector<HTMLButtonElement>('button[aria-label="Steer Message"]')!.click());
+  assert.ok(viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight);
   assert.equal(writes[0]?.path, "/api/connected-folders/folder/conversations/chat/messages");
   assert.partialDeepStrictEqual(writes[0]?.body, { content: "Use the second note.", delivery: "steer", turnId: "turn-one" });
   await dom.act(() => {
@@ -478,7 +485,6 @@ test("a failed settlement read preserves the reply and steps, ends running state
   };
   await emit({ type: "done", turnId: "turn-one" });
   assert.equal(dom.container.querySelector(".streaming > .message-body")?.textContent, "Ready.");
-  await dom.act(() => dom.container.querySelector<HTMLButtonElement>(".streaming .work-steps-summary")!.click());
   assert.equal(dom.container.querySelectorAll(".work-step.tool").length, 1, "live steps survive a failed read");
   assert.equal(dom.container.querySelector(".work-steps.running"), null);
   assert.equal(dom.container.querySelector('[aria-label="Stop Worker"]'), null, "a settled Worker is no longer running");
@@ -487,7 +493,6 @@ test("a failed settlement read preserves the reply and steps, ends running state
   await dom.act(() => { resolveRecovery({ messages: [userMessage, savedReply("Ready.")] }); });
   await dom.waitFor(() => dom.container.querySelector(".streaming") === null);
   assert.equal([...dom.container.querySelectorAll(".message-body")].filter((item) => item.textContent === "Ready.").length, 1);
-  await dom.act(() => dom.container.querySelector<HTMLButtonElement>(".work-steps-summary")!.click());
   assert.equal(dom.container.querySelectorAll(".work-step.tool").length, 1, "the saved trail replaces the live trail");
   assert.equal(dom.container.querySelector('[aria-label="Stop Worker"]'), null);
   assert.doesNotMatch(dom.container.textContent!, /still reconnecting/);
@@ -586,7 +591,6 @@ test("a turn that ends without its done frame keeps the hidden reasoning's real 
   messages = [userMessage, { id: "reply", role: "assistant", content: "Done.", createdAt: "2026-09-27T12:00:05Z" }];
   await emit({ type: "turn_state", running: false, turnId: "turn-one" });
   await dom.waitFor(() => dom.container.querySelectorAll('[aria-label="Stop Worker"]').length === 0 && /Done\./.test(dom.container.textContent!));
-  await dom.act(() => dom.container.querySelector<HTMLButtonElement>(".work-steps-summary")!.click());
   const thought = [...dom.container.querySelectorAll(".work-step.thinking")].map((row) => row.textContent);
   assert.equal(thought.length, 1);
   assert.match(thought[0]!, /^Thought for 3[0-2]s$/);

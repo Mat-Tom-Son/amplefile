@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChatStreamEvent, RuntimePreviewEntry } from "../../types";
 import { emptyLiveReply, liveReplyReducer, type LiveReply, type LiveReplyAction } from "./live-reply-model";
 
-export interface LiveReplyHandle {
+interface LiveReplyHandle {
   /** The reply as it is on screen. */
   reply: LiveReply;
   /** Streamed reply and thinking text show on the next animation frame. */

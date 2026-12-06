@@ -3,7 +3,7 @@ import { useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject
 import { readStoredJsonValue, writeStoredJsonValue } from "../../lib/storage";
 
 /** A pane the person can widen or narrow: its default, its limits, and where its width is kept. */
-export interface PaneWidthSpec {
+interface PaneWidthSpec {
   /** The CSS custom property on the shell that sets the pane's width. */
   property: string;
   storageKey: string;
@@ -18,7 +18,7 @@ export const panelWidthSpec: PaneWidthSpec = { property: "--fm-panel-width", sto
 /** The folder list keeps at least this much room between the two panes. */
 const minimumListWidth = 360;
 
-export function clampPaneWidth(spec: PaneWidthSpec, width: number, room = Number.POSITIVE_INFINITY): number {
+function clampPaneWidth(spec: PaneWidthSpec, width: number, room = Number.POSITIVE_INFINITY): number {
   return Math.round(Math.max(spec.min, Math.min(spec.max, room, width)));
 }
 

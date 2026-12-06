@@ -1,4 +1,4 @@
-export function displayModelIdentifier(value: string): string {
+function displayModelIdentifier(value: string): string {
   const leaf = value.split("/").filter(Boolean).at(-1) ?? value;
   return leaf
     .replace(/[-_]+/g, " ")

@@ -4,7 +4,7 @@ import type { TreeEntry } from "../../types";
 import type { FileManagerPlace } from "./file-manager-places";
 
 /** One item in the window's own menu (Linux, Windows, and the browser preview); "-" is a separator. */
-export interface QuickMenuItem { label: string; command: string }
+interface QuickMenuItem { label: string; command: string }
 
 /** The window's own menu at a point, and what runs when an item is chosen (null when the menu is dismissed). */
 export interface QuickMenuState { x: number; y: number; trigger: HTMLElement; items: QuickMenuItem[]; run: (command: string | null) => void }
@@ -23,7 +23,7 @@ export function itemMenuCapabilities(target: TreeEntry, isItem: boolean, where: 
     newTab: isItem && folder,
     newWindow: isItem && folder && Boolean(where.newWindow),
     attach: false,
-    history: where.place.kind === "connected-folder" && target.kind === "file",
+    history: !where.fixtureMode && where.place.kind === "connected-folder" && target.kind === "file",
     upload: false,
     rename: Boolean(target.path) && !target.nestedFolder,
     delete: isItem && !target.nestedFolder,

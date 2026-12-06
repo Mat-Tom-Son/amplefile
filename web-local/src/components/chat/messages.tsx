@@ -96,7 +96,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
             renderText={(content, links) => <MarkdownMessage content={content} connectedFolderLinks={links} onOpenConnectedFolderFile={onOpenConnectedFolderFile} />}
           />
         ) : null}
-        {answer && popover && message.role === "user" ? <div className="popover-message-body">{answer}</div> : answer ? <MarkdownMessage
+        {answer ? <MarkdownMessage
           content={answer}
           connectedFolderLinks={message.role === "assistant" ? connectedFolderLinks : null}
           onOpenConnectedFolderFile={message.role === "assistant" ? onOpenConnectedFolderFile : undefined}

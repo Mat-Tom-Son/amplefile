@@ -1,4 +1,4 @@
-export type MessageImageResolution =
+type MessageImageResolution =
   | { kind: "embed"; src: string }
   | { kind: "external-link"; href: string }
   | { kind: "blocked" };

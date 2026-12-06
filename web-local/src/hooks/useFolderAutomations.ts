@@ -10,7 +10,7 @@ export function notifyFolderAutomationsChanged(): void {
   window.dispatchEvent(new Event(automationsChanged));
 }
 
-export function folderAutomationsPath(connectedFolderId: string): string {
+function folderAutomationsPath(connectedFolderId: string): string {
   return `/api/connected-folders/${encodeURIComponent(connectedFolderId)}/automations`;
 }
 

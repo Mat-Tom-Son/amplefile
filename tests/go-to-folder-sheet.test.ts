@@ -28,7 +28,7 @@ async function openSheet(t: test.TestContext, lookup: (path: string) => Promise<
 }
 
 test("Go to Folder discards old completions as soon as the typed path changes", async t => {
-  const sheet = await openSheet(t, async path => path === "/home/R" ? choices : { ...choices, suggestions: [] });
+  const sheet = await openSheet(t, async path => path === "/home/R" ? choices : { suggestions: [], target: null, message: "No file or folder at this path." });
   const { dom, field } = sheet;
   await dom.waitFor(() => !!dom.container.querySelector('[role="option"]'));
   await dom.press("ArrowDown");
@@ -36,6 +36,8 @@ test("Go to Folder discards old completions as soon as the typed path changes", 
   assert.equal(dom.container.querySelectorAll('[role="option"]').length, 0);
   await dom.press("Tab");
   assert.equal(field.value, "/home/Tax");
+  await dom.waitFor(() => dom.container.querySelector('[role="status"]')?.textContent === "No file or folder at this path.");
+  assert.deepEqual(sheet.opened, []);
 });
 
 test("Go to Folder starts Up at the last match, reveals it, and keeps backwards Tab inside the sheet", async t => {

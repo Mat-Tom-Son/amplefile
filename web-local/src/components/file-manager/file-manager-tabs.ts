@@ -171,14 +171,14 @@ export function relocateFolderTabs(state: FolderTabs, gone: (location: FileManag
 // ---- Kept on this computer ----
 
 /** A tab as it is kept between launches: where it is and what it shows. Selection, scroll, and search start fresh. */
-export interface StoredFolderTab {
+interface StoredFolderTab {
   location: FileManagerLocation;
   back?: FileManagerLocation[];
   forward?: FileManagerLocation[];
   view?: FolderTabView;
 }
 
-export interface StoredFolderTabs {
+interface StoredFolderTabs {
   tabs: StoredFolderTab[];
   active: number;
   /** View → Show Tab Bar: the strip stays even with one tab. */

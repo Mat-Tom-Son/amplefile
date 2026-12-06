@@ -6,7 +6,7 @@ import { bandHits, bandRect, bandSelection, revealScrollTop } from "./file-manag
 import { cssEscape } from "./file-manager-view-helpers";
 import type { EntriesLayout } from "./FileEntries";
 
-export interface FileSelectionContext {
+interface FileSelectionContext {
   mac: boolean;
   view: FileManagerViewMode;
   selection: readonly string[];

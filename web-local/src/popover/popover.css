@@ -228,9 +228,12 @@
   align-self: flex-start;
   width: 100%;
 }
-.message-body, .popover-message-body { overflow-wrap: anywhere; }
-.popover-message-body { white-space: pre-wrap; }
-.message-body { font-family: var(--amplefile-reading-font); font-size: var(--amplefile-reading-size); line-height: var(--amplefile-reading-leading); }
+.message-body {
+  overflow-wrap: anywhere;
+  font-family: var(--amplefile-reading-font);
+  font-size: var(--amplefile-reading-size);
+  line-height: var(--amplefile-reading-leading);
+}
 .message-body > :first-child { margin-top: 0; }
 .message-body > :last-child { margin-bottom: 0; }
 .message-body p { margin: 0 0 8px; }

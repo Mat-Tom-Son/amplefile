@@ -31,7 +31,7 @@ Preferences and named presets are saved on this device in renderer storage. The 
 its dialogs, and the menu-bar conversation share them. Preferences do not synchronize through an
 account or to another origin.
 
-Built-in presets are starting points, not locked themes. Custom presets capture the current
+A built-in preset shows as selected when the current settings match all the choices it applies. Custom presets capture the current
 preferences and can be saved under a name, replaced by saving with the same name, removed, exported,
 and imported as validated JSON. Import adds a saved preset; applying it is a separate, explicit choice.
 Import accepts only the current typed contract, bounded names, and known values; it never loads CSS,

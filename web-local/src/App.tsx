@@ -101,6 +101,8 @@ export function App() {
   // A folder handed to AmpleFile during first run is shown; the welcome never holds it back.
   const [locationHanded, setLocationHanded] = useState(false);
   const [desktopAction, setDesktopAction] = useState<DesktopAction | null>(null);
+  const [updateReadError, setUpdateReadError] = useState("");
+  const [updateReadAttempt, retryUpdateRead] = useState(0);
   const [updateStatus, setUpdateStatus] = useState<DesktopUpdateStatus | null>(null);
   // The Linux preview (`&platform=linux`) draws the Linux title bar too, buttons included.
   const showDesktopTitleBar = ["win32", "linux"].includes(desktopPlatform() ?? "");
@@ -210,11 +212,18 @@ export function App() {
     }
     const updates = window.ampleFileDesktop?.updates;
     if (!updates) return;
-    let cancelled = false;
-    void updates.getStatus().then((status) => { if (!cancelled) setUpdateStatus(status); }).catch((caught) => { if (!cancelled) setError(errorText(caught)); });
-    const unsubscribe = updates.onStatusChanged((status) => { if (!cancelled) setUpdateStatus(status); });
-    return () => { cancelled = true; unsubscribe(); };
-  }, []);
+    let ignoreRead = false;
+    setUpdateReadError("");
+    const unsubscribe = updates.onStatusChanged(status => {
+      ignoreRead = true;
+      setUpdateStatus(status);
+      setUpdateReadError("");
+    });
+    void updates.getStatus().then(status => {
+      if (!ignoreRead) setUpdateStatus(status);
+    }).catch(caught => { if (!ignoreRead) setUpdateReadError(errorText(caught)); });
+    return () => { ignoreRead = true; unsubscribe(); };
+  }, [updateReadAttempt]);
   useEffect(() => {
     const menu = window.ampleFileDesktop?.menu;
     if (!menu) return;
@@ -330,7 +339,7 @@ export function App() {
     {error && !fileManagerShown ? <div className="global-error" role="alert"><span>{error}</span><button type="button" onClick={() => setError(null)} aria-label="Dismiss"><X size={15} /></button></div> : null}
     {createConnectedFolderOpen ? <CreateConnectedFolderModal onClose={() => setCreateConnectedFolderOpen(false)} onCreate={createConnectedFolder} /> : null}
     {connectAiOpen ? <ConnectAiDialog fixtureMode={Boolean(fixture)} onClose={() => { finishConnectAi(false); setConnectAiOpen(false); }} onConnected={() => { aiConnected(); finishConnectAi(true); }} /> : null}
-    {settingsDestination ? <DesktopSettingsModal connectedFolders={boot.connectedFolders} fixture={fixture} appearance={appearance} onCustomizeConnectedFolder={(connectedFolderId) => { setSettingsDestination(null); setDesktopAction({ id: Date.now(), command: "customize-connected-folder", connectedFolderId, onBack: () => openSettings("appearance") }); }} connectedFolder={activeConnectedFolder} fixtureMode={Boolean(fixture)} destination={settingsDestination} updateStatus={updateStatus} onUpdateAction={() => void runUpdateAction()} onBackToCustomization={settingsDestination.back ? () => { setSettingsDestination(null); settingsDestination.back?.(); } : undefined} onClose={closeSettings} /> : null}
+    {settingsDestination ? <DesktopSettingsModal connectedFolders={boot.connectedFolders} fixture={fixture} appearance={appearance} onCustomizeConnectedFolder={(connectedFolderId) => { setSettingsDestination(null); setDesktopAction({ id: Date.now(), command: "customize-connected-folder", connectedFolderId, onBack: () => openSettings("appearance") }); }} connectedFolder={activeConnectedFolder} fixtureMode={Boolean(fixture)} destination={settingsDestination} updateStatus={updateStatus} updateReadFailure={updateReadError ? { message: updateReadError, retry: () => retryUpdateRead(n => n + 1) } : undefined} onUpdateAction={() => void runUpdateAction()} onBackToCustomization={settingsDestination.back ? () => { setSettingsDestination(null); settingsDestination.back?.(); } : undefined} onClose={closeSettings} /> : null}
     <ConfirmDialogHost /><ToastHost />
   </div>;
 }

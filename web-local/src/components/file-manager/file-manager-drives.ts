@@ -104,7 +104,7 @@ function spaceDetail(volume: VolumeSummary): string | null {
 }
 
 /** The path bar's free space, after the item count: "40.2 GB available". */
-export function freeSpaceText(space: VolumeSpace | null): string | null {
+function freeSpaceText(space: VolumeSpace | null): string | null {
   if (!space || space.freeBytes === null) return null;
   return `${formatCapacity(space.freeBytes)} available`;
 }

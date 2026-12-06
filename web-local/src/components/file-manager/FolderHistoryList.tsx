@@ -2,13 +2,14 @@ import { ActivityDot } from "../chrome/ActivityDot";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Chat16Regular, ChevronRight16Regular, History16Regular } from "@fluentui/react-icons";
 import { api, errorText } from "../../lib/api";
+import { readFileVersions, restoreFileVersion } from "../../lib/file-versions";
 import { formatBytes } from "../../lib/format";
 import { subscribeControlEvents } from "../../lib/control-events";
 import { queueHistoryRequest } from "../../lib/history-queue";
 import { showToast } from "../../ui/feedback";
 import { restorePointTitle } from "../panes/connectedFolderPanes";
 import type { ConnectedFolderUiFixture } from "../../fixtures/connected-folder-fixture";
-import type { ConversationSummary, FileVersionEntry, TreeEntry, ConnectedFolderCheckpoint, ConnectedFolderSummary } from "../../types";
+import type { ConversationSummary, TreeEntry, ConnectedFolderCheckpoint, ConnectedFolderSummary } from "../../types";
 import { historyTimeLabel } from "./file-manager-model";
 
 type HistoryAction =
@@ -60,7 +61,7 @@ export function FolderHistoryList({ connectedFolder, file, fixture, chatStatuses
       }
       if (file) {
         const [body, current] = await Promise.all([
-          queueHistoryRequest(connectedFolder.id, () => api<{ versions: FileVersionEntry[] }>(`/api/connected-folders/${connectedFolder.id}/history/file-versions?path=${encodeURIComponent(file.path)}`)),
+          readFileVersions(connectedFolder.id, file.path),
           api<{ hashSha256: string | null }>(`/api/connected-folders/${connectedFolder.id}/file-info?path=${encodeURIComponent(file.path)}`).catch(() => ({ hashSha256: null })),
         ]);
         let currentShown = false;
@@ -116,7 +117,7 @@ export function FolderHistoryList({ connectedFolder, file, fixture, chatStatuses
     setBusy(row.id);
     try {
       const result = action.kind === "version"
-        ? (await queueHistoryRequest(connectedFolder.id, () => api<{ result: { safetyCheckpointId: string } }>(`/api/connected-folders/${connectedFolder.id}/history/file-versions`, { method: "POST", body: { path: action.path, hashSha256: action.hashSha256 } }))).result
+        ? await restoreFileVersion(connectedFolder.id, action.path, action.hashSha256)
         : await restoreRestorePoint(action.checkpointId);
       onRestored();
       setRevision((value) => value + 1);
@@ -143,7 +144,7 @@ export function FolderHistoryList({ connectedFolder, file, fixture, chatStatuses
     <span className="fm-crow-glyph" aria-hidden="true"><History16Regular /></span>
     <span className="fm-crow-t"><span title={row.title}>{row.title}</span><span className="fm-crow-s">{historyTimeLabel(row.at)}{row.detail ? ` · ${row.detail}` : ""}</span></span>
     {row.action?.kind === "current" ? <span className="fm-crow-tag">Current</span> : null}
-    {row.action && row.action.kind !== "current" ? <button type="button" className="fm-btn is-small fm-history-action" disabled={busy !== null} onClick={() => void run(row)}>{row.action.kind === "undo" ? "Undo" : "Restore"}</button> : null}
+    {row.action && row.action.kind !== "current" ? <button type="button" className="fm-btn is-small fm-history-action" disabled={busy !== null} aria-label={`${row.action.kind === "undo" ? "Undo" : "Restore"} ${row.title}, ${historyTimeLabel(row.at)}`} onClick={() => void run(row)}>{busy === row.id ? "Restoring…" : row.action.kind === "undo" ? "Undo" : "Restore"}</button> : null}
   </div>;
   const chatView = (row: HistoryRow) => {
     const status = chatStatuses[`${connectedFolder.id}:${row.conversationId}`];

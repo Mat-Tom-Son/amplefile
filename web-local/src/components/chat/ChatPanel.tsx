@@ -726,8 +726,7 @@ export function ChatPanel({
       onConversationActivated?.(summary);
       setMessages([firstUser]);
       setRunning(true);
-      setPinned(true);
-      scrollMessagesToBottom("auto");
+      scrollMessagesToBottom();
       schedule(650, startStreaming);
     };
 
@@ -901,8 +900,7 @@ export function ChatPanel({
       setNotice(current => current?.retry ? null : current);
       applyModelConversationTitle(conversationId, persisted);
       if (pinToBottom) {
-        setPinned(true);
-        scrollMessagesToBottom("auto");
+        scrollMessagesToBottom();
       }
       if (settleStreamingTurn) {
         settlingTurnRef.current = false;
@@ -985,7 +983,6 @@ export function ChatPanel({
     setRunning(true);
     setError(null);
     clearRuntimePreviews();
-    setPinned(true);
     const now = Date.now();
     const { requestId, userMessageId } = messageIdentity();
     const sentAttachments = attachmentsForSend.map((attachment) => ({ kind: attachment.sourceKind === "folder" ? "folder" as const : "file" as const, target: attachment.sourcePath, name: attachment.sourceFileName }));
@@ -997,7 +994,7 @@ export function ChatPanel({
       ...(sentAttachments.length ? { attachments: sentAttachments } : {}),
     };
     setMessages((current) => [...current, localUserMessage]);
-    scrollMessagesToBottom("auto");
+    scrollMessagesToBottom();
     if (fixtureMode) {
       const fixtureConversation = conversation ?? { id: "fixture-chat", title: "New Chat", updatedAt: new Date(now).toISOString() };
       if (!options.withoutAttachments) setContextAttachments([]);
@@ -1089,7 +1086,7 @@ export function ChatPanel({
       delivery: "steer",
     };
     setMessages((current) => [...current, localMessage]);
-    scrollMessagesToBottom("auto");
+    scrollMessagesToBottom();
     try {
       const result = await steerChat(conversation.id, turnId, content, { requestId, userMessageId }, connectedFolder.id);
       if (conversationIdRef.current !== conversation.id) return;
@@ -1433,7 +1430,7 @@ export function ChatPanel({
   function queueDraft() {
     queueFollowUp(draft.trim());
     setDraft("");
-    scrollMessagesToBottom("auto");
+    scrollMessagesToBottom();
   }
 
   return (
@@ -1507,7 +1504,7 @@ export function ChatPanel({
         </div>
         </TranscriptPath.Provider>
         {!userPinnedToBottom ? (
-          <button className="jump-to-latest" type="button" onClick={() => scrollMessagesToBottom("smooth")}>
+          <button className="jump-to-latest" type="button" onClick={() => scrollMessagesToBottom()}>
             <FluentGlyph icon={ArrowDown20Regular} size={15} />
             Latest
           </button>

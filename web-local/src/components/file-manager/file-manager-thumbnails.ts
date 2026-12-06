@@ -51,7 +51,7 @@ export function thumbnailPath(place: FileManagerPlace | string, entry: Pick<Tree
 
 /** What one fetch ends in: a picture, a refusal to remember (show the icon), or a refusal worth asking again later. */
 export type ThumbnailOutcome = { kind: "image"; blob: Blob } | { kind: "refused" } | { kind: "retry" };
-export type ThumbnailFetcher = (path: string, signal: AbortSignal) => Promise<ThumbnailOutcome>;
+type ThumbnailFetcher = (path: string, signal: AbortSignal) => Promise<ThumbnailOutcome>;
 
 interface QueueEntry { path: string; controller: AbortController; resolve: (outcome: ThumbnailOutcome) => void; started: boolean }
 

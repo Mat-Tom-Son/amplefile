@@ -1,6 +1,6 @@
 import type { AgentStatus, TreeEntry, ConnectedFolderCheckpoint, ConnectedFolderCustomizationMap, ConnectedFolderFixtureConversation, ConnectedFolderSummary } from "../types";
 import { automationTriggerSummary, type FolderAutomationView } from "../../../src/shared/automation-presentation";
-import { buildFixtureFileContents, buildFixtureRestorePoints, type FixtureRestorePoint } from "./connected-folder-files";
+import { buildFixtureFileContents, buildFixtureRestorePoints } from "./connected-folder-files";
 import type { ConnectedFolderRole } from "../../../src/shared/connected-folder-role";
 import { createFixtureBrowserBridge } from "./browser-fixture";
 import { buildConnectedFolderRecallFixture, type ConnectedFolderRecallFixture } from "./connected-folder-recall";
@@ -13,8 +13,7 @@ export interface ConnectedFolderUiFixture {
   conversations: Record<string, ConnectedFolderFixtureConversation[]>;
   checkpoints: Record<string, ConnectedFolderCheckpoint[]>;
   folderAutomations: Record<string, FolderAutomationView[]>;
-  /** Restore point pages and their Compare views, by restore point id. */
-  restorePoints: Record<string, FixtureRestorePoint>;
+  restorePoints: ReturnType<typeof buildFixtureRestorePoints>;
   /** Text a file tab shows, by Connected Folder and path. */
   fileContents: Record<string, Record<string, string>>;
   /** Each Connected Folder's sample Role, by id; a folder without one shows the empty state. */
@@ -117,7 +116,7 @@ export function buildConnectedFolderFixture(): ConnectedFolderUiFixture {
         { id: "fixture-chat-3", title: "Build a relaxed itinerary", createdAt: now, updatedAt: now, archivedAt: "2026-07-11T12:00:00.000Z", snoozedUntil: null, messages: [{ id: "u3", role: "user", content: "Use the bookings and make a relaxed seven-day itinerary.", createdAt: now }] },
       ],
     },
-    restorePoints: buildFixtureRestorePoints(now, new Date().toISOString()),
+    restorePoints: buildFixtureRestorePoints(),
     fileContents: buildFixtureFileContents(home.id, trip.id),
     checkpoints: {
       [home.id]: [{ checkpointId: "cp-home-1", createdAt: now, label: "Before reorganizing project notes", reason: "before_turn", fileCount: 5 }],

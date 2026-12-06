@@ -21,7 +21,6 @@ import { recentlyDeletedSettings } from "../../ui-contract";
  */
 
 import type { RecentlyDeletedEntry } from "../../../../src/shared/recently-deleted.js";
-export type { RecentlyDeletedEntry } from "../../../../src/shared/recently-deleted.js";
 
 export interface RecentlyDeletedResponse {
   entries: RecentlyDeletedEntry[];
@@ -43,19 +42,19 @@ const uncoveredLabels: Record<"too_large" | "unreadable" | "symbolic_link" | "ex
   not_downloaded: "not downloaded",
 };
 
-export function formatDeletedSize(bytes: number, approximate?: boolean): string {
+function formatDeletedSize(bytes: number, approximate?: boolean): string {
   // A deleted Connected Folder can pass a gigabyte, which the shared formatter does not show.
   const size = bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : formatBytes(Math.round(bytes));
   return `${approximate ? "at least " : ""}${size}`;
 }
 
 /** What the item was and where it came from, such as "Chat from Notes". */
-export function describeOrigin(entry: RecentlyDeletedEntry): string {
+function describeOrigin(entry: RecentlyDeletedEntry): string {
   const label = entry.reason === "agent.chat.delete" || entry.reason === "chats.delete" ? "Chat" : kindLabels[entry.kind];
   return `${label} from ${entry.connectedFolderName ?? entry.connectedFolderId}`;
 }
 
-export function describeUncovered(entry: RecentlyDeletedEntry): string | null {
+function describeUncovered(entry: RecentlyDeletedEntry): string | null {
   const uncovered = entry.uncovered ?? [];
   if (!uncovered.length) return null;
   const named = uncovered.slice(0, 3).map((file) => `${file.path} (${uncoveredLabels[file.reason]})`).join(", ");
@@ -72,16 +71,10 @@ export function RecentlyDeletedPane({ fixtureMode = false }: { fixtureMode?: boo
   const [notice, setNotice] = useState<string | null>(null);
   const [retentionDraft, setRetentionDraft] = useState<string | null>(null);
 
-  async function reload(): Promise<void> {
-    const next = await api<RecentlyDeletedResponse>("/api/settings/recently-deleted");
-    setData(next);
-    setRetentionDraft(null);
-    setLoadError(null);
-  }
-
   useEffect(() => {
     if (fixtureMode) return;
     let cancelled = false;
+    setLoadError(null);
     api<RecentlyDeletedResponse>("/api/settings/recently-deleted")
       .then((next) => { if (!cancelled) { setData(next); setLoadError(null); } })
       .catch((caught) => { if (!cancelled) setLoadError(errorText(caught)); });
@@ -99,12 +92,13 @@ export function RecentlyDeletedPane({ fixtureMode = false }: { fixtureMode?: boo
     setNotice(null);
     try {
       const done = await operation();
-      await reload();
+      setRetentionDraft(null);
       if (done) setNotice(done);
     } catch (caught) {
       setActionError(errorText(caught));
-      await reload().catch(() => undefined);
     } finally {
+      setData(null);
+      retry(n => n + 1);
       setBusy(null);
     }
   }
@@ -131,6 +125,7 @@ export function RecentlyDeletedPane({ fixtureMode = false }: { fixtureMode?: boo
   }
 
   async function saveRetention(): Promise<void> {
+    if (!data || retentionDraft === null || retentionDraft === String(data.retentionDays)) return;
     const days = Number(retentionDraft);
     if (!Number.isInteger(days) || days < 1 || days > 365) {
       setActionError(recentlyDeletedSettings.retentionRange);
@@ -143,11 +138,11 @@ export function RecentlyDeletedPane({ fixtureMode = false }: { fixtureMode?: boo
   }
 
   const entries = data?.entries ?? [];
-  const retentionValue = retentionDraft ?? String(data?.retentionDays ?? 30);
+  const retentionValue = retentionDraft ?? (data ? String(data.retentionDays) : "");
 
   return (
     <section className="settings-section recently-deleted-pane" aria-label={recentlyDeletedSettings.heading}>
-      <div className="recently-deleted-retention">
+      <form className="recently-deleted-retention" onSubmit={event => { event.preventDefault(); void saveRetention(); }}>
         <label htmlFor="recently-deleted-retention-input">Keep Deleted Items</label>
         <input
           id="recently-deleted-retention-input"
@@ -161,13 +156,12 @@ export function RecentlyDeletedPane({ fixtureMode = false }: { fixtureMode?: boo
         <span>days</span>
         <button
           className="ui-control"
-          type="button"
+          type="submit"
           disabled={!data || Boolean(busy) || retentionDraft === null || retentionDraft === String(data?.retentionDays)}
-          onClick={() => { void saveRetention(); }}
         >
           {recentlyDeletedSettings.retentionSave}
         </button>
-      </div>
+      </form>
       {loadError ? <SettingsError onRetry={() => retry(n => n + 1)}>{loadError}</SettingsError> : null}
       {notice ? <span className="settings-save-status" role="status"><Checkmark16Regular />{notice}</span> : null}
       {actionError ? <SettingsError>{actionError}</SettingsError> : null}
@@ -188,7 +182,7 @@ export function RecentlyDeletedPane({ fixtureMode = false }: { fixtureMode?: boo
                     {describeOrigin(entry)} · {formatDeletedSize(entry.sizeBytes, entry.sizeApproximate)}
                   </small>
                   <small>
-                    Deleted {formatDateTime(entry.deletedAt)} · Kept until {new Date(entry.restoreBy).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                    Deleted {formatDateTime(entry.deletedAt)}{!entry.held && ` · Kept until ${new Date(entry.restoreBy).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`}
                   </small>
                   {uncovered ? <small>{uncovered}</small> : null}
                   {entry.note ? <small>{entry.note}</small> : null}
