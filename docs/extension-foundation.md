@@ -20,6 +20,15 @@ loads from a folder it works in, such as project instructions or Skills, is the
 harness's own behavior, as it is in Terminal. Full-trust native code keeps
 full-user authority; the host cannot sandbox arbitrary shell access.
 
+The engine serves its delegation tools alongside the host tools on the Chat’s
+authenticated MCP session. `orchestrator_capabilities` lists Ready AI agent
+apps and models. A Chat can delegate a task, inspect or cancel it, wait, read
+a child thread, send or steer a message, and read or answer its pending request.
+Native subagents use the harness’s own tools. Deferred discovery and invocation
+follow the harness adapter. Children work in the same folder and can use host
+tools for that scope. Request-bound collaboration and checklist tools belong
+to the owning Chat turn.
+
 ## Responsibilities
 
 | Layer | Owns |

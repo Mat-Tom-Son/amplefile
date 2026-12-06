@@ -300,11 +300,9 @@ in order,
   if a built file still carries one of the names `forbiddenEngineNames` lists.
   Upstream stays named where it is credited or a package is published under its
   name: `pingdotgg/t3code`, `@t3tools/…`, "T3 Tools Inc.";
-- the whole-module replacements under `scripts/engine-overrides/`, which remove
-  the engine's own instructions to a model;
+- the host-tool and request-record adapters under `scripts/engine-overrides/`;
 - the few behaviour edits in `scripts/engine-edits.mjs`, each with its reason.
-  A model is offered none of the engine's own tools, and the engine forwards
-  each Chat session's tool traffic to the app. The engine takes the app's
+  A Chat sees the engine’s local delegation toolkit alongside AmpleFile’s host tools. The engine takes the app's
   tool-server address and token out of its environment before it starts
   anything, so no harness process inherits them. It never fetches a model list
   from upstream's repository and never reports usage. It stops itself when the
@@ -372,16 +370,15 @@ A Chat's turns run on the engine:
   local rows in order. It verifies the ending at the Engine's synchronization
   marker. An incomplete history leaves a partial reply and a recorded failure.
   The root node's latest failed error item or the provider session's last error
-  supplies the failure reason. Native approval requests are declined and native
-  questions are cancelled. A harness that cannot resume the request is stopped,
+  supplies the failure reason. In the root Chat, native approval requests are declined and native
+  questions are cancelled. A delegated child can ask a runtime question in its child view. A harness that cannot resume the request is stopped,
   and the Chat directs the Worker to ask through `chat ask`.
 - `host-tools.ts` is the Chat's tool server. Every harness gets the same
   AmpleFile tools from it, run as the Chat's running turn: the collaboration
   tools (`chat_handoff`, `chat_report`, `chat_ask`, `chat_wait`, …), `recall`,
   `checklist`, `generate_image`, background jobs, managed worktrees, and in the
-  desktop app the built-in browser. Durable request records stay the one way
-  Workers and the AmpleFile Agent work together; the engine's own thread and
-  delegation tools are not offered. `generate_image` uses the image models
+  desktop app the built-in browser. The engine runs same-folder delegation and the host records each
+  delegated task under its parent’s durable request. `generate_image` uses the image models
   connected in Settings → AI Providers whichever harness runs the Chat, and the
   picture it makes shows on the Chat's step.
 - `harness-choices.ts` keeps which harness and model run Chats. AmpleFile
@@ -489,6 +486,9 @@ refs under `refs/amplefile-engine/`.
 - `npm run engine:build` builds the engine; `desktop:prepare` runs it. The first
   build needs a network connection and Git, and downloads Node (58 MB); later
   ones with the same inputs do nothing.
+- After the engine build, `node --import tsx --test out/engine/upstream/apps/server/src/mcp/AmpleFile*.test.ts`
+  exercises the authenticated MCP transport, Ready-provider discovery, and model
+  selection against the staged T3 server with fake harnesses.
 - `npm run engine:smoke` runs real turns through the built engine the way a Chat
   does, in a disposable folder: instructions, an AmpleFile tool, a file edit,
   a title, a reasoning level, an attached picture, the context meter,

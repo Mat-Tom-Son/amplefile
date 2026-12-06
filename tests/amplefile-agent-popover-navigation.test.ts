@@ -32,7 +32,7 @@ test("fold history pins replies, preserves per-chat drafts, and ignores late rea
   let announceRegistryChange: (() => void) | null = null;
   const sent: Record<string, unknown>[] = [];
   const chats = [
-    { id: "newer", title: "Workshop plan", updatedAt: "2026-09-11T19:00:00Z" },
+    { id: "newer", title: "Workshop plan", children: [{ path: ["review"], title: "Review Quotes", status: "Question", harness: "Codex", model: "Astra" }], updatedAt: "2026-09-11T19:00:00Z" },
     { id: "older", title: "Field notes", updatedAt: "2026-09-10T16:00:00Z" },
   ];
   const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
@@ -45,6 +45,11 @@ test("fold history pins replies, preserves per-chat drafts, and ignores late rea
         if (control) announceRegistryChange = () => controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ subscriptionId: control.id, event: { type: "connected-folders" } })}\n\n`));
         init?.signal?.addEventListener("abort", () => { if (control) announceRegistryChange = null; controller.close(); }, { once: true });
       } }), { headers: { "content-type": "text/event-stream" } });
+    }
+    if (url.pathname === "/api/amplefile-agent/conversations/newer/children") {
+      assert.deepEqual(url.searchParams.getAll("child"), ["review"]);
+      return json({ child: { id: "review", title: "Review Quotes", harness: "Codex", model: "Astra", status: "completed" },
+        prompt: "Read the quotes.", children: [], questions: [], steps: [{ id: "reply", title: "Reply", text: "Both include tax." }] });
     }
     if (url.pathname === "/api/connected-folders/outline") { outlineReads++; return json({ connectedFolders: outline }); }
     if (url.pathname === "/api/amplefile-agent/summary") {
@@ -98,6 +103,18 @@ test("fold history pins replies, preserves per-chat drafts, and ignores late rea
   await input("textarea", "Workshop draft");
   await openHistory();
   assert.equal(document.activeElement?.getAttribute("aria-label"), "Search chats");
+  const disclosure = dom.container.querySelector<HTMLButtonElement>('[aria-label="Show Children of Workshop plan"]')!;
+  assert.equal(disclosure.getAttribute("aria-expanded"), "false");
+  assert.match(dom.container.querySelector("#agent-chat-history")!.textContent!, /Needs Your Answer/);
+  await dom.act(() => disclosure.click());
+  assert.match(dom.container.querySelector(".agent-child-row")!.textContent!, /Question · Codex · Astra/);
+  await click(".agent-child-row button");
+  await dom.waitFor(() => dom.container.querySelector(".child-work-view")?.textContent?.includes("Both include tax.") === true);
+  assert.equal(dom.container.querySelector(".popover-chat-title")?.textContent, "Review Quotes");
+  assert.equal(dom.container.querySelector(".child-breadcrumb")?.textContent, "Workshop plan");
+  await click('[aria-label="Back to Parent Chat"]');
+  assert.equal(dom.container.querySelector(".child-work-view"), null);
+  await openHistory();
   await input('input[type="search"]', "Field");
   assert.equal(dom.container.querySelectorAll(".agent-chat-row").length, 1);
   await choose("Field notes");

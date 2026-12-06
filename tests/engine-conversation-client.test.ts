@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +11,7 @@ import { HarnessChoices } from "../src/local/engine/harness-choices.js";
 import { EngineDisconnected, EngineTimeout } from "../src/local/engine/engine-rpc.js";
 import { appendMessage } from "../src/local/agent/chat-store.js";
 import { startHostToolServer } from "../src/local/engine/host-tools.js";
-import { fakeEngine, reply as scriptedReply } from "./support/engine.js";
+import { delegationIds, fakeEngine, reply as scriptedReply } from "./support/engine.js";
 
 async function withChat<Result>(script: Parameters<typeof fakeEngine>[0], body: (chat: { client: EngineConversationClient; events: ChatTurnEvent[]; calls: Array<{ tag: string; payload: any }>; engine: EngineChats; folder: string; checklists: any[]; emit: (frame: unknown) => void }) => Promise<Result>, extra: { title?: Parameters<typeof fakeEngine>[4]; answers?: Record<string, unknown>; options?: EngineConversationClientOptions; refuse?: (tag: string, payload: any) => void } = {}) {
   const folder = await mkdtemp(join(tmpdir(), "amplefile-engine-chat-"));
@@ -797,6 +798,35 @@ test("cyclic or exhausted history cannot commit a fragment as a successful reply
       await assert.rejects(client.prompt("Review."), error => error instanceof TurnFailure &&
         /recover.*history/.test(error.message) && error.partialText === "End of the answer.");
     }
+  });
+});
+
+test("the owning Chat stays open through T3’s completion message and returns its final reply", { timeout: 4000 }, async () => {
+  const pending = Promise.withResolvers<void>();
+  let finish!: () => void;
+  await withChat((id, send, script) => {
+    const { taskId } = delegationIds();
+    const wakeId = `message:thread:${script.threadId}:ordinal:3:${randomUUID()}`;
+    const runId = `run:thread:${script.threadId}:ordinal:2`;
+    const wake = { id: runId, userMessageId: wakeId, rootNodeId: `node:run:${encodeURIComponent(runId)}:root`, providerInstanceId: "codex",
+      modelSelection: { instanceId: "codex", model: "some-model" } };
+    send("turn-item.updated", { id: "first", type: "assistant_message", text: "Delegated.", streaming: false });
+    send("run.updated", { status: "completed", delegatedCompletion: { disposition: "open",
+      delivery: { generation: 1, messageId: wakeId, taskIds: [taskId] } } }, false);
+    finish = () => {
+      send("run.created", { ...wake, status: "running" }, false);
+      send("run.updated", { ...wake, status: "running" }, false);
+      send("turn-item.updated", { id: wakeId, messageId: wakeId, type: "user_message", runId: wake.id, nodeId: wake.rootNodeId, text: "Review completed." });
+      send("turn-item.updated", { id: "final", type: "assistant_message", runId: wake.id, nodeId: wake.rootNodeId, text: "Both quotes include tax.", streaming: false });
+      send("run.updated", { ...wake, status: "completed" }, false);
+    };
+    pending.resolve();
+  }, async ({ client }) => {
+    const result = client.prompt("Use a delegate.", turn("parent"));
+    await pending.promise;
+    await assert.rejects(client.prompt("Next."), /already running/);
+    finish();
+    assert.match(await result, /Both quotes include tax\./);
   });
 });
 

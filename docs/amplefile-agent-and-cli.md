@@ -785,6 +785,15 @@ one. Long text rides `--summary-file`, `--question-file`, and
 `--answer-file`. Named result files have no separate count quota; the
 transport envelope still has its byte bound.
 
+Engine delegates share their owning Chat’s working folder. `requests list --json`
+adds `delegatedChildren` to each root that has them. `requests show --request <request-id> --json` includes an `engineChild` on each delegated request. Its task and thread
+ids identify the assignment, including later assignments in the same thread.
+The owner names the Chat. The id in `turns[].taskId` names the AmpleFile task
+for request commands such as `agent stop --task`. The record also carries the
+harness, model, status and a result summary. The Chat
+opens the child transcript and pending runtime questions on this Mac.
+See [delegation inside a Chat](collaboration-contract.md#delegation-inside-a-chat).
+
 ### Work presentation for trusted surfaces
 
 `src/shared/request-presentation.ts` defines the version-1 work view. It

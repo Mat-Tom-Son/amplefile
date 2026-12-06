@@ -77,6 +77,7 @@ import {
   ampleFileRequestRecordSchema,
   ampleFileResultIdPattern,
   ampleFileResultRecordSchema,
+  type EngineChildRecord,
   type AmpleFileChecklist,
   type AmpleFileQuestionRecord,
   type AmpleFileRequestAction,
@@ -149,6 +150,7 @@ export class AmpleFileRequestStore {
   /** Records the read cache dropped; still on record, still subject only to retention. */
   readonly #trimmed = new Map<string, TrimmedRequestRef>();
   readonly #byTask = new Map<string, string>();
+  readonly #byEngineTask = new Map<string, string>();
   readonly #byJob = new Map<string, string>();
   readonly #questions = new Map<string, AmpleFileQuestionRecord>();
   readonly #resultOwner = new Map<string, string>();
@@ -188,6 +190,12 @@ export class AmpleFileRequestStore {
 
   byTaskId(taskId: string): AmpleFileRequestRecord | null {
     const requestId = this.#byTask.get(taskId);
+    return requestId ? this.get(requestId) : null;
+  }
+
+  /** T3's execution node identifies one assignment, even on a reused child thread. */
+  byEngineTaskId(nodeId: string): AmpleFileRequestRecord | null {
+    const requestId = this.#byEngineTask.get(nodeId);
     return requestId ? this.get(requestId) : null;
   }
 
@@ -259,10 +267,17 @@ export class AmpleFileRequestStore {
    */
   latestForConversation(conversationId: string, owner: { connectedFolderId?: string } = {}): AmpleFileRequestRecord | null {
     const records = this.#sorted([...this.#records.values()].filter((record) =>
-      record.owner.conversationId === conversationId
+      !record.engineChild && record.owner.conversationId === conversationId
       && (owner.connectedFolderId ?? null) === (record.owner.connectedFolderId ?? null)));
     const latest = records.at(-1);
     return latest ? copyRecord(latest) : null;
+  }
+
+  latestForEngineThread(threadId: string, parentThreadId: string, connectedFolderId?: string): AmpleFileRequestRecord | null {
+    const records = this.#sorted([...this.#records.values()].filter(record =>
+      record.engineChild?.threadId === threadId && record.engineChild.parentThreadId === parentThreadId &&
+      record.owner.connectedFolderId === connectedFolderId));
+    return records.length ? copyRecord(records.at(-1)!) : null;
   }
 
   /** Oldest first, like the registry this store replaces. `limit` keeps the newest. */
@@ -388,6 +403,7 @@ export class AmpleFileRequestStore {
    */
   beginChild(input: {
     parentTaskId: string;
+    engineChild?: EngineChildRecord;
     kind: AmpleFileRequestCreatableKind;
     owner: AmpleFileRequestOwner;
     surface: AmpleFileRequestSurface;
@@ -397,17 +413,31 @@ export class AmpleFileRequestStore {
     acceptedAt?: string;
   }): Promise<AmpleFileRequestRecord> {
     return this.#run(async () => {
-      const existing = this.#byTask.get(input.taskId);
-      if (existing) return copyRecord(this.#records.get(existing)!);
+      const existing = this.#byTask.get(input.taskId) ?? (input.engineChild && this.#byEngineTask.get(input.engineChild.taskId));
+      const saved = existing ? this.#records.get(existing) : undefined;
+      if (saved && !input.engineChild) return copyRecord(saved);
       const parent = this.#requireByTask(input.parentTaskId);
       this.assertCanAddChild(input.parentTaskId);
-      const record = this.#newRecord({ ...input, parent });
-      await this.#writeRequest(record);
-      const updatedParent = {
-        ...this.#records.get(parent.requestId)!,
-        childRequestIds: [...this.#records.get(parent.requestId)!.childRequestIds, record.requestId],
-      };
-      await this.#writeRequest(updatedParent);
+      if (input.engineChild) {
+        this.assertCanContinue(parent.requestId);
+        if (!this.isAccepting(input.parentTaskId) || parent.turns.at(-1)?.taskId !== input.parentTaskId) {
+          throw new AmpleFileRequestLineageError("The parent turn has finished.");
+        }
+        if (saved) {
+          if (saved.parentTaskId !== input.parentTaskId || saved.engineChild?.taskId !== input.engineChild.taskId ||
+            saved.engineChild.threadId !== input.engineChild.threadId || saved.engineChild.parentThreadId !== input.engineChild.parentThreadId ||
+            saved.turns[0]!.settledAt) {
+            throw new AmpleFileRequestLineageError("This delegated task already belongs to a finished or different turn.");
+          }
+          this.assertCanContinue(saved.requestId);
+        }
+      }
+      const record = saved ?? this.#newRecord({ ...input, parent });
+      if (!saved) await this.#writeRequest(record);
+      // A retry can arrive after the child's append succeeded but linking it to the parent failed.
+      if (!parent.childRequestIds.includes(record.requestId)) {
+        await this.#writeRequest({ ...parent, childRequestIds: [...parent.childRequestIds, record.requestId] });
+      }
       await this.#recomputeFrom(parent.requestId);
       return copyRecord(this.#records.get(record.requestId)!);
     });
@@ -507,6 +537,28 @@ export class AmpleFileRequestStore {
       if (!record) return null;
       await this.#applyProviderBudget(record.rootId);
       return copyRecord(this.#records.get(record.requestId) ?? record);
+    });
+  }
+
+  /** Commit the engine observation and its turn outcome together. Replay never bills twice. */
+  observeEngineChild(nodeId: string, status: EngineChildRecord["status"], model: string, result: string,
+    usage?: AmpleFileDurableTurnUsage): Promise<void> {
+    return this.#run(async () => {
+      const record = this.byEngineTaskId(nodeId);
+      if (!record) throw new AmpleFileRequestLineageError("This delegated task has no reservation.");
+      const child = record.engineChild;
+      const turn = record.turns[0]!;
+      if (!child || turn.settledAt) return;
+      const outcome = status === "completed" ? "succeeded" : status === "cancelled" ? "aborted"
+        : status === "failed" || status === "interrupted" ? status : null;
+      const summary = scrubAmpleFileRequestText(result, 4096);
+      if (turn.state === "running" && child.status === status && child.model === model && child.summary === summary) return;
+      await this.#writeRequest({ ...record, engineChild: { ...child, status, model, summary },
+        turns: [{ ...turn, state: outcome ?? "running", settledAt: outcome ? this.#now().toISOString() : null }],
+        ...(outcome && usage ? { usage: accumulateUsage(record.usage, usage) } : {}),
+      });
+      await this.#recomputeFrom(record.requestId);
+      if (outcome) await this.#applyProviderBudget(record.rootId);
     });
   }
 
@@ -936,6 +988,9 @@ export class AmpleFileRequestStore {
         settled += (record.jobs ?? []).filter((job) => job.state === "running").length;
         await this.#writeRequest({ ...record, turns, usage, reconciledAt: now.toISOString(),
           ...(jobs ? { jobs } : {}),
+          ...(record.engineChild && turns[0]?.state === "interrupted" ? { engineChild: {
+            ...record.engineChild, status: "interrupted", summary: interruptedByShutdown,
+          } } : {}),
           continuationState: record.continuationState === "pending" ? "failed" : record.continuationState });
         await this.#expireQuestionsDue(record.requestId, now);
         await this.#recomputeFrom(record.requestId, now);
@@ -991,6 +1046,7 @@ export class AmpleFileRequestStore {
         const record = this.#records.get(member.requestId);
         if (record) {
           for (const ref of record.results) this.#resultOwner.delete(ref.resultId);
+          if (record.engineChild) this.#byEngineTask.delete(record.engineChild.taskId);
           for (const turn of record.turns) this.#byTask.delete(turn.taskId);
           for (const job of record.jobs ?? []) this.#byJob.delete(job.jobId);
         }
@@ -1072,6 +1128,7 @@ export class AmpleFileRequestStore {
     continuedFromTaskId?: string | null;
     acceptedAt?: string;
     parentTaskId?: string;
+    engineChild?: EngineChildRecord;
     parent: AmpleFileRequestRecord | null;
   }): AmpleFileRequestRecord {
     const createdAt = input.acceptedAt ?? this.#now().toISOString();
@@ -1084,6 +1141,7 @@ export class AmpleFileRequestStore {
       schema: ampleFileRequestRecordSchema,
       requestId,
       kind: input.kind,
+      ...(input.engineChild ? { engineChild: input.engineChild } : {}),
       rootId: input.parent ? input.parent.rootId : requestId,
       parentRequestId: input.parent ? input.parent.requestId : null,
       parentTaskId: input.parentTaskId ?? null,
@@ -1172,7 +1230,7 @@ export class AmpleFileRequestStore {
       turnStates: [record.turns.at(-1)!.state,
         ...(record.continuationState === "pending" ? ["accepted" as const] : record.continuationState === "failed" ? ["failed" as const] : [])],
       openQuestions: this.#openQuestionCount(record.requestId),
-      openBlockingQuestions: this.questions(record.requestId).filter(question => !question.asynchronous && (question.state === "open" || (question.state === "answered" && question.continuationTaskId === null))).length,
+      openBlockingQuestions: Number(record.engineChild?.status === "waiting") + this.questions(record.requestId).filter(question => !question.asynchronous && (question.state === "open" || (question.state === "answered" && question.continuationTaskId === null))).length,
       openDescendantQuestions: record.childRequestIds.reduce((total, id) => total + this.#openQuestionCount(id, true), 0),
       // A child the read cache trimmed is still on record with its settled
       // state; only a child on record nowhere reads as lost.
@@ -1294,6 +1352,7 @@ export class AmpleFileRequestStore {
 
   #rememberRequest(record: AmpleFileRequestRecord): void {
     this.#records.set(record.requestId, record);
+    if (record.engineChild) this.#byEngineTask.set(record.engineChild.taskId, record.requestId);
     for (const turn of record.turns) this.#byTask.set(turn.taskId, record.requestId);
     for (const ref of record.results) this.#resultOwner.set(ref.resultId, record.requestId);
     for (const job of record.jobs ?? []) this.#byJob.set(job.jobId, record.requestId);
@@ -1390,6 +1449,7 @@ export class AmpleFileRequestStore {
       .filter((record) => !openRoots.has(record.rootId))
       .sort((left, right) => left.updatedAt.localeCompare(right.updatedAt));
     for (const record of records.slice(0, Math.max(0, this.#records.size - this.#maxRecords))) {
+      if (record.engineChild) this.#byEngineTask.delete(record.engineChild.taskId);
       for (const turn of record.turns) this.#byTask.delete(turn.taskId);
       for (const ref of record.results) this.#resultOwner.delete(ref.resultId);
       for (const job of record.jobs ?? []) this.#byJob.delete(job.jobId);

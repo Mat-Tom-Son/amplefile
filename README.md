@@ -28,6 +28,10 @@ For example: open a folder of vendor quotes, ask for a comparison, and have the
 Worker write a decision brief next to them. Come back tomorrow and pick up the
 same conversation.
 
+A Chat can delegate work in its folder to another Ready AI agent app and model.
+Open the disclosure beside its title to inspect a child or answer a question.
+Delegated tasks appear in the [request record](docs/collaboration-contract.md#delegation-inside-a-chat).
+
 ## Install
 
 1. [Download the latest release](https://github.com/Mat-Tom-Son/amplefile/releases/latest)

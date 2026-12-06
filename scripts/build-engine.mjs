@@ -3,7 +3,7 @@
  * other agent harnesses as outside processes, behind one protocol.
  *
  * The engine is T3 Code's server (MIT, T3 Tools Inc.) at one pinned commit,
- * renamed and with its model-facing surface removed. This script is the whole
+ * renamed and with its Chat tools scoped to AmpleFile. This script is the whole
  * fork: it fetches that commit, applies the rename in scripts/engine-rename.mjs,
  * the module replacements in scripts/engine-overrides/ and the edits in
  * scripts/engine-edits.mjs, builds the server with upstream's own tooling, and

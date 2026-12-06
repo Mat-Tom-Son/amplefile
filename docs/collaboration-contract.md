@@ -50,8 +50,8 @@ starts its single continuation only when the Chat is idle.
   answer. Automations are the only unattended cross–Connected Folder work on a
   trigger.
 - **Waiting is a host state.** `chat wait` and `agent wait` return when the
-  followed task reaches a terminal state or `waiting`, and say which. A parent
-  turn never blocks on a child that is waiting for input; it finishes and
+  followed task reaches a terminal state or `waiting`, and say which. For a collaboration handoff, the parent
+  turn finishes when a child is waiting for input; it
   reports the request as `waiting`. When an owning Chat is idle and its
   children have settled or asked questions, the host can start one
   continuation carrying undelivered direct-child reports. This applies to
@@ -66,6 +66,39 @@ starts its single continuation only when the Chat is idle.
   Reports, handoff outcomes, and automation chat hops all produce it. A turn's
   `fileChanges` metadata stays as evidence; a report's `files` are the
   deliverables the agent chose.
+
+## Delegation inside a Chat
+
+A Worker or the AmpleFile Agent can use the Engine’s `delegate_task` to run a child
+on a specific Ready harness and model. It shares the parent’s working folder.
+For work in another Connected Folder, use the existing collaboration verbs.
+
+Before the Engine launches a delegate, the host records its assignment under the
+exact parent task in `requests/`. Its owner is the portable Chat (or the
+machine-local AmpleFile Agent Chat). The request has an AmpleFile turn task id
+and keeps the Engine’s node and thread ids for observation and delivery.
+A host reservation refusal leaves the Engine command id available for retry.
+A new delegated assignment on an existing child
+thread has its own task id. Nested delegation follows the same rule. The child
+inherits its root’s Stop fence and request limits. Its reported usage joins the
+root’s accounting. The provider budget counts reported dollar amounts across the
+family. Claude Code contributes the measured increase in its SDK dollar meter;
+a harness that reports only tokens leaves the cost unknown. `amplefile requests list --json` includes delegated children
+under their roots. `requests show` exposes each child’s parent, engine thread and
+task ids, harness, model, status and bounded result summary.
+
+The Engine owns progress, delivery, steering and runtime questions within this
+thread family. A delegate’s pending question appears in the child view, where
+the person can answer it. The parent can also answer through the Engine. The host
+keeps the turn and its Worker History capture open through child settlement
+and the associated completion delivery. Stop reaches the active child work.
+Startup reads recorded engine outcomes and marks unfinished work interrupted.
+A recovered task never starts another provider turn on its own.
+
+A harness-native subagent belongs to its provider turn. Its work appears in
+the parent transcript and can be opened from its row. The request graph gives
+a separate child record to each Engine delegation. The complete child
+transcript and runtime answers stay in machine-local engine state.
 
 ## Connected Folders inside Connected Folders
 

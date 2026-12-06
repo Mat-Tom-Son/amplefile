@@ -40,6 +40,8 @@ const folderTabsStorageKey = () => windowStorageKey("amplefile.file-manager.tabs
  * here until the Chat panel can put its text back into the composer.
  */
 export interface PanelChat {
+  childPath?: string[];
+  childTitles?: string[];
   key: number;
   connectedFolderId: string;
   conversationId: string | null;

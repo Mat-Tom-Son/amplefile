@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { ChildDisclosure } from "../components/chat/ChildDisclosure";
+import { childAttention, childBranches, childDetail, type ChatChildBranch } from "../../../src/shared/chat-child";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { MoreHorizontal, Search } from "../components/chrome/icons";
 import { errorText } from "../lib/api";
 import { groupChatsByRecency } from "../lib/chat-recency";
 
 export interface AmpleFileAgentChat {
+  children?: import("../../../src/shared/chat-child").ChatChildLink[];
   id: string;
   title: string;
   updatedAt: string;
@@ -18,11 +21,12 @@ export function AgentChatHistory({ chats, conversationId, busy, hasDraft, onSele
   conversationId: string | null;
   busy: boolean;
   hasDraft: (id: string | null) => boolean;
-  onSelect: (id: string | null) => void;
+  onSelect: (id: string | null, path?: string[]) => void;
   onChangeChat: (id: string, title?: string) => Promise<void>;
   error: string;
   refresh: () => Promise<void>;
 }) {
+  const [opened, setOpened] = useState(new Set<string>());
   const [historyQuery, setHistoryQuery] = useState("");
   const [chatAction, setChatAction] = useState<{ id: string; mode: "menu" | "rename"; title: string; error?: string } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -32,6 +36,25 @@ export function AgentChatHistory({ chats, conversationId, busy, hasDraft, onSele
   const showNewDraft = hasDraft(null) && "new chat".includes(query);
   const now = Date.now();
   useEffect(() => { searchRef.current?.focus(); }, []);
+
+  function toggle(id: string) {
+    setOpened(previous => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }
+
+  function childRow(chatId: string, { child, children }: ChatChildBranch): React.ReactNode {
+    const key = JSON.stringify([chatId, ...child.path]);
+    return <Fragment key={key}><div className="agent-child-row" data-exit-motion="fade" data-exit-key={key}
+      style={{ paddingInlineStart: child.path.length * 12 }}>
+      {children.length > 0 && <ChildDisclosure title={child.title} open={opened.has(key)} onToggle={() => toggle(key)} />}
+      <button type="button" className="agent-chat-row" disabled={busy} onClick={() => onSelect(chatId, child.path)}>
+        <span className="agent-chat-text"><span>{child.title}</span><small>{childDetail(child)}</small></span>
+      </button>
+    </div>{opened.has(key) && children.map(branch => childRow(chatId, branch))}</Fragment>;
+  }
 
   function closeChatAction() {
     if (!chatAction || busy) return;
@@ -74,10 +97,12 @@ export function AgentChatHistory({ chats, conversationId, busy, hasDraft, onSele
           <h2>{label}</h2>
           <div className="agent-chat-card">
           {groupedChats.map((chat) => {
-            const working = chat.requestState === "working" || chat.requestState === "handed_off";
-            const status = chat.needsAnswer ? "Needs Your Answer" : working ? "Working" : chat.archivedAt ? "Archived" : chat.snoozedUntil && Date.parse(chat.snoozedUntil) > now ? "Snoozed" : hasDraft(chat.id) ? "Draft" : null;
+            const attention = childAttention(chat.children);
+            const working = attention === "running" || chat.requestState === "working" || chat.requestState === "handed_off";
+            const status = attention === "question" || chat.needsAnswer ? "Needs Your Answer" : working ? "Working" : chat.archivedAt ? "Archived" : chat.snoozedUntil && Date.parse(chat.snoozedUntil) > now ? "Snoozed" : hasDraft(chat.id) ? "Draft" : null;
             return (
             <div key={chat.id} className="agent-chat-item">
+            {!!chat.children?.length && <ChildDisclosure title={chat.title} open={opened.has(chat.id)} onToggle={() => toggle(chat.id)} />}
             <button className="agent-chat-row" type="button" aria-current={chat.id === conversationId ? "page" : undefined} disabled={busy} onClick={() => onSelect(chat.id)}>
               <span className="agent-chat-text">
                 <span title={chat.title || "Untitled Chat"}>{chat.title || "Untitled Chat"}</span>
@@ -87,6 +112,7 @@ export function AgentChatHistory({ chats, conversationId, busy, hasDraft, onSele
               {working ? <span className="popover-dot is-run" aria-hidden="true" /> : chat.needsAnswer ? <span className="popover-dot is-done" aria-hidden="true" /> : null}
             </button>
             <button className="agent-chat-options" ref={element => { if (element) triggers.current.set(chat.id, element); else triggers.current.delete(chat.id); }} type="button" aria-label={`Actions for ${chat.title || "Untitled Chat"}`} aria-expanded={chatAction?.id === chat.id} disabled={busy || working} onClick={() => setChatAction(chatAction?.id === chat.id ? null : { id: chat.id, mode: "menu", title: chat.title })}><MoreHorizontal aria-hidden="true" /></button>
+            {opened.has(chat.id) && childBranches(chat.children).map(branch => childRow(chat.id, branch))}
             {chatAction?.id === chat.id ? <div className="agent-chat-actions">
               {chatAction.error && <p className="error-line" role="alert">{chatAction.error}</p>}
               {chatAction.mode === "rename" ? <form onSubmit={(event) => { event.preventDefault(); void changeChat("rename"); }}>

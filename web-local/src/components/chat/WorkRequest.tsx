@@ -2,6 +2,8 @@ import { useId, useRef, useState } from "react";
 import { readQuestionDraft, writeQuestionDraft, clearQuestionDraft } from "../../lib/question-drafts.js";
 import type { WorkQuestionView, WorkRequestView } from "../../../../src/shared/request-presentation";
 
+import type { ChildQuestion } from "../../../../src/shared/chat-child";
+import { errorText } from "../../lib/api";
 import type { ChatMessage } from "../../types";
 
 export async function openWorkFile(connectedFolderId: string, path: string): Promise<void> {
@@ -72,35 +74,119 @@ export function WorkRequest({ work, error, busy, act, refresh, onOpenFile = open
 }
 
 function WorkQuestion({ question, busy, answer }: { question: WorkQuestionView; busy: boolean; answer: (text: string) => Promise<boolean> }) {
+  return <WorkQuestionCard from={question.from} busy={busy} reason={question.reason} canAnswer={question.canAnswer}
+    fields={[{ id: question.id, question: question.text, options: (question.options ?? []).map(label => ({ label })) }]}
+    recorded={question.state === "recorded" ? question.answer ?? "" : undefined}
+    submit={answers => answer(String(answers[question.id]))} />;
+}
+
+type QuestionField = ChildQuestion["questions"][number];
+type Answer = string | string[];
+
+function choiceMinimum(field: QuestionField) {
+  return field.multiSelect && field.required ? field.minSelections : undefined;
+}
+
+/** Both request lanes use the same question card. An Engine request can require
+ * several answers in one response, so its choices stay editable until submission. */
+export function WorkQuestionCard({ from, fields, draftScope, recorded, busy = false, canAnswer = true, reason, submit }: {
+  from: string; fields: QuestionField[]; draftScope?: string; recorded?: string;
+  busy?: boolean; canAnswer?: boolean; reason?: string;
+  submit: (answers: Record<string, Answer>) => Promise<boolean>;
+}) {
   const inputId = useId();
   const formRef = useRef<HTMLFormElement>(null);
-  const [draft, setDraft] = useState(() => readQuestionDraft(question.id));
+  const pending = useRef(false);
+  const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
-  async function send(text = question.state === "recorded" ? question.answer ?? "" : draft) {
+  const [error, setError] = useState("");
+  const draftKey = (id: string) => draftScope ? JSON.stringify([draftScope, id]) : id;
+  const [drafts, setDrafts] = useState<Record<string, Answer>>(() => Object.fromEntries(fields.map(field => {
+    const stored = readQuestionDraft(draftKey(field.id));
+    if (stored && draftScope) {
+      try {
+        const value: unknown = JSON.parse(stored);
+        if (typeof value === "string" || (Array.isArray(value) && value.every(item => typeof item === "string"))) return [field.id, value];
+      } catch { /* Start with the question's original answer. */ }
+    }
+    return [field.id, draftScope ? field.initialAnswer ?? "" : stored];
+  })));
+  const disabled = busy || sending || sent || !canAnswer;
+  const instant = fields.length === 1 && !fields[0]!.multiSelect;
+  function edit(id: string, value: Answer) {
+    setDrafts(previous => ({ ...previous, [id]: value }));
+    writeQuestionDraft(draftKey(id), draftScope ? JSON.stringify(value) : String(value));
+    setError("");
+  }
+  function resolve(field: QuestionField): Answer | undefined {
+    if (recorded !== undefined) return recorded;
+    const value = drafts[field.id] ?? "";
+    if (Array.isArray(value)) {
+      const valid = value.filter(choice => field.options.some(o => (o.value ?? o.label) === choice));
+      if (!valid.length && (field.required === false || field.multiSelect && !field.required)) return field.multiSelect ? [] : "";
+      if (valid.length < (field.minSelections ?? 1)) return;
+      return field.multiSelect ? valid : valid[0];
+    }
+    if (field.allowCustomAnswer !== false && choiceMinimum(field) === undefined) {
+      if (field.initialAnswer !== undefined) return value;
+      if (value.trim()) return draftScope ? value.trim() : value;
+    }
+    if (field.multiSelect && !field.required) return [];
+    if (field.required === false) return "";
+  }
+  const answers = Object.fromEntries(fields.map(field => [field.id, resolve(field)]));
+  async function send(values: Record<string, Answer | undefined>) {
+    if (disabled || pending.current || Object.values(values).some(value => value === undefined)) return;
     const form = formRef.current;
     const container = form?.closest<HTMLElement>(".work-request");
     const fallback = form?.closest<HTMLElement>(".message-list, .popover-transcript");
-    if (await answer(text)) {
-      clearQuestionDraft(question.id); setSent(true); setDraft("");
-      window.requestAnimationFrame(() => {
-        if (document.activeElement === document.body || form?.contains(document.activeElement)) (container?.isConnected ? container : fallback)?.focus({ preventScroll: true });
-      });
-    }
+    pending.current = true;
+    setSending(true);
+    setError("");
+    try {
+      if (await submit(values as Record<string, Answer>)) {
+        for (const field of fields) clearQuestionDraft(draftKey(field.id));
+        setDrafts({});
+        setSent(true);
+        window.requestAnimationFrame(() => {
+          if (document.activeElement === document.body || form?.contains(document.activeElement)) (container?.isConnected ? container : fallback)?.focus({ preventScroll: true });
+        });
+      }
+    } catch (caught) { setError(errorText(caught)); }
+    finally { pending.current = false; setSending(false); }
   }
-  return <form ref={formRef} className="work-question" onSubmit={(event) => { event.preventDefault(); if (question.canAnswer && !busy && !sent) void send(); }}>
-    <span className="work-question-origin">{question.from} asks</span>
-    <label htmlFor={question.state === "open" ? inputId : undefined}>{question.text}</label>
-    {question.state === "recorded" ? <blockquote className="work-saved-answer" tabIndex={0} aria-label="Your saved answer">{question.answer}</blockquote>
-      : <>
-        {question.options?.length ? <div className="work-question-choices" role="group" aria-label="Choices">
-          {question.options.map((option) => <button key={option} type="button" className="work-choice-button"
-            disabled={busy || sent || !question.canAnswer} onClick={() => void send(option)}>{option}</button>)}
-        </div> : null}
-        <textarea id={inputId} rows={2} value={draft} onChange={(event) => { setDraft(event.target.value); writeQuestionDraft(question.id, event.target.value); }} placeholder={question.options?.length ? "Or write your own answer" : "Your answer"} disabled={sent} />
-      </>}
-    {question.reason ? <p className="work-detail">{question.reason}</p> : null}
-    <button type="submit" className="work-primary-button" disabled={busy || sent || !question.canAnswer || (question.state === "open" && !draft.trim())}>
-      {sent ? "Answer Sent" : busy ? "Sending…" : question.state === "recorded" ? "Continue with Saved Answer" : "Send Answer"}
+  return <form ref={formRef} className="work-question" aria-busy={sending || busy}
+    onSubmit={event => { event.preventDefault(); void send(answers); }}>
+    <span className="work-question-origin">{from} asks</span>
+    {fields.map((field, index) => {
+      const id = inputId + "-" + index;
+      const value = drafts[field.id];
+      const choices = Array.isArray(value) ? value : [];
+      const custom = recorded === undefined && field.allowCustomAnswer !== false && choiceMinimum(field) === undefined;
+      return <div className="work-question-field" key={field.id} role="group" aria-labelledby={id + "-label"}>
+        <label id={id + "-label"} htmlFor={custom ? id : undefined}>{field.question}</label>
+        {recorded !== undefined ? <blockquote className="work-saved-answer" tabIndex={0} aria-label="Your saved answer">{recorded}</blockquote> : <>
+          {field.multiSelect && (field.minSelections ?? 1) > 1 && <small>Choose at least {field.minSelections}.</small>}
+          {!!field.options.length && <div className="work-question-choices" role="group" aria-label="Choices">
+            {field.options.map(option => {
+              const key = option.value ?? option.label;
+              const selected = choices.includes(key);
+              return <button key={key} type="button" className="work-choice-button" disabled={disabled}
+                aria-pressed={instant ? undefined : selected} onClick={() => {
+                  if (instant) void send({ [field.id]: key });
+                  else edit(field.id, field.multiSelect ? (selected ? choices.filter(item => item !== key) : [...choices, key]) : [key]);
+                }}>{option.label}{option.description && <small>{option.description}</small>}{option.preview && <code>{option.preview}</code>}</button>;
+            })}
+          </div>}
+          {custom && <textarea id={id} rows={2} value={typeof value === "string" ? value : ""} onChange={event => edit(field.id, event.target.value)}
+            placeholder={field.options.length ? "Or write your own answer" : "Your answer"} disabled={sent || sending} />}
+        </>}
+      </div>;
+    })}
+    {reason && <p className="work-detail">{reason}</p>}
+    {error && <p className="work-error" role="alert">{error}</p>}
+    <button type="submit" className="work-primary-button" disabled={disabled || Object.values(answers).some(value => value === undefined)}>
+      {sent ? "Answer Sent" : busy || sending ? "Sending…" : recorded !== undefined ? "Continue with Saved Answer" : "Send Answer"}
     </button>
   </form>;
 }

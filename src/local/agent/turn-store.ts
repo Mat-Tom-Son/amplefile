@@ -21,9 +21,8 @@ type AmpleFileDurableTurnStatus =
 /**
  * What the turn actually spent: the provider and model id that ran it and the
  * usage the harness reported for it. `inputTokens` counts every prompt token the
- * provider processed, cache reads and writes included. `amountUsd` is present only when the effective
- * model carries pricing AmpleFile can apply — a model without published rates
- * leaves the cost unknown rather than zero.
+ * provider processed, cache reads and writes included. `amountUsd` is present when
+ * the harness reports a charge for this turn or the host can price it.
  */
 export interface AmpleFileDurableTurnUsage {
   provider: string;

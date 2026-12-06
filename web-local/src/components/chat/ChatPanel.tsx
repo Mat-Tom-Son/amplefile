@@ -34,8 +34,7 @@ import {
 } from "../../lib/format";
 import { latestAssistantMessage as findLatestAssistantMessage, settledTurnHasNewAssistantMessage } from "../../lib/chat-turn-artifacts";
 import { useLiveReply } from "./useLiveReply";
-import { batchChatFileLinks } from "../../lib/chat-file-link-batches";
-import { resolveFixtureConnectedFolderPathCandidates } from "../../lib/connected-folder-path-links";
+import { useChatFileLinks } from "../../lib/chat-file-link-batches";
 import { connectedFolderIdentityStyle } from "../../lib/connected-folder-identity";
 import type {
   ChatLifecycleView, ChatSendFailure, ChatSendRequest, ChatMessage, ChatStreamEvent, ContextAttachment, ConversationRuntime, ConversationSummary, PendingChatSend, RuntimePreviewEntry, TreeEntry, ConnectedFolderCustomizationMap, ConnectedFolderFixtureConversation, ConnectedFolderSummary } from "../../types";
@@ -1223,13 +1222,7 @@ export function ChatPanel({
     setComposerModelRevision((current) => current + 1);
   }
 
-  const resolveConnectedFolderPathLinks = useMemo(() => batchChatFileLinks(async (paths, signal) => {
-    if (fixtureMode) return resolveFixtureConnectedFolderPathCandidates(paths, fixtureTreeEntries);
-    const result = await api<{ links: Array<[string, string]> }>(`/api/connected-folders/${connectedFolder.id}/paths-exist?view=links`, {
-      method: "POST", body: { paths }, signal,
-    });
-    return new Map(result.links);
-  }), [fixtureMode, fixtureTreeEntries, connectedFolder.id]);
+  const resolveConnectedFolderPathLinks = useChatFileLinks(connectedFolder.id, fixtureMode ? fixtureTreeEntries : undefined);
 
   const latestAssistantMessage = useMemo(() => findLatestAssistantMessage(messages), [messages]);
   const latestAssistantMessageId = latestAssistantMessage?.id ?? null;

@@ -206,7 +206,7 @@
 .fm-chats-clip { min-height: 0; overflow: clip; }
 .fm-chat-list {
   position: relative;
-  height: calc(var(--fm-chat-count) * var(--fm-chat-height));
+  height: calc(var(--fm-chat-count) * var(--fm-chat-height) + var(--fm-list-extra, 0px));
   overflow: clip;
   transition: height var(--amplefile-motion-base) var(--amplefile-ease-smooth);
 }
@@ -217,7 +217,7 @@
   transition: transform var(--amplefile-motion-base) var(--amplefile-ease-smooth);
 }
 .fm-chat-row {
-  transform: translateY(calc(var(--fm-chat-index) * 100%));
+  transform: translateY(calc(var(--fm-chat-index) * var(--fm-chat-height) + var(--fm-row-extra, 0px)));
   animation: fm-fade-in var(--amplefile-motion-base) ease-out;
 }
 .fm-chat-list[data-selected="true"]::before {
@@ -225,7 +225,8 @@
   pointer-events: none;
   background: var(--fm-cap2);
   border-radius: 7px;
-  transform: translateY(calc(var(--fm-selected-row) * 100%));
+  height: var(--fm-selected-height, var(--fm-chat-height));
+  transform: translateY(calc(var(--fm-selected-row) * var(--fm-chat-height) + var(--fm-selected-extra, 0px)));
 }
 .fm-chat-row .fm-sidebar-item { height: 100%; }
 .fm-chat-row .fm-sidebar-item.is-current { background: transparent; }
@@ -304,7 +305,7 @@
 .fm-chat-row:is(:hover, :focus-within) .fm-chat-more { opacity: 1; pointer-events: auto; }
 /* Fade only the text under the action so the sidebar material, hover fill
    and gliding selection all show through without reserving a column. */
-.fm-chat-row:is(:hover, :focus-within) :is(.fm-chat-name, .fm-chat-folder) {
+.fm-chat-row:not(.is-child):is(:hover, :focus-within) :is(.fm-chat-name, .fm-chat-folder) {
   mask-image: linear-gradient(to left, transparent calc(var(--amplefile-control-sm) - 6px), black calc(var(--amplefile-control-sm) + 2px));
 }
 /* Keep the ring inside the animated list's clip. */

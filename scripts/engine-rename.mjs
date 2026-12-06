@@ -25,6 +25,8 @@ const RULES = [
   [/\/etc\/t3code/g, "/etc/amplefile-engine"],
   [/t3-merge-base/g, "amplefile-engine-merge-base"],
   [/t3 checkpoint/g, "amplefile-engine checkpoint"],
+  // The npm manifest's optional property access uses its schema key, even at a line break.
+  [/\?\.t3code\b/g, "?.amplefile_engine"],
   [/(?<![a-zA-Z0-9])\.t3code(?![a-zA-Z0-9])/g, ".amplefile-engine"],
   [/(?<![a-zA-Z0-9])t3\.json/g, "amplefile-engine.json"],
   [/~\/\.t3(?![a-zA-Z0-9])/g, "~/.amplefile-engine"],
@@ -32,7 +34,7 @@ const RULES = [
   [/_T3_/g, "_AMPLEFILE_ENGINE_"],
   [/(?<=[a-z])-t3(?![a-zA-Z0-9])/g, "-amplefile-engine"],
   // The command, where prose or an example names it: `t3`, "t3 update". `const t3 = …` is code.
-  [/(?<![a-zA-Z0-9/@._$-])t3(?=`| (?!=))/g, "amplefile-engine"],
+  [/(?<![a-zA-Z0-9/@._$-])t3(?=`| (?![!=]))/g, "amplefile-engine"],
   [/T3CODE_/g, "AMPLEFILE_ENGINE_"],
   [/T3Code/g, "AmpleFileEngine"],
   [new RegExp(`${ALONE}t3-code`, "g"), "amplefile-engine"],
@@ -40,6 +42,7 @@ const RULES = [
   [/(?<![a-zA-Z0-9])t3_code/g, "amplefile_engine"],
   // Names a harness process can read from its own environment, and the engine's constants.
   [/\bT3_/g, "AMPLEFILE_ENGINE_"],
+  [/(?<=\.)t3_(?=[a-z])/g, "amplefile_engine_"],
   [new RegExp(`${ALONE}t3([_-])`, "g"), "amplefile_engine$1"],
   // The bare product word in prose: "T3 tools", "T3 wakes you". `hasT3Mcp` is not prose.
   [/\bT3\b(?! Tools Inc)/g, "AmpleFile"],

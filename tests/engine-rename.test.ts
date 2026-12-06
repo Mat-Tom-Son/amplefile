@@ -47,6 +47,13 @@ test("the name inside a longer one, and the command where prose names it, are th
   );
 });
 
+test("renaming the engine preserves comparisons and the manifest schema key", () => {
+  assert.equal(renameEngineSource("tools.t3_thread_wait"), "tools.amplefile_engine_thread_wait");
+  assert.equal(renameEngineSource("if (t3 !== undefined) return t3;"), "if (t3 !== undefined) return t3;");
+  assert.equal(renameEngineSource("read(manifest)?.t3code\n  .databaseMigration"),
+    "read(manifest)?.amplefile_engine\n  .databaseMigration");
+});
+
 test("a built file that still carries an upstream name is caught, with the text around it", () => {
   assert.deepEqual(forbiddenNamesIn('fetch("https://app.t3.codes/x")'), ['fetch("https://app.t3.codes/x")']);
   assert.deepEqual(forbiddenNamesIn('Copyright (c) T3 Tools Inc. See pingdotgg/t3code and @t3tools/contracts.'), []);

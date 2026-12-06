@@ -49,6 +49,7 @@ export interface ChatToolImage {
 export const maxTurnToolEditDiffBytes = 64 * 1024;
 
 export interface ChatWorkTrailEntry {
+  child?: import("./chat-child.js").ChatChild;
   kind: "thinking" | "tool";
   text: string;
   detail?: string;

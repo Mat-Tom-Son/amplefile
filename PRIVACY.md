@@ -119,6 +119,10 @@ request graph are not sent anywhere else by AmpleFile.
 
 ### Model providers
 
+A delegated task sends its assignment and selected context to the child harness
+and model. The engine keeps its transcript on this Mac. The host stores its
+harness, model, status and result summary in the parent request’s graph.
+
 When a user sends an agent message, AmpleFile hands it to the AI agent app chosen in Settings → AI Models (Claude Code, Codex, Antigravity, or Pi), which sends the request to its own model provider under its own sign-in. The request can include the message, relevant conversation history and instructions, explicitly selected text attachments, and tool results produced during the turn. A Connected Folder's optional **Connected Folder instructions** stay in machine-local application state rather than the Connected Folder's folder, but they are appended to every subsequent model request for that Connected Folder and therefore sent to that provider. Management attachments are references: readable text files can be included directly within the shared context budget; folders, binaries, and oversized files are initially path-only; and attached links are listed as data. If the agent later inspects one with filesystem or network tools, information those tools return may become part of model context. If the agent uses filesystem or other tools, information those tools return may likewise become part of later model context.
 
 When a Worker or the AmpleFile Agent makes a picture with [image generation](docs/image-generation.md), the picture's description, with the chosen model and shape, goes directly from AmpleFile to OpenAI's or Google's image API with the API key saved for it. A Worker's picture is kept in AmpleFile's machine-local app state (`generated-images/`) so its Chat can show it; the Chat log records only the picture's id, name, type, and size. It becomes a file in the Connected Folder only when the person adds it or asked for it there. The image model chosen in Settings → AI Models is a machine-local preference outside every Connected Folder.

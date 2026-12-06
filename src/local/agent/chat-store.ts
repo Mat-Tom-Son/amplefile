@@ -1,3 +1,4 @@
+import { parseChatChild } from "../../shared/chat-child.js";
 import { createHash, randomUUID } from "node:crypto";
 import { constants, existsSync, lstatSync } from "node:fs";
 import { mkdir, open, readFile, readdir, rename, stat, unlink, writeFile, type FileHandle } from "node:fs/promises";
@@ -669,6 +670,7 @@ function parseChatMessageWorkTrail(value: unknown): ChatMessageWorkTrailEntry[] 
     return {
       kind: entry.kind,
       text: entry.text,
+      ...(entry.toolName === "subagent" ? { child: parseChatChild(entry.child) } : {}),
       ...(entry.detail === undefined ? {} : { detail: entry.detail }),
       ...(entry.toolName === undefined ? {} : { toolName: entry.toolName }),
       // A newer field: an unreadable title is dropped, never the whole trail.

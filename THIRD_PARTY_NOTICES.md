@@ -122,7 +122,8 @@ The bundled and file-backed packages are listed with their versions and licenses
 `THIRD_PARTY_LICENSES.md` in the same folder. AmpleFile's Engine client also
 adapts T3 Code's desktop readiness proof and rotating bootstrap token algorithm.
 The installed Antigravity integration uses T3 Code's native prompt-steering and
-turn-boundary implementations.
+turn-boundary implementations. The Chat’s subagent rows, native child-work view,
+thread hierarchy and parent activity indicators adapt T3 Code’s Chat and sidebar designs.
 
 The Engine also ships the following upstream runtime packages in `engine/node_modules/`.
 Their distributed license files and notices accompany the packages.

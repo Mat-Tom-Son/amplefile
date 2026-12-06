@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { answerFixtureChild } from "../../fixtures/chat-children";
 import { api } from "../../lib/api";
 import { chatActivityKey } from "../../lib/chat-lifecycle";
 import { subscribeControlEvents } from "../../lib/control-events";
@@ -81,8 +82,13 @@ export function useFileManagerActivity(connectedFolders: readonly ConnectedFolde
     nextVersion(folderId);
     setConversations(current => {
       const chats = current[folderId] ?? [];
-      return { ...current, [folderId]: updated ? chats.map(chat => chat.id === id ? updated : chat) : chats.filter(chat => chat.id !== id) };
+      return { ...current, [folderId]: updated ? chats.map(chat => chat.id === id ? { ...chat, ...updated } : chat) : chats.filter(chat => chat.id !== id) };
     });
+  }
+
+  function childAnswered(folderId: string, chat: ConversationSummary, path: string[]) {
+    if (fixture) replaceChat(folderId, chat.id, answerFixtureChild(chat, path));
+    else loadConversations(folderId);
   }
 
   async function updateChat(folderId: string, chat: ConversationSummary, patch: { title: string } | { archived: false } | { snoozedUntil: null }) {
@@ -98,7 +104,7 @@ export function useFileManagerActivity(connectedFolders: readonly ConnectedFolde
   }
 
   const folderStatuses = useMemo(() => folderActivityStatuses(activity.statuses, conversations), [activity.statuses, conversations]);
-  return { conversations, questions, folderStatuses, chatStatuses: activity.statuses, updateChat, deleteChat,
+  return { conversations, questions, folderStatuses, chatStatuses: activity.statuses, updateChat, deleteChat, childAnswered,
     setRunning: activity.setRunning, setAttention: activity.setAttention };
 }
 

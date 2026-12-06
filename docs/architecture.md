@@ -310,6 +310,16 @@ Technical types, routes, and storage paths use `connected-folder`, `project`,
 or `resource` where those are the precise domain terms. User-facing
 copy says **Connected Folder** for the working context.
 
+### Child threads
+
+The pinned engine owns subagent threads, their runtime requests, and completion
+delivery. Its local MCP endpoint composes the delegation toolkit with the active
+Chat’s host tools. The engine reserves each delegated task in the host request
+graph before launch. The host tracks the task in the kernel and holds the
+Connected Folder turn’s History boundary through settlement. Child detail reads
+start from a registered Chat and follow engine-recorded parent edges. Portable
+Chat steps carry compact display metadata. The transcript stays in engine state.
+
 ## Storage
 
 Every Connected Folder is backed by an ordinary content folder. Its small

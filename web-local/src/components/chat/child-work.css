@@ -1,0 +1,142 @@
+/* Child Chats use the same type, surfaces, and work states as the Chat
+   around them. The neutral branch mark identifies the relationship. */
+.child-mark { width: 16px; height: 16px; flex: none; color: var(--fm-text2); }
+.child-status { color: var(--fm-text2); white-space: nowrap; font-weight: 500; }
+.child-status[data-status="Working"] { color: color-mix(in srgb, var(--fm-link) 45%, var(--fm-text)); }
+.child-status[data-status="Question"] { color: color-mix(in srgb, var(--ui-attention) 50%, var(--fm-text)); }
+
+.work-step.child-work-row {
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: 16px minmax(0, 1fr) auto 12px;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 4px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--fm-text);
+  font: inherit;
+  text-align: start;
+  cursor: default;
+  transition: background-color 110ms ease-out;
+}
+.child-work-row:is(:hover, :focus-visible) { background: var(--fm-hover); }
+.child-work-row:active { background: var(--fm-cap2); }
+.child-row-state, .child-row-copy { display: grid; min-width: 0; gap: 2px; }
+.child-row-state { justify-items: end; }
+.child-row-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.child-work-row small { color: var(--fm-text2); font-size: var(--amplefile-type-2xs); overflow-wrap: anywhere; }
+.child-row-chevron { width: 12px; height: 12px; color: var(--fm-text2); }
+.child-work-row:focus-visible, .child-breadcrumb:focus-visible, .child-disclosure:focus-visible {
+  outline: 2px solid var(--fm-link);
+  outline-offset: -2px;
+}
+
+.child-parent-chat:not([hidden]), .child-chat-stack:not([hidden]) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.child-parent-chat[hidden] { display: none; }
+.child-chat-stack { position: relative; }
+.child-chat-stack > [data-exit-ghost="chat"] {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: clip;
+  background: var(--fm-panel);
+}
+.child-work-view {
+  display: grid;
+  flex: 1;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  color: var(--fm-text);
+}
+.child-chat-location { display: grid; justify-items: start; gap: 4px; min-width: 0; padding: 0 16px 8px; }
+.child-breadcrumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: var(--amplefile-control-sm);
+  max-width: 100%;
+  margin-inline-start: -5px;
+  padding: 0 5px 0 2px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--fm-text2);
+  font: inherit;
+  font-size: var(--amplefile-type-xs);
+  text-align: start;
+  cursor: default;
+  transition: background-color 110ms ease-out, color 110ms ease-out;
+}
+.child-breadcrumb svg { width: 14px; height: 14px; flex: none; }
+.child-breadcrumb span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.child-breadcrumb:hover { color: var(--fm-text); background: var(--fm-hover); }
+.child-meta { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; color: var(--fm-text2); font-size: var(--amplefile-type-xs); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.child-meta-status { display: inline-flex; align-items: center; gap: 5px; }
+/* The standalone popover has its own styles for activity dots. */
+.popover .child-meta-status .fm-chat-badge { display: inline-grid; place-items: center; }
+.popover .child-meta-status .fm-chat-badge.is-question {
+  width: 12px; height: 12px; border-radius: 50%; background: var(--fm-text); color: var(--fm-panel); font-size: var(--amplefile-type-2xs); line-height: 1;
+}
+.popover .child-meta-status .chat-activity-dot { display: block; width: 7px; height: 7px; border-radius: 50%; background: var(--fm-accent); }
+.popover .child-meta-status .chat-activity-indicator .sr-only { display: none; }
+.child-chat-scroll > :is(.message-list, .popover-transcript) { min-width: 0; }
+.child-work-view .work-steps, .child-work-view .work-question { margin-block: 0; }
+.child-work-view .work-request { --work-accent: var(--fm-accent); --accent-contrast: var(--fm-on-accent); padding-block: 4px; }
+.child-chat-footer, .child-note { margin: 0; color: var(--fm-text2); font-size: var(--amplefile-type-xs); line-height: 1.45; }
+.child-chat-footer { padding: 10px 16px 12px; border-top: 1px solid var(--fm-line); }
+
+.child-disclosure {
+  display: inline-grid; place-items: center; flex: none; width: 20px; height: var(--amplefile-control-sm);
+  border: 0; padding: 0; border-radius: 4px; background: transparent; color: var(--fm-text2);
+}
+.child-disclosure:hover { color: var(--fm-text); background: var(--fm-hover); }
+.child-disclosure svg { width: 12px; height: 12px; transition: transform var(--amplefile-motion-base) var(--amplefile-ease-smooth); }
+.child-disclosure[aria-expanded=true] svg { transform: rotate(90deg); }
+
+.fm-chat-row > .child-disclosure { position: absolute; inset-inline-start: 0; top: 50%; translate: 0 -50%; z-index: 1; }
+.fm-chat-row.is-child {
+  --child-inset: calc(var(--fm-sidebar-gutter, 21px) + 26px + (var(--child-depth) - 1) * 12px);
+  height: auto;
+}
+.fm-chat-row.is-child .child-disclosure { inset-inline-start: calc(var(--child-inset) - 21px); }
+.fm-chat-row.is-child .fm-sidebar-item { height: auto; min-height: var(--fm-chat-height); padding: 4px 4px 4px var(--child-inset); gap: 5px; }
+.fm-chat-row.is-child .child-mark, .fm-menu-branch .child-mark { width: 14px; height: 14px; }
+.fm-chat-row.is-child .fm-chat-name, .fm-menu-branch.is-child .fm-chat-name { color: var(--fm-text2); }
+.fm-chat-detail.fm-child-detail { display: block; white-space: normal; line-height: 1.25; font-size: var(--amplefile-type-2xs); }
+.fm-child-model { color: var(--fm-text2); overflow-wrap: anywhere; }
+
+.fm-menu-branch { position: relative; display: flex; align-items: center; padding-inline-start: var(--child-indent); }
+.fm-menu-branch.is-child > .child-disclosure { position: absolute; inset-inline-start: calc(var(--child-indent) - 10px); }
+.fm-menu-branch .fm-menu-i { flex: 1; min-width: 0; height: auto; min-height: 24px; }
+.fm-menu-branch.is-child .fm-menu-i { gap: 5px; padding-block: 4px; }
+.fm-menu-branch.is-child .fm-menu-i:is(:focus-visible, :hover) :is(.fm-chat-name, .child-mark, .fm-child-detail, .child-status, .fm-child-model) { color: inherit; }
+.fm-menu-branch.is-child .fm-menu-i:focus-visible { outline: 2px solid var(--fm-on-accent); outline-offset: -3px; }
+.fm-menu-children { display: grid; grid-template-rows: 1fr; animation: child-fold-open var(--amplefile-motion-base) var(--amplefile-ease-smooth); }
+.fm-menu-children > div { min-height: 0; overflow: clip; }
+@keyframes child-fold-open { from { grid-template-rows: 0fr; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .child-disclosure svg, .fm-menu-children, .child-work-row, .child-breadcrumb { transition: none; animation: none; }
+}
+:root[data-appearance-motion="reduce"] :is(.child-disclosure svg, .fm-menu-children, .child-work-row, .child-breadcrumb, .agent-child-row) { transition: none; animation: none; }
+
+.child-chat-scroll { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.child-chat-loading { padding: 16px; }
+:root[data-theme] .app-shell .child-work-row:focus-visible { outline-offset: -2px; }
+
+/* In a wide panel the whole step reads across one line. Narrow panels keep
+   the title with its model and the status with its duration. */
+.work-steps:has(.child-work-row) { container: child-steps / inline-size; }
+@container child-steps (min-width: 28rem) {
+  .child-row-copy { display: flex; align-items: baseline; gap: 8px; }
+  .child-row-copy small { flex: none; max-width: 55%; }
+  .child-row-state { display: flex; align-items: baseline; gap: 8px; }
+}

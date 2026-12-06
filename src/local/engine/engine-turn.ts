@@ -13,6 +13,8 @@
  *  - tool rows use the names the Chat has words for (read, write, edit, bash,
  *    grep, and AmpleFile's own tool names).
  */
+import { engineChild } from "./child-work.js";
+import { activeChild, childStatusLabels, type ChatChild } from "../../shared/chat-child.js";
 import { isAbsolute, relative, resolve } from "node:path";
 import { boundedLiveTurnPresentation } from "../agent/turn-live-presentation.js";
 import { assertOutsideNestedFolders, resolveConnectedFolderPath } from "../connected-folder.js";
@@ -329,9 +331,29 @@ export class EngineTurn {
     return source;
   }
 
+  private readonly children = new Map<string, ChatChild>();
+
+  childUpdated(row: any, ordinal?: number): EngineTurnEvent[] {
+    const id = row.subagentId ?? row.id;
+    const prior = this.children.get(id);
+    // The turn item supplies chronology. The subagent projection owns its live state.
+    const child = row.type === "subagent" && prior ? prior : engineChild(row, prior);
+    if (!child) return [];
+    this.children.set(id, child);
+    const key = `subagent:${id}`;
+    const position = this.place({ id: key, ordinal });
+    const phase = ended(child.status);
+    position.rows = [{ id: key, startedAt: child.startedAt ?? Date.now(), done: !activeChild(child.status),
+      entry: { kind: "tool", toolName: "subagent", text: childStatusLabels[child.status], child, phase,
+        ...(child.startedAt !== null && child.completedAt !== null ? { durationMs: Math.max(0, child.completedAt - child.startedAt) } : {}) } }];
+    const presentation = this.live();
+    return [{ type: "turn_snapshot", running: true, presentation, text: presentation.text }];
+  }
+
   /** The Chat events one engine item update becomes, in order. */
   apply(item: any, now = Date.now(), readDetail?: () => Promise<any>): EngineTurnEvent[] {
     this.reordered = false;
+    if (item.type === "subagent") return this.childUpdated(item, item.ordinal);
     const events = this.applyItem(item, now, readDetail);
     if (this.reordered) {
       const message = this.message();
@@ -509,6 +531,8 @@ export class EngineRun {
     if (!metered.length || metered.some(turn => turn.turnTokenUsage?.usageStatus !== "complete")) return null;
     return {
       provider: this.run.providerInstanceId, modelId: metered[0].model ?? metered[0].turnTokenUsage.models?.[0] ?? this.run.modelSelection.model,
+      ...(metered.every(turn => Number.isFinite(turn.turnTokenUsage.amountUsd) && turn.turnTokenUsage.amountUsd >= 0)
+        ? { amountUsd: metered.reduce((sum, turn) => sum + turn.turnTokenUsage.amountUsd, 0) } : {}),
       inputTokens: metered.reduce((n, turn) => n + turn.turnTokenUsage.inputTokens, 0),
       outputTokens: metered.reduce((n, turn) => n + turn.turnTokenUsage.outputTokens, 0),
     };
@@ -560,7 +584,7 @@ export class EngineRun {
         return false;
       case "subagent.updated":
         if (!owns) return false;
-        if (active) this.subagents.add(row.id);
+        if (active || (row.origin === "app_owned" && ["pending", "claimed"].includes(row.completionDelivery?.state))) this.subagents.add(row.id);
         else this.subagents.delete(row.id);
         return true;
       case "turn-item.updated":

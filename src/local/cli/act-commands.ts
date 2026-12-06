@@ -1,3 +1,4 @@
+import type { AmpleFileActRequestSummary } from "./act-facade.js";
 import { timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -2430,12 +2431,12 @@ function humanActOutput(name: AmpleFileCliActCommandName, data: AmpleFileCliJson
       return `Copied Chat ${terminalText(record.copiedFromConversationId)} (${terminalText(record.copiedMessages)} messages) into "${terminalText(conversation?.title)}" [${terminalText(conversation?.id)}].${started}\n`;
     }
     case "requests.list": {
-      const requests = (Array.isArray(record.requests) ? record.requests : []) as Array<{
-        id?: string; kind?: string; state?: string; connectedFolderName?: string | null; children?: number; openQuestions?: number; createdAt?: string;
-      }>;
+      const requests = (Array.isArray(record.requests) ? record.requests : []) as unknown as AmpleFileActRequestSummary[];
       if (!requests.length) return "No requests on record.\n";
-      const lines = requests.map((request) =>
-        `${terminalText(request.id)}  ${terminalText(request.kind)}  ${terminalText(request.state)}  ${request.connectedFolderName ? `${terminalText(request.connectedFolderName)}  ` : ""}${terminalText(request.children ?? 0)} handed out, ${terminalText(request.openQuestions ?? 0)} waiting  (${terminalText(request.createdAt)})`);
+      const lines = requests.flatMap(request => [
+        `${terminalText(request.id)}  ${terminalText(request.kind)}  ${terminalText(request.state)}  ${request.connectedFolderName ? `${terminalText(request.connectedFolderName)}  ` : ""}${terminalText(request.children ?? 0)} handed out, ${terminalText(request.openQuestions ?? 0)} waiting  (${terminalText(request.createdAt)})`,
+        ...(request.delegatedChildren ?? []).map(child => "  " + renderDelegate(child)),
+      ]);
       return `${lines.join("\n")}${record.truncated ? "\n(more omitted)" : ""}\n`;
     }
     case "requests.show":
@@ -3576,6 +3577,10 @@ function clampLine(value: unknown, maximumLength = 200): string {
  * request indented beneath it. Summaries and question text are clamped here;
  * the JSON form carries them whole.
  */
+function renderDelegate(child: NonNullable<AmpleFileActRequestSummary["engineChild"]>) {
+  return [child.title, child.harness, child.model, child.status, child.summary].filter(Boolean).map(value => clampLine(value)).join(" · ");
+}
+
 function renderRequestDetail(request: Record<string, AmpleFileCliJson> | null | undefined, depth: number): string[] {
   if (!request) return ["Request not found."];
   const pad = "  ".repeat(depth);
@@ -3592,6 +3597,7 @@ function renderRequestDetail(request: Record<string, AmpleFileCliJson> | null | 
     `${pad}Request ${terminalText(request.id)} — ${terminalText(request.kind)}, ${terminalText(request.state)} — ${where}, Chat ${terminalText(request.conversationId)}`,
     `${pad}  started ${terminalText(request.createdAt)}${request.deadline ? `, open until ${terminalText(request.deadline)}` : ""}${request.settledAt ? `, settled ${terminalText(request.settledAt)}` : ""}${request.stopRequestedAt ? `, stopped ${terminalText(request.stopRequestedAt)}` : ""}`,
     ...(typeof request.content === "string" && request.content.trim() ? [`${pad}  asked: ${clampLine(request.content)}`] : []),
+    ...(request.engineChild ? [pad + "  " + renderDelegate(request.engineChild as unknown as NonNullable<AmpleFileActRequestSummary["engineChild"]>)] : []),
     ...turns.map((turn) => `${pad}  turn ${terminalText(turn.taskId)} (${terminalText(turn.role)}) — ${terminalText(turn.state)}`),
     ...questions.map((question) =>
       `${pad}  question ${terminalText(question.questionId)} to ${question.respondent === "parent" ? "the request above" : "you"} — ${terminalText(question.state)}: ${clampLine(question.text)}`

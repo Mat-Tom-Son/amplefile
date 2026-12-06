@@ -21,6 +21,7 @@
  */
 import { Buffer } from "node:buffer";
 
+import { maxChatChildIdLength } from "../../shared/chat-child.js";
 import { ampleFileRequestLimits } from "../../shared/amplefile-limits.js";
 import { maxAmpleFileAgentAttachments, type AmpleFileAgentAttachmentRef } from "../amplefile-agent-attachments.js";
 import { containsReservedConnectedFolderPathSegment } from "../connected-folder-path-policy.js";
@@ -330,7 +331,20 @@ export interface AmpleFileRequestAction {
   taskId?: string;
 }
 
+/** Engine identity and the last observed state of a same-folder delegation. */
+export interface EngineChildRecord {
+  taskId: string;
+  parentThreadId: string;
+  threadId: string;
+  title: string;
+  harness: string;
+  model: string;
+  status: "pending" | "running" | "waiting" | "idle" | "completed" | "cancelled" | "failed" | "interrupted";
+  summary: string;
+}
+
 export interface AmpleFileRequestRecord {
+  engineChild?: EngineChildRecord;
   schema: typeof ampleFileRequestRecordSchema;
   requestId: string;
   kind: AmpleFileRequestKind;
@@ -652,6 +666,13 @@ function stableId(value: unknown, label: string): string {
   return value;
 }
 
+// T3 URI-encodes each command component and encodes the command again inside its node and thread IDs.
+function engineId(value: unknown, label: string): string {
+  if (typeof value !== "string" || !value.length || value.length > maxChatChildIdLength ||
+    !/^(?:[A-Za-z0-9._:!~*'()-]|%[0-9A-Fa-f]{2})+$/.test(value)) throw new Error(`${label} is invalid.`);
+  return value;
+}
+
 function isoDate(value: unknown, label: string): string {
   if (typeof value !== "string" || !Number.isFinite(Date.parse(value))) throw new Error(`${label} is invalid.`);
   return value;
@@ -892,7 +913,7 @@ export function parseAmpleFileRequestRecord(value: unknown): AmpleFileRequestRec
       "createdAt", "updatedAt", "settledAt", "deadline", "state", "turns", "childRequestIds", "questionIds", "results",
       "usage", "continuationCount", "stopRequestedAt", "limitHit", "reconciledAt", "remote", "content", "attachments",
       "actions", "continuedFromTaskId", "assignment", "deliveredChildTaskIds", "continuationState",
-      "jobs", "deliveredJobIds", "seenQuestionIds", "checklist",
+      "jobs", "deliveredJobIds", "seenQuestionIds", "checklist", "engineChild",
     ],
     label,
   );
@@ -977,6 +998,19 @@ export function parseAmpleFileRequestRecord(value: unknown): AmpleFileRequestRec
       ? null
       : stableId(record.continuedFromTaskId, `${label} earlier task id`),
   };
+  if (record.engineChild !== undefined) {
+    const c = objectValue(record.engineChild, "Delegated task");
+    parsed.engineChild = {
+      taskId: engineId(c.taskId, "Delegated task id"),
+      threadId: engineId(c.threadId, "Child thread id"),
+      parentThreadId: engineId(c.parentThreadId, "Parent thread id"),
+      title: boundedText(c.title, "Child title", 1024),
+      harness: stableId(c.harness, "Child harness"),
+      model: boundedText(c.model, "Child model", 1024),
+      status: enumValue(c.status, ["pending", "running", "waiting", "idle", "completed", "cancelled", "failed", "interrupted"] as const, "Child status"),
+      summary: freeText(c.summary, "Child summary", 4096),
+    };
+  }
   if (record.jobs !== undefined) {
     if (!Array.isArray(record.jobs)) throw new Error(`${label} background jobs are invalid.`);
     parsed.jobs = record.jobs.map(parseJobRef);

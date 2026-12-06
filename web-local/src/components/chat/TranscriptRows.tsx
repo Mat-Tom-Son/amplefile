@@ -4,9 +4,9 @@ import type { ChatMessage } from "../../types";
 export const TranscriptPath = createContext("");
 
 /** The mounted slice and its spacers use the same measurements as the viewport. */
-export function TranscriptRows({ messages, children, group, range }: {
-  messages: ChatMessage[];
-  children: (message: ChatMessage, index: number) => ReactNode;
+export function TranscriptRows<T extends ChatMessage>({ messages, children, group, range }: {
+  messages: T[];
+  children: (message: T, index: number) => ReactNode;
   group: RefObject<HTMLDivElement | null>;
   range: { first: number; end: number; above: number; below: number };
 }) {

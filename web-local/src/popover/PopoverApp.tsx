@@ -50,8 +50,13 @@ const fixtureMentionFolders: MentionFolderOption[] = [
   { id: "fixture-bathroom", name: "Bathroom remodel", rolePurpose: "Everything for the bathroom remodel: tile options, quotes, and the contractor schedule.", icon: <Folder aria-hidden="true" />, style: { paddingLeft: "24px" } },
   { id: "fixture-trip", name: "Japan trip", icon: <Folder aria-hidden="true" /> },
 ];
+import { crossfadeChat } from "../lib/motion";
+import { childAt } from "../components/chat/ChildChatRow";
+import { ChildWorkSurface } from "../components/chat/ChildWork";
+import { answerFixtureChild, fixtureChildRows, fixtureChildLinks } from "../fixtures/chat-children";
+
 const fixtureChats: AmpleFileAgentChat[] = [
-  { id: "fixture-agent", title: "What did my folders get done today?", updatedAt: fixtureHoursAgo(0.2), requestState: "done" },
+  { id: "fixture-agent", children: fixtureChildLinks, title: "What did my folders get done today?", updatedAt: fixtureHoursAgo(0.2), requestState: "done" },
   { id: "fixture-plan", title: "Gather the tax documents", updatedAt: fixtureHoursAgo(3), requestState: "waiting", needsAnswer: true },
   { id: "fixture-notes", title: "File the Downloads screenshots", updatedAt: fixtureHoursAgo(30), requestState: "done" },
   { id: "fixture-quotes", title: "Compare the contractor quotes", updatedAt: fixtureHoursAgo(75), requestState: "done" },
@@ -73,7 +78,7 @@ const popoverFixtureMessages: ChatMessage[] = [
     createdAt: fixtureHoursAgo(0.25),
   },
   {
-    id: "fixture-assistant-1",
+    id: "fixture-assistant-1", workTrail: fixtureChildRows,
     role: "assistant",
     content: [
       "Three Connected Folders moved forward today:",
@@ -114,6 +119,9 @@ export function PopoverApp() {
   const [request, setRequest] = useState<AmpleFileAgentRequestView | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(popoverFixtureRequested ? "fixture-agent" : null);
   const [messages, setMessages] = useState<ChatMessage[]>(popoverFixtureRequested ? popoverFixtureMessages : []);
+  const childChatStack = useRef<HTMLDivElement>(null);
+  const [childTitles, setChildTitles] = useState<string[]>([]);
+  const [childPath, setChildPath] = useState<string[]>(popoverFixtureRequested ? ["pricing"] : []);
   const [staged, setStaged] = useState<StagedItem[]>([]);
   const [text, setText] = useState("");
   // Connected Folder Workers the AmpleFile Agent can be told to involve with @,
@@ -124,10 +132,12 @@ export function PopoverApp() {
   const [chats, setChats] = useState<AmpleFileAgentChat[]>(popoverFixtureRequested ? fixtureChats : []);
   const [chatTitle, setChatTitle] = useState(popoverFixtureRequested ? fixtureChats[0].title : "New Chat");
   const [historyOpen, setHistoryOpen] = useState(false);
+  const historyOpenRef = useRef(historyOpen);
+  historyOpenRef.current = historyOpen;
   const [historyError, setHistoryError] = useState("");
   const [savingChat, setSavingChat] = useState(false);
   const [loadingChat, setLoadingChat] = useState(false);
-  const workState = useWorkRequest(!popoverFixtureRequested && conversationId && !startingNewChat && !missingChat ? `/api/amplefile-agent/conversations/${encodeURIComponent(conversationId)}/work` : null, { shown: shown && !historyOpen });
+  const workState = useWorkRequest(!popoverFixtureRequested && conversationId && !startingNewChat && !missingChat ? `/api/amplefile-agent/conversations/${encodeURIComponent(conversationId)}/work` : null, { shown: shown && !historyOpen && !childPath.length });
   const [stopping, setStopping] = useState(false);
   const [banner, setBanner] = useState<string>("");
   const [dropActive, setDropActive] = useState(false);
@@ -146,7 +156,7 @@ export function PopoverApp() {
   const draftsRef = useRef(new Map<string, { text: string; staged: StagedItem[] }>());
   const fixtureTranscripts = useRef(new Map<string, ChatMessage[]>());
   const { viewportRef, rows, pinned: transcriptPinned, pauseFollowing, followLatest } =
-    useTranscriptScroll(conversationId, shown && !historyOpen, messages);
+    useTranscriptScroll(conversationId, shown && !historyOpen && !childPath.length, messages);
   const dragDepthRef = useRef(0);
   const requestRef = useRef<AmpleFileAgentRequestView | null>(null);
   const pendingSendIdentityRef = useRef<{
@@ -344,7 +354,10 @@ export function PopoverApp() {
         .catch(() => {});
     };
     const unsubscribeControl = subscribeControlEvents((hint) => {
-      if (hint === "connected-folders" || hint === "reset") refreshMentionFolders(true);
+      if (hint === "connected-folders" || hint === "reset") {
+        refreshMentionFolders(true);
+        if (historyOpenRef.current) void refreshConversation();
+      }
       if (hint === "models" || hint === "reset") {
         void refreshAmpleFileAgentComposer();
         if (selectionRef.current) void refreshConversationRuntime(selectionRef.current);
@@ -440,6 +453,7 @@ export function PopoverApp() {
       startingNewChatRef.current = false;
       setStartingNewChat(false);
       selectionRef.current = id;
+      setChildPath([]);
       setConversationId(id);
       if (!continuing) { setStaged([]); setText(""); }
       followLatest();
@@ -523,8 +537,10 @@ export function PopoverApp() {
     }
   }, [text, sending, request, refreshConversation, followLatest]);
 
-  const selectChat = useCallback((id: string | null) => {
+  const selectChat = useCallback((id: string | null, path: string[] = []) => {
     if (sending || stopping || workState.busy || savingChat) return;
+    setChildPath(path);
+    setChildTitles([]);
     setHistoryOpen(false);
     if (id === selectionRef.current && (id || startingNewChatRef.current)) {
       window.setTimeout(() => composerRef.current?.focus(), 0);
@@ -713,6 +729,20 @@ export function PopoverApp() {
   const backgroundChats = chats.filter((chat) => chat.id !== conversationId && (chat.requestState === "working" || chat.requestState === "handed_off"));
   const navigationBusy = sending || stopping || workState.busy || savingChat;
 
+  const links = chats.find(chat => chat.id === conversationId)?.children;
+  const visibleTitle = childAt(links, childPath)?.title || childTitles[childPath.length - 1] || chatTitle;
+  const parentTitle = childAt(links, childPath.slice(0, -1))?.title || childTitles[childPath.length - 2] || chatTitle;
+  function openChild(path: string[], title?: string) {
+    crossfadeChat(childChatStack.current?.querySelector<HTMLElement>(childPath.length ? ".child-work-view" : ".child-parent-chat") ?? null);
+    setChildTitles(previous => {
+      const names = previous.slice(0, path.length);
+      if (path.length && title) names[path.length - 1] = title;
+      return names;
+    });
+    setChildPath(path);
+    if (!path.length) window.requestAnimationFrame(() => composerRef.current?.focus());
+  }
+
   const closeHistory = () => {
     setHistoryOpen(false);
     window.setTimeout(() => composerRef.current?.focus(), 0);
@@ -728,8 +758,9 @@ export function PopoverApp() {
     >
       <header className="popover-header">
         {/* As a Chat in the file manager's panel: a back button and the title, icon buttons at the end. */}
-        {historyOpen ? <button type="button" className="popover-capbtn" aria-label="Back to Chat" title="Back" disabled={savingChat} onClick={closeHistory}><ChevronLeft aria-hidden="true" /></button> : null}
-        <h1 className="popover-chat-title" title={historyOpen ? undefined : chatTitle}>{historyOpen ? "Chats" : chatTitle}</h1>
+        {historyOpen ? <button type="button" className="popover-capbtn" aria-label="Back to Chat" title="Back" disabled={savingChat} onClick={closeHistory}><ChevronLeft aria-hidden="true" /></button> : childPath.length ? <button type="button" className="popover-capbtn" aria-label="Back to Parent Chat" title="Back to Parent Chat"
+          onClick={() => openChild(childPath.slice(0, -1))}><ChevronLeft aria-hidden="true" /></button> : null}
+        <h1 className="popover-chat-title" title={historyOpen ? undefined : visibleTitle}>{historyOpen ? "Chats" : visibleTitle}</h1>
         <div className="popover-header-actions">
           {historyOpen ? null : <button className="popover-capbtn" type="button" aria-label="Chats" title="Chats" aria-expanded={historyOpen} aria-controls="agent-chat-history"
             onClick={() => { setHistoryOpen(true); void refreshConversation(); }}>
@@ -764,6 +795,12 @@ export function PopoverApp() {
       {!historyOpen && backgroundChats.length ? <button type="button" className="agent-background-work" onClick={() => backgroundChats.length === 1 ? selectChat(backgroundChats[0].id) : setHistoryOpen(true)} disabled={navigationBusy}><span className="popover-dot is-run" aria-hidden="true" /><span>{backgroundChats.length === 1 ? backgroundChats[0].title : `${backgroundChats.length} chats`} · Working</span><ChevronRight aria-hidden="true" size={14} /></button> : null}
 
       <TranscriptPath.Provider value={conversationId ? `/api/amplefile-agent/conversations/${encodeURIComponent(conversationId)}` : ""}>
+      <div className="child-chat-stack" hidden={historyOpen} ref={childChatStack}>
+      <ChildWorkSurface base={`/api/amplefile-agent/conversations/${encodeURIComponent(conversationId ?? "")}`} path={historyOpen ? [] : childPath}
+        parentTitle={parentTitle} links={links} fixture={popoverFixtureRequested} onOpen={openChild} onAnswered={() => {
+          if (popoverFixtureRequested) setChats(current => current.map(chat => chat.id === conversationId ? answerFixtureChild(chat, childPath) : chat));
+          else void refreshConversation();
+        }}>
       <div className="popover-chat" hidden={historyOpen}>
       <section className="agent-section-conversation">
         <section
@@ -802,7 +839,7 @@ export function PopoverApp() {
       ) : null}
       <section className="agent-composer">
         <ChatComposer actor="AmpleFile Agent" inputRef={composerRef} value={text} onChange={setText} folders={mentionFolders}
-          onPaste={onComposerPaste} onSend={() => void send()} onStop={requestRunning ? stop : undefined} onStopWaiting={workState.work?.canStop ? () => void workState.act("stop") : undefined} active={shown && !historyOpen}
+          onPaste={onComposerPaste} onSend={() => void send()} onStop={requestRunning ? stop : undefined} onStopWaiting={workState.work?.canStop ? () => void workState.act("stop") : undefined} active={shown && !historyOpen && !childPath.length}
           onSteer={canSteer && !staged.length && !addressedFolderIds(text, mentionFolders).length ? steer : undefined}
           disabled={missingChat || sending || stopping || loadingChat || available === false} stopping={stopping} />
         <div className="composer-controls">
@@ -815,6 +852,8 @@ export function PopoverApp() {
             onSaved={() => { void refreshAmpleFileAgentComposer(); if (conversationId) void refreshConversationRuntime(conversationId); }} />
         </div>
       </section>
+      </div>
+      </ChildWorkSurface>
       </div>
       </TranscriptPath.Provider>
       {dropActive ? (

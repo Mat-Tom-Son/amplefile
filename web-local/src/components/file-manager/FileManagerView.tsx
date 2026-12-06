@@ -84,6 +84,8 @@ import { useFileManagerActivity } from "./useFileManagerActivity";
 import { chatActivityKey, conversationLifecycleView } from "../../lib/chat-lifecycle";
 import { useIndexSetting } from "../../hooks/useIndexSetting";
 import { FileManagerComposer, FileManagerPanel } from "./FileManagerPanel";
+import { childAt } from "../chat/ChildChatRow";
+import { ChildWorkSurface } from "../chat/ChildWork";
 import { ChatPanel, WorkerModelRow } from "../chat/ChatPanel";
 import { PaneResizer, panelWidthSpec, sidebarWidthSpec, usePaneWidth } from "./PaneResizer";
 import { BrowserPane, BrowserSplitResizer } from "./BrowserPane";
@@ -948,7 +950,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       : { ...current, preparing: false });
   }
 
-  function openChat(folderId: string, conversationId: string, title: string) {
+  function openChat(folderId: string, conversationId: string, title: string, childPath: string[] = []) {
     const folder = connectedFolders.find(item => item.id === folderId);
     if (!folder) return;
     const showsFolder = (tab: typeof activeTab) => tab.view === "folder" && tab.history.location.place.kind === "connected-folder" && tab.history.location.place.id === folderId;
@@ -967,14 +969,31 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     setPanelOpen(true);
     const key = Date.now();
     folderTabs.setChat(destination, current => current?.connectedFolderId === folderId && (current.activeId ?? current.conversationId) === conversationId
-      ? { ...current, open: true }
-      : { key, connectedFolderId: folderId, conversationId, activeId: conversationId, title, sendRequest: null, open: true });
+      ? { ...current, open: true, childPath, childTitles: undefined }
+      : { key, childPath, connectedFolderId: folderId, conversationId, activeId: conversationId, title, sendRequest: null, open: true });
   }
 
-  function openChatRow({ folder, chat, key }: WorkerChatRow) {
-    if (key !== watchedKey) crossfadeChat(visibleChatRef.current);
-    openChat(folder.id, chat.id, chat.title || untitledChatLabel);
+  function openChatRow({ folder, chat, key, child }: WorkerChatRow) {
+    if (key !== (selectedChildKey ?? watchedKey)) crossfadeChat(visibleChatRef.current);
+    openChat(folder.id, chat.id, chat.title || untitledChatLabel, child?.path);
   }
+
+  function showChild(tab: string, path: string[], title?: string) {
+    if (tab === tabId) crossfadeChat(visibleChatRef.current);
+    folderTabs.setChat(tab, current => {
+      if (!current) return current;
+      const childTitles = current.childTitles?.slice(0, path.length) ?? [];
+      if (path.length && title) childTitles[path.length - 1] = title;
+      return { ...current, childPath: path, childTitles };
+    });
+  }
+
+  const openedFixtureChild = useRef(false);
+  useEffect(() => {
+    if (!fixture || openedFixtureChild.current || !connectedFolders.some(folder => folder.id === "fixture-home")) return;
+    openedFixtureChild.current = true;
+    openChat("fixture-home", "fixture-chat-1", "Compare contractor estimates", ["pricing"]);
+  }, [fixture, connectedFolders]);
 
   function newChat() {
     if (!connectedFolder || activeTab.view !== "folder") return;
@@ -1460,12 +1479,16 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   const statusLine = trashOpen || recentsOpen || searchMode || status !== "ready" ? statusText : statusWithSpace(statusText, volumeSpace);
   const sidebarDrives = useMemo(() => driveRows(drives.volumes, computerName()), [drives.volumes]);
   const currentDrive = recentsOpen || trashOpen ? null : currentDriveKey(sidebarDrives, location);
-  const watchedKey = panelOpen && folderPanel && panelChat?.open && panelChat.connectedFolderId === connectedFolder?.id && panelChat.activeId
+  const parentChatKey = panelOpen && folderPanel && panelChat?.open && panelChat.connectedFolderId === connectedFolder?.id && panelChat.activeId
     ? chatActivityKey(panelChat.connectedFolderId, panelChat.activeId) : null;
+  const currentPath = panelChat?.childPath ?? [];
+  const watchedKey = currentPath.length ? null : parentChatKey;
   const activity = useFileManagerActivity(connectedFolders, fixture, watchedKey);
   const chatRows = useMemo(() => workerChatRows(connectedFolders, activity.conversations, activity.chatStatuses, activity.questions),
     [connectedFolders, activity.conversations, activity.chatStatuses, activity.questions]);
-  const currentChatRow = chatRows.find(row => row.key === watchedKey);
+  const selectedChildKey = parentChatKey && currentPath.length ? JSON.stringify([parentChatKey, ...currentPath]) : null;
+  const currentChatRow = chatRows.find(row => row.key === parentChatKey);
+  const childTitle = childAt(currentChatRow?.chat.children, currentPath)?.title || panelChat?.childTitles?.[currentPath.length - 1];
   // Another Connected Folder's folder inside this one belongs to its own Worker.
   // A reply that ran in the background (an Automation, another window) settles here too.
   const runningHere = connectedFolder ? activity.folderStatuses[connectedFolder.id] === "running" : false;
@@ -1545,7 +1568,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       onPlaceTabMenu={menus.openPlaceTabMenu}
       onOpenDrive={openDrive}
       onEjectDrive={(row) => void ejectDrive(row)}
-      chats={<SidebarChats rows={chatRows} selectedKey={watchedKey} folderLook={folderLook}
+      chats={<SidebarChats rows={chatRows} selectedKey={selectedChildKey ?? watchedKey} folderLook={folderLook}
         onOpen={openChatRow} onNew={folderPanel && connectedFolder ? newChat : undefined}
         onRename={setRenamingChat} onDelete={row => void deleteChat(row)} showMenu={menus.showMenu} />}
       foot={<SidebarFoot onOpenSettings={() => onOpenSettings()} update={onUpdateAction ? <UpdateIndicator status={updateStatus} onUpdateAction={onUpdateAction} onOpenAbout={() => onOpenSettings("about")} /> : null} />}
@@ -1806,16 +1829,24 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       fixture={fixture}
       chat={tabChats.length ? {
         open: Boolean(folderPanel && panelChat && chatConnectedFolder && panelChat.open),
-        titleMenu: <ChatTitleMenu title={currentChatRow?.chat.title || panelChat?.title || untitledChatLabel}
-          rows={chatRows.filter(row => row.folder.id === panelChat?.connectedFolderId)} selectedId={panelChat?.activeId ?? null}
+        titleMenu: <ChatTitleMenu title={childTitle || currentChatRow?.chat.title || panelChat?.title || untitledChatLabel}
+          rows={chatRows.filter(row => row.folder.id === panelChat?.connectedFolderId)} selectedId={selectedChildKey ?? panelChat?.activeId ?? null}
           onNew={newChat} onOpen={openChatRow} showMenu={menus.showMenu} menu={quickMenu} />,
-        onBack: () => setPanelChat((current) => current ? { ...current, open: false } : current),
+        backToParent: currentPath.length > 0,
+        onBack: () => currentPath.length ? showChild(tabId, currentPath.slice(0, -1))
+          : setPanelChat(current => current ? { ...current, open: false } : current),
         // Each tab's Chat, the tab in front's shown: a reply running in another tab's Chat goes on out of sight.
         content: <>{tabChats.map(({ tab, chat, folder }) => {
           const summary = activity.conversations[folder.id]?.find(item => item.id === (chat.activeId ?? chat.conversationId));
+          const path = chat.childPath ?? [];
+          const parentTitle = childAt(summary?.children, path.slice(0, -1))?.title || chat.childTitles?.[path.length - 2] || summary?.title || chat.title;
           const keyFor = (conversationId: string) => chatActivityKey(chat.connectedFolderId, conversationId);
           return <div key={tab.id} className="fm-tab-chat" hidden={tab.id !== tabId}
             ref={tab.id === tabId && folderPanel && chat.open ? visibleChatRef : undefined}>
+            <ChildWorkSurface base={`/api/connected-folders/${encodeURIComponent(folder.id)}/conversations/${encodeURIComponent(chat.activeId ?? chat.conversationId ?? "")}`}
+              fixture={fixtureMode} path={path} parentTitle={parentTitle} links={summary?.children}
+              folder={{ id: folder.id, root: folder.connectedFolderRoot, openFile: showChatFile, fixtureEntries: fixture?.trees[folder.id] }}
+              onAnswered={() => { if (summary) activity.childAnswered(folder.id, summary, path); }} onOpen={(next, title) => showChild(tab.id, next, title)}>
             <ChatPanel
               key={JSON.stringify([folder.id, chat.conversationId, chat.key])}
               surfaceTabId={`file-manager:${folder.id}:${tab.id}`}
@@ -1830,7 +1861,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
               lifecycleView={summary ? conversationLifecycleView(summary) : "active"}
               onResumeConversation={summary ? () => activity.updateChat(folder.id, summary, summary.archivedAt ? { archived: false } : { snoozedUntil: null })
                 .catch(caught => onError(errorText(caught))) : undefined}
-              active={folderPanel && tab.id === tabId && chat.open}
+              active={folderPanel && tab.id === tabId && chat.open && !path.length}
               sendRequest={chat.sendRequest}
               onSendRequestConsumed={(id) => {
                 folderTabs.setChat(tab.id, (current) => current?.key === chat.key && current.sendRequest?.id === id
@@ -1865,6 +1896,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
               // (Set Up for Me, or a look asked for in words) arrives with the bootstrap read.
               onAgentFinished={() => Promise.all([listing.refresh(), onRefreshBootstrap()]).then(() => undefined)}
             />
+            </ChildWorkSurface>
           </div>;
         })}</>,
       } : null}

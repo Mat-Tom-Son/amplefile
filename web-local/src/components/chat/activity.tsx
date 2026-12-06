@@ -1,3 +1,7 @@
+import { activeChild } from "../../../../src/shared/chat-child";
+import { ChildRow } from "./ChildChatRow";
+import { formatDuration } from "../../lib/format";
+export { formatDuration } from "../../lib/format";
 import { api, errorText } from "../../lib/api";
 import { TranscriptPath } from "./TranscriptRows";
 import { useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -7,6 +11,7 @@ import remarkGfm from "remark-gfm";
 // WindowConsole are drawn only at 20px and are scaled down.
 import {
   BookOpen16Regular,
+  BranchFork16Regular,
   Chat16Regular,
   ChevronDown16Regular,
   ChevronRight16Regular,
@@ -59,8 +64,9 @@ export function RuntimeContextPreview({ entries, running = false, replyStarted =
   // With no final answer the progress is the reply. Keep it beside the work
   // in order, and use the row's own disclosure for a lone command.
   const showProgress = !replyStarted && steps.some(step => step.kind === "progress" || step.kind === "command");
-  const grouped = !working && steps.length > 1 && !(showProgress && toolCount <= 1);
-  const open = !grouped || (expanded ?? showProgress);
+  const children = steps.filter(step => step.child);
+  const grouped = children.length > 1 || (!working && steps.length > 1 && !(showProgress && toolCount <= 1));
+  const open = !grouped || (expanded ?? (showProgress || children.some(step => activeChild(step.child!.status))));
   const wasOpen = useRef(false);
   if (open && (steps.length || working)) wasOpen.current = true;
   if (!steps.length && !working) return null;
@@ -76,17 +82,19 @@ export function RuntimeContextPreview({ entries, running = false, replyStarted =
       ) : null}
       <div id={stepsId} className="work-steps-rows" inert={!open || undefined}>
         <div className="work-steps-list">
-          {wasOpen.current && <WorkStepRows entries={steps} working={working} {...targets} />}
+          {wasOpen.current && <WorkStepRows entries={steps} working={working} visible={open} {...targets} />}
         </div>
       </div>
     </section>
   );
 }
 
-function WorkStepRows({ entries, working, connectedFolderRoot, onOpenConnectedFolderFile, resolveConnectedFolderPathLinks, renderText }:
-  Omit<RuntimeContextPreviewProps, "running" | "replyStarted"> & { working: boolean }) {
+function WorkStepRows({ entries, working, visible, connectedFolderRoot, onOpenConnectedFolderFile, resolveConnectedFolderPathLinks, renderText }:
+  Omit<RuntimeContextPreviewProps, "running" | "replyStarted"> & { working: boolean; visible: boolean }) {
   const [openSteps, setOpenSteps] = useState<ReadonlySet<string>>(() => new Set());
-  const now = useClock(working && entries.some(entry => entry.kind === "thinking" && isActivePhase(entry.phase) && !entry.text.trim()));
+  const liveThought = working && entries.some(entry => entry.kind === "thinking" && isActivePhase(entry.phase) && !entry.text.trim());
+  const timedChild = entries.some(entry => entry.child && entry.child.startedAt !== null && activeChild(entry.child.status));
+  const now = useClock(visible && (liveThought || timedChild), liveThought ? 250 : 1000);
   const connectedFolderLinks = useConnectedFolderPathLinks(entries, connectedFolderRoot, resolveConnectedFolderPathLinks);
   const toggleStep = (id: string) => setOpenSteps((current) => {
     const next = new Set(current);
@@ -101,7 +109,7 @@ function WorkStepRows({ entries, working, connectedFolderRoot, onOpenConnectedFo
         <div className="work-step-line"><span className="work-step-verb work-step-shimmer">Working…</span></div>
       </div>
     ) : null}
-    {entries.map((entry) => (entry.kind === "tool" ? (
+    {entries.map((entry) => (entry.child ? <ChildRow key={entry.id} child={entry.child} now={now} /> : entry.kind === "tool" ? (
       <ToolStep
         entry={entry}
         open={openSteps.has(entry.id)}
@@ -150,13 +158,14 @@ function ToolStep({
   // A step that did not finish says so: it failed, or the turn was stopped while it ran.
   const target = entry.edit?.path ?? entry.detail?.trim() ?? "";
   const command = commandTools.has(key);
+  const recordedDetail = entry.recordedTitle && target && !command;
   const checklist = key === "todo_list";
   const candidate = !command && !checklist && target ? connectedFolderRelativeToolPath(target, connectedFolderRoot) : null;
   const resolved = candidate ? connectedFolderLinks?.get(candidate) ?? null : null;
   const display = stepTarget(key, target);
-  const verb = stepVerb(entry, Boolean(display));
+  const verb = entry.recordedTitle ?? stepVerb(entry, Boolean(display));
   const shimmer = active ? " work-step-shimmer" : "";
-  const canOpen = command && Boolean(display) || checklist && Boolean(target);
+  const canOpen = command && Boolean(display) || checklist && Boolean(target) || Boolean(recordedDetail);
   const showCommand = command && open;
   return (
     <div className={`work-step tool ${entry.phase ?? "running"}${active ? " active" : ""}${showCommand ? " open" : ""}`}>
@@ -166,7 +175,7 @@ function ToolStep({
           <button type="button" className="work-step-line work-step-toggle" aria-label={command ? `${verb} ${display}` : undefined}
             aria-expanded={open} onClick={onToggle}>
             <span className={`work-step-verb${shimmer}`}>{verb}</span>
-            {open || checklist ? null : <span className={`work-step-target command${shimmer}`} title={display}>{display}</span>}
+            {open || checklist || recordedDetail ? null : <span className={`work-step-target command${shimmer}`} title={display}>{display}</span>}
             <FluentGlyph icon={open ? ChevronDown16Regular : ChevronRight16Regular} size={12} filled={false} />
           </button>
         ) : (
@@ -182,6 +191,7 @@ function ToolStep({
           </div>
         )}
         {checklist && open ? <ul className="work-step-checklist">{target.split("\n").map((line, index) => <li key={index}>{line}</li>)}</ul> : null}
+        {recordedDetail && open && <pre className="work-step-recorded-detail">{target}</pre>}
         {showCommand ? <StepCommand command={target} /> : null}
         {(entry.edit || entry.editDetail) && entry.toolName === "edit" && entry.phase === "complete"
           ? <EditPreview key={entry.editDetail?.query} entry={entry} /> : null}
@@ -286,14 +296,14 @@ function ThoughtStep({
   );
 }
 
-function useClock(active: boolean): number {
+function useClock(active: boolean, interval: number): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!active) return;
     setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 250);
+    const timer = window.setInterval(() => setNow(Date.now()), interval);
     return () => window.clearInterval(timer);
-  }, [active]);
+  }, [active, interval]);
   return now;
 }
 
@@ -406,6 +416,7 @@ const browserActionTools = new Set(["browser_tabs", "browser_click", "browser_ho
 
 function toolIcon(key: string): FluentIcon {
   switch (key) {
+    case "subagent": return BranchFork16Regular;
     case "read": return BookOpen16Regular;
     case "write": return DocumentAdd16Regular;
     case "edit": return DocumentEdit16Regular;
@@ -535,7 +546,14 @@ export function workStepsSummary(entries: RuntimePreviewEntry[]): string {
     const total = thoughts.reduce((sum, entry) => sum + (entry.durationMs ?? 0), 0);
     return total > 0 ? `Thought for ${formatDuration(total)}` : "";
   }
-  if (tools.length === 1 && tools[0]) return toolStepLabel(tools[0]);
+  const children = tools.filter(tool => tool.child);
+  if (children.length) {
+    const other = entries.filter(entry => !entry.child);
+    const count = children.length === 1 ? "1 Child Chat" : `${children.length} Child Chats`;
+    return [count, other.length ? workStepsSummary(other) : ""].filter(Boolean).join(" · ");
+  }
+  if (tools.length === 1 && tools[0]) return tools[0].recordedTitle ?? toolStepLabel(tools[0]);
+  if (tools.every(tool => tool.recordedTitle)) return `${entries.length} Steps`;
   const order: string[] = [];
   const touched = new Map<string, Set<string>>();
   const titles = new Map<string, string>();
@@ -578,14 +596,6 @@ export function thoughtPreview(text: string): string {
     .trim();
   const sentence = /^(.+?[.!?]["')\]]*)(?:\s|$)/.exec(plain)?.[1] ?? plain;
   return sentence.length > 110 ? `${sentence.slice(0, 107).trimEnd()}…` : sentence;
-}
-
-export function formatDuration(ms: number): string {
-  const seconds = Math.max(1, Math.round(ms / 1000));
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  const rest = seconds % 60;
-  return rest ? `${minutes}m ${rest}s` : `${minutes}m`;
 }
 
 function isActivePhase(phase: AgentActivityPhase | undefined): boolean {

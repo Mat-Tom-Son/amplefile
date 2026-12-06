@@ -91,7 +91,7 @@ export async function stopAmpleFileAgentRequest(
   // handed on (docs/collaboration-contract.md).
   const descendants = state.requests.subtree(record.requestId);
   const runningChildren = descendants.flatMap((descendant) => {
-    if (descendant.owner.connectedFolderId === undefined) return [];
+    if (descendant.engineChild || descendant.owner.connectedFolderId === undefined) return [];
     const turn = descendant.turns.at(-1)!;
     return turnStatusFor(state, descendant.owner.connectedFolderId, turn.taskId).state === "running"
       ? [{ taskId: turn.taskId, conversationId: descendant.owner.conversationId, connectedFolderId: descendant.owner.connectedFolderId, requestId: descendant.requestId }]
@@ -134,6 +134,12 @@ export async function stopAmpleFileAgentRequest(
   let ampleFileAgentAborted = false;
   if (ampleFileAgentWasRunning) {
     ampleFileAgentAborted = await cancelAcceptedTurn(state, scopeId, record.owner.conversationId, ownTurn.taskId);
+  }
+  // A request can directly name a delegated task. Its engine thread owns the same recursive Stop as the UI.
+  if (record.engineChild && !ownTurn.settledAt && state.engine) {
+    await state.engine.rpc.call("orchestration.dispatchCommand", { type: "thread.stop", commandId: "stop:" + ownTurn.taskId,
+      threadId: record.engineChild.threadId });
+    ampleFileAgentAborted = true;
   }
   const children: Array<{ taskId: string; conversationId: string; connectedFolderId: string; aborted: boolean }> = [];
   for (const child of runningChildren) {

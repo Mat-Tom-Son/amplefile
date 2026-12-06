@@ -163,46 +163,301 @@ import { createAntigravityPromptSteerBoundary } from "../../../../apps/server/sr
     replacement: 'export const PULL_REQUEST_LINKING_INSTRUCTIONS = "";\n',
   },
   {
-    why: "Claude Code receives the app's tool instructions. Its engine-only background and message tools are absent.",
-    file: "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts",
-    pattern: /              CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS \+\n              CLAUDE_SEND_TO_USER_INSTRUCTIONS \+\n/,
+    why: "Keep the upstream native-versus-delegated guidance and the ACP and Codex delivery paths. Remove instructions for absent tools.",
+    file: "packages/provider-core/src/server/orchestrationInstructions.ts",
+    pattern: /, a separate checkout \([^)]+\)/,
     replacement: "",
   },
   {
-    why: "A Chat's tool server is the app's: the engine forwards a session's tool traffic to AmpleFile with the session's thread id, so every harness gets the same tools and the app knows which Chat called.",
-    file: "apps/server/src/mcp/McpHttpServer.ts",
-    pattern: /    if \(HttpServerResponse\.isHttpServerResponse\(admitted\)\) return admitted;[\s\S]*?(?=  \}\) satisfies McpAuthMiddleware;)/,
-    replacement: `    if (HttpServerResponse.isHttpServerResponse(admitted)) return admitted;
-    const host = (globalThis as { amplefileHostTools?: { url?: string; token?: string } }).amplefileHostTools;
-    if (!host?.url || !host.token || !admitted.thread) return HttpServerResponse.empty({ status: 403 });
-    const { url, token } = host;
-    const threadId = admitted.thread.threadId;
-    const body = request.method === "POST"
-      ? yield* request.text.pipe(Effect.orElseSucceed(() => ""))
-      : undefined;
-    const answer = yield* Effect.promise(signal =>
-      fetch(url, {
-        method: request.method,
-        headers: {
-          "content-type": "application/json",
-          authorization: "Bearer " + token,
-          "x-amplefile-thread": threadId,
-        },
-        ...(body === undefined ? {} : { body }), signal,
-      })
-        .then(async response => ({ status: response.status, text: await response.text() }))
-        .catch(() => ({ status: 502, text: "" })),
-    );
-    return HttpServerResponse.text(answer.text, {
-      status: answer.status, contentType: "application/json", headers: { "cache-control": "no-store" },
-    });
+    why: "Children always share the parent's folder.",
+    file: "packages/provider-core/src/server/orchestrationInstructions.ts",
+    pattern: / Set .*? for a separate checkout\./,
+    replacement: "",
+  },
+  {
+    why: "Use only the delegation section of the upstream instructions.",
+    file: "packages/provider-core/src/server/orchestrationInstructions.ts",
+    pattern: /  } Workflow only when asked\.[\s\S]*?(?=\n- Call )/,
+    replacement: "  }",
+  },
+  {
+    why: "Only same-folder child threads can be addressed from this Chat.",
+    file: "packages/provider-core/src/server/orchestrationInstructions.ts",
+    pattern: /  `- .*?_thread_launch[\s\S]*?(?=\n\];)/,
+    replacement: '  "Use amplefile_engine_thread_send to message or steer your child, amplefile_engine_thread_read to read it, and amplefile_engine_pending_request to read or answer its question.",',
+  },
+  {
+    why: "Browser and device instructions belong to AmpleFile's tools.",
+    file: "packages/provider-core/src/server/orchestrationInstructions.ts",
+    pattern: /export const AMPLEFILE_ENGINE_CODE_BROWSER_TOOL_INSTRUCTIONS[\s\S]*?(?=\/\/ ACP only:)/,
+    replacement: `export const AMPLEFILE_ENGINE_CODE_BROWSER_TOOL_INSTRUCTIONS = "";
+export const AMPLEFILE_ENGINE_CODE_DEVICE_TOOL_INSTRUCTIONS = "";
+export const AMPLEFILE_ENGINE_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH = "";
+const AMPLEFILE_ENGINE_CODE_ACP_DEFERRED_PROXY_INSTRUCTIONS = "For a tool not declared directly, call tool_search to get its schema and tool_call({ name, arguments }) to run it.";
+
 `,
   },
   {
-    why: "Pi's system prompt gets no engine section when the engine has nothing to say.",
-    file: "packages/provider-pi/src/server/mcpExtensionSource.ts",
-    pattern: /    const instructions = ORCHESTRATION_INSTRUCTIONS \+ "\\\\n\\\\n" \+ PULL_REQUEST_LINKING_INSTRUCTIONS;\n/,
-    replacement: '    const instructions = (ORCHESTRATION_INSTRUCTIONS + "\\\\n\\\\n" + PULL_REQUEST_LINKING_INSTRUCTIONS).trim();\n    if (!instructions) return undefined;\n',
+    why: "Use the authenticated engine transport for Chat sessions only.",
+    file: "apps/server/src/mcp/McpHttpServer.ts",
+    pattern: /    if \(yield\* isUndefinedNotification\(request\)\)/,
+    replacement: "    if (!admitted.thread) return HttpServerResponse.empty({ status: 403 });\n    if (yield* isUndefinedNotification(request))",
+  },
+  {
+    why: "Register the Chat's host tool source alongside the engine's delegation toolkits.",
+    file: "apps/server/src/mcp/McpHttpServer.ts",
+    pattern: /export const layerTools = Layer.mergeAll\([\s\S]*?\n\);/,
+    replacement: `import { chatTools, hostTools, localChildren } from "./AmpleFileChatTools.ts";
+export const layerTools = Layer.mergeAll(
+  layerOrchestratorToolkit, layerThreadToolkit, hostTools, localChildren,
+);`,
+  },
+  {
+    why: "The Chat session offers tools. Linked-environment event subscriptions belong to the upstream app.",
+    file: "apps/server/src/mcp/McpHttpServer.ts",
+    pattern: /Layer.mergeAll\(layerTools, layerToolSearch, layerMilestoneEvents\)/,
+    replacement: "Layer.mergeAll(layerTools, layerToolSearch)",
+  },
+  {
+    why: "Advertise local tools with only their supported target fields. The dispatch path also checks decoded inputs.",
+    file: "apps/server/src/mcp/advertisedJsonSchema.ts",
+    pattern: /export const advertisedJsonSchema = \(tool: Tool.Any\) =>\n  compact\(Tool.getJsonSchema\(tool\), false\) as ReturnType<typeof Tool.getJsonSchema>;/,
+    replacement: `export const advertisedJsonSchema = (tool: Tool.Any) => {
+  const schema = compact(Tool.getJsonSchema(tool), false);
+  const properties = Predicate.isObject(schema) ? schema.properties : undefined;
+  if (Predicate.isObject(properties)) {
+    delete properties.environmentId;
+    if (tool.name === "delegate_task") {
+      delete properties.isolation;
+      const target = properties.target;
+      if (Predicate.isObject(target) && Predicate.isObject(target.properties)) {
+        delete target.properties.environmentId;
+        delete target.properties.projectId;
+      }
+    }
+  }
+  return schema as ReturnType<typeof Tool.getJsonSchema>;
+};`,
+  },
+  {
+    why: "Register only tools whose domains AmpleFile exposes to a Chat.",
+    file: "apps/server/src/mcp/McpHttpServer.ts",
+    pattern: /      const tool = tools\[options.tool.name\];/,
+    replacement: "      if (!chatTools.has(options.tool.name)) return Effect.void;\n      const tool = tools[options.tool.name];",
+  },
+  {
+    why: "Deferred search includes the current Chat's host tools.",
+    file: "apps/server/src/mcp/McpToolExposure.ts",
+    pattern: /readonly mode\?: McpToolExposureMode \| undefined/g,
+    replacement: "readonly extraTools?: ReadonlyArray<SearchableTool>; readonly mode?: McpToolExposureMode | undefined",
+  },
+  {
+    why: "Rank host and engine schemas together with the upstream search rules.",
+    file: "apps/server/src/mcp/McpToolExposure.ts",
+    pattern: /const found = tools\(\)/,
+    replacement: "const found = [...tools(), ...(options?.extraTools ?? [])]",
+  },
+  {
+    why: "Read the caller's dynamic tool list for deferred search.",
+    file: "apps/server/src/mcp/toolkits/toolSearch/handlers.ts",
+    pattern: /import \* as Effect/,
+    replacement: 'import { hostToolList } from "../../AmpleFileChatTools.ts";\nimport * as Effect',
+  },
+  {
+    why: "An unavailable host leaves the engine's own deferred tools discoverable.",
+    file: "apps/server/src/mcp/toolkits/toolSearch/handlers.ts",
+    pattern: /          mode: scope.toolExposure,/,
+    replacement: '          extraTools: (yield* hostToolList.pipe(Effect.orElseSucceed(() => []))).map(tool => ({ ...tool, description: tool.description ?? "" })),\n          mode: scope.toolExposure,',
+  },
+  {
+    why: "Capabilities and delegation read only the Ready AI agent apps on this Mac.",
+    file: "apps/server/src/mcp/OrchestratorMcpService.ts",
+    pattern: /const loadProviders = providerRegistry.getProviders;/,
+    replacement: 'const readyProviders = (providers: ReadonlyArray<ServerProvider>) => providers.filter(p => p.status === "ready" && ["claudeAgent", "codex", "pi", "antigravity"].includes(p.instanceId));\n  const loadProviders = providerRegistry.getProviders.pipe(Effect.map(readyProviders));',
+  },
+  {
+    why: "A health recheck resolves against the same local provider catalogue.",
+    file: "apps/server/src/mcp/OrchestratorMcpService.ts",
+    pattern: /resolveTarget\(\{ \.\.\.input, providers: withWorkspaceModels\(providers, input.cwd\) \}\)/,
+    replacement: "resolveTarget({ ...input, providers: withWorkspaceModels(readyProviders(providers), input.cwd) })",
+  },
+  {
+    why: "Carry the per-turn charge when a harness reports dollars for the work.",
+    file: "packages/contracts/src/providerRuntime.ts",
+    pattern: /const TurnTokenUsageCommonFields = \{/,
+    replacement: "const TurnTokenUsageCommonFields = {\n  amountUsd: Schema.optional(Schema.Number.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(0))),",
+  },
+  {
+    why: "Retain Claude’s per-model dollar meter beside its process-wide token meters.",
+    file: "apps/server/src/provider/ClaudeTurnTokenUsage.ts",
+    pattern: /  \{ readonly input: number; readonly output: number \}\n>;/,
+    replacement: "  { readonly input: number; readonly output: number; readonly amountUsd?: number }\n>;",
+  },
+  {
+    why: "A Claude ledger observation may have a charge for this interval.",
+    file: "apps/server/src/provider/ClaudeTurnTokenUsage.ts",
+    pattern: /export interface ClaudeLedgerUsage \{/,
+    replacement: "export interface ClaudeLedgerUsage {\n  readonly amountUsd?: number;",
+  },
+  {
+    why: "Read only finite, nonnegative dollar meters supplied by the SDK.",
+    file: "apps/server/src/provider/ClaudeTurnTokenUsage.ts",
+    pattern: /const ledger = new Map<string, \{ readonly input: number; readonly output: number \}>\(\);/,
+    replacement: "const ledger = new Map<string, { input: number; output: number; amountUsd?: number }>();",
+  },
+  {
+    why: "Keep an unreported amount unknown.",
+    file: "apps/server/src/provider/ClaudeTurnTokenUsage.ts",
+    pattern: /ledger.set\(model, \{ input: input \+ cacheRead \+ cacheWrite, output \}\);/,
+    replacement: `const amount = fields.costUSD;
+    ledger.set(model, { input: input + cacheRead + cacheWrite, output,
+      ...(typeof amount === "number" && Number.isFinite(amount) && amount >= 0 ? { amountUsd: amount } : {}) });`,
+  },
+  {
+    why: "Attribute only dollar growth between the same two SDK ledger snapshots as the tokens.",
+    file: "apps/server/src/provider/ClaudeTurnTokenUsage.ts",
+    pattern: /  return \{ inputTokens, outputTokens \};/,
+    replacement: `  let amountUsd = 0;
+  for (const [model, after] of current) {
+    const before = previous.get(model);
+    const base = before === undefined ? 0 : before.amountUsd;
+    if (after.amountUsd === undefined || base === undefined || after.amountUsd < base) return { inputTokens, outputTokens };
+    amountUsd += after.amountUsd - base;
+  }
+  return { inputTokens, outputTokens, amountUsd };`,
+  },
+  {
+    why: "Combine charges from the interrupted and resumed segments of a steered Claude turn.",
+    file: "apps/server/src/provider/ClaudeTurnTokenUsage.ts",
+    pattern: /        outputTokens: left.outputTokens \+ right.outputTokens,/,
+    replacement: "        outputTokens: left.outputTokens + right.outputTokens,\n        ...(left.amountUsd !== undefined && right.amountUsd !== undefined ? { amountUsd: left.amountUsd + right.amountUsd } : {}),",
+  },
+  {
+    why: "A turn starts with no spend from earlier steering segments.",
+    file: "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts",
+    pattern: /steeredLedgerUsage: \{ inputTokens: 0, outputTokens: 0 \},/,
+    replacement: "steeredLedgerUsage: { inputTokens: 0, outputTokens: 0, amountUsd: 0 },",
+  },
+  {
+    why: "Expose the measured charge through the same provider turn as the usage counts.",
+    file: "apps/server/src/provider/ClaudeTurnTokenUsage.ts",
+    pattern: /  const observedFields = \{/,
+    replacement: "  const observedFields = {\n    ...(observed.ledger?.amountUsd !== undefined ? { amountUsd: observed.ledger.amountUsd } : {}),",
+  },
+  {
+    why: "Read a known subagent edge even after it leaves the recent transcript window.",
+    file: "packages/contracts/src/orchestrationV2.ts",
+    pattern: /export const OrchestrationV2GetThreadProjectionInput = Schema.Struct\(\{\n  threadId: ThreadId,/,
+    replacement: "export const OrchestrationV2GetThreadProjectionInput = Schema.Struct({\n  threadId: ThreadId,\n  childTaskId: Schema.optional(NodeId),",
+  },
+  {
+    why: "A child view pages earlier work with the upstream bounded snapshot cursor.",
+    file: "packages/contracts/src/orchestrationV2.ts",
+    pattern: /    input: OrchestrationV2GetThreadProjectionInput,\n    output: OrchestrationV2ThreadProjection,/,
+    replacement: "    input: OrchestrationV2GetThreadProjectionInput,\n    output: OrchestrationV2ThreadProjection.mapFields(fields => ({ ...fields, historyCursor: Schema.optional(Schema.NullOr(Schema.String)) })),",
+  },
+  {
+    why: "Include the requested historical edge using the indexed, thread-scoped record query.",
+    file: "apps/server/src/ws.ts",
+    pattern: /                  Effect.map\(\n                    \(snapshot\) =>\n                      buildBoundedThreadProjection\(\{\n                        projection: projectThreadProjectionForWire\(snapshot.projection\),\n                        snapshotSequence: snapshot.snapshotSequence,\n                      \}\)\.projection,\n                  \),/,
+    replacement: `                  Effect.map(snapshot => {
+                    const bounded = buildBoundedThreadProjection({
+                      projection: projectThreadProjectionForWire(snapshot.projection), snapshotSequence: snapshot.snapshotSequence,
+                    });
+                    return { ...bounded.projection, historyCursor: bounded.hasMoreHistory ? bounded.historyCursor : null };
+                  }),
+                  Effect.flatMap(projection => input.childTaskId === undefined ? Effect.succeed(projection) :
+                    threadManagement.getThreadRecords(input.threadId, ["subagents"], { subagentIds: [input.childTaskId] }).pipe(
+                      Effect.map(({ subagents }) => ({ ...projection, subagents })),
+                    )),`,
+  },
+  {
+    why: "Describe only the capabilities offered in AmpleFile.",
+    file: "apps/server/src/mcp/OrchestratorMcpService.ts",
+    pattern: /batchThreadCreation: true,([\s\S]*?)maxBatchThreads: 20,/,
+    replacement: "batchThreadCreation: false,\n          threadManagement: false,\n          incrementalThreadRead: true,\n          scheduledTasks: false,\n          maxBatchThreads: 0,",
+  },
+  {
+    why: "A delegated task and a follow-up each enter the parent’s durable request before the engine commits their effects.",
+    file: "apps/server/src/orchestration-v2/Orchestrator.ts",
+    pattern: /^import /,
+    replacement: 'import { DelegationReservationError, delegatedRunTaskId, reserveChild } from "./AmpleFileDelegation.ts";\nimport ',
+  },
+  {
+    why: "A host reservation refusal precedes the commit. Recheck it on retry, including a follow-up wrapped by message dispatch.",
+    file: "apps/server/src/orchestration-v2/Orchestrator.ts",
+    pattern: /          const ceiling = runtimePolicyCeilingCause\(cause\);/,
+    replacement: `          let underlying: unknown = cause;
+          while (isOrchestratorDispatchError(underlying)) underlying = underlying.cause;
+          if (underlying instanceof DelegationReservationError) return yield* cause;
+          const ceiling = runtimePolicyCeilingCause(cause);`,
+  },
+  {
+    why: "Claude sends user-visible replies through the Chat transcript.",
+    file: "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts",
+    pattern: /              CLAUDE_SEND_TO_USER_INSTRUCTIONS \+\n/,
+    replacement: "",
+  },
+  {
+    why: "A recovered outbox cannot run a delegated turn without its live owning Chat.",
+    file: "apps/server/src/orchestration-v2/ProviderTurnStartService.ts",
+    pattern: /^import /,
+    replacement: 'import { checkChildRun, delegatedRunTaskId } from "./AmpleFileDelegation.ts";\nimport ',
+  },
+  {
+    why: "Recheck the durable task owner before provider start, including a queued question or completion wake.",
+    file: "apps/server/src/orchestration-v2/ProviderTurnStartService.ts",
+    pattern: /      const checkpointScope = projection.checkpointScopes.find\(/,
+    replacement: `      const source = message?.notification?.source;
+      const wake = message?.delegatedCompletion?.taskIds ?? (source?.kind === "delegated_task" ? source.taskIds : undefined);
+      const childId = delegatedRunTaskId(projection.thread, run);
+      if (wake?.length || childId) {
+        yield* checkChildRun(threadId, wake?.length ? wake : [childId!], Boolean(wake?.length)).pipe(
+          Effect.mapError(cause => new ProviderTurnStartError({ runId, cause })),
+        );
+      }
+      const checkpointScope = projection.checkpointScopes.find(`,
+  },
+  {
+    why: "Admit a new delegation with its exact parent run and task identities.",
+    file: "apps/server/src/orchestration-v2/Orchestrator.ts",
+    pattern: /      const taskNode: OrchestrationV2ExecutionNode = \{\n        id: taskNodeId,/,
+    replacement: `      yield* reserveChild(task, parentRun.userMessageId, delegatedRunTaskId(parentProjection.thread, parentRun)).pipe(mapDispatchError(command));
+      const taskNode: OrchestrationV2ExecutionNode = {
+        id: taskNodeId,`,
+  },
+  {
+    why: "A send to a finished child is a new delegated task in the same child thread.",
+    file: "apps/server/src/orchestration-v2/Orchestrator.ts",
+    pattern: /    const node: OrchestrationV2ExecutionNode = \{\n      id: taskId,\n      threadId: parentThreadId,/,
+    replacement: `    yield* reserveChild(task, owner.userMessageId, delegatedRunTaskId(parent.thread, owner)).pipe(mapDispatchError(command));
+    const node: OrchestrationV2ExecutionNode = {
+      id: taskId,
+      threadId: parentThreadId,`,
+  },
+  {
+    why: "Guard the decoded target, including a target sent as JSON text, before any launch effect.",
+    file: "apps/server/src/mcp/OrchestratorMcpService.ts",
+    pattern: /      const title = firstLineTitle\(input.title\);\n      const environmentId =/,
+    replacement: '      if (input.isolation === "worktree" || input.target?.environmentId !== undefined || input.target?.projectId !== undefined) return yield* failure("invalid_request", "A child Chat works in its parent’s folder on this Mac.");\n      const title = firstLineTitle(input.title);\n      const environmentId =',
+  },
+  {
+    why: "Only shared-folder delegates reach the launch. Remove upstream's worktree preparation.",
+    file: "apps/server/src/mcp/OrchestratorMcpService.ts",
+    pattern: /      let workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy \| undefined;[\s\S]*?(?=      const parentNodeId = parentRun.rootNodeId;)/,
+    replacement: "",
+  },
+  {
+    why: "The engine inherits the parent's folder for a delegate.",
+    file: "apps/server/src/mcp/OrchestratorMcpService.ts",
+    pattern: /              \.\.\.\(workspaceStrategy === undefined \? \{\} : \{ workspaceStrategy \}\),\n/,
+    replacement: "",
+  },
+  {
+    why: "A delegate shares the Chat's folder.",
+    file: "apps/server/src/mcp/toolkits/orchestrator/tools.ts",
+    pattern: /Separate checkout or PR per child: \`isolation:'worktree'\`\./,
+    replacement: "The child works in the same folder.",
   },
   {
     why: "A new Chat is titled from the person's own words, which the app gives as the title seed. The first message itself also carries AmpleFile's instructions for the Chat.",

@@ -13,3 +13,10 @@ export function displayModelLabel(provider: string, model: string): string {
     ? `${providerLabel} · ${modelLabel}`
     : modelLabel || providerLabel || "Choose Model";
 }
+
+/** Engine child links may carry either a catalog label or a model id. */
+export function childModelLabel(model: string | null | undefined): string {
+  if (!model) return "";
+  if (/\s/.test(model)) return model;
+  return displayModelIdentifier(model).replace(/^GPT (?=\d)/, "GPT-");
+}

@@ -62,6 +62,8 @@ import {
 import { createBackgroundJobService, settleBackgroundJobOnRequest } from "./api/background-jobs.js";
 import { handleComputerControlRoutes } from "./api/computer-control-routes.js";
 import { handleModelDefaultsRoutes } from "./api/model-defaults-routes.js";
+import { outstanding, readDelegatedOutcome } from "./engine/delegated-tasks.js";
+import { handleChildRoutes } from "./api/chat-children.js";
 import { handleChatRoutes } from "./api/chat-routes.js";
 import {
   handleConnectedFolderAppearanceRoutes,
@@ -407,6 +409,17 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
   }
   // Strictly after turn recovery: reconciliation consumes the journal's
   // already-repaired outcomes. It settles requests; it never dispatches one.
+  if (state.engine) {
+    for (const record of state.requests.list()) {
+      const child = record.engineChild;
+      if (!child || record.turns[0]?.settledAt) continue;
+      // The engine can commit its result just before the host exits. Read it once.
+      const seen = await readDelegatedOutcome(state.engine.rpc, child).catch(() => undefined);
+      if (seen && !outstanding(seen.status)) {
+        await state.requests.observeEngineChild(child.taskId, seen.status, seen.model, seen.summary, seen.usage);
+      }
+    }
+  }
   const reconciled = await state.requests.reconcile({ turns: state.turnStore.list() });
   if (reconciled.settled || reconciled.expired) {
     console.info(`AmpleFile reconciled ${reconciled.settled} request turn${reconciled.settled === 1 ? "" : "s"} against the turn journal (${reconciled.expired} ran out of time).`);
@@ -535,6 +548,7 @@ async function handleRequest(state: LocalApiState, req: IncomingMessage, res: Se
   if (await handleModelDefaultsRoutes(request)) return;
   if (await handleAiModelRoutes(request)) return;
   if (await handleComputerControlRoutes(request)) return;
+  if (await handleChildRoutes(request)) return;
   if (await handleChatRoutes(request)) return;
   if (await handleAmpleFileAgentRoutes(request)) return;
   if (await handleRequestRoutes(request)) return;

@@ -1,3 +1,4 @@
+import { fixtureChildLinks, fixtureChildRows } from "./chat-children";
 import type { AgentStatus, TreeEntry, ConnectedFolderCheckpoint, ConnectedFolderCustomizationMap, ConnectedFolderFixtureConversation, ConnectedFolderSummary } from "../types";
 import { automationTriggerSummary, type FolderAutomationView } from "../../../src/shared/automation-presentation";
 import { buildFixtureFileContents, buildFixtureRestorePoints } from "./connected-folder-files";
@@ -78,7 +79,8 @@ export function buildConnectedFolderFixture(): ConnectedFolderUiFixture {
         ],
       }],
       [home.id]: [
-        { id: "fixture-chat-1", title: "Compare contractor estimates", createdAt: ago(0.4), updatedAt: ago(0.4), runtimePreviews: [
+        { id: "fixture-chat-1", children: fixtureChildLinks, title: "Compare contractor estimates", createdAt: ago(0.4), updatedAt: ago(0.4), runtimePreviews: [
+          ...fixtureChildRows.map(row => ({ ...row, id: row.child.id })),
           { id: "thinking-1", kind: "thinking", text: "I compared the scope and **checked the allowance assumptions before summarizing the tradeoffs.", phase: "complete", durationMs: 4_200 },
           { id: "tool-1", kind: "tool", toolName: "read", text: "Read finished", detail: "Kitchen refresh/ideas.md", phase: "complete" },
           { id: "thinking-2", kind: "thinking", text: "", phase: "complete", durationMs: 2_600 },
@@ -87,7 +89,7 @@ export function buildConnectedFolderFixture(): ConnectedFolderUiFixture {
           { id: "tool-4", kind: "tool", toolName: "edit", text: "Edit finished", detail: "/Users/you/Documents/Home projects/Kitchen refresh/ideas.md", phase: "complete" },
           { id: "tool-5", kind: "tool", toolName: "write", text: "Write finished", detail: "weekend checklist.md", phase: "complete" },
           { id: "thinking-3", kind: "thinking", text: "The cabinetry line is the whole difference:\n\n```\nFixed-price quote ....... cabinetry included, no change orders unless the scope itself changes after signing\nAllowance quote ......... cabinetry allowance only, so the final cost moves with the finish choices\n```\n\nI’ll put that in a short table.", phase: "complete", durationMs: 3_900 },
-        ], messages: [{ id: "u1", role: "user", content: "Compare the two estimates and make me a short decision table.", createdAt: now }, { id: "a1", role: "assistant", content: [
+        ], messages: [{ id: "u1", role: "user", content: "Compare the two estimates and make me a short decision table.", createdAt: now }, { id: "a1", role: "assistant", workTrail: fixtureChildRows, content: [
           "I compared the scope, allowances, and timelines. The biggest difference is cabinetry: one quote is fixed-price, while the other leaves it as an allowance.",
           "",
           "### Short decision table",

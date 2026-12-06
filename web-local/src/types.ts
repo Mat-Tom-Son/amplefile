@@ -57,6 +57,7 @@ export interface TreeEntry {
 }
 
 export interface ConversationSummary {
+  children?: import("../../src/shared/chat-child").ChatChildLink[];
   id: string;
   title: string;
   createdAt?: string;
@@ -121,6 +122,8 @@ export type ChatMessageWorkTrailEntry = import("../../src/shared/chat-presentati
 export type AgentActivityPhase = NonNullable<ChatMessageWorkTrailEntry["phase"]>;
 export interface RuntimePreviewEntry extends Omit<import("../../src/shared/chat-presentation").ChatLiveWorkTrailEntry, "kind"> {
   kind: "thinking" | "tool" | "progress" | "command";
+  /** A light Engine transcript already supplies the step label. */
+  recordedTitle?: string;
 }
 
 export type ChatActivityStatus = "running" | "attention";

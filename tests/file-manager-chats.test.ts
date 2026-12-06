@@ -55,7 +55,7 @@ async function mount(t: test.TestContext, options: { api?: ApiAnswer; storage?: 
   }), createElement(ToastHost), createElement(ConfirmDialogHost)));
   await render();
   const section = () => dom.container.querySelector<HTMLElement>('nav section[aria-label="Chats"]');
-  const rows = () => [...section()!.querySelectorAll<HTMLButtonElement>('li button[title]:first-child')].filter(button => !button.closest('[inert]'));
+  const rows = () => [...section()!.querySelectorAll<HTMLButtonElement>('li button.fm-sidebar-item[title]')].filter(button => !button.closest('[inert]'));
   const row = (title: string) => rows().find(button => button.title.startsWith(title + " —"))!;
   const button = (text: string, root: ParentNode = dom.container) => [...root.querySelectorAll("button")].find(item => item.textContent === text)!;
   const click = (item: HTMLButtonElement) => dom.act(async () => { item.click(); });
@@ -262,14 +262,14 @@ test("the sidebar omits Chats when every Connected Folder has an empty list", as
 test("preview Chats show bare symbols or tinted folders with activity badges and open the sample transcript offline", async t => {
   const view = await mount(t, { fixture: true });
   assert.deepEqual(view.rows().slice(0, 3).map(button => button.title), [
+    "Compare contractor estimates — Home projects · Asked You a Question",
     "Choose the shower tile — Bathroom remodel · Asked You a Question",
-    "Compare contractor estimates — Home projects · New Reply",
     "Compare JR Pass options — Japan trip · Working",
   ]);
   const home = [...view.dom.container.querySelectorAll<HTMLButtonElement>('[aria-labelledby="fm-connected-folders-heading"] button')].find(item => item.textContent?.startsWith("Home projects"))!;
   const unread = view.row("Compare contractor estimates");
   assert.ok(home.querySelector(".fm-ic-folder.is-tinted .fm-folder-symbol"));
-  for (const [row, status, color] of [[unread, "attention", "#0d74ce"], [view.row("Choose the shower tile"), "question", "#0f8a8a"]] as const) {
+  for (const [row, status, color] of [[unread, "question", "#0d74ce"], [view.row("Choose the shower tile"), "question", "#0f8a8a"]] as const) {
     const symbol = row.querySelector<HTMLElement>(".fm-chat-symbol");
     assert.equal(symbol?.style.getPropertyValue("--fm-chat-symbol-color"), color);
     assert.ok(symbol.querySelector(`.fm-chat-badge.is-${status}`));
@@ -284,6 +284,138 @@ test("preview Chats show bare symbols or tinted folders with activity badges and
   assert.match(view.dom.container.querySelector(".message-list")!.textContent!, /cabinetry/);
   assert.ok(!view.row("Compare contractor estimates").textContent!.includes("New Reply"));
   assert.ok(!view.requests.some(request => request.path.includes("/conversations")));
+});
+
+test("both Chat lists fold children independently and open the selected child's work", async t => {
+  const view = await mount(t, { fixture: true });
+  const title = "Compare contractor estimates";
+  const disclosure = (root: ParentNode) => root.querySelector<HTMLButtonElement>(`button[aria-label$="Children of ${title}"]`)!;
+  const detail = () => view.dom.container.querySelector<HTMLElement>('[aria-label="Subagent Work"]')!;
+  assert.equal(view.titleButton().textContent, "Compare Prices");
+  assert.match(detail().querySelector(".message.user")!.textContent!, /Compare the two contractor estimates/);
+  assert.equal(detail().querySelector(".message.assistant strong")?.textContent, "cabinetry allowances");
+  assert.match(detail().querySelector('[aria-label="Turn Steps"]')!.textContent!, /Read Estimates/);
+  assert.match(detail().querySelector("form label")!.textContent!, /Should the comparison include sales tax/);
+  assert.equal(detail().querySelector(".composer"), null);
+  assert.match(detail().textContent!, /Follow up in the parent Chat/);
+  assert.equal(disclosure(view.section()!).getAttribute("aria-expanded"), "false");
+  await view.click(disclosure(view.section()!));
+  const prices = view.row("Compare Prices");
+  assert.equal(prices.querySelector(".fm-chat-detail")?.textContent, "Question · GPT-6.2 Astra");
+  assert.match(prices.getAttribute("aria-label")!, /Codex/);
+  assert.equal(prices.querySelector(".fm-sidebar-icon"), null);
+  await view.click(view.row("Check the Scope"));
+  assert.equal(view.titleButton().textContent, "Check the Scope");
+  assert.match(detail().querySelector(".child-meta")!.textContent!, /Done.*Claude Code · Sonnet 5 · 9s/);
+  await view.click(view.button(title, detail()));
+  assert.equal(detail(), null);
+  const turn = view.dom.container.querySelector<HTMLElement>(".message-list .work-steps:has(.child-work-row)")!;
+  const toggle = turn.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+  assert.match(toggle.textContent!, /4 Child Chats/);
+  await view.click(toggle);
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  await view.click(toggle);
+  const rows = turn.querySelectorAll<HTMLButtonElement>(".child-work-row");
+  assert.equal(rows.length, 4);
+  assert.match(rows[0]!.getAttribute("aria-label")!, /Check the Scope · Claude Code · Sonnet 5 · Done · 9s/);
+  await view.click(rows[0]!);
+  assert.equal(view.titleButton().textContent, "Check the Scope");
+  await view.click(view.dom.container.querySelector<HTMLButtonElement>('aside [aria-label="Back to Parent Chat"]')!);
+  assert.equal(view.titleButton().textContent, title);
+  await view.click(view.titleButton());
+  const menu = view.dom.container.querySelector('[role="menu"]')!;
+  assert.equal(disclosure(menu).getAttribute("aria-expanded"), "false");
+  assert.equal(menu.textContent!.includes("Summarize Allowances"), false);
+  await view.click(disclosure(menu));
+  const child = [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')].find(button => button.textContent?.includes("Summarize Allowances"))!;
+  assert.match(child.textContent!, /Done · GPT-6.2 Astra/);
+  assert.match(child.getAttribute("aria-label")!, /Codex/);
+  await view.click(child);
+  assert.equal(view.titleButton().textContent, "Summarize Allowances");
+  await view.click(disclosure(view.section()!));
+  assert.ok(!view.row("Compare Prices"));
+  assert.match(view.row(title).textContent!, /Question/);
+  await view.click(disclosure(view.section()!));
+  await view.click(view.row("Compare Prices"));
+  await view.click(view.button("Include Tax", detail()));
+  assert.equal(detail().querySelector("form"), null);
+  assert.match(detail().querySelector(".child-meta")!.textContent!, /Working.*Codex/);
+  assert.equal(view.row("Compare Prices").querySelector(".fm-chat-detail")?.textContent, "Working · GPT-6.2 Astra");
+  await view.click(view.button(title, detail()));
+  await view.click(view.row("Compare Prices"));
+  assert.equal(detail().querySelector("form"), null);
+});
+
+test("a large Chat family keeps nested assignments distinct and submits a complete answer on retry", async t => {
+  const title = "Review the estimates";
+  const children = Array.from({ length: 12 }, (_, i) => ({
+    path: ["compare-" + i], title: "Review allowance " + (i + 1), harness: "Claude Code", model: "Sonnet 5", status: "Done",
+  }));
+  const last = children.at(-1)!;
+  const nested = { path: [...last.path, "tax"], title: "Compare all of the regional sales taxes in the contractor estimates",
+    harness: "Codex", model: "gpt-6.2-astra", status: "Question" };
+  const chat = { ...summary("estimate", title, 1), children: [...children, nested] };
+  const nestedRoute = base + "/studio/conversations/estimate/children?child=compare-11&child=tax";
+  const attempts: unknown[] = [];
+  const task = { id: "tax", threadId: "thread-tax", origin: "app_owned", title: nested.title, harness: "Codex",
+    model: nested.model, status: "waiting", startedAt: Date.now() - 9000, completedAt: null };
+  const prompt = "Compare each region.";
+  const view = await mount(t, { folders: [folders[0]!], api: (path, init) => {
+    if (path.endsWith("/conversations")) return { conversations: [chat] };
+    if (path === nestedRoute && init.method === "POST") {
+      attempts.push(init.body);
+      if (attempts.length === 1) throw new Error("Could not deliver the answer.");
+      return { answered: true };
+    }
+    if (path === nestedRoute) return {
+      child: task, prompt, children: [], earlier: "first",
+      steps: [{ id: "prompt", title: "Message", text: prompt }, { id: "reply", title: "Reply", text: "The **rate** varies by region." }],
+      questions: attempts.length === 2 ? [] : [{ requestId: "regions", questions: [
+        { id: "locations", question: "Which regions?", multiSelect: true, required: true, minSelections: 2, options: [
+          { label: "North", value: "north-id" }, { label: "South", value: "south-id" }, { label: "West", value: "west-id" },
+        ] },
+        { id: "note", question: "What should I include?", options: [], initialAnswer: "  Include exemptions.\n" },
+      ] }],
+    };
+    if (path === nestedRoute + "&before=first") return { earlier: null, steps: [{ id: "prompt", title: "Message", text: prompt }] };
+    if (path.endsWith("children?child=compare-11")) return { child: { ...task, id: "compare-11", title: last.title },
+      prompt: "Compare both quotes.", children: [task], steps: [], questions: [] };
+  } });
+  const show = (name: string) => view.section()!.querySelector<HTMLButtonElement>(`[aria-label="Show Children of ${name}"]`)!;
+  await view.click(show(title));
+  assert.equal(view.rows().length, 13);
+  await view.click(show(last.title));
+  assert.equal(view.rows().length, 14);
+  assert.equal(view.row(nested.title).querySelector(".fm-chat-detail")?.textContent, "Question · GPT-6.2 Astra");
+  await view.click(view.row(nested.title));
+  const detail = () => view.dom.container.querySelector<HTMLElement>('[aria-label="Subagent Work"]')!;
+  assert.equal(view.titleButton().textContent, nested.title);
+  assert.equal(detail().querySelector(".child-breadcrumb")?.textContent, last.title);
+  await view.click(view.button("Load Earlier Messages", detail()));
+  assert.equal(detail().querySelectorAll(".message.user").length, 1);
+  assert.equal(detail().querySelector(".message.assistant strong")?.textContent, "rate");
+  const choice = (label: string) => view.button(label, detail());
+  await view.click(choice("North"));
+  assert.equal(choice("Send Answer").disabled, true);
+  await view.click(choice("South"));
+  assert.equal(choice("Send Answer").disabled, false);
+  await view.click(choice("Send Answer"));
+  assert.match(detail().querySelector('[role="alert"]')!.textContent!, /Could not deliver/);
+  assert.equal(choice("North").getAttribute("aria-pressed"), "true");
+  await view.click(choice("Send Answer"));
+  const expected = { requestId: "regions", answers: { locations: ["north-id", "south-id"], note: "  Include exemptions.\n" } };
+  assert.deepEqual(attempts, [expected, expected]);
+  assert.equal(detail().querySelector("form"), null);
+  await view.click(view.button(last.title, detail()));
+  assert.equal(view.titleButton().textContent, last.title);
+  assert.equal(detail().querySelector(".child-breadcrumb")?.textContent, title);
+  await view.click(detail().querySelector<HTMLButtonElement>(".child-work-row")!);
+  assert.equal(view.titleButton().textContent, nested.title);
+  const back = () => view.dom.container.querySelector<HTMLButtonElement>('aside [aria-label="Back to Parent Chat"]')!;
+  await view.click(back());
+  await view.click(back());
+  assert.equal(view.titleButton().textContent, title);
+  assert.equal(detail(), null);
 });
 
 test("Chat and menu exits preserve the outgoing view and both motion preferences clear it immediately", async t => {
@@ -310,6 +442,15 @@ test("Chat and menu exits preserve the outgoing view and both motion preferences
     assert.equal(leaving?.querySelector("button")?.title, idle.title);
     assert.equal(view.rows().length, 6);
     assert.ok(!view.rows().some(row => row.title === idle.title));
+
+    const parentBack = view.dom.container.querySelector<HTMLButtonElement>('aside [aria-label="Back to Parent Chat"]')!;
+    await view.click(parentBack);
+    const departingChild = view.dom.container.querySelector('[data-exit-ghost="chat"]')!;
+    assert.ok(departingChild.hasAttribute("inert") && departingChild.querySelector(".child-breadcrumb"));
+    const parentTurn = view.dom.container.querySelector<HTMLElement>('.fm-tab-chat:not([inert]) .child-parent-chat:not([hidden])')!;
+    await view.click(parentTurn.querySelector<HTMLButtonElement>('.child-work-row[aria-label^="Compare Prices"]')!);
+    assert.equal(view.titleButton().textContent, "Compare Prices");
+    assert.ok(view.dom.container.querySelector('[data-exit-ghost="chat"] .child-parent-chat:not([hidden])'));
 
     for (const preference of ["system", "app"]) {
       device.matches = false;

@@ -10,6 +10,7 @@ import type { EngineChats } from "./engine-conversation-client.js";
 import { HarnessChoices, harnessCatalog } from "./harness-choices.js";
 import { EngineDisconnected, EngineTimeout, type EngineConnection, type EngineRpc, type EngineStream, type EngineTurnConnection } from "./engine-rpc.js";
 import { startEngine, type EngineLaunch, type RunningEngine } from "./engine-supervisor.js";
+import { childToolOwner } from "./child-work.js";
 import { startHostToolServer } from "./host-tools.js";
 
 interface EngineChatsLaunch extends Omit<EngineLaunch, "hostTools"> {
@@ -41,7 +42,7 @@ async function withoutPersonalSetup(engineHome: string): Promise<Record<string, 
   await symlink(join(process.env.CODEX_HOME ?? join(homedir(), ".codex"), "auth.json"), join(codexHome, "auth.json")).catch(() => undefined);
   return {
     codex: { driver: "codex", config: { homePath: codexHome } },
-    claudeAgent: { driver: "claudeAgent", config: { idleCompaction: "off", launchArgs: "--setting-sources project,local --strict-mcp-config --disallowedTools AskUserQuestion" } },
+    claudeAgent: { driver: "claudeAgent", config: { idleCompaction: "off", launchArgs: "--setting-sources project,local --strict-mcp-config" } },
   };
 }
 
@@ -193,8 +194,8 @@ async function waitForRuntimeReady(rpc: EngineConnection, timeoutMs: number): Pr
 
 export async function startEngineChats(launch: EngineChatsLaunch): Promise<RunningEngineChats> {
   const { harness: wanted, model: wantedModel, warn = console.warn, ...engineLaunch } = launch;
-  const tools = await startHostToolServer();
-  const link = new EngineLink(
+  const tools = await startHostToolServer(id => childToolOwner(link, id));
+  const link: EngineLink = new EngineLink(
     () => startEngine({ ...engineLaunch, hostTools: { url: tools.url, token: tools.token } }),
     async rpc => {
       await waitForRuntimeReady(rpc, engineLaunch.readyTimeoutMs ?? 30_000);

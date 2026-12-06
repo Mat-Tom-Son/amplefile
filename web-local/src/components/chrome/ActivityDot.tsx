@@ -16,3 +16,7 @@ export function ActivityDot({ status }: { status: ChatActivityStatus }) {
     </span>
   );
 }
+
+export function ChatStatusBadge({ status, exitKey }: { status: ChatActivityStatus | "question"; exitKey?: string }) {
+  return <span className={`fm-chat-badge is-${status}`} data-exit-motion={exitKey ? "fade" : undefined} data-exit-key={exitKey} aria-hidden="true">{status === "question" ? "?" : <ActivityDot status={status} />}</span>;
+}

@@ -247,6 +247,8 @@ export interface AmpleFileActWaitingRef {
 }
 
 export interface AmpleFileActRequestSummary extends AmpleFileActRequestRef {
+  engineChild?: import("../requests/request-records.js").EngineChildRecord;
+  delegatedChildren?: Array<{ requestId: string; parentRequestId: string | null } & import("../requests/request-records.js").EngineChildRecord>;
   surface: AmpleFileRequestSurface;
   createdAt: string;
   updatedAt: string;

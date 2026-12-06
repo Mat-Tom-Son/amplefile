@@ -184,7 +184,7 @@ export async function noteChildQuestionsSeenByRunningParent(state: LocalApiState
  */
 export function childTurnAwaitsDelivery(state: LocalApiState, parent: AmpleFileRequestRecord, child: AmpleFileRequestRecord): boolean {
   const turn = child.turns.at(-1)!;
-  if (turn.settledAt === null || parent.deliveredChildTaskIds.includes(turn.taskId)) return false;
+  if (child.engineChild || turn.settledAt === null || parent.deliveredChildTaskIds.includes(turn.taskId)) return false;
   if (turn.state !== "succeeded" || child.results.some((result) => result.taskId === turn.taskId)) return true;
   const waiting = waitingQuestions(state, child.requestId);
   const seen = new Set(parent.seenQuestionIds ?? []);
@@ -412,6 +412,7 @@ export function requestSummaryView(state: LocalApiState, record: AmpleFileReques
   return {
     ...toActRequestRef(state, record),
     surface: record.surface,
+    ...(record.engineChild ? { engineChild: record.engineChild } : {}),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     settledAt: record.settledAt,

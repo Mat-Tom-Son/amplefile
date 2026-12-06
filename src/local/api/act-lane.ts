@@ -755,7 +755,11 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
         .filter((record) => record.requestId === record.rootId)
         .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
       return {
-        requests: roots.map((record) => requestSummaryView(state, record)),
+        requests: roots.map(record => {
+          const delegatedChildren = state.requests.rootDescendants(record.rootId).flatMap(child => child.engineChild
+            ? [{ requestId: child.requestId, parentRequestId: child.parentRequestId, ...child.engineChild }] : []);
+          return { ...requestSummaryView(state, record), ...(delegatedChildren.length ? { delegatedChildren } : {}) };
+        }),
         truncated: false,
       };
     },

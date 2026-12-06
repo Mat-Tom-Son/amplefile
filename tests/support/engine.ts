@@ -4,12 +4,20 @@
  * Chats hand `startFakeEngineChats()`'s `engine` to `startLocalApi({ engine })`
  * or to an `EngineConversationClient`.
  */
+import { randomUUID } from "node:crypto";
 import { after } from "node:test";
 import { join } from "node:path";
 import { HarnessChoices } from "../../src/local/engine/harness-choices.js";
 import type { EngineRpc } from "../../src/local/engine/engine-rpc.js";
 import { startHostToolServer } from "../../src/local/engine/host-tools.js";
 import type { EngineChats } from "../../src/local/engine/engine-conversation-client.js";
+
+/** T3 stableCommandId and IdAllocator encode each component at its own level. */
+export function delegationIds(key: string = randomUUID(), session: string = randomUUID()) {
+  const command = encodeURIComponent(`command:mcp:${encodeURIComponent(session)}:delegate-task:${encodeURIComponent(key)}`);
+  return { taskId: "node:delegated-task:" + command, threadId: "thread:delegated-task:" + command,
+    messageId: "message:delegated-task:" + command };
+}
 
 /** Sends one engine event for the turn. `inRun: false` is for the event that ends the run. */
 export type SendFrame = (type: string, payload: any, inRun?: boolean) => void;
@@ -21,6 +29,8 @@ export interface ScriptedTurn {
   text: string;
   /** Calls one of the Chat's AmpleFile tools the way a harness does, and answers with the tool's JSON-RPC reply. */
   callTool(name: string, args?: Record<string, unknown>): Promise<any>;
+  /** Engine-to-host admission, before a replayed child starts on its selected harness. */
+  reserveChild(taskId: string, threadId: string, harness: string, model: string, title: string): Promise<void>;
   /** The names of the tools this Chat offers. */
   listTools(): Promise<string[]>;
 }
@@ -121,6 +131,11 @@ export function fakeEngine(script: TurnScript, answers: Record<string, unknown> 
     // A fast reply may complete before dispatch returns. Later events go only to current subscribers.
     script(messageId, send, {
       threadId, text,
+      async reserveChild(taskId, childThreadId, harness, model, title) {
+        const reply = await ask(threadId, { method: "delegation/reserve", params: { parentMessageId: messageId,
+          taskId, parentThreadId: threadId, threadId: childThreadId, harness, model, title, assignment: title } });
+        if (!reply.result?.recorded) throw new Error(reply.error?.message ?? "Child admission failed.");
+      },
       callTool: (name, args = {}) => ask(threadId, { method: "tools/call", params: { name, arguments: { amplefileCall: messageId.slice(0, -6) + String(++nextCall).padStart(6, "0"), ...args } } }),
       listTools: async () => (await ask(threadId, { method: "tools/list" })).result.tools.map((tool: { name: string }) => tool.name),
     });
@@ -129,6 +144,9 @@ export function fakeEngine(script: TurnScript, answers: Record<string, unknown> 
     if (tag === "server.getConfig" || tag === "server.refreshProviders") {
       return answers[tag] ?? { providers: [{ instanceId: "codex", installed: true, status: "ready",
         models: [{ slug: "some-model" }], slashCommands: [{ name: "compact" }] }] };
+    }
+    if (tag === "orchestration.getThreadProjection" && projections.has(payload.threadId)) {
+      return structuredClone({ thread: { id: payload.threadId }, ...projections.get(payload.threadId) });
     }
     if (tag === "server.getSettings") return { ...settings };
     if (tag === "server.updateSettings") Object.assign(settings, payload.patch);
@@ -173,11 +191,12 @@ export function fakeEngine(script: TurnScript, answers: Record<string, unknown> 
       }));
     }
     if (tag === "orchestration.dispatchCommand" && payload.type === "runtime-request.respond") {
-      const request = projections.get(payload.threadId)?.runtimeRequests!.find(row => row.id === payload.requestId);
+      const projection = projections.get(payload.threadId) ?? answers["orchestration.getThreadProjection"] as { runtimeRequests?: any[] } | undefined;
+      const request = projection?.runtimeRequests?.find(row => row.id === payload.requestId);
       if (!request || request.status !== "pending") throw new Error("Runtime request is resolved.");
       if (request.responseCapability.type === "not_resumable") throw new Error(request.responseCapability.reason);
       if (request.kind === "user_input" && request.responseCapability.type === "live" && !payload.answers) throw new Error("User input requires answers.");
-      Object.assign(request, { status: "resolved", decision: payload.decision });
+      Object.assign(request, { status: "resolved", decision: payload.decision, answers: payload.answers });
       emit(payload.threadId, { kind: "event", event: { type: "runtime-request.updated", payload: request } });
     }
     if (tag === "orchestration.getTurnItem" && answers[tag]) return answers[tag];

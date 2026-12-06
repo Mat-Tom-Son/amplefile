@@ -1,3 +1,7 @@
+import { useMemo } from "react";
+import type { TreeEntry } from "../types";
+import { api } from "./api";
+import { resolveFixtureConnectedFolderPathCandidates } from "./connected-folder-path-links";
 import { maxChatFileLinkCandidates } from "../../../src/shared/chat-presentation";
 
 interface LinkRequest {
@@ -57,4 +61,14 @@ export function batchChatFileLinks(lookup: (paths: string[], signal: AbortSignal
       if (cancel) signal?.removeEventListener("abort", cancel);
     }
   };
+}
+
+export function useChatFileLinks(connectedFolderId?: string, fixtureEntries?: TreeEntry[]) {
+  return useMemo(() => connectedFolderId ? batchChatFileLinks(async (paths, signal) => {
+    if (fixtureEntries) return resolveFixtureConnectedFolderPathCandidates(paths, fixtureEntries);
+    const result = await api<{ links: Array<[string, string]> }>(`/api/connected-folders/${encodeURIComponent(connectedFolderId)}/paths-exist?view=links`, {
+      method: "POST", body: { paths }, signal,
+    });
+    return new Map(result.links);
+  }) : undefined, [connectedFolderId, fixtureEntries]);
 }

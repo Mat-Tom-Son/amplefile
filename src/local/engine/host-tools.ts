@@ -1,12 +1,13 @@
 /**
  * AmpleFile's tools, served to whichever harness runs a Chat.
  *
- * The AmpleFile Engine forwards each Chat session's tool traffic here with the
+ * The AmpleFile Engine forwards calls to its host tool source here with the
  * session's thread id (see scripts/engine-edits.mjs), so one endpoint gives
  * Pi, Codex and Claude Code the same tools and knows which Chat is calling.
  * It speaks the tool protocol's plain request-and-answer form: one JSON
  * request in, one JSON answer out.
  */
+import type { ChildAdmission } from "./delegated-tasks.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 
@@ -43,6 +44,9 @@ interface HostToolSession {
   /** The Chat's folder, given to tools as their working directory. */
   cwd: string;
   tools: HostTool[];
+  ownsDelegation?: (threadId: string, ids: string[], wake: boolean) => boolean;
+  reserveChild?: (child: ChildAdmission) => Promise<void>;
+  forChild?: (threadId: string, ownerMessageId: string) => HostToolSession | undefined;
 }
 
 export interface HostToolServer {
@@ -107,9 +111,11 @@ async function answer(session: HostToolSession | undefined, message: RpcRequest,
   }
 }
 
-export async function startHostToolServer(): Promise<HostToolServer> {
+export async function startHostToolServer(childOwner?: (id: string) => Promise<{ threadId: string; messageId: string } | undefined>): Promise<HostToolServer> {
   const token = randomBytes(32).toString("base64url");
   const sessions = new Map<string, HostToolSession>();
+
+  const delegatedSessions = new Map<string, HostToolSession>();
 
   const server: Server = createServer((request, response) => {
     const reply = (status: number, body?: unknown) => {
@@ -131,7 +137,26 @@ export async function startHostToolServer(): Promise<HostToolServer> {
       response.once("close", () => { if (!response.writableEnded) stopped.abort(); });
       const thread = request.headers["x-amplefile-thread"];
       try {
-        reply(200, { jsonrpc: "2.0", id: message.id, result: await answer(sessions.get(String(thread)), message, stopped.signal) });
+        let session = sessions.get(String(thread));
+        if (message.method === "delegation/active") {
+          const owner = session ?? delegatedSessions.get(String(thread));
+          const { taskIds, wake } = message.params;
+          const recorded = Array.isArray(taskIds) && taskIds.length > 0 && owner?.ownsDelegation?.(String(thread), taskIds, wake === true);
+          return reply(200, { jsonrpc: "2.0", id: message.id, result: { recorded: Boolean(recorded) } });
+        }
+        if (message.method === "delegation/reserve") {
+          const owner = session ?? delegatedSessions.get(String(thread));
+          const child: ChildAdmission = message.params;
+          if (!owner?.reserveChild || child?.parentThreadId !== thread) throw new Error("The parent Chat is unavailable.");
+          await owner.reserveChild(child);
+          delegatedSessions.set(child.threadId, owner);
+          return reply(200, { jsonrpc: "2.0", id: message.id, result: { recorded: true } });
+        }
+        if (!session && childOwner && thread && sessions.size && (message.method === "tools/list" || message.method === "tools/call")) {
+          const owner = await childOwner(String(thread)).catch(() => undefined);
+          if (owner) session = sessions.get(owner.threadId)?.forChild?.(String(thread), owner.messageId);
+        }
+        reply(200, { jsonrpc: "2.0", id: message.id, result: await answer(session, message, stopped.signal) });
       } catch (error) {
         reply(200, { jsonrpc: "2.0", id: message.id, error: { code: (error as { code?: number }).code ?? -32603, message: error instanceof Error ? error.message : String(error) } });
       }
@@ -148,7 +173,10 @@ export async function startHostToolServer(): Promise<HostToolServer> {
     token,
     offer(threadId, session) {
       sessions.set(threadId, session);
-      return () => { if (sessions.get(threadId) === session) sessions.delete(threadId); };
+      return () => {
+        if (sessions.get(threadId) === session) sessions.delete(threadId);
+        for (const [id, owner] of delegatedSessions) if (owner === session) delegatedSessions.delete(id);
+      };
     },
     close: () => new Promise(resolve => {
       server.close(() => resolve());

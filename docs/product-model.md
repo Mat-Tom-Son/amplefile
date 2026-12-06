@@ -1054,6 +1054,17 @@ ask asynchronous questions while independent work continues, send input to
 terminal jobs, and create managed Git working copies
 ([Worker tools](worker-tools.md)).
 
+### Child Chats
+
+When a Worker uses subagents, each has a row in the parent’s work trail.
+Click to read its assignment, progress and result, or answer its question.
+**Back to Parent Chat** returns one level. The disclosure beside a Chat in
+the sidebar and Chat title menu shows the children beneath it. It starts
+folded. A child’s Question or Working status stays visible on its parent.
+The AmpleFile Agent offers the same child views in the menu-bar popover.
+A delegated child uses the selected harness and model in the parent’s folder.
+Its file changes belong to that Worker turn’s History and receipt.
+
 ## A Connected Folder is a view of a folder, not a new file format
 
 There are two honest ways to make a Connected Folder:

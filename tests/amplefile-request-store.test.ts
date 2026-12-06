@@ -58,6 +58,36 @@ function stateInput(overrides: Partial<AmpleFileRequestStateInput> = {}): AmpleF
   };
 }
 
+test("delegates share the root budget, survive restart, and a repeated terminal observation bills once", async t => {
+  const rootPath = await temporaryRoot(t);
+  const store = await AmpleFileRequestStore.open({ rootPath, providerBudgetUsd: 1 });
+  const owner = { conversationId: "chat-7997aa55-c36b-438a-a2ab-0f21860ad8a6" };
+  const parentTaskId = "task-193f3ad6-b266-4d84-a20f-6cb677f69907";
+  const root = await store.beginRoot({ kind: "agent", owner, surface: "popover", taskId: parentTaskId });
+  const command = encodeURIComponent("command:mcp:494fe744-d0c8-4af6-ab0f-eaa06d1fe070:delegate-task:7b165eb1-5726-4de2-a170-912e5f000002");
+  const nodeId = "node:delegated-task:" + command;
+  const admission = { parentTaskId, kind: "agent" as const, owner, surface: "popover" as const,
+    taskId: "task-fc053798-b5f2-41e1-b00a-f7a14a790cdd", engineChild: { threadId: "thread:delegated-task:" + command,
+      parentThreadId: "dd34528a-ca9f-50e9-8c16-18fea8a71679",
+      taskId: nodeId, title: "Proof", harness: "codex", model: "gpt-6.2-astra", status: "pending" as const, summary: "" } };
+  const child = await store.beginChild(admission);
+  assert.equal((await store.beginChild(admission)).requestId, child.requestId);
+  await store.observeEngineChild(nodeId, "waiting", "executed", "");
+  assert.equal(store.get(child.requestId)?.state, "waiting");
+  const usage = { provider: "codex", modelId: "executed", inputTokens: 9, outputTokens: 2, amountUsd: 1.5 };
+  await store.observeEngineChild(nodeId, "completed", "executed", "Reviewed.", usage);
+  await store.observeEngineChild(nodeId, "completed", "executed", "Reviewed.", usage);
+  assert.equal(store.get(root.requestId)?.limitHit?.limit, "providerBudget");
+  assert.throws(() => store.assertCanContinue(root.requestId), AmpleFileRequestLimitError);
+  assert.equal(store.get(child.requestId)?.usage.amountUsd, 1.5);
+  await store.flush();
+  const reopened = await AmpleFileRequestStore.open({ rootPath });
+  await reopened.reconcile({ turns: [] });
+  assert.deepEqual(reopened.get(child.requestId)?.engineChild, { ...admission.engineChild, model: "executed", status: "completed", summary: "Reviewed." });
+  assert.equal(reopened.byEngineTaskId(nodeId)?.turns[0]?.taskId, admission.taskId);
+  assert.equal(reopened.latestForConversation(owner.conversationId)?.requestId, root.requestId);
+  assert.equal(reopened.get(child.requestId)?.turns.length, 1);
+});
 test("asynchronous questions and queued answers survive reopening without dispatching a turn", async t => {
   const root = await temporaryRoot(t);
   const store = await AmpleFileRequestStore.open({ rootPath: root });

@@ -157,8 +157,51 @@ export async function getClient(
       },
     },
   };
+  const delegatedTaskIds = new Map<string, string>();
   const client: ConversationClient = new EngineConversationClient(conversationId, connectedFolderRoot, state.engine, {
     ...options,
+    delegations: {
+      canRun(taskId, wake) {
+        const child = state.requests.byEngineTaskId(taskId);
+        const requestId = wake ? child?.parentRequestId : child?.requestId;
+        if (!requestId) return false;
+        try { state.requests.assertCanContinue(requestId); return true; }
+        catch { return false; }
+      },
+      async reserve(parentTaskId, child) {
+        const parent = state.requests.byTaskId(parentTaskId);
+        if (!parent) throw new Error("The parent request is unavailable.");
+        const { taskId, parentThreadId, threadId, title, harness, model } = child;
+        const saved = await state.requests.beginChild({ parentTaskId, taskId: `task-${randomUUID()}`, surface: parent.surface,
+          kind: connectedFolderId === ampleFileAgentScopeId ? "agent" : "connected-folder",
+          owner: parent.owner, content: child.assignment,
+          engineChild: { taskId, parentThreadId, threadId, title, harness, model, status: "pending", summary: "" },
+        });
+        const localTaskId = saved.turns[0]!.taskId;
+        if (!delegatedTaskIds.has(taskId)) {
+          delegatedTaskIds.set(taskId, localTaskId);
+          state.kernel.startTask({ id: localTaskId, kind: "assistant_turn", connectedFolderId, conversationId,
+            actor: { kind: "assistant", connectedFolderId, conversationId, cwd: connectedFolderRoot } });
+        }
+        publishControlHint(state, "connected-folders", connectedFolderId);
+        return localTaskId;
+      },
+      async observe(taskId, status, model, result, usage) {
+        const terminal = ["completed", "cancelled", "interrupted", "failed"].includes(status);
+        await state.requests.observeEngineChild(taskId, status, model, result, usage);
+        const localTaskId = delegatedTaskIds.get(taskId);
+        if (terminal && localTaskId) {
+          state.kernel.finishTask(localTaskId);
+          delegatedTaskIds.delete(taskId);
+        }
+      },
+    },
+    onChildTask: () => {
+      const task = state.kernel.startTask({ kind: "assistant_turn", connectedFolderId, conversationId,
+        actor: { kind: "assistant", connectedFolderId, conversationId, cwd: connectedFolderRoot } });
+      return () => { state.kernel.finishTask(task.id); };
+    },
+    onChildrenChanged: () => publishControlHint(state, "connected-folders", connectedFolderId),
     onFileWrite: event => noteFileToolWrite(state, event),
     connectedFolderId,
     ...(state.computerControl ? { computer: state.computerControl } : {}),

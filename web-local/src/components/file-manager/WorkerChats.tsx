@@ -1,9 +1,13 @@
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
+import { childAttention, childBranches, childDetail, type ChatChildBranch, type ChatChildLink } from "../../../../src/shared/chat-child";
+import { childModelLabel } from "../../lib/model-display";
+import { ChildMark, ChildStatus } from "../chat/ChildChatRow";
+import { ChildDisclosure } from "../chat/ChildDisclosure";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type RefObject } from "react";
 import { Add16Regular, Checkmark16Regular, ChevronDown16Regular, ChevronRight16Regular, MoreHorizontal16Regular } from "@fluentui/react-icons";
 
 import { untitledChatLabel } from "../../constants";
 import { readStoredJsonValue, writeStoredJsonValue } from "../../lib/storage";
-import { ActivityDot } from "../chrome/ActivityDot";
+import { ChatStatusBadge } from "../chrome/ActivityDot";
 import type { ChatActivityStatus, ConnectedFolderSummary, ConversationSummary } from "../../types";
 import { chatActivityKey } from "../../lib/chat-lifecycle";
 import type { FolderLook } from "./FileEntries";
@@ -12,6 +16,7 @@ import type { QuickMenuState } from "./file-manager-menus";
 
 type ChatStatus = ChatActivityStatus | "question";
 export interface WorkerChatRow {
+  child?: ChatChildLink;
   folder: ConnectedFolderSummary;
   chat: ConversationSummary;
   key: string;
@@ -27,12 +32,60 @@ const newest = (a: WorkerChatRow, b: WorkerChatRow) => Date.parse(b.chat.updated
 export function workerChatRows(folders: readonly ConnectedFolderSummary[], conversations: Record<string, ConversationSummary[]>, statuses: Readonly<Record<string, ChatActivityStatus>>, questions: ReadonlySet<string>) {
   return folders.flatMap(folder => (conversations[folder.id] ?? []).map(chat => {
     const key = chatActivityKey(folder.id, chat.id);
-    return { folder, chat, key, status: questions.has(key) ? "question" as const : statuses[key] };
+    return { folder, chat, key, status: questions.has(key) ? "question" as const : childAttention(chat.children) ?? statuses[key] };
   })).sort((a, b) => (a.status ? priority[a.status] : 3) - (b.status ? priority[b.status] : 3) || newest(a, b));
 }
 
-function StatusBadge({ status, exitKey }: { status: ChatStatus; exitKey?: string }) {
-  return <span className={`fm-chat-badge is-${status}`} data-exit-motion={exitKey ? "fade" : undefined} data-exit-key={exitKey} aria-hidden="true">{status === "question" ? "?" : <ActivityDot status={status} />}</span>;
+interface ChatBranch { row: WorkerChatRow; children: ChatBranch[] }
+
+function chatBranches(rows: WorkerChatRow[]): ChatBranch[] {
+  return rows.map(row => {
+    const branchFor = ({ child, children }: ChatChildBranch): ChatBranch => ({
+      row: { ...row, child, key: JSON.stringify([row.key, ...child.path]), status: undefined },
+      children: children.map(branchFor),
+    });
+    return { row, children: childBranches(row.chat.children).map(branchFor) };
+  });
+}
+
+function visibleBranches(branches: ChatBranch[], opened: Set<string>): ChatBranch[] {
+  return branches.flatMap(branch => [branch, ...(opened.has(branch.row.key) ? visibleBranches(branch.children, opened) : [])]);
+}
+
+function ChildDetail({ child }: { child: ChatChildLink }) {
+  return <span className="fm-chat-detail fm-child-detail"><ChildStatus status={child.status} />
+    {child.model && <span className="fm-child-model">{" · "}{childModelLabel(child.model)}</span>}
+  </span>;
+}
+
+/** Parent rows use one shared height. Reserve any extra lines a child's
+ * model needs when the person narrows the sidebar or enlarges the type. */
+function useChildRowHeights(list: RefObject<HTMLUListElement | null>, layout: string) {
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (!element) return;
+    const rows = [...element.querySelectorAll<HTMLElement>(":scope > li:not([inert])")];
+    const measure = () => {
+      const base = rows[0]?.getBoundingClientRect().height ?? 0;
+      const heights = rows.map(row => row.classList.contains("is-child") ? row.getBoundingClientRect().height : base);
+      let extra = 0;
+      for (const [index, row] of rows.entries()) {
+        const height = heights[index]!;
+        row.style.setProperty("--fm-row-extra", extra + "px");
+        if (row.querySelector("[aria-current]")) {
+          element.style.setProperty("--fm-selected-extra", extra + "px");
+          element.style.setProperty("--fm-selected-height", height === base ? "var(--fm-chat-height)" : height + "px");
+        }
+        extra += height - base;
+      }
+      element.style.setProperty("--fm-list-extra", extra + "px");
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined" || !rows.some(row => row.classList.contains("is-child"))) return;
+    const observer = new ResizeObserver(measure);
+    rows.forEach(row => observer.observe(row));
+    return () => observer.disconnect();
+  }, [list, layout]);
 }
 
 function StatusWords({ status }: { status: ChatStatus }) {
@@ -61,6 +114,7 @@ export function SidebarChats({ rows, selectedKey, folderLook, onNew, onOpen, onR
 }) {
   const [folded, setFolded] = useState(() => readStoredJsonValue(foldedKey, value => value === true, false));
   const [expanded, setExpanded] = useState(false);
+  const [opened, setOpened] = useState(new Set<string>());
   const section = useRef<HTMLElement>(null);
   const pointerInside = useRef(false);
   const [heldKeys, setHeldKeys] = useState<string[] | null>(null);
@@ -90,9 +144,11 @@ export function SidebarChats({ rows, selectedKey, folderLook, onNew, onOpen, onR
       setHeldKeys(ordered.map(row => row.key));
     }
   }, [heldKeys, ordered]);
+  const list = useRef<HTMLUListElement>(null);
+  const visible = visibleBranches(chatBranches(expanded ? ordered : ordered.slice(0, 6)), opened);
+  const selectedIndex = visible.findIndex(({row}) => row.key === selectedKey);
+  useChildRowHeights(list, JSON.stringify([selectedKey, ...visible.map(branch => branch.row.key)]));
   if (!rows.length) return null;
-  const visible = expanded ? ordered : ordered.slice(0, 6);
-  const selectedIndex = visible.findIndex(row => row.key === selectedKey);
   const attention = rows.filter(row => row.status === "question" || row.status === "attention").length;
   function actions(event: MouseEvent<HTMLButtonElement>, row: WorkerChatRow) {
     anchorMenu(event, [{ label: "Rename…", command: "rename" }, { label: "Delete…", command: "delete" }], command => {
@@ -119,33 +175,38 @@ export function SidebarChats({ rows, selectedKey, folderLook, onNew, onOpen, onR
     </div>
     <div className="fm-chats-body" inert={folded} aria-hidden={folded || undefined}>
       <div className="fm-chats-clip">
-        <ul className="fm-sidebar-list fm-chat-list" data-selected={selectedIndex >= 0}
+        <ul ref={list} className="fm-sidebar-list fm-chat-list" data-selected={selectedIndex >= 0}
           style={{ "--fm-chat-count": visible.length, "--fm-selected-row": Math.max(0, selectedIndex) } as CSSProperties}>
-          {visible.map((row, index) => {
-            const { folder, chat, key, status } = row;
+          {visible.map(({row, children}, index) => {
+            const { folder, chat, key, status, child } = row;
             const { color, symbol: SymbolIcon } = folderLook(folder);
-            const title = chat.title || untitledChatLabel;
+            const title = row.child?.title || chat.title || untitledChatLabel;
             const current = selectedKey === key;
             const statusKey = status && JSON.stringify([key, status]);
-            const description = status === "question" ? "Asked You a Question" : status && labels[status];
+            const description = row.child ? childDetail(row.child) : (status === "question" ? "Asked You a Question" : status && labels[status]);
             const label = `${title} — ${folder.name}${description ? " · " + description : ""}`;
-            return <li className="fm-chat-row" key={key} data-exit-motion="fade" data-exit-key={key} style={{ "--fm-chat-index": index } as CSSProperties}>
+            return <li className={`fm-chat-row${child ? " is-child" : ""}`} key={key} data-exit-motion="fade" data-exit-key={key} style={{ "--fm-chat-index": index, "--child-depth": Math.min(child?.path.length ?? 0, 3) } as CSSProperties}>
+              {children.length > 0 && <ChildDisclosure title={title} open={opened.has(key)} onToggle={() => setOpened(previous => {
+                const next = new Set(previous);
+                if (next.has(key)) next.delete(key); else next.add(key);
+                return next;
+              })} />}
               <button type="button" className={`fm-sidebar-item${current ? " is-current" : ""}`} aria-current={current ? "page" : undefined}
-                title={label} aria-label={label} onClick={() => onOpen(row)} onContextMenu={event => actions(event, row)}>
-                <span className={`fm-sidebar-icon${SymbolIcon ? " fm-chat-symbol" : ""}`}
+                title={label} aria-label={label} onClick={() => onOpen(row)} onContextMenu={row.child ? undefined : event => actions(event, row)}>
+                {child ? <ChildMark /> : <span className={`fm-sidebar-icon${SymbolIcon ? " fm-chat-symbol" : ""}`}
                   style={SymbolIcon ? { "--fm-chat-symbol-color": color } as CSSProperties : undefined} aria-hidden="true">
                   {SymbolIcon ? <SymbolIcon filled /> : <TintedFolder color={color} />}
-                  {status && <StatusBadge key={status} status={status} exitKey={statusKey} />}
-                </span>
+                  {status && <ChatStatusBadge key={status} status={status} exitKey={statusKey} />}
+                </span>}
                 <span className="fm-chat-lines"><span className="fm-chat-name">{title}</span>
-                  <span className="fm-chat-detail">
+                  {child ? <ChildDetail child={child} /> : <span className="fm-chat-detail">
                     <span className="fm-chat-words" aria-hidden="true">{status && <span key={status} data-exit-motion="fade" data-exit-key={statusKey}><StatusWords status={status} />{" · "}</span>}</span>
                     <span className="fm-chat-folder">{folder.name}</span>
-                  </span>
+                  </span>}
                 </span>
               </button>
-              <button type="button" className="fm-heading-add fm-chat-more" title="Chat Actions" aria-label={`Actions for ${title} in ${folder.name}`} aria-haspopup="menu"
-                onClick={event => actions(event, row)}><MoreHorizontal16Regular /></button>
+              {!row.child && <button type="button" className="fm-heading-add fm-chat-more" title="Chat Actions" aria-label={`Actions for ${title} in ${folder.name}`} aria-haspopup="menu"
+                onClick={event => actions(event, row)}><MoreHorizontal16Regular /></button>}
             </li>;
           })}
         </ul>
@@ -161,21 +222,26 @@ export function ChatTitleMenu({ title, rows, selectedId, onNew, onOpen, showMenu
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   function open(event: MouseEvent<HTMLButtonElement>) {
-    const chats = [...rows].sort(newest);
-    const items: QuickMenuState["items"] = [{ label: "New Chat", command: "new" }];
-    if (chats.length) items.push({ command: "-", label: "" });
-    for (const { chat, key, status } of chats) {
-      const checked = chat.id === selectedId;
-      const name = chat.title || untitledChatLabel;
-      items.push({ command: key, label: name, checked, content: <>
+    const byKey = new Map<string, WorkerChatRow>();
+    const itemFor = ({ row, children }: ChatBranch): QuickMenuState["items"][number] => {
+      const { chat, key, status, child } = row;
+      byKey.set(key, row);
+      const checked = child ? key === selectedId : chat.id === selectedId;
+      const name = child?.title || chat.title || untitledChatLabel;
+      return { command: key, label: name, description: child ? `${name} · ${childDetail(child)}` : undefined, checked, children: children.map(itemFor), content: <>
         <span className="fm-menu-check">{checked && <Checkmark16Regular aria-hidden="true" />}</span>
-        <span className="fm-chat-name" title={name}>{name}</span>
-        {status && <span className="fm-menu-status"><StatusBadge status={status} /><StatusWords status={status} /></span>}
-      </> });
-    }
+        {child && <ChildMark />}
+        <span className="fm-chat-lines"><span className="fm-chat-name" title={name}>{name}</span>
+          {child && <ChildDetail child={child} />}
+        </span>
+        {status && <span className="fm-menu-status"><ChatStatusBadge status={status} /><StatusWords status={status} /></span>}
+      </> };
+    };
+    const items: QuickMenuState["items"] = [{ label: "New Chat", command: "new" }];
+    if (rows.length) items.push({ command: "-", label: "" }, ...chatBranches([...rows].sort(newest)).map(itemFor));
     anchorMenu(event, items, command => {
       if (command === "new") onNew();
-      const row = chats.find(chat => chat.key === command);
+      const row = command && byKey.get(command);
       if (row) onOpen(row);
     }, showMenu);
   }

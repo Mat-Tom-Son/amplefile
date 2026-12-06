@@ -1,3 +1,4 @@
+@import "./child-work.css";
 /* The steps a Worker or the AmpleFile Agent takes in one turn (RuntimeContextPreview
    in components/chat/activity.tsx). Shared by the main window and the menu-bar popover.
 
@@ -77,7 +78,7 @@
   margin-top: 4px;
 }
 
-.work-steps.settled:not(.open) .work-steps-rows {
+.work-steps:not(.open) .work-steps-rows {
   grid-template-rows: 0fr;
   opacity: 0;
 }
@@ -98,7 +99,7 @@
   animation: work-step-enter 0.18s var(--amplefile-ease-smooth) both;
 }
 
-:root[data-appearance-chat-steps="current"] .work-steps.running .work-step:not(:last-child) {
+:root[data-appearance-chat-steps="current"] .work-steps.running:not(:has(.work-steps-summary[aria-expanded="true"])) .work-step:not(:last-child) {
   display: none;
 }
 
@@ -425,4 +426,11 @@ from {
 
 :root[data-theme="dark"] .work-step.error .work-step-verb {
   color: #f0a1a1;
+}
+
+.work-step-recorded-detail {
+  margin: 4px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
 }

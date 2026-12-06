@@ -618,3 +618,5 @@ button.composer-action.primary:disabled { opacity: 1; background: var(--fm-cap2)
 @media (prefers-reduced-motion: reduce) { .agent-chat-row, .popover-capbtn { transition: none; } }
 
 }
+
+.agent-child-row { display: flex; align-items: center; flex: 0 0 100%; box-sizing: border-box; animation: fm-fade-in var(--amplefile-motion-base) ease-out; }

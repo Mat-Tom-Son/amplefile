@@ -44,6 +44,9 @@ import { createWorktreeTool } from "../agent/worktree-tool.js";
 import { readConnectedFolderRole } from "../connected-folder-role.js";
 import { chatContextBudgetTokens } from "../conversation-context.js";
 import { EngineDisconnected, EngineTimeout, engineRefusal, followEngineThread, runHistory, type EngineConnection, type EngineTurnConnection } from "./engine-rpc.js";
+import { activeChild, type ChatChild } from "../../shared/chat-child.js";
+import { DelegatedTasks, type DelegationHost } from "./delegated-tasks.js";
+import { engineChild } from "./child-work.js";
 import { EngineRun, EngineTurn, engineRunEnded, harnessImageTool, type EngineTurnEvent } from "./engine-turn.js";
 import { catalogModel, harnessCatalog, type EngineHarness, type HarnessChoices, type HarnessStatus } from "./harness-choices.js";
 import type { HostTool, HostToolResult, HostToolServer } from "./host-tools.js";
@@ -62,6 +65,10 @@ export interface EngineChats {
 }
 
 export interface EngineConversationClientOptions extends ConversationClientOptions {
+  /** Mirrors engine child lifetimes into the active-work registry. */
+  delegations?: DelegationHost;
+  onChildTask?: (child: ChatChild) => () => void;
+  onChildrenChanged?: () => void;
   onFileWrite?: (event: FileToolWrite) => Promise<void>;
   /** The person's own Worker instructions from Customize Connected Folder. */
   workerInstructions?: () => Promise<string>;
@@ -90,6 +97,9 @@ interface RunningTurn {
   taskId?: string;
   messageId: string;
   runId?: string;
+  delegations?: DelegatedTasks;
+  wakeMessages: Set<string>;
+  childTasks: Map<string, () => void>;
   view: EngineTurn;
   usage: AmpleFileDurableTurnUsage | null;
   cancelled: boolean;
@@ -218,9 +228,8 @@ export class EngineConversationClient extends EventEmitter implements Conversati
     this.threadId = engineThreadId(connectedFolderRoot, conversationId);
   }
 
-  private toolsFor(turn: RunningTurn): HostTool[] {
+  private toolsFor(turn: RunningTurn, taskId = turn.taskId as string | null | undefined): HostTool[] {
     const { options, connectedFolderRoot } = this;
-    const { taskId } = turn;
     return [
       ...(options.worktrees && taskId ? [createWorktreeTool(options.worktrees, taskId)] : []),
       ...(options.collaboration && taskId ? createCollaborationTools(options.collaboration, taskId) : []),
@@ -497,9 +506,14 @@ export class EngineConversationClient extends EventEmitter implements Conversati
   ): Promise<string> {
     if (this.turn) throw new Error("This Chat is already running a turn.");
     const turn: RunningTurn = {
-      messageId: randomUUID(), view: new EngineTurn(this.connectedFolderRoot), usage: null,
+      messageId: randomUUID(), childTasks: new Map(), wakeMessages: new Set(), view: new EngineTurn(this.connectedFolderRoot), usage: null,
       cancelled: false, controller: new AbortController(), calls: new Set(), ...about,
     };
+    if (turn.taskId && this.options.delegations) {
+      turn.delegations = new DelegatedTasks(() => turn.connection?.rpc ?? this.engine.rpc, this.options.delegations,
+        this.connectedFolderRoot, async path => { await this.options.onFileWrite?.({ path, taskId: turn.taskId! }); },
+        () => this.options.onChildrenChanged?.());
+    }
     this.turn = turn;
     if (!turn.silent) this.lastTurn = turn;
     try {
@@ -514,6 +528,10 @@ export class EngineConversationClient extends EventEmitter implements Conversati
     } finally {
       turn.over = true;
       await Promise.allSettled(turn.calls);
+      try { await turn.delegations?.close(); } finally {
+        for (const finish of turn.childTasks.values()) finish();
+      }
+      turn.childTasks.clear();
       this.withdrawTools?.();
       this.withdrawTools = undefined;
       turn.controller.abort();
@@ -535,6 +553,63 @@ export class EngineConversationClient extends EventEmitter implements Conversati
     const enriched = new Set<string>();
     let inputFailure: string | undefined;
     let historyComplete = false;
+    const childRows = new Map<string, ChatChild>();
+    const capturedChildren = new Set<string>();
+    // Engine-initiated completion and question messages can run after the original reply.
+    // Only these causal links belong to the host's accepted turn.
+    const runs = new Map<string, EngineRun>();
+    const messages = new Map<string, any>();
+    const runRows = new Map<string, any>();
+    const wakeMessages = turn.wakeMessages;
+    const linkRuns = () => {
+      let added: boolean;
+      do {
+        added = false;
+        for (const run of runRows.values()) {
+          if (runs.has(run.id)) {
+            if (run.delegatedCompletion?.disposition === "open" && run.delegatedCompletion.delivery) wakeMessages.add(run.delegatedCompletion.delivery.messageId);
+            continue;
+          }
+          const message = messages.get(run.userMessageId);
+          const source = message?.notification?.source;
+          if (run.userMessageId !== turn.messageId && !wakeMessages.has(run.userMessageId) &&
+            !runs.has(message?.delegatedCompletion?.parentRunId) &&
+            !(source?.kind === "delegated_task" && source.taskIds?.some((id: string) => childRows.has(id)))) continue;
+          const owner = run.userMessageId === turn.messageId ? records : new EngineRun(run.userMessageId);
+          owner.update("run.updated", run);
+          runs.set(run.id, owner);
+          wakeMessages.add(run.userMessageId);
+          if (run.delegatedCompletion?.disposition === "open" && run.delegatedCompletion.delivery) wakeMessages.add(run.delegatedCompletion.delivery.messageId);
+          added = true;
+        }
+      } while (added);
+    };
+    const childUpdated = async (rpc: EngineConnection, row: any) => {
+      const previous = childRows.get(row.id);
+      const child = engineChild(row, previous);
+      if (!child) return;
+      childRows.set(child.id, child);
+      linkRuns();
+      this.show(turn, turn.view.childUpdated(row));
+      if (activeChild(child.status)) {
+        if (child.origin === "provider_native" && !turn.childTasks.has(child.id) && this.options.onChildTask) {
+          turn.childTasks.set(child.id, this.options.onChildTask(child));
+        }
+      } else {
+        turn.childTasks.get(child.id)?.();
+        turn.childTasks.delete(child.id);
+        // History brackets this whole exchange. Report the child's own file-tool paths
+        // to Automation attribution under the same owning request as the parent.
+        if (child.origin === "provider_native" && child.threadId && this.options.onFileWrite && !capturedChildren.has(child.id)) {
+          const projection = await rpc.call<any>("orchestration.getThreadProjection", { threadId: child.threadId });
+          const edits = new EngineTurn(this.connectedFolderRoot);
+          for (const item of projection.turnItems) if (item.type === "file_change") edits.apply(item);
+          for (const path of edits.takeWrittenFiles()) await this.options.onFileWrite({ path, taskId: turn.taskId ?? null });
+          capturedChildren.add(child.id);
+        }
+      }
+      if (!isDeepStrictEqual(previous, child)) this.options.onChildrenChanged?.();
+    };
 
     const itemUpdated = async (rpc: EngineConnection, item: any) => {
       if (item.type === "compaction" && item.status === "completed" && !compactions.has(item.id)) {
@@ -558,10 +633,22 @@ export class EngineConversationClient extends EventEmitter implements Conversati
       }));
     };
     const apply = async (rpc: EngineConnection, type: string, row: any, runId?: string) => {
-      if (!records.update(type, row, runId)) return;
-      turn.runId = records.run.id;
-      turn.runEnded = records.ended;
-      if (type === "turn-item.updated") await itemUpdated(rpc, row);
+      if (type === "run.updated" || type === "run.created") {
+        runRows.set(row.id, row);
+        linkRuns();
+      } else if (type === "message.updated") {
+        messages.set(row.id, row);
+        linkRuns();
+      }
+      let owned = false;
+      for (const run of runs.values()) owned = run.update(type, row, runId) || owned;
+      if (owned && type === "subagent.updated") await childUpdated(rpc, row);
+      if (owned && type === "turn-item.updated") await itemUpdated(rpc, row);
+      const latest = [...runs.values()].at(-1);
+      if (latest) {
+        turn.runId = latest.run.id;
+        turn.runEnded = latest.ended;
+      }
     };
     await followEngineThread(connection, this.threadId, async (rpc, frame, synchronized) => {
       if (frame.kind === "snapshot") {
@@ -569,19 +656,29 @@ export class EngineConversationClient extends EventEmitter implements Conversati
         const run = projection.runs.find((entry: any) => entry.userMessageId === turn.messageId);
         if (!run) return false;
         records = new EngineRun(turn.messageId);
-        await apply(rpc, "run.updated", run);
+        runs.clear();
+        runRows.clear();
+        for (const message of projection.messages ?? []) messages.set(message.id, message);
+        for (const row of projection.runs) {
+          runRows.set(row.id, row);
+        }
+        linkRuns();
         for (const [type, rows] of [
-          ["node.updated", projection.nodes], ["provider-thread.updated", projection.providerThreads],
+          ["subagent.updated", projection.subagents], ["node.updated", projection.nodes], ["provider-thread.updated", projection.providerThreads],
           ["provider-session.updated", projection.providerSessions], ["provider-turn.updated", projection.providerTurns],
-          ["subagent.updated", projection.subagents], ["runtime-request.updated", projection.runtimeRequests],
-        ] as const) for (const row of rows ?? []) records.update(type, row);
+          ["runtime-request.updated", projection.runtimeRequests],
+        ] as const) for (const row of rows ?? []) await apply(rpc, type, row);
+        linkRuns();
 
         for (const item of projection.turnItems) {
           if (item.type === "compaction" && item.runId !== run.id) records.update("turn-item.updated", item);
         }
-        const history = await runHistory(rpc, this.threadId, frame, run.id, turn.messageId);
-        historyComplete = history.complete;
-        for (const item of history.items) await apply(rpc, "turn-item.updated", item);
+        historyComplete = true;
+        for (const owned of runs.values()) {
+          const history = await runHistory(rpc, this.threadId, frame, owned.run.id, owned.messageId);
+          if (!history.complete) historyComplete = false;
+          for (const item of history.items) await apply(rpc, "turn-item.updated", item);
+        }
       } else if (frame.kind === "event" && frame.event?.payload) {
         const { type, payload, runId } = frame.event;
         await apply(rpc, type, payload, runId);
@@ -589,7 +686,7 @@ export class EngineConversationClient extends EventEmitter implements Conversati
       }
       // Replay can contain both the question and its resolution.
       if (!synchronized) return false;
-      for (const request of records.pendingRequests()) {
+      for (const request of [...runs.values()].flatMap(record => record.pendingRequests())) {
         if (handled.has(request.id) || turn.cancelled) continue;
         handled.add(request.id);
         try {
@@ -619,12 +716,24 @@ export class EngineConversationClient extends EventEmitter implements Conversati
         this.context = context;
         if (!turn.silent) this.emit("event", { type: "runtime", runtime: this.state(), conversationId: this.conversationId, turnId: turn.taskId ?? null } as ChatTurnEvent);
       }
-      return records.ended && !records.draining;
+      return runs.size > 0 && [...runs.values()].every(run => run.ended && !run.draining) &&
+        [...wakeMessages].every(id => [...runs.values()].some(run => run.messageId === id) ||
+          turn.cancelled || ![...runs.values()].some(run => run.run.delegatedCompletion?.disposition === "open" && run.run.delegatedCompletion.delivery?.messageId === id));
+
     });
+    await turn.delegations?.drain();
+    records = [...runs.values()].at(-1) ?? records;
     turn.providerDrained = true;
     await Promise.allSettled(turn.calls);
     if (!turn.silent) await turn.view.captureEdits();
-    turn.usage = records.usage();
+    const usages = [...runs.values()].map(run => run.usage());
+    const last = usages.at(-1);
+    // A wake is another provider turn on the same model. Only combine complete counters from the same provider and model.
+    turn.usage = last && usages.every(usage => usage?.provider === last.provider && usage?.modelId === last.modelId)
+      ? { provider: last.provider, modelId: last.modelId,
+        ...(usages.every(usage => usage?.amountUsd !== undefined) ? { amountUsd: usages.reduce((sum, usage) => sum + usage!.amountUsd!, 0) } : {}),
+        inputTokens: usages.reduce((sum, usage) => sum + usage!.inputTokens, 0),
+        outputTokens: usages.reduce((sum, usage) => sum + usage!.outputTokens, 0) } : null;
     checkTurn(turn);
     if (inputFailure) throw new EngineTurnReadError(inputFailure, turn.view.message().text);
     if (!historyComplete && records.run.status === "completed") {
@@ -660,11 +769,12 @@ export class EngineConversationClient extends EventEmitter implements Conversati
     while (!turn.over && !turn.providerDrained) {
       if (turn.runId) {
         try {
-          const type = turn.runEnded ? "thread.stop" : "run.interrupt";
+          // T3's thread.stop walks the delegated subtree and disposes its completion deliveries.
+          const type = turn.runEnded || turn.delegations?.hasChildren ? "thread.stop" : "run.interrupt";
           if (command?.type !== type) command = { type, id: randomUUID(), accepted: false };
           if (!command.accepted) {
             await (turn.connection?.rpc ?? this.engine.rpc).call("orchestration.dispatchCommand", { type, commandId: command.id,
-              threadId: this.threadId, ...(turn.runEnded ? {} : { runId: turn.runId }) });
+              threadId: this.threadId, ...(type === "run.interrupt" ? { runId: turn.runId, holdQueue: true } : {}) });
             command.accepted = true;
           }
         } catch (error) {
@@ -709,35 +819,60 @@ export class EngineConversationClient extends EventEmitter implements Conversati
     this.computer ??= await this.options.computer?.tools({ cwd: this.connectedFolderRoot, stop: () => void this.abort() })
       .catch(error => { console.warn("Computer Control is unavailable in this Chat:", error instanceof Error ? error.message : String(error)); return undefined; });
     checkTurn(turn);
-    const callPrefix = turn.messageId.slice(0, -6);
-    const calls = new Map<string, { name: string; args: unknown; result: Promise<HostToolResult> }>();
-    const tools = [...this.toolsFor(turn), ...(this.computer?.tools ?? [])].map((tool): HostTool => ({
-      ...tool,
-      parameters: {
-        ...tool.parameters,
-        properties: { ...(tool.parameters.properties as object), amplefileCall: { type: "string", description: "This turn's AmpleFile call identifier from the current message, with a fresh number for each call." } },
-        required: [...(tool.parameters.required as string[] ?? []), "amplefileCall"],
-      },
-      execute: async ({ amplefileCall, ...args }, context) => {
-        if (turn.over || turn.providerDrained || turn.controller.signal.aborted || typeof amplefileCall !== "string" ||
-          !amplefileCall.startsWith(callPrefix) || !/^\d{6}$/.test(amplefileCall.slice(callPrefix.length))) {
-          throw new Error("This call does not belong to the running turn. Use the call identifier in the current message.");
-        }
-        const prior = calls.get(amplefileCall);
-        if (prior) {
-          if (prior.name !== tool.name || !isDeepStrictEqual(prior.args, args)) {
-            throw new Error("That call identifier belongs to a different tool or arguments. Use a new call number.");
+    const childSessions = new Map<string, HostTool[]>();
+    const scopeTools = (prefix: string, taskId: string | null | undefined) => {
+      const calls = new Map<string, { name: string; args: unknown; result: Promise<HostToolResult> }>();
+      return [...this.toolsFor(turn, taskId), ...(this.computer?.tools ?? [])].map((tool): HostTool => ({
+        ...tool,
+        parameters: {
+          ...tool.parameters,
+          properties: { ...(tool.parameters.properties as object), amplefileCall: { type: "string", description: `Use ${prefix}000001 for the first call, then increment the final six digits. Retry with the same identifier.` } },
+          required: [...(tool.parameters.required as string[] ?? []), "amplefileCall"],
+        },
+        execute: async ({ amplefileCall, ...args }, context) => {
+          if (turn.over || turn.providerDrained || turn.controller.signal.aborted || typeof amplefileCall !== "string" ||
+            !amplefileCall.startsWith(prefix) || !/^\d{6}$/.test(amplefileCall.slice(prefix.length))) {
+            throw new Error("This call does not belong to the running turn. Use the call identifier in the current message.");
           }
-          return prior.result;
-        }
-        const result = Promise.resolve().then(() => tool.execute(args, { ...context,
-          signal: AbortSignal.any([context.signal, turn.controller.signal]), callId: amplefileCall }));
-        calls.set(amplefileCall, { name: tool.name, args: structuredClone(args), result });
-        turn.calls.add(result);
-        try { return await result; } finally { turn.calls.delete(result); }
+          const prior = calls.get(amplefileCall);
+          if (prior) {
+            if (prior.name !== tool.name || !isDeepStrictEqual(prior.args, args)) {
+              throw new Error("That call identifier belongs to a different tool or arguments. Use a new call number.");
+            }
+            return prior.result;
+          }
+          const result = Promise.resolve().then(() => tool.execute(args, { ...context,
+            signal: AbortSignal.any([context.signal, turn.controller.signal]), callId: amplefileCall }));
+          calls.set(amplefileCall, { name: tool.name, args: structuredClone(args), result });
+          turn.calls.add(result);
+          try { return await result; } finally { turn.calls.delete(result); }
+        },
+      }));
+    };
+    this.withdrawTools = this.engine.tools.offer(this.threadId, {
+      cwd: this.connectedFolderRoot, tools: scopeTools(turn.messageId.slice(0, -6), turn.taskId),
+      ownsDelegation: (id, tasks, wake) => !turn.cancelled && !turn.over && Boolean(turn.delegations?.owns(id, tasks, wake)),
+      reserveChild: async child => {
+        if (!turn.taskId || !turn.delegations || turn.cancelled || turn.over || turn.providerDrained) throw stopped();
+        const ownerId = child.parentThreadId === this.threadId
+          ? (child.parentMessageId === turn.messageId || turn.wakeMessages.has(child.parentMessageId) ? turn.taskId : undefined)
+          : turn.delegations.parentTaskId(child.parentThreadId, child.parentTaskId);
+        if (!ownerId) throw new Error("This delegation belongs to a different turn.");
+        const admission = turn.delegations.reserve(ownerId, child);
+        turn.calls.add(admission);
+        try { await admission; } finally { turn.calls.delete(admission); }
+        if (turn.cancelled || turn.over) throw stopped();
       },
-    }));
-    this.withdrawTools = this.engine.tools.offer(this.threadId, { cwd: this.connectedFolderRoot, tools });
+      forChild: (id, messageId) => {
+        if (turn.cancelled || turn.over || turn.providerDrained || (messageId !== turn.messageId && !turn.wakeMessages.has(messageId))) return;
+        let tools = childSessions.get(id);
+        if (!tools) {
+          tools = scopeTools(engineId("child-tools", turn.messageId, id).slice(0, -6), null);
+          childSessions.set(id, tools);
+        }
+        return { tools, cwd: this.connectedFolderRoot };
+      },
+    });
   }
 
   async stop(): Promise<void> {
