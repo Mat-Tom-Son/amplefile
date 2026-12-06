@@ -13,7 +13,7 @@ AmpleFile uses a quiet desktop-tool aesthetic. The interface should feel native,
 ## Information hierarchy
 
 - The window is the file manager; see the [product model](product-model.md#the-file-manager-window).
-- The sidebar lists **Standard Folders**, then **Connected Folders**; selecting one shows its contents. A **Connected Folder** is a root folder, not a peer navigation surface.
+- Selecting a Standard Folder or Connected Folder in the sidebar shows its contents. Below **Drives**, each **Chats** row pairs its title with its Connected Folder’s glyph and name. A badge on the glyph and words beside the name identify its activity.
 - The contents list the folder's Files. The Worker panel beside them holds **Info**, the Chats a person opens from it, and **History**, with the message box for the folder or file shown.
 - Settings opens as a dialog from the **Settings** row at the sidebar's foot: a gear in the sidebar's icon style, at the section headings' inset, with no rule above it or above the update indicator over it. Sign-ins and keys live in Settings → AI Providers; model choices live in Settings → AI Models.
 

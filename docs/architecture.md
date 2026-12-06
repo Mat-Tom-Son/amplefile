@@ -88,8 +88,8 @@ The sidebar lists Recents, the Standard Folders, and every Connected Folder,
 with nested ones indented under their parent. For the Connected Folder shown:
 
 - **Files** are its ordinary folder contents, in list or icon view.
-- **Chats** are its conversations; the History tab lists them under its
-  changes, and a Chat opens in the right panel.
+- **Chats** open in the right panel. The sidebar lists Chats across Connected
+  Folders, and the panel title menu lists the Chats of its Connected Folder.
 - **History** lists its restore points and recoverable changes, or one
   file's versions.
 

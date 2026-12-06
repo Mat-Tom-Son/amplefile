@@ -81,7 +81,7 @@ import { BestMatches, rankedNoteText, type BestMatch } from "./ConnectedFolderIn
 import { useFileManagerSearch, type FileManagerSearchResult, type FileManagerSearchScope } from "./useFileManagerSearch";
 import { useStandardFolders } from "./useFileManagerPlaces";
 import { useFileManagerActivity } from "./useFileManagerActivity";
-import { chatActivityKey } from "../../lib/chat-lifecycle";
+import { chatActivityKey, conversationLifecycleView } from "../../lib/chat-lifecycle";
 import { useIndexSetting } from "../../hooks/useIndexSetting";
 import { FileManagerComposer, FileManagerPanel } from "./FileManagerPanel";
 import { ChatPanel, WorkerModelRow } from "../chat/ChatPanel";
@@ -122,6 +122,7 @@ import { useFileChanges } from "./useFileChanges";
 import { useFileClipboard } from "./useFileClipboard";
 import { useFileDrops } from "./useFileDrops";
 import { useFileManagerMenus } from "./useFileManagerMenus";
+import { ChatTitleMenu, SidebarChats, workerChatRows, type WorkerChatRow } from "./WorkerChats";
 import { QuickMenu } from "./FileManagerMenus";
 import { FileManagerSidebar } from "./FileManagerSidebar";
 import { SidebarFoot } from "./FileManagerSidebarPlaces";
@@ -334,6 +335,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     return () => { root.removeProperty("--fm-notice-left"); root.removeProperty("--fm-notice-right"); };
   }, [sidebarWidth, panelWidth, panelOpen]);
 
+  const [renamingChat, setRenamingChat] = useState<WorkerChatRow | null>(null);
   const [renaming, setRenaming] = useState<TreeEntry | null>(null);
   const [newFolderTarget, setNewFolderTarget] = useState<NewFolderTarget | null>(null);
   const [newStandardFolderParent, setNewStandardFolderParent] = useState<string | null>(null);
@@ -382,17 +384,8 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       label: `Worker in ${folder.name}`,
       title: `The ${folder.name} Worker is using this page`,
       onOpen: () => {
-        setPanelOpen(true);
-        if (!(panelChat && panelChat.connectedFolderId === folder.id && (panelChat.activeId ?? panelChat.conversationId) === chat.conversationId)) {
-          setPanelChat({ key: Date.now(), connectedFolderId: folder.id, conversationId: chat.conversationId, activeId: chat.conversationId, title: untitledChatLabel, sendRequest: null, open: true });
-        } else setPanelChat({ ...panelChat, open: true });
-        // A Chat belongs to its Connected Folder, so the window goes there when another is shown.
-        // Already in it, the person keeps their place, whichever of its folders they are in.
-        if (folder.id === connectedFolder?.id && activeTab.view === "folder") return;
-        // The folder stays beside the browser only if it was already there.
-        const keep = browserLayout;
-        navigate({ place: { kind: "connected-folder", id: folder.id }, path: "" }, "push", folder);
-        setBrowserLayout(keep);
+        openChat(folder.id, chat.conversationId, untitledChatLabel);
+        setBrowserLayout(browserLayout);
       },
     };
   }
@@ -954,10 +947,52 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       : { ...current, preparing: false });
   }
 
-  function openChat(conversationId: string, title: string) {
-    if (!connectedFolder) return;
-    if (panelChat && (panelChat.activeId ?? panelChat.conversationId) === conversationId && panelChat.connectedFolderId === connectedFolder.id) { setPanelChat({ ...panelChat, open: true }); return; }
-    setPanelChat({ key: Date.now(), connectedFolderId: connectedFolder.id, conversationId, activeId: conversationId, title, sendRequest: null, open: true });
+  function openChat(folderId: string, conversationId: string, title: string) {
+    const folder = connectedFolders.find(item => item.id === folderId);
+    if (!folder) return;
+    const showsFolder = (tab: typeof activeTab) => tab.view === "folder" && tab.history.location.place.kind === "connected-folder" && tab.history.location.place.id === folderId;
+    const matchingTabs = folderTabs.tabs.filter(showsFolder);
+    const holdsChat = (tab: typeof activeTab) => {
+      const chat = folderTabs.chats[tab.id];
+      return chat?.connectedFolderId === folderId && (chat.activeId ?? chat.conversationId) === conversationId;
+    };
+    const existing = showsFolder(activeTab) ? activeTab : matchingTabs.find(holdsChat) ?? matchingTabs[0];
+    const destination = existing?.id ?? tabId;
+    if (existing) showTab(existing.id);
+    else {
+      setQuery("");
+      navigate({ place: { kind: "connected-folder", id: folderId }, path: "" }, "push", folder);
+    }
+    setPanelOpen(true);
+    const key = Date.now();
+    folderTabs.setChat(destination, current => current?.connectedFolderId === folderId && (current.activeId ?? current.conversationId) === conversationId
+      ? { ...current, open: true }
+      : { key, connectedFolderId: folderId, conversationId, activeId: conversationId, title, sendRequest: null, open: true });
+  }
+
+  function openChatRow({ folder, chat }: WorkerChatRow) {
+    openChat(folder.id, chat.id, chat.title || untitledChatLabel);
+  }
+
+  function newChat() {
+    if (!connectedFolder || activeTab.view !== "folder") return;
+    setPanelOpen(true);
+    setPanelChat(current => current ? { ...current, open: false } : current);
+    window.requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".fm-comp .fm-field input")?.focus());
+  }
+
+  async function deleteChat({ folder, chat }: WorkerChatRow) {
+    const confirmed = await requestConfirm({
+      title: `Delete “${chat.title || untitledChatLabel}”?`,
+      body: `This Chat from ${folder.name} goes to Recently Deleted, where you can restore it.`,
+      confirmLabel: "Delete",
+      tone: "danger",
+    });
+    if (!confirmed) return;
+    try {
+      await activity.deleteChat(folder.id, chat.id);
+      folderTabs.closeConversation(folder.id, chat.id);
+    } catch (caught) { onError(errorText(caught)); }
   }
 
   // The menu bar's commands that mean something here: New Chat (⌘⇧N) at the message box, and Refresh (⌘R), which reads
@@ -965,11 +1000,8 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   useEffect(() => {
     if (!desktopAction) return;
     const { command } = desktopAction;
-    if (command === "new-chat" && connectedFolder) {
-      setPanelOpen(true);
-      setPanelChat((current) => current ? { ...current, open: false } : current);
-      window.requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".fm-comp .fm-field input")?.focus());
-    } else if (command === "refresh") void Promise.all([onRefreshBootstrap(), standard.refresh(), listing.refresh()]);
+    if (command === "new-chat") newChat();
+    else if (command === "refresh") void Promise.all([onRefreshBootstrap(), standard.refresh(), listing.refresh()]);
     else if (command === "open-terminal" && terminalFolderOpen) void openTerminal(location);
     // Get Info (⌘I): nothing behind a dialog, as Close Tab, so the panel behind Settings or a question stays as it was.
     else if (command === "get-info") {
@@ -1297,21 +1329,13 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     }
   }
 
-  /** A Best Match opens as the same file does from the name and text results, or as the Chat does from History. */
+  /** A Best Match opens as the same file does from the name and text results, or as a sidebar Chat. */
   function openBestMatch({ connectedFolderId, hit }: BestMatch) {
     if (hit.source === "file") {
       void openSearchResult({ key: `${connectedFolderId}\0${hit.path}`, connectedFolderId, path: hit.path, name: hit.path.split("/").pop() ?? hit.path, kind: "file", match: { kind: "name" } });
       return;
     }
-    const target = connectedFolders.find((item) => item.id === connectedFolderId);
-    if (!target) return;
-    // A Chat in another Connected Folder (searching all of them) brings that folder forward first.
-    if (target.id !== connectedFolder?.id) {
-      setQuery("");
-      navigate({ place: { kind: "connected-folder", id: target.id }, path: "" }, "push", target);
-    }
-    setPanelOpen(true);
-    setPanelChat({ key: Date.now(), connectedFolderId: target.id, conversationId: hit.conversationId, activeId: hit.conversationId, title: hit.title || "Chat", sendRequest: null, open: true });
+    openChat(connectedFolderId, hit.conversationId, hit.title || untitledChatLabel);
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -1434,7 +1458,12 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
   const statusLine = trashOpen || recentsOpen || searchMode || status !== "ready" ? statusText : statusWithSpace(statusText, volumeSpace);
   const sidebarDrives = useMemo(() => driveRows(drives.volumes, computerName()), [drives.volumes]);
   const currentDrive = recentsOpen || trashOpen ? null : currentDriveKey(sidebarDrives, location);
-  const activity = useFileManagerActivity(connectedFolders, fixtureMode, folderPanel && panelChat?.open && panelChat.activeId ? chatActivityKey(panelChat.connectedFolderId, panelChat.activeId) : null);
+  const watchedKey = panelOpen && folderPanel && panelChat?.open && panelChat.connectedFolderId === connectedFolder?.id && panelChat.activeId
+    ? chatActivityKey(panelChat.connectedFolderId, panelChat.activeId) : null;
+  const activity = useFileManagerActivity(connectedFolders, fixture, watchedKey);
+  const chatRows = useMemo(() => workerChatRows(connectedFolders, activity.conversations, activity.chatStatuses, activity.questions),
+    [connectedFolders, activity.conversations, activity.chatStatuses, activity.questions]);
+  const currentChatRow = chatRows.find(row => row.key === watchedKey);
   // Another Connected Folder's folder inside this one belongs to its own Worker.
   // A reply that ran in the background (an Automation, another window) settles here too.
   const runningHere = connectedFolder ? activity.folderStatuses[connectedFolder.id] === "running" : false;
@@ -1514,6 +1543,9 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       onPlaceTabMenu={menus.openPlaceTabMenu}
       onOpenDrive={openDrive}
       onEjectDrive={(row) => void ejectDrive(row)}
+      chats={<SidebarChats rows={chatRows} selectedKey={watchedKey} folderLook={folderLook}
+        onOpen={openChatRow} onNew={folderPanel && connectedFolder ? newChat : undefined}
+        onRename={setRenamingChat} onDelete={row => void deleteChat(row)} showMenu={menus.showMenu} />}
       foot={<SidebarFoot onOpenSettings={() => onOpenSettings()} update={onUpdateAction ? <UpdateIndicator status={updateStatus} onUpdateAction={onUpdateAction} onOpenAbout={() => onOpenSettings("about")} /> : null} />}
     />
 
@@ -1772,15 +1804,17 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
       fixture={fixture}
       chat={tabChats.length ? {
         open: Boolean(folderPanel && panelChat && chatConnectedFolder && panelChat.open),
-        title: panelChat?.title ?? "",
+        titleMenu: <ChatTitleMenu title={currentChatRow?.chat.title || panelChat?.title || untitledChatLabel}
+          rows={chatRows.filter(row => row.folder.id === panelChat?.connectedFolderId)} selectedId={panelChat?.activeId ?? null}
+          onNew={newChat} onOpen={openChatRow} showMenu={menus.showMenu} menu={quickMenu} />,
         onBack: () => setPanelChat((current) => current ? { ...current, open: false } : current),
         // Each tab's Chat, the tab in front's shown: a reply running in another tab's Chat goes on out of sight.
         content: <>{tabChats.map(({ tab, chat, folder }) => {
-          const shownId = chat.activeId ?? chat.conversationId;
+          const summary = activity.conversations[folder.id]?.find(item => item.id === (chat.activeId ?? chat.conversationId));
           const keyFor = (conversationId: string) => chatActivityKey(chat.connectedFolderId, conversationId);
           return <div key={tab.id} className="fm-tab-chat" hidden={tab.id !== tabId}>
             <ChatPanel
-              key={chat.key}
+              key={JSON.stringify([folder.id, chat.conversationId, chat.key])}
               surfaceTabId={`file-manager:${folder.id}:${tab.id}`}
               connectedFolder={folder}
               connectedFolderCustomizations={customizations}
@@ -1789,6 +1823,10 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
               // keeps it instead of starting over. The preview's sample Chats are
               // looked up by this id, so there a new one stays untargeted.
               targetConversationId={fixtureMode ? chat.conversationId : chat.activeId ?? chat.conversationId}
+              targetTitle={summary?.title ?? chat.title}
+              lifecycleView={summary ? conversationLifecycleView(summary) : "active"}
+              onResumeConversation={summary ? () => activity.updateChat(folder.id, summary, summary.archivedAt ? { archived: false } : { snoozedUntil: null })
+                .catch(caught => onError(errorText(caught))) : undefined}
               active={folderPanel && tab.id === tabId && chat.open}
               sendRequest={chat.sendRequest}
               onSendRequestConsumed={(id) => {
@@ -1818,7 +1856,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
               }}
               onRunningChange={(conversationId, running) => activity.setRunning(keyFor(conversationId), running)}
               // A reply that lands in a Chat out of sight (another tab's, or one put away) waits as a new reply.
-              onSettled={(conversationId, needsAttention) => { activity.setAttention(keyFor(conversationId), needsAttention && !(folderPanel && tab.id === tabId && chat.open && conversationId === shownId)); setTurnsSettled((value) => value + 1); }}
+              onSettled={(conversationId, needsAttention) => { activity.setAttention(keyFor(conversationId), needsAttention && keyFor(conversationId) !== watchedKey); setTurnsSettled((value) => value + 1); }}
               onViewed={(conversationId) => activity.setAttention(keyFor(conversationId), false)}
               // A reply can change more than files: a look the Worker applied
               // (Set Up for Me, or a look asked for in words) arrives with the bootstrap read.
@@ -1865,9 +1903,7 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
         onSend={(text) => startChat(text, references)}
       /> : null}
       onPutToWork={() => void putToWork(location.path)}
-      chatStatuses={activity.chatStatuses}
       historyRefreshKey={listing.changeCount}
-      onOpenChat={openChat}
       onShowFile={showChatFile}
       onRestored={() => void listing.refresh()}
       onError={onError}
@@ -1919,6 +1955,9 @@ export function FileManagerView({ connectedFolder: activeConnectedFolder, connec
     /> : null}
     {quickMenu ? <QuickMenu menu={quickMenu} onClose={menus.closeMenu} /> : null}
     {conflictQuestion.element}
+    {renamingChat && <TextInputModal title="Rename Chat" label="Chat Title" maxLength={80} initialValue={renamingChat.chat.title} confirmLabel="Rename"
+      onSubmit={async title => { await activity.updateChat(renamingChat.folder.id, renamingChat.chat, { title }); }}
+      onClose={() => setRenamingChat(null)} />}
     {renaming ? <TextInputModal title="Rename" label="Name" initialValue={renaming.name} confirmLabel="Rename" onSubmit={(name) => renameEntry(renaming, name)} onClose={() => setRenaming(null)} /> : null}
     {newFolderTarget ? <NewFolderModal target={newFolderTarget} fixtureMode={fixtureMode} onCreated={(folder) => { setNewFolderTarget(null); void listing.refresh().then(() => select([folder.path])); }} onClose={() => setNewFolderTarget(null)} /> : null}
     {newStandardFolderParent !== null ? <TextInputModal title="New Folder" label="Name" initialValue="untitled folder" confirmLabel="Create" onSubmit={(name) => createStandardFolder(newStandardFolderParent, name)} onClose={() => setNewStandardFolderParent(null)} /> : null}

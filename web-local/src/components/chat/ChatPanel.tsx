@@ -61,6 +61,7 @@ export function ChatPanel({
   modelConfigurationRevision = 0,
   active = true,
   targetConversationId = null,
+  targetTitle,
   sendRequest = null,
   onSendRequestConsumed,
   failedSend,
@@ -69,7 +70,6 @@ export function ChatPanel({
   onUploadDroppedFiles,
   onOpenConnectedFolderFile,
   onConversationActivated,
-  onConversationsChanged,
   onRunningChange,
   onSettled,
   onViewed,
@@ -88,6 +88,7 @@ export function ChatPanel({
   modelConfigurationRevision?: number;
   active?: boolean;
   targetConversationId?: string | null;
+  targetTitle?: string;
   /** Sends at once with these references (the file manager's message box). */
   sendRequest?: ChatSendRequest | null;
   onSendRequestConsumed?: (id: number) => void;
@@ -97,7 +98,6 @@ export function ChatPanel({
   onUploadDroppedFiles?: (dataTransfer: DataTransfer) => Promise<string[]>;
   onOpenConnectedFolderFile?: (path: string) => void;
   onConversationActivated?: (conversation: ConversationSummary | null) => void;
-  onConversationsChanged?: (conversations: ConversationSummary[]) => void;
   onRunningChange?: (conversationId: string, running: boolean) => void;
   onSettled?: (conversationId: string, needsAttention: boolean) => void;
   onViewed?: (conversationId: string) => void;
@@ -122,9 +122,7 @@ export function ChatPanel({
   onRunningChangeRef.current = onRunningChange;
   onSettledRef.current = onSettled;
   onViewedRef.current = onViewed;
-  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
-  const [listedFolderId, setListedFolderId] = useState<string | null>(null);
-  const conversationsRef = useRef<ConversationSummary[]>([]);
+  const [unavailableChatId, setUnavailableChatId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   // The past Chat whose messages are still on their way.
   const [openingConversationId, setOpeningConversationId] = useState<string | null>(null);
@@ -199,7 +197,7 @@ export function ChatPanel({
     const timer = window.setTimeout(() => {
       const focused = document.activeElement;
       if (focused instanceof HTMLElement && focused !== document.body
-        && (focused.matches("input, textarea, select, [contenteditable]") || focused.closest('[role="dialog"]'))) return;
+        && (focused.matches("input, textarea, select, [contenteditable]") || focused.closest('[role="dialog"], [role="menu"], [aria-haspopup="menu"]'))) return;
       composerTextareaRef.current?.focus({ preventScroll: true });
     }, 0);
     return () => window.clearTimeout(timer);
@@ -262,13 +260,6 @@ export function ChatPanel({
     setSettlementPending(false);
   }
 
-  function commitConversations(next: ConversationSummary[] | ((current: ConversationSummary[]) => ConversationSummary[])): void {
-    const nextConversations = typeof next === "function" ? next(conversationsRef.current) : next;
-    conversationsRef.current = nextConversations;
-    setConversations(nextConversations);
-    onConversationsChanged?.(nextConversations);
-  }
-
   useEffect(() => {
     draftRef.current = draft;
   }, [draft]);
@@ -307,11 +298,6 @@ export function ChatPanel({
     }, chatDraftDebounceMs);
     return () => window.clearTimeout(timerId);
   }, [draft, draftStorageKey, fixtureMode]);
-
-  useEffect(() => {
-    if (fixtureMode) return;
-    void loadConversationList();
-  }, [connectedFolder.id, fixtureMode]);
 
   useEffect(() => {
     runtimeUpdateRevisionRef.current++;
@@ -370,7 +356,6 @@ export function ChatPanel({
     // saved trail; while it runs, no reply text is shown so the rows stay open.
     const eventPreviews = fixtureRuntimePreviews();
     const fixturePreviews = eventPreviews.length ? eventPreviews : fixtureConversation?.runtimePreviews ?? [];
-    commitConversations((fixtureConversations ?? []).map(fixtureConversationSummary));
     if (fixtureConversation && fixtureConversationSummaryValue) {
       setConversation(fixtureConversationSummaryValue);
       onConversationActivated?.(fixtureConversationSummaryValue);
@@ -392,9 +377,8 @@ export function ChatPanel({
     if (fixtureMode) return;
     if (targetConversationId) {
       if (conversation?.id === targetConversationId) return;
-      const selected = conversations.find(item => item.id === targetConversationId);
-      if (selected) { void switchConversation(selected); return; }
-      if (listedFolderId !== connectedFolder.id) return;
+      void switchConversation({ id: targetConversationId, title: targetTitle ?? "", updatedAt: "" });
+      return;
     }
     if (!conversation) return;
     clearTurnSettlement();
@@ -409,7 +393,7 @@ export function ChatPanel({
     clearRuntimePreviews();
     setContextAttachments([]);
     onConversationActivated?.(null);
-  }, [targetConversationId, conversations, conversation?.id, fixtureMode, listedFolderId, connectedFolder.id]);
+  }, [targetConversationId, targetTitle, conversation?.id, fixtureMode, connectedFolder.id]);
 
   const shouldKeepEventStreamOpen = !fixtureMode && Boolean(conversation) && (
     active || running || settlementPending || Boolean(pendingSendRef.current)
@@ -460,7 +444,6 @@ export function ChatPanel({
         if (pending.transientConversation) {
           transientConversationIdsRef.current.delete(conversationId);
           setConversation(null);
-          commitConversations((current) => current.filter((item) => item.id !== conversationId));
         }
         reportChatSettled(conversationId);
       } else {
@@ -650,7 +633,6 @@ export function ChatPanel({
   function startScriptPlayback(conversation: ConnectedFolderFixtureConversation, initialDelayMs: number) {
     scriptPlaybackStateRef.current = "playing";
     setError(null);
-    commitConversations((fixtureConversations ?? []).map(fixtureConversationSummary));
     setConversation(null);
     setMessages([]);
     liveReply.clearText();
@@ -723,33 +705,6 @@ export function ChatPanel({
     schedule(initialDelayMs, () => typeChar(0));
   }
 
-  async function loadConversationList() {
-    if (fixtureMode) return;
-    pendingSendRef.current = null;
-    postingPendingSendRef.current = false;
-    eventStreamReadyConversationIdRef.current = null;
-    transientConversationIdsRef.current = new Set();
-    setError(null);
-    setRunning(false);
-    liveReply.clearText();
-    clearRuntimePreviews();
-    resetTurnArtifactTracking();
-    setContextAttachments([]);
-    setConversation(null);
-    setMessages([]);
-    onConversationActivated?.(null);
-    setListedFolderId(null);
-    try {
-      const result = await api<{ conversations: ConversationSummary[] }>(`/api/connected-folders/${connectedFolder.id}/conversations`);
-      if (connectedFolderIdRef.current !== connectedFolder.id) return;
-      commitConversations(result.conversations);
-      setListedFolderId(connectedFolder.id);
-    } catch (conversationError) {
-      if (connectedFolderIdRef.current !== connectedFolder.id) return;
-      setError(errorText(conversationError), loadConversationList);
-    }
-  }
-
   async function switchConversation(selected: ConversationSummary) {
     if (fixtureMode) return;
     clearTurnSettlement();
@@ -762,11 +717,13 @@ export function ChatPanel({
     setContextAttachments([]);
     setMessages([]);
     setOpeningConversationId(selected.id);
+    setUnavailableChatId(null);
     let transcript: ChatMessage[];
     try {
       transcript = await loadMessages(selected.id);
     } catch (caught) {
       if (connectedFolderIdRef.current === connectedFolder.id && targetIdRef.current === selected.id) {
+        setUnavailableChatId(selected.id);
         setError(errorText(caught), () => void switchConversation(selected));
       }
       return;
@@ -774,6 +731,7 @@ export function ChatPanel({
       setOpeningConversationId((current) => current === selected.id ? null : current);
     }
     if (connectedFolderIdRef.current !== connectedFolder.id || targetIdRef.current !== selected.id) return;
+    if (transcriptReadRef.current?.transcriptRevision === null) return;
     const stored = readStoredPendingChatSend(connectedFolder.id, selected.id);
     if (!stored) return;
     if (transcript.some((message) => message.role === "user" && message.id === stored.userMessageId)) {
@@ -808,10 +766,9 @@ export function ChatPanel({
 
   const hasVisibleRuntimePreview = runtimePreviews.some(isVisibleStep);
   const hasTranscript = messages.length > 0 || Boolean(streamingAssistant) || hasVisibleRuntimePreview || running;
-  // Includes the initial list read before the requested Chat is selected.
   const openingPastChat = !fixtureMode && Boolean(targetConversationId)
     && (conversation?.id !== targetConversationId || openingConversationId === targetConversationId);
-  const missingChat = openingPastChat && listedFolderId === connectedFolder.id && !conversations.some(item => item.id === targetConversationId);
+  const unavailableChat = Boolean(targetConversationId && unavailableChatId === targetConversationId);
   async function loadConversationRuntime(conversationId: string): Promise<ConversationRuntime | null> {
     try {
       const result = await api<{ runtime: ConversationRuntime }>(
@@ -850,6 +807,7 @@ export function ChatPanel({
       transcript = persisted.filter(visibleChatMessage);
       if (generation !== messagesLoadGenerationRef.current) return transcript;
       transcriptReadRef.current = page;
+      setUnavailableChatId(page.transcriptRevision === null && !persisted.length ? conversationId : null);
       if (settleStreamingTurn) {
         keepSettledTurnArtifacts = settledTurnHasNewAssistantMessage(
           turnPreviousAssistantMessageIdRef.current,
@@ -907,16 +865,10 @@ export function ChatPanel({
     const title = modelConversationTitle(transcript);
     if (!title) return;
     const updatedAt = latestTranscriptTime(transcript) ?? new Date().toISOString();
-    const existing = conversationsRef.current.find((item) => item.id === conversationId) ?? conversation;
-    if (!existing || (existing.title === title && existing.updatedAt === updatedAt)) return;
+    const existing = conversation?.id === conversationId ? conversation : { id: conversationId, title: targetTitle, updatedAt: "" };
+    if (existing.title === title && existing.updatedAt === updatedAt) return;
     const updatedConversation = { ...existing, title, updatedAt };
     setConversation((current) => current?.id === conversationId ? updatedConversation : current);
-    commitConversations((current) => {
-      const next = current.some((item) => item.id === conversationId)
-        ? current.map((item) => item.id === conversationId ? updatedConversation : item)
-        : [updatedConversation, ...current];
-      return next.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
-    });
     if (conversation?.id === conversationId || targetConversationId === conversationId) {
       onConversationActivated?.(updatedConversation);
     }
@@ -969,7 +921,6 @@ export function ChatPanel({
       if (!options.withoutAttachments) setContextAttachments([]);
       setConversation(fixtureConversation);
       onConversationActivated?.(fixtureConversation);
-      commitConversations((current) => current.some((item) => item.id === fixtureConversation.id) ? current : [fixtureConversation, ...current]);
       window.setTimeout(() => {
         setMessages((current) => [
           ...current,
@@ -1003,7 +954,6 @@ export function ChatPanel({
       if (shouldActivateConversation) {
         setConversation(activatedConversation);
         onConversationActivated?.(activatedConversation);
-        commitConversations((current) => [activatedConversation, ...current.filter((item) => item.id !== activatedConversation.id)]);
       }
       const pending: PendingChatSend = {
         conversation: activeConversation,
@@ -1103,7 +1053,6 @@ export function ChatPanel({
       };
       transientConversationIdsRef.current.delete(pending.conversation.id);
       setConversation((current) => current?.id === pending.conversation.id ? updatedConversation : current);
-      commitConversations((current) => [updatedConversation, ...current.filter((item) => item.id !== updatedConversation.id)]);
       onConversationActivated?.(updatedConversation);
       // The optimistic bubble is already visible; its persisted replacement
       // must mount without replaying the enter animation.
@@ -1126,7 +1075,6 @@ export function ChatPanel({
       if (pending.transientConversation) {
         transientConversationIdsRef.current.delete(pending.conversation.id);
         setConversation(null);
-        commitConversations((current) => current.filter((item) => item.id !== pending.conversation.id));
       }
     } finally {
       postingPendingSendRef.current = false;
@@ -1353,8 +1301,8 @@ export function ChatPanel({
                 onOpenConnectedFolderFile={onOpenConnectedFolderFile} resolveConnectedFolderPathLinks={resolveConnectedFolderPathLinks} />
             </article>
           ) : null}
-          {!hasTranscript && !error && (openingPastChat
-            ? <p className="chat-empty-folder" role="status">{missingChat ? "This Chat is unavailable. Go back and choose a Chat in History." : "Loading Chat…"}</p>
+          {!hasTranscript && !error && (openingPastChat || unavailableChat
+            ? <p className="chat-empty-folder" role="status">{unavailableChat ? "This Chat is unavailable. Choose another Chat in the sidebar." : "Loading Chat…"}</p>
             : <div className="chat-empty-folder" style={connectedFolderIdentityStyle(connectedFolderIdentity)}>
                 <ConnectedFolderIconGlyph icon={connectedFolderIdentity.Icon} size={18} />
                 <span>{connectedFolder.name}</span>
@@ -1437,7 +1385,7 @@ export function ChatPanel({
           </div>
         ) : null}
         <ChatComposer actor="Worker" inputRef={composerTextareaRef} value={draft} onChange={setDraft} folders={mentionFolders}
-          disabled={compacting || attaching || openingPastChat} active={active && lifecycleView === "active"} onSend={() => void sendMessage()}
+          disabled={compacting || attaching || openingPastChat || unavailableChat} active={active && lifecycleView === "active"} onSend={() => void sendMessage()}
           onStop={running || requestBusy ? abortTurn : undefined} onStopWaiting={workState.work?.canStop ? abortTurn : undefined}
           onEditQueued={queuedSend ? returnQueuedSendToComposer : undefined}
           onQueue={running && !compactPending ? queueDraft : undefined}
@@ -1468,7 +1416,7 @@ function fixtureAgentRunning(): boolean {
 let fixtureScriptPlaybackClaimed = false;
 
 function fixtureScriptPlayback(): { conversationId: string; delayMs: number } | null {
-  if (!import.meta.env.DEV) return null;
+  if (!import.meta.env?.DEV) return null;
   const params = new URLSearchParams(window.location.search);
   if (params.get("fixture") !== "connected-folder") return null;
   const conversationId = params.get("script");

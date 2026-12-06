@@ -30,10 +30,10 @@ interface SidebarDropHandlers {
 
 /**
  * The sidebar: Recents and Trash, the Standard Folders, the Connected Folders
- * (nested ones indented under their parent, behind a caret), and the drives,
+ * (nested ones indented under their parent), drives and recent Worker Chats,
  * with Settings at its foot, under the update indicator while one shows.
  */
-export function FileManagerSidebar({ connectedFolders, shownConnectedFolder, standardFolders, recentsOpen, trashOpen, atPlaceTop, isCurrent, folderStatuses, folderLook, drives, currentDrive, ejecting, mountable, mounting, onMountDrive, drop, onOpenRecents, onOpenTrash, onAddStandardFolder, onOpenPlace, onStandardFolderMenu, onAddConnectedFolderMenu, onConnectedFolderMenu, onOpenDrive, onEjectDrive, isNewTabClick, onOpenInNewTab, onPlaceTabMenu, foot }: {
+export function FileManagerSidebar({ connectedFolders, shownConnectedFolder, standardFolders, recentsOpen, trashOpen, atPlaceTop, isCurrent, folderStatuses, folderLook, drives, currentDrive, ejecting, mountable, mounting, onMountDrive, drop, onOpenRecents, onOpenTrash, onAddStandardFolder, onOpenPlace, onStandardFolderMenu, onAddConnectedFolderMenu, onConnectedFolderMenu, onOpenDrive, onEjectDrive, isNewTabClick, onOpenInNewTab, onPlaceTabMenu, chats, foot }: {
   connectedFolders: readonly ConnectedFolderSummary[];
   /** The Connected Folder shown, whose parents are kept open so where you are is in view. */
   shownConnectedFolder: ConnectedFolderSummary | null;
@@ -68,6 +68,7 @@ export function FileManagerSidebar({ connectedFolders, shownConnectedFolder, sta
   onOpenInNewTab: (target: SidebarTabTarget, options: { behind: boolean }) => void;
   /** The update indicator, when there is one. */
   foot: ReactNode;
+  chats: ReactNode;
 }) {
   // Nested Connected Folders sit under their parent in the sidebar behind a
   // caret; the parent of one is the deepest Connected Folder that contains it,
@@ -175,6 +176,7 @@ export function FileManagerSidebar({ connectedFolders, shownConnectedFolder, sta
         })}
       </ul>
       <SidebarDrives rows={drives} currentKey={currentDrive} ejecting={ejecting} onEject={onEjectDrive} mountable={mountable} mounting={mounting} onMount={onMountDrive} openProps={(row) => newTabProps(row.location, () => onOpenDrive(row))} />
+      {chats}
     </div>
     {foot}
   </nav>;

@@ -1,10 +1,11 @@
+import type { ReactNode } from "react";
 import { canOpenDirectly } from "../../lib/file-actions";
 import { isExtractableArchive, type FileMenuCapabilities } from "../../../../src/shared/file-menu";
 import type { TreeEntry } from "../../types";
 import type { FileManagerPlace } from "./file-manager-places";
 
 /** One item in the window's own menu (Linux, Windows, and the browser preview); "-" is a separator. */
-interface QuickMenuItem { label: string; command: string; disabled?: boolean }
+interface QuickMenuItem { label: string; command: string; disabled?: boolean; checked?: boolean; content?: ReactNode }
 
 /** The window's own menu at a point, and what runs when an item is chosen (null when the menu is dismissed). */
 export interface QuickMenuState { x: number; y: number; trigger: HTMLElement; items: QuickMenuItem[]; run: (command: string | null) => void }

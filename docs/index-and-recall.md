@@ -807,7 +807,7 @@ none in a Standard Folder or other folder (a plain folder has no index):
   **Slide 4**, **Sheet “Budget”, rows 2–40**, a Markdown or document heading,
   **Part 2** of a long Chat message), and the excerpt with its Markdown marks
   left out. Opening a hit does what opening the same file does from the
-  name and text results, or what opening the Chat does from History. Searching all
+  name and text results, or what opening the Chat does from the sidebar. Searching all
   Connected Folders merges the hits strong first, then by score, and names
   each hit's folder. A weak hit, by words or by meaning, is shown marked
   **Possibly related**; when every Best Match is weak, a line under the

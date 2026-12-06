@@ -1,5 +1,4 @@
-import { ActivityDot } from "../chrome/ActivityDot";
-import { useEffect, useId, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import { ChevronLeft20Regular, ChevronRight16Regular, Options16Regular } from "@fluentui/react-icons";
 
 import { api, errorText } from "../../lib/api";
@@ -35,10 +34,10 @@ const previewableImage = /\.(png|jpe?g|gif|webp|svg|bmp)$/i;
 /**
  * The file manager's right panel (docs/product-model.md, "The file
  * manager window"), as the design draws it. In a Connected Folder, Info says what
- * the selection is and History lists its Chats and changes. A Standard Folder's
+ * the selection is and History lists changes. A Standard Folder's
  * top, and any folder shown in the computer place, offers to connect it.
  */
-export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeName, folderPath, folderName, folderColor, folderSymbol, setUpOffer, workerReceipt, infoRequest = 0, arriving = false, itemCount, selection, automations, automationError, onReloadAutomations, fixture, chat, composer, chatStatuses, searchItem, historyRefreshKey, onPutToWork, onOpenChat, onShowFile, onCustomize, onRestored, onError, trashSelection = null, showRecents = false, aiConnected = true, onSetUpAi }: {
+export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeName, folderPath, folderName, folderColor, folderSymbol, setUpOffer, workerReceipt, infoRequest = 0, arriving = false, itemCount, selection, automations, automationError, onReloadAutomations, fixture, chat, composer, searchItem, historyRefreshKey, onPutToWork, onShowFile, onCustomize, onRestored, onError, trashSelection = null, showRecents = false, aiConnected = true, onSetUpAi }: {
   indexEnabled: boolean;
   place: FileManagerPlace;
   connectedFolder: ConnectedFolderSummary | null;
@@ -63,7 +62,7 @@ export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeNa
    * The Chat the panel holds. While `open`, it replaces Info and History, as
    * in the design; closed, it stays mounted so a running reply keeps streaming.
    */
-  chat: { open: boolean; title: string; onBack: () => void; content: ReactNode } | null;
+  chat: { open: boolean; titleMenu: ReactNode; onBack: () => void; content: ReactNode } | null;
   /** The panel was just shown: it slides in. */
   arriving?: boolean;
   /** The message box at the panel's foot in a Connected Folder; its suggestions show on Info only. */
@@ -72,10 +71,7 @@ export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeNa
   historyRefreshKey: number;
   /** A search result chosen in the list, which may be in another Connected Folder. */
   searchItem: { place: FileManagerPlace; entry: TreeEntry; where: string } | null;
-  /** Chat activity by chatActivityKey, for History's dots. */
-  chatStatuses: Readonly<Record<string, "running" | "attention">>;
   onPutToWork: () => void;
-  onOpenChat: (conversationId: string, title: string) => void;
   /** Opens Customize Connected Folder for the folder shown, at Smart Search when asked. */
   onCustomize?: (section?: "search") => void;
   /** Shows a file of the Connected Folder in the list, selected (Related). */
@@ -145,6 +141,12 @@ export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeNa
   </section> : null;
 
   const chatShown = Boolean(chat?.open);
+  const backRequested = useRef(false);
+  useLayoutEffect(() => {
+    if (chatShown || !backRequested.current) return;
+    backRequested.current = false;
+    document.getElementById(`${panelId}-${tab}`)?.focus({ preventScroll: true });
+  }, [chatShown, panelId, tab]);
   // Motion: Info and History slide in from the side of the tab
   // you chose, and coming back from a Chat slides the panel in from the left,
   // as a Mac app's navigation does. Decided while rendering, so the first
@@ -157,17 +159,14 @@ export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeNa
   useEffect(() => { shownRef.current = { tab, chat: chatShown }; });
   return <aside className={`fm-panel${chatShown ? " is-chat" : ""}${arriving ? " is-arriving" : ""}`} aria-label={chatShown ? "Chat" : tabsShown ? "Info and History" : "Info"}>
     {chatShown && chat ? <div className="fm-ph">
-      <button type="button" className="fm-capbtn" onClick={chat.onBack} aria-label={tab === "history" ? "Back to History" : "Back to Info"} title={tab === "history" ? "Back to History" : "Back to Info"}><ChevronLeft20Regular /></button>
-      <div className="fm-ph-t" title={chat.title}>{chat.title}</div>
+      <button type="button" className="fm-capbtn" onClick={() => { backRequested.current = true; chat.onBack(); }} aria-label={tab === "history" ? "Back to History" : "Back to Info"} title={tab === "history" ? "Back to History" : "Back to Info"}><ChevronLeft20Regular /></button>
+      {chat.titleMenu}
     </div> : null}
     {!chatShown && tabsShown ? <div className="fm-tabs">
       <div className="fm-seg has-thumb" role="tablist" aria-label="Panel" onKeyDown={navigateTabList} style={{ "--fm-seg-index": tab === "history" ? 1 : 0 } as CSSProperties}>
         <span className="fm-seg-thumb" aria-hidden="true" />
         <button type="button" role="tab" id={`${panelId}-info`} aria-controls={panelId} tabIndex={tab === "info" ? 0 : -1} aria-selected={tab === "info"} className={`fm-seg-b${tab === "info" ? " is-on" : ""}`} onClick={() => setTab("info")}>Info</button>
-        <button type="button" role="tab" id={`${panelId}-history`} aria-controls={panelId} tabIndex={tab === "history" ? 0 : -1} aria-selected={tab === "history"} className={`fm-seg-b${tab === "history" ? " is-on" : ""}`} onClick={() => setTab("history")}>
-          <span>History</span>
-          {connectedFolder && Object.entries(chatStatuses).some(([key, status]) => status === "attention" && key.startsWith(`${connectedFolder.id}:`)) ? <ActivityDot status="attention" /> : null}
-        </button>
+        <button type="button" role="tab" id={`${panelId}-history`} aria-controls={panelId} tabIndex={tab === "history" ? 0 : -1} aria-selected={tab === "history"} className={`fm-seg-b${tab === "history" ? " is-on" : ""}`} onClick={() => setTab("history")}>History</button>
       </div>
     </div> : null}
     {chatShown ? null : <div className={`fm-panel-scroll${tabsShown ? "" : " is-untabbed"}`} id={panelId} aria-labelledby={tabsShown ? `${panelId}-${tab}` : undefined} role={tabsShown ? "tabpanel" : undefined}>
@@ -176,7 +175,7 @@ export function FileManagerPanel({ indexEnabled, place, connectedFolder, placeNa
           ? <>{setUpOffer}{info}{connectCard}</>
           : <>
             {workerReceipt}
-            <FolderHistoryList key={JSON.stringify([connectedFolder.id, historyFile?.path])} connectedFolder={connectedFolder} file={historyFile} fixture={fixture} chatStatuses={chatStatuses} refreshKey={historyRefreshKey} onOpenChat={onOpenChat} onRestored={onRestored} onError={onError} />
+            <FolderHistoryList key={JSON.stringify([connectedFolder.id, historyFile?.path])} connectedFolder={connectedFolder} file={historyFile} fixture={fixture} refreshKey={historyRefreshKey} onRestored={onRestored} onError={onError} />
           </>}
       </div>
     </div>}

@@ -33,8 +33,8 @@ const folderTabsStorageKey = () => windowStorageKey("amplefile.file-manager.tabs
 
 /**
  * The Chat a tab's panel holds (docs/product-model.md): one per tab, in the
- * Connected Folder it belongs to. `conversationId` is the Chat opened from
- * History; a new one from the message box keeps it null and learns
+ * Connected Folder it belongs to. `conversationId` is the Chat opened by
+ * its saved id; a new one from the message box keeps it null and learns
  * `activeId`. Its `sendRequest` is dropped when preparation starts, so
  * showing the Chat again never sends it twice. A failed preparation stays
  * here until the Chat panel can put its text back into the composer.
@@ -145,6 +145,13 @@ export function useFolderTabs(startLocation: () => FileManagerLocation, openAt: 
     });
   }
 
+  function closeConversation(folderId: string, conversationId: string) {
+    setChats(current => withoutKeys(current, Object.keys(current).filter(id => {
+      const chat = current[id]!;
+      return chat.connectedFolderId === folderId && (chat.activeId ?? chat.conversationId) === conversationId;
+    })));
+  }
+
   return {
     tabs: state.tabs,
     activeTab,
@@ -163,6 +170,7 @@ export function useFolderTabs(startLocation: () => FileManagerLocation, openAt: 
     relocate,
     chats,
     setChat,
+    closeConversation,
   };
 }
 

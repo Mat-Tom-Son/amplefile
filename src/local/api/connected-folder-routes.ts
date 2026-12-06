@@ -36,7 +36,23 @@ import { closeConnectedFolderStreams, publishControlHint } from "./event-streams
 import { badRequest, forbidden, match, readJsonBody, sendJson } from "./http.js";
 import { runDesktopSettingsAct } from "./prepared-act-adapters.js";
 import { runConnectedFolderMutations, runSettledConnectedFolderDeletion } from "./reservations.js";
-import { connectedFolderRootKey, type LocalApiRequest, type LocalApiState } from "./state.js";
+import { clientKey, connectedFolderRootKey, type LocalApiRequest, type LocalApiState } from "./state.js";
+
+/** Content-free activity for the window, including Worker Chats no tab shows. */
+export function workerChatActivity({ activeTurnTasks, requests }: Pick<LocalApiState, "activeTurnTasks" | "requests">) {
+  const running = [...activeTurnTasks.values()]
+    .filter(task => task.connectedFolderId !== ampleFileAgentScopeId)
+    .map(({ connectedFolderId, conversationId }) => ({ connectedFolderId, conversationId }));
+  const questions = new Map<string, { connectedFolderId: string; conversationId: string }>();
+  for (const question of requests.openQuestions()) {
+    if (question.respondent !== "person" || (question.expiresAt && Date.parse(question.expiresAt) <= Date.now())) continue;
+    const owner = requests.get(question.requestId)?.owner;
+    if (owner?.connectedFolderId) {
+      questions.set(clientKey(owner.connectedFolderId, owner.conversationId), { connectedFolderId: owner.connectedFolderId, conversationId: owner.conversationId });
+    }
+  }
+  return { running, ...(questions.size ? { questions: [...questions.values()] } : {}) };
+}
 
 /** Health, the bootstrap read, and the Connected Folder registry: listing, creating, connecting, renaming, and removing Connected Folders. */
 export async function handleConnectedFolderRegistryRoutes({ state, req, res, url, method }: LocalApiRequest): Promise<boolean> {
@@ -53,9 +69,6 @@ export async function handleConnectedFolderRegistryRoutes({ state, req, res, url
     return true;
   }
 
-  // Which Connected Folder Workers are mid-turn right now, including turns no Chat tab
-  // is showing (a handoff into a nested Connected Folder). Content-free: ids only. The
-  // renderer requeries on the "activity" control hint.
   // The registered Connected Folders' ids, names, and roots for the @ menus, plus each
   // Role purpose when it has one: read from the registry and the small role files alone,
   // with no manifest writes or setup checks, so a popover can ask on every show.
@@ -71,10 +84,7 @@ export async function handleConnectedFolderRegistryRoutes({ state, req, res, url
   }
 
   if (method === "GET" && url.pathname === "/api/connected-folders/activity") {
-    const running = [...state.activeTurnTasks.values()]
-      .filter((task) => task.connectedFolderId !== ampleFileAgentScopeId)
-      .map((task) => ({ connectedFolderId: task.connectedFolderId, conversationId: task.conversationId }));
-    sendJson(res, { running });
+    sendJson(res, workerChatActivity(state));
     return true;
   }
 

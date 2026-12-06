@@ -68,7 +68,8 @@ native app, tests, and what to do when the toolchain is wrong.
 - **Connected Folders.** Each Connected Folder is an ordinary folder you chose,
   with its own Worker and Chats. It is never moved or converted; it stays usable
   in Finder and your other tools. Connected Folders can nest, and `@` in a
-  message box addresses a Worker.
+  message box addresses a Worker. Open a Worker Chat with one click under **Chats** in the sidebar.
+  Its row shows when the Worker has a question or a new reply.
 - **Any folder.** The window also opens your Desktop, Documents, Downloads,
   and any other folder on your computer, from Go to Folder, the path bar, or
   Finder, as plain folders with no Worker until you connect one.

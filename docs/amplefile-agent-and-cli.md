@@ -187,9 +187,10 @@ The direct GET streams remain available. The closed `reset`,
 `connected-folders`, `assistant`, and `activity` control hints contain no
 content or authority; renderers re-read the relevant service after a hint and
 reset on reconnect. `GET /api/connected-folders/activity` returns only the
-Connected Folder and Chat ids of running Worker turns, including turns no
-window shows; the renderer uses it for activity dots and records unseen
-replies locally. `GET /api/connected-folders/outline` reads registered ids,
+Connected Folder and Chat ids of running Worker turns in `running`, including
+turns no window shows. When Workers have open questions for the person,
+`questions` lists each asking Chat’s Connected Folder and Chat ids. The
+renderer records unseen replies locally. `GET /api/connected-folders/outline` reads registered ids,
 names, and roots without rewriting portable manifests; composers use it to
 address Workers. File watchers have no replay log and refresh the file list
 after every ready signal, covering changes during reconnection; a folder shown

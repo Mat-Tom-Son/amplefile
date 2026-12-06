@@ -9,7 +9,7 @@ export function QuickMenu({ menu, onClose }: { menu: QuickMenuState; onClose: ()
     const { width, height } = element.getBoundingClientRect();
     element.style.left = `${Math.max(4, Math.min(menu.x, window.innerWidth - width - 4))}px`;
     element.style.top = `${Math.max(4, Math.min(menu.y, window.innerHeight - height - 4))}px`;
-    element.querySelector<HTMLButtonElement>('[role="menuitem"]:enabled')?.focus();
+    element.querySelector<HTMLButtonElement>('button:enabled')?.focus();
   }, [menu]);
 
   function dismiss() {
@@ -24,7 +24,7 @@ export function QuickMenu({ menu, onClose }: { menu: QuickMenuState; onClose: ()
       dismiss();
       return;
     }
-    const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:enabled'));
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'));
     const index = items.indexOf(event.target as HTMLButtonElement);
     let next: number;
     switch (event.key) {
@@ -43,8 +43,8 @@ export function QuickMenu({ menu, onClose }: { menu: QuickMenuState; onClose: ()
     <div ref={ref} className="fm-menu" role="menu" onKeyDown={keyDown}>
       {menu.items.map((item, index) => item.command === "-"
         ? <div key={index} className="fm-menu-sep" role="separator" />
-        : <button key={item.command} type="button" className="fm-menu-i" role="menuitem" disabled={item.disabled} tabIndex={-1}
-            onClick={() => { dismiss(); menu.run(item.command); }}>{item.label}</button>)}
+        : <button key={item.command} type="button" className="fm-menu-i" role={item.checked === undefined ? "menuitem" : "menuitemradio"} aria-checked={item.checked} disabled={item.disabled} tabIndex={-1}
+            onClick={() => { dismiss(); menu.run(item.command); }}>{item.content ?? item.label}</button>)}
     </div>
   </>;
 }

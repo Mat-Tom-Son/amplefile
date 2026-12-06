@@ -221,10 +221,9 @@ test("when a Worker reply ends, the window re-reads its bootstrap so a look the 
   }));
   let refreshes = 0;
   await dom.render(view(module, { onRefreshBootstrap: async () => { refreshes++; } }));
-  const historyTab = [...dom.container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((tab) => tab.textContent?.includes("History"))!;
-  await dom.act(() => historyTab.click());
-  await dom.waitFor(() => Boolean([...dom.container.querySelectorAll<HTMLButtonElement>(".fm-crow-btn")].find((row) => row.textContent?.includes("Make it look nice"))));
-  await dom.act(() => [...dom.container.querySelectorAll<HTMLButtonElement>(".fm-crow-btn")].find((row) => row.textContent?.includes("Make it look nice"))!.click());
+  const chatRow = () => [...dom.container.querySelectorAll<HTMLButtonElement>(".fm-sidebar-item")].find(row => row.textContent?.includes("Make it look nice"));
+  await dom.waitFor(() => Boolean(chatRow()));
+  await dom.act(() => chatRow()!.click());
   const path = "/api/connected-folders/lab/conversations/chat/events";
   await dom.waitFor(() => Boolean(streams.get(path)?.onmessage));
   const before = refreshes;

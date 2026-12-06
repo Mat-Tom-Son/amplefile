@@ -181,7 +181,7 @@ chrome, Settings, or any trust surface.
 | Send message | Message box, **Reply** | direct verb | `chat send …` | task id | `chat abort` while running | sending into running work is refused; an archived or snoozed Chat must be resumed first |
 | Abort turn | **Stop** | direct verb | `chat abort …` | — | n/a | no active turn is an honest no-op |
 | Status, result, list | the Chat in the panel | direct verb (content-bearing act reads) | `chat status`, `chat result`, `chats list` | — | n/a | — |
-| Rename Chat | — | direct verb | `chat rename --connected-folder <id> --conversation <id> --title <t>` | prior title | rename back; a person-authored title always wins over a generated one | refused while that Chat's turn or compaction runs |
+| Rename Chat | Sidebar Chat menu → Rename… | direct verb | `chat rename --connected-folder <id> --conversation <id> --title <t>` | prior title | rename back; a person-authored title always wins over a generated one | refused while that Chat's turn or compaction runs |
 | Snooze Chat | — | direct verb | `chat snooze --connected-folder <id> --conversation <id> --until <ISO>` | prior lifecycle state | `chat resume` | a future time is required; one lifecycle change per act; refused while a turn or compaction runs; never rewrites the transcript |
 | Archive Chat | — | direct verb | `chat archive --connected-folder <id> --conversation <id>` | prior lifecycle state | `chat resume` | same as snooze |
 | Resume Chat | **Resume Now** or **Restore** on a snoozed or archived Chat | direct verb | `chat resume --connected-folder <id> --conversation <id>` | prior lifecycle state | archive or snooze again | refused while a turn or compaction runs |

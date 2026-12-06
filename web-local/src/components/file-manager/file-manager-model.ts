@@ -261,8 +261,7 @@ export function historyDay(value: string, now: Date = new Date()): HistoryDay {
 
 /**
  * When a History row happened, in Finder's words: "Today at 1:39 AM",
- * "Yesterday at …", the weekday this week, else the date. History lists
- * changes and Chats in two sections rather than under day headings, so each
+ * "Yesterday at …", the weekday this week, else the date. Each
  * row carries its own day.
  */
 export function historyTimeLabel(value: string, now: Date = new Date()): string {

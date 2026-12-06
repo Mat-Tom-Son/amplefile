@@ -72,15 +72,27 @@ other surface.
   **Standard Folders** (Desktop, Documents,
   Downloads, Pictures, the home folder by the account's name, and iCloud
   Drive), then **Connected Folders**, each drawn as a folder in its own color
-  with its chosen icon, then **Drives** (see **Drives**). A Standard Folder that is a Connected Folder appears
-  only under Connected Folders. Each heading has a **+** at its far right:
+  with its chosen icon, then **Drives** and **Chats**. A Standard Folder that is a Connected Folder appears
+  only under Connected Folders. The folder headings have a **+** at the far right:
   beside Standard Folders it adds any folder through the folder picker (kept
   on this computer only); beside Connected Folders it offers **New Connected
   Folder…** and **Connect Folder…**. Right-clicking a Standard Folder offers
   **Open Terminal Here**, Show in Finder, **Connect This Folder**, and, for one added with +, Remove
   from Sidebar. The Recents, Trash, and drive sidebar menus also offer **Open in New Tab**. A Connected Folder's dot pulses while its Worker runs and
-  turns green when a Chat has a reply nobody has read; the same dots mark
-  History's Chat rows and the History tab.
+  turns green when a Chat has an unread reply.
+- **Chats** sits below Drives and lists up to six Worker Chats across Connected
+  Folders. Each shows its title and its folder’s name, color and symbol.
+  **Asked You a Question**, **New Reply**, and **Working** have a badge on the
+  symbol and a label beside the folder name. They appear in that order,
+  newest first within each group, followed by the other Chats by recency.
+  **Show All** expands the list in place. Folding the section shows the
+  number of Chats with questions or unread replies; the window remembers
+  the disclosure on this computer. The section appears with the first Chat.
+  Click a Chat to open its panel in a tab showing its Connected Folder. If
+  no tab shows that folder, the front tab goes to its root. The **+** starts
+  a message in the Connected Folder shown. A row’s **⋯** or right-click
+  menu offers **Rename…** and **Delete…**. Confirming deletion moves the Chat
+  to Recently Deleted.
 - **Settings:** the foot of the sidebar, below the scrolling lists, ends
   with a **Settings** row with a gear, drawn as the rows above it are and
   starting at the section headings' inset. It opens Settings. No rule is
@@ -158,7 +170,7 @@ other surface.
   **Symbolic links** describes. A folder the
   account may not read says so (on a Mac, as for Desktop or Documents, with
   where to allow it).
-- **Drives:** the sidebar's last section starts with the computer's own disk
+- **Drives:** the section starts with the computer's own disk
   (**Macintosh HD**), the top of the file
   system, then every mounted drive the host lists, by name; hovering one
   shows its free and total space. Each opens in the computer place at its
@@ -678,12 +690,12 @@ other surface.
   for the folder's switches, including its ready-made Automations
   ([Automations](automations.md)). Smart Search starts off. Choosing its tile enables indexing
   for that folder. Once enabled, choosing the tile opens Smart Search in Customize.
-  **History** lists the Connected Folder's changes, then its Chats, newest
-  first, each row carrying its own day and time; each section shows its five
-  newest until **Show More**. With the panel tabs focused, Left and Right
-  switch between Info and History. A section that couldn't be read offers **Try Again**
-  while the other section remains available. A Chat row opens that Chat at its newest
-  messages. Both the Worker Chat and the AmpleFile Agent popover read the newest
+  **History** lists file changes, newest first, with their dates and times.
+  **Show More** expands a long list, and **Try Again** retries a failed read.
+  Left and Right switch between focused panel tabs. In a Chat, the title
+  menu lists this Connected Folder’s Chats, newest first, with their activity
+  and the current Chat checked. **New Chat** opens the message box.
+  Back returns focus to the panel tab. Both the Worker Chat and the AmpleFile Agent popover read the newest
   50 messages first. Opening or returning to either Chat follows the latest message
 while rows finish loading. Scrolling back reveals **Latest** to return to the
 end. **Load Earlier Messages** reads the preceding page

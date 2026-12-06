@@ -23,6 +23,7 @@ async function chatHarness(t: TestContext, readTranscript = async () => ({ messa
     const overridden = overrideApi?.(path, options);
     if (overridden !== undefined) return overridden;
     if (path === "/api/connected-folders/folder/conversations") return { conversations: [{ id: "chat", title: "Notes", updatedAt: "2026-09-27T12:00:00Z" }] };
+    if (url.pathname.endsWith("/conversations/removed-chat")) return { messages: [], before: null, transcriptRevision: null };
     if (url.pathname.endsWith("/conversations/chat")) return readTranscript();
     if (path.endsWith("/conversations/chat/messages")) {
       const body = options.body as { userMessageId: string; requestId: string; content: string };
@@ -89,7 +90,7 @@ test("selecting an unavailable Chat clears the previous reply and gives a way ba
   await dom.waitFor(() => dom.container.textContent!.includes("Update the notes"));
   await render("removed-chat");
   await dom.waitFor(() => dom.container.textContent!.includes("This Chat is unavailable."));
-  assert.match(dom.container.textContent!, /choose a Chat in History/);
+  assert.match(dom.container.textContent!, /Choose another Chat in the sidebar/);
   assert.doesNotMatch(dom.container.textContent!, /Update the notes|Loading Chat/);
   assert.ok(dom.container.querySelector<HTMLButtonElement>('button[aria-label="Send Message"]')?.disabled);
   await render("chat");

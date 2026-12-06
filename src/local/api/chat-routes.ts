@@ -68,6 +68,7 @@ export async function handleChatRoutes({ state, req, res, url, method }: LocalAp
       ? await createConversation(connectedFolder.connectedFolderRoot)
       : await runConversationMutation(state, connectedFolder.id, conversationId, () =>
         createConversation(connectedFolder.connectedFolderRoot, undefined, conversationId));
+    publishControlHint(state, "connected-folders", connectedFolder.id);
     sendJson(res, { conversation }, 201);
     return true;
   }
@@ -100,6 +101,7 @@ export async function handleChatRoutes({ state, req, res, url, method }: LocalAp
           });
       return updated;
     });
+    publishControlHint(state, "connected-folders", connectedFolder.id);
     sendJson(res, { conversation });
     return true;
   }
@@ -109,6 +111,7 @@ export async function handleChatRoutes({ state, req, res, url, method }: LocalAp
       const value = await deleteConnectedFolderConversation(state, connectedFolder, conversationMatch[2], { receiptId: requestId });
       return { value, detail: `Connected Folder ${connectedFolder.id}; conversation ${value.conversationId}; trash ${value.recentlyDeleted.entryId}` };
     });
+    publishControlHint(state, "connected-folders", connectedFolder.id);
     sendJson(res, { deleted: deleted.value });
     return true;
   }

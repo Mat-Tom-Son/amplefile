@@ -239,7 +239,7 @@ test("Info discloses the folder’s Automation switches and reports the confirme
   assert.match(summary.textContent!, /1 On/);
 });
 
-test("History keeps readable Chats beside a failed Changes section and retries it in place", async t => {
+test("History retries a failed Changes read while the sidebar keeps its Chats", async t => {
   let failed = true;
   const view = await mountWindow(t, {}, undefined, undefined, path => {
     if (path.endsWith("/conversations")) return { conversations: [{ id: "c1", title: "Invoice review", updatedAt: "2026-09-27T12:00:00Z" }] };
@@ -254,12 +254,14 @@ test("History keeps readable Chats beside a failed Changes section and retries i
   const panel = view.container.querySelector('[role="tabpanel"]')!;
   await view.dom.waitFor(() => panel.textContent!.includes("Disk unavailable"));
   assert.equal(document.activeElement?.textContent, "History");
-  assert.match(panel.textContent!, /Invoice review/);
+  assert.doesNotMatch(panel.textContent!, /Invoice review/);
+  assert.ok(view.sidebarItem("Invoice review"));
   assert.doesNotMatch(panel.textContent!, /No changes yet/);
   failed = false;
   await view.dom.act(() => [...panel.querySelectorAll("button")].find(button => button.textContent === "Try Again")!.click());
   await view.dom.waitFor(() => panel.textContent!.includes("No changes yet."));
-  assert.match(panel.textContent!, /Invoice review/);
+  assert.doesNotMatch(panel.textContent!, /Invoice review/);
+  assert.ok(view.sidebarItem("Invoice review"));
   assert.equal(panel.querySelector('[role="alert"]'), null);
 });
 

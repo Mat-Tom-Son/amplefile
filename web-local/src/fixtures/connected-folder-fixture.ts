@@ -11,6 +11,7 @@ export interface ConnectedFolderUiFixture {
   customizations: ConnectedFolderCustomizationMap;
   trees: Record<string, TreeEntry[]>;
   conversations: Record<string, ConnectedFolderFixtureConversation[]>;
+  chatActivity?: { unread: string[]; questions: string[] };
   checkpoints: Record<string, ConnectedFolderCheckpoint[]>;
   folderAutomations: Record<string, FolderAutomationView[]>;
   restorePoints: ReturnType<typeof buildFixtureRestorePoints>;
@@ -67,7 +68,15 @@ export function buildConnectedFolderFixture(): ConnectedFolderUiFixture {
       [bathroom.id]: [{ name: "tile-options.md", path: "tile-options.md", kind: "file", sizeBytes: 3120, updatedAt: now }, { name: "quote.pdf", path: "quote.pdf", kind: "file", sizeBytes: 154000, updatedAt: now }],
       [trip.id]: [{ name: "Bookings", path: "Bookings", kind: "folder", hasChildren: true, children: [{ name: "hotel.pdf", path: "Bookings/hotel.pdf", kind: "file", sizeBytes: 222000, updatedAt: now }] }, { name: "itinerary.md", path: "itinerary.md", kind: "file", sizeBytes: 8430, updatedAt: now }],
     },
+    chatActivity: { unread: [`${home.id}:fixture-chat-1`], questions: [`${bathroom.id}:fixture-tile`] },
     conversations: {
+      [bathroom.id]: [{
+        ...pastChat("fixture-tile", "Choose the shower tile", 1, "Compare the two tile quotes."),
+        messages: [
+          { id: "tile-u", role: "user", content: "Compare the two tile quotes.", createdAt: ago(1) },
+          { id: "tile-a", role: "assistant", content: "Both quotes fit the budget. Should I prioritize the slip rating or the shorter delivery time?", createdAt: ago(1) },
+        ],
+      }],
       [home.id]: [
         { id: "fixture-chat-1", title: "Compare contractor estimates", createdAt: ago(0.4), updatedAt: ago(0.4), runtimePreviews: [
           { id: "thinking-1", kind: "thinking", text: "I compared the scope and **checked the allowance assumptions before summarizing the tradeoffs.", phase: "complete", durationMs: 4_200 },
@@ -111,7 +120,7 @@ export function buildConnectedFolderFixture(): ConnectedFolderUiFixture {
         pastChat("fixture-chat-9", "Organize receipts by month", 24 * 95, "Sort the receipts folder into one folder per month."),
       ],
       [trip.id]: [
-        pastChat("fixture-chat-trip-1", "Compare JR Pass options", 30, "Is a 7-day JR Pass worth it for this itinerary?"),
+        { ...pastChat("fixture-chat-trip-1", "Compare JR Pass options", 0.1, "Is a 7-day JR Pass worth it for this itinerary?"), running: true, streamingAssistant: "I’m comparing the fares for each leg of your itinerary." },
         pastChat("fixture-chat-trip-2", "Restaurant list for Kyoto", 24 * 12, "Make a short list of quiet dinner spots near the ryokan."),
         { id: "fixture-chat-3", title: "Build a relaxed itinerary", createdAt: now, updatedAt: now, archivedAt: "2026-07-11T12:00:00.000Z", snoozedUntil: null, messages: [{ id: "u3", role: "user", content: "Use the bookings and make a relaxed seven-day itinerary.", createdAt: now }] },
       ],

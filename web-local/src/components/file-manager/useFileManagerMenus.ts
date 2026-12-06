@@ -263,5 +263,5 @@ export function useFileManagerMenus(context: FileManagerMenusContext) {
     else if (command === "new-folder-with-selection") await actions.groupSelection([target]);
   }
 
-  return { quickMenu, closeMenu: () => setQuickMenu(null), openStandardFolderMenu, openAddConnectedFolderMenu, openActionMenu, openContextMenu, openPlaceTabMenu, openTabMenu };
+  return { quickMenu, showMenu: setQuickMenu, closeMenu: () => setQuickMenu(null), openStandardFolderMenu, openAddConnectedFolderMenu, openActionMenu, openContextMenu, openPlaceTabMenu, openTabMenu };
 }

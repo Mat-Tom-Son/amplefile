@@ -95,7 +95,7 @@ test("History groups by day with the week starting Monday", () => {
   assert.equal(historyDay(new Date(2026, 10, 1, 9, 20).toISOString(), now), "Earlier");
 });
 
-test("each History row carries its own day, since Changes and Chats are sections rather than day groups", () => {
+test("each History row carries its own day and time", () => {
   const now = new Date(2026, 10, 6, 10, 56); // a Friday
   assert.match(historyTimeLabel(new Date(2026, 10, 6, 6, 31).toISOString(), now), /^Today at \d/);
   assert.match(historyTimeLabel(new Date(2026, 10, 5, 23, 0).toISOString(), now), /^Yesterday at \d/);
