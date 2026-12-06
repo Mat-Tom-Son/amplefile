@@ -25,8 +25,8 @@
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--fm-accent) 78%, white), 0 0 0 5px var(--fm-accent-soft);
   animation: amplefile-fade-in var(--amplefile-motion-base) ease-out;
 }
-.fm-tour[data-step="opening"], .fm-tour[data-target-visible="false"] { background: var(--tour-dim); }
-.fm-tour[data-step="opening"] .fm-tour-ring, .fm-tour[data-target-visible="false"] .fm-tour-ring { visibility: hidden; }
+.fm-tour:is([data-step="opening"], [data-step="connectAny"]), .fm-tour[data-target-visible="false"] { background: var(--tour-dim); }
+.fm-tour:is([data-step="opening"], [data-step="connectAny"]) .fm-tour-ring, .fm-tour[data-target-visible="false"] .fm-tour-ring { visibility: hidden; }
 .fm-tour-shield { position: absolute; inset: 0; pointer-events: auto; -webkit-app-region: no-drag; }
 .fm-tour[data-live="true"] .fm-tour-shield {
   --r: calc(var(--spot-x) + var(--spot-width));
@@ -48,7 +48,7 @@
   transition-property: none;
   -webkit-app-region: no-drag;
 }
-.fm-tour[data-step="opening"] .fm-tour-card { width: min(356px, calc(100% - 24px)); }
+.fm-tour:is([data-step="opening"], [data-step="connectAny"]) .fm-tour-card { width: min(356px, calc(100% - 24px)); }
 .fm-tour[data-step="model"] .fm-tour-card { width: min(388px, calc(100% - 24px)); }
 .fm-tour-card::before {
   content: "";
@@ -86,7 +86,11 @@
 .fm-tour-dots { display: flex; align-items: center; gap: 4px; margin-right: auto; }
 .fm-tour-dots i { width: 5px; height: 5px; background: var(--fm-cap2); border-radius: 50%; }
 .fm-tour-dots i[data-current="true"] { background: var(--fm-accent); }
-.fm-tour-content > .fm-tour-ready { margin-top: 12px; color: var(--fm-text); }
+/* One bordered group, one row per app, so a status, an account, and a button read as one app's. */
+.fm-tour-app-list { margin-top: 4px; border: 1px solid var(--fm-line); border-radius: 10px; overflow: hidden; }
+.fm-tour-app-list > [role="listitem"] + [role="listitem"] { border-top: 1px solid var(--fm-line); }
+.fm-tour-app-list .harness-setup-row { padding: 9px 12px; gap: 6px; }
+.fm-tour-app-list .harness-update { padding-top: 6px; border-top: 1px dashed var(--fm-line); }
 .fm-tour-model { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 10px; margin: 10px 0; }
 .fm-tour-model .model-catalog-trigger { height: 30px; border-radius: 6px; }
 .fm-tour-model .model-catalog-popover { grid-template-rows: auto minmax(0, 1fr); }

@@ -61,6 +61,7 @@ test("the tour makes an ordinary Documents folder and only the Info button posts
   await dom.render(createElement(Window));
   const button = (label: string) => [...dom.container.querySelectorAll("button")].find(b => b.textContent === label && !b.disabled);
   await dom.act(() => button("Start Tour")!.click());
+  await dom.act(() => button("Next")!.click());
   const make = await find(dom, () => button("Make the Folder"));
   await dom.act(() => make.click());
   const writes = () => requests.filter(r => r.method === "POST" && r.path.startsWith("/api/standard-folders/"));

@@ -2,16 +2,17 @@
 // from the folder and AI app catalogs. Status labels follow shared/model-defaults.
 export const firstFolderName = "AmpleFile";
 export const tourCopy = {
-  opening: { title: "AmpleFile", body: "AmpleFile is a file manager. Each Connected Folder has a Worker, an AI agent app on this Mac that can work on its files." },
+  opening: { title: "AmpleFile", body: "AmpleFile is a file manager that works with the AI agent apps on this Mac, such as Claude Code and Codex, through the accounts you already have." },
+  connectAny: { title: "Connect Any Folder", body: "Connect a folder on this Mac to give it a Worker: an AI agent app that reads, organizes, and changes the files in that folder when you ask. Your files stay where they are and still open in Finder." },
   folders: { title: "Connected Folders", body: "These are the folders where a Worker can work on your files." },
-  makeFolder: { title: "Documents", body: `AmpleFile will make a folder named ${firstFolderName} here for you to work in.`,
+  makeFolder: { title: "Try a Folder", body: `To try it, AmpleFile can make a folder named ${firstFolderName} in Documents. Next, you’ll open it and connect it.`,
     unavailable: "AmpleFile couldn’t open Documents.", failed: "AmpleFile couldn’t make the folder in Documents." },
   openFolder: { title: firstFolderName, body: `Double-click ${firstFolderName} to open it.`, missing: "AmpleFile couldn’t find the folder in Documents." },
   connectFolder: { title: "Connect This Folder", body: "Click Connect This Folder in Info to give this folder a Worker.",
     unavailable: "AmpleFile couldn’t open that folder.", failed: "AmpleFile couldn’t connect this folder." },
   storage: { title: "Connected Folder", body: "Chats are saved in this folder’s hidden .amplefile folder and move with it. AmpleFile keeps model choices and History separately on this Mac." },
   make: "Make the Folder", chooseAnother: "Choose Another Folder…",
-  model: { title: "AI Agent App", body: "Choose the model your Worker uses by default.", empty: "No AI agent app is ready to run a Chat on this Mac." },
+  model: { title: "AI Agent Apps", body: "Your Worker runs on one of these apps. Choose the model it uses by default.", empty: "No AI agent app is ready to run a Chat on this Mac." },
   message: { title: "Message the Worker", body: "Type a request for this folder or click a suggestion to send it.", empty: "Once an AI agent app is ready, you can ask the Worker to work on this folder’s files here." },
   chats: { title: "Chats", body: "Click a Chat to open it. Working means the Worker is busy, and Question means it needs your answer.", empty: "Your Chats will appear here when you message a Worker." },
   history: { title: "History", body: "Open History to see what changed in this folder and restore a file to an earlier version." },
@@ -27,7 +28,7 @@ export const tourCopy = {
     multiple: ["Summarize each", "Put these in a folder"],
   },
   apps: {
-    ready: (names: string) => `Ready: ${names}`, others: "Other AI Agent Apps",
+    others: "Other AI Agent Apps",
     title: "AI Agent Apps", empty: "No AI agent apps found.",
     checking: "Checking…", check: "Check Again", install: "Install", update: "Update", signIn: "Sign In",
     accounts: { claudeAgent: "Uses a Claude account.", codex: "Uses a ChatGPT account.",

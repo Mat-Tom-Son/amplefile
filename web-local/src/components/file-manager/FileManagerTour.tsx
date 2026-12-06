@@ -40,7 +40,8 @@ export function FileManagerTour({ tour, fixture, folders, hasChats, standard, fi
   const ready = apps.filter(app => providerStatusLabel(app) === "Ready");
   const others = apps.filter(app => providerStatusLabel(app) !== "Ready");
   const copilot = ready.length ? others.find(app => app.id === "copilot") : undefined;
-  const visibleApps = apps.filter(app => app === copilot || app.update || (app.id === "pi" && app.installed && !ready.includes(app)));
+  // Ready apps come first, so the list says which apps can run the Worker now.
+  const visibleApps = [...ready, ...others.filter(app => app === copilot || app.update || (app.id === "pi" && app.installed))];
   const setupApps = others.filter(app => !visibleApps.includes(app));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -103,7 +104,6 @@ export function FileManagerTour({ tour, fixture, folders, hasChats, standard, fi
     </div>}
     {step === "model" && <>
       {ready.length ? <>
-        <p className="fm-tour-ready">{copy.apps.ready(ready.map(app => app.name).join(", "))}</p>
         <div className="fm-tour-model">
           <span id="fm-tour-model-label">{copy.defaultModel}</span>
           <ModelCatalogList id="fm-tour-model" labelledBy="fm-tour-model-label" disabled={busy} value={choice} floatInWindow
@@ -113,7 +113,9 @@ export function FileManagerTour({ tour, fixture, folders, hasChats, standard, fi
             onChange={value => void selectModel(value)} />
         </div>
       </> : null}
-      {visibleApps.map(app => <HarnessHelp key={app.id} harness={app} compact />)}
+      {visibleApps.length > 0 && <div className="fm-tour-app-list" role="list" aria-label={copy.apps.title}>
+        {visibleApps.map(app => <div role="listitem" key={app.id}><HarnessHelp harness={app} compact /></div>)}
+      </div>}
       {ready.length > 0
         ? setupApps.length > 0 && <details className="fm-tour-other-apps"><summary>{copy.apps.others}</summary>{setup}</details>
         : setup}

@@ -854,9 +854,11 @@ the first launch after an update from a build without the tour. A folder
 handed to the app opens beneath it. **Skip**, Escape, or **Done** records
 completion on this computer. **Settings → About → Take the Tour** replays it.
 
-The tour starts with **AmpleFile**. With a Connected Folder already present,
-it highlights **Connected Folders** in the sidebar. With none, it opens
-Documents. **Make the Folder** creates an ordinary folder named AmpleFile
+The tour starts with **AmpleFile**, which says what the app is, then **Connect
+Any Folder**, which explains that connecting a folder gives it a Worker and
+leaves its files where they are. With a Connected Folder already present, it
+highlights **Connected Folders** in the sidebar. With none, **Try a Folder**
+opens Documents. **Make the Folder** creates an ordinary folder named AmpleFile
 there, or selects the existing folder. Double-click the folder to open it,
 then click **Connect This Folder** in Info to register it in place as a linked
 Connected Folder. The tour points to its sidebar row. Its Chats travel with it
@@ -867,9 +869,10 @@ Folder…**. Open one and connect it through Info. **New Folder…** opens the
 usual form for creating a managed Connected Folder. The same choices are
 available if Documents can’t be opened or the folder can’t be made.
 
-**AI Agent App** shows the ready apps and a searchable **Default Model** chooser.
-Installed apps with a compatible newer version offer **Update** here. GitHub
-Copilot has a setup row when it needs installation or sign-in. **Other AI
+**AI Agent Apps** shows a searchable **Default Model** chooser above one list
+with a row per app: the ready apps first, then any app with an update, then
+GitHub Copilot when it needs installation or sign-in. Each row names the app,
+its status and account, and its own **Update**, **Install**, or **Sign In**. **Other AI
 Agent Apps** opens the remaining apps’ setup rows. When none is ready, each row shows
 its account and setup action. Status refreshes while setup is open. Choose
 **Set Up Later** to continue without signing in. At **Message the Worker**,

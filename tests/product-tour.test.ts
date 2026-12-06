@@ -51,9 +51,10 @@ test("the tour runs over the file manager, reveals each target, and replays from
   assert.equal(cardFocused(), true);
   assert.ok(document.querySelector(".fm-title-text")?.textContent);
   await click("Start Tour");
+  await click("Next");
   for (const [expected, target] of [
     ["Connected Folders", "#fm-connected-folders-heading"],
-    ["AI Agent App", ".fm-comp .composer-model-chip"],
+    ["AI Agent Apps", ".fm-comp .composer-model-chip"],
     ["Message the Worker", 'input[aria-label="Message the Worker"]'],
     ["Chats", '.fm-chats-disclosure[aria-expanded="true"]'],
     ["History", '[role="tab"][data-tour-target="history"]'],
@@ -64,8 +65,9 @@ test("the tour runs over the file manager, reveals each target, and replays from
     assert.equal(cardFocused(), true, expected);
     assert.ok(document.querySelector(target), target);
     assert.notEqual(document.querySelector<HTMLElement>(".fm-tour")!.dataset.side, "center", expected);
-    if (expected === "AI Agent App") {
-      assert.equal(document.querySelector(".fm-tour-ready")?.textContent, "Ready: Claude Code, Codex");
+    if (expected === "AI Agent Apps") {
+      const rows = [...document.querySelectorAll('.fm-tour-app-list [role="listitem"] [data-harness-id]')].map(row => row.getAttribute("data-harness-id"));
+      assert.deepEqual(rows.slice(0, 2), ["claudeAgent", "codex"]);
       const codex = document.querySelector('.fm-tour-card [data-harness-id="codex"]')!;
       await dom.act(() => button("Update", codex)!.click());
       assert.ok(button("Updating Codex…", document.querySelector(".fm-sidebar-foot")!));
@@ -125,7 +127,8 @@ test("an empty profile makes a plain folder, opens it and connects it through In
   const spotlightAt = (left: number) => dom.waitFor(() =>
     document.querySelector<HTMLElement>(".fm-tour")?.style.getPropertyValue("--spot-x") === `${left - 3}px`);
   await click("Start Tour");
-  assert.equal(title(), "Documents");
+  await click("Next");
+  assert.equal(title(), "Try a Folder");
   await spotlightAt(16);
   const connectedRows = () => document.querySelectorAll('[aria-labelledby="fm-connected-folders-heading"] .fm-sidebar-item');
   assert.equal(document.querySelector(".fm-title-text")?.textContent, "Documents");
@@ -159,7 +162,7 @@ test("an empty profile makes a plain folder, opens it and connects it through In
   assert.ok(connectedRows()[0]?.closest(".is-arriving"));
   assert.equal(document.querySelector("#fm-tour-body")?.textContent, "Chats are saved in this folder’s hidden .amplefile folder and move with it. AmpleFile keeps model choices and History separately on this Mac.");
   await click("Next");
-  assert.equal(title(), "AI Agent App");
+  assert.equal(title(), "AI Agent Apps");
   assert.deepEqual(requests, []);
 });
 
@@ -171,11 +174,12 @@ test("an empty profile can continue without a ready app", async t => {
   assert.equal(firstTourStep(false), null);
   assert.equal(firstTourStep(true), "opening", "explicit preview can replay");
   await click("Start Tour");
+  await click("Next");
   await click("Choose Another Folder…");
   await click("Pictures");
   await dom.act(() => button("Connect This Folder", document.querySelector(".fm-panel")!)!.click());
   await click("Next");
-  assert.equal(title(), "AI Agent App");
+  assert.equal(title(), "AI Agent Apps");
   assert.ok(document.querySelector(".fm-comp .composer-set-up-ai"));
   const rows = document.querySelectorAll(".fm-tour-apps [data-harness-id]");
   assert.equal(rows.length, 5);
@@ -210,6 +214,7 @@ test("an empty profile can continue without a ready app", async t => {
 test("New Folder creates the preview folder under the tour and selects it", async t => {
   const { dom, click, title, button, requests } = await mount(t, "&folders=none");
   await click("Start Tour");
+  await click("Next");
   await click("Choose Another Folder…");
   await click("New Folder…");
   const dialog = document.querySelector('[role="dialog"]')!;
@@ -227,6 +232,7 @@ test("New Folder creates the preview folder under the tour and selects it", asyn
 test("when Documents cannot be opened, choose another Standard Folder and connect it through Info", async t => {
   const { dom, click, title, button, requests } = await mount(t, "&folders=none&documents=denied");
   await click("Start Tour");
+  await click("Next");
   assert.equal(document.querySelector("#fm-tour-body")?.textContent, "AmpleFile couldn’t open Documents.");
   assert.equal(button("Make the Folder"), undefined);
   await click("Choose Another Folder…");
@@ -243,12 +249,14 @@ test("when Documents cannot be opened, choose another Standard Folder and connec
 test("replaying after Skip selects the same sample folder and the picker still waits for Info", async t => {
   const { dom, click, button, title, requests } = await mount(t, "&folders=none");
   await click("Start Tour");
+  await click("Next");
   await click("Make the Folder");
   await click("Skip");
   await dom.act(() => button("Settings")!.click());
   await dom.act(() => document.querySelector<HTMLButtonElement>("#settings-tab-about")!.click());
   await click("Take the Tour");
   await click("Start Tour");
+  await click("Next");
   await click("Make the Folder");
   assert.deepEqual([...document.querySelectorAll('[data-fm-path^="AmpleFile"]')].map(el => el.getAttribute("data-fm-path")), ["AmpleFile"]);
   assert.equal(document.querySelector('[data-fm-path="AmpleFile"]')?.getAttribute("aria-selected"), "true");
@@ -257,6 +265,7 @@ test("replaying after Skip selects the same sample folder and the picker still w
   await dom.act(() => document.querySelector<HTMLButtonElement>("#settings-tab-about")!.click());
   await click("Take the Tour");
   await click("Start Tour");
+  await click("Next");
   await click("Choose Another Folder…");
   await click("Choose a Folder…");
   assert.equal(title(), "Connect This Folder");
@@ -268,6 +277,7 @@ test("replaying after Skip selects the same sample folder and the picker still w
 test("Tab reaches the selected folder's grid and the ordinary open command reaches Info", async t => {
   const { dom, click, title } = await mount(t, "&folders=none");
   await click("Start Tour");
+  await click("Next");
   await click("Make the Folder");
   await dom.press("Tab", { shiftKey: true });
   assert.equal(document.activeElement?.getAttribute("aria-label"), "Documents contents");
@@ -285,6 +295,7 @@ test("a tour suggestion starts a Chat in the folder shown", async t => {
   await click("Start Tour");
   await click("Next");
   await click("Next");
+  await click("Next");
   await click("What’s in here?");
   assert.equal(title(), undefined);
   await dom.waitFor(() => Boolean(document.querySelector(".fm-panel.is-chat")?.textContent?.includes("What’s in here?")));
@@ -296,6 +307,7 @@ test("reduced motion reveals the new step immediately", async t => {
   css.textContent = await readFile("web-local/src/components/file-manager/file-manager-tour.css", "utf8");
   document.head.append(css);
   await click("Start Tour");
+  await click("Next");
   assert.equal(getComputedStyle(document.querySelector(".fm-tour-ring")!).transition, "none", "the spotlight never exposes the space between targets");
   await dom.act(() => { motion.matches = true; motion.dispatchEvent(new window.Event("change")); });
   assert.equal(document.documentElement.dataset.appearanceMotion, "reduce");

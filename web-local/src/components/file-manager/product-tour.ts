@@ -3,8 +3,8 @@ import { readStoredJsonValue, writeStoredJsonValue } from "../../lib/storage";
 
 export const tourDoneKey = "amplefile.file-manager.tour-done.v1";
 const remainingSteps = ["model", "message", "chats", "history", "browser", "settings"] as const;
-export const tourSteps = ["opening", "folders", ...remainingSteps] as const;
-export const firstFolderSteps = ["opening", "makeFolder", "openFolder", "connectFolder", "storage", ...remainingSteps] as const;
+export const tourSteps = ["opening", "connectAny", "folders", ...remainingSteps] as const;
+export const firstFolderSteps = ["opening", "connectAny", "makeFolder", "openFolder", "connectFolder", "storage", ...remainingSteps] as const;
 export type TourStep = typeof tourSteps[number] | typeof firstFolderSteps[number];
 
 export function firstTourStep(fixture: boolean): TourStep | null {

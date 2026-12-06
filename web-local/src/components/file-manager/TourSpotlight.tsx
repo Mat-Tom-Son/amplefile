@@ -2,7 +2,8 @@ import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { type TourStep } from "./product-tour";
 import { settleIn } from "../../lib/motion";
 
-const targets: Record<Exclude<TourStep, "opening">, string> = {
+/** Steps without a target, the opening and the introduction, sit in the middle of the window. */
+const targets: Partial<Record<TourStep, string>> = {
   folders: '[data-tour-target="folders"]',
   makeFolder: '[data-tour-target="documents"]',
   openFolder: '[data-fm-path][aria-selected="true"]',
@@ -74,7 +75,7 @@ export function TourSpotlight({ step, live, children, onClose }: {
   useLayoutEffect(() => {
     const layer = overlay.current!, panel = card.current!;
     const shell = layer.parentElement!;
-    const findTarget = () => step === "opening" ? null : shell.querySelector<HTMLElement>(targets[step]);
+    const findTarget = () => { const selector = targets[step]; return selector ? shell.querySelector<HTMLElement>(selector) : null; };
     panel.querySelector(".fm-tour-scroll")?.scrollTo?.(0, 0);
     panel.focus({ preventScroll: true });
     let target: HTMLElement | null = null;
