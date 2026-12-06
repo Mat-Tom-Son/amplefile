@@ -10,7 +10,7 @@
  */
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import type { EngineConnection } from "./engine-rpc.js";
+import { EngineTimeout, type EngineConnection } from "./engine-rpc.js";
 
 export interface EngineHarness {
   id: string;
@@ -81,9 +81,9 @@ const KNOWN: Record<string, Pick<HarnessStatus, "name" | "setupUrl" | "installCo
 const ORDER = Object.keys(KNOWN);
 
 /** One projection of the Engine's provider snapshot for Settings, the CLI and running Chats. */
-export async function harnessCatalog(rpc: EngineConnection, check = false, timeoutMs?: number): Promise<HarnessStatus[]> {
+export async function harnessCatalog(rpc: EngineConnection, check = false, timeoutMs?: number, instanceId?: string): Promise<HarnessStatus[]> {
   const { providers } = await rpc.call<{ providers: ProviderSnapshot[] }>(
-    check ? "server.refreshProviders" : "server.getConfig", {}, timeoutMs);
+    check ? "server.refreshProviders" : "server.getConfig", instanceId ? { instanceId } : {}, timeoutMs);
   return providers.filter(provider => Object.hasOwn(KNOWN, provider.instanceId))
     .sort((a, b) => ORDER.indexOf(a.instanceId) - ORDER.indexOf(b.instanceId))
     .map(provider => {
@@ -117,13 +117,16 @@ function harness(value: unknown): EngineHarness | undefined {
     : undefined;
 }
 
+function hasReadyModel(entry: HarnessStatus): boolean { return entry.ready && entry.models.length > 0; }
+
 function firstReady(harnesses: HarnessStatus[]): EngineHarness {
-  const ready = harnesses.find(entry => entry.ready && entry.models.length);
+  const ready = harnesses.find(hasReadyModel);
   if (!ready) throw new Error("No harness is ready on this Mac. Install and sign in to Claude Code, Codex, Antigravity or Pi in Settings → AI Providers, then choose its model in Settings → AI Models.");
   return { id: ready.id, model: ready.models[0]!.id };
 }
 
 export class HarnessChoices {
+  private checking?: Promise<HarnessStatus[]>;
   private writing: Promise<void> = Promise.resolve();
 
   constructor(
@@ -134,14 +137,29 @@ export class HarnessChoices {
   ) {}
 
   list(options: { check?: boolean } = {}): Promise<HarnessStatus[]> {
-    return harnessCatalog(this.rpc, options.check);
+    if (!options.check) return harnessCatalog(this.rpc);
+    return this.checking ??= harnessCatalog(this.rpc, true).finally(() => { this.checking = undefined; });
+  }
+
+  /** Only a Chat without a selected model needs discovery. A cold snapshot
+   * can have some providers still missing while their first checks run. */
+  private async discoverModel(): Promise<EngineHarness> {
+    const snapshot = await this.list();
+    if (snapshot.some(hasReadyModel)) return firstReady(snapshot);
+    try {
+      return firstReady(await this.list({ check: true }));
+    } catch (error) {
+      // A full refresh can time out after an individual harness became ready.
+      if (!(error instanceof EngineTimeout)) throw error;
+      return firstReady(await this.list());
+    }
   }
 
   /** The harness and model for a scope: its own choice, else the default, else what was ready at start. */
   async chosen(scope?: string, chat?: string, catalog?: HarnessStatus[]): Promise<EngineHarness> {
     const file = await this.read();
     if (chat && file.chats[chat]) return file.chats[chat]!;
-    const model = (scope && file.scopes[scope]) || file.default || this.fallback || firstReady(catalog ?? await this.list());
+    const model = (scope && file.scopes[scope]) || file.default || this.fallback || (catalog ? firstReady(catalog) : await this.discoverModel());
     const preference = scope && file.reasoning[scope];
     return preference && preference.id === model.id && preference.model === model.model ? preference : model;
   }

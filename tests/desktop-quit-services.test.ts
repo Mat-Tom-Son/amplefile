@@ -21,6 +21,7 @@ test("API shutdown closes a stalled Engine, shuts down the helper and persists t
   const { rpc } = fake.engine;
   let interruptRequested = false;
   const engine = { ...fake.engine, rpc: {
+    ...rpc,
     async call<T>(tag: string, payload?: unknown): Promise<T> {
       if ((payload as { type?: string })?.type === "run.interrupt") {
         interruptRequested = true;
@@ -49,4 +50,26 @@ test("API shutdown closes a stalled Engine, shuts down the helper and persists t
   assert.ok(interruptRequested);
   assert.ok(helperStopped);
   assert.equal((await AmpleFileTurnStore.create({ stateRoot })).get(taskId)?.status, "interrupted");
+});
+
+test("a renderer cannot reconnect its event stream while a committed Quit is draining services", { timeout: 5000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "amplefile-quit-stream-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const api = await startLocalApi({ stateBase: join(root, "state"), connectedFolderBase: join(root, "folders"), port: 0, loadEnv: false });
+  const events = api.origin + "/api/amplefile-agent/control-events";
+  const stream = await fetch(events);
+  assert.equal(stream.status, 200);
+  const drain = Promise.withResolvers<void>();
+  const closeJobs = api.jobs.close.bind(api.jobs);
+  t.mock.method(api.jobs, "close", async () => { await drain.promise; await closeJobs(); });
+  const closing = api.close();
+  const controller = new AbortController();
+  try {
+    await stream.text();
+    await assert.rejects(fetch(events, { signal: controller.signal }), /fetch failed/);
+  } finally {
+    controller.abort();
+    drain.resolve();
+    await closing;
+  }
 });

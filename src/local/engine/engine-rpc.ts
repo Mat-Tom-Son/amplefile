@@ -28,6 +28,7 @@ export interface HistoryPage {
 
 export interface EngineConnection {
   call<Result = unknown>(tag: string, payload?: unknown, timeoutMs?: number): Promise<Result>;
+  projects(): Promise<Array<{ id: string; workspaceRoot: string }>>;
   historyPage(threadId: string, cursor: string): Promise<HistoryPage>;
   uploadPicture(name: string, mimeType: string, bytes: Buffer, signal: AbortSignal): Promise<unknown>;
   /** A connection to the process that will take the message. A dropped socket can be reopened until that process exits. */
@@ -222,6 +223,15 @@ export class EngineRpc implements EngineConnection {
       if (frame.exit?._tag === "Success") waiter.resolve(frame.exit.value);
       else waiter.reject(new EngineCallError(JSON.stringify(frame.exit?.cause ?? frame.exit) ?? "The AmpleFile Engine refused the request."));
     }
+  }
+
+  async projects(): Promise<Array<{ id: string; workspaceRoot: string }>> {
+    const response = await fetch(new URL("/api/projects", this.origin), {
+      headers: { Authorization: `Bearer ${this.token}`, "x-amplefile-engine-orchestration-protocol": "2" },
+      signal: AbortSignal.timeout(60_000), redirect: "error",
+    });
+    if (!response.ok) throw new Error(`The Engine could not read its projects (HTTP ${response.status}).`);
+    return (await response.json()).projects;
   }
 
   async historyPage(threadId: string, cursor: string): Promise<HistoryPage> {

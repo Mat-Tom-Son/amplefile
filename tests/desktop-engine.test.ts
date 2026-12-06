@@ -76,7 +76,7 @@ test("a packaged Engine start failure reaches the Chat and its turn record with 
 test("the file manager can bootstrap while Engine setup is unresponsive, and setup reports its timeout", async t => {
   const state = await mkdtemp(join(tmpdir(), "amplefile-stalled-engine-"));
   process.env.FAKE_ENGINE_RECORD = join(state, "engine.jsonl");
-  process.env.FAKE_ENGINE_STALLED_RPC = "server.refreshProviders";
+  process.env.FAKE_ENGINE_STALLED_RPC = "server.updateSettings";
   const warning = Promise.withResolvers<string>();
   await mkdir(join(state, "engine"));
   await writeFile(join(state, "engine", "harness-choices.json"), "{");
@@ -96,4 +96,22 @@ test("the file manager can bootstrap while Engine setup is unresponsive, and set
   assert.deepEqual(first.connectedFolders, []);
   await assert.rejects(engine.chats.choices!.saved(), /restore.*try again/i);
   assert.match(await warning.promise, /did not answer in time/);
+});
+
+
+test("a cold Chat can select its model while an all-provider refresh would stall", async t => {
+  const state = await mkdtemp(join(tmpdir(), "amplefile-cold-engine-"));
+  process.env.FAKE_ENGINE_RECORD = join(state, "engine.jsonl");
+  process.env.FAKE_ENGINE_STALLED_RPC = "server.refreshProviders";
+  const engine = await startEngineChats({
+    entry: fileURLToPath(new URL("./fixtures/fake-engine.mjs", import.meta.url)),
+    home: state, readyTimeoutMs: 1500,
+  });
+  t.after(async () => {
+    await engine.stop();
+    delete process.env.FAKE_ENGINE_RECORD;
+    delete process.env.FAKE_ENGINE_STALLED_RPC;
+    await rm(state, { recursive: true, force: true });
+  });
+  assert.deepEqual(await engine.chats.choices!.chosen(), { id: "codex", model: "cold-model" });
 });

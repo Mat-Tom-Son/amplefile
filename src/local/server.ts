@@ -453,6 +453,7 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
   retentionTimer.unref();
   const address = server.address() as AddressInfo;
   rememberOpenLocalApi(state);
+  let closing: Promise<void> | undefined;
   return {
     origin: `http://${host}:${address.port}`,
     port: address.port,
@@ -464,8 +465,11 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
     automations: state.automations,
     automationSettings: createAmpleFileAutomationSettingsFacade(state),
     recentlyDeleted,
-    close: async () => {
+    close: () => closing ??= (async () => {
       state.acceptingTurns = false;
+      // Stop new connections before ending event streams. A renderer that
+      // reconnects after the stream sweep would keep server.close() waiting.
+      const listenerClosed = closeServer(server);
       const stoppingClients = Promise.allSettled([...state.clients.values()].map(client => client.abort()));
       const stoppingAutomations = state.automations.close();
       forgetOpenLocalApi(state);
@@ -497,11 +501,11 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
       await flushAllTurnCheckpoints(state);
       await state.turnStore.flush();
       await state.appearance.flush();
-      await closeServer(server);
+      await listenerClosed;
       // In particular, startup retention may still be writing its
       // durable lastPurgeAt even when no turn has ever run.
       await drainRetention();
-    },
+    })(),
   };
 }
 

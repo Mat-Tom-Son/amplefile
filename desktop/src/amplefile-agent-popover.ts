@@ -19,6 +19,7 @@ export interface AmpleFileAgentPopoverOptions {
   /** macOS gets the native menu material behind the popover. */
   vibrancy: boolean;
   devTools: boolean;
+  quitting: () => boolean;
   configureNavigation: (window: BrowserWindow) => void;
   onError: (message: string) => void;
 }
@@ -198,7 +199,7 @@ export class AmpleFileAgentPopover {
       this.hide();
     });
     window.on("close", (event) => {
-      if (this.#destroyed) return;
+      if (this.#destroyed || this.#options.quitting()) return;
       event.preventDefault();
       this.hide();
     });

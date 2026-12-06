@@ -53,10 +53,25 @@ if (process.env.FAKE_ENGINE_FAILS) {
       return;
     }
     sockets.handleUpgrade(request, socket, head, connection => {
+      let ready = false;
       connection.on("message", data => {
         const frame = JSON.parse(String(data));
         if (frame._tag !== "Request") return;
-        if (frame.tag === "server.updateSettings") record({ settings: frame.payload.patch });
+        if (frame.tag === "subscribeServerLifecycle") {
+          const lifecycle = type => connection.send(JSON.stringify({ _tag: "Chunk", requestId: frame.id, values: [{ type }] }));
+          lifecycle("welcome");
+          setImmediate(() => { ready = true; lifecycle("ready"); });
+          return;
+        }
+        if (frame.tag === "server.updateSettings") {
+          if (!ready) throw new Error("Settings arrived before runtime activation.");
+          record({ settings: frame.payload.patch });
+        }
+        if (frame.tag === "server.getConfig" && ready) {
+          connection.send(JSON.stringify({ _tag: "Exit", requestId: frame.id, exit: { _tag: "Success",
+            value: { providers: [{ instanceId: "codex", status: "ready", installed: true, models: [{ slug: "cold-model" }] }] } } }));
+          return;
+        }
         if (frame.tag === "test.count") {
           connection.send(JSON.stringify({ _tag: "Chunk", requestId: frame.id, values: [1, 2] }));
           connection.once("message", ack => {

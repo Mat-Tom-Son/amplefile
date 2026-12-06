@@ -34,6 +34,7 @@ type TitleGenerator = (seed: string, selection: { instanceId: string; model: str
 
 export function fakeEngine(script: TurnScript, answers: Record<string, unknown> = {}, refuse: (tag: string, payload: any) => void = () => {}, tools?: { url: string; token: string }, title?: string | TitleGenerator) {
   const calls: FakeEngineCall[] = [];
+  const projects = new Map<string, string>();
   const threads = new Set<string>();
   const receipts = new Map<string, { rejected?: string }>();
   const settings = { ...(answers["server.getSettings"] as Record<string, unknown> ?? {}) };
@@ -138,7 +139,13 @@ export function fakeEngine(script: TurnScript, answers: Record<string, unknown> 
       if (!stop) throw new Error("No such run.");
       setTimeout(() => stop(payload.type === "thread.stop"), 30);
     }
+    if (tag === "projects.mutate" && payload.type === "project.create") {
+      if (projects.has(payload.projectId)) throw new Error("Project already exists and cannot be created twice.");
+      projects.set(payload.projectId, payload.workspaceRoot);
+    }
     if (tag === "orchestration.launchThread") {
+      if (!projects.has(payload.projectId)) throw new Error("The thread needs a committed project.");
+      if (threads.has(payload.threadId)) throw new Error("The thread already exists.");
       threads.add(payload.threadId);
       if (payload.generateTitle) titleInputs.set(payload.threadId, { seed: payload.title, modelSelection: payload.modelSelection });
       begin(payload.threadId, payload.initialMessage.messageId, payload.initialMessage.text, payload.modelSelection);
@@ -162,7 +169,7 @@ export function fakeEngine(script: TurnScript, answers: Record<string, unknown> 
       return Object.fromEntries(payload.threadIds.flatMap((id: string) => {
         const input = titleInputs.get(id);
         const generated = titles.get(id) ?? (typeof title === "function" ? input && title(input.seed, input.modelSelection) : title);
-        return input ? [[id, generated ?? input.seed]] : [];
+        return threads.has(id) ? [[id, generated ?? input?.seed ?? id]] : [];
       }));
     }
     if (tag === "orchestration.dispatchCommand" && payload.type === "runtime-request.respond") {
@@ -209,6 +216,10 @@ export function fakeEngine(script: TurnScript, answers: Record<string, unknown> 
       if (payload.requestCompletionMarker) onValue({ kind: "synchronized" });
       const closed = Promise.withResolvers<void>();
       return { done: closed.promise, cancel() { listeners.delete(onValue); closed.resolve(); } };
+    },
+    async projects() {
+      calls.push({ tag: "GET /api/projects", payload: {} });
+      return [...projects].map(([id, workspaceRoot]) => ({ id, workspaceRoot }));
     },
     async historyPage() { throw new Error("The fake snapshot has no older history."); },
     async uploadPicture(name: string, mimeType: string, bytes: Buffer) {
@@ -264,7 +275,7 @@ export async function startFakeEngineChats(script: TurnScript = reply("Done."), 
     play(next: TurnScript) { current = next; },
     /** The text each turn sent the harness, in order. */
     sent: () => {
-      // A Chat's first message is tried as a message, refused, then sent as the start of its thread: one turn.
+      // A retried dispatch with the same message id is one turn.
       const turns = new Map<string, string>();
       for (const call of calls) {
         if (call.tag !== "orchestration.launchThread" && call.payload?.type !== "message.dispatch") continue;

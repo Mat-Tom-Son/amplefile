@@ -93,7 +93,7 @@ import {
 import { openFileWithPickedApp, openWithDialogOptions, type OpenWithLaunchPlan } from "./open-with.js";
 import { openFolderInTerminal } from "./open-terminal.js";
 import { desktopWindowMaterial, shouldUseMacVibrancy, shouldUseWindowsMica } from "./window-material.js";
-import { GracefulQuitCoordinator, type QuitPreparationOutcome } from "./quit-coordinator.js";
+import { GracefulQuitCoordinator } from "./quit-coordinator.js";
 import { RailTooltipOverlay } from "./rail-tooltip-overlay.js";
 import { macSpellingGuesses } from "./mac-spelling.js";
 import { BuiltInBrowser, parseBrowserCommand, parseBrowserTabsSync, parseBrowserViewRequest } from "./built-in-browser.js";
@@ -214,14 +214,12 @@ let resolveAmpleFileAgentLineageParent: ((taskId: string) => { taskId: string } 
  * API exists; both calls are safe no-ops after close.
  */
 let automationPowerLifecycle: { suspend: () => void; resume: () => Promise<void> } | null = null;
-let quitting = false;
-let quittingForUpdate = false;
+let quitExitCode = 0;
 let activeAgentTurns = 0;
 let trayPulseTimer: NodeJS.Timeout | null = null;
 let trayPulseFrames: Electron.NativeImage[] | null = null;
 let powerBlockerId: number | null = null;
 let desktopUpdater: DesktopUpdater | null = null;
-let shutdownPromise: Promise<void> | null = null;
 let rendererProtocolRegistered = false;
 let ipcRegistered = false;
 let powerMonitorRegistered = false;
@@ -252,8 +250,12 @@ const openPaths = new OpenPathDrain<BrowserWindow, FolderLocation>({
   waitCheckMs: 2_000,
 });
 const quitCoordinator = new GracefulQuitCoordinator({
-  prepare: prepareForApplicationQuit,
-  quit: () => app.quit(),
+  installOnQuit: async () => desktopUpdater?.prepareForApplicationQuit(),
+  shutdown,
+  exit: () => {
+    try { desktopUpdater?.dispose(); }
+    finally { app.exit(quitExitCode); }
+  },
   onError: (error) => {
     console.warn(`${productName} quit preparation failed; continuing shutdown: ${errorMessage(error)}`);
   },
@@ -333,32 +335,11 @@ if (ownsInstance) {
 }
 
 app.on("window-all-closed", () => {
-  if (quittingForUpdate) return;
-  if (process.platform !== "darwin") app.quit();
+  if (!quitCoordinator.quitting && process.platform !== "darwin") app.quit();
 });
 
-app.on("before-quit", (event) => {
-  quitting = true;
-  if (!quitCoordinator.shouldPreventNativeQuit()) return;
-  event.preventDefault();
-  quitCoordinator.requestQuit();
-});
-
-async function prepareForApplicationQuit(): Promise<QuitPreparationOutcome> {
-  destroyTray();
-  // An explicit restart may already be staging the update. Let that install
-  // finish preparing and hand off before deciding whether to quit normally.
-  if (await desktopUpdater?.prepareForApplicationQuit()) return "handoff";
-  await shutdown();
-  desktopUpdater?.dispose();
-  desktopUpdater = null;
-  return "quit";
-}
-
-function requestApplicationQuit(): void {
-  quitting = true;
-  quitCoordinator.requestQuit();
-}
+app.on("before-quit", (event) => quitCoordinator.beforeQuit(event));
+app.on("will-quit", (event) => quitCoordinator.willQuit(event));
 
 interface DesktopHost {
   settings: SecureSettingsStore;
@@ -488,11 +469,9 @@ const headlessQuit = new HeadlessQuitSequence({
   // shims fail fast instead of booting another headless host per attempt.
   removeActToken: () => removeAmpleFileCliActTokenFile(app.getPath("userData")).catch(() => undefined),
   quit: () => {
-    quitting = true;
     // Exit synchronously after the queue and host-backed auth storage are both
     // drained so a new process cannot hand work to a half-shutdown primary.
-    quitCoordinator.allowNativeQuit();
-    app.quit();
+    quitCoordinator.exit();
   },
 });
 
@@ -502,10 +481,10 @@ async function quitAfterCliRequest(): Promise<void> {
 }
 
 function reportStartupError(error: unknown): void {
+  if (quitCoordinator.quitting) return;
   const reason = errorMessage(error);
   console.error(`${productName} could not start: ${reason}`);
   if (interactiveRequested) dialog.showErrorBox(`${productName} could not start`, reason);
-  quitting = true;
   if ((initialCliRequestId === null && initialCliArgumentError === null) || initialCliRequestAnswered) {
     app.quit();
     return;
@@ -514,7 +493,7 @@ function reportStartupError(error: unknown): void {
   // reason, and exits non-zero after quitting as usual, so the waiting command
   // stops at once even when no answer could be written. A launch that hands
   // its request to the running app exits 0.
-  app.once("quit", () => app.exit(1));
+  quitExitCode = 1;
   void (initialCliRequestId ? answerCliRequestAfterFailedStart(initialCliRequestId, reason) : Promise.resolve()).finally(() => app.quit());
 }
 
@@ -522,7 +501,7 @@ async function ensureInteractiveLocalApi(): Promise<Awaited<ReturnType<typeof st
   // A login shell can run credential helpers, and the Engine checks its harnesses'
   // sign-ins. Neither belongs between a Finder launch and a visible file manager.
   await firstFileManagerWindowShown;
-  if (quitting || quittingForUpdate) throw new Error("AmpleFile is quitting.");
+  if (quitCoordinator.committed) throw new Error("AmpleFile is quitting.");
   return localApiLifetime.ensure(async () => {
     await ensureLoginShellEnvironment();
     configureCliEnvironment();
@@ -571,6 +550,7 @@ async function ensureInteractiveLocalApi(): Promise<Awaited<ReturnType<typeof st
     // The per-launch act token authorizes the CLI act lane for exactly this
     // interactive run; without a readable token file, act commands stay
     // unavailable rather than half-working.
+    if (quitCoordinator.committed) return api;
     actToken = randomBytes(32).toString("hex");
     actFacade = api.actFacade;
     resolveAmpleFileAgentLineageParent = api.resolveAmpleFileAgentLineageParent;
@@ -606,6 +586,7 @@ interface FileManagerWindowOptions {
  * menus, replies, and handed-over folders.
  */
 async function createFileManagerWindow(options: FileManagerWindowOptions = {}): Promise<BrowserWindow> {
+  if (quitCoordinator.quitting) throw new Error("AmpleFile is quitting.");
   // No await from here until the window is registered, so two windows opened at once never share a slot or a place.
   const requestedSlot = options.placement?.slot;
   const slot = requestedSlot && !fileManagerWindows.live().some((entry) => entry.slot === requestedSlot) ? requestedSlot : fileManagerWindows.nextSlot();
@@ -702,7 +683,7 @@ async function createFileManagerWindow(options: FileManagerWindowOptions = {}): 
   window.on("hide", () => railTooltipOverlay.hide());
   window.on("minimize", () => railTooltipOverlay.hide());
   window.on("close", (event) => {
-    if (quitting || quittingForUpdate || !quitCoordinator.shouldPreventNativeQuit()) return;
+    if (quitCoordinator.quitting) return;
     // Close-to-tray is Windows behavior, for the last window; the macOS
     // menu-bar item must not change what closing the last macOS window means
     // (Dock keeps the host).
@@ -711,13 +692,7 @@ async function createFileManagerWindow(options: FileManagerWindowOptions = {}): 
     window.hide();
     maybeShowTrayNotice();
   });
-  // A closing window takes its browser pages off the screen; windowClosed below decides where each one goes.
-  window.on("close", (event) => { if (!event.defaultPrevented) builtInBrowser?.detachWindow(window); });
-  window.on("query-session-end", () => { void shutdown(); });
-  window.on("session-end", () => {
-    quitting = true;
-    void shutdown();
-  });
+  window.on("session-end", () => app.quit());
   const windowId = window.id;
   window.on("closed", () => {
     railTooltipOverlay.close();
@@ -725,10 +700,11 @@ async function createFileManagerWindow(options: FileManagerWindowOptions = {}): 
     clearRendererRecovery(windowId);
     fileManagerWindows.remove(windowId);
     const othersOpen = fileManagerWindows.size;
-    const endingApp = quitting || quittingForUpdate;
+    const endingApp = quitCoordinator.quitting;
     // One of several windows closed: it is forgotten. The last one keeps its place, and Quit keeps them all.
     storeWindowPlacements(placementsAfterClose(currentWindowPlacements(), slot, { quitting: endingApp, othersOpen }));
-    if (!endingApp) builtInBrowser?.windowClosed(window, windowId);
+    if (endingApp) builtInBrowser?.detachWindow(window);
+    else builtInBrowser?.windowClosed(window, windowId);
     refreshApplicationMenuState();
     if (othersOpen > 0) return;
     if (process.platform !== "darwin" && !endingApp) app.quit();
@@ -1494,7 +1470,7 @@ function macApplicationMenu(): MenuItemConstructorOptions[] {
       { role: "hideOthers" },
       { role: "unhide" },
       { type: "separator" },
-      { id: "quit-connected-folder", label: `Quit ${productName}`, accelerator: "Command+Q", click: requestApplicationQuit },
+      { id: "quit-connected-folder", label: `Quit ${productName}`, accelerator: "Command+Q", click: () => app.quit() },
     ],
   }];
 }
@@ -1559,7 +1535,7 @@ function menuPopupPoint(value: unknown): { x: number; y: number } {
 function sendRendererMenuCommand(command: RendererMenuCommand, menuWindow?: Electron.BaseWindow | null): void {
   const window = fileManagerWindows.target(menuWindow)?.window;
   if (!window || window.isDestroyed() || window.webContents.isDestroyed()) {
-    if (app.isReady() && !quitting && !quittingForUpdate) {
+    if (app.isReady() && !quitCoordinator.quitting) {
       void ensureWindow().then(() => sendRendererMenuCommand(command)).catch(reportStartupError);
     }
     return;
@@ -1593,18 +1569,18 @@ function setMenuItemEnabled(menu: Menu | null, id: string, enabled: boolean): vo
 function configureUpdater(): void {
   // Ad hoc verification builds use a separate identity and must never touch
   // the production update feed or production AmpleFile Safe Storage key.
-  if (desktopUpdater || localMacSmokeBuild) return;
+  if (quitCoordinator.committed || desktopUpdater || localMacSmokeBuild) return;
   desktopUpdater = new DesktopUpdater({
     // Its questions go over the front window; its status and progress reach every window.
     getWindow: frontWindow,
     getWindows: () => fileManagerWindows.windows(),
-    prepareToInstall: shutdownForUpdateInstall,
+    prepareToInstall: () => quitCoordinator.prepareForUpdate(),
     // The local API, provider credentials, and act token are already gone, so the
     // window cannot work again: never offer the update as ready here.
     onInstallFailedAfterShutdown: ({ message, relaunch }) => {
       console.error(`${productName} update install failed after shutdown; ${relaunch ? "restarting" : "quitting"}: ${message}`);
       if (relaunch) app.relaunch();
-      app.quit();
+      quitCoordinator.exit();
     },
   });
   desktopUpdater.start();
@@ -2130,7 +2106,13 @@ async function openExternal(value: string): Promise<void> {
 }
 
 async function shutdown(): Promise<void> {
-  if (shutdownPromise) return shutdownPromise;
+  destroyTray();
+  // An explicitly confirmed update reaches here before its native quit. Save
+  // placements and disconnect the renderers before draining their API streams.
+  for (const { window, slot } of fileManagerWindows.live()) {
+    saveWindowState(window, slot);
+    window.destroy();
+  }
   // Quitting closes every page. Tabs are not kept: sign-ins and history are what the next launch has.
   builtInBrowser?.dispose();
   for (const id of [...rendererRecoveries.keys()]) clearRendererRecovery(id);
@@ -2140,21 +2122,12 @@ async function shutdown(): Promise<void> {
   actToken = "";
   resolveAmpleFileAgentLineageParent = null;
   updateAgentPowerState(0);
-  shutdownPromise = Promise.allSettled([
-    closeApiAndEngine(() => localApiLifetime.close(), () => engineLifetime.close()),
-    removeAmpleFileCliActTokenFile(app.getPath("userData")),
-  ]).then(results => {
-    for (const result of results) if (result.status === "rejected") console.warn(`${productName} shutdown cleanup failed: ${errorMessage(result.reason)}`);
-  });
-  return shutdownPromise;
-}
-
-async function shutdownForUpdateInstall(): Promise<void> {
-  quittingForUpdate = true;
-  quitting = true;
-  destroyTray();
-  await shutdown();
-  quitCoordinator.allowNativeQuit();
+  try {
+    await closeApiAndEngine(() => localApiLifetime.close(), () => engineLifetime.close());
+  } finally {
+    // Startup may already have been writing the token when Quit arrived.
+    await removeAmpleFileCliActTokenFile(app.getPath("userData"));
+  }
 }
 
 /** The front file manager window (focused, or focused most recently), or null when none is open. */
@@ -2263,7 +2236,7 @@ async function chooseFolder(window: BrowserWindow | null, title: string, buttonL
 }
 
 function createTrayIfSupported(): void {
-  if (tray || quitting || quittingForUpdate || (process.platform !== "win32" && process.platform !== "darwin")) return;
+  if (tray || quitCoordinator.quitting || (process.platform !== "win32" && process.platform !== "darwin")) return;
   const icon = resolveTrayIcon();
   if (!icon) {
     console.warn(`${productName} tray icon was not found; the ${process.platform === "darwin" ? "menu-bar" : "tray"} surface is unavailable.`);
@@ -2301,7 +2274,7 @@ function createTrayIfSupported(): void {
   // first AmpleFile Agent summon paints the ready surface immediately.
   trayWarmupTimer = setTimeout(() => {
     trayWarmupTimer = null;
-    if (quitting || quittingForUpdate) return;
+    if (quitCoordinator.quitting) return;
     void ensureAmpleFileAgentPopover().then((popover) => popover?.warm()).catch(() => {});
   }, 2_500);
 }
@@ -2396,12 +2369,13 @@ function destroyTray(): void {
 }
 
 async function ensureAmpleFileAgentPopover(): Promise<AmpleFileAgentPopover | null> {
-  if (quitting || quittingForUpdate) return null;
+  if (quitCoordinator.quitting) return null;
   if (ampleFileAgentPopover) return ampleFileAgentPopover;
   ampleFileAgentPopoverPromise ??= (async () => {
     await ensureInteractiveLocalApi();
-    if (quitting || quittingForUpdate) return null;
+    if (quitCoordinator.quitting) return null;
     ampleFileAgentPopover = new AmpleFileAgentPopover({
+      quitting: () => quitCoordinator.quitting,
       appProtocol,
       preloadPath: resolveAmpleFileAgentPopoverPreloadPath(),
       additionalArguments: [
@@ -2423,7 +2397,7 @@ async function ensureAmpleFileAgentPopover(): Promise<AmpleFileAgentPopover | nu
 async function toggleAmpleFileAgentPopover(): Promise<void> {
   try {
     const popover = await ensureAmpleFileAgentPopover();
-    if (!quitting && !quittingForUpdate) await popover?.toggle(tray?.getBounds() ?? null);
+    if (!quitCoordinator.quitting) await popover?.toggle(tray?.getBounds() ?? null);
   } catch (error) {
     console.warn(`${productName} could not open the AmpleFile Agent popover: ${errorMessage(error)}`);
   }
@@ -2432,7 +2406,7 @@ async function toggleAmpleFileAgentPopover(): Promise<void> {
 async function openAmpleFileAgentPopoverWithItems(items: AmpleFileAgentStagedItem[]): Promise<void> {
   try {
     const popover = await ensureAmpleFileAgentPopover();
-    if (!quitting && !quittingForUpdate) await popover?.stage(items, tray?.getBounds() ?? null);
+    if (!quitCoordinator.quitting) await popover?.stage(items, tray?.getBounds() ?? null);
   } catch (error) {
     console.warn(`${productName} could not stage dropped material: ${errorMessage(error)}`);
   }
@@ -2477,7 +2451,9 @@ function configurePowerMonitor(): void {
     setTimeout(ensureRendererAfterResume, resumeRendererHealthDelayMs);
     setTimeout(() => { void checkForUpdates(false); }, resumeUpdateCheckDelayMs);
   });
-  powerMonitor.on("shutdown", () => { void shutdown(); });
+  // macOS delivers Quit after the system shutdown request. It can still
+  // cancel that request, so the notification itself must leave the host live.
+  if (process.platform === "linux") powerMonitor.on("shutdown", () => app.quit());
 }
 
 function sendAccentColorToRenderers(): void {
@@ -2567,7 +2543,7 @@ function loadMainRenderer(window: BrowserWindow): Promise<void> {
 }
 
 function scheduleRendererRecovery(window: BrowserWindow, reason: string, delayMs?: number): void {
-  if (quitting || quittingForUpdate || !quitCoordinator.shouldPreventNativeQuit()) return;
+  if (quitCoordinator.quitting) return;
   if (window.isDestroyed() || window.webContents.isDestroyed()) return;
   const recovery = rendererRecovery(window);
   if (recovery.timer || recovery.inFlight) return;
@@ -2628,6 +2604,8 @@ async function showRendererRecoveryFailedDialog(window: BrowserWindow, reason: s
 }
 
 function configureWindowNavigation(window: BrowserWindow): void {
+  window.on("close", (event) => quitCoordinator.observeVeto(event));
+  window.webContents.on("will-prevent-unload", (event) => quitCoordinator.observeVeto(event, true));
   window.webContents.setWindowOpenHandler(({ url }) => {
     void openExternal(url).catch((error) => console.warn(`${productName} blocked external navigation: ${errorMessage(error)}`));
     return { action: "deny" };

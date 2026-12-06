@@ -135,19 +135,26 @@ function missingThread(error: unknown): boolean {
   return /No orchestration projection exists for thread/.test(engineRefusal(error));
 }
 
-function alreadyThere(error: unknown): boolean {
-  return /already exists/.test(engineRefusal(error));
-}
+// Turns can have different sockets to the same Engine. Share the check/create
+// by the standing link, and consult the persisted project after a new launch.
+const pendingProjects = new WeakMap<EngineConnection, Map<string, Promise<string>>>();
 
-/** The engine runs threads inside a project; a folder is one, created the first time it is used. */
-async function ensureProject(rpc: EngineConnection, folder: string): Promise<string> {
+function ensureProject(engine: EngineConnection, rpc: EngineConnection, folder: string): Promise<string> {
   const projectId = engineId("folder", folder);
-  try {
-    await rpc.call("projects.mutate", { type: "project.create", commandId: randomUUID(), projectId, title: basename(folder) || "Folder", workspaceRoot: folder });
-  } catch (error) {
-    if (!alreadyThere(error)) throw error;
-  }
-  return projectId;
+  const pending = pendingProjects.get(engine) ?? new Map<string, Promise<string>>();
+  pendingProjects.set(engine, pending);
+  const existing = pending.get(projectId);
+  if (existing) return existing;
+  const ready = (async () => {
+    const projects = await rpc.projects();
+    const project = projects.find(row => row.id === projectId) ?? projects.find(row => row.workspaceRoot === folder);
+    if (project) return project.id;
+    await rpc.call("projects.mutate", { type: "project.create", commandId: engineId("create-project", folder),
+      projectId, title: basename(folder) || "Folder", workspaceRoot: folder });
+    return projectId;
+  })().finally(() => pending.delete(projectId));
+  pending.set(projectId, ready);
+  return ready;
 }
 
 /**
@@ -376,6 +383,13 @@ export class EngineConversationClient extends EventEmitter implements Conversati
         await rpc.call(tag, command);
         return;
       } catch (error) {
+        // The thread read above found a persisted thread. A projection still
+        // loading is a retry of this command, never a reason to launch another.
+        if (tries < 2 && (missingThread(error) || /Failed to load orchestration projection for thread/.test(engineRefusal(error)))) {
+          await delay(250, undefined, { signal: turn.controller.signal });
+          checkTurn(turn);
+          continue;
+        }
         if (!(error instanceof EngineDisconnected || error instanceof EngineTimeout) || !turn.connection) throw error;
         if (error instanceof EngineDisconnected) rpc = turn.connection.rpc = await turn.connection.reconnect();
         if (tries < 2 && error instanceof EngineDisconnected && !turn.cancelled && !turn.runEnded && !turn.over) continue;
@@ -406,33 +420,49 @@ export class EngineConversationClient extends EventEmitter implements Conversati
     }
   }
 
+  /** A Chat can already have a thread after a relaunch or a fork. Look it
+   * up before sending anything. A lost project acknowledgement is resolved
+   * by the same lookup on a connection to the same process. */
+  private async projectForNewThread(turn: RunningTurn, compact: boolean): Promise<string | null> {
+    for (let tries = 0; ; tries++) {
+      checkTurn(turn);
+      const rpc = turn.connection?.rpc ?? this.engine.rpc;
+      try {
+        const titles = await rpc.call<Record<string, string>>("orchestration.getThreadTitles", { threadIds: [this.threadId] });
+        if (Object.hasOwn(titles, this.threadId)) return null;
+        if (compact) throw new Error("This Chat has nothing to compact yet.");
+        checkTurn(turn);
+        return await ensureProject(this.engine.rpc, rpc, this.connectedFolderRoot);
+      } catch (error) {
+        if (tries >= 2 || !turn.connection || !(error instanceof EngineDisconnected || error instanceof EngineTimeout)) throw error;
+        if (error instanceof EngineDisconnected) turn.connection.rpc = await turn.connection.reconnect();
+      }
+    }
+  }
+
   private async send(turn: RunningTurn, text: string, attachments: unknown[], titleSeed?: string): Promise<void> {
     const modelSelection = await this.modelSelection();
-    try {
+    const projectId = await this.projectForNewThread(turn, titleSeed === undefined);
+    if (projectId === null) {
       await this.dispatchTurnCommand(turn, "orchestration.dispatchCommand", { type: "message.dispatch", commandId: randomUUID(), createdBy: "user", creationSource: "web", threadId: this.threadId, messageId: turn.messageId, text, attachments, modelSelection, dispatchMode: { type: "start_immediately" } });
-    } catch (error) {
-      checkTurn(turn);
-      if (!missingThread(error)) throw error;
-      if (titleSeed === undefined) throw new Error("This Chat has nothing to compact yet.");
-      // The Chat's first turn on the engine starts its thread. The engine titles it with the Chat's own harness.
-      const projectId = await ensureProject(turn.connection?.rpc ?? this.engine.rpc, this.connectedFolderRoot);
-      const transcript = await readConversation(this.connectedFolderRoot, this.conversationId);
-      const history = settledChatMessages(transcript);
-      const generateTitle = history.length === 0 && conversationNeedsGeneratedTitle(transcript);
-      const seed = titleSeed.trim().slice(0, 2_000) || this.conversationId;
-      if (history.length) {
-        const previous = history.map(({ role, content, attachments, interruption }) => ({ role, content, attachments, interruption: interruption?.message }));
-        text = `Earlier messages from this Chat, in order:\n${JSON.stringify(previous)}\n\n${text}`;
-      }
-      await this.dispatchTurnCommand(turn, "orchestration.launchThread", {
-        commandId: randomUUID(), creationSource: "web", threadId: this.threadId,
-        projectId,
-        title: seed, generateTitle, modelSelection,
-        runtimeMode: "full-access", interactionMode: "default", workspaceStrategy: { type: "root" },
-        initialMessage: { messageId: turn.messageId, text, attachments },
-      });
-      if (generateTitle) this.titleSeed = seed;
+      return;
     }
+    const transcript = await readConversation(this.connectedFolderRoot, this.conversationId);
+    const history = settledChatMessages(transcript);
+    const generateTitle = history.length === 0 && conversationNeedsGeneratedTitle(transcript);
+    const seed = titleSeed?.trim().slice(0, 2_000) || this.conversationId;
+    if (history.length) {
+      const previous = history.map(({ role, content, attachments, interruption }) => ({ role, content, attachments, interruption: interruption?.message }));
+      text = `Earlier messages from this Chat, in order:\n${JSON.stringify(previous)}\n\n${text}`;
+    }
+    await this.dispatchTurnCommand(turn, "orchestration.launchThread", {
+      commandId: randomUUID(), creationSource: "web", threadId: this.threadId,
+      projectId,
+      title: seed, generateTitle, modelSelection,
+      runtimeMode: "full-access", interactionMode: "default", workspaceStrategy: { type: "root" },
+      initialMessage: { messageId: turn.messageId, text, attachments },
+    });
+    if (generateTitle) this.titleSeed = seed;
   }
 
   /** Admits the turn's attachments against the room the harness has left. */

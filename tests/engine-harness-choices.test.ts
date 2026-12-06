@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 
 import { engineComposerState, engineModelSettings } from "../src/local/api/engine-models.js";
-import type { EngineRpc } from "../src/local/engine/engine-rpc.js";
+import { EngineTimeout, type EngineRpc } from "../src/local/engine/engine-rpc.js";
 import { HarnessChoices } from "../src/local/engine/harness-choices.js";
 import { startLocalApi } from "../src/local/server.js";
 
@@ -126,6 +126,22 @@ test("AI counts as connected once someone has chosen a harness; until then a Cha
     // The AmpleFile Agent's own choice counts as choosing; the folder stays on what it was running on.
     assert.deepEqual([after.status.configured, after.status.provider, after.status.model], [true, "codex", "fast"]);
   });
+});
+
+test("cold model discovery reads the completed provider snapshot if the all-provider check times out", async t => {
+  const root = await mkdtemp(join(tmpdir(), "amplefile-cold-model-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  let reads = 0;
+  let checks = 0;
+  const rpc = { async call(tag: string) {
+    if (tag === "server.getConfig") return { providers: ++reads === 1 ? providers.slice(1) : providers };
+    assert.equal(tag, "server.refreshProviders");
+    checks++;
+    throw new EngineTimeout();
+  } } as unknown as EngineRpc;
+  const choices = new HarnessChoices(rpc, join(root, "choices.json"));
+  assert.deepEqual(await choices.chosen(), { id: "codex", model: "fast" });
+  assert.equal(checks, 1);
 });
 
 test("with no harness ready, Settings says so instead of failing", async () => {

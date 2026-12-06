@@ -56,6 +56,80 @@ test("a Chat's first turn starts its session with the Chat's instructions, and l
   });
 });
 
+test("cold Chats share one project creation, launch directly, and reuse the persisted project", async () => {
+  await withChat(reply("Done."), async ({ client, engine, folder, calls }) => {
+    const second = new EngineConversationClient("second", folder, engine);
+    const secondLookedUp = Promise.withResolvers<void>();
+    const call = engine.rpc.call.bind(engine.rpc);
+    engine.rpc.call = async <T>(tag: string, input?: any): Promise<T> => {
+      const result = await call<T>(tag, input);
+      if (tag === "orchestration.getThreadTitles" && input.threadIds.includes(engineThreadId(folder, "second"))) secondLookedUp.resolve();
+      return result;
+    };
+    let snapshots = 0;
+    const readProject = engine.rpc.projects.bind(engine.rpc);
+    const reading = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    engine.rpc.projects = async () => {
+      snapshots++;
+      reading.resolve();
+      await release.promise;
+      return readProject();
+    };
+    const first = client.prompt("First.");
+    await reading.promise;
+    const other = second.prompt("Second.");
+    await secondLookedUp.promise;
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(snapshots, 1, "both first turns wait on the same project lookup");
+    assert.equal(calls.some(call => call.tag === "orchestration.launchThread"), false);
+    release.resolve();
+    assert.deepEqual(await Promise.all([first, other]), ["Done.", "Done."]);
+    await second.stop();
+    // A new client/link has no in-memory record of the earlier project.
+    const reopened = new EngineConversationClient("third", folder, { ...engine, rpc: { ...engine.rpc } });
+    assert.equal(await reopened.prompt("Third."), "Done.");
+    await reopened.stop();
+    assert.equal(calls.filter(call => call.tag === "projects.mutate").length, 1);
+    assert.equal(calls.filter(call => call.tag === "orchestration.launchThread").length, 3);
+    assert.equal(calls.some(call => call.payload.type === "message.dispatch"), false);
+  });
+});
+
+test("a lost project acknowledgement reuses the committed project before launching the first thread", async () => {
+  await withChat(reply("Done."), async ({ client, engine, calls }) => {
+    const rpc = engine.rpc;
+    rpc.bindTurn = async () => ({
+      rpc: { ...rpc, call: async <T>(tag: string, input?: unknown) => {
+        const result = await rpc.call<T>(tag, input);
+        if (tag === "projects.mutate") throw new EngineDisconnected();
+        return result;
+      } },
+      reconnect: async () => rpc,
+    });
+    assert.equal(await client.prompt("First."), "Done.");
+    assert.equal(calls.filter(call => call.tag === "projects.mutate").length, 1);
+    assert.equal(calls.filter(call => call.tag === "orchestration.launchThread").length, 1);
+  });
+});
+
+test("a persisted thread whose projection is briefly unavailable retries the same dispatch", async () => {
+  let refused = false;
+  await withChat(reply("Done."), async ({ client, calls }) => {
+    await client.prompt("First.");
+    assert.equal(await client.prompt("Second."), "Done.");
+    const attempts = calls.filter(call => call.payload.type === "message.dispatch");
+    assert.equal(attempts.length, 2);
+    assert.deepEqual(attempts[0], attempts[1]);
+    assert.equal(calls.filter(call => call.tag === "orchestration.launchThread").length, 1);
+  }, { refuse: (_tag, payload) => {
+    if (!refused && payload?.type === "message.dispatch") {
+      refused = true;
+      throw new Error(`No orchestration projection exists for thread ${payload.threadId}.`);
+    }
+  } });
+});
+
 test("after the harness compacts the session, the next turn carries the instructions again", async () => {
   await withChat((_messageId, send) => {
     send("turn-item.updated", { id: "k1", type: "compaction", status: "completed" });

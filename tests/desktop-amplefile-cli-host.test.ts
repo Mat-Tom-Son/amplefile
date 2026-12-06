@@ -683,7 +683,7 @@ test("a CLI launch that fails to start answers its request and exits non-zero", 
   const start = main.indexOf("function reportStartupError(error: unknown): void {");
   const report = main.slice(start, main.indexOf("\n}\n", start));
   assert.match(report, /if \(\(initialCliRequestId === null && initialCliArgumentError === null\) \|\| initialCliRequestAnswered\) \{\s+app\.quit\(\);\s+return;\s+\}/);
-  assert.match(report, /app\.once\("quit", \(\) => app\.exit\(1\)\);/);
+  assert.match(report, /quitExitCode = 1;/);
   assert.match(report, /answerCliRequestAfterFailedStart\(initialCliRequestId, reason\)[\s\S]*\.finally\(\(\) => app\.quit\(\)\)/);
 });
 

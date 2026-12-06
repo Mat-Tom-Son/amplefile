@@ -31,10 +31,14 @@ test("a silent Engine socket fails outstanding work, while a responding idle soc
   assert.equal(rpc.connected, false);
 });
 
-test("the Engine serves bounded history with session authentication and receives admitted image bytes at the signed upload URL", async t => {
+test("the Engine authenticates project and history reads and receives admitted image bytes at the signed upload URL", async t => {
   const bytes = Buffer.from([0, 255, 1, 2]);
   const http = createServer(async (req, res) => {
-    if (req.url?.startsWith("/api/orchestration/")) {
+    if (req.url === "/api/projects") {
+      const valid = req.method === "GET" && req.headers.authorization === "Bearer token";
+      res.writeHead(valid ? 200 : 403);
+      res.end(JSON.stringify({ projects: [{ id: "existing", workspaceRoot: "/folder" }] }));
+    } else if (req.url?.startsWith("/api/orchestration/")) {
       const url = new URL(req.url, "http://localhost");
       const valid = req.headers.authorization === "Bearer token" && req.headers["x-amplefile-engine-orchestration-protocol"] === "2"
         && url.searchParams.get("cursor") === "older#4/5" && url.pathname === "/api/orchestration/threads/thread/history";
@@ -62,6 +66,7 @@ test("the Engine serves bounded history with session authentication and receives
   t.after(() => { ws.close(); http.close(); });
   const rpc = await EngineRpc.connect(`http://127.0.0.1:${(http.address() as AddressInfo).port}`, "token");
   t.after(() => rpc.close());
+  assert.deepEqual(await rpc.projects(), [{ id: "existing", workspaceRoot: "/folder" }]);
   assert.deepEqual(await rpc.historyPage("thread", "older#4/5"), { items: [], nextCursor: null, hasMoreHistory: false });
   assert.deepEqual(await rpc.uploadPicture("picture.png", "image/png", bytes, new AbortController().signal),
     { id: "pending-1", type: "image", name: "picture.png", mimeType: "image/png", sizeBytes: 4 });

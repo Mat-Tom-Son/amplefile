@@ -8,7 +8,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { EngineChats } from "./engine-conversation-client.js";
 import { HarnessChoices, harnessCatalog } from "./harness-choices.js";
-import type { EngineConnection, EngineRpc, EngineStream, EngineTurnConnection } from "./engine-rpc.js";
+import { EngineDisconnected, EngineTimeout, type EngineConnection, type EngineRpc, type EngineStream, type EngineTurnConnection } from "./engine-rpc.js";
 import { startEngine, type EngineLaunch, type RunningEngine } from "./engine-supervisor.js";
 import { startHostToolServer } from "./host-tools.js";
 
@@ -79,10 +79,10 @@ export class EngineLink implements EngineConnection {
   ) {}
 
   private open(): Promise<EngineRpc> {
+    if (this.closed) return Promise.reject(new Error("AmpleFile is closing."));
     if (this.opening) return this.opening;
-    if (!this.closed && !this.engineEnded && this.rpc?.connected) return Promise.resolve(this.rpc);
+    if (!this.engineEnded && this.rpc?.connected) return Promise.resolve(this.rpc);
     return this.opening = (async () => {
-      if (this.closed) throw new Error("AmpleFile is closing.");
       if (this.failed && Date.now() - this.failed.at < RESTART_PAUSE_MS) throw this.failed.error;
       try {
         if (this.engineEnded) {
@@ -93,18 +93,23 @@ export class EngineLink implements EngineConnection {
           this.engineEnded = false;
           void engine.exited.then(() => { if (this.engine === engine) this.engineEnded = true; });
         }
+        if (this.closed) throw new Error("AmpleFile is closing.");
         const rpc = await this.engine!.connect();
+        if (this.closed) { rpc.close(); throw new Error("AmpleFile is closing."); }
+        // close() can disconnect a pending setup. All callers still await opening.
+        this.rpc = rpc;
         if (!this.configured) {
           try {
             await this.configure(rpc);
             this.configured = true;
           } catch (error) {
-            rpc.close();
+            this.rpc = undefined;
+            if (!this.closed) rpc.close();
             throw error;
           }
         }
         this.failed = undefined;
-        return (this.rpc = rpc);
+        return rpc;
       } catch (error) {
         if (this.engineEnded) this.failed = { at: Date.now(), error };
         throw error;
@@ -138,6 +143,8 @@ export class EngineLink implements EngineConnection {
     return (await this.open()).call<Result>(tag, payload, timeoutMs);
   }
 
+  async projects() { return (await this.open()).projects(); }
+
   async historyPage(threadId: string, cursor: string) {
     return (await this.open()).historyPage(threadId, cursor);
   }
@@ -160,9 +167,27 @@ export class EngineLink implements EngineConnection {
 
   async close(): Promise<void> {
     this.closed = true;
-    await this.opening?.catch(() => undefined);
     this.rpc?.close();
+    await this.opening?.catch(() => undefined);
     await this.engine?.stop();
+  }
+}
+
+/** The desktop readiness proof authenticates the process. The replayed ready
+ * event is emitted after runtime activation, when project and thread reads are safe. */
+async function waitForRuntimeReady(rpc: EngineConnection, timeoutMs: number): Promise<void> {
+  let resolveReady!: () => void;
+  let rejectReady!: (error: Error) => void;
+  const ready = new Promise<void>((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
+  const stream = rpc.stream("subscribeServerLifecycle", {}, event => {
+    if ((event as { type?: string }).type === "ready") resolveReady();
+  });
+  const timer = setTimeout(() => rejectReady(new EngineTimeout()), timeoutMs);
+  try {
+    await Promise.race([ready, stream.done.then(() => { throw new EngineDisconnected(); })]);
+  } finally {
+    clearTimeout(timer);
+    stream.cancel();
   }
 }
 
@@ -172,14 +197,13 @@ export async function startEngineChats(launch: EngineChatsLaunch): Promise<Runni
   const link = new EngineLink(
     () => startEngine({ ...engineLaunch, hostTools: { url: tools.url, token: tools.token } }),
     async rpc => {
+      await waitForRuntimeReady(rpc, engineLaunch.readyTimeoutMs ?? 30_000);
       await rpc.call("server.updateSettings", { patch: { providerInstances: {
         // Antigravity speaks the Agent Client Protocol; the engine runs its command line as that kind of harness.
         antigravity: { driver: "acpRegistry", displayName: "Antigravity", enabled: true, config: { source: "local", commandPath: "agy", commandArgs: ["acp"] } },
         ...await withoutPersonalSetup(engineLaunch.home),
         pi: { driver: "pi", enabled: true, config: { launchArgs: piWithoutPersonalSetup } },
       } } }, engineLaunch.readyTimeoutMs ?? 30_000);
-      // The engine checks each harness's install and sign-in after it starts; ask for that check now.
-      await rpc.call("server.refreshProviders", {}, engineLaunch.readyTimeoutMs ?? 30_000);
     },
     warn,
   );
@@ -194,8 +218,8 @@ export async function startEngineChats(launch: EngineChatsLaunch): Promise<Runni
     }
     // A harness asked for by name must be ready, so a start that cannot give it fails now.
     await link.ready();
-    const catalog = await harnessCatalog(link, false, engineLaunch.readyTimeoutMs ?? 30_000);
-    const harness = catalog.find(entry => entry.id === wanted);
+    const timeout = engineLaunch.readyTimeoutMs ?? 30_000;
+    const harness = (await harnessCatalog(link, true, timeout, wanted)).find(entry => entry.id === wanted);
     if (!harness?.ready) throw new Error(`The ${harness?.name ?? wanted} harness is not ready${harness?.message ? `: ${harness.message}` : "."}`);
     const model = wantedModel ?? harness.models[0]?.id;
     if (!model || !harness.models.some(entry => entry.id === model || entry.aliases?.includes(model))) {

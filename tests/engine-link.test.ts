@@ -124,3 +124,25 @@ test("a surviving process retries configuration after its first connection fails
     assert.equal(running.length, 1);
   } finally { await link.close(); }
 });
+
+test("Quit disconnects a cold engine still waiting for readiness and stops its process", { timeout: 2000 }, async () => {
+  const { log, start } = engines();
+  const waiting = Promise.withResolvers<void>();
+  const disconnected = Promise.withResolvers<void>();
+  const link = new EngineLink(async () => {
+    const engine = await start();
+    return { ...engine, connect: async () => {
+      const rpc = await engine.connect();
+      return { ...rpc, close() { disconnected.resolve(); rpc.close(); } } as EngineRpc;
+    } };
+  }, async () => {
+    waiting.resolve();
+    await disconnected.promise;
+    throw new Error("connection closed during setup");
+  });
+  const ready = assert.rejects(link.ready(), /closed during setup/);
+  await waiting.promise;
+  await link.close();
+  await ready;
+  assert.equal(log.at(-1), "stop");
+});
