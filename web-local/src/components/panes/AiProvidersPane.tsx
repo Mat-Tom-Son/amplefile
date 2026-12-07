@@ -19,7 +19,7 @@ const imageProviderDetail: Record<string, string> = {
 };
 
 /**
- * Settings → AI Providers: what can run Chats and make pictures on this Mac.
+ * Settings → AI Providers: what can run Chats and make pictures on this computer.
  * **AI Agent Apps** are the apps Workers and the AmpleFile Agent run on, each
  * with its own sign-in. **Image Providers** are optional API keys AmpleFile can use to
  * make pictures; a key goes in here and never comes back to the window. Which

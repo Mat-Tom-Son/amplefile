@@ -203,7 +203,7 @@ export interface AgentModel {
   group?: string;
 }
 
-/** A harness on this Mac that can run Chats, when Chats run on the AmpleFile Engine. */
+/** A harness on this computer that can run Chats, when Chats run on the AmpleFile Engine. */
 export interface AgentHarness {
   setup?: AppSetupState;
   update?: AppUpdate;

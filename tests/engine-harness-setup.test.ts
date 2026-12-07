@@ -4,7 +4,7 @@ import { setImmediate } from "node:timers/promises";
 import { HarnessSetup, configuredManagedInstances } from "../src/local/engine/harness-setup.js";
 import { startLocalApi } from "../src/local/server.js";
 import { HarnessChoices } from "../src/local/engine/harness-choices.js";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EngineCallError, type EngineConnection } from "../src/local/engine/engine-rpc.js";
@@ -35,8 +35,32 @@ function fakeSetup(app: ManagedApp, installed = false, waitForStart?: Promise<vo
   } as unknown as EngineConnection;
   const setup = new HarnessSetup(rpc, "/engine", async url => { urls.push(url); });
   const start = async (action: "install" | "signIn") => { await setup.act(app, { action }); await setImmediate(); };
-  return { setup, start, calls, provider, urls, emit: (event: unknown) => emit(event) };
+  return { setup, start, calls, provider, urls, rpc, emit: (event: unknown) => emit(event) };
 }
+
+test("Linux managed sign-in hands the complete authorization URL to xdg-open once", { skip: process.platform !== "linux" }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "amplefile-browser-sign-in-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const marker = join(home, "opened.jsonl");
+  const browser = join(home, "browser");
+  await writeFile(browser, `#!${process.execPath}
+require("node:fs").appendFileSync(${JSON.stringify(marker)}, JSON.stringify(process.argv.slice(2)) + "\\n");
+`, { mode: 0o700 });
+  // Use xdg-open's headless fallback with a disposable browser and no desktop session.
+  const previousEnv = process.env;
+  process.env = { PATH: "/usr/bin:/bin", HOME: home, BROWSER: browser, XDG_CURRENT_DESKTOP: "X-Generic" };
+  t.after(() => { process.env = previousEnv; });
+
+  const { rpc, emit } = fakeSetup("codex", true);
+  const setup = new HarnessSetup(rpc, home);
+  await setup.act("codex", { action: "signIn" });
+  await setImmediate();
+  const url = "https://auth.openai.com/authorize?state=abc%2B123&code_challenge=def";
+  const event = { phase: "waiting", flowId: "1", interaction: { type: "browser", id: "1", url } };
+  await emit(event);
+  await emit(event);
+  assert.equal(await readFile(marker, "utf8"), JSON.stringify([url]) + "\n");
+});
 
 test("install progress belongs to its download, and cancel and retry cannot affect another attempt", async () => {
   const { setup, start, emit, calls, provider, urls } = fakeSetup("codex");

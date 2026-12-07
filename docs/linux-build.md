@@ -572,7 +572,8 @@ but neither cosmic-comp nor its locker sets `LockedHint`, and its
 KDE's helper path requires one connected monitor;
 multi-monitor KDE responses are refused. Portal/backend availability, a desktop
 accessibility bus, and a session screen-lock service are required. DEB/RPM
-declare desktop runtime dependencies. For AppImage, install libei,
+declare desktop runtime dependencies. AI Providers opens a managed sign-in in
+the default browser through `xdg-open`. For AppImage, install xdg-utils, libei,
 libxkbcommon, GStreamer base plugins, the PipeWire GStreamer plugin, and the
 appropriate xdg-desktop-portal backend through the distribution.
 

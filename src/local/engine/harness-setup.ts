@@ -49,13 +49,14 @@ export async function configuredManagedInstances(rpc: EngineConnection, home: st
 
 const method = (action: SetupAction) => action === "install" ? "provider.install" : "provider.auth";
 const openBrowser = promisify(execFile);
+const browserOpener = process.platform === "linux" ? "/usr/bin/xdg-open" : "/usr/bin/open";
 
 /** Owns each user-initiated operation across all windows, including while Settings is closed. */
 export class HarnessSetup {
   private readonly operations = new Map<ManagedApp, Operation>();
 
   constructor(private readonly rpc: EngineConnection, private readonly home: string,
-    private readonly openUrl: (url: string) => Promise<unknown> = url => openBrowser("/usr/bin/open", [url]),
+    private readonly openUrl: (url: string) => Promise<unknown> = url => openBrowser(browserOpener, [url]),
     private readonly engineBin?: string) {}
 
   state(app: ManagedApp) { return this.operations.get(app)?.state; }
