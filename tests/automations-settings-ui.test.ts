@@ -442,7 +442,7 @@ test("missing desktop bridge leaves Automations readable instead of crashing Set
   const dom = await createDomHarness();
   t.after(() => dom.cleanup());
   await dom.render(createElement(AutomationsPane));
-  assert.match(dom.container.textContent!, /Open Settings → Automations in AmpleFile on your Mac/);
+  assert.match(dom.container.textContent!, /Open Settings → Automations in the AmpleFile desktop app/);
   assert.equal(dom.container.querySelector("button"), null);
 });
 

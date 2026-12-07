@@ -42,7 +42,7 @@ const emptyHistory: AutomationHistoryResponse = { runs: [], truncated: false, da
  * instead and changes nothing.
  */
 export function AutomationsPane({ fixtureMode = false }: { fixtureMode?: boolean } = {}) {
-  if (!fixtureMode && !window.ampleFileDesktop?.automations) return <SettingsEmpty>Open Settings → Automations in AmpleFile on your Mac to manage runs. To create an Automation, ask the AmpleFile Agent in the menu bar.</SettingsEmpty>;
+  if (!fixtureMode && !window.ampleFileDesktop?.automations) return <SettingsEmpty>Open Settings → Automations in the AmpleFile desktop app to manage runs. To create an Automation, ask the AmpleFile Agent.</SettingsEmpty>;
   return <AutomationManagement fixtureMode={fixtureMode} />;
 }
 
