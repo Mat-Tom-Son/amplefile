@@ -1,7 +1,8 @@
 use super::*;
+use crate::appearance::rgb;
 use amplefile_engine::Interaction;
 use amplefile_host::HostClient;
-use gpui::{Div, FontWeight, div, rgb};
+use gpui::{Div, FontWeight, div};
 use gpui_component::button::Button;
 use gpui_component::input::{Input, InputState};
 use serde_json::{Map, Value};

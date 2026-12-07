@@ -298,14 +298,18 @@ pub fn smart_search_scoped(
         coverage: json!({"state":"not-indexed","complete":false,"files":null,"chunks":null,"chatMessages":null,"ranking":"lexical","embedder":"none","lexicalOnlyReason":"embedder-unavailable","lastSyncAt":st.last_sync_at,"walk":null,"running":false,"staleHits":0}),
     };
     if !st.enabled {
-        result.coverage["disabledReason"] = json!("Smart Search is off in this Connected Folder.");
+        result.coverage["disabledReason"] = json!(if st.master_enabled {
+            "Smart Search is off in this Connected Folder."
+        } else {
+            "Smart Search is turned off in Settings → Search."
+        });
         return Ok(result);
     }
     let Some(db) = open_db(&scope, state, false)? else {
         return Ok(result);
     };
     let tx = db.unchecked_transaction().map_err(sql)?;
-    let files: BTreeMap<String, i64> = tx
+    let mut files: BTreeMap<String, i64> = tx
         .prepare("SELECT status,count(*) FROM files GROUP BY status")
         .map_err(sql)?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -322,10 +326,32 @@ pub fn smart_search_scoped(
     let walk: Value = meta("walk")?
         .and_then(|v| serde_json::from_str(&v).ok())
         .unwrap_or(Value::Null);
-    let words_complete = walk["complete"] == true
-        && meta("chatsComplete")?.as_deref() == Some("true")
-        && st.pending == Some(0);
-    result.coverage = json!({"state":if words_complete{"words-only"}else{"partial"},"complete":false,"wordsComplete":words_complete,"files":files,"chatMessages":st.chat_messages,"chunks":{"total":st.chunks,"embedded":0},"embedder":"none","ranking":"lexical","lexicalOnlyReason":"embedder-unavailable","lastSyncAt":st.last_sync_at,"running":false,"walk":walk,"staleHits":0});
+    for status in [
+        "indexed",
+        "pending",
+        "not-downloaded",
+        "binary",
+        "too-large",
+        "unsupported",
+        "unreadable",
+    ] {
+        files.entry(status.into()).or_insert(0);
+    }
+    let chats_complete = meta("chatsComplete")?.as_deref() == Some("true");
+    let words_complete = walk["complete"] == true && chats_complete && files["pending"] == 0;
+    let embeddable=count(&tx,"SELECT count(*) FROM chunks c JOIN contents s ON s.sha256=c.sha256 WHERE s.kind IN ('text','markdown','docx','pptx','pdf','document','picture','chat') AND c.ordinal<400").map_err(sql)?;
+    let partial=count(&tx,"SELECT count(*) FROM files f JOIN contents c ON c.sha256=f.sha256 WHERE f.status='indexed' AND c.truncated=1").map_err(sql)?;
+    let partly_embedded=count(&tx,"SELECT count(*) FROM files f JOIN contents c ON c.sha256=f.sha256 WHERE f.status='indexed' AND c.kind IN ('text','markdown','docx','pptx','pdf','document','picture','chat') AND c.chunk_count>400").map_err(sql)?;
+    let interrupted = count(
+        &tx,
+        "SELECT count(*) FROM files WHERE status='unreadable' AND reason='interrupted'",
+    )
+    .map_err(sql)?;
+    result.coverage = json!({"state":if words_complete{"words-only"}else{"partial"},"complete":false,"wordsComplete":words_complete,"chatsComplete":chats_complete,"vectors":"none","files":files,"chatMessages":st.chat_messages,"chunks":{"total":st.chunks,"embedded":0,"embeddable":embeddable},"partlyIndexed":partial,"partlyEmbedded":partly_embedded,"stoppedTheApp":interrupted,"embedder":"none","ranking":"lexical","lexicalOnlyReason":"embedder-unavailable","lastSyncAt":st.last_sync_at,"running":false,"walk":walk,"staleHits":0});
+    let reasons:BTreeMap<String,u32>=tx.prepare("SELECT reason,count(*) FROM files WHERE status='unreadable' AND lower(path) LIKE '%.pdf' AND reason IN ('locked','damaged','timed-out','reader-ended') GROUP BY reason").map_err(sql)?.query_map([],|r|Ok((r.get(0)?,r.get(1)?))).map_err(sql)?.collect::<Result<_,_>>().map_err(sql)?;
+    if !reasons.is_empty() {
+        result.coverage["pdfsNotRead"] = json!(reasons)
+    }
     let terms = ranking_terms(&tx, query, st.chunks.unwrap_or(0))?;
     let literal = query
         .split_whitespace()
@@ -388,10 +414,18 @@ pub fn smart_search_scoped(
             ids.entry(id).or_default().1 = Some((rank, c));
         }
         let embedded=count(&tx,"SELECT count(*) FROM vectors WHERE embedder='llama-granite-embedding-107m-multilingual-q8_0' AND length(encoded)=390").map_err(sql)?;
-        let total=count(&tx,"SELECT count(*) FROM chunks c JOIN contents ct ON ct.sha256=c.sha256 WHERE ct.kind IN ('text','markdown','docx','pptx','pdf','document','picture','chat') AND c.ordinal<400").map_err(sql)?;
+        let total = embeddable;
+        let attempted=count(&tx,"SELECT count(*) FROM vectors WHERE embedder='llama-granite-embedding-107m-multilingual-q8_0'").map_err(sql)?;
+        result.coverage["chunks"]["withVector"] = json!(embedded);
+        result.coverage["chunks"]["withoutVector"] = json!(attempted.saturating_sub(embedded));
+        result.coverage["vectors"] = json!(if total == embedded {
+            "complete"
+        } else {
+            "partial"
+        });
         result.coverage["ranking"] = json!("hybrid");
         result.coverage["embedder"] = json!(semantic::ID);
-        result.coverage["chunks"]["embedded"] = json!(embedded);
+        result.coverage["chunks"]["embedded"] = json!(attempted);
         result.coverage["chunks"]["embeddable"] = json!(total);
         if words_complete && total == embedded {
             result.coverage["state"] = json!("complete");

@@ -413,6 +413,14 @@ impl Jobs {
             }
         }
     }
+    pub fn busy_folder(&self, folder: &str) -> bool {
+        let st = lock(&self.state);
+        st.live.keys().any(|id| {
+            st.records
+                .get(id)
+                .is_some_and(|v| v["connectedFolderId"] == folder)
+        })
+    }
     pub fn close(&self) {
         let mut st = lock(&self.state);
         st.closing = true;
@@ -473,12 +481,14 @@ impl Jobs {
                 r["error"] = json!(err.to_string());
                 st.records.insert(id.into(), r.clone());
             }
+        }
+        let settled = lock(&e.inner.graph).job(&r, false).is_ok();
+        {
+            let mut st = lock(&self.state);
             st.live.remove(id);
             self.signal(&mut st);
         }
-        if lock(&e.inner.graph).job(&r, false).is_ok()
-            && let Some(task) = r["taskId"].as_str().and_then(|t| t.parse().ok())
-        {
+        if settled && let Some(task) = r["taskId"].as_str().and_then(|t| t.parse().ok()) {
             e.follow(task);
         }
     }
@@ -518,5 +528,48 @@ impl Jobs {
             self.save(&mut s, &r)?;
         }
         Ok(())
+    }
+}
+impl Jobs {
+    pub fn purge(&self, cutoff: u64) -> io::Result<usize> {
+        use crate::retention::{discard, remove, time};
+        use std::collections::BTreeSet;
+        let mut state = lock(&self.state);
+        let path = self.acts.with_file_name("job-purge.json");
+        let ids: BTreeSet<String> = if path.try_exists()? {
+            serde_json::from_reader(File::open(&path)?)?
+        } else {
+            let ids = state
+                .records
+                .iter()
+                .filter(|(id, r)| {
+                    !state.live.contains_key(*id)
+                        && matches!(
+                            r["state"].as_str(),
+                            Some("exited" | "failed" | "interrupted" | "stopped" | "timed_out")
+                        )
+                        && time(&r["settledAt"]).is_some_and(|t| t <= cutoff)
+                })
+                .map(|(id, _)| id.clone())
+                .collect::<BTreeSet<_>>();
+            if ids.is_empty() {
+                return Ok(0);
+            }
+            store::atomic(&path, &serde_json::to_vec(&ids)?)?;
+            ids
+        };
+        if ids.iter().any(|id| !valid_id(id)) {
+            return Err(invalid("Invalid retained job identity."));
+        }
+        for id in &ids {
+            remove(&self.dir.join(id), true)?;
+        }
+        discard(&self.dir.join("jobs.jsonl"), &ids, "jobId")?;
+        for id in &ids {
+            state.records.remove(id);
+        }
+        remove(&path, false)?;
+        File::open(&self.dir)?.sync_all()?;
+        Ok(ids.len())
     }
 }

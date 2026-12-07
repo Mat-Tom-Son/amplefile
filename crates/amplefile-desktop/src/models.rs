@@ -9,6 +9,7 @@ pub struct ModelPicker {
     pub worker_scope: bool,
     pub catalog: Vec<HarnessModels>,
     pub selected: Option<ModelChoice>,
+    pub saved_key: Option<(String, String)>,
     pub filter: Entity<InputState>,
     pub error: Option<String>,
 }
@@ -27,6 +28,7 @@ impl ModelPicker {
             worker_scope: false,
             catalog: vec![],
             selected: None,
+            saved_key: None,
             filter,
             error: None,
         }
@@ -35,11 +37,39 @@ impl ModelPicker {
         self.open = false;
         self.loading = false;
         self.selected = None;
+        self.saved_key = None;
         self.error = None;
         self.worker_scope = false;
     }
 }
 impl FileManager {
+    pub fn read_saved_model(&mut self, force: bool, cx: &mut Context<Self>) {
+        let Some((_, scope)) = self.chat_context() else {
+            return;
+        };
+        let key = (scope, self.chat.id.clone());
+        if !force && self.chat.models.saved_key.as_ref() == Some(&key) {
+            return;
+        }
+        self.chat.models.saved_key = Some(key.clone());
+        let state = self.state.clone();
+        let (scope, chat) = key.clone();
+        let read = cx.background_executor().spawn(async move {
+            HostClient::launch(&state)?.saved_model(Some(&scope), Some(&chat))
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(choice) = read.await {
+                let _ = this.update(cx, |this, cx| {
+                    if this.chat.models.saved_key.as_ref() == Some(&key) {
+                        this.chat.models.selected = choice;
+                        cx.notify()
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
     pub fn show_models(&mut self, refresh: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some((_, scope)) = self.chat_context() else {
             return;

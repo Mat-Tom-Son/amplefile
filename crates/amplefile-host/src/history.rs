@@ -101,21 +101,67 @@ impl Server {
             json!({field:&items[offset..end],"total":items.len(),"sourceVersion":version,"nextCursor":(end<items.len()).then(||tag(end))}),
         )
     }
-    pub(crate) fn history(&self, f: &ConnectedFolder, act: HistoryAct) -> io::Result<Value> {
+    pub(crate) fn history(
+        &self,
+        f: &ConnectedFolder,
+        act: HistoryAct,
+        parent: Option<uuid::Uuid>,
+    ) -> io::Result<Value> {
+        match &act {
+            HistoryAct::Read {path,..} | HistoryAct::Diff {path,..} | HistoryAct::Versions {path,..} | HistoryAct::RestoreFile {path,..} => amplefile_core::check_history_path(path)?,
+            _ => {}
+        }
         match act {
-            HistoryAct::Read{path,checkpoint,offset,length,expected_sha256}=>Ok(json!({"review":amplefile_core::read_history_file(&self.root,f,&path,&checkpoint,amplefile_core::HistoryRange{offset,length,expected_sha256:expected_sha256.as_deref()})?})),
-            HistoryAct::Diff{path,from,to}=>Ok(json!({"comparison":amplefile_core::compare_history_file(&self.root,f,&path,&from,to.as_deref())?})),
-            HistoryAct::Restore(id)=>self.with_settled(f,||{
-                let r=amplefile_core::restore_checkpoint(&self.root,f,&id)?;
-                Ok(json!({"restored":r.restored,"checkpointId":r.checkpoint_id,"safetyCheckpointId":r.safety_checkpoint_id,
-                    "restoredFileCount":r.restored_files.len(),"deletedFileCount":r.deleted_files.len(),"movedEntryCount":r.moved_entries.len(),"unchangedFileCount":r.unchanged_files,"skippedLargeFileCount":r.skipped_large_files.len()}))
-            }),
+            HistoryAct::Read {
+                path,
+                checkpoint,
+                offset,
+                length,
+                expected_sha256,
+            } => {
+                let range = amplefile_core::HistoryRange {
+                    offset,
+                    length,
+                    expected_sha256: expected_sha256.as_deref(),
+                };
+                let review =
+                    amplefile_core::read_history_file(&self.root, f, &path, &checkpoint, range)?;
+                Ok(json!({"review":review}))
+            }
+            HistoryAct::Diff { path, from, to } => {
+                let comparison = amplefile_core::compare_history_file(
+                    &self.root,
+                    f,
+                    &path,
+                    &from,
+                    to.as_deref(),
+                )?;
+                Ok(json!({"comparison":comparison}))
+            }
+            HistoryAct::Restore(id) => {
+                let r = self
+                    .with_settled(f, || amplefile_core::restore_checkpoint(&self.root, f, &id))?;
+                let paths = r
+                    .restored_files
+                    .iter()
+                    .map(|p| f.root.join(p))
+                    .collect::<Vec<_>>();
+                self.automations
+                    .note_placed_files(Some(&f.id), parent, &paths);
+                Ok(
+                    json!({"restored":r.restored,"checkpointId":r.checkpoint_id,"safetyCheckpointId":r.safety_checkpoint_id,
+                    "restoredFileCount":r.restored_files.len(),"deletedFileCount":r.deleted_files.len(),
+                    "movedEntryCount":r.moved_entries.len(),"unchangedFileCount":r.unchanged_files,
+                    "skippedLargeFileCount":r.skipped_large_files.len()}),
+                )
+            }
             HistoryAct::List(page) => {
                 let rows = amplefile_core::list_checkpoints(&self.root, &f.root)?;
                 let projected = rows
                     .iter()
                     .map(|row| {
                         let mut v = json!(row);
+                        v["skippedFileCount"] = row.skipped_file_count.into();
                         if row.label.is_none() {
                             v.as_object_mut().unwrap().remove("label");
                         }
@@ -124,27 +170,33 @@ impl Server {
                     .collect::<Vec<_>>();
                 self.page(f.id.as_bytes(), &projected, page, "checkpoints")
             }
-            HistoryAct::Save(label) => Ok(json!(amplefile_core::save_checkpoint(
-                &self.root,
-                f,
-                label.as_deref()
-            )?)),
+            HistoryAct::Save(label) => {
+                let saved=amplefile_core::save_checkpoint(&self.root,f,label.as_deref())?;
+                let mut view=json!(saved);
+                view["checkpoint"]["skippedFileCount"]=saved.checkpoint.skipped_file_count.into();
+                if saved.checkpoint.label.is_none(){view["checkpoint"].as_object_mut().unwrap().remove("label");}
+                Ok(view)
+            }
             HistoryAct::Versions { path, page } => {
                 let rows = amplefile_core::list_file_versions(&self.root, f, &path)?;
+                let projected: Vec<_> = rows.iter().map(|r| { let mut v = json!(r); v.as_object_mut().unwrap().remove("source"); v }).collect();
                 let mut v = self.page(
                     &serde_json::to_vec(&(&f.id, &path))?,
-                    &rows,
+                    &projected,
                     page,
                     "versions",
                 )?;
                 v["path"] = json!(path);
                 Ok(v)
             }
-            HistoryAct::RestoreFile { path, version } => self.with_settled(f, || {
-                Ok(json!(amplefile_core::restore_file_version(
-                    &self.root, f, &path, &version
-                )?))
-            }),
+            HistoryAct::RestoreFile { path, version } => {
+                let value = self.with_settled(f, || {
+                    amplefile_core::restore_file_version(&self.root, f, &path, &version)
+                })?;
+                self.automations
+                    .note_placed_files(Some(&f.id), parent, &[f.root.join(path)]);
+                Ok(json!(value))
+            }
         }
     }
     pub(crate) fn with_settled<T>(

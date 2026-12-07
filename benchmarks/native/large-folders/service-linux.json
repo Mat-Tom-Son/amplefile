@@ -1,0 +1,247 @@
+{
+  "binarySha256": "19a1adc9a1158c6ddd4807a077eb347341788d047c4cb43d86686c3576a97040",
+  "releaseServiceSha256": "c824df5de02066757da6baa42c9461f8d05448406e8a12817d34c26b7cb0f262",
+  "trials": [
+    {
+      "entries": 10000,
+      "pair": 1,
+      "release": {
+        "digest": "521b9e7949175164c61ccaab6d9a3138288d23323f6212bb37c65fb8b7e5a7e6",
+        "entries": 10000,
+        "ms": 185.59308599999997,
+        "truncated": false
+      },
+      "rust": {
+        "digest": "521b9e7949175164c61ccaab6d9a3138288d23323f6212bb37c65fb8b7e5a7e6",
+        "entries": 10000,
+        "ms": 22.701264
+      }
+    },
+    {
+      "entries": 10000,
+      "pair": 2,
+      "release": {
+        "digest": "521b9e7949175164c61ccaab6d9a3138288d23323f6212bb37c65fb8b7e5a7e6",
+        "entries": 10000,
+        "ms": 293.09785899999997,
+        "truncated": false
+      },
+      "rust": {
+        "digest": "521b9e7949175164c61ccaab6d9a3138288d23323f6212bb37c65fb8b7e5a7e6",
+        "entries": 10000,
+        "ms": 24.440341
+      }
+    },
+    {
+      "entries": 10000,
+      "pair": 3,
+      "release": {
+        "digest": "521b9e7949175164c61ccaab6d9a3138288d23323f6212bb37c65fb8b7e5a7e6",
+        "entries": 10000,
+        "ms": 161.42531299999996,
+        "truncated": false
+      },
+      "rust": {
+        "digest": "521b9e7949175164c61ccaab6d9a3138288d23323f6212bb37c65fb8b7e5a7e6",
+        "entries": 10000,
+        "ms": 25.660031
+      }
+    },
+    {
+      "entries": 10000,
+      "pair": 4,
+      "release": {
+        "digest": "521b9e7949175164c61ccaab6d9a3138288d23323f6212bb37c65fb8b7e5a7e6",
+        "entries": 10000,
+        "ms": 347.9679880000001,
+        "truncated": false
+      },
+      "rust": {
+        "digest": "521b9e7949175164c61ccaab6d9a3138288d23323f6212bb37c65fb8b7e5a7e6",
+        "entries": 10000,
+        "ms": 72.483434
+      }
+    },
+    {
+      "entries": 10000,
+      "pair": 5,
+      "release": {
+        "digest": "521b9e7949175164c61ccaab6d9a3138288d23323f6212bb37c65fb8b7e5a7e6",
+        "entries": 10000,
+        "ms": 445.8356000000001,
+        "truncated": false
+      },
+      "rust": {
+        "digest": "521b9e7949175164c61ccaab6d9a3138288d23323f6212bb37c65fb8b7e5a7e6",
+        "entries": 10000,
+        "ms": 102.29874799999999
+      }
+    },
+    {
+      "entries": 10000,
+      "pair": 6,
+      "release": {
+        "digest": "521b9e7949175164c61ccaab6d9a3138288d23323f6212bb37c65fb8b7e5a7e6",
+        "entries": 10000,
+        "ms": 420.8734119999999,
+        "truncated": false
+      },
+      "rust": {
+        "digest": "521b9e7949175164c61ccaab6d9a3138288d23323f6212bb37c65fb8b7e5a7e6",
+        "entries": 10000,
+        "ms": 71.451348
+      }
+    },
+    {
+      "entries": 10000,
+      "pair": 7,
+      "release": {
+        "digest": "521b9e7949175164c61ccaab6d9a3138288d23323f6212bb37c65fb8b7e5a7e6",
+        "entries": 10000,
+        "ms": 414.973101,
+        "truncated": false
+      },
+      "rust": {
+        "digest": "521b9e7949175164c61ccaab6d9a3138288d23323f6212bb37c65fb8b7e5a7e6",
+        "entries": 10000,
+        "ms": 55.843945
+      }
+    },
+    {
+      "entries": 10000,
+      "pair": 8,
+      "release": {
+        "digest": "521b9e7949175164c61ccaab6d9a3138288d23323f6212bb37c65fb8b7e5a7e6",
+        "entries": 10000,
+        "ms": 183.86430100000007,
+        "truncated": false
+      },
+      "rust": {
+        "digest": "521b9e7949175164c61ccaab6d9a3138288d23323f6212bb37c65fb8b7e5a7e6",
+        "entries": 10000,
+        "ms": 28.82587
+      }
+    },
+    {
+      "entries": 100000,
+      "pair": 1,
+      "release": {
+        "digest": "a27220d9d51a39397f9b0cd4a28a8af96be710692bea2edb979039439c5e8dfd",
+        "entries": 100000,
+        "ms": 1601.897857,
+        "truncated": false
+      },
+      "rust": {
+        "digest": "a27220d9d51a39397f9b0cd4a28a8af96be710692bea2edb979039439c5e8dfd",
+        "entries": 100000,
+        "ms": 258.630069
+      }
+    },
+    {
+      "entries": 100000,
+      "pair": 2,
+      "release": {
+        "digest": "a27220d9d51a39397f9b0cd4a28a8af96be710692bea2edb979039439c5e8dfd",
+        "entries": 100000,
+        "ms": 1691.8770220000006,
+        "truncated": false
+      },
+      "rust": {
+        "digest": "a27220d9d51a39397f9b0cd4a28a8af96be710692bea2edb979039439c5e8dfd",
+        "entries": 100000,
+        "ms": 259.590599
+      }
+    },
+    {
+      "entries": 100000,
+      "pair": 3,
+      "release": {
+        "digest": "a27220d9d51a39397f9b0cd4a28a8af96be710692bea2edb979039439c5e8dfd",
+        "entries": 100000,
+        "ms": 1536.7369180000003,
+        "truncated": false
+      },
+      "rust": {
+        "digest": "a27220d9d51a39397f9b0cd4a28a8af96be710692bea2edb979039439c5e8dfd",
+        "entries": 100000,
+        "ms": 261.69650900000005
+      }
+    },
+    {
+      "entries": 100000,
+      "pair": 4,
+      "release": {
+        "digest": "a27220d9d51a39397f9b0cd4a28a8af96be710692bea2edb979039439c5e8dfd",
+        "entries": 100000,
+        "ms": 1350.5833590000002,
+        "truncated": false
+      },
+      "rust": {
+        "digest": "a27220d9d51a39397f9b0cd4a28a8af96be710692bea2edb979039439c5e8dfd",
+        "entries": 100000,
+        "ms": 254.681647
+      }
+    },
+    {
+      "entries": 100000,
+      "pair": 5,
+      "release": {
+        "digest": "a27220d9d51a39397f9b0cd4a28a8af96be710692bea2edb979039439c5e8dfd",
+        "entries": 100000,
+        "ms": 1322.6606309999988,
+        "truncated": false
+      },
+      "rust": {
+        "digest": "a27220d9d51a39397f9b0cd4a28a8af96be710692bea2edb979039439c5e8dfd",
+        "entries": 100000,
+        "ms": 223.632043
+      }
+    },
+    {
+      "entries": 100000,
+      "pair": 6,
+      "release": {
+        "digest": "a27220d9d51a39397f9b0cd4a28a8af96be710692bea2edb979039439c5e8dfd",
+        "entries": 100000,
+        "ms": 1220.5641349999987,
+        "truncated": false
+      },
+      "rust": {
+        "digest": "a27220d9d51a39397f9b0cd4a28a8af96be710692bea2edb979039439c5e8dfd",
+        "entries": 100000,
+        "ms": 208.406845
+      }
+    },
+    {
+      "entries": 100000,
+      "pair": 7,
+      "release": {
+        "digest": "a27220d9d51a39397f9b0cd4a28a8af96be710692bea2edb979039439c5e8dfd",
+        "entries": 100000,
+        "ms": 1241.0017210000003,
+        "truncated": false
+      },
+      "rust": {
+        "digest": "a27220d9d51a39397f9b0cd4a28a8af96be710692bea2edb979039439c5e8dfd",
+        "entries": 100000,
+        "ms": 220.216461
+      }
+    },
+    {
+      "entries": 100000,
+      "pair": 8,
+      "release": {
+        "digest": "a27220d9d51a39397f9b0cd4a28a8af96be710692bea2edb979039439c5e8dfd",
+        "entries": 100000,
+        "ms": 1148.016811000001,
+        "truncated": false
+      },
+      "rust": {
+        "digest": "a27220d9d51a39397f9b0cd4a28a8af96be710692bea2edb979039439c5e8dfd",
+        "entries": 100000,
+        "ms": 230.918721
+      }
+    }
+  ],
+  "version": 1
+}

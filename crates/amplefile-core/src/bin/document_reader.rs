@@ -1,6 +1,8 @@
 //! A one-request helper. No filesystem path or account data is part of its protocol.
 #[path = "../reader/contract.rs"]
 mod contract;
+#[path = "../reader/documents.rs"]
+mod documents;
 #[path = "../reader/ocr.rs"]
 mod ocr;
 #[path = "../reader/office.rs"]
@@ -51,8 +53,11 @@ fn run() -> io::Result<Report> {
     }
     let result = match format.as_str() {
         "docx" | "xlsx" | "pptx" => office::read(&bytes, &format),
+        "email" | "html" | "rtf" | "xls" => documents::read(&bytes, &format),
+        "epub" => office::epub(&bytes),
         "pdf" => pages::pdf(bytes, start, pictures, remaining, ocr.as_mut()),
-        "picture" | "tiff" => pages::picture(&bytes, format == "tiff", ocr.as_mut()),
+        "picture" => pages::picture(&bytes, ocr.as_mut()),
+        "tiff" => pages::tiff(bytes, start, remaining, ocr.as_mut()),
         _ => Err(Outcome::Unavailable),
     };
     Ok(result.unwrap_or_else(Report::outcome))

@@ -1,0 +1,395 @@
+use super::{CHOOSER, DESKTOP_ID, PICKER, bus, problem, quote};
+use serde_json::{Value, json};
+use std::{
+    env,
+    fs::{self, File, OpenOptions},
+    io::{self, Read, Write},
+    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    time::{Duration, Instant},
+};
+
+pub(super) fn read(path: &Path, max: u64) -> io::Result<Option<Vec<u8>>> {
+    let f = match File::open(path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    if !f.metadata()?.is_file() || f.metadata()?.len() > max {
+        return Err(problem(
+            "Desktop settings file is too large or is not a regular file.",
+        ));
+    }
+    let mut b = Vec::new();
+    f.take(max + 1).read_to_end(&mut b)?;
+    if b.len() as u64 > max {
+        return Err(problem("Desktop settings file grew while reading it."));
+    }
+    Ok(Some(b))
+}
+fn text(path: &Path) -> io::Result<Option<String>> {
+    read(path, 1024 * 1024)?
+        .map(|b| String::from_utf8(b).map_err(problem))
+        .transpose()
+}
+pub(super) fn write(path: &Path, b: &[u8]) -> io::Result<()> {
+    let dest = match fs::symlink_metadata(path) {
+        Ok(m) if m.is_symlink() => path.canonicalize()?,
+        _ => path.into(),
+    };
+    let dir = dest
+        .parent()
+        .ok_or_else(|| problem("Missing configuration directory."))?;
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)?;
+    let mut f = tempfile::NamedTempFile::new_in(dir)?;
+    f.write_all(b)?;
+    f.as_file().sync_all()?;
+    f.persist(dest.as_path())?;
+    File::open(dir)?.sync_all()
+}
+fn setting<'a>(body: &'a str, group: &str, key: &str) -> Option<&'a str> {
+    let mut inside = false;
+    for line in body.lines() {
+        let l = line.trim();
+        if l.starts_with('[') {
+            inside = l.strip_prefix('[').and_then(|s| s.strip_suffix(']')) == Some(group);
+        }
+        if inside
+            && let Some((k, v)) = l.split_once('=')
+            && k.trim() == key
+        {
+            return Some(v.trim());
+        }
+    }
+    None
+}
+fn replace(body: &str, group: &str, key: &str, value: Option<&str>) -> String {
+    let mut result = String::new();
+    let mut inside = false;
+    let mut found_group = false;
+    let mut wrote = false;
+    let line = |v: &str| format!("{key}={v}\n");
+    for s in body.split_inclusive('\n') {
+        let t = s.trim();
+        if t.starts_with('[') {
+            if inside
+                && !wrote
+                && let Some(v) = value
+            {
+                if !result.ends_with('\n') {
+                    result.push('\n');
+                }
+                result.push_str(&line(v));
+                wrote = true;
+            }
+            inside = t.strip_prefix('[').and_then(|s| s.strip_suffix(']')) == Some(group);
+            found_group |= inside;
+        } else if inside && t.split_once('=').is_some_and(|(k, _)| k.trim() == key) {
+            if !wrote && let Some(v) = value {
+                result.push_str(&line(v));
+            }
+            wrote = true;
+            continue;
+        }
+        result.push_str(s);
+    }
+    if !wrote && let Some(v) = value {
+        if !result.is_empty() && !result.ends_with('\n') {
+            result.push('\n');
+        }
+        if !found_group {
+            result.push_str(&format!("[{group}]\n"));
+        }
+        result.push_str(&line(v));
+    }
+    result
+}
+fn xdg(k: &str, fallback: PathBuf) -> PathBuf {
+    env::var_os(k)
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or(fallback)
+}
+fn dirs(k: &str, fallback: &str) -> Vec<PathBuf> {
+    env::split_paths(&env::var_os(k).unwrap_or_else(|| fallback.into()))
+        .filter(|p| p.is_absolute())
+        .collect()
+}
+fn run(program: &str, args: &[&str]) -> io::Result<String> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let end = Instant::now() + Duration::from_secs(3);
+    loop {
+        if let Some(status) = child.try_wait()? {
+            if !status.success() {
+                return Err(problem(format!(
+                    "{program} could not resolve the default folder handler."
+                )));
+            }
+            let mut buf = String::new();
+            child
+                .stdout
+                .take()
+                .unwrap()
+                .take(8192)
+                .read_to_string(&mut buf)?;
+            return Ok(buf.trim().into());
+        }
+        if Instant::now() >= end {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(problem("Timed out reading desktop preferences."));
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+pub(super) struct Paths {
+    profile: PathBuf,
+    pub data: PathBuf,
+    config: PathBuf,
+    data_dirs: Vec<PathBuf>,
+}
+impl Paths {
+    pub fn new(profile: &Path) -> io::Result<Self> {
+        let home =
+            PathBuf::from(env::var_os("HOME").ok_or_else(|| problem("HOME is unavailable."))?);
+        Ok(Self {
+            profile: profile.into(),
+            data: xdg("XDG_DATA_HOME", home.join(".local/share")),
+            config: xdg("XDG_CONFIG_HOME", home.join(".config")),
+            data_dirs: dirs("XDG_DATA_DIRS", "/usr/local/share:/usr/share"),
+        })
+    }
+    pub fn lock(&self) -> io::Result<File> {
+        let p = self.profile.join("native-platform");
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&p)?;
+        let f = OpenOptions::new()
+            .mode(0o600)
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(p.join("integration.lock"))?;
+        f.lock()?;
+        Ok(f)
+    }
+    fn user_mime(&self) -> PathBuf {
+        self.config.join("mimeapps.list")
+    }
+    fn entry(&self, id: &str) -> bool {
+        std::iter::once(&self.data)
+            .chain(&self.data_dirs)
+            .any(|d| d.join("applications").join(id).is_file())
+    }
+    pub fn handler(&self) -> io::Result<Option<String>> {
+        match run("xdg-mime", &["query", "default", "inode/directory"]) {
+            Ok(ref v) if !v.is_empty() => Ok(Some(v.to_string())),
+            _ => Ok(setting(
+                &text(&self.user_mime())?.unwrap_or_default(),
+                "Default Applications",
+                "inode/directory",
+            )
+            .and_then(|v| v.split(';').find(|v| !v.is_empty()))
+            .map(str::to_owned)),
+        }
+    }
+    pub fn folder(&self, on: bool) -> io::Result<()> {
+        let path = self.user_mime();
+        let body = text(&path)?.unwrap_or_default();
+        let old = setting(&body, "Default Applications", "inode/directory");
+        let state = self.profile.join("file-manager-integration.json");
+        let effective = self.handler()?;
+        if on {
+            if effective.as_deref() == Some(DESKTOP_ID) {
+                return Ok(());
+            }
+            if !self.entry(DESKTOP_ID) {
+                return Err(problem(format!(
+                    "The desktop entry {DESKTOP_ID} is not installed."
+                )));
+            }
+            write(
+                &state,
+                &serde_json::to_vec(
+                    &json!({"version":1,"folderHandler":{"userEntry":old,"effective":effective}}),
+                )?,
+            )?;
+            write(
+                &path,
+                replace(
+                    &body,
+                    "Default Applications",
+                    "inode/directory",
+                    Some(DESKTOP_ID),
+                )
+                .as_bytes(),
+            )?;
+            if self.handler()?.as_deref() != Some(DESKTOP_ID) {
+                write(&path, body.as_bytes())?;
+                let _ = fs::remove_file(state);
+                return Err(problem(
+                    "A higher priority desktop setting still owns the folder default.",
+                ));
+            }
+        } else {
+            if effective.as_deref() != Some(DESKTOP_ID) {
+                return Ok(());
+            }
+            if old.and_then(|v| v.split(';').next()) != Some(DESKTOP_ID) {
+                return Err(problem("The desktop owns this folder default."));
+            }
+            let saved = text(&state)?.and_then(|s| serde_json::from_str::<Value>(&s).ok());
+            let prior = saved
+                .as_ref()
+                .and_then(|r| r["folderHandler"]["userEntry"].as_str())
+                .filter(|v| !v.contains(['\n', '\r']) && v.split(';').next() != Some(DESKTOP_ID));
+            write(
+                &path,
+                replace(&body, "Default Applications", "inode/directory", prior).as_bytes(),
+            )?;
+            if state.try_exists()? {
+                fs::remove_file(state)?;
+            }
+        }
+        Ok(())
+    }
+    fn portal_config(&self) -> (PathBuf, Option<PathBuf>) {
+        let mut names = env::var("XDG_CURRENT_DESKTOP")
+            .unwrap_or_default()
+            .split(':')
+            .filter(|d| {
+                !d.is_empty()
+                    && d.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+            })
+            .map(|d| format!("{}-portals.conf", d.to_ascii_lowercase()))
+            .collect::<Vec<_>>();
+        names.push("portals.conf".into());
+        let candidates = |base: &Path| {
+            names
+                .iter()
+                .map(|n| base.join("xdg-desktop-portal").join(n))
+                .collect::<Vec<_>>()
+        };
+        let users = candidates(&self.config);
+        let path = users
+            .iter()
+            .find(|p| p.is_file())
+            .unwrap_or(&users[0])
+            .clone();
+        let mut parents = dirs("XDG_CONFIG_DIRS", "/etc/xdg");
+        parents.extend([PathBuf::from("/etc"), self.data.clone()]);
+        parents.extend(self.data_dirs.clone());
+        let inherited = parents
+            .iter()
+            .flat_map(|p| candidates(p))
+            .find(|p| p.is_file());
+        (path, inherited)
+    }
+    pub fn picker_enabled(&self) -> io::Result<bool> {
+        let (path, inherit) = self.portal_config();
+        let body = text(&path)?
+            .or(inherit.map(|p| text(&p)).transpose()?.flatten())
+            .unwrap_or_default();
+        Ok(
+            setting(&body, "preferred", CHOOSER).and_then(|v| v.split(';').next())
+                == Some("amplefile"),
+        )
+    }
+    pub fn picker(&self, on: bool, launcher: &Path) -> io::Result<()> {
+        const OWN: &str = "# Installed by AmpleFile\n";
+        const COPY: &str = "# Copied by AmpleFile\n";
+        let (path, inherited) = self.portal_config();
+        let base = inherited
+            .map(|p| text(&p))
+            .transpose()?
+            .flatten()
+            .unwrap_or_default();
+        let existing = text(&path)?;
+        let body = existing.as_deref().unwrap_or(&base);
+        let before = setting(body, "preferred", CHOOSER);
+        let first = before.and_then(|s| s.split(';').next());
+        let resources = [
+            (
+                self.data
+                    .join("dbus-1/services")
+                    .join(format!("{PICKER}.service")),
+                format!(
+                    "{OWN}[D-BUS Service]\nName={PICKER}\nExec={} --file-picker-portal\n",
+                    quote(launcher)?
+                ),
+            ),
+            (
+                self.data
+                    .join("xdg-desktop-portal/portals/amplefile.portal"),
+                format!("{OWN}[portal]\nDBusName={PICKER}\nInterfaces={CHOOSER};\n"),
+            ),
+        ];
+        for (p, _) in &resources {
+            if on && text(p)?.is_some_and(|b| !b.starts_with(OWN)) {
+                return Err(problem(format!(
+                    "Another installation owns {}.",
+                    p.display()
+                )));
+            }
+        }
+        if on {
+            for (p, content) in &resources {
+                write(p, content.as_bytes())?;
+            }
+            if first != Some("amplefile") {
+                let value = format!("amplefile;{}", before.unwrap_or_default());
+                let mut next = replace(body, "preferred", CHOOSER, Some(&value));
+                if before.is_none() {
+                    next=next.replace(&format!("{CHOOSER}=amplefile;"),&format!("# AmpleFile added the following FileChooser preference.\n{CHOOSER}=amplefile;"));
+                }
+                if existing.is_none() {
+                    next = format!("{COPY}{next}");
+                }
+                write(&path, next.as_bytes())?;
+            }
+            let _ = bus::reload();
+        } else {
+            if first == Some("amplefile") {
+                let old = before
+                    .unwrap_or_default()
+                    .split_once(';')
+                    .map(|(_, v)| v)
+                    .unwrap_or_default();
+                let mut next =
+                    replace(body, "preferred", CHOOSER, (!old.is_empty()).then_some(old));
+                next = next.replace(
+                    "# AmpleFile added the following FileChooser preference.\n",
+                    "",
+                );
+                if next
+                    .strip_prefix(COPY)
+                    .is_some_and(|s| s == base || (base.is_empty() && s == "[preferred]\n"))
+                    && path.try_exists()?
+                {
+                    fs::remove_file(path)?;
+                } else {
+                    write(&path, next.as_bytes())?;
+                }
+            }
+            for (p, _) in resources {
+                if text(&p)?.is_some_and(|s| s.starts_with(OWN)) {
+                    fs::remove_file(p)?;
+                }
+            }
+            let _ = bus::reload();
+        }
+        Ok(())
+    }
+}

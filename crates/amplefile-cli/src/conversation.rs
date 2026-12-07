@@ -53,6 +53,22 @@ impl Prompt {
 }
 #[derive(Subcommand)]
 pub enum Chat {
+    Copy {
+        #[command(flatten)]
+        scope: Scope,
+        #[arg(long)]
+        conversation: String,
+        #[arg(long)]
+        title: Option<String>,
+        #[arg(long, conflicts_with = "message_file")]
+        message: Option<String>,
+        #[arg(long)]
+        message_file: Option<PathBuf>,
+        #[arg(long)]
+        task: Option<Uuid>,
+        #[arg(long)]
+        parent_task: Option<Uuid>,
+    },
     Create(Scope),
     Compact {
         #[command(flatten)]
@@ -180,6 +196,8 @@ pub enum Chat {
         files: Vec<String>,
     },
     Handoff {
+        #[arg(long = "file")]
+        files: Vec<String>,
         #[command(flatten)]
         scope: Scope,
         #[arg(long)]
@@ -198,6 +216,168 @@ pub enum Chat {
         task: Uuid,
     },
 }
+#[derive(Subcommand)]
+pub enum Agent {
+    Overview(ReceiptId),
+    Stop {
+        #[arg(long)]
+        task: String,
+        #[command(flatten)]
+        receipt: ReceiptId,
+    },
+    List(ReceiptId),
+    Send {
+        #[arg(long = "attach")]
+        attachments: Vec<String>,
+        #[command(flatten)]
+        receipt: ReceiptId,
+        #[arg(long, required_unless_present = "new", conflicts_with = "new")]
+        conversation: Option<String>,
+        #[arg(long)]
+        new: bool,
+        #[command(flatten)]
+        prompt: Prompt,
+        #[arg(long)]
+        harness: Option<Harness>,
+        #[arg(long)]
+        model: Option<String>,
+    },
+    Status {
+        #[command(flatten)]
+        receipt: ReceiptId,
+        #[command(flatten)]
+        target: Target,
+    },
+    Result {
+        #[command(flatten)]
+        receipt: ReceiptId,
+        #[command(flatten)]
+        target: Target,
+        #[arg(long, conflicts_with = "task")]
+        messages: Option<usize>,
+    },
+    Wait {
+        #[arg(long)]
+        task: String,
+        #[arg(long, default_value_t = 300)]
+        timeout: u64,
+    },
+    Abort {
+        #[command(flatten)]
+        receipt: ReceiptId,
+        #[arg(long)]
+        conversation: String,
+    },
+    Ask {
+        #[command(flatten)]
+        receipt: ReceiptId,
+        #[arg(long)]
+        task: Uuid,
+        #[arg(long)]
+        question: String,
+        #[arg(long = "option")]
+        options: Vec<String>,
+        #[arg(long, default_value = "person")]
+        to: String,
+    },
+    Answer {
+        #[command(flatten)]
+        receipt: ReceiptId,
+        #[arg(long)]
+        question: String,
+        #[arg(long)]
+        answer: String,
+    },
+}
+pub fn agent(root: &Path, agent: Agent) -> io::Result<Output> {
+    let scope = |receipt| Scope {
+        connected_folder: None,
+        receipt,
+    };
+    let chat = match agent {
+        Agent::Overview(receipt) => {
+            return super::management::perform(
+                root,
+                receipt,
+                amplefile_host::ManagementAct::AgentOverview,
+            );
+        }
+        Agent::Stop { task, receipt } => {
+            return super::management::perform(
+                root,
+                receipt,
+                amplefile_host::ManagementAct::StopAgent { task },
+            );
+        }
+        Agent::List(receipt) => Chat::List(scope(receipt)),
+        Agent::Send {
+            attachments,
+            receipt,
+            conversation,
+            new,
+            prompt,
+            harness,
+            model,
+        } => Chat::Send {
+            attachments,
+            scope: scope(receipt),
+            conversation,
+            new,
+            prompt,
+            harness,
+            model,
+            parent_task: None,
+        },
+        Agent::Status { receipt, target } => Chat::Status {
+            scope: scope(receipt),
+            target,
+        },
+        Agent::Result {
+            receipt,
+            target,
+            messages,
+        } => Chat::Result {
+            scope: scope(receipt),
+            target,
+            messages,
+        },
+        Agent::Wait { task, timeout } => Chat::Wait {
+            connected_folder: None,
+            task,
+            timeout,
+        },
+        Agent::Abort {
+            receipt,
+            conversation,
+        } => Chat::Abort {
+            scope: scope(receipt),
+            conversation,
+        },
+        Agent::Ask {
+            receipt,
+            task,
+            question,
+            options,
+            to,
+        } => Chat::Ask {
+            scope: scope(receipt),
+            task,
+            question,
+            options,
+            to,
+        },
+        Agent::Answer {
+            receipt,
+            question,
+            answer,
+        } => Chat::Answer {
+            scope: scope(receipt),
+            question,
+            answer,
+        },
+    };
+    execute(root, chat, true)
+}
 fn check_scope(agent: bool, id: Option<&str>) -> io::Result<()> {
     if agent && id.is_some() {
         return Err(invalid("AmpleFile Agent commands have their own scope."));
@@ -215,6 +395,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             ));
         }
         let scope = super::Scoped {
+            parent_task: None,
             connected_folder: scope
                 .connected_folder
                 .ok_or_else(|| invalid("Provide --connected-folder."))?,
@@ -223,6 +404,30 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
         super::perform(root, scope, amplefile_host::FolderAct::ChatEdit(edit))
     };
     let (scope, act) = match chat {
+        Chat::Copy {
+            scope,
+            conversation,
+            title,
+            message,
+            message_file,
+            task,
+            parent_task,
+        } => {
+            let prompt = match message_file {
+                Some(file) => Some(read_prompt(file)?),
+                None => message,
+            };
+            (
+                scope,
+                ConversationAct::Copy {
+                    chat: conversation,
+                    title,
+                    prompt,
+                    caller: task,
+                    agent_parent: parent_task,
+                },
+            )
+        }
         Chat::Compact {
             scope,
             conversation,
@@ -374,6 +579,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             (scope, ConversationAct::Report { task, envelope })
         }
         Chat::Handoff {
+            files,
             scope,
             task,
             to_connected_folder,
@@ -382,6 +588,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
         } => (
             scope,
             ConversationAct::Handoff {
+                files,
                 task,
                 destination: to_connected_folder,
                 chat: to_conversation,
@@ -407,19 +614,22 @@ fn wait(
     check_scope(agent, folder)?;
     let host = client(root)?;
     let start = Instant::now();
-    let name = if agent { "agent.wait" } else { "chat.wait" };
+    let status_name = if agent { "agent.status" } else { "chat.status" };
+    let result_name = if agent { "agent.result" } else { "chat.result" };
     loop {
+        let status_id = Uuid::new_v4();
         let status = host.conversation(
-            Uuid::new_v4(),
+            status_id,
             folder,
             ConversationAct::Status(Selection::Task(task.clone())),
             Surface::Cli,
         )?;
         match status["waitState"].as_str() {
-            Some("waiting") => return Ok(Output::read(name, status)),
+            Some("waiting") => return Ok(Output::act(status_name, status_id, status)),
             Some("settled") => {
+                let result_id = Uuid::new_v4();
                 let result = host.conversation(
-                    Uuid::new_v4(),
+                    result_id,
                     folder,
                     ConversationAct::Result {
                         selection: Selection::Task(task.clone()),
@@ -427,7 +637,7 @@ fn wait(
                     },
                     Surface::Cli,
                 )?;
-                return Ok(Output::read(name, result));
+                return Ok(Output::act(result_name, result_id, result));
             }
             Some("running") => {}
             _ => {

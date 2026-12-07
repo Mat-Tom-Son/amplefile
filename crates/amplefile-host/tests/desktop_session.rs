@@ -59,6 +59,16 @@ fn new_session_keeps_receipts_and_reversible_file_effects() -> io::Result<()> {
     let data = home.join("xdg-data");
     fs::create_dir_all(&folder)?;
     let (mut session, window, cli) = start(&state, &home, &data)?;
+    // The CLI token is also the one shell-capable Workers can use. Setup
+    // and credentials belong exclusively to the interactive desktop session.
+    assert!(window.harness_setup_states()?.is_empty());
+    assert!(window.harness_updates(false)?.is_empty());
+    for result in [
+        cli.harness_updates(true).map(|_|()),
+        cli.harness_setup_states().map(|_|()),
+        cli.harness_setup(amplefile_engine::Harness::Codex,amplefile_engine::SetupRequest::Install).map(|_|()),
+        cli.harness_setup(amplefile_engine::Harness::Antigravity,amplefile_engine::SetupRequest::SubmitCode{id:Uuid::new_v4(),code:"synthetic-unused-code".into()}).map(|_|()),
+    ] { assert_eq!(result.unwrap_err().kind(),io::ErrorKind::PermissionDenied); }
     let receipt = Uuid::new_v4();
     let registration = cli.register(receipt, &folder, Surface::Cli)?;
     let id = registration["id"].as_str().unwrap();
@@ -269,6 +279,82 @@ fn appearance_and_setup_share_the_native_session_and_keep_undo() -> io::Result<(
             .iter()
             .all(|s| s["enabled"] == false)
     );
+    for template in choices["suggestions"].as_array().unwrap() {
+        let template_id = template["templateId"].as_str().unwrap();
+        let automation_id = template["automationId"].as_str().unwrap();
+        window.management(
+            Uuid::new_v4(),
+            ManagementAct::SetTemplateEnabled {
+                folder: id.into(),
+                template: template_id.into(),
+                enabled: true,
+            },
+            Surface::MainWindow,
+        )?;
+        let saved = cli.management(
+            Uuid::new_v4(),
+            ManagementAct::ShowAutomation {
+                id: automation_id.into(),
+            },
+            Surface::Cli,
+        )?;
+        assert_eq!(saved["automation"]["health"], "enabled");
+        let refused=cli.management(Uuid::new_v4(), ManagementAct::DeleteAutomation {id:automation_id.into()}, Surface::Cli).unwrap_err();
+        assert!(refused.to_string().contains("Disable"));
+        window.management(Uuid::new_v4(),ManagementAct::SetTemplateEnabled{folder:id.into(), template:template_id.into(),enabled:false},Surface::MainWindow)?;
+        let deleted = Uuid::new_v4();
+        cli.management(
+            deleted,
+            ManagementAct::DeleteAutomation {
+                id: automation_id.into(),
+            },
+            Surface::Cli,
+        )?;
+        assert!(
+            cli.management(
+                Uuid::new_v4(),
+                ManagementAct::ShowAutomation {
+                    id: automation_id.into()
+                },
+                Surface::Cli
+            )
+            .is_err()
+        );
+        cli.management(
+            Uuid::new_v4(),
+            ManagementAct::RestoreAutomation {
+                deleted_by: deleted,
+            },
+            Surface::Cli,
+        )?;
+        let restored = cli.management(
+            Uuid::new_v4(),
+            ManagementAct::ShowAutomation {
+                id: automation_id.into(),
+            },
+            Surface::Cli,
+        )?;
+        assert_eq!(restored["automation"]["health"], "disabled");
+    }
+    window.management(
+        Uuid::new_v4(),
+        ManagementAct::SetRetention { days: 47 },
+        Surface::MainWindow,
+    )?;
+    let listing = cli.management(
+        Uuid::new_v4(),
+        ManagementAct::ListRecentlyDeleted,
+        Surface::Cli,
+    )?;
+    assert_eq!(listing["retentionDays"], 47);
+    assert!(
+        cli.management(
+            Uuid::new_v4(),
+            ManagementAct::SetRetention { days: 1 },
+            Surface::Cli
+        )
+        .is_err()
+    );
     let chat = act(
         &cli,
         id,
@@ -303,4 +389,141 @@ fn appearance_and_setup_share_the_native_session_and_keep_undo() -> io::Result<(
             .is_null()
     );
     Ok(())
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn window_pins_conflict_choices_and_trash_deletion() -> io::Result<()> {
+    use serde_json::json;
+    use std::os::unix::fs::symlink;
+    let tmp = tempfile::tempdir()?;
+    let home = tmp.path().join("home");
+    let data = home.join("xdg");
+    let state = tmp.path().join("state");
+    let from = home.join("from");
+    let to = home.join("to");
+    fs::create_dir_all(&from)?;
+    fs::create_dir_all(&to)?;
+    let input = from.join("notes");
+    let output = to.join("notes");
+    let neighbor = to.join("neighbor");
+    fs::write(&input, b"chosen")?;
+    fs::write(&output, b"prior")?;
+    fs::write(&neighbor, b"leave me")?;
+    let (mut child, win, cli) = start(&state, &home, &data)?;
+    let review = || {
+        win.window_action(WindowAction::ReviewTransfer {
+            sources: vec![input.clone()],
+            destination: to.clone(),
+            cut: false,
+        })
+    };
+    let replace = |v: &Value| WindowAction::ResolveTransfer {
+        sources: vec![input.clone()],
+        destination: to.clone(),
+        cut: false,
+        token: v["token"].as_str().unwrap().into(),
+        policy: json!({"apply":"replace"}),
+    };
+    let first = review()?;
+    assert_eq!(first["conflicts"][0]["name"], "notes");
+    fs::write(&output, b"another occupant")?;
+    assert!(win.window_action(replace(&first)).is_err());
+    assert_eq!(fs::read(&output)?, b"another occupant");
+    let fresh = review()?;
+    assert_eq!(
+        cli.window_action(replace(&fresh)).unwrap_err().kind(),
+        io::ErrorKind::PermissionDenied
+    );
+    let applied = win.window_action(replace(&fresh))?;
+    assert_eq!(applied["partial"], false);
+    assert_eq!(fs::read(&output)?, b"chosen");
+    assert_eq!(fs::read(&input)?, b"chosen");
+    let trash = win.window_action(WindowAction::ListTrash)?;
+    let item = &trash["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["originalPath"] == json!(output))
+        .unwrap()["id"];
+    let id = item.as_str().unwrap().to_string();
+    let orphan = data.join("Trash/files/orphan");
+    fs::create_dir_all(&orphan)?;
+    symlink(&neighbor, orphan.join("link"))?;
+    let list = win.window_action(WindowAction::ListTrash)?;
+    let orphan_id = list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["name"] == "orphan")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let deleted = win.window_action(WindowAction::DeleteTrashItems {
+        ids: vec![orphan_id],
+    })?;
+    assert_eq!(deleted["removed"].as_array().unwrap().len(), 1);
+    assert!(!orphan.exists());
+    assert_eq!(fs::read(&neighbor)?, b"leave me");
+    fs::rename(&output, to.join("current"))?;
+    win.window_action(WindowAction::PutBack { id })?;
+    assert_eq!(fs::read(output)?, b"another occupant");
+    win.shutdown()?;
+    assert!(child.child.wait()?.success());
+    Ok(())
+}
+
+#[test]
+fn window_archives_are_receipted_and_cancellable_while_streaming() -> io::Result<()> {
+    let temp=tempfile::tempdir()?;
+    let state=temp.path().join("state");
+    let home=temp.path().join("home");
+    let data=home.join("xdg");
+    let doc=home.join("work");
+    fs::create_dir_all(&doc)?;
+    let (_session,window,cli)=start(&state,&home,&data)?;
+    let file=doc.join("note.md"); fs::write(&file,"portable")?;
+    let copied=window.window_action(WindowAction::Compress{paths:vec![file.clone()]})?;
+    let archive=doc.join("note.md.zip");
+    assert_eq!(copied["path"],archive.to_str().unwrap());
+    let receipt:Uuid=serde_json::from_value(copied["receiptId"].clone())?;
+    let saved=cli.receipt(Uuid::new_v4(),receipt)?;
+    assert_eq!(saved["state"],"ok","{saved}");
+    let review=window.window_action(WindowAction::ReviewExtract{path:archive.clone()})?;
+    let answer=window.window_action(WindowAction::Extract{path:archive,token:review["token"].as_str().unwrap().into(),policy:serde_json::json!({})})?;
+    assert_eq!(fs::read(doc.join("note copy.md"))?,b"portable");assert!(answer["failed"].is_null());
+    let large=doc.join("large.bin");fs::File::create(&large)?.set_len(128*1024*1024)?;
+    let id=Uuid::new_v4();
+    thread::scope(|scope|->io::Result<()>{
+        let job=scope.spawn(||window.window_action_with_id(id,WindowAction::Compress{paths:vec![large]}));
+        let until=Instant::now()+Duration::from_secs(10);
+        while Instant::now()<until{
+            if window.file_operation_status(id)?.is_some_and(|s|s.bytes_done>0){
+                let result=window.window_action(WindowAction::StopOperation{operation:id})?;
+                assert_eq!(result["stopping"],true);break;
+            }
+            thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(job.join().unwrap()?["cancelled"],true);
+        Ok(())
+    })?;
+    assert!(!doc.join("large.bin.zip").exists());
+    assert!(cli.file_operation_status(id).is_err());
+    Ok(())
+}
+
+#[test]
+fn window_search_settings_write_the_released_marker_and_resume_its_index()->io::Result<()>{
+ let t=tempfile::tempdir()?;let state=t.path().join("state");let home=t.path().join("home");let folder=home.join("work");fs::create_dir_all(&folder)?;
+ let (_s,window,cli)=start(&state,&home,&home.join("xdg"))?;
+ let registered=window.register(Uuid::new_v4(),&folder,Surface::MainWindow)?;
+ let id=registered["connectedFolder"]["id"].as_str().or_else(||registered["id"].as_str()).unwrap();
+ let config=window.window_action(WindowAction::ConfigureSmartSearch{folder:id.into(),mode:Some(amplefile_core::SmartSearchMode::On),pictures:Some(false)})?;
+ assert_eq!(config["pictures"],false);assert_eq!(config["mode"],"on");
+ let stopped=window.window_action(WindowAction::SetSmartSearchMaster{enabled:false})?;assert_eq!(stopped["enabled"],false);assert!(state.join("search-index-off").exists());
+ assert!(cli.window_action(WindowAction::SetSmartSearchMaster{enabled:true}).is_err());
+ let resumed=window.window_action(WindowAction::SetSmartSearchMaster{enabled:true})?;assert_eq!(resumed["enabled"],true);assert!(!state.join("search-index-off").exists());
+ let info=amplefile_core::smart_search_status(&state,amplefile_core::Registry::load(&state)?.select(id)?)?;assert!(info.enabled&&!info.pictures);
+ Ok(())
 }

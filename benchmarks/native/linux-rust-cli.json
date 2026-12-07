@@ -1,141 +1,141 @@
 {
-  "build_id": "rust-linux-dad4df154450",
+  "build_id": "linux-native-0563f26e0b10",
   "environment": {
     "cpu": "AMD Ryzen 5 PRO 7540U w/ Radeon 740M Graphics",
-    "display": ":0",
+    "display": ":99",
     "filesystem": "tmpfs",
     "kernel": "Linux 7.3.6-200.fc44.x86_64 x86_64 GNU/Linux",
     "os": "\"Fedora Linux 44 (Workstation Edition)\"",
     "power_profile": "performance"
   },
   "identity": {
-    "cli": "/home/mat/Documents/Dev/amplefile-rust-rebuild/target/release/amplefile",
-    "cli_sha256": "dad4df1544507b517f1da650ca58d93223cb68db55f0b4c08132d84498479a76",
-    "desktop": "/home/mat/Documents/Dev/amplefile-rust-rebuild/target/release/amplefile-desktop",
-    "desktop_sha256": "0340d8703f57b402e9c070c1b0e3e3561237e7b42f6cd8ce62e2a93fba8c96d4",
+    "cli": "/home/mat/Documents/Dev/amplefile-rust-rebuild/out/native/linux-native-0563f26e0b10/amplefile",
+    "cli_sha256": "d5c47ea725ed4d5526778ecf095f81c3d125082056a2dc04f73b8a1aaff51458",
+    "desktop": "/home/mat/Documents/Dev/amplefile-rust-rebuild/out/native/linux-native-0563f26e0b10/amplefile-desktop",
+    "desktop_sha256": "d7766dae81ca6184ea054bfc9c77d7917706327c1b9c8372cbdb002757fc160d",
     "payload_sha256": null,
     "runner_source_sha256": "72a103b90c4c61bcb5622a5b7bcc069d16a19e8f28c6e6ebaf88ece544312fb9"
   },
-  "max_ms": 3.6125049999999996,
+  "max_ms": 4.435611,
   "measured_runs": 20,
-  "median_ms": 3.1285615,
+  "median_ms": 3.3275945,
   "method": "Independent fresh empty profiles; no existing host for this profile; OS caches warm after two warmups. Timer spans external timeout wrapper launch through CLI output and exit. Oracle checks the exact empty-context JSON and cwd. Linux only.",
-  "min_ms": 2.472734,
+  "min_ms": 2.811185,
   "rounds": [
     {
       "correct": true,
       "exit_code": 0,
-      "ms": 1.919775
+      "ms": 3.77835
     },
     {
       "correct": true,
       "exit_code": 0,
-      "ms": 3.296592
+      "ms": 3.188968
     },
     {
       "correct": true,
       "exit_code": 0,
-      "ms": 3.486539
+      "ms": 3.217682
     },
     {
       "correct": true,
       "exit_code": 0,
-      "ms": 2.870611
+      "ms": 2.875597
     },
     {
       "correct": true,
       "exit_code": 0,
-      "ms": 3.3495109999999997
+      "ms": 3.18961
     },
     {
       "correct": true,
       "exit_code": 0,
-      "ms": 3.549156
+      "ms": 3.107504
     },
     {
       "correct": true,
       "exit_code": 0,
-      "ms": 2.850473
+      "ms": 2.863003
     },
     {
       "correct": true,
       "exit_code": 0,
-      "ms": 3.275412
+      "ms": 2.907527
     },
     {
       "correct": true,
       "exit_code": 0,
-      "ms": 2.697517
+      "ms": 3.0334350000000003
     },
     {
       "correct": true,
       "exit_code": 0,
-      "ms": 2.472734
+      "ms": 4.129964
     },
     {
       "correct": true,
       "exit_code": 0,
-      "ms": 2.885149
+      "ms": 3.608931
     },
     {
       "correct": true,
       "exit_code": 0,
-      "ms": 2.777607
+      "ms": 4.060773999999999
     },
     {
       "correct": true,
       "exit_code": 0,
-      "ms": 3.4588560000000004
+      "ms": 4.435611
     },
     {
       "correct": true,
       "exit_code": 0,
-      "ms": 2.783999
+      "ms": 3.113445
     },
     {
       "correct": true,
       "exit_code": 0,
-      "ms": 2.9254350000000002
+      "ms": 3.981404
     },
     {
       "correct": true,
       "exit_code": 0,
-      "ms": 3.6125049999999996
+      "ms": 4.025337
     },
     {
       "correct": true,
       "exit_code": 0,
-      "ms": 3.099522
+      "ms": 2.811185
     },
     {
       "correct": true,
       "exit_code": 0,
-      "ms": 3.402381
+      "ms": 3.1374
     },
     {
       "correct": true,
       "exit_code": 0,
-      "ms": 3.461311
+      "ms": 3.4375069999999996
     },
     {
       "correct": true,
       "exit_code": 0,
-      "ms": 2.7027560000000004
+      "ms": 3.466212
     },
     {
       "correct": true,
       "exit_code": 0,
-      "ms": 3.3195949999999996
+      "ms": 3.4905169999999996
     },
     {
       "correct": true,
       "exit_code": 0,
-      "ms": 3.157601
+      "ms": 3.594113
     }
   ],
   "scenario": "CLI-01",
   "schema": 1,
-  "timestamp_utc": "2026-12-07T06:54:15Z",
+  "timestamp_utc": "2026-12-07T07:52:11Z",
   "valid": true,
   "warmups": 2
 }

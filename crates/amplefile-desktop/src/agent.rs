@@ -6,17 +6,34 @@ actions!(management, [OpenAgent]);
 struct AgentHandle(gpui::AnyWindowHandle);
 impl Global for AgentHandle {}
 pub fn open(state: PathBuf, cx: &mut App) {
+    open_at(state, None, cx)
+}
+pub fn open_at(state: PathBuf, anchor: Option<(i32, i32)>, cx: &mut App) {
     if let Some(handle) = cx.try_global::<AgentHandle>().map(|h| h.0)
         && handle.update(cx, |_, w, _| w.activate_window()).is_ok()
     {
         return;
     }
+    let mut bounds = Bounds::centered(None, size(px(510.), px(720.)), cx);
+    if let Some((x, y)) = anchor {
+        let p = gpui::point(px(x as f32), px(y as f32));
+        if let Some(screen) = cx
+            .displays()
+            .iter()
+            .map(|d| d.bounds())
+            .find(|b| b.contains(&p))
+        {
+            bounds.size.width = bounds.size.width.min(screen.size.width);
+            bounds.size.height = bounds.size.height.min(screen.size.height);
+            bounds.origin = gpui::point(
+                (p.x - bounds.size.width / 2.)
+                    .clamp(screen.origin.x, screen.right() - bounds.size.width),
+                p.y.clamp(screen.origin.y, screen.bottom() - bounds.size.height),
+            );
+        }
+    }
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-            None,
-            size(px(510.), px(720.)),
-            cx,
-        ))),
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_min_size: Some(size(px(340.), px(340.))),
         titlebar: Some(TitlebarOptions {
             title: Some("AmpleFile Agent".into()),
@@ -33,7 +50,79 @@ pub fn open(state: PathBuf, cx: &mut App) {
         Err(e) => eprintln!("Could not open AmpleFile Agent: {e}"),
     }
 }
+#[derive(Default)]
+pub struct Overview {
+    pub open: bool,
+    pub data: Option<serde_json::Value>,
+    pub error: Option<String>,
+    pub busy: bool,
+}
 impl FileManager {
+    pub fn show_overview(&mut self, cx: &mut Context<Self>) {
+        if self.overview.open {
+            self.overview.open = false;
+            cx.notify();
+            return;
+        }
+        self.overview.open = true;
+        self.read_overview(cx);
+    }
+    pub fn read_overview(&mut self, cx: &mut Context<Self>) {
+        if self.overview.busy {
+            return;
+        }
+        self.overview.busy = true;
+        let state = self.state.clone();
+        let job = cx.background_executor().spawn(async move {
+            HostClient::connect(&state)?.management(
+                Uuid::new_v4(),
+                amplefile_host::ManagementAct::AgentOverview,
+                amplefile_host::Surface::Popover,
+            )
+        });
+        cx.spawn(async move |this, cx| {
+            let result = job.await;
+            let _ = this.update(cx, |this, cx| {
+                this.overview.busy = false;
+                this.overview.error = None;
+                match result {
+                    Ok(data) => this.overview.data = Some(data),
+                    Err(e) => this.overview.error = Some(e.to_string()),
+                }
+                cx.notify()
+            });
+        })
+        .detach();
+        cx.notify()
+    }
+    pub fn mark_overview_seen(&mut self, cursor: String, cx: &mut Context<Self>) {
+        if self.overview.busy {
+            return;
+        }
+        self.overview.busy = true;
+        let state = self.state.clone();
+        let job = cx.background_executor().spawn(async move {
+            HostClient::connect(&state)?.management(
+                Uuid::new_v4(),
+                amplefile_host::ManagementAct::MarkOverviewSeen { cursor },
+                amplefile_host::Surface::Popover,
+            )
+        });
+        cx.spawn(async move |this, cx| {
+            let result = job.await;
+            let _ = this.update(cx, |this, cx| {
+                this.overview.busy = false;
+                match result {
+                    Ok(_) => this.read_overview(cx),
+                    Err(e) => this.overview.error = Some(e.to_string()),
+                };
+                cx.notify()
+            });
+        })
+        .detach();
+        cx.notify()
+    }
+
     pub fn chat_context(&self) -> Option<(PathBuf, String)> {
         if self.agent {
             Some((self.state.join("management"), SCOPE.into()))

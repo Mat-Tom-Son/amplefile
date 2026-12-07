@@ -5,8 +5,15 @@ use super::{
 use serde_json::json;
 use std::io::Cursor;
 
-pub fn picture(bytes: &[u8], tiff: bool, ocr: Option<&mut Ocr>) -> Result<Report, Outcome> {
-    let ocr = ocr.ok_or(Outcome::Unavailable)?;
+fn picture_text(bytes: &[u8], ocr: &mut Ocr) -> Result<String, Outcome> {
+    let dimensions = image::ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|_| Outcome::Damaged)?
+        .into_dimensions()
+        .map_err(|_| Outcome::Damaged)?;
+    if dimensions.0 as u64 * dimensions.1 as u64 > 32_000_000 {
+        return Err(Outcome::TooLarge);
+    }
     let mut reader = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|_| Outcome::Damaged)?;
@@ -28,31 +35,123 @@ pub fn picture(bytes: &[u8], tiff: bool, ocr: Option<&mut Ocr>) -> Result<Report
         image
     };
     let gray = scaled.to_luma8();
-    let text = ocr
-        .recognize(&gray, gray.width() as usize, gray.height() as usize)
-        .ok_or(Outcome::Unavailable)?;
-    let mut result = Report::outcome(Outcome::Read);
-    // image decodes the first TIFF frame only. Mark conservatively until all IFDs are supported.
-    result.truncated = tiff;
+    ocr.recognize(&gray, gray.width() as usize, gray.height() as usize)
+        .ok_or(Outcome::Unavailable)
+}
+pub fn picture(bytes: &[u8], ocr: Option<&mut Ocr>) -> Result<Report, Outcome> {
+    let text = picture_text(bytes, ocr.ok_or(Outcome::Unavailable)?)?;
+    let mut report = Report::outcome(Outcome::Read);
     if !text.trim().is_empty() {
-        result.passages.push(Passage {
+        report.passages.push(Passage {
             text,
-            location: if tiff {
-                json!({"page":1})
-            } else {
-                json!({"part":1})
-            },
+            location: json!({"part":1}),
         });
     }
-    Ok(result)
+    Ok(report)
+}
+/// Locate full-resolution image directories with the TIFF decoder. Each selected
+/// IFD becomes the first image of the in-memory TIFF, so the normal decoder
+/// handles its compression, bit depth, orientation and color representation.
+pub fn tiff(
+    mut bytes: Vec<u8>,
+    start: u32,
+    budget: usize,
+    ocr: Option<&mut Ocr>,
+) -> Result<Report, Outcome> {
+    use tiff::{decoder::Decoder, tags::Tag};
+    let ocr = ocr.ok_or(Outcome::Unavailable)?;
+    let mut report = Report::outcome(Outcome::Read);
+    let mut pages = vec![];
+    {
+        let mut decoder =
+            Decoder::new(Cursor::new(bytes.as_slice())).map_err(|_| Outcome::Damaged)?;
+        let mut page = 0u32;
+        for scan in 0..4096 {
+            let subtype = decoder
+                .find_tag_unsigned::<u32>(Tag::NewSubfileType)
+                .map_err(|_| Outcome::Damaged)?
+                .unwrap_or(0);
+            let legacy = decoder
+                .find_tag_unsigned::<u32>(Tag::SubfileType)
+                .map_err(|_| Outcome::Damaged)?;
+            if subtype & 5 == 0 && legacy != Some(2) {
+                page += 1;
+                if page >= start {
+                    if pages.len() >= budget {
+                        report.truncated = true;
+                        break;
+                    }
+                    if pages.len() >= 8 {
+                        report.next_page = Some(page);
+                        break;
+                    }
+                    pages.push((page, decoder.ifd_pointer().ok_or(Outcome::Damaged)?.0));
+                }
+            }
+            if !decoder.more_images() {
+                break;
+            }
+            if scan == 4095 {
+                report.truncated = true;
+                break;
+            }
+            decoder.next_image().map_err(|_| Outcome::Damaged)?;
+        }
+        if page == 0 {
+            return Err(Outcome::Damaged);
+        }
+    }
+    let le = bytes.get(..2) == Some(b"II");
+    let magic: [u8; 2] = bytes.get(2..4).ok_or(Outcome::Damaged)?.try_into().unwrap();
+    let version = if le {
+        u16::from_le_bytes(magic)
+    } else {
+        u16::from_be_bytes(magic)
+    };
+    let mut failures = 0;
+    for (page, offset) in pages {
+        match version {
+            42 => {
+                let off = u32::try_from(offset).map_err(|_| Outcome::Damaged)?;
+                bytes
+                    .get_mut(4..8)
+                    .ok_or(Outcome::Damaged)?
+                    .copy_from_slice(&if le {
+                        off.to_le_bytes()
+                    } else {
+                        off.to_be_bytes()
+                    });
+            }
+            43 => bytes
+                .get_mut(8..16)
+                .ok_or(Outcome::Damaged)?
+                .copy_from_slice(&if le {
+                    offset.to_le_bytes()
+                } else {
+                    offset.to_be_bytes()
+                }),
+            _ => return Err(Outcome::Damaged),
+        }
+        report.recognized += 1;
+        match picture_text(&bytes, ocr) {
+            Ok(text) if !text.trim().is_empty() => report.passages.push(Passage {
+                text,
+                location: json!({"page":page}),
+            }),
+            Ok(_) => {}
+            Err(_) => {
+                failures += 1;
+                report.truncated = true;
+            }
+        }
+    }
+    if start == 1 && failures > 0 && failures == report.recognized && report.next_page.is_none() {
+        return Err(Outcome::Damaged);
+    }
+    Ok(report)
 }
 
-fn recognize_page(
-    pdf: &hayro::hayro_syntax::Pdf,
-    i: usize,
-    cache: &hayro::RenderCache,
-    ocr: &mut Ocr,
-) -> Option<String> {
+fn recognize_page(pdf: &hayro::hayro_syntax::Pdf, i: usize, ocr: &mut Ocr) -> Option<String> {
     let page = pdf.pages().get(i)?;
     let (w, h) = page.render_dimensions();
     if !w.is_finite() || !h.is_finite() || w <= 0. || h <= 0. {
@@ -66,14 +165,16 @@ fn recognize_page(
     };
     let pixmap = hayro::render(
         page,
-        cache,
+        &hayro::RenderCache::new(),
         &Default::default(),
         &Default::default(),
         &settings,
     );
     let gray: Vec<_> = pixmap
         .data_as_u8_slice()
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|p| ((77 * u32::from(p[0]) + 150 * u32::from(p[1]) + 29 * u32::from(p[2])) >> 8) as u8)
         .collect();
     ocr.recognize(&gray, pixmap.width() as usize, pixmap.height() as usize)
@@ -95,10 +196,13 @@ pub fn pdf(
         return Err(Outcome::Damaged);
     }
     let end = (pages.len() as u32).min(500);
+    if start > end {
+        return Err(Outcome::Damaged);
+    }
     let mut result = Report::outcome(Outcome::Read);
+    let mut missing_ocr = false;
     result.truncated = pages.len() > 500;
     let mut raster = None;
-    let cache = hayro::RenderCache::new();
     let mut bytes = Some(bytes);
     let mut characters = 0;
     for (&n, &id) in pages.range(start..=end) {
@@ -127,7 +231,7 @@ pub fn pdf(
                 result.recognized += 1;
                 match raster
                     .as_ref()
-                    .and_then(|pdf| recognize_page(pdf, (n - 1) as usize, &cache, ocr))
+                    .and_then(|pdf| recognize_page(pdf, (n - 1) as usize, ocr))
                 {
                     Some(extra) => {
                         let unique: Vec<_> = extra
@@ -143,6 +247,7 @@ pub fn pdf(
                     None => result.truncated = true,
                 }
             } else {
+                missing_ocr = true;
                 result.truncated = true;
             }
         }
@@ -166,6 +271,9 @@ pub fn pdf(
             result.truncated = true;
             break;
         }
+    }
+    if missing_ocr && result.passages.is_empty() {
+        return Err(Outcome::Unavailable);
     }
     Ok(result)
 }

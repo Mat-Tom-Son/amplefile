@@ -1,7 +1,11 @@
+#[path = "harness_setup.rs"]
+mod harness_setup;
 use super::*;
+use crate::appearance::rgb;
 use amplefile_engine::{HarnessModels, HarnessReadiness, ModelChoice};
 use amplefile_host::{HostClient, ManagementAct, Surface};
-use gpui::{Div, FontWeight, div, rgb};
+use gpui::{Div, FontWeight, div};
+use gpui_component::Disableable;
 use gpui_component::{
     button::Button,
     input::{Input, InputEvent, InputState},
@@ -10,24 +14,36 @@ use serde_json::Value;
 actions!(settings, [OpenSettings, ShowShortcuts, AboutAmpleFile]);
 #[derive(Copy, Clone, Eq, PartialEq)]
 pub enum Page {
+    Search,
+    Appearance,
     Models,
     Automations,
     CommandLine,
+    #[cfg(target_os = "linux")]
+    FileManager,
+    RecentlyDeleted,
     Shortcuts,
     About,
 }
 impl Page {
     fn label(self) -> &'static str {
         match self {
+            Self::Appearance => "Appearance",
+            Self::Search => "Search",
             Self::Models => "AI Models",
             Self::Automations => "Automations",
             Self::CommandLine => "Command Line",
+            #[cfg(target_os = "linux")]
+            Self::FileManager => "File Manager",
+            Self::RecentlyDeleted => "Recently Deleted",
             Self::Shortcuts => "Shortcut Keys",
             Self::About => "About",
         }
     }
 }
-struct Settings {
+pub(super) struct Settings {
+    setup: harness_setup::Controls,
+    focus: FocusHandle,
     state: PathBuf,
     folder: Option<ConnectedFolder>,
     page: Page,
@@ -35,7 +51,7 @@ struct Settings {
     filter: Entity<InputState>,
     catalog: Vec<HarnessModels>,
     choice: Option<ModelChoice>,
-    data: Value,
+    pub(super) data: Value,
     busy: bool,
     version: u64,
     error: Option<String>,
@@ -59,14 +75,31 @@ impl Settings {
                 .map_or_else(|| "amplefile-agent".into(), |f| f.id.clone())
         }
     }
-    fn load(&mut self, page: Page, refresh: bool, cx: &mut Context<Self>) {
+    pub(super) fn load(&mut self, page: Page, refresh: bool, cx: &mut Context<Self>) {
         self.page = page;
         self.version += 1;
         let version = self.version;
         self.error = None;
         self.data = Value::Null;
-        self.busy = matches!(page, Page::Models | Page::CommandLine | Page::Automations);
+        self.busy = matches!(
+            page,
+            Page::Search
+                | Page::Models
+                | Page::CommandLine
+                | Page::Automations
+                | Page::RecentlyDeleted
+        );
+        #[cfg(target_os = "linux")]
+        let linux = crate::linux_integration::service(cx);
+        #[cfg(target_os = "linux")]
+        if page == Page::FileManager {
+            self.busy = true;
+        }
         cx.notify();
+        if page == Page::Models {
+            self.read_setup_states(cx);
+            self.read_updates(false,cx);
+        }
         if !self.busy {
             return;
         }
@@ -77,14 +110,22 @@ impl Settings {
             let mut catalog = vec![];
             let mut choice = None;
             let data = match page {
+                Page::Search => crate::settings_search::read(&state)?,
                 Page::Models => {
                     catalog = client.model_catalog(refresh)?;
-                    choice = Some(client.resolve_model(Some(&scope), None)?);
+                    choice = client.resolve_model(Some(&scope), None).ok();
                     Value::Null
                 }
+                #[cfg(target_os = "linux")]
+                Page::FileManager => serde_json::to_value(linux?.status()?)?,
                 Page::CommandLine => client.management(
                     Uuid::new_v4(),
                     ManagementAct::CommandLineStatus,
+                    Surface::MainWindow,
+                )?,
+                Page::RecentlyDeleted => client.management(
+                    Uuid::new_v4(),
+                    ManagementAct::ListRecentlyDeleted,
                     Surface::MainWindow,
                 )?,
                 Page::Automations => client.management(
@@ -116,7 +157,7 @@ impl Settings {
         })
         .detach()
     }
-    fn change(
+    pub(super) fn change(
         &mut self,
         operation: impl FnOnce(HostClient) -> std::io::Result<()> + Send + 'static,
         cx: &mut Context<Self>,
@@ -187,9 +228,9 @@ impl Settings {
             )
             .child(Input::new(&self.filter))
             .child(
-                Button::new("refresh-models")
+                row().child(Button::new("refresh-models")
                     .label("Refresh Models")
-                    .on_click(cx.listener(|this, _, _, cx| this.load(Page::Models, true, cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.load(Page::Models, true, cx)))).child(self.update_button(cx)),
             );
         if self.busy {
             return root.child(note("Loading Models…"));
@@ -227,6 +268,7 @@ impl Settings {
                     )
                     .child(note(status)),
             );
+            root = root.child(self.setup_controls(h, cx));
             if let Some(detail) = &h.status.detail {
                 root = root.child(note(detail.clone()));
             }
@@ -325,7 +367,7 @@ impl Settings {
                 row()
                     .justify_between()
                     .child(format!("{label} Skill"))
-                    .child(if skill["installed"].as_bool() == Some(true) {
+                    .child(if skill["installed"].as_str() == Some("current") {
                         note("Installed").into_any_element()
                     } else {
                         Button::new(("install-skill", i))
@@ -340,6 +382,144 @@ impl Settings {
                             }))
                             .into_any_element()
                     }),
+            );
+        }
+        body
+    }
+    fn appearance(&self, cx: &Context<Self>) -> Div {
+        use crate::appearance::{Density, Mode, TextSize};
+        let current = crate::appearance::settings();
+        let mut body = col();
+        let mut modes = row().child("Window Theme");
+        for (i, (value, label)) in [
+            (Mode::System, "System"),
+            (Mode::Light, "Light"),
+            (Mode::Dark, "Dark"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            modes = modes.child(
+                Button::new(("mode", i))
+                    .compact()
+                    .label(label)
+                    .when(current.mode == value, |b| b.bg(rgb(0x3d546b)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.save_appearance(
+                            crate::appearance::Appearance {
+                                mode: value,
+                                ..current
+                            },
+                            cx,
+                        )
+                    })),
+            );
+        }
+        body = body.child(modes);
+        let mut sizes = row().child("Text Size");
+        for (i, (value, label)) in [
+            (TextSize::Compact, "Compact"),
+            (TextSize::Standard, "Standard"),
+            (TextSize::Comfortable, "Comfortable"),
+            (TextSize::Large, "Large"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            sizes = sizes.child(
+                Button::new(("text-size", i))
+                    .compact()
+                    .label(label)
+                    .when(current.text == value, |b| b.bg(rgb(0x3d546b)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.save_appearance(
+                            crate::appearance::Appearance {
+                                text: value,
+                                ..current
+                            },
+                            cx,
+                        )
+                    })),
+            );
+        }
+        body = body.child(sizes);
+        let mut spacing = row().child("List Spacing");
+        for (i, (value, label)) in [
+            (Density::Compact, "Compact"),
+            (Density::Standard, "Standard"),
+            (Density::Spacious, "Spacious"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            spacing = spacing.child(
+                Button::new(("density", i))
+                    .compact()
+                    .label(label)
+                    .when(current.density == value, |b| b.bg(rgb(0x3d546b)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.save_appearance(
+                            crate::appearance::Appearance {
+                                density: value,
+                                ..current
+                            },
+                            cx,
+                        )
+                    })),
+            );
+        }
+        body.child(spacing)
+    }
+    fn save_appearance(&mut self, pref: crate::appearance::Appearance, cx: &mut Context<Self>) {
+        if let Err(e) = crate::appearance::save(&self.state, pref, cx) {
+            self.error = Some(e.to_string())
+        }
+        cx.notify()
+    }
+    fn recently_deleted(&self, cx: &Context<Self>) -> Div {
+        if self.busy {
+            return col().child("Loading…");
+        }
+        let days = self.data["retentionDays"].as_u64().unwrap_or(30);
+        let mut choices = row().child("Keep for");
+        for count in [7, 30, 60, 90, 365] {
+            choices = choices.child(
+                Button::new(("retention", count as usize))
+                    .compact()
+                    .label(format!("{count} days"))
+                    .when(days == count, |b| b.bg(rgb(0x3d546b)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.act(ManagementAct::SetRetention { days: count }, cx)
+                    })),
+            );
+        }
+        let mut body = col().child(choices);
+        let entries = self.data["entries"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        if entries.is_empty() {
+            return body.child(note("Recently Deleted is empty"));
+        }
+        for (i, entry) in entries.iter().enumerate() {
+            let Some(id) = entry["id"].as_str().map(str::to_owned) else {
+                continue;
+            };
+            let label = entry["name"]
+                .as_str()
+                .or_else(|| entry["originalPath"].as_str())
+                .unwrap_or(&id)
+                .to_string();
+            body = body.child(
+                row().child(div().flex_1().truncate().child(label)).child(
+                    Button::new(("restore", i))
+                        .compact()
+                        .label("Restore")
+                        .disabled(entry["restorable"] == "blocked")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.act(ManagementAct::RestoreRecentlyDeleted { id: id.clone() }, cx)
+                        })),
+                ),
             );
         }
         body
@@ -378,16 +558,14 @@ impl Settings {
             .flatten()
             .enumerate()
         {
-            let d = &r["declaration"];
-            let Some(id) = d["id"].as_str().map(str::to_owned) else {
+            let Some(id) = r["automationId"].as_str().map(str::to_owned) else {
                 continue;
             };
             found = true;
-            let enabled = r["enabled"].as_bool().unwrap_or(false);
+            let enabled = r["health"] == "enabled";
             let run = id.clone();
-            let name = d["title"]
+            let name = r["title"]
                 .as_str()
-                .or(d["name"].as_str())
                 .unwrap_or(&id)
                 .to_string();
             body = body.child(
@@ -429,7 +607,12 @@ impl Render for Settings {
             Page::Models,
             Page::Automations,
             Page::CommandLine,
+            #[cfg(target_os = "linux")]
+            Page::FileManager,
+            Page::RecentlyDeleted,
             Page::Shortcuts,
+            Page::Appearance,
+            Page::Search,
             Page::About,
         ]
         .into_iter()
@@ -444,8 +627,13 @@ impl Render for Settings {
         }
         let inner = match self.page {
             Page::Models => self.model(cx),
+            Page::Appearance => self.appearance(cx),
+            Page::Search => crate::settings_search::render(self, cx),
             Page::CommandLine => self.command_line(cx),
             Page::Automations => self.automations(cx),
+            #[cfg(target_os = "linux")]
+            Page::FileManager => crate::linux_integration::render(self, cx),
+            Page::RecentlyDeleted => self.recently_deleted(cx),
             Page::About => col()
                 .child("AmpleFile")
                 .child(note("Native Rust development build"))
@@ -495,6 +683,7 @@ impl Render for Settings {
             .bg(rgb(0x202024))
             .text_color(rgb(0xf1f1f3))
             .text_size(px(13.))
+            .track_focus(&self.focus)
             .on_action(|_: &crate::tabs::CloseTab, w, _| w.remove_window())
             .child(nav)
             .child(content)
@@ -519,7 +708,11 @@ pub fn open(state: PathBuf, folder: Option<ConnectedFolder>, page: Page, cx: &mu
                 }
             })
             .detach();
+            let focus = cx.focus_handle();
+            focus.focus(w);
             let mut view = Settings {
+                setup: harness_setup::Controls::new(w, cx),
+                focus,
                 state,
                 agent: folder.is_none(),
                 folder,

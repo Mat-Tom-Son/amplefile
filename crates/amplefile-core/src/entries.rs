@@ -172,6 +172,7 @@ pub fn create_entry(
 // A staging directory lives on the destination volume. All names, including
 // symlinks and non-UTF-8 names inside a copied folder, are handled by fd.
 pub(super) struct Stage {
+    cleanup_note: Option<(OwnedFd, String)>,
     pub(super) preserve: bool,
     parent: OwnedFd,
     pub(super) name: String,
@@ -182,6 +183,7 @@ impl Stage {
         let name = format!(".amplefile-copy-{}", uuid::Uuid::new_v4());
         fs::mkdirat(parent, name.as_str(), Mode::from_raw_mode(0o700))?;
         Ok(Self {
+            cleanup_note: None,
             preserve: false,
             parent: rustix::io::dup(parent)?,
             dir: child_dir(parent, &name)?,
@@ -194,15 +196,20 @@ impl Drop for Stage {
         if self.preserve {
             return;
         }
-        // Remove only our own staging root; another app may have renamed it.
-        if let (Ok(actual), Ok(original)) = (
-            fs::statat(&self.parent, self.name.as_str(), AtFlags::SYMLINK_NOFOLLOW),
-            fs::fstat(&self.dir),
-        ) && actual.st_dev == original.st_dev
-            && actual.st_ino == original.st_ino
+        let matches = || {
+            let named = fs::statat(&self.parent, self.name.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;
+            let held = fs::fstat(&self.dir)?;
+            Ok::<_, rustix::io::Errno>(named.st_dev == held.st_dev && named.st_ino == held.st_ino)
+        };
+        if matches() != Ok(true) || clear_stage(&self.dir).is_err() || matches() != Ok(true) {
+            return;
+        }
+        if fs::unlinkat(&self.parent, self.name.as_str(), AtFlags::REMOVEDIR).is_ok()
+            && let Some((store, record)) = &self.cleanup_note
+            && fs::fsync(&self.parent).is_ok()
         {
-            let _ = clear_stage(&self.dir);
-            let _ = fs::unlinkat(&self.parent, self.name.as_str(), AtFlags::REMOVEDIR);
+            let _ = fs::unlinkat(store, record.as_str(), AtFlags::empty());
+            let _ = fs::fsync(store);
         }
     }
 }
@@ -215,7 +222,7 @@ fn real_child(dir: &OwnedFd, name: &CStr) -> io::Result<OwnedFd> {
         Mode::empty(),
     )?)
 }
-pub(super) fn clear_stage(dir: &OwnedFd) -> io::Result<()> {
+pub(crate) fn clear_stage(dir: &OwnedFd) -> io::Result<()> {
     fs::fchmod(dir, Mode::from_raw_mode(0o700))?;
     for entry in fs::Dir::read_from(dir)? {
         let entry = entry?;
@@ -239,18 +246,23 @@ pub(super) fn clear_stage(dir: &OwnedFd) -> io::Result<()> {
     Ok(())
 }
 
-fn copy_metadata(source: &File, dest: &File) -> io::Result<()> {
+fn copy_metadata(source: &File, dest: &File, preserve_whole_tree: bool) -> io::Result<()> {
+    #[cfg(not(target_os = "linux"))]
+    let _ = preserve_whole_tree;
     let info = source.metadata()?;
     match source.list_xattr() {
         Ok(attrs) => {
             for name in attrs {
                 #[cfg(target_os = "linux")]
-                if name.as_bytes().starts_with(b"security.")
-                    || name.as_bytes().starts_with(b"trusted.")
+                if (name.as_bytes().starts_with(b"security.")
+                    || name.as_bytes().starts_with(b"trusted."))
+                    && !(preserve_whole_tree && name == "security.selinux")
                 {
                     continue;
                 }
-                if let Some(data) = source.get_xattr(&name)? {
+                if let Some(data) = source.get_xattr(&name)?
+                    && dest.get_xattr(&name)?.as_ref() != Some(&data)
+                {
                     dest.set_xattr(&name, &data)?;
                 }
             }
@@ -281,14 +293,36 @@ fn copy_tree(
     src: &CStr,
     dest: &OwnedFd,
     name: &CStr,
-    top: bool,
+    depth: usize,
 ) -> io::Result<()> {
+    if depth > 256 {
+        return Err(invalid("This tree is too deep to copy."));
+    }
+    let top = depth == 0;
     let info = fs::statat(source, src, AtFlags::SYMLINK_NOFOLLOW)?;
     match DiskType::from_raw_mode(info.st_mode) {
         DiskType::Symlink if !top || policy.allow_top_link => {
             let target = fs::readlinkat(source, src, Vec::new())?;
             fs::symlinkat(target.as_c_str(), dest, name)?;
             if policy.preserve_whole_tree {
+                #[cfg(target_os = "linux")]
+                {
+                    use std::os::fd::AsRawFd;
+                    let held = |dir: &OwnedFd, name: &CStr| {
+                        PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()))
+                            .join(OsStr::from_bytes(name.to_bytes()))
+                    };
+                    let src_path = held(source, src);
+                    let dst_path = held(dest, name);
+                    if let Some(label) = match xattr::get(src_path, "security.selinux") {
+                        Ok(label) => label,
+                        Err(e) if e.kind() == io::ErrorKind::Unsupported => None,
+                        Err(e) => return Err(e),
+                    } && xattr::get(&dst_path, "security.selinux")?.as_ref() != Some(&label)
+                    {
+                        xattr::set(&dst_path, "security.selinux", &label)?;
+                    }
+                }
                 fs::utimensat(
                     dest,
                     name,
@@ -330,7 +364,7 @@ fn copy_tree(
             if count != before.len() || !same(&before, &input.metadata()?) {
                 return Err(invalid("Source changed during copying."));
             }
-            copy_metadata(&input, &output)?;
+            copy_metadata(&input, &output, policy.preserve_whole_tree)?;
         }
         DiskType::Directory => {
             if policy.destination == (crate::portable::device(&info), info.st_ino) {
@@ -368,13 +402,13 @@ fn copy_tree(
                 {
                     continue;
                 }
-                copy_tree(policy, &input, child, &output, child, false)?;
+                copy_tree(policy, &input, child, &output, child, depth + 1)?;
             }
             let input = File::from(input);
             if !same(&before, &input.metadata()?) {
                 return Err(invalid("Source folder changed during copying."));
             }
-            copy_metadata(&input, &File::from(output))?;
+            copy_metadata(&input, &File::from(output), policy.preserve_whole_tree)?;
         }
         _ => return Err(invalid("Choose a regular file or folder to add.")),
     }
@@ -700,7 +734,7 @@ fn copy_batch<T>(
             &source_name,
             &stage.dir,
             &dest_name,
-            true,
+            0,
         )?;
         plans.push((dest_name.clone(), fingerprint(&stage.dir, &dest_name)?));
         reserved.insert(dest.clone());
@@ -914,3 +948,18 @@ fn relocate(
 mod transfer;
 pub(super) use transfer::move_checked;
 pub use transfer::{MovedPath, move_path};
+
+#[path = "conflicts.rs"]
+mod conflicts;
+pub use conflicts::{
+    ConflictChoice, ConflictItemSummary, ConflictPolicy, InsideChoice, InterruptedTransfer,
+    TransferAnswer, TransferConflict, TransferReview, execute_transfer, recover_pending_transfers,
+    review_transfer, transfer_settled_folders,
+};
+
+pub use conflicts::{
+    ArchiveReview, FileOperation, FileOperationStatus, PreparedArchive, prepare_compress,
+    prepare_extract, review_extract,
+};
+
+pub use conflicts::recover_archive_work;

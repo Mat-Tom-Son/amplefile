@@ -1,9 +1,8 @@
 //! Machine-local combined stdout and stderr in the release's two-segment format.
 use serde_json::{Value, json};
 use std::{
-    collections::VecDeque,
     fs::{self, File, OpenOptions},
-    io::{self, BufRead, BufReader, Write},
+    io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write},
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
 };
@@ -107,68 +106,112 @@ pub(super) fn read(
     limit: Option<u64>,
 ) -> io::Result<Value> {
     let first = counters["droppedLines"].as_u64().unwrap_or(0) + 1;
-    let mut line_no = first;
-    let mut ring = VecDeque::<(u64, Vec<u8>)>::new();
-    let mut line = VecDeque::new();
-    let mut bytes = 0usize;
-    let mut truncated = false;
+    let total = counters["lines"].as_u64().unwrap_or(0);
     let max_lines = limit.unwrap_or(LINES as u64).clamp(1, LINES as u64) as usize;
-    let mut take_line = |n: u64, chunk: &mut VecDeque<u8>| {
-        if offset.is_none_or(|o| n >= o.max(1)) && (offset.is_none() || ring.len() < max_lines) {
-            let mut v = chunk.drain(..).collect::<Vec<_>>();
-            if offset.is_some() {
-                v.truncate(BYTES.saturating_sub(bytes));
-            }
-            bytes += v.len() + 1;
-            ring.push_back((n, v));
-            if offset.is_none() {
-                while ring.len() > max_lines || (bytes > BYTES && ring.len() > 1) {
-                    let (_, v) = ring.pop_front().unwrap();
-                    bytes -= v.len() + 1;
-                }
-            }
-        }
-        chunk.clear();
-    };
+    let mut parts = vec![];
     for name in ["output.1.log", "output.log"] {
-        let mut r = match File::open(dir.join(name)) {
-            Ok(f) => BufReader::new(f),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+        match File::open(dir.join(name)) {
+            Ok(f) => parts.push(f),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e),
-        };
-        loop {
-            let buf = r.fill_buf()?;
-            if buf.is_empty() {
-                break;
-            }
-            let n = buf.len();
-            for &b in buf {
-                if b == b'\n' {
-                    take_line(line_no, &mut line);
-                    line_no += 1;
-                } else {
-                    if line.len() >= BYTES {
-                        line.pop_front();
-                        truncated = true;
-                    }
-                    line.push_back(b);
-                }
-            }
-            r.consume(n);
         }
     }
-    if !line.is_empty() {
-        take_line(line_no, &mut line);
-        line_no += 1;
-    }
-    let start = ring.front().map_or(0, |v| v.0);
-    let end = ring.back().map_or(0, |v| v.0);
-    let content = ring
-        .into_iter()
-        .map(|(_, v)| clean(&v))
-        .collect::<Vec<_>>()
-        .join("\n");
+    let (lines, start, end, cut) = if let Some(offset) = offset {
+        let wanted = offset.max(first);
+        let mut n = first;
+        let mut bytes = Vec::new();
+        let mut out = Vec::new();
+        let mut size = 0;
+        let mut cut = false;
+        let mut pending = false;
+        'files: for file in parts {
+            let mut reader = BufReader::new(file);
+            loop {
+                let b = reader.fill_buf()?;
+                if b.is_empty() {
+                    break;
+                }
+                let end = b.iter().position(|v| *v == b'\n');
+                let len = end.unwrap_or(b.len());
+                pending = true;
+                if n >= wanted {
+                    let take = len.min(BYTES.saturating_sub(size + bytes.len()));
+                    bytes.extend_from_slice(&b[..take]);
+                    cut |= take < len;
+                }
+                reader.consume(len + usize::from(end.is_some()));
+                if end.is_some() {
+                    if n >= wanted {
+                        size += bytes.len() + 1;
+                        out.push(clean(&bytes));
+                        bytes.clear();
+                        if out.len() == max_lines || size >= BYTES {
+                            break 'files;
+                        }
+                    }
+                    n += 1;
+                    pending = false;
+                }
+            }
+        }
+        if pending && n >= wanted && out.len() < max_lines && size < BYTES {
+            out.push(clean(&bytes));
+        }
+        let start = if out.is_empty() { 0 } else { wanted };
+        let end = if out.is_empty() {
+            0
+        } else {
+            start + out.len() as u64 - 1
+        };
+        (out, start, end, cut)
+    } else {
+        // A tail poll reads at most 50 KiB and one boundary byte across both
+        // segments, regardless of how much output the process produced.
+        let mut chunks = Vec::new();
+        let mut remain = BYTES + 1;
+        let mut dropped = false;
+        for mut file in parts.into_iter().rev() {
+            let len = file.metadata()?.len();
+            let take = len.min(remain as u64);
+            dropped |= take < len;
+            if take == 0 {
+                continue;
+            }
+            file.seek(SeekFrom::Start(len - take))?;
+            let mut buf = Vec::with_capacity(take as usize);
+            file.take(take).read_to_end(&mut buf)?;
+            remain -= buf.len();
+            chunks.push(buf);
+        }
+        let tail = chunks.into_iter().rev().flatten().collect::<Vec<_>>();
+        let cut = dropped || tail.len() > BYTES;
+        let mut slice = &tail[tail.len().saturating_sub(BYTES)..];
+        if cut
+            && let Some(n) = slice.iter().position(|c| *c == b'\n')
+            && n + 1 < slice.len()
+        {
+            slice = &slice[n + 1..];
+        }
+        let mut lines = slice
+            .split_inclusive(|c| *c == b'\n')
+            .rev()
+            .take(max_lines)
+            .map(|b| clean(b.strip_suffix(b"\n").unwrap_or(b)))
+            .collect::<Vec<_>>();
+        lines.reverse();
+        let end = if lines.is_empty() {
+            0
+        } else {
+            total.max(lines.len() as u64)
+        };
+        let start = if end == 0 {
+            0
+        } else {
+            end + 1 - lines.len() as u64
+        };
+        (lines, start, end, cut)
+    };
     Ok(
-        json!({"content":content,"fromLine":start,"toLine":end,"totalLines":line_no-1,"totalBytes":counters["bytes"],"droppedLines":first-1,"droppedBytes":counters["droppedBytes"],"truncated":truncated||start>first||end+1<line_no,"nextOffset":if end==0{line_no}else{end+1}}),
+        json!({"content":lines.join("\n"),"fromLine":start,"toLine":end,"totalLines":total,"totalBytes":counters["bytes"],"droppedLines":first-1,"droppedBytes":counters["droppedBytes"],"truncated":cut||start>first||end<total,"nextOffset":if end==0{total+1}else{end+1}}),
     )
 }

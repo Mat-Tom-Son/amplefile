@@ -1,4 +1,5 @@
 mod display;
+mod large;
 mod memory;
 mod summary;
 use display::{Display, Layout};
@@ -132,6 +133,36 @@ fn wait(mut f: impl FnMut() -> Result<bool>, name: &str) -> Result<()> {
     }
     Ok(())
 }
+fn diagnostic(id: u32, pid: u32, evidence: &Path) {
+    for (source, name) in [
+        (id.to_string(), "failed-window.png"),
+        ("root".into(), "failed-display.png"),
+    ] {
+        let _ = Command::new("import")
+            .arg("-window")
+            .arg(source)
+            .arg(evidence.with_file_name(name))
+            .status();
+    }
+    if let Ok(tree) = Command::new("xwininfo").args(["-root", "-tree"]).output() {
+        eprintln!("Window {id}: {}", String::from_utf8_lossy(&tree.stdout));
+    }
+    if let Ok(threads) = Command::new("ps")
+        .args([
+            "-L",
+            "-p",
+            &pid.to_string(),
+            "-o",
+            "tid,pcpu,stat,wchan:30,comm",
+        ])
+        .output()
+    {
+        let _ = fs::write(
+            evidence.with_file_name("failed-threads.txt"),
+            threads.stdout,
+        );
+    }
+}
 struct Trial<'a> {
     binary: &'a Path,
     released: bool,
@@ -154,15 +185,23 @@ impl Trial<'_> {
         let mut id = None;
         wait(
             || {
-                id = d.window()?;
-                if process.child.try_wait()?.is_some() {
-                    return Err("Application exited before opening the window".into());
+                id = d.window(Some(process.child.id()))?;
+                if let Some(status) = process.child.try_wait()? {
+                    return Err(format!(
+                        "Application {} exited {status} before mapping its window",
+                        process.child.id()
+                    )
+                    .into());
                 }
                 Ok(id.is_some())
             },
             "mapped application window",
         )?;
         let id = id.unwrap();
+        if d.manager()?.is_some() {
+            wait(|| d.painted(id), "first application paint")
+                .inspect_err(|_| diagnostic(id, process.child.id(), evidence))?;
+        }
         d.prepare(id)?;
         let mut tour_click = Instant::now();
         // On first use the Linux release has an overlay. Only the untimed
@@ -179,7 +218,8 @@ impl Trial<'_> {
                 Ok(false)
             },
             "visible file rows",
-        )?;
+        )
+        .inspect_err(|_| diagnostic(id, process.child.id(), evidence))?;
         let rows_ms = start.elapsed().as_secs_f64() * 1000.;
         if d.selected(id, self.layout)? {
             return Err("Target was already selected before user input".into());
@@ -188,7 +228,8 @@ impl Trial<'_> {
         wait(
             || d.selected(id, self.layout),
             "selected row and matching Info filename and size",
-        )?;
+        )
+        .inspect_err(|_| diagnostic(id, process.child.id(), evidence))?;
         let select_ms = start.elapsed().as_secs_f64() * 1000.;
         let mut samples = Vec::new();
         if with_memory {
@@ -258,7 +299,18 @@ fn sha(path: &Path) -> Result<String> {
     Ok(format!("{:x}", h.finalize()))
 }
 fn main() -> Result<()> {
-    let a: Vec<_> = env::args_os().skip(1).collect();
+    let mut a: Vec<_> = env::args_os().skip(1).collect();
+    let large = a.first().is_some_and(|v| v == "--large-folders");
+    if large {
+        a.remove(0);
+    }
+    if a.len() == 2 && a[0] == "--read-large-frames" {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&large::recheck(Path::new(&a[1]))?)?
+        );
+        return Ok(());
+    }
     if a.len() == 2 && a[0] == "--summarize" {
         let raw: Value = serde_json::from_slice(&fs::read(&a[1])?)?;
         println!("{}", serde_json::to_string_pretty(&summary::report(&raw)?)?);
@@ -293,18 +345,26 @@ fn main() -> Result<()> {
     if !xvfb {
         return Err("Use xvfb-run on a dedicated virtual display.".into());
     }
+    if large {
+        return large::measure(&release, &rust, &out, pairs);
+    }
     let temp = TempDir::new()?;
     let fixture = fixture(temp.path())?;
     let d = Display::open()?;
     let oracle: Value = serde_json::from_str(include_str!("../oracles/masks.json"))?;
     let mut report = json!({"schemaVersion":1,"releaseBinarySha256":sha(&release)?,"releaseAsarSha256":sha(&release.parent().unwrap().join("resources/app.asar"))?,"candidateBinarySha256":sha(&rust)?,"candidateEngineSha256":sha(&rust.with_file_name("amplefile-engine"))?,"display":"Xvfb 1440x900x24, both app windows 1280x800","fixture":{"entries":1000,"target":"Item-0001.txt","sizeBytes":4321},"kernel":fs::read_to_string("/proc/sys/kernel/osrelease")?.trim(),"cpu":fs::read_to_string("/proc/cpuinfo")?.lines().find(|l|l.starts_with("model name")).unwrap_or("unknown"),"trials":[]});
+    report["windowManager"] = json!(d.manager()?);
     for pair in 0..pairs {
         for released in [pair % 2 == 0, pair % 2 != 0] {
             let label = if released { "released" } else { "rust" };
             eprintln!("Pair {} {label}", pair + 1);
             let scratch = temp.path().join(format!("{pair}-{label}"));
             profile(&scratch, &fixture)?;
-            let layout = Layout::for_app(released, &oracle);
+            let layout = Layout::for_app(
+                released,
+                env::var_os("AMPLEFILE_PILOT_LEGACY_LAYOUT").is_some(),
+                &oracle,
+            );
             let trial = Trial {
                 binary: if released { &release } else { &rust },
                 released,
@@ -322,7 +382,7 @@ fn main() -> Result<()> {
             let mut sample = match result {
                 Ok(v) => v,
                 Err(e) => {
-                    if let Some(id) = d.window()? {
+                    if let Some(id) = d.window(None)? {
                         let _ = Command::new("import")
                             .args(["-window", &id.to_string()])
                             .arg(out.join("failure.png"))

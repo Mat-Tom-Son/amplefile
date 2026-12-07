@@ -107,6 +107,7 @@ pub(crate) enum Admission<'a> {
     },
 }
 pub(crate) struct Graph {
+    provider_budget_usd: Option<f64>,
     base: PathBuf,
     pending: PathBuf,
     owners: PathBuf,
@@ -115,8 +116,9 @@ pub(crate) struct Graph {
     tasks: HashMap<String, String>,
 }
 impl Graph {
-    pub fn open(store: &Store) -> io::Result<Self> {
+    pub fn open(store: &Store, provider_budget_usd: Option<f64>) -> io::Result<Self> {
         let mut g = Self {
+            provider_budget_usd,
             base: store.base.join("requests"),
             pending: store.root.join("request-transaction.json"),
             owners: store.root.join("request-owners"),
@@ -154,6 +156,10 @@ impl Graph {
         if g.pending.exists() {
             let change: Changes = serde_json::from_reader(File::open(&g.pending)?)?;
             g.apply(change)?;
+        }
+        let purge = g.pending.with_file_name("request-purge.json");
+        if purge.try_exists()? {
+            g.resume_purge(&purge)?;
         }
         g.recover(store)?;
         Ok(g)
@@ -239,6 +245,10 @@ impl Graph {
         out.sort_by(|a, b| b["updatedAt"].as_str().cmp(&a["updatedAt"].as_str()));
         out
     }
+    pub fn open_question_count(&self, id: &str) -> usize {
+        self.records.get(id).into_iter().flat_map(|r| rows(r, "questionIds"))
+            .filter_map(|k| self.questions.get(k.as_str()?)).filter(|q| q["state"] == "open").count()
+    }
     pub fn show(&self, id: &str) -> io::Result<Value> {
         let r = self
             .records
@@ -288,12 +298,68 @@ impl Graph {
             "questions":show["questions"].as_array().into_iter().flatten().filter(|q|q["respondent"]=="parent").collect::<Vec<_>>(),"results":show["results"]}),
         )
     }
+    pub fn authorize_chat(&self, caller: &Value, folder: &str, chat: &str) -> io::Result<()> {
+        if !caller["stopRequestedAt"].is_null()
+            || !matches!(
+                caller["state"].as_str(),
+                Some("working" | "handed_off" | "waiting")
+            )
+        {
+            return Err(invalid("The calling request has stopped."));
+        }
+        if caller["owner"]["connectedFolderId"] == folder
+            && caller["owner"]["conversationId"] == chat
+        {
+            return Ok(());
+        }
+        self.handed_to(caller, folder, chat)
+    }
+    pub fn handed_to(&self, caller: &Value, folder: &str, chat: &str) -> io::Result<()> {
+        if self.records.values().any(|r| {
+            r["owner"]["connectedFolderId"] == folder
+                && r["owner"]["conversationId"] == chat
+                && r["parentRequestId"]
+                    .as_str()
+                    .and_then(|id| self.records.get(id))
+                    .is_some_and(|p| p["owner"] == caller["owner"])
+        }) {
+            return Ok(());
+        }
+        Err(invalid(
+            "This Chat has not handed work to the selected Chat.",
+        ))
+    }
+    pub fn in_lineage(&self, origin: Uuid, folder: Option<&str>, task: Option<Uuid>) -> bool {
+        let Some(r) = self
+            .tasks
+            .get(&origin.to_string())
+            .and_then(|r| self.records.get(r))
+        else {
+            return false;
+        };
+        let root = &r["rootId"];
+        if let Some(t) = task
+            && self
+                .tasks
+                .get(&t.to_string())
+                .and_then(|id| self.records.get(id))
+                .is_some_and(|r| &r["rootId"] == root)
+        {
+            return true;
+        }
+        folder.is_some_and(|f| {
+            self.records
+                .values()
+                .any(|r| &r["rootId"] == root && r["owner"]["connectedFolderId"] == f)
+        })
+    }
     pub fn own(&self, task: Uuid, owner: Option<&str>) -> io::Result<Value> {
         let r = self
             .tasks
             .get(&task.to_string())
             .and_then(|id| self.records.get(id))
             .ok_or_else(missing)?;
+        self.check_budget(r)?;
         if r["owner"]["connectedFolderId"].as_str() != owner {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
@@ -341,6 +407,7 @@ impl Graph {
                         .and_then(|id| self.records.get(id))
                         .cloned()
                         .ok_or_else(missing)?;
+                    self.check_budget(&r)?;
                     if !rows(&r, "turns").any(|t| same_task(t, *parent) && t["state"] == "running")
                         || !r["stopRequestedAt"].is_null()
                     {
@@ -408,6 +475,7 @@ impl Graph {
                 let mut q = self.questions.get(*question).cloned().ok_or_else(missing)?;
                 let rid = string(&q, "requestId")?;
                 let mut r = self.records.get(&rid).cloned().ok_or_else(missing)?;
+                self.check_budget(&r)?;
                 self.answer_owner(&q, &r, *owner)?;
                 if q["state"] != "open" || !r["stopRequestedAt"].is_null() {
                     return Err(invalid("This question has already closed."));
@@ -681,7 +749,8 @@ impl Graph {
         let Some(r) = self.records.get(id) else {
             return Ok(None);
         };
-        if !r["reconciledAt"].is_null()
+        if self.check_budget(r).is_err()
+            || !r["reconciledAt"].is_null()
             || !r["stopRequestedAt"].is_null()
             || rows(r, "turns").any(|t| {
                 matches!(
@@ -728,6 +797,17 @@ impl Graph {
                 // Preserve the exact envelope on disk, release a bounded summary to the model.
                 let summary = env["summary"].as_str().unwrap_or("");
                 entry["summary"] = summary.chars().take(16_384).collect::<String>().into();
+                for field in ["data", "files"] {
+                    if let Some(v) = env.get(field) {
+                        // Large releases stay accessible by result ID. Avoid truncating
+                        // a structured value into ambiguous or invalid JSON.
+                        if serde_json::to_vec(v)?.len() <= 32 * 1024 {
+                            entry[field] = v.clone();
+                        } else {
+                            entry["lookupRequired"] = true.into();
+                        }
+                    }
+                }
                 reports.push(entry);
             }
             payload["results"] = json!(reports);
@@ -886,16 +966,57 @@ impl Graph {
         item["error"] = json!(turn.error);
         item["messageId"] = json!(turn.assistant_message_id());
         r["updatedAt"] = json!(at);
-        r["usage"]["turns"] = (r["usage"]["turns"].as_u64().unwrap_or(0) + 1).into();
-        r["usage"]["amountUsdComplete"] = false.into();
+        if let Some(usage) = &turn.usage {
+            crate::usage::accumulate(&mut r["usage"], usage);
+        }
         if turn.status == TurnStatus::Interrupted {
             r["reconciledAt"] = json!(at)
         }
+        let mut changed = vec![];
+        if let Some(cap) = self.provider_budget_usd
+            && turn.usage.as_ref().is_some_and(|u| u.amount_usd.is_some())
+        {
+            let root_id = string(&r, "rootId")?;
+            let root = self.records.get(&root_id).ok_or_else(missing)?;
+            if root["limitHit"].is_null() {
+                let spend = self
+                    .records
+                    .values()
+                    .filter(|v| v["rootId"] == root_id && v["requestId"] != rid)
+                    .filter_map(|v| v["usage"]["amountUsd"].as_f64())
+                    .sum::<f64>()
+                    + r["usage"]["amountUsd"].as_f64().unwrap_or(0.0);
+                if spend > cap {
+                    let hit = json!({"limit":"providerBudget","at":at});
+                    if root_id == rid {
+                        r["limitHit"] = hit;
+                    } else {
+                        let mut root = root.clone();
+                        root["limitHit"] = hit;
+                        changed.push(root);
+                    }
+                }
+            }
+        }
+        changed.push(r);
         self.commit(Changes {
-            records: vec![r],
+            records: changed,
             ..Default::default()
         })?;
         self.refresh(&rid)
+    }
+    fn check_budget(&self, r: &Value) -> io::Result<()> {
+        if r["rootId"]
+            .as_str()
+            .and_then(|id| self.records.get(id))
+            .is_some_and(|root| root["limitHit"]["limit"] == "providerBudget")
+        {
+            return Err(invalid(match self.provider_budget_usd {
+                Some(cap) => format!("This request exceeded its ${cap} provider budget in Settings → Automations → Limits."),
+                None => "This request exceeded its recorded provider budget in Settings → Automations → Limits.".into()
+            }));
+        }
+        Ok(())
     }
     fn refresh(&mut self, rid: &str) -> io::Result<()> {
         let mut current = Some(rid.to_owned());
@@ -1027,5 +1148,81 @@ impl Graph {
             self.refresh(&id)?
         }
         Ok(())
+    }
+}
+
+impl Graph {
+    fn resume_purge(&mut self, path: &Path) -> io::Result<usize> {
+        use crate::retention::{discard, remove};
+        use std::collections::BTreeSet;
+        let ids: BTreeSet<String> = serde_json::from_reader(File::open(path)?)?;
+        if ids.iter().any(|id| !safe_id(id, "req")) {
+            return Err(invalid("Invalid retained request identity."));
+        }
+        for suffix in [".1.jsonl", ".jsonl"] {
+            discard(
+                &self.base.join(format!("questions{suffix}")),
+                &ids,
+                "requestId",
+            )?;
+            discard(
+                &self.base.join(format!("requests{suffix}")),
+                &ids,
+                "requestId",
+            )?;
+        }
+        for id in &ids {
+            remove(&self.base.join("results").join(id), true)?;
+            remove(&self.owners.join(id), false)?;
+            self.records.remove(id);
+        }
+        self.tasks.retain(|_, rid| !ids.contains(rid));
+        self.questions
+            .retain(|_, q| q["requestId"].as_str().is_none_or(|id| !ids.contains(id)));
+        remove(path, false)?;
+        File::open(path.parent().unwrap())?.sync_all()?;
+        Ok(ids.len())
+    }
+    pub fn purge(&mut self, cutoff: u64) -> io::Result<usize> {
+        use crate::retention::time;
+        let path = self.pending.with_file_name("request-purge.json");
+        if path.try_exists()? {
+            return self.resume_purge(&path);
+        }
+        if self.pending.try_exists()? {
+            return Err(invalid("A request transaction needs recovery."));
+        }
+        let mut families = BTreeMap::<&str, Vec<&Value>>::new();
+        for r in self.records.values() {
+            if let Some(root) = r["rootId"].as_str() {
+                families.entry(root).or_default().push(r);
+            }
+        }
+        let eligible = |r: &&Value| {
+            matches!(
+                r["state"].as_str(),
+                Some("done" | "partial" | "failed" | "stopped" | "expired")
+            ) && time(&r["settledAt"]).is_some_and(|t| t <= cutoff)
+                && rows(r, "turns")
+                    .all(|t| !matches!(t["state"].as_str(), Some("accepted" | "running")))
+                && rows(r, "jobs").all(|j| {
+                    j["state"] != "running" && time(&j["settledAt"]).is_some_and(|t| t <= cutoff)
+                })
+                && rows(r, "questionIds").all(|id| {
+                    id.as_str()
+                        .and_then(|s| self.questions.get(s))
+                        .is_none_or(|q| q["state"] != "open")
+                })
+        };
+        let ids = families
+            .values()
+            .filter(|group| group.iter().all(eligible))
+            .flat_map(|group| group.iter().filter_map(|r| r["requestId"].as_str()))
+            .collect::<Vec<_>>();
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        store::atomic(&path, &serde_json::to_vec(&ids)?)?;
+        self.resume_purge(&path)
     }
 }

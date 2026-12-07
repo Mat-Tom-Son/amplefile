@@ -23,6 +23,15 @@ use std::{
     time::Duration,
 };
 
+#[path = "automation_views.rs"]
+mod views;
+
+#[path = "automation_provenance.rs"]
+pub(crate) mod provenance;
+
+#[path = "automation_recovery.rs"]
+mod recovery;
+
 #[path = "automation_snapshot.rs"]
 mod saved_snapshot;
 
@@ -88,7 +97,7 @@ struct Watch {
     followup: bool,
     owed_followup: bool,
     owed_catchup: Option<String>,
-    suppressed: HashSet<String>,
+    suppressed: HashSet<provenance::FileId>,
 }
 struct State {
     file: Value,
@@ -156,6 +165,7 @@ impl Automations {
             r["detail"] = "AmpleFile exited before this run settled.".into();
             svc.append(r)?;
         }
+        svc.attach_observer();
         Ok(svc)
     }
     pub fn declaration(document: Value) -> io::Result<Value> {
@@ -190,25 +200,57 @@ impl Automations {
         }
         Ok(r)
     }
-    pub fn receipts(&self, id: Option<&str>) -> io::Result<Vec<Value>> {
-        let mut out = vec![];
-        for file in ["receipts.1.jsonl", "receipts.jsonl"] {
-            let f = match File::open(self.inner.root.join("automations").join(file)) {
-                Ok(f) => f,
+    fn visit_receipts(&self, id: Option<&str>, mut visit: impl FnMut(Value)) -> io::Result<usize> {
+        let mut damaged = 0;
+        for name in ["receipts.1.jsonl", "receipts.jsonl"] {
+            let file = match File::open(self.inner.root.join("automations").join(name)) {
+                Ok(file) => file,
                 Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
                 Err(e) => return Err(e),
             };
-            for line in BufReader::new(f).lines() {
-                let line = line?;
-                if let Ok(v) = serde_json::from_str::<Value>(&line)
-                    && v["v"] == 1
-                    && id.is_none_or(|id| v["automationId"] == id)
-                {
-                    out.push(v);
+            for line in BufReader::new(file).split(b'\n') {
+                let bytes = line?;
+                if bytes.iter().all(u8::is_ascii_whitespace) {continue;}
+                let Ok(row) = serde_json::from_slice::<Value>(&bytes) else {damaged += 1; continue;};
+                if millis(&row["at"]).is_none() || !matches!(row["scope"].as_str(),Some("automation"|"run"|"hop")) ||
+                    !["automationId","outcome"].iter().all(|k| row[k].as_str().is_some_and(|s| !s.is_empty())) {
+                    damaged += 1;
+                    continue;
                 }
+                if id.is_none_or(|id| row["automationId"] == id) { visit(row); }
             }
         }
-        Ok(out)
+        Ok(damaged)
+    }
+    pub fn receipts(&self, id: Option<&str>) -> io::Result<Vec<Value>> {
+        let mut rows = Vec::new();
+        self.visit_receipts(id, |row| rows.push(row))?;
+        Ok(rows)
+    }
+    pub fn receipt_projection(&self, id: Option<&str>) -> io::Result<Value> {
+        const MAX: usize = 500;
+        let mut rows = std::collections::VecDeque::with_capacity(MAX);
+        let mut truncated = false;
+        let damaged = self.visit_receipts(id, |row| {
+            if rows.len() == MAX {rows.pop_front(); truncated = true;}
+            let mut projected = json!({"automationId":row["automationId"],"at":row["at"],"scope":row["scope"],"outcome":row["outcome"]});
+            for key in ["runId","hopId","title","digest","detail","connectedFolderId","fromConnectedFolderId","toConnectedFolderId","conversationId","taskId","restorePointId","failedHopId","surface","requestId","occurrenceId","scheduledRunId"] {
+                if let Some(text) = row[key].as_str().filter(|s| !s.is_empty() && s.len() <= 4096 && !s.chars().any(char::is_control)) {
+                    projected[key] = text.into();
+                }
+            }
+            if matches!(row["hopKind"].as_str(), Some("chat"|"agent"|"files")) {projected["hopKind"] = row["hopKind"].clone();}
+            if row["partial"] == true && row["outcome"] == "succeeded" {projected["partial"] = true.into();}
+            for key in ["checkpointIds","sourcePaths","copiedPaths","stoppedHopTaskIds","missingConnectedFolderIds"] {
+                if let Some(list) = row[key].as_array().filter(|a| a.iter().all(|v| v.as_str().is_some_and(|s| !s.is_empty() && s.len()<=4096 && !s.chars().any(char::is_control)))) {
+                    projected[key] = list.iter().take(128).cloned().collect::<Vec<_>>().into();
+                }
+            }
+            for key in ["fileCount","totalBytes","messageBytes"] {if let Some(n)=row[key].as_u64(){projected[key]=n.into();}}
+            for key in ["placeholders","cause"] {if let Some(v)=row.get(key).filter(|v|!v.is_null()){projected[key]=v.clone();}}
+            rows.push_back(projected);
+        })?;
+        Ok(json!({"receipts":rows,"truncated":truncated,"damagedLineCount":damaged}))
     }
     pub fn list(&self) -> io::Result<Vec<Value>> {
         Ok(lock(&self.inner.state).file["automations"]
@@ -278,6 +320,9 @@ impl Automations {
         let id = field(&v, "id")?;
         let at = stamp(now());
         let mut state = lock(&self.inner.state);
+        if let Ok(existing) = record(&state.file, id) && existing["health"] == "enabled" && existing["digest"] == sum {
+            return Ok(existing.clone());
+        }
         if state.active.values().any(|a| a.automation == id) {
             return Err(io::Error::new(
                 io::ErrorKind::WouldBlock,
@@ -352,17 +397,57 @@ impl Automations {
         Ok(())
     }
     pub fn run(&self, receipt: Uuid, surface: &str, id: &str) -> io::Result<Value> {
-        self.admit(
-            receipt,
-            id,
-            json!({"kind":"run-now","requestId":receipt,"surface":surface}),
-        )
+        let mut cause = json!({"kind":"run-now","requestId":receipt});
+        if surface!="cli" {cause["surface"]=surface.into();}
+        self.admit(receipt,id,cause)
     }
     fn admit(&self, key: Uuid, id: &str, cause: Value) -> io::Result<Value> {
+        self.admit_locked(key, id, cause, lock(&self.inner.state))
+    }
+    fn claim_slot(&self, state: &mut State, id: &str, run: &Value) -> io::Result<()> {
+        let Some(slot) = run["cause"]["slotAt"].as_str() else {
+            return Ok(());
+        };
+        let mut next = state.file.clone();
+        let row = record_mut(&mut next, id)?;
+        if row["digest"] != run["digest"] {
+            return Err(invalid("The scheduled Automation changed."));
+        }
+        match row["declaration"]["trigger"]["kind"].as_str() {
+            Some("at") => {
+                if row["atOccurrence"]["runId"] == run["runId"] {
+                    return Ok(());
+                }
+                row["atOccurrence"] =
+                    at_occurrence(id, field(row, "digest")?, slot, field(run, "runId")?, now());
+                row["health"] = "completed".into();
+                if run["outcome"] != "accepted" {
+                    row["atOccurrence"]["finishedAt"] = run["at"].clone();
+                }
+            }
+            Some("interval") => {
+                if row["lastScheduledAt"].as_str().is_some_and(|at| at >= slot) {
+                    return Ok(());
+                }
+                row["lastScheduledAt"] = slot.into();
+            }
+            _ => return Ok(()),
+        }
+        self.save(&next)?;
+        state.file = next;
+        Ok(())
+    }
+    fn admit_locked(
+        &self,
+        key: Uuid,
+        id: &str,
+        cause: Value,
+        mut state: std::sync::MutexGuard<'_, State>,
+    ) -> io::Result<Value> {
         let run_id = format!("run-{key}");
-        let mut state = lock(&self.inner.state);
         if let Ok(result) = self.run_status(&run_id) {
             if result["automationId"] == id {
+                self.claim_slot(&mut state, id, &result)?;
                 return Ok(result);
             }
             return Err(invalid("This run id belongs to another Automation."));
@@ -378,8 +463,6 @@ impl Automations {
         }
         let row = record(&state.file, id)?.clone();
         self.exact(&row)?;
-        let one_time = row["declaration"]["trigger"]["kind"] == "at"
-            && matches!(cause["kind"].as_str(), Some("scheduled" | "resume"));
         for watcher in state.file["automations"]
             .as_array()
             .into_iter()
@@ -391,6 +474,9 @@ impl Automations {
             })
         {
             let id = field(&watcher["declaration"], "id")?;
+            if !crate::automation_declaration::valid_id(id) {
+                return Err(invalid("Invalid stored Automation id."));
+            }
             let path = self
                 .inner
                 .root
@@ -401,19 +487,14 @@ impl Automations {
             }
         }
         let accepted=self.append(json!({"scope":"run","outcome":"accepted","automationId":id,"runId":run_id,"digest":row["digest"],"cause":cause,"title":row["declaration"]["title"]}))?;
-        if one_time {
-            let mut next = state.file.clone();
-            let cur = record_mut(&mut next, id)?;
-            cur["atOccurrence"] = at_occurrence(
-                id,
-                field(cur, "digest")?,
-                field(&cause, "slotAt")?,
-                &run_id,
-                now(),
-            );
-            cur["health"] = "completed".into();
-            self.save(&next)?;
-            state.file = next;
+        self.claim_slot(&mut state, id, &accepted)?;
+        if cause["kind"] == "files-changed"
+            && let Some(w) = state.watch.get_mut(id)
+        {
+            w.pending.clear();
+            w.owed_catchup = None;
+            w.owed_followup = false;
+            w.last_run = now();
         }
         let cancel = Arc::new(AtomicBool::new(false));
         state.active.insert(
@@ -513,11 +594,7 @@ impl Automations {
                     added.copied
                 };
                 let mut st = lock(&self.inner.state);
-                for w in st.watch.values_mut() {
-                    for p in &copied {
-                        w.suppressed.insert(format!("{}/{}", dest.id, p));
-                    }
-                }
+                Self::placed_direct(&mut st, &dest.root, &copied);
                 hop["fromConnectedFolderId"] = json!(source.id);
                 hop["toConnectedFolderId"] = json!(dest.id);
                 hop["copiedPaths"] = json!(copied);
@@ -684,6 +761,7 @@ impl Automations {
             .active
             .get(run)
             .is_some_and(|a| a.cancel.load(Ordering::Acquire));
+        r["startedAt"] = r["at"].clone();
         r["outcome"] = if state.quitting {
             "interrupted"
         } else if stop {
@@ -787,8 +865,16 @@ impl Automations {
             }
             return Ok(());
         }
-        let mut cause = None;
-        let occurrence = Uuid::new_v4();
+        let occurrence = |slot: &str| {
+            use sha2::{Digest, Sha256};
+            let grant = row["grants"]
+                .as_array()
+                .and_then(|g| g.last())
+                .and_then(|v| v["requestId"].as_str())
+                .unwrap_or("");
+            let bytes = Sha256::digest(format!("{id}\0{}\0{grant}\0{slot}", row["digest"]));
+            Uuid::from_bytes(bytes[..16].try_into().unwrap())
+        };
         match field(trigger, "kind")? {
             "manual" => {}
             "interval" | "at" => {
@@ -814,9 +900,7 @@ impl Automations {
                     if last.saturating_add(freq) > ms {
                         return Ok(());
                     }
-                    let slot = last + (ms - last) / freq * freq;
-                    current["lastScheduledAt"] = stamp(slot).into();
-                    slot
+                    last + (ms - last) / freq * freq
                 } else {
                     let when =
                         millis(&trigger["at"]).ok_or_else(|| invalid("Invalid occurrence."))?;
@@ -838,9 +922,15 @@ impl Automations {
 
                     when
                 };
-                self.save(&next)?;
-                state.file = next;
-                cause = Some(json!({"kind":"scheduled","slotAt":stamp(slot)}));
+                let slot = stamp(slot);
+                return self
+                    .admit_locked(
+                        occurrence(&slot),
+                        id,
+                        json!({"kind":"scheduled","slotAt":slot}),
+                        state,
+                    )
+                    .map(|_| ());
             }
             "files-changed" => {
                 let folder = self.folder(field(trigger, "connectedFolder")?)?;
@@ -873,7 +963,11 @@ impl Automations {
                     let changes = automation_watch::changes(prev, &current, w.working);
                     let changes = changes
                         .into_iter()
-                        .filter(|p| !w.suppressed.contains(&format!("{}/{}", folder.id, p)))
+                        .filter(|p| {
+                            current
+                                .get(p)
+                                .is_some_and(|v| !w.suppressed.contains(&v.file_id()))
+                        })
                         .collect::<Vec<_>>();
                     if !changes.is_empty() && !w.followup {
                         if restored && w.owed_catchup.is_none() {
@@ -889,6 +983,7 @@ impl Automations {
                 w.followup = false;
                 w.suppressed.clear();
                 w.baseline = Some(current);
+                let mut cause = None;
                 if !w.pending.is_empty()
                     && ms >= w.due
                     && ms
@@ -902,22 +997,20 @@ impl Automations {
                     if followed {
                         c["followUp"] = json!({"count":changed.len()})
                     }
-                    if let Some(reason) = w.owed_catchup.take() {
+                    if let Some(reason) = &w.owed_catchup {
                         c["catchUp"] = json!({"reason":reason,"count":changed.len()});
                     }
                     cause = Some(c);
-                    w.owed_followup = false;
-                    w.pending.clear();
-                    w.last_run = ms;
                 }
                 if keep && (first || changed_baseline || cause.is_some() || saved.dirty()) {
                     saved.save(w, ms)?;
                 }
+                if let Some(c) = cause {
+                    let key = occurrence(&format!("{}:{}", w.last_run, c["snapshotDigest"]));
+                    return self.admit_locked(key, id, c, st).map(|_| ());
+                }
             }
             _ => return Err(invalid("Unsupported Automation trigger.")),
-        }
-        if let Some(c) = cause {
-            self.admit(occurrence, id, c)?;
         }
         Ok(())
     }

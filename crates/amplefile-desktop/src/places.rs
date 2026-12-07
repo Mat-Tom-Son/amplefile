@@ -61,6 +61,21 @@ pub enum Sort {
     Kind,
 }
 
+fn collator() -> icu_collator::CollatorBorrowed<'static> {
+    use icu_collator::{
+        Collator, CollatorPreferences,
+        options::{CollatorOptions, Strength},
+        preferences::CollationNumericOrdering,
+    };
+    let mut prefs = sys_locale::get_locale()
+        .and_then(|s| s.parse::<icu_locale_core::Locale>().ok())
+        .map(CollatorPreferences::from)
+        .unwrap_or_default();
+    prefs.numeric_ordering = Some(CollationNumericOrdering::True);
+    let mut options = CollatorOptions::default();
+    options.strength = Some(Strength::Primary);
+    Collator::try_new(prefs, options).expect("compiled ICU collation data")
+}
 impl Sort {
     pub fn next_descending(self, current: Self, descending: bool) -> bool {
         if self == current {
@@ -69,21 +84,47 @@ impl Sort {
             matches!(self, Self::Size | Self::Modified)
         }
     }
+    pub fn same_position(self, old: &FileEntry, new: &FileEntry) -> bool {
+        match self {
+            Self::Name => old.name == new.name,
+            Self::Size => old.kind == new.kind && old.size_bytes == new.size_bytes,
+            Self::Modified => old.modified == new.modified,
+            Self::Kind => old.kind == new.kind,
+        }
+    }
+    pub fn comparator(
+        self,
+        descending: bool,
+    ) -> impl Fn(&FileEntry, &FileEntry) -> std::cmp::Ordering {
+        let collation = collator();
+        move |a, b| {
+            let primary = match self {
+                Self::Name => collation.compare(&a.name, &b.name),
+                Self::Kind => collation.compare(&kind_label(a), &kind_label(b)),
+                Self::Size => {
+                    let size = |f: &FileEntry| {
+                        f.size_bytes
+                            .map(i128::from)
+                            .unwrap_or(if f.kind == EntryKind::Folder { -1 } else { 0 })
+                    };
+                    size(a).cmp(&size(b))
+                }
+                Self::Modified => a
+                    .modified
+                    .unwrap_or(std::time::UNIX_EPOCH)
+                    .cmp(&b.modified.unwrap_or(std::time::UNIX_EPOCH)),
+            };
+            (if descending {
+                primary.reverse()
+            } else {
+                primary
+            })
+            .then_with(|| collation.compare(&a.name, &b.name))
+        }
+    }
     pub fn apply(self, entries: &mut [FileEntry], descending: bool) {
-        use icu_collator::{
-            Collator, CollatorPreferences,
-            options::{CollatorOptions, Strength},
-            preferences::CollationNumericOrdering,
-        };
         use std::cmp::Reverse;
-        let mut prefs = sys_locale::get_locale()
-            .and_then(|s| s.parse::<icu_locale_core::Locale>().ok())
-            .map(CollatorPreferences::from)
-            .unwrap_or_default();
-        prefs.numeric_ordering = Some(CollationNumericOrdering::True);
-        let mut options = CollatorOptions::default();
-        options.strength = Some(Strength::Primary);
-        let collator = Collator::try_new(prefs, options).expect("compiled ICU collation data");
+        let collator = collator();
         let key = |text: &str| {
             let mut bytes = Vec::with_capacity(text.len() + 2);
             let Ok(()) = collator.write_sort_key_to(text, &mut bytes);

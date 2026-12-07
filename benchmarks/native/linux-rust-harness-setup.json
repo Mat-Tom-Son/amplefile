@@ -1,0 +1,20 @@
+{
+  "architecture": "x86_64",
+  "isolation": "temporary empty HOME and application state, clear credential environment, no display or user session bus; only official vendor downloads, no cloud inference",
+  "measuredAt": "2026-12-07T08:32:47.852952092+00:00",
+  "observations": [
+    "PASS fresh-profile Antigravity install, duplicate operation, released path and native protocol handshake: 1.5.25.",
+    "PASS fresh-profile GitHub Copilot install, duplicate operation, released path and native protocol handshake: GitHub Copilot CLI 1.0.121.",
+    "PASS fresh-profile Pi install, duplicate operation, released path and native protocol handshake: 1.8.0.",
+    "PASS Antigravity read-only update check, installed 1.5.25, vendor 1.5.25; reinstall refused.",
+    "PASS GitHub Copilot read-only update check, installed 1.0.121, vendor 1.0.121; reinstall refused.",
+    "PASS Pi read-only update check, installed 1.8.0, vendor 1.8.0; reinstall refused."
+  ],
+  "passed": true,
+  "platform": "linux",
+  "reproduce": "cargo run --offline -p amplefile-engine --example harness_setup -- antigravity copilot pi --receipt <output.json>",
+  "scenario": "fresh-harness-setup",
+  "source": "crates/amplefile-engine/examples/harness_setup.rs",
+  "sourceSha256": "15aea493b2a62e757a6e0b66d982d1ea7b492a8e43681310f4b0629cc5aad8fa",
+  "verifierSha256": "f23ebfc923154af1161d00d2eb504ab2a2b4d2868b9b9fdcbe81b55c22a7d02d"
+}

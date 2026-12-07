@@ -12,6 +12,7 @@ mod choices;
 pub use catalog::{HarnessModels, ModelInfo, Reasoning};
 pub use choices::{ModelChoice, ModelChoices, SavedChoice};
 mod harness;
+mod installed;
 mod probe;
 mod process;
 pub use probe::{HarnessReadiness, HarnessStatus};
@@ -23,15 +24,21 @@ mod jobs;
 mod operations;
 mod overview;
 mod steering;
+mod setup;
+pub use setup::{HarnessUpdate, InstallOwner, SetupAction, SetupPhase, SetupRequest, SetupState};
 mod worktrees;
 pub use operations::EngineOperation;
 pub use worktrees::WorktreeAction;
 mod protocol;
 mod recorded_turn;
+mod retention;
 pub use interactions::{Interaction, InteractionOption, InteractionQuestion, ToolActivity};
 mod requests;
 mod store;
 mod tool_server;
+mod turn_journal;
+mod usage;
+pub use usage::TurnUsage;
 use requests::Admission;
 pub use tool_server::serve_harness_tools;
 
@@ -90,6 +97,16 @@ pub struct TurnRecord {
     pub connected_folder_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thinking: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actor_kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_agent_task: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_changes: Option<amplefile_core::TurnFileChanges>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<TurnUsage>,
+    #[serde(default)]
+    pub user_message_persisted: bool,
     #[serde(default)]
     pub request_id: Option<String>,
     #[serde(default)]
@@ -151,7 +168,9 @@ struct ActiveTurn {
 #[derive(Default)]
 struct State {
     active: HashMap<Uuid, ActiveTurn>,
+    setups: HashMap<Harness, Arc<setup::Operation>>,
     shutting_down: bool,
+    pending_handoffs: HashMap<(String, String), Uuid>,
     // A storage failure must remain visible even when a terminal receipt could not be saved.
     unsaved: HashMap<Uuid, TurnRecord>,
 }
@@ -160,7 +179,9 @@ struct Inner {
     state: Mutex<State>,
     drained: Condvar,
     catalog: Mutex<Option<(std::time::Instant, Vec<HarnessModels>)>>,
+    update_cache: Mutex<HashMap<Harness, setup::updates::Advisory>>,
     choice_writer: Mutex<()>,
+    automation_observer: Mutex<Option<automations::provenance::Observer>>,
     graph: Mutex<requests::Graph>,
     jobs: jobs::Jobs,
     worktrees: worktrees::Worktrees,
@@ -182,8 +203,21 @@ impl Engine {
         state_root: impl AsRef<Path>,
         programs: HashMap<Harness, PathBuf>,
     ) -> io::Result<Self> {
+        Self::open_with_provider_budget(state_root, programs, None)
+    }
+
+    /// A host can bound measured provider spend for each request and all its descendants.
+    /// Default installations impose no spending cap.
+    pub fn open_with_provider_budget(
+        state_root: impl AsRef<Path>,
+        programs: HashMap<Harness, PathBuf>,
+        provider_budget_usd: Option<f64>,
+    ) -> io::Result<Self> {
+        if provider_budget_usd.is_some_and(|n| !n.is_finite() || n < 0.0) {
+            return Err(invalid("The request provider budget must be a nonnegative USD amount."));
+        }
         let store = store::Store::open(state_root.as_ref())?;
-        let mut graph = requests::Graph::open(&store)?;
+        let mut graph = requests::Graph::open(&store, provider_budget_usd)?;
         let jobs = jobs::Jobs::open(&store, &mut graph)?;
         let graph = Mutex::new(graph);
         let worktrees = worktrees::Worktrees::new(&store.base);
@@ -196,7 +230,9 @@ impl Engine {
                 state: Mutex::default(),
                 drained: Condvar::new(),
                 catalog: Mutex::default(),
+                update_cache: Mutex::default(),
                 choice_writer: Mutex::new(()),
+                automation_observer: Mutex::default(),
                 programs,
             }),
         })
@@ -293,6 +329,9 @@ impl Engine {
         if state.shutting_down {
             return Err(io::Error::other("The Engine is shutting down."));
         }
+        if state.setups.get(&request.harness).is_some_and(|op| op.active()) {
+            return Err(io::Error::new(io::ErrorKind::WouldBlock,"This AI agent app is being set up in Settings."));
+        }
         request.cwd = fs::canonicalize(&request.cwd)?;
         if !request.cwd.is_dir() {
             return Err(invalid("The Chat folder must be a directory."));
@@ -305,11 +344,18 @@ impl Engine {
                 "This Chat already has a running turn.",
             ));
         }
-        let binary = match self.inner.programs.get(&request.harness) {
-            Some(p) => harness::resolve(p.as_os_str()),
-            None => request.harness.executable(),
+        if expected.is_some_and(|folder| {
+            state
+                .pending_handoffs
+                .get(&(folder.to_owned(), request.chat_id.clone()))
+                .is_some_and(|id| *id != request.id)
+        }) {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "This Chat is receiving a handoff.",
+            ));
         }
-        .ok_or_else(|| {
+        let binary = self.executable(request.harness).ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::NotFound,
                 format!("{} is unavailable.", request.harness.label()),
@@ -348,7 +394,25 @@ impl Engine {
         if compaction && session_id.is_none() {
             return Err(invalid("This harness has no saved session for this Chat."));
         }
+        let (actor, parent_agent_task) = match &admission {
+            Admission::Root { surface, parent } => (
+                match *surface {
+                    "cli" => "cli",
+                    "system" => "system",
+                    "main-window" | "menu-bar" | "popover" => "renderer",
+                    _ if parent.is_some() => "assistant",
+                    _ => "renderer",
+                },
+                *parent,
+            ),
+            _ => ("system", None),
+        };
         let mut record = TurnRecord {
+            actor_kind: Some(actor.into()),
+            parent_agent_task,
+            user_message_persisted: false,
+            file_changes: None,
+            usage: None,
             compaction,
             tools: vec![],
             can_steer: false,
@@ -379,6 +443,9 @@ impl Engine {
             lock(&self.inner.graph).settle(&record)?;
             return Ok(record);
         }
+        record.user_message_persisted =
+            !record.compaction && (record.is_agent || record.connected_folder_id.is_some());
+        self.inner.store.mark_running(&record)?;
         let cancelled = Arc::new(AtomicBool::new(false));
         state.active.insert(
             record.request.id,
@@ -398,7 +465,21 @@ impl Engine {
             .name("amplefile-turn".into())
             .spawn(move || {
                 let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    process::run(&engine, &accepted, &binary, &cancelled)
+                    let history = engine.inner.store.capture_before(&accepted);
+                    let outcome = process::run(&engine, &accepted, &binary, &cancelled);
+                    if let Some((folder, before)) = history {
+                        match amplefile_core::finish_turn_checkpoint(
+                            &engine.inner.store.base,
+                            &folder,
+                            &before,
+                        ) {
+                            Ok(changes) => {
+                                engine.update(id, true, |turn| turn.file_changes = Some(changes))?
+                            }
+                            Err(e) => eprintln!("Could not record After turn History: {e}"),
+                        }
+                    }
+                    outcome
                 }))
                 .unwrap_or_else(|_| {
                     Err(io::Error::other(
@@ -459,6 +540,8 @@ impl Engine {
     pub fn shutdown(&self) {
         let mut state = lock(&self.inner.state);
         state.shutting_down = true;
+        for op in state.setups.values() { op.cancel(); }
+        self.inner.drained.notify_all();
         for active in state.active.values() {
             active.cancelled.store(true, Ordering::Release);
         }
@@ -468,7 +551,7 @@ impl Engine {
         drop(
             self.inner
                 .drained
-                .wait_while(state, |s| !s.active.is_empty())
+                .wait_while(state, |s| !s.active.is_empty() || s.setups.values().any(|op|op.active()))
                 .unwrap_or_else(|p| p.into_inner()),
         );
     }

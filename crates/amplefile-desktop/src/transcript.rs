@@ -1,0 +1,165 @@
+use super::*;
+use amplefile_core::ChatMessage;
+use amplefile_engine::TurnRecord;
+use gpui::{ListAlignment, ListOffset, ListState, ScrollHandle};
+use std::{cell::Cell, collections::HashSet, rc::Rc};
+
+const SMALL_THREAD: usize = 32;
+#[derive(Clone, Copy, Eq, PartialEq, Debug)]
+pub enum Line {
+    Portable(usize),
+    Prompt(usize),
+    Reply(usize),
+    Error(usize),
+    Working(usize),
+    Tool(usize, usize),
+    Question,
+}
+pub struct Transcript {
+    pub focus: FocusHandle,
+    pub compact_scroll: ScrollHandle,
+    pub list: ListState,
+    portable: Vec<usize>,
+    persisted: HashSet<String>,
+    tail: Vec<Line>,
+    follow: Rc<Cell<bool>>,
+}
+impl Transcript {
+    pub fn new(focus: FocusHandle) -> Self {
+        let list = ListState::new(0, ListAlignment::Bottom, px(96.));
+        let follow = Rc::new(Cell::new(true));
+        let tracked = follow.clone();
+        list.set_scroll_handler(move |e, _, _| tracked.set(!e.is_scrolled));
+        Self {
+            focus,
+            list,
+            follow,
+            compact_scroll: Default::default(),
+            portable: vec![],
+            persisted: HashSet::new(),
+            tail: vec![],
+        }
+    }
+    pub fn load(&mut self, messages: &[ChatMessage], turns: &[TurnRecord]) {
+        self.portable = messages
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| matches!(m.role.as_str(), "user" | "assistant"))
+            .map(|(i, _)| i)
+            .collect();
+        self.persisted = messages.iter().map(|m| m.id.clone()).collect();
+        self.tail.clear();
+        self.list.reset(self.portable.len());
+        self.update(turns, true);
+    }
+    pub fn update(&mut self, turns: &[TurnRecord], jump: bool) {
+        let following = jump
+            || if self.virtualized() {
+                self.follow.get()
+            } else {
+                self.compact_scroll.max_offset().height + self.compact_scroll.offset().y < px(20.)
+            };
+        let prefix = self.portable.len();
+        let old = self.tail.len();
+        self.tail.clear();
+        let mut question = false;
+        for (i, t) in turns.iter().enumerate() {
+            if !self.persisted.contains(&t.user_message_id()) {
+                self.tail.push(Line::Prompt(i));
+            }
+            if !t.reply.is_empty() && !self.persisted.contains(&t.assistant_message_id()) {
+                self.tail.push(Line::Reply(i));
+            }
+            if t.error.is_some() {
+                self.tail.push(Line::Error(i));
+            }
+            if !t.status.is_terminal() && t.reply.is_empty() {
+                self.tail.push(Line::Working(i));
+            }
+        }
+        for (i, t) in turns
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| !t.status.is_terminal())
+        {
+            for j in t.tools.len().saturating_sub(8)..t.tools.len() {
+                self.tail.push(Line::Tool(i, j));
+            }
+            question |= t.interaction.is_some();
+        }
+        if question {
+            self.tail.push(Line::Question);
+        }
+        self.list.splice(prefix..prefix + old, self.tail.len());
+        if following {
+            self.end();
+        }
+    }
+    pub fn first(&self) {
+        self.follow.set(false);
+        self.list.scroll_to(ListOffset { item_ix: 0, offset_in_item: px(0.) });
+        self.compact_scroll.set_offset(gpui::point(px(0.), px(0.)));
+    }
+
+    pub fn page(&self, distance: Pixels) {
+        if self.virtualized() {
+            self.list.scroll_by(distance);
+            self.follow.set(self.list.logical_scroll_top().item_ix >= self.list.item_count());
+        } else {
+            let previous = self.compact_scroll.offset();
+            let max = self.compact_scroll.max_offset().height;
+            self.compact_scroll.set_offset(gpui::point(previous.x, (previous.y - distance).clamp(-max, px(0.))));
+        }
+    }
+
+    pub fn end(&self) {
+        self.follow.set(true);
+        let count = self.list.item_count();
+        self.list.scroll_to(ListOffset {
+            item_ix: count,
+            offset_in_item: px(0.),
+        });
+        self.compact_scroll.scroll_to_bottom();
+    }
+    pub fn virtualized(&self) -> bool {
+        self.len() > SMALL_THREAD
+    }
+    pub fn len(&self) -> usize {
+        self.portable.len() + self.tail.len()
+    }
+    pub fn line(&self, index: usize) -> Option<Line> {
+        if let Some(i) = self.portable.get(index) {
+            Some(Line::Portable(*i))
+        } else {
+            self.tail.get(index - self.portable.len()).copied()
+        }
+    }
+    pub fn portable_window(&self) -> impl Iterator<Item = usize> + '_ {
+        let top = if self.virtualized() {
+            self.list.logical_scroll_top().item_ix.saturating_sub(48)
+        } else {
+            0
+        };
+        self.portable
+            .iter()
+            .skip(top)
+            .take(if self.virtualized() {
+                96
+            } else {
+                self.portable.len()
+            })
+            .copied()
+    }
+}
+actions!(
+    chat_navigation,
+    [FirstMessage, LastMessage, PageUpMessages, PageDownMessages]
+);
+pub fn bind(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("home", FirstMessage, Some("ChatTranscript")),
+        KeyBinding::new("end", LastMessage, Some("ChatTranscript")),
+        KeyBinding::new("pageup", PageUpMessages, Some("ChatTranscript")),
+        KeyBinding::new("pagedown", PageDownMessages, Some("ChatTranscript")),
+    ]);
+}

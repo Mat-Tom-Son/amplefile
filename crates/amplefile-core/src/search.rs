@@ -34,6 +34,8 @@ pub struct NameMatch {
     pub name: String,
     pub kind: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub size_bytes: Option<u64>,
     pub updated_at: String,
 }
@@ -44,8 +46,13 @@ pub struct TextMatch {
     pub line: u64,
     pub preview: String,
 }
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Default, Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct NameCoverage {
+    pub visited_entries: usize,
+    pub complete: bool,
+}
+#[derive(Clone, Debug, Default)]
 pub struct SearchCoverage {
     pub ignored: u64,
     pub internal: u64,
@@ -57,6 +64,45 @@ pub struct SearchCoverage {
     pub scanned_bytes: usize,
     pub visited_entries: usize,
     pub complete: bool,
+    pub names: Option<NameCoverage>,
+    pub text_complete: bool,
+    standard: bool,
+    hidden: u64,
+    generated: u64,
+    other_filesystem: u64,
+    stopped_by: Option<&'static str>,
+}
+impl Serialize for SearchCoverage {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut keys = s.serialize_map(None)?;
+        for (k, v) in [
+            ("internal", self.internal),
+            ("symbolicLink", self.symbolic_link),
+            ("binary", self.binary),
+            ("unreadable", self.unreadable),
+            ("changed", self.changed),
+            ("nonRegular", self.non_regular),
+        ] {
+            keys.serialize_entry(k, &v)?;
+        }
+        keys.serialize_entry("scannedBytes", &self.scanned_bytes)?;
+        keys.serialize_entry("consistency", "live")?;
+        keys.serialize_entry("complete", &self.complete)?;
+        if self.standard {
+            keys.serialize_entry("visitedEntries", &self.visited_entries)?;
+            keys.serialize_entry("stoppedBy", &self.stopped_by)?;
+            keys.serialize_entry("hidden", &self.hidden)?;
+            keys.serialize_entry("generated", &self.generated)?;
+            keys.serialize_entry("otherFilesystem", &self.other_filesystem)?;
+            keys.serialize_entry("oversized", &0)?;
+        } else {
+            keys.serialize_entry("ignored", &self.ignored)?;
+            keys.serialize_entry("names", &self.names)?;
+            keys.serialize_entry("textComplete", &self.text_complete)?;
+        }
+        keys.end()
+    }
 }
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -71,7 +117,7 @@ pub struct SearchPage {
     pub coverage: SearchCoverage,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Frame {
     path: String,
     dev: u64,
@@ -98,12 +144,137 @@ struct Position {
 }
 #[derive(Serialize, Deserialize)]
 struct Cursor {
+    #[serde(default)]
+    names: Option<NameWalk>,
     scope: String,
     stack: Vec<Frame>,
     current: Option<Position>,
     incomplete: bool,
     #[serde(default)]
     transcript: ChatCursor,
+}
+#[derive(Serialize, Deserialize, Default)]
+struct NameWalk {
+    stack: Vec<Frame>,
+    incomplete: bool,
+}
+fn name_row(
+    scope: &Scope,
+    p: &Path,
+    n: &str,
+    metadata: &Metadata,
+) -> io::Result<Option<NameMatch>> {
+    let mut hit = row(path_text(p)?, n, metadata)?;
+    if metadata.is_symlink() {
+        let actual = scope.path.join(p);
+        let target = std::fs::metadata(&actual).ok();
+        if target.as_ref().is_some_and(|m| !m.is_dir() && !m.is_file()) {
+            return Ok(None);
+        }
+        let location = actual
+            .canonicalize()
+            .or_else(|_| std::fs::read_link(&actual).map(|v| actual.parent().unwrap().join(v)))?;
+        let kind = if target.as_ref().is_some_and(|m| m.is_dir()) {
+            "folder"
+        } else if target.is_some() {
+            "file"
+        } else {
+            "missing"
+        };
+        hit.kind = if kind == "folder" { "folder" } else { "file" };
+        hit.link = Some(serde_json::json!({"target":kind,"targetPath":location}));
+        // The release lists links with Node’s non-bigint Stats Date, which rounds fractional milliseconds.
+        let shown = target.as_ref().unwrap_or(metadata);
+        let millis = (shown.mtime() as f64 * 1000. + shown.mtime_nsec() as f64 / 1_000_000. + 0.5)
+            .floor() as i64;
+        hit.updated_at = DateTime::from_timestamp_millis(millis)
+            .ok_or_else(|| invalid("Invalid link date."))?
+            .to_rfc3339_opts(SecondsFormat::Millis, true);
+        hit.size_bytes = target.filter(|m| m.is_file()).map(|m| m.len());
+    }
+    Ok(Some(hit))
+}
+fn name_page(
+    scope: &Scope,
+    walk: &mut NameWalk,
+    needle: &str,
+    rules: &Gitignore,
+    results: &mut Vec<NameMatch>,
+    mut visited: usize,
+) -> io::Result<NameCoverage> {
+    while let Some(frame) = walk.stack.last_mut() {
+        let Ok(dir) = dir_at(scope, Path::new(&frame.path)) else {
+            walk.incomplete = true;
+            walk.stack.pop();
+            continue;
+        };
+        let st = fs::fstat(&dir)?;
+        if crate::portable::device(&st) != frame.dev || st.st_ino != frame.ino {
+            walk.incomplete = true;
+            walk.stack.pop();
+            continue;
+        }
+        if frame.batch.is_empty() && !frame.eof && next_batch(&dir, frame).is_err() {
+            walk.incomplete = true;
+            walk.stack.pop();
+            continue;
+        }
+        let Some(name) = frame.batch.pop_front() else {
+            walk.stack.pop();
+            continue;
+        };
+        let path = Path::new(&frame.path).join(&name);
+        if ignored(scope, &path, rules) {
+            frame.after = Some(name);
+            continue;
+        }
+        let info = match fs::statat(&dir, name.as_str(), AtFlags::SYMLINK_NOFOLLOW) {
+            Ok(s) => s,
+            Err(_) => {
+                walk.incomplete = true;
+                frame.after = Some(name);
+                continue;
+            }
+        };
+        if !matches!(
+            DiskType::from_raw_mode(info.st_mode),
+            DiskType::Directory | DiskType::RegularFile | DiskType::Symlink
+        ) {
+            frame.after = Some(name);
+            continue;
+        }
+        if visited >= 20_000 || results.len() >= 500 {
+            break;
+        }
+        visited += 1;
+        frame.after = Some(name.clone());
+        if name.to_lowercase().contains(needle) {
+            let matched = std::fs::symlink_metadata(scope.path.join(&path)).and_then(|m| {
+                if m.ino() != info.st_ino || m.dev() != crate::portable::device(&info) {
+                    return Ok(None);
+                }
+                name_row(scope, &path, &name, &m)
+            });
+            match matched {
+                Ok(Some(row)) => results.push(row),
+                _ => walk.incomplete = true,
+            }
+        }
+        if DiskType::from_raw_mode(info.st_mode) == DiskType::Directory {
+            let child = child_dir(&dir, &name).and_then(|d| {
+                scope.assert_own_dir(&d)?;
+                new_frame(&d, &path)
+            });
+            match child {
+                Ok(f) => walk.stack.push(f),
+                Err(_) => walk.incomplete = true,
+            }
+        }
+    }
+    Ok(NameCoverage {
+        visited_entries: visited,
+        complete: walk.stack.is_empty() && !walk.incomplete,
+    })
 }
 fn version(m: &Metadata) -> String {
     format!(
@@ -187,6 +358,7 @@ fn row(path: &str, name: &str, meta: &Metadata) -> io::Result<NameMatch> {
     Ok(NameMatch {
         path: path.into(),
         name: name.into(),
+        link: None,
         kind: if meta.is_dir() {
             "folder"
         } else if meta.is_symlink() {
@@ -563,6 +735,8 @@ fn run_search(
         query: query.into(),
         ..Default::default()
     };
+    page.coverage.standard = plain;
+    let mut first_visited = 0;
     let mut cursor = if let Some(encoded) = options.cursor.as_deref() {
         if encoded.len() > 1024 * 1024 {
             return Err(invalid("Invalid search cursor."));
@@ -579,6 +753,9 @@ fn run_search(
                 && !ignored(&scope, path, &rules)
         };
         if signature != cursor.scope
+            || cursor.names.as_ref().is_some_and(|n| {
+                n.stack.len() > 1024 || n.stack.iter().any(|f| !permitted(&f.path))
+            })
             || cursor.stack.len() > 1024
             || cursor.stack.iter().any(|f| !permitted(&f.path))
             || cursor
@@ -592,6 +769,7 @@ fn run_search(
     } else {
         let mut cursor = Cursor {
             scope: signature,
+            names: None,
             stack: vec![],
             current: None,
             incomplete: false,
@@ -611,17 +789,53 @@ fn run_search(
                     .stack
                     .push(new_frame(&dir_at(&scope, selected)?, selected)?),
                 DiskType::RegularFile => {
+                    first_visited = 1;
                     let m = file_at(&parent, &name)?.metadata()?;
                     if name.to_lowercase().contains(&needle) {
                         page.names.push(row(path_text(selected)?, &name, &m)?);
                     }
                     cursor.current = Some(file_start(path_text(selected)?, &m));
                 }
+                DiskType::Symlink if !plain => {
+                    first_visited = 1;
+                    page.coverage.symbolic_link += 1;
+                    if name.to_lowercase().contains(&needle)
+                        && let Some(r) = name_row(
+                            &scope,
+                            selected,
+                            &name,
+                            &std::fs::symlink_metadata(scope.path.join(selected))?,
+                        )?
+                    {
+                        page.names.push(r);
+                    }
+                }
                 _ => page.coverage.non_regular += 1,
             }
         }
+        if include_files && !plain {
+            cursor.names = Some(NameWalk {
+                stack: cursor.stack.clone(),
+                incomplete: false,
+            });
+        }
         cursor
     };
+    let mut independent = if plain {
+        vec![]
+    } else {
+        std::mem::take(&mut page.names)
+    };
+    if let Some(names) = cursor.names.as_mut() {
+        page.coverage.names = Some(name_page(
+            &scope,
+            names,
+            &needle,
+            &rules,
+            &mut independent,
+            first_visited,
+        )?);
+    }
     while page.files.len() + page.names.len() < options.max_matches
         && page.scanned_files < options.max_scanned_files
         && page.coverage.scanned_bytes < options.max_scanned_bytes
@@ -692,7 +906,22 @@ fn run_search(
             page.coverage.internal += 1;
             continue;
         }
+        if scope.contains(&path).is_err() {
+            page.coverage.internal += 1;
+            continue;
+        }
         if skip_plain(&path) || ignored(&scope, &path, &rules) {
+            if plain {
+                if !options.show_hidden
+                    && path
+                        .components()
+                        .any(|c| c.as_os_str().as_encoded_bytes().starts_with(b"."))
+                {
+                    page.coverage.hidden += 1
+                } else {
+                    page.coverage.generated += 1
+                }
+            }
             page.coverage.ignored += 1;
             continue;
         }
@@ -707,6 +936,7 @@ fn run_search(
             continue;
         }
         if plain && info.st_dev != volume {
+            page.coverage.other_filesystem += 1;
             page.coverage.ignored += 1;
             continue;
         }
@@ -721,6 +951,7 @@ fn run_search(
                         .iter()
                         .any(|n| fs::statat(&child, *n, AtFlags::SYMLINK_NOFOLLOW).is_ok())
                 {
+                    page.coverage.generated += 1;
                     page.coverage.ignored += 1;
                     continue;
                 }
@@ -728,7 +959,7 @@ fn run_search(
                     page.coverage.ignored += 1;
                     continue;
                 }
-                if name.to_lowercase().contains(&needle) {
+                if plain && name.to_lowercase().contains(&needle) {
                     page.names.push(row(
                         text,
                         &name,
@@ -743,7 +974,7 @@ fn run_search(
                     continue;
                 };
                 let m = file.metadata()?;
-                if name.to_lowercase().contains(&needle) {
+                if plain && name.to_lowercase().contains(&needle) {
                     page.names.push(row(text, &name, &m)?)
                 }
                 cursor.current = Some(file_start(text, &m));
@@ -753,6 +984,13 @@ fn run_search(
         }
     }
     cursor.incomplete |= page.coverage.unreadable + page.coverage.changed > 0;
+    while cursor
+        .stack
+        .last()
+        .is_some_and(|f| f.eof && f.batch.is_empty())
+    {
+        cursor.stack.pop();
+    }
     let file_more = cursor.current.is_some() || !cursor.stack.is_empty();
     let mut chat_more = include_chats && !cursor.transcript.done;
     if !file_more && chat_more && page.files.len() + page.names.len() < options.max_matches {
@@ -760,12 +998,32 @@ fn run_search(
         chat_more = !cursor.transcript.done;
         cursor.incomplete |= page.coverage.unreadable + page.coverage.changed > 0;
     }
-    let more = file_more || chat_more;
+    let names_more = cursor.names.as_ref().is_some_and(|n| !n.stack.is_empty());
+    let text_more = file_more || chat_more;
+    let more = text_more || names_more;
+    if !plain {
+        page.names = independent;
+    }
+    page.coverage.text_complete = !text_more && !cursor.incomplete;
+    if plain && more {
+        page.coverage.stopped_by = Some(
+            if page.names.len() + page.files.len() >= options.max_matches {
+                "matches"
+            } else if page.scanned_files >= options.max_scanned_files {
+                "files"
+            } else if page.coverage.scanned_bytes >= options.max_scanned_bytes {
+                "bytes"
+            } else {
+                "entries"
+            },
+        );
+    }
     page.truncated = more;
     if more {
         page.next_cursor = Some(URL_SAFE_NO_PAD.encode(serde_json::to_vec(&cursor)?));
     }
-    page.coverage.complete = !more && !cursor.incomplete;
+    page.coverage.complete =
+        page.coverage.text_complete && page.coverage.names.as_ref().is_none_or(|n| n.complete);
     Ok(page)
 }
 fn hex_digest(input: &[u8]) -> String {

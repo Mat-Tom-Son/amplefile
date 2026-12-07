@@ -27,6 +27,13 @@ pub enum Automations {
         receipt: ReceiptId,
     },
     Disable(AutomationId),
+    Delete(AutomationId),
+    Restore {
+        #[arg(long)]
+        receipt: Uuid,
+        #[command(flatten)]
+        request: ReceiptId,
+    },
     Run(AutomationId),
     Stop(AutomationId),
     Status {
@@ -60,7 +67,7 @@ pub enum RecentlyDeleted {
         receipt: ReceiptId,
     },
 }
-fn perform(root: &Path, receipt: ReceiptId, act: ManagementAct) -> io::Result<Output> {
+pub(super) fn perform(root: &Path, receipt: ReceiptId, act: ManagementAct) -> io::Result<Output> {
     let id = receipt.get();
     let name = act.name();
     Ok(Output::act(
@@ -90,6 +97,16 @@ pub fn automations(root: &Path, action: Automations) -> io::Result<Output> {
             receipt,
             ManagementAct::EnableAutomation {
                 proposal: std::path::absolute(proposal)?,
+            },
+        ),
+        Automations::Delete(a) => (
+            a.receipt,
+            ManagementAct::DeleteAutomation { id: a.automation },
+        ),
+        Automations::Restore { receipt, request } => (
+            request,
+            ManagementAct::RestoreAutomation {
+                deleted_by: receipt,
             },
         ),
         Automations::Disable(a) => (
@@ -124,16 +141,20 @@ pub fn automations(root: &Path, action: Automations) -> io::Result<Output> {
             let start = Instant::now();
             let timeout = Duration::from_secs(timeout);
             loop {
+                let receipt = Uuid::new_v4();
                 let value = host.management(
-                    Uuid::new_v4(),
+                    receipt,
                     ManagementAct::AutomationStatus {
                         id: automation.clone(),
                         run: Some(run.clone()),
                     },
                     Surface::Cli,
                 )?;
-                if value["running"] == false {
-                    return Ok(Output::read("automations.wait", value));
+                if value["run"]["state"] == "settled" {
+                    let success = value["run"]["outcome"] == "success";
+                    let mut output = Output::act("automations.status",receipt,value);
+                    if !success { output.exit_code = std::process::ExitCode::FAILURE; }
+                    return Ok(output);
                 }
                 if start.elapsed() >= timeout {
                     return Err(io::Error::new(

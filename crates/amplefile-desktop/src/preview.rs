@@ -1,5 +1,6 @@
 use super::*;
-use gpui::{Div, Image, ImageFormat, ObjectFit, SharedString, div, img, rgb, uniform_list};
+use crate::appearance::rgb;
+use gpui::{Div, Image, ImageFormat, ObjectFit, SharedString, div, img, uniform_list};
 use gpui_component::button::Button;
 use rustix::fs::{Mode, OFlags};
 use std::{

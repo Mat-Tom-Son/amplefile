@@ -7,17 +7,19 @@
       "id": "UI-01",
       "Linux": {
         "reference": {
-          "status": "virtual-display 1,000-file pilot measured; formal workload pending",
+          "status": "12 paired 1,000-file app launches under a window manager, eligible selection and Info verified; three paired 10k and 100k trials also observed",
           "evidence": [
-            "window/evidence/raw.json",
-            "window/README.md"
+            "window/evidence-managed/raw.json",
+            "window/evidence-managed/launch-interval.json",
+            "large-folders/README.md"
           ]
         },
         "rust": {
-          "status": "virtual-display 1,000-file pilot measured; formal workload pending",
+          "status": "12 paired 1,000-file app launches under a window manager, eligible selection and Info verified; three paired 10k and 100k trials also observed",
           "evidence": [
-            "window/evidence/raw.json",
-            "window/README.md"
+            "window/evidence-managed/raw.json",
+            "window/evidence-managed/launch-interval.json",
+            "large-folders/README.md"
           ]
         }
       },
@@ -34,10 +36,18 @@
       "id": "UI-02",
       "Linux": {
         "reference": {
-          "status": "pending"
+          "status": "large-folder wheel-to-paint measured on Xvfb. Median regression observed; physical input-to-display qualification remains open",
+          "evidence": [
+            "large-folders/window-linux.json",
+            "large-folders/README.md"
+          ]
         },
         "rust": {
-          "status": "pending"
+          "status": "large-folder wheel-to-paint measured on Xvfb. Median regression observed; physical input-to-display qualification remains open",
+          "evidence": [
+            "large-folders/window-linux.json",
+            "large-folders/README.md"
+          ]
         }
       },
       "macOS": {
@@ -53,17 +63,15 @@
       "id": "RES-01",
       "Linux": {
         "reference": {
-          "status": "unindexed short idle pilot measured; indexed workload pending",
+          "status": "ten-minute indexed idle with a ready Worker and an open file window measured. Repetitions and two-window workload pending",
           "evidence": [
-            "window/evidence/raw.json",
-            "window/README.md"
+            "idle/linux-release.json"
           ]
         },
         "rust": {
-          "status": "unindexed short idle pilot measured; indexed workload pending",
+          "status": "ten-minute indexed idle exposed an embedding helper residency regression. Idle release under verification",
           "evidence": [
-            "window/evidence/raw.json",
-            "window/README.md"
+            "idle/linux-before-idle-release.json"
           ]
         }
       },
@@ -140,7 +148,11 @@
           "status": "pending"
         },
         "rust": {
-          "status": "pending"
+          "status": "History with released object format, guarded cross-device moves and restart recovery exercised on Linux; full file-operation matrix remains open",
+          "evidence": [
+            "../../crates/amplefile-core/tests/history.rs",
+            "../../crates/amplefile-core/tests/transfer.rs"
+          ]
         }
       },
       "macOS": {
@@ -156,13 +168,22 @@
       "id": "SEARCH-01",
       "Linux": {
         "reference": {
-          "status": "pending"
-        },
-        "rust": {
-          "status": "rank quality measured on release corpus; complete indexing workload pending",
+          "status": "same released 64-query corpus and target index, lexical and hybrid quality and warmed query latency measured",
           "evidence": [
             "search/linux-lexical.json",
             "search/linux-hybrid.json",
+            "search/linux-lexical-timing.json",
+            "search/linux-hybrid-timing.json",
+            "search/README.md"
+          ]
+        },
+        "rust": {
+          "status": "same released 64-query corpus and target index, lexical and hybrid quality and warmed query latency measured",
+          "evidence": [
+            "search/linux-lexical.json",
+            "search/linux-hybrid.json",
+            "search/linux-lexical-timing.json",
+            "search/linux-hybrid-timing.json",
             "search/README.md"
           ]
         }
@@ -199,10 +220,24 @@
       "id": "UPGRADE-01",
       "Linux": {
         "reference": {
-          "status": "pending"
+          "status": "installed release, native upgrade, shared Chat continuation and rollback verified on one disposable profile",
+          "evidence": [
+            "profile/upgrade.json",
+            "profile/rollback.json",
+            "profile/continue-worker.json",
+            "profile/rollback-worker.json",
+            "profile/README.md"
+          ]
         },
         "rust": {
-          "status": "pending"
+          "status": "installed release, native upgrade, shared Chat continuation and rollback verified on one disposable profile",
+          "evidence": [
+            "profile/upgrade.json",
+            "profile/rollback.json",
+            "profile/continue-worker.json",
+            "profile/rollback-worker.json",
+            "profile/README.md"
+          ]
         }
       },
       "macOS": {
@@ -272,7 +307,11 @@
           "status": "pending"
         },
         "rust": {
-          "status": "pending"
+          "status": "real AT-SPI file selection, inspector, earlier file version restore, undo and opening Search verified",
+          "evidence": [
+            "accessibility/README.md",
+            "accessibility/linux.json"
+          ]
         }
       },
       "macOS": {
@@ -291,10 +330,11 @@
           "status": "pending"
         },
         "rust": {
-          "status": "real Claude Code, Codex, Copilot and Pi local turns; Antigravity protocol handshake",
+          "status": "genuine Claude Code, Codex, Copilot and Pi loopback model turns. Google ACP handshake, separate managed installations and real vendor setup probes",
           "evidence": [
-            "linux-rust-worker.json",
-            "linux-harnesses.json"
+            "linux-rust-harness-protocols.json",
+            "linux-rust-harness-setup.json",
+            "linux-rust-codex-install.json"
           ]
         }
       },
@@ -314,7 +354,11 @@
           "status": "pending"
         },
         "rust": {
-          "status": "pending"
+          "status": "private Linux portal, X11 and Wayland parent windows, file selection, tray reactivation, FileManager1; additional desktop and hardware coverage remains open",
+          "evidence": [
+            "linux-rust-file-manager.json",
+            "../../crates/amplefile-desktop/examples/window-smoke.rs"
+          ]
         }
       },
       "macOS": {
@@ -355,9 +399,10 @@
           "status": "pending"
         },
         "rust": {
-          "status": "private native folder bundle booted; distribution and updates pending",
+          "status": "Fedora local RPM verified by digest, manifest comparison, extraction, real Worker turn and reopening; upgrades and public packaging remain open",
           "evidence": [
-            "linux-rust-worker.json"
+            "linux-rust-worker.json",
+            "linux-rpm.json"
           ]
         }
       },

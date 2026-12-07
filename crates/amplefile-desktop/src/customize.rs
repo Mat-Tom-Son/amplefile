@@ -1,13 +1,15 @@
 use super::*;
+use crate::appearance::rgb;
 use amplefile_core::RoleFields;
-use amplefile_host::{FolderAct, HostClient, Surface};
-use gpui::{FontWeight, div, rgb};
+use amplefile_host::{AppearanceAct, FolderAct, HostClient, Surface};
+use gpui::{FontWeight, div};
 use gpui_component::{
     button::Button,
     input::{Input, InputState},
 };
 
 struct Customize {
+    focus: FocusHandle,
     folder: ConnectedFolder,
     state: PathBuf,
     inputs: [Entity<InputState>; 5],
@@ -16,6 +18,128 @@ struct Customize {
     notice: Option<String>,
 }
 impl Customize {
+    fn change_appearance(&mut self, act: AppearanceAct, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        let id = self.folder.id.clone();
+        let state = self.state.clone();
+        let save = cx.background_executor().spawn(async move {
+            HostClient::launch(&state)?.act(
+                Uuid::new_v4(),
+                &id,
+                FolderAct::Appearance(act),
+                Surface::MainWindow,
+            )
+        });
+        cx.spawn(async move |this, cx| {
+            let result = save.await;
+            let _ = this.update(cx, |this, cx| {
+                this.busy = false;
+                this.notice = Some(match result {
+                    Ok(_) => "Appearance updated".into(),
+                    Err(e) => e.to_string(),
+                });
+                cx.notify()
+            });
+        })
+        .detach();
+        cx.notify()
+    }
+    fn import(&mut self, w: &Window, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Import Appearance".into()),
+        });
+        cx.spawn_in(w, async move |this, w| {
+            if let Ok(Ok(Some(paths))) = paths.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                let _ = this.update(w, |this, cx| {
+                    this.change_appearance(
+                        AppearanceAct::Apply {
+                            proposal: Some(path),
+                            color: None,
+                            icon: None,
+                            banner_image: None,
+                        },
+                        cx,
+                    )
+                });
+            }
+        })
+        .detach()
+    }
+    fn appearance(&self, cx: &Context<Self>) -> gpui::Div {
+        let mut swatches = div().flex().gap(px(8.));
+        for (i, (label, color)) in [
+            ("Rose", 0xf06485),
+            ("Blue", 0x5babe2),
+            ("Teal", 0x6aafb3),
+            ("Green", 0x86b776),
+            ("Gold", 0xe2ac56),
+            ("Purple", 0xa98cda),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            swatches = swatches.child(
+                Button::new(("color", i))
+                    .compact()
+                    .tooltip(label)
+                    .size(px(24.))
+                    .bg(rgb(color))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.change_appearance(
+                            AppearanceAct::Apply {
+                                proposal: None,
+                                color: Some(format!("#{color:06x}")),
+                                icon: None,
+                                banner_image: None,
+                            },
+                            cx,
+                        )
+                    })),
+            );
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child("Appearance")
+            .child(swatches)
+            .child(
+                div()
+                    .flex()
+                    .gap(px(6.))
+                    .child(
+                        Button::new("import-appearance")
+                            .compact()
+                            .label("Import Appearance…")
+                            .on_click(cx.listener(|this, _, w, cx| this.import(w, cx))),
+                    )
+                    .child(
+                        Button::new("reset-appearance")
+                            .compact()
+                            .label("Reset")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.change_appearance(AppearanceAct::Reset, cx)
+                            })),
+                    )
+                    .child(
+                        Button::new("undo-appearance")
+                            .compact()
+                            .label("Undo")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.change_appearance(AppearanceAct::Undo, cx)
+                            })),
+                    ),
+            )
+    }
+
     fn read(&mut self, w: &Window, cx: &mut Context<Self>) {
         let folder = self.folder.clone();
         let state = self.state.clone();
@@ -115,6 +239,8 @@ impl Render for Customize {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut body = div()
             .id("customize")
+            .track_focus(&self.focus)
+            .on_action(|_: &crate::tabs::CloseTab, w, _| w.remove_window())
             .size_full()
             .overflow_y_scroll()
             .flex()
@@ -133,6 +259,7 @@ impl Render for Customize {
         if !self.loaded {
             return body.child(self.notice.clone().unwrap_or_else(|| "Loading…".into()));
         }
+        body = body.child(self.appearance(cx));
         for (i, label) in [
             "Role Purpose",
             "Ask For",
@@ -177,7 +304,10 @@ pub fn open(folder: ConnectedFolder, state: PathBuf, cx: &mut App) {
     if let Err(e) = cx.open_window(options, move |w, cx| {
         w.set_window_title("Customize Connected Folder");
         let view = cx.new(|cx| {
+            let focus = cx.focus_handle();
+            focus.focus(w);
             let mut view = Customize {
+                focus,
                 folder,
                 state,
                 inputs: std::array::from_fn(|index| {

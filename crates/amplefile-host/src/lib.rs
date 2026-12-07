@@ -1,5 +1,7 @@
 //! A window can disappear while its Worker runs. One private Engine process
 //! per app profile owns turns; windows and the CLI only hold client handles.
+#[cfg(target_os="linux")]
+mod linux_tray;
 mod appearance;
 mod chat_edit;
 mod conversation;
@@ -16,6 +18,7 @@ pub use folder_act::{FolderAct, folder_ref};
 mod command_line;
 mod ledger;
 mod management;
+mod receipt_journal;
 mod templates;
 use ledger::Ledger;
 pub use management::ManagementAct;
@@ -161,7 +164,9 @@ impl HostClient {
     }
     fn call<T: DeserializeOwned>(&self, command: Command) -> io::Result<T> {
         let mut stream = UnixStream::connect(&self.socket)?;
-        stream.set_read_timeout(Some(Duration::from_secs(120)))?;
+        if !matches!(&command, Command::WindowAction{action:WindowAction::Compress{..}|WindowAction::Extract{..},..}){
+            stream.set_read_timeout(Some(Duration::from_secs(120)))?;
+        }
         stream.set_write_timeout(Some(IO_TIMEOUT))?;
         wire::write(
             &mut stream,
@@ -173,8 +178,27 @@ impl HostClient {
         )?;
         wire::read::<Response>(&mut stream)?.into_result()
     }
+    pub fn harness_updates(&self, refresh: bool) -> io::Result<Vec<amplefile_engine::HarnessUpdate>> {
+        self.call(Command::HarnessUpdates{refresh})
+    }
+    pub fn harness_setup_states(&self) -> io::Result<Vec<(amplefile_engine::Harness,amplefile_engine::SetupState)>> {
+        self.call(Command::HarnessSetupStates)
+    }
+    pub fn harness_setup(&self,harness:amplefile_engine::Harness,request:amplefile_engine::SetupRequest) -> io::Result<Option<amplefile_engine::SetupState>> {
+        self.call(Command::HarnessSetup{harness,request})
+    }
     pub fn model_catalog(&self, refresh: bool) -> io::Result<Vec<amplefile_engine::HarnessModels>> {
         self.call(Command::Catalog { refresh })
+    }
+    pub fn saved_model(
+        &self,
+        scope: Option<&str>,
+        chat: Option<&str>,
+    ) -> io::Result<Option<amplefile_engine::ModelChoice>> {
+        self.call(Command::SavedModel {
+            scope: scope.map(str::to_owned),
+            chat: chat.map(str::to_owned),
+        })
     }
     pub fn resolve_model(
         &self,
@@ -201,10 +225,13 @@ impl HostClient {
         })
     }
     pub fn window_action(&self, action: WindowAction) -> io::Result<serde_json::Value> {
-        self.call(Command::WindowAction {
-            id: Uuid::new_v4(),
-            action,
-        })
+        self.window_action_with_id(Uuid::new_v4(),action)
+    }
+    pub fn window_action_with_id(&self,id:Uuid,action:WindowAction)->io::Result<serde_json::Value>{
+        self.call(Command::WindowAction{id,action})
+    }
+    pub fn file_operation_status(&self,operation:Uuid)->io::Result<Option<amplefile_core::FileOperationStatus>>{
+        self.call(Command::FileOperationStatus{operation})
     }
     pub fn answer_interaction(
         &self,
@@ -299,7 +326,18 @@ impl HostClient {
         act: FolderAct,
         surface: Surface,
     ) -> io::Result<serde_json::Value> {
+        self.act_for(id, selector, act, surface, None)
+    }
+    pub fn act_for(
+        &self,
+        id: Uuid,
+        selector: &str,
+        act: FolderAct,
+        surface: Surface,
+        parent: Option<Uuid>,
+    ) -> io::Result<serde_json::Value> {
         self.call(Command::FolderAct {
+            parent,
             id,
             selector: selector.to_owned(),
             act,
@@ -377,6 +415,7 @@ impl HostClient {
 }
 
 struct Server {
+    file_operations:Mutex<std::collections::HashMap<Uuid,amplefile_core::FileOperation>>,
     appearance_slots: Mutex<std::collections::HashMap<String, appearance::Slot>>,
     automations: amplefile_engine::Automations,
     scheduler: management::Scheduler,
@@ -403,9 +442,12 @@ impl Server {
                 "AmpleFile Engine is quitting",
             )));
         }
-        match request.command{
+        match request.command {
+            Command::FileOperationStatus{operation}=>Response::from_result(self.file_operations.lock().map(|ops|ops.get(&operation).map(|op|op.status())).map_err(|_|io::Error::other("File operations unavailable"))),
             Command::WindowAction{id,action}=>self.perform(id,action.name(),Surface::MainWindow,||{
-                let mut value=self.window_action(id,action)?;value["receiptId"]=serde_json::json!(id);Ok(value)
+                let mut value=self.window_action(id,action)?;
+                value["receiptId"]=serde_json::json!(id);
+                Ok(value)
             }),
             Command::StartAgent{request,surface,attachments}=>self.perform(request.id,"agent.send",surface,||self.engine.start_agent_attached(request,surface.label(),None,&attachments)),
             Command::AnswerInteraction{turn,interaction,answers}=>Response::from_result(self.engine.answer_interaction(turn,&interaction,answers)),
@@ -417,33 +459,23 @@ impl Server {
             }),
             Command::Management{id,surface,act}=>self.perform(id,act.name(),surface,||self.management(id,surface,act)),
             Command::Requests{id,cwd,target}=>self.perform(id,if target.is_some(){"requests.show"}else{"requests.list"},Surface::Cli,||self.request_read(&cwd,target.as_deref())),
+            Command::HarnessUpdates{refresh} => Response::from_result(Ok(self.engine.harness_updates(refresh))),
+            Command::HarnessSetupStates => Response::from_result(Ok(amplefile_engine::Harness::ALL.into_iter().filter_map(|h| self.engine.setup_state(h).map(|s|(h,s))).collect::<Vec<_>>())),
+            Command::HarnessSetup{harness,request} => Response::from_result(self.engine.setup(harness,request)),
             Command::Catalog{refresh}=>Response::from_result(Ok(self.engine.model_catalog(refresh))),
+            Command::SavedModel{scope,chat}=>Response::from_result(self.engine.saved_model(scope.as_deref(),chat.as_deref())),
             Command::ResolveModel{scope,chat}=>Response::from_result(self.engine.resolve_model(scope.as_deref(),chat.as_deref())),
             Command::ChooseModel{id,surface,scope,chat,choice}=>self.perform(id,"connected-folders.worker.model",surface,||self.engine.choose_model(scope.as_deref(),chat.as_deref(),choice)),
-            Command::ActiveTasks{folder_id}=>Response::from_result((|| {
-                let registry=amplefile_core::Registry::load(&self.root)?;
-                let folder=registry.select(&folder_id)?;
-                let tasks=self.engine.list(None)?.into_iter().filter(|r|r.connected_folder_id.as_deref()==Some(folder.id.as_str()) && !r.status.is_terminal()).map(|r|
-                    serde_json::json!({"id":r.request.id,"label":"Worker turn","status":"running","connectedFolderId":folder.id,"updatedAt":conversation::timestamp(r.started_at_ms)})).collect::<Vec<_>>();
-                Ok(tasks)
-            })()),
+            Command::ActiveTasks { folder_id } => Response::from_result(self.active_tasks(&folder_id)),
             Command::Probe{harness}=>Response::from_result(Ok(self.engine.probe(harness))),
-            Command::FolderAct{id,selector,act,surface}=>self.perform(id,act.name(),surface,||self.folder_act(id,selector,act)),
-            Command::EngineOperation{id,selector,op}=>self.perform(id,op.name(),Surface::Cli,||{
-                let reg=amplefile_core::Registry::load(&self.root)?;
-                let owner=selector.as_deref().map(|selector|reg.select(selector)).transpose()?;
-                let owner=owner.map(|f|f.id.as_str());
-                if let Some(removed)=self.engine.removed_folder(owner,&op)? {
-                    let _guard=self.work_fence.write().map_err(|_|io::Error::other("Connected Folder reservation unavailable."))?;
-                    let folder=reg.select(&removed)?;
-                    self.automations.with_folder_removal(&removed,||{
-                        self.assert_settled(folder)?;
-                        self.engine.operate(id,owner,op)
-                    })
-                } else {
-                    self.engine.operate(id,owner,op)
-                }
+            Command::FolderAct {id,selector,act,surface,parent} => self.perform_for(id,act.name(),surface,parent,|| {
+                if let Some(task)=parent { self.engine.require_agent_parent(task)?; }
+                self.folder_act(id,selector,act,parent)
             }),
+            Command::EngineOperation { id, selector, op } => self.perform(
+                id, op.name(), Surface::Cli,
+                || self.engine_operation(id, selector.as_deref(), op)
+            ),
             Command::Ping=>Response::from_result(Ok(())),
             Command::Get{id}=>Response::from_result(self.engine.get(id)),
             Command::List{chat_id}=>Response::from_result(self.engine.list(chat_id.as_deref())),
@@ -463,11 +495,59 @@ impl Server {
             }
         }
     }
+    fn active_tasks(&self, selector: &str) -> io::Result<Vec<serde_json::Value>> {
+        let registry = amplefile_core::Registry::load(&self.root)?;
+        let folder = registry.select(selector)?;
+        let mut tasks = Vec::new();
+        for task in self.engine.list(None)? {
+            if task.connected_folder_id.as_ref() == Some(&folder.id) && !task.status.is_terminal() {
+                tasks.push(serde_json::json!({"id":task.request.id,"label":if task.compaction {"Chat compaction"} else {"Worker turn"},
+                    "status":"running","connectedFolderId":folder.id,"updatedAt":conversation::timestamp(task.started_at_ms)}));
+            }
+        }
+        Ok(tasks)
+    }
+
+    fn engine_operation(
+        &self,
+        id: Uuid,
+        selector: Option<&str>,
+        op: amplefile_engine::EngineOperation,
+    ) -> io::Result<serde_json::Value> {
+        let registry = amplefile_core::Registry::load(&self.root)?;
+        let owner = selector
+            .map(|s| registry.select(s))
+            .transpose()?
+            .map(|f| f.id.as_str());
+        let Some(removed) = self.engine.removed_folder(owner, &op)? else {
+            return self.engine.operate(id, owner, op);
+        };
+        let _guard = self
+            .work_fence
+            .write()
+            .map_err(|_| io::Error::other("Connected Folder reservation unavailable."))?;
+        let folder = registry.select(&removed)?;
+        self.automations.with_folder_removal(&removed, || {
+            self.assert_settled(folder)?;
+            self.engine.operate(id, owner, op)
+        })
+    }
+
     fn perform<T: serde::Serialize>(
         &self,
         id: Uuid,
         name: &str,
         surface: Surface,
+        effect: impl FnOnce() -> io::Result<T>,
+    ) -> Response {
+        self.perform_for(id, name, surface, None, effect)
+    }
+    fn perform_for<T: serde::Serialize>(
+        &self,
+        id: Uuid,
+        name: &str,
+        surface: Surface,
+        parent: Option<Uuid>,
         effect: impl FnOnce() -> io::Result<T>,
     ) -> Response {
         let journal = || {
@@ -476,7 +556,7 @@ impl Server {
                 .map_err(|_| io::Error::other("Receipt journal unavailable"))
         };
         let result = (|| {
-            journal()?.begin(id, name, surface.label())?;
+            journal()?.begin(id, name, surface.label(), parent)?;
             let result =
                 effect().and_then(|data| serde_json::to_value(data).map_err(io::Error::other));
             let error = result.as_ref().err().map(|e| match e.kind() {
@@ -591,15 +671,28 @@ pub fn serve(root: &Path) -> io::Result<()> {
         fs::remove_file(&endpoint.socket)?;
     }
     let listener = UnixListener::bind(&endpoint.socket)?;
+    #[cfg(target_os="linux")] let _status_item=linux_tray::start(root);
     fs::set_permissions(&endpoint.socket, fs::Permissions::from_mode(0o600))?;
     amplefile_core::recover_folder_edits(root)?;
+    amplefile_core::recover_archive_work(root)?;
+    for item in amplefile_core::recover_pending_transfers(root)? {
+        if item.status == "held" {
+            eprintln!("Transfer {} needs recovery: {}", item.receipt, item.error.as_deref().unwrap_or("source or destination changed"));
+        }
+    }
     let engine = Engine::open(root)?;
+    let index = amplefile_core::SmartSearchService::start(root)?;
     let automations = amplefile_engine::Automations::open(root, engine.clone())?;
-    let mut ledger = Ledger::open(&endpoint.state)?;
-    ledger.import_release(root)?;
+    let cli_dir = root.join("cli");
+    private_directory(&cli_dir)?;
+    let receipts = cli_dir.join("receipts");
+    private_directory(&receipts)?;
+    let mut ledger = Ledger::open(&receipts)?;
+    ledger.import_prior(&endpoint.state)?;
     let token = publish_token(&endpoint.state, "session")?;
     let cli_token = publish_token(&endpoint.state, "cli-session")?;
     let server = Arc::new(Server {
+        file_operations:Default::default(),
         appearance_slots: Default::default(),
         automations,
         scheduler: management::Scheduler::default(),
@@ -616,6 +709,10 @@ pub fn serve(root: &Path) -> io::Result<()> {
     let scheduler = thread::Builder::new()
         .name("amplefile-automations".into())
         .spawn(move || owner.scheduler.run(&owner))?;
+    let owner = Arc::clone(&server);
+    let retention = thread::Builder::new()
+        .name("amplefile-retention".into())
+        .spawn(move || owner.scheduler.run_retention(&owner))?;
     // Blocking accept lets an idle Engine sleep without a polling timer.
     let accepted = loop {
         match listener.accept() {
@@ -648,6 +745,8 @@ pub fn serve(root: &Path) -> io::Result<()> {
     }
     server.scheduler.wake();
     let _ = scheduler.join();
+    let _ = retention.join();
+    index.shutdown();
     server.automations.shutdown();
     server.engine.shutdown();
     let _ = fs::remove_file(endpoint.state.join("session"));

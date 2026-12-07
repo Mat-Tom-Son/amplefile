@@ -117,9 +117,10 @@ fn release_relevance_corpus() -> io::Result<()> {
  process.execArgv.length=0; const load=file=>import(pathToFileURL(base+'/'+file));const {recallConnectedFolder}=await load('index/recall.js');
  const {ConnectedFolderIndexService}=await load('index/indexer.js');const {noEmbedder,LlamaIndexEmbedder}=await load('index/embedder.js');const embedder=process.env.AMPLEFILE_INDEX_MODEL?new LlamaIndexEmbedder({gpu:false,threads:2}):noEmbedder; if(embedder!==noEmbedder){const [probe]=await embedder.embed([{text:'vaccine'}],undefined,{priority:'background'});if(!probe?.vector)throw Error('Release embedding missing: '+(embedder.unavailableReason()??JSON.stringify(probe)));}
  if(write==='true'){const folder={id,connectedFolderRoot:root};const index=new ConnectedFolderIndexService({embedder,resolve:async()=>folder,delays:{shownMs:600000,changedMs:600000,turnMs:600000,retryMs:600000},extract:{pdf:null}});await index.configure(folder,{mode:'on'});await index.sync(folder);globalThis.index=index;}
- const queries=JSON.parse(await fs.readFile(corpus)).queries; const results=[];
+ const queries=JSON.parse(await fs.readFile(corpus)).queries; const results=[];const timings=[];
  for(const {query} of queries){let r=await recallConnectedFolder(root,query,{limit:10,embedder});results.push(r.hits.map(h=>({path:h.path,strength:h.strength,reasons:h.reasons})));}
- await globalThis.index?.close();await embedder.close?.();console.log(JSON.stringify(results));
+ if(process.env.AMPLEFILE_SEARCH_TIMING_RECEIPT) for(let round=0;round<3;round++) for(let i=0;i<queries.length;i++){const id=(i*17+round*7)%queries.length;const at=process.hrtime.bigint();await recallConnectedFolder(root,queries[id].query,{limit:10,embedder});timings.push({round,id,us:Number(process.hrtime.bigint()-at)/1000});}
+ await globalThis.index?.close();await embedder.close?.();console.log(JSON.stringify({results,timings,node:process.version}));
  "#]).arg(&modules).arg(&root).arg(&folder.id).arg(&source).arg(write.to_string()).env("AMPLEFILE_STATE_DIR",&state).env("HOME",temp.path()).output()?;
         assert!(
             out.status.success(),
@@ -129,6 +130,8 @@ fn release_relevance_corpus() -> io::Result<()> {
         Ok(serde_json::from_slice(&out.stdout)?)
     };
     let mut profiles = Vec::new();
+    let mut timing_profiles = Vec::new();
+    let timing_path = std::env::var_os("AMPLEFILE_SEARCH_TIMING_RECEIPT");
     let mut compare = |phase: &str, expected: &Value| -> io::Result<()> {
         let mut per_query = Vec::new();
         let mut top1 = 0;
@@ -141,7 +144,7 @@ fn release_relevance_corpus() -> io::Result<()> {
             .as_array()
             .unwrap()
             .iter()
-            .zip(expected.as_array().unwrap())
+            .zip(expected["results"].as_array().unwrap())
         {
             let response = smart_search(&state, &folder, q["query"].as_str().unwrap(), 10)?;
             let native:Vec<_>=response.hits.iter().map(|h|serde_json::json!({"path":h.path,"strength":h.strength,"reasons":h.reasons})).collect();
@@ -187,6 +190,26 @@ fn release_relevance_corpus() -> io::Result<()> {
                 relevant3 +=
                     usize::from(hits.iter().take(3).any(|s| relevant.iter().any(|v| v == s)));
             }
+        }
+        if timing_path.is_some() {
+            assert!(
+                !std::hint::black_box(cfg!(debug_assertions)),
+                "Use cargo test --release for timings."
+            );
+            let qs = corpus["queries"].as_array().unwrap();
+            let mut raw = Vec::new();
+            for round in 0..3 {
+                for i in 0..qs.len() {
+                    let id = (i * 17 + round * 7) % qs.len();
+                    let start = std::time::Instant::now();
+                    let result =
+                        smart_search(&state, &folder, qs[id]["query"].as_str().unwrap(), 10)?;
+                    let us = start.elapsed().as_secs_f64() * 1e6;
+                    std::hint::black_box(result);
+                    raw.push(serde_json::json!({"round":round,"id":id,"us":us}));
+                }
+            }
+            timing_profiles.push(serde_json::json!({"phase":phase,"release":expected["timings"],"rust":raw,"node":expected["node"]}));
         }
         eprintln!(
             "{phase}: release top-result agreement {top1}/64, identical lists {exact}/64, hit overlap {overlap}/{total}, relevant in top three {relevant3}/{answerable}"
@@ -259,6 +282,26 @@ fn release_relevance_corpus() -> io::Result<()> {
         )?;
         std::io::Write::write_all(&mut f, b"\n")?;
     }
+    if let Some(output) = timing_path {
+        use sha2::{Digest, Sha256};
+        let mut source_hash = Sha256::new();
+        io::copy(&mut fs::File::open(&source)?, &mut source_hash)?;
+        let mut binary_hash = Sha256::new();
+        io::copy(
+            &mut fs::File::open(std::env::current_exe()?)?,
+            &mut binary_hash,
+        )?;
+        let model = if std::env::var_os("AMPLEFILE_INDEX_MODEL").is_some() {
+            "hybrid"
+        } else {
+            "lexical"
+        };
+        let f = fs::File::create(output)?;
+        serde_json::to_writer(
+            f,
+            &serde_json::json!({"schemaVersion":1,"ranking":model,"platform":std::env::consts::OS,"architecture":std::env::consts::ARCH,"rustBuild":"release","timing":"warm full query, microseconds, 3 permutations after 64 untimed queries","queries":64,"documents":30,"relevanceSha256":format!("{:x}",source_hash.finalize()),"rustTestBinarySha256":format!("{:x}",binary_hash.finalize()),"profiles":timing_profiles}),
+        )?;
+    }
     assert!(Path::new(&dbdir).join("index.sqlite").exists());
     Ok(())
 }
@@ -330,5 +373,101 @@ fn scoped_types_and_paths_are_applied_before_ranking_and_everywhere_groups_follo
             .iter()
             .any(|n| n == "deeper.txt" || n == "connected-folder.json")
     );
+    Ok(())
+}
+
+#[test]
+fn enabled_indexes_follow_content_chat_and_registry_changes_across_two_services() -> io::Result<()>
+{
+    use amplefile_core::SmartSearchService;
+    use std::time::{Duration, Instant};
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().join("state");
+    fs::create_dir(&state)?;
+    let root = temp.path().join("folder");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    let service = SmartSearchService::start(&state)?;
+    let second = SmartSearchService::start(&state)?;
+    let contains = |q: &str| -> bool {
+        smart_search(&state, &folder, q, 5).is_ok_and(|r| r.hits.iter().any(|h| h.fresh))
+    };
+    let wait = |predicate: &dyn Fn() -> bool| -> io::Result<()> {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !predicate() {
+            if Instant::now() >= deadline {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "Timed out waiting for automatic index update.",
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        Ok(())
+    };
+    fs::write(root.join("first.txt"), "telescope prototype")?;
+    std::thread::sleep(Duration::from_millis(450));
+    assert!(
+        !state
+            .join("state/connected-folders")
+            .read_dir()
+            .ok()
+            .is_some_and(|dirs| dirs.flatten().any(|d| d.path().join("index").exists()))
+    );
+    set_smart_search_enabled(&state, &folder, true)?;
+    wait(&|| contains("telescope"))?;
+    let sub = root.join("nested");
+    fs::create_dir(&sub)?;
+    fs::write(sub.join("draft.txt"), "heliotropic")?;
+    wait(&|| contains("heliotropic"))?;
+    fs::write(sub.join("draft.txt"), "cumulonimbus")?;
+    wait(&|| contains("cumulonimbus"))?;
+    append_chat_message_pinned(
+        &root,
+        &folder.id,
+        "chat-watch",
+        &ChatMessage::turn("observed".into(), "user", "narwhal".into(), 1700000000000),
+    )?;
+    wait(&|| contains("narwhal"))?;
+    let nested = Registry::connect(&state, &sub)?;
+    wait(&|| !contains("cumulonimbus"))?;
+    assert!(!smart_search_status(&state, &nested)?.enabled);
+    set_smart_search_enabled(&state, &folder, false)?;
+    fs::write(root.join("off.txt"), "blackberry")?;
+    std::thread::sleep(Duration::from_millis(600));
+    assert!(!contains("blackberry"));
+    service.shutdown();
+    second.shutdown();
+    Ok(())
+}
+
+#[test]
+fn master_switch_erases_caches_resumes_interrupted_erase_and_preserves_folder_choices()->io::Result<()>{
+    use amplefile_core::{SmartSearchMode,SmartSearchService,configure_smart_search,smart_search_master_enabled,set_smart_search_master,smart_search_status};
+    let temp=tempfile::tempdir()?;let state=temp.path().join("state");let p=temp.path().join("plans");fs::create_dir(&p)?;
+    let folder=Registry::connect(&state,&p)?;fs::write(p.join("day.md"),"southern sunflower")?;
+    assert!(smart_search_master_enabled(&state)?);
+    configure_smart_search(&state,&folder,Some(SmartSearchMode::On),Some(false))?;
+    refresh_smart_search(&state,&folder)?;
+    let original=fs::read(state.join("smart-search.json"))?;
+    let all=state.join("state/connected-folders");let key=fs::read_dir(&all)?.next().unwrap()?.path();
+    assert!(key.join("index/index.sqlite").is_file());
+    for record in [state.join("state/amplefile-agent"),all.join("disconnected")]{
+        fs::create_dir_all(record.join("index"))?;fs::write(record.join("index/index.sqlite-wal"),b"stale")?;fs::write(record.join("important"),b"retain")?;
+    }
+    let outside=temp.path().join("external");fs::write(&outside,"keep")?;
+    std::os::unix::fs::symlink(&outside,all.join("disconnected/index/index.sqlite"))?;
+    let service=SmartSearchService::start(&state)?;
+    assert!(!set_smart_search_master(&state,false)?);assert!(state.join("search-index-off").is_file());service.wake();
+    assert!(!key.join("index/index.sqlite").exists());assert!(!all.join("disconnected/index").exists());
+    assert_eq!(fs::read(&outside)?,b"keep");assert_eq!(fs::read(state.join("state/amplefile-agent/important"))?,b"retain");
+    assert_eq!(fs::read(state.join("smart-search.json"))?,original);
+    assert_eq!(smart_search(&state,&folder,"sunflower",5)?.coverage["disabledReason"],"Smart Search is turned off in Settings → Search.");
+    assert!(refresh_smart_search(&state,&folder).is_err());service.shutdown();
+    fs::create_dir_all(key.join("index"))?;fs::write(key.join("index/index.sqlite-shm"),"incomplete erase")?;
+    SmartSearchService::start(&state)?.shutdown();assert!(!key.join("index").exists());
+    assert!(set_smart_search_master(&state,true)?);let st=smart_search_status(&state,&folder)?;assert!(st.enabled && st.master_enabled && !st.pictures);
+    refresh_smart_search(&state,&folder)?;assert_eq!(smart_search(&state,&folder,"sunflower",5)?.hits[0].path.as_deref(),Some("day.md"));
+    let st=configure_smart_search(&state,&folder,Some(SmartSearchMode::Paused),None)?;assert!(st.enabled && st.mode=="paused");assert!(refresh_smart_search(&state,&folder).is_err());assert_eq!(smart_search(&state,&folder,"sunflower",5)?.hits.len(),1);
     Ok(())
 }

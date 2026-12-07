@@ -2,7 +2,7 @@ use super::*;
 use std::{
     io::{BufRead, BufWriter},
     process::{Child, ChildStdin, Command, Stdio},
-    sync::{Mutex, OnceLock, mpsc},
+    sync::{Condvar, Mutex, OnceLock, mpsc},
     time::Instant,
 };
 pub(super) const ID: &str = "llama-granite-embedding-107m-multilingual-q8_0";
@@ -99,13 +99,55 @@ impl Worker {
 struct Service {
     worker: Option<Worker>,
     retry_after: Option<Instant>,
+    release_at: Option<Instant>,
 }
 static READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static LAST_QUERY: OnceLock<Mutex<Option<(String, Embedding)>>> = OnceLock::new();
+#[derive(Default)]
+struct WorkerPool {
+    service: Mutex<Service>,
+    changed: Condvar,
+}
+static SERVICE: OnceLock<WorkerPool> = OnceLock::new();
+static IDLE_REAPER: OnceLock<io::Result<()>> = OnceLock::new();
+const IDLE_PERIOD: Duration = Duration::from_secs(60);
+
+fn reap_idle(pool: &'static WorkerPool) {
+    let mut state = pool.service.lock().unwrap_or_else(|e| e.into_inner());
+    loop {
+        if let Some(deadline) = state.release_at {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                // A warm model stays available for sixty seconds after its
+                // last completed use. Indexed vectors and query results persist.
+                state.release_at = None;
+                state.worker = None;
+            } else {
+                state = pool.changed.wait_timeout(state, remaining).unwrap_or_else(|e| e.into_inner()).0;
+            }
+        } else {
+            state = pool.changed.wait(state).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+}
+pub(super) fn stop() {
+    if let Some(pool) = SERVICE.get()
+        && let Ok(mut service) = pool.service.lock()
+    {
+        *service = Service::default();
+        pool.changed.notify_one();
+    }
+    if let Some(cache) = LAST_QUERY.get()
+        && let Ok(mut cache) = cache.lock()
+    {
+        *cache = None;
+    }
+    READY.store(false, std::sync::atomic::Ordering::Relaxed);
+}
 pub(super) fn ready() -> bool {
     READY.load(std::sync::atomic::Ordering::Relaxed)
 }
 pub(super) fn embed(text: &str, query: bool) -> Option<Embedding> {
-    static LAST_QUERY: OnceLock<Mutex<Option<(String, Embedding)>>> = OnceLock::new();
     let cache = LAST_QUERY.get_or_init(Default::default);
     if query
         && let Some((key, v)) = &*cache.lock().ok()?
@@ -113,8 +155,9 @@ pub(super) fn embed(text: &str, query: bool) -> Option<Embedding> {
     {
         return Some(v.clone());
     }
-    static SERVICE: OnceLock<Mutex<Service>> = OnceLock::new();
-    let service = SERVICE.get_or_init(Default::default);
+    let pool = SERVICE.get_or_init(Default::default);
+    IDLE_REAPER.get_or_init(||std::thread::Builder::new().name("amplefile-embedding-idle".into()).spawn(|| reap_idle(pool)).map(|_| ())).as_ref().ok()?;
+    let service = &pool.service;
     let mut service = if query {
         service.try_lock().ok()?
     } else {
@@ -136,6 +179,9 @@ pub(super) fn embed(text: &str, query: bool) -> Option<Embedding> {
     if let Some(w) = &mut service.worker
         && let Ok(v) = w.get(text, query)
     {
+        let was_idle = service.release_at.is_none();
+        service.release_at = Some(Instant::now() + IDLE_PERIOD);
+        if was_idle { pool.changed.notify_one(); }
         READY.store(true, std::sync::atomic::Ordering::Relaxed);
         if query {
             *cache.lock().ok()? = Some((text.to_owned(), v.clone()))
@@ -144,6 +190,7 @@ pub(super) fn embed(text: &str, query: bool) -> Option<Embedding> {
     }
     READY.store(false, std::sync::atomic::Ordering::Relaxed);
     service.worker = None;
+    service.release_at = None;
     service.retry_after = Some(Instant::now() + Duration::from_secs(30));
     None
 }
@@ -233,11 +280,17 @@ pub(super) fn candidates(
     best.truncate(200);
     Ok(Some(best))
 }
-pub(super) fn index_pending(db: &Connection) -> io::Result<()> {
+pub(super) fn index_pending(db: &Connection, cancelled: &dyn Fn() -> bool) -> io::Result<bool> {
     let mut q=db.prepare("SELECT c.id,c.body FROM chunks c JOIN contents s ON s.sha256=c.sha256 WHERE c.ordinal<400 AND length(c.body)<=131072 AND s.kind IN ('text','markdown','docx','pptx','pdf','document','picture','chat') AND NOT EXISTS(SELECT 1 FROM vectors v WHERE v.chunk_id=c.id AND v.embedder=?) ORDER BY c.id LIMIT 400").map_err(sql)?;
     let mut rows = q.query([ID]).map_err(sql)?;
-    let mut updated = false;
+    let mut updated = 0;
     while let Some(r) = rows.next().map_err(sql)? {
+        if cancelled() {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "Indexing stopped.",
+            ));
+        }
         let bytes = r
             .get_ref(1)
             .map_err(sql)?
@@ -250,14 +303,14 @@ pub(super) fn index_pending(db: &Connection) -> io::Result<()> {
             params![r.get::<_, i64>(0).map_err(sql)?, ID, encode(&e.vector)],
         )
         .map_err(sql)?;
-        updated = true;
+        updated += 1;
     }
-    if updated {
+    if updated > 0 {
         db.execute(
             "INSERT OR REPLACE INTO meta(key,value) VALUES('vectorsToken',?)",
             [uuid::Uuid::new_v4().to_string()],
         )
         .map_err(sql)?;
     }
-    Ok(())
+    Ok(updated == 400)
 }

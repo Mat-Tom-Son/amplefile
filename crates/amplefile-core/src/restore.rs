@@ -65,7 +65,12 @@ fn check_ownership(scope: &Scope, path: &str, whole: bool) -> io::Result<()> {
     Ok(())
 }
 
-fn targeted(scope: &Scope, history: &OwnedFd, path: &str, capture: &mut Capture) -> io::Result<()> {
+pub(super) fn targeted(
+    scope: &Scope,
+    history: &OwnedFd,
+    path: &str,
+    capture: &mut Capture,
+) -> io::Result<()> {
     let absolute = Path::new(path);
     let (dir, name) = scope.parent(absolute)?;
     let info = fs::statat(&dir, name.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;
@@ -456,22 +461,31 @@ pub fn restore_checkpoint(
         .into_iter()
         .find(|cp| cp.summary.checkpoint_id == id)
         .ok_or_else(|| invalid("Checkpoint not found."))?;
+    apply_checkpoint(&scope, &history, &cp, None)
+}
+fn apply_checkpoint(
+    scope: &Scope,
+    history: &OwnedFd,
+    cp: &Checkpoint,
+    expected: Option<&BTreeMap<String, Option<String>>>,
+) -> io::Result<RestoredCheckpoint> {
     if !matches!(cp.summary.scope.as_str(), "full" | "targeted") {
         return Err(invalid("Invalid checkpoint scope."));
     }
     let full = cp.summary.scope == "full";
+    let id = cp.summary.checkpoint_id.as_str();
     let mut files = BTreeSet::new();
     for f in &cp.files {
-        check_ownership(&scope, &f.path, false)?;
+        check_ownership(scope, &f.path, false)?;
         if !files.insert(f.path.as_str()) || !valid_hash(&f.hash_sha256) {
             return Err(invalid("Damaged checkpoint file table."));
         }
     }
     for d in &cp.directories {
-        check_ownership(&scope, d, false)?;
+        check_ownership(scope, d, false)?;
     }
     for p in cp.delete_on_restore.iter().chain(&cp.capture_roots) {
-        check_ownership(&scope, p, true)?;
+        check_ownership(scope, p, true)?;
     }
     let mut stamps = BTreeMap::new();
     for m in &cp.moves_on_restore {
@@ -481,15 +495,15 @@ pub fn restore_checkpoint(
         let to = m["toPath"]
             .as_str()
             .ok_or_else(|| invalid("Invalid checkpoint move."))?;
-        check_ownership(&scope, from, true)?;
-        check_ownership(&scope, to, true)?;
-        if file_kind(&scope, Path::new(to))?.is_some() {
+        check_ownership(scope, from, true)?;
+        check_ownership(scope, to, true)?;
+        if file_kind(scope, Path::new(to))?.is_some() {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
                 "The undo destination already exists.",
             ));
         }
-        stamps.insert(from.to_owned(), current_stamp(&scope, from)?);
+        stamps.insert(from.to_owned(), current_stamp(scope, from)?);
     }
     for p in cp
         .files
@@ -497,11 +511,11 @@ pub fn restore_checkpoint(
         .map(|f| &f.path)
         .chain(&cp.delete_on_restore)
     {
-        if file_kind(&scope, Path::new(p))?.is_some() {
-            stamps.insert(p.clone(), current_stamp(&scope, p)?);
+        if file_kind(scope, Path::new(p))?.is_some() {
+            stamps.insert(p.clone(), current_stamp(scope, p)?);
         }
     }
-    let affected = safety(&scope, &history, &cp)?;
+    let affected = safety(scope, history, cp)?;
     for skip in &affected.capture.skipped {
         if cp.files.iter().any(|f| covers(&skip.path, &f.path))
             || cp
@@ -520,6 +534,23 @@ pub fn restore_checkpoint(
         .iter()
         .map(|f| (f.path.clone(), f.hash_sha256.clone()))
         .collect();
+    if let Some(expected) = expected {
+        for (path, hash) in expected {
+            let kind = file_kind(scope, Path::new(path))?;
+            let matches = match hash {
+                Some(hash) => {
+                    kind == Some(DiskType::RegularFile) && current.get(path) == Some(hash)
+                }
+                None => kind.is_none(),
+            };
+            if !matches {
+                return Err(io::Error::other(format!(
+                    "{} changed again before undo.",
+                    path
+                )));
+            }
+        }
+    }
     // A case-insensitive volume can spell a saved file differently now. If
     // the saved spelling still opens the same inode, both names refer to the
     // one entry. An actual extra hardlink on a case-sensitive disk stays distinct.
@@ -552,8 +583,8 @@ pub fn restore_checkpoint(
                 && !files.contains(p.as_str())
                 && !cp.skipped_files.iter().any(|s| covers(&s.path, p))
             {
-                check_ownership(&scope, p, true)?;
-                stamps.insert(p.clone(), current_stamp(&scope, p)?);
+                check_ownership(scope, p, true)?;
+                stamps.insert(p.clone(), current_stamp(scope, p)?);
                 deletes.push(p.clone());
             }
         }
@@ -561,7 +592,7 @@ pub fn restore_checkpoint(
     let deletes = collapsed(deletes);
     let stage = Stage::new(&scope.root)?;
     let mut changes = Changes {
-        scope: &scope,
+        scope,
         stage,
         effects: vec![],
     };
@@ -573,7 +604,7 @@ pub fn restore_checkpoint(
             unchanged += 1;
             continue;
         }
-        let kind = file_kind(&scope, Path::new(&f.path))?;
+        let kind = file_kind(scope, Path::new(&f.path))?;
         if !will_remove && kind.is_some_and(|k| k != DiskType::RegularFile) {
             return Err(invalid("A restore would replace a non-regular file."));
         }
@@ -584,12 +615,12 @@ pub fn restore_checkpoint(
             0o644
         };
         let slot = format!("file-{index}");
-        prepare_file(&history, &changes.stage.dir, &slot, f, mode)?;
+        prepare_file(history, &changes.stage.dir, &slot, f, mode)?;
         writes.push((&f.path, slot));
     }
     let safe = persist(
-        &scope,
-        &history,
+        scope,
+        history,
         affected.capture,
         Plan {
             kind: &cp.summary.scope,
@@ -621,7 +652,7 @@ pub fn restore_checkpoint(
             if let Some(stamp) = stamps.get(path) {
                 changes.withdraw(path, stamp)?;
                 result.deleted_files.push(path.clone());
-            } else if file_kind(&scope, Path::new(path))?.is_some() {
+            } else if file_kind(scope, Path::new(path))?.is_some() {
                 return Err(invalid("A new item appeared before restore."));
             }
         }
@@ -667,3 +698,7 @@ pub fn restore_checkpoint(
     changes.stage.preserve = false;
     Ok(result)
 }
+
+#[path = "turn_undo.rs"]
+mod turn_undo;
+pub use turn_undo::{undo_worker_changes, worker_changes};

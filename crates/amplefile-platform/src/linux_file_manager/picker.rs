@@ -1,0 +1,411 @@
+//! XDG FileChooser backend. Only the frontend portal may present requests.
+//! Each dialog has a request path and a single reply channel. The caller
+//! writes its chosen files; selecting destinations here changes no file.
+use super::{PICKER, problem};
+use async_channel::{Receiver, Sender};
+use std::{
+    collections::{HashMap, HashSet},
+    fs, io,
+    os::unix::ffi::OsStringExt,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+use zbus::{
+    Connection, fdo,
+    message::Header,
+    zvariant::{OwnedObjectPath, OwnedValue, Value},
+};
+pub type Filter = (String, Vec<(u32, String)>);
+pub type Choice = (String, String, Vec<(String, String)>, String);
+type Options = HashMap<String, OwnedValue>;
+type Reply = (u32, Options);
+const FRONT: &str = "org.freedesktop.portal.Desktop";
+#[derive(Clone, Copy)]
+pub enum Mode {
+    Open,
+    Save,
+    SaveFiles,
+}
+#[derive(Clone)]
+pub struct Request {
+    pub id: String,
+    pub title: String,
+    pub accept_label: String,
+    pub parent_window: String,
+    pub mode: Mode,
+    pub directory: bool,
+    pub multiple: bool,
+    pub folder: PathBuf,
+    pub name: String,
+    pub filters: Vec<Filter>,
+    pub filter: usize,
+    pub choices: Vec<Choice>,
+    files: Vec<String>,
+    reply: Sender<Option<Selection>>,
+}
+pub struct Selection {
+    pub folder: PathBuf,
+    pub names: Vec<String>,
+    pub save_name: String,
+    pub filter: usize,
+    pub choices: Vec<(String, String)>,
+}
+pub enum Event {
+    Open(Arc<Request>),
+    Close(String),
+}
+fn option<T: TryFrom<OwnedValue>>(options: &Options, key: &str) -> Option<T> {
+    options.get(key)?.try_clone().ok()?.try_into().ok()
+}
+fn bytes_path(bytes: Vec<u8>) -> Option<PathBuf> {
+    let b = bytes.strip_suffix(&[0]).unwrap_or(&bytes);
+    if b.len() > 4096 || b.contains(&0) {
+        return None;
+    }
+    let p = PathBuf::from(std::ffi::OsString::from_vec(b.to_owned()));
+    p.is_absolute().then_some(p)
+}
+fn leaf(s: &str) -> io::Result<&str> {
+    if s.is_empty() || matches!(s, "." | "..") || s.contains(['\0', '/']) || s.len() > 255 {
+        return Err(problem("Choose an ordinary filename."));
+    }
+    Ok(s)
+}
+fn owned<T: Into<Value<'static>>>(v: T) -> io::Result<OwnedValue> {
+    OwnedValue::try_from(v.into()).map_err(problem)
+}
+impl Request {
+    pub fn cancel(&self) {
+        let _ = self.reply.try_send(None);
+    }
+    pub fn matches(&self, name: &str, filter: usize) -> bool {
+        let Some((_, rules)) = self.filters.get(filter) else {
+            return true;
+        };
+        rules.is_empty()
+            || rules.iter().any(|(kind, p)| match kind {
+                0 => glob::Pattern::new(p).is_ok_and(|r| r.matches(name)),
+                1 => {
+                    let m = mime_guess::from_path(name).first_or_octet_stream();
+                    m.essence_str() == p || p.strip_suffix("/*") == Some(m.type_().as_str())
+                }
+                _ => false,
+            })
+    }
+    fn paths(&self, s: &Selection) -> io::Result<Vec<PathBuf>> {
+        let folder = &s.folder;
+        if !folder.is_absolute() || !folder.is_dir() {
+            return Err(problem("Choose an existing folder."));
+        }
+        if matches!(self.mode, Mode::Save) {
+            let target = folder.join(leaf(&s.save_name)?);
+            if target.is_dir() || (fs::symlink_metadata(&target).is_ok() && !target.is_file()) {
+                return Err(problem("Choose a file or a new filename."));
+            }
+            return Ok(vec![target]);
+        }
+        if (!self.multiple && s.names.len() > 1) || s.names.len() > 4096 {
+            return Err(problem("Choose an allowed number of items."));
+        }
+        let mut selected = vec![];
+        for n in &s.names {
+            let p = folder.join(leaf(n)?);
+            if if self.directory {
+                !p.is_dir()
+            } else {
+                !p.is_file() || !self.matches(n, s.filter)
+            } {
+                return Err(problem("The selection changed. Choose an existing item."));
+            }
+            selected.push(p);
+        }
+        if selected.is_empty() && self.directory {
+            selected.push(folder.clone());
+        }
+        if selected.is_empty() {
+            return Err(problem("Choose an item."));
+        }
+        if !matches!(self.mode, Mode::SaveFiles) {
+            return Ok(selected);
+        }
+        let mut result = vec![];
+        let mut used = HashSet::new();
+        for name in &self.files {
+            let n = Path::new(leaf(name)?);
+            let stem = n.file_stem().unwrap_or_default().to_string_lossy();
+            let suffix = n
+                .extension()
+                .map(|v| format!(".{}", v.to_string_lossy()))
+                .unwrap_or_default();
+            let mut dest = selected[0].join(n);
+            let mut i = 0;
+            while fs::symlink_metadata(&dest).is_ok() || used.contains(&dest) {
+                i += 1;
+                if i > 10000 {
+                    return Err(problem("Choose a different destination folder."));
+                }
+                dest = selected[0].join(format!("{stem} ({i}){suffix}"));
+            }
+            used.insert(dest.clone());
+            result.push(dest);
+        }
+        Ok(result)
+    }
+    pub fn accept(&self, s: Selection) -> io::Result<()> {
+        self.paths(&s)?;
+        self.reply
+            .try_send(Some(s))
+            .map_err(|_| problem("The file request has ended."))
+    }
+}
+struct Backend {
+    events: Sender<Event>,
+}
+struct Pending {
+    sender: String,
+    reply: Sender<Option<Selection>>,
+}
+#[zbus::interface(name = "org.freedesktop.impl.portal.Request")]
+impl Pending {
+    fn close(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
+        if header.sender().map(|s| s.as_str()) != Some(self.sender.as_str()) {
+            return Err(fdo::Error::AccessDenied(
+                "This request belongs to the desktop portal.".into(),
+            ));
+        }
+        let _ = self.reply.try_send(None);
+        Ok(())
+    }
+}
+impl Backend {
+    #[allow(clippy::too_many_arguments)]
+    async fn choose(
+        &self,
+        mode: Mode,
+        conn: &Connection,
+        header: Header<'_>,
+        id: OwnedObjectPath,
+        parent: &str,
+        title: &str,
+        options: Options,
+    ) -> fdo::Result<Reply> {
+        use futures_lite::StreamExt;
+        let dbus = fdo::DBusProxy::new(conn).await?;
+        let sender = header
+            .sender()
+            .ok_or_else(|| fdo::Error::AccessDenied("Missing sender.".into()))?
+            .to_owned();
+        let mut owners = dbus
+            .receive_name_owner_changed_with_args(&[(0, FRONT)])
+            .await?;
+        if dbus
+            .get_name_owner(FRONT.try_into().expect("valid portal bus name"))
+            .await?
+            .as_str()
+            != sender.as_str()
+        {
+            return Err(fdo::Error::AccessDenied("Use the desktop portal.".into()));
+        }
+        if !id.starts_with("/org/freedesktop/portal/desktop/request/") || id.len() > 1024 {
+            return Err(fdo::Error::InvalidArgs("Invalid request path.".into()));
+        }
+        let (tx, rx) = async_channel::bounded(1);
+        if !conn
+            .object_server()
+            .at(
+                id.clone(),
+                Pending {
+                    sender: sender.to_string(),
+                    reply: tx.clone(),
+                },
+            )
+            .await?
+        {
+            return Err(fdo::Error::InvalidArgs("Duplicate file request.".into()));
+        }
+        let current = option::<Vec<u8>>(&options, "current_file").and_then(bytes_path);
+        let folder = current
+            .as_ref()
+            .and_then(|p| p.parent().map(Path::to_owned))
+            .or_else(|| option(&options, "current_folder").and_then(bytes_path))
+            .filter(|p| p.is_dir())
+            .unwrap_or_else(|| {
+                std::env::var_os("HOME")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| "/".into())
+            });
+        let name = option(&options, "current_name")
+            .or_else(|| current.as_ref()?.file_name()?.to_str().map(str::to_owned))
+            .unwrap_or_default();
+        let mut filters = option::<Vec<Filter>>(&options, "filters").unwrap_or_default();
+        filters.truncate(128);
+        let filter = option::<Filter>(&options, "current_filter")
+            .and_then(|f| filters.iter().position(|v| v == &f))
+            .unwrap_or(0);
+        let mut choices = option::<Vec<Choice>>(&options, "choices").unwrap_or_default();
+        choices.truncate(128);
+        let files = option::<Vec<Vec<u8>>>(&options, "files")
+            .unwrap_or_default()
+            .into_iter()
+            .take(4096)
+            .map(|b| String::from_utf8_lossy(b.strip_suffix(&[0]).unwrap_or(&b)).into_owned())
+            .collect();
+        let directory =
+            matches!(mode, Mode::SaveFiles) || option(&options, "directory").unwrap_or(false);
+        let multiple = matches!(mode, Mode::Open) && option(&options, "multiple").unwrap_or(false);
+        let accept_label = option::<String>(&options, "accept_label")
+            .map(|s| s.replace('_', ""))
+            .unwrap_or_else(|| {
+                if matches!(mode, Mode::Open) {
+                    "Open".into()
+                } else {
+                    "Save".into()
+                }
+            });
+        let r = Request {
+            id: id.to_string(),
+            title: title.chars().take(180).collect(),
+            accept_label,
+            parent_window: parent.chars().take(256).collect(),
+            mode,
+            directory,
+            multiple,
+            folder,
+            name,
+            filters,
+            filter,
+            choices,
+            files,
+            reply: tx,
+        };
+        let r = Arc::new(r);
+        let result = if self.events.try_send(Event::Open(r.clone())).is_ok() {
+            futures_lite::future::race(async { rx.recv().await.ok().flatten() }, async {
+                let _ = owners.next().await;
+                None
+            })
+            .await
+        } else {
+            None
+        };
+        let _ = conn.object_server().remove::<Pending, _>(id.clone()).await;
+        let _ = self.events.try_send(Event::Close(id.to_string()));
+        let Some(selection) = result else {
+            return Ok((1, Options::new()));
+        };
+        let paths = r
+            .paths(&selection)
+            .map_err(|e| fdo::Error::Failed(e.to_string()))?;
+        let mut out = Options::new();
+        let uris = paths
+            .iter()
+            .map(|p| {
+                url::Url::from_file_path(p)
+                    .map(String::from)
+                    .map_err(|_| fdo::Error::Failed("Invalid selected path.".into()))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        out.insert(
+            "uris".into(),
+            owned(uris).map_err(|e| fdo::Error::Failed(e.to_string()))?,
+        );
+        if let Some(f) = r.filters.get(selection.filter) {
+            out.insert(
+                "current_filter".into(),
+                owned(f.clone()).map_err(|e| fdo::Error::Failed(e.to_string()))?,
+            );
+        }
+        if !r.choices.is_empty() {
+            out.insert(
+                "choices".into(),
+                owned(selection.choices).map_err(|e| fdo::Error::Failed(e.to_string()))?,
+            );
+        }
+        Ok((0, out))
+    }
+}
+#[zbus::interface(name = "org.freedesktop.impl.portal.FileChooser")]
+impl Backend {
+    #[zbus(property)]
+    fn version(&self) -> u32 {
+        4
+    }
+    #[allow(clippy::too_many_arguments)]
+    async fn open_file(
+        &self,
+        handle: OwnedObjectPath,
+        _app_id: &str,
+        parent_window: &str,
+        title: &str,
+        options: Options,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(header)] header: Header<'_>,
+    ) -> fdo::Result<Reply> {
+        self.choose(
+            Mode::Open,
+            conn,
+            header,
+            handle,
+            parent_window,
+            title,
+            options,
+        )
+        .await
+    }
+    #[allow(clippy::too_many_arguments)]
+    async fn save_file(
+        &self,
+        handle: OwnedObjectPath,
+        _app_id: &str,
+        parent_window: &str,
+        title: &str,
+        options: Options,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(header)] header: Header<'_>,
+    ) -> fdo::Result<Reply> {
+        self.choose(
+            Mode::Save,
+            conn,
+            header,
+            handle,
+            parent_window,
+            title,
+            options,
+        )
+        .await
+    }
+    #[allow(clippy::too_many_arguments)]
+    async fn save_files(
+        &self,
+        handle: OwnedObjectPath,
+        _app_id: &str,
+        parent_window: &str,
+        title: &str,
+        options: Options,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(header)] header: Header<'_>,
+    ) -> fdo::Result<Reply> {
+        self.choose(
+            Mode::SaveFiles,
+            conn,
+            header,
+            handle,
+            parent_window,
+            title,
+            options,
+        )
+        .await
+    }
+}
+pub fn start() -> io::Result<(zbus::blocking::Connection, Receiver<Event>)> {
+    let (events, rx) = async_channel::bounded(64);
+    let c = zbus::blocking::connection::Builder::session()
+        .map_err(problem)?
+        .name(PICKER)
+        .map_err(problem)?
+        .serve_at("/org/freedesktop/portal/desktop", Backend { events })
+        .map_err(problem)?
+        .build()
+        .map_err(problem)?;
+    Ok((c, rx))
+}

@@ -1,5 +1,6 @@
 use super::*;
-use gpui::{Div, div, rgb};
+use crate::appearance::rgb;
+use gpui::{Div, div};
 use gpui_component::{
     button::Button,
     input::{Input, InputState},

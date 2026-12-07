@@ -1,0 +1,19 @@
+{
+  "completePairs": 12,
+  "estimator": "ratio of median times, percentile interval, paired resampling with replacement",
+  "evidenceSha256": "a423819eb6478d11cb41f2f7a91f2aef2477fce77e860cebe51a291e3cee47f5",
+  "familyConfidence": 0.95,
+  "nativeMedianMs": 178.712216,
+  "nativeOverRelease": 0.12413280249639216,
+  "pairedBootstrapInterval": [
+    0.09435504970060425,
+    0.17657662694501264
+  ],
+  "physicalDisplayQualified": false,
+  "pilotMeetsNumericThreshold": true,
+  "plannedComparisons": 3,
+  "releasedMedianMs": 1439.6856625,
+  "resamples": 100000,
+  "scenario": "UI-01 Linux virtual display launch pilot",
+  "seed": "56ec9f01be3a73d2"
+}

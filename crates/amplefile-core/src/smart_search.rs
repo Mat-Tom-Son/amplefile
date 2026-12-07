@@ -14,12 +14,17 @@ pub use rank::{
     AcrossRecallResult, RecallGroup, RecallHit, RecallOptions, RecallResult, smart_search,
     smart_search_everywhere, smart_search_scoped,
 };
+#[path = "search_settings.rs"]
+mod settings;
+pub use settings::{set_smart_search_master, smart_search_master_enabled};
 const SCHEMA: &str = include_str!("index_schema.sql");
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SmartSearchStatus {
     pub enabled: bool,
+    pub pictures: bool,
+    pub master_enabled: bool,
     pub mode: String,
     pub ranking: String,
     pub files: Option<usize>,
@@ -52,7 +57,11 @@ fn preferences(root: &OwnedFd) -> io::Result<serde_json::Map<String, Value>> {
     Ok(rows)
 }
 fn mode(scope: &Scope) -> io::Result<String> {
-    let rows = preferences(scope._state_lease.as_ref().unwrap())?;
+    let root = scope._state_lease.as_ref().unwrap();
+    if !settings::enabled_at(root)? {
+        return Ok("off".into());
+    }
+    let rows = preferences(root)?;
     Ok(rows
         .get(&scope.id)
         .and_then(|v| v["mode"].as_str())
@@ -65,32 +74,47 @@ pub fn set_smart_search_enabled(
     folder: &ConnectedFolder,
     enabled: bool,
 ) -> io::Result<SmartSearchStatus> {
+    configure_smart_search(
+        state,
+        folder,
+        Some(if enabled {
+            SmartSearchMode::On
+        } else {
+            SmartSearchMode::Off
+        }),
+        None,
+    )
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SmartSearchMode {
+    On,
+    Paused,
+    Off,
+}
+pub fn configure_smart_search(
+    state: &Path,
+    folder: &ConnectedFolder,
+    mode: Option<SmartSearchMode>,
+    pictures: Option<bool>,
+) -> io::Result<SmartSearchStatus> {
     let scope = Scope::new(state, folder, false)?;
     let root = scope._state_lease.as_ref().unwrap();
-    // A separate file serializes the read/modify/replace of all folders' preferences.
-    let lock = fs::openat(
-        root,
-        "smart-search.lock",
-        fs::OFlags::CREATE
-            | fs::OFlags::RDWR
-            | fs::OFlags::CLOEXEC
-            | fs::OFlags::NOFOLLOW
-            | fs::OFlags::NONBLOCK,
-        fs::Mode::from_raw_mode(0o600),
-    )?;
-    if DiskType::from_raw_mode(fs::fstat(&lock)?.st_mode) != DiskType::RegularFile {
-        return Err(invalid("Invalid Smart Search lock."));
-    }
+    let lock = settings::lock(root, "smart-search.lock")?;
     fs::flock(&lock, FlockOperation::LockExclusive)?;
     let mut folders = preferences(root)?;
     let row = folders
         .entry(folder.id.clone())
-        .or_insert(json!({"pictures":true}));
-    let row = row
+        .or_insert(json!({"pictures":true,"mode":"off"}))
         .as_object_mut()
         .ok_or_else(|| invalid("Invalid Smart Search preference."))?;
-    row.insert("mode".into(), json!(if enabled { "on" } else { "off" }));
-    row.insert("dirty".into(), json!(true));
+    if let Some(mode) = mode {
+        row.insert("mode".into(), json!(mode));
+    }
+    if let Some(yes) = pictures {
+        row.insert("pictures".into(), json!(yes));
+    }
+    row.insert("dirty".into(), true.into());
     atomic_json(
         root,
         "smart-search.json",
@@ -192,6 +216,10 @@ fn count(db: &Connection, q: &str) -> rusqlite::Result<usize> {
 fn status(scope: &Scope, state: &Path) -> io::Result<SmartSearchStatus> {
     let mode = mode(scope)?;
     let mut result = SmartSearchStatus {
+        master_enabled: settings::enabled_at(scope._state_lease.as_ref().unwrap())?,
+        pictures: preferences(scope._state_lease.as_ref().unwrap())?
+            .get(&scope.id)
+            .is_none_or(|v| v["pictures"] != false),
         enabled: mode != "off",
         mode,
         ranking: "lexical".into(),
@@ -317,3 +345,7 @@ impl<'a> Policy<'a> {
 #[path = "index_sync.rs"]
 mod sync;
 pub use sync::refresh_smart_search;
+
+#[path = "index_service.rs"]
+mod service;
+pub use service::SmartSearchService;

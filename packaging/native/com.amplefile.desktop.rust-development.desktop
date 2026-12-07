@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=AmpleFile Rust Development
+Comment=Browse files and work with your Connected Folders
+Exec=/opt/amplefile-native-local/amplefile-desktop %F
+Icon=com.amplefile.desktop.rust-development
+StartupWMClass=com.amplefile.desktop.rust-development
+Terminal=false
+Categories=System;FileManager;
+MimeType=inode/directory;

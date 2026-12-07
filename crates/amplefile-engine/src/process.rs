@@ -28,22 +28,14 @@ pub(crate) struct Wire {
     cancelled: Arc<AtomicBool>,
     cancel: Option<Value>,
     next_id: u64,
-    turn: Option<(Engine, Uuid)>,
+    pub(crate) turn: Option<(Engine, Uuid)>,
     pending: Option<crate::interactions::Pending>,
     session: Option<String>,
     steering: Option<crate::steering::Steering>,
     external_turn: Option<String>,
 }
 impl Wire {
-    pub(crate) fn launch(
-        program: &Path,
-        args: &[OsString],
-        cwd: &Path,
-        cancelled: Arc<AtomicBool>,
-    ) -> io::Result<Self> {
-        Self::launch_command(Command::new(program), args, cwd, cancelled)
-    }
-    fn launch_command(
+    pub(crate) fn launch_command(
         mut command: Command,
         args: &[OsString],
         cwd: &Path,
@@ -154,6 +146,22 @@ impl Wire {
         self.steering = Some(crate::steering::Steering::new(harness, session, turn_id));
         Ok(())
     }
+    pub fn acp_steer_id(&self) -> Option<u64> {
+        self.steering.as_ref()?.acp_prompt()
+    }
+    pub fn settle_acp_steer(&mut self,v:&Value,retry:bool)->io::Result<()>{
+        if self.steering.as_mut().is_some_and(|s|s.resolve(v)) && retry
+            && let Some((engine,id))=&self.turn {engine.steering_available(*id)?;}
+        Ok(())
+    }
+    pub fn steer_pending(&self) -> bool {
+        self.steering.as_ref().is_some_and(|s| !s.idle())
+    }
+    pub fn claude_result_owed(&self, message: &Value) -> bool {
+        self.steering
+            .as_ref()
+            .is_some_and(|s| s.claude() && !s.owns_claude_result(message))
+    }
     pub fn set_cancel(&mut self, command: Value) {
         self.cancel = Some(command);
     }
@@ -206,7 +214,18 @@ impl Wire {
                 ));
             }
             match self.output.recv_timeout(Duration::from_millis(25)) {
-                Ok(Ok(v)) if self.steering.as_mut().is_some_and(|s| s.resolve(&v)) => continue,
+                Ok(Ok(v))
+                    if self.acp_steer_id().is_none()
+                        && self.steering.as_mut().is_some_and(|s| s.resolve(&v)) =>
+                {
+                    if let Some((engine, id)) = &self.turn {
+                        engine.steering_available(*id)?;
+                    }
+                    if self.steering.as_ref().is_some_and(|s| s.claude()) {
+                        return Ok(v);
+                    }
+                    continue;
+                }
                 Ok(result) => return result,
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
@@ -353,6 +372,8 @@ pub(crate) struct Sink<'a> {
     engine: &'a Engine,
     id: Uuid,
     last_saved: Option<Instant>,
+    cwd: &'a Path,
+    pub files: crate::automations::provenance::ToolFiles,
     reply_len: usize,
 }
 impl Sink<'_> {
@@ -381,6 +402,12 @@ impl Sink<'_> {
         if id.is_empty() || id.len() > 1024 {
             return Ok(());
         }
+        if status != "running"
+            && let Some(paths) = self.files.settle(id)
+            && status == "succeeded"
+        {
+            self.engine.note_tool_placement(self.id, self.cwd, paths);
+        }
         let save = self.checkpoint_due();
         self.engine.update(self.id, save, |r| {
             if let Some(t) = r.tools.iter_mut().find(|t| t.id == id) {
@@ -399,6 +426,36 @@ impl Sink<'_> {
                 });
             }
         })
+    }
+    pub fn claude_usage(&self, v: &Value, model: Option<&str>, resumed: bool) -> io::Result<()> {
+        let previous = self.engine.get(self.id)?.usage;
+        let Some(mut u) = crate::usage::claude(
+            &self.engine.inner.store.root,
+            v,
+            model,
+            resumed || previous.is_some(),
+        )?
+        else {
+            return Ok(());
+        };
+        if let Some(prev) = previous {
+            u.input_tokens = u
+                .input_tokens
+                .checked_add(prev.input_tokens)
+                .ok_or_else(|| io::Error::other("Invalid Claude token count."))?;
+            u.output_tokens = u
+                .output_tokens
+                .checked_add(prev.output_tokens)
+                .ok_or_else(|| io::Error::other("Invalid Claude token count."))?;
+            u.amount_usd = u.amount_usd.zip(prev.amount_usd).map(|(a, b)| a + b);
+        }
+        self.usage(Some(u))
+    }
+    pub fn usage(&self, usage: Option<crate::TurnUsage>) -> io::Result<()> {
+        if usage.is_some() {
+            self.engine.update(self.id, false, |r| r.usage = usage)?;
+        }
+        Ok(())
     }
     pub fn replace(&mut self, text: &str) -> io::Result<()> {
         if text.len() > MAX_REPLY {
@@ -478,6 +535,8 @@ pub(crate) fn run(
         id: record.request.id,
         last_saved: None,
         reply_len: 0,
+        cwd: &record.request.cwd,
+        files: Default::default(),
     };
     let request = &record.request;
     let session = record.session_id.as_deref();
@@ -493,8 +552,9 @@ pub(crate) fn run(
                 "--input-format",
                 "stream-json",
                 "--include-partial-messages",
+                "--replay-user-messages",
                 "--setting-sources",
-                "project",
+                "project,local",
                 "--strict-mcp-config",
                 "--permission-prompt-tool",
                 "stdio",
@@ -514,14 +574,7 @@ pub(crate) fn run(
             args
         }
         Harness::Antigravity => {
-            if program
-                .file_name()
-                .is_some_and(|name| name == "antigravity-acp")
-            {
-                vec![]
-            } else {
-                vec!["acp".into()]
-            }
+            crate::setup::auth::antigravity_args(&engine.inner.store.base, program)
         }
         Harness::Copilot => vec!["--acp".into(), "--stdio".into()],
         Harness::Pi => {
@@ -594,21 +647,8 @@ pub(crate) fn run(
             _ => {}
         }
     }
-    let mut command = Command::new(program);
+    let mut command = engine.external_command(request.harness, program)?;
     command.env("AMPLEFILE_CLI_STATE_DIR", &engine.inner.store.base);
-    // In a packaged app the host and its CLI share a binary directory. Ignore
-    // symlinks pointing outside that directory when choosing the product CLI.
-    if let Some(bin) = std::env::current_exe()?.parent()
-        && let Some(cli) = crate::harness::resolve(bin.join("amplefile").as_os_str())
-        && cli.canonicalize()?.parent() == Some(bin)
-    {
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        let path = std::env::join_paths(
-            std::iter::once(bin.to_owned()).chain(std::env::split_paths(&path)),
-        )
-        .map_err(io::Error::other)?;
-        command.env("PATH", path);
-    }
     let mut wire = Wire::launch_command(command, &args, &request.cwd, cancel.clone())?;
     wire.turn = Some((engine.clone(), request.id));
     let result = match request.harness {

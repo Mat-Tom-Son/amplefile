@@ -1,0 +1,21 @@
+{
+  "packages": [
+    {
+      "appServerHelp": true,
+      "archiveSha256": "1d44b28bc4ac9937d7d3532264baa68a507ce364956a0d4ebb856f331cdee254",
+      "target": "x86_64-unknown-linux-musl",
+      "version": "0.166.0",
+      "versionProbe": "codex-cli 0.166.0"
+    },
+    {
+      "appServerHelp": true,
+      "archiveSha256": "c354d08714521549f1b7f68de00c1eceab1672ef621f421e803ba056a7a51013",
+      "target": "x86_64-unknown-linux-musl",
+      "version": "0.174.0",
+      "versionProbe": "codex-cli 0.174.0"
+    }
+  ],
+  "performedSignIn": false,
+  "profile": "temporary, removed after verification",
+  "scenario": "native Codex fresh install and managed update"
+}

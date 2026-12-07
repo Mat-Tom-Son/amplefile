@@ -108,10 +108,12 @@ impl Server {
         id: Uuid,
         selector: String,
         act: FolderAct,
+        parent: Option<Uuid>,
     ) -> io::Result<Value> {
         let registry = Registry::load(&self.root)?;
         let f = registry.select(&selector)?;
         let root = &f.root;
+        let name = act.name();
         let mut data = match act {
             FolderAct::Create { path, directory } => {
                 let kind = if directory {
@@ -124,11 +126,11 @@ impl Server {
             FolderAct::Add { sources, to } => {
                 json!(amplefile_core::add_files(&self.root, f, &sources, &to)?)
             }
-            FolderAct::History(act) => self.history(f, act)?,
+            FolderAct::History(act) => self.history(f, act, parent)?,
             FolderAct::Move { path, to } => self.with_settled(f, || {
-                Ok(json!(amplefile_core::move_entry(
-                    &self.root, f, &path, &to
-                )?))
+                let mut row=json!(amplefile_core::move_entry(&self.root,f,&path,&to)?);
+                row.as_object_mut().unwrap().remove("priorName");
+                Ok(row)
             })?,
             FolderAct::RenameFolder(name) => {
                 let renamed = amplefile_core::rename_connected_folder(&self.root, f, &name)?;
@@ -152,8 +154,8 @@ impl Server {
                     .map_err(|_| io::Error::other("Connected Folder reservation unavailable."))?;
                 self.automations.with_folder_removal(&f.id, || {
                     self.assert_settled(f)?;
-                    amplefile_core::unregister_folder(&self.root, f)?;
-                    Ok(json!({"removed":true,"cleanupPending":false,"storage":f.location.storage}))
+                    let pending = amplefile_core::unregister_folder(&self.root, f)?;
+                    Ok(json!({"removed":true,"cleanupPending":pending,"storage":f.location.storage}))
                 })?
             }
             FolderAct::SmartSearchSet(enabled) => json!(amplefile_core::set_smart_search_enabled(
@@ -252,6 +254,25 @@ impl Server {
             })?,
             FolderAct::Chats => json!({"conversations":amplefile_core::list_chats(root)?}),
         };
+        if matches!(
+            name,
+            "files.create" | "files.mkdir" | "files.rename" | "files.move" | "files.add"
+        ) {
+            let paths = data["path"]
+                .as_str()
+                .into_iter()
+                .chain(
+                    data["copied"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str),
+                )
+                .map(|p| f.root.join(p))
+                .collect::<Vec<_>>();
+            self.automations
+                .note_placed_files(Some(&f.id), parent, &paths);
+        }
         data["connectedFolder"] = folder_ref(f);
         Ok(data)
     }

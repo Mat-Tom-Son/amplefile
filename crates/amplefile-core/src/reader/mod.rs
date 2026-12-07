@@ -13,6 +13,11 @@ pub(crate) fn format(path: &Path) -> Option<&'static str> {
         "xlsx" | "xlsm" | "xltx" | "xltm" => Some("xlsx"),
         "pptx" | "pptm" | "potx" | "potm" => Some("pptx"),
         "pdf" => Some("pdf"),
+        "eml" => Some("email"),
+        "rtf" => Some("rtf"),
+        "html" | "htm" => Some("html"),
+        "epub" => Some("epub"),
+        "xls" | "xlsb" => Some("xls"),
         "png" | "jpeg" | "jpg" | "gif" | "bmp" | "webp" => Some("picture"),
         "tiff" | "tif" => Some("tiff"),
         _ => None,
@@ -37,6 +42,7 @@ fn batch(
     pictures: bool,
     start: u32,
     ocr_remaining: usize,
+    cancelled: &dyn Fn() -> bool,
 ) -> Report {
     let mut command = Command::new(binary);
     command
@@ -82,7 +88,7 @@ fn batch(
                         Outcome::ReaderEnded
                     };
                 }
-                Ok(None) if Instant::now() < deadline => {
+                Ok(None) if !cancelled() && Instant::now() < deadline => {
                     std::thread::sleep(Duration::from_millis(10))
                 }
                 result => {
@@ -113,7 +119,12 @@ fn batch(
         Report::outcome(Outcome::ReaderEnded)
     })
 }
-pub(crate) fn read(format: &str, bytes: &[u8], pictures: bool) -> Report {
+pub(crate) fn read(
+    format: &str,
+    bytes: &[u8],
+    pictures: bool,
+    cancelled: &dyn Fn() -> bool,
+) -> Report {
     let Some(binary) = worker() else {
         return Report::outcome(Outcome::Unavailable);
     };
@@ -122,7 +133,7 @@ pub(crate) fn read(format: &str, bytes: &[u8], pictures: bool) -> Report {
     let mut budget = 300;
     let mut total = 0;
     loop {
-        let report = batch(&binary, format, bytes, pictures, offset, budget);
+        let report = batch(&binary, format, bytes, pictures, offset, budget, cancelled);
         if report.outcome != Outcome::Read {
             return report;
         }
@@ -137,7 +148,9 @@ pub(crate) fn read(format: &str, bytes: &[u8], pictures: bool) -> Report {
             result.passages.push(p);
         }
         match report.next_page {
-            Some(next) if format == "pdf" && next > offset && next <= 500 => offset = next,
+            Some(next) if matches!(format, "pdf" | "tiff") && next > offset && next <= 500 => {
+                offset = next
+            }
             None => return result,
             _ => return Report::outcome(Outcome::ReaderEnded),
         }

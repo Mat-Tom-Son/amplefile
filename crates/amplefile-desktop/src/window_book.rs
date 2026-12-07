@@ -66,7 +66,7 @@ impl Book {
         }
     }
 }
-pub fn start(state: PathBuf, paths: Vec<PathBuf>, home: PathBuf, cx: &mut App) {
+pub fn start(state: PathBuf, paths: Vec<PathBuf>, home: PathBuf, show_files: bool, cx: &mut App) {
     let mut saved = preferences::read::<Saved>(&state.join("native-window/windows.json"))
         .ok()
         .flatten()
@@ -91,6 +91,10 @@ pub fn start(state: PathBuf, paths: Vec<PathBuf>, home: PathBuf, cx: &mut App) {
         restoring: true,
         quitting: false,
     });
+    if !show_files {
+        cx.global_mut::<Book>().restoring = false;
+        return;
+    }
     let n = windows.len();
     for (index, s) in windows.into_iter().enumerate() {
         let path = (index + 1 == n).then(|| paths.first()).flatten().cloned();
@@ -154,14 +158,17 @@ fn open(path: PathBuf, s: SavedWindow, explicit: bool, mark_ready: bool, cx: &mu
         book.saved.front = id.clone();
         view.update(cx, |_, cx| {
             let iid = id.clone();
-            cx.observe_window_activation(w, move |_, w, cx| {
+            cx.observe_window_activation(w, move |tabs, w, cx| {
                 if w.is_window_active() {
+                    tabs.refresh_panel(cx);
                     let book = cx.global_mut::<Book>();
                     book.saved.front = iid.clone();
                     book.save();
                 }
             })
             .detach();
+            cx.observe_window_appearance(w, |_, _, cx| crate::appearance::refresh_system(cx))
+                .detach();
             cx.observe_window_bounds(w, move |_, w, cx| {
                 let book = cx.global_mut::<Book>();
                 if let Some(saved) = book.saved.windows.iter_mut().find(|f| f.id == id) {
@@ -187,11 +194,12 @@ pub fn closed(cx: &mut App) {
         return;
     }
     let book = cx.global_mut::<Book>();
+    let had_file_windows = !book.active.is_empty();
     let previous = book.saved.front.clone();
     book.active.retain(|_, a| live.contains(&a.handle));
-    if book.active.is_empty() {
+    if had_file_windows && book.active.is_empty() {
         book.saved.windows.retain(|w| w.id == previous)
-    } else {
+    } else if had_file_windows {
         book.saved
             .windows
             .retain(|w| book.active.contains_key(&w.id));
@@ -202,7 +210,11 @@ pub fn closed(cx: &mut App) {
         }
     }
     book.save();
-    if live.is_empty() {
+    #[cfg(target_os = "macos")]
+    let keep = crate::status_item::active(cx);
+    #[cfg(not(target_os = "macos"))]
+    let keep = false;
+    if live.is_empty() && !keep {
         cx.quit()
     }
 }
@@ -235,6 +247,29 @@ pub fn receive(paths: Vec<PathBuf>, cx: &mut App) {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub fn receive_targets(
+    targets: Vec<amplefile_platform::linux_file_manager::OpenTarget>,
+    cx: &mut App,
+) {
+    for (i, target) in targets.into_iter().enumerate() {
+        if i > 0 || cx.global::<Book>().active.is_empty() {
+            new(target.folder.clone(), cx);
+        }
+        if let Some((window, tabs)) = cx
+            .try_global::<Book>()
+            .and_then(|b| b.active.get(&b.saved.front))
+            .map(|a| (a.handle, a.tabs.clone()))
+        {
+            let _ = window.update(cx, |_, w, cx| {
+                w.activate_window();
+                let _ = tabs.update(cx, |t, cx| {
+                    crate::linux_integration::reveal(target, t, w, cx)
+                });
+            });
+        }
+    }
+}
 pub fn before_quit(cx: &mut App) {
     let handles = cx
         .global::<Book>()

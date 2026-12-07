@@ -30,12 +30,7 @@ pub struct HarnessStatus {
 
 impl Engine {
     pub fn probe(&self, harness: Harness) -> HarnessStatus {
-        let program = self
-            .inner
-            .programs
-            .get(&harness)
-            .cloned()
-            .or_else(|| harness.executable());
+        let program = self.executable(harness);
         let Some(program) = program else {
             return HarnessStatus {
                 harness,
@@ -44,7 +39,7 @@ impl Engine {
             };
         };
         let working_dir = &self.inner.store.root;
-        match probe(harness, &program, working_dir) {
+        match probe(self, harness, &program, working_dir) {
             Ok(readiness) => HarnessStatus {
                 harness,
                 readiness,
@@ -58,7 +53,12 @@ impl Engine {
         }
     }
 }
-fn probe(harness: Harness, program: &Path, work: &Path) -> io::Result<HarnessReadiness> {
+fn probe(
+    engine: &Engine,
+    harness: Harness,
+    program: &Path,
+    work: &Path,
+) -> io::Result<HarnessReadiness> {
     let args: &[&str] = match harness {
         Harness::Codex => &["app-server", "--listen", "stdio://"],
         Harness::ClaudeCode => &["auth", "status", "--json"],
@@ -74,8 +74,17 @@ fn probe(harness: Harness, program: &Path, work: &Path) -> io::Result<HarnessRea
             "--no-prompt-templates",
         ],
     };
-    let arguments = args.iter().map(OsString::from).collect::<Vec<_>>();
-    let mut wire = Wire::launch(program, &arguments, work, Arc::new(AtomicBool::new(false)))?;
+    let arguments = if harness == Harness::Antigravity {
+        crate::setup::auth::antigravity_args(&engine.inner.store.base, program)
+    } else {
+        args.iter().map(OsString::from).collect::<Vec<_>>()
+    };
+    let mut wire = Wire::launch_command(
+        engine.external_command(harness, program)?,
+        &arguments,
+        work,
+        Arc::new(AtomicBool::new(false)),
+    )?;
     let deadline = Some(Instant::now() + Duration::from_secs(20));
     match harness {
         Harness::Codex => {

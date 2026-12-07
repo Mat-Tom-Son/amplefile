@@ -6,8 +6,11 @@ license = "MIT"
 publish = false
 
 [dependencies]
-chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono = { version = "0.4", default-features = false, features = ["std","clock"] }
 icu_normalizer = "2"
+icu_collator = "2.4"
+icu_locale_core = "2.4"
+sys-locale = "0.3"
 icu_properties = "2"
 rustix = { version = "1", features = ["fs"] }
 serde = { version = "1", features = ["derive"] }
@@ -16,13 +19,20 @@ sha2 = "0.10"
 base64 = "0.22"
 xattr = "1"
 ignore = "0.4"
+notify = "7"
 uuid = { version = "1", features = ["v4"] }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
-flate2 = "1.1.11"
+flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
 llama-cpp-2 = { version = "0.1.161", default-features = false, optional = true }
 
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2"] }
+
 # Document parsing is linked into its isolated helper only.
-zip = { version = "9.9", default-features = false, features = ["deflate-flate2"], optional = true }
+tiff = { version = "0.11.3", optional = true }
+mail-parser = { version = "1.0.4", features=["full_encoding"], optional=true }
+html2text = { version = "0.17.4", optional=true }
+rtf-parser-tt = { version="0.7", optional=true }
+calamine = { version="0.40", optional=true }
 quick-xml = { version = "0.42", optional = true }
 pdf-extract = { version = "0.12", optional = true }
 lopdf = { version = "0.42", default-features = false, optional = true }
@@ -38,7 +48,7 @@ seccompiler = { version = "0.5", optional = true }
 tempfile = "3"
 
 [features]
-document-reader = ["dep:zip", "dep:quick-xml", "dep:pdf-extract", "dep:lopdf", "dep:hayro", "dep:image", "dep:libloading","dep:libc","dep:seccompiler"]
+document-reader = ["dep:tiff","dep:mail-parser","dep:html2text","dep:rtf-parser-tt","dep:calamine","dep:quick-xml", "dep:pdf-extract", "dep:lopdf", "dep:hayro", "dep:image", "dep:libloading","dep:libc","dep:seccompiler"]
 llama-cpp-2 = ["dep:llama-cpp-2"]
 
 [[bin]]

@@ -20,7 +20,11 @@ impl Engine {
                 TurnStatus::Failed | TurnStatus::Interrupted => "failed",
                 TurnStatus::Stopped => "aborted",
             };
-            json!({"taskId":task_id,"state":state,"conversationId":turn.request.chat_id,"messageId":(!turn.reply.is_empty()).then(||turn.assistant_message_id()),"error":turn.error,"endedAt":turn.ended_at_ms.and_then(|n|DateTime::<Utc>::from_timestamp_millis(n as i64)).map(|v|v.to_rfc3339_opts(SecondsFormat::Millis,true)),"assistantText":turn.reply,"requestId":turn.request_id})
+            let mut value = json!({"taskId":task_id,"state":state,"conversationId":turn.request.chat_id,"messageId":(!turn.reply.is_empty()).then(||turn.assistant_message_id()),"error":turn.error,"endedAt":turn.ended_at_ms.and_then(|n|DateTime::<Utc>::from_timestamp_millis(n as i64)).map(|v|v.to_rfc3339_opts(SecondsFormat::Millis,true)),"assistantText":turn.reply,"requestId":turn.request_id});
+            if let Some(ref usage) = turn.usage {
+                value["usage"] = serde_json::to_value(usage)?;
+            }
+            value
         } else {
             if !task_id
                 .strip_prefix("turn-")
@@ -56,7 +60,11 @@ impl Engine {
                     ));
                 }
             };
-            json!({"taskId":task_id,"state":state,"conversationId":r["conversationId"],"messageId":r["messageId"],"error":error,"endedAt":r["updatedAt"],"assistantText":r["assistantText"],"requestId":r["requestId"]})
+            let mut value = json!({"taskId":task_id,"state":state,"conversationId":r["conversationId"],"messageId":r["messageId"],"error":error,"endedAt":r["updatedAt"],"assistantText":r["assistantText"],"requestId":r["requestId"]});
+            if r["usage"].is_object() {
+                value["usage"] = r["usage"].clone();
+            }
+            value
         };
         if let (Some(id), Some(chat)) = (row["messageId"].as_str(), row["conversationId"].as_str())
             && amplefile_core::valid_chat_id(chat)

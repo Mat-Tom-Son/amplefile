@@ -1,6 +1,6 @@
 use super::models::ModelPicker;
 use super::*;
-use amplefile_core::{ChatMessage, ChatSummary, read_chat};
+use amplefile_core::{EntryKind, ChatMessage, ChatSummary, read_chat};
 use amplefile_engine::{TurnRecord, TurnRequest};
 use amplefile_host::HostClient;
 use gpui_component::input::{InputEvent, InputState};
@@ -22,11 +22,16 @@ pub struct ChatPanel {
     pub models: ModelPicker,
     pub form: Option<crate::interactions::AnswerForm>,
     pub refs: crate::attachments::References,
-    pub scroll: gpui::ScrollHandle,
+    pub transcript: crate::transcript::Transcript,
     pub busy: bool,
     pub tab: PanelTab,
     pub error: Option<String>,
-    pub history: Vec<String>,
+    pub history: Vec<crate::history_panel::Row>,
+    pub history_limit: usize,
+    pub history_ticket: u64,
+    pub restoring: bool,
+    pub history_undo: Option<crate::history_panel::Restore>,
+    pub worker_changes: serde_json::Value,
     pub generation: u64,
 }
 
@@ -48,11 +53,13 @@ impl ChatPanel {
             models: ModelPicker::new(window, cx),
             form: None,
             refs: Default::default(),
-            scroll: Default::default(),
+            transcript: crate::transcript::Transcript::new(cx.focus_handle()),
             busy: false,
             tab: PanelTab::Info,
             error: None,
             history: vec![],
+            history_ticket: 0, history_limit:5, restoring:false, history_undo:None,
+            worker_changes: Default::default(),
             generation: 0,
         }
     }
@@ -62,6 +69,7 @@ impl ChatPanel {
         self.chats.clear();
         self.messages.clear();
         self.turns.clear();
+        self.transcript.load(&[], &[]);
         self.error = None;
         self.busy = false;
         self.models.reset();
@@ -69,6 +77,8 @@ impl ChatPanel {
         self.refs = Default::default();
         self.tab = PanelTab::Info;
         self.history.clear();
+        self.history_ticket+=1; self.history_limit=5; self.restoring=false; self.history_undo=None;
+        self.worker_changes = Default::default();
         self.input
             .update(cx, |state, cx| state.set_value("", window, cx));
     }
@@ -111,14 +121,17 @@ impl FileManager {
                 crate::preferences::write(&self.state.join("native-window/agent-chat.json"), &id);
         }
         self.chat_for_folder.insert(folder_id.clone(), id.clone());
+        self.overview.open = false;
         self.chat.id = id.clone();
         self.chat.tab = PanelTab::Chat;
         self.panel = true;
         self.chat.messages.clear();
         self.chat.turns.clear();
+        self.chat.transcript.load(&[], &[]);
         self.chat.form = None;
         self.chat.error = None;
         self.chat.models.reset();
+        self.read_saved_model(false, cx);
         self.chat.busy = true;
         self.chat.generation += 1;
         let generation = self.chat.generation;
@@ -179,7 +192,9 @@ impl FileManager {
                             Ok(rows) => this.chat.turns = rows,
                             Err(e) => this.chat.error = Some(e.to_string()),
                         };
-                        this.chat.scroll.scroll_to_bottom();
+                        this.chat
+                            .transcript
+                            .load(&this.chat.messages, &this.chat.turns);
                         if let Some(id) = this.chat.running() {
                             this.watch(id, cx);
                         }
@@ -254,7 +269,6 @@ impl FileManager {
                     Ok((turn, choice)) => {
                         self::clear_sent_references(&mut this.chat.refs.items, &references);
                         this.chat.models.selected = Some(choice);
-                        this.chat.scroll.scroll_to_bottom();
                         if this.chat.input.read(cx).value().trim() == prompt {
                             this.chat
                                 .input
@@ -263,6 +277,7 @@ impl FileManager {
                         let id = turn.request.id;
                         this.chat_for_folder.insert(key.0.clone(), key.1.clone());
                         this.chat.turns.push(turn);
+                        this.chat.transcript.update(&this.chat.turns, true);
                         this.watch(id, cx);
                     }
                     Err(e) => this.chat.error = Some(e.to_string()),
@@ -322,13 +337,8 @@ impl FileManager {
                                     || current.tools != turn.tools
                                     || current.interaction != turn.interaction)
                             {
-                                let at_bottom = this.chat.scroll.max_offset().height
-                                    + this.chat.scroll.offset().y
-                                    < px(20.);
                                 *current = turn;
-                                if at_bottom {
-                                    this.chat.scroll.scroll_to_bottom();
-                                }
+                                this.chat.transcript.update(&this.chat.turns, false);
                                 cx.notify();
                             }
                             if done {
@@ -356,9 +366,22 @@ impl FileManager {
         };
         let state = self.state.clone();
         let generation = self.chat.generation;
-        let stop = cx
-            .background_executor()
-            .spawn(async move { HostClient::connect(&state)?.stop(id) });
+        let agent = self.agent;
+        let stop = cx.background_executor().spawn(async move {
+            let host = HostClient::connect(&state)?;
+            if agent {
+                host.management(
+                    Uuid::new_v4(),
+                    amplefile_host::ManagementAct::StopAgent {
+                        task: id.to_string(),
+                    },
+                    amplefile_host::Surface::MainWindow,
+                )
+                .map(|_| ())
+            } else {
+                host.stop(id).map(|_| ())
+            }
+        });
         cx.spawn(async move |this, cx| {
             if let Err(e) = stop.await {
                 let _ = this.update(cx, |this, cx| {
@@ -375,34 +398,34 @@ impl FileManager {
         self.chat.tab = PanelTab::History;
         self.chat.error = None;
         self.chat.history.clear();
+        self.chat.worker_changes = Default::default();
         let Some(folder) = self.folder.clone() else {
             cx.notify();
             return;
         };
-        let ticket = self.revision;
+        self.chat.history_ticket+=1;
+        self.chat.history_limit=5;
+        let ticket=self.chat.history_ticket;
+        let selected=self.selected.iter().next().filter(|_| self.selected.len()==1)
+            .and_then(|p| self.entries.iter().find(|e|e.path==*p && e.kind==EntryKind::File))
+            .and_then(|e| e.path.strip_prefix(&folder.root).ok()).map(Path::to_path_buf);
         let state = self.state.clone();
-        let work = cx
-            .background_executor()
-            .spawn(async move { amplefile_core::list_checkpoints(&state, &folder.root) });
+        let work = cx.background_executor().spawn(async move {
+            let rows = crate::history_panel::read(&state,&folder,selected.as_deref())?;
+            let changes = HostClient::connect(&state)?
+                .window_action(amplefile_host::WindowAction::WorkerChanges { folder: folder.id })?;
+            Ok::<_, std::io::Error>((rows, changes))
+        });
         cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update(cx, |this, cx| {
-                if this.revision != ticket {
+                if this.chat.history_ticket != ticket || this.chat.tab != PanelTab::History {
                     return;
                 }
                 match result {
-                    Ok(rows) => {
-                        this.chat.history = rows
-                            .into_iter()
-                            .map(|r| {
-                                format!(
-                                    "{}\n{} · {} files",
-                                    r.label.unwrap_or(r.reason),
-                                    r.created_at,
-                                    r.file_count
-                                )
-                            })
-                            .collect()
+                    Ok((rows, changes)) => {
+                        this.chat.worker_changes=changes;
+                        this.chat.history=rows;
                     }
                     Err(e) => this.chat.error = Some(e.to_string()),
                 }
@@ -416,4 +439,49 @@ impl FileManager {
 
 fn clear_sent_references(items: &mut Vec<String>, sent: &[String]) {
     items.retain(|p| !sent.contains(p));
+}
+
+impl FileManager {
+    pub fn undo_worker_interval(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let (Some(folder), Some(before), Some(after)) = (
+            &self.folder,
+            self.chat.worker_changes["beforeCheckpointId"].as_str(),
+            self.chat.worker_changes["afterCheckpointId"].as_str(),
+        ) else {
+            return;
+        };
+        let action = amplefile_host::WindowAction::UndoWorkerChanges {
+            folder: folder.id.clone(),
+            before: before.into(),
+            after: after.into(),
+        };
+        let state = self.state.clone();
+        let scope = folder.id.clone();
+        let work = cx
+            .background_executor()
+            .spawn(async move { HostClient::connect(&state)?.window_action(action) });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = work.await;
+            let _ = this.update_in(cx, |this, w, cx| {
+                if this.folder.as_ref().is_none_or(|f| f.id != scope) {
+                    return;
+                }
+                match result {
+                    Ok(r) => {
+                        let count = |key: &str| r[key].as_array().map_or(0, Vec::len);
+                        this.operation_notice = Some(format!(
+                            "Undid changes to {} items. Kept {} items with newer changes.",
+                            count("undone"),
+                            count("kept")
+                        ));
+                        this.load(w, cx);
+                        this.show_history(cx);
+                    }
+                    Err(e) => this.chat.error = Some(e.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
 }

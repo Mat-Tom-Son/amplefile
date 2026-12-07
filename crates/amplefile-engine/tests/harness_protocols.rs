@@ -133,7 +133,7 @@ fn peer(mode: &str) {
                 json!({"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hel"}}}),
             );
             emit(
-                json!({"type":"result","subtype":"success","is_error":false,"result":"Hello","session_id":"claude-session"}),
+                json!({"type":"result","subtype":"success","is_error":false,"result":"Hello","session_id":"claude-session","usage":{"input_tokens":3,"cache_read_input_tokens":2,"cache_creation_input_tokens":4,"output_tokens":6},"modelUsage":{"fixture":{"costUSD":0.25,"inputTokens":9,"outputTokens":6}}}),
             );
             return;
         }
@@ -172,6 +172,11 @@ fn peer(mode: &str) {
                 );
             }
             emit(json!({"type":"response","id":"start","success":true}));
+            for _ in 0..2 {
+                emit(
+                    json!({"type":"message_end","message":{"role":"assistant","model":"small","provider":"fixture","usage":{"input":3,"cacheRead":2,"cacheWrite":4,"output":6,"cost":{"total":0.125}}}}),
+                );
+            }
             emit(
                 json!({"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"Hel"}}),
             );
@@ -187,7 +192,7 @@ fn peer(mode: &str) {
                 if mode == "codex" {
                     json!({"userAgent":"test"})
                 } else {
-                    json!({"protocolVersion":1,"agentCapabilities":{"loadSession":true,"promptCapabilities":{"image":true}}})
+                    json!({"protocolVersion":1,"agentInfo":{"name":"fixture","version":"1.5.25"},"agentCapabilities":{"loadSession":true,"promptCapabilities":{"image":true}}})
                 },
             ),
             Some("initialized") => {}
@@ -196,13 +201,13 @@ fn peer(mode: &str) {
                 id,
                 json!({"data":[{"id":"fast","displayName":"Fast","isDefault":true},{"id":"deep","displayName":"Deep","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"high"}],"defaultReasoningEffort":"low"}]}),
             ),
-            Some("thread/start") => {
+            Some("thread/start" | "thread/fork") => {
                 session = Uuid::new_v4().to_string();
-                response(id, json!({"thread":{"id":session}}));
+                response(id, json!({"thread":{"id":session},"model":"fixture"}));
             }
             Some("thread/resume") => {
                 session = params["threadId"].as_str().unwrap().into();
-                response(id, json!({"thread":{"id":session}}));
+                response(id, json!({"thread":{"id":session},"model":"fixture"}));
             }
             Some("thread/compact/start") => {
                 note(
@@ -274,12 +279,31 @@ fn peer(mode: &str) {
                         std::thread::sleep(Duration::from_millis(5));
                     }
                 }
+                if prompt == "write two files and report one" {
+                    fs::write("generated.md", "reported write").unwrap();
+                    note(
+                        "item/completed",
+                        json!({"threadId":session,"turnId":turn,"item":{"type":"fileChange","id":"edit","status":"completed","changes":[{"path":"generated.md","kind":{"type":"add"}}]}}),
+                    );
+
+                    fs::write("outside.md", "unattributed output").unwrap();
+                }
                 if prompt == "make a meeting note" {
                     fs::write("meeting.txt", b"fixture meeting note").unwrap();
                 }
                 if prompt == "wait to steer" {
                     held_turn = turn;
                     continue;
+                }
+                for (total, input, output) in [(500, 3, 2), (500, 3, 2), (504, 4, 4)] {
+                    note(
+                        "thread/tokenUsage/updated",
+                        json!({"threadId":session,"turnId":"different-turn","tokenUsage":{"total":{"inputTokens":9000,"outputTokens":9000},"last":{"inputTokens":8000,"outputTokens":8000}}}),
+                    );
+                    note(
+                        "thread/tokenUsage/updated",
+                        json!({"threadId":session,"turnId":turn,"tokenUsage":{"total":{"inputTokens":total,"outputTokens":total},"last":{"inputTokens":input,"outputTokens":output}}}),
+                    );
                 }
                 if prompt == "wait" {
                     continue;
@@ -315,6 +339,13 @@ fn peer(mode: &str) {
                 response(id, json!({}));
             }
             Some("session/prompt") => {
+                if text.ends_with("wait to steer"){held_turn=id.to_string();continue;}
+                if text=="Use the new instructions" && !held_turn.is_empty(){
+                    let original=serde_json::from_str(&held_turn).unwrap();
+                    response(&original,json!({"stopReason":"end_turn"}));
+                    note("session/update",json!({"sessionId":session,"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"followed the steer"}}}));
+                    response(id,json!({"stopReason":"end_turn"}));continue;
+                }
                 if params["prompt"][0]["text"]
                     .as_str()
                     .unwrap()
@@ -341,7 +372,10 @@ fn peer(mode: &str) {
                     "session/update",
                     json!({"sessionId":session,"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Hello"}}}),
                 );
-                response(id, json!({"stopReason":"end_turn"}));
+                response(
+                    id,
+                    json!({"stopReason":"end_turn","usage":{"inputTokens":5,"outputTokens":6,"cachedReadTokens":11,"thoughtTokens":3,"totalTokens":22}}),
+                );
             }
             _ => {}
         }
@@ -394,6 +428,31 @@ fn suite() {
         let r = wait(&engine, id, |r| r.status.is_terminal());
         assert_eq!(r.status, TurnStatus::Succeeded, "{r:?}");
         assert_eq!(r.reply, "Hello");
+        let projected = engine.recorded_turn(&id.to_string(), Some(&pin)).unwrap();
+        let rollup =
+            engine.request(r.request_id.as_ref().unwrap()).unwrap()["record"]["usage"].clone();
+        let expected = match harness {
+            Harness::Codex => Some((7, 6, None)),
+            Harness::ClaudeCode => Some((9, 6, Some(0.25))),
+            Harness::Pi => Some((18, 12, Some(0.25))),
+            Harness::Antigravity => Some((16, 6, None)),
+            Harness::Copilot => None,
+        };
+        if let Some((input, output, cost)) = expected {
+            let u = r.usage.as_ref().unwrap();
+            assert_eq!(
+                (u.input_tokens, u.output_tokens, u.amount_usd),
+                (input, output, cost)
+            );
+            assert_eq!(projected["usage"], serde_json::to_value(u).unwrap());
+            assert_eq!(rollup["turns"], 1);
+            assert_eq!(rollup["inputTokens"], input);
+            assert_eq!(rollup["amountUsdComplete"], cost.is_some());
+        } else {
+            assert!(r.usage.is_none());
+            assert_eq!(rollup["turns"], 0);
+        }
+
         assert!(r.session_id.is_some());
         assert_eq!(
             engine.start(first.clone()).unwrap().status,
@@ -573,11 +632,15 @@ fn main() {
         Some("acp" | "--acp") => peer("acp"),
         _ => {
             suite();
+            budget_suite();
             collaboration_suite();
             automatic_delivery_suite();
             background_jobs_suite();
             working_copy_suite();
             attachments_suite();
+            copy_and_overview_suite();
+            retention_suite();
+            installed_suite();
             automation_suite();
         }
     }
@@ -608,7 +671,7 @@ fn collaboration_suite() {
         1000,
     );
     amplefile_core::append_chat_message_pinned(&docs, &a.id, "imported", &old_msg).unwrap();
-    fs::create_dir(state.join("turns")).unwrap();
+    fs::create_dir_all(state.join("turns")).unwrap();
     let journal = json!({"schema":"amplefile.turn.v1","turnId":old,"requestId":"earlier-act","requestDigest":"fixture","userMessageId":"previous-user","userMessageCreatedAt":"2025-01-01T00:00:00.000Z","connectedFolderId":a.id,"conversationId":"imported","actorKind":"cli","status":"succeeded","userMessagePersisted":true,"acceptedAt":"2025-01-01T00:00:00.000Z","updatedAt":"2025-01-01T00:00:01.000Z","assistantText":"Older excerpt","messageId":"previous-reply"});
     fs::write(state.join("turns/turns.jsonl"), format!("{journal}\n")).unwrap();
     assert_eq!(
@@ -667,16 +730,37 @@ fn collaboration_suite() {
         .unwrap();
     wait(&engine, origin.request.id, |r| r.reply == "Hel");
     let task = origin.request.id;
-    let child = engine
-        .handoff(
-            Uuid::new_v4(),
-            Some(&a.id),
-            task,
-            &b.id,
-            Some("child"),
-            "wait",
-        )
+    fs::write(docs.join("assignment.txt"), "Only this file was released").unwrap();
+    fs::write(docs.join("private.txt"), "Private notes").unwrap();
+    let receipt = Uuid::new_v4();
+    let selected = vec!["assignment.txt".to_string()];
+    let (child, copied, checkpoint) = engine
+        .handoff_files(receipt, Some(&a.id), task, &b.id, None, "wait", &selected)
         .unwrap();
+    assert_eq!(copied, selected);
+    assert!(checkpoint.is_some());
+    assert_eq!(
+        fs::read_to_string(notes.join("assignment.txt")).unwrap(),
+        "Only this file was released"
+    );
+    assert!(!notes.join("private.txt").exists());
+    assert_eq!(
+        engine
+            .handoff_files(receipt, Some(&a.id), task, &b.id, None, "wait", &selected)
+            .unwrap()
+            .1,
+        selected
+    );
+    assert!(
+        engine
+            .authorize_steer(&b.id, child.request.id, task)
+            .is_ok()
+    );
+    assert!(
+        engine
+            .authorize_steer(&a.id, task, child.request.id)
+            .is_err()
+    );
     wait(&engine, child.request.id, |r| r.reply == "Hel");
     assert!(
         engine
@@ -805,10 +889,14 @@ fn collaboration_suite() {
         2
     );
     assert!(
-        std::fs::read_to_string(notes.join(".amplefile/conversations/child.jsonl"))
-            .unwrap()
-            .lines()
-            .all(|l| !l.contains("Prepared a note"))
+        std::fs::read_to_string(
+            notes
+                .join(".amplefile/conversations")
+                .join(format!("{}.jsonl", child.request.chat_id))
+        )
+        .unwrap()
+        .lines()
+        .all(|l| !l.contains("Prepared a note"))
     );
     engine.stop(task).unwrap();
     wait(&engine, task, |r| r.status.is_terminal());
@@ -872,7 +960,7 @@ fn automatic_delivery_suite() {
             Uuid::new_v4(),
             Some(&target.id),
             child.request.id,
-            json!({"summary":"A selected deliverable","outcome":"succeeded"}),
+            json!({"summary":"A selected deliverable","outcome":"succeeded","data":{"format":"selected-table"}}),
         )
         .unwrap();
     fs::write(docs.join("finish-turn"), "").unwrap();
@@ -899,6 +987,7 @@ fn automatic_delivery_suite() {
     let wake = wait(&engine, follow, |r| r.status.is_terminal());
     assert_eq!(wake.status, TurnStatus::Succeeded);
     assert!(wake.request.prompt.contains("A selected deliverable"));
+    assert!(wake.request.prompt.contains("selected-table"));
     assert!(!wake.request.prompt.contains("private-worker-material"));
     engine.shutdown();
     drop(engine);
@@ -1247,7 +1336,7 @@ fn attachments_suite() {
         assert_eq!(chat[0].details["attachments"][0]["sourcePath"], name);
         assert!(!e.start_worker(req, &f.id).is_ok());
     }
-    for h in [Harness::Codex, Harness::Pi] {
+    for h in [Harness::Codex, Harness::Pi,Harness::Antigravity] {
         let mut turn = request(&cwd, h, "wait to steer");
         turn.chat_id = format!("steer-{}", h.id());
         let live = e.start_worker(turn, &f.id).unwrap();
@@ -1276,7 +1365,7 @@ fn attachments_suite() {
         );
     }
     println!(
-        "PASS Codex and Pi live steering, scoped acknowledgement, same turn identity and portable history."
+        "PASS Codex, Pi and Antigravity live steering, scoped acknowledgement, same turn identity and portable history."
     );
     for h in [Harness::ClaudeCode, Harness::Codex, Harness::Pi] {
         let chat = format!("chat-{}", h.id());
@@ -1314,6 +1403,260 @@ fn attachments_suite() {
         "PASS all five vendor wire formats for explicitly attached images, portable Worker paths, machine-local Agent references, symlink refusal and replay identity."
     );
 }
+fn copy_and_overview_suite() {
+    let scratch = tempfile::tempdir().unwrap();
+    let state = scratch.path().join("state");
+    let dir = scratch.path().join("docs");
+    fs::create_dir(&dir).unwrap();
+    let folder = amplefile_core::Registry::connect(&state, &dir).unwrap();
+    let e = Engine::open_with_programs(
+        &state,
+        HashMap::from([(Harness::Codex, env::current_exe().unwrap())]),
+    )
+    .unwrap();
+    let initial = e.overview(None).unwrap();
+    assert_eq!(initial["cursor"], "");
+    let one = e
+        .start_worker(
+            request(&dir, Harness::Codex, "private request content"),
+            &folder.id,
+        )
+        .unwrap();
+    let task = one.request.id;
+    let settled = wait(&e, task, |r| r.status.is_terminal());
+    let chat = &settled.request.chat_id;
+    let receipt = Uuid::new_v4();
+    let copy = e
+        .copy_chat(receipt, &folder.id, chat, Some("Branch"))
+        .unwrap();
+    assert_eq!(copy["sessionForked"], true, "{copy}");
+    assert_eq!(copy["copiedMessages"], 2);
+    assert_eq!(
+        e.copy_chat(receipt, &folder.id, chat, Some("Branch"))
+            .unwrap(),
+        copy
+    );
+    assert!(
+        e.copy_chat(receipt, &folder.id, chat, Some("Something else"))
+            .is_err()
+    );
+    let branch = copy["conversation"]["id"].as_str().unwrap();
+    let msgs = amplefile_core::read_chat(&dir, branch).unwrap();
+    assert!(msgs.iter().all(|m| !m.details.contains_key("requestId") && m.id!=settled.assistant_message_id()));
+    let mut q = request(&dir, Harness::Codex, "another direction");
+    q.chat_id = branch.to_string();
+    let current = e.start_worker(q, &folder.id).unwrap();
+    assert_ne!(current.session_id, settled.session_id);
+    assert!(current.session_id.is_some());
+    wait(&e, current.request.id, |r| r.status.is_terminal());
+    let held = e
+        .start_worker(request(&dir, Harness::Codex, "wait"), &folder.id)
+        .unwrap();
+    wait(&e, held.request.id, |r| r.reply == "Hel");
+    assert!(
+        e.authorize_copy(&folder.id, chat, Some(held.request.id), None)
+            .is_ok()
+    );
+    assert!(
+        e.authorize_copy(&folder.id, branch, Some(held.request.id), None)
+            .is_err()
+    );
+    assert!(
+        e.authorize_copy(&folder.id, chat, None, Some(held.request.id))
+            .is_err()
+    );
+    let while_running = e.copy_chat(Uuid::new_v4(), &folder.id, chat, None).unwrap();
+    assert_eq!(while_running["copiedMessages"], 2);
+    assert_ne!(while_running["sessionForked"], true);
+    assert!(e.stop_agent(&held.request.id.to_string()).is_err());
+    e.stop(held.request.id).unwrap();
+    wait(&e, held.request.id, |r| r.status.is_terminal());
+    let agent = e
+        .start_agent(request(&dir, Harness::Codex, "wait"), "popover", None)
+        .unwrap();
+    wait(&e, agent.request.id, |r| r.reply == "Hel");
+    assert!(
+        e.authorize_copy(&folder.id, chat, None, Some(agent.request.id))
+            .is_ok()
+    );
+    let v = e.overview(None).unwrap();
+    assert!(
+        v["running"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["kind"] == "agent-request")
+    );
+    assert!(!v.to_string().contains("private request content"));
+    let cursor = v["cursor"].as_str().unwrap();
+    assert_eq!(
+        e.mark_overview_seen("popover", cursor).unwrap()["advanced"],
+        true
+    );
+    assert_eq!(
+        e.mark_overview_seen("popover", cursor).unwrap()["advanced"],
+        false
+    );
+    assert_eq!(e.overview(None).unwrap()["seen"]["popover"], cursor);
+    assert!(e.mark_overview_seen("other", cursor).is_err());
+    assert_eq!(
+        e.stop_agent(&agent.request.id.to_string()).unwrap()["stopped"],
+        true
+    );
+    assert_eq!(
+        wait(&e, agent.request.id, |r| r.status.is_terminal()).status,
+        TurnStatus::Stopped
+    );
+    e.shutdown();
+    println!(
+        "PASS settled Chat copies, independent Codex fork, running source prefix, owner-aware copy and stop, private overview and monotonic seen cursor."
+    );
+}
+
+fn installed_suite() {
+    use std::os::unix::fs::symlink;
+    let scratch = tempfile::tempdir().unwrap();
+    let state = scratch.path().join("state");
+    let folder_path = scratch.path().join("folder");
+    fs::create_dir(&folder_path).unwrap();
+    let f = amplefile_core::Registry::connect(&state, &folder_path).unwrap();
+    let tmp = state.join("engine");
+    let target = env::current_exe().unwrap();
+    for d in [
+        "tools/pi/bin",
+        "tools/github-copilot-cli/1.0.121/npm/bin",
+        "tools/codex/1.2.3/bin",
+        "userdata",
+        "caches",
+    ] {
+        fs::create_dir_all(tmp.join(d)).unwrap();
+    }
+    let pi = tmp.join("tools/pi/bin/pi");
+    symlink(&target, &pi).unwrap();
+    let copilot = tmp.join("tools/github-copilot-cli/1.0.121/npm/bin/copilot");
+    symlink(&target, &copilot).unwrap();
+    fs::write(tmp.join("caches/copilot.json"), r#"{"version":"1.0.121"}"#).unwrap();
+    let codex = tmp.join("tools/codex/1.2.3/bin/codex");
+    symlink(&target, &codex).unwrap();
+    fs::write(
+        tmp.join("tools/codex/active.json"),
+        r#"{"version":"1.2.3"}"#,
+    )
+    .unwrap();
+    fs::write(
+        tmp.join("tools/codex/1.2.3/.install-complete.json"),
+        r#"{"version":"1.2.3","target":"fixture"}"#,
+    )
+    .unwrap();
+    fs::write(
+        tmp.join("tools/codex/1.2.3/codex-package.json"),
+        r#"{"layoutVersion":1,"version":"1.2.3","target":"fixture","entrypoint":"bin/codex"}"#,
+    )
+    .unwrap();
+    let arch = if cfg!(target_arch = "aarch64") {
+        "arm64"
+    } else {
+        "x64"
+    };
+    let os = if cfg!(target_os = "macos") {
+        "darwin"
+    } else {
+        "linux"
+    };
+    let agy = tmp.join(format!("tools/antigravity-acp/{os}-{arch}"));
+    let rid = "a".repeat(64);
+    let release = agy.join("versions").join(&rid);
+    fs::create_dir_all(&release).unwrap();
+    fs::write(
+        agy.join("active.json"),
+        json!({"releaseId":rid}).to_string(),
+    )
+    .unwrap();
+    symlink(&target, release.join("antigravity")).unwrap();
+    fs::write(release.join(".install-complete.json"),json!({"releaseId":rid,"executable":{"name":"antigravity","bytes":fs::metadata(&target).unwrap().len()}}).to_string()).unwrap();
+    fs::write(tmp.join("userdata/settings.json"),json!({"providerInstances":{"codex":{"driver":"codex","config":{"setupMode":"managed"}},"antigravity":{"driver":"antigravity"},"claudeAgent":{"enabled":false}}}).to_string()).unwrap();
+    let e = Engine::open(&state).unwrap();
+    for (h, expected) in [
+        (Harness::Pi, pi),
+        (Harness::Copilot, copilot),
+        (Harness::Codex, codex),
+        (Harness::Antigravity, release.join("antigravity")),
+    ] {
+        assert_eq!(e.executable(h), Some(expected));
+        assert!(
+            e.model_catalog(false)
+                .iter()
+                .any(|c| c.status.harness == h && c.ready())
+        );
+        let t = e
+            .start_worker(request(&folder_path, h, "from the installed binary"), &f.id)
+            .unwrap();
+        assert_eq!(
+            wait(&e, t.request.id, |t| t.status.is_terminal()).status,
+            TurnStatus::Succeeded
+        );
+    }
+    assert!(e.executable(Harness::ClaudeCode).is_none());
+    println!(
+        "PASS managed Pi symlink, active Codex and Antigravity release records and pinned Copilot discovery across model readiness and real Engine entrypoints."
+    );
+}
+
+fn retention_suite() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path();
+    for sub in ["requests/results", "jobs"] {
+        fs::create_dir_all(state.join(sub)).unwrap();
+    }
+    let old = "req-20250101000000-01234567";
+    let hold = "req-20250101000000-abcdef01";
+    let fresh = "req-20260101000000-abcdef02";
+    let question = "q-20250101000000-12345678";
+    let job = "job-20250101000000-98765432";
+    let at = "2025-01-01T00:00:00.000Z";
+    let new_at = "2099-01-01T00:00:00.000Z";
+    let mut record = fs::File::create(state.join("requests/requests.jsonl")).unwrap();
+    for (id, root, when) in [(old, old, at), (hold, hold, at), (fresh, hold, new_at)] {
+        writeln!(record,"{}",json!({"schema":"amplefile.request.v1","requestId":id,"rootId":root,"state":"done","settledAt":when,"turns":[],"owner":{"conversationId":"archive"},"results":[],"questionIds":if id==old{vec![question]}else{vec![]}})).unwrap();
+    }
+    fs::write(
+        state.join("requests/questions.jsonl"),
+        format!(
+            "{}\n",
+            json!({"requestId":old,"questionId":question,"state":"answered"})
+        ),
+    )
+    .unwrap();
+    fs::create_dir_all(state.join("requests/results").join(old)).unwrap();
+    fs::write(
+        state
+            .join("requests/results")
+            .join(old)
+            .join("summary.json"),
+        "old",
+    )
+    .unwrap();
+    fs::create_dir_all(state.join("jobs").join(job)).unwrap();
+    fs::write(state.join("jobs").join(job).join("output.log"), "expired").unwrap();
+    fs::write(state.join("jobs/jobs.jsonl"),format!("{}\n",json!({"schema":"amplefile.job.v1","jobId":job,"requestId":old,"state":"exited","settledAt":at,"createdAt":at,"name":"fixture"}))).unwrap();
+    let e = Engine::open_with_programs(state, HashMap::new()).unwrap();
+    let outcome = e.purge_if_due().unwrap();
+    assert_eq!(outcome["requestsPurged"], 1, "{outcome}");
+    assert_eq!(outcome["jobsPurged"], 1);
+    assert_eq!(e.purge_if_due().unwrap()["due"], false);
+    assert!(e.request(old).is_err());
+    assert!(e.request(hold).is_ok() && e.request(fresh).is_ok());
+    assert!(!state.join("jobs").join(job).exists());
+    assert!(!state.join("requests/results").join(old).exists());
+    drop(e);
+    let e = Engine::open_with_programs(state, HashMap::new()).unwrap();
+    assert!(e.request(old).is_err());
+    assert!(e.request(hold).is_ok());
+    println!(
+        "PASS released 30-day request and job retention, recent-child retention for a whole family, payload cleanup and restart."
+    );
+}
+
 fn automation_suite() {
     let temp = tempfile::tempdir().unwrap();
     let dir = env::var_os("AMPLEFILE_TEST_AUTOMATIONS").map(std::path::PathBuf::from);
@@ -1404,6 +1747,18 @@ fn automation_suite() {
     assert_eq!(settled(&svc, held)["outcome"], "stopped");
     svc.disable(Uuid::new_v4(), "cli", id).unwrap();
     assert!(svc.run(Uuid::new_v4(), "cli", id).is_err());
+    let deleted = Uuid::new_v4();
+    let d = svc.delete(deleted, "cli", id).unwrap();
+    assert_eq!(d["deleted"], true);
+    assert_eq!(svc.delete(deleted, "cli", id).unwrap(), d);
+    assert!(svc.show(id).is_err());
+    let restored = Uuid::new_v4();
+    let r = svc.restore_deleted(restored, "cli", deleted).unwrap();
+    assert_eq!(r["health"], "disabled");
+    assert_eq!(svc.restore_deleted(restored, "cli", deleted).unwrap(), r);
+    assert_eq!(svc.show(id).unwrap()["grants"], json!([]));
+    assert!(svc.run(Uuid::new_v4(), "cli", id).is_err());
+    assert!(svc.restore_deleted(Uuid::new_v4(), "cli", deleted).is_err());
     let mut watch = decl.clone();
     watch["id"] = "automation-watch123".into();
     watch["trigger"] = json!({"kind":"files-changed","connectedFolder":a.id,"watch":{"kind":"tree","path":"","recursive":false,"extensions":[".md"]},"debounceSeconds":1,"cooldownMinutes":0});
@@ -1499,6 +1854,51 @@ fn automation_suite() {
     println!(
         "PASS released folder-snapshot format, catch-up after turn-off, idle ticks without a disk write, and suppression of interrupted run output."
     );
+    let mut pw = wd["declaration"].clone();
+    pw["id"] = "automation-lineage01".into();
+    let sum = amplefile_engine::Automations::declaration(pw.clone()).unwrap();
+    svc.enable(Uuid::new_v4(), "cli", pw, sum["digest"].as_str().unwrap())
+        .unwrap();
+    svc.tick().unwrap();
+    let mut writes = decl.clone();
+    writes["id"] = "automation-recorded01".into();
+    writes["steps"] = json!([{"kind":"chat","id":"write","connectedFolder":a.id,"message":"write two files and report one"}]);
+    let sum = amplefile_engine::Automations::declaration(writes.clone()).unwrap();
+    svc.enable(
+        Uuid::new_v4(),
+        "cli",
+        writes,
+        sum["digest"].as_str().unwrap(),
+    )
+    .unwrap();
+    let run_files = svc
+        .run(Uuid::new_v4(), "cli", "automation-recorded01")
+        .unwrap();
+    assert_eq!(
+        settled(&svc, run_files["runId"].as_str().unwrap())["outcome"],
+        "succeeded"
+    );
+    fs::rename(one.join("generated.md"), one.join("renamed-output.md")).unwrap();
+    svc.tick().unwrap();
+    std::thread::sleep(Duration::from_millis(1050));
+    svc.tick().unwrap();
+    let follow = svc
+        .receipts(Some("automation-lineage01"))
+        .unwrap()
+        .into_iter()
+        .find(|r| r["scope"] == "run" && r["outcome"] == "accepted")
+        .unwrap();
+    assert_eq!(follow["cause"]["changedPaths"], json!(["outside.md"]));
+    assert_eq!(follow["cause"]["followUp"]["count"], 1);
+    assert_eq!(
+        settled(&svc, follow["runId"].as_str().unwrap())["outcome"],
+        "succeeded"
+    );
+    svc.disable(Uuid::new_v4(), "cli", "automation-lineage01")
+        .unwrap();
+    println!(
+        "PASS a renamed file produced by the harness does not retrigger the watch; unreported files produce one follow-up."
+    );
     let mut once = decl.clone();
     once["id"] = "automation-onetime1".into();
     once["trigger"] = json!({"kind":"at","at":"2020-01-01T00:00:00.000Z","ifMissed":"run"});
@@ -1537,13 +1937,87 @@ fn automation_suite() {
         "{resume}"
     )
     .unwrap();
+    let storage = state.join("automations/automations.json");
+    let mut before_claim: Value = serde_json::from_slice(&fs::read(&storage).unwrap()).unwrap();
+    let item = before_claim["automations"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|r| r["declaration"]["id"] == "automation-onetime1")
+        .unwrap();
+    item["health"] = "enabled".into();
+    item.as_object_mut().unwrap().remove("atOccurrence");
+    fs::write(&storage, serde_json::to_vec(&before_claim).unwrap()).unwrap();
     let e = Engine::open_with_programs(&state, paths).unwrap();
     let s = amplefile_engine::Automations::open(&state, e).unwrap();
     assert_eq!(
         s.run_status("run-interrupted").unwrap()["outcome"],
         "interrupted"
     );
+    s.tick().unwrap();
+    assert_eq!(
+        s.show("automation-onetime1").unwrap()["atOccurrence"]["runId"],
+        claim
+    );
+    assert_eq!(
+        s.receipts(Some("automation-onetime1"))
+            .unwrap()
+            .iter()
+            .filter(|r| r["scope"] == "run" && r["outcome"] == "accepted")
+            .count(),
+        1
+    );
     println!(
         "PASS digest-pinned Automation, ordered Worker/file/Agent steps, additive History-pinned handoff, dedup, stop and interrupted restart."
     );
+}
+
+fn budget_suite() {
+    let tmp = tempfile::tempdir().unwrap();
+    let state = tmp.path().join("state");
+    let dir = tmp.path().join("work");
+    fs::create_dir(&dir).unwrap();
+    let owner = amplefile_core::Registry::connect(&state, &dir).unwrap();
+    let programs = Harness::ALL
+        .into_iter()
+        .map(|h| (h, env::current_exe().unwrap()))
+        .collect::<HashMap<_, _>>();
+    let engine = Engine::open_with_provider_budget(&state, programs.clone(), Some(0.25)).unwrap();
+    let root = request(&dir, Harness::Codex, "wait");
+    let parent = engine.start_agent(root, "cli", None).unwrap();
+    for i in 0..2 {
+        let mut child = request(&dir, Harness::ClaudeCode, "hello");
+        child.chat_id = format!("cost-{i}");
+        let id = child.id;
+        engine
+            .start_worker_from(child, &owner.id, "cli", Some(parent.request.id))
+            .unwrap();
+        wait(&engine, id, |r| r.status.is_terminal());
+        let record = engine.request(parent.request_id.as_ref().unwrap()).unwrap()["record"].clone();
+        if i == 0 {
+            assert!(record["limitHit"].is_null());
+        } else {
+            assert_eq!(record["limitHit"]["limit"], "providerBudget");
+            assert_eq!(record["state"], "failed");
+        }
+    }
+    let error = engine
+        .start_worker_from(
+            request(&dir, Harness::ClaudeCode, "hello"),
+            &owner.id,
+            "cli",
+            Some(parent.request.id),
+        )
+        .unwrap_err();
+    assert!(error.to_string().contains("0.25"), "{error}");
+    engine.shutdown();
+    drop(engine);
+    let again = Engine::open_with_provider_budget(&state, programs, Some(0.25)).unwrap();
+    let r = again.request(parent.request_id.as_ref().unwrap()).unwrap();
+    assert_eq!(r["record"]["limitHit"]["limit"], "providerBudget");
+    for id in r["record"]["childRequestIds"].as_array().unwrap() {
+        let u = again.request(id.as_str().unwrap()).unwrap()["record"]["usage"].clone();
+        assert_eq!(u["amountUsd"], 0.25);
+        assert_eq!(u["turns"], 1);
+    }
 }

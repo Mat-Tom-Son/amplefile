@@ -81,3 +81,298 @@ fn cross_device_move_verifies_every_file_link_and_attribute_before_removing_any_
     assert_eq!(fs::metadata(&protected)?.nlink(), 2);
     Ok(())
 }
+
+#[test]
+fn conflict_review_choices_and_nested_merge_match_the_file_manager() -> io::Result<()> {
+    use amplefile_core::{
+        ConflictChoice, ConflictPolicy, InsideChoice, execute_transfer, review_transfer,
+    };
+    let tmp = tempfile::tempdir()?;
+    let state = tmp.path().join("state");
+    let a = tmp.path().join("from");
+    let b = tmp.path().join("to");
+    for p in [&state, &a, &b] {
+        fs::create_dir(p)?;
+    }
+    let source = a.join("sample.txt");
+    fs::write(&source, "incoming")?;
+    fs::write(b.join("sample.txt"), "older")?;
+    let item = || review_transfer(&state, std::slice::from_ref(&source), &b, false);
+    let review = item()?;
+    assert_eq!(review.conflicts.len(), 1);
+    assert_eq!(review.conflicts[0].source.size_bytes, Some(8));
+    let mut no_trash =
+        |_: &Path, _: u64, _: u64| -> io::Result<String> { panic!("unexpected Trash") };
+    let keep = execute_transfer(
+        &state,
+        &review,
+        &ConflictPolicy::default(),
+        "one",
+        &mut no_trash,
+    )?;
+    assert!(!keep.partial);
+    assert_eq!(fs::read(b.join("sample copy.txt"))?, b"incoming");
+    assert_eq!(fs::read(b.join("sample.txt"))?, b"older");
+    let skip = ConflictPolicy {
+        apply: Some(ConflictChoice::Skip),
+        ..Default::default()
+    };
+    let skipped = execute_transfer(&state, &item()?, &skip, "two", &mut no_trash)?;
+    assert!(skipped.written.is_empty());
+    assert_eq!(skipped.skipped.len(), 1);
+    let dir = a.join("work");
+    fs::create_dir_all(dir.join("deep"))?;
+    fs::create_dir_all(b.join("work/deep"))?;
+    fs::write(dir.join("deep/name"), "incoming")?;
+    fs::write(b.join("work/deep/name"), "old")?;
+    fs::write(dir.join("no-clash"), "added")?;
+    fs::write(dir.join("mismatch"), "file")?;
+    fs::create_dir(b.join("work/mismatch"))?;
+    let review = review_transfer(&state, std::slice::from_ref(&dir), &b, true)?;
+    assert_eq!(review.conflicts[0].inside_clashes, Some(2));
+    let policy = ConflictPolicy {
+        apply: Some(ConflictChoice::Merge),
+        inside: Some(InsideChoice::Replace),
+        ..Default::default()
+    };
+    let disposed = tmp.path().join("trash");
+    let result = execute_transfer(&state, &review, &policy, "three", |path, dev, ino| {
+        assert_eq!(path, b.join("work/deep/name"));
+        let old = fs::symlink_metadata(path)?;
+        assert_eq!((old.dev(), old.ino()), (dev, ino));
+        fs::rename(path, &disposed)?;
+        Ok("trash".into())
+    })?;
+    assert!(!result.partial, "{:?}", result.failed);
+    assert_eq!(result.replaced.len(), 1);
+    assert_eq!(fs::read(&disposed)?, b"old");
+    assert_eq!(fs::read(b.join("work/deep/name"))?, b"incoming");
+    assert_eq!(fs::read(b.join("work/no-clash"))?, b"added");
+    assert!(b.join("work/mismatch").is_dir());
+    assert_eq!(fs::read(b.join("work/mismatch copy"))?, b"file");
+    assert!(!dir.exists());
+    Ok(())
+}
+#[test]
+fn changed_collision_refuses_and_failed_plain_disposal_puts_back_the_moved_source() -> io::Result<()>
+{
+    use amplefile_core::{ConflictChoice, ConflictPolicy, execute_transfer, review_transfer};
+    let tmp = tempfile::tempdir()?;
+    let state = tmp.path().join("state");
+    let a = tmp.path().join("from");
+    let b = tmp.path().join("to");
+    for p in [&state, &a, &b] {
+        fs::create_dir(p)?;
+    }
+    let src = a.join("a");
+    let old = b.join("a");
+    fs::write(&src, "source")?;
+    fs::write(&old, "older")?;
+    let source = std::slice::from_ref(&src);
+    let policy = ConflictPolicy {
+        apply: Some(ConflictChoice::Replace),
+        ..Default::default()
+    };
+    let r = review_transfer(&state, source, &b, true)?;
+    fs::rename(&old, b.join("moved-old"))?;
+    fs::write(&old, "new occupant")?;
+    assert!(execute_transfer(&state, &r, &policy, "1", |_, _, _| panic!()).is_err());
+    let r = review_transfer(&state, source, &b, true)?;
+    let first = fs::metadata(&src)?.ino();
+    let result = execute_transfer(&state, &r, &policy, "2", |p, _, _| {
+        assert_eq!(fs::read(p)?, b"new occupant");
+        assert!(!src.exists());
+        Err(io::Error::other("Trash unavailable"))
+    })?;
+    assert!(result.partial);
+    assert!(result.left_in_target.is_empty());
+    assert_eq!(fs::metadata(&src)?.ino(), first);
+    assert_eq!(fs::read(&src)?, b"source");
+    assert_eq!(fs::read(&old)?, b"new occupant");
+    let r = review_transfer(&state, source, &b, false)?;
+    let result = execute_transfer(&state, &r, &policy, "3", |p, _, _| {
+        fs::rename(p, b.join("trash"))?;
+        fs::write(p, "racing arrival")?;
+        Ok("trash".into())
+    })?;
+    assert!(!result.partial);
+    assert_eq!(fs::read(&old)?, b"racing arrival");
+    assert_eq!(fs::read(b.join("a copy"))?, b"source");
+    assert_eq!(fs::read(b.join("trash"))?, b"new occupant");
+    Ok(())
+}
+
+#[test]
+fn explicit_mixed_kind_replace_uses_connected_recovery_preserving_old_bytes() -> io::Result<()> {
+    use amplefile_core::{
+        ConflictChoice, ConflictPolicy, execute_transfer, list_recently_deleted,
+        restore_recently_deleted, review_transfer,
+    };
+    let tmp = tempfile::tempdir()?;
+    let state = tmp.path().join("state");
+    let a = tmp.path().join("from");
+    let b = tmp.path().join("to");
+    for p in [&a, &b] {
+        fs::create_dir(p)?;
+    }
+    let folder = Registry::connect(&state, &b)?;
+    let src = a.join("sample");
+    fs::write(&src, "new")?;
+    fs::create_dir(b.join("sample"))?;
+    fs::write(b.join("sample/old"), "preserve")?;
+    let sources = std::slice::from_ref(&src);
+    let review = review_transfer(&state, sources, &b, false)?;
+    assert_eq!(review.affected_folders, std::slice::from_ref(&folder.id));
+    let blanket = ConflictPolicy {
+        apply: Some(ConflictChoice::Replace),
+        ..Default::default()
+    };
+    let r = execute_transfer(&state, &review, &blanket, "1", |_, _, _| panic!())?;
+    assert_eq!(fs::read(&r.written[0])?, b"new");
+    assert_eq!(fs::read(b.join("sample/old"))?, b"preserve");
+    let review = review_transfer(&state, sources, &b, false)?;
+    let mut policy = blanket;
+    policy
+        .items
+        .insert(review.conflicts[0].key.clone(), ConflictChoice::Replace);
+    let r = execute_transfer(&state, &review, &policy, "2", |_, _, _| panic!())?;
+    assert!(!r.partial, "{:?}", r.failed);
+    assert_eq!(fs::read(b.join("sample"))?, b"new");
+    assert_eq!(r.replaced[0]["recovery"], "recently-deleted");
+    let entry = r.replaced[0]["entryId"].as_str().unwrap();
+    assert_eq!(list_recently_deleted(&state)?.entries.len(), 1);
+    fs::rename(b.join("sample"), b.join("keep-new"))?;
+    restore_recently_deleted(&state, entry)?;
+    assert_eq!(fs::read(b.join("sample/old"))?, b"preserve");
+    Ok(())
+}
+
+#[test]
+fn transfer_history_keeps_later_unrelated_edits_and_restores_merged_paths() -> io::Result<()> {
+    use amplefile_core::{
+        ConflictChoice, ConflictPolicy, execute_transfer, restore_checkpoint, review_transfer,
+        transfer_settled_folders,
+    };
+    let tmp = tempfile::tempdir()?;
+    let state = tmp.path().join("state");
+    let root = tmp.path().join("root");
+    let dest = root.join("desserts");
+    let source = root.join("ideas/cakes");
+    fs::create_dir_all(dest.join("cakes"))?;
+    fs::create_dir_all(&source)?;
+    fs::write(source.join("recipe"), "chocolate")?;
+    fs::write(root.join("unrelated"), "first version")?;
+    let folder = Registry::connect(&state, &root)?;
+    let review = review_transfer(&state, std::slice::from_ref(&source), &dest, true)?;
+    let merges = ConflictPolicy {
+        apply: Some(ConflictChoice::Merge),
+        ..Default::default()
+    };
+    assert_eq!(
+        transfer_settled_folders(&state, &review, &merges)?,
+        std::slice::from_ref(&folder.id)
+    );
+    let r = execute_transfer(&state, &review, &merges, "transfer", |_, _, _| panic!())?;
+    assert!(!r.partial, "{:?}", r.failed);
+    assert_eq!(r.restore_points.len(), 1);
+    assert!(!source.exists());
+    fs::write(root.join("unrelated"), "later independent work")?;
+    restore_checkpoint(
+        &state,
+        &folder,
+        r.restore_points[0]["checkpointId"].as_str().unwrap(),
+    )?;
+    assert_eq!(fs::read(source.join("recipe"))?, b"chocolate");
+    assert!(!dest.join("cakes/recipe").exists());
+    assert_eq!(fs::read(root.join("unrelated"))?, b"later independent work");
+    let external = tmp.path().join("outside.txt");
+    fs::write(&external, "from outside")?;
+    let review = review_transfer(
+        &state,
+        &[external.clone(), source.join("recipe")],
+        &dest,
+        true,
+    )?;
+    let p = ConflictPolicy::default();
+    assert!(transfer_settled_folders(&state, &review, &p)?.is_empty());
+    let r = execute_transfer(&state, &review, &p, "mixed", |_, _, _| panic!())?;
+    assert!(r.copied_instead);
+    assert_eq!(r.mode, "copy");
+    assert!(external.exists() && source.join("recipe").exists());
+    assert_eq!(r.written.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn restart_returns_interrupted_staged_originals_on_both_volumes_without_displacing_arrivals()
+-> io::Result<()> {
+    use amplefile_core::{
+        ConflictChoice, ConflictPolicy, execute_transfer, recover_pending_transfers,
+        review_transfer,
+    };
+    use std::{path::PathBuf, process::Command};
+    if let (Some(state), Some(src), Some(to)) = (
+        std::env::var_os("AMPLEFILE_TEST_INTERRUPTED_STATE"),
+        std::env::var_os("AMPLEFILE_TEST_INTERRUPTED_SOURCE"),
+        std::env::var_os("AMPLEFILE_TEST_INTERRUPTED_TARGET"),
+    ) {
+        let state = PathBuf::from(state);
+        let src = PathBuf::from(src);
+        let target = PathBuf::from(to);
+        let r = review_transfer(&state, std::slice::from_ref(&src), &target, true)?;
+        let policy = ConflictPolicy {
+            apply: Some(ConflictChoice::Replace),
+            ..Default::default()
+        };
+        execute_transfer(&state, &r, &policy, "forced-exit", |_, _, _| {
+            assert!(!src.exists());
+            std::process::exit(71)
+        })?;
+        panic!("expected interrupted staging");
+    }
+    let home = tempfile::tempdir()?;
+    let second = if Path::new("/dev/shm").is_dir() {
+        tempfile::tempdir_in("/dev/shm").ok()
+    } else {
+        None
+    };
+    let roots =
+        std::iter::once(home.path().to_owned()).chain(second.as_ref().map(|t| t.path().to_owned()));
+    for (i, to) in roots.enumerate() {
+        let state = home.path().join(format!("state{i}"));
+        let source_dir = home.path().join(format!("source{i}"));
+        let target = to.join(format!("dest{i}"));
+        for p in [&state, &source_dir, &target] {
+            fs::create_dir(p)?;
+        }
+        let src = source_dir.join("test");
+        let prior = target.join("test");
+        fs::write(&prior, "destination-original")?;
+        fs::write(&src, "move-original")?;
+        let identity = fs::metadata(&src)?.ino();
+        let exit=Command::new(std::env::current_exe()?).arg("--exact").arg("restart_returns_interrupted_staged_originals_on_both_volumes_without_displacing_arrivals").env("AMPLEFILE_TEST_INTERRUPTED_STATE",&state).env("AMPLEFILE_TEST_INTERRUPTED_SOURCE",&src).env("AMPLEFILE_TEST_INTERRUPTED_TARGET",&target).status()?;
+        assert_eq!(exit.code(), Some(71));
+        assert!(!src.exists());
+        assert_eq!(fs::read(&prior)?, b"destination-original");
+        if i == 1 {
+            fs::write(&src, "new arrival")?;
+        }
+        let recovered = recover_pending_transfers(&state)?;
+        assert_eq!(recovered.len(), 1);
+        assert_eq!(recovered[0].status, "restored", "{:?}", recovered[0].error);
+        assert_eq!(recovered[0].receipt, "forced-exit");
+        let result = recovered[0].path.as_ref().unwrap();
+        assert_eq!(fs::read(result)?, b"move-original");
+        if i == 0 {
+            assert_eq!(result, &src);
+            assert_eq!(fs::metadata(&src)?.ino(), identity);
+        } else {
+            assert_eq!(fs::read(&src)?, b"new arrival");
+            assert_ne!(result, &src);
+        }
+        assert_eq!(fs::read(&prior)?, b"destination-original");
+        assert_eq!(fs::read_dir(&target)?.count(), 1);
+        assert!(recover_pending_transfers(&state)?.is_empty());
+    }
+    Ok(())
+}

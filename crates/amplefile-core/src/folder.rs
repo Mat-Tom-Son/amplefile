@@ -52,6 +52,9 @@ fn reserved(name: &str) -> bool {
 
 pub(crate) fn always_hidden(name: &str) -> bool {
     reserved(name)
+        || name
+            .strip_prefix(".amplefile-copy-")
+            .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
         || matches!(name, ".DS_Store" | "Thumbs.db")
         || name.starts_with("~$")
         || (name.starts_with(".~lock.") && name.ends_with('#'))
@@ -113,7 +116,7 @@ fn natural(mut left: &[u8], mut right: &[u8]) -> Ordering {
     left.len().cmp(&right.len())
 }
 
-pub fn list_folder(path: &Path, show_hidden: bool) -> io::Result<Vec<FileEntry>> {
+fn content_root(path: &Path) -> io::Result<PathBuf> {
     let root = fs::canonicalize(path)?;
     if path_reserved(path) || path_reserved(&root) {
         return Err(io::Error::new(
@@ -121,45 +124,99 @@ pub fn list_folder(path: &Path, show_hidden: bool) -> io::Result<Vec<FileEntry>>
             "This folder holds AmpleFile metadata.",
         ));
     }
-    let at_home = env::var_os("HOME").is_some_and(|home| Path::new(&home) == root);
-    let at_root = root.parent().is_none();
+    Ok(root)
+}
+#[derive(Clone, Copy)]
+struct Visibility {
+    at_home: bool,
+    at_root: bool,
+    show_hidden: bool,
+}
+impl Visibility {
+    fn new(parent: &Path, show_hidden: bool) -> Self {
+        Self {
+            at_home: env::var_os("HOME").is_some_and(|h| Path::new(&h) == parent),
+            at_root: parent.parent().is_none(),
+            show_hidden,
+        }
+    }
+    fn includes(self, name: &str) -> bool {
+        !always_hidden(name) && (self.show_hidden || !hidden(name, self.at_home, self.at_root))
+    }
+}
+/// Cheap name-only screening for notifications under the open folder.
+pub fn entry_visible(parent: &Path, name: &std::ffi::OsStr, show_hidden: bool) -> bool {
+    !path_reserved(parent) && Visibility::new(parent, show_hidden).includes(&name.to_string_lossy())
+}
+fn file_entry(
+    path: PathBuf,
+    name: String,
+    metadata: io::Result<fs::Metadata>,
+) -> io::Result<Option<FileEntry>> {
+    let data = match metadata {
+        Ok(v) => v,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(err),
+    };
+    let kind = if data.is_file() {
+        EntryKind::File
+    } else if data.is_dir() {
+        EntryKind::Folder
+    } else if data.is_symlink() {
+        EntryKind::Symlink
+    } else {
+        EntryKind::Other
+    };
+    Ok(Some(FileEntry {
+        path,
+        name,
+        kind,
+        size_bytes: data.is_file().then_some(data.len()),
+        modified: data.modified().ok(),
+    }))
+}
+/// Reads one immediate child with the same visibility and lstat semantics as a listing.
+pub fn read_folder_entry(path: &Path, show_hidden: bool) -> io::Result<Option<FileEntry>> {
+    let Some(leaf) = path.file_name() else {
+        return Ok(None);
+    };
+    let parent = path.parent().unwrap_or(Path::new("."));
+    let root = match content_root(if parent.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        parent
+    }) {
+        Ok(v) => v,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(err),
+    };
+    let name = leaf.to_string_lossy();
+    if !Visibility::new(&root, show_hidden).includes(&name) {
+        return Ok(None);
+    }
+    let actual = root.join(leaf);
+    let info = fs::symlink_metadata(&actual);
+    file_entry(actual, name.into_owned(), info)
+}
+pub fn list_folder(path: &Path, show_hidden: bool) -> io::Result<Vec<FileEntry>> {
+    let root = content_root(path)?;
+    let visibility = Visibility::new(&root, show_hidden);
     let mut entries = Vec::new();
-    for entry in fs::read_dir(&root)? {
-        let entry = entry?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if always_hidden(&name) || (!show_hidden && hidden(&name, at_home, at_root)) {
+    for child in fs::read_dir(&root)? {
+        let child = child?;
+        let leaf = child.file_name();
+        let name = leaf.to_string_lossy();
+        if !visibility.includes(&name) {
             continue;
         }
-        // DirEntry::metadata uses lstat on Unix; a broken link stays visible.
-        let metadata = match entry.metadata() {
-            Ok(data) => data,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(e),
-        };
-        let kind = if metadata.is_file() {
-            EntryKind::File
-        } else if metadata.is_dir() {
-            EntryKind::Folder
-        } else if metadata.is_symlink() {
-            EntryKind::Symlink
-        } else {
-            EntryKind::Other
-        };
         let key = if name.is_ascii() {
             name.to_ascii_lowercase()
         } else {
             folded(&name)
         };
-        entries.push((
-            key,
-            FileEntry {
-                name,
-                path: entry.path(),
-                kind,
-                size_bytes: metadata.is_file().then_some(metadata.len()),
-                modified: metadata.modified().ok(),
-            },
-        ));
+        if let Some(entry) = file_entry(child.path(), name.into_owned(), child.metadata())? {
+            entries.push((key, entry));
+        }
     }
     entries.sort_unstable_by(|(ak, a), (bk, b)| {
         (b.kind == EntryKind::Folder)

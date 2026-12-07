@@ -22,6 +22,9 @@ pub(crate) struct Metadata {
     ctime: (i64, i64),
 }
 impl Metadata {
+    pub fn file_id(&self) -> crate::automations::provenance::FileId {
+        crate::automations::provenance::FileId(self.dev, self.ino)
+    }
     pub fn encoded(&self) -> String {
         let ns = |(s, n): (i64, i64)| i128::from(s) * 1_000_000_000 + i128::from(n);
         format!(

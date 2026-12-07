@@ -106,3 +106,31 @@ fn managed_removal_and_restore_keep_identity_chat_history_and_new_occupants() ->
     assert!(list_recently_deleted(state)?.entries.is_empty());
     Ok(())
 }
+
+#[test]
+fn disconnect_retires_only_the_selected_machine_cache() -> io::Result<()> {
+    use amplefile_core::{Registry, list_checkpoints, save_checkpoint, unregister_folder};
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("profile");
+    let first = scratch.path().join("First");
+    let second = scratch.path().join("Second");
+    fs::create_dir(&first)?;
+    fs::create_dir(&second)?;
+    let a = Registry::connect(&state, &first)?;
+    let b = Registry::connect(&state, &second)?;
+    fs::write(first.join("keep.txt"), "portable")?;
+    fs::write(second.join("keep.txt"), "unrelated")?;
+    save_checkpoint(&state, &a, Some("old cache"))?;
+    let neighbor = save_checkpoint(&state, &b, Some("neighbor"))?;
+    assert!(!unregister_folder(&state, &a)?);
+    let again = Registry::connect(&state, &first)?;
+    assert_eq!(again.id, a.id);
+    assert_eq!(fs::read(first.join("keep.txt"))?, b"portable");
+    assert!(list_checkpoints(&state, &again.root)?.is_empty());
+    assert!(
+        list_checkpoints(&state, &b.root)?
+            .iter()
+            .any(|c| c.checkpoint_id == neighbor.checkpoint.checkpoint_id)
+    );
+    Ok(())
+}

@@ -8,9 +8,47 @@ pub struct SidebarChat {
     pub folder: ConnectedFolder,
     pub chat: ChatSummary,
 }
+#[derive(Clone)]
+pub struct FolderStyle {
+    pub color: u32,
+    pub icon: Option<&'static str>,
+}
+impl FolderStyle {
+    fn from_record(id: &str, value: &Value) -> Self {
+        let hex = value["primary"]["referenceHex"]
+            .as_str()
+            .or_else(|| value["color"].as_str());
+        // Released Connected Folders without an explicit color keep the
+        // same named palette entry when they move between devices.
+        let palette = [
+            0x60646c, 0xce2c31, 0xcc4e00, 0xab6400, 0x5c7c2e, 0x1a7f37, 0x0e7490, 0x0d74ce,
+            0x6550b9, 0x953ea3, 0xc2298a, 0x815e46,
+        ];
+        let hash = id.encode_utf16().fold(0u32, |hash, ch| {
+            hash.wrapping_mul(31).wrapping_add(u32::from(ch))
+        });
+        let color = hex
+            .and_then(|h| u32::from_str_radix(h.strip_prefix('#')?, 16).ok())
+            .unwrap_or(palette[(hash as usize) % palette.len()]);
+        let icon = match value["iconName"].as_str() {
+            Some("download" | "downloads" | "inbox" | "archive") => Some("downloads"),
+            Some("file" | "document" | "documents" | "file-text") => Some("documents"),
+            Some("image" | "photo" | "camera" | "picture") => Some("pictures"),
+            Some("settings" | "cog") => Some("settings"),
+            Some("home" | "house") => Some("home"),
+            Some("messages" | "chat" | "message-square") => Some("chat"),
+            Some("database" | "hard-drive") => Some("drive"),
+            Some("desktop" | "monitor" | "laptop") => Some("desktop"),
+            Some("folder") => Some("folder"),
+            _ => None,
+        };
+        Self { color, icon }
+    }
+}
 #[derive(Default)]
 pub struct FolderPanel {
     pub chats: Vec<SidebarChat>,
+    pub styles: std::collections::HashMap<String, FolderStyle>,
     roots: Vec<(String, PathBuf)>,
     scan: u64,
     last: Option<Instant>,
@@ -18,6 +56,7 @@ pub struct FolderPanel {
     pub templates: Vec<Value>,
     template_scope: Option<String>,
     pub changing: bool,
+    pub show_all_templates: bool,
 }
 impl FileManager {
     pub fn read_sidebar_chats(&mut self, force: bool, cx: &mut Context<Self>) {
@@ -40,9 +79,21 @@ impl FileManager {
         self.extras.scan += 1;
         let scan = self.extras.scan;
         let folders = self.folders.clone();
+        let state = self.state.clone();
         let read = cx.background_executor().spawn(async move {
             let now = chrono::Utc::now();
             let mut chats = Vec::new();
+            let customizations = amplefile_core::read_appearances(&state).unwrap_or_default();
+            let styles = folders
+                .iter()
+                .map(|f| {
+                    let style = FolderStyle::from_record(
+                        &f.id,
+                        customizations.get(&f.id).unwrap_or(&Value::Null),
+                    );
+                    (f.id.clone(), style)
+                })
+                .collect();
             for folder in folders {
                 let Ok(rows) = list_chats(&folder.root) else {
                     continue;
@@ -64,13 +115,14 @@ impl FileManager {
             }
             chats.sort_by(|a, b| b.chat.updated_at.cmp(&a.chat.updated_at));
             chats.truncate(6);
-            chats
+            (chats, styles)
         });
         cx.spawn(async move |this, cx| {
-            let rows = read.await;
+            let (rows, styles) = read.await;
             let _ = this.update(cx, |this, cx| {
                 if this.extras.scan == scan {
                     this.extras.chats = rows;
+                    this.extras.styles = styles;
                     cx.notify()
                 }
             });
@@ -98,6 +150,9 @@ impl FileManager {
         }
         self.extras.template_scope = scope.clone();
         self.extras.templates.clear();
+        if !force {
+            self.extras.show_all_templates = false;
+        }
         self.extras.changing = false;
         let Some(scope) = scope else { return };
         let state = self.state.clone();
@@ -217,6 +272,9 @@ impl FileManager {
     pub fn send_suggestion(&mut self, text: String, w: &mut Window, cx: &mut Context<Self>) {
         if self.folder.is_none() || self.chat.running().is_some() || self.chat.busy {
             return;
+        }
+        if !self.selected.is_empty() {
+            self.attach_selected(cx);
         }
         self.chat.input.update(cx, |s, cx| s.set_value(text, w, cx));
         self.send(w, cx)

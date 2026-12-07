@@ -1,4 +1,4 @@
-//! Assemble a private Linux candidate from the four native executables.
+//! Assemble a private Linux candidate from the native executables.
 //! The model identity is shared with the release and checked before publication.
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -46,6 +46,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "amplefile-engine",
         "amplefile",
         "amplefile-index-worker",
+        "amplefile-document-reader",
     ] {
         manifest["files"][file] = copy(&bin.join(file), &stage.path().join(file), true)?;
     }

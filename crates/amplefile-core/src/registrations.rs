@@ -45,6 +45,7 @@ pub(crate) fn locked(state: &Path) -> io::Result<OwnedFd> {
     unix::flock(&dir, FlockOperation::LockExclusive)?;
     recover_rename(state, &dir)?;
     crate::managed_recovery::recover(state, &dir)?;
+    recover_unregistrations(state, &dir)?;
     Ok(dir)
 }
 fn registered_index(raw: &Value, folder: &ConnectedFolder) -> io::Result<usize> {
@@ -232,13 +233,141 @@ pub fn disconnect_linked_folder(state: &Path, folder: &ConnectedFolder) -> io::R
     if folder.location.storage != "linked" {
         return Err(invalid("A linked Connected Folder is required."));
     }
-    unregister_folder(state, folder)
+    unregister_folder(state, folder).map(|_| ())
 }
-pub fn unregister_folder(state: &Path, folder: &ConnectedFolder) -> io::Result<()> {
+
+/// A pending registry record revokes folder ownership before removing its
+/// machine-local cache. The content tree is never opened for removal.
+pub fn unregister_folder(state: &Path, folder: &ConnectedFolder) -> io::Result<bool> {
     let lease = locked(state)?;
-    let (mut raw, _) = registry_data(state)?;
-    let i = registered_index(&raw, folder)?;
+    let (mut registry, _) = registry_data(state)?;
+    registered_index(&registry, folder)?;
     pinned(folder)?;
-    raw["connectedFolders"].as_array_mut().unwrap().remove(i);
-    atomic_json(&lease, REGISTRY, &raw, true)
+    let transaction = format!("space-removal_{}", uuid::Uuid::new_v4());
+    let mut intent = json!({"transactionId":transaction,"connectedFolderId":folder.id,
+        "connectedFolderRoot":folder.root,"storage":folder.location.storage,
+        "managedBase":null, "managedRootIdentity":null, "managedRootClaimed":false,
+        "phase":"requested","requestedAt":now()});
+    if folder.location.storage == "managed" {
+        intent["folderDisposition"] = json!("preserve");
+    }
+    if registry.get("pendingRemovals").is_none() {
+        registry["pendingRemovals"] = json!([]);
+    }
+    registry["pendingRemovals"]
+        .as_array_mut()
+        .ok_or_else(|| invalid("Invalid removal registry."))?
+        .push(intent.clone());
+    atomic_json(&lease, REGISTRY, &registry, true)?;
+    Ok(finish_unregistration(state, &lease, &intent).is_err())
+}
+
+fn cleanup_cache(lease: &OwnedFd, root: &Path, transaction: &str) -> io::Result<()> {
+    let Some(bucket) =
+        optional(child_dir(lease, "state").and_then(|s| child_dir(&s, "connected-folders")))?
+    else {
+        return Ok(());
+    };
+    let key = crate::connect::state_key(root);
+    let claim = format!(".{transaction}");
+    let before = optional(child_dir(&bucket, &key))?;
+    let staged = optional(child_dir(&bucket, &claim))?;
+    if before.is_some() && staged.is_some() {
+        return Err(invalid(
+            "The Connected Folder cache changed while disconnecting.",
+        ));
+    }
+    let held = if let Some(live) = before {
+        if !same_mount(&bucket, &live)? {
+            return Err(invalid("The Connected Folder cache is mounted."));
+        }
+        unix::renameat_with(
+            &bucket,
+            key.as_str(),
+            &bucket,
+            claim.as_str(),
+            unix::RenameFlags::NOREPLACE,
+        )?;
+        unix::fsync(&bucket)?;
+        live
+    } else if let Some(staged) = staged {
+        staged
+    } else {
+        return Ok(());
+    };
+    let check = || -> io::Result<()> {
+        let a = unix::fstat(&held)?;
+        let b = unix::statat(&bucket, claim.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;
+        if (a.st_dev, a.st_ino) != (b.st_dev, b.st_ino) || !same_mount(&bucket, &held)? {
+            return Err(invalid(
+                "The Connected Folder cache changed during cleanup.",
+            ));
+        }
+        Ok(())
+    };
+    check()?;
+    crate::checkpoint::clear_stage(&held)?;
+    check()?;
+    unix::unlinkat(&bucket, claim.as_str(), AtFlags::REMOVEDIR)?;
+    unix::fsync(&bucket)?;
+    Ok(())
+}
+fn preserve_intent(intent: &Value) -> bool {
+    (intent["storage"] == "linked"
+        || (intent["storage"] == "managed" && intent["folderDisposition"] == "preserve"))
+        && intent["managedBase"].is_null()
+        && intent["managedRootIdentity"].is_null()
+        && intent["managedRootClaimed"] == false
+        && intent["phase"] == "requested"
+}
+fn finish_unregistration(state: &Path, lease: &OwnedFd, intent: &Value) -> io::Result<()> {
+    let (mut registry, data) = registry_data(state)?;
+    let transaction = intent["transactionId"]
+        .as_str()
+        .filter(|v| {
+            v.strip_prefix("space-removal_")
+                .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+        })
+        .ok_or_else(|| invalid("Invalid removal transaction."))?;
+    let f = data
+        .connected_folders
+        .iter()
+        .find(|f| {
+            intent["connectedFolderId"] == f.id
+                && intent["connectedFolderRoot"] == json!(f.root)
+                && intent["storage"] == f.location.storage
+        })
+        .ok_or_else(|| invalid("The Connected Folder registration changed."))?;
+    if !preserve_intent(intent)
+        || !registry["pendingRemovals"]
+            .as_array()
+            .is_some_and(|p| p.iter().any(|v| v == intent))
+    {
+        return Err(invalid("Invalid pending disconnect."));
+    }
+    cleanup_cache(lease, &f.root, transaction)?;
+    registry["connectedFolders"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|v| v["id"] != f.id);
+    registry["pendingRemovals"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|v| v != intent);
+    atomic_json(lease, REGISTRY, &registry, true)
+}
+pub(crate) fn recover_unregistrations(state: &Path, lease: &OwnedFd) -> io::Result<()> {
+    let (raw, _) = registry_data(state)?;
+    for intent in raw["pendingRemovals"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|v| preserve_intent(v))
+    {
+        // A held volume stays hidden and pending. Other folders remain usable.
+        if let Err(err) = finish_unregistration(state, lease, intent) {
+            eprintln!("AmpleFile could not finish disconnecting a Connected Folder: {err}");
+        }
+    }
+    Ok(())
 }

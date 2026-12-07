@@ -127,6 +127,8 @@ fn handle_model(mut stream: TcpStream, nonce: &str) -> Result<()> {
         let event = json!({"id":"local-fixture","object":"chat.completion.chunk","created":1,"model":"local","choices":[{"index":0,"delta":delta,"finish_reason":reason}]});
         write!(stream, "data: {event}\n\n")?;
     }
+    let usage = json!({"id":"local-fixture","object":"chat.completion.chunk","created":1,"model":"local","choices":[],"usage":{"prompt_tokens":16,"completion_tokens":4,"total_tokens":20}});
+    write!(stream, "data: {usage}\n\n")?;
     write!(stream, "data: [DONE]\n\n")?;
     stream.flush()?;
     Ok(())
@@ -471,10 +473,15 @@ fn main() -> Result<()> {
         .ok_or("Missing durable request")?;
     let graph = fixture.cli(&["requests", "show", "--request", request])?;
     require(
-        graph["data"]["request"]["latestTaskId"] == task
+        graph["data"]["request"]["taskId"] == task
             && graph["data"]["request"]["turns"][0]["state"] == "succeeded",
         "Lost durable request or task",
     )?;
+    let journal = fs::read_to_string(fixture.state.join("turns/turns.jsonl"))?;
+    let measured = journal.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|r| r["turnId"] == task && r["status"] == "succeeded").ok_or("Missing settled Worker journal entry")?;
+    let usage = &measured["usage"];
+    require(usage["provider"]=="pi" && usage["inputTokens"]==32 && usage["outputTokens"]==8, "Two real Pi tool-sequence usage records did not survive restart")?;
     let checks = fixture.cli(&["history", "list", "--connected-folder", folder_id])?;
     require(
         checks["data"]["checkpoints"]
@@ -510,7 +517,7 @@ fn main() -> Result<()> {
         );
     }
     let proof = json!({"scenario":"native-worker-restart","platform":env::consts::OS,"architecture":env::consts::ARCH,"passed":true,
-        "binary_sha256":hashes,"measured_at":chrono::Utc::now().to_rfc3339(),"build_directory":fixture.bin,"harness":pi,"model":"scripted loopback HTTP","model_requests":calls_before,
+        "binary_sha256":hashes,"measured_at":chrono::Utc::now().to_rfc3339(),"build_directory":fixture.bin,"harness":pi,"model":"scripted loopback HTTP","model_requests":calls_before,"turnUsage":usage,
         "first_frame":serde_json::from_slice::<Value>(&fs::read(first)?)?,"restart_frame":serde_json::from_slice::<Value>(&fs::read(second)?)?,
         "checks":["desktop renders real folder","host started by window","portable identity","externally installed Pi executes scoped Rust CLI","exact reply","replay refused","rotated token","same message after restart","two portable messages","receipt survived","no model redispatch","original bytes unchanged","saved Worker model","portable file import","Worker file creation with safety checkpoint","History and request survived restart"]});
     let mut output = fs::OpenOptions::new()

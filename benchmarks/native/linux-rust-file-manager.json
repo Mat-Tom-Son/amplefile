@@ -1,0 +1,48 @@
+{
+  "scenario": "linux-native-file-manager-integration",
+  "measuredAt": "2026-12-07T08:35:03.386647+00:00",
+  "passed": true,
+  "sources": {
+    "crates/amplefile-desktop/src/linux_picker.rs": "3af4c8c773fd19f6b97dd27015e4002e89910e801bbca6212f2fe27fea9b6000",
+    "crates/amplefile-desktop/src/picker_parent.rs": "66cd75332320533176266d1b67ae127bb69ab3a467a6100d0bc943d632f5d502",
+    "crates/amplefile-platform/examples/picker_wayland/parent.rs": "a97451e3082ea6a13557ba0ad6c5ea372e7e06b675857cf053e31ec9ba271f98",
+    "crates/amplefile-platform/examples/picker_wayland.rs": "1750f32eacb47912608966cf543ccadb86e5e7e2c2dc989c3c4c1b0f7e93c1fd",
+    "crates/amplefile-platform/examples/picker_window.rs": "2e4cac68bb1de9b92d392a498e80256f4dc1fa55488d87710b5ce2c6846801d7",
+    "crates/amplefile-platform/src/linux_file_manager/bus.rs": "8efe4571797b4296b326f2de2b89b97fb76c7e9dba461a24ea8c7743cb918342",
+    "crates/amplefile-platform/src/linux_file_manager/config.rs": "0ba4cc11fdb9ebfa6919b40ed095b4c536d24a7f01891f27791201d6ad6fa841",
+    "crates/amplefile-platform/src/linux_file_manager/mod.rs": "42d87a91432e03c4a00934962e0e79ed4eafec99a80cbf6f9c9b592ce0032985",
+    "crates/amplefile-platform/src/linux_file_manager/picker.rs": "016b731761f7d3ba51ebe8de7d1b873f26b62a1669605b985f511a5050557bf1",
+    "crates/amplefile-platform/tests/file_manager_bus.rs": "d36b5607dff0f060b950cca7d71218b5d24ab196c343e84e5ca176d88d68a317"
+  },
+  "checks": [
+    {
+      "command": "cargo test --offline -p amplefile-platform --test file_manager_bus",
+      "desktopSha256": "f0cf150a2ce42800bdaf3b307cd3e42024a11b25d49ca484cfa7abcde7cf962d",
+      "observed": [
+        "test private_session_child ... ok",
+        "test private_session ... ok",
+        "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.69s"
+      ]
+    },
+    {
+      "command": "cargo run --offline --quiet -p amplefile-platform --example picker_window -- target/debug/amplefile-desktop",
+      "desktopSha256": "bcf2cd5c4b2e7557c242e2027ca349c3125c46a2eb568dc7d4f20764ec1ca9a3",
+      "observed": [
+        "PASS real XDG OpenFile through native GPUI, response 0.",
+        "PASS real XDG SaveFile through native GPUI, response 1.",
+        "PASS FileManager1 activated the native desktop and selected the two requested files in separate windows."
+      ]
+    },
+    {
+      "command": "cargo run --offline --quiet -p amplefile-platform --example picker_wayland -- target/debug/amplefile-desktop",
+      "desktopSha256": "bcf2cd5c4b2e7557c242e2027ca349c3125c46a2eb568dc7d4f20764ec1ca9a3",
+      "observed": [
+        "PASS real Wayland caller exported its mapped surface, OS portal opened a native chooser parented to it, and requester closed the chooser."
+      ]
+    }
+  ],
+  "environment": "Disposable HOME, XDG directories and private session D-Bus. X11 uses Xvfb with a real chooser and Wayland uses a private headless Mutter session.",
+  "unverified": [
+    "Flatpak per-file Documents portal FUSE grant"
+  ]
+}

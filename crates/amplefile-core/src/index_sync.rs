@@ -140,6 +140,8 @@ fn put_pieces(
 }
 struct Sync<'a, 's> {
     db: &'a Connection,
+    monitor: &'a mut dyn FnMut(&Path),
+    cancelled: &'a dyn Fn() -> bool,
     policy: Policy<'s>,
     now: String,
     visited: usize,
@@ -156,12 +158,19 @@ impl Sync<'_, '_> {
         git: &mut Vec<Gitignore>,
         depth: usize,
     ) -> io::Result<()> {
+        (self.monitor)(&self.policy.scope.path.join(rel));
         let mut pushed = false;
         if let Some(rule) = read_gitignore(dir, &self.policy.scope.path.join(rel))? {
             git.push(rule);
             pushed = true
         }
         for entry in fs::Dir::read_from(dir)? {
+            if (self.cancelled)() {
+                return Err(io::Error::new(
+                    io::ErrorKind::Interrupted,
+                    "Indexing stopped.",
+                ));
+            }
             if self.visited >= MAX_WALK || self.files >= 50_000 {
                 self.complete = false;
                 break;
@@ -235,10 +244,10 @@ impl Sync<'_, '_> {
             .map_err(sql)?;
         let mut tries = previous
             .as_ref()
-            .map_or(0, |p| if p.1 == 6 { p.2 } else { 0 });
+            .map_or(0, |p| if p.1 == 7 { p.2 } else { 0 });
         if previous.as_ref().is_some_and(|p| {
             p.0 == "indexed"
-                || (p.1 == 6
+                || (p.1 == 7
                     && matches!(
                         p.0.as_str(),
                         "unreadable" | "binary" | "too-large" | "unsupported"
@@ -255,7 +264,12 @@ impl Sync<'_, '_> {
             None => MAX_FILE,
         };
         let kind = format
-            .map(|f| if f == "tiff" { "picture" } else { f })
+            .map(|f| match f {
+                "tiff" => "picture",
+                "xls" => "xlsx",
+                "rtf" | "email" | "epub" | "html" => "document",
+                _ => f,
+            })
             .or_else(|| kind(Path::new(path)));
         if let Some(kind) = kind
             && (kind != "picture" || self.pictures)
@@ -276,6 +290,8 @@ impl Sync<'_, '_> {
                     ),
                     Some("picture") => format!("{digest}:picture:2"),
                     Some("tiff") => format!("{digest}:tiff:3"),
+                    Some("email") => format!("{digest}:email:3"),
+                    Some(f @ ("html" | "rtf" | "epub" | "xls")) => format!("{digest}:{f}:2"),
                     _ => {
                         if self
                             .db
@@ -312,6 +328,7 @@ impl Sync<'_, '_> {
                         format,
                         &bytes,
                         self.pictures && matches!(format, "pdf" | "picture" | "tiff"),
+                        self.cancelled,
                     );
                     use reader::Outcome::*;
                     match report.outcome {
@@ -369,12 +386,15 @@ impl Sync<'_, '_> {
             }
         }
         let ms = info.mtime() as f64 * 1000. + info.mtime_nsec() as f64 / 1e6;
-        self.db.execute("INSERT INTO files(path,size,mtime_ms,identity,sha256,status,indexed_at,reason,reader_version,reader_tries) VALUES (?,?,?,?,?,?,?,?,6,?) ON CONFLICT(path) DO UPDATE SET size=excluded.size,mtime_ms=excluded.mtime_ms,identity=excluded.identity,sha256=excluded.sha256,status=excluded.status,indexed_at=excluded.indexed_at,in_progress=0,unfinished_reads=0,reason=excluded.reason,reader_version=excluded.reader_version,reader_tries=excluded.reader_tries",params![path,info.len() as i64,ms,id,key,status,self.now,reason,tries]).map_err(sql)?;
+        self.db.execute("INSERT INTO files(path,size,mtime_ms,identity,sha256,status,indexed_at,reason,reader_version,reader_tries) VALUES (?,?,?,?,?,?,?,?,7,?) ON CONFLICT(path) DO UPDATE SET size=excluded.size,mtime_ms=excluded.mtime_ms,identity=excluded.identity,sha256=excluded.sha256,status=excluded.status,indexed_at=excluded.indexed_at,in_progress=0,unfinished_reads=0,reason=excluded.reason,reader_version=excluded.reader_version,reader_tries=excluded.reader_tries",params![path,info.len() as i64,ms,id,key,status,self.now,reason,tries]).map_err(sql)?;
         Ok(())
     }
     fn chats(&mut self) -> io::Result<()> {
         let root = child_dir(&self.policy.scope.root, ".amplefile")?;
+        let meta = self.policy.scope.path.join(".amplefile");
+        (self.monitor)(&meta);
         if let Some(logs) = optional(child_dir(&root, "conversations"))? {
+            (self.monitor)(&meta.join("conversations"));
             for entry in fs::Dir::read_from(&logs)? {
                 let entry = entry?;
                 let Some((name, id)) = entry
@@ -449,11 +469,43 @@ pub fn refresh_smart_search(
     state: &Path,
     folder: &ConnectedFolder,
 ) -> io::Result<SmartSearchStatus> {
+    refresh_watching(state, folder, &mut |_| {}, &|| false).map(|(status, _)| status)
+}
+pub(super) fn refresh_watching(
+    state: &Path,
+    folder: &ConnectedFolder,
+    monitor: &mut dyn FnMut(&Path),
+    cancelled: &dyn Fn() -> bool,
+) -> io::Result<(SmartSearchStatus, bool)> {
     let scope = Scope::new(state, folder, true)?;
     if mode(&scope)? != "on" {
         return Err(invalid(
             "Enable Smart Search before indexing this Connected Folder.",
         ));
+    }
+    let record = scope
+        .folder_state
+        .as_ref()
+        .ok_or_else(|| invalid("Missing Smart Search state."))?;
+    let root = scope._state_lease.as_ref().unwrap();
+    let is_stopped = || cancelled() || !settings::enabled_at(root).unwrap_or(false);
+    let cancelled: &dyn Fn() -> bool = &is_stopped;
+    let lock = settings::lock(record, "index-refresh.lock")?;
+    loop {
+        if cancelled() {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "Indexing stopped.",
+            ));
+        }
+        match fs::flock(&lock, FlockOperation::NonBlockingLockExclusive) {
+            Ok(()) => break,
+            Err(rustix::io::Errno::WOULDBLOCK) => std::thread::sleep(Duration::from_millis(50)),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    if mode(&scope)? != "on" {
+        return Err(invalid("Smart Search is paused."));
     }
     let mut db = open_db(&scope, state, true)?.unwrap();
     let tx = db
@@ -481,6 +533,8 @@ pub fn refresh_smart_search(
     )
     .map_err(sql)?;
     let mut sync = Sync {
+        monitor,
+        cancelled,
         pictures,
         db: &tx,
         policy: Policy::new(&scope)?,
@@ -512,8 +566,8 @@ pub fn refresh_smart_search(
         )
         .map_err(sql)?;
     }
-    semantic::index_pending(&tx)?;
-    if mode(&scope)? != "on" {
+    let more = semantic::index_pending(&tx, cancelled)?;
+    if cancelled() || mode(&scope)? != "on" {
         return Err(invalid(
             "Smart Search stopped before this refresh finished.",
         ));
@@ -521,5 +575,5 @@ pub fn refresh_smart_search(
     scope.verify_root()?;
     tx.commit().map_err(sql)?;
     drop(db);
-    status(&scope, state)
+    Ok((status(&scope, state)?, more))
 }

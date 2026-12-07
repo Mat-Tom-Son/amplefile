@@ -1,4 +1,6 @@
 mod agent;
+mod accessibility;
+mod appearance;
 mod assets;
 mod attachments;
 mod chat;
@@ -6,10 +8,17 @@ mod commands;
 mod customize;
 mod drives;
 mod file_actions;
+mod history_panel;
+mod file_jobs;
 mod folder_panel;
+mod folder_watch;
 mod instance;
 mod interactions;
 mod item_info;
+#[cfg(target_os = "linux")]
+mod linux_integration;
+#[cfg(target_os = "linux")]
+mod linux_picker;
 mod models;
 mod places;
 mod preferences;
@@ -17,8 +26,13 @@ mod preview;
 mod recents;
 mod search;
 mod settings;
+mod settings_search;
 mod smart_search;
+#[cfg(target_os = "macos")]
+mod status_item;
 mod tabs;
+mod transfers;
+mod transcript;
 mod trash;
 mod views;
 mod window_book;
@@ -67,6 +81,7 @@ actions!(
 );
 
 struct FileManager {
+    accessibility: accessibility::Accessibility,
     agent: bool,
     ready_marker: Option<PathBuf>,
     standard: Vec<(PathBuf, String, &'static str)>,
@@ -77,8 +92,10 @@ struct FileManager {
     folders: Vec<ConnectedFolder>,
     entries: Vec<FileEntry>,
     selected: BTreeSet<PathBuf>,
+    reveal_on_load: Option<PathBuf>,
     cursor: Option<usize>,
     anchor: Option<usize>,
+    last_entry_click: Option<PathBuf>,
     direction: Vec<Location>,
     forward: Vec<Location>,
     recents: bool,
@@ -92,6 +109,8 @@ struct FileManager {
     loading: bool,
     error: Option<String>,
     operation_notice: Option<String>,
+    front_tab: bool,
+    file_watch: Option<folder_watch::FileWatch>,
     measured: Option<(PathBuf, String)>,
     item_info: item_info::SelectedInfo,
     hidden: bool,
@@ -100,6 +119,7 @@ struct FileManager {
     descending: bool,
     panel: bool,
     chat: ChatPanel,
+    overview: agent::Overview,
     search: search::FileSearch,
     smart: smart_search::SmartSearch,
     edits: file_actions::NameEditor,
@@ -127,6 +147,7 @@ impl FileManager {
         let focus = cx.focus_handle();
         focus.focus(window);
         let mut view = Self {
+            accessibility: accessibility::Accessibility::new(window,cx),
             agent,
             ready_marker: None,
             standard: standard_folders(),
@@ -137,8 +158,10 @@ impl FileManager {
             folders: Vec::new(),
             entries: Vec::new(),
             selected: BTreeSet::new(),
+            reveal_on_load: None,
             cursor: None,
             anchor: None,
+            last_entry_click:None,
             direction: Vec::new(),
             recents: false,
             restoring: None,
@@ -152,6 +175,8 @@ impl FileManager {
             loading: true,
             error: None,
             operation_notice: None,
+            front_tab: !agent,
+            file_watch: None,
             measured: None,
             item_info: Default::default(),
             hidden: false,
@@ -160,6 +185,7 @@ impl FileManager {
             descending: false,
             panel: true,
             chat: ChatPanel::new(window, cx),
+            overview: Default::default(),
             search: search::FileSearch::new(window, cx),
             smart: Default::default(),
             edits: file_actions::NameEditor::new(window, cx),
@@ -183,6 +209,7 @@ impl FileManager {
     }
 
     fn load(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.watch_folder(false,window,cx);
         self.refresh_drives(false, cx);
         if self.recents {
             self.read_recent(window, cx);
@@ -194,7 +221,9 @@ impl FileManager {
         self.loading = true;
         self.error = None;
         self.measured = None;
+        let watching=self.file_watch.as_ref().map(|watch|watch.ready.clone());
         let read = cx.background_executor().spawn(async move {
+            if let Some(watching)=watching {let _=watching.recv().await;}
             let mut snapshot = FolderSnapshot::read(&path, &state, hidden)?;
             snapshot
                 .view
@@ -246,6 +275,11 @@ impl FileManager {
                             .position(|entry| this.selected.contains(&entry.path));
                         this.anchor = this.cursor;
                         this.restore_tab(window, cx);
+                        if let Some(item) = this.reveal_on_load.take()
+                            && let Some(index) = this.entries.iter().position(|e| e.path == item)
+                        {
+                            this.select(index, false, false, window, cx);
+                        }
                         if let Some((f, id)) = this.extras.pending.take()
                             && this.folder.as_ref().is_some_and(|folder| folder.id == f)
                         {
@@ -259,6 +293,7 @@ impl FileManager {
                                 this.focus.focus(window);
                             } else {
                                 this.chat.id = format!("conversation-{}", Uuid::new_v4());
+                                this.read_saved_model(false, cx);
                             }
                         }
                     }
@@ -394,9 +429,10 @@ impl FileManager {
             self.selected.insert(entry.path.clone());
             self.anchor = Some(index);
         }
-        self.refresh_item_info(cx);
         let old = self.cursor;
         self.cursor = Some(index);
+        if self.chat.tab == chat::PanelTab::History { self.show_history(cx); }
+        self.refresh_item_info(cx);
         let columns = self.columns(window);
         self.scroll.scroll_to_item(
             index / columns,
@@ -489,20 +525,47 @@ fn initial_paths() -> Result<Vec<PathBuf>, String> {
         .collect()
 }
 fn main() {
-    let paths = initial_paths().unwrap_or_else(|e| {
-        eprintln!("{e}");
-        std::process::exit(2)
-    });
+    #[cfg(target_os = "linux")]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--file-picker-portal")) {
+        return linux_picker::run();
+    }
+
+    let mut argv = env::args_os().skip(1);
+    let first = argv.next();
+    let intent = match first.as_deref().and_then(|s| s.to_str()) {
+        Some("--agent") => {
+            let coords = argv
+                .map(|s| s.to_str().and_then(|s| s.parse::<i32>().ok()))
+                .collect::<Vec<_>>();
+            instance::Intent::Agent(match coords.as_slice() {
+                [Some(x), Some(y)] => Some((*x, *y)),
+                _ => None,
+            })
+        }
+        Some("--new-window") => instance::Intent::NewWindow,
+        Some("--quit") => instance::Intent::Quit,
+        _ => instance::Intent::folders(&initial_paths().unwrap_or_else(|e| {
+            eprintln!("{e}");
+            std::process::exit(2)
+        })),
+    };
+    let paths = intent.paths();
     let state = state_root().unwrap_or_else(|e| {
         eprintln!("AmpleFile could not locate its profile: {e}");
         std::process::exit(1)
     });
-    let Some((server, requests)) = instance::enter(&state, &paths).unwrap_or_else(|e| {
+    let Some((server, requests)) = instance::enter(&state, &intent).unwrap_or_else(|e| {
         eprintln!("Could not reach the AmpleFile window: {e}");
         std::process::exit(1)
     }) else {
         return;
     };
+    if matches!(intent, instance::Intent::Quit) {
+        if let Ok(host) = amplefile_host::HostClient::connect(&state) {
+            let _ = host.shutdown();
+        }
+        return;
+    }
     let home = env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| "/".into());
@@ -511,9 +574,10 @@ fn main() {
         .run(move |cx| {
             gpui_component::init(cx);
             tabs::bind(cx);
+            transcript::bind(cx);
             preview::bind(cx);
             file_actions::bind(cx);
-            gpui_component::Theme::change(gpui_component::ThemeMode::Dark, None, cx);
+            appearance::load(&state, cx);
             let cmd = if cfg!(target_os = "macos") {
                 "cmd"
             } else {
@@ -652,12 +716,20 @@ fn main() {
                 })
                 .detach()
             });
+            #[cfg(target_os = "linux")]
+            linux_integration::start(state.clone(), cx);
+            #[cfg(target_os = "macos")]
+            status_item::start(state.clone(), cx);
             cx.on_window_closed(window_book::closed).detach();
-            window_book::start(state, paths, home, cx);
+            let opening_agent = matches!(&intent, instance::Intent::Agent(_));
+            window_book::start(state.clone(), paths, home, !opening_agent, cx);
+            if let instance::Intent::Agent(at) = intent {
+                agent::open_at(state, at, cx);
+            }
             cx.spawn(async move |cx| {
                 let _server = server;
-                while let Ok(paths) = requests.recv().await {
-                    if cx.update(|cx| window_book::receive(paths, cx)).is_err() {
+                while let Ok(intent) = requests.recv().await {
+                    if cx.update(|cx| intent.deliver(cx)).is_err() {
                         break;
                     }
                 }

@@ -60,6 +60,7 @@ pub struct NameEditor {
     pub input: Entity<InputState>,
     pub action: Option<NameAction>,
     pub busy: bool,
+    pub jobs: Option<Entity<crate::file_jobs::FileJobs>>,
 }
 impl NameEditor {
     pub fn new(window: &mut Window, cx: &mut Context<FileManager>) -> Self {
@@ -74,6 +75,7 @@ impl NameEditor {
             input,
             action: None,
             busy: false,
+            jobs: None,
         }
     }
 }
@@ -146,27 +148,54 @@ impl FileManager {
             WindowAction::Rename { path, name } => path.parent().map(|p| p.join(name)),
             _ => None,
         };
-        let work = cx
-            .background_executor()
-            .spawn(async move { HostClient::launch(&state)?.window_action(action) });
+        let job = match &action {
+            WindowAction::Compress { .. } => Some("Compressing"),
+            WindowAction::Extract { .. } => Some("Extracting"),
+            _ => None,
+        };
+        let work = if let Some((jobs, title)) = self.edits.jobs.as_ref().zip(job) {
+            jobs.update(cx, |jobs, cx| jobs.run(title, action, cx))
+        } else {
+            cx.background_executor()
+                .spawn(async move { HostClient::launch(&state)?.window_action(action) })
+        };
         cx.spawn_in(window, async move |this, w| {
             let result = work.await;
             let _ = this.update_in(w, |this, window, cx| {
                 this.edits.busy = false;
                 match result {
                     Ok(outcome) => {
-                        if outcome["partial"] == true {
-                            this.operation_notice = Some(format!(
-                                "{} · {}",
-                                outcome["failedPath"].as_str().unwrap_or("Some items"),
-                                outcome["error"]
-                                    .as_str()
-                                    .unwrap_or("The operation only partly completed.")
+                        let mut notices = Vec::new();
+                        if outcome["partial"] == true || outcome["failed"].is_object() {
+                            let failed = &outcome["failed"];
+                            let path = failed["path"].as_str().unwrap_or("File operation");
+                            let detail = failed["error"]
+                                .as_str()
+                                .unwrap_or("Some items could not be transferred.");
+                            notices.push(format!("{path} · {detail}"));
+                        }
+                        let gone = outcome["replaced"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter(|item| item["recovery"] == "gone")
+                            .count();
+                        if gone > 0 {
+                            notices.push(format!(
+                                "{gone} replaced {} could not be moved to Trash and {} removed.",
+                                if gone == 1 { "item" } else { "items" },
+                                if gone == 1 { "was" } else { "were" }
                             ));
+                        }
+                        if !notices.is_empty() {
+                            this.operation_notice = Some(notices.join(" "));
                         }
                         this.edits.action = None;
                         if this.path == path {
-                            if let Some(target) = selection {
+                            if let Some(target) =
+                                selection.or_else(|| outcome["path"].as_str().map(PathBuf::from))
+                            {
+                                this.reveal_on_load = Some(target.clone());
                                 this.selected.clear();
                                 this.selected.insert(target);
                             }
@@ -231,15 +260,7 @@ impl FileManager {
             cx.notify();
             return;
         }
-        self.window_action(
-            WindowAction::Paste {
-                sources,
-                destination: self.path.clone(),
-                cut,
-            },
-            w,
-            cx,
-        )
+        self.review_transfer(sources, self.path.clone(), cut, w, cx)
     }
     pub fn save_checkpoint(&mut self, w: &Window, cx: &mut Context<Self>) {
         let Some(folder) = self.folder.as_ref() else {

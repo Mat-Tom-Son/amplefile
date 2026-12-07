@@ -22,20 +22,23 @@ pub struct CheckpointSummary {
     pub scope: String,
     pub file_count: u64,
     pub total_bytes: u64,
+    #[serde(skip)]
+    pub skipped_file_count: u64,
 }
 
 // Streaming over entries avoids allocating the captured file table just to
 // show a History row. Missing or malformed tables are damaged manifests.
-fn file_table<'de, D: de::Deserializer<'de>>(de: D) -> Result<(), D::Error> {
+fn table_count<'de, D: de::Deserializer<'de>>(de: D) -> Result<u64, D::Error> {
     struct Table;
     impl<'de> Visitor<'de> for Table {
-        type Value = ();
+        type Value = u64;
         fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-            f.write_str("the captured file table")
+            f.write_str("a History file table")
         }
-        fn visit_seq<A: SeqAccess<'de>>(self, mut entries: A) -> Result<(), A::Error> {
-            while entries.next_element::<IgnoredAny>()?.is_some() {}
-            Ok(())
+        fn visit_seq<A: SeqAccess<'de>>(self, mut entries: A) -> Result<u64, A::Error> {
+            let mut count = 0;
+            while entries.next_element::<IgnoredAny>()?.is_some() { count += 1; }
+            Ok(count)
         }
     }
     de.deserialize_seq(Table)
@@ -45,8 +48,10 @@ fn file_table<'de, D: de::Deserializer<'de>>(de: D) -> Result<(), D::Error> {
 #[serde(rename_all = "camelCase")]
 struct Manifest {
     schema_version: String,
-    #[serde(rename = "files", deserialize_with = "file_table")]
-    _files: (),
+    #[serde(rename = "files", deserialize_with = "table_count")]
+    _files: u64,
+    #[serde(default, rename = "skippedFiles", deserialize_with = "table_count")]
+    skipped_file_count: u64,
     // Explicit fields here keep serde from buffering unrecognized values
     // before deserializing a flattened row.
     checkpoint_id: String,
@@ -93,6 +98,7 @@ pub fn list_checkpoints(state: &Path, root: &Path) -> io::Result<Vec<CheckpointS
             label: m.label,
             reason: m.reason,
             scope: m.scope,
+            skipped_file_count: m.skipped_file_count,
             file_count: m.file_count,
             total_bytes: m.total_bytes,
         });

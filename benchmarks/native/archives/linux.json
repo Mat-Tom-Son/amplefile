@@ -1,0 +1,417 @@
+{
+  "arch": "x86_64",
+  "benchmarkSha256": "536923df0e4eab5988b39d1ada3e01828901d1f0396ca6b772d8144ed7809a51",
+  "capturedAt": "2026-12-07T08:26:19.404214658+00:00",
+  "cpu": "AMD Ryzen 5 PRO 7540U w/ Radeon 740M Graphics",
+  "hashes": {
+    "Cargo.toml": "f4771dac418f5e64a448f2a42e87ba257b676194c65a789c4e5802028311b62a",
+    "archive-extract.js": "966fa947ab85d490011475da6da5915ecceb489d6d2e098dd428e74bebad69e6",
+    "archive.rs": "3905d65f67901a386e8812e0ccd159e4a885ad81b08dfc1e0baa7803cab604bd",
+    "archive_work.rs": "16347665ad31b4d0a8b96a8d19193d1daa7187176ebc135bedbd363de565e6ac",
+    "conflicts.rs": "ac71f7749ddda8f0b010cba05277cc0b7a7ec636ddbf0445a6ae732aa380f96a",
+    "entries.rs": "d2b9617272c3cab04534a8e9c76ec5b4fe51f36a2cac686ecdf094e8c77dbab8",
+    "extract.rs": "ec1b23062ca32876a130a90cdd5b5ab09d673586b1eba306d0906cdf39d6fb63",
+    "file-transfer.js": "6b18f4574ce490c4e881f2483b82550d9de1d58b322a668f26761b25ddfe807c",
+    "zip-writer.js": "7380fc657c157cfbf77f203cee9ca1002f5db85d8c797de86a7d55d972b1e183",
+    "zip_directory.rs": "abe4fe732c997237ad3964aa43a8bc1048029837eb5036b7ce593fc3f8ed86ce"
+  },
+  "measuredRounds": 10,
+  "os": "linux",
+  "referenceNode": "v24.21.0",
+  "results": [
+    {
+      "bytes": 262144,
+      "case": "many-small",
+      "files": 256,
+      "pairs": [
+        {
+          "order": [
+            "released",
+            "rust"
+          ],
+          "released": {
+            "compressMs": 160.462777,
+            "extractMs": 84.527818,
+            "zipBytes": 82215
+          },
+          "round": 0,
+          "rust": {
+            "compressMs": 17.515116,
+            "extractMs": 16.65056,
+            "zipBytes": 78119
+          }
+        },
+        {
+          "order": [
+            "rust",
+            "released"
+          ],
+          "released": {
+            "compressMs": 133.91903199999996,
+            "extractMs": 75.90391100000005,
+            "zipBytes": 82215
+          },
+          "round": 1,
+          "rust": {
+            "compressMs": 13.15901,
+            "extractMs": 16.362157,
+            "zipBytes": 78119
+          }
+        },
+        {
+          "order": [
+            "released",
+            "rust"
+          ],
+          "released": {
+            "compressMs": 113.33832799999992,
+            "extractMs": 58.77950900000008,
+            "zipBytes": 82215
+          },
+          "round": 2,
+          "rust": {
+            "compressMs": 12.885766,
+            "extractMs": 16.53343,
+            "zipBytes": 78119
+          }
+        },
+        {
+          "order": [
+            "rust",
+            "released"
+          ],
+          "released": {
+            "compressMs": 132.2856979999999,
+            "extractMs": 91.80406900000014,
+            "zipBytes": 82215
+          },
+          "round": 3,
+          "rust": {
+            "compressMs": 13.151907,
+            "extractMs": 16.406851,
+            "zipBytes": 78119
+          }
+        },
+        {
+          "order": [
+            "released",
+            "rust"
+          ],
+          "released": {
+            "compressMs": 139.02839500000005,
+            "extractMs": 94.885407,
+            "zipBytes": 82215
+          },
+          "round": 4,
+          "rust": {
+            "compressMs": 21.255033,
+            "extractMs": 17.817145,
+            "zipBytes": 78119
+          }
+        },
+        {
+          "order": [
+            "rust",
+            "released"
+          ],
+          "released": {
+            "compressMs": 134.28195499999993,
+            "extractMs": 80.8566400000002,
+            "zipBytes": 82215
+          },
+          "round": 5,
+          "rust": {
+            "compressMs": 14.224594999999999,
+            "extractMs": 20.94518,
+            "zipBytes": 78119
+          }
+        },
+        {
+          "order": [
+            "released",
+            "rust"
+          ],
+          "released": {
+            "compressMs": 296.4148029999999,
+            "extractMs": 81.12834199999998,
+            "zipBytes": 82215
+          },
+          "round": 6,
+          "rust": {
+            "compressMs": 13.961469000000001,
+            "extractMs": 19.49393,
+            "zipBytes": 78119
+          }
+        },
+        {
+          "order": [
+            "rust",
+            "released"
+          ],
+          "released": {
+            "compressMs": 151.56687899999997,
+            "extractMs": 72.60915100000011,
+            "zipBytes": 82215
+          },
+          "round": 7,
+          "rust": {
+            "compressMs": 14.001605999999999,
+            "extractMs": 17.140942,
+            "zipBytes": 78119
+          }
+        },
+        {
+          "order": [
+            "released",
+            "rust"
+          ],
+          "released": {
+            "compressMs": 119.06919100000005,
+            "extractMs": 69.88900300000023,
+            "zipBytes": 82215
+          },
+          "round": 8,
+          "rust": {
+            "compressMs": 13.692624,
+            "extractMs": 16.465231,
+            "zipBytes": 78119
+          }
+        },
+        {
+          "order": [
+            "rust",
+            "released"
+          ],
+          "released": {
+            "compressMs": 104.7309309999996,
+            "extractMs": 63.8688460000003,
+            "zipBytes": 82215
+          },
+          "round": 9,
+          "rust": {
+            "compressMs": 13.183637,
+            "extractMs": 16.345506,
+            "zipBytes": 78119
+          }
+        },
+        {
+          "order": [
+            "released",
+            "rust"
+          ],
+          "released": {
+            "compressMs": 104.64270599999963,
+            "extractMs": 58.061939000000166,
+            "zipBytes": 82215
+          },
+          "round": 10,
+          "rust": {
+            "compressMs": 13.018286,
+            "extractMs": 17.170959,
+            "zipBytes": 78119
+          }
+        }
+      ],
+      "sha256": "f10e5b9f9248a77b5105bee33636a91dfff3a5b3d4c99c9e343c4f5361b495a6"
+    },
+    {
+      "bytes": 8388608,
+      "case": "single-large",
+      "files": 1,
+      "pairs": [
+        {
+          "order": [
+            "released",
+            "rust"
+          ],
+          "released": {
+            "compressMs": 60.67986599999995,
+            "extractMs": 20.58231700000033,
+            "zipBytes": 1288142
+          },
+          "round": 0,
+          "rust": {
+            "compressMs": 44.808952999999995,
+            "extractMs": 9.984155999999999,
+            "zipBytes": 1288125
+          }
+        },
+        {
+          "order": [
+            "rust",
+            "released"
+          ],
+          "released": {
+            "compressMs": 53.80042999999978,
+            "extractMs": 20.929411000000073,
+            "zipBytes": 1288142
+          },
+          "round": 1,
+          "rust": {
+            "compressMs": 44.570855,
+            "extractMs": 9.957907,
+            "zipBytes": 1288125
+          }
+        },
+        {
+          "order": [
+            "released",
+            "rust"
+          ],
+          "released": {
+            "compressMs": 61.78001500000027,
+            "extractMs": 25.384111999999732,
+            "zipBytes": 1288142
+          },
+          "round": 2,
+          "rust": {
+            "compressMs": 46.128426,
+            "extractMs": 10.008973,
+            "zipBytes": 1288125
+          }
+        },
+        {
+          "order": [
+            "rust",
+            "released"
+          ],
+          "released": {
+            "compressMs": 60.81636200000003,
+            "extractMs": 20.56068699999969,
+            "zipBytes": 1288142
+          },
+          "round": 3,
+          "rust": {
+            "compressMs": 47.400999999999996,
+            "extractMs": 10.06569,
+            "zipBytes": 1288125
+          }
+        },
+        {
+          "order": [
+            "released",
+            "rust"
+          ],
+          "released": {
+            "compressMs": 54.75187099999994,
+            "extractMs": 19.271552000000156,
+            "zipBytes": 1288142
+          },
+          "round": 4,
+          "rust": {
+            "compressMs": 45.241907,
+            "extractMs": 9.945343000000001,
+            "zipBytes": 1288125
+          }
+        },
+        {
+          "order": [
+            "rust",
+            "released"
+          ],
+          "released": {
+            "compressMs": 56.70247100000006,
+            "extractMs": 19.608786000000237,
+            "zipBytes": 1288142
+          },
+          "round": 5,
+          "rust": {
+            "compressMs": 46.052763,
+            "extractMs": 9.876203,
+            "zipBytes": 1288125
+          }
+        },
+        {
+          "order": [
+            "released",
+            "rust"
+          ],
+          "released": {
+            "compressMs": 54.17983499999991,
+            "extractMs": 18.992956999999933,
+            "zipBytes": 1288142
+          },
+          "round": 6,
+          "rust": {
+            "compressMs": 45.396398,
+            "extractMs": 10.108360000000001,
+            "zipBytes": 1288125
+          }
+        },
+        {
+          "order": [
+            "rust",
+            "released"
+          ],
+          "released": {
+            "compressMs": 56.174577999999656,
+            "extractMs": 17.16221200000018,
+            "zipBytes": 1288142
+          },
+          "round": 7,
+          "rust": {
+            "compressMs": 44.920001,
+            "extractMs": 10.054608,
+            "zipBytes": 1288125
+          }
+        },
+        {
+          "order": [
+            "released",
+            "rust"
+          ],
+          "released": {
+            "compressMs": 52.85004299999946,
+            "extractMs": 19.94180200000028,
+            "zipBytes": 1288142
+          },
+          "round": 8,
+          "rust": {
+            "compressMs": 44.916525,
+            "extractMs": 8.696113,
+            "zipBytes": 1288125
+          }
+        },
+        {
+          "order": [
+            "rust",
+            "released"
+          ],
+          "released": {
+            "compressMs": 56.88256999999976,
+            "extractMs": 20.39029599999958,
+            "zipBytes": 1288142
+          },
+          "round": 9,
+          "rust": {
+            "compressMs": 42.837964,
+            "extractMs": 8.963496,
+            "zipBytes": 1288125
+          }
+        },
+        {
+          "order": [
+            "released",
+            "rust"
+          ],
+          "released": {
+            "compressMs": 54.35615700000017,
+            "extractMs": 17.977756999999656,
+            "zipBytes": 1288142
+          },
+          "round": 10,
+          "rust": {
+            "compressMs": 45.550438,
+            "extractMs": 9.95404,
+            "zipBytes": 1288125
+          }
+        }
+      ],
+      "sha256": "276308856ce2e1e1d0227d092f22877b7428611bb52c502bed67eb2969439342"
+    }
+  ],
+  "rustVersion": "rustc 1.98.1 (48a229cea 2026-09-01)",
+  "schemaVersion": 1,
+  "warmupRounds": 1,
+  "workspaceFilesystemId": "0x1021994"
+}

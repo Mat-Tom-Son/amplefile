@@ -1,7 +1,8 @@
 use super::*;
+use crate::appearance::rgb;
 use amplefile_host::{HostClient, WindowAction};
 use amplefile_platform::system_trash::TrashItem;
-use gpui::{div, rgb, uniform_list};
+use gpui::{div, uniform_list};
 use serde::Deserialize;
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -17,7 +18,51 @@ struct TrashView {
     focus: FocusHandle,
 }
 impl TrashView {
-    fn update(&mut self, restore: Option<String>, cx: &mut Context<Self>) {
+    fn confirm_delete(
+        &mut self,
+        ids: Vec<String>,
+        names: Vec<String>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if ids.is_empty() || self.busy {
+            return;
+        }
+        let title = if names.len() == 1 {
+            format!("Delete “{}” immediately?", names[0])
+        } else {
+            format!("Delete {} items from Trash?", names.len())
+        };
+        let list = names
+            .iter()
+            .take(8)
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join(", ");
+        let more = if names.len() > 8 {
+            format!(" and {} more", names.len() - 8)
+        } else {
+            String::new()
+        };
+        let detail = format!("{list}{more} will be deleted permanently. This cannot be undone.");
+        let choice = w.prompt(
+            gpui::PromptLevel::Critical,
+            &title,
+            Some(&detail),
+            &["Cancel", "Delete Immediately"],
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            if choice.await == Ok(1) {
+                let _ = this.update(cx, |this, cx| {
+                    this.update(Some(WindowAction::DeleteTrashItems { ids }), cx)
+                });
+            }
+        })
+        .detach()
+    }
+
+    fn update(&mut self, operation: Option<WindowAction>, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
@@ -26,8 +71,8 @@ impl TrashView {
         let state = self.state.clone();
         let work = cx.background_executor().spawn(async move {
             let host = HostClient::launch(&state)?;
-            if let Some(id) = restore {
-                host.window_action(WindowAction::PutBack { id })?;
+            if let Some(operation) = operation {
+                host.window_action(operation)?;
             }
             let result = host.window_action(WindowAction::ListTrash)?;
             Ok::<Contents, std::io::Error>(serde_json::from_value(result)?)
@@ -67,6 +112,22 @@ impl Render for TrashView {
                     .items_center()
                     .justify_between()
                     .child("Trash")
+                    .when(!self.contents.items.is_empty(), |d| {
+                        d.child(
+                            gpui_component::button::Button::new("empty-trash")
+                                .compact()
+                                .label("Empty Trash…")
+                                .on_click(cx.listener(|this, _, w, cx| {
+                                    let (ids, names) = this
+                                        .contents
+                                        .items
+                                        .iter()
+                                        .map(|item| (item.id.clone(), item.name.clone()))
+                                        .unzip();
+                                    this.confirm_delete(ids, names, w, cx)
+                                })),
+                        )
+                    })
                     .child(
                         gpui_component::button::Button::new("refresh-trash")
                             .compact()
@@ -94,6 +155,8 @@ impl Render for TrashView {
                         .map(|i| {
                             let item = &this.contents.items[i];
                             let id = item.id.clone();
+                            let erase = id.clone();
+                            let name = item.name.clone();
                             div()
                                 .w(content_width)
                                 .h(px(49.))
@@ -104,8 +167,8 @@ impl Render for TrashView {
                                 .when(i % 2 == 1, |d| d.bg(rgb(0x28282d)))
                                 .child(
                                     div()
-                                        .w((content_width - px(95.)).max(px(1.)))
-                                        .flex_shrink_0()
+                                        .flex_1()
+                                        .overflow_hidden()
                                         .min_w_0()
                                         .flex()
                                         .flex_col()
@@ -120,6 +183,19 @@ impl Render for TrashView {
                                             )
                                         }),
                                 )
+                                .child(
+                                    gpui_component::button::Button::new(("delete-immediately", i))
+                                        .compact()
+                                        .label("Delete Immediately…")
+                                        .on_click(cx.listener(move |this, _, w, cx| {
+                                            this.confirm_delete(
+                                                vec![erase.clone()],
+                                                vec![name.clone()],
+                                                w,
+                                                cx,
+                                            )
+                                        })),
+                                )
                                 .when(
                                     this.contents.put_back_available
                                         && item.original_path.is_some(),
@@ -129,7 +205,12 @@ impl Render for TrashView {
                                                 .compact()
                                                 .label("Put Back")
                                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                                    this.update(Some(id.clone()), cx)
+                                                    this.update(
+                                                        Some(WindowAction::PutBack {
+                                                            id: id.clone(),
+                                                        }),
+                                                        cx,
+                                                    )
                                                 })),
                                         )
                                     },

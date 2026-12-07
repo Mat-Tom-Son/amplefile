@@ -50,7 +50,7 @@ impl<'a> Archive<'a> {
             started: Instant::now(),
         })
     }
-    fn parse(&mut self, name: &str, mut visit: impl FnMut(Xml<'_>)) -> Result<(), Outcome> {
+    fn member(&mut self, name: &str) -> Result<Vec<u8>, Outcome> {
         self.parts += 1;
         if self.parts > 1000 {
             return Err(Outcome::TooLarge);
@@ -69,6 +69,10 @@ impl<'a> Archive<'a> {
             return Err(Outcome::TooLarge);
         }
         self.bytes += bytes.len();
+        Ok(bytes)
+    }
+    fn parse(&mut self, name: &str, mut visit: impl FnMut(Xml<'_>)) -> Result<(), Outcome> {
+        let bytes = self.member(name)?;
         let mut reader = Reader::from_reader(bytes.as_slice());
         reader.config_mut().expand_empty_elements = true;
         let mut depth = 0usize;
@@ -86,40 +90,30 @@ impl<'a> Archive<'a> {
                     let mut attrs = BTreeMap::new();
                     for a in e.attributes() {
                         let a = a.map_err(|_| Outcome::Damaged)?;
-                        let key =
-                            std::str::from_utf8(a.key.as_ref()).map_err(|_| Outcome::Damaged)?;
+                        let key = a.key.as_ref();
                         let val = a
-                            .decode_and_unescape_value(reader.decoder())
+                            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
                             .map_err(|_| Outcome::Damaged)?;
                         attrs.insert(key.to_owned(), val.into_owned());
                     }
-                    visit(Xml::Open(
-                        std::str::from_utf8(e.name().as_ref()).map_err(|_| Outcome::Damaged)?,
-                        attrs,
-                    ));
+                    visit(Xml::Open(e.name().as_ref(), attrs));
                 }
                 Event::End(e) => {
                     depth = depth.checked_sub(1).ok_or(Outcome::Damaged)?;
-                    visit(Xml::Close(
-                        std::str::from_utf8(e.name().as_ref()).map_err(|_| Outcome::Damaged)?,
-                    ));
+                    visit(Xml::Close(e.name().as_ref()));
                 }
-                Event::Text(t) => visit(Xml::Text(
-                    std::str::from_utf8(t.as_ref()).map_err(|_| Outcome::Damaged)?,
-                )),
-                Event::CData(t) => visit(Xml::Text(
-                    std::str::from_utf8(t.as_ref()).map_err(|_| Outcome::Damaged)?,
-                )),
+                Event::Text(t) => visit(Xml::Text(t.as_ref())),
+                Event::CData(t) => visit(Xml::Text(t.as_ref())),
                 Event::GeneralRef(e) => {
                     if let Some(c) = e.resolve_char_ref().map_err(|_| Outcome::Damaged)? {
                         visit(Xml::Text(c.encode_utf8(&mut [0; 4])))
                     } else {
                         visit(Xml::Text(match e.as_ref() {
-                            b"amp" => "&",
-                            b"lt" => "<",
-                            b"gt" => ">",
-                            b"apos" => "'",
-                            b"quot" => "\"",
+                            "amp" => "&",
+                            "lt" => "<",
+                            "gt" => ">",
+                            "apos" => "'",
+                            "quot" => "\"",
                             _ => return Err(Outcome::Damaged),
                         }))
                     }
@@ -171,17 +165,15 @@ impl Blocks {
                 && prev.location["sheet"] == location["sheet"]
                 && prev.location["headings"] == location["headings"]
                 && prev.location["slide"] == location["slide"]
+                && (location["slide"].is_number()
+                    || (prev.location[field].is_object() && location[field].is_object()))
             {
-                if location["slide"].is_number()
-                    || (prev.location[field].is_object() && location[field].is_object())
-                {
-                    if location[field].is_object() {
-                        prev.location[field]["end"] = location[field]["end"].clone();
-                    }
-                    prev.text.push('\n');
-                    prev.text.push_str(text);
-                    return;
+                if location[field].is_object() {
+                    prev.location[field]["end"] = location[field]["end"].clone();
                 }
+                prev.text.push('\n');
+                prev.text.push_str(text);
+                return;
             }
         }
         self.report.passages.push(Passage {
@@ -398,4 +390,77 @@ pub fn read(bytes: &[u8], format: &str) -> Result<Report, Outcome> {
     }
     blocks.report.truncated |= cut;
     Ok(blocks.report)
+}
+
+/// An EPUB's declared spine owns its reading order. Resolve internal ZIP
+/// names only; remote or executable resources are never opened.
+pub fn epub(bytes: &[u8]) -> Result<Report, Outcome> {
+    let mut archive = Archive::new(bytes)?;
+    let mut package = None;
+    archive.parse("META-INF/container.xml", |e| {
+        if let Xml::Open("rootfile", a) = e
+            && package.is_none()
+        {
+            package = a.get("full-path").cloned()
+        }
+    })?;
+    let package = package.ok_or(Outcome::Damaged)?;
+    let dir = package.rsplit_once('/').map(|p| p.0).unwrap_or("");
+    let mut sources = HashMap::new();
+    let mut order = Vec::new();
+    archive.parse(&package, |event| match event {
+        Xml::Open("item", a)
+            if a.get("media-type")
+                .is_some_and(|v| matches!(v.as_str(), "application/xhtml+xml" | "text/html")) =>
+        {
+            if let (Some(id), Some(href)) = (a.get("id"), a.get("href"))
+                && !href.starts_with('/')
+                && !href.contains(':')
+                && !href.contains('\\')
+            {
+                let mut path = dir.split('/').filter(|p| !p.is_empty()).collect::<Vec<_>>();
+                let mut valid = true;
+                for part in href.split('#').next().unwrap_or("").split('/') {
+                    match part {
+                        "" | "." => {}
+                        ".." => {
+                            if path.pop().is_none() {
+                                valid = false;
+                                break;
+                            }
+                        }
+                        _ => path.push(part),
+                    }
+                }
+                if valid {
+                    sources.insert(id.to_owned(), path.join("/"));
+                }
+            }
+        }
+        Xml::Open("itemref", a) => {
+            if let Some(id) = a.get("idref") {
+                order.push(id.to_owned());
+            }
+        }
+        _ => {}
+    })?;
+    if order.is_empty() {
+        return Err(Outcome::Damaged);
+    }
+    let mut result = Report::outcome(Outcome::Read);
+    let mut total = 0;
+    for (i, id) in order.iter().enumerate() {
+        let Some(path) = sources.get(id) else {
+            result.truncated = true;
+            continue;
+        };
+        let bytes = archive.member(path)?;
+        let text = super::documents::html(&bytes)?;
+        super::documents::push(&mut result, &mut total, &text, json!({"part":i+1}));
+        if total >= MAX_TEXT || result.passages.len() >= 2000 {
+            result.truncated |= i + 1 < order.len();
+            break;
+        }
+    }
+    Ok(result)
 }

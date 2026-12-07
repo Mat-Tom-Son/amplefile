@@ -1,0 +1,443 @@
+//! One OS subscription per displayed directory. Tabs sharing it receive
+//! independent, coalesced batches; dormant tabs catch up on reactivation.
+use super::*;
+use amplefile_core::{entry_visible, list_folder, read_folder_entry};
+use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher, event::ModifyKind};
+use std::{
+    io, mem,
+    sync::{Arc, Mutex, OnceLock, mpsc},
+    time::Duration,
+};
+
+#[derive(Default)]
+struct Changes {
+    all: bool,
+    directory_changed: bool,
+    paths: BTreeSet<PathBuf>,
+    renames: Vec<(PathBuf, PathBuf)>,
+}
+type Pending = Arc<Mutex<Changes>>;
+struct Subscriber {
+    hidden: bool,
+    changes: Pending,
+    wake: async_channel::Sender<()>,
+}
+type Subscribers = Arc<Mutex<HashMap<PathBuf, HashMap<Uuid, Subscriber>>>>;
+enum ChangeWatch {
+    Add {
+        folder: PathBuf,
+        id: Uuid,
+        subscriber: Subscriber,
+        connected: mpsc::Sender<io::Result<()>>,
+    },
+    Remove(PathBuf, Uuid),
+}
+struct Hub {
+    commands: mpsc::Sender<ChangeWatch>,
+}
+fn run_watcher(
+    mut watcher: RecommendedWatcher,
+    subs: Subscribers,
+    rx: mpsc::Receiver<ChangeWatch>,
+) {
+    for message in rx {
+        match message {
+            ChangeWatch::Add {
+                folder,
+                id,
+                subscriber,
+                connected,
+            } => {
+                let first = !subs.lock().unwrap().contains_key(&folder);
+                // The OS backend may run its event callback while watch() waits.
+                let result = if first {
+                    watcher
+                        .watch(&folder, RecursiveMode::NonRecursive)
+                        .map_err(io::Error::other)
+                } else {
+                    Ok(())
+                };
+                if result.is_ok() {
+                    subs.lock()
+                        .unwrap()
+                        .entry(folder)
+                        .or_default()
+                        .insert(id, subscriber);
+                }
+                let _ = connected.send(result);
+            }
+            ChangeWatch::Remove(folder, id) => {
+                let empty = {
+                    let mut subs = subs.lock().unwrap();
+                    let Some(clients) = subs.get_mut(&folder) else {
+                        continue;
+                    };
+                    clients.remove(&id);
+                    let empty = clients.is_empty();
+                    if empty {
+                        subs.remove(&folder);
+                    }
+                    empty
+                };
+                if empty {
+                    let _ = watcher.unwatch(&folder);
+                }
+            }
+        }
+    }
+}
+fn service() -> io::Result<&'static Hub> {
+    static HUB: OnceLock<Result<Hub, String>> = OnceLock::new();
+    HUB.get_or_init(|| {
+        let subscribers = Subscribers::default();
+        let dispatch = subscribers.clone();
+        let watcher = notify::recommended_watcher(move |result: notify::Result<Event>| {
+            let Ok(subscriptions) = dispatch.lock() else {
+                return;
+            };
+            let event = result.as_ref().ok();
+            if event.is_some_and(|e| {
+                matches!(
+                    e.kind,
+                    EventKind::Access(_) | EventKind::Modify(ModifyKind::Metadata(_))
+                )
+            }) {
+                return;
+            }
+            for (folder, clients) in subscriptions.iter() {
+                for target in clients.values() {
+                    let Ok(mut pending) = target.changes.lock() else {
+                        continue;
+                    };
+                    if event.is_some_and(|event| {
+                        matches!(
+                            event.kind,
+                            EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_))
+                        ) && event.paths.iter().any(|p| p == folder)
+                    }) {
+                        pending.directory_changed = true;
+                    }
+                    if event.is_none_or(|e| {
+                        e.need_rescan() || e.paths.is_empty() || e.paths.iter().any(|p| p == folder)
+                    }) {
+                        pending.all = true;
+                    }
+                    if !pending.all
+                        && let Some(e) = event
+                    {
+                        if matches!(
+                            e.kind,
+                            EventKind::Modify(ModifyKind::Name(notify::event::RenameMode::Both))
+                        ) && let [from, to] = e.paths.as_slice()
+                            && [from, to].iter().all(|p| {
+                                p.parent() == Some(folder)
+                                    && p.file_name()
+                                        .is_some_and(|n| entry_visible(folder, n, target.hidden))
+                            })
+                        {
+                            if pending.renames.len() < 512 {
+                                pending.renames.push((from.clone(), to.clone()));
+                            } else {
+                                pending.all = true;
+                            }
+                        }
+                        for p in &e.paths {
+                            if p.parent() == Some(folder)
+                                && p.file_name()
+                                    .is_some_and(|name| entry_visible(folder, name, target.hidden))
+                            {
+                                pending.paths.insert(p.clone());
+                                if pending.paths.len() > 512 {
+                                    pending.paths.clear();
+                                    pending.all = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if pending.all || !pending.paths.is_empty() {
+                        let _ = target.wake.try_send(());
+                    }
+                }
+            }
+        })
+        .map_err(|e| e.to_string())?;
+        let (commands, rx) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("AmpleFile folder watches".into())
+            .spawn(move || run_watcher(watcher, subscribers, rx))
+            .map_err(|e| e.to_string())?;
+        Ok(Hub { commands })
+    })
+    .as_ref()
+    .map_err(|message| io::Error::other(message.clone()))
+}
+struct Subscription {
+    hub: &'static Hub,
+    folder: PathBuf,
+    id: Uuid,
+    changes: Pending,
+    wake: async_channel::Receiver<()>,
+}
+impl Subscription {
+    fn open(folder: PathBuf, hidden: bool) -> io::Result<Self> {
+        let hub = service()?;
+        let (tx, wake) = async_channel::bounded(1);
+        let changes = Pending::default();
+        let id = Uuid::new_v4();
+        let (connected, reply) = mpsc::channel();
+        hub.commands
+            .send(ChangeWatch::Add {
+                folder: folder.clone(),
+                id,
+                subscriber: Subscriber {
+                    hidden,
+                    changes: changes.clone(),
+                    wake: tx,
+                },
+                connected,
+            })
+            .map_err(|_| io::Error::other("File watcher unavailable"))?;
+        reply
+            .recv()
+            .map_err(|_| io::Error::other("File watcher unavailable"))??;
+        Ok(Self {
+            hub,
+            folder,
+            id,
+            changes,
+            wake,
+        })
+    }
+}
+impl Drop for Subscription {
+    fn drop(&mut self) {
+        let _ = self
+            .hub
+            .commands
+            .send(ChangeWatch::Remove(self.folder.clone(), self.id));
+    }
+}
+
+enum Rows {
+    Replace(Vec<FileEntry>),
+    Patch(HashMap<PathBuf, Option<FileEntry>>),
+}
+pub struct FileWatch {
+    path: PathBuf,
+    hidden: bool,
+    pub ready: async_channel::Receiver<()>,
+    _task: gpui::Task<()>,
+}
+impl FileManager {
+    pub fn watch_folder(&mut self, reconcile: bool, w: &Window, cx: &mut Context<Self>) {
+        if !self.front_tab || self.agent || self.recents {
+            self.file_watch = None;
+            return;
+        }
+        let path = self.path.clone();
+        let hidden = self.hidden;
+        if self
+            .file_watch
+            .as_ref()
+            .is_some_and(|watch| watch.path == path && watch.hidden == hidden)
+        {
+            return;
+        }
+        let dir = path.clone();
+        let (done, ready) = async_channel::bounded(1);
+        let setup = cx.background_executor().spawn(async move {
+            let subscription = Subscription::open(dir, hidden);
+            done.close();
+            subscription
+        });
+        let task = cx.spawn_in(w, async move |view, w| {
+            let subscription = match setup.await {
+                Ok(watch) => watch,
+                Err(e) => {
+                    eprintln!("Could not observe folder {}: {e}", path.display());
+                    let _ = view.update(w, |view, _| {
+                        if view.path == path && view.hidden == hidden {
+                            view.file_watch = None;
+                        }
+                    });
+                    return;
+                }
+            };
+            let mut first = reconcile;
+            loop {
+                if !first && subscription.wake.recv().await.is_err() {
+                    break;
+                }
+                w.background_executor()
+                    .timer(Duration::from_millis(200))
+                    .await;
+                let changes = mem::take(&mut *subscription.changes.lock().unwrap());
+                if changes.directory_changed {
+                    let _ = view.update_in(w, |v, w, cx| {
+                        if v.path == path {
+                            v.file_watch = None;
+                            v.load(w, cx);
+                        }
+                    });
+                    break;
+                }
+                let full = first || changes.all;
+                first = false;
+                if !full && changes.paths.is_empty() {
+                    continue;
+                }
+                let snapshot;
+                loop {
+                    let state = view.update(w, |v, _| {
+                        (
+                            v.loading,
+                            v.path == path && v.hidden == hidden && !v.recents,
+                            v.revision,
+                            v.sort,
+                            v.descending,
+                        )
+                    });
+                    let Ok((loading, current, revision, sort, desc)) = state else {
+                        return;
+                    };
+                    if !current {
+                        return;
+                    }
+                    if !loading {
+                        snapshot = (revision, sort, desc);
+                        break;
+                    }
+                    w.background_executor()
+                        .timer(Duration::from_millis(50))
+                        .await;
+                }
+                let root = path.clone();
+                let (revision, sort, descending) = snapshot;
+                let work = w
+                    .background_executor()
+                    .spawn(async move {
+                        if full {
+                            let mut entries = list_folder(&root, hidden)?;
+                            sort.apply(&mut entries, descending);
+                            Ok::<_, io::Error>(Rows::Replace(entries))
+                        } else {
+                            let mut updates = HashMap::new();
+                            for path in changes.paths {
+                                let entry = read_folder_entry(&path, hidden)?;
+                                updates.insert(path, entry);
+                            }
+                            Ok(Rows::Patch(updates))
+                        }
+                    })
+                    .await;
+                if view
+                    .update(w, |v, cx| {
+                        if v.path != path || v.hidden != hidden || v.recents {
+                            return;
+                        }
+                        if v.revision != revision
+                            || v.sort != sort
+                            || v.descending != descending
+                            || v.loading
+                        {
+                            first = true;
+                            return;
+                        }
+                        match work {
+                            Ok(rows) => v.update_watched_rows(rows, changes.renames, cx),
+                            Err(e) => {
+                                v.error = Some(e.to_string());
+                                cx.notify();
+                            }
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        self.file_watch = Some(FileWatch {
+            path: self.path.clone(),
+            hidden,
+            ready,
+            _task: task,
+        });
+    }
+    fn update_watched_rows(
+        &mut self,
+        rows: Rows,
+        renames: Vec<(PathBuf, PathBuf)>,
+        cx: &mut Context<Self>,
+    ) {
+        let mut cursor = self
+            .cursor
+            .and_then(|i| self.entries.get(i))
+            .map(|e| e.path.clone());
+        let mut anchor = self
+            .anchor
+            .and_then(|i| self.entries.get(i))
+            .map(|e| e.path.clone());
+        let updated_selection = match rows {
+            Rows::Replace(entries) => {
+                self.entries = entries;
+                true
+            }
+            Rows::Patch(mut updates) => {
+                let selected = updates.keys().any(|p| self.selected.contains(p));
+                let mut insert = Vec::new();
+                self.entries
+                    .retain_mut(|entry| match updates.remove(&entry.path) {
+                        Some(Some(next)) if self.sort.same_position(entry, &next) => {
+                            *entry = next;
+                            true
+                        }
+                        Some(Some(next)) => {
+                            insert.push(next);
+                            false
+                        }
+                        Some(None) => false,
+                        None => true,
+                    });
+                insert.extend(updates.into_values().flatten());
+                if !insert.is_empty() {
+                    let compare = self.sort.comparator(self.descending);
+                    for entry in insert {
+                        let index = self
+                            .entries
+                            .partition_point(|other| !compare(other, &entry).is_gt());
+                        self.entries.insert(index, entry);
+                    }
+                }
+                selected
+            }
+        };
+        for (from, to) in renames {
+            if self.selected.remove(&from) {
+                self.selected.insert(to.clone());
+            }
+            if cursor.as_ref() == Some(&from) {
+                cursor = Some(to.clone());
+            }
+            if anchor.as_ref() == Some(&from) {
+                anchor = Some(to);
+            }
+        }
+        if !self.selected.is_empty() {
+            let retained: BTreeSet<_> = self
+                .entries
+                .iter()
+                .filter(|e| self.selected.contains(&e.path))
+                .map(|e| e.path.clone())
+                .collect();
+            self.selected = retained;
+        }
+        self.cursor = cursor.and_then(|p| self.entries.iter().position(|e| e.path == p));
+        self.anchor = anchor.and_then(|p| self.entries.iter().position(|e| e.path == p));
+        if updated_selection {
+            self.refresh_item_info(cx);
+        }
+        cx.notify();
+    }
+}

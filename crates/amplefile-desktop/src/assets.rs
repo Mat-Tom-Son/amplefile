@@ -6,6 +6,10 @@ pub struct Assets;
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
         let bytes: &'static [u8] = match path {
+            "icons/window-close.svg" => include_bytes!("../assets/close.svg"),
+            "icons/window-minimize.svg" => br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3 11h10v1H3z"/></svg>"#,
+            "icons/window-maximize.svg" => br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M3 3h10v10H3zm1 1v8h8V4z"/></svg>"#,
+            "icons/window-restore.svg" => br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M5 2h9v9h-2v3H2V5h3zm1 1v2h6v5h1V3zM3 6v7h8V6z"/></svg>"#,
             "back" => include_bytes!("../assets/back.svg"),
             "chat" => include_bytes!("../assets/chat.svg"),
             "check" => include_bytes!("../assets/check.svg"),

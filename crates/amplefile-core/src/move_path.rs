@@ -276,6 +276,17 @@ pub(in super::super) fn move_checked(
     check: impl Fn() -> io::Result<()>,
     check_locations: impl Fn() -> io::Result<()>,
 ) -> io::Result<Transfer> {
+    move_witnessed(src, s, dst, d, check, check_locations, |_, _| Ok(()))
+}
+pub(super) fn move_witnessed(
+    src: &OwnedFd,
+    s: &CStr,
+    dst: &OwnedFd,
+    d: &CStr,
+    check: impl Fn() -> io::Result<()>,
+    check_locations: impl Fn() -> io::Result<()>,
+    cross_verified: impl FnOnce(&Stage, &[u8]) -> io::Result<()>,
+) -> io::Result<Transfer> {
     check()?;
     match fs::renameat_with(src, s, dst, d, RenameFlags::NOREPLACE) {
         Ok(()) => {
@@ -296,7 +307,7 @@ pub(in super::super) fn move_checked(
         destination: (crate::portable::device(&outroot), outroot.st_ino),
     };
     let dest_stage = Stage::new(dst)?;
-    copy_tree(&policy, src, s, &dest_stage.dir, d, true)?;
+    copy_tree(&policy, src, s, &dest_stage.dir, d, 0)?;
     Pair {
         src,
         s,
@@ -309,6 +320,7 @@ pub(in super::super) fn move_checked(
     }
     let destination_stamp = fingerprint(&dest_stage.dir, d)?;
     let mut source_stage = Stage::new(src)?;
+    cross_verified(&source_stage, &destination_stamp)?;
     check()?;
     fs::renameat_with(&dest_stage.dir, d, dst, d, RenameFlags::NOREPLACE)?;
     if let Err(e) = fs::fsync(dst)
@@ -356,18 +368,18 @@ pub(in super::super) fn move_checked(
     fs::fsync(src)?;
     Ok(result)
 }
-struct Endpoint<'a> {
+pub(super) struct Endpoint<'a> {
     state: &'a Path,
     written: &'a Path,
     dir_path: PathBuf,
-    path: PathBuf,
-    dir: OwnedFd,
-    name: CString,
-    scope: Option<Scope>,
+    pub(super) path: PathBuf,
+    pub(super) dir: OwnedFd,
+    pub(super) name: CString,
+    pub(super) scope: Option<Scope>,
     whole: bool,
 }
 impl<'a> Endpoint<'a> {
-    fn new(
+    pub(super) fn new(
         state: &'a Path,
         registry: &Registry,
         written: &'a Path,
@@ -422,7 +434,7 @@ impl<'a> Endpoint<'a> {
             whole,
         })
     }
-    fn check(&self) -> io::Result<()> {
+    pub(super) fn check(&self) -> io::Result<()> {
         let named = self.written.parent().unwrap().canonicalize()?;
         let live = fs::fstat(crate::portable::root_dir_no_link(&named)?)?;
         let held = fs::fstat(&self.dir)?;
@@ -495,4 +507,26 @@ pub fn move_path(
         }),
         note: r.note,
     })
+}
+
+/// Release an interrupted cross-volume duplicate only after byte, inode,
+/// permission, xattr and flag verification still matches its restored original.
+pub(super) fn discard_duplicate(
+    copy: &OwnedFd,
+    name: &CStr,
+    original: &OwnedFd,
+    original_name: &CStr,
+    check: impl Fn() -> io::Result<()>,
+) -> io::Result<()> {
+    let pair = Pair {
+        src: copy,
+        s: name,
+        dst: original,
+        d: original_name,
+    };
+    pair.verify(0)?;
+    check()?;
+    pair.remove_checked(&mut 0, 0)?;
+    fs::fsync(copy)?;
+    Ok(())
 }

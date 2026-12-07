@@ -26,6 +26,9 @@ pub(super) struct Saved<'a> {
 }
 impl<'a> Saved<'a> {
     pub fn new(root: &Path, id: &'a str, trigger: &Value) -> io::Result<Self> {
+        if !crate::automation_declaration::valid_id(id) {
+            return Err(invalid("Invalid Automation id."));
+        }
         let watch = &trigger["watch"];
         let mut ext = watch["extensions"]
             .as_array()

@@ -186,6 +186,29 @@ impl Engine {
         data.push(b'\n');
         store::atomic(&path, &data)
     }
+    /// Stored composer selection. Vendor readiness is checked when a turn starts.
+    pub fn saved_model(
+        &self,
+        scope: Option<&str>,
+        chat: Option<&str>,
+    ) -> io::Result<Option<ModelChoice>> {
+        let file = self.saved_models()?;
+        let choice = [file.own(scope, chat), file.default.as_ref()]
+            .into_iter()
+            .flatten()
+            .find_map(SavedChoice::known);
+        Ok(choice.map(|mut c| {
+            if let Some(preference) = scope
+                .and_then(|s| file.reasoning.get(s))
+                .and_then(SavedChoice::known)
+                && c.id == preference.id
+                && c.model == preference.model
+            {
+                c.thinking = preference.thinking;
+            }
+            c
+        }))
+    }
     pub fn resolve_model(
         &self,
         scope: Option<&str>,

@@ -186,3 +186,30 @@ fn recovery_repairs_interrupted_records_and_roundtrips_directory_across_volumes(
     assert_eq!(result.purged, [del.recovery["entryId"].as_str().unwrap()]);
     Ok(())
 }
+
+#[test]
+fn restore_recreates_missing_ancestors_and_refuses_a_replaced_parent_link() -> io::Result<()> {
+    let tmp = tempdir()?;
+    let state = tmp.path().join("state");
+    let root = tmp.path().join("root");
+    let outside = tmp.path().join("outside");
+    fs::create_dir_all(root.join("a/b"))?;
+    fs::create_dir(&outside)?;
+    let folder = Registry::connect(&state, &root)?;
+    let path = Path::new("a/b/collection");
+    fs::create_dir_all(root.join(path).join(".pi"))?;
+    fs::write(root.join(path).join(".pi/file"), b"recovered")?;
+    let deleted = delete_entry(&state, &folder, path, "restore-missing-ancestors")?;
+    let id = deleted.recovery["entryId"].as_str().unwrap();
+    fs::remove_dir(root.join("a/b"))?;
+    fs::remove_dir(root.join("a"))?;
+    symlink(&outside, root.join("a"))?;
+    assert!(restore_recently_deleted(&state, id).is_err());
+    assert_eq!(fs::read_dir(&outside)?.count(), 0);
+    assert_eq!(list_recently_deleted(&state)?.entries.len(), 1);
+    fs::remove_file(root.join("a"))?;
+    restore_recently_deleted(&state, id)?;
+    assert_eq!(fs::read(root.join(path).join(".pi/file"))?, b"recovered");
+    assert!(list_recently_deleted(&state)?.entries.is_empty());
+    Ok(())
+}

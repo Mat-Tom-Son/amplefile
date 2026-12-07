@@ -158,6 +158,21 @@ fn loaded(dir: &OwnedFd) -> io::Result<Value> {
     }
     Ok(json!({"version":2,"revision":0,"customizations":{}}))
 }
+/// Read the sidebar's registered customizations from one consistent state snapshot.
+pub fn read_appearances(state: &Path) -> io::Result<std::collections::HashMap<String, Value>> {
+    let dir = root_dir_no_link(state)?;
+    fs::flock(&dir, FlockOperation::LockShared)?;
+    let data = loaded(&dir)?;
+    let registry = crate::Registry::load(state)?;
+    Ok(registry
+        .folders()
+        .iter()
+        .filter_map(|folder| {
+            let value = normalize_appearance(&data["customizations"][&folder.id], false);
+            (!value.is_null()).then(|| (folder.id.clone(), value))
+        })
+        .collect())
+}
 pub fn read_appearance(state: &Path, id: &str) -> io::Result<Value> {
     let dir = root_dir_no_link(state)?;
     Ok(normalize_appearance(

@@ -15,6 +15,7 @@ pub struct Store {
     pub root: PathBuf,
     pub base: PathBuf,
     _owner: File,
+    pub(super) journal: crate::turn_journal::Journal,
 }
 impl Store {
     pub fn open(base: &Path) -> io::Result<Self> {
@@ -42,6 +43,7 @@ impl Store {
             io::Error::other(format!("Cannot acquire the Engine state directory: {e}"))
         })?;
         let store = Self {
+            journal: crate::turn_journal::Journal::open(base)?,
             root,
             base: fs::canonicalize(base)?,
             _owner: owner,
@@ -62,6 +64,15 @@ impl Store {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => fs::remove_file(item.path())?,
                 Err(e) => return Err(e),
             }
+        }
+        let migration = store.root.join("shared-turn-journal-v1");
+        if !migration.try_exists()? {
+            let mut records = store.list()?;
+            records.sort_by_key(|r| r.started_at_ms);
+            for record in records.iter().filter(|r| r.status.is_terminal()) {
+                store.journal.backfill(record)?;
+            }
+            atomic(&migration, b"1")?;
         }
         Ok(store)
     }
@@ -96,7 +107,35 @@ impl Store {
             .join("running")
             .join(record.request.id.to_string());
         atomic(&marker, &[])?;
-        self.save(record)
+        self.save(record)?;
+        self.journal.write(record, "accepted")
+    }
+    pub fn mark_running(&self, record: &TurnRecord) -> io::Result<()> {
+        self.save(record)?;
+        self.journal.write(record, "running")
+    }
+    pub fn capture_before(
+        &self,
+        record: &TurnRecord,
+    ) -> Option<(amplefile_core::ConnectedFolder, String)> {
+        if record.compaction {
+            return None;
+        }
+        let id = record.connected_folder_id.as_deref()?;
+        let capture = || -> io::Result<_> {
+            let registry = amplefile_core::Registry::load(&self.base)?;
+            let folder = registry.select(id)?.clone();
+            if folder.root != record.request.cwd {
+                return Err(crate::invalid(
+                    "The Connected Folder moved before the turn.",
+                ));
+            }
+            let before = amplefile_core::start_turn_checkpoint(&self.base, &folder)?;
+            Ok((folder, before))
+        };
+        capture()
+            .inspect_err(|e| eprintln!("Could not record Before turn History: {e}"))
+            .ok()
     }
     pub fn save(&self, record: &TurnRecord) -> io::Result<()> {
         atomic(
@@ -210,6 +249,7 @@ impl Store {
                 )?;
             }
         }
+        self.journal.terminal(record)?;
         let dir = self.root.join("running");
         fs::remove_file(dir.join(record.request.id.to_string()))?;
         File::open(dir)?.sync_all()

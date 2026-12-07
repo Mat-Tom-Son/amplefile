@@ -58,10 +58,18 @@ impl Engine {
         Ok(serde_json::json!({"taskId":task,"requestId":r["record"]["requestId"],"stopped":true}))
     }
     pub fn has_unsettled_work(&self, folder_id: &str) -> bool {
-        lock(&self.inner.state)
+        self.unsettled_locked(&lock(&self.inner.state), folder_id)
+    }
+    pub(crate) fn unsettled_locked(&self, state: &crate::State, folder_id: &str) -> bool {
+        state
             .active
             .values()
             .any(|a| a.record.connected_folder_id.as_deref() == Some(folder_id))
+            || state
+                .pending_handoffs
+                .keys()
+                .any(|(folder, _)| folder == folder_id)
+            || self.inner.jobs.busy_folder(folder_id)
             || lock(&self.inner.graph).unsettled(folder_id)
     }
     pub(crate) fn set_checklist(
@@ -100,6 +108,9 @@ impl Engine {
     }
     pub fn requests(&self, folder_id: Option<&str>) -> io::Result<Vec<Value>> {
         Ok(lock(&self.inner.graph).list(folder_id))
+    }
+    pub fn open_questions(&self, id: &str) -> usize {
+        lock(&self.inner.graph).open_question_count(id)
     }
     pub fn request(&self, id: &str) -> io::Result<Value> {
         lock(&self.inner.graph).show(id)
@@ -149,9 +160,23 @@ impl Engine {
             {
                 return Err(invalid("The Connected Folder registration has changed."));
             }
+            let registry = amplefile_core::Registry::load(&self.inner.store.base)?;
             let checked = references
                 .iter()
-                .map(|v| file_result(&worker.request.cwd, v))
+                .map(|v| {
+                    let path = v
+                        .as_str()
+                        .or_else(|| v["path"].as_str())
+                        .ok_or_else(|| invalid("Choose a relative result file."))?;
+                    if registry
+                        .context(&worker.request.cwd.join(path))
+                        .map(|f| f.id.as_str())
+                        != owner
+                    {
+                        return Err(invalid("The result belongs to another Connected Folder."));
+                    }
+                    file_result(&worker.request.cwd, v)
+                })
                 .collect::<io::Result<Vec<_>>>()?;
             *files = Value::Array(checked);
         }
@@ -225,26 +250,156 @@ impl Engine {
         chat: Option<&str>,
         prompt: &str,
     ) -> io::Result<TurnRecord> {
-        lock(&self.inner.graph).own(task, owner)?;
+        self.handoff_files(receipt, owner, task, target, chat, prompt, &[])
+            .map(|v| v.0)
+    }
+    pub fn authorize_steer(&self, folder: &str, target: Uuid, caller: Uuid) -> io::Result<()> {
+        let st = lock(&self.inner.state);
+        let live = |id| {
+            st.active
+                .get(&id)
+                .filter(|a| !a.asking && !a.cancelled.load(Ordering::Acquire))
+                .ok_or_else(missing)
+        };
+        let source = &live(caller)?.record;
+        let dest = &live(target)?.record;
+        if dest.connected_folder_id.as_deref() != Some(folder) {
+            return Err(missing());
+        }
+        let graph = lock(&self.inner.graph);
+        let r = graph.own(caller, source.connected_folder_id.as_deref())?;
+        graph.handed_to(&r, folder, &dest.request.chat_id)
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn handoff_files(
+        &self,
+        receipt: Uuid,
+        owner: Option<&str>,
+        task: Uuid,
+        target: &str,
+        chat: Option<&str>,
+        prompt: &str,
+        files: &[String],
+    ) -> io::Result<(TurnRecord, Vec<String>, Option<String>)> {
+        use serde_json::json;
+        use std::{
+            fs::File,
+            path::{Path, PathBuf},
+        };
+        if prompt.trim().is_empty() || prompt.len() > 1024 * 1024 {
+            return Err(invalid("Provide a handoff message of up to 1 MiB."));
+        }
         let registry = amplefile_core::Registry::load(&self.inner.store.base)?;
-        let folder = registry.select(target)?;
-        let chat = chat
+        let dest = registry.select(target)?;
+        let chat_id = chat
             .map(str::to_owned)
             .unwrap_or_else(|| receipt.to_string());
-        let choice = self.resolve_model(Some(&folder.id), Some(&chat))?;
-        self.start_worker_from(
-            TurnRequest {
-                id: receipt,
-                chat_id: chat,
-                cwd: folder.root.clone(),
-                harness: choice.id,
-                prompt: prompt.into(),
-                model: Some(choice.model),
-            },
-            &folder.id,
-            "system",
-            Some(task),
-        )
+        if !amplefile_core::valid_chat_id(&chat_id) {
+            return Err(invalid("Invalid destination Chat."));
+        }
+        let slot = (dest.id.clone(), chat_id.clone());
+        let path = self
+            .inner
+            .store
+            .root
+            .join(format!("handoff-{receipt}.json"));
+        let claim = json!([owner, task, dest.id, chat, prompt, files]);
+        {
+            let mut st = lock(&self.inner.state);
+            if path.try_exists()? {
+                let prior: Value = serde_json::from_reader(File::open(&path)?)?;
+                if prior["claim"] != claim {
+                    return Err(invalid("This request id belongs to another handoff."));
+                }
+                if let Some(out) = prior.get("result") {
+                    let out: (TurnRecord, Vec<String>, Option<String>) =
+                        serde_json::from_value(out.clone())?;
+                    return Ok(out);
+                }
+                return Err(invalid(
+                    "This handoff was accepted. Check its receipt before starting another.",
+                ));
+            }
+            let actor = st
+                .active
+                .get(&task)
+                .filter(|t| !t.asking && !t.cancelled.load(Ordering::Acquire))
+                .ok_or_else(missing)?;
+            if actor.record.connected_folder_id.as_deref() != owner {
+                return Err(missing());
+            }
+            let graph = lock(&self.inner.graph);
+            let r = graph.own(task, owner)?;
+            if chat.is_some() {
+                amplefile_core::chat_summary(&dest.root, &chat_id)?;
+                graph.handed_to(&r, &dest.id, &chat_id)?;
+            }
+            if st.pending_handoffs.contains_key(&slot)
+                || st.active.values().any(|t| {
+                    t.record.connected_folder_id.as_deref() == Some(&dest.id)
+                        && t.record.request.chat_id == chat_id
+                })
+            {
+                return Err(invalid("The destination Chat is already working."));
+            }
+            drop(graph);
+            st.pending_handoffs.insert(slot.clone(), receipt);
+        }
+        let effect = (|| {
+            let choice = self.resolve_model(Some(&dest.id), Some(&chat_id))?;
+            let mut copied = vec![];
+            let mut checkpoint = None;
+            let mut pin = json!({"claim":claim});
+            let sources = files.iter().map(PathBuf::from).collect::<Vec<_>>();
+            if !sources.is_empty() && (owner.is_none() || owner == Some(dest.id.as_str())) {
+                return Err(invalid(
+                    "Select files from the sending Connected Folder for another Connected Folder.",
+                ));
+            }
+            for source in files {
+                crate::automation_declaration::relative(source, false)?;
+            }
+            crate::store::atomic(&path, &serde_json::to_vec(&pin)?)?;
+            if let Some(f) = owner.filter(|_| !sources.is_empty()) {
+                let source = registry.select(f)?;
+                let done = amplefile_core::copy_from_connected_folder(
+                    &self.inner.store.base,
+                    source,
+                    &sources,
+                    dest,
+                    Path::new(""),
+                )?;
+                copied = done.copied;
+                checkpoint = Some(done.checkpoint_id);
+                self.note_tool_placement(
+                    task,
+                    &dest.root,
+                    copied.iter().map(PathBuf::from).collect(),
+                );
+                pin["copied"] = json!(copied);
+                pin["checkpointId"] = json!(checkpoint);
+                crate::store::atomic(&path, &serde_json::to_vec(&pin)?)?;
+            }
+            let turn = self.start_worker_from(
+                TurnRequest {
+                    id: receipt,
+                    chat_id,
+                    cwd: dest.root.clone(),
+                    harness: choice.id,
+                    prompt: prompt.into(),
+                    model: Some(choice.model),
+                },
+                &dest.id,
+                "system",
+                Some(task),
+            )?;
+            let result = (turn, copied, checkpoint);
+            pin["result"] = json!(result);
+            crate::store::atomic(&path, &serde_json::to_vec(&pin)?)?;
+            Ok(result)
+        })();
+        lock(&self.inner.state).pending_handoffs.remove(&slot);
+        effect
     }
 }
 

@@ -178,3 +178,115 @@ fn utf16_and_chat_results_continue_across_byte_pages_and_preserve_chat_scope() -
     assert_eq!(chats[0].conversation_id, "chat");
     Ok(())
 }
+
+#[test]
+fn names_and_text_complete_on_independent_pages_and_use_the_release_json_shape() -> io::Result<()> {
+    use amplefile_core::search_connected_folder;
+    let t = tempdir()?;
+    let state = t.path().join("state");
+    let root = t.path().join("work");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    fs::write(root.join("a"), "needle needle\n")?;
+    fs::write(root.join("needle.md"), "body")?;
+    symlink("a", root.join("needle link"))?;
+    let opt = SearchOptions {
+        max_scanned_bytes: 1,
+        ..Default::default()
+    };
+    let first = search_connected_folder(&state, &folder, "needle", &opt, true, false)?;
+    let c = serde_json::to_value(&first.coverage)?;
+    assert_eq!(
+        c["names"],
+        serde_json::json!({"visitedEntries":3,"complete":true})
+    );
+    assert_eq!(c["consistency"], "live");
+    assert_eq!(c["textComplete"], false);
+    assert_eq!(c["complete"], false);
+    assert!(c.get("visitedEntries").is_none());
+    assert!(first.names.iter().any(|r| r.name == "needle link"
+        && r.kind == "file"
+        && r.link.as_ref().is_some_and(|l| l["target"] == "file")));
+    let next = search_connected_folder(
+        &state,
+        &folder,
+        "needle",
+        &SearchOptions {
+            cursor: first.next_cursor,
+            ..Default::default()
+        },
+        true,
+        false,
+    )?;
+    assert_eq!(
+        serde_json::to_value(&next.coverage)?["names"],
+        serde_json::json!({"visitedEntries":0,"complete":true})
+    );
+    assert!(next.coverage.text_complete && next.coverage.complete);
+    assert!(next.names.is_empty());
+    let chats = search_connected_folder(
+        &state,
+        &folder,
+        "needle",
+        &SearchOptions::default(),
+        false,
+        true,
+    )?;
+    assert!(serde_json::to_value(&chats.coverage)?["names"].is_null());
+    Ok(())
+}
+#[test]
+#[ignore = "requires the independently compiled release search module"]
+fn release_search_coverage_on_disk() -> io::Result<()> {
+    use amplefile_core::search_connected_folder;
+    let t = tempdir()?;
+    let state = t.path().join("state");
+    let root = t.path().join("work");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    fs::write(root.join("needle.txt"), "needle\n")?;
+    fs::write(root.join("other.md"), "notes\n")?;
+    symlink("other.md", root.join("needle link"))?;
+    let js = std::env::var("AMPLEFILE_RELEASE_LOCAL_JS").expect("released compilation directory");
+    let result=std::process::Command::new("node").args(["--input-type=module","-e",r#"
+ import{pathToFileURL}from'node:url';const {searchConnectedFolder}=await import(pathToFileURL(process.argv[1]+'/search.js'));
+ const all=[];for(const options of [{includeFiles:true,includeChats:false},{includeFiles:false,includeChats:true},{includeFiles:true,includeChats:false,maxScannedBytes:1},{includeFiles:true,includeChats:false,path:'needle.txt'}]){const r=await searchConnectedFolder(process.argv[2],'needle',options);all.push({coverage:r.coverage,names:r.names});}console.log(JSON.stringify(all));
+ "#,&js]).arg(&root).env("AMPLEFILE_STATE_DIR",&state).output()?;
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let expected: serde_json::Value = serde_json::from_slice(&result.stdout)?;
+    for (n, (files, chats, options)) in [
+        (true, false, SearchOptions::default()),
+        (false, true, SearchOptions::default()),
+        (
+            true,
+            false,
+            SearchOptions {
+                max_scanned_bytes: 1,
+                ..Default::default()
+            },
+        ),
+        (
+            true,
+            false,
+            SearchOptions {
+                path: Some("needle.txt".into()),
+                ..Default::default()
+            },
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let page = search_connected_folder(&state, &folder, "needle", &options, files, chats)?;
+        assert_eq!(
+            serde_json::json!({"coverage":page.coverage,"names":page.names}),
+            expected[n],
+            "case {n}"
+        );
+    }
+    Ok(())
+}

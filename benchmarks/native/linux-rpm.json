@@ -1,0 +1,17 @@
+{
+  "scenario": "PKG-01 local Fedora payload",
+  "package": "amplefile-native-local-0.1.0-1.a46fce8d42e8.x86_64.rpm",
+  "rpmSha256": "dbf526b183d1d7fb42c8cdbf5fe8f7ffd658b2331f8b46526bb96543d0206761",
+  "bundleManifestSha256": "a46fce8d42e859d7cf31c3061130bb6281b0f1dae970d75f68c24b49dc74594d",
+  "manifestEntries": 15,
+  "verified": [
+    "RPM digests",
+    "zero RPM scripts",
+    "all extracted bundle file lengths and SHA-256 hashes",
+    "namespaced CLI link",
+    "actual Worker and restart from extracted files"
+  ],
+  "workerReceipt": "linux-rust-worker.json",
+  "systemInstalled": false,
+  "publiclySigned": false
+}

@@ -69,7 +69,9 @@ fn cap(mut v: Vec<Value>, max: usize, oldest: bool) -> (Vec<Value>, bool) {
         if oldest {
             key(a).cmp(&key(b))
         } else {
-            key(b).cmp(&key(a))
+            field(b, "at")
+                .cmp(field(a, "at"))
+                .then_with(|| field(a, "id").cmp(field(b, "id")))
         }
     });
     let mut seen = HashSet::new();
@@ -206,7 +208,7 @@ impl Engine {
                 refs["taskId"] = q["taskId"].clone();
                 needs.push(make(
                     format!("agent-requests:{rid}:question:{}", field(q, "questionId")),
-                    field(q, "createdAt"),
+                    field(q, "askedAt"),
                     "request-question",
                     if f.is_some() {
                         "A Worker is waiting on your answer"
@@ -452,7 +454,7 @@ impl Engine {
                     } else if r["scope"] == "hop" {
                         hops.entry(id.into())
                             .or_default()
-                            .insert(field(&r, "stepId").into(), field(&r, "outcome").into());
+                            .insert(field(&r, "hopId").into(), field(&r, "outcome").into());
                     }
                 }
             })

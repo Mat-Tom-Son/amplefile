@@ -1,5 +1,6 @@
 use super::*;
-use gpui::{EventEmitter, Subscription, div, rgb, svg};
+use crate::appearance::rgb;
+use gpui::{EventEmitter, Subscription, div, svg};
 use serde::{Deserialize, Serialize};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 
@@ -143,6 +144,7 @@ impl Tab {
     }
 }
 pub struct FileTabs {
+    jobs: Entity<crate::file_jobs::FileJobs>,
     tabs: Vec<Tab>,
     active: usize,
     show_bar: bool,
@@ -188,6 +190,7 @@ impl FileTabs {
             tabs[active] = Tab::from(SavedTab::at(&path));
         }
         let mut view = Self {
+            jobs: cx.new(|_| crate::file_jobs::FileJobs::new(state.clone())),
             tabs,
             active,
             show_bar: saved.show_bar,
@@ -228,6 +231,16 @@ impl FileTabs {
         }
         let first = self.mark_ready && self.tabs.iter().all(|tab| tab.view.is_none());
 
+        for (i, tab) in self.tabs.iter().enumerate() {
+            if let Some(manager) = &tab.view {
+                manager.update(cx, |m, cx| {
+                    if m.front_tab != (i == index) {
+                        m.front_tab = i == index;
+                        m.watch_folder(true, window, cx);
+                    }
+                });
+            }
+        }
         self.active = index;
         let tab = &mut self.tabs[index];
         if tab.view.is_none() {
@@ -235,6 +248,7 @@ impl FileTabs {
             let paths = |saved: &[SavedPlace]| saved.iter().filter_map(SavedPlace::read).collect();
             let view = cx.new(|cx| {
                 let mut manager = FileManager::new(saved.path(), self.state.clone(), window, cx);
+                manager.edits.jobs = Some(self.jobs.clone());
                 if first {
                     manager.ready_marker =
                         env::var_os("AMPLEFILE_BENCHMARK_READY_FILE").map(PathBuf::from);
@@ -265,11 +279,38 @@ impl FileTabs {
         self.save(cx);
         cx.notify();
     }
+    pub fn refresh_panel(&mut self, cx: &mut Context<Self>) {
+        if let Some(manager) = &self.tabs[self.active].view {
+            manager.update(cx, |manager, cx| {
+                manager.read_sidebar_chats(true, cx);
+                manager.read_saved_model(true, cx);
+            });
+        }
+    }
     pub fn front_folder(&self, cx: &App) -> Option<ConnectedFolder> {
         self.tabs[self.active]
             .view
             .as_ref()
             .and_then(|v| v.read(cx).folder.clone())
+    }
+    #[cfg(target_os = "linux")]
+    pub fn handed_target(
+        &mut self,
+        folder: PathBuf,
+        selected: Option<PathBuf>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(view) = &self.tabs[self.active].view {
+            view.update(cx, |v, cx| {
+                v.reveal_on_load = selected;
+                if v.path == folder && !v.recents {
+                    v.load(w, cx)
+                } else {
+                    v.go(folder, w, cx)
+                }
+            });
+        }
     }
     pub fn handed(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(view) = &self.tabs[self.active].view {
@@ -452,6 +493,7 @@ impl Render for FileTabs {
                     .clone(),
             ),
         )
+        .child(self.jobs.clone())
     }
 }
 

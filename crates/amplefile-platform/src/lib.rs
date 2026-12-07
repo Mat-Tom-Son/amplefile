@@ -196,3 +196,6 @@ fn remove_selected_tree(entry: &Entry) -> io::Result<()> {
     }
     remove(&entry.parent, entry.name(), entry.identity(), 0)
 }
+
+#[cfg(target_os = "linux")]
+pub mod linux_file_manager;

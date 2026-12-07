@@ -274,8 +274,8 @@ impl Worktrees {
                 .to_owned();
             if action == WorktreeAction::Archive {
                 if v["state"] != "archived" {
-                    let _admission = lock(&e.inner.state);
-                    if lock(&e.inner.graph).unsettled(&pin) {
+                    let admission = lock(&e.inner.state);
+                    if e.unsettled_locked(&admission, &pin) {
                         return Err(io::Error::new(
                             io::ErrorKind::WouldBlock,
                             "This working copy is busy.",

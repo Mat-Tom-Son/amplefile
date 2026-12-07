@@ -140,7 +140,8 @@ pub(super) fn run(e: &Engine, r: &Value) -> io::Result<(ExitStatus, Value)> {
         store::atomic(&file, source.as_bytes())?;
         cmd.arg(file);
     }
-    cmd.current_dir(cwd)
+    cmd.env("PATH", e.runtime_path()?)
+        .current_dir(cwd)
         .env("AMPLEFILE_JOB_ID", id)
         .env("AMPLEFILE_CLI_STATE_DIR", &e.inner.store.base);
     let (mut pipe, input) = channels(&mut cmd, r["interactive"] == true)?;

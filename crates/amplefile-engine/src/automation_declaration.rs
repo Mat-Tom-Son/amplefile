@@ -17,6 +17,14 @@ fn keys(v: &Value, allowed: &[&str]) -> io::Result<()> {
     }
     Ok(())
 }
+pub(crate) fn valid_id(id: &str) -> bool {
+    id.strip_prefix("automation-").is_some_and(|v| {
+        (8..=155).contains(&v.len())
+            && v.as_bytes()[0].is_ascii_alphanumeric()
+            && v.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    })
+}
 pub(crate) fn folder_id(s: &str) -> bool {
     s.strip_prefix("space-").is_some_and(|s| {
         s.len() == 16
@@ -200,16 +208,7 @@ pub(crate) fn normalize(mut v: Value) -> io::Result<Value> {
     if let Some(id) = v["id"].as_str() {
         v["id"] = id.trim().to_ascii_lowercase().into();
     }
-    if !field(&v, "id")?
-        .strip_prefix("automation-")
-        .is_some_and(|s| {
-            s.len() >= 8
-                && s.len() <= 155
-                && s.as_bytes()[0].is_ascii_alphanumeric()
-                && s.bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        })
-    {
+    if !valid_id(field(&v, "id")?) {
         return Err(invalid("Invalid Automation id."));
     }
     if field(&v, "title")?.chars().count() > 160 {

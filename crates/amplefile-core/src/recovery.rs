@@ -379,6 +379,15 @@ pub fn delete_entry(
     path: &Path,
     receipt_id: &str,
 ) -> io::Result<DeletedEntry> {
+    delete_pinned(state, folder, path, receipt_id, None)
+}
+pub(super) fn delete_pinned(
+    state: &Path,
+    folder: &ConnectedFolder,
+    path: &Path,
+    receipt_id: &str,
+    expected: Option<(u64, u64, i64, i64)>,
+) -> io::Result<DeletedEntry> {
     let scope = Scope::new(state, folder, true)?;
     let text = relative(path)?;
     let (parent, name) = scope.parent(path)?;
@@ -388,6 +397,16 @@ pub fn delete_entry(
     let history = scope.history(true)?.unwrap();
     fs::flock(&history, FlockOperation::LockExclusive)?;
     let stat = fs::statat(&parent, name.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;
+    if expected.is_some_and(|p| {
+        p != (
+            crate::portable::device(&stat),
+            stat.st_ino,
+            stat.st_ctime,
+            stat.st_ctime_nsec as i64,
+        )
+    }) {
+        return Err(invalid("The item being replaced changed."));
+    }
     let disk_type = DiskType::from_raw_mode(stat.st_mode);
     let kind = match disk_type {
         DiskType::Directory => {
@@ -570,6 +589,83 @@ pub fn restore_deleted_file_checkpoint(
     restore_file_version(state, folder, Path::new(&path), &hash)
 }
 
+// A user can remove the original ancestors while an item is in Recently
+// Deleted. Recreate each missing directory under its pinned ordinary parent.
+// Failed restores remove only the empty directories this attempt installed.
+#[derive(Default)]
+struct RestoredParents(Vec<(OwnedFd, String, u64, u64)>);
+impl Drop for RestoredParents {
+    fn drop(&mut self) {
+        for (parent, name, device, inode) in self.0.iter().rev() {
+            if fs::statat(parent, name.as_str(), AtFlags::SYMLINK_NOFOLLOW)
+                .is_ok_and(|s| crate::portable::device(&s) == *device && s.st_ino == *inode)
+            {
+                let _ = fs::unlinkat(parent, name.as_str(), AtFlags::REMOVEDIR);
+            }
+        }
+    }
+}
+impl RestoredParents {
+    fn open(
+        &mut self,
+        scope: &Scope,
+        path: &Path,
+        folder_id: &str,
+    ) -> io::Result<(OwnedFd, String)> {
+        relative(path)?;
+        scope.contains(path)?;
+        let mut parent = rustix::io::dup(&scope.root)?;
+        let mut rel = PathBuf::new();
+        for segment in path.parent().unwrap().components() {
+            let Component::Normal(part) = segment else {
+                return Err(invalid("Invalid recovery parent."));
+            };
+            let name = part
+                .to_str()
+                .ok_or_else(|| invalid("Invalid recovery parent."))?;
+            rel.push(part);
+            parent = match child_dir(&parent, name) {
+                Ok(child) => child,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    check_parent(scope, &parent, &rel, folder_id)?;
+                    let stage = Stage::new(&parent)?;
+                    fs::mkdirat(&stage.dir, "directory", Mode::from_raw_mode(0o777))?;
+                    let held = child_dir(&stage.dir, "directory")?;
+                    let stat = fs::fstat(&held)?;
+                    let saved = rustix::io::dup(&parent)?;
+                    check_parent(scope, &parent, &rel, folder_id)?;
+                    match fs::renameat_with(
+                        &stage.dir,
+                        "directory",
+                        &parent,
+                        name,
+                        RenameFlags::NOREPLACE,
+                    ) {
+                        Ok(()) => {
+                            self.0.push((
+                                saved,
+                                name.to_owned(),
+                                crate::portable::device(&stat),
+                                stat.st_ino,
+                            ));
+                            fs::fsync(&parent)?;
+                            held
+                        }
+                        Err(rustix::io::Errno::EXIST) => child_dir(&parent, name)?,
+                        Err(e) => return Err(e.into()),
+                    }
+                }
+                Err(e) => return Err(e),
+            };
+            scope.assert_own_dir(&parent)?;
+        }
+        Ok((
+            parent,
+            path.file_name().unwrap().to_str().unwrap().to_owned(),
+        ))
+    }
+}
+
 pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEntry> {
     if !valid_id(id) {
         return Err(invalid("Invalid Recently Deleted entry id."));
@@ -594,10 +690,15 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
     if m != initial {
         return Err(invalid("The recovery record changed."));
     }
+    // Validate and repair a landed record before recreating any ancestors.
+    let m = read_entry(&dir, id, true)?;
     let path = Path::new(value_text(&m, "originalPath")?);
-    let (parent, name) = scope.parent(path)?;
     let payload = child_dir(&dir, "payload")?;
     let leaf = value_text(&m["payload"], "name")?;
+    let pinned = fs::statat(&payload, leaf, AtFlags::SYMLINK_NOFOLLOW)?;
+    let record_id = fs::fstat(&dir)?;
+    let mut recreated = RestoredParents::default();
+    let (parent, name) = recreated.open(&scope, path, &folder.id)?;
     let mut chosen = name.clone();
     let mut n = 2;
     while fs::statat(&parent, chosen.as_str(), AtFlags::SYMLINK_NOFOLLOW).is_ok() {
@@ -633,8 +734,24 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
     let id_cp = cp.checkpoint.checkpoint_id;
     let leaf = CString::new(leaf).map_err(io::Error::other)?;
     let target = CString::new(chosen.as_str()).map_err(io::Error::other)?;
-    let pinned = fs::statat(&payload, leaf.as_c_str(), AtFlags::SYMLINK_NOFOLLOW)?;
-    let verify = || check_parent(&scope, &parent, &final_path, &folder.id);
+    let verify = || {
+        check_parent(&scope, &parent, &final_path, &folder.id)?;
+        let live = child_dir(&entries, id)?;
+        let now = fs::fstat(&live)?;
+        if record_id.st_dev != now.st_dev
+            || record_id.st_ino != now.st_ino
+            || entry_manifest(&live, id)? != m
+        {
+            return Err(invalid("The recovery record changed."));
+        }
+        let live_payload = child_dir(&live, "payload")?;
+        let current = fs::fstat(&live_payload)?;
+        let original = fs::fstat(&payload)?;
+        if (current.st_dev, current.st_ino) != (original.st_dev, original.st_ino) {
+            return Err(invalid("The recovery directory changed."));
+        }
+        Ok(())
+    };
     let transfer = move_checked(
         &payload,
         &leaf,

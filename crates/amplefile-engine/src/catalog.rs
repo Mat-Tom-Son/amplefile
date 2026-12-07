@@ -103,14 +103,9 @@ impl Engine {
         if matches!(
             status.readiness,
             HarnessReadiness::Connected | HarnessReadiness::ProtocolReady
-        ) && let Some(program) = self
-            .inner
-            .programs
-            .get(&h)
-            .cloned()
-            .or_else(|| h.executable())
+        ) && let Some(program) = self.executable(h)
         {
-            match discover(h, &program, &self.inner.store.root) {
+            match discover(self, h, &program, &self.inner.store.root) {
                 Ok(list) => models = list,
                 Err(e) => {
                     status.readiness = HarnessReadiness::Unavailable;
@@ -121,7 +116,7 @@ impl Engine {
         HarnessModels { status, models }
     }
 }
-fn discover(h: Harness, program: &Path, cwd: &Path) -> io::Result<Vec<ModelInfo>> {
+fn discover(engine: &Engine, h: Harness, program: &Path, cwd: &Path) -> io::Result<Vec<ModelInfo>> {
     let args: &[&str] = match h {
         Harness::Codex => &["app-server", "--listen", "stdio://"],
         Harness::ClaudeCode => &[
@@ -132,7 +127,7 @@ fn discover(h: Harness, program: &Path, cwd: &Path) -> io::Result<Vec<ModelInfo>
             "--output-format",
             "stream-json",
             "--setting-sources",
-            "project",
+            "project,local",
             "--strict-mcp-config",
         ],
         Harness::Pi => &[
@@ -147,8 +142,17 @@ fn discover(h: Harness, program: &Path, cwd: &Path) -> io::Result<Vec<ModelInfo>
         Harness::Antigravity => &["acp"],
         Harness::Copilot => &["--acp", "--stdio"],
     };
-    let args = args.iter().map(OsString::from).collect::<Vec<_>>();
-    let mut wire = Wire::launch(program, &args, cwd, Arc::new(AtomicBool::new(false)))?;
+    let args = if h == Harness::Antigravity {
+        crate::setup::auth::antigravity_args(&engine.inner.store.base, program)
+    } else {
+        args.iter().map(OsString::from).collect::<Vec<_>>()
+    };
+    let mut wire = Wire::launch_command(
+        engine.external_command(h, program)?,
+        &args,
+        cwd,
+        Arc::new(AtomicBool::new(false)),
+    )?;
     let timeout = Some(Instant::now() + Duration::from_secs(30));
     let mut models = vec![];
     match h {

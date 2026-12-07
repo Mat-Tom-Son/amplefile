@@ -278,3 +278,68 @@ fn portable_append_replays_and_pins_identity_preserving_unterminated_records() -
     assert_eq!(fs::read_to_string(personal)?, "mine");
     Ok(())
 }
+
+#[test]
+fn individual_file_notifications_match_a_fresh_listing() -> io::Result<()> {
+    use amplefile_core::{entry_visible, read_folder_entry};
+    use std::ffi::OsStr;
+    let t = tempfile::tempdir()?;
+    let root = t.path();
+    fs::write(root.join("one"), "1")?;
+    fs::write(root.join(".hidden"), "hide")?;
+    fs::create_dir(root.join(".pi"))?;
+    std::os::unix::fs::symlink("missing", root.join("broken"))?;
+    for hidden in [true, false] {
+        let rows = list_folder(root, hidden)?;
+        for item in rows {
+            let found = read_folder_entry(&item.path, hidden)?.unwrap();
+            assert_eq!(
+                (found.kind, found.path, found.size_bytes, found.modified),
+                (item.kind, item.path, item.size_bytes, item.modified)
+            );
+        }
+        assert!(read_folder_entry(&root.join(".pi"), hidden)?.is_none());
+        assert_eq!(
+            read_folder_entry(&root.join(".hidden"), hidden)?.is_some(),
+            hidden
+        );
+    }
+    assert!(!entry_visible(root, OsStr::new(".DS_Store"), true));
+    fs::remove_file(root.join("one"))?;
+    assert!(read_folder_entry(&root.join("one"), true)?.is_none());
+    Ok(())
+}
+
+#[test]
+fn recents_retains_released_lexical_order_for_equal_times_and_skips_linked_standard_roots()
+-> std::io::Result<()> {
+    use std::{
+        fs,
+        os::unix::fs::symlink,
+        time::{Duration, SystemTime},
+    };
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().join("working");
+    fs::create_dir(&root)?;
+    let state = tmp.path().join("state");
+    amplefile_core::Registry::connect(&state, &root)?;
+    let now = SystemTime::now();
+    for i in (1..=205).rev() {
+        let f = fs::File::create(root.join(format!("Item-{i:03}.txt")))?;
+        f.set_times(fs::FileTimes::new().set_modified(now))?;
+    }
+    let old = fs::File::create(root.join("000-old"))?;
+    old.set_times(fs::FileTimes::new().set_modified(now - Duration::from_secs(31 * 86400)))?;
+    let outside = tmp.path().join("ordinary");
+    fs::create_dir(&outside)?;
+    fs::write(outside.join("alias-only"), b"")?;
+    let alias = tmp.path().join("Downloads");
+    symlink(&outside, &alias)?;
+    let listed = amplefile_core::list_recents(&state, &[alias])?;
+    let names = listed.iter().map(|r| r.name.as_str()).collect::<Vec<_>>();
+    let want = (1..=200)
+        .map(|i| format!("Item-{i:03}.txt"))
+        .collect::<Vec<_>>();
+    assert_eq!(names, want);
+    Ok(())
+}

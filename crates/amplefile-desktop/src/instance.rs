@@ -21,16 +21,56 @@ impl Drop for Server {
         let _ = std::fs::remove_file(&self.path);
     }
 }
-fn packet(paths: &[PathBuf]) -> Vec<Vec<u8>> {
-    paths
-        .iter()
-        .map(|p| p.as_os_str().as_bytes().to_vec())
-        .collect()
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
+pub enum Intent {
+    Folders(Vec<Vec<u8>>),
+    Agent(Option<(i32, i32)>),
+    NewWindow,
+    Quit,
+}
+impl Intent {
+    pub fn folders(paths: &[PathBuf]) -> Self {
+        Self::Folders(
+            paths
+                .iter()
+                .map(|p| p.as_os_str().as_bytes().to_vec())
+                .collect(),
+        )
+    }
+    pub fn paths(&self) -> Vec<PathBuf> {
+        match self {
+            Self::Folders(paths) => paths
+                .iter()
+                .map(|p| PathBuf::from(std::ffi::OsString::from_vec(p.clone())))
+                .collect(),
+            _ => vec![],
+        }
+    }
+    fn valid(&self) -> bool {
+        match self {
+            Self::Folders(v) => {
+                v.len() <= 64 && self.paths().iter().all(|p| p.is_absolute() && p.is_dir())
+            }
+            _ => true,
+        }
+    }
+    pub fn deliver(self, cx: &mut App) {
+        match self {
+            Self::Agent(at) => {
+                if let Ok(s) = state_root() {
+                    agent::open_at(s, at, cx)
+                }
+            }
+            Self::NewWindow => cx.dispatch_action(&NewWindow),
+            Self::Quit => cx.dispatch_action(&Quit),
+            Self::Folders(_) => window_book::receive(self.paths(), cx),
+        }
+    }
 }
 pub fn enter(
     state: &Path,
-    paths: &[PathBuf],
-) -> io::Result<Option<(Arc<Server>, async_channel::Receiver<Vec<PathBuf>>)>> {
+    intent: &Intent,
+) -> io::Result<Option<(Arc<Server>, async_channel::Receiver<Intent>)>> {
     let dir = state.join("native-window");
     std::fs::DirBuilder::new()
         .recursive(true)
@@ -75,7 +115,7 @@ pub fn enter(
             };
             socket.set_read_timeout(Some(Duration::from_secs(3)))?;
             socket.set_write_timeout(Some(Duration::from_secs(3)))?;
-            serde_json::to_writer(&mut socket, &packet(paths))?;
+            serde_json::to_writer(&mut socket, intent)?;
             socket.shutdown(std::net::Shutdown::Write)?;
             let mut ack = [0; 1];
             socket.read_exact(&mut ack)?;
@@ -106,18 +146,18 @@ pub fn enter(
                     .read_to_end(&mut bytes)
                     .is_ok()
                     && bytes.len() <= 256 * 1024;
-                let parsed = valid
-                    .then(|| serde_json::from_slice::<Vec<Vec<u8>>>(&bytes).ok())
-                    .flatten()
-                    .filter(|v| v.len() <= 64);
-                let paths = parsed.map(|v| {
-                    v.into_iter()
-                        .map(|bytes| PathBuf::from(std::ffi::OsString::from_vec(bytes)))
-                        .collect::<Vec<_>>()
-                });
-                let ok = paths
-                    .filter(|ps| ps.iter().all(|p| p.is_absolute() && p.is_dir()))
-                    .is_some_and(|p| tx.try_send(p).is_ok());
+                let intent = valid
+                    .then(|| {
+                        serde_json::from_slice::<Intent>(&bytes).ok().or_else(|| {
+                            serde_json::from_slice::<Vec<Vec<u8>>>(&bytes)
+                                .ok()
+                                .map(Intent::Folders)
+                        })
+                    })
+                    .flatten();
+                let ok = intent
+                    .filter(Intent::valid)
+                    .is_some_and(|intent| tx.try_send(intent).is_ok());
                 let _ = stream.write_all(&[u8::from(ok)]);
             }
         })?;

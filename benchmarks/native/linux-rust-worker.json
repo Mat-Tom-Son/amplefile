@@ -1,11 +1,28 @@
 {
+  "scenario": "native-worker-restart",
+  "platform": "linux",
   "architecture": "x86_64",
+  "passed": true,
   "binary_sha256": {
-    "amplefile": "968bf6b1db45a374000308a6ade14c46ea796a8fda98dfc11b7019be14b41f64",
-    "amplefile-desktop": "62f23d67d6f9924a17a8f3fa04eba73aac6a6a00c6dc3763f4a790dd1b60ea90",
-    "amplefile-engine": "a7a2a9fedc9bd6e13e64073323325c9b689e77814d67d22c09458d18feed2d85"
+    "amplefile-desktop": "d7766dae81ca6184ea054bfc9c77d7917706327c1b9c8372cbdb002757fc160d",
+    "amplefile-engine": "8ddfbd05e15027bc03ee30dd2fd102a0aacac526e11ab8cb941cd1bb64545bbc",
+    "amplefile": "fccc9c639cb9e531b5bb45e96c80758660fe4a6a48d292cf8b309724e721251d"
   },
-  "build_directory": "/home/mat/Documents/Dev/amplefile-rust-rebuild/target/release",
+  "measured_at": "2026-12-07T08:08:07.076013616+00:00",
+  "build_directory": "/home/mat/Documents/Dev/amplefile-rust-rebuild/out/native/rpm-extract.hsrIvm/opt/amplefile-native-local",
+  "harness": "/home/mat/Documents/Dev/amplefile-rust-rebuild/out/native/profile-cross-version/state/engine/tools/pi/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js",
+  "model": "scripted loopback HTTP",
+  "model_requests": 2,
+  "first_frame": {
+    "folder": "/tmp/.tmphtdWKb/Test Folder",
+    "count": 1,
+    "first": "keep.txt"
+  },
+  "restart_frame": {
+    "folder": "/tmp/.tmphtdWKb/Test Folder",
+    "count": 3,
+    "first": "keep.txt"
+  },
   "checks": [
     "desktop renders real folder",
     "host started by window",
@@ -23,22 +40,5 @@
     "portable file import",
     "Worker file creation with safety checkpoint",
     "History and request survived restart"
-  ],
-  "first_frame": {
-    "count": 1,
-    "first": "keep.txt",
-    "folder": "/tmp/.tmpKhytrE/Test Folder"
-  },
-  "harness": "/tmp/amplefile-rewrite-acceptance.rhVpICbX/restore-fixture/state/engine/tools/pi/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js",
-  "measured_at": "2026-12-07T07:22:44.977571296+00:00",
-  "model": "scripted loopback HTTP",
-  "model_requests": 2,
-  "passed": true,
-  "platform": "linux",
-  "restart_frame": {
-    "count": 3,
-    "first": "keep.txt",
-    "folder": "/tmp/.tmpKhytrE/Test Folder"
-  },
-  "scenario": "native-worker-restart"
+  ]
 }

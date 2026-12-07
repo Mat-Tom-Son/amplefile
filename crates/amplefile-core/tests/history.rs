@@ -248,3 +248,47 @@ fn review_is_bound_to_the_checkpoint_path_and_produces_paginated_utf8_and_a_boun
     );
     Ok(())
 }
+
+#[test]
+fn worker_undo_pins_both_ends_of_moves_and_keeps_later_edits() -> io::Result<()> {
+    use amplefile_core::{
+        finish_turn_checkpoint, restore_checkpoint, start_turn_checkpoint, undo_worker_changes,
+        worker_changes,
+    };
+    let tmp = tempdir()?;
+    let root = tmp.path().join("Contents");
+    let state = tmp.path().join("state");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    for name in ["move", "edit", "another", "remove"] {
+        fs::write(root.join(name), name)?;
+    }
+    let before = start_turn_checkpoint(&state, &folder)?;
+    fs::rename(root.join("move"), root.join("moved"))?;
+    fs::write(root.join("edit"), "edited")?;
+    fs::write(root.join("another"), "new")?;
+    fs::remove_file(root.join("remove"))?;
+    fs::create_dir(root.join("generated"))?;
+    fs::write(root.join("generated/artifact"), "output")?;
+    let after = finish_turn_checkpoint(&state, &folder, &before)?.after_checkpoint_id;
+    let changes = worker_changes(&state, &folder, &before, &after)?;
+    assert_eq!(changes["moved"][0]["toPath"], "moved");
+    fs::write(root.join("edit"), "keep me")?;
+    fs::write(root.join("move"), "a later occupant")?;
+    let undo = undo_worker_changes(&state, &folder, &before, &after)?;
+    assert_eq!(undo["kept"], serde_json::json!(["edit", "move", "moved"]));
+    assert_eq!(fs::read(root.join("another"))?, b"another");
+    assert_eq!(fs::read(root.join("remove"))?, b"remove");
+    assert_eq!(fs::read(root.join("move"))?, b"a later occupant");
+    assert_eq!(fs::read(root.join("edit"))?, b"keep me");
+    assert!(!root.join("generated").exists());
+    restore_checkpoint(
+        &state,
+        &folder,
+        undo["safetyCheckpointId"].as_str().unwrap(),
+    )?;
+    assert_eq!(fs::read(root.join("generated/artifact"))?, b"output");
+    assert_eq!(fs::read(root.join("another"))?, b"new");
+    assert!(!root.join("remove").exists());
+    Ok(())
+}

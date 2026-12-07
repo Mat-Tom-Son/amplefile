@@ -1,0 +1,31 @@
+{
+  "checks": [
+    "same released Chat",
+    "native settled request",
+    "native accepted receipt",
+    "native conversation reply exactly once",
+    "native durable task status"
+  ],
+  "cliSha256": "4b5a394780538508df733e8dc83711ee9d946cc8f74e6b337094f40a93aba7f3",
+  "desktopSha256": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+  "phase": "release-turn",
+  "scenario": "PROFILE-01 Linux harness continuation",
+  "steps": [
+    {
+      "command": "requests.show",
+      "elapsedMs": 215.166848
+    },
+    {
+      "command": "receipts.show",
+      "elapsedMs": 214.624408
+    },
+    {
+      "command": "chat.result",
+      "elapsedMs": 163.894354
+    },
+    {
+      "command": "chat.status",
+      "elapsedMs": 212.81768200000002
+    }
+  ]
+}

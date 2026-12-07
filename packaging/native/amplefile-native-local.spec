@@ -1,0 +1,33 @@
+# The native preview has its own install path, desktop identity and profile.
+%global debug_package %{nil}
+%global __os_install_post %{nil}
+Name:           amplefile-native-local
+Version:        0.1.0
+Release:        1.%{candidate_id}
+Summary:        Local native development build of the AmpleFile file manager
+License:        MIT AND Apache-2.0
+Source0:        native-payload.tar
+BuildArch:      x86_64
+Requires:       vulkan-loader
+Requires:       tesseract-libs
+Requires:       tesseract-langpack-eng
+Requires:       xdg-utils
+Recommends:     poppler-utils
+Recommends:     udisks2
+
+%description
+A native GPUI file manager and Rust Engine for Connected Folder Workers.
+The development application uses a separate local profile.
+
+%prep
+%build
+%install
+mkdir -p "%{buildroot}"
+tar -xf "%{SOURCE0}" -C "%{buildroot}"
+
+%files
+/opt/amplefile-native-local
+%{_bindir}/amplefile-native
+%{_datadir}/applications/com.amplefile.desktop.rust-development.desktop
+%{_datadir}/icons/hicolor/256x256/apps/com.amplefile.desktop.rust-development.png
+%license %{_licensedir}/amplefile-native-local/LICENSE

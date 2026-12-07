@@ -3,6 +3,7 @@
 //! No account, personal configuration, external network or model spend is used.
 use amplefile_engine::{Engine, Harness, TurnRequest, TurnStatus, Uuid};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     env, fs,
@@ -21,6 +22,21 @@ use std::{
 fn main() -> io::Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let program = env::current_exe()?;
+    if program == Path::new("/usr/bin/xdg-open") {
+        let name = match args
+            .first()
+            .and_then(|v| v.to_str())
+            .and_then(|v| url::Url::parse(v).ok())
+            .and_then(|u| u.host_str().map(str::to_owned))
+            .as_deref()
+        {
+            Some("auth.openai.com") => "codex",
+            Some("accounts.google.com") => "antigravity",
+            _ => return Err(io::Error::other("Unexpected external sign-in destination.")),
+        };
+        fs::write(format!("/tmp/login-page-{name}"), b"accepted")?;
+        return Ok(());
+    }
     if program == Path::new("/tmp/vendor-lane") {
         match args.first().and_then(|s| s.to_str()) {
             Some("check") => return run(),
@@ -115,11 +131,14 @@ fn main() -> io::Result<()> {
             sandbox.args(["--ro-bind", path, path]);
         }
     }
+    let mut binaries = std::collections::BTreeMap::new();
+    let mut receipt = None;
     for (h, path) in [
         (Harness::Codex, "/tmp/vendor-codex"),
         (Harness::ClaudeCode, "/tmp/vendor-claude"),
     ] {
         if let Some(binary) = h.executable() {
+            binaries.insert(h.id().to_owned(), binary.clone());
             sandbox
                 .arg("--ro-bind")
                 .arg(binary.canonicalize()?)
@@ -132,8 +151,13 @@ fn main() -> io::Result<()> {
                 "Use --copilot <binary> or --antigravity <binary>.",
             ));
         }
+        if pair[0] == "--receipt" {
+            receipt = Some(PathBuf::from(&pair[1]));
+            continue;
+        }
         if pair[0] == "--product-bin" {
             for executable in ["amplefile", "amplefile-engine"] {
+                binaries.insert(executable.into(), Path::new(&pair[1]).join(executable));
                 sandbox
                     .arg("--ro-bind")
                     .arg(Path::new(&pair[1]).join(executable).canonicalize()?)
@@ -146,12 +170,20 @@ fn main() -> io::Result<()> {
             Some("--antigravity") => "/tmp/vendor-agy",
             _ => return Err(io::Error::other("Unknown optional vendor.")),
         };
+        binaries.insert(
+            pair[0].to_string_lossy().trim_start_matches('-').into(),
+            PathBuf::from(&pair[1]),
+        );
         sandbox
             .arg("--ro-bind")
             .arg(Path::new(&pair[1]).canonicalize()?)
             .arg(dest);
     }
-    sandbox.arg("--ro-bind").arg(program).args([
+    sandbox
+        .arg("--ro-bind")
+        .arg(&program)
+        .arg("/usr/bin/xdg-open");
+    sandbox.arg("--ro-bind").arg(&program).args([
         "/tmp/vendor-lane",
         "--chdir",
         "/tmp",
@@ -159,7 +191,36 @@ fn main() -> io::Result<()> {
         "/tmp/vendor-lane",
         "check",
     ]);
-    let result = sandbox.status()?;
+    let result = if let Some(path) = receipt {
+        let output = sandbox.output()?;
+        io::stdout().write_all(&output.stdout)?;
+        io::stderr().write_all(&output.stderr)?;
+        if output.status.success() {
+            binaries.insert("qualification_binary".into(), program);
+            let mut hashes = std::collections::BTreeMap::new();
+            for (name, file) in binaries {
+                let mut digest = Sha256::new();
+                io::copy(&mut fs::File::open(file)?, &mut digest)?;
+                hashes.insert(name, format!("{:x}", digest.finalize()));
+            }
+            let results = String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+            let result = json!({"scenario":"native-harness-protocols","platform":env::consts::OS,"architecture":env::consts::ARCH,"measuredAt":chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now()).to_rfc3339(),"passed":true,"source":"crates/amplefile-engine/examples/vendor_loopback.rs","sourceSha256":format!("{:x}",Sha256::digest(include_bytes!("vendor_loopback.rs"))),"binarySha256":hashes,"realCloudModel":false,"isolation":"empty home, cleared credential environment, separate PID, mount and network namespaces, loopback-only scripted HTTP provider","observations":results,"reproduce":"cargo run --offline -p amplefile-engine --example vendor_loopback -- --product-bin <native-cli-and-host-directory> --copilot <copilot-executable> --antigravity <agy-executable> --receipt <output.json>"});
+            let mut f = tempfile::NamedTempFile::new_in(
+                path.parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .unwrap_or(Path::new(".")),
+            )?;
+            serde_json::to_writer_pretty(&mut f, &result)?;
+            writeln!(f)?;
+            f.persist(path)?;
+        }
+        output.status
+    } else {
+        sandbox.status()?
+    };
     if result.success() {
         Ok(())
     } else {
@@ -234,7 +295,11 @@ fn serve(mut stream: TcpStream, count: &AtomicUsize) -> io::Result<()> {
         .flatten()
         .filter_map(|t| t["name"].as_str())
         .find(|s| s.contains("amplefile") && s.ends_with("folder_context"));
-    let answer = if asks_for_tool && !result_ok {
+    let steering = received.contains("amplefile-steer-first");
+    let updated = received.contains("amplefile-steer-new-instruction");
+    let answer = if updated {
+        "New instructions reached the model."
+    } else if asks_for_tool && !result_ok {
         "No successful registered folder_context tool result."
     } else if received.contains(INSTRUCTION) && received.contains(PURPOSE) {
         ANSWER
@@ -318,6 +383,31 @@ fn serve(mut stream: TcpStream, count: &AtomicUsize) -> io::Result<()> {
         )?;
         return Ok(());
     };
+    if (received.contains("amplefile-loopback-stop-gate") || (steering && !updated))
+        && !path.contains("count_tokens")
+    {
+        let boundary = reply
+            .find("event: content_block_stop")
+            .or_else(|| reply.find("event: response.output_item.done"))
+            .unwrap_or(0);
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            reply.len(),
+            &reply[..boundary]
+        )?;
+        stream.flush()?;
+        if steering {
+            let until = Instant::now() + Duration::from_secs(12);
+            while !Path::new("/tmp/steer-sent").is_file() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        } else {
+            std::thread::sleep(Duration::from_secs(6));
+        }
+        stream.write_all(&reply.as_bytes()[boundary..])?;
+        return stream.flush();
+    }
     write!(
         stream,
         "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
@@ -326,6 +416,23 @@ fn serve(mut stream: TcpStream, count: &AtomicUsize) -> io::Result<()> {
     stream.flush()
 }
 fn run() -> io::Result<()> {
+    let home = std::path::PathBuf::from(
+        env::var_os("HOME").ok_or_else(|| io::Error::other("No fixture home."))?,
+    );
+    if fs::read_dir(&home)?.next().is_some()
+        || env::vars_os().any(|(k, _)| {
+            let key = k.to_string_lossy();
+            ["TOKEN", "API_KEY", "AUTH", "COOKIE", "CREDENTIAL", "SSH_"]
+                .iter()
+                .any(|needle| key.contains(needle))
+        })
+    {
+        return Err(io::Error::other(
+            "This lane must start inside an empty HOME without inherited credential variables.",
+        ));
+    }
+    println!("PASS isolated empty HOME and clear credential environment.");
+
     let listener = TcpListener::bind(("127.0.0.1", 0))?;
     fs::write(
         "/tmp/provider-url",
@@ -376,6 +483,43 @@ fn run() -> io::Result<()> {
             continue;
         }
         let version = Command::new(path).arg("--version").output()?;
+        if matches!(h, Harness::Codex | Harness::Antigravity) {
+            let op = engine
+                .setup(h, amplefile_engine::SetupRequest::SignIn)?
+                .ok_or_else(|| io::Error::other("Missing setup operation."))?;
+            let end = Instant::now() + Duration::from_secs(35);
+            let marker = format!("/tmp/login-page-{}", h.id());
+            loop {
+                let state = engine
+                    .setup_state(h)
+                    .ok_or_else(|| io::Error::other("Sign-in ended before the external page."))?;
+                if Path::new(&marker).exists()
+                    && (h == Harness::Codex || state.phase == amplefile_engine::SetupPhase::Code)
+                {
+                    break;
+                }
+                if state.phase == amplefile_engine::SetupPhase::Failed || Instant::now() >= end {
+                    return Err(io::Error::other(format!(
+                        "{} sign-in never reached its validated page: {:?}",
+                        h.label(),
+                        state.error
+                    )));
+                }
+                std::thread::sleep(Duration::from_millis(30));
+            }
+            if h==Harness::Antigravity && engine.setup(h,amplefile_engine::SetupRequest::SubmitCode{id:op.id,code:"https://antigravity.google/oauth-callback?state=another-session&code=fixture".into()}).is_ok(){return Err(io::Error::other("Accepted an unrelated callback."));}
+            engine.setup(h, amplefile_engine::SetupRequest::Cancel { id: op.id })?;
+            while engine.setup_state(h).is_some() {
+                if Instant::now() >= end {
+                    return Err(io::Error::other("Sign-in did not cancel."));
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            println!(
+                "PASS real {} started sign-in, validated its vendor page and cancelled in a clean profile without exchanging credentials.",
+                h.label()
+            );
+        }
         if h == Harness::Antigravity {
             let status = engine.probe(h);
             if status.readiness != amplefile_engine::HarnessReadiness::ProtocolReady {
@@ -384,13 +528,14 @@ fn run() -> io::Result<()> {
                 )));
             }
             println!(
-                "PASS Antigravity {} isolated ACP handshake; Google sign-in and model are untested",
+                "PASS Antigravity {} isolated ACP handshake; successful signed-in Google inference is untested",
                 String::from_utf8_lossy(&version.stdout).trim()
             );
             passed += 1;
             continue;
         }
         let mut previous_session = None;
+        let mut first_cost = None;
         for index in 0..2 {
             let before = count.load(Ordering::Relaxed);
             let record = engine.start_worker(
@@ -457,6 +602,49 @@ fn run() -> io::Result<()> {
                             r.error
                         )));
                     }
+                    if matches!(h, Harness::ClaudeCode | Harness::Codex) {
+                        let usage = r.usage.as_ref().ok_or_else(|| {
+                            io::Error::other(format!("{} did not return per-turn usage", h.label()))
+                        })?;
+                        let expected = if index == 1 && h == Harness::ClaudeCode && with_tools {
+                            2
+                        } else {
+                            1
+                        };
+                        if usage.input_tokens != 16 * expected
+                            || usage.output_tokens != 4 * expected
+                        {
+                            return Err(io::Error::other(format!(
+                                "{} unexpected per-turn usage {usage:?} expected {expected} rounds",
+                                h.label()
+                            )));
+                        }
+                        if h == Harness::ClaudeCode {
+                            let cost = usage.amount_usd.ok_or_else(|| {
+                                io::Error::other("Claude did not attribute its measured cost.")
+                            })?;
+                            if let Some(per_round) = first_cost
+                                && f64::abs(cost - per_round * expected as f64) > 1e-10
+                            {
+                                return Err(io::Error::other(format!(
+                                    "Resumed Claude ledger double-counted: cost={cost}, first={per_round}, rounds={expected}"
+                                )));
+                            }
+                            first_cost = Some(cost);
+                        }
+                        let record = engine.request(r.request_id.as_deref().unwrap())?;
+                        if record["record"]["usage"]["inputTokens"] != usage.input_tokens {
+                            return Err(io::Error::other("Request and turn usage disagree."));
+                        }
+                        println!(
+                            "PASS {} turn {}: {} input, {} output tokens, USD {:?}.",
+                            h.label(),
+                            index + 1,
+                            usage.input_tokens,
+                            usage.output_tokens,
+                            usage.amount_usd
+                        );
+                    }
                     if index == 0 {
                         previous_session = r.session_id;
                     } else {
@@ -492,6 +680,174 @@ fn run() -> io::Result<()> {
                 }
                 std::thread::sleep(Duration::from_millis(20));
             }
+        }
+        if matches!(h, Harness::Codex | Harness::ClaudeCode) {
+            let chat = format!("chat-{}", h.id());
+            let start = engine.compact(Uuid::new_v4(), Some(&folder.id), &chat, None)?;
+            let end = Instant::now() + Duration::from_secs(35);
+            loop {
+                let r = engine.get(start.request.id)?;
+                if r.status.is_terminal() {
+                    if r.status != TurnStatus::Succeeded {
+                        return Err(io::Error::other(format!(
+                            "{} compaction returned {:?}: {:?}",
+                            h.label(),
+                            r.status,
+                            r.error
+                        )));
+                    }
+                    println!(
+                        "PASS real {} confirmed native context compaction in the resumed Chat.",
+                        h.label()
+                    );
+                    break;
+                }
+                if Instant::now() > end {
+                    engine.stop(r.request.id)?;
+                    return Err(io::Error::other(format!(
+                        "{} timed out on compaction.",
+                        h.label()
+                    )));
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        if matches!(h, Harness::Codex | Harness::ClaudeCode) {
+            let _ = fs::remove_file("/tmp/steer-sent");
+            let started = engine.start_worker(
+                TurnRequest {
+                    id: Uuid::new_v4(),
+                    chat_id: format!("chat-steer-{}", h.id()),
+                    cwd: cwd.path().into(),
+                    harness: h,
+                    prompt: "amplefile-steer-first".into(),
+                    model: if h == Harness::Codex {
+                        Some("gpt-5".into())
+                    } else {
+                        None
+                    },
+                },
+                &folder.id,
+            )?;
+            let deadline = Instant::now() + Duration::from_secs(30);
+            loop {
+                let r = engine.get(started.request.id)?;
+                if r.can_steer && !r.reply.is_empty() {
+                    break;
+                }
+                if Instant::now() >= deadline {
+                    return Err(io::Error::other("The steer gate never streamed."));
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let receipt = Uuid::new_v4();
+            engine.steer(
+                receipt,
+                Some(&folder.id),
+                started.request.id,
+                "amplefile-steer-new-instruction",
+            )?;
+            fs::write("/tmp/steer-sent", b"ready")?;
+            loop {
+                let r = engine.get(started.request.id)?;
+                if r.status.is_terminal() {
+                    let chat = amplefile_core::read_chat(cwd.path(), &r.request.chat_id)?;
+                    if r.status != TurnStatus::Succeeded
+                        || !r.reply.contains("New instructions reached the model.")
+                        || chat.len() != 3
+                        || chat[1].id != format!("{receipt}-steer")
+                        || chat[2].id != r.assistant_message_id()
+                    {
+                        return Err(io::Error::other(format!(
+                            "Steer did not reach the model and the stable transcript in order: {:?} {:?}",
+                            r.status, r.reply
+                        )));
+                    }
+                    println!(
+                        "PASS real {} steering was acknowledged midstream, reached the model and settled the original turn with the ordered transcript.",
+                        h.label()
+                    );
+                    break;
+                }
+                if Instant::now() >= deadline {
+                    return Err(io::Error::other("The steered turn did not settle."));
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        let baseline = count.load(Ordering::Relaxed);
+        let r = engine.start_worker(
+            TurnRequest {
+                id: Uuid::new_v4(),
+                chat_id: format!("chat-stop-{}", h.id()),
+                cwd: cwd.path().into(),
+                harness: h,
+                prompt: "amplefile-loopback-stop-gate".into(),
+                model: if h == Harness::Copilot {
+                    None
+                } else {
+                    Some(
+                        if h == Harness::Codex {
+                            "gpt-5"
+                        } else {
+                            "claude-sonnet-4-6"
+                        }
+                        .into(),
+                    )
+                },
+            },
+            &folder.id,
+        )?;
+        let end = Instant::now() + Duration::from_secs(30);
+        let mut contacted = None;
+        let partial = loop {
+            let v = engine.get(r.request.id)?;
+            if !v.reply.is_empty() {
+                break v.reply;
+            }
+            if count.load(Ordering::Relaxed) > baseline {
+                let begin = contacted.get_or_insert_with(Instant::now);
+                if begin.elapsed() > Duration::from_secs(2) {
+                    break String::new();
+                }
+            }
+            if v.status.is_terminal() || Instant::now() > end {
+                return Err(io::Error::other(format!(
+                    "{} did not start its real cancellation turn: {:?}",
+                    h.label(),
+                    v.error
+                )));
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        let stop_at = Instant::now();
+        engine.stop(r.request.id)?;
+        loop {
+            let v = engine.get(r.request.id)?;
+            if v.status.is_terminal() {
+                if v.status != TurnStatus::Stopped
+                    || !v.reply.starts_with(&partial)
+                    || (h == Harness::Codex && partial.is_empty())
+                {
+                    return Err(io::Error::other(format!(
+                        "{} did not retain its stopped turn: {v:?}",
+                        h.label()
+                    )));
+                }
+                println!(
+                    "PASS real {} Stop while the local provider stream was open, drained in {} ms, {} bytes retained.",
+                    h.label(),
+                    stop_at.elapsed().as_millis(),
+                    v.reply.len()
+                );
+                break;
+            }
+            if stop_at.elapsed() > Duration::from_secs(4) {
+                return Err(io::Error::other(
+                    "Stop did not drain the vendor before provider completion.",
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(10));
         }
     }
     if passed == 0 {

@@ -1,14 +1,17 @@
 {
-  "cli_sha256": "f36159eb20495eb301b0c6be721497863ec7196537b86f1a89e1d770c8f8076d",
+  "cli_sha256": "d5c47ea725ed4d5526778ecf095f81c3d125082056a2dc04f73b8a1aaff51458",
   "discovered": [
     "agent.abort",
     "agent.answer",
     "agent.ask",
     "agent.list",
+    "agent.overview",
     "agent.result",
     "agent.send",
     "agent.status",
+    "agent.stop",
     "agent.wait",
+    "automations.delete",
     "automations.disable",
     "automations.enable",
     "automations.list",
@@ -25,6 +28,7 @@
     "chat.ask",
     "chat.children",
     "chat.compact",
+    "chat.copy",
     "chat.create",
     "chat.handoff",
     "chat.rename",
@@ -84,13 +88,8 @@
     "version",
     "worktrees.manage"
   ],
-  "discovered_count": 82,
-  "missing": [
-    "agent.overview",
-    "agent.stop",
-    "automations.delete",
-    "chat.copy"
-  ],
+  "discovered_count": 86,
+  "missing": [],
   "oracle": "A reference verb is discoverable if the native CLI accepts that command path with --help and supplies nonempty help. Contracts, flags, JSON, effects, storage, replay and error behavior each need functional evidence.",
   "reference_count": 86,
   "reference_source_sha256": "180978f27efa1e23642b23618f2266c6201ad5b6b49f0b1becdf43fe6f753bef",

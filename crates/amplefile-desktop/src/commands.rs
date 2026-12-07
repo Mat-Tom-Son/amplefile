@@ -145,9 +145,14 @@ pub fn entry_menu(
         ("Copy", 0),
         ("Cut", 1),
         ("Rename…", 2),
-        ("Move to Trash", 3),
+        ("Compress", 3),
+        ("Extract", 4),
+        ("Move to Trash", 5),
     ] {
         let view = view.clone();
+        if action == 4 && (folder || !is_archive(&path)) {
+            continue;
+        }
         let target = path.clone();
         menu = menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
             let _ = view.update(cx, |this, cx| {
@@ -163,6 +168,12 @@ pub fn entry_menu(
                         window,
                         cx,
                     ),
+                    3 => this.window_action(
+                        amplefile_host::WindowAction::Compress { paths: selected },
+                        window,
+                        cx,
+                    ),
+                    4 => this.extract(target.clone(), window, cx),
                     _ => this.window_action(
                         amplefile_host::WindowAction::Trash { paths: selected },
                         window,
@@ -173,6 +184,16 @@ pub fn entry_menu(
         }));
     }
     menu
+}
+fn is_archive(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            let lower = name.to_ascii_lowercase();
+            [".zip", ".tar", ".tar.gz", ".tgz"]
+                .iter()
+                .any(|extension| lower.ends_with(extension))
+        })
 }
 fn open_terminal(folder: &Path) -> io::Result<()> {
     if !folder.is_absolute() || !folder.symlink_metadata()?.is_dir() {

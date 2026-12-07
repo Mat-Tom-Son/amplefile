@@ -1,6 +1,10 @@
 use super::*;
 use crate::{EntryKind, FileEntry};
-use std::collections::{BinaryHeap, HashMap};
+use icu_collator::{Collator, CollatorBorrowed, CollatorPreferences, options::CollatorOptions};
+use std::{
+    cmp::Reverse,
+    collections::{BinaryHeap, HashMap},
+};
 
 /// Matches the window's 30-day modification-time view. Each Connected Folder
 /// has its own tree budget. Standard Folders contribute their top level.
@@ -16,7 +20,14 @@ pub fn list_recents(state: &Path, standard_top: &[PathBuf]) -> io::Result<Vec<Fi
         .filter(|n| *n > 0)
         .unwrap_or(20_000);
     // Keep at most 200 results, even for thousands of folders.
+    let prefs = sys_locale::get_locale()
+        .and_then(|s| s.parse::<icu_locale_core::Locale>().ok())
+        .map(CollatorPreferences::from)
+        .unwrap_or_default();
     let mut best = RecentList {
+        next: 0,
+        collator: Collator::try_new(prefs, CollatorOptions::default())
+            .expect("compiled Unicode collation data"),
         cutoff,
         rank: BinaryHeap::new(),
         items: HashMap::new(),
@@ -26,29 +37,35 @@ pub fn list_recents(state: &Path, standard_top: &[PathBuf]) -> io::Result<Vec<Fi
             continue;
         };
         let rules = match &scope.folder_state {
-            Some(f) => configured_rules(f, &folder.root)?,
+            Some(f) => match configured_rules(f, &folder.root) {
+                Ok(rules) => rules,
+                Err(_) => continue,
+            },
             None => Gitignore::empty(),
         };
         let mut remaining = bound;
-        best.walk(
+        let _ = best.walk(
             &scope,
             &scope.root,
             &rules,
             Path::new(""),
             0,
             &mut remaining,
-        )?;
+        );
     }
     let protected = state
         .canonicalize()
         .or_else(|_| std::path::absolute(state))?;
     let mut seen = HashSet::new();
     for standard in standard_top {
+        if !std::fs::symlink_metadata(standard).is_ok_and(|m| m.is_dir()) {
+            continue;
+        }
         let Ok(path) = standard.canonicalize() else {
             continue;
         };
         if !seen.insert(path.clone())
-            || registry.context(&path).is_some()
+            || registry.folders().iter().any(|f| f.root == path)
             || path.starts_with(&protected)
             || path_reserved(&path)
         {
@@ -57,33 +74,30 @@ pub fn list_recents(state: &Path, standard_top: &[PathBuf]) -> io::Result<Vec<Fi
         let Ok(dir) = crate::portable::root_dir_no_link(&path) else {
             continue;
         };
-        for item in fs::Dir::read_from(&dir)?.take(bound) {
-            let entry = item?;
-            let Ok(name) = entry.file_name().to_str() else {
-                continue;
-            };
-            if name.starts_with('.') || always_hidden(name) || name == "Icon\r" {
-                continue;
+        if let Ok(entries) = best.candidates(&dir, None, &path, Path::new(""), &Gitignore::empty())
+        {
+            for (folder, name) in entries.into_iter().take(bound) {
+                if folder || name.starts_with('.') || name == "Icon\r" {
+                    continue;
+                }
+                let full = path.join(&name);
+                if !full.starts_with(&protected) {
+                    best.file(&dir, &name, full);
+                }
             }
-            let absolute = path.join(name);
-            if absolute.starts_with(&protected) {
-                continue;
-            }
-            best.file(&dir, name, absolute);
         }
     }
-    let mut rows: Vec<_> = best.items.into_values().collect();
-    rows.sort_by(|a, b| {
-        b.modified
-            .cmp(&a.modified)
-            .then_with(|| a.path.cmp(&b.path))
-    });
+    let mut with_order = best.items.into_values().collect::<Vec<_>>();
+    with_order.sort_by(|(ai, a), (bi, b)| b.modified.cmp(&a.modified).then_with(|| ai.cmp(bi)));
+    let rows = with_order.into_iter().map(|(_, entry)| entry).collect();
     Ok(rows)
 }
 struct RecentList {
     cutoff: SystemTime,
-    rank: BinaryHeap<std::cmp::Reverse<(SystemTime, PathBuf)>>,
-    items: HashMap<PathBuf, FileEntry>,
+    rank: BinaryHeap<Reverse<(SystemTime, Reverse<usize>, PathBuf)>>,
+    items: HashMap<PathBuf, (usize, FileEntry)>,
+    next: usize,
+    collator: CollatorBorrowed<'static>,
 }
 impl RecentList {
     fn file(&mut self, dir: &OwnedFd, name: &str, path: PathBuf) {
@@ -107,19 +121,25 @@ impl RecentList {
             if self.rank.peek().is_some_and(|v| v.0.0 >= time) {
                 return;
             }
-            let std::cmp::Reverse((_, old)) = self.rank.pop().unwrap();
+            let Reverse((_, _, old)) = self.rank.pop().unwrap();
             self.items.remove(&old);
         }
-        self.rank.push(std::cmp::Reverse((time, path.clone())));
+        let order = self.next;
+        self.next += 1;
+        self.rank
+            .push(Reverse((time, Reverse(order), path.clone())));
         self.items.insert(
             path.clone(),
-            FileEntry {
-                name: name.into(),
-                path,
-                kind: EntryKind::File,
-                size_bytes: Some(stat.st_size.max(0) as u64),
-                modified: Some(time),
-            },
+            (
+                order,
+                FileEntry {
+                    name: name.into(),
+                    path,
+                    kind: EntryKind::File,
+                    size_bytes: Some(stat.st_size.max(0) as u64),
+                    modified: Some(time),
+                },
+            ),
         );
     }
     fn walk(
@@ -131,44 +151,64 @@ impl RecentList {
         depth: usize,
         left: &mut usize,
     ) -> io::Result<()> {
-        for entry in fs::Dir::read_from(dir)? {
+        for (folder, name) in self.candidates(dir, Some(scope), &scope.path, rel, rules)? {
             if *left == 0 {
                 break;
             }
-            let entry = entry?;
-            let Ok(name) = entry.file_name().to_str() else {
+            let path = rel.join(&name);
+            *left -= 1;
+            if !folder {
+                self.file(dir, &name, scope.path.join(path));
+            } else if depth < 20
+                && let Ok(child) = child_dir(dir, &name)
+                && scope.assert_own_dir(&child).is_ok()
+                && crate::portable::same_mount(dir, &child)?
+            {
+                // A directory can disappear/change permissions between its listing and open.
+                let _ = self.walk(scope, &child, rules, &path, depth + 1, left);
+            }
+        }
+        Ok(())
+    }
+    fn candidates(
+        &self,
+        dir: &OwnedFd,
+        scope: Option<&Scope>,
+        root: &Path,
+        rel: &Path,
+        rules: &Gitignore,
+    ) -> io::Result<Vec<(bool, String)>> {
+        let mut entries = vec![];
+        for e in fs::Dir::read_from(dir)? {
+            let e = e?;
+            let Ok(name) = e.file_name().to_str() else {
                 continue;
             };
             if matches!(name, "." | "..") || always_hidden(name) {
                 continue;
             }
-            let path = rel.join(name);
-            let full = scope.path.join(&path);
-            if scope.contains(&path).is_err() {
-                continue;
-            }
-            let Ok(s) = fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW) else {
-                continue;
+            let kind = match e.file_type() {
+                DiskType::Unknown => match fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW) {
+                    Ok(s) => DiskType::from_raw_mode(s.st_mode),
+                    Err(_) => continue,
+                },
+                kind => kind,
             };
-            let kind = DiskType::from_raw_mode(s.st_mode);
-            if !matches!(kind, DiskType::RegularFile | DiskType::Directory)
-                || rules
-                    .matched(&full, kind == DiskType::Directory)
-                    .is_ignore()
+            if !matches!(kind, DiskType::Directory | DiskType::RegularFile) {
+                continue;
+            }
+            let path = rel.join(name);
+            let folder = kind == DiskType::Directory;
+            if scope.is_some_and(|s| s.contains(&path).is_err())
+                || rules.matched(root.join(&path), folder).is_ignore()
             {
                 continue;
             }
-            *left -= 1;
-            if kind == DiskType::RegularFile {
-                self.file(dir, name, full)
-            } else if depth < 20
-                && let Ok(child) = child_dir(dir, name)
-                && scope.assert_own_dir(&child).is_ok()
-                && crate::portable::same_mount(dir, &child)?
-            {
-                self.walk(scope, &child, rules, &path, depth + 1, left)?;
-            }
+            entries.push((folder, name.to_owned()));
         }
-        Ok(())
+        // The released tree sorts folders first, then uses localeCompare,
+        // before consuming its per-folder budget. readdir order is unspecified.
+        entries.sort_by(|(ad, a), (bd, b)| bd.cmp(ad).then_with(|| self.collator.compare(a, b)));
+        Ok(entries)
     }
 }

@@ -8,13 +8,23 @@ use std::{
     os::unix::fs::OpenOptionsExt,
     path::PathBuf,
     sync::{Condvar, Mutex, atomic::Ordering},
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 use uuid::Uuid;
 
 #[derive(Serialize, Deserialize)]
 pub enum ManagementAct {
     CommandLineStatus,
+    SetRetention {
+        days: u64,
+    },
+    AgentOverview,
+    MarkOverviewSeen {
+        cursor: String,
+    },
+    StopAgent {
+        task: String,
+    },
     InstallCommandLine {
         targets: Vec<String>,
     },
@@ -37,6 +47,12 @@ pub enum ManagementAct {
         query: String,
         scope: String,
         limit: Option<usize>,
+    },
+    DeleteAutomation {
+        id: String,
+    },
+    RestoreAutomation {
+        deleted_by: Uuid,
     },
     ListAutomations,
     AutomationModels,
@@ -73,6 +89,8 @@ impl ManagementAct {
             self,
             Self::InstallCommandLine { .. }
                 | Self::CommandLineStatus
+                | Self::SetRetention { .. }
+                | Self::MarkOverviewSeen { .. }
                 | Self::FolderAutomationSuggestions { .. }
                 | Self::SetTemplateEnabled { .. }
                 | Self::SetAutomationEnabled { .. }
@@ -80,6 +98,10 @@ impl ManagementAct {
     }
     pub fn name(&self) -> &'static str {
         match self {
+            Self::SetRetention { .. } => "recently-deleted.retention",
+            Self::AgentOverview => "agent.overview",
+            Self::MarkOverviewSeen { .. } => "agent.overview.seen",
+            Self::StopAgent { .. } => "agent.stop",
             Self::CommandLineStatus => "command-line.status",
             Self::InstallCommandLine { .. } => "command-line.install",
             Self::FolderAutomationSuggestions { .. } => "automations.templates",
@@ -93,6 +115,8 @@ impl ManagementAct {
             }
             Self::CreateFolder { .. } => "connected-folders.create",
             Self::SearchEverywhere { .. } => "search",
+            Self::DeleteAutomation { .. } => "automations.delete",
+            Self::RestoreAutomation { .. } => "automations.restore",
             Self::ListAutomations => "automations.list",
             Self::AutomationModels => "automations.models",
             Self::ShowAutomation { .. } => "automations.show",
@@ -117,6 +141,32 @@ impl Scheduler {
         let mut g = self.generation.lock().unwrap_or_else(|p| p.into_inner());
         *g = g.wrapping_add(1);
         self.wake.notify_all();
+    }
+    /// Keep cleanup off the accept and Automation threads. An hourly wall-clock
+    /// check also catches up after the computer resumes from sleep.
+    pub fn run_retention(&self, host: &Server) {
+        let day = Duration::from_secs(24 * 60 * 60);
+        let mut last = None;
+        while !host.quitting.load(Ordering::Acquire) {
+            let now = SystemTime::now();
+            if last.is_none_or(|last| now.duration_since(last).map_or(true, |d| d >= day)) {
+                if let Err(e) = amplefile_core::purge_expired_recently_deleted(&host.root, now) {
+                    eprintln!("AmpleFile could not clean Recently Deleted: {e}");
+                }
+                if let Err(e) = host.engine.purge_if_due() {
+                    eprintln!("AmpleFile could not tidy completed requests and jobs: {e}");
+                }
+                last = Some(now);
+            }
+            let guard = self.generation.lock().unwrap_or_else(|p| p.into_inner());
+            drop(
+                self.wake
+                    .wait_timeout_while(guard, Duration::from_secs(3600), |_| {
+                        !host.quitting.load(Ordering::Acquire)
+                    })
+                    .unwrap_or_else(|p| p.into_inner()),
+            );
+        }
     }
     pub fn run(&self, host: &Server) {
         let mut g = self.generation.lock().unwrap_or_else(|p| p.into_inner());
@@ -153,6 +203,15 @@ impl Server {
         let s = surface.label();
         let service = &self.automations;
         match act {
+            ManagementAct::SetRetention { days } => {
+                amplefile_core::set_recently_deleted_retention(&self.root, days)?;
+                Ok(json!({"retentionDays":days}))
+            }
+            ManagementAct::AgentOverview => self.engine.overview(None),
+            ManagementAct::MarkOverviewSeen { cursor } => {
+                self.engine.mark_overview_seen(s, &cursor)
+            }
+            ManagementAct::StopAgent { task } => self.engine.stop_agent(&task),
             ManagementAct::CommandLineStatus => crate::command_line::status(),
             ManagementAct::InstallCommandLine { targets } => crate::command_line::install(&targets),
             ManagementAct::FolderAutomationSuggestions { folder } => self.folder_templates(&folder),
@@ -257,13 +316,21 @@ impl Server {
                     )?))
                 })
             }
-            ManagementAct::ListAutomations => Ok(json!({"automations":service.list()?})),
+            ManagementAct::DeleteAutomation { id } => {
+                let result = service.delete(receipt, s, &id)?;
+                self.scheduler.wake();
+                Ok(result)
+            }
+            ManagementAct::RestoreAutomation { deleted_by } => {
+                service.restore_deleted(receipt, s, deleted_by)
+            }
+            ManagementAct::ListAutomations => Ok(json!({"automations":service.summaries()?})),
             ManagementAct::AutomationModels => {
                 let rows = self.engine.model_catalog(false);
                 let models=rows.iter().filter(|h|h.ready()).flat_map(|h|h.models.iter().map(|m|json!({"provider":h.status.harness,"providerName":h.status.harness.label(),"id":m.id,"name":m.name,"seesImages":m.sees_images}))).collect::<Vec<_>>();
                 Ok(json!({"models":models}))
             }
-            ManagementAct::ShowAutomation { id } => Ok(json!({"automation":service.show(&id)?})),
+            ManagementAct::ShowAutomation { id } => Ok(json!({"automation":service.details(&id)?})),
             ManagementAct::EnableAutomation { proposal } => {
                 let file = fs::OpenOptions::new()
                     .read(true)
@@ -287,61 +354,35 @@ impl Server {
                 let digest = document["digest"].as_str().ok_or_else(|| {
                     io::Error::new(io::ErrorKind::InvalidData, "Invalid declaration digest.")
                 })?;
-                let result = service.enable(receipt, s, document["declaration"].clone(), digest)?;
+                let declaration = &document["declaration"];
+                let id = declaration["id"].as_str().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Missing Automation id."))?;
+                let row = service.enable(receipt, s, declaration.clone(), digest)?;
+                let grant = row["grants"].as_array().and_then(|v| v.last()).ok_or_else(|| io::Error::other("Missing Automation grant."))?;
+                let details = service.details(id)?;
+                let result = json!({"automationId":id,"title":declaration["title"],"declarationDigest":digest,"referencedConnectedFolderIds":details["referencedConnectedFolderIds"],"health":row["health"],"enabledAt":grant["enabledAt"],"alreadyEnabled":grant["requestId"]!=receipt.to_string(),"stoppedRunId":null});
                 self.scheduler.wake();
                 Ok(result)
             }
             ManagementAct::DisableAutomation { id } => {
-                let result = service.disable(receipt, s, &id)?;
+                let stopped = service.active_run(&id);
+                let row = service.disable(receipt, s, &id)?;
+                let result=json!({"automationId":id,"disabled":true,"digest":row["digest"],"stoppedRunId":stopped});
                 self.scheduler.wake();
                 Ok(result)
             }
-            ManagementAct::RunAutomation { id } => service.run(receipt, s, &id),
-            ManagementAct::AutomationReceipts { id } => Ok(
-                json!({"receipts":service.receipts(id.as_deref())?.into_iter().rev().collect::<Vec<_>>()}),
-            ),
+            ManagementAct::RunAutomation { id } => {
+                let admission = service.run(receipt, s, &id)?;
+                service.status_view(&id,admission["runId"].as_str().ok_or_else(||io::Error::other("Missing Automation run id."))?)
+            },
+            ManagementAct::AutomationReceipts { id } => service.receipt_projection(id.as_deref()),
             ManagementAct::AutomationStatus { id, run } => {
-                self.automation_status(&id, run.as_deref())
+                service.status_view(&id, run.as_deref().ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"Provide the run id from automations run."))?)
             }
             ManagementAct::StopAutomation { id } => {
-                let status = self.automation_status(&id, None)?;
-                let run = status["run"]["runId"].as_str();
-                if let Some(run) = run
-                    && status["running"] == true
-                {
-                    service.stop(receipt, s, run)?;
-                    return Ok(json!({"automationId":id,"runId":run,"stopped":true}));
-                }
-                Ok(json!({"automationId":id,"runId":null,"stopped":false}))
+                let run=service.active_run(&id).ok_or_else(||io::Error::new(io::ErrorKind::WouldBlock,"This Automation has no active run."))?;
+                service.stop(receipt,s,&run)?;
+                Ok(json!({"automationId":id,"runId":run,"stopped":true}))
             }
         }
-    }
-    fn automation_status(&self, id: &str, run: Option<&str>) -> io::Result<Value> {
-        let record = self.automations.show(id)?;
-        let row = match run {
-            Some(run) => {
-                let r = self.automations.run_status(run)?;
-                if r["automationId"] != id {
-                    return Err(io::Error::new(
-                        io::ErrorKind::NotFound,
-                        "Run not found for this Automation.",
-                    ));
-                }
-                r
-            }
-            None => self
-                .automations
-                .receipts(Some(id))?
-                .into_iter()
-                .rev()
-                .find(|r| r["scope"] == "run")
-                .unwrap_or(Value::Null),
-        };
-        let active = row["outcome"] == "accepted"
-            || row["status"] == "started"
-            || row["state"] == "running"
-            || row["outcome"] == "started"
-            || row["status"] == "running";
-        Ok(json!({"automationId":id,"health":record["health"],"run":row,"running":active}))
     }
 }

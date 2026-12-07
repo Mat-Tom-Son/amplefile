@@ -37,11 +37,13 @@ fn identifier(path: &Path, metadata: &fs::Metadata) -> String {
     format!("{:x}", hash.finalize())
 }
 #[cfg(target_os = "linux")]
+mod linux_records;
+#[cfg(target_os = "linux")]
 mod linux {
     use super::*;
     use chrono::Local;
     use percent_encoding::{AsciiSet, CONTROLS, percent_encode};
-    use std::ffi::OsStr;
+
     use std::{
         io::Write,
         os::unix::{
@@ -57,7 +59,7 @@ mod linux {
         .add(b'[')
         .add(b']')
         .add(b'\\');
-    fn data_home() -> io::Result<PathBuf> {
+    pub(super) fn data_home() -> io::Result<PathBuf> {
         env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
@@ -180,128 +182,8 @@ mod linux {
             "Could not reserve a name in Trash.",
         ))
     }
-    fn found(item: &trash::TrashItem) -> io::Result<(PathBuf, PathBuf, TrashItem)> {
-        let info = PathBuf::from(&item.id);
-        let info_dir = info.parent().ok_or_else(conflict)?;
-        if info_dir.file_name() != Some(OsStr::new("info")) {
-            return Err(conflict());
-        }
-        let file = info.file_stem().ok_or_else(conflict)?;
-        let data = info_dir
-            .parent()
-            .ok_or_else(conflict)?
-            .join("files")
-            .join(file);
-        let metadata = fs::symlink_metadata(&data)?;
-        // Bind the row to both files, so a changed destination invalidates Put Back.
-        let id = format!(
-            "{}.{}",
-            identifier(&info, &fs::symlink_metadata(&info)?),
-            identifier(&data, &metadata)
-        );
-        let view = TrashItem {
-            id,
-            name: item.name.to_string_lossy().into_owned(),
-            original_path: Some(item.original_path()),
-            deleted_at: Some(item.time_deleted),
-            directory: metadata.is_dir(),
-            size_bytes: metadata.is_file().then_some(metadata.len()),
-        };
-        Ok((info, data, view))
-    }
-    pub(super) fn records() -> io::Result<Vec<Record>> {
-        use std::collections::HashMap;
-        let mut slots = HashMap::new();
-        for item in trash::os_limited::list().map_err(io::Error::other)? {
-            match found(&item) {
-                Ok((info, path, row)) => {
-                    slots.insert(
-                        path.clone(),
-                        Record {
-                            path,
-                            info: Some(info),
-                            row,
-                        },
-                    );
-                }
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e),
-            }
-        }
-        let mut bins = trash::os_limited::trash_folders().map_err(io::Error::other)?;
-        bins.insert(data_home()?.join("Trash"));
-        for bin in bins {
-            if !fs::symlink_metadata(&bin)
-                .is_ok_and(|m| m.is_dir() && m.uid() == rustix::process::getuid().as_raw())
-            {
-                continue;
-            }
-            let files = bin.join("files");
-            if !fs::symlink_metadata(&files).is_ok_and(|m| m.is_dir()) {
-                continue;
-            }
-            for item in fs::read_dir(&files)? {
-                let item = item?;
-                let path = item.path();
-                if slots.contains_key(&path) {
-                    continue;
-                }
-                let metadata = fs::symlink_metadata(&path)?;
-                let name = item.file_name().to_string_lossy().into_owned();
-                let row = TrashItem {
-                    id: identifier(&path, &metadata),
-                    name,
-                    original_path: None,
-                    deleted_at: None,
-                    size_bytes: metadata.is_file().then_some(metadata.len()),
-                    directory: metadata.is_dir(),
-                };
-                slots.insert(
-                    path.clone(),
-                    Record {
-                        path,
-                        info: None,
-                        row,
-                    },
-                );
-            }
-        }
-        Ok(slots.into_values().collect())
-    }
-    pub fn put_back(id: &str, check: impl Fn(&Path) -> io::Result<()>) -> io::Result<PathBuf> {
-        for item in trash::os_limited::list().map_err(io::Error::other)? {
-            let Ok((info, data, row)) = found(&item) else {
-                continue;
-            };
-            if row.id != id {
-                continue;
-            }
-            let original = item.original_path();
-            if !original.is_absolute()
-                || original
-                    .components()
-                    .any(|c| matches!(c, std::path::Component::ParentDir))
-            {
-                return Err(conflict());
-            }
-            check(&original)?;
-            let entry = Entry::open(&data)?;
-            let (_, _, verified) = found(&item)?;
-            if verified.id != id {
-                return Err(conflict());
-            }
-            let path = entry.move_into(
-                original.parent().ok_or_else(conflict)?,
-                original.file_name().ok_or_else(conflict)?,
-            )?;
-            fs::remove_file(info)?;
-            return Ok(path);
-        }
-        Err(io::Error::new(
-            io::ErrorKind::NotFound,
-            "Item no longer found in Trash.",
-        ))
-    }
+    pub use super::linux_records::put_back;
+    pub(super) use super::linux_records::records;
 }
 #[cfg(target_os = "linux")]
 use linux::records;
@@ -436,4 +318,24 @@ pub fn delete_selected(ids: &[String]) -> io::Result<PurgeResult> {
         }
     }
     Ok(result)
+}
+
+/// The person chose Replace for a pinned item in an ordinary folder. Preserve
+/// it in the system Trash when possible. If the system refuses the move, only
+/// the same selected item can be removed, and the result reports that fact.
+pub fn dispose_replaced(path: &Path, device: u64, inode: u64) -> io::Result<String> {
+    let selected = Entry::open(path)?;
+    if selected.identity() != (device, inode) {
+        return Err(conflict());
+    }
+    match put(&selected) {
+        Ok(()) => Ok("trash".into()),
+        Err(error) => {
+            // An ambiguous Trash move may have already placed the original.
+            // No error recovery may remove another occupant at its old path.
+            selected.check().map_err(|_| error)?;
+            super::remove_selected_tree(&selected)?;
+            Ok("gone".into())
+        }
+    }
 }

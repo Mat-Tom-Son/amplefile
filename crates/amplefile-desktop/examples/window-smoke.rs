@@ -1,5 +1,17 @@
 //! Drives the shipped window through X11 input. The executable doubles as a
 //! private Claude Code protocol fixture; this proof never spends a model turn.
+#[path = "window-smoke/archives.rs"]
+mod archives;
+#[cfg(target_os = "linux")]
+#[path = "window-smoke/long_chat.rs"]
+mod long_chat;
+#[path = "window-smoke/reference.rs"]
+mod reference;
+#[cfg(target_os = "linux")]
+#[path = "window-smoke/tray.rs"]
+mod tray;
+#[path = "window-smoke/watch.rs"]
+mod watch;
 use serde_json::{Value, json};
 use std::{
     env,
@@ -93,7 +105,16 @@ fn run(mut cmd: Command) -> Result<Output> {
 }
 fn xd(args: &[&str]) -> Result<String> {
     let mut cmd = Command::new("xdotool");
-    cmd.args(args);
+    // Xvfb runs without a window manager. Focusing a native client alone
+    // does not raise it above a dialog left elsewhere in the stack.
+    for (i, arg) in args.iter().enumerate() {
+        if *arg == "windowfocus"
+            && let Some(window) = args.get(i + 1)
+        {
+            cmd.args(["windowraise", window]);
+        }
+        cmd.arg(arg);
+    }
     Ok(String::from_utf8(run(cmd)?.stdout)?.trim().to_owned())
 }
 fn wait_until(mut ready: impl FnMut() -> bool, what: &str) -> Result<()> {
@@ -158,19 +179,49 @@ fn sample_pdf(path: &Path) -> Result<()> {
     fs::write(path, out)?;
     Ok(())
 }
-fn preview_color(window: &str, want: [u8; 3]) -> bool {
+fn sample_color(window: &str, x: usize, y: usize, want: [u8; 3]) -> bool {
     Command::new("import")
         .args([
             "-window",
             window,
             "-crop",
-            "1x1+635+420",
+            &format!("1x1+{x}+{y}"),
             "-depth",
             "8",
             "rgb:-",
         ])
         .output()
         .is_ok_and(|r| r.status.success() && r.stdout.as_slice() == want)
+}
+fn preview_color(w: &str, want: [u8; 3]) -> bool {
+    sample_color(w, 635, 420, want)
+}
+fn first_row(w: &str, evidence: &Path) -> Result<()> {
+    let mut last = Instant::now() - Duration::from_secs(1);
+    wait_until(
+        || {
+            if sample_color(w, 415, 128, [54, 91, 130]) {
+                return true;
+            }
+            if last.elapsed() > Duration::from_millis(750) {
+                let _ = xd(&["mousemove", "--window", w, "300", "128", "click", "1"]);
+                last = Instant::now();
+            }
+            false
+        },
+        "visible selection on the first row",
+    )
+    .inspect_err(|_| {
+        let _ = capture(w, evidence, "failed-row.png");
+        let _ = capture("root", evidence, "failed-row-display.png");
+        eprintln!(
+            "Target {w}, pointer {:?}",
+            xd(&["getmouselocation", "--shell"])
+        );
+        if let Ok(tree) = Command::new("xwininfo").args(["-root", "-tree"]).output() {
+            eprintln!("{}", String::from_utf8_lossy(&tree.stdout));
+        }
+    })
 }
 fn scenario(evidence: &Path) -> Result<()> {
     let own = env::current_exe()?;
@@ -257,6 +308,10 @@ fn scenario(evidence: &Path) -> Result<()> {
     let first: Value = serde_json::from_slice(&fs::read(&ready)?)?;
     assert_eq!(first["first"], "appearance");
     assert_eq!(first["count"], 11);
+    wait_until(
+        || sample_color(&id, 848, 781, [32, 32, 36]),
+        "painted file manager",
+    )?;
     capture(&id, evidence, "ordinary.png")?;
     xd(&["mousemove", "--window", &id, "1100", "772", "click", "1"])?;
     wait_until(
@@ -265,6 +320,76 @@ fn scenario(evidence: &Path) -> Result<()> {
     )?;
     thread::sleep(Duration::from_millis(220));
     capture(&id, evidence, "connected.png")?;
+    let folder = amplefile_core::Registry::load(&profile)?
+        .context(&sample)
+        .cloned()
+        .ok_or("Missing registered fixture")?;
+    let client = amplefile_host::HostClient::connect(&profile)?;
+    let toggled = |enabled| {
+        client
+            .management(
+                Uuid::new_v4(),
+                amplefile_host::ManagementAct::FolderAutomationSuggestions {
+                    folder: folder.id.clone(),
+                },
+                amplefile_host::Surface::MainWindow,
+            )
+            .is_ok_and(|v| {
+                v["suggestions"].as_array().is_some_and(|items| {
+                    items
+                        .iter()
+                        .any(|i| i["templateId"] == "weekly-tidy" && i["enabled"] == enabled)
+                })
+            })
+    };
+    xd(&["mousemove", "--window", &id, "1230", "375", "click", "1"])?;
+    wait_until(|| toggled(true), "Weekly Tidy-Up enabled")?;
+    thread::sleep(Duration::from_millis(220));
+    xd(&["mousemove", "--window", &id, "1230", "375", "click", "1"])?;
+    wait_until(|| toggled(false), "Weekly Tidy-Up disabled")?;
+    xd(&["mousemove", "--window", &id, "1190", "300", "click", "1"])?;
+    let mut customize = String::new();
+    wait_until(
+        || {
+            customize = xd(&[
+                "search",
+                "--onlyvisible",
+                "--name",
+                "^Customize Connected Folder",
+            ])
+            .unwrap_or_default();
+            !customize.is_empty()
+        },
+        "Customize Connected Folder",
+    )?;
+    xd(&["windowfocus", &customize])?;
+    thread::sleep(Duration::from_millis(220));
+    capture(&customize, evidence, "customize.png")?;
+    xd(&[
+        "mousemove",
+        "--window",
+        &customize,
+        "93",
+        "87",
+        "click",
+        "1",
+    ])?;
+    wait_until(
+        || {
+            amplefile_core::read_appearance(&profile, &folder.id).is_ok_and(|v| {
+                v["primary"]["referenceHex"]
+                    .as_str()
+                    .is_some_and(|h| h.eq_ignore_ascii_case("#6aafb3"))
+            })
+        },
+        "teal appearance saved",
+    )?;
+    xd(&["key", "ctrl+w"])?;
+    wait_until(
+        || xd(&["getwindowname", &customize]).is_err(),
+        "closing Customize",
+    )?;
+    xd(&["windowfocus", &id])?;
     xd(&["key", "ctrl+comma"])?;
     let mut settings = String::new();
     wait_until(
@@ -296,7 +421,83 @@ fn scenario(evidence: &Path) -> Result<()> {
     ])?;
     thread::sleep(Duration::from_millis(200));
     capture(&settings, evidence, "settings-command-line.png")?;
+    xd(&[
+        "mousemove",
+        "--window",
+        &settings,
+        "445",
+        "154",
+        "click",
+        "1",
+    ])?;
+    wait_until(
+        || host_home.join(".local/bin/amplefile").is_file(),
+        "Install Command",
+    )?;
+    thread::sleep(Duration::from_millis(180));
+    xd(&[
+        "mousemove",
+        "--window",
+        &settings,
+        "665",
+        "154",
+        "click",
+        "1",
+    ])?;
+    wait_until(
+        || host_home.join(".codex/skills/amplefile/SKILL.md").is_file(),
+        "install outside-agent Codex Skill",
+    )?;
+    capture(&settings, evidence, "settings-installed.png")?;
+    xd(&[
+        "mousemove",
+        "--window",
+        &settings,
+        "68",
+        "271",
+        "click",
+        "1",
+    ])?;
+    thread::sleep(Duration::from_millis(100));
+    capture(&settings, evidence, "appearance-settings.png")?;
+    xd(&[
+        "mousemove",
+        "--window",
+        &settings,
+        "371",
+        "72",
+        "click",
+        "1",
+    ])?;
+    let mode = |expected: &str| {
+        fs::read(profile.join("native-window/appearance.json"))
+            .ok()
+            .and_then(|v| serde_json::from_slice::<Value>(&v).ok())
+            .is_some_and(|v| v["mode"] == expected)
+    };
+    wait_until(
+        || mode("Light") && sample_color(&id, 810, 753, [255, 255, 255]),
+        "Light settings applied to the file window",
+    )?;
+    capture(&settings, evidence, "light-settings.png")?;
+    xd(&[
+        "mousemove",
+        "--window",
+        &settings,
+        "432",
+        "72",
+        "click",
+        "1",
+    ])?;
+    wait_until(
+        || mode("Dark") && sample_color(&id, 810, 753, [32, 32, 36]),
+        "Dark settings restored",
+    )?;
     xd(&["key", "ctrl+w"])?;
+    wait_until(
+        || xd(&["getwindowname", &settings]).is_err(),
+        "closing Settings",
+    )?;
     xd(&[
         "windowfocus",
         &id,
@@ -369,7 +570,16 @@ fn scenario(evidence: &Path) -> Result<()> {
     xd(&["type", "inventory"])?;
     thread::sleep(Duration::from_millis(350));
     capture(&id, evidence, "search.png")?;
-    xd(&["key", "Escape"])?;
+    xd(&["mousemove", "--window", &id, "942", "110", "click", "1"])?;
+    thread::sleep(Duration::from_millis(200));
+    xd(&["mousemove", "--window", &id, "300", "206", "click", "1"])?;
+    thread::sleep(Duration::from_millis(120));
+    xd(&["mousemove", "--window", &id, "993", "748", "click", "1"])?;
+    thread::sleep(Duration::from_millis(120));
+    capture(&id, evidence, "attach-menu.png")?;
+    xd(&["key", "Down", "Down", "Return"])?;
+    thread::sleep(Duration::from_millis(160));
+    capture(&id, evidence, "attached-file.png")?;
     xd(&["mousemove", "--window", &id, "1070", "750", "click", "1"])?;
     xd(&["type", "Echo this test message"])?;
     xd(&["key", "Return"])?;
@@ -415,6 +625,16 @@ fn scenario(evidence: &Path) -> Result<()> {
         messages
             .iter()
             .any(|m| m["role"] == "user" && m["content"] == "Echo this test message")
+    );
+    assert!(
+        client
+            .list(None)?
+            .iter()
+            .any(|t| t.request.prompt == "Echo this test message"
+                && t.attachments
+                    .iter()
+                    .any(|a| a.target == "DESIGN.md" && a.kind == "file")),
+        "Selected DESIGN.md reached the harness as a folder-relative file attachment"
     );
     thread::sleep(Duration::from_millis(350));
     capture(&id, evidence, "chat.png")?;
@@ -462,7 +682,8 @@ fn scenario(evidence: &Path) -> Result<()> {
     xd(&["key", "Escape"])?;
     click("50", "126")?;
     at("Desktop")?;
-    click("300", "94")?;
+    first_row(&id, evidence)?;
+    capture(&id, evidence, "desktop-selection.png")?;
     xd(&["key", "ctrl+c", "Down", "Return"])?;
     at("b-target")?;
     xd(&["key", "ctrl+v"])?;
@@ -472,7 +693,7 @@ fn scenario(evidence: &Path) -> Result<()> {
         "Paste",
     )?;
     thread::sleep(Duration::from_millis(160));
-    click("300", "94")?;
+    first_row(&id, evidence)?;
     xd(&["key", "Delete"])?;
     wait_until(|| !pasted.exists(), "Move to Trash")?;
     thread::sleep(Duration::from_millis(300));
@@ -511,9 +732,10 @@ fn scenario(evidence: &Path) -> Result<()> {
         "Put Back",
     )?;
     xd(&["windowfocus", &trash, "key", "ctrl+w"])?;
+    wait_until(|| xd(&["getwindowname", &trash]).is_err(), "closing Trash")?;
     xd(&["windowfocus", &id, "key", "ctrl+r"])?;
     thread::sleep(Duration::from_millis(200));
-    click("300", "94")?;
+    first_row(&id, evidence)?;
     xd(&["key", "ctrl+x", "alt+Left"])?;
     at("Desktop")?;
     click("300", "146")?;
@@ -572,7 +794,7 @@ fn scenario(evidence: &Path) -> Result<()> {
         "--window",
         &agent,
         "175",
-        "406",
+        "665",
         "click",
         "1",
     ])?;
@@ -598,7 +820,14 @@ fn scenario(evidence: &Path) -> Result<()> {
     wait_until(
         || process.0.try_wait().ok().flatten().is_some(),
         "closing the last native window",
-    )?;
+    )
+    .inspect_err(|_| {
+        if let Ok(ids) = xd(&["search", "--onlyvisible", "--name", "."]) {
+            for window in ids.lines() {
+                eprintln!("Open window {window} {:?}", xd(&["getwindowname", window]));
+            }
+        }
+    })?;
     assert!(!host.get(held.unwrap())?.status.is_terminal());
     fs::write(host_home.join("release-turn"), "release")?;
     wait_until(
@@ -681,7 +910,41 @@ fn main() -> Result<()> {
         return peer();
     }
     let mut args = env::args_os().skip(1);
-    if args.next().as_deref() == Some(OsStr::new("--isolated-display")) {
+    let mode = args.next();
+    #[cfg(target_os = "linux")]
+    if mode.as_deref() == Some(OsStr::new("--tray-display")) {
+        return tray::scenario(&PathBuf::from(
+            args.next().ok_or("Missing evidence directory")?,
+        ));
+    }
+    if mode.as_deref() == Some(OsStr::new("--archives-display")) {
+        return archives::scenario(&PathBuf::from(
+            args.next().ok_or("Choose a private fixture directory")?,
+        ));
+    }
+    if mode.as_deref() == Some(OsStr::new("--watch-display")) {
+        return watch::scenario(&PathBuf::from(
+            args.next().ok_or("Missing evidence folder")?,
+        ));
+    }
+    #[cfg(target_os = "linux")]
+    if mode.as_deref() == Some(OsStr::new("--long-chat-display")) {
+        return long_chat::scenario(&PathBuf::from(
+            args.next().ok_or("Missing evidence folder")?,
+        ));
+    }
+    let long_chat = mode.as_deref() == Some(OsStr::new("--long-chat"));
+    let watch = mode.as_deref() == Some(OsStr::new("--watch"));
+    let archives = mode.as_deref() == Some(OsStr::new("--archives"));
+    let tray = mode.as_deref() == Some(OsStr::new("--tray"));
+    if mode.as_deref() == Some(OsStr::new("--reference-display")) {
+        return reference::scenario(
+            &PathBuf::from(args.next().ok_or("Missing private fixture directory")?),
+            &PathBuf::from(args.next().ok_or("Missing output file")?),
+        );
+    }
+    let reference = mode.as_deref() == Some(OsStr::new("--reference"));
+    if mode.as_deref() == Some(OsStr::new("--isolated-display")) {
         return scenario(&PathBuf::from(
             args.next().ok_or("Missing evidence directory")?,
         ));
@@ -705,19 +968,66 @@ fn main() -> Result<()> {
     {
         virtual_display.env("VK_DRIVER_FILES", driver);
     }
-    let status = virtual_display
-        .args(["-a", "-s", "-screen 0 1280x800x24"])
+    let display_number = (200 + Uuid::new_v4().as_u128() % 30000).to_string();
+    virtual_display.args([
+        "-n",
+        &display_number,
+        "-s",
+        if reference {
+            "-noreset -screen 0 1920x1200x24"
+        } else {
+            "-noreset -screen 0 1280x800x24"
+        },
+    ]);
+    if tray {
+        let bus = evidence.join("session.conf");
+        std::fs::write(
+            &bus,
+            r#"<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen><auth>EXTERNAL</auth><policy context="default"><allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/></policy></busconfig>"#,
+        )?;
+        let runtime = evidence.join("runtime");
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new().mode(0o700).create(&runtime)?;
+        let home = evidence.join("home");
+        std::fs::create_dir_all(&home)?;
+        virtual_display
+            .env("HOME", &home)
+            .env("XDG_RUNTIME_DIR", runtime)
+            .env("XDG_DATA_HOME", home.join(".local/share"))
+            .env("XDG_CONFIG_HOME", home.join(".config"))
+            .env("XDG_CACHE_HOME", home.join(".cache"));
+        virtual_display
+            .arg("dbus-run-session")
+            .arg(format!("--config-file={}", bus.display()))
+            .arg("--");
+    }
+    virtual_display
         .arg(env::current_exe()?)
-        .arg("--isolated-display")
+        .arg(if tray {
+            "--tray-display"
+        } else if long_chat {
+            "--long-chat-display"
+        } else if watch {
+            "--watch-display"
+        } else if archives {
+            "--archives-display"
+        } else if reference {
+            "--reference-display"
+        } else {
+            "--isolated-display"
+        })
         .arg(&evidence)
         .env_remove("WAYLAND_DISPLAY")
         .env(
             "DBUS_SESSION_BUS_ADDRESS",
             format!("unix:path={}", evidence.join("unused-bus").display()),
-        )
-        .status()?;
+        );
+    if reference {
+        virtual_display.arg(args.next().ok_or("Choose a screenshot output file")?);
+    }
+    let status = virtual_display.status()?;
     if !status.success() {
-        return Err(format!("Native window smoke failed. Inspect {}", evidence.display()).into());
+        return Err(format!("Native window smoke {status}. Inspect {}", evidence.display()).into());
     }
     Ok(())
 }

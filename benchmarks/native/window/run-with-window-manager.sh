@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Run the pixel/input benchmark inside a new, isolated X11 session.
+set -euo pipefail
+if [[ "$1" != "--inside-private-display" ]]; then
+    pilot=$(dirname "$0")/target/release/amplefile-window-pilot
+    [[ -x "$pilot" ]] || { echo "Build the release-mode window pilot first." >&2; exit 2; }
+    exec xvfb-run -a -s '-noreset -screen 0 1440x900x24' "$0" --inside-private-display "$pilot" "$@"
+fi
+shift
+# Validate the inner entry point too. Never start a WM on the user's desktop.
+display="${DISPLAY%%.*}"
+[[ "$display" =~ ^:[0-9]+$ ]]
+ps -C Xvfb -o args= | awk -v wanted="$display" '{for (i=2; i<=NF; i++) if ($i==wanted) found=1} END {exit !found}'
+if xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q 'window id'; then
+    echo "A window manager is already running on this display." >&2
+    exit 2
+fi
+profile=$(mktemp -d)
+manager=${AMPLEFILE_PILOT_OPENBOX:-openbox}
+HOME="$profile" XDG_CONFIG_HOME="$profile/.config" XDG_CACHE_HOME="$profile/.cache" "$manager" --sm-disable >"$profile/openbox.log" 2>&1 &
+wm_pid=$!
+trap 'kill "$wm_pid" 2>/dev/null || true; wait "$wm_pid" 2>/dev/null || true; rm -rf -- "$profile"' EXIT
+for _ in $(seq 1 100); do
+    if xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q 'window id'; then
+        "$@"
+        exit
+    fi
+    if ! kill -0 "$wm_pid" 2>/dev/null; then break; fi
+    sleep 0.05
+done
+cat "$profile/openbox.log" >&2
+echo "Openbox did not become the manager of the private display." >&2
+exit 1

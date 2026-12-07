@@ -85,7 +85,7 @@ enum Action {
     #[command(subcommand)]
     Chat(Chat),
     #[command(subcommand)]
-    Agent(Chat),
+    Agent(conversation::Agent),
     #[command(subcommand)]
     Requests(Requests),
     #[command(subcommand)]
@@ -111,6 +111,8 @@ impl ReceiptId {
 }
 #[derive(Args)]
 struct Scoped {
+    #[arg(long)]
+    parent_task: Option<Uuid>,
     #[arg(long)]
     connected_folder: String,
     #[command(flatten)]
@@ -368,6 +370,7 @@ fn client(root: &Path) -> io::Result<HostClient> {
     })
 }
 struct Output {
+    exit_code: ExitCode,
     command: &'static str,
     data: Value,
     receipt: Option<Uuid>,
@@ -378,6 +381,7 @@ impl Output {
             command,
             data,
             receipt: None,
+            exit_code: ExitCode::SUCCESS,
         }
     }
     fn act(command: &'static str, id: Uuid, data: Value) -> Self {
@@ -385,6 +389,7 @@ impl Output {
             command,
             data,
             receipt: Some(id),
+            exit_code: ExitCode::SUCCESS,
         }
     }
     fn json(&self) -> Value {
@@ -445,7 +450,13 @@ fn read(command: &'static str, root: &Path, scope: OptionalScope) -> io::Result<
 fn perform(root: &Path, scope: Scoped, act: FolderAct) -> io::Result<Output> {
     let id = scope.receipt.get();
     let name = act.name();
-    let data = client(root)?.act(id, &scope.connected_folder, act, Surface::Cli)?;
+    let data = client(root)?.act_for(
+        id,
+        &scope.connected_folder,
+        act,
+        Surface::Cli,
+        scope.parent_task,
+    )?;
     Ok(Output::act(name, id, data))
 }
 fn read_prompt(path: PathBuf) -> io::Result<String> {
@@ -519,6 +530,7 @@ fn execute(cli: Action) -> io::Result<Output> {
                 Ok(Output::act("search", id, data))
             } else {
                 let scope = Scoped {
+                    parent_task: None,
                     connected_folder: connected_folder
                         .ok_or_else(|| invalid("Provide --connected-folder."))?,
                     receipt,
@@ -736,7 +748,7 @@ fn execute(cli: Action) -> io::Result<Output> {
         }
         Action::Chats(Chats::List(s)) => perform(&root, s, FolderAct::Chats),
         Action::Chat(chat) => conversation::execute(&root, chat, false),
-        Action::Agent(chat) => conversation::execute(&root, chat, true),
+        Action::Agent(agent) => conversation::agent(&root, agent),
         Action::Requests(action) => {
             let (id, target, command) = match action {
                 Requests::Checklist(args) => return engine_operations::checklist(&root, args),
@@ -790,7 +802,7 @@ fn fail(e: io::Error, json_output: bool) -> ExitCode {
         {
             output["receiptId"] = json!(receipt.receipt_id);
         }
-        println!("{output}");
+        eprintln!("{output}");
     } else {
         eprintln!("AmpleFile: {e}");
     }
@@ -827,7 +839,7 @@ fn main() -> ExitCode {
                 serde_json::to_string_pretty(&out.data).unwrap_or_default()
             };
             match writeln!(io::stdout().lock(), "{line}") {
-                Ok(()) => ExitCode::SUCCESS,
+                Ok(()) => out.exit_code,
                 Err(e) if e.kind() == io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
                 Err(e) => fail(e, false),
             }

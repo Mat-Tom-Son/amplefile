@@ -16,6 +16,40 @@ use std::{
 };
 
 impl Engine {
+    pub fn require_agent_parent(&self, id: Uuid) -> io::Result<()> {
+        self.authorize_copy("", "", None, Some(id))
+    }
+    pub fn authorize_copy(
+        &self,
+        folder: &str,
+        conversation: &str,
+        caller: Option<Uuid>,
+        agent_parent: Option<Uuid>,
+    ) -> io::Result<()> {
+        let state = lock(&self.inner.state);
+        let graph = lock(&self.inner.graph);
+        let live = |id: Uuid| {
+            state
+                .active
+                .get(&id)
+                .filter(|a| !a.cancelled.load(std::sync::atomic::Ordering::Acquire) && !a.asking)
+                .ok_or_else(|| invalid("The calling turn has stopped."))
+        };
+        if let Some(id) = agent_parent {
+            if !live(id)?.record.is_agent {
+                return Err(invalid(
+                    "The parent task must belong to the AmpleFile Agent.",
+                ));
+            }
+            graph.own(id, None)?;
+        }
+        if let Some(id) = caller {
+            let turn = &live(id)?.record;
+            let parent = graph.own(id, turn.connected_folder_id.as_deref())?;
+            graph.authorize_chat(&parent, folder, conversation)?;
+        }
+        Ok(())
+    }
     pub fn copy_chat(
         &self,
         receipt: Uuid,
@@ -117,17 +151,11 @@ impl Engine {
         let Some(session) = source.session_id.as_ref() else {
             return Ok(false);
         };
-        let Some(bin) = self
-            .inner
-            .programs
-            .get(&Harness::Codex)
-            .cloned()
-            .or_else(|| Harness::Codex.executable())
-        else {
+        let Some(bin) = self.executable(Harness::Codex) else {
             return Ok(false);
         };
-        let mut wire = Wire::launch(
-            &bin,
+        let mut wire = Wire::launch_command(
+            self.external_command(Harness::Codex, &bin)?,
             &["app-server", "--listen", "stdio://"].map(OsString::from),
             &source.request.cwd,
             Arc::new(AtomicBool::new(false)),

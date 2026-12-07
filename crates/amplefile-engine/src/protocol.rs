@@ -129,6 +129,11 @@ pub fn codex(
     wire.set_cancel(json!({"id":99999,"method":"turn/interrupt","params":{"threadId":thread_id,"turnId":turn_id}}));
     let mut pending = pending.into_iter();
     let mut messages = CodexMessages::default();
+    let mut usage = crate::usage::CodexUsage::default();
+    let mut model = thread["model"]
+        .as_str()
+        .or(record.request.model.as_deref())
+        .map(str::to_owned);
     loop {
         let event = match pending.next() {
             Some(v) => v,
@@ -142,6 +147,14 @@ pub fn codex(
             continue;
         }
         match event["method"].as_str() {
+            Some("thread/tokenUsage/updated") if params["turnId"] == turn_id => {
+                usage.observe(&params["tokenUsage"])
+            }
+            Some("model/rerouted") if params["turnId"] == turn_id => {
+                if let Some(to) = params["toModel"].as_str() {
+                    model = Some(to.to_owned());
+                }
+            }
             Some("item/agentMessage/delta") if params["turnId"] == turn_id => {
                 let id = field(params, "itemId")?;
                 let text = params["delta"].as_str().unwrap_or_default();
@@ -179,12 +192,23 @@ pub fn codex(
                     } else {
                         "succeeded"
                     };
+                    if kind == "fileChange" {
+                        sink.files.add(
+                            id,
+                            item["changes"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .filter(|c| c["kind"]["type"] != "delete")
+                                .filter_map(|c| c["path"].as_str()),
+                        );
+                    }
                     sink.tool(id, label, status)?;
                 }
             }
             Some("turn/completed") if params["turn"]["id"] == turn_id => {
                 return if params["turn"]["status"] == "completed" {
-                    Ok(())
+                    sink.usage(usage.finish(model.as_deref()))
                 } else {
                     Err(fail(
                         &params["turn"]["error"]["message"],
@@ -265,11 +289,34 @@ pub fn claude(
         json!(parts)
     };
     wire.set_cancel(json!({"type":"control_request","request_id":"amplefile-stop","request":{"subtype":"interrupt"}}));
-    wire.send(json!({"type":"user","message":{"role":"user","content":content},"parent_tool_use_id":null}))?;
+    let prompt_id = record.request.id.to_string();
+    wire.send(json!({"type":"user","uuid":prompt_id,"message":{"role":"user","content":content},"parent_tool_use_id":null}))?;
+    let mut steerable = false;
+    let mut session = record.session_id.clone();
+    let mut held_deadline = None;
+    let mut held_result: Option<Value> = None;
     let mut saw_output = false;
+    let mut model = record.request.model.clone();
     let mut compacted = false;
     loop {
-        let message = wire.next(None)?;
+        if held_deadline.is_some() && !wire.steer_pending() {
+            held_deadline = None;
+        }
+        let (message, finalizing) = match wire.next(held_deadline) {
+            Ok(v) => (v, false),
+            Err(e) if e.kind() == io::ErrorKind::TimedOut && held_result.is_some() => {
+                (held_result.take().unwrap(), true)
+            }
+            Err(e) => return Err(e),
+        };
+        if !record.compaction
+            && !steerable
+            && let Some(s) = &session
+            && crate::steering::Steering::accepted_claude_prompt(&message, &prompt_id)
+        {
+            wire.steering(crate::Harness::ClaudeCode, s, &prompt_id)?;
+            steerable = true;
+        }
         if record.compaction {
             if message["type"] == "system" && message["subtype"] == "compact_boundary" {
                 compacted = true;
@@ -288,17 +335,31 @@ pub fn claude(
         if matches!(message["type"].as_str(), Some("assistant" | "user"))
             && message["parent_tool_use_id"].is_null()
         {
+            if message["type"] == "assistant"
+                && let Some(m) = message["message"]["model"].as_str()
+            {
+                model = Some(m.to_owned());
+            }
             for part in message["message"]["content"]
                 .as_array()
                 .into_iter()
                 .flatten()
             {
                 match part["type"].as_str() {
-                    Some("tool_use") => sink.tool(
-                        part["id"].as_str().unwrap_or(""),
-                        part["name"].as_str().unwrap_or("Tool"),
-                        "running",
-                    )?,
+                    Some("tool_use") => {
+                        let id = part["id"].as_str().unwrap_or("");
+                        let name = part["name"].as_str().unwrap_or("Tool");
+                        if matches!(name, "Write" | "Edit" | "MultiEdit" | "NotebookEdit") {
+                            sink.files.add(
+                                id,
+                                part["input"]["file_path"]
+                                    .as_str()
+                                    .or(part["input"]["notebook_path"].as_str())
+                                    .into_iter(),
+                            );
+                        }
+                        sink.tool(id, name, "running")?;
+                    }
                     Some("tool_result") => sink.tool(
                         part["tool_use_id"].as_str().unwrap_or(""),
                         "",
@@ -314,7 +375,9 @@ pub fn claude(
         }
         match message["type"].as_str() {
             Some("system") if message["subtype"] == "init" => {
-                sink.session(field(&message, "session_id")?)?;
+                let id = field(&message, "session_id")?;
+                sink.session(id)?;
+                session = Some(id.to_owned());
             }
             Some("stream_event") => {
                 let e = &message["event"];
@@ -336,11 +399,20 @@ pub fn claude(
                 }
             }
             Some("result") => {
+                if !finalizing && wire.claude_result_owed(&message) {
+                    sink.claude_usage(&message, model.as_deref(), record.session_id.is_some())?;
+                    held_result = Some(message);
+                    held_deadline = Some(Instant::now() + Duration::from_secs(16));
+                    continue;
+                }
                 if message["subtype"] != "success" || message["is_error"] == true {
                     return Err(fail(
                         &message["result"],
                         "Claude Code did not complete the turn.",
                     ));
+                }
+                if !finalizing {
+                    sink.claude_usage(&message, model.as_deref(), record.session_id.is_some())?;
                 }
                 if let Some(text) = message["result"].as_str() {
                     sink.replace(text)?;
@@ -446,19 +518,55 @@ pub fn acp(
     wire.set_cancel(
         json!({"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":session}}),
     );
+    let supports_steer = record.request.harness == crate::Harness::Antigravity
+        && info["agentInfo"]["version"]
+            .as_str()
+            .and_then(|s| semver::Version::parse(s.trim_start_matches('v')).ok())
+            .is_some_and(|v| v >= semver::Version::new(1, 5, 0));
+    if supports_steer {
+        wire.steering(crate::Harness::Antigravity, &session, &id.to_string())?;
+    }
+    let mut first = None;
     loop {
         let event = wire.next(None)?;
         wire.handle_server_request(&event)?;
-        if event.get("method").is_none() && event["id"].as_u64() == Some(id) {
-            let result = process::result(&event)?;
-            return if result["stopReason"] == "end_turn" {
-                Ok(())
+        if event.get("method").is_none()
+            && let Some(reply_id) = event["id"].as_u64()
+        {
+            let terminal = if Some(reply_id) == wire.acp_steer_id() {
+                let result = process::result(&event);
+                let accepted=result.as_ref().is_ok_and(|r|r["stopReason"]=="end_turn");
+                wire.settle_acp_steer(&event,!accepted&&first.is_none())?;
+                if accepted {
+                    Some(result)
+                } else {
+                    first.take()
+                }
+            } else if reply_id == id {
+                let result = process::result(&event);
+                if wire.acp_steer_id().is_some() {
+                    first = Some(result);
+                    None
+                } else {
+                    Some(result)
+                }
             } else {
-                Err(fail(
-                    &result["stopReason"],
-                    "The agent did not complete the turn.",
-                ))
+                None
             };
+            if let Some(result) = terminal {
+                let result = result?;
+                if result["stopReason"] != "end_turn" {
+                    return Err(fail(
+                        &result["stopReason"],
+                        "The agent did not complete the turn.",
+                    ));
+                }
+                if record.request.harness == crate::Harness::Antigravity {
+                    let model=record.request.model.as_deref().or_else(||settings["models"]["currentModelId"].as_str()).or_else(||settings["configOptions"].as_array()?.iter().find(|v|v["id"]=="model" || v["category"]=="model")?["currentValue"].as_str());
+                    sink.usage(crate::usage::antigravity(&result, model))?;
+                }
+                return Ok(());
+            }
         }
         if event["method"] == "session/update" && event["params"]["sessionId"] == session {
             let update = &event["params"]["update"];
@@ -471,6 +579,16 @@ pub fn acp(
                     Some("failed") => "failed",
                     _ => "running",
                 };
+                if update["kind"] == "edit" {
+                    sink.files.add(
+                        update["toolCallId"].as_str().unwrap_or(""),
+                        update["locations"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|l| l["path"].as_str()),
+                    );
+                }
                 sink.tool(
                     update["toolCallId"].as_str().unwrap_or(""),
                     update["title"].as_str().unwrap_or(""),
@@ -528,6 +646,7 @@ pub fn pi(
     wire.steering(crate::Harness::Pi, "", "")?;
     wire.set_cancel(json!({"id":"stop","type":"abort"}));
     let mut last_error = None;
+    let mut usage = crate::usage::PiUsage::default();
     loop {
         let event = wire.next(None)?;
         match event["type"].as_str() {
@@ -540,6 +659,15 @@ pub fn pi(
                         .as_str()
                         .unwrap_or_default(),
                 )?
+            }
+            Some("message_end")
+                if event["message"]["role"] == "assistant"
+                    && !matches!(
+                        event["message"]["stopReason"].as_str(),
+                        Some("error" | "aborted")
+                    ) =>
+            {
+                usage.observe(&event["message"])
             }
             Some("message_end")
                 if event["message"]["role"] == "assistant"
@@ -582,19 +710,31 @@ pub fn pi(
                         "Pi aborted its run.",
                     ));
                 }
-                return last_error.map_or(Ok(()), Err);
+                if let Some(error) = last_error {
+                    return Err(error);
+                }
+                return sink.usage(usage.finish(record.request.model.as_deref()));
             }
-            Some("tool_execution_start" | "tool_execution_end") => sink.tool(
-                event["toolCallId"].as_str().unwrap_or(""),
-                event["toolName"].as_str().unwrap_or(""),
-                if event["type"] == "tool_execution_start" {
-                    "running"
-                } else if event["isError"] == true {
-                    "failed"
-                } else {
-                    "succeeded"
-                },
-            )?,
+            Some("tool_execution_start" | "tool_execution_end") => {
+                let id = event["toolCallId"].as_str().unwrap_or("");
+                let name = event["toolName"].as_str().unwrap_or("");
+                let starting = event["type"] == "tool_execution_start";
+                if starting && matches!(name, "write" | "edit") {
+                    sink.files
+                        .add(id, event["args"]["path"].as_str().into_iter());
+                }
+                sink.tool(
+                    id,
+                    name,
+                    if starting {
+                        "running"
+                    } else if event["isError"] == true {
+                        "failed"
+                    } else {
+                        "succeeded"
+                    },
+                )?;
+            }
             Some("extension_ui_request") if wire.interaction(&event)? => {}
             Some("extension_ui_request") => {
                 return Err(io::Error::other(

@@ -1,0 +1,61 @@
+{
+  "checks": [
+    "released Chat and reply",
+    "released settled request",
+    "released Worker model",
+    "released History and live bytes",
+    "native portable Role",
+    "native receipt",
+    "native checkpoint and live bytes"
+  ],
+  "cliSha256": "fccc9c639cb9e531b5bb45e96c80758660fe4a6a48d292cf8b309724e721251d",
+  "desktopSha256": "d7766dae81ca6184ea054bfc9c77d7917706327c1b9c8372cbdb002757fc160d",
+  "phase": "native",
+  "scenario": "PROFILE-01 Linux release/native/rollback",
+  "steps": [
+    {
+      "command": "chats.list",
+      "elapsedMs": 4.407474
+    },
+    {
+      "command": "chat.result",
+      "elapsedMs": 4.351159
+    },
+    {
+      "command": "requests.show",
+      "elapsedMs": 4.094887
+    },
+    {
+      "command": "connected-folders.worker.show",
+      "elapsedMs": 737.994337
+    },
+    {
+      "command": "history.read",
+      "elapsedMs": 5.801284
+    },
+    {
+      "command": "files.create",
+      "elapsedMs": 8.423133
+    },
+    {
+      "command": "history.save",
+      "elapsedMs": 12.073204
+    },
+    {
+      "command": "connected-folders.role.set",
+      "elapsedMs": 6.635031
+    },
+    {
+      "command": "connected-folders.role.show",
+      "elapsedMs": 4.370826
+    },
+    {
+      "command": "receipts.show",
+      "elapsedMs": 4.148537
+    },
+    {
+      "command": "history.read",
+      "elapsedMs": 4.058388
+    }
+  ]
+}
