@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
-import { link, mkdir, mkdtemp, open, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, link, mkdir, mkdtemp, open, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import test from "node:test";
@@ -218,6 +218,75 @@ test("replacing an image keeps its Finder tags, resource fork, extended attribut
   assert.deepEqual(await readFile(file), picture);
   assert.equal(await readFile(file + "/..namedfork/rsrc", "utf8"), "my fork");
   assert.deepEqual(metadata(), original);
+});
+
+test("replacing a Linux image preserves the binary user attribute, POSIX ACL, owner, group and permission bits", { skip: process.platform !== "linux" }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "amplefile-linux-image-metadata-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, "garden.png");
+  await writeFile(file, "original");
+  const setup = execFileSync("/usr/bin/python3", ["-I", "-S", "-c", `
+import errno, os, struct, sys
+file = sys.argv[1]
+# Linux on-disk ACL version 2: owner, named user, group, mask, other.
+acl = struct.pack("<I", 2) + b"".join(struct.pack("<HHI", tag, perm, uid) for tag, perm, uid in
+    [(1, 6, 0xffffffff), (2, 4, 65534), (4, 0, 0xffffffff), (16, 4, 0xffffffff), (32, 0, 0xffffffff)])
+try:
+    os.setxattr(file, "user.amplefile.image-test", bytes(range(256)))
+    os.setxattr(file, "system.posix_acl_access", acl)
+except OSError as error:
+    if error.errno != errno.EOPNOTSUPP:
+        raise
+    print("unsupported")
+`, file], { encoding: "utf8" });
+  if (setup.trim() === "unsupported") return t.skip("The temporary filesystem lacks POSIX ACLs or xattrs.");
+  await chmod(file, 0o640);
+  const metadata = async () => {
+    const { uid, gid, mode } = await stat(file);
+    const attributes = execFileSync("/usr/bin/python3", ["-I", "-S", "-c", `
+import os, sys
+for name in sorted(os.listxattr(sys.argv[1])):
+    print(os.fsencode(name).hex(), os.getxattr(sys.argv[1], name).hex())
+`, file], { encoding: "utf8" });
+    return { uid, gid, mode, attributes };
+  };
+  const original = await metadata();
+  const picture = png(2, 2);
+  const providers = stubImageProviders(() => ({ body: { data: [{ b64_json: picture.toString("base64") }] } }));
+  t.after(() => providers.restore());
+  await generateImageFile({ root, keys: memoryImageKeys({ openai: "test" }), prompt: "A garden", path: "garden.png" });
+  assert.deepEqual(await readFile(file), picture);
+  assert.deepEqual(await metadata(), original);
+});
+
+test("generating a Linux image leaves an original with set-user-ID or set-group-ID permissions in place", { skip: process.platform !== "linux" }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "amplefile-linux-image-setid-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, "garden.png");
+  await writeFile(file, "original");
+  const providers = stubImageProviders(() => ({ body: { data: [{ b64_json: png(2, 2).toString("base64") }] } }));
+  t.after(() => providers.restore());
+  for (const mode of [0o4750, 0o2750]) {
+    await chmod(file, mode);
+    await assert.rejects(generateImageFile({ root, keys: memoryImageKeys({ openai: "test" }), prompt: "A garden", path: "garden.png" }), /could not preserve.*Linux file information/i);
+    assert.equal((await stat(file)).mode & 0o7777, mode);
+    assert.equal(await readFile(file, "utf8"), "original");
+    assert.deepEqual(await readdir(root), ["garden.png"]);
+  }
+});
+
+test("a writable Linux image whose metadata cannot be read keeps its original bytes", { skip: process.platform !== "linux" || process.getuid?.() === 0 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "amplefile-linux-image-unreadable-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, "garden.png");
+  await writeFile(file, "original", { mode: 0o200 });
+  const providers = stubImageProviders(() => ({ body: { data: [{ b64_json: png(2, 2).toString("base64") }] } }));
+  t.after(() => providers.restore());
+  await assert.rejects(generateImageFile({ root, keys: memoryImageKeys({ openai: "test" }), prompt: "A garden", path: "garden.png" }), /could not preserve.*Linux file information/i);
+  assert.equal((await stat(file)).mode & 0o777, 0o200);
+  await chmod(file, 0o600);
+  assert.equal(await readFile(file, "utf8"), "original");
+  assert.deepEqual(await readdir(root), ["garden.png"]);
 });
 
 test("a partial image write preserves the existing picture and removes the unfinished file", async t => {

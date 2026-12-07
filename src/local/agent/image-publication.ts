@@ -1,7 +1,8 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { constants, lstatSync, renameSync, type BigIntStats } from "node:fs";
-import { access, link, open, unlink, type FileHandle } from "node:fs/promises";
+import { once } from "node:events";
+import { constants, lstatSync, renameSync, unlinkSync, type BigIntStats } from "node:fs";
+import { access, link, open, type FileHandle } from "node:fs/promises";
 import { dirname, extname, isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 
@@ -53,11 +54,7 @@ function checkOriginal(path: string, original: BigIntStats): void {
   if (now?.dev !== original.dev || now.ino !== original.ino || now.ctimeNs !== original.ctimeNs) throw destinationChanged();
 }
 
-async function preserveImageMetadata(original: BigIntStats, staged: FileHandle): Promise<void> {
-  if (process.platform !== "darwin") {
-    await staged.chmod(Number(original.mode & 0o777n));
-    return;
-  }
+async function preserveMacImageMetadata(original: BigIntStats, staged: FileHandle): Promise<void> {
   // cp -p carries Mac ACLs, flags, resource forks and extended attributes.
   // Address each inode directly so a changed name cannot redirect the copy.
   const inodePath = (info: BigIntStats) => `/.vol/${info.dev}/${info.ino}`;
@@ -69,6 +66,68 @@ async function preserveImageMetadata(original: BigIntStats, staged: FileHandle):
     throw new Error("Could not preserve the existing image’s Mac file information. Choose a new file name.", { cause });
   }
   await staged.truncate(0);
+}
+
+// Python's Linux xattr functions operate directly on inherited descriptors, including
+// POSIX ACLs stored as system.posix_acl_access. The interpreter loads only its stdlib.
+const linuxImageMetadata = `
+import array, errno, fcntl, os, stat
+
+def attributes(fd):
+    return {name: os.getxattr(fd, name) for name in os.listxattr(fd)}
+
+def identity(fd):
+    info = os.fstat(fd)
+    return info.st_uid, info.st_gid, info.st_mode
+
+def flags(fd):
+    # FS_IOC_GETFLAGS from linux/fs.h; the ioctl is sized as a native long.
+    buffer = array.array("l", [0])
+    try:
+        fcntl.ioctl(fd, 0x80006601 | (buffer.itemsize << 16), buffer, True)
+    except OSError as error:
+        if error.errno in (errno.ENOTTY, errno.EOPNOTSUPP):
+            return None
+        raise
+    return buffer[0]
+
+source, staged = 3, 4
+if flags(source) != flags(staged):
+    raise OSError("The replacement has different filesystem flags.")
+uid, gid, mode = identity(source)
+original = attributes(source)
+if mode & (stat.S_ISUID | stat.S_ISGID) or original.keys() & {"security.capability", "security.ima", "security.evm"}:
+    raise OSError("The original carries executable privileges or an integrity signature.")
+if identity(staged)[:2] != (uid, gid):
+    os.fchown(staged, uid, gid)
+os.fchmod(staged, mode & 0o7777)
+current = attributes(staged)
+for name in current.keys() - original.keys():
+    os.removexattr(staged, name)
+for name, value in original.items():
+    if current.get(name) != value:
+        os.setxattr(staged, name, value)
+if identity(staged) != (uid, gid, mode) or attributes(staged) != original:
+    raise OSError("Incomplete metadata copy.")
+`;
+
+async function preserveLinuxImageMetadata(target: string, original: BigIntStats, staged: FileHandle): Promise<void> {
+  try {
+    const source = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const info = await source.stat({ bigint: true });
+      if (info.dev !== original.dev || info.ino !== original.ino || info.ctimeNs !== original.ctimeNs) throw destinationChanged();
+      const child = spawn("/usr/bin/python3", ["-I", "-S", "-c", linuxImageMetadata], {
+        stdio: ["ignore", "ignore", "ignore", source.fd, staged.fd],
+        env: { LC_ALL: "C", PATH: "/usr/bin:/bin" },
+        timeout: 15_000, killSignal: "SIGKILL",
+      });
+      const [status] = await once(child, "close");
+      if (status !== 0) throw new Error("Incomplete metadata copy.");
+    } finally { await source.close(); }
+  } catch (cause) {
+    throw new Error("Could not preserve the existing image’s Linux file information. Choose a new file name.", { cause });
+  }
 }
 
 /** Pin the only file this request may replace. A name supplied by the returned
@@ -104,14 +163,17 @@ export async function prepareImagePublication(folder: string, requested: string)
       const temporary = join(directory, `.amplefile-image-${randomUUID()}.tmp`);
       const staged = await open(temporary, "wx", replace ? 0o600 : 0o666);
       try {
-        try {
-          if (replace) await preserveImageMetadata(replace, staged);
-          await staged.writeFile(bytes, { signal });
-          await staged.sync();
-        } finally { await staged.close(); }
+        if (replace && process.platform === "darwin") await preserveMacImageMetadata(replace, staged);
+        await staged.writeFile(bytes, { signal });
+        // Apply access rules only when every byte of the replacement is ready.
+        if (replace && process.platform === "linux") await preserveLinuxImageMetadata(target, replace, staged);
+        if (replace && process.platform !== "linux" && process.platform !== "darwin") await staged.chmod(Number(replace.mode & 0o777n));
+        await staged.sync();
+        const ready = await staged.stat({ bigint: true });
         await checkLocation();
         checkDirectory();
         signal?.throwIfAborted();
+        checkOriginal(temporary, ready);
         if (replace) {
           checkOriginal(target, replace);
           renameSync(temporary, target);
@@ -121,7 +183,13 @@ export async function prepareImagePublication(folder: string, requested: string)
             throw error;
           });
         }
-      } finally { await unlink(temporary).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; }); }
+      } finally {
+        try {
+          const held = await staged.stat({ bigint: true });
+          const named = lstatSync(temporary, { bigint: true, throwIfNoEntry: false });
+          if (named?.dev === held.dev && named.ino === held.ino) unlinkSync(temporary);
+        } finally { await staged.close(); }
+      }
     });
     return { path, file };
   });

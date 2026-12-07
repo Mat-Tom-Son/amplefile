@@ -33,7 +33,11 @@ A save path must stay inside the folder, pass through ordinary directories, and 
 `.git` and separately registered Connected Folders. AmpleFile stages the complete picture beside
 its destination. Before replacing the named image, AmpleFile checks that it is
 the same unchanged, writable, single-link file it saw before generation. On a Mac, replacement preserves
-Finder tags, the resource fork, access rules and extended attributes. If the
+Finder tags, the resource fork, access rules and extended attributes. On Linux,
+AmpleFile verifies ownership, permission bits, POSIX access rules and extended
+attributes on the replacement. Images with set-user-ID or set-group-ID bits,
+file capabilities or integrity signatures require a new name. The original
+also stays in place if filesystem flags differ or metadata cannot be preserved. If the
 returned PNG, JPEG, WebP or GIF bytes need a different extension, the matching name must be free. For
 example, a JPEG returned for `banner.png` can create `banner.jpg` only if
 that name is available. Without a path the picture stays out of the folder.
