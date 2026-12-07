@@ -295,7 +295,8 @@ pub(super) fn antigravity(engine: &Engine, op: &Operation) -> io::Result<()> {
         &profile,
         op.cancel.clone(),
     )?;
-    protocol::acp_init(&mut wire)?;
+    let info = protocol::acp_init(&mut wire)?;
+    protocol::authenticate_acp(&mut wire, &info, Harness::Antigravity)?;
     let result = wire.call("session/new", json!({"cwd":profile,"mcpServers":[]}))?;
     if result["sessionId"].as_str().is_none_or(str::is_empty) {
         return Err(invalid(

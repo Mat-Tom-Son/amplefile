@@ -355,9 +355,14 @@ impl Server {
                     io::Error::new(io::ErrorKind::InvalidData, "Invalid declaration digest.")
                 })?;
                 let declaration = &document["declaration"];
-                let id = declaration["id"].as_str().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Missing Automation id."))?;
+                let id = declaration["id"].as_str().ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidInput, "Missing Automation id.")
+                })?;
                 let row = service.enable(receipt, s, declaration.clone(), digest)?;
-                let grant = row["grants"].as_array().and_then(|v| v.last()).ok_or_else(|| io::Error::other("Missing Automation grant."))?;
+                let grant = row["grants"]
+                    .as_array()
+                    .and_then(|v| v.last())
+                    .ok_or_else(|| io::Error::other("Missing Automation grant."))?;
                 let details = service.details(id)?;
                 let result = json!({"automationId":id,"title":declaration["title"],"declarationDigest":digest,"referencedConnectedFolderIds":details["referencedConnectedFolderIds"],"health":row["health"],"enabledAt":grant["enabledAt"],"alreadyEnabled":grant["requestId"]!=receipt.to_string(),"stoppedRunId":null});
                 self.scheduler.wake();
@@ -366,21 +371,37 @@ impl Server {
             ManagementAct::DisableAutomation { id } => {
                 let stopped = service.active_run(&id);
                 let row = service.disable(receipt, s, &id)?;
-                let result=json!({"automationId":id,"disabled":true,"digest":row["digest"],"stoppedRunId":stopped});
+                let result = json!({"automationId":id,"disabled":true,"digest":row["digest"],"stoppedRunId":stopped});
                 self.scheduler.wake();
                 Ok(result)
             }
             ManagementAct::RunAutomation { id } => {
                 let admission = service.run(receipt, s, &id)?;
-                service.status_view(&id,admission["runId"].as_str().ok_or_else(||io::Error::other("Missing Automation run id."))?)
-            },
-            ManagementAct::AutomationReceipts { id } => service.receipt_projection(id.as_deref()),
-            ManagementAct::AutomationStatus { id, run } => {
-                service.status_view(&id, run.as_deref().ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"Provide the run id from automations run."))?)
+                service.status_view(
+                    &id,
+                    admission["runId"]
+                        .as_str()
+                        .ok_or_else(|| io::Error::other("Missing Automation run id."))?,
+                )
             }
+            ManagementAct::AutomationReceipts { id } => service.receipt_projection(id.as_deref()),
+            ManagementAct::AutomationStatus { id, run } => service.status_view(
+                &id,
+                run.as_deref().ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "Provide the run id from automations run.",
+                    )
+                })?,
+            ),
             ManagementAct::StopAutomation { id } => {
-                let run=service.active_run(&id).ok_or_else(||io::Error::new(io::ErrorKind::WouldBlock,"This Automation has no active run."))?;
-                service.stop(receipt,s,&run)?;
+                let run = service.active_run(&id).ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::WouldBlock,
+                        "This Automation has no active run.",
+                    )
+                })?;
+                service.stop(receipt, s, &run)?;
                 Ok(json!({"automationId":id,"runId":run,"stopped":true}))
             }
         }

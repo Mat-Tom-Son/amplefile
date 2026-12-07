@@ -1,7 +1,7 @@
 use super::*;
 use amplefile_core::ChatMessage;
 use amplefile_engine::TurnRecord;
-use gpui::{ListAlignment, ListOffset, ListState, ScrollHandle};
+use gpui::{ListAlignment, ListOffset, ListState, Pixels, ScrollHandle};
 use std::{cell::Cell, collections::HashSet, rc::Rc};
 
 const SMALL_THREAD: usize = 32;
@@ -17,6 +17,7 @@ pub enum Line {
 }
 pub struct Transcript {
     pub focus: FocusHandle,
+    style_revision: u64,
     pub compact_scroll: ScrollHandle,
     pub list: ListState,
     portable: Vec<usize>,
@@ -32,6 +33,7 @@ impl Transcript {
         list.set_scroll_handler(move |e, _, _| tracked.set(!e.is_scrolled));
         Self {
             focus,
+            style_revision: crate::appearance::revision(),
             list,
             follow,
             compact_scroll: Default::default(),
@@ -82,7 +84,12 @@ impl Transcript {
             .enumerate()
             .filter(|(_, t)| !t.status.is_terminal())
         {
-            for j in t.tools.len().saturating_sub(8)..t.tools.len() {
+            let limit = if crate::appearance::current_step_only() {
+                1
+            } else {
+                8
+            };
+            for j in t.tools.len().saturating_sub(limit)..t.tools.len() {
                 self.tail.push(Line::Tool(i, j));
             }
             question |= t.interaction.is_some();
@@ -95,20 +102,44 @@ impl Transcript {
             self.end();
         }
     }
+    pub fn update_appearance(&mut self, turns: &[TurnRecord]) {
+        let revision = crate::appearance::revision();
+        if revision == self.style_revision {
+            return;
+        }
+        self.style_revision = revision;
+        let following = self.follow.get();
+        let top = self.list.logical_scroll_top();
+        self.update(turns, false);
+        self.list.reset(self.len());
+        if following {
+            self.end();
+        } else {
+            self.list.scroll_to(top);
+        }
+    }
+
     pub fn first(&self) {
         self.follow.set(false);
-        self.list.scroll_to(ListOffset { item_ix: 0, offset_in_item: px(0.) });
+        self.list.scroll_to(ListOffset {
+            item_ix: 0,
+            offset_in_item: px(0.),
+        });
         self.compact_scroll.set_offset(gpui::point(px(0.), px(0.)));
     }
 
     pub fn page(&self, distance: Pixels) {
         if self.virtualized() {
             self.list.scroll_by(distance);
-            self.follow.set(self.list.logical_scroll_top().item_ix >= self.list.item_count());
+            self.follow
+                .set(self.list.logical_scroll_top().item_ix >= self.list.item_count());
         } else {
             let previous = self.compact_scroll.offset();
             let max = self.compact_scroll.max_offset().height;
-            self.compact_scroll.set_offset(gpui::point(previous.x, (previous.y - distance).clamp(-max, px(0.))));
+            self.compact_scroll.set_offset(gpui::point(
+                previous.x,
+                (previous.y - distance).clamp(-max, px(0.)),
+            ));
         }
     }
 

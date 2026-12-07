@@ -442,27 +442,61 @@ pub fn acp_init(wire: &mut Wire) -> io::Result<Value> {
     }
     Ok(info)
 }
+pub(super) fn authenticate_acp(wire: &mut Wire, info: &Value, h: crate::Harness) -> io::Result<()> {
+    if h == crate::Harness::Antigravity
+        && info["authMethods"]
+            .as_array()
+            .is_some_and(|m| m.iter().any(|v| v["id"] == "oauth-personal"))
+    {
+        // This subprocess is already attached to AmpleFile's file-only profile,
+        // with external browser launch disabled. Only Settings may start OAuth.
+        wire.call("authenticate", json!({"methodId":"oauth-personal"}))
+            .map_err(|_| {
+                io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "Sign in to Antigravity in AI Models.",
+                )
+            })?;
+    }
+    Ok(())
+}
 pub fn acp(
     wire: &mut Wire,
     sink: &mut Sink<'_>,
     record: &TurnRecord,
     tools: Option<&crate::tool_server::ToolServer>,
+    standing: &str,
     pictures: &[crate::attachments::Picture],
 ) -> io::Result<()> {
     let info = acp_init(wire)?;
+    authenticate_acp(wire, &info, record.request.harness)?;
     let servers = tools
         .map(|t| t.acp())
         .transpose()?
         .into_iter()
         .collect::<Vec<_>>();
-    let options = json!({"cwd":record.request.cwd,"mcpServers":servers});
+    let mut options = json!({"cwd":record.request.cwd,"mcpServers":servers});
+    let system = record.request.harness == crate::Harness::Antigravity
+        && info
+            .pointer("/agentCapabilities/_meta/antigravity/systemPrompt/append")
+            .is_some_and(|v| v == true);
+    if system && !standing.is_empty() {
+        options["_meta"] = json!({"antigravity":{"systemPrompt":{"append":standing}}});
+    }
     let (session, settings) = if let Some(id) = &record.session_id {
-        if info["agentCapabilities"]["loadSession"] != true {
+        let method = if info
+            .pointer("/agentCapabilities/sessionCapabilities/resume")
+            .is_some_and(Value::is_object)
+        {
+            "session/resume"
+        } else if info["agentCapabilities"]["loadSession"] == true {
+            "session/load"
+        } else {
             return Err(io::Error::other("This agent cannot resume its saved Chat."));
-        }
+        };
         let mut load = options;
         load["sessionId"] = json!(id);
-        (id.clone(), wire.call("session/load", load)?)
+        (id.clone(), wire.call(method, load)?)
     } else {
         let new = wire.call("session/new", options)?;
         (field(&new, "sessionId")?.to_owned(), new)
@@ -503,7 +537,12 @@ pub fn acp(
             json!({"sessionId":session,"configId":field(option,"id")?,"value":level}),
         )?;
     }
-    let mut blocks = vec![json!({"type":"text","text":record.request.prompt})];
+    let prompt = if standing.is_empty() || system {
+        record.request.prompt.clone()
+    } else {
+        format!("{standing}\n\n{}", record.request.prompt)
+    };
+    let mut blocks = vec![json!({"type":"text","text":prompt})];
     if info["agentCapabilities"]["promptCapabilities"]["image"] == true {
         blocks.extend(
             pictures
@@ -535,13 +574,9 @@ pub fn acp(
         {
             let terminal = if Some(reply_id) == wire.acp_steer_id() {
                 let result = process::result(&event);
-                let accepted=result.as_ref().is_ok_and(|r|r["stopReason"]=="end_turn");
-                wire.settle_acp_steer(&event,!accepted&&first.is_none())?;
-                if accepted {
-                    Some(result)
-                } else {
-                    first.take()
-                }
+                let accepted = result.as_ref().is_ok_and(|r| r["stopReason"] == "end_turn");
+                wire.settle_acp_steer(&event, !accepted && first.is_none())?;
+                if accepted { Some(result) } else { first.take() }
             } else if reply_id == id {
                 let result = process::result(&event);
                 if wire.acp_steer_id().is_some() {

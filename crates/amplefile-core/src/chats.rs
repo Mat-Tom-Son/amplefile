@@ -66,7 +66,10 @@ pub(crate) fn parse_line(line: &[u8]) -> Option<ChatMessage> {
         return None;
     }
     if message.kind.as_deref() == Some("conversation_lifecycle") {
-        let patch = message.details.get("lifecycle").and_then(Value::as_object)?;
+        let patch = message
+            .details
+            .get("lifecycle")
+            .and_then(Value::as_object)?;
         if patch.is_empty()
             || patch.iter().any(|(key, val)| match key.as_str() {
                 "archived" => !val.is_boolean(),
@@ -166,11 +169,15 @@ impl SummaryBuilder {
         self.first = false;
     }
     pub(crate) fn finish(self) -> Option<ChatSummary> {
-        if !self.has_message { return None; }
+        if !self.has_message {
+            return None;
+        }
         self.finish_existing()
     }
     fn finish_existing(mut self) -> Option<ChatSummary> {
-        if self.first { return None; }
+        if self.first {
+            return None;
+        }
         if let Some(name) = self.manual.or(self.generated) {
             self.summary.title = name;
         }
@@ -184,13 +191,17 @@ fn summarize(file: File, id: &str) -> io::Result<Option<ChatSummary>> {
 }
 
 /// An explicitly opened Chat can still have just its placeholder title.
-pub fn chat_summary(root:&Path,id:&str)->io::Result<ChatSummary> {
-    if !valid_id(id) {return Err(invalid("Invalid Chat id."));}
-    let dir=conversations_dir(root)?;
-    let file=file_at(&dir,&format!("{id}.jsonl"))?;
-    let mut builder=SummaryBuilder::new(id);
-    parse_messages(file,|message|builder.observe(message))?;
-    builder.finish_existing().ok_or_else(||io::Error::new(io::ErrorKind::NotFound,"Chat not found."))
+pub fn chat_summary(root: &Path, id: &str) -> io::Result<ChatSummary> {
+    if !valid_id(id) {
+        return Err(invalid("Invalid Chat id."));
+    }
+    let dir = conversations_dir(root)?;
+    let file = file_at(&dir, &format!("{id}.jsonl"))?;
+    let mut builder = SummaryBuilder::new(id);
+    parse_messages(file, |message| builder.observe(message))?;
+    builder
+        .finish_existing()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Chat not found."))
 }
 /// A read only folds title and lifecycle records. A damaged line does not hide
 /// the surrounding messages; viewing a folder never deletes an abandoned Chat.

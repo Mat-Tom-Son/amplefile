@@ -193,6 +193,29 @@ pub fn kind_label(entry: &FileEntry) -> String {
         },
     }
 }
+pub fn free_space(path: &Path) -> Option<String> {
+    let disk = rustix::fs::statvfs(path).ok()?;
+    let available = disk.f_bavail.saturating_mul(disk.f_frsize);
+    let unit = if available >= 1 << 40 {
+        (1_u64 << 40, "TB")
+    } else {
+        (1_u64 << 30, "GB")
+    };
+    if available < unit.0 {
+        return Some(format!("{} available", bytes(available)));
+    }
+    let n = available as f64 / unit.0 as f64;
+    let mut value = if n < 100. {
+        format!("{n:.1}")
+    } else {
+        format!("{n:.0}")
+    };
+    if value.ends_with(".0") {
+        value.truncate(value.len() - 2);
+    }
+    Some(format!("{value} {} available", unit.1))
+}
+
 pub fn bytes(size: u64) -> String {
     if size < 1024 {
         return format!("{size} B");

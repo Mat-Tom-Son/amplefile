@@ -152,8 +152,10 @@ pub fn automations(root: &Path, action: Automations) -> io::Result<Output> {
                 )?;
                 if value["run"]["state"] == "settled" {
                     let success = value["run"]["outcome"] == "success";
-                    let mut output = Output::act("automations.status",receipt,value);
-                    if !success { output.exit_code = std::process::ExitCode::FAILURE; }
+                    let mut output = Output::act("automations.status", receipt, value);
+                    if !success {
+                        output.exit_code = std::process::ExitCode::FAILURE;
+                    }
                     return Ok(output);
                 }
                 if start.elapsed() >= timeout {

@@ -1,0 +1,224 @@
+//! A window reads new admissions through the same host as its own Send action.
+//! Once admitted, a turn can have in-memory deltas between durable records.
+use super::*;
+use amplefile_core::read_chat;
+use amplefile_engine::TurnRecord;
+use amplefile_host::HostClient;
+use std::io;
+
+#[derive(Clone)]
+struct Chat {
+    folder: PathBuf,
+    scope: String,
+    id: String,
+    agent: bool,
+}
+impl Chat {
+    fn contains(&self, turn: &TurnRecord) -> bool {
+        turn.is_agent == self.agent
+            && turn.request.chat_id == self.id
+            && (self.agent
+                || turn
+                    .connected_folder_id
+                    .as_deref()
+                    .map_or(turn.request.cwd == self.folder, |id| id == self.scope))
+    }
+    fn turns(&self, host: &HostClient) -> io::Result<Vec<TurnRecord>> {
+        let mut turns = if self.agent {
+            host.list_agent()?
+        } else {
+            host.list(Some(&self.id))?
+        };
+        turns.retain(|turn| self.contains(turn));
+        turns.sort_by_key(|turn| turn.started_at_ms);
+        Ok(turns)
+    }
+}
+impl FileManager {
+    pub fn observe_chat(
+        &mut self,
+        folder: PathBuf,
+        scope: String,
+        id: String,
+        generation: u64,
+        opening: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.observe_person_questions((!self.agent).then(|| scope.clone()), id.clone(), cx);
+        let target = Chat {
+            folder,
+            scope,
+            id,
+            agent: self.agent,
+        };
+        let state = self.state.clone();
+        let initial = cx.background_executor().spawn(async move {
+            let host = HostClient::launch(&state);
+            let subscription = host.as_ref().ok().and_then(|_| {
+                crate::folder_watch::Subscription::open(
+                    amplefile_engine::turn_updates_dir(&state),
+                    false,
+                )
+                .inspect_err(|e| eprintln!("Could not observe turn updates: {e}"))
+                .ok()
+            });
+            // Subscribe before reading. Any admission concurrent with the initial read
+            // is queued for the same identity and coalesced by its turn id.
+            let messages = if opening {
+                match read_chat(&target.folder, &target.id) {
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(vec![]),
+                    other => other,
+                }
+            } else {
+                Ok(vec![])
+            };
+            let turns = host
+                .as_ref()
+                .map_err(|e| io::Error::other(e.to_string()))
+                .and_then(|h| target.turns(h));
+            (target, subscription, host, messages, turns)
+        });
+        self.chat.events = Some(cx.spawn(async move |weak, cx| {
+            let (target, subscription, host, messages, turns) = initial.await;
+            let current = weak.update(cx, |view, cx| {
+                if view.chat.generation != generation {
+                    return false;
+                }
+                if opening {
+                    view.chat.busy = false;
+                    match messages {
+                        Ok(messages) => view.chat.messages = messages,
+                        Err(e) => view.chat.error = Some(e.to_string()),
+                    };
+                }
+                match turns {
+                    Ok(turns) => {
+                        if opening {
+                            view.chat.turns = turns;
+                        } else {
+                            view.merge_turns(turns, cx);
+                        }
+                    }
+                    Err(e) => view.chat.error = Some(e.to_string()),
+                }
+                if opening {
+                    view.chat
+                        .transcript
+                        .load(&view.chat.messages, &view.chat.turns);
+                    let running: Vec<_> = view
+                        .chat
+                        .turns
+                        .iter()
+                        .filter(|r| !r.status.is_terminal())
+                        .map(|r| r.request.id)
+                        .collect();
+                    for id in running {
+                        view.watch(id, cx);
+                    }
+                    cx.notify();
+                }
+                true
+            });
+            if !matches!(current, Ok(true)) {
+                return;
+            }
+            let (Some(subscription), Ok(host)) = (subscription, host) else {
+                return;
+            };
+            while let Ok(paths) = subscription.changed_children().await {
+                let ids = paths.map(|paths| {
+                    paths
+                        .into_iter()
+                        .filter_map(|p| {
+                            (p.extension()?.to_str()? == "json").then_some(())?;
+                            Uuid::parse_str(p.file_stem()?.to_str()?).ok()
+                        })
+                        .collect::<Vec<_>>()
+                });
+                if ids.as_ref().is_some_and(Vec::is_empty) {
+                    continue;
+                }
+                let scope = target.clone();
+                let host = host.clone();
+                let read = cx
+                    .background_executor()
+                    .spawn(async move {
+                        if let Some(ids) = ids {
+                            let mut turns = Vec::new();
+                            for id in ids {
+                                match host.get(id) {
+                                    Ok(turn) if scope.contains(&turn) => turns.push(turn),
+                                    Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                                    _ => (),
+                                }
+                            }
+                            Ok(turns)
+                        } else {
+                            scope.turns(&host)
+                        }
+                    })
+                    .await;
+                let current = weak.update(cx, |view, cx| {
+                    if view.chat.generation != generation {
+                        return false;
+                    }
+                    match read {
+                        Ok(turns) => view.merge_turns(turns, cx),
+                        Err(e) => {
+                            view.chat.error = Some(e.to_string());
+                            cx.notify();
+                        }
+                    }
+                    true
+                });
+                if !matches!(current, Ok(true)) {
+                    break;
+                }
+            }
+        }));
+    }
+    fn merge_turns(&mut self, turns: Vec<TurnRecord>, cx: &mut Context<Self>) {
+        let mut changed = false;
+        let mut settled = false;
+        for turn in turns {
+            let id = turn.request.id;
+            let done = turn.status.is_terminal();
+            if let Some(old) = self.chat.turns.iter_mut().find(|r| r.request.id == id) {
+                // A disk wake and an active-delta read may finish out of order.
+                if (old.status.is_terminal() && !done)
+                    || (!done && old.reply.len() > turn.reply.len())
+                {
+                    continue;
+                }
+                if old.status == turn.status
+                    && old.reply == turn.reply
+                    && old.error == turn.error
+                    && old.interaction == turn.interaction
+                    && old.tools == turn.tools
+                    && old.can_steer == turn.can_steer
+                    && old.file_changes.as_ref().map(|x| &x.after_checkpoint_id)
+                        == turn.file_changes.as_ref().map(|x| &x.after_checkpoint_id)
+                {
+                    continue;
+                }
+                *old = turn;
+            } else {
+                self.chat.turns.push(turn);
+            }
+            changed = true;
+            if done {
+                settled = true;
+            } else {
+                self.watch(id, cx);
+            }
+        }
+        if changed {
+            self.chat.turns.sort_by_key(|turn| turn.started_at_ms);
+            self.chat.transcript.update(&self.chat.turns, false);
+            if settled {
+                self.refresh_chat_list(cx);
+            }
+            cx.notify();
+        }
+    }
+}

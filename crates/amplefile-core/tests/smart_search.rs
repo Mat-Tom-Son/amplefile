@@ -442,32 +442,71 @@ fn enabled_indexes_follow_content_chat_and_registry_changes_across_two_services(
 }
 
 #[test]
-fn master_switch_erases_caches_resumes_interrupted_erase_and_preserves_folder_choices()->io::Result<()>{
-    use amplefile_core::{SmartSearchMode,SmartSearchService,configure_smart_search,smart_search_master_enabled,set_smart_search_master,smart_search_status};
-    let temp=tempfile::tempdir()?;let state=temp.path().join("state");let p=temp.path().join("plans");fs::create_dir(&p)?;
-    let folder=Registry::connect(&state,&p)?;fs::write(p.join("day.md"),"southern sunflower")?;
+fn master_switch_erases_caches_resumes_interrupted_erase_and_preserves_folder_choices()
+-> io::Result<()> {
+    use amplefile_core::{
+        SmartSearchMode, SmartSearchService, configure_smart_search, set_smart_search_master,
+        smart_search_master_enabled, smart_search_status,
+    };
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().join("state");
+    let p = temp.path().join("plans");
+    fs::create_dir(&p)?;
+    let folder = Registry::connect(&state, &p)?;
+    fs::write(p.join("day.md"), "southern sunflower")?;
     assert!(smart_search_master_enabled(&state)?);
-    configure_smart_search(&state,&folder,Some(SmartSearchMode::On),Some(false))?;
-    refresh_smart_search(&state,&folder)?;
-    let original=fs::read(state.join("smart-search.json"))?;
-    let all=state.join("state/connected-folders");let key=fs::read_dir(&all)?.next().unwrap()?.path();
+    configure_smart_search(&state, &folder, Some(SmartSearchMode::On), Some(false))?;
+    refresh_smart_search(&state, &folder)?;
+    let original = fs::read(state.join("smart-search.json"))?;
+    let all = state.join("state/connected-folders");
+    let key = fs::read_dir(&all)?.next().unwrap()?.path();
     assert!(key.join("index/index.sqlite").is_file());
-    for record in [state.join("state/amplefile-agent"),all.join("disconnected")]{
-        fs::create_dir_all(record.join("index"))?;fs::write(record.join("index/index.sqlite-wal"),b"stale")?;fs::write(record.join("important"),b"retain")?;
+    for record in [
+        state.join("state/amplefile-agent"),
+        all.join("disconnected"),
+    ] {
+        fs::create_dir_all(record.join("index"))?;
+        fs::write(record.join("index/index.sqlite-wal"), b"stale")?;
+        fs::write(record.join("important"), b"retain")?;
     }
-    let outside=temp.path().join("external");fs::write(&outside,"keep")?;
-    std::os::unix::fs::symlink(&outside,all.join("disconnected/index/index.sqlite"))?;
-    let service=SmartSearchService::start(&state)?;
-    assert!(!set_smart_search_master(&state,false)?);assert!(state.join("search-index-off").is_file());service.wake();
-    assert!(!key.join("index/index.sqlite").exists());assert!(!all.join("disconnected/index").exists());
-    assert_eq!(fs::read(&outside)?,b"keep");assert_eq!(fs::read(state.join("state/amplefile-agent/important"))?,b"retain");
-    assert_eq!(fs::read(state.join("smart-search.json"))?,original);
-    assert_eq!(smart_search(&state,&folder,"sunflower",5)?.coverage["disabledReason"],"Smart Search is turned off in Settings → Search.");
-    assert!(refresh_smart_search(&state,&folder).is_err());service.shutdown();
-    fs::create_dir_all(key.join("index"))?;fs::write(key.join("index/index.sqlite-shm"),"incomplete erase")?;
-    SmartSearchService::start(&state)?.shutdown();assert!(!key.join("index").exists());
-    assert!(set_smart_search_master(&state,true)?);let st=smart_search_status(&state,&folder)?;assert!(st.enabled && st.master_enabled && !st.pictures);
-    refresh_smart_search(&state,&folder)?;assert_eq!(smart_search(&state,&folder,"sunflower",5)?.hits[0].path.as_deref(),Some("day.md"));
-    let st=configure_smart_search(&state,&folder,Some(SmartSearchMode::Paused),None)?;assert!(st.enabled && st.mode=="paused");assert!(refresh_smart_search(&state,&folder).is_err());assert_eq!(smart_search(&state,&folder,"sunflower",5)?.hits.len(),1);
+    let outside = temp.path().join("external");
+    fs::write(&outside, "keep")?;
+    std::os::unix::fs::symlink(&outside, all.join("disconnected/index/index.sqlite"))?;
+    let service = SmartSearchService::start(&state)?;
+    assert!(!set_smart_search_master(&state, false)?);
+    assert!(state.join("search-index-off").is_file());
+    service.wake();
+    assert!(!key.join("index/index.sqlite").exists());
+    assert!(!all.join("disconnected/index").exists());
+    assert_eq!(fs::read(&outside)?, b"keep");
+    assert_eq!(
+        fs::read(state.join("state/amplefile-agent/important"))?,
+        b"retain"
+    );
+    assert_eq!(fs::read(state.join("smart-search.json"))?, original);
+    assert_eq!(
+        smart_search(&state, &folder, "sunflower", 5)?.coverage["disabledReason"],
+        "Smart Search is turned off in Settings → Search."
+    );
+    assert!(refresh_smart_search(&state, &folder).is_err());
+    service.shutdown();
+    fs::create_dir_all(key.join("index"))?;
+    fs::write(key.join("index/index.sqlite-shm"), "incomplete erase")?;
+    SmartSearchService::start(&state)?.shutdown();
+    assert!(!key.join("index").exists());
+    assert!(set_smart_search_master(&state, true)?);
+    let st = smart_search_status(&state, &folder)?;
+    assert!(st.enabled && st.master_enabled && !st.pictures);
+    refresh_smart_search(&state, &folder)?;
+    assert_eq!(
+        smart_search(&state, &folder, "sunflower", 5)?.hits[0]
+            .path
+            .as_deref(),
+        Some("day.md")
+    );
+    let st = configure_smart_search(&state, &folder, Some(SmartSearchMode::Paused), None)?;
+    assert!(st.enabled && st.mode == "paused");
+    assert!(refresh_smart_search(&state, &folder).is_err());
+    assert_eq!(smart_search(&state, &folder, "sunflower", 5)?.hits.len(), 1);
     Ok(())
 }

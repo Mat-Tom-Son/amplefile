@@ -1,0 +1,621 @@
+//! Ephemeral file-window inverses. The window holds opaque, one-use tokens;
+//! ownership, History points and the observed filesystem entries stay here.
+use crate::{Server, WindowAction};
+use amplefile_core::{self as core, CheckpointGuard, ConnectedFolder, Registry};
+use amplefile_platform::{Entry, system_trash};
+use serde_json::{Value, json};
+use std::{
+    collections::VecDeque,
+    fs, io,
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+};
+use uuid::Uuid;
+
+fn changed(s: &str) -> io::Error {
+    io::Error::other(s)
+}
+fn text<'a>(v: &'a Value, k: &str) -> io::Result<&'a str> {
+    v[k].as_str()
+        .ok_or_else(|| changed("The file operation did not report its recovery details."))
+}
+fn items<'a>(v: &'a Value, k: &str) -> impl DoubleEndedIterator<Item = &'a Value> {
+    v[k].as_array().into_iter().flatten()
+}
+#[derive(Clone)]
+struct Place {
+    path: PathBuf,
+    parent: (u64, u64),
+    owner: Option<String>,
+}
+impl Place {
+    fn new(s: &Server, r: &Registry, path: &Path) -> io::Result<Self> {
+        let parent = path
+            .parent()
+            .ok_or_else(|| changed("Missing parent."))?
+            .canonicalize()?;
+        let m = fs::metadata(&parent)?;
+        let path = parent.join(path.file_name().ok_or_else(|| changed("Missing name."))?);
+        let owner = s.window_scope(r, &path, true)?.map(|f| f.id.clone());
+        Ok(Self {
+            path,
+            parent: (m.dev(), m.ino()),
+            owner,
+        })
+    }
+    fn check(&self, s: &Server, r: &Registry) -> io::Result<()> {
+        let now = Self::new(s, r, &self.path)?;
+        if now.parent != self.parent || now.owner != self.owner || now.path != self.path {
+            return Err(changed(
+                "The original folder or its Connected Folder registration changed.",
+            ));
+        }
+        Ok(())
+    }
+}
+#[derive(Clone)]
+struct MoveTarget {
+    path: PathBuf,
+    owner: Option<String>,
+    // Nearest existing parent first. Stop at a Connected Folder, home or mount.
+    anchors: Vec<(PathBuf, (u64, u64))>,
+}
+impl MoveTarget {
+    fn new(s: &Server, r: &Registry, path: &Path) -> io::Result<Self> {
+        if !path.is_absolute()
+            || path
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+            || core::is_reserved_path(path)
+        {
+            return Err(changed("Choose an ordinary original location."));
+        }
+        let parent = path.parent().ok_or_else(|| changed("Missing parent."))?;
+        let owner = r.context(parent).map(|f| f.id.clone());
+        let home = std::env::var_os("HOME").and_then(|p| PathBuf::from(p).canonicalize().ok());
+        let boundary = owner
+            .as_deref()
+            .and_then(|o| r.select(o).ok().map(|f| f.root.as_path()))
+            .or(home.as_deref().filter(|h| parent.starts_with(h)));
+        let mut anchors = Vec::new();
+        for dir in parent.ancestors().take(17) {
+            if boundary.is_some_and(|root| !dir.starts_with(root)) {
+                break;
+            }
+            let m = match fs::symlink_metadata(dir) {
+                Ok(m) => m,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e),
+            };
+            if !m.is_dir() || dir.canonicalize()? != dir {
+                return Err(changed("The original folder path contains a link."));
+            }
+            let id = (m.dev(), m.ino());
+            if anchors
+                .first()
+                .is_some_and(|(_, a): &(PathBuf, (u64, u64))| a.0 != id.0)
+            {
+                break;
+            }
+            // A filesystem root is not an authority to create missing system directories.
+            if boundary.is_none() && dir.parent().is_none() {
+                break;
+            }
+            anchors.push((dir.to_owned(), id));
+            if Some(dir) == boundary {
+                break;
+            }
+        }
+        if anchors.is_empty() {
+            return Err(changed("The original folder is unavailable."));
+        }
+        let target = Self {
+            path: path.into(),
+            owner,
+            anchors,
+        };
+        let anchor = &target.anchors[0].0;
+        let next = path
+            .strip_prefix(anchor)
+            .ok()
+            .and_then(|p| p.components().next())
+            .ok_or_else(|| changed("Missing target name."))?;
+        target.scope(s, r, &anchor.join(next))?;
+        Ok(target)
+    }
+    fn scope(&self, s: &Server, r: &Registry, path: &Path) -> io::Result<()> {
+        if s.window_scope(r, path, true)?.map(|f| &f.id) != self.owner.as_ref() {
+            return Err(changed(
+                "The original destination changed Connected Folders.",
+            ));
+        }
+        Ok(())
+    }
+    fn parents(
+        &self,
+        s: &Server,
+        r: &Registry,
+        made: &std::collections::HashMap<PathBuf, (u64, u64)>,
+    ) -> io::Result<core::MoveParents> {
+        let parent = self.path.parent().unwrap();
+        for dir in parent.ancestors().take(17) {
+            let m = match fs::symlink_metadata(dir) {
+                Ok(m) => m,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e),
+            };
+            let recorded = made
+                .get(dir)
+                .copied()
+                .or_else(|| self.anchors.iter().find(|(d, _)| d == dir).map(|(_, k)| *k));
+            let id = (m.dev(), m.ino());
+            if !m.is_dir() || dir.canonicalize()? != dir || recorded != Some(id) {
+                return Err(changed(
+                    "A different folder occupies the original destination.",
+                ));
+            }
+            return core::recreate_move_parents(dir, id, parent, |p| self.scope(s, r, p));
+        }
+        Err(changed(
+            "The original location has no remaining parent folder.",
+        ))
+    }
+}
+enum Step {
+    History(ConnectedFolder, CheckpointGuard),
+    Move {
+        from: Place,
+        to: MoveTarget,
+        identity: (u64, u64),
+    },
+    Remove {
+        at: Place,
+        stamp: Vec<u8>,
+    },
+    PutBack {
+        at: Place,
+        id: String,
+    },
+    Recover {
+        at: Place,
+        id: String,
+    },
+}
+struct Plan {
+    label: String,
+    incomplete: Option<String>,
+    steps: VecDeque<Step>,
+}
+#[derive(Default)]
+pub(super) struct Tokens(VecDeque<(Uuid, Plan)>);
+impl Tokens {
+    fn save(&mut self, p: Plan) -> Uuid {
+        if self.0.len() >= 512 {
+            self.0.pop_front();
+        }
+        let token = Uuid::new_v4();
+        self.0.push_back((token, p));
+        token
+    }
+    fn take(&mut self, id: Uuid) -> Option<Plan> {
+        let i = self.0.iter().position(|r| r.0 == id)?;
+        self.0.remove(i).map(|r| r.1)
+    }
+}
+impl Server {
+    fn history_step(&self, r: &Registry, owner: &str, id: &str) -> io::Result<Step> {
+        let f = r.select(owner)?;
+        Ok(Step::History(
+            f.clone(),
+            core::checkpoint_guard(&self.root, f, id)?,
+        ))
+    }
+    fn remove_step(&self, r: &Registry, path: &Path) -> io::Result<Step> {
+        let at = Place::new(self, r, path)?;
+        let stamp = core::entry_tree_stamp(&at.path)?;
+        Ok(Step::Remove { at, stamp })
+    }
+    fn move_step(&self, r: &Registry, current: &Path, previous: &Path) -> io::Result<Step> {
+        let from = Place::new(self, r, current)?;
+        let to = MoveTarget::new(self, r, previous)?;
+        let identity = Entry::open(&from.path)?.identity();
+        Ok(Step::Move { from, to, identity })
+    }
+    fn issue(&self, p: Plan, out: &mut Value) {
+        if p.steps.is_empty() {
+            return;
+        }
+        if let Ok(mut tokens) = self.file_undo.lock() {
+            let label = p.label.clone();
+            out["fileUndo"] = json!({"token":tokens.save(p),"label":label});
+        }
+    }
+    pub(super) fn record_window_change(&self, r: &Registry, a: &WindowAction, out: &mut Value) {
+        match self.inverse_for(r, a, out) {
+            Ok(Some(p)) => self.issue(p, out),
+            Ok(None) => {}
+            Err(e) => out["fileUndo"] = json!({"unavailable":e.to_string()}),
+        }
+    }
+    fn inverse_for(&self, r: &Registry, a: &WindowAction, v: &Value) -> io::Result<Option<Plan>> {
+        let mut steps = vec![];
+        let mut incomplete = None;
+        let label = match a {
+            WindowAction::RestoreHistory { folder, .. }
+            | WindowAction::UndoWorkerChanges { folder, .. } => {
+                steps.push(self.history_step(r, folder, text(v, "safetyCheckpointId")?)?);
+                if matches!(a, WindowAction::UndoWorkerChanges { .. }) {
+                    "Worker Changes".into()
+                } else {
+                    "Restore from History".into()
+                }
+            }
+            WindowAction::Create { parent, name, .. } => {
+                let path = parent.join(name);
+                if let Some(cp) = v["safetyCheckpointId"].as_str() {
+                    let f = r
+                        .context(&path)
+                        .ok_or_else(|| changed("The Connected Folder changed."))?;
+                    steps.push(self.history_step(r, &f.id, cp)?);
+                } else {
+                    steps.push(self.remove_step(r, &path)?);
+                }
+                format!("Create {name}")
+            }
+            WindowAction::Rename { path, name } => {
+                let parent = path
+                    .parent()
+                    .ok_or_else(|| changed("Missing rename parent."))?;
+                if let Some(cp) = v["safetyCheckpointId"].as_str() {
+                    let f = r
+                        .context(&parent.join(name))
+                        .ok_or_else(|| changed("The Connected Folder changed."))?;
+                    steps.push(self.history_step(r, &f.id, cp)?);
+                } else {
+                    steps.push(self.move_step(r, &parent.join(name), path)?);
+                }
+                format!(
+                    "Rename {}",
+                    path.file_name().unwrap_or_default().to_string_lossy()
+                )
+            }
+            WindowAction::Trash { .. } => {
+                for row in items(v, "recoveries").rev() {
+                    if let Some(id) = row["trashId"].as_str() {
+                        steps.push(Step::PutBack {
+                            at: Place::new(self, r, Path::new(text(row, "path")?))?,
+                            id: id.into(),
+                        });
+                    } else {
+                        let f = r.select(text(row, "connectedFolderId")?)?;
+                        if let Some(id) = row["recovery"]["entryId"].as_str() {
+                            steps.push(Step::Recover {
+                                at: Place::new(self, r, &f.root.join(text(row, "path")?))?,
+                                id: id.into(),
+                            });
+                        } else {
+                            steps.push(self.history_step(
+                                r,
+                                &f.id,
+                                text(row, "safetyCheckpointId")?,
+                            )?);
+                        }
+                    }
+                }
+                "Move to Trash".into()
+            }
+            WindowAction::PutBack { .. } => {
+                if v["sourceRetained"] == true {
+                    return Err(changed(
+                        "The original is still in Trash. The restored copy remains in its folder.",
+                    ));
+                }
+                if let Some(row) = v["restorePoint"].as_object() {
+                    let row = Value::Object(row.clone());
+                    steps.push(self.history_step(
+                        r,
+                        text(&row, "connectedFolderId")?,
+                        text(&row, "checkpointId")?,
+                    )?);
+                } else {
+                    steps.push(self.remove_step(r, Path::new(text(v, "path")?))?);
+                }
+                "Put Back".into()
+            }
+            WindowAction::Compress { .. }
+            | WindowAction::Extract { .. }
+            | WindowAction::Paste { .. }
+            | WindowAction::ResolveTransfer { .. } => {
+                if v["cancelled"] == true {
+                    return Ok(None);
+                }
+                if let Some(bad) = items(v, "replaced")
+                    .find(|row| matches!(row["recovery"].as_str(), Some("trash" | "gone")))
+                {
+                    return Err(changed(&format!(
+                        "The replacement at {} {}.",
+                        text(bad, "path")?,
+                        if bad["recovery"] == "trash" {
+                            "can be put back from Trash"
+                        } else {
+                            "could not be kept in Trash"
+                        }
+                    )));
+                }
+                let incomplete_move = items(v, "partlyRemoved").next().is_some()
+                    || items(v, "leftInTarget").next().is_some()
+                    || items(v, "notRemoved").next().is_some();
+                let completed_move =
+                    |m: &Value| !items(v, "partlyRemoved").any(|p| p["path"] == m["from"]);
+                let moving = items(v, "moves").any(completed_move);
+                if incomplete_move {
+                    let note = "Some sources were retained or only partly removed. Their copies remain in the destination.";
+                    if !moving {
+                        return Err(changed(note));
+                    }
+                    incomplete = Some(note.to_owned());
+                }
+                let physical_move = moving
+                    && (incomplete_move
+                        || items(v, "merged").next().is_some()
+                        || items(v, "replaced").next().is_some()
+                        || items(v, "moves").any(|m| {
+                            let place = |k: &str| {
+                                m[k].as_str()
+                                    .and_then(|p| r.context(Path::new(p)))
+                                    .map(|f| &f.id)
+                            };
+                            place("to").is_none() || place("from") != place("to")
+                        }));
+                if physical_move {
+                    for row in items(v, "moves").filter(|a| completed_move(a)).rev() {
+                        steps.push(self.move_step(
+                            r,
+                            Path::new(text(row, "to")?),
+                            Path::new(text(row, "from")?),
+                        )?);
+                    }
+                } else {
+                    for point in items(v, "restorePoints").rev() {
+                        if items(v, "replaced").any(|p| p["checkpointId"] == point["checkpointId"])
+                        {
+                            continue;
+                        }
+                        steps.push(self.history_step(
+                            r,
+                            text(point, "connectedFolderId")?,
+                            text(point, "checkpointId")?,
+                        )?);
+                    }
+                    for path in items(v, "written").filter_map(Value::as_str).map(Path::new) {
+                        if r.context(path).is_none() {
+                            if moving {
+                                return Err(changed(
+                                    "The move merged content across folders. Its completed items can be restored individually.",
+                                ));
+                            }
+                            steps.push(self.remove_step(r, path)?);
+                        }
+                    }
+                }
+                for row in items(v, "replaced").rev() {
+                    if let Some(id) = row["entryId"].as_str() {
+                        steps.push(Step::Recover {
+                            at: Place::new(self, r, Path::new(text(row, "path")?))?,
+                            id: id.into(),
+                        });
+                    } else {
+                        steps.push(self.history_step(
+                            r,
+                            text(row, "connectedFolderId")?,
+                            text(row, "checkpointId")?,
+                        )?);
+                    }
+                }
+                match v["mode"].as_str() {
+                    Some("compress") => "Compress",
+                    Some("extract") => "Extract",
+                    Some("move") => "Move",
+                    _ => "Copy",
+                }
+                .into()
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(Plan {
+            label,
+            incomplete,
+            steps: steps.into(),
+        }))
+    }
+    pub(super) fn reverse_file_change(
+        &self,
+        r: &Registry,
+        id: Uuid,
+        receipt: Uuid,
+    ) -> io::Result<Value> {
+        let mut plan = self
+            .file_undo
+            .lock()
+            .map_err(|_| changed("File Undo is unavailable."))?
+            .take(id)
+            .ok_or_else(|| changed("This file change is no longer available to undo."))?;
+        let mut folders = Vec::new();
+        for step in &plan.steps {
+            match step {
+                Step::History(f, _) => folders.push(f.id.clone()),
+                Step::Move { from, to, .. } => {
+                    folders.extend(from.owner.iter().chain(&to.owner).cloned())
+                }
+                Step::Remove { at, .. } | Step::Recover { at, .. } | Step::PutBack { at, .. } => {
+                    folders.extend(at.owner.clone())
+                }
+            }
+        }
+        folders.sort();
+        folders.dedup();
+        let mut reverse = VecDeque::new();
+        let mut created_parents = std::collections::HashMap::new();
+        let mut completed = 0usize;
+        let moves_only = plan
+            .steps
+            .iter()
+            .all(|step| matches!(step, Step::Move { .. }));
+        let mut notes = vec![];
+        let result = self.automations.while_folders_idle(&folders, || {
+            for f in &folders {
+                self.assert_settled(r.select(f)?)?;
+            }
+            while let Some(step) = plan.steps.front() {
+                let next = match self.run_step(r, step, receipt, &mut created_parents) {
+                    Ok(next) => next,
+                    Err(e) if moves_only && e.kind() != io::ErrorKind::WouldBlock => {
+                        if let Step::Move { from, .. } = step {
+                            notes.push(format!("{}: {}", from.path.display(), e));
+                        }
+                        plan.steps.pop_front();
+                        continue;
+                    }
+                    Err(e) => return Err(e),
+                };
+                let step = plan.steps.pop_front().unwrap();
+                for other in &mut plan.steps {
+                    if let Step::History(folder, guard) = other {
+                        if let Step::History(_, actual) = &next {
+                            guard.carry_result(actual);
+                        }
+                        let removed = match &step {
+                            Step::Move { from, .. } => Some(from),
+                            Step::Remove { at, .. } => Some(at),
+                            _ => None,
+                        };
+                        if let Some(p) = removed
+                            && p.owner.as_deref() == Some(&folder.id)
+                            && let Ok(rel) = p.path.strip_prefix(&folder.root)
+                        {
+                            guard.mark_removed(rel);
+                        }
+                    }
+                }
+                reverse.push_front(next);
+                completed += 1;
+            }
+            Ok(())
+        });
+        let mut out = json!({"completed":completed,"label":plan.label});
+        if let Err(e) = result {
+            if completed == 0 && e.kind() == io::ErrorKind::WouldBlock {
+                self.issue(plan, &mut out);
+                out["retry"] = json!(true);
+                out["error"] = json!(e.to_string());
+                return Ok(out);
+            }
+            if completed == 0 {
+                return Err(e);
+            }
+            out["partial"] = json!(true);
+            out["error"] = json!(e.to_string());
+        }
+        if let Some(note) = plan.incomplete.take() {
+            notes.push(note);
+        }
+        if !notes.is_empty() {
+            if let Some(previous) = out["error"].as_str() {
+                notes.push(previous.to_string());
+            }
+            let message = notes.join(" ");
+            if completed == 0 {
+                return Err(changed(&message));
+            }
+            out["partial"] = json!(true);
+            out["error"] = json!(message);
+        }
+        plan.steps = reverse;
+        self.issue(plan, &mut out);
+        Ok(out)
+    }
+    fn run_step(
+        &self,
+        r: &Registry,
+        step: &Step,
+        receipt: Uuid,
+        created_parents: &mut std::collections::HashMap<PathBuf, (u64, u64)>,
+    ) -> io::Result<Step> {
+        match step {
+            Step::History(f, guard) => {
+                let result = core::restore_guarded_checkpoint(&self.root, f, guard)?;
+                self.history_step(r, &f.id, &result.safety_checkpoint_id)
+            }
+            Step::Move { from, to, identity } => {
+                from.check(self, r)?;
+                let mut parents = to.parents(self, r, created_parents)?;
+                to.scope(self, r, &to.path)?;
+                let moved = core::move_back(&self.root, &from.path, &to.path, *identity)?;
+                if !moved.original_removed || moved.partly_removed {
+                    return Err(changed(&format!(
+                        "A copy was placed at {}. {}",
+                        moved.path.display(),
+                        moved.note.unwrap_or_default()
+                    )));
+                }
+                parents.keep();
+                created_parents.extend(parents.created.iter().cloned());
+                self.move_step(r, &to.path, &from.path)
+            }
+            Step::Remove { at, stamp } => {
+                at.check(self, r)?;
+                let entry = Entry::open(&at.path)?;
+                if &core::entry_tree_stamp(&at.path)? != stamp {
+                    return Err(changed(
+                        "The item changed after this operation and was left in place.",
+                    ));
+                }
+                entry.check()?;
+                if let Some(o) = &at.owner {
+                    let f = r.select(o)?;
+                    let d = core::delete_entry(
+                        &self.root,
+                        f,
+                        at.path.strip_prefix(&f.root).map_err(io::Error::other)?,
+                        &receipt.to_string(),
+                    )?;
+                    if let Some(id) = d.recovery["entryId"].as_str() {
+                        Ok(Step::Recover {
+                            at: at.clone(),
+                            id: id.into(),
+                        })
+                    } else {
+                        self.history_step(r, o, &d.safety_checkpoint_id)
+                    }
+                } else {
+                    #[cfg(target_os = "linux")]
+                    {
+                        Ok(Step::PutBack {
+                            at: at.clone(),
+                            id: system_trash::put_with_id(&entry)?,
+                        })
+                    }
+                    #[cfg(not(target_os = "linux"))]
+                    {
+                        Err(changed("Use Move to Trash for this file."))
+                    }
+                }
+            }
+            Step::PutBack { at, id } => {
+                at.check(self, r)?;
+                let result = self.put_back_from_trash(r, id)?;
+                self.remove_step(r, Path::new(text(&result, "path")?))
+            }
+            Step::Recover { at, id } => {
+                at.check(self, r)?;
+                let f = r.select(
+                    at.owner
+                        .as_deref()
+                        .ok_or_else(|| changed("Missing Connected Folder."))?,
+                )?;
+                let result = core::restore_recently_deleted(&self.root, id)?;
+                self.remove_step(r, &f.root.join(text(&result.restored, "path")?))
+            }
+        }
+    }
+}

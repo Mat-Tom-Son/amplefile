@@ -19,6 +19,24 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new(&format!("{cmd}-w"), CloseTab, None),
         KeyBinding::new("ctrl-tab", NextTab, None),
         KeyBinding::new("ctrl-shift-tab", PriorTab, None),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-shift-]"
+            } else {
+                "ctrl-pagedown"
+            },
+            NextTab,
+            None,
+        ),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-shift-["
+            } else {
+                "ctrl-pageup"
+            },
+            PriorTab,
+            None,
+        ),
     ]);
 }
 pub enum TabEvent {

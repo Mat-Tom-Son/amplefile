@@ -81,7 +81,7 @@ mod linux {
         }
         Ok(())
     }
-    pub fn put(entry: &Entry) -> io::Result<()> {
+    pub fn put_with_id(entry: &Entry) -> io::Result<String> {
         let home = data_home()?;
         fs::DirBuilder::new()
             .recursive(true)
@@ -161,7 +161,17 @@ mod linux {
                 return Err(e);
             }
             match entry.move_into(&files, &name) {
-                Ok(_) => return Ok(()),
+                Ok(path) => {
+                    let payload = fs::symlink_metadata(&path)?;
+                    if (payload.dev(), payload.ino()) != entry.identity() {
+                        return Err(conflict());
+                    }
+                    return Ok(format!(
+                        "{}.{}",
+                        identifier(&info_path, &metadata.metadata()?),
+                        identifier(&path, &payload)
+                    ));
+                }
                 Err(e) => {
                     // Preserve recovery metadata if the rename landed and syncing failed.
                     if fs::symlink_metadata(files.join(&name))
@@ -182,13 +192,19 @@ mod linux {
             "Could not reserve a name in Trash.",
         ))
     }
-    pub use super::linux_records::put_back;
+
     pub(super) use super::linux_records::records;
+}
+#[cfg(target_os = "linux")]
+pub use linux::put_with_id;
+#[cfg(target_os = "linux")]
+pub fn put(entry: &Entry) -> io::Result<()> {
+    put_with_id(entry).map(|_| ())
 }
 #[cfg(target_os = "linux")]
 use linux::records;
 #[cfg(target_os = "linux")]
-pub use linux::{put, put_back};
+pub use linux_records::{PutBackFiles, PutBackPlan, prepare_put_back};
 #[cfg(target_os = "macos")]
 pub fn put(entry: &Entry) -> io::Result<()> {
     entry.check()?;
@@ -197,15 +213,25 @@ pub fn put(entry: &Entry) -> io::Result<()> {
 #[cfg(target_os = "macos")]
 fn records() -> io::Result<Vec<Record>> {
     let root = PathBuf::from(env::var_os("HOME").ok_or_else(conflict)?).join(".Trash");
-    let mut roots = vec![root];
+    let mut roots = vec![];
+    if fs::symlink_metadata(&root).is_ok_and(|m| m.is_dir()) {
+        roots.push(root);
+    }
     if let Ok(volumes) = fs::read_dir("/Volumes") {
-        for v in volumes {
-            let dir = v?
-                .path()
-                .join(".Trashes")
-                .join(rustix::process::getuid().as_raw().to_string());
-            if dir.is_dir() {
-                roots.push(dir);
+        for volume in volumes {
+            let top = volume?.path();
+            let Ok(top_meta) = fs::symlink_metadata(&top) else {
+                continue;
+            };
+            if !top_meta.is_dir() {
+                continue;
+            }
+            let shared = top.join(".Trashes");
+            let personal = shared.join(rustix::process::getuid().as_raw().to_string());
+            if [&shared, &personal].iter().all(|p| {
+                fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && m.dev() == top_meta.dev())
+            }) {
+                roots.push(personal);
             }
         }
     }
@@ -253,15 +279,68 @@ struct Record {
     info: Option<PathBuf>,
     row: TrashItem,
 }
-pub fn list() -> io::Result<Vec<TrashItem>> {
-    let mut items = records()?.into_iter().map(|r| r.row).collect::<Vec<_>>();
-    items.sort_by(|a, b| {
+const MAX_LISTED: usize = 10_000;
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Listing {
+    pub items: Vec<TrashItem>,
+    pub truncated: bool,
+    pub total_items: usize,
+    pub stray_records: usize,
+    pub empty_token: String,
+    pub put_back_available: bool,
+}
+fn leftovers() -> io::Result<Vec<(PathBuf, String)>> {
+    #[cfg(target_os = "linux")]
+    {
+        linux_records::strays()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Ok(vec![])
+    }
+}
+fn digest<'a>(items: impl Iterator<Item = &'a str>, strays: &[(PathBuf, String)]) -> String {
+    let mut keys = items
+        .map(|id| ("item", id))
+        .chain(strays.iter().map(|(_, id)| ("record", id.as_str())))
+        .collect::<Vec<_>>();
+    keys.sort_unstable();
+    let mut hash = Sha256::new();
+    for (kind, id) in keys {
+        hash.update(kind.as_bytes());
+        hash.update([0]);
+        hash.update(id.as_bytes());
+        hash.update([0]);
+    }
+    format!("{:x}", hash.finalize())
+}
+pub fn listing() -> io::Result<Listing> {
+    let mut items = records()?;
+    let stray = leftovers()?;
+    let token = digest(items.iter().map(|r| r.row.id.as_str()), &stray);
+    items.sort_by(|first, second| {
+        let (a, b) = (&first.row, &second.row);
         b.deleted_at
             .cmp(&a.deleted_at)
             .then_with(|| a.name.cmp(&b.name))
             .then_with(|| a.id.cmp(&b.id))
     });
-    Ok(items)
+    let total = items.len();
+    items.truncate(MAX_LISTED);
+    #[cfg(target_os = "linux")]
+    linux_records::measure_visible(&mut items);
+    Ok(Listing {
+        items: items.into_iter().map(|r| r.row).collect(),
+        total_items: total,
+        truncated: total > MAX_LISTED,
+        stray_records: stray.len(),
+        empty_token: token,
+        put_back_available: cfg!(target_os = "linux"),
+    })
+}
+pub fn list() -> io::Result<Vec<TrashItem>> {
+    Ok(listing()?.items)
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -269,11 +348,32 @@ pub struct PurgeResult {
     pub removed: Vec<String>,
     pub failed: Vec<(String, String)>,
     pub not_found: Vec<String>,
+    pub stray_records_removed: usize,
 }
 
 pub fn delete_selected(ids: &[String]) -> io::Result<PurgeResult> {
+    delete_records(records()?, ids)
+}
+pub fn empty_reviewed(token: &str) -> io::Result<PurgeResult> {
+    let rows = records()?;
+    let strays = leftovers()?;
+    if digest(rows.iter().map(|r| r.row.id.as_str()), &strays) != token {
+        return Err(conflict());
+    }
+    let ids = rows.iter().map(|r| r.row.id.clone()).collect::<Vec<_>>();
+    let mut result = delete_records(rows, &ids)?;
+    #[cfg(target_os = "linux")]
+    for (path, id) in strays {
+        match linux_records::remove_stray(&path, &id) {
+            Ok(()) => result.stray_records_removed += 1,
+            Err(e) => result.failed.push((id, e.to_string())),
+        }
+    }
+    Ok(result)
+}
+fn delete_records(rows: Vec<Record>, ids: &[String]) -> io::Result<PurgeResult> {
     use std::collections::HashMap;
-    let mut slots = records()?
+    let mut slots = rows
         .into_iter()
         .map(|s| (s.row.id.clone(), s))
         .collect::<HashMap<_, _>>();
@@ -281,6 +381,7 @@ pub fn delete_selected(ids: &[String]) -> io::Result<PurgeResult> {
         removed: vec![],
         failed: vec![],
         not_found: vec![],
+        stray_records_removed: 0,
     };
     for id in ids {
         let Some(slot) = slots.remove(id) else {

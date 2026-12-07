@@ -22,7 +22,7 @@ impl Store {
         let root = base.join("native-engine-v1");
         for path in [
             &root,
-            &root.join("turns"),
+            &crate::turn_updates_dir(base),
             &root.join("running"),
             &root.join("sessions"),
             &root.join("pi"),

@@ -108,7 +108,11 @@ impl Engine {
             match discover(self, h, &program, &self.inner.store.root) {
                 Ok(list) => models = list,
                 Err(e) => {
-                    status.readiness = HarnessReadiness::Unavailable;
+                    status.readiness = if e.kind() == io::ErrorKind::PermissionDenied {
+                        HarnessReadiness::SignInNeeded
+                    } else {
+                        HarnessReadiness::Unavailable
+                    };
                     status.detail = Some(e.to_string());
                 }
             }
@@ -271,7 +275,8 @@ fn discover(engine: &Engine, h: Harness, program: &Path, cwd: &Path) -> io::Resu
             }
         }
         Harness::Antigravity | Harness::Copilot => {
-            protocol::acp_init(&mut wire)?;
+            let info = protocol::acp_init(&mut wire)?;
+            protocol::authenticate_acp(&mut wire, &info, h)?;
             let session = wire.call("session/new", json!({"cwd":cwd,"mcpServers":[]}))?;
             if let Some(options) = session["configOptions"].as_array()
                 && let Some(selector) = options

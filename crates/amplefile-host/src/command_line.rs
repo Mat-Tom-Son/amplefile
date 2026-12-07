@@ -28,6 +28,10 @@ fn skill(home: &Path, target: &str) -> io::Result<PathBuf> {
     Ok(home.join(dir).join("skills/amplefile/SKILL.md"))
 }
 fn cli() -> io::Result<PathBuf> {
+    #[cfg(target_os = "linux")]
+    if let Some(image) = amplefile_platform::appimage::image_for_current_binary() {
+        return Ok(image);
+    }
     let cli = env::current_exe()?.with_file_name("amplefile");
     if !cli.is_file() {
         return Err(io::Error::new(

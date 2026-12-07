@@ -17,14 +17,15 @@ mod probe;
 mod process;
 pub use probe::{HarnessReadiness, HarnessStatus};
 mod collaboration;
+pub use collaboration::QuestionInput;
 mod copy_chat;
 mod interactions;
 mod job_output;
 mod jobs;
 mod operations;
 mod overview;
-mod steering;
 mod setup;
+mod steering;
 pub use setup::{HarnessUpdate, InstallOwner, SetupAction, SetupPhase, SetupRequest, SetupState};
 mod worktrees;
 pub use operations::EngineOperation;
@@ -38,9 +39,9 @@ mod store;
 mod tool_server;
 mod turn_journal;
 mod usage;
-pub use usage::TurnUsage;
 use requests::Admission;
 pub use tool_server::serve_harness_tools;
+pub use usage::TurnUsage;
 
 pub use harness::Harness;
 use serde::{Deserialize, Serialize};
@@ -167,9 +168,11 @@ struct ActiveTurn {
 }
 #[derive(Default)]
 struct State {
+    turns: Vec<std::thread::JoinHandle<()>>,
     active: HashMap<Uuid, ActiveTurn>,
     setups: HashMap<Harness, Arc<setup::Operation>>,
     shutting_down: bool,
+    queued_answers: std::collections::BTreeMap<String, collaboration::QueuedAnswer>,
     pending_handoffs: HashMap<(String, String), Uuid>,
     // A storage failure must remain visible even when a terminal receipt could not be saved.
     unsaved: HashMap<Uuid, TurnRecord>,
@@ -193,6 +196,11 @@ pub struct Engine {
     inner: Arc<Inner>,
 }
 
+/// Watch this directory for invalidation, then fetch current scoped records through the Engine.
+pub fn turn_updates_dir(state: &std::path::Path) -> std::path::PathBuf {
+    state.join("native-engine-v1/turns")
+}
+
 impl Engine {
     pub fn open(state_root: impl AsRef<Path>) -> io::Result<Self> {
         Self::open_with_programs(state_root, HashMap::new())
@@ -214,7 +222,9 @@ impl Engine {
         provider_budget_usd: Option<f64>,
     ) -> io::Result<Self> {
         if provider_budget_usd.is_some_and(|n| !n.is_finite() || n < 0.0) {
-            return Err(invalid("The request provider budget must be a nonnegative USD amount."));
+            return Err(invalid(
+                "The request provider budget must be a nonnegative USD amount.",
+            ));
         }
         let store = store::Store::open(state_root.as_ref())?;
         let mut graph = requests::Graph::open(&store, provider_budget_usd)?;
@@ -329,8 +339,15 @@ impl Engine {
         if state.shutting_down {
             return Err(io::Error::other("The Engine is shutting down."));
         }
-        if state.setups.get(&request.harness).is_some_and(|op| op.active()) {
-            return Err(io::Error::new(io::ErrorKind::WouldBlock,"This AI agent app is being set up in Settings."));
+        if state
+            .setups
+            .get(&request.harness)
+            .is_some_and(|op| op.active())
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "This AI agent app is being set up in Settings.",
+            ));
         }
         request.cwd = fs::canonicalize(&request.cwd)?;
         if !request.cwd.is_dir() {
@@ -457,11 +474,11 @@ impl Engine {
                 cancelled: cancelled.clone(),
             },
         );
-        drop(state);
+        state.turns.retain(|thread| !thread.is_finished());
         let engine = self.clone();
         let accepted = record.clone();
         let id = record.request.id;
-        if let Err(error) = std::thread::Builder::new()
+        match std::thread::Builder::new()
             .name("amplefile-turn".into())
             .spawn(move || {
                 let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -487,10 +504,13 @@ impl Engine {
                     ))
                 });
                 engine.finish(id, outcome);
-            })
-        {
-            self.finish(id, Err(error));
-            return self.get(id);
+            }) {
+            Ok(thread) => state.turns.push(thread),
+            Err(error) => {
+                drop(state);
+                self.finish(id, Err(error));
+                return self.get(id);
+            }
         }
         Ok(record)
     }
@@ -540,18 +560,28 @@ impl Engine {
     pub fn shutdown(&self) {
         let mut state = lock(&self.inner.state);
         state.shutting_down = true;
-        for op in state.setups.values() { op.cancel(); }
+        for op in state.setups.values() {
+            op.cancel();
+        }
         self.inner.drained.notify_all();
         for active in state.active.values() {
             active.cancelled.store(true, Ordering::Release);
         }
+        let turns = std::mem::take(&mut state.turns);
         drop(state);
         self.inner.jobs.close();
+        // A terminal turn can still be evaluating queued answers and parent
+        // deliveries. Join it before releasing the profile for the next launch.
+        for turn in turns {
+            let _ = turn.join();
+        }
         let state = lock(&self.inner.state);
         drop(
             self.inner
                 .drained
-                .wait_while(state, |s| !s.active.is_empty() || s.setups.values().any(|op|op.active()))
+                .wait_while(state, |s| {
+                    !s.active.is_empty() || s.setups.values().any(|op| op.active())
+                })
                 .unwrap_or_else(|p| p.into_inner()),
         );
     }
@@ -591,6 +621,8 @@ impl Engine {
         } else {
             outcome.err().map(|error| error.to_string())
         };
+        let folder = active.record.connected_folder_id.clone();
+        let chat = active.record.request.chat_id.clone();
         active.record.ended_at_ms = Some(now());
         active.record.clear_interactions();
         if let Err(error) = self
@@ -607,6 +639,7 @@ impl Engine {
         self.inner.drained.notify_all();
         drop(state);
         if follow {
+            self.deliver_queued_answers(folder.as_deref(), &chat);
             self.follow(id);
         }
     }

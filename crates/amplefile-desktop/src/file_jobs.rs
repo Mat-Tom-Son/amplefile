@@ -14,6 +14,7 @@ struct Progress {
 }
 
 pub struct FileJobs {
+    pub(super) undo: crate::file_undo::Stacks,
     state: PathBuf,
     running: std::collections::BTreeMap<Uuid, Progress>,
     error: Option<String>,
@@ -23,6 +24,7 @@ impl FileJobs {
         Self {
             state,
             running: Default::default(),
+            undo: Default::default(),
             error: None,
         }
     }

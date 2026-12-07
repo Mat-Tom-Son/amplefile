@@ -145,29 +145,54 @@ impl Engine {
         Ok(result)
     }
     fn fork_session(&self, source: &TurnRecord, chat: &str, last: &str) -> io::Result<bool> {
-        if source.request.harness != Harness::Codex {
-            return Ok(false);
-        }
-        let Some(session) = source.session_id.as_ref() else {
+        let harness = source.request.harness;
+        let Some(session) = &source.session_id else {
             return Ok(false);
         };
-        let Some(bin) = self.executable(Harness::Codex) else {
+        let Some(bin) = self.executable(harness) else {
             return Ok(false);
+        };
+        let args = match harness {
+            Harness::Codex => ["app-server", "--listen", "stdio://"]
+                .map(OsString::from)
+                .to_vec(),
+            Harness::Antigravity => {
+                crate::setup::auth::antigravity_args(&self.inner.store.base, &bin)
+            }
+            Harness::Copilot => ["--acp", "--stdio"].map(OsString::from).to_vec(),
+            _ => return Ok(false),
         };
         let mut wire = Wire::launch_command(
-            self.external_command(Harness::Codex, &bin)?,
-            &["app-server", "--listen", "stdio://"].map(OsString::from),
+            self.external_command(harness, &bin)?,
+            &args,
             &source.request.cwd,
             Arc::new(AtomicBool::new(false)),
         )?;
-        protocol::codex_init(&mut wire)?;
-        let fork = wire.call(
-            "thread/fork",
-            json!({"threadId":session,"cwd":source.request.cwd}),
-        )?;
-        let Some(id) = fork["thread"]["id"]
+        let fork = if harness == Harness::Codex {
+            protocol::codex_init(&mut wire)?;
+            let result = wire.call(
+                "thread/fork",
+                json!({"threadId":session,"cwd":source.request.cwd}),
+            )?;
+            result["thread"]["id"].clone()
+        } else {
+            let info = protocol::acp_init(&mut wire)?;
+            if !info
+                .pointer("/agentCapabilities/sessionCapabilities/fork")
+                .is_some_and(serde_json::Value::is_object)
+            {
+                return Ok(false);
+            }
+            protocol::authenticate_acp(&mut wire, &info, harness)?;
+            let result = wire.call(
+                "session/fork",
+                json!({"sessionId":session,"cwd":source.request.cwd,"mcpServers":[]}),
+            )?;
+            result["sessionId"].clone()
+        };
+        let Some(id) = fork
             .as_str()
-            .filter(|v| !v.is_empty() && *v != session)
+            .filter(|v| !v.is_empty() && v.len() <= 4096 && *v != session)
         else {
             return Ok(false);
         };

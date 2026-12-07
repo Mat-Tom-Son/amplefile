@@ -54,8 +54,17 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     let mut new_window = String::new();
     wait_until(
         || {
-            new_window =
-                xd(&["search", "--onlyvisible", "--class", "com.amplefile.desktop.rust-development"]).unwrap_or_default().lines().find(|w|*w!=first).unwrap_or("").to_owned();
+            new_window = xd(&[
+                "search",
+                "--onlyvisible",
+                "--class",
+                "com.amplefile.desktop.rust-development",
+            ])
+            .unwrap_or_default()
+            .lines()
+            .find(|w| *w != first)
+            .unwrap_or("")
+            .to_owned();
             !new_window.is_empty()
         },
         "new home window",
@@ -88,10 +97,26 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         )?;
     }
     capture(&second, evidence, "external-create.png")?;
-    let size_text=||Command::new("import").args(["-window",&second,"-crop","115x19+1155+305","-depth","8","gray:-"]).output().map(|o|o.stdout);
-    let before=size_text()?;
-    image::RgbImage::from_pixel(190,165,image::Rgb([51u8,190,104])).save(&path)?;
-    wait_until(||size_text().is_ok_and(|p|p!=before),"visible selected Info size after external edit")?;
+    let size_text = || {
+        Command::new("import")
+            .args([
+                "-window",
+                &second,
+                "-crop",
+                "115x19+1155+305",
+                "-depth",
+                "8",
+                "gray:-",
+            ])
+            .output()
+            .map(|o| o.stdout)
+    };
+    let before = size_text()?;
+    image::RgbImage::from_pixel(190, 165, image::Rgb([51u8, 190, 104])).save(&path)?;
+    wait_until(
+        || size_text().is_ok_and(|p| p != before),
+        "visible selected Info size after external edit",
+    )?;
     wait_until(
         || fs::metadata(&path).is_ok_and(|m| m.len() > 0),
         "changed image",
@@ -100,7 +125,10 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     wait_until(
         || preview_color(&second, [51, 190, 104]),
         "externally changed preview",
-    ).inspect_err(|_|{let _=capture(&second,evidence,"changed-preview-failure.png");})?;
+    )
+    .inspect_err(|_| {
+        let _ = capture(&second, evidence, "changed-preview-failure.png");
+    })?;
     xd(&["key", "Escape"])?;
     let renamed = folder.join("Z folder");
     fs::rename(&new, &renamed)?;

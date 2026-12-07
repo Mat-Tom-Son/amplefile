@@ -245,9 +245,30 @@ impl Graph {
         out.sort_by(|a, b| b["updatedAt"].as_str().cmp(&a["updatedAt"].as_str()));
         out
     }
+    pub fn open_person_questions(&self, folder: Option<&str>, chat: &str) -> Vec<Value> {
+        let mut visible: Vec<_> = self.questions.values().filter(|q| {
+            if q["state"] != "open" || q["respondent"] != "person" { return false; }
+            q["requestId"].as_str().and_then(|id| self.records.get(id)).is_some_and(|r| {
+                r["owner"]["conversationId"] == chat && r["owner"]["connectedFolderId"].as_str() == folder
+            })
+        }).map(|q| json!({"questionId":q["questionId"], "requestId":q["requestId"], "text":q["text"],
+                          "options":q["options"].as_array().cloned().unwrap_or_default(), "askedAt":q["askedAt"]}))
+          .collect();
+        visible.sort_by(|a, b| {
+            (a["askedAt"].as_str(), a["questionId"].as_str())
+                .cmp(&(b["askedAt"].as_str(), b["questionId"].as_str()))
+        });
+        visible
+    }
+
     pub fn open_question_count(&self, id: &str) -> usize {
-        self.records.get(id).into_iter().flat_map(|r| rows(r, "questionIds"))
-            .filter_map(|k| self.questions.get(k.as_str()?)).filter(|q| q["state"] == "open").count()
+        self.records
+            .get(id)
+            .into_iter()
+            .flat_map(|r| rows(r, "questionIds"))
+            .filter_map(|k| self.questions.get(k.as_str()?))
+            .filter(|q| q["state"] == "open")
+            .count()
     }
     pub fn show(&self, id: &str) -> io::Result<Value> {
         let r = self
@@ -477,12 +498,19 @@ impl Graph {
                 let mut r = self.records.get(&rid).cloned().ok_or_else(missing)?;
                 self.check_budget(&r)?;
                 self.answer_owner(&q, &r, *owner)?;
-                if q["state"] != "open" || !r["stopRequestedAt"].is_null() {
+                if !(q["state"] == "open"
+                    || (q["state"] == "answered"
+                        && q.get("continuationTaskId") == Some(&Value::Null)
+                        && q["answer"] == *text))
+                    || !r["stopRequestedAt"].is_null()
+                {
                     return Err(invalid("This question has already closed."));
                 }
                 q["state"] = "answered".into();
                 q["answer"] = json!(text);
-                q["answeredAt"] = json!(at);
+                if q["answeredAt"].is_null() {
+                    q["answeredAt"] = json!(at);
+                }
                 q["updatedAt"] = json!(at);
                 q["continuationTaskId"] = json!(task);
                 q["answeredByConnectedFolderId"] = json!(owner);
@@ -501,6 +529,34 @@ impl Graph {
         };
         self.commit(c)?;
         Ok(rid)
+    }
+    pub fn queue_answer(&mut self, owner: Option<&str>, id: &str, text: &str) -> io::Result<()> {
+        let (mut q, r) = self.answering(owner, id)?;
+        self.check_budget(&r)?;
+        if !r["stopRequestedAt"].is_null()
+            || matches!(r["state"].as_str(), Some("stopped" | "expired"))
+        {
+            return Err(invalid("This request has closed."));
+        }
+        if q["state"] == "answered"
+            && q.get("continuationTaskId") == Some(&Value::Null)
+            && q["answer"] == text
+        {
+            return Ok(());
+        }
+        if q["state"] != "open" {
+            return Err(invalid("This question already has an answer."));
+        }
+        q["state"] = "answered".into();
+        q["updatedAt"] = stamp(now()).into();
+        q["answeredAt"] = q["updatedAt"].clone();
+        q["answeredByConnectedFolderId"] = json!(owner);
+        q["answer"] = text.into();
+        self.commit(Changes {
+            questions: vec![q],
+            ..Default::default()
+        })?;
+        self.refresh(r["requestId"].as_str().ok_or_else(missing)?)
     }
     fn answer_owner(&self, q: &Value, r: &Value, owner: Option<&str>) -> io::Result<()> {
         let expected = if q["respondent"] == "parent" {
@@ -532,14 +588,21 @@ impl Graph {
         receipt: Uuid,
         task: Uuid,
         owner: Option<&str>,
-        text: &str,
-        options: &[String],
-        respondent: &str,
+        input: crate::QuestionInput<'_>,
     ) -> io::Result<Value> {
+        let crate::QuestionInput {
+            text,
+            options,
+            respondent,
+            asynchronous,
+        } = input;
         let mut r = self.own(task, owner)?;
-        if !matches!(respondent, "person" | "parent")
-            || (respondent == "parent" && r["parentRequestId"].is_null())
-        {
+        let respondent = if respondent == "parent" && r["parentRequestId"].is_null() {
+            "person"
+        } else {
+            respondent
+        };
+        if !matches!(respondent, "person" | "parent") {
             return Err(invalid("This task has no such respondent."));
         }
         if text.trim().is_empty()
@@ -556,6 +619,9 @@ impl Graph {
         let at = stamp(now());
         let qid = id("q", receipt);
         let mut q = json!({"schema":"amplefile.request-question.v1","questionId":qid,"requestId":r["requestId"],"rootId":r["rootId"],"taskId":task,"respondent":respondent,"text":text,"askedAt":at,"updatedAt":at,"expiresAt":null,"state":"open","answer":null,"answeredAt":null,"continuationTaskId":null,"answeredByConnectedFolderId":null});
+        if asynchronous {
+            q["asynchronous"] = true.into();
+        }
         if !options.is_empty() {
             q["options"] = json!(options);
         }
@@ -664,6 +730,80 @@ impl Graph {
             self.refresh(&rid)?;
         }
         Ok(())
+    }
+    fn waiting_questions<'a>(&'a self, record: &'a Value) -> impl Iterator<Item = &'a Value> {
+        rows(record, "questionIds")
+            .filter_map(|id| self.questions.get(id.as_str()?))
+            .filter(|q| {
+                (q["state"] == "open"
+                    || (q["state"] == "answered"
+                        && q.get("continuationTaskId") == Some(&Value::Null)))
+                    && q["expiresAt"].as_str().is_none_or(|v| {
+                        DateTime::parse_from_rfc3339(v)
+                            .is_ok_and(|at| at.timestamp_millis() > now() as i64)
+                    })
+            })
+    }
+    pub fn note_child_read(&mut self, reader: &str, task: &str, result: bool) -> io::Result<()> {
+        let Some(child) = self.tasks.get(task).and_then(|key| self.records.get(key)) else {
+            return Ok(());
+        };
+        if rows(child, "turns")
+            .last()
+            .is_none_or(|t| t["taskId"] != task)
+        {
+            return Ok(());
+        }
+        let Some(mut parent) = child["parentRequestId"]
+            .as_str()
+            .and_then(|id| self.records.get(id))
+            .cloned()
+        else {
+            return Ok(());
+        };
+        if rows(&parent, "turns").last().is_none_or(|t| {
+            t["taskId"] != reader || !matches!(t["state"].as_str(), Some("running" | "accepted"))
+        }) {
+            return Ok(());
+        }
+        let (key, ids) = if result {
+            if !matches!(
+                child["state"].as_str(),
+                Some("done" | "partial" | "failed" | "stopped" | "expired")
+            ) {
+                return Ok(());
+            }
+            ("deliveredChildTaskIds", vec![task])
+        } else {
+            let questions: Vec<_> = self.waiting_questions(child).collect();
+            if questions.iter().any(|q| q["respondent"] != "person") {
+                return Ok(());
+            }
+            (
+                "seenQuestionIds",
+                questions
+                    .into_iter()
+                    .filter_map(|q| q["questionId"].as_str())
+                    .collect(),
+            )
+        };
+        let fresh: Vec<_> = ids
+            .into_iter()
+            .filter(|id| !rows(&parent, key).any(|seen| seen == *id))
+            .collect();
+        if fresh.is_empty() {
+            return Ok(());
+        }
+        if parent[key].is_null() {
+            parent[key] = json!([]);
+        }
+        for id in fresh {
+            push(&mut parent, key, json!(id))?;
+        }
+        self.commit(Changes {
+            records: vec![parent],
+            ..Default::default()
+        })
     }
     pub fn mark_read(&mut self, rid: &str, job: &str) -> io::Result<()> {
         let mut r = self.records.get(rid).cloned().ok_or_else(missing)?;
@@ -777,6 +917,21 @@ impl Graph {
                 || rows(r, "deliveredChildTaskIds").any(|v| v == task)
             {
                 continue;
+            }
+            if child["engineChild"].is_object() {
+                continue;
+            }
+            if last["state"] == "succeeded" && !rows(child, "results").any(|r| r["taskId"] == task)
+            {
+                let waiting: Vec<_> = self.waiting_questions(child).collect();
+                if !waiting.is_empty()
+                    && waiting.iter().all(|q| {
+                        q["respondent"] == "person"
+                            && rows(r, "seenQuestionIds").any(|seen| seen == &q["questionId"])
+                    })
+                {
+                    continue;
+                }
             }
             let mut payload = json!({"taskId":task,"state":child["state"]});
             let mut reports = vec![];
@@ -1043,16 +1198,15 @@ impl Graph {
                 "stopped"
             } else if r["limitHit"]["limit"] == "providerBudget" {
                 "failed"
-            } else if rows(&r, "questionIds").any(|v| {
-                v.as_str()
-                    .and_then(|s| self.questions.get(s))
-                    .is_some_and(|q| q["state"] == "open")
-            }) {
+            } else if self
+                .waiting_questions(&r)
+                .any(|q| q["asynchronous"] != true)
+            {
                 "waiting"
             } else if has("turns", "running") || has("turns", "accepted") || has("jobs", "running")
             {
                 "working"
-            } else if children.contains(&"waiting") {
+            } else if self.waiting_questions(&r).next().is_some() || children.contains(&"waiting") {
                 "waiting"
             } else if children
                 .iter()

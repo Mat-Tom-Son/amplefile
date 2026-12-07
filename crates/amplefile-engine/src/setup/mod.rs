@@ -274,7 +274,7 @@ fn private_dir(path: &Path) -> io::Result<()> {
             Err(e) => return Err(e),
         }
         match fs::DirBuilder::new().mode(0o700).create(&current) {
-            Ok(_) => {},
+            Ok(_) => {}
             Err(e)
                 if e.kind() == io::ErrorKind::AlreadyExists
                     && fs::symlink_metadata(&current)?.is_dir() => {}

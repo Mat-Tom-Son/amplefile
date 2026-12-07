@@ -63,3 +63,9 @@ Exercise invalid and future records, preset import/export, persistence failure, 
 undo/reset, device accent changes, and both mode variants. Inspect Settings at narrow widths, enlarged
 reading text, each palette, and high contrast. Verify actual conversation and file-list styling as
 well as the illustrative preview. No provider calls are needed.
+
+## Native desktop build
+
+The Rust desktop keeps its machine-local v2 preferences in `native-window/appearance.json` and up to 24 named presets in `native-window/appearance-presets.json` under the selected application profile. On a profile with the released renderer's records, the native reader opens an in-memory snapshot of its LevelDB and reads the two Appearance keys from the AmpleFile origin. Opening Appearance leaves those records untouched. The first explicit save creates the corresponding native record. Preset import and export use the released inert JSON format.
+
+All open native windows share preference changes. A Settings window retains up to 20 Undo steps from its own session and discards stale steps after a sibling changes preferences. File windows apply the palette, interface font, type size and density, while the Chat uses the reading font, size, measure, paragraph spacing, code font and message style. Device preferences are read locally. The [native Appearance qualification](../benchmarks/native/appearance/README.md) includes measured Linux pixels, both file windows, and the Settings Undo path.

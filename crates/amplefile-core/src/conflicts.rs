@@ -709,6 +709,8 @@ impl Staged {
                 let mut record = r.recovery;
                 record["recovery"] = record["kind"].take();
                 record["path"] = json!(&dest.path);
+                record["checkpointId"] = json!(&r.safety_checkpoint_id);
+                record["connectedFolderId"] = json!(&scope.id);
                 answer.restore_points.push(
                     json!({"connectedFolderId":scope.id,"checkpointId":r.safety_checkpoint_id}),
                 );
@@ -1157,6 +1159,60 @@ fn execute(
     }
     finish_arrivals(state, &reg, &staged_arrivals(&staged), &mut answer);
     Ok(answer)
+}
+
+/// A file-window inverse has one exact destination. Keep the same departure
+/// and arrival History as a forward transfer, including cross-volume moves.
+pub fn move_back(
+    state: &Path,
+    source: &Path,
+    target: &Path,
+    identity: (u64, u64),
+) -> io::Result<MovedPath> {
+    let reg = Registry::load(state)?;
+    if reg.context(source).is_none() && reg.context(target).is_none() {
+        return move_path(state, source, target, identity.0, identity.1);
+    }
+    let mut planner = Planner {
+        state,
+        registry: &reg,
+        cut: source.parent() != target.parent(),
+        plan: Placement::default(),
+    };
+    planner.item(
+        source,
+        target,
+        ConflictChoice::Skip,
+        ConflictChoice::Skip,
+        false,
+        0,
+    )?;
+    let u = planner
+        .plan
+        .units
+        .pop()
+        .ok_or_else(|| invalid("The original location is occupied."))?;
+    if u.target != target
+        || u.existing.is_some()
+        || (u.source_pin.device, u.source_pin.inode) != identity
+    {
+        return Err(invalid("The moved item or its destination changed."));
+    }
+    let mut answer = TransferAnswer {
+        mode: "move".into(),
+        ..Default::default()
+    };
+    capture_departures(state, &reg, std::slice::from_ref(&u), &mut answer)?;
+    let mut moved = move_path(state, source, target, identity.0, identity.1)?;
+    let arrival = Arrival::from_unit(&u, &moved.path, moved.original_removed);
+    finish_arrivals(state, &reg, &[arrival], &mut answer);
+    if let Some(error) = answer.failed {
+        moved.note = Some(format!(
+            "The item was placed, but History could not save its restore point. {}",
+            error["error"].as_str().unwrap_or("")
+        ));
+    }
+    Ok(moved)
 }
 
 fn finish_merges(

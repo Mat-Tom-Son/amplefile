@@ -416,7 +416,7 @@ impl FileManager {
             .flex_shrink_0()
             .w(px(self.side_width(window)))
             .h_full()
-            .bg(rgb(SIDE))
+            .bg(crate::appearance::sidebar_color())
             .border_r_1()
             .border_color(rgb(LINE))
             .child(body)
@@ -667,6 +667,9 @@ impl FileManager {
         let folder = file.kind == EntryKind::Folder;
         let mut out = div()
             .id(("entry", i))
+            .when(selected, |d| {
+                d.text_color(gpui::rgb(crate::appearance::selection_text()))
+            })
             .flex()
             .min_w_0()
             .items_center()
@@ -683,17 +686,19 @@ impl FileManager {
             .on_click(cx.listener(move |this, event: &ClickEvent, w, cx| {
                 let mods = event.modifiers();
                 this.select(i, mods.shift, mods.control || mods.platform, w, cx);
-                if let Some(path)=this.entries.get(i).map(|entry|entry.path.clone()){
+                if let Some(path) = this.entries.get(i).map(|entry| entry.path.clone()) {
                     // Some X11 devices count clicks across top-level windows.
                     // A double-click opens only the row pressed in this view.
-                    let previous=this.last_entry_click.replace(path.clone());
-                    if event.click_count()==2 && previous.as_ref()==Some(&path){
-                        this.last_entry_click=None;
-                        this.open_entry(i,w,cx)
+                    let previous = this.last_entry_click.replace(path.clone());
+                    if event.click_count() == 2 && previous.as_ref() == Some(&path) {
+                        this.last_entry_click = None;
+                        this.open_entry(i, w, cx)
                     }
                 }
             }));
-        if let Some(marker)=self.accessibility.row_bounds(&file.path,cx){out=out.relative().child(marker);}
+        if let Some(marker) = self.accessibility.row_bounds(&file.path, cx) {
+            out = out.relative().child(marker);
+        }
         if grid {
             out = out
                 .w(px(104.))
@@ -740,6 +745,9 @@ impl FileManager {
             if !self.compact(window) {
                 out = out.child(
                     caption(file.modified.map(date).unwrap_or_default())
+                        .when(selected, |d| {
+                            d.text_color(gpui::rgb(crate::appearance::selection_text()))
+                        })
                         .w(px(date_width))
                         .flex_shrink_0()
                         .truncate(),
@@ -747,6 +755,9 @@ impl FileManager {
             }
             out = out.child(
                 caption(file.size_bytes.map(bytes).unwrap_or_else(|| "–".into()))
+                    .when(selected, |d| {
+                        d.text_color(gpui::rgb(crate::appearance::selection_text()))
+                    })
                     .w(px(size_width))
                     .flex_shrink_0()
                     .pr(px(14.))
@@ -756,6 +767,9 @@ impl FileManager {
             if !self.compact(window) {
                 out = out.child(
                     caption(kind_label(&file))
+                        .when(selected, |d| {
+                            d.text_color(gpui::rgb(crate::appearance::selection_text()))
+                        })
                         .w(px(kind_width))
                         .flex_shrink_0()
                         .truncate(),
@@ -796,7 +810,13 @@ impl FileManager {
                         .child(
                             text_button(
                                 "confirm-name",
-                                if self.edits.busy { "Saving…" } else { "Save" },
+                                if self.edits.busy {
+                                    "Working…"
+                                } else if matches!(action, file_actions::NameAction::GoTo) {
+                                    "Go"
+                                } else {
+                                    "Save"
+                                },
                             )
                             .on_click(cx.listener(|this, _, w, cx| this.submit_name(w, cx))),
                         )
@@ -850,9 +870,38 @@ impl FileManager {
                             .map(|line| {
                                 let start = line * columns;
                                 let end = (start + columns).min(this.entries.len());
-                                row()
+                                let row = row()
                                     .w_full()
-                                    .children((start..end).map(|i| this.entry(i, w, cx)))
+                                    .children((start..end).map(|i| this.entry(i, w, cx)));
+                                // X11 sends a conventional wheel detent as three lines.
+                                // Pointing devices with continuous deltas keep GPUI's handling.
+                                row.when(cx.compositor_name() == "X11", |row| {
+                                    row.on_scroll_wheel(cx.listener(
+                                        |this, event: &gpui::ScrollWheelEvent, _, cx| {
+                                            let gpui::ScrollDelta::Lines(lines) = event.delta
+                                            else {
+                                                return;
+                                            };
+                                            if lines.x != 0. || lines.y.abs() != 3. {
+                                                return;
+                                            }
+                                            let scroll = this.scroll.0.borrow();
+                                            let Some(sizes) = scroll.last_item_size else {
+                                                return;
+                                            };
+                                            let max_y = (sizes.contents.height - sizes.item.height)
+                                                .max(px(0.));
+                                            let old = scroll.base_handle.offset();
+                                            let next =
+                                                (old.y + px(40.) * lines.y).clamp(-max_y, px(0.));
+                                            scroll.base_handle.set_offset(gpui::point(old.x, next));
+                                            cx.stop_propagation();
+                                            if old.y != next {
+                                                cx.notify();
+                                            }
+                                        },
+                                    ))
+                                })
                             })
                             .collect()
                     }),
@@ -874,12 +923,30 @@ impl FileManager {
             .gap(px(5.))
             .overflow_hidden()
             .child(icon("folder", 15., MUTED));
+        let total = self.entries.len();
+        let selected = self.selected.len();
+        let mut status = if selected > 0 {
+            format!("{selected} of {total} selected")
+        } else {
+            format!("{total} {}", if total == 1 { "item" } else { "items" })
+        };
+        if !self.recents
+            && let Some(space) = &self.drive_space
+        {
+            status.push_str(", ");
+            status.push_str(space);
+        }
+        let count = caption(status).ml_auto().flex_shrink_0().text_size(px(11.));
         if self.recents {
             let label = self
                 .cursor
                 .and_then(|i| self.entries.get(i))
                 .map_or_else(|| "Recents".into(), |f| f.path.display().to_string());
-            return area.child(pathbar.child(div().truncate().child(label)));
+            return area.child(
+                pathbar
+                    .child(div().min_w_0().truncate().child(label))
+                    .child(count),
+            );
         }
         let pieces: Vec<_> = self.path.ancestors().take(4).collect();
         for (i, p) in pieces.into_iter().rev().enumerate() {
@@ -898,7 +965,7 @@ impl FileManager {
                     .on_click(cx.listener(move |this, _, w, cx| this.go(path.clone(), w, cx))),
             );
         }
-        area.child(pathbar)
+        area.child(pathbar.when(!self.loading && self.error.is_none(), |p| p.child(count)))
     }
     fn search_results(&self, cx: &Context<Self>) -> Div {
         let mut controls = row().w_full().gap(px(5.)).px(px(8.)).py(px(5.)).child(
@@ -1415,41 +1482,159 @@ impl FileManager {
         view
     }
     fn transcript(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
-        use crate::transcript::{FirstMessage,LastMessage,PageUpMessages,PageDownMessages};
-        let focus=self.chat.transcript.focus.clone();
-        let mut log=column().id("transcript").flex_1().min_h_0().key_context("ChatTranscript").track_focus(&focus)
-            .on_action(cx.listener(|this,_:&FirstMessage,_,cx|{
-                this.chat.transcript.first();cx.notify();
-            })).on_action(cx.listener(|this,_:&LastMessage,_,cx|{this.chat.transcript.end();cx.notify();}))
-            .on_action(cx.listener(|this,_:&PageUpMessages,w,cx|{this.chat.transcript.page(-w.viewport_size().height*0.65);cx.notify();}))
-            .on_action(cx.listener(|this,_:&PageDownMessages,w,cx|{this.chat.transcript.page(w.viewport_size().height*0.65);cx.notify();}));
+        use crate::transcript::{FirstMessage, LastMessage, PageDownMessages, PageUpMessages};
+        self.chat.transcript.update_appearance(&self.chat.turns);
+        let focus = self.chat.transcript.focus.clone();
+        let mut log = column()
+            .id("transcript")
+            .flex_1()
+            .min_h_0()
+            .key_context("ChatTranscript")
+            .track_focus(&focus)
+            .on_action(cx.listener(|this, _: &FirstMessage, _, cx| {
+                this.chat.transcript.first();
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &LastMessage, _, cx| {
+                this.chat.transcript.end();
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &PageUpMessages, w, cx| {
+                this.chat.transcript.page(-w.viewport_size().height * 0.65);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &PageDownMessages, w, cx| {
+                this.chat.transcript.page(w.viewport_size().height * 0.65);
+                cx.notify();
+            }));
         if self.chat.transcript.virtualized() {
-            let list=gpui::list(self.chat.transcript.list.clone(),cx.processor(|this,i,w,cx|this.transcript_line(i,w,cx))).flex_1().min_h_0();
+            let list = gpui::list(
+                self.chat.transcript.list.clone(),
+                cx.processor(|this, i, w, cx| this.transcript_line(i, w, cx)),
+            )
+            .flex_1()
+            .min_h_0();
             log.child(list)
-        }else{
-            log=log.track_scroll(&self.chat.transcript.compact_scroll).overflow_y_scroll().py(px(4.));
-            for i in 0..self.chat.transcript.len(){log=log.child(self.transcript_line(i,window,cx));}
+        } else {
+            log = log
+                .track_scroll(&self.chat.transcript.compact_scroll)
+                .overflow_y_scroll()
+                .py(px(4.));
+            for i in 0..self.chat.transcript.len() {
+                log = log.child(self.transcript_line(i, window, cx));
+            }
             log
         }
     }
-    fn transcript_line(&mut self,index:usize,window:&mut Window,cx:&mut Context<Self>)->gpui::AnyElement {
+    fn transcript_line(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
         use crate::transcript::Line;
-        let wrap=column().w_full().px(px(12.)).py(px(5.));
-        let Some(line)=self.chat.transcript.line(index)else{return wrap.into_any_element();};
-        let text=match line {
-            Line::Portable(i)=>{let m=&self.chat.messages[i]; (m.id.clone(),m.role=="user",m.content.clone())}
-            Line::Prompt(i)=>{let t=&self.chat.turns[i];(t.user_message_id(),true,t.request.prompt.clone())}
-            Line::Reply(i)=>{let t=&self.chat.turns[i];(t.assistant_message_id(),false,t.reply.clone())}
-            Line::Error(i)=>{let t=&self.chat.turns[i];(format!("{}-error",t.request.id),false,t.error.clone().unwrap_or_default())}
-            Line::Working(i)=>{let t=&self.chat.turns[i];(format!("{}-working",t.request.id),false,format!("{} is working…",t.request.harness.label()))}
-            Line::Tool(i,j)=>{let tool=&self.chat.turns[i].tools[j];return wrap.child(caption(format!("{} · {}",tool.name,tool.status))).into_any_element();}
-            Line::Question=>return wrap.children(self.interaction_form(window,cx)).into_any_element(),
+        let wrap = column()
+            .w_full()
+            .max_w(px(crate::appearance::chat_width()))
+            .mx_auto()
+            .px(px(12.))
+            .py(px(5.));
+        let Some(line) = self.chat.transcript.line(index) else {
+            return wrap.into_any_element();
         };
-        let (id,user,content)=text;
-        let focus=self.chat.transcript.focus.clone();
-        wrap.child(column().p(px(9.)).gap(px(5.)).rounded(px(6.)).when(user,|d|d.bg(rgb(CONTROL)))
-            .child(caption(if user{"You"}else if self.agent{"AmpleFile Agent"}else{"Worker"}).on_mouse_down(gpui::MouseButton::Left, move|_,w,_|focus.focus(w)))
-            .child(TextView::markdown(gpui::SharedString::from(id),content,window,cx).selectable(true))).into_any_element()
+        let text = match line {
+            Line::Portable(i) => {
+                let m = &self.chat.messages[i];
+                (m.id.clone(), m.role == "user", m.content.clone())
+            }
+            Line::Prompt(i) => {
+                let t = &self.chat.turns[i];
+                (t.user_message_id(), true, t.request.prompt.clone())
+            }
+            Line::Reply(i) => {
+                let t = &self.chat.turns[i];
+                (t.assistant_message_id(), false, t.reply.clone())
+            }
+            Line::Error(i) => {
+                let t = &self.chat.turns[i];
+                (
+                    format!("{}-error", t.request.id),
+                    false,
+                    t.error.clone().unwrap_or_default(),
+                )
+            }
+            Line::Working(i) => {
+                let t = &self.chat.turns[i];
+                (
+                    format!("{}-working", t.request.id),
+                    false,
+                    format!("{} is working…", t.request.harness.label()),
+                )
+            }
+            Line::Tool(i, j) => {
+                let tool = &self.chat.turns[i].tools[j];
+                return wrap
+                    .child(caption(format!("{} · {}", tool.name, tool.status)))
+                    .into_any_element();
+            }
+            Line::Question => {
+                return wrap
+                    .children(self.interaction_form(window, cx))
+                    .into_any_element();
+            }
+        };
+        use crate::appearance as style;
+        use gpui_component::{ActiveTheme, text::TextViewStyle};
+        let accent = self
+            .folder
+            .as_ref()
+            .and_then(|f| self.extras.styles.get(&f.id))
+            .map_or_else(style::accent_roles, |folder| {
+                style::folder_roles(folder.color)
+            });
+        let markdown_style = TextViewStyle {
+            paragraph_gap: gpui::rems(style::paragraph_gap() / f32::from(window.rem_size())),
+            heading_base_font_size: px(style::reading_size()),
+            highlight_theme: cx.theme().highlight_theme.clone(),
+            code_block: gpui::StyleRefinement::default().font_family(style::code_family()),
+            is_dark: !style::is_light(),
+            ..Default::default()
+        };
+        let (id, user, content) = text;
+        let focus = self.chat.transcript.focus.clone();
+        wrap.child(
+            column()
+                .p(px(9.))
+                .gap(px(5.))
+                .rounded(px(6.))
+                .when(user, |d| {
+                    if style::quiet_messages() {
+                        d.bg(rgb(CONTROL))
+                    } else {
+                        d.bg(gpui::rgb(accent.soft))
+                            .text_color(gpui::rgb(accent.text))
+                    }
+                })
+                .child(
+                    caption(if user {
+                        "You"
+                    } else if self.agent {
+                        "AmpleFile Agent"
+                    } else {
+                        "Worker"
+                    })
+                    .on_mouse_down(gpui::MouseButton::Left, move |_, w, _| focus.focus(w)),
+                )
+                .child(
+                    TextView::markdown(gpui::SharedString::from(id), content, window, cx)
+                        .style(markdown_style)
+                        .font_family(style::reading_family())
+                        .text_size(px(style::reading_size()))
+                        .line_height(px(style::reading_leading()))
+                        .selectable(true),
+                ),
+        )
+        .into_any_element()
     }
     fn agent_overview(&self, cx: &Context<Self>) -> Stateful<Div> {
         let mut block = column()
@@ -1634,7 +1819,12 @@ impl FileManager {
         }
         match tab {
             PanelTab::Info => view = view.child(self.info(cx)).child(div().flex_1()),
-            PanelTab::Chat => view = view.child(self.transcript(window, cx)),
+            PanelTab::Chat => {
+                view = view.child(self.transcript(window, cx));
+                if let Some(cards) = self.question_cards(cx) {
+                    view = view.child(cards);
+                }
+            }
             PanelTab::History => {
                 let mut list = column()
                     .id("history")
@@ -1642,14 +1832,26 @@ impl FileManager {
                     .flex_1()
                     .p(px(12.))
                     .gap(px(8.));
-                let changes=&self.chat.worker_changes;
+                let changes = &self.chat.worker_changes;
                 if changes["beforeCheckpointId"].is_string() {
-                    let count=|key:&str| changes[key].as_array().map_or(0,Vec::len);
-                    let total=count("added")+count("changed")+count("removed")+count("moved");
-                    if total>0 {
-                        list=list.child(caption("Last Worker Turn"))
-                            .child(format!("{} added · {} changed · {} removed · {} moved",count("added"),count("changed"),count("removed"),count("moved")))
-                            .child(text_button("undo-worker-turn","Undo Worker Changes").on_click(cx.listener(|this,_,w,cx|this.undo_worker_interval(w,cx))));
+                    let count = |key: &str| changes[key].as_array().map_or(0, Vec::len);
+                    let total =
+                        count("added") + count("changed") + count("removed") + count("moved");
+                    if total > 0 {
+                        list = list
+                            .child(caption("Last Worker Turn"))
+                            .child(format!(
+                                "{} added · {} changed · {} removed · {} moved",
+                                count("added"),
+                                count("changed"),
+                                count("removed"),
+                                count("moved")
+                            ))
+                            .child(
+                                text_button("undo-worker-turn", "Undo Worker Changes").on_click(
+                                    cx.listener(|this, _, w, cx| this.undo_worker_interval(w, cx)),
+                                ),
+                            );
                     }
                 }
                 if self.chat.history.is_empty() {
@@ -1659,19 +1861,52 @@ impl FileManager {
                         "Connect this folder to use History."
                     }));
                 }
-                if let Some(restore)=self.chat.history_undo.clone() {
-                    list=list.child(text_button("undo-history-restore","Undo Restore").on_click(cx.listener(move |this,_,w,cx|this.restore_history(restore.clone(),w,cx))));
+                if let Some(restore) = self.chat.history_undo.clone() {
+                    list = list.child(
+                        text_button("undo-history-restore", "Undo Restore").on_click(cx.listener(
+                            move |this, _, w, cx| this.restore_history(restore.clone(), w, cx),
+                        )),
+                    );
                 }
-                for (i,item) in self.chat.history.iter().take(self.chat.history_limit).enumerate() {
-                    let mut row=div().flex().items_center().gap(px(6.)).rounded_md().bg(rgb(CONTROL)).p(px(9.))
-                        .child(column().flex_1().min_w_0().child(item.title.clone()).child(caption(item.detail.clone())));
-                    if let Some(restore)=item.restore.clone() {
-                        row=row.child(text_button(("restore-history",i),item.label).on_click(cx.listener(move|this,_,w,cx|this.restore_history(restore.clone(),w,cx))));
-                    } else {row=row.child(caption(item.label));}
-                    list=list.child(row);
+                for (i, item) in self
+                    .chat
+                    .history
+                    .iter()
+                    .take(self.chat.history_limit)
+                    .enumerate()
+                {
+                    let mut row = div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .rounded_md()
+                        .bg(rgb(CONTROL))
+                        .p(px(9.))
+                        .child(
+                            column()
+                                .flex_1()
+                                .min_w_0()
+                                .child(item.title.clone())
+                                .child(caption(item.detail.clone())),
+                        );
+                    if let Some(restore) = item.restore.clone() {
+                        row = row.child(text_button(("restore-history", i), item.label).on_click(
+                            cx.listener(move |this, _, w, cx| {
+                                this.restore_history(restore.clone(), w, cx)
+                            }),
+                        ));
+                    } else {
+                        row = row.child(caption(item.label));
+                    }
+                    list = list.child(row);
                 }
-                if self.chat.history.len()>self.chat.history_limit {
-                    list=list.child(text_button("more-history","Show More").on_click(cx.listener(|this,_,_,cx|{this.chat.history_limit+=20;cx.notify();})));
+                if self.chat.history.len() > self.chat.history_limit {
+                    list = list.child(text_button("more-history", "Show More").on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.chat.history_limit += 20;
+                            cx.notify();
+                        }),
+                    ));
                 }
                 view = view.child(list);
                 if connected {
@@ -1802,7 +2037,10 @@ impl FileManager {
 }
 impl Render for FileManager {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.accessibility.update(self,window,cx);
+        if self.chat.tab == PanelTab::Chat {
+            self.prepare_question_inputs(window, cx);
+        }
+        self.accessibility.update(self, window, cx);
         if self.agent {
             return column()
                 .track_focus(&self.focus)
@@ -1810,7 +2048,8 @@ impl Render for FileManager {
                 .size_full()
                 .bg(rgb(INSPECT))
                 .text_color(rgb(TEXT))
-                .text_size(px(14.))
+                .font_family(crate::appearance::interface_family())
+                .text_size(px(crate::appearance::text_size() + 1.))
                 .child(self.inspector(window, cx));
         }
         let panel = self.panel.then(|| self.inspector(window, cx));
@@ -1824,13 +2063,10 @@ impl Render for FileManager {
             .items_start()
             .bg(rgb(MAIN))
             .text_color(rgb(TEXT))
-            .font_family(if cfg!(target_os = "macos") {
-                ".AppleSystemUIFont"
-            } else {
-                "Noto Sans"
-            })
+            .font_family(crate::appearance::interface_family())
             .text_size(px(crate::appearance::text_size()))
-            .on_action(cx.listener(Self::pick))
+            .on_action(cx.listener(|s, _: &OpenFolder, w, cx| s.pick(false, w, cx)))
+            .on_action(cx.listener(|s, _: &ConnectExistingFolder, w, cx| s.pick(true, w, cx)))
             .on_action(
                 cx.listener(|this, _: &super::search::FindFiles, w, cx| this.toggle_search(w, cx)),
             )
@@ -1885,6 +2121,27 @@ impl Render for FileManager {
             }))
             .on_action(cx.listener(|this, _: &TogglePanel, _, cx| {
                 this.panel = !this.panel;
+                cx.notify()
+            }))
+            .on_action(
+                cx.listener(|v, _: &GoToFolder, w, cx| {
+                    v.name(file_actions::NameAction::GoTo, w, cx)
+                }),
+            )
+            .on_action(cx.listener(|v, _: &NewConnectedFolder, w, cx| {
+                v.name(file_actions::NameAction::NewConnectedFolder, w, cx)
+            }))
+            .on_action(cx.listener(|v, _: &NewWorkerChat, w, cx| {
+                if v.folder.is_some() {
+                    v.open_chat(format!("conversation-{}", Uuid::new_v4()), w, cx);
+                    v.chat.input.update(cx, |input, cx| input.focus(w, cx));
+                }
+            }))
+            .on_action(cx.listener(|v, _: &StopWorker, _, cx| v.stop(cx)))
+            .on_action(cx.listener(|v, _: &GetInfo, _, cx| {
+                v.panel = true;
+                v.chat.tab = PanelTab::Info;
+                v.refresh_item_info(cx);
                 cx.notify()
             }))
             .on_action(cx.listener(|this, _: &ConnectFolder, w, cx| this.connect(w, cx)))

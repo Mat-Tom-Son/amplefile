@@ -92,7 +92,10 @@ impl Server {
                             "Chat archived.".into(),
                         ),
                         ChatEdit::Archive(_) => {
-                            return Err(invalid("This Chat is already archived."));
+                            return Err(io::Error::new(
+                                io::ErrorKind::WouldBlock,
+                                "This Chat is already archived.",
+                            ));
                         }
                         ChatEdit::Resume(_) if prior.archived_at.is_some() => {
                             (json!({"archived":false}), "Chat restored.".into())
@@ -100,7 +103,12 @@ impl Server {
                         ChatEdit::Resume(_) if prior.snoozed_until.is_some() => {
                             (json!({"snoozedUntil":null}), "Chat snooze cleared.".into())
                         }
-                        ChatEdit::Resume(_) => return Err(invalid("This Chat is already active.")),
+                        ChatEdit::Resume(_) => {
+                            return Err(io::Error::new(
+                                io::ErrorKind::WouldBlock,
+                                "This Chat is already active.",
+                            ));
+                        }
                         ChatEdit::Snooze { until, .. } => {
                             let time = DateTime::parse_from_rfc3339(&until)
                                 .map_err(|_| invalid("Snooze time is invalid."))?;
@@ -108,7 +116,10 @@ impl Server {
                                 return Err(invalid("Choose a future snooze time."));
                             }
                             if prior.archived_at.is_some() {
-                                return Err(invalid("Unarchive this Chat before snoozing it."));
+                                return Err(io::Error::new(
+                                    io::ErrorKind::WouldBlock,
+                                    "Unarchive this Chat before snoozing it.",
+                                ));
                             }
                             let until = time
                                 .with_timezone(&Utc)

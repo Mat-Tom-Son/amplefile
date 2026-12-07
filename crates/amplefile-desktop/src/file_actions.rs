@@ -7,12 +7,16 @@ use url::Url;
 actions!(
     file_actions,
     [
+        UndoFile,
+        RedoFile,
         NewFolder,
         NewFile,
         RenameFile,
         CopyFiles,
         CutFiles,
         PasteFiles,
+        MoveClipboard,
+        DuplicateFiles,
         TrashFiles,
         CancelName,
         OpenTrash,
@@ -26,11 +30,15 @@ pub fn bind(cx: &mut App) {
         "ctrl"
     };
     cx.bind_keys([
-        KeyBinding::new(&format!("{cmd}-shift-n"), NewFolder, Some("Files")),
-        KeyBinding::new("f2", RenameFile, None),
+        KeyBinding::new(&format!("{cmd}-z"), UndoFile, Some("Files")),
+        KeyBinding::new(&format!("{cmd}-shift-z"), RedoFile, Some("Files")),
+        KeyBinding::new("f2", RenameFile, Some("Files")),
+        KeyBinding::new(&format!("{cmd}-d"), DuplicateFiles, Some("Files")),
         KeyBinding::new(&format!("{cmd}-c"), CopyFiles, Some("Files")),
         KeyBinding::new(&format!("{cmd}-x"), CutFiles, Some("Files")),
         KeyBinding::new(&format!("{cmd}-v"), PasteFiles, Some("Files")),
+        KeyBinding::new(&format!("{cmd}-alt-v"), MoveClipboard, Some("Files")),
+        KeyBinding::new(&format!("{cmd}-backspace"), TrashFiles, Some("Files")),
         KeyBinding::new(
             if cfg!(target_os = "macos") {
                 "cmd-backspace"
@@ -44,6 +52,8 @@ pub fn bind(cx: &mut App) {
     ]);
 }
 pub enum NameAction {
+    GoTo,
+    NewConnectedFolder,
     Create { parent: PathBuf, dir: bool },
     Rename(PathBuf),
 }
@@ -53,6 +63,8 @@ impl NameAction {
             Self::Create { dir: true, .. } => "New Folder",
             Self::Create { dir: false, .. } => "New File",
             Self::Rename(_) => "Rename",
+            Self::GoTo => "Go to Folder",
+            Self::NewConnectedFolder => "New Connected Folder",
         }
     }
 }
@@ -111,6 +123,18 @@ impl FileManager {
             return;
         }
         let name = self.edits.input.read(cx).value().to_string();
+        if matches!(
+            self.edits.action,
+            Some(NameAction::GoTo | NameAction::NewConnectedFolder)
+        ) {
+            self.resolve_entry(
+                name,
+                matches!(self.edits.action, Some(NameAction::NewConnectedFolder)),
+                w,
+                cx,
+            );
+            return;
+        }
         if name.is_empty()
             || ["..", "."].contains(&name.as_str())
             || name.contains('/')
@@ -130,12 +154,69 @@ impl FileManager {
                 path: path.clone(),
                 name,
             },
-            None => return,
+            None | Some(NameAction::GoTo | NameAction::NewConnectedFolder) => return,
         };
         self.window_action(action, w, cx)
     }
+    fn reverse_file_change(&mut self, redo: bool, window: &Window, cx: &mut Context<Self>) {
+        if self.edits.busy {
+            return;
+        }
+        let Some(jobs) = self.edits.jobs.clone() else {
+            return;
+        };
+        let change = match jobs.update(cx, |j, _| j.undo.take(redo)) {
+            Ok(v) => v,
+            Err(e) => {
+                self.operation_notice = Some(e);
+                cx.notify();
+                return;
+            }
+        };
+        let Some(token) = change.token else {
+            return;
+        };
+        let state = self.state.clone();
+        self.error = None;
+        self.edits.busy = true;
+        let work = cx.background_executor().spawn(async move {
+            HostClient::launch(&state)?.window_action(WindowAction::ReverseFileChange { token })
+        });
+        cx.spawn_in(window, async move |view, w| {
+            let outcome = work.await;
+            let _ = jobs.update(w, |j, _| j.undo.reversed(redo, outcome.as_ref().ok()));
+            let _ = view.update_in(w, |v, w, cx| {
+                v.edits.busy = false;
+                v.load(w, cx);
+                match outcome {
+                    Ok(vv) if vv["error"].is_string() => {
+                        v.error = vv["error"].as_str().map(str::to_owned)
+                    }
+                    Ok(_) => {
+                        v.operation_notice = Some(format!(
+                            "{} {}",
+                            if redo { "Redid" } else { "Undid" },
+                            change.label
+                        ))
+                    }
+                    Err(e) => v.error = Some(e.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify()
+    }
     pub fn window_action(&mut self, action: WindowAction, window: &Window, cx: &mut Context<Self>) {
         if self.edits.busy {
+            return;
+        }
+        let jobs = self.edits.jobs.clone();
+        if let Some(j) = &jobs
+            && !j.update(cx, |j, _| j.undo.begin())
+        {
+            self.operation_notice = Some("A file change is being undone.".into());
+            cx.notify();
             return;
         }
         self.edits.busy = true;
@@ -161,6 +242,9 @@ impl FileManager {
         };
         cx.spawn_in(window, async move |this, w| {
             let result = work.await;
+            if let Some(j) = jobs {
+                let _ = j.update(w, |j, _| j.undo.finish(result.as_ref().ok()));
+            }
             let _ = this.update_in(w, |this, window, cx| {
                 this.edits.busy = false;
                 match result {
@@ -234,6 +318,9 @@ impl FileManager {
         cx.notify()
     }
     pub fn paste(&mut self, w: &Window, cx: &mut Context<Self>) {
+        self.paste_as(false, w, cx)
+    }
+    fn paste_as(&mut self, move_items: bool, w: &Window, cx: &mut Context<Self>) {
         if self.recents {
             return;
         }
@@ -260,7 +347,7 @@ impl FileManager {
             cx.notify();
             return;
         }
-        self.review_transfer(sources, self.path.clone(), cut, w, cx)
+        self.review_transfer(sources, self.path.clone(), cut || move_items, w, cx)
     }
     pub fn save_checkpoint(&mut self, w: &Window, cx: &mut Context<Self>) {
         let Some(folder) = self.folder.as_ref() else {
@@ -311,6 +398,8 @@ impl FileManager {
                 cx.stop_propagation()
             }
         }))
+        .on_action(cx.listener(|v, _: &UndoFile, w, cx| v.reverse_file_change(false, w, cx)))
+        .on_action(cx.listener(|v, _: &RedoFile, w, cx| v.reverse_file_change(true, w, cx)))
         .on_action(cx.listener(|this, _: &NewFolder, w, cx| {
             this.name(
                 NameAction::Create {
@@ -337,6 +426,37 @@ impl FileManager {
         }))
         .on_action(cx.listener(|this, _: &CutFiles, _, cx| {
             this.transfer(this.selected.iter().cloned().collect(), true, cx)
+        }))
+        .on_action(cx.listener(|this, _: &DuplicateFiles, w, cx| {
+            let sources: Vec<_> = this.selected.iter().cloned().collect();
+            if let Some(destination) = sources.first().and_then(|s| s.parent()).map(Path::to_owned)
+            {
+                this.window_action(
+                    WindowAction::Paste {
+                        sources,
+                        destination,
+                        cut: false,
+                    },
+                    w,
+                    cx,
+                );
+            }
+        }))
+        .on_action(cx.listener(|this, _: &MoveClipboard, w, cx| this.paste_as(true, w, cx)))
+        .on_action(cx.listener(|this, _: &ClearSelection, _, cx| {
+            this.selected.clear();
+            this.anchor = None;
+            this.cursor = None;
+            if let Some(t) = cx.try_global::<Transfer>().filter(|t| t.cut).cloned() {
+                if cx
+                    .read_from_clipboard()
+                    .is_some_and(|c| c.metadata() == Some(&t.key))
+                {
+                    this.transfer(t.paths, false, cx);
+                }
+            }
+            this.refresh_item_info(cx);
+            cx.notify();
         }))
         .on_action(cx.listener(|this, _: &PasteFiles, w, cx| this.paste(w, cx)))
         .on_action(cx.listener(|this, _: &TrashFiles, w, cx| {

@@ -3,8 +3,13 @@
 #[path = "window-smoke/archives.rs"]
 mod archives;
 #[cfg(target_os = "linux")]
+#[path = "support/atspi.rs"]
+mod atspi;
+#[cfg(target_os = "linux")]
 #[path = "window-smoke/long_chat.rs"]
 mod long_chat;
+#[path = "window-smoke/questions.rs"]
+mod questions;
 #[path = "window-smoke/reference.rs"]
 mod reference;
 #[cfg(target_os = "linux")]
@@ -143,6 +148,63 @@ fn capture(id: &str, dir: &Path, name: &str) -> Result<()> {
     cmd.arg("-window").arg(id).arg(dir.join(name));
     run(cmd)?;
     Ok(())
+}
+/// Find a visible label in a screenshot. A wrapped profile path or a different
+/// interface font can change control positions even at the same window size.
+fn click_label(window: &str, evidence: &Path, label: &[&str], row_x: Option<u32>) -> Result<()> {
+    let image = evidence.join("locate-control.png");
+    let until = Instant::now() + Duration::from_secs(12);
+    loop {
+        capture(window, evidence, "locate-control.png")?;
+        let words = Command::new("tesseract")
+            .arg(&image)
+            .args(["stdout", "--psm", "11", "tsv"])
+            .output()?;
+        if !words.status.success() {
+            return Err(String::from_utf8_lossy(&words.stderr).into_owned().into());
+        }
+        let tsv = String::from_utf8(words.stdout)?;
+        let words: Vec<_> = tsv
+            .lines()
+            .filter_map(|line| {
+                let fields: Vec<_> = line.splitn(12, '\t').collect();
+                if fields.len() != 12 || fields[0] != "5" {
+                    return None;
+                }
+                Some((
+                    fields[11].trim().trim_end_matches(['.', '…']),
+                    fields[6].parse::<u32>().ok()? + fields[8].parse::<u32>().ok()? / 2,
+                    fields[7].parse::<u32>().ok()? + fields[9].parse::<u32>().ok()? / 2,
+                ))
+            })
+            .collect();
+        for matched in words.windows(label.len()) {
+            if matched
+                .iter()
+                .zip(label)
+                .all(|(word, expected)| word.0.eq_ignore_ascii_case(expected))
+                && matched
+                    .iter()
+                    .all(|word| word.2.abs_diff(matched[0].2) < 10)
+            {
+                let (.., x, y) = matched[0];
+                xd(&[
+                    "mousemove",
+                    "--window",
+                    window,
+                    &row_x.unwrap_or(x).to_string(),
+                    &y.to_string(),
+                    "click",
+                    "1",
+                ])?;
+                return Ok(());
+            }
+        }
+        if Instant::now() >= until {
+            return Err(format!("Label {label:?} was not visible. Recognized {words:?}").into());
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
 }
 fn sample_pdf(path: &Path) -> Result<()> {
     use std::io::Write;
@@ -410,54 +472,55 @@ fn scenario(evidence: &Path) -> Result<()> {
     ])?;
     thread::sleep(Duration::from_millis(240));
     capture(&settings, evidence, "settings-models.png")?;
+    // Tab order follows the Settings sidebar. Enter opens Command Line.
     xd(&[
-        "mousemove",
-        "--window",
-        &settings,
-        "70",
-        "113",
-        "click",
-        "1",
+        "key", "--delay", "70", "Tab", "Tab", "Tab", "Tab", "Tab", "Return",
     ])?;
     thread::sleep(Duration::from_millis(200));
     capture(&settings, evidence, "settings-command-line.png")?;
-    xd(&[
-        "mousemove",
-        "--window",
-        &settings,
-        "445",
-        "154",
-        "click",
-        "1",
-    ])?;
+    click_label(&settings, evidence, &["Install", "Command"], None)?;
     wait_until(
         || host_home.join(".local/bin/amplefile").is_file(),
         "Install Command",
     )?;
     thread::sleep(Duration::from_millis(180));
-    xd(&[
-        "mousemove",
-        "--window",
-        &settings,
-        "665",
-        "154",
-        "click",
-        "1",
-    ])?;
+    click_label(&settings, evidence, &["Codex", "Skill"], Some(665))?;
     wait_until(
         || host_home.join(".codex/skills/amplefile/SKILL.md").is_file(),
         "install outside-agent Codex Skill",
     )?;
     capture(&settings, evidence, "settings-installed.png")?;
+    // Keyboard focus stays on the chosen page when a setup button is clicked.
+    xd(&["key", "--delay", "70", "shift+Tab", "shift+Tab", "Return"])?;
+    thread::sleep(Duration::from_millis(350));
+    capture(&settings, evidence, "settings-search.png")?;
     xd(&[
         "mousemove",
         "--window",
         &settings,
-        "68",
-        "271",
+        "660",
+        "70",
         "click",
         "1",
     ])?;
+    wait_until(
+        || amplefile_core::smart_search_master_enabled(&profile).is_ok_and(|v| !v),
+        "turning off Smart Search in Settings",
+    )?;
+    xd(&[
+        "mousemove",
+        "--window",
+        &settings,
+        "660",
+        "70",
+        "click",
+        "1",
+    ])?;
+    wait_until(
+        || amplefile_core::smart_search_master_enabled(&profile).is_ok_and(|v| v),
+        "turning on Smart Search in Settings",
+    )?;
+    xd(&["key", "--delay", "70", "shift+Tab", "shift+Tab", "Return"])?;
     thread::sleep(Duration::from_millis(100));
     capture(&settings, evidence, "appearance-settings.png")?;
     xd(&[
@@ -507,7 +570,7 @@ fn scenario(evidence: &Path) -> Result<()> {
         "300",
         "94",
     ])?;
-    xd(&["key", "Down", "Return"])?;
+    xd(&["key", "Down", "ctrl+Down"])?;
     wait_until(
         || {
             xd(&["getwindowname", &id])
@@ -531,6 +594,50 @@ fn scenario(evidence: &Path) -> Result<()> {
             .ok()
             .and_then(|s| serde_json::from_slice::<Value>(&s).ok())
     };
+    let enter_path = |key: &str, path: &str| -> Result<()> {
+        xd(&["key", key])?;
+        thread::sleep(Duration::from_millis(140));
+        xd(&["type", "--", path])?;
+        xd(&["key", "Return"])?;
+        Ok(())
+    };
+    enter_path("ctrl+shift+g", "appearance")?;
+    wait_until(
+        || xd(&["getwindowname", &id]).is_ok_and(|t| t == "appearance — AmpleFile"),
+        "Go to Folder by relative path",
+    )?;
+    let inventory = sample.join("build_inventory.py");
+    enter_path(
+        "ctrl+shift+g",
+        inventory.to_str().ok_or("Invalid test path")?,
+    )?;
+    wait_until(
+        || xd(&["getwindowname", &id]).is_ok_and(|t| t == "ThinkPad-Desktop — AmpleFile"),
+        "Go to a file in another folder",
+    )?;
+    // Rename exposes the actual selection without writing any file.
+    xd(&["key", "Return"])?;
+    thread::sleep(Duration::from_millis(150));
+    #[cfg(target_os = "linux")]
+    {
+        let selection = long_chat::Clipboard::open()?;
+        xd(&["key", "ctrl+a", "ctrl+c"])?;
+        wait_until(
+            || selection.text().is_ok_and(|s| s == "build_inventory.py"),
+            "Go to Folder selected the named file",
+        )?;
+    }
+    xd(&["key", "Escape"])?;
+    enter_path("ctrl+alt+n", "Keyboard Workshop")?;
+    wait_until(
+        || xd(&["getwindowname", &id]).is_ok_and(|t| t == "Keyboard Workshop — AmpleFile"),
+        "New Connected Folder",
+    )?;
+    enter_path("ctrl+shift+g", sample.to_str().ok_or("Invalid test path")?)?;
+    wait_until(
+        || xd(&["getwindowname", &id]).is_ok_and(|t| t == "ThinkPad-Desktop — AmpleFile"),
+        "Return to the original Connected Folder",
+    )?;
     xd(&["key", "ctrl+t"])?;
     wait_until(
         || tabs().and_then(|s| s["tabs"].as_array().map(Vec::len)) == Some(2),
@@ -547,7 +654,8 @@ fn scenario(evidence: &Path) -> Result<()> {
         "Close Tab",
     )?;
     thread::sleep(Duration::from_millis(150));
-    xd(&["key", "ctrl+shift+n"])?;
+    xd(&["mousemove", "--window", &id, "827", "60", "click", "1"])?;
+    click_label(&id, evidence, &["New", "Folder"], None)?;
     thread::sleep(Duration::from_millis(100));
     xd(&["type", "Test Folder"])?;
     xd(&["key", "Return"])?;
@@ -684,7 +792,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     at("Desktop")?;
     first_row(&id, evidence)?;
     capture(&id, evidence, "desktop-selection.png")?;
-    xd(&["key", "ctrl+c", "Down", "Return"])?;
+    xd(&["key", "ctrl+c", "Down", "ctrl+Down"])?;
     at("b-target")?;
     xd(&["key", "ctrl+v"])?;
     let pasted = destination.join("a-source.txt");
@@ -739,7 +847,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     xd(&["key", "ctrl+x", "alt+Left"])?;
     at("Desktop")?;
     click("300", "146")?;
-    xd(&["key", "Return"])?;
+    xd(&["key", "ctrl+Down"])?;
     at("c-target")?;
     xd(&["key", "ctrl+v"])?;
     wait_until(
@@ -899,7 +1007,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     )?;
     println!(
         "{}",
-        json!({"result":"passed","evidence":evidence,"firstRow":first,"workerAndAgent":true,"liveQuestion":true,"closeLastWindowDuringTurn":true,"recents":true,"settings":true,"restoredTwoWindows":true,"imageAndPdfPixels":true,"createAndRename":true,"tabs":true,"copyCutPasteTrashPutBack":true})
+        json!({"result":"passed","evidence":evidence,"firstRow":first,"workerAndAgent":true,"liveQuestion":true,"closeLastWindowDuringTurn":true,"recents":true,"settings":true,"settingsKeyboardAndSearch":true,"goToRelativeFolderAndAbsoluteFile":true,"managedConnectedFolderFromKeyboard":true,"restoredTwoWindows":true,"imageAndPdfPixels":true,"createAndRename":true,"tabs":true,"copyCutPasteTrashPutBack":true})
     );
     Ok(())
 }
@@ -933,6 +1041,16 @@ fn main() -> Result<()> {
             args.next().ok_or("Missing evidence folder")?,
         ));
     }
+    if mode.as_deref() == Some(OsStr::new("--questions-display"))
+        || mode.as_deref() == Some(OsStr::new("--questions-accessible-display"))
+    {
+        return questions::scenario(
+            &PathBuf::from(args.next().ok_or("Missing evidence directory")?),
+            mode.as_deref() == Some(OsStr::new("--questions-accessible-display")),
+        );
+    }
+    let accessible = mode.as_deref() == Some(OsStr::new("--questions-accessible"));
+    let questions = accessible || mode.as_deref() == Some(OsStr::new("--questions"));
     let long_chat = mode.as_deref() == Some(OsStr::new("--long-chat"));
     let watch = mode.as_deref() == Some(OsStr::new("--watch"));
     let archives = mode.as_deref() == Some(OsStr::new("--archives"));
@@ -975,6 +1093,8 @@ fn main() -> Result<()> {
         "-s",
         if reference {
             "-noreset -screen 0 1920x1200x24"
+        } else if questions {
+            "-noreset -screen 0 1440x900x24"
         } else {
             "-noreset -screen 0 1280x800x24"
         },
@@ -1001,9 +1121,25 @@ fn main() -> Result<()> {
             .arg(format!("--config-file={}", bus.display()))
             .arg("--");
     }
+    if accessible {
+        let bus_home = evidence.join("a11y-profile");
+        fs::create_dir(&bus_home)?;
+        virtual_display
+            .env("HOME", &bus_home)
+            .env("XDG_CONFIG_HOME", bus_home.join("config"))
+            .env("XDG_DATA_HOME", bus_home.join("data"))
+            .env("XDG_CACHE_HOME", bus_home.join("cache"))
+            .env("GSETTINGS_BACKEND", "memory")
+            .arg("dbus-run-session")
+            .arg("--");
+    }
     virtual_display
         .arg(env::current_exe()?)
-        .arg(if tray {
+        .arg(if accessible {
+            "--questions-accessible-display"
+        } else if questions {
+            "--questions-display"
+        } else if tray {
             "--tray-display"
         } else if long_chat {
             "--long-chat-display"
@@ -1027,7 +1163,11 @@ fn main() -> Result<()> {
     }
     let status = virtual_display.status()?;
     if !status.success() {
-        return Err(format!("Native window smoke {status}. Inspect {}", evidence.display()).into());
+        return Err(format!(
+            "Native window smoke {status}. Inspect {}",
+            evidence.display()
+        )
+        .into());
     }
     Ok(())
 }

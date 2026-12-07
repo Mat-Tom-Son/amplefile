@@ -172,7 +172,7 @@ fn service() -> io::Result<&'static Hub> {
     .as_ref()
     .map_err(|message| io::Error::other(message.clone()))
 }
-struct Subscription {
+pub(crate) struct Subscription {
     hub: &'static Hub,
     folder: PathBuf,
     id: Uuid,
@@ -180,7 +180,15 @@ struct Subscription {
     wake: async_channel::Receiver<()>,
 }
 impl Subscription {
-    fn open(folder: PathBuf, hidden: bool) -> io::Result<Self> {
+    pub async fn changed_children(
+        &self,
+    ) -> Result<Option<BTreeSet<PathBuf>>, async_channel::RecvError> {
+        self.wake.recv().await?;
+        let updates = mem::take(&mut *self.changes.lock().unwrap());
+        Ok((!updates.all && !updates.directory_changed).then_some(updates.paths))
+    }
+
+    pub(crate) fn open(folder: PathBuf, hidden: bool) -> io::Result<Self> {
         let hub = service()?;
         let (tx, wake) = async_channel::bounded(1);
         let changes = Pending::default();
@@ -317,18 +325,19 @@ impl FileManager {
                 let work = w
                     .background_executor()
                     .spawn(async move {
-                        if full {
+                        let rows = if full {
                             let mut entries = list_folder(&root, hidden)?;
                             sort.apply(&mut entries, descending);
-                            Ok::<_, io::Error>(Rows::Replace(entries))
+                            Rows::Replace(entries)
                         } else {
                             let mut updates = HashMap::new();
                             for path in changes.paths {
                                 let entry = read_folder_entry(&path, hidden)?;
                                 updates.insert(path, entry);
                             }
-                            Ok(Rows::Patch(updates))
-                        }
+                            Rows::Patch(updates)
+                        };
+                        Ok::<_, io::Error>((rows, places::free_space(&root)))
                     })
                     .await;
                 if view
@@ -345,7 +354,10 @@ impl FileManager {
                             return;
                         }
                         match work {
-                            Ok(rows) => v.update_watched_rows(rows, changes.renames, cx),
+                            Ok((rows, space)) => {
+                                v.drive_space = space;
+                                v.update_watched_rows(rows, changes.renames, cx);
+                            }
                             Err(e) => {
                                 v.error = Some(e.to_string());
                                 cx.notify();

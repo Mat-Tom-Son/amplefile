@@ -18,9 +18,18 @@ pub struct Request {
 #[serde(tag = "method", content = "params", rename_all = "snake_case")]
 pub enum Command {
     Ping,
+    PersonQuestions {
+        folder: Option<String>,
+        chat: String,
+    },
     HarnessSetupStates,
-    HarnessUpdates { refresh: bool },
-    HarnessSetup { harness: amplefile_engine::Harness, request: amplefile_engine::SetupRequest },
+    HarnessUpdates {
+        refresh: bool,
+    },
+    HarnessSetup {
+        harness: amplefile_engine::Harness,
+        request: amplefile_engine::SetupRequest,
+    },
     EngineOperation {
         id: Uuid,
         selector: Option<String>,
@@ -35,6 +44,8 @@ pub enum Command {
         id: Uuid,
         selector: Option<String>,
         act: crate::ConversationAct,
+        #[serde(default)]
+        reader: Option<String>,
         surface: Surface,
     },
     Requests {
@@ -42,7 +53,9 @@ pub enum Command {
         cwd: PathBuf,
         target: Option<String>,
     },
-    FileOperationStatus { operation:Uuid },
+    FileOperationStatus {
+        operation: Uuid,
+    },
     WindowAction {
         id: Uuid,
         action: crate::WindowAction,

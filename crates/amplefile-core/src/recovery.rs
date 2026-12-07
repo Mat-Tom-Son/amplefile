@@ -939,3 +939,165 @@ pub fn purge_expired_recently_deleted(state: &Path, now: SystemTime) -> io::Resu
     atomic_json(&store, "settings.json", &settings, true)?;
     Ok(out)
 }
+
+/// Journal the inverse before an interactive Put Back into a Connected Folder.
+/// A newly restored ancestor (when present) owns the inverse for its whole tree.
+pub fn with_put_back_checkpoint<T>(
+    state: &Path,
+    folder: &ConnectedFolder,
+    first_written: &Path,
+    destination: &Path,
+    effect: impl FnOnce() -> io::Result<T>,
+) -> io::Result<(T, String)> {
+    let scope = Scope::new(state, folder, true)?;
+    let history = scope.history(true)?.unwrap();
+    fs::flock(&history, FlockOperation::LockExclusive)?;
+    let first = first_written
+        .strip_prefix(&scope.path)
+        .map_err(io::Error::other)?;
+    let final_path = destination
+        .strip_prefix(&scope.path)
+        .map_err(io::Error::other)?;
+    relative(first)?;
+    relative(final_path)?;
+    scope.contains(first)?;
+    scope.contains(final_path)?;
+    if !final_path.starts_with(first) {
+        return Err(invalid("The recovery target changed."));
+    }
+    let (parent, name) = scope.parent(first)?;
+    check_parent(&scope, &parent, first, &folder.id)?;
+    if !matches!(
+        fs::statat(&parent, name.as_str(), AtFlags::SYMLINK_NOFOLLOW),
+        Err(rustix::io::Errno::NOENT)
+    ) {
+        return Err(invalid("The recovery target is occupied."));
+    }
+    let label = format!(
+        "Before putting back {}",
+        destination.file_name().unwrap().to_string_lossy()
+    );
+    let cp = persist(
+        &scope,
+        &history,
+        Capture::default(),
+        Plan {
+            kind: "targeted",
+            reason: "pre_put_back",
+            label: Some(&label),
+            roots: vec![],
+            delete: vec![path_text(first)?.into()],
+            moves: vec![],
+        },
+    )?
+    .checkpoint
+    .checkpoint_id;
+    match effect() {
+        Ok(placed) => Ok((placed, cp)),
+        Err(err) => {
+            // A filesystem can fail its post-rename sync with the item already
+            // restored. Preserve the inverse when any placement may have landed.
+            if matches!(
+                fs::statat(&parent, name.as_str(), AtFlags::SYMLINK_NOFOLLOW),
+                Err(rustix::io::Errno::NOENT)
+            ) {
+                discard_checkpoint(&history, &cp)?;
+            }
+            Err(err)
+        }
+    }
+}
+#[derive(Debug)]
+pub struct RecoveryMove {
+    pub original_removed: bool,
+    pub partly_removed: bool,
+    pub note: Option<String>,
+}
+pub fn move_recovery_payload(
+    src: &OwnedFd,
+    name: &std::ffi::CStr,
+    dst: &OwnedFd,
+    target: &std::ffi::CStr,
+    check: &dyn Fn() -> io::Result<()>,
+    locations: &dyn Fn() -> io::Result<()>,
+) -> io::Result<RecoveryMove> {
+    let moved = move_checked(src, name, dst, target, check, locations)?;
+    Ok(RecoveryMove {
+        original_removed: moved.original_removed,
+        partly_removed: moved.partly_removed,
+        note: moved.note,
+    })
+}
+
+/// Recreate missing ordinary directories for a reviewed move back. A staged
+/// empty directory is published with no replacement, so its identity is known
+/// before it becomes visible. Dropping the guard removes only owned empty dirs.
+pub struct MoveParents {
+    rollback: RestoredParents,
+    pub created: Vec<(PathBuf, (u64, u64))>,
+}
+impl MoveParents {
+    pub fn keep(&mut self) {
+        self.rollback.0.clear();
+    }
+}
+pub fn recreate_move_parents(
+    anchor: &Path,
+    pin: (u64, u64),
+    target_parent: &Path,
+    check: impl Fn(&Path) -> io::Result<()>,
+) -> io::Result<MoveParents> {
+    let rel = target_parent
+        .strip_prefix(anchor)
+        .map_err(io::Error::other)?;
+    if rel.components().count() > 16 || rel.components().any(|c| !matches!(c, Component::Normal(_)))
+    {
+        return Err(invalid("The original folder has too many missing parents."));
+    }
+    let mut guard = MoveParents {
+        rollback: RestoredParents::default(),
+        created: vec![],
+    };
+    let mut name = anchor.to_owned();
+    let mut parent = crate::portable::root_dir_no_link(anchor)?;
+    let identity = |fd: &OwnedFd| -> io::Result<(u64, u64)> {
+        let st = fs::fstat(fd)?;
+        Ok((crate::portable::device(&st), st.st_ino))
+    };
+    if identity(&parent)? != pin {
+        return Err(invalid("The original folder changed."));
+    }
+    for part in rel.iter() {
+        let verify = || -> io::Result<()> {
+            if name.canonicalize()? != name
+                || identity(&crate::portable::root_dir_no_link(&name)?)? != identity(&parent)?
+            {
+                return Err(invalid("The original folder changed."));
+            }
+            check(&name.join(part))
+        };
+        verify()?;
+        let part = part
+            .to_str()
+            .ok_or_else(|| invalid("The original folder name cannot be restored."))?;
+        let stage = Stage::new(&parent)?;
+        fs::mkdirat(&stage.dir, "directory", Mode::from_raw_mode(0o777))?;
+        let next = child_dir(&stage.dir, "directory")?;
+        let id = identity(&next)?;
+        verify()?;
+        let held = rustix::io::dup(&parent)?;
+        fs::renameat_with(
+            &stage.dir,
+            "directory",
+            &parent,
+            part,
+            RenameFlags::NOREPLACE,
+        )?;
+        guard.rollback.0.push((held, part.into(), id.0, id.1));
+        fs::fsync(&parent)?;
+        parent = next;
+        name.push(part);
+        guard.created.push((name.clone(), id));
+    }
+    Ok(guard)
+}

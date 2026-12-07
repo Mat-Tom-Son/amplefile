@@ -2,8 +2,8 @@
 %global debug_package %{nil}
 %global __os_install_post %{nil}
 Name:           amplefile-native-local
-Version:        0.1.0
-Release:        1.%{candidate_id}
+Version:        %{candidate_version}
+Release:        %{candidate_revision}.%{candidate_id}
 Summary:        Local native development build of the AmpleFile file manager
 License:        MIT AND Apache-2.0
 Source0:        native-payload.tar

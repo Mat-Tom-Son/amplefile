@@ -6,7 +6,7 @@ use x11rb::{
     rust_connection::RustConnection,
 };
 
-struct Clipboard {
+pub(super) struct Clipboard {
     conn: RustConnection,
     window: u32,
     clipboard: Atom,
@@ -14,7 +14,7 @@ struct Clipboard {
     prop: Atom,
 }
 impl Clipboard {
-    fn open() -> Result<Self> {
+    pub(super) fn open() -> Result<Self> {
         let (conn, screen) = x11rb::connect(None)?;
         let root = conn.setup().roots[screen].root;
         let window = conn.generate_id()?;
@@ -46,7 +46,7 @@ impl Clipboard {
             prop,
         })
     }
-    fn text(&self) -> Result<String> {
+    pub(super) fn text(&self) -> Result<String> {
         self.conn
             .convert_selection(
                 self.window,

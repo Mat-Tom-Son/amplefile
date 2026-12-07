@@ -9,10 +9,10 @@ mod registry;
 mod size;
 
 pub use chats::{
-    ChatMessage, ChatSummary, chat_summary, append_agent_chat_message, append_chat_message_pinned, list_chats,
-    read_chat, valid_chat_id,
+    ChatMessage, ChatSummary, append_agent_chat_message, append_chat_message_pinned, chat_summary,
+    list_chats, read_chat, valid_chat_id,
 };
-pub use folder::{EntryKind, FileEntry,entry_visible,read_folder_entry,list_folder};
+pub use folder::{EntryKind, FileEntry, entry_visible, list_folder, read_folder_entry};
 pub use history::{CheckpointSummary, list_checkpoints};
 pub use registry::{
     ConnectedFolder, FolderIdentity, FolderLocation, Registry, read_identity, read_role_purpose,
@@ -20,15 +20,15 @@ pub use registry::{
 };
 
 pub use checkpoint::{
-    FileVersion, RestoredFile, SavedCheckpoint, current_version_hash, list_file_versions, read_file_version,
-    restore_file_version, save_checkpoint,
+    FileVersion, RestoredFile, SavedCheckpoint, current_version_hash, list_file_versions,
+    read_file_version, restore_file_version, save_checkpoint,
 };
 
 pub use size::{FolderSize, measure_folder_size};
 
 pub use checkpoint::{
-    AddedFiles, CreatedEntry, RenamedEntry, MovedPath, move_path, add_files, copy_from_connected_folder, copy_to_plain,
-    create_entry, move_entry, rename_entry,
+    AddedFiles, CreatedEntry, MovedPath, RenamedEntry, add_files, copy_from_connected_folder,
+    copy_to_plain, create_entry, move_entry, move_path, rename_entry,
 };
 
 pub use checkpoint::{
@@ -36,43 +36,78 @@ pub use checkpoint::{
     search_connected_folder, search_files, search_standard_folder,
 };
 
-pub use checkpoint::{check_entry_name, check_history_path};
+pub use checkpoint::{check_entry_name, check_history_path, entry_tree_stamp, move_back};
 pub use folder::path_reserved as is_reserved_path;
 pub use registry::assert_plain_path;
 
-pub use checkpoint::{checkpoint_changed_files, checkpoint_created_files, start_turn_checkpoint, finish_turn_checkpoint, TurnFileChanges};
-
 pub use checkpoint::{
-    DeletedEntry, RecentlyDeletedListing, RetentionPurge, purge_expired_recently_deleted, set_recently_deleted_retention, RestoredEntry, delete_entry, list_recently_deleted,
-    restore_deleted_file_checkpoint, restore_recently_deleted,
+    TurnFileChanges, checkpoint_changed_files, checkpoint_created_files, finish_turn_checkpoint,
+    start_turn_checkpoint,
 };
 
-pub use checkpoint::{RestoredCheckpoint, restore_checkpoint, worker_changes, undo_worker_changes};
+pub use checkpoint::{
+    DeletedEntry, RecentlyDeletedListing, RestoredEntry, RetentionPurge, delete_entry,
+    list_recently_deleted, purge_expired_recently_deleted, restore_deleted_file_checkpoint,
+    restore_recently_deleted, set_recently_deleted_retention,
+};
 
-pub use checkpoint::{AcrossRecallResult, RecallGroup, smart_search_everywhere, RecallOptions,smart_search_scoped,RecallHit, RecallResult, SmartSearchStatus,SmartSearchService,smart_search,smart_search_status,set_smart_search_enabled,refresh_smart_search};
+pub use checkpoint::{
+    CheckpointGuard, RestoredCheckpoint, checkpoint_guard, restore_checkpoint,
+    restore_guarded_checkpoint, undo_worker_changes, worker_changes,
+};
 
-mod role;
+pub use checkpoint::{
+    AcrossRecallResult, RecallGroup, RecallHit, RecallOptions, RecallResult, SmartSearchService,
+    SmartSearchStatus, refresh_smart_search, set_smart_search_enabled, smart_search,
+    smart_search_everywhere, smart_search_scoped, smart_search_status,
+};
+
 mod instructions;
-pub use role::{Role, RoleFields, read_role, change_role};
-pub use instructions::{worker_instructions, set_worker_instructions};
+mod role;
+pub use instructions::{set_worker_instructions, worker_instructions};
+pub use role::{Role, RoleFields, change_role, read_role};
 
 pub use checkpoint::list_recents;
 
 mod registrations;
-pub use registrations::{create_managed_folder,disconnect_linked_folder,unregister_folder,rename_connected_folder,recover_folder_edits};
+pub use registrations::{
+    create_managed_folder, disconnect_linked_folder, recover_folder_edits, rename_connected_folder,
+    unregister_folder,
+};
 
-pub use checkpoint::{HistoryRange,checkpoint_skipped_reasons,compare_history_file,read_history_file};
+pub use checkpoint::{
+    HistoryRange, checkpoint_skipped_reasons, compare_history_file, read_history_file,
+};
 
 mod managed_recovery;
-pub use managed_recovery::{delete_managed_folder,restore_managed_folder};
+pub use managed_recovery::{delete_managed_folder, restore_managed_folder};
 
 mod appearance;
-pub use appearance::{read_appearances,read_appearance,update_appearance,normalize_appearance,appearance_ref,accent};
+pub use appearance::{
+    accent, appearance_ref, normalize_appearance, read_appearance, read_appearances,
+    update_appearance,
+};
 
-pub use checkpoint::{review_transfer,execute_transfer,recover_pending_transfers,InterruptedTransfer,transfer_settled_folders,ConflictChoice,InsideChoice,ConflictPolicy,TransferReview,TransferConflict,ConflictItemSummary,TransferAnswer};
+pub use checkpoint::{
+    ConflictChoice, ConflictItemSummary, ConflictPolicy, InsideChoice, InterruptedTransfer,
+    TransferAnswer, TransferConflict, TransferReview, execute_transfer, recover_pending_transfers,
+    review_transfer, transfer_settled_folders,
+};
 
-pub use checkpoint::{FileOperation,FileOperationStatus,ArchiveReview,PreparedArchive,review_extract,prepare_compress,prepare_extract};
+pub use checkpoint::{
+    ArchiveReview, FileOperation, FileOperationStatus, PreparedArchive, prepare_compress,
+    prepare_extract, review_extract,
+};
 
 pub use checkpoint::recover_archive_work;
 
-pub use checkpoint::{smart_search_master_enabled,set_smart_search_master,SmartSearchMode,configure_smart_search};
+pub use checkpoint::{
+    SmartSearchMode, configure_smart_search, set_smart_search_master, smart_search_master_enabled,
+};
+
+pub use checkpoint::{
+    MoveParents, RecoveryMove, move_recovery_payload, recreate_move_parents,
+    with_put_back_checkpoint,
+};
+mod accent_roles;
+pub use accent_roles::{AccentRoles, mix_color, resolve_accent_roles};

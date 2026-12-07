@@ -24,6 +24,7 @@ amplefile-platform = { path="../amplefile-platform" }
 icu_collator = "2.4"
 icu_locale_core = "2.4"
 sys-locale = "0.3"
+rusty-leveldb = { version="4.0.2", default-features=false }
 
 notify = "7"
 async-channel = "2"

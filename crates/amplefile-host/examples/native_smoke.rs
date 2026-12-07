@@ -478,10 +478,16 @@ fn main() -> Result<()> {
         "Lost durable request or task",
     )?;
     let journal = fs::read_to_string(fixture.state.join("turns/turns.jsonl"))?;
-    let measured = journal.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .find(|r| r["turnId"] == task && r["status"] == "succeeded").ok_or("Missing settled Worker journal entry")?;
+    let measured = journal
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|r| r["turnId"] == task && r["status"] == "succeeded")
+        .ok_or("Missing settled Worker journal entry")?;
     let usage = &measured["usage"];
-    require(usage["provider"]=="pi" && usage["inputTokens"]==32 && usage["outputTokens"]==8, "Two real Pi tool-sequence usage records did not survive restart")?;
+    require(
+        usage["provider"] == "pi" && usage["inputTokens"] == 32 && usage["outputTokens"] == 8,
+        "Two real Pi tool-sequence usage records did not survive restart",
+    )?;
     let checks = fixture.cli(&["history", "list", "--connected-folder", folder_id])?;
     require(
         checks["data"]["checkpoints"]

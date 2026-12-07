@@ -270,7 +270,7 @@ impl Ledger {
             .chain(self.imported_since.as_ref())
             .max();
         let receipt = e.map(|entry| {
-            let mut value=json!(entry);
+            let mut value = json!(entry);
             value.as_object_mut().unwrap().remove("v");
             value
         });
@@ -291,8 +291,12 @@ fn receipt_fields(name: &str, data: &Value) -> serde_json::Map<String, Value> {
     let safety = text(&["/safetyCheckpointId", "/restored/safetyCheckpointId"]);
     let checkpoint = text(&["/checkpointId"]).or_else(|| match name {
         "history.save" => text(&["/checkpoint/checkpointId"]),
-        "history.restore-file"|"files.move"|"files.rename"|"files.delete"|"recently-deleted.restore" => safety,
-        _=>None
+        "history.restore-file"
+        | "files.move"
+        | "files.rename"
+        | "files.delete"
+        | "recently-deleted.restore" => safety,
+        _ => None,
     });
     for (field, value) in [
         ("parentTaskId", text(&["/parentTaskId"])),

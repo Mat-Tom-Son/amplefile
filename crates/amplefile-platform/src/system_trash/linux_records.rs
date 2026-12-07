@@ -9,7 +9,7 @@ use rustix::{
 use std::{collections::HashSet, ffi::OsStr, io::Read, os::unix::ffi::OsStrExt};
 
 const MAX_INFO: u64 = 65536;
-const MAX_ITEMS: usize = 10_000;
+
 struct Bin {
     path: PathBuf,
     base: PathBuf,
@@ -113,16 +113,13 @@ impl Bin {
                 name: display,
                 original_path: original,
                 deleted_at,
-                size_bytes: payload.is_file().then_some(payload.len()),
+                size_bytes: (payload.is_file() || payload.is_symlink()).then_some(payload.len()),
                 directory: payload.is_dir(),
             },
         })
     }
     fn entries(&self, out: &mut Vec<Record>) -> io::Result<()> {
         for entry in unix::Dir::read_from(&self.files)? {
-            if out.len() == MAX_ITEMS {
-                break;
-            }
             let entry = entry?;
             let name = OsStr::from_bytes(entry.file_name().to_bytes());
             if crate::checked_name(name).is_err() {
@@ -242,13 +239,189 @@ pub(super) fn records() -> io::Result<Vec<Record>> {
     let mut out = vec![];
     for bin in bins()? {
         bin.entries(&mut out)?;
-        if out.len() == MAX_ITEMS {
-            break;
+    }
+    Ok(out)
+}
+pub(super) fn measure_visible(rows: &mut [Record]) {
+    use std::collections::HashMap;
+    let mut cache = HashMap::new();
+    let mut budget = 50_000usize;
+    for record in rows.iter_mut().filter(|s| s.row.directory) {
+        let Some(bin_path) = record.path.parent().and_then(Path::parent) else {
+            continue;
+        };
+        let entries = cache
+            .entry(bin_path.to_owned())
+            .or_insert_with(|| directory_sizes(bin_path).unwrap_or_default());
+        let Some(name) = record.path.file_name() else {
+            continue;
+        };
+        if let Some(&(bytes, time)) = name.to_str().and_then(|n| entries.get(n))
+            && record
+                .info
+                .as_ref()
+                .and_then(|p| fs::symlink_metadata(p).ok())
+                .is_some_and(|m| m.is_file() && m.mtime() == time)
+        {
+            record.row.size_bytes = Some(bytes);
+            continue;
+        }
+        if budget > 0
+            && let Ok(fd) = crate::directory(&record.path)
+        {
+            record.row.size_bytes = folder_bytes(&fd, &mut budget, 0).ok();
+        }
+    }
+}
+fn directory_sizes(root: &Path) -> io::Result<std::collections::HashMap<String, (u64, i64)>> {
+    let root = crate::directory(root)?;
+    let fd = unix::openat(
+        &root,
+        "directorysizes",
+        OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?;
+    let file = fs::File::from(fd);
+    let mut out = std::collections::HashMap::new();
+    if !file.metadata()?.is_file() {
+        return Ok(out);
+    }
+    let mut data = String::new();
+    file.take(2 * 1024 * 1024).read_to_string(&mut data)?;
+    for line in data.lines() {
+        let mut fields = line.split(' ');
+        let (Some(size), Some(time), Some(name), None) =
+            (fields.next(), fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        if size.len() > 18
+            || time.len() > 14
+            || !size.bytes().all(|b| b.is_ascii_digit())
+            || !time.bytes().all(|b| b.is_ascii_digit())
+        {
+            continue;
+        }
+        if let (Ok(size), Ok(time), Ok(name)) = (
+            size.parse(),
+            time.parse(),
+            percent_encoding::percent_decode_str(name).decode_utf8(),
+        ) && !name.contains('/')
+        {
+            out.insert(name.into_owned(), (size, time));
         }
     }
     Ok(out)
 }
-pub fn put_back(id: &str, check: impl Fn(&Path) -> io::Result<()>) -> io::Result<PathBuf> {
+fn folder_bytes(dir: &OwnedFd, budget: &mut usize, depth: usize) -> io::Result<u64> {
+    if depth > 256 {
+        return Err(conflict());
+    }
+    let mount = unix::statx(dir, "", AtFlags::EMPTY_PATH, unix::StatxFlags::MNT_ID)?.stx_mnt_id;
+    let mut total = 0u64;
+    for item in unix::Dir::read_from(dir)? {
+        let item = item?;
+        let name = OsStr::from_bytes(item.file_name().to_bytes());
+        if crate::checked_name(name).is_err() {
+            continue;
+        }
+        *budget = budget.checked_sub(1).ok_or_else(conflict)?;
+        let stat = unix::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)?;
+        let kind = unix::FileType::from_raw_mode(stat.st_mode);
+        if kind == unix::FileType::RegularFile {
+            total = total.saturating_add(stat.st_size.max(0) as u64);
+        }
+        if kind == unix::FileType::Directory {
+            let child = unix::openat(
+                dir,
+                name,
+                OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+                Mode::empty(),
+            )?;
+            let child_mount =
+                unix::statx(&child, "", AtFlags::EMPTY_PATH, unix::StatxFlags::MNT_ID)?.stx_mnt_id;
+            if child_mount != mount {
+                return Err(conflict());
+            }
+            total = total.saturating_add(folder_bytes(&child, budget, depth + 1)?);
+        }
+    }
+    Ok(total)
+}
+pub(super) fn strays() -> io::Result<Vec<(PathBuf, String)>> {
+    let mut out = vec![];
+    for bin in bins()? {
+        for entry in unix::Dir::read_from(&bin.info)? {
+            let entry = entry?;
+            let name = OsStr::from_bytes(entry.file_name().to_bytes());
+            let Some(stem) = name.as_bytes().strip_suffix(b".trashinfo") else {
+                continue;
+            };
+            let data = OsStr::from_bytes(stem);
+            if crate::checked_name(data).is_err()
+                || !matches!(metadata(&bin.files,data),Err(e) if e.kind()==io::ErrorKind::NotFound)
+            {
+                continue;
+            }
+            let m = metadata(&bin.info, name)?;
+            if m.is_dir() {
+                continue;
+            }
+            let path = bin.path.join("info").join(name);
+            out.push((path.clone(), identifier(&path, &m)));
+        }
+    }
+    Ok(out)
+}
+pub(super) fn remove_stray(path: &Path, id: &str) -> io::Result<()> {
+    let root = path.parent().and_then(Path::parent).ok_or_else(conflict)?;
+    let bin = Bin::open(root, &super::linux::data_home()?.join("Trash"))?;
+    let leaf = path.file_name().ok_or_else(conflict)?;
+    let name = OsStr::from_bytes(
+        leaf.as_bytes()
+            .strip_suffix(b".trashinfo")
+            .ok_or_else(conflict)?,
+    );
+    if crate::checked_name(name).is_err()
+        || !matches!(metadata(&bin.files,name), Err(e) if e.kind()==io::ErrorKind::NotFound)
+        || identifier(path, &metadata(&bin.info, leaf)?) != id
+    {
+        return Err(conflict());
+    }
+    unix::unlinkat(&bin.info, leaf, AtFlags::empty())?;
+    unix::fsync(&bin.info)?;
+    Ok(())
+}
+pub struct PutBackPlan {
+    row: Record,
+    bin: Bin,
+    base_dir: OwnedFd,
+    base: PathBuf,
+    missing: Vec<PathBuf>,
+    pub original: PathBuf,
+    pub destination: PathBuf,
+    pub first_written: PathBuf,
+}
+pub struct PutBackFiles<'a> {
+    pub source: &'a OwnedFd,
+    pub name: &'a std::ffi::CStr,
+    pub target: &'a OwnedFd,
+    pub target_name: &'a std::ffi::CStr,
+    pub verify: &'a dyn Fn() -> io::Result<()>,
+    pub locations: &'a dyn Fn() -> io::Result<()>,
+}
+#[derive(Default)]
+struct Parents(Vec<(OwnedFd, std::ffi::OsString, (u64, u64))>);
+impl Drop for Parents {
+    fn drop(&mut self) {
+        for (dir, name, identity) in self.0.iter().rev() {
+            if metadata(dir, name).is_ok_and(|m| (m.dev(), m.ino()) == *identity) {
+                let _ = unix::unlinkat(dir, name, AtFlags::REMOVEDIR);
+            }
+        }
+    }
+}
+pub fn prepare_put_back(id: &str, roots: &[PathBuf]) -> io::Result<PutBackPlan> {
     let row = records()?
         .into_iter()
         .find(|s| s.row.id == id)
@@ -258,64 +431,228 @@ pub fn put_back(id: &str, check: impl Fn(&Path) -> io::Result<()>) -> io::Result
         .parent()
         .and_then(Path::parent)
         .ok_or_else(conflict)?;
-    let home = super::linux::data_home()?.join("Trash");
-    let bin = Bin::open(bin_path, &home)?;
-    put_back_record(&bin, row, id, check)
+    let home_bin = super::linux::data_home()?.join("Trash");
+    let bin = Bin::open(bin_path, &home_bin)?;
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .ok_or_else(conflict)?;
+    prepare_record(bin, row, roots, &home, &home_bin)
 }
-fn put_back_record(
-    bin: &Bin,
+fn prepare_record(
+    bin: Bin,
     row: Record,
-    id: &str,
-    check: impl Fn(&Path) -> io::Result<()>,
-) -> io::Result<PathBuf> {
-    let original = row.row.original_path.ok_or_else(|| {
+    roots: &[PathBuf],
+    home: &Path,
+    home_bin: &Path,
+) -> io::Result<PutBackPlan> {
+    let original = row.row.original_path.clone().ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidData,
             "The Trash record does not contain a usable original location.",
         )
     })?;
-    let name = row.path.file_name().ok_or_else(conflict)?;
-    let entry = Entry::open(&row.path)?;
-    let destination = original.parent().ok_or_else(conflict)?;
-    let parent = destination.canonicalize()?;
-    let leaf = original.file_name().ok_or_else(conflict)?;
-    check(&original)?;
-    check(&parent.join(leaf))?;
-    if bin.record(name)?.row.id != id {
-        return Err(conflict());
-    }
-    let pinned = crate::directory(&parent)?;
-    entry.check()?;
-    let live = unix::fstat(&pinned)?;
-    let resolved = fs::metadata(destination)?;
-    if (live.st_dev, live.st_ino) != (resolved.dev(), resolved.ino()) {
-        return Err(conflict());
-    }
-    unix::renameat_with(
-        &bin.files,
-        name,
-        &pinned,
-        leaf,
-        unix::RenameFlags::NOREPLACE,
-    )?;
-    unix::fsync(&pinned)?;
-    unix::fsync(&bin.files)?;
-    if let Some(info) = row.info {
-        let info_name = info.file_name().ok_or_else(conflict)?;
-        if let Ok(m) = metadata(&bin.info, info_name)
-            && id.starts_with(&format!("{}.", identifier(&info, &m)))
-        {
-            unix::unlinkat(&bin.info, info_name, AtFlags::empty())?;
-            unix::fsync(&bin.info)?;
+    let parent = original.parent().ok_or_else(conflict)?;
+    let name = original.file_name().ok_or_else(conflict)?;
+    let mut base = PathBuf::from("/");
+    let mut missing = vec![];
+    let mut next = base.clone();
+    for part in parent.components() {
+        let std::path::Component::Normal(part) = part else {
+            continue;
+        };
+        next.push(part);
+        if !missing.is_empty() {
+            missing.push(next.clone());
+            continue;
+        }
+        match fs::symlink_metadata(&next) {
+            Ok(m) if m.is_dir() => base = next.clone(),
+            Ok(m) if m.is_symlink() && m.uid() == 0 => {
+                next = next.canonicalize()?;
+                base = next.clone();
+                crate::directory(&base)?;
+            }
+            Ok(_) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "Its original folder is no longer an ordinary directory.",
+                ));
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => missing.push(next.clone()),
+            Err(e) => return Err(e),
         }
     }
-    Ok(parent.join(leaf))
+    let volume = (bin.path != home_bin)
+        .then(|| bin.base.canonicalize())
+        .transpose()?;
+    if volume
+        .as_ref()
+        .is_some_and(|top| !original.starts_with(top) || !next.starts_with(top))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Its Trash record names a location outside the original drive.",
+        ));
+    }
+    let inside = volume.as_ref().is_some_and(|v| base.starts_with(v))
+        || home.canonicalize().is_ok_and(|v| base.starts_with(v))
+        || roots.iter().any(|v| base.starts_with(v));
+    if !missing.is_empty() && (missing.len() > 16 || !inside) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "The original parent cannot be recreated here.",
+        ));
+    }
+    let dir = crate::directory(&base)?;
+    let stem = Path::new(name).file_stem().unwrap_or(name).as_bytes();
+    let ext = &name.as_bytes()[stem.len()..];
+    let mut target = name.to_owned();
+    if missing.is_empty() {
+        for n in 0..10_000 {
+            match metadata(&dir, &target) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => break,
+                Err(e) => return Err(e),
+                Ok(_) => {}
+            }
+            if n == 9999 {
+                return Err(conflict());
+            }
+            let mut bytes = stem.to_owned();
+            bytes.extend(if n == 0 {
+                b" copy".to_vec()
+            } else {
+                format!(" copy {}", n + 1).into_bytes()
+            });
+            bytes.extend(ext);
+            target = OsStr::from_bytes(&bytes).to_owned();
+        }
+    }
+    let destination = next.join(target);
+    let first = missing.first().unwrap_or(&destination).clone();
+    Ok(PutBackPlan {
+        row,
+        bin,
+        base_dir: dir,
+        base,
+        missing,
+        original,
+        destination,
+        first_written: first,
+    })
 }
-
+impl PutBackPlan {
+    pub fn apply<T>(
+        self,
+        check: impl Fn(&Path) -> io::Result<()>,
+        place: impl FnOnce(PutBackFiles<'_>) -> io::Result<(T, bool)>,
+    ) -> io::Result<(T, Vec<PathBuf>)> {
+        let mut guard = Parents::default();
+        let mut parent = rustix::io::dup(&self.base_dir)?;
+        let verify_dir = |dir: &OwnedFd, path: &Path| -> io::Result<()> {
+            let st = unix::fstat(dir)?;
+            let named = fs::metadata(path)?;
+            if (st.st_dev, st.st_ino) != (named.dev(), named.ino()) || path.canonicalize()? != path
+            {
+                return Err(conflict());
+            }
+            Ok(())
+        };
+        verify_dir(&parent, &self.base)?;
+        let name = self.row.path.file_name().ok_or_else(conflict)?;
+        if self.bin.record(name)?.row.id != self.row.row.id {
+            return Err(conflict());
+        }
+        for path in &self.missing {
+            check(path)?;
+            verify_dir(&parent, path.parent().ok_or_else(conflict)?)?;
+            let part = path.file_name().ok_or_else(conflict)?;
+            unix::mkdirat(&parent, part, Mode::from_raw_mode(0o777))?;
+            let opened = unix::openat(
+                &parent,
+                part,
+                OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+                Mode::empty(),
+            )?;
+            let st = unix::fstat(&opened)?;
+            guard
+                .0
+                .push((parent, part.to_owned(), (st.st_dev, st.st_ino)));
+            parent = opened;
+        }
+        let target = self.destination.file_name().ok_or_else(conflict)?;
+        let locations = || {
+            verify_dir(&parent, self.destination.parent().ok_or_else(conflict)?)?;
+            if self
+                .original
+                .parent()
+                .ok_or_else(conflict)?
+                .canonicalize()?
+                != self.destination.parent().ok_or_else(conflict)?
+            {
+                return Err(conflict());
+            }
+            check(&self.destination)?;
+            verify_dir(&self.bin.files, &self.bin.path.join("files"))?;
+            verify_dir(&self.bin.info, &self.bin.path.join("info"))
+        };
+        let verify = || {
+            locations()?;
+            if self.bin.record(name)?.row.id != self.row.row.id {
+                return Err(conflict());
+            }
+            Ok(())
+        };
+        verify()?;
+        let n = std::ffi::CString::new(name.as_bytes()).map_err(io::Error::other)?;
+        let d = std::ffi::CString::new(target.as_bytes()).map_err(io::Error::other)?;
+        let (result, removed) = place(PutBackFiles {
+            source: &self.bin.files,
+            name: &n,
+            target: &parent,
+            target_name: &d,
+            verify: &verify,
+            locations: &locations,
+        })?;
+        if removed && let Some(info) = &self.row.info {
+            let name = info.file_name().ok_or_else(conflict)?;
+            if let Ok(m) = metadata(&self.bin.info, name)
+                && self
+                    .row
+                    .row
+                    .id
+                    .starts_with(&format!("{}.", identifier(info, &m)))
+            {
+                // The content has landed; a leftover record is a stray and can
+                // be removed by Empty Trash, even after a power interruption.
+                let _ = unix::unlinkat(&self.bin.info, name, AtFlags::empty());
+                let _ = unix::fsync(&self.bin.info);
+            }
+        }
+        Ok((result, self.missing))
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
+    fn place(plan: PutBackPlan) -> io::Result<PathBuf> {
+        let target = plan.destination.clone();
+        plan.apply(
+            |_| Ok(()),
+            |f| {
+                (f.verify)()?;
+                unix::renameat_with(
+                    f.source,
+                    f.name,
+                    f.target,
+                    f.target_name,
+                    unix::RenameFlags::NOREPLACE,
+                )?;
+                Ok(((), true))
+            },
+        )?;
+        Ok(target)
+    }
     #[test]
     fn freedesktop_group_is_strict_and_accepts_other_file_managers() {
         let root = Path::new("/volume");
@@ -366,27 +703,25 @@ mod tests {
         let listed = bin.record(item)?;
         assert_eq!(listed.row.name, "Original.txt");
         assert_eq!(listed.row.original_path.as_deref(), Some(target.as_path()));
+        let plan = |r| prepare_record(Bin::open(&path, &path)?, r, &[], tmp.path(), &path);
+        let initially_free = plan(listed)?;
         fs::write(&target, b"different occupant")?;
-        let id = listed.row.id.clone();
         assert_eq!(
-            put_back_record(&bin, listed, &id, |_| Ok(()))
-                .unwrap_err()
-                .kind(),
+            place(initially_free).unwrap_err().kind(),
             io::ErrorKind::AlreadyExists
         );
         assert_eq!(fs::read(&target)?, b"different occupant");
         assert_eq!(fs::read(files.join(item))?, b"original bytes");
+        assert_eq!(
+            plan(bin.record(item)?)?.destination,
+            tmp.path().join("Original copy.txt")
+        );
         fs::remove_file(&target)?;
-        let old = bin.record(item)?;
+        let old = plan(bin.record(item)?)?;
         fs::rename(&i, tmp.path().join("old-info"))?;
         fs::write(&i, &manifest)?;
-        assert!(put_back_record(&bin, old, &id, |_| Ok(())).is_err());
-        let current = bin.record(item)?;
-        let current_id = current.row.id.clone();
-        assert_eq!(
-            put_back_record(&bin, current, &current_id, |_| Ok(()))?,
-            target
-        );
+        assert!(place(old).is_err());
+        assert_eq!(place(plan(bin.record(item)?)?)?, target);
         assert_eq!(fs::read(&target)?, b"original bytes");
         assert!(!i.exists());
         fs::write(files.join(item), b"another item")?;
@@ -408,6 +743,36 @@ mod tests {
         fs::rename(&info, tmp.path().join("old-group"))?;
         symlink(tmp.path().join("old-group"), &info)?;
         assert!(Bin::open(&path, &path).is_err());
+        Ok(())
+    }
+    #[test]
+    fn trash_directory_bytes_use_cache_only_for_current_record_and_bound_real_files()
+    -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().join("Trash");
+        let tree = root.join("files/Project");
+        fs::create_dir_all(tree.join("sub"))?;
+        fs::create_dir(root.join("info"))?;
+        fs::write(tree.join("sub/text"), b"12345")?;
+        let info = root.join("info/Project.trashinfo");
+        fs::write(&info, "[Trash Info]\nPath=/user/Project\n")?;
+        symlink(&tree, tree.join("link"))?;
+        let bin = Bin::open(&root, &root)?;
+        let mut rows = vec![bin.record(OsStr::new("Project"))?];
+        let time = fs::metadata(&info)?.mtime();
+        fs::write(
+            root.join("directorysizes"),
+            format!("1234 {time} Project\n"),
+        )?;
+        measure_visible(&mut rows);
+        assert_eq!(rows[0].row.size_bytes, Some(1234));
+        fs::write(
+            root.join("directorysizes"),
+            format!("1234 {} Project\n", time - 1),
+        )?;
+        measure_visible(&mut rows);
+        assert_eq!(rows[0].row.size_bytes, Some(5));
+        assert!(folder_bytes(&crate::directory(&tree)?, &mut 1, 0).is_err());
         Ok(())
     }
 }

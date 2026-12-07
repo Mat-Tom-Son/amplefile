@@ -9,6 +9,10 @@ use serde::Deserialize;
 struct Contents {
     items: Vec<TrashItem>,
     put_back_available: bool,
+    empty_token: String,
+    total_items: u64,
+    stray_records: u64,
+    truncated: bool,
 }
 struct TrashView {
     state: PathBuf,
@@ -45,18 +49,68 @@ impl TrashView {
             String::new()
         };
         let detail = format!("{list}{more} will be deleted permanently. This cannot be undone.");
+        self.confirm(
+            &title,
+            &detail,
+            "Delete Immediately",
+            WindowAction::DeleteTrashItems { ids },
+            w,
+            cx,
+        );
+    }
+
+    fn confirm_empty(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let c = &self.contents;
+        if self.busy || (c.total_items == 0 && c.stray_records == 0) || c.empty_token.is_empty() {
+            return;
+        }
+        let items = if c.total_items == 1 {
+            "1 item".to_owned()
+        } else {
+            format!("{} items", c.total_items)
+        };
+        let mut detail = format!("Emptying Trash permanently deletes {items}.");
+        if c.truncated {
+            detail.push_str(" This includes items beyond the ones shown here.");
+        }
+        if c.stray_records > 0 {
+            detail.push_str(&format!(
+                " It also removes {} orphaned Trash records.",
+                c.stray_records
+            ));
+        }
+        detail.push_str(" This cannot be undone.");
+        self.confirm(
+            "Empty Trash?",
+            &detail,
+            "Empty Trash",
+            WindowAction::EmptyTrash {
+                token: c.empty_token.clone(),
+            },
+            w,
+            cx,
+        );
+    }
+
+    fn confirm(
+        &mut self,
+        title: &str,
+        detail: &str,
+        confirm: &str,
+        action: WindowAction,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let choice = w.prompt(
             gpui::PromptLevel::Critical,
-            &title,
-            Some(&detail),
-            &["Cancel", "Delete Immediately"],
+            title,
+            Some(detail),
+            &["Cancel", confirm],
             cx,
         );
         cx.spawn(async move |this, cx| {
             if choice.await == Ok(1) {
-                let _ = this.update(cx, |this, cx| {
-                    this.update(Some(WindowAction::DeleteTrashItems { ids }), cx)
-                });
+                let _ = this.update(cx, |this, cx| this.update(Some(action), cx));
             }
         })
         .detach()
@@ -112,22 +166,19 @@ impl Render for TrashView {
                     .items_center()
                     .justify_between()
                     .child("Trash")
-                    .when(!self.contents.items.is_empty(), |d| {
-                        d.child(
-                            gpui_component::button::Button::new("empty-trash")
-                                .compact()
-                                .label("Empty Trash…")
-                                .on_click(cx.listener(|this, _, w, cx| {
-                                    let (ids, names) = this
-                                        .contents
-                                        .items
-                                        .iter()
-                                        .map(|item| (item.id.clone(), item.name.clone()))
-                                        .unzip();
-                                    this.confirm_delete(ids, names, w, cx)
-                                })),
-                        )
-                    })
+                    .when(
+                        self.contents.total_items > 0 || self.contents.stray_records > 0,
+                        |d| {
+                            d.child(
+                                gpui_component::button::Button::new("empty-trash")
+                                    .compact()
+                                    .label("Empty Trash…")
+                                    .on_click(
+                                        cx.listener(|this, _, w, cx| this.confirm_empty(w, cx)),
+                                    ),
+                            )
+                        },
+                    )
                     .child(
                         gpui_component::button::Button::new("refresh-trash")
                             .compact()
@@ -138,9 +189,18 @@ impl Render for TrashView {
         if let Some(err) = &self.error {
             content = content.child(err.clone())
         }
+        if self.contents.truncated {
+            content = content.child(format!(
+                "Showing {} of {} Trash items",
+                self.contents.items.len(),
+                self.contents.total_items
+            ));
+        }
         if self.contents.items.is_empty() {
             return content.child(div().m_auto().child(if self.busy {
                 "Loading…"
+            } else if self.contents.stray_records > 0 {
+                "Only orphaned Trash records remain"
             } else {
                 "Trash is empty"
             }));

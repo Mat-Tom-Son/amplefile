@@ -108,7 +108,10 @@ impl Server {
         parent: Option<uuid::Uuid>,
     ) -> io::Result<Value> {
         match &act {
-            HistoryAct::Read {path,..} | HistoryAct::Diff {path,..} | HistoryAct::Versions {path,..} | HistoryAct::RestoreFile {path,..} => amplefile_core::check_history_path(path)?,
+            HistoryAct::Read { path, .. }
+            | HistoryAct::Diff { path, .. }
+            | HistoryAct::Versions { path, .. }
+            | HistoryAct::RestoreFile { path, .. } => amplefile_core::check_history_path(path)?,
             _ => {}
         }
         match act {
@@ -171,15 +174,24 @@ impl Server {
                 self.page(f.id.as_bytes(), &projected, page, "checkpoints")
             }
             HistoryAct::Save(label) => {
-                let saved=amplefile_core::save_checkpoint(&self.root,f,label.as_deref())?;
-                let mut view=json!(saved);
-                view["checkpoint"]["skippedFileCount"]=saved.checkpoint.skipped_file_count.into();
-                if saved.checkpoint.label.is_none(){view["checkpoint"].as_object_mut().unwrap().remove("label");}
+                let saved = amplefile_core::save_checkpoint(&self.root, f, label.as_deref())?;
+                let mut view = json!(saved);
+                view["checkpoint"]["skippedFileCount"] = saved.checkpoint.skipped_file_count.into();
+                if saved.checkpoint.label.is_none() {
+                    view["checkpoint"].as_object_mut().unwrap().remove("label");
+                }
                 Ok(view)
             }
             HistoryAct::Versions { path, page } => {
                 let rows = amplefile_core::list_file_versions(&self.root, f, &path)?;
-                let projected: Vec<_> = rows.iter().map(|r| { let mut v = json!(r); v.as_object_mut().unwrap().remove("source"); v }).collect();
+                let projected: Vec<_> = rows
+                    .iter()
+                    .map(|r| {
+                        let mut v = json!(r);
+                        v.as_object_mut().unwrap().remove("source");
+                        v
+                    })
+                    .collect();
                 let mut v = self.page(
                     &serde_json::to_vec(&(&f.id, &path))?,
                     &projected,

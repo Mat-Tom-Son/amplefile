@@ -149,9 +149,13 @@ impl Wire {
     pub fn acp_steer_id(&self) -> Option<u64> {
         self.steering.as_ref()?.acp_prompt()
     }
-    pub fn settle_acp_steer(&mut self,v:&Value,retry:bool)->io::Result<()>{
-        if self.steering.as_mut().is_some_and(|s|s.resolve(v)) && retry
-            && let Some((engine,id))=&self.turn {engine.steering_available(*id)?;}
+    pub fn settle_acp_steer(&mut self, v: &Value, retry: bool) -> io::Result<()> {
+        if self.steering.as_mut().is_some_and(|s| s.resolve(v))
+            && retry
+            && let Some((engine, id)) = &self.turn
+        {
+            engine.steering_available(*id)?;
+        }
         Ok(())
     }
     pub fn steer_pending(&self) -> bool {
@@ -517,13 +521,6 @@ pub(crate) fn run(
                 prepared.request.prompt
             );
         }
-        if matches!(
-            prepared.request.harness,
-            Harness::Antigravity | Harness::Copilot
-        ) {
-            // ACP has no system-role prompt block. Label the host context separately.
-            prepared.request.prompt = format!("{standing}\n\n{}", prepared.request.prompt);
-        }
     }
     let (refs, pictures) = crate::attachments::context(engine, &prepared)?;
     if !refs.is_empty() {
@@ -660,6 +657,7 @@ pub(crate) fn run(
             &mut sink,
             record,
             tool_server.as_ref(),
+            &standing,
             &pictures,
         ),
     };

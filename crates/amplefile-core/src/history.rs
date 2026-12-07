@@ -37,7 +37,9 @@ fn table_count<'de, D: de::Deserializer<'de>>(de: D) -> Result<u64, D::Error> {
         }
         fn visit_seq<A: SeqAccess<'de>>(self, mut entries: A) -> Result<u64, A::Error> {
             let mut count = 0;
-            while entries.next_element::<IgnoredAny>()?.is_some() { count += 1; }
+            while entries.next_element::<IgnoredAny>()?.is_some() {
+                count += 1;
+            }
             Ok(count)
         }
     }

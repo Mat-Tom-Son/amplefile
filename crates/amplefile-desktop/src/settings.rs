@@ -1,3 +1,7 @@
+#[path = "settings_accessibility.rs"]
+mod accessibility;
+#[path = "settings_appearance.rs"]
+mod appearance_page;
 #[path = "harness_setup.rs"]
 mod harness_setup;
 use super::*;
@@ -12,7 +16,7 @@ use gpui_component::{
 };
 use serde_json::Value;
 actions!(settings, [OpenSettings, ShowShortcuts, AboutAmpleFile]);
-#[derive(Copy, Clone, Eq, PartialEq)]
+#[derive(Copy, Clone, Eq, PartialEq, Hash)]
 pub enum Page {
     Search,
     Appearance,
@@ -26,6 +30,18 @@ pub enum Page {
     About,
 }
 impl Page {
+    const ALL: &'static [Self] = &[
+        Self::Appearance,
+        Self::Models,
+        Self::Search,
+        Self::Automations,
+        Self::CommandLine,
+        #[cfg(target_os = "linux")]
+        Self::FileManager,
+        Self::RecentlyDeleted,
+        Self::Shortcuts,
+        Self::About,
+    ];
     fn label(self) -> &'static str {
         match self {
             Self::Appearance => "Appearance",
@@ -42,7 +58,9 @@ impl Page {
     }
 }
 pub(super) struct Settings {
+    access: accessibility::SettingsTree,
     setup: harness_setup::Controls,
+    style: appearance_page::Controls,
     focus: FocusHandle,
     state: PathBuf,
     folder: Option<ConnectedFolder>,
@@ -98,7 +116,7 @@ impl Settings {
         cx.notify();
         if page == Page::Models {
             self.read_setup_states(cx);
-            self.read_updates(false,cx);
+            self.read_updates(false, cx);
         }
         if !self.busy {
             return;
@@ -228,9 +246,15 @@ impl Settings {
             )
             .child(Input::new(&self.filter))
             .child(
-                row().child(Button::new("refresh-models")
-                    .label("Refresh Models")
-                    .on_click(cx.listener(|this, _, _, cx| this.load(Page::Models, true, cx)))).child(self.update_button(cx)),
+                row()
+                    .child(
+                        Button::new("refresh-models")
+                            .label("Refresh Models")
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.load(Page::Models, true, cx)),
+                            ),
+                    )
+                    .child(self.update_button(cx)),
             );
         if self.busy {
             return root.child(note("Loading Models…"));
@@ -386,96 +410,6 @@ impl Settings {
         }
         body
     }
-    fn appearance(&self, cx: &Context<Self>) -> Div {
-        use crate::appearance::{Density, Mode, TextSize};
-        let current = crate::appearance::settings();
-        let mut body = col();
-        let mut modes = row().child("Window Theme");
-        for (i, (value, label)) in [
-            (Mode::System, "System"),
-            (Mode::Light, "Light"),
-            (Mode::Dark, "Dark"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            modes = modes.child(
-                Button::new(("mode", i))
-                    .compact()
-                    .label(label)
-                    .when(current.mode == value, |b| b.bg(rgb(0x3d546b)))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.save_appearance(
-                            crate::appearance::Appearance {
-                                mode: value,
-                                ..current
-                            },
-                            cx,
-                        )
-                    })),
-            );
-        }
-        body = body.child(modes);
-        let mut sizes = row().child("Text Size");
-        for (i, (value, label)) in [
-            (TextSize::Compact, "Compact"),
-            (TextSize::Standard, "Standard"),
-            (TextSize::Comfortable, "Comfortable"),
-            (TextSize::Large, "Large"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            sizes = sizes.child(
-                Button::new(("text-size", i))
-                    .compact()
-                    .label(label)
-                    .when(current.text == value, |b| b.bg(rgb(0x3d546b)))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.save_appearance(
-                            crate::appearance::Appearance {
-                                text: value,
-                                ..current
-                            },
-                            cx,
-                        )
-                    })),
-            );
-        }
-        body = body.child(sizes);
-        let mut spacing = row().child("List Spacing");
-        for (i, (value, label)) in [
-            (Density::Compact, "Compact"),
-            (Density::Standard, "Standard"),
-            (Density::Spacious, "Spacious"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            spacing = spacing.child(
-                Button::new(("density", i))
-                    .compact()
-                    .label(label)
-                    .when(current.density == value, |b| b.bg(rgb(0x3d546b)))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.save_appearance(
-                            crate::appearance::Appearance {
-                                density: value,
-                                ..current
-                            },
-                            cx,
-                        )
-                    })),
-            );
-        }
-        body.child(spacing)
-    }
-    fn save_appearance(&mut self, pref: crate::appearance::Appearance, cx: &mut Context<Self>) {
-        if let Err(e) = crate::appearance::save(&self.state, pref, cx) {
-            self.error = Some(e.to_string())
-        }
-        cx.notify()
-    }
     fn recently_deleted(&self, cx: &Context<Self>) -> Div {
         if self.busy {
             return col().child("Loading…");
@@ -564,10 +498,7 @@ impl Settings {
             found = true;
             let enabled = r["health"] == "enabled";
             let run = id.clone();
-            let name = r["title"]
-                .as_str()
-                .unwrap_or(&id)
-                .to_string();
+            let name = r["title"].as_str().unwrap_or(&id).to_string();
             body = body.child(
                 row()
                     .child(div().flex_1().min_w_0().truncate().child(name))
@@ -601,23 +532,15 @@ impl Settings {
     }
 }
 impl Render for Settings {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut nav = col().w(px(150.)).h_full().p(px(9.)).bg(rgb(0x28282d));
-        for (i, page) in [
-            Page::Models,
-            Page::Automations,
-            Page::CommandLine,
-            #[cfg(target_os = "linux")]
-            Page::FileManager,
-            Page::RecentlyDeleted,
-            Page::Shortcuts,
-            Page::Appearance,
-            Page::Search,
-            Page::About,
-        ]
-        .into_iter()
-        .enumerate()
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.page == Page::Appearance
+            && self.style.preset_revision != crate::appearance::preset_revision()
         {
+            self.reload_presets();
+        }
+        self.access.update(self, w, cx);
+        let mut nav = col().w(px(150.)).h_full().p(px(9.)).bg(rgb(0x28282d));
+        for (i, page) in Page::ALL.iter().copied().enumerate() {
             nav = nav.child(
                 Button::new(("settings-page", i))
                     .label(page.label())
@@ -639,26 +562,29 @@ impl Render for Settings {
                 .child(note("Native Rust development build"))
                 .child(note(format!("Version {}", env!("CARGO_PKG_VERSION")))),
             Page::Shortcuts => {
-                let key = if cfg!(target_os = "macos") {
-                    "⌘"
-                } else {
-                    "Ctrl+"
-                };
                 let mut c = col();
-                for (label, binding) in [
-                    ("New Window", format!("{key}N")),
-                    ("New Tab", format!("{key}T")),
-                    ("Close Tab", format!("{key}W")),
-                    ("Open Folder", format!("{key}O")),
-                    ("Search", format!("{key}F")),
-                    ("Preview", "Space".into()),
-                    ("Refresh", format!("{key}R")),
-                    ("Settings", format!("{key},")),
-                ] {
-                    c = c.child(row().justify_between().child(label).child(note(binding)));
+                let mut section = "";
+                for (group, label, keys) in crate::shortcuts::bindings(cx) {
+                    if section != group {
+                        section = group;
+                        c = c.child(div().mt_2().font_weight(FontWeight::SEMIBOLD).child(group));
+                    }
+                    c = c.child(row().justify_between().child(label).child(note(keys)));
                 }
                 c
             }
+        };
+        use gpui::AnimationExt;
+        let inner = if crate::appearance::reduce_motion() {
+            inner.into_any_element()
+        } else {
+            inner
+                .with_animation(
+                    ("settings-page-enter", self.page as usize),
+                    gpui::Animation::new(std::time::Duration::from_millis(150)),
+                    |page, progress| page.opacity(progress),
+                )
+                .into_any_element()
         };
         let mut content = col()
             .id("settings-content")
@@ -682,7 +608,8 @@ impl Render for Settings {
             .flex()
             .bg(rgb(0x202024))
             .text_color(rgb(0xf1f1f3))
-            .text_size(px(13.))
+            .text_size(px(crate::appearance::text_size()))
+            .font_family(crate::appearance::interface_family())
             .track_focus(&self.focus)
             .on_action(|_: &crate::tabs::CloseTab, w, _| w.remove_window())
             .child(nav)
@@ -711,7 +638,9 @@ pub fn open(state: PathBuf, folder: Option<ConnectedFolder>, page: Page, cx: &mu
             let focus = cx.focus_handle();
             focus.focus(w);
             let mut view = Settings {
+                access: accessibility::SettingsTree::new(w, cx),
                 setup: harness_setup::Controls::new(w, cx),
+                style: appearance_page::Controls::new(&state, w, cx),
                 focus,
                 state,
                 agent: folder.is_none(),
@@ -725,6 +654,13 @@ pub fn open(state: PathBuf, folder: Option<ConnectedFolder>, page: Page, cx: &mu
                 version: 0,
                 error: None,
             };
+            cx.observe_window_activation(w, |settings, w, cx| {
+                if w.is_window_active() {
+                    crate::appearance::refresh_saved(&settings.state, cx);
+                    crate::appearance::refresh_device(cx);
+                }
+            })
+            .detach();
             view.load(page, false, cx);
             view
         });

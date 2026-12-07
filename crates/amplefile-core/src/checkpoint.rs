@@ -113,7 +113,9 @@ fn valid_hash(hash: &str) -> bool {
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
 pub fn check_history_path(path: &Path) -> io::Result<()> {
-    relative(path).map(|_| ()).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))
+    relative(path)
+        .map(|_| ())
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))
 }
 fn relative(path: &Path) -> io::Result<&str> {
     let text = path_text(path)?;
@@ -141,13 +143,18 @@ pub use search::{
 
 #[path = "restore.rs"]
 mod restore;
-pub use restore::{RestoredCheckpoint, restore_checkpoint, worker_changes, undo_worker_changes};
+pub use restore::{
+    CheckpointGuard, RestoredCheckpoint, checkpoint_guard, restore_checkpoint,
+    restore_guarded_checkpoint, undo_worker_changes, worker_changes,
+};
 
 #[path = "recovery.rs"]
 mod recovery;
 pub use recovery::{
-    DeletedEntry, RecentlyDeletedListing, RetentionPurge, purge_expired_recently_deleted, set_recently_deleted_retention, RestoredEntry, delete_entry, list_recently_deleted,
-    restore_deleted_file_checkpoint, restore_recently_deleted,
+    DeletedEntry, MoveParents, RecentlyDeletedListing, RecoveryMove, RestoredEntry, RetentionPurge,
+    delete_entry, list_recently_deleted, move_recovery_payload, purge_expired_recently_deleted,
+    recreate_move_parents, restore_deleted_file_checkpoint, restore_recently_deleted,
+    set_recently_deleted_retention, with_put_back_checkpoint,
 };
 
 #[path = "entries.rs"]
@@ -155,9 +162,10 @@ mod entries;
 pub(crate) use entries::clear_stage;
 pub use entries::safe_name as check_entry_name;
 pub use entries::{
-    AddedFiles, CreatedEntry, RenamedEntry, MovedPath, move_path, add_files, copy_from_connected_folder, copy_to_plain,
-    create_entry, move_entry, rename_entry,
+    AddedFiles, CreatedEntry, MovedPath, RenamedEntry, add_files, copy_from_connected_folder,
+    copy_to_plain, create_entry, move_entry, move_path, rename_entry,
 };
+pub use entries::{entry_tree_stamp, move_back};
 
 struct Scope {
     _state_lease: Option<OwnedFd>,
@@ -320,7 +328,7 @@ fn checkpoints(history: &OwnedFd) -> io::Result<Vec<Checkpoint>> {
         let Ok(mut cp) = serde_json::from_reader::<_, Checkpoint>(BufReader::new(file)) else {
             continue;
         };
-        cp.summary.skipped_file_count=cp.skipped_files.len() as u64;
+        cp.summary.skipped_file_count = cp.skipped_files.len() as u64;
         if cp.schema_version == "0.2.0"
             && cp
                 .summary
@@ -450,22 +458,43 @@ fn versions(history: &OwnedFd, path: &str) -> io::Result<Vec<FileVersion>> {
 }
 /// Compare History rows with the selected ordinary file without hydrating
 /// online-only placeholders or reading beyond the capture policy.
-pub fn current_version_hash(state:&Path,folder:&ConnectedFolder,path:&Path)->io::Result<Option<String>>{
-    let scope=Scope::new(state,folder,false)?;
+pub fn current_version_hash(
+    state: &Path,
+    folder: &ConnectedFolder,
+    path: &Path,
+) -> io::Result<Option<String>> {
+    let scope = Scope::new(state, folder, false)?;
     relative(path)?;
     scope.check_read_path(path)?;
-    let (dir,name)=scope.parent(path)?;
-    let st=fs::statat(&dir,name.as_str(),AtFlags::SYMLINK_NOFOLLOW)?;
-    if DiskType::from_raw_mode(st.st_mode)!=DiskType::RegularFile || st.st_size<0 || st.st_size as u64 > limit(){return Ok(None);}
-    #[cfg(target_os="macos")]
-    if st.st_flags & 0x40000000 != 0 {return Ok(None);}
-    let mut file=file_at(&dir,&name)?;
-    let before=file.metadata()?;
-    if before.ino()!=st.st_ino as u64 || before.dev()!=st.st_dev as u64 || before.len()>limit(){return Ok(None);}
-    let mut digest=Sha256::new();
-    let bytes=io::copy(&mut (&mut file).take(before.len().saturating_add(1)), &mut digest)?;
-    if bytes!=before.len() || !same(&before,&file.metadata()?){return Ok(None);}
-    Ok(Some(format!("{:x}",digest.finalize())))
+    let (dir, name) = scope.parent(path)?;
+    let st = fs::statat(&dir, name.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;
+    if DiskType::from_raw_mode(st.st_mode) != DiskType::RegularFile
+        || st.st_size < 0
+        || st.st_size as u64 > limit()
+    {
+        return Ok(None);
+    }
+    #[cfg(target_os = "macos")]
+    if st.st_flags & 0x40000000 != 0 {
+        return Ok(None);
+    }
+    let mut file = file_at(&dir, &name)?;
+    let before = file.metadata()?;
+    if before.ino() != st.st_ino as u64
+        || before.dev() != st.st_dev as u64
+        || before.len() > limit()
+    {
+        return Ok(None);
+    }
+    let mut digest = Sha256::new();
+    let bytes = io::copy(
+        &mut (&mut file).take(before.len().saturating_add(1)),
+        &mut digest,
+    )?;
+    if bytes != before.len() || !same(&before, &file.metadata()?) {
+        return Ok(None);
+    }
+    Ok(Some(format!("{:x}", digest.finalize())))
 }
 pub fn list_file_versions(
     state: &Path,
@@ -845,31 +874,63 @@ pub fn save_checkpoint(
 }
 
 pub fn start_turn_checkpoint(state: &Path, folder: &ConnectedFolder) -> io::Result<String> {
-    Ok(full_checkpoint(state, folder, "pre_turn", Some("Before turn"))?.checkpoint.checkpoint_id)
+    Ok(
+        full_checkpoint(state, folder, "pre_turn", Some("Before turn"))?
+            .checkpoint
+            .checkpoint_id,
+    )
 }
 
-pub fn finish_turn_checkpoint(state: &Path, folder: &ConnectedFolder, before: &str) -> io::Result<TurnFileChanges> {
-    let after = full_checkpoint(state, folder, "post_turn", Some("After turn"))?.checkpoint.checkpoint_id;
+pub fn finish_turn_checkpoint(
+    state: &Path,
+    folder: &ConnectedFolder,
+    before: &str,
+) -> io::Result<TurnFileChanges> {
+    let after = full_checkpoint(state, folder, "post_turn", Some("After turn"))?
+        .checkpoint
+        .checkpoint_id;
     let mut files = checkpoint_file_delta(state, folder, before, &after, true)?;
-    files.retain(|f| f.path.encode_utf16().count() <= 2048 && !f.path.contains('\\') && !f.path.chars().any(|c| c <= '\x1f' || c == '\x7f') && !f.path.split('/').any(|s| s.eq_ignore_ascii_case(".amplefile") || s.eq_ignore_ascii_case(".pi")));
+    files.retain(|f| {
+        f.path.encode_utf16().count() <= 2048
+            && !f.path.contains('\\')
+            && !f.path.chars().any(|c| c <= '\x1f' || c == '\x7f')
+            && !f
+                .path
+                .split('/')
+                .any(|s| s.eq_ignore_ascii_case(".amplefile") || s.eq_ignore_ascii_case(".pi"))
+    });
     let truncated = files.len() > 64;
     files.truncate(64);
-    Ok(TurnFileChanges { before_checkpoint_id:before.into(), after_checkpoint_id:after, files, truncated })
+    Ok(TurnFileChanges {
+        before_checkpoint_id: before.into(),
+        after_checkpoint_id: after,
+        files,
+        truncated,
+    })
 }
 
-#[derive(Clone,Debug,Serialize,Deserialize)]
-#[serde(rename_all="camelCase")]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TurnFileChanges {
-    pub before_checkpoint_id:String,
-    pub after_checkpoint_id:String,
-    pub files:Vec<ChangedFile>,
-    pub truncated:bool,
+    pub before_checkpoint_id: String,
+    pub after_checkpoint_id: String,
+    pub files: Vec<ChangedFile>,
+    pub truncated: bool,
 }
-#[derive(Clone,Debug,Serialize,Deserialize)]
-#[serde(rename_all="camelCase")]
-pub struct ChangedFile { pub path:String, pub hash_sha256:String, pub size_bytes:u64 }
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangedFile {
+    pub path: String,
+    pub hash_sha256: String,
+    pub size_bytes: u64,
+}
 
-fn full_checkpoint(state: &Path, folder: &ConnectedFolder, reason: &'static str, label: Option<&str>) -> io::Result<SavedCheckpoint> {
+fn full_checkpoint(
+    state: &Path,
+    folder: &ConnectedFolder,
+    reason: &'static str,
+    label: Option<&str>,
+) -> io::Result<SavedCheckpoint> {
     let scope = Scope::new(state, folder, true)?;
     let history = scope.history(true)?.unwrap();
     fs::flock(&history, FlockOperation::LockExclusive)?;
@@ -1011,9 +1072,20 @@ fn checkpoint_delta(
     after: &str,
     include_edits: bool,
 ) -> io::Result<Vec<PathBuf>> {
-    Ok(checkpoint_file_delta(state, folder, before, after, include_edits)?.into_iter().map(|f| PathBuf::from(f.path)).collect())
+    Ok(
+        checkpoint_file_delta(state, folder, before, after, include_edits)?
+            .into_iter()
+            .map(|f| PathBuf::from(f.path))
+            .collect(),
+    )
 }
-fn checkpoint_file_delta(state: &Path, folder: &ConnectedFolder, before:&str, after:&str, include_edits:bool) -> io::Result<Vec<ChangedFile>> {
+fn checkpoint_file_delta(
+    state: &Path,
+    folder: &ConnectedFolder,
+    before: &str,
+    after: &str,
+    include_edits: bool,
+) -> io::Result<Vec<ChangedFile>> {
     let scope = Scope::new(state, folder, false)?;
     let history = scope
         .history(false)?
@@ -1040,10 +1112,18 @@ fn checkpoint_file_delta(state: &Path, folder: &ConnectedFolder, before:&str, af
         if !valid_hash(&file.hash_sha256) {
             return Err(invalid("Damaged History checkpoint."));
         }
-        if let Some(item) = before.skipped_files.iter().find(|i| path.starts_with(&i.path)) {
+        if let Some(item) = before
+            .skipped_files
+            .iter()
+            .find(|i| path.starts_with(&i.path))
+        {
             let modified = DateTime::parse_from_rfc3339(&file.modified_at);
             let began = DateTime::parse_from_rfc3339(&before.summary.created_at);
-            if item.reason != "not_downloaded" || !include_edits || (item.size_bytes == file.size_bytes && matches!((modified,began),(Ok(m),Ok(b)) if m < b)) {
+            if item.reason != "not_downloaded"
+                || !include_edits
+                || (item.size_bytes == file.size_bytes
+                    && matches!((modified,began),(Ok(m),Ok(b)) if m < b))
+            {
                 continue;
             }
         }
@@ -1051,28 +1131,49 @@ fn checkpoint_file_delta(state: &Path, folder: &ConnectedFolder, before:&str, af
             .get(file.path.as_str())
             .is_none_or(|hash| include_edits && **hash != file.hash_sha256)
         {
-            changed.push(ChangedFile { path:file.path.clone(), hash_sha256:file.hash_sha256.clone(), size_bytes:file.size_bytes });
+            changed.push(ChangedFile {
+                path: file.path.clone(),
+                hash_sha256: file.hash_sha256.clone(),
+                size_bytes: file.size_bytes,
+            });
         }
     }
-    changed.sort_by(|a,b| a.path.cmp(&b.path));
-    changed.dedup_by(|a,b| a.path == b.path);
+    changed.sort_by(|a, b| a.path.cmp(&b.path));
+    changed.dedup_by(|a, b| a.path == b.path);
     Ok(changed)
 }
 
-#[path="smart_search.rs"]
+#[path = "smart_search.rs"]
 mod smart_search;
-pub use smart_search::{AcrossRecallResult, RecallGroup, smart_search_everywhere, RecallOptions,smart_search_scoped,RecallHit, RecallResult, SmartSearchStatus,SmartSearchService,smart_search,smart_search_status,set_smart_search_enabled,refresh_smart_search};
+pub use smart_search::{
+    AcrossRecallResult, RecallGroup, RecallHit, RecallOptions, RecallResult, SmartSearchService,
+    SmartSearchStatus, refresh_smart_search, set_smart_search_enabled, smart_search,
+    smart_search_everywhere, smart_search_scoped, smart_search_status,
+};
 
-#[path="recents.rs"] mod recents;
+#[path = "recents.rs"]
+mod recents;
 pub use recents::list_recents;
 
-#[path="review.rs"] mod review;
-pub use review::{HistoryRange,checkpoint_skipped_reasons,compare_history_file,read_history_file};
+#[path = "review.rs"]
+mod review;
+pub use review::{
+    HistoryRange, checkpoint_skipped_reasons, compare_history_file, read_history_file,
+};
 
-pub use entries::{review_transfer,execute_transfer,recover_pending_transfers,InterruptedTransfer,transfer_settled_folders,ConflictChoice,InsideChoice,ConflictPolicy,TransferReview,TransferConflict,ConflictItemSummary,TransferAnswer};
+pub use entries::{
+    ConflictChoice, ConflictItemSummary, ConflictPolicy, InsideChoice, InterruptedTransfer,
+    TransferAnswer, TransferConflict, TransferReview, execute_transfer, recover_pending_transfers,
+    review_transfer, transfer_settled_folders,
+};
 
-pub use entries::{FileOperation,FileOperationStatus,ArchiveReview,PreparedArchive,review_extract,prepare_compress,prepare_extract};
+pub use entries::{
+    ArchiveReview, FileOperation, FileOperationStatus, PreparedArchive, prepare_compress,
+    prepare_extract, review_extract,
+};
 
 pub use entries::recover_archive_work;
 
-pub use smart_search::{smart_search_master_enabled,set_smart_search_master,SmartSearchMode,configure_smart_search};
+pub use smart_search::{
+    SmartSearchMode, configure_smart_search, set_smart_search_master, smart_search_master_enabled,
+};

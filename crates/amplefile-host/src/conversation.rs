@@ -54,6 +54,8 @@ pub enum ConversationAct {
         question: String,
         options: Vec<String>,
         respondent: String,
+        #[serde(default)]
+        asynchronous: bool,
     },
     Answer {
         question: String,
@@ -173,13 +175,27 @@ fn completed_envelope(detail: &Value, task: &str, reply: &str) -> Value {
         Some("failed" | "stopped" | "expired") => "failed",
         _ => return Value::Null,
     };
-    let mut envelope = detail["results"].as_array().into_iter().flatten().rev()
-        .find(|r| r["taskId"] == task).map(|r| r["envelope"].clone()).unwrap_or_else(|| {
-            let summary = if reply.is_empty() { "The request ended without a reported result." } else { reply };
+    let mut envelope = detail["results"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .rev()
+        .find(|r| r["taskId"] == task)
+        .map(|r| r["envelope"].clone())
+        .unwrap_or_else(|| {
+            let summary = if reply.is_empty() {
+                "The request ended without a reported result."
+            } else {
+                reply
+            };
             const MAX: usize = 4 * 1024 * 1024;
-            if summary.len() <= MAX { return json!({"summary":summary}); }
+            if summary.len() <= MAX {
+                return json!({"summary":summary});
+            }
             let mut end = MAX - "…".len();
-            while !summary.is_char_boundary(end) { end -= 1; }
+            while !summary.is_char_boundary(end) {
+                end -= 1;
+            }
             json!({"summary":format!("{}…", &summary[..end])})
         });
     envelope["outcome"] = outcome.into();
@@ -199,6 +215,45 @@ fn request_ref(r: &Value, scope: Option<&str>) -> Value {
     json!({"id":r["requestId"],"rootId":root,"kind":r["kind"],"state":r["state"],"depth":r["depth"],
         "connectedFolderId":r["owner"]["connectedFolderId"],"connectedFolderName":r["owner"]["connectedFolderName"],"conversationId":r["owner"]["conversationId"],
         "deadline":r["deadline"],"openQuestions":0,"children":count(&r["childRequestIds"]),"results":count(&r["results"])})
+}
+fn question_ref(q: &Value) -> Value {
+    let mut answer = json!({});
+    for field in [
+        "questionId",
+        "requestId",
+        "taskId",
+        "respondent",
+        "text",
+        "state",
+        "askedAt",
+        "expiresAt",
+        "answer",
+        "answeredAt",
+        "continuationTaskId",
+    ] {
+        answer[field] = q[field].clone();
+    }
+    if q["asynchronous"] == true {
+        answer["asynchronous"] = true.into();
+    }
+    if q["options"].as_array().is_some_and(|v| !v.is_empty()) {
+        answer["options"] = q["options"].clone();
+    }
+    answer
+}
+fn waiting_ref(questions: &[&Value]) -> Option<Value> {
+    let q = questions.iter().min_by_key(|q| q["askedAt"].as_str())?;
+    Some(
+        json!({"questionId":q["questionId"],"requestId":q["requestId"],"respondent":q["respondent"],"question":q["text"],"askedAt":q["askedAt"],"expiresAt":q["expiresAt"]}),
+    )
+}
+fn question_pending(q: &Value) -> bool {
+    (q["state"] == "open"
+        || (q["state"] == "answered" && q.get("continuationTaskId") == Some(&Value::Null)))
+        && q["expiresAt"].as_str().is_none_or(|at| {
+            DateTime::parse_from_rfc3339(at)
+                .is_ok_and(|v| v.timestamp_millis() > chrono::Utc::now().timestamp_millis())
+        })
 }
 fn sent(r: &TurnRecord) -> Value {
     json!({"taskId":r.request.id,"conversationId":r.request.chat_id,"messageId":r.user_message_id()})
@@ -232,16 +287,14 @@ impl Server {
             .as_array()
             .into_iter()
             .flatten()
-            .filter(|q| q["state"] == "open")
+            .filter(|q| question_pending(q))
             .collect();
-        let waiting = if questions.is_empty() {
-            Value::Null
-        } else {
-            json!({"questions":questions})
-        };
+        let waiting = waiting_ref(&questions);
         let mut request = request_ref(record, scope);
         request["openQuestions"] = json!(questions.len());
-        let runtime_question = !r.status.is_terminal() && r.interaction.is_some() && record["stopRequestedAt"].is_null();
+        let runtime_question = !r.status.is_terminal()
+            && r.interaction.is_some()
+            && record["stopRequestedAt"].is_null();
         let wait = match record["state"].as_str() {
             _ if runtime_question || !questions.is_empty() => "waiting",
             Some("waiting") => "waiting",
@@ -251,7 +304,9 @@ impl Server {
         };
         let mut value = json!({"task":{"taskId":r.request.id,"state":state(r),"conversationId":r.request.chat_id,"messageId":r.status.is_terminal().then(||r.assistant_message_id()),"error":r.error,"endedAt":r.ended_at_ms.and_then(timestamp)},
             "waitState":wait,"waiting":waiting,"request":request});
-        if runtime_question {value["waitingForRuntimeAnswer"] = true.into();}
+        if runtime_question {
+            value["waitingForRuntimeAnswer"] = true.into();
+        }
         Ok(value)
     }
     fn saved_task(&self, task: &str, scope: Option<&str>, result: bool) -> io::Result<Value> {
@@ -264,25 +319,24 @@ impl Server {
             }
             Err(e) => return Err(e),
         };
-        let detail = self.engine.request(task).ok()
-            .filter(|d| {
-                d["record"]["owner"]["connectedFolderId"].as_str() == scope
-                    && d["record"]["owner"]["conversationId"] == row["conversationId"]
-            });
-        
+        let detail = self.engine.request(task).ok().filter(|d| {
+            d["record"]["owner"]["connectedFolderId"].as_str() == scope
+                && d["record"]["owner"]["conversationId"] == row["conversationId"]
+        });
+
         let questions = detail
             .as_ref()
             .and_then(|d| d["questions"].as_array())
             .into_iter()
             .flatten()
-            .filter(|q| q["state"] == "open")
+            .filter(|q| question_pending(q))
             .collect::<Vec<_>>();
         let request = detail.as_ref().map(|d| {
             let mut view = request_ref(&d["record"], scope);
             view["openQuestions"] = questions.len().into();
             view
         });
-        let waiting = (!questions.is_empty()).then(|| json!({"questions":questions}));
+        let waiting = waiting_ref(&questions);
         if result {
             if waiting.is_some() {
                 return Err(conflict("The request is waiting on an answer."));
@@ -296,7 +350,9 @@ impl Server {
             }
             let reply: ChatMessage = serde_json::from_value(row["message"].clone())
                 .map_err(|_| absent("Turn response"))?;
-            let envelope = detail.as_ref().map(|d|completed_envelope(d,task,&reply.content));
+            let envelope = detail
+                .as_ref()
+                .map(|d| completed_envelope(d, task, &reply.content));
             return Ok(
                 json!({"conversationId":row["conversationId"],"task":{"taskId":task,"state":row["state"],"endedAt":row["endedAt"]},"message":message(&reply),"request":request,"result":envelope}),
             );
@@ -459,10 +515,7 @@ impl Server {
                 }
             }
             ConversationAct::Status(Selection::Chat(chat)) => {
-                let summary = amplefile_core::list_chats(root)?
-                    .into_iter()
-                    .find(|c| c.id == chat)
-                    .ok_or_else(|| absent("Chat"))?;
+                let summary = amplefile_core::chat_summary(root, &chat)?;
                 let running = self
                     .latest(scope, &chat)?
                     .is_some_and(|r| !r.status.is_terminal());
@@ -505,7 +558,8 @@ impl Server {
                     .iter()
                     .find(|m| m.id == r.assistant_message_id())
                     .ok_or_else(|| absent("Turn response"))?;
-                let envelope = completed_envelope(&detail,&r.request.id.to_string(), &reply.content);
+                let envelope =
+                    completed_envelope(&detail, &r.request.id.to_string(), &reply.content);
                 json!({"conversationId":r.request.chat_id,"task":{"taskId":r.request.id,"state":"succeeded","endedAt":r.ended_at_ms.and_then(timestamp)},"message":message(reply),"request":status["request"],"result":envelope})
             }
             ConversationAct::Result {
@@ -537,14 +591,52 @@ impl Server {
                 question,
                 options,
                 respondent,
-            } => json!({"question":self.engine.ask(id,scope,task,&question,&options,&respondent)?}),
+                asynchronous,
+            } => {
+                let asked = self.engine.ask_with_options(
+                    id,
+                    scope,
+                    task,
+                    amplefile_engine::QuestionInput {
+                        text: &question,
+                        options: &options,
+                        respondent: &respondent,
+                        asynchronous,
+                    },
+                )?;
+                let detail = self.engine.request(&task.to_string())?;
+                let mut request = request_ref(&detail["record"], scope);
+                request["openQuestions"] = self
+                    .engine
+                    .open_questions(
+                        detail["record"]["requestId"]
+                            .as_str()
+                            .ok_or_else(|| absent("Request"))?,
+                    )
+                    .into();
+                json!({"taskId":task,"redirectedToPerson":respondent=="parent" && asked["respondent"]=="person","question":question_ref(&asked),"request":request})
+            }
             ConversationAct::Answer { question, answer } => {
                 let _fence = self
                     .work_fence
                     .read()
                     .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
-                let r = self.engine.answer(id, scope, &question, &answer)?;
-                json!({"questionId":question,"continuation":sent(&r)})
+                let turn = self.engine.answer_or_queue(id, scope, &question, &answer)?;
+                let (asked, detail) = self.engine.answered_question(scope, &question)?;
+                let mut request = request_ref(&detail, scope);
+                request["openQuestions"] = self
+                    .engine
+                    .open_questions(
+                        detail["requestId"]
+                            .as_str()
+                            .ok_or_else(|| absent("Request"))?,
+                    )
+                    .into();
+                let mut result = json!({"question":question_ref(&asked),"continuation":turn.as_ref().map(sent),"request":request});
+                if turn.is_none() {
+                    result["queued"] = true.into();
+                }
+                result
             }
             ConversationAct::Report { task, envelope } if !agent => {
                 json!({"result":self.engine.report(id,scope,task,envelope)?})
@@ -632,7 +724,14 @@ impl Server {
         let roots = records
             .iter()
             .filter(|r| r["rootId"] == r["requestId"])
-            .map(|r| { let mut view = summary(r, None); view["openQuestions"] = self.engine.open_questions(r["requestId"].as_str().ok_or_else(|| absent("Request"))?).into(); Ok(view) })
+            .map(|r| {
+                let mut view = summary(r, None);
+                view["openQuestions"] = self
+                    .engine
+                    .open_questions(r["requestId"].as_str().ok_or_else(|| absent("Request"))?)
+                    .into();
+                Ok(view)
+            })
             .collect::<io::Result<Vec<_>>>()?;
         Ok(json!({"requests":roots,"truncated":false}))
     }
@@ -685,7 +784,12 @@ impl Server {
     }
 }
 fn open_questions(detail: &Value) -> usize {
-    detail["questions"].as_array().into_iter().flatten().filter(|q| q["state"] == "open").count()
+    detail["questions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|q| q["state"] == "open")
+        .count()
 }
 fn summary(r: &Value, scope: Option<&str>) -> Value {
     let mut v = request_ref(r, scope);
@@ -699,7 +803,9 @@ fn summary(r: &Value, scope: Option<&str>) -> Value {
     ] {
         v[key] = r[key].clone();
     }
-    if let Some(child) = r.get("engineChild").filter(|v| !v.is_null()) { v["engineChild"] = child.clone(); }
+    if let Some(child) = r.get("engineChild").filter(|v| !v.is_null()) {
+        v["engineChild"] = child.clone();
+    }
     v["taskId"] = r["turns"]
         .as_array()
         .and_then(|t| t.last())

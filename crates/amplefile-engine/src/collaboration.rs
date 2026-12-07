@@ -5,6 +5,23 @@ use crate::{
 use serde_json::Value;
 use std::{io, sync::atomic::Ordering};
 
+/// A durable question and the party that may answer it.
+#[derive(Clone, Copy)]
+pub struct QuestionInput<'a> {
+    pub text: &'a str,
+    pub options: &'a [String],
+    pub respondent: &'a str,
+    pub asynchronous: bool,
+}
+
+#[derive(Clone)]
+pub(crate) struct QueuedAnswer {
+    receipt: Uuid,
+    owner: Option<String>,
+    folder: Option<String>,
+    chat: String,
+    text: String,
+}
 impl Engine {
     pub fn start_worker_from(
         &self,
@@ -109,8 +126,14 @@ impl Engine {
     pub fn requests(&self, folder_id: Option<&str>) -> io::Result<Vec<Value>> {
         Ok(lock(&self.inner.graph).list(folder_id))
     }
+    pub fn open_person_questions(&self, folder: Option<&str>, chat: &str) -> Vec<Value> {
+        lock(&self.inner.graph).open_person_questions(folder, chat)
+    }
     pub fn open_questions(&self, id: &str) -> usize {
         lock(&self.inner.graph).open_question_count(id)
+    }
+    pub fn note_child_read(&self, reader: &str, task: &str, result: bool) -> io::Result<()> {
+        lock(&self.inner.graph).note_child_read(reader, task, result)
     }
     pub fn request(&self, id: &str) -> io::Result<Value> {
         lock(&self.inner.graph).show(id)
@@ -127,14 +150,35 @@ impl Engine {
         options: &[String],
         respondent: &str,
     ) -> io::Result<Value> {
+        self.ask_with_options(
+            receipt,
+            owner,
+            task,
+            QuestionInput {
+                text,
+                options,
+                respondent,
+                asynchronous: false,
+            },
+        )
+    }
+    pub fn ask_with_options(
+        &self,
+        receipt: Uuid,
+        owner: Option<&str>,
+        task: Uuid,
+        input: QuestionInput<'_>,
+    ) -> io::Result<Value> {
         let mut state = lock(&self.inner.state);
         let active = state.active.get_mut(&task).ok_or_else(missing)?;
         if active.cancelled.load(Ordering::Acquire) {
             return Err(invalid("This task is already draining."));
         }
-        let q = lock(&self.inner.graph).ask(receipt, task, owner, text, options, respondent)?;
-        active.asking = true;
-        active.cancelled.store(true, Ordering::Release);
+        let q = lock(&self.inner.graph).ask(receipt, task, owner, input)?;
+        if !input.asynchronous {
+            active.asking = true;
+            active.cancelled.store(true, Ordering::Release);
+        }
         Ok(q)
     }
     pub fn report(
@@ -187,6 +231,84 @@ impl Engine {
         }
         lock(&self.inner.graph).report(receipt, task, owner, envelope)
     }
+    /// Return immediately when an asynchronous answer belongs behind an active
+    /// turn. The answer is already durable when the UI receives "queued".
+    pub fn answered_question(
+        &self,
+        owner: Option<&str>,
+        question: &str,
+    ) -> io::Result<(Value, Value)> {
+        lock(&self.inner.graph).answering(owner, question)
+    }
+    pub fn answer_or_queue(
+        &self,
+        receipt: Uuid,
+        owner: Option<&str>,
+        question: &str,
+        text: &str,
+    ) -> io::Result<Option<TurnRecord>> {
+        let text = text.trim();
+        if text.is_empty() || text.len() > 1024 * 1024 {
+            return Err(invalid("An answer must fit in one model turn."));
+        }
+        {
+            let mut state = lock(&self.inner.state);
+            if state.shutting_down {
+                return Err(io::Error::other("The Engine is shutting down."));
+            }
+            let mut graph = lock(&self.inner.graph);
+            let (q, r) = graph.answering(owner, question)?;
+            let chat = r["owner"]["conversationId"].as_str().ok_or_else(missing)?;
+            let folder = r["owner"]["connectedFolderId"].as_str();
+            let busy = state.active.values().find(|a| {
+                a.record.connected_folder_id.as_deref() == folder
+                    && a.record.request.chat_id == chat
+            });
+            if let Some(active) = busy {
+                if q["asynchronous"] != true && q["taskId"] != active.record.request.id.to_string()
+                {
+                    return Err(io::Error::new(
+                        io::ErrorKind::WouldBlock,
+                        "This Chat is busy.",
+                    ));
+                }
+                graph.queue_answer(owner, question, text)?;
+                state
+                    .queued_answers
+                    .entry(question.to_owned())
+                    .or_insert_with(|| QueuedAnswer {
+                        receipt,
+                        owner: owner.map(str::to_owned),
+                        folder: folder.map(str::to_owned),
+                        chat: chat.into(),
+                        text: text.into(),
+                    });
+                return Ok(None);
+            }
+        }
+        self.answer(receipt, owner, question, text).map(Some)
+    }
+
+    pub(crate) fn deliver_queued_answers(&self, folder: Option<&str>, chat: &str) {
+        let eligible: Vec<_> = lock(&self.inner.state)
+            .queued_answers
+            .iter()
+            .filter(|(_, q)| q.folder.as_deref() == folder && q.chat == chat)
+            .map(|(id, q)| (id.clone(), q.clone()))
+            .collect();
+        for (question, q) in eligible {
+            match self.answer_or_queue(q.receipt, q.owner.as_deref(), &question, &q.text) {
+                Ok(None) => break,
+                Ok(Some(_)) => {
+                    lock(&self.inner.state).queued_answers.remove(&question);
+                    break;
+                }
+                Err(_) => {
+                    lock(&self.inner.state).queued_answers.remove(&question);
+                }
+            }
+        }
+    }
     pub fn answer(
         &self,
         receipt: Uuid,
@@ -201,7 +323,10 @@ impl Engine {
         if q["continuationTaskId"] == receipt.to_string() && q["answer"] == text {
             return self.get(receipt);
         }
-        if q["state"] != "open" {
+        let pending = q["state"] == "answered"
+            && q.get("continuationTaskId") == Some(&Value::Null)
+            && q["answer"] == text;
+        if q["state"] != "open" && !pending {
             return Err(invalid("This question already closed."));
         }
         let task = q["taskId"]

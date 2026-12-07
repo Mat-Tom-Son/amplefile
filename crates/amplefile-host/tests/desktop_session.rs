@@ -64,11 +64,24 @@ fn new_session_keeps_receipts_and_reversible_file_effects() -> io::Result<()> {
     assert!(window.harness_setup_states()?.is_empty());
     assert!(window.harness_updates(false)?.is_empty());
     for result in [
-        cli.harness_updates(true).map(|_|()),
-        cli.harness_setup_states().map(|_|()),
-        cli.harness_setup(amplefile_engine::Harness::Codex,amplefile_engine::SetupRequest::Install).map(|_|()),
-        cli.harness_setup(amplefile_engine::Harness::Antigravity,amplefile_engine::SetupRequest::SubmitCode{id:Uuid::new_v4(),code:"synthetic-unused-code".into()}).map(|_|()),
-    ] { assert_eq!(result.unwrap_err().kind(),io::ErrorKind::PermissionDenied); }
+        cli.harness_updates(true).map(|_| ()),
+        cli.harness_setup_states().map(|_| ()),
+        cli.harness_setup(
+            amplefile_engine::Harness::Codex,
+            amplefile_engine::SetupRequest::Install,
+        )
+        .map(|_| ()),
+        cli.harness_setup(
+            amplefile_engine::Harness::Antigravity,
+            amplefile_engine::SetupRequest::SubmitCode {
+                id: Uuid::new_v4(),
+                code: "synthetic-unused-code".into(),
+            },
+        )
+        .map(|_| ()),
+    ] {
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+    }
     let receipt = Uuid::new_v4();
     let registration = cli.register(receipt, &folder, Surface::Cli)?;
     let id = registration["id"].as_str().unwrap();
@@ -170,7 +183,7 @@ fn new_session_keeps_receipts_and_reversible_file_effects() -> io::Result<()> {
 }
 #[cfg(target_os = "linux")]
 #[test]
-fn put_back_keeps_the_selected_item_and_refuses_a_name_collision() -> io::Result<()> {
+fn put_back_preserves_the_new_occupant_and_uses_the_released_copy_name() -> io::Result<()> {
     let scratch = tempfile::tempdir()?;
     let home = scratch.path().join("home");
     let plain = home.join("ordinary");
@@ -195,17 +208,87 @@ fn put_back_keeps_the_selected_item_and_refuses_a_name_collision() -> io::Result
         .unwrap();
     let id = item["id"].as_str().unwrap();
     fs::write(&path, b"new occupant")?;
+    let placed = window.window_action(WindowAction::PutBack { id: id.into() })?;
+    assert_eq!(placed["renamed"], true);
     assert_eq!(
-        window
-            .window_action(WindowAction::PutBack { id: id.into() })
-            .unwrap_err()
-            .kind(),
-        io::ErrorKind::AlreadyExists
+        placed["path"],
+        serde_json::json!(plain.join("original copy"))
     );
     assert_eq!(fs::read(&path)?, b"new occupant");
-    fs::rename(&path, plain.join("kept.txt"))?;
-    window.window_action(WindowAction::PutBack { id: id.into() })?;
-    assert_eq!(fs::read(path)?, b"from the system Trash");
+    assert_eq!(
+        fs::read(plain.join("original copy"))?,
+        b"from the system Trash"
+    );
+    window.shutdown()?;
+    assert!(session.child.wait()?.success());
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn system_trash_connected_put_back_records_the_first_recreated_parent_and_empty_rechecks_contents()
+-> io::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let home = scratch.path().join("home");
+    let data = scratch.path().join("xdg-data");
+    let state = scratch.path().join("state");
+    let folder = home.join("working");
+    let old_parent = folder.join("archive/notes");
+    fs::create_dir_all(&old_parent)?;
+    let (mut session, window, _) = start(&state, &home, &data)?;
+    let source = old_parent.join("note.txt");
+    fs::write(&source, b"ordinary source")?;
+    window.window_action(WindowAction::Trash {
+        paths: vec![source.clone()],
+    })?;
+    let items = window.window_action(WindowAction::ListTrash)?;
+    let id = items["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["originalPath"] == serde_json::json!(source))
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    fs::remove_dir(&old_parent)?;
+    fs::remove_dir(folder.join("archive"))?;
+    let connected = amplefile_core::Registry::connect(&state, &folder)?;
+    let placed = window.window_action(WindowAction::PutBack { id })?;
+    assert_eq!(fs::read(&source)?, b"ordinary source");
+    assert_eq!(
+        placed["recreatedFolders"],
+        serde_json::json!([folder.join("archive"), old_parent])
+    );
+    assert_eq!(placed["restorePoint"]["connectedFolderId"], connected.id);
+    let checkpoint = placed["restorePoint"]["checkpointId"].as_str().unwrap();
+    let info = amplefile_core::list_checkpoints(&state, &connected.root)?;
+    assert!(
+        info.iter()
+            .any(|r| r.checkpoint_id == checkpoint && r.reason == "pre_put_back")
+    );
+    amplefile_core::restore_checkpoint(&state, &connected, checkpoint)?;
+    assert!(!folder.join("archive").exists());
+    let start_list = window.window_action(WindowAction::ListTrash)?;
+    let token = start_list["emptyToken"].as_str().unwrap().to_string();
+    let left = data.join("Trash/info/stray.trashinfo");
+    fs::write(&left, "[Trash Info]\nPath=/orphan\n")?;
+    assert!(
+        window
+            .window_action(WindowAction::EmptyTrash { token })
+            .is_err()
+    );
+    assert!(left.is_file());
+    let reviewed = window.window_action(WindowAction::ListTrash)?;
+    // A mounted volume can own user data outside the private XDG home. This
+    // test may empty only its own sole stray, with no reviewed payloads.
+    assert_eq!(reviewed["totalItems"], 0);
+    assert_eq!(reviewed["strayRecords"], 1);
+    let result = window.window_action(WindowAction::EmptyTrash {
+        token: reviewed["emptyToken"].as_str().unwrap().into(),
+    })?;
+    assert_eq!(result["strayRecordsRemoved"], 1);
+    assert!(!left.exists());
     window.shutdown()?;
     assert!(session.child.wait()?.success());
     Ok(())
@@ -299,9 +382,25 @@ fn appearance_and_setup_share_the_native_session_and_keep_undo() -> io::Result<(
             Surface::Cli,
         )?;
         assert_eq!(saved["automation"]["health"], "enabled");
-        let refused=cli.management(Uuid::new_v4(), ManagementAct::DeleteAutomation {id:automation_id.into()}, Surface::Cli).unwrap_err();
+        let refused = cli
+            .management(
+                Uuid::new_v4(),
+                ManagementAct::DeleteAutomation {
+                    id: automation_id.into(),
+                },
+                Surface::Cli,
+            )
+            .unwrap_err();
         assert!(refused.to_string().contains("Disable"));
-        window.management(Uuid::new_v4(),ManagementAct::SetTemplateEnabled{folder:id.into(), template:template_id.into(),enabled:false},Surface::MainWindow)?;
+        window.management(
+            Uuid::new_v4(),
+            ManagementAct::SetTemplateEnabled {
+                folder: id.into(),
+                template: template_id.into(),
+                enabled: false,
+            },
+            Surface::MainWindow,
+        )?;
         let deleted = Uuid::new_v4();
         cli.management(
             deleted,
@@ -476,36 +575,53 @@ fn window_pins_conflict_choices_and_trash_deletion() -> io::Result<()> {
 
 #[test]
 fn window_archives_are_receipted_and_cancellable_while_streaming() -> io::Result<()> {
-    let temp=tempfile::tempdir()?;
-    let state=temp.path().join("state");
-    let home=temp.path().join("home");
-    let data=home.join("xdg");
-    let doc=home.join("work");
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().join("state");
+    let home = temp.path().join("home");
+    let data = home.join("xdg");
+    let doc = home.join("work");
     fs::create_dir_all(&doc)?;
-    let (_session,window,cli)=start(&state,&home,&data)?;
-    let file=doc.join("note.md"); fs::write(&file,"portable")?;
-    let copied=window.window_action(WindowAction::Compress{paths:vec![file.clone()]})?;
-    let archive=doc.join("note.md.zip");
-    assert_eq!(copied["path"],archive.to_str().unwrap());
-    let receipt:Uuid=serde_json::from_value(copied["receiptId"].clone())?;
-    let saved=cli.receipt(Uuid::new_v4(),receipt)?;
-    assert_eq!(saved["state"],"ok","{saved}");
-    let review=window.window_action(WindowAction::ReviewExtract{path:archive.clone()})?;
-    let answer=window.window_action(WindowAction::Extract{path:archive,token:review["token"].as_str().unwrap().into(),policy:serde_json::json!({})})?;
-    assert_eq!(fs::read(doc.join("note copy.md"))?,b"portable");assert!(answer["failed"].is_null());
-    let large=doc.join("large.bin");fs::File::create(&large)?.set_len(128*1024*1024)?;
-    let id=Uuid::new_v4();
-    thread::scope(|scope|->io::Result<()>{
-        let job=scope.spawn(||window.window_action_with_id(id,WindowAction::Compress{paths:vec![large]}));
-        let until=Instant::now()+Duration::from_secs(10);
-        while Instant::now()<until{
-            if window.file_operation_status(id)?.is_some_and(|s|s.bytes_done>0){
-                let result=window.window_action(WindowAction::StopOperation{operation:id})?;
-                assert_eq!(result["stopping"],true);break;
+    let (_session, window, cli) = start(&state, &home, &data)?;
+    let file = doc.join("note.md");
+    fs::write(&file, "portable")?;
+    let copied = window.window_action(WindowAction::Compress {
+        paths: vec![file.clone()],
+    })?;
+    let archive = doc.join("note.md.zip");
+    assert_eq!(copied["path"], archive.to_str().unwrap());
+    let receipt: Uuid = serde_json::from_value(copied["receiptId"].clone())?;
+    let saved = cli.receipt(Uuid::new_v4(), receipt)?;
+    assert_eq!(saved["state"], "ok", "{saved}");
+    let review = window.window_action(WindowAction::ReviewExtract {
+        path: archive.clone(),
+    })?;
+    let answer = window.window_action(WindowAction::Extract {
+        path: archive,
+        token: review["token"].as_str().unwrap().into(),
+        policy: serde_json::json!({}),
+    })?;
+    assert_eq!(fs::read(doc.join("note copy.md"))?, b"portable");
+    assert!(answer["failed"].is_null());
+    let large = doc.join("large.bin");
+    fs::File::create(&large)?.set_len(128 * 1024 * 1024)?;
+    let id = Uuid::new_v4();
+    thread::scope(|scope| -> io::Result<()> {
+        let job = scope.spawn(|| {
+            window.window_action_with_id(id, WindowAction::Compress { paths: vec![large] })
+        });
+        let until = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < until {
+            if window
+                .file_operation_status(id)?
+                .is_some_and(|s| s.bytes_done > 0)
+            {
+                let result = window.window_action(WindowAction::StopOperation { operation: id })?;
+                assert_eq!(result["stopping"], true);
+                break;
             }
             thread::sleep(Duration::from_millis(2));
         }
-        assert_eq!(job.join().unwrap()?["cancelled"],true);
+        assert_eq!(job.join().unwrap()?["cancelled"], true);
         Ok(())
     })?;
     assert!(!doc.join("large.bin.zip").exists());
@@ -514,16 +630,303 @@ fn window_archives_are_receipted_and_cancellable_while_streaming() -> io::Result
 }
 
 #[test]
-fn window_search_settings_write_the_released_marker_and_resume_its_index()->io::Result<()>{
- let t=tempfile::tempdir()?;let state=t.path().join("state");let home=t.path().join("home");let folder=home.join("work");fs::create_dir_all(&folder)?;
- let (_s,window,cli)=start(&state,&home,&home.join("xdg"))?;
- let registered=window.register(Uuid::new_v4(),&folder,Surface::MainWindow)?;
- let id=registered["connectedFolder"]["id"].as_str().or_else(||registered["id"].as_str()).unwrap();
- let config=window.window_action(WindowAction::ConfigureSmartSearch{folder:id.into(),mode:Some(amplefile_core::SmartSearchMode::On),pictures:Some(false)})?;
- assert_eq!(config["pictures"],false);assert_eq!(config["mode"],"on");
- let stopped=window.window_action(WindowAction::SetSmartSearchMaster{enabled:false})?;assert_eq!(stopped["enabled"],false);assert!(state.join("search-index-off").exists());
- assert!(cli.window_action(WindowAction::SetSmartSearchMaster{enabled:true}).is_err());
- let resumed=window.window_action(WindowAction::SetSmartSearchMaster{enabled:true})?;assert_eq!(resumed["enabled"],true);assert!(!state.join("search-index-off").exists());
- let info=amplefile_core::smart_search_status(&state,amplefile_core::Registry::load(&state)?.select(id)?)?;assert!(info.enabled&&!info.pictures);
- Ok(())
+fn window_search_settings_write_the_released_marker_and_resume_its_index() -> io::Result<()> {
+    let t = tempfile::tempdir()?;
+    let state = t.path().join("state");
+    let home = t.path().join("home");
+    let folder = home.join("work");
+    fs::create_dir_all(&folder)?;
+    let (_s, window, cli) = start(&state, &home, &home.join("xdg"))?;
+    let registered = window.register(Uuid::new_v4(), &folder, Surface::MainWindow)?;
+    let id = registered["connectedFolder"]["id"]
+        .as_str()
+        .or_else(|| registered["id"].as_str())
+        .unwrap();
+    let config = window.window_action(WindowAction::ConfigureSmartSearch {
+        folder: id.into(),
+        mode: Some(amplefile_core::SmartSearchMode::On),
+        pictures: Some(false),
+    })?;
+    assert_eq!(config["pictures"], false);
+    assert_eq!(config["mode"], "on");
+    let stopped = window.window_action(WindowAction::SetSmartSearchMaster { enabled: false })?;
+    assert_eq!(stopped["enabled"], false);
+    assert!(state.join("search-index-off").exists());
+    assert!(
+        cli.window_action(WindowAction::SetSmartSearchMaster { enabled: true })
+            .is_err()
+    );
+    let resumed = window.window_action(WindowAction::SetSmartSearchMaster { enabled: true })?;
+    assert_eq!(resumed["enabled"], true);
+    assert!(!state.join("search-index-off").exists());
+    let info = amplefile_core::smart_search_status(
+        &state,
+        amplefile_core::Registry::load(&state)?.select(id)?,
+    )?;
+    assert!(info.enabled && !info.pictures);
+    Ok(())
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn window_undo_redo_preserves_exact_plain_and_connected_items() -> io::Result<()> {
+    use std::os::unix::fs::symlink;
+    let tmp = tempfile::tempdir()?;
+    let home = tmp.path().join("home");
+    let data = home.join("xdg");
+    let state = tmp.path().join("state");
+    let plain = home.join("standard");
+    let connected = home.join("connected");
+    let destination = home.join("other");
+    for p in [&plain, &connected, &destination] {
+        fs::create_dir_all(p)?;
+    }
+    let (mut child, win, cli) = start(&state, &home, &data)?;
+    let token = |v: &Value| -> Uuid {
+        Uuid::parse_str(
+            v["fileUndo"]["token"]
+                .as_str()
+                .unwrap_or_else(|| panic!("Missing inverse: {v}")),
+        )
+        .unwrap()
+    };
+    let reverse =
+        |v: &Value| win.window_action(WindowAction::ReverseFileChange { token: token(v) });
+    let make = |root: &Path, name: &str| {
+        win.window_action(WindowAction::Create {
+            parent: root.into(),
+            name: name.into(),
+            directory: false,
+        })
+    };
+    let register = |root: &Path| win.register(Uuid::new_v4(), root, Surface::MainWindow);
+
+    let initial = make(&plain, "notes")?;
+    assert!(
+        cli.window_action(WindowAction::ReverseFileChange {
+            token: token(&initial)
+        })
+        .is_err()
+    );
+    let absent = reverse(&initial)?;
+    assert!(!plain.join("notes").exists());
+    assert!(reverse(&initial).is_err());
+    let again = reverse(&absent)?;
+    assert!(plain.join("notes").is_file());
+    fs::write(plain.join("notes"), b"subsequent user edit")?;
+    assert!(reverse(&again).is_err());
+    assert_eq!(fs::read(plain.join("notes"))?, b"subsequent user edit");
+
+    let prior = plain.join("notes");
+    let renamed = plain.join("named");
+    let rename = win.window_action(WindowAction::Rename {
+        path: prior.clone(),
+        name: "named".into(),
+    })?;
+    let redo = reverse(&rename)?;
+    assert!(prior.exists());
+    assert!(!renamed.exists());
+    let _ = reverse(&redo)?;
+    assert_eq!(fs::read(&renamed)?, b"subsequent user edit");
+    let collision = win.window_action(WindowAction::Rename {
+        path: renamed.clone(),
+        name: "final".into(),
+    })?;
+    fs::write(&renamed, b"a new item in the original place")?;
+    assert!(reverse(&collision).is_err());
+    assert!(plain.join("final").exists());
+    assert_eq!(fs::read(&renamed)?, b"a new item in the original place");
+
+    let f = register(&connected)?;
+    let created = make(&connected, "memo")?;
+    let redo = reverse(&created)?;
+    assert!(!connected.join("memo").exists());
+    let again = reverse(&redo)?;
+    assert!(connected.join("memo").exists());
+    fs::write(connected.join("memo"), b"personal update")?;
+    assert!(reverse(&again).is_err());
+    assert_eq!(fs::read(connected.join("memo"))?, b"personal update");
+    let trash = win.window_action(WindowAction::Trash {
+        paths: vec![connected.join("memo")],
+    })?;
+    let redo = reverse(&trash)?;
+    assert_eq!(fs::read(connected.join("memo"))?, b"personal update");
+    reverse(&redo)?;
+    assert!(!connected.join("memo").exists());
+
+    let source = connected.join("link");
+    symlink(&renamed, &source)?;
+    let deleted = win.window_action(WindowAction::Trash {
+        paths: vec![source.clone()],
+    })?;
+    let redo = reverse(&deleted)?;
+    assert_eq!(fs::read_link(&source)?, renamed);
+    let undo = reverse(&redo)?;
+    assert!(!source.exists());
+    reverse(&undo)?;
+    assert_eq!(fs::read_link(&source)?, renamed);
+
+    let moved = win.window_action(WindowAction::Paste {
+        sources: vec![source.clone()],
+        destination: destination.clone(),
+        cut: true,
+    })?;
+    let dest = destination.join("link");
+    assert_eq!(fs::read_link(&dest)?, renamed);
+    let redo = reverse(&moved)?;
+    assert_eq!(fs::read_link(&source)?, renamed);
+    assert!(!dest.exists());
+    reverse(&redo)?;
+    assert_eq!(fs::read_link(&dest)?, renamed);
+    assert!(!source.exists());
+    let copy = win.window_action(WindowAction::Paste {
+        sources: vec![renamed.clone()],
+        destination: destination.clone(),
+        cut: false,
+    })?;
+    let back = reverse(&copy)?;
+    assert!(!destination.join("named").exists());
+    reverse(&back)?;
+    assert_eq!(
+        fs::read(destination.join("named"))?,
+        b"a new item in the original place"
+    );
+
+    // A replacement has two dependent effects: withdraw the new arrival and restore the held original.
+    let incoming = plain.join("replace-me");
+    let replaced = connected.join("replace-me");
+    for previous_was_link in [false, true] {
+        fs::write(&incoming, b"new bytes")?;
+        if previous_was_link {
+            symlink(&renamed, &replaced)?;
+        } else {
+            fs::write(&replaced, b"older bytes")?;
+        }
+        let review = win.window_action(WindowAction::ReviewTransfer {
+            sources: vec![incoming.clone()],
+            destination: connected.clone(),
+            cut: false,
+        })?;
+        let overwrite = win.window_action(WindowAction::ResolveTransfer {
+            sources: vec![incoming.clone()],
+            destination: connected.clone(),
+            cut: false,
+            token: review["token"].as_str().unwrap().into(),
+            policy: serde_json::json!({"apply":"replace"}),
+        })?;
+        assert_eq!(fs::read(&replaced)?, b"new bytes");
+        let redo = reverse(&overwrite)?;
+        assert_ne!(redo["partial"], true, "{redo}");
+        if previous_was_link {
+            assert_eq!(fs::read_link(&replaced)?, renamed);
+        } else {
+            assert_eq!(fs::read(&replaced)?, b"older bytes");
+        }
+        let undo = reverse(&redo)?;
+        assert_ne!(undo["partial"], true, "{undo}");
+        assert_eq!(fs::read(&replaced)?, b"new bytes");
+        fs::remove_file(&replaced)?;
+    }
+    let saved = act(
+        &win,
+        f["id"].as_str().unwrap(),
+        FolderAct::History(HistoryAct::Save(Some("Before revisions".into()))),
+    )?;
+    fs::write(connected.join("post.txt"), b"later bytes")?;
+    let hist = win.window_action(WindowAction::RestoreHistory {
+        folder: f["id"].as_str().unwrap().into(),
+        version: saved["checkpoint"]["checkpointId"].as_str().unwrap().into(),
+        path: None,
+    })?;
+    assert!(!connected.join("post.txt").exists());
+    let redo = reverse(&hist)?;
+    assert_eq!(fs::read(connected.join("post.txt"))?, b"later bytes");
+    fs::write(
+        connected.join("someone-elses-work.md"),
+        b"independent edits",
+    )?;
+    assert!(reverse(&redo).is_err());
+    assert_eq!(
+        fs::read(connected.join("someone-elses-work.md"))?,
+        b"independent edits"
+    );
+    // The other item in a multi-move can still be put back if one landing
+    // was replaced. The reverse token describes only the successful part.
+    let old = plain.join("missing-parents/level");
+    fs::create_dir_all(&old)?;
+    let a = old.join("one");
+    let b = old.join("two");
+    fs::write(&a, b"one")?;
+    fs::write(&b, b"two")?;
+    let multi = win.window_action(WindowAction::Paste {
+        sources: vec![a.clone(), b.clone()],
+        destination: destination.clone(),
+        cut: true,
+    })?;
+    fs::remove_dir(&old)?;
+    fs::remove_dir(old.parent().unwrap())?;
+    let redo = reverse(&multi)?;
+    assert_ne!(redo["partial"], true, "{redo}");
+    assert_eq!(fs::read(&a)?, b"one");
+    assert_eq!(fs::read(&b)?, b"two");
+    let undone_again = reverse(&redo)?;
+    fs::rename(destination.join("two"), destination.join("old-two"))?;
+    fs::write(destination.join("two"), b"different occupant")?;
+    let partial = reverse(&undone_again)?;
+    assert_eq!(partial["partial"], true);
+    assert_eq!(partial["completed"], 1);
+    assert_eq!(fs::read(&a)?, b"one");
+    assert!(!b.exists());
+    assert_eq!(fs::read(destination.join("two"))?, b"different occupant");
+    reverse(&partial)?;
+    assert!(!a.exists());
+
+    let sub = plain.join("guarded-parent");
+    fs::create_dir(&sub)?;
+    let file = sub.join("third");
+    fs::write(&file, b"unmoved")?;
+    let move_again = win.window_action(WindowAction::Paste {
+        sources: vec![file],
+        destination: destination.clone(),
+        cut: true,
+    })?;
+    fs::remove_dir(&sub)?;
+    symlink(&connected, &sub)?;
+    assert!(reverse(&move_again).is_err());
+    assert!(!connected.join("third").exists());
+    assert_eq!(fs::read(destination.join("third"))?, b"unmoved");
+
+    // Merge moves retain the preexisting destination folder and its unrelated files.
+    let merged_source = plain.join("library");
+    let merged_target = connected.join("library");
+    fs::create_dir(&merged_source)?;
+    fs::create_dir(&merged_target)?;
+    fs::write(merged_source.join("arrived"), b"theirs")?;
+    fs::write(merged_target.join("stayed"), b"mine")?;
+    let review = win.window_action(WindowAction::ReviewTransfer {
+        sources: vec![merged_source.clone()],
+        destination: connected.clone(),
+        cut: true,
+    })?;
+    let combined = win.window_action(WindowAction::ResolveTransfer {
+        sources: vec![merged_source.clone()],
+        destination: connected.clone(),
+        cut: true,
+        token: review["token"].as_str().unwrap().into(),
+        policy: serde_json::json!({"apply":"merge"}),
+    })?;
+    assert!(merged_target.join("arrived").is_file());
+    let redo = reverse(&combined)?;
+    assert_eq!(fs::read(merged_source.join("arrived"))?, b"theirs");
+    assert_eq!(fs::read(merged_target.join("stayed"))?, b"mine");
+    reverse(&redo)?;
+    assert_eq!(fs::read(merged_target.join("arrived"))?, b"theirs");
+    let future = make(&plain, "ownership")?;
+    register(&plain)?;
+    assert!(reverse(&future).is_err());
+    assert!(plain.join("ownership").exists());
+    assert!(f["id"].is_string());
+    win.shutdown()?;
+    assert!(child.child.wait()?.success());
+    Ok(())
 }

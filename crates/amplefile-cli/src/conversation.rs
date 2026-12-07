@@ -19,6 +19,8 @@ pub struct Scope {
 }
 #[derive(Args)]
 pub struct Target {
+    #[arg(long)]
+    parent_task: Option<String>,
     #[arg(long, required_unless_present = "task", conflicts_with = "task")]
     conversation: Option<String>,
     #[arg(long)]
@@ -149,6 +151,8 @@ pub enum Chat {
     },
     Wait {
         #[arg(long)]
+        parent_task: Option<String>,
+        #[arg(long)]
         connected_folder: Option<String>,
         #[arg(long)]
         task: String,
@@ -162,6 +166,8 @@ pub enum Chat {
         conversation: String,
     },
     Ask {
+        #[arg(long)]
+        asynchronous: bool,
         #[command(flatten)]
         scope: Scope,
         #[arg(long)]
@@ -258,6 +264,8 @@ pub enum Agent {
     },
     Wait {
         #[arg(long)]
+        parent_task: Option<String>,
+        #[arg(long)]
         task: String,
         #[arg(long, default_value_t = 300)]
         timeout: u64,
@@ -269,6 +277,8 @@ pub enum Agent {
         conversation: String,
     },
     Ask {
+        #[arg(long)]
+        asynchronous: bool,
         #[command(flatten)]
         receipt: ReceiptId,
         #[arg(long)]
@@ -341,7 +351,12 @@ pub fn agent(root: &Path, agent: Agent) -> io::Result<Output> {
             target,
             messages,
         },
-        Agent::Wait { task, timeout } => Chat::Wait {
+        Agent::Wait {
+            task,
+            timeout,
+            parent_task,
+        } => Chat::Wait {
+            parent_task,
             connected_folder: None,
             task,
             timeout,
@@ -354,12 +369,14 @@ pub fn agent(root: &Path, agent: Agent) -> io::Result<Output> {
             conversation,
         },
         Agent::Ask {
+            asynchronous,
             receipt,
             task,
             question,
             options,
             to,
         } => Chat::Ask {
+            asynchronous,
             scope: scope(receipt),
             task,
             question,
@@ -402,6 +419,10 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             receipt: scope.receipt,
         };
         super::perform(root, scope, amplefile_host::FolderAct::ChatEdit(edit))
+    };
+    let reader = match &chat {
+        Chat::Result { target, .. } | Chat::Status { target, .. } => target.parent_task.clone(),
+        _ => None,
     };
     let (scope, act) = match chat {
         Chat::Copy {
@@ -481,6 +502,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
         } => return edit(scope, amplefile_host::ChatEdit::Resume(conversation)),
         Chat::List(scope) => (scope, ConversationAct::List),
         Chat::Wait {
+            parent_task,
             connected_folder,
             task,
             timeout,
@@ -491,6 +513,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
                 connected_folder.as_deref(),
                 task,
                 Duration::from_secs(timeout),
+                parent_task.as_deref(),
             );
         }
         Chat::Steer {
@@ -544,6 +567,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             conversation,
         } => (scope, ConversationAct::Abort { chat: conversation }),
         Chat::Ask {
+            asynchronous,
             scope,
             task,
             question,
@@ -552,6 +576,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
         } => (
             scope,
             ConversationAct::Ask {
+                asynchronous,
                 task,
                 question,
                 options,
@@ -600,8 +625,13 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
     check_scope(agent, scope.connected_folder.as_deref())?;
     let id = scope.receipt.get();
     let name = act.name(agent);
-    let result =
-        client(root)?.conversation(id, scope.connected_folder.as_deref(), act, Surface::Cli)?;
+    let result = client(root)?.conversation_for(
+        id,
+        scope.connected_folder.as_deref(),
+        act,
+        Surface::Cli,
+        reader.as_deref(),
+    )?;
     Ok(Output::act(name, id, result))
 }
 fn wait(
@@ -610,6 +640,7 @@ fn wait(
     folder: Option<&str>,
     task: String,
     timeout: Duration,
+    reader: Option<&str>,
 ) -> io::Result<Output> {
     check_scope(agent, folder)?;
     let host = client(root)?;
@@ -618,17 +649,18 @@ fn wait(
     let result_name = if agent { "agent.result" } else { "chat.result" };
     loop {
         let status_id = Uuid::new_v4();
-        let status = host.conversation(
+        let status = host.conversation_for(
             status_id,
             folder,
             ConversationAct::Status(Selection::Task(task.clone())),
             Surface::Cli,
+            reader,
         )?;
         match status["waitState"].as_str() {
             Some("waiting") => return Ok(Output::act(status_name, status_id, status)),
             Some("settled") => {
                 let result_id = Uuid::new_v4();
-                let result = host.conversation(
+                let result = host.conversation_for(
                     result_id,
                     folder,
                     ConversationAct::Result {
@@ -636,6 +668,7 @@ fn wait(
                         messages: 1,
                     },
                     Surface::Cli,
+                    reader,
                 )?;
                 return Ok(Output::act(result_name, result_id, result));
             }

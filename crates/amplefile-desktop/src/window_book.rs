@@ -160,6 +160,9 @@ fn open(path: PathBuf, s: SavedWindow, explicit: bool, mark_ready: bool, cx: &mu
             let iid = id.clone();
             cx.observe_window_activation(w, move |tabs, w, cx| {
                 if w.is_window_active() {
+                    let state = cx.global::<Book>().state.clone();
+                    crate::appearance::refresh_saved(&state, cx);
+                    crate::appearance::refresh_device(cx);
                     tabs.refresh_panel(cx);
                     let book = cx.global_mut::<Book>();
                     book.saved.front = iid.clone();

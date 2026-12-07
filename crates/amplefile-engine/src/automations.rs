@@ -23,6 +23,9 @@ use std::{
     time::Duration,
 };
 
+#[path = "automation_receipt.rs"]
+mod receipt;
+
 #[path = "automation_views.rs"]
 mod views;
 
@@ -84,6 +87,7 @@ fn referenced(v: &Value) -> BTreeSet<&str> {
 }
 struct Active {
     automation: String,
+    folders: BTreeSet<String>,
     cancel: Arc<AtomicBool>,
     turn: Option<Uuid>,
 }
@@ -210,14 +214,25 @@ impl Automations {
             };
             for line in BufReader::new(file).split(b'\n') {
                 let bytes = line?;
-                if bytes.iter().all(u8::is_ascii_whitespace) {continue;}
-                let Ok(row) = serde_json::from_slice::<Value>(&bytes) else {damaged += 1; continue;};
-                if millis(&row["at"]).is_none() || !matches!(row["scope"].as_str(),Some("automation"|"run"|"hop")) ||
-                    !["automationId","outcome"].iter().all(|k| row[k].as_str().is_some_and(|s| !s.is_empty())) {
+                if bytes.iter().all(u8::is_ascii_whitespace) {
+                    continue;
+                }
+                let Ok(row) = serde_json::from_slice::<Value>(&bytes) else {
+                    damaged += 1;
+                    continue;
+                };
+                if millis(&row["at"]).is_none()
+                    || !matches!(row["scope"].as_str(), Some("automation" | "run" | "hop"))
+                    || !["automationId", "outcome"]
+                        .iter()
+                        .all(|k| receipt::text(&row[k]).is_some())
+                {
                     damaged += 1;
                     continue;
                 }
-                if id.is_none_or(|id| row["automationId"] == id) { visit(row); }
+                if id.is_none_or(|id| row["automationId"] == id) {
+                    visit(row);
+                }
             }
         }
         Ok(damaged)
@@ -232,25 +247,15 @@ impl Automations {
         let mut rows = std::collections::VecDeque::with_capacity(MAX);
         let mut truncated = false;
         let damaged = self.visit_receipts(id, |row| {
-            if rows.len() == MAX {rows.pop_front(); truncated = true;}
-            let mut projected = json!({"automationId":row["automationId"],"at":row["at"],"scope":row["scope"],"outcome":row["outcome"]});
-            for key in ["runId","hopId","title","digest","detail","connectedFolderId","fromConnectedFolderId","toConnectedFolderId","conversationId","taskId","restorePointId","failedHopId","surface","requestId","occurrenceId","scheduledRunId"] {
-                if let Some(text) = row[key].as_str().filter(|s| !s.is_empty() && s.len() <= 4096 && !s.chars().any(char::is_control)) {
-                    projected[key] = text.into();
-                }
+            if rows.len() == MAX {
+                rows.pop_front();
+                truncated = true;
             }
-            if matches!(row["hopKind"].as_str(), Some("chat"|"agent"|"files")) {projected["hopKind"] = row["hopKind"].clone();}
-            if row["partial"] == true && row["outcome"] == "succeeded" {projected["partial"] = true.into();}
-            for key in ["checkpointIds","sourcePaths","copiedPaths","stoppedHopTaskIds","missingConnectedFolderIds"] {
-                if let Some(list) = row[key].as_array().filter(|a| a.iter().all(|v| v.as_str().is_some_and(|s| !s.is_empty() && s.len()<=4096 && !s.chars().any(char::is_control)))) {
-                    projected[key] = list.iter().take(128).cloned().collect::<Vec<_>>().into();
-                }
-            }
-            for key in ["fileCount","totalBytes","messageBytes"] {if let Some(n)=row[key].as_u64(){projected[key]=n.into();}}
-            for key in ["placeholders","cause"] {if let Some(v)=row.get(key).filter(|v|!v.is_null()){projected[key]=v.clone();}}
-            rows.push_back(projected);
+            rows.push_back(receipt::project(&row));
         })?;
-        Ok(json!({"receipts":rows,"truncated":truncated,"damagedLineCount":damaged}))
+        Ok(
+            json!({"receipts":rows.into_iter().rev().collect::<Vec<_>>(),"truncated":truncated,"damagedLineCount":damaged}),
+        )
     }
     pub fn list(&self) -> io::Result<Vec<Value>> {
         Ok(lock(&self.inner.state).file["automations"]
@@ -320,15 +325,25 @@ impl Automations {
         let id = field(&v, "id")?;
         let at = stamp(now());
         let mut state = lock(&self.inner.state);
-        if let Ok(existing) = record(&state.file, id) && existing["health"] == "enabled" && existing["digest"] == sum {
+        if let Ok(existing) = record(&state.file, id)
+            && existing["health"] == "enabled"
+            && existing["digest"] == sum
+        {
             return Ok(existing.clone());
         }
-        if state.active.values().any(|a| a.automation == id) {
-            return Err(io::Error::new(
-                io::ErrorKind::WouldBlock,
-                "An Automation run is still active.",
-            ));
-        }
+        let retain_watch = record(&state.file, id).is_ok_and(|old| {
+            let prev = &old["declaration"]["trigger"];
+            old["health"] == "enabled"
+                && prev["kind"] == "files-changed"
+                && v["trigger"]["kind"] == "files-changed"
+                && prev["connectedFolder"] == v["trigger"]["connectedFolder"]
+                && prev["watch"] == v["trigger"]["watch"]
+        });
+        let prior = state
+            .active
+            .iter()
+            .find(|(_, a)| a.automation == id)
+            .map(|(key, _)| key.clone());
         let mut next = state.file.clone();
         let mut grants = record(&next, id)
             .ok()
@@ -348,7 +363,28 @@ impl Automations {
         self.append(json!({"scope":"automation","outcome":"enabled","automationId":id,"digest":sum,"requestId":receipt,"surface":surface,"title":v["title"]}))?;
         self.save(&next)?;
         state.file = next;
-        state.watch.remove(id);
+        if !retain_watch {
+            state.watch.remove(id);
+        }
+        // The new durable grant revokes the old one. The run keeps its original
+        // folder leases until its children and any in-progress hop have drained.
+        if let Some(prior) = prior
+            && let Some(active) = state.active.get(&prior)
+        {
+            active.cancel.store(true, Ordering::Release);
+            if let Some(task) = active.turn {
+                let _ = self.inner.engine.stop(task);
+            }
+            state = self
+                .inner
+                .drained
+                .wait_while(state, |s| s.active.contains_key(&prior))
+                .unwrap_or_else(|e| e.into_inner());
+        }
+        drop(state);
+        if !retain_watch && v["trigger"]["kind"] == "files-changed" {
+            self.tick_one(&row, now())?;
+        }
         Ok(row)
     }
     pub fn disable(&self, receipt: Uuid, surface: &str, id: &str) -> io::Result<Value> {
@@ -398,8 +434,10 @@ impl Automations {
     }
     pub fn run(&self, receipt: Uuid, surface: &str, id: &str) -> io::Result<Value> {
         let mut cause = json!({"kind":"run-now","requestId":receipt});
-        if surface!="cli" {cause["surface"]=surface.into();}
-        self.admit(receipt,id,cause)
+        if surface != "cli" {
+            cause["surface"] = surface.into();
+        }
+        self.admit(receipt, id, cause)
     }
     fn admit(&self, key: Uuid, id: &str, cause: Value) -> io::Result<Value> {
         self.admit_locked(key, id, cause, lock(&self.inner.state))
@@ -501,6 +539,10 @@ impl Automations {
             run_id.clone(),
             Active {
                 automation: id.into(),
+                folders: referenced(&row["declaration"])
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
                 cancel: cancel.clone(),
                 turn: None,
             },
@@ -580,8 +622,11 @@ impl Automations {
                 let dest = self.folder(field(s, "toConnectedFolder")?)?;
                 let paths =
                     automation_watch::source_paths(&self.inner.root, &source, &s["from"], created)?;
-                let copied = if paths.is_empty() {
-                    vec![]
+                if s["from"]["kind"] != "tree" {
+                    hop["sourcePaths"] = json!(paths);
+                }
+                let (copied, files, bytes) = if paths.is_empty() {
+                    (vec![], 0, 0)
                 } else {
                     let added = amplefile_core::copy_from_connected_folder(
                         &self.inner.root,
@@ -591,8 +636,10 @@ impl Automations {
                         Path::new(s["to"].as_str().unwrap_or("")),
                     )?;
                     hop["restorePointId"] = json!(added.checkpoint_id);
-                    added.copied
+                    (added.copied, added.counts.files, added.counts.bytes)
                 };
+                hop["fileCount"] = files.into();
+                hop["totalBytes"] = bytes.into();
                 let mut st = lock(&self.inner.state);
                 Self::placed_direct(&mut st, &dest.root, &copied);
                 hop["fromConnectedFolderId"] = json!(source.id);
@@ -950,7 +997,9 @@ impl Automations {
                 if !st.active.is_empty() {
                     return Ok(());
                 }
-                if record(&st.file, id)?["digest"] != row["digest"] {
+                if !record(&st.file, id).is_ok_and(|current| {
+                    current["digest"] == row["digest"] && current["health"] == "enabled"
+                }) {
                     return Ok(());
                 }
                 let w = st.watch.entry(id.into()).or_default();
@@ -1025,10 +1074,7 @@ impl Automations {
             .any(|r| r["health"] == "enabled" && r["declaration"]["trigger"]["kind"] != "manual")
     }
     fn busy_folder(state: &State, folder: &str) -> bool {
-        state.active.values().any(|a| {
-            record(&state.file, &a.automation)
-                .is_ok_and(|r| referenced(&r["declaration"]).contains(folder))
-        })
+        state.active.values().any(|a| a.folders.contains(folder))
     }
     pub fn has_unsettled_work(&self, folder: &str) -> bool {
         Self::busy_folder(&lock(&self.inner.state), folder)

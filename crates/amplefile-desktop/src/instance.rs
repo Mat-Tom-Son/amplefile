@@ -13,6 +13,8 @@ use std::{
 };
 
 pub struct Server {
+    #[cfg(target_os = "macos")]
+    pub launch_events: async_channel::Sender<Intent>,
     _lock: File,
     path: PathBuf,
 }
@@ -134,6 +136,8 @@ pub fn enter(
     let listener = UnixListener::bind(&path)?;
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
     let (tx, rx) = async_channel::bounded(32);
+    #[cfg(target_os = "macos")]
+    let launch_events = tx.clone();
     std::thread::Builder::new()
         .name("AmpleFile window requests".into())
         .spawn(move || {
@@ -161,5 +165,13 @@ pub fn enter(
                 let _ = stream.write_all(&[u8::from(ok)]);
             }
         })?;
-    Ok(Some((Arc::new(Server { _lock: lock, path }), rx)))
+    Ok(Some((
+        Arc::new(Server {
+            _lock: lock,
+            path,
+            #[cfg(target_os = "macos")]
+            launch_events,
+        }),
+        rx,
+    )))
 }

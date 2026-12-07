@@ -14,9 +14,9 @@ use std::{
 };
 
 #[cfg(target_os = "linux")]
-type Adapter = accesskit_unix::Adapter;
+pub(super) type Adapter = accesskit_unix::Adapter;
 #[cfg(target_os = "macos")]
-type Adapter = accesskit_macos::SubclassingAdapter;
+pub(super) type Adapter = accesskit_macos::SubclassingAdapter;
 const ROOT: NodeId = NodeId(1);
 
 #[derive(Clone, Hash, PartialEq, Eq)]
@@ -38,12 +38,15 @@ enum Target {
     Restore(crate::history_panel::Restore),
     UndoRestore(crate::history_panel::Restore),
     MoreHistory,
+    QuestionOption(String, String),
+    QuestionInput(String),
+    AnswerQuestion(String),
     Composer,
     Send,
     Stop,
 }
 
-enum Event {
+pub(super) enum Event {
     Activate,
     Deactivate,
     Act(ActionRequest),
@@ -62,7 +65,9 @@ impl accesskit::ActionHandler for Events {
     }
 }
 impl accesskit::DeactivationHandler for Events {
-    fn deactivate_accessibility(&mut self) { let _ = self.0.try_send(Event::Deactivate); }
+    fn deactivate_accessibility(&mut self) {
+        let _ = self.0.try_send(Event::Deactivate);
+    }
 }
 
 struct WindowAccessibility {
@@ -78,30 +83,34 @@ thread_local! {
 }
 #[derive(Clone)]
 pub(super) struct Accessibility(Rc<RefCell<WindowAccessibility>>);
+pub(super) fn platform(_window: &Window) -> (Option<Adapter>, async_channel::Receiver<Event>) {
+    let (send, recv) = async_channel::unbounded();
+    let events = Events(send);
+    #[cfg(target_os = "linux")]
+    let adapter = Some(Adapter::new(events.clone(), events.clone(), events));
+    #[cfg(target_os = "macos")]
+    let adapter = {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        match HasWindowHandle::window_handle(_window)
+            .ok()
+            .map(|h| h.as_raw())
+        {
+            Some(RawWindowHandle::AppKit(h)) => {
+                // GPUI owns this NSView for the lifetime of its window.
+                Some(unsafe { Adapter::new(h.ns_view.as_ptr(), events.clone(), events) })
+            }
+            _ => None,
+        }
+    };
+    (adapter, recv)
+}
 impl Accessibility {
     pub fn new(window: &Window, cx: &mut Context<FileManager>) -> Self {
         let id = window.window_handle().window_id();
         if let Some(value) = WINDOWS.with(|w| w.borrow().get(&id).and_then(Weak::upgrade)) {
             return Self(value);
         }
-        let (send, recv) = async_channel::unbounded();
-        let events = Events(send);
-        #[cfg(target_os = "linux")]
-        let adapter = Some(Adapter::new(events.clone(), events.clone(), events));
-        #[cfg(target_os = "macos")]
-        let adapter = {
-            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-            match HasWindowHandle::window_handle(window)
-                .ok()
-                .map(|h| h.as_raw())
-            {
-                Some(RawWindowHandle::AppKit(h)) => {
-                    // GPUI owns this NSView for the lifetime of its window.
-                    Some(unsafe { Adapter::new(h.ns_view.as_ptr(), events.clone(), events) })
-                }
-                _ => None,
-            }
-        };
+        let (adapter, recv) = platform(window);
         let shared = Rc::new(RefCell::new(WindowAccessibility {
             adapter,
             bounds: Default::default(),
@@ -120,8 +129,8 @@ impl Accessibility {
             while let Ok(event) = recv.recv().await {
                 let Some(shared) = weak.upgrade() else { break };
                 if matches!(event, Event::Deactivate) {
-                    let mut state=shared.borrow_mut();
-                    state.listening=false;
+                    let mut state = shared.borrow_mut();
+                    state.listening = false;
                     state.actions.clear();
                     state.bounds.clear();
                     continue;
@@ -147,10 +156,24 @@ impl Accessibility {
         Self(shared)
     }
     pub fn row_bounds(&self, path: &Path, cx: &Context<FileManager>) -> Option<gpui::AnyElement> {
+        self.control_bounds(|| Target::File(path.to_owned()), cx)
+    }
+    pub fn question_input_bounds(
+        &self,
+        question: &str,
+        cx: &Context<FileManager>,
+    ) -> Option<gpui::AnyElement> {
+        self.control_bounds(|| Target::QuestionInput(question.to_owned()), cx)
+    }
+    fn control_bounds(
+        &self,
+        target: impl FnOnce() -> Target,
+        cx: &Context<FileManager>,
+    ) -> Option<gpui::AnyElement> {
         if !self.0.borrow().listening {
             return None;
         }
-        let key = id(Target::File(path.to_owned()));
+        let key = id(target());
         let shared = Rc::downgrade(&self.0);
         let view = cx.entity_id();
         Some(
@@ -193,57 +216,53 @@ impl Accessibility {
             ..
         } = &mut *shared;
         let Some(adapter) = adapter else { return };
-        #[cfg(target_os = "linux")]
-        {
-            // GPUI's Linux raw-window-handle entry point panics on X11.
-            // GPUI already exposes the logical bounds used by its renderer.
-            if std::env::var_os("WAYLAND_DISPLAY").is_none()
-                && std::env::var_os("DISPLAY").is_some()
-            {
-                let b = w.bounds();
-                let scale = w.scale_factor() as f64;
-                let x = f32::from(b.origin.x) as f64 * scale;
-                let y = f32::from(b.origin.y) as f64 * scale;
-                let rect = accesskit::Rect::new(
-                    x,
-                    y,
-                    x + f32::from(b.size.width) as f64 * scale,
-                    y + f32::from(b.size.height) as f64 * scale,
-                );
-                adapter.set_root_window_bounds(rect, rect);
-            }
-            adapter.update_window_focus_state(w.is_window_active());
-            adapter.update_if_active(|| {
-                *listening = true;
-                *needs_layout = false;
-                let tree = build(view, w, cx, actions, bounds);
-                bounds.retain(|id, _| actions.contains_key(id));
-                tree
-            });
+        publish(adapter, w, || {
+            *listening = true;
+            *needs_layout = false;
+            let tree = build(view, w, cx, actions, bounds);
+            bounds.retain(|id, _| actions.contains_key(id));
+            tree
+        });
+    }
+}
+pub(super) fn publish(adapter: &mut Adapter, w: &Window, update: impl FnOnce() -> TreeUpdate) {
+    #[cfg(target_os = "linux")]
+    {
+        // GPUI's Linux raw-window-handle entry point panics on X11.
+        // GPUI already exposes the logical bounds used by its renderer.
+        if std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_some() {
+            let b = w.bounds();
+            let scale = w.scale_factor() as f64;
+            let x = f32::from(b.origin.x) as f64 * scale;
+            let y = f32::from(b.origin.y) as f64 * scale;
+            let rect = accesskit::Rect::new(
+                x,
+                y,
+                x + f32::from(b.size.width) as f64 * scale,
+                y + f32::from(b.size.height) as f64 * scale,
+            );
+            adapter.set_root_window_bounds(rect, rect);
         }
-        #[cfg(target_os = "macos")]
-        {
-            if let Some(events) = adapter.update_view_focus_state(w.is_window_active()) {
-                events.raise()
-            }
-            if let Some(events) = adapter.update_if_active(|| {
-                *listening = true;
-                *needs_layout = false;
-                let tree = build(view, w, cx, actions, bounds);
-                bounds.retain(|id, _| actions.contains_key(id));
-                tree
-            }) {
-                events.raise()
-            }
+        adapter.update_window_focus_state(w.is_window_active());
+        adapter.update_if_active(update);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(events) = adapter.update_view_focus_state(w.is_window_active()) {
+            events.raise()
+        }
+        if let Some(events) = adapter.update_if_active(update) {
+            events.raise()
         }
     }
 }
 struct Contents<'a> {
     rows: Vec<(NodeId, Node)>,
     actions: &'a mut HashMap<NodeId, Target>,
+    bounds: &'a HashMap<NodeId, accesskit::Rect>,
     focus: NodeId,
 }
-fn id(key: impl Hash) -> NodeId {
+pub(super) fn id(key: impl Hash) -> NodeId {
     let mut hash = DefaultHasher::new();
     key.hash(&mut hash);
     NodeId(hash.finish() | (1 << 63))
@@ -260,6 +279,9 @@ impl Contents<'_> {
         let key = id(&target);
         let mut node = Node::new(role);
         node.set_label(label.into());
+        if let Some(rect) = self.bounds.get(&key) {
+            node.set_bounds(*rect);
+        }
         for &a in actions {
             node.add_action(a)
         }
@@ -312,6 +334,7 @@ fn build(
     let mut t = Contents {
         rows: vec![],
         actions,
+        bounds,
         focus: ROOT,
     };
     let mut root = Node::new(Role::Window);
@@ -412,9 +435,6 @@ fn build(
                 node.set_selected(v.selected.contains(&e.path));
                 node.set_size_of_set(v.entries.len());
                 node.set_position_in_set(i + 1);
-                if let Some(b) = bounds.get(&key) {
-                    node.set_bounds(*b);
-                }
                 node.set_description(format!(
                     "{:?}{}",
                     e.kind,
@@ -453,15 +473,56 @@ fn build(
                 t.text(&mut root, "inspector", content);
             }
             chat::PanelTab::History => {
-                if let Some(undo)=v.chat.history_undo.clone(){t.button(&mut root,"Undo Restore",Target::UndoRestore(undo));}
-                for (i, s) in v.chat.history.iter().take(v.chat.history_limit).enumerate() {
-                    t.text(&mut root, ("history", i), format!("{} · {}",s.title,s.detail));
-                    if let Some(action) = s.restore.clone() {t.button(&mut root,format!("{} {}",s.label,s.title),Target::Restore(action));}
+                if let Some(undo) = v.chat.history_undo.clone() {
+                    t.button(&mut root, "Undo Restore", Target::UndoRestore(undo));
                 }
-                if v.chat.history.len()>v.chat.history_limit{t.button(&mut root,"Show More",Target::MoreHistory);}
+                for (i, s) in v.chat.history.iter().take(v.chat.history_limit).enumerate() {
+                    t.text(
+                        &mut root,
+                        ("history", i),
+                        format!("{} · {}", s.title, s.detail),
+                    );
+                    if let Some(action) = s.restore.clone() {
+                        t.button(
+                            &mut root,
+                            format!("{} {}", s.label, s.title),
+                            Target::Restore(action),
+                        );
+                    }
+                }
+                if v.chat.history.len() > v.chat.history_limit {
+                    t.button(&mut root, "Show More", Target::MoreHistory);
+                }
             }
             chat::PanelTab::Chat => {
-                for m in v.chat.transcript.portable_window().filter_map(|i|v.chat.messages.get(i)) {
+                for question in &v.chat.questions.rows {
+                    let id = &question.question_id;
+                    t.text(&mut root, ("person-question", id), question.text.clone());
+                    for option in &question.options {
+                        t.button(
+                            &mut root,
+                            option.clone(),
+                            Target::QuestionOption(id.clone(), option.clone()),
+                        );
+                    }
+                    if let Some(input) = v.chat.questions.inputs.get(id) {
+                        t.input(
+                            &mut root,
+                            &format!("Your answer to {}", question.text),
+                            Target::QuestionInput(id.clone()),
+                            input,
+                            w,
+                            cx,
+                        );
+                        t.button(&mut root, "Send Answer", Target::AnswerQuestion(id.clone()));
+                    }
+                }
+                for m in v
+                    .chat
+                    .transcript
+                    .portable_window()
+                    .filter_map(|i| v.chat.messages.get(i))
+                {
                     t.text(
                         &mut root,
                         ("message", &m.id),
@@ -569,8 +630,30 @@ fn act(
             cx.notify();
         }
         Target::History => v.show_history(cx),
-        Target::Restore(action)|Target::UndoRestore(action)=>v.restore_history(action,w,cx),
-        Target::MoreHistory=>{v.chat.history_limit+=20;cx.notify();}
+        Target::Restore(action) | Target::UndoRestore(action) => v.restore_history(action, w, cx),
+        Target::MoreHistory => {
+            v.chat.history_limit += 20;
+            cx.notify();
+        }
+        Target::QuestionOption(id, answer) => v.answer_person_question(&id, answer, cx),
+        Target::AnswerQuestion(id) => {
+            if let Some(input) = v.chat.questions.inputs.get(&id) {
+                v.answer_person_question(&id, input.read(cx).value().to_string(), cx);
+            }
+        }
+        Target::QuestionInput(id) => {
+            if let Some(input) = v.chat.questions.inputs.get(&id) {
+                input.update(cx, |s, cx| {
+                    if let (Action::SetValue, Some(ActionData::Value(value))) =
+                        (req.action, req.data)
+                    {
+                        s.set_value(String::from(value), w, cx);
+                    }
+                    s.focus(w, cx);
+                });
+                cx.notify();
+            }
+        }
         Target::Composer | Target::Find => {
             let input = if target == Target::Composer {
                 &v.chat.input

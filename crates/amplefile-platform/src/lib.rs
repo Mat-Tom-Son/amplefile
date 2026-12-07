@@ -7,6 +7,8 @@ use std::{
     os::{fd::OwnedFd, unix::fs::MetadataExt},
     path::{Component, Path, PathBuf},
 };
+#[cfg(target_os = "linux")]
+pub mod appimage;
 pub mod system_trash;
 
 pub fn checked_name(name: &OsStr) -> io::Result<()> {
@@ -161,7 +163,16 @@ fn remove_selected_tree(entry: &Entry) -> io::Result<()> {
         }
         let stat = || unix::statat(parent, name, AtFlags::SYMLINK_NOFOLLOW);
         let first = stat()?;
-        let key = |s: &unix::Stat| (s.st_dev as u64, s.st_ino as u64);
+        let key = |s: &unix::Stat| {
+            #[cfg(target_os = "linux")]
+            {
+                (s.st_dev, s.st_ino)
+            }
+            #[cfg(target_os = "macos")]
+            {
+                (s.st_dev as u64, s.st_ino)
+            }
+        };
         if key(&first) != expected {
             return Err(changed());
         }
@@ -197,5 +208,7 @@ fn remove_selected_tree(entry: &Entry) -> io::Result<()> {
     remove(&entry.parent, entry.name(), entry.identity(), 0)
 }
 
+mod appearance_device;
 #[cfg(target_os = "linux")]
 pub mod linux_file_manager;
+pub use appearance_device::{DeviceAppearance, device_appearance};

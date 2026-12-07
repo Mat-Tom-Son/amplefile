@@ -10,8 +10,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub enum WindowAction {
+    ReverseFileChange {
+        token: uuid::Uuid,
+    },
+    RestoreHistory {
+        folder: String,
+        version: String,
+        path: Option<PathBuf>,
+    },
     SetSmartSearchMaster {
         enabled: bool,
     },
@@ -41,6 +49,9 @@ pub enum WindowAction {
     },
     StopOperation {
         operation: uuid::Uuid,
+    },
+    EmptyTrash {
+        token: String,
     },
     DeleteTrashItems {
         ids: Vec<String>,
@@ -82,6 +93,9 @@ pub enum WindowAction {
 impl WindowAction {
     pub(crate) fn name(&self) -> &'static str {
         match self {
+            Self::ReverseFileChange { .. } => "files.reverse-change",
+            Self::RestoreHistory { path: Some(_), .. } => "history.restore-file",
+            Self::RestoreHistory { path: None, .. } => "history.restore",
             Self::SetSmartSearchMaster { .. } => "search.settings",
             Self::ConfigureSmartSearch { .. } => "search.configure",
             Self::WorkerChanges { .. } => "history.worker-changes",
@@ -104,6 +118,7 @@ impl WindowAction {
             }
             Self::Trash { .. } => "files.trash",
             Self::ListTrash => "trash.list",
+            Self::EmptyTrash { .. } => "trash.empty",
             Self::DeleteTrashItems { .. } => "trash.delete-immediately",
             Self::PutBack { .. } => "trash.put-back",
         }
@@ -141,7 +156,7 @@ fn selection(paths: &[PathBuf]) -> io::Result<Vec<Entry>> {
     Ok(entries)
 }
 impl Server {
-    fn window_scope<'a>(
+    pub(super) fn window_scope<'a>(
         &self,
         reg: &'a Registry,
         path: &Path,
@@ -274,7 +289,10 @@ impl Server {
                     {
                         return Err(denied("This Worker turn is no longer recorded."));
                     }
-                    amplefile_core::undo_worker_changes(&self.root, folder, before, after)
+                    let mut result =
+                        amplefile_core::undo_worker_changes(&self.root, folder, before, after)?;
+                    self.record_window_change(&registry, &action, &mut result);
+                    Ok(result)
                 });
             }
 
@@ -294,16 +312,38 @@ impl Server {
             _ => {}
         }
         if matches!(action, WindowAction::ListTrash) {
-            return Ok(
-                json!({"items":system_trash::list()?,"putBackAvailable":cfg!(target_os="linux")}),
-            );
+            return Ok(json!(system_trash::listing()?));
         }
         let _fence = self
             .work_fence
             .write()
             .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
         let reg = Registry::load(&self.root)?;
-        match action {
+        if let WindowAction::ReverseFileChange { token } = action {
+            return self.reverse_file_change(&reg, token, receipt);
+        }
+        let original = action.clone();
+        let mut result = match action {
+            WindowAction::ReverseFileChange { .. } => unreachable!(),
+            WindowAction::RestoreHistory {
+                folder,
+                version,
+                path,
+            } => {
+                let f = reg.select(&folder)?;
+                self.automations.while_folder_idle(&folder, || {
+                    self.assert_settled(f)?;
+                    if let Some(path) = path {
+                        Ok(json!(amplefile_core::restore_file_version(
+                            &self.root, f, &path, &version
+                        )?))
+                    } else {
+                        Ok(json!(amplefile_core::restore_checkpoint(
+                            &self.root, f, &version
+                        )?))
+                    }
+                })
+            }
             WindowAction::WorkerChanges { .. } | WindowAction::UndoWorkerChanges { .. } => {
                 unreachable!()
             }
@@ -419,7 +459,12 @@ impl Server {
                     for entry in entries{
                         let effect=if let Some(f)=self.window_scope(&reg,&entry.path,true)?{
                             amplefile_core::delete_entry(&self.root,f,relative(f,&entry.path)?,&receipt.to_string()).map(|r|Some(json!({"connectedFolderId":f.id,"recovery":r.recovery,"safetyCheckpointId":r.safety_checkpoint_id,"path":r.path})))
-                        }else{system_trash::put(&entry).map(|_|None)};
+                        }else{
+                            #[cfg(target_os="linux")]
+                            {system_trash::put_with_id(&entry).map(|id|Some(json!({"trashId":id,"path":entry.path})))}
+                            #[cfg(target_os="macos")]
+                            {system_trash::put(&entry).map(|_|None)}
+                        };
                         match effect{
                             Ok(undo)=>{trashed.push(entry.path);if let Some(record)=undo{recovery.push(record);}},
                             Err(error) if !trashed.is_empty()=>return Ok(json!({"trashed":trashed,"recoveries":recovery,"partial":true,"failedPath":entry.path,"error":error.to_string()})),
@@ -429,26 +474,92 @@ impl Server {
                     Ok(json!({"trashed":trashed,"recoveries":recovery,"partial":false}))
                 })
             }
+            WindowAction::EmptyTrash { token } => Ok(json!(system_trash::empty_reviewed(&token)?)),
             WindowAction::DeleteTrashItems { ids } => {
                 Ok(json!(system_trash::delete_selected(&ids)?))
             }
-            WindowAction::PutBack { id } => {
-                let path = system_trash::put_back(&id, |path| {
-                    amplefile_core::assert_plain_path(&self.root, path, false)
-                })?;
-                Ok(json!({"path":path,"restored":true}))
-            }
-        }
+            WindowAction::PutBack { id } => self.put_back_from_trash(&reg, &id),
+        }?;
+        self.record_window_change(&reg, &original, &mut result);
+        Ok(result)
     }
 }
 
 impl Server {
+    #[cfg(target_os = "linux")]
+    pub(super) fn put_back_from_trash(&self, reg: &Registry, id: &str) -> io::Result<Value> {
+        let roots = reg
+            .folders()
+            .iter()
+            .map(|f| f.root.clone())
+            .collect::<Vec<_>>();
+        let plan = system_trash::prepare_put_back(id, &roots)?;
+        let first = plan.first_written.clone();
+        let destination = plan.destination.clone();
+        let original = plan.original.clone();
+        if amplefile_core::is_reserved_path(&original)
+            || original.starts_with(&self.root)
+            || destination.starts_with(&self.root)
+        {
+            return Err(denied(
+                "The original path belongs to private AmpleFile data.",
+            ));
+        }
+        let folder = self.window_scope(reg, &first, false)?;
+        let scope_id = folder.map(|f| f.id.as_str());
+        let place = || {
+            plan.apply(
+                |p| {
+                    if self.window_scope(reg, p, false)?.map(|f| f.id.as_str()) != scope_id {
+                        return Err(denied("The destination changed Connected Folders."));
+                    }
+                    Ok(())
+                },
+                |files| {
+                    let moved = amplefile_core::move_recovery_payload(
+                        files.source,
+                        files.name,
+                        files.target,
+                        files.target_name,
+                        files.verify,
+                        files.locations,
+                    )?;
+                    let removed = moved.original_removed;
+                    Ok((moved, removed))
+                },
+            )
+        };
+        let ((moved, created), restore_point) = if let Some(f) = folder {
+            let (placed, checkpoint) = amplefile_core::with_put_back_checkpoint(
+                &self.root,
+                f,
+                &first,
+                &destination,
+                place,
+            )?;
+            (
+                placed,
+                Some(json!({"connectedFolderId":f.id,"checkpointId":checkpoint})),
+            )
+        } else {
+            (place()?, None)
+        };
+        Ok(
+            json!({"restored":true,"path":destination,"name":destination.file_name().map(|n|n.to_string_lossy()),"renamed":destination.file_name()!=original.file_name(),"recreatedFolders":created,"restorePoint":restore_point,"sourceRetained":!moved.original_removed,"partlyRemoved":moved.partly_removed,"note":moved.note}),
+        )
+    }
+    #[cfg(target_os = "macos")]
+    pub(super) fn put_back_from_trash(&self, _: &Registry, id: &str) -> io::Result<Value> {
+        let path = system_trash::put_back(id, |_| Ok(()))?;
+        Ok(json!({"path":path,"restored":true}))
+    }
     fn archive_operation(&self, id: uuid::Uuid, action: WindowAction) -> io::Result<Value> {
         let control = amplefile_core::FileOperation::default();
         self.file_operations
             .lock()
             .map_err(|_| io::Error::other("File operations unavailable"))?
             .insert(id, control.clone());
+        let original = action.clone();
         let result = (|| {
             let prepared = match action {
                 WindowAction::Compress { paths } => {
@@ -484,7 +595,13 @@ impl Server {
                 for id in &settled {
                     self.assert_settled(reg.select(id)?)?;
                 }
-                prepared.publish(&self.root, &id.to_string(), system_trash::dispose_replaced)
+                let mut result = prepared.publish(
+                    &self.root,
+                    &id.to_string(),
+                    system_trash::dispose_replaced,
+                )?;
+                self.record_window_change(&reg, &original, &mut result);
+                Ok(result)
             })
         })();
         self.file_operations

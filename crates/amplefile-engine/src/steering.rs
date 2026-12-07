@@ -57,7 +57,7 @@ impl Engine {
                 ));
             }
             let r = &active.record;
-            let harness=r.request.harness;
+            let harness = r.request.harness;
             let mut message = amplefile_core::ChatMessage::turn(
                 format!("{receipt}-steer"),
                 "user",

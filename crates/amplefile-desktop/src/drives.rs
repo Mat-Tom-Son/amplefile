@@ -63,10 +63,9 @@ impl FileManager {
                                 .mount_point
                                 .as_ref()
                                 .is_some_and(|p| this.path.starts_with(p))
+                            && let Some(home) = env::var_os("HOME")
                         {
-                            if let Some(home) = env::var_os("HOME") {
-                                this.go(home.into(), w, cx);
-                            }
+                            this.go(home.into(), w, cx);
                         }
                     }
                     Err(e) => this.error = Some(e.to_string()),

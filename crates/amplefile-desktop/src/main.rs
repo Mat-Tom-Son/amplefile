@@ -1,17 +1,19 @@
-mod agent;
 mod accessibility;
+mod agent;
 mod appearance;
 mod assets;
 mod attachments;
 mod chat;
+mod chat_updates;
 mod commands;
 mod customize;
 mod drives;
 mod file_actions;
-mod history_panel;
 mod file_jobs;
+mod file_undo;
 mod folder_panel;
 mod folder_watch;
+mod history_panel;
 mod instance;
 mod interactions;
 mod item_info;
@@ -20,6 +22,8 @@ mod linux_integration;
 #[cfg(target_os = "linux")]
 mod linux_picker;
 mod models;
+mod path_entry;
+mod person_questions;
 mod places;
 mod preferences;
 mod preview;
@@ -27,12 +31,13 @@ mod recents;
 mod search;
 mod settings;
 mod settings_search;
+mod shortcuts;
 mod smart_search;
 #[cfg(target_os = "macos")]
 mod status_item;
 mod tabs;
-mod transfers;
 mod transcript;
+mod transfers;
 mod trash;
 mod views;
 mod window_book;
@@ -60,6 +65,13 @@ actions!(
     [
         NewWindow,
         OpenFolder,
+        ConnectExistingFolder,
+        GoToFolder,
+        NewConnectedFolder,
+        NewWorkerChat,
+        StopWorker,
+        GetInfo,
+        ClearSelection,
         Refresh,
         Back,
         Forward,
@@ -91,6 +103,7 @@ struct FileManager {
     extras: folder_panel::FolderPanel,
     folders: Vec<ConnectedFolder>,
     entries: Vec<FileEntry>,
+    drive_space: Option<String>,
     selected: BTreeSet<PathBuf>,
     reveal_on_load: Option<PathBuf>,
     cursor: Option<usize>,
@@ -147,7 +160,7 @@ impl FileManager {
         let focus = cx.focus_handle();
         focus.focus(window);
         let mut view = Self {
-            accessibility: accessibility::Accessibility::new(window,cx),
+            accessibility: accessibility::Accessibility::new(window, cx),
             agent,
             ready_marker: None,
             standard: standard_folders(),
@@ -157,11 +170,12 @@ impl FileManager {
             extras: Default::default(),
             folders: Vec::new(),
             entries: Vec::new(),
+            drive_space: None,
             selected: BTreeSet::new(),
             reveal_on_load: None,
             cursor: None,
             anchor: None,
-            last_entry_click:None,
+            last_entry_click: None,
             direction: Vec::new(),
             recents: false,
             restoring: None,
@@ -209,7 +223,7 @@ impl FileManager {
     }
 
     fn load(&mut self, window: &Window, cx: &mut Context<Self>) {
-        self.watch_folder(false,window,cx);
+        self.watch_folder(false, window, cx);
         self.refresh_drives(false, cx);
         if self.recents {
             self.read_recent(window, cx);
@@ -221,9 +235,25 @@ impl FileManager {
         self.loading = true;
         self.error = None;
         self.measured = None;
-        let watching=self.file_watch.as_ref().map(|watch|watch.ready.clone());
+        let drive_path = path.clone();
+        let disk = cx
+            .background_executor()
+            .spawn(async move { places::free_space(&drive_path) });
+        cx.spawn(async move |manager, cx| {
+            let status = disk.await;
+            let _ = manager.update(cx, |v, cx| {
+                if v.revision == ticket && !v.recents && v.drive_space != status {
+                    v.drive_space = status;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        let watching = self.file_watch.as_ref().map(|watch| watch.ready.clone());
         let read = cx.background_executor().spawn(async move {
-            if let Some(watching)=watching {let _=watching.recv().await;}
+            if let Some(watching) = watching {
+                let _ = watching.recv().await;
+            }
             let mut snapshot = FolderSnapshot::read(&path, &state, hidden)?;
             snapshot
                 .view
@@ -338,6 +368,7 @@ impl FileManager {
         cx.emit(tabs::TabEvent::Navigated);
         self.folder = None;
         self.entries.clear();
+        self.drive_space = None;
         self.selected.clear();
         self.cursor = None;
         self.anchor = None;
@@ -346,16 +377,29 @@ impl FileManager {
         self.focus.focus(window);
         self.load(window, cx);
     }
-    fn pick(&mut self, _: &OpenFolder, window: &mut Window, cx: &mut Context<Self>) {
+    fn pick(&mut self, connect: bool, window: &mut Window, cx: &mut Context<Self>) {
         let prompt = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Open Folder".into()),
+            prompt: Some(
+                if connect {
+                    "Connect Folder"
+                } else {
+                    "Open Folder"
+                }
+                .into(),
+            ),
         });
         cx.spawn_in(window, async move |this, window| match prompt.await {
             Ok(Ok(Some(paths))) if !paths.is_empty() => {
-                let _ = this.update_in(window, |this, w, cx| this.go(paths[0].clone(), w, cx));
+                let _ = this.update_in(window, |this, w, cx| {
+                    if connect {
+                        this.connect_at(paths[0].clone(), w, cx);
+                    } else {
+                        this.go(paths[0].clone(), w, cx);
+                    }
+                });
             }
             Ok(Err(err)) => {
                 let _ = this.update(window, |this, cx| {
@@ -371,14 +415,18 @@ impl FileManager {
         if self.recents || self.folder.is_some() || self.loading {
             return;
         }
-        let (path, state, revision) = (self.path.clone(), self.state.clone(), self.revision);
+        self.connect_at(self.path.clone(), window, cx);
+    }
+    fn connect_at(&mut self, path: PathBuf, window: &Window, cx: &mut Context<Self>) {
+        let (state, revision) = (self.state.clone(), self.revision);
         self.loading = true;
         let read = cx.background_executor().spawn(async move {
             amplefile_host::HostClient::launch(&state)?.register(
                 Uuid::new_v4(),
                 &path,
                 amplefile_host::Surface::MainWindow,
-            )
+            )?;
+            Ok::<_, std::io::Error>(path)
         });
         cx.spawn_in(window, async move |this, window| {
             let result = read.await;
@@ -387,6 +435,7 @@ impl FileManager {
                     return;
                 }
                 match result {
+                    Ok(path) if this.path != path => this.go(path, window, cx),
                     Ok(_) => this.load(window, cx),
                     Err(err) => {
                         this.loading = false;
@@ -431,7 +480,9 @@ impl FileManager {
         }
         let old = self.cursor;
         self.cursor = Some(index);
-        if self.chat.tab == chat::PanelTab::History { self.show_history(cx); }
+        if self.chat.tab == chat::PanelTab::History {
+            self.show_history(cx);
+        }
         self.refresh_item_info(cx);
         let columns = self.columns(window);
         self.scroll.scroll_to_item(
@@ -526,6 +577,21 @@ fn initial_paths() -> Result<Vec<PathBuf>, String> {
 }
 fn main() {
     #[cfg(target_os = "linux")]
+    if amplefile_platform::appimage::invoked_as_cli()
+        && amplefile_platform::appimage::image_for_current_binary().is_some()
+    {
+        use std::os::unix::process::CommandExt;
+        let err = match env::current_exe() {
+            Ok(path) => std::process::Command::new(path.with_file_name("amplefile"))
+                .args(env::args_os().skip(1))
+                .exec(),
+            Err(error) => error,
+        };
+        eprintln!("AmpleFile CLI: {err}");
+        std::process::exit(1);
+    }
+
+    #[cfg(target_os = "linux")]
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--file-picker-portal")) {
         return linux_picker::run();
     }
@@ -569,172 +635,216 @@ fn main() {
     let home = env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| "/".into());
-    Application::new()
-        .with_assets(assets::Assets)
-        .run(move |cx| {
-            gpui_component::init(cx);
-            tabs::bind(cx);
-            transcript::bind(cx);
-            preview::bind(cx);
-            file_actions::bind(cx);
-            appearance::load(&state, cx);
-            let cmd = if cfg!(target_os = "macos") {
-                "cmd"
-            } else {
-                "ctrl"
-            };
-            cx.bind_keys([
-                KeyBinding::new(&format!("{cmd}-n"), NewWindow, None),
-                KeyBinding::new(&format!("{cmd}-shift-a"), agent::OpenAgent, None),
-                KeyBinding::new(&format!("{cmd}-o"), OpenFolder, None),
-                KeyBinding::new(&format!("{cmd}-r"), Refresh, None),
-                KeyBinding::new(&format!("{cmd}-f"), search::FindFiles, None),
-                KeyBinding::new("escape", search::CloseSearch, Some("SearchFiles")),
-                KeyBinding::new(&format!("{cmd}-q"), Quit, None),
-                KeyBinding::new("alt-left", Back, None),
-                KeyBinding::new("alt-right", Forward, None),
-                KeyBinding::new("alt-up", Up, None),
-                KeyBinding::new("down", NextRow, Some("Files")),
-                KeyBinding::new("up", PreviousRow, Some("Files")),
-                KeyBinding::new("shift-down", ExtendDown, Some("Files")),
-                KeyBinding::new("shift-up", ExtendUp, Some("Files")),
-                KeyBinding::new("home", FirstRow, Some("Files")),
-                KeyBinding::new("end", LastRow, Some("Files")),
-                KeyBinding::new("enter", OpenSelection, Some("Files")),
-                KeyBinding::new(&format!("{cmd}-a"), SelectAll, Some("Files")),
-                KeyBinding::new(&format!("{cmd}-shift-."), ShowHidden, None),
-                KeyBinding::new(&format!("{cmd}-l"), FocusChat, None),
-                KeyBinding::new(&format!("{cmd}-,"), settings::OpenSettings, None),
-            ]);
-            cx.set_menus(vec![
-                Menu {
-                    name: "AmpleFile".into(),
-                    items: vec![
-                        MenuItem::action("Settings…", settings::OpenSettings),
-                        MenuItem::action("AmpleFile Agent", agent::OpenAgent),
-                        MenuItem::action("Quit AmpleFile", Quit),
-                    ],
-                },
-                Menu {
-                    name: "File".into(),
-                    items: vec![
-                        MenuItem::action("New Window", NewWindow),
-                        MenuItem::action("New Tab", tabs::NewTab),
-                        MenuItem::action("Close Tab", tabs::CloseTab),
-                        MenuItem::action("Open Folder…", OpenFolder),
-                        MenuItem::action("New Folder…", file_actions::NewFolder),
-                        MenuItem::action("New File…", file_actions::NewFile),
-                        MenuItem::action("Open in New Tab", commands::OpenInNewTab),
-                        MenuItem::action("Open in New Window", commands::OpenInNewWindow),
-                        MenuItem::action("Open Terminal Here", commands::Terminal),
-                        MenuItem::action(
-                            if cfg!(target_os = "macos") {
-                                "Show in Finder"
-                            } else {
-                                "Show in System File Manager"
-                            },
-                            commands::Reveal,
-                        ),
-                        MenuItem::action("Connect This Folder", ConnectFolder),
-                    ],
-                },
-                Menu {
-                    name: "Edit".into(),
-                    items: vec![
-                        MenuItem::action("Copy Files", file_actions::CopyFiles),
-                        MenuItem::action("Cut Files", file_actions::CutFiles),
-                        MenuItem::action("Paste Files", file_actions::PasteFiles),
-                        MenuItem::action("Rename…", file_actions::RenameFile),
-                        MenuItem::action("Move to Trash", file_actions::TrashFiles),
-                    ],
-                },
-                Menu {
-                    name: "View".into(),
-                    items: vec![
-                        MenuItem::action("Refresh", Refresh),
-                        MenuItem::action("Show Hidden Files", ShowHidden),
-                        MenuItem::action("Show Tab Bar", tabs::ToggleTabBar),
-                        MenuItem::action("Search", search::FindFiles),
-                        MenuItem::action("Show or Hide Panel", TogglePanel),
-                    ],
-                },
-                Menu {
-                    name: "Help".into(),
-                    items: vec![
-                        MenuItem::action("Keyboard Shortcuts", settings::ShowShortcuts),
-                        MenuItem::action("About AmpleFile", settings::AboutAmpleFile),
-                    ],
-                },
-            ]);
-            let settings_state = state.clone();
-            cx.on_action(move |_: &settings::OpenSettings, cx| {
-                settings::open(
-                    settings_state.clone(),
-                    window_book::front_folder(cx),
-                    settings::Page::Models,
-                    cx,
-                )
-            });
-            let shortcuts_state = state.clone();
-            cx.on_action(move |_: &settings::ShowShortcuts, cx| {
-                settings::open(
-                    shortcuts_state.clone(),
-                    window_book::front_folder(cx),
-                    settings::Page::Shortcuts,
-                    cx,
-                )
-            });
-            let about_state = state.clone();
-            cx.on_action(move |_: &settings::AboutAmpleFile, cx| {
-                settings::open(
-                    about_state.clone(),
-                    window_book::front_folder(cx),
-                    settings::Page::About,
-                    cx,
-                )
-            });
-            let trash_state = state.clone();
-            cx.on_action(move |_: &file_actions::OpenTrash, cx| {
-                trash::open(trash_state.clone(), cx)
-            });
-            let agent_state = state.clone();
-            cx.on_action(move |_: &agent::OpenAgent, cx| agent::open(agent_state.clone(), cx));
-            let new_path = home.clone();
-            cx.on_action(move |_: &NewWindow, cx| window_book::new(new_path.clone(), cx));
-            let quit_state = state.clone();
-            cx.on_action(move |_: &Quit, cx| {
-                window_book::before_quit(cx);
-                let root = quit_state.clone();
-                cx.spawn(async move |cx| {
-                    let task = cx.background_executor().spawn(async move {
-                        if let Ok(client) = amplefile_host::HostClient::connect(&root) {
-                            let _ = client.shutdown();
-                        }
-                    });
-                    task.await;
-                    let _ = cx.update(|cx| cx.quit());
-                })
-                .detach()
-            });
-            #[cfg(target_os = "linux")]
-            linux_integration::start(state.clone(), cx);
-            #[cfg(target_os = "macos")]
-            status_item::start(state.clone(), cx);
-            cx.on_window_closed(window_book::closed).detach();
-            let opening_agent = matches!(&intent, instance::Intent::Agent(_));
-            window_book::start(state.clone(), paths, home, !opening_agent, cx);
-            if let instance::Intent::Agent(at) = intent {
-                agent::open_at(state, at, cx);
+    let application = Application::new().with_assets(assets::Assets);
+    #[cfg(target_os = "macos")]
+    {
+        let events = server.launch_events.clone();
+        application.on_open_urls(move |urls| {
+            let paths: Vec<_> = urls
+                .iter()
+                .filter_map(|s| url::Url::parse(s).ok()?.to_file_path().ok())
+                .filter(|p| p.is_dir())
+                .collect();
+            if !paths.is_empty() {
+                let _ = events.try_send(instance::Intent::folders(&paths));
             }
+        });
+        let events = server.launch_events.clone();
+        application.on_reopen(move |_| {
+            let _ = events.try_send(instance::Intent::folders(&[]));
+        });
+    }
+    application.run(move |cx| {
+        gpui_component::init(cx);
+        tabs::bind(cx);
+        transcript::bind(cx);
+        preview::bind(cx);
+        file_actions::bind(cx);
+        appearance::load(&state, cx);
+        let cmd = if cfg!(target_os = "macos") {
+            "cmd"
+        } else {
+            "ctrl"
+        };
+        cx.bind_keys([
+            KeyBinding::new(&format!("{cmd}-n"), NewWindow, None),
+            KeyBinding::new(&format!("{cmd}-shift-a"), agent::OpenAgent, None),
+            KeyBinding::new(&format!("{cmd}-o"), ConnectExistingFolder, None),
+            KeyBinding::new(&format!("{cmd}-r"), Refresh, None),
+            KeyBinding::new(&format!("{cmd}-f"), search::FindFiles, None),
+            KeyBinding::new("escape", search::CloseSearch, Some("SearchFiles")),
+            KeyBinding::new(&format!("{cmd}-q"), Quit, None),
+            KeyBinding::new("alt-left", Back, None),
+            KeyBinding::new("alt-right", Forward, None),
+            KeyBinding::new("alt-up", Up, None),
+            KeyBinding::new("down", NextRow, Some("Files")),
+            KeyBinding::new("up", PreviousRow, Some("Files")),
+            KeyBinding::new("shift-down", ExtendDown, Some("Files")),
+            KeyBinding::new("shift-up", ExtendUp, Some("Files")),
+            KeyBinding::new("home", FirstRow, Some("Files")),
+            KeyBinding::new("end", LastRow, Some("Files")),
+            KeyBinding::new(&format!("{cmd}-down"), OpenSelection, Some("Files")),
+            KeyBinding::new("enter", file_actions::RenameFile, Some("Files")),
+            KeyBinding::new(&format!("{cmd}-up"), Up, Some("Files")),
+            KeyBinding::new(&format!("{cmd}-["), Back, None),
+            KeyBinding::new(&format!("{cmd}-]"), Forward, None),
+            KeyBinding::new(&format!("{cmd}-shift-g"), GoToFolder, None),
+            KeyBinding::new(&format!("{cmd}-alt-n"), NewConnectedFolder, None),
+            KeyBinding::new(&format!("{cmd}-shift-n"), NewWorkerChat, None),
+            KeyBinding::new(&format!("{cmd}-."), StopWorker, None),
+            KeyBinding::new(&format!("{cmd}-i"), GetInfo, Some("Files")),
+            KeyBinding::new(&format!("{cmd}-/"), settings::ShowShortcuts, None),
+            KeyBinding::new("escape", ClearSelection, Some("Files")),
+            KeyBinding::new(&format!("{cmd}-a"), SelectAll, Some("Files")),
+            KeyBinding::new(
+                if cfg!(target_os = "macos") {
+                    "cmd-shift-."
+                } else {
+                    "ctrl-h"
+                },
+                ShowHidden,
+                Some("Files"),
+            ),
+            KeyBinding::new(&format!("{cmd}-l"), FocusChat, None),
+            KeyBinding::new(&format!("{cmd}-,"), settings::OpenSettings, None),
+        ]);
+        if cfg!(target_os = "macos") {
+            cx.bind_keys([KeyBinding::new("cmd-j", agent::OpenAgent, None)]);
+        }
+        cx.set_menus(vec![
+            Menu {
+                name: "AmpleFile".into(),
+                items: vec![
+                    MenuItem::action("Settings…", settings::OpenSettings),
+                    MenuItem::action("AmpleFile Agent", agent::OpenAgent),
+                    MenuItem::action("Quit AmpleFile", Quit),
+                ],
+            },
+            Menu {
+                name: "File".into(),
+                items: vec![
+                    MenuItem::action("New Window", NewWindow),
+                    MenuItem::action("New Tab", tabs::NewTab),
+                    MenuItem::action("Close Tab", tabs::CloseTab),
+                    MenuItem::action("Open Folder…", OpenFolder),
+                    MenuItem::action("Connect Folder…", ConnectExistingFolder),
+                    MenuItem::action("New Connected Folder…", NewConnectedFolder),
+                    MenuItem::action("Go to Folder…", GoToFolder),
+                    MenuItem::action("New Chat", NewWorkerChat),
+                    MenuItem::action("New Folder…", file_actions::NewFolder),
+                    MenuItem::action("New File…", file_actions::NewFile),
+                    MenuItem::action("Open in New Tab", commands::OpenInNewTab),
+                    MenuItem::action("Open in New Window", commands::OpenInNewWindow),
+                    MenuItem::action("Open Terminal Here", commands::Terminal),
+                    MenuItem::action(
+                        if cfg!(target_os = "macos") {
+                            "Show in Finder"
+                        } else {
+                            "Show in System File Manager"
+                        },
+                        commands::Reveal,
+                    ),
+                    MenuItem::action("Connect This Folder", ConnectFolder),
+                ],
+            },
+            Menu {
+                name: "Edit".into(),
+                items: vec![
+                    MenuItem::action("Undo File Change", file_actions::UndoFile),
+                    MenuItem::action("Redo File Change", file_actions::RedoFile),
+                    MenuItem::separator(),
+                    MenuItem::action("Copy Files", file_actions::CopyFiles),
+                    MenuItem::action("Cut Files", file_actions::CutFiles),
+                    MenuItem::action("Paste Files", file_actions::PasteFiles),
+                    MenuItem::action("Rename…", file_actions::RenameFile),
+                    MenuItem::action("Move to Trash", file_actions::TrashFiles),
+                ],
+            },
+            Menu {
+                name: "View".into(),
+                items: vec![
+                    MenuItem::action("Refresh", Refresh),
+                    MenuItem::action("Show Hidden Files", ShowHidden),
+                    MenuItem::action("Show Tab Bar", tabs::ToggleTabBar),
+                    MenuItem::action("Search", search::FindFiles),
+                    MenuItem::action("Show or Hide Panel", TogglePanel),
+                ],
+            },
+            Menu {
+                name: "Help".into(),
+                items: vec![
+                    MenuItem::action("Keyboard Shortcuts", settings::ShowShortcuts),
+                    MenuItem::action("About AmpleFile", settings::AboutAmpleFile),
+                ],
+            },
+        ]);
+        let settings_state = state.clone();
+        cx.on_action(move |_: &settings::OpenSettings, cx| {
+            settings::open(
+                settings_state.clone(),
+                window_book::front_folder(cx),
+                settings::Page::Models,
+                cx,
+            )
+        });
+        let shortcuts_state = state.clone();
+        cx.on_action(move |_: &settings::ShowShortcuts, cx| {
+            settings::open(
+                shortcuts_state.clone(),
+                window_book::front_folder(cx),
+                settings::Page::Shortcuts,
+                cx,
+            )
+        });
+        let about_state = state.clone();
+        cx.on_action(move |_: &settings::AboutAmpleFile, cx| {
+            settings::open(
+                about_state.clone(),
+                window_book::front_folder(cx),
+                settings::Page::About,
+                cx,
+            )
+        });
+        let trash_state = state.clone();
+        cx.on_action(move |_: &file_actions::OpenTrash, cx| trash::open(trash_state.clone(), cx));
+        let agent_state = state.clone();
+        cx.on_action(move |_: &agent::OpenAgent, cx| agent::open(agent_state.clone(), cx));
+        let new_path = home.clone();
+        cx.on_action(move |_: &NewWindow, cx| window_book::new(new_path.clone(), cx));
+        let quit_state = state.clone();
+        cx.on_action(move |_: &Quit, cx| {
+            window_book::before_quit(cx);
+            let root = quit_state.clone();
             cx.spawn(async move |cx| {
-                let _server = server;
-                while let Ok(intent) = requests.recv().await {
-                    if cx.update(|cx| intent.deliver(cx)).is_err() {
-                        break;
+                let task = cx.background_executor().spawn(async move {
+                    if let Ok(client) = amplefile_host::HostClient::connect(&root) {
+                        let _ = client.shutdown();
                     }
-                }
+                });
+                task.await;
+                let _ = cx.update(|cx| cx.quit());
             })
-            .detach();
-            cx.activate(true);
+            .detach()
+        });
+        #[cfg(target_os = "linux")]
+        linux_integration::start(state.clone(), cx);
+        #[cfg(target_os = "macos")]
+        status_item::start(state.clone(), cx);
+        cx.on_window_closed(window_book::closed).detach();
+        let opening_agent = matches!(&intent, instance::Intent::Agent(_));
+        window_book::start(state.clone(), paths, home, !opening_agent, cx);
+        if let instance::Intent::Agent(at) = intent {
+            agent::open_at(state, at, cx);
+        }
+        cx.spawn(async move |cx| {
+            let _server = server;
+            while let Ok(intent) = requests.recv().await {
+                if cx.update(|cx| intent.deliver(cx)).is_err() {
+                    break;
+                }
+            }
         })
+        .detach();
+        cx.activate(true);
+    })
 }

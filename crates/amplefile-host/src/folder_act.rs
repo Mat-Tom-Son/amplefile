@@ -128,7 +128,7 @@ impl Server {
             }
             FolderAct::History(act) => self.history(f, act, parent)?,
             FolderAct::Move { path, to } => self.with_settled(f, || {
-                let mut row=json!(amplefile_core::move_entry(&self.root,f,&path,&to)?);
+                let mut row = json!(amplefile_core::move_entry(&self.root, f, &path, &to)?);
                 row.as_object_mut().unwrap().remove("priorName");
                 Ok(row)
             })?,

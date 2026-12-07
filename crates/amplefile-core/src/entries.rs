@@ -19,6 +19,8 @@ pub struct CreatedEntry {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AddedFiles {
+    #[serde(skip)]
+    pub counts: CopyCounts,
     pub copied: Vec<String>,
     pub checkpoint_id: String,
 }
@@ -287,6 +289,18 @@ struct CopyPolicy<'a> {
     destination: (u64, u64),
 }
 
+#[derive(Debug, Copy, Clone, Default)]
+pub struct CopyCounts {
+    pub files: u64,
+    pub bytes: u64,
+}
+impl CopyCounts {
+    fn add(&mut self, other: Self) {
+        self.files += other.files;
+        self.bytes += other.bytes;
+    }
+}
+
 fn copy_tree(
     policy: &CopyPolicy<'_>,
     source: &OwnedFd,
@@ -294,10 +308,11 @@ fn copy_tree(
     dest: &OwnedFd,
     name: &CStr,
     depth: usize,
-) -> io::Result<()> {
+) -> io::Result<CopyCounts> {
     if depth > 256 {
         return Err(invalid("This tree is too deep to copy."));
     }
+    let mut counts = CopyCounts::default();
     let top = depth == 0;
     let info = fs::statat(source, src, AtFlags::SYMLINK_NOFOLLOW)?;
     match DiskType::from_raw_mode(info.st_mode) {
@@ -365,6 +380,8 @@ fn copy_tree(
                 return Err(invalid("Source changed during copying."));
             }
             copy_metadata(&input, &output, policy.preserve_whole_tree)?;
+            counts.files = 1;
+            counts.bytes = count;
         }
         DiskType::Directory => {
             if policy.destination == (crate::portable::device(&info), info.st_ino) {
@@ -402,7 +419,7 @@ fn copy_tree(
                 {
                     continue;
                 }
-                copy_tree(policy, &input, child, &output, child, depth + 1)?;
+                counts.add(copy_tree(policy, &input, child, &output, child, depth + 1)?);
             }
             let input = File::from(input);
             if !same(&before, &input.metadata()?) {
@@ -412,13 +429,29 @@ fn copy_tree(
         }
         _ => return Err(invalid("Choose a regular file or folder to add.")),
     }
-    Ok(())
+    Ok(counts)
 }
 
 // A published item is withdrawn only if the entire copy still has the same
 // identities and times recorded before publication. Never erase later edits.
 pub(super) fn fingerprint(parent: &OwnedFd, name: &CStr) -> io::Result<Vec<u8>> {
-    fn walk(dir: &OwnedFd, name: &CStr, depth: usize, hash: &mut Sha256) -> io::Result<()> {
+    bounded_fingerprint(parent, name, usize::MAX)
+}
+pub(super) fn bounded_fingerprint(
+    parent: &OwnedFd,
+    name: &CStr,
+    mut remaining: usize,
+) -> io::Result<Vec<u8>> {
+    fn walk(
+        dir: &OwnedFd,
+        name: &CStr,
+        depth: usize,
+        hash: &mut Sha256,
+        remaining: &mut usize,
+    ) -> io::Result<()> {
+        *remaining = remaining
+            .checked_sub(1)
+            .ok_or_else(|| invalid("The folder exceeds the verification limit."))?;
         if depth > 256 {
             return Err(invalid("This tree is too deep to verify."));
         }
@@ -455,13 +488,13 @@ pub(super) fn fingerprint(parent: &OwnedFd, name: &CStr) -> io::Result<Vec<u8>> 
             names.sort();
             for entry in names {
                 hash.update(entry.as_bytes_with_nul());
-                walk(&child, &entry, depth + 1, hash)?;
+                walk(&child, &entry, depth + 1, hash, remaining)?;
             }
         }
         Ok(())
     }
     let mut hash = Sha256::new();
-    walk(parent, name, 0, &mut hash)?;
+    walk(parent, name, 0, &mut hash, &mut remaining)?;
     Ok(hash.finalize().to_vec())
 }
 
@@ -608,7 +641,7 @@ fn add_scoped(
             }
             check_parent(&scope, &parent, &destination.join(name), &folder.id)
         },
-        |names| {
+        |names, counts| {
             let copied = names
                 .iter()
                 .map(|n| path_text(&destination.join(n)).map(str::to_owned))
@@ -632,6 +665,7 @@ fn add_scoped(
                 },
             )?;
             Ok(AddedFiles {
+                counts,
                 copied,
                 checkpoint_id: cp.checkpoint.checkpoint_id,
             })
@@ -666,7 +700,7 @@ pub fn copy_to_plain(destination: &Path, sources: &[PathBuf]) -> io::Result<Vec<
             }
             Ok(())
         },
-        |names| Ok(names.iter().map(|n| path.join(n)).collect()),
+        |names, _| Ok(names.iter().map(|n| path.join(n)).collect()),
     )
 }
 
@@ -677,7 +711,7 @@ fn copy_batch<T>(
     plain: bool,
     allow: impl Fn(&Path) -> io::Result<()>,
     verify: impl Fn(&OsStr) -> io::Result<()>,
-    commit: impl FnOnce(&[String]) -> io::Result<T>,
+    commit: impl FnOnce(&[String], CopyCounts) -> io::Result<T>,
 ) -> io::Result<T> {
     use std::ffi::CString;
     if sources.paths.is_empty() {
@@ -694,6 +728,7 @@ fn copy_batch<T>(
     let mut stage = Stage::new(parent)?;
 
     let mut copied = vec![];
+    let mut counts = CopyCounts::default();
     let mut reserved = HashSet::new();
     let mut plans = Vec::new();
     for source in sources.paths {
@@ -728,14 +763,14 @@ fn copy_batch<T>(
         let source_name = CString::new(name).unwrap();
         let dest_name = CString::new(dest.as_str()).unwrap();
 
-        copy_tree(
+        counts.add(copy_tree(
             &policy,
             &source_dir,
             &source_name,
             &stage.dir,
             &dest_name,
             0,
-        )?;
+        )?);
         plans.push((dest_name.clone(), fingerprint(&stage.dir, &dest_name)?));
         reserved.insert(dest.clone());
         copied.push(dest);
@@ -754,7 +789,7 @@ fn copy_batch<T>(
             published += 1;
         }
         fs::fsync(parent)?;
-        commit(&copied)
+        commit(&copied, counts)
     })();
     match result {
         Ok(result) => Ok(result),
@@ -951,6 +986,7 @@ pub use transfer::{MovedPath, move_path};
 
 #[path = "conflicts.rs"]
 mod conflicts;
+pub use conflicts::move_back;
 pub use conflicts::{
     ConflictChoice, ConflictItemSummary, ConflictPolicy, InsideChoice, InterruptedTransfer,
     TransferAnswer, TransferConflict, TransferReview, execute_transfer, recover_pending_transfers,
@@ -963,3 +999,18 @@ pub use conflicts::{
 };
 
 pub use conflicts::recover_archive_work;
+
+/// Pin the contents and identity of a file-manager item before a reversible
+/// remove. Symlinks are entries of their own; mounted subtrees are refused.
+pub fn entry_tree_stamp(path: &Path) -> io::Result<Vec<u8>> {
+    let parent = crate::portable::root_dir_no_link(
+        path.parent()
+            .ok_or_else(|| invalid("Choose a file or folder."))?,
+    )?;
+    let name = std::ffi::CString::new(
+        path.file_name()
+            .ok_or_else(|| invalid("Missing name."))?
+            .as_bytes(),
+    )?;
+    bounded_fingerprint(&parent, &name, 200_000)
+}

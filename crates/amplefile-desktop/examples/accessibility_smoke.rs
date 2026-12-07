@@ -2,6 +2,11 @@
 //! Run under a dedicated Xvfb display. The probe owns a private session bus,
 //! profile, filesystem and activation settings.
 #[cfg(target_os = "linux")]
+#[path = "support/atspi.rs"]
+mod atspi;
+#[cfg(target_os = "linux")]
+use atspi::wait_for;
+#[cfg(target_os = "linux")]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use std::{
         env, fs,
@@ -10,10 +15,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         thread::sleep,
         time::{Duration, Instant},
     };
-    use zbus::{
-        blocking::{Connection, Proxy, connection::Builder},
-        zvariant::OwnedObjectPath,
-    };
+    use zbus::blocking::{Connection, Proxy, connection::Builder};
     type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
     struct ChildGuard(Child, PathBuf);
     impl Drop for ChildGuard {
@@ -27,65 +29,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let _ = self.0.wait();
         }
     }
-    #[derive(Clone, Debug)]
-    struct Item {
-        bus: String,
-        path: OwnedObjectPath,
-        name: String,
-    }
-    fn flat(bus: &Connection) -> Result<Vec<Item>> {
-        let mut rows = Vec::new();
-        let mut todo = vec![(
-            "org.a11y.atspi.Registry".to_owned(),
-            OwnedObjectPath::try_from("/org/a11y/atspi/accessible/root")?,
-        )];
-        while let Some((name, path)) = todo.pop() {
-            if rows.len() > 2000 {
-                return Err("Unexpected number of nodes on private accessibility bus".into());
-            }
-            let p = Proxy::new(
-                bus,
-                name.as_str(),
-                path.as_str(),
-                "org.a11y.atspi.Accessible",
-            )?;
-            let children: Vec<(String, OwnedObjectPath)> = p.call("GetChildren", &())?;
-            let value:zbus::zvariant::OwnedValue=bus.call_method(Some(name.as_str()),path.as_str(),Some("org.freedesktop.DBus.Properties"),"Get",&("org.a11y.atspi.Accessible","Name"))?.body().deserialize()?;
-            let title=String::try_from(value)?;
-            rows.push(Item {
-                bus: name.clone(),
-                path: path.clone(),
-                name: title,
-            });
-            todo.extend(children);
+    fn activate(bus: &Connection, name: &str) -> Result<()> {
+        let item = wait_for(bus, name)?;
+        let button = Proxy::new(
+            bus,
+            item.bus.as_str(),
+            item.path.as_str(),
+            "org.a11y.atspi.Action",
+        )?;
+        let pressed: bool = button.call("DoAction", &(0i32,))?;
+        if !pressed {
+            return Err(format!("Accessibility action refused: {name}").into());
         }
-        Ok(rows)
-    }
-    fn wait_for(bus: &Connection, label: &str) -> Result<Item> {
-        let end = Instant::now() + Duration::from_secs(25);
-        let mut last = vec![];
-        while Instant::now() < end {
-            match flat(bus) { Ok(tree) => {
-                if let Some(it) = tree.iter().find(|n| n.name == label) {
-                    return Ok(it.clone());
-                }
-                last = tree.into_iter().map(|i| i.name).collect();
-            }, Err(e)=>last=vec![e.to_string()] }
-            sleep(Duration::from_millis(80));
-        }
-        Err(format!("Missing {label:?} in the real accessibility tree: {last:?}").into())
-    }
-    fn activate(bus:&Connection,name:&str)->Result<()> {
-        let item=wait_for(bus,name)?;
-        let button=Proxy::new(bus,item.bus.as_str(),item.path.as_str(),"org.a11y.atspi.Action")?;
-        let pressed:bool=button.call("DoAction",&(0i32,))?;
-        if !pressed {return Err(format!("Accessibility action refused: {name}").into());}
         Ok(())
     }
-    fn expect_bytes(path:&Path,expected:&[u8])->Result<()> {
-        let deadline=Instant::now()+Duration::from_secs(15);
-        while Instant::now()<deadline {
-            if fs::read(path).is_ok_and(|bytes|bytes==expected){return Ok(())}
+    fn expect_bytes(path: &Path, expected: &[u8]) -> Result<()> {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while Instant::now() < deadline {
+            if fs::read(path).is_ok_and(|bytes| bytes == expected) {
+                return Ok(());
+            }
             sleep(Duration::from_millis(50));
         }
         Err("History did not restore the expected file bytes".into())
@@ -149,14 +112,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let base = PathBuf::from(args.next().ok_or("Missing private directory")?);
     let folder = base.join("Accessibility folder");
     fs::create_dir(&folder)?;
-    let selected_path=folder.join("Selected note.txt");
-    let state=base.join("state");
-    let registered=amplefile_core::Registry::connect(&state,&folder)?;
-    fs::write(&selected_path,b"Original accessible note\n")?;
-    amplefile_core::save_checkpoint(&state,&registered,Some("First saved version"))?;
-    let latest=vec![b'x';4321];
-    fs::write(&selected_path,&latest)?;
-    amplefile_core::save_checkpoint(&state,&registered,Some("Current saved version"))?;
+    let selected_path = folder.join("Selected note.txt");
+    let state = base.join("state");
+    let registered = amplefile_core::Registry::connect(&state, &folder)?;
+    fs::write(&selected_path, b"Original accessible note\n")?;
+    amplefile_core::save_checkpoint(&state, &registered, Some("First saved version"))?;
+    let latest = vec![b'x'; 4321];
+    fs::write(&selected_path, &latest)?;
+    amplefile_core::save_checkpoint(&state, &registered, Some("Current saved version"))?;
     fs::write(folder.join("Other note.txt"), b"before")?;
     let session = Connection::session()?;
     let status = Proxy::new(&session, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Status")?;
@@ -166,16 +129,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let bus = Builder::address(addr.as_str())?.build()?;
     // This private session has no desktop environment to start the registry.
     // Its lifetime is bounded by the private accessibility bus.
-    let mut registry=Command::new("/usr/libexec/at-spi2-registryd").env("AT_SPI_BUS_ADDRESS",&addr).spawn()?;
-    if let Some(status)=registry.try_wait()? {return Err(format!("Accessibility registry exited {status}").into());}
+    let mut registry = Command::new("/usr/libexec/at-spi2-registryd")
+        .env("AT_SPI_BUS_ADDRESS", &addr)
+        .spawn()?;
+    if let Some(status) = registry.try_wait()? {
+        return Err(format!("Accessibility registry exited {status}").into());
+    }
 
     let _child = ChildGuard(Command::new(&exe).arg(&folder).spawn()?, exe.clone());
     // Xvfb alone has no focus policy. Focus the mapped window as a normal
     // window manager does, then perform all product interaction through AT-SPI.
-    let deadline=Instant::now()+Duration::from_secs(12);
-    loop{
-        if Command::new("xdotool").args(["search","--onlyvisible","--name","AmpleFile","windowfocus"]).stdout(Stdio::null()).stderr(Stdio::null()).status()?.success(){break}
-        if Instant::now()>=deadline{return Err("Could not focus the native window.".into())}
+    let deadline = Instant::now() + Duration::from_secs(12);
+    loop {
+        if Command::new("xdotool")
+            .args([
+                "search",
+                "--onlyvisible",
+                "--name",
+                "AmpleFile",
+                "windowfocus",
+            ])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()?
+            .success()
+        {
+            break;
+        }
+        if Instant::now() >= deadline {
+            return Err("Could not focus the native window.".into());
+        }
         sleep(Duration::from_millis(50));
     }
     let note = wait_for(&bus, "Selected note.txt")?;
@@ -186,36 +169,69 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "org.a11y.atspi.Accessible",
     )?
     .call("GetRole", &())?;
-    if role != 32 { return Err(format!("Expected the AT-SPI list item role, got {role}").into()); }
+    if role != 32 {
+        return Err(format!("Expected the AT-SPI list item role, got {role}").into());
+    }
     let focus = Proxy::new(
         &bus,
         note.bus.as_str(),
         note.path.as_str(),
         "org.a11y.atspi.Component",
     )?;
-    let deadline=Instant::now()+Duration::from_secs(12);
-    let selected:bool=loop {
-        match focus.call("GrabFocus",&()) {
-            Ok(v)=>break v,
-            Err(zbus::Error::MethodError(name,_,_)) if name.as_str()=="org.freedesktop.DBus.Error.UnknownInterface" && Instant::now()<deadline=>sleep(Duration::from_millis(40)),
-            Err(e)=>return Err(e.into()),
+    let deadline = Instant::now() + Duration::from_secs(12);
+    let selected: bool = loop {
+        match focus.call("GrabFocus", &()) {
+            Ok(v) => break v,
+            Err(zbus::Error::MethodError(name, _, _))
+                if name.as_str() == "org.freedesktop.DBus.Error.UnknownInterface"
+                    && Instant::now() < deadline =>
+            {
+                sleep(Duration::from_millis(40))
+            }
+            Err(e) => return Err(e.into()),
         }
     };
     if !selected {
         return Err("File row refused accessibility focus".into());
     }
     wait_for(&bus, "Selected note.txt, 4.2 KB")?;
-    activate(&bus,"History")?;
-    activate(&bus,"Restore First saved version")?;
-    expect_bytes(&selected_path,b"Original accessible note\n")?;
-    activate(&bus,"Undo Restore")?;
-    expect_bytes(&selected_path,&latest)?;
-    activate(&bus,"Search")?;
+    activate(&bus, "History")?;
+    activate(&bus, "Restore First saved version")?;
+    expect_bytes(&selected_path, b"Original accessible note\n")?;
+    activate(&bus, "Undo Restore")?;
+    expect_bytes(&selected_path, &latest)?;
+    activate(&bus, "Search")?;
     let _field = wait_for(&bus, "Search files")?;
+    activate(&bus, "Settings")?;
+    activate(&bus, "Text Size, Comfortable")?;
+    let appearance_file = state.join("native-window/appearance.json");
+    let check_preference = |key: &str, value: &str| -> Result<()> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let preference = fs::read(&appearance_file)
+                .ok()
+                .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+            if preference.is_some_and(|p| p["version"] == 2 && p[key] == value) {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(format!("Settings failed to persist {key} = {value}").into());
+            }
+            sleep(Duration::from_millis(30));
+        }
+    };
+    check_preference("textSize", "comfortable")?;
+    activate(&bus, "Preset, Paper")?;
+    check_preference("palette", "paper")?;
+    activate(&bus, "Undo Appearance")?;
+    check_preference("palette", "original")?;
+    check_preference("textSize", "comfortable")?;
+    activate(&bus, "AI Models")?;
+    wait_for(&bus, "Search Models")?;
     let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
     std::io::copy(&mut fs::File::open(&exe)?, &mut hasher)?;
     let digest = format!("{:x}", sha2::Digest::finalize(hasher));
-    let data = serde_json::json!({"scenario":"A11Y-01 Linux AT-SPI","desktopSha256":digest,"fileRole":"list item","atspiRole":role,"checks":["enumerated real file in screen reader tree","focused named file via AT-SPI Component","read selected file size in Info","restored one saved file version through its accessible History control","activated Undo Restore and verified exact original bytes","activated Search via AT-SPI Action","observed named native search input"]});
+    let data = serde_json::json!({"scenario":"A11Y-01 Linux AT-SPI","desktopSha256":digest,"fileRole":"list item","atspiRole":role,"checks":["enumerated real file in screen reader tree","focused named file via AT-SPI Component","read selected file size in Info","restored one saved file version through its accessible History control","activated Undo Restore and verified exact original bytes","activated Search via AT-SPI Action","observed named native search input","changed and persisted text size through the Settings window","applied the Paper preset, undid the palette, and retained the selected text size","opened AI Models and read the model search control"]});
     serde_json::to_writer_pretty(
         fs::OpenOptions::new()
             .write(true)

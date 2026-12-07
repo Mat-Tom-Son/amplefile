@@ -339,12 +339,19 @@ fn peer(mode: &str) {
                 response(id, json!({}));
             }
             Some("session/prompt") => {
-                if text.ends_with("wait to steer"){held_turn=id.to_string();continue;}
-                if text=="Use the new instructions" && !held_turn.is_empty(){
-                    let original=serde_json::from_str(&held_turn).unwrap();
-                    response(&original,json!({"stopReason":"end_turn"}));
-                    note("session/update",json!({"sessionId":session,"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"followed the steer"}}}));
-                    response(id,json!({"stopReason":"end_turn"}));continue;
+                if text.ends_with("wait to steer") {
+                    held_turn = id.to_string();
+                    continue;
+                }
+                if text == "Use the new instructions" && !held_turn.is_empty() {
+                    let original = serde_json::from_str(&held_turn).unwrap();
+                    response(&original, json!({"stopReason":"end_turn"}));
+                    note(
+                        "session/update",
+                        json!({"sessionId":session,"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"followed the steer"}}}),
+                    );
+                    response(id, json!({"stopReason":"end_turn"}));
+                    continue;
                 }
                 if params["prompt"][0]["text"]
                     .as_str()
@@ -635,6 +642,7 @@ fn main() {
             budget_suite();
             collaboration_suite();
             automatic_delivery_suite();
+            async_answers_and_parent_reads();
             background_jobs_suite();
             working_copy_suite();
             attachments_suite();
@@ -915,6 +923,130 @@ fn collaboration_suite() {
     );
 }
 
+fn async_answers_and_parent_reads() {
+    let temp = tempfile::tempdir().unwrap();
+    let state = temp.path().join("state");
+    let source = temp.path().join("source");
+    let dest = temp.path().join("dest");
+    fs::create_dir(&source).unwrap();
+    fs::create_dir(&dest).unwrap();
+    let parent_folder = amplefile_core::Registry::connect(&state, &source).unwrap();
+    let child_folder = amplefile_core::Registry::connect(&state, &dest).unwrap();
+    let programs = HashMap::from([(Harness::Codex, env::current_exe().unwrap())]);
+    let e = Engine::open_with_programs(&state, programs.clone()).unwrap();
+    let parent = e
+        .start_worker(
+            request(&source, Harness::Codex, "finish on signal"),
+            &parent_folder.id,
+        )
+        .unwrap()
+        .request
+        .id;
+    let scoped = Some(child_folder.id.as_str());
+    let child = e
+        .start_worker_from(
+            request(&dest, Harness::Codex, "finish on signal"),
+            &child_folder.id,
+            "cli",
+            Some(parent),
+        )
+        .unwrap();
+    wait(&e, child.request.id, |r| r.reply == "Hel");
+    let q = e
+        .ask_with_options(
+            Uuid::new_v4(),
+            scoped,
+            child.request.id,
+            amplefile_engine::QuestionInput {
+                text: "Which file?",
+                options: &["Notes".into()],
+                respondent: "person",
+                asynchronous: true,
+            },
+        )
+        .unwrap();
+    assert_eq!(q["asynchronous"], true);
+    let key = q["questionId"].as_str().unwrap();
+    assert_eq!(
+        e.request(&child.request.id.to_string()).unwrap()["record"]["state"],
+        "working"
+    );
+    e.note_child_read(
+        &Uuid::new_v4().to_string(),
+        &child.request.id.to_string(),
+        false,
+    )
+    .unwrap();
+    assert!(
+        e.request(&parent.to_string()).unwrap()["record"]
+            .get("seenQuestionIds")
+            .is_none()
+    );
+    e.note_child_read(&parent.to_string(), &child.request.id.to_string(), false)
+        .unwrap();
+    assert_eq!(
+        e.request(&parent.to_string()).unwrap()["record"]["seenQuestionIds"],
+        json!([key])
+    );
+    let receipt = Uuid::new_v4();
+    assert!(
+        e.answer_or_queue(receipt, scoped, key, "Notes")
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        e.answer_or_queue(Uuid::new_v4(), scoped, key, "Other")
+            .is_err()
+    );
+    assert!(
+        e.answer_or_queue(Uuid::new_v4(), scoped, key, "Notes")
+            .unwrap()
+            .is_none()
+    );
+    let saved = e.answered_question(scoped, key).unwrap().0;
+    assert_eq!(saved["answer"], "Notes");
+    assert!(saved["continuationTaskId"].is_null());
+    fs::write(dest.join("finish-turn"), "").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(7);
+    while e.get(receipt).is_err() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    wait(&e, receipt, |r| r.status.is_terminal());
+    e.note_child_read(&parent.to_string(), &receipt.to_string(), true)
+        .unwrap();
+    assert_eq!(
+        e.request(&parent.to_string()).unwrap()["record"]["deliveredChildTaskIds"],
+        json!([receipt])
+    );
+    fs::write(source.join("finish-turn"), "").unwrap();
+    wait(&e, parent, |r| r.status.is_terminal());
+    e.shutdown();
+    drop(e);
+    let e = Engine::open_with_programs(&state, programs).unwrap();
+    assert_eq!(
+        e.request(&parent.to_string()).unwrap()["record"]["turns"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        e.answered_question(scoped, key).unwrap().0["continuationTaskId"],
+        receipt.to_string()
+    );
+    assert_eq!(
+        e.request(&receipt.to_string()).unwrap()["record"]["turns"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    e.shutdown();
+    println!(
+        "PASS asynchronous question, durable queued answer, scoped parent observation, single continuation and no duplicate follow-up after restart."
+    );
+}
 fn automatic_delivery_suite() {
     let temp = tempfile::tempdir().unwrap();
     let state = temp.path().join("state");
@@ -1336,7 +1468,7 @@ fn attachments_suite() {
         assert_eq!(chat[0].details["attachments"][0]["sourcePath"], name);
         assert!(!e.start_worker(req, &f.id).is_ok());
     }
-    for h in [Harness::Codex, Harness::Pi,Harness::Antigravity] {
+    for h in [Harness::Codex, Harness::Pi, Harness::Antigravity] {
         let mut turn = request(&cwd, h, "wait to steer");
         turn.chat_id = format!("steer-{}", h.id());
         let live = e.start_worker(turn, &f.id).unwrap();
@@ -1743,6 +1875,29 @@ fn automation_suite() {
     .unwrap();
     let r = svc.run(Uuid::new_v4(), "cli", id).unwrap();
     let held = r["runId"].as_str().unwrap();
+    let initial = svc.show(id).unwrap();
+    svc.enable(
+        Uuid::new_v4(),
+        "cli",
+        initial["declaration"].clone(),
+        initial["digest"].as_str().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(svc.run_status(held).unwrap()["outcome"], "accepted");
+    let mut replacement = initial["declaration"].clone();
+    replacement["title"] = "Replacement grant".into();
+    let updated = amplefile_engine::Automations::declaration(replacement.clone()).unwrap();
+    svc.enable(
+        Uuid::new_v4(),
+        "cli",
+        replacement,
+        updated["digest"].as_str().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(svc.run_status(held).unwrap()["outcome"], "stopped");
+    assert!(!svc.has_unsettled_work(&a.id));
+    let another = svc.run(Uuid::new_v4(), "cli", id).unwrap();
+    let held = another["runId"].as_str().unwrap();
     svc.stop(Uuid::new_v4(), "cli", held).unwrap();
     assert_eq!(settled(&svc, held)["outcome"], "stopped");
     svc.disable(Uuid::new_v4(), "cli", id).unwrap();

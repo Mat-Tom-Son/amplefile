@@ -123,7 +123,11 @@ fn reap_idle(pool: &'static WorkerPool) {
                 state.release_at = None;
                 state.worker = None;
             } else {
-                state = pool.changed.wait_timeout(state, remaining).unwrap_or_else(|e| e.into_inner()).0;
+                state = pool
+                    .changed
+                    .wait_timeout(state, remaining)
+                    .unwrap_or_else(|e| e.into_inner())
+                    .0;
             }
         } else {
             state = pool.changed.wait(state).unwrap_or_else(|e| e.into_inner());
@@ -156,7 +160,15 @@ pub(super) fn embed(text: &str, query: bool) -> Option<Embedding> {
         return Some(v.clone());
     }
     let pool = SERVICE.get_or_init(Default::default);
-    IDLE_REAPER.get_or_init(||std::thread::Builder::new().name("amplefile-embedding-idle".into()).spawn(|| reap_idle(pool)).map(|_| ())).as_ref().ok()?;
+    IDLE_REAPER
+        .get_or_init(|| {
+            std::thread::Builder::new()
+                .name("amplefile-embedding-idle".into())
+                .spawn(|| reap_idle(pool))
+                .map(|_| ())
+        })
+        .as_ref()
+        .ok()?;
     let service = &pool.service;
     let mut service = if query {
         service.try_lock().ok()?
@@ -181,7 +193,9 @@ pub(super) fn embed(text: &str, query: bool) -> Option<Embedding> {
     {
         let was_idle = service.release_at.is_none();
         service.release_at = Some(Instant::now() + IDLE_PERIOD);
-        if was_idle { pool.changed.notify_one(); }
+        if was_idle {
+            pool.changed.notify_one();
+        }
         READY.store(true, std::sync::atomic::Ordering::Relaxed);
         if query {
             *cache.lock().ok()? = Some((text.to_owned(), v.clone()))

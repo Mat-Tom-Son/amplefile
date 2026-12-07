@@ -445,6 +445,139 @@ fn prepare_file(
     Ok(())
 }
 
+/// A window inverse is bound to the on-disk results of that particular action.
+/// Multi-point operations refresh later pins after each successful component.
+#[derive(Clone, Debug)]
+pub struct CheckpointGuard {
+    id: String,
+    folder_root: (u64, u64),
+    full: Option<([u8; 32], usize)>,
+    roots: BTreeMap<String, Option<Vec<u8>>>,
+}
+impl CheckpointGuard {
+    pub fn carry_result(&mut self, actual: &Self) {
+        if self.folder_root == actual.folder_root {
+            for (path, stamp) in &actual.roots {
+                if let Some(current) = self.roots.get_mut(path) {
+                    current.clone_from(stamp);
+                }
+            }
+        }
+    }
+    pub fn mark_removed(&mut self, relative: &Path) {
+        if let Some(stamp) = relative.to_str().and_then(|key| self.roots.get_mut(key)) {
+            *stamp = None;
+        }
+    }
+}
+fn full_digest(capture: &Capture) -> ([u8; 32], usize) {
+    let mut files: Vec<_> = capture
+        .files
+        .iter()
+        .map(|f| (&f.path, &f.hash_sha256))
+        .collect();
+    files.sort_unstable();
+    let mut hash = Sha256::new();
+    for (path, digest) in &files {
+        hash.update(path.as_bytes());
+        hash.update([0]);
+        hash.update(digest.as_bytes());
+    }
+    let mut dirs: Vec<_> = capture.dirs.iter().collect();
+    dirs.sort();
+    for d in dirs {
+        hash.update([1]);
+        hash.update(d.as_bytes());
+        hash.update([0]);
+    }
+    (hash.finalize().into(), files.len())
+}
+fn pins(scope: &Scope, cp: &Checkpoint) -> io::Result<BTreeMap<String, Option<Vec<u8>>>> {
+    if cp.summary.scope != "targeted" {
+        return Err(invalid("A window change needs a targeted restore point."));
+    }
+    let mut roots: Vec<String> = cp
+        .capture_roots
+        .iter()
+        .chain(&cp.delete_on_restore)
+        .chain(&cp.directories)
+        .cloned()
+        .collect();
+    roots.extend(cp.files.iter().map(|f| f.path.clone()));
+    for m in &cp.moves_on_restore {
+        for key in ["fromPath", "toPath"] {
+            roots.push(
+                m[key]
+                    .as_str()
+                    .ok_or_else(|| invalid("Invalid checkpoint move."))?
+                    .to_owned(),
+            );
+        }
+    }
+    let mut result = BTreeMap::new();
+    for path in collapsed(roots) {
+        check_ownership(scope, &path, true)?;
+        let stamp = if file_kind(scope, Path::new(&path))?.is_some() {
+            let (dir, name) = scope.parent(Path::new(&path))?;
+            Some(super::entries::bounded_fingerprint(
+                &dir,
+                &CString::new(name)?,
+                200_000,
+            )?)
+        } else {
+            None
+        };
+        result.insert(path, stamp);
+    }
+    Ok(result)
+}
+pub fn checkpoint_guard(
+    state: &Path,
+    f: &ConnectedFolder,
+    id: &str,
+) -> io::Result<CheckpointGuard> {
+    let scope = Scope::new(state, f, false)?;
+    let history = scope
+        .history(false)?
+        .ok_or_else(|| invalid("No History."))?;
+    fs::flock(&history, FlockOperation::LockShared)?;
+    let cp = checkpoints(&history)?
+        .into_iter()
+        .find(|c| c.summary.checkpoint_id == id)
+        .ok_or_else(|| invalid("Restore point not found."))?;
+    let st = fs::fstat(&scope.root)?;
+    let (roots, full) = if cp.summary.scope == "full" {
+        (
+            BTreeMap::new(),
+            Some(full_digest(&safety(&scope, &history, &cp)?.capture)),
+        )
+    } else {
+        (pins(&scope, &cp)?, None)
+    };
+    Ok(CheckpointGuard {
+        id: id.into(),
+        folder_root: (crate::portable::device(&st), st.st_ino),
+        roots,
+        full,
+    })
+}
+pub fn restore_guarded_checkpoint(
+    state: &Path,
+    f: &ConnectedFolder,
+    guard: &CheckpointGuard,
+) -> io::Result<RestoredCheckpoint> {
+    let scope = Scope::new(state, f, false)?;
+    let history = scope
+        .history(false)?
+        .ok_or_else(|| invalid("No History."))?;
+    fs::flock(&history, FlockOperation::LockExclusive)?;
+    let cp = checkpoints(&history)?
+        .into_iter()
+        .find(|c| c.summary.checkpoint_id == guard.id)
+        .ok_or_else(|| invalid("Restore point not found."))?;
+    apply_checkpoint(&scope, &history, &cp, None, Some(guard))
+}
+
 /// Restore under a caller-held active-work reservation. Verify every source
 /// blob and capture recoverable current content before publishing any change.
 pub fn restore_checkpoint(
@@ -461,13 +594,14 @@ pub fn restore_checkpoint(
         .into_iter()
         .find(|cp| cp.summary.checkpoint_id == id)
         .ok_or_else(|| invalid("Checkpoint not found."))?;
-    apply_checkpoint(&scope, &history, &cp, None)
+    apply_checkpoint(&scope, &history, &cp, None, None)
 }
 fn apply_checkpoint(
     scope: &Scope,
     history: &OwnedFd,
     cp: &Checkpoint,
     expected: Option<&BTreeMap<String, Option<String>>>,
+    window_guard: Option<&CheckpointGuard>,
 ) -> io::Result<RestoredCheckpoint> {
     if !matches!(cp.summary.scope.as_str(), "full" | "targeted") {
         return Err(invalid("Invalid checkpoint scope."));
@@ -515,7 +649,23 @@ fn apply_checkpoint(
             stamps.insert(p.clone(), current_stamp(scope, p)?);
         }
     }
+    let root = fs::fstat(&scope.root)?;
+    if let Some(guard) = window_guard
+        && (guard.folder_root != (crate::portable::device(&root), root.st_ino)
+            || (guard.full.is_none() && pins(scope, cp)? != guard.roots))
+    {
+        return Err(invalid(
+            "The items changed after this operation. They were left in place.",
+        ));
+    }
     let affected = safety(scope, history, cp)?;
+    if let Some(expected) = window_guard.and_then(|g| g.full)
+        && expected != full_digest(&affected.capture)
+    {
+        return Err(invalid(
+            "The folder changed after this restore. Its newer contents were left in place.",
+        ));
+    }
     for skip in &affected.capture.skipped {
         if cp.files.iter().any(|f| covers(&skip.path, &f.path))
             || cp
