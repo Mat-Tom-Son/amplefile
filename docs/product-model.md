@@ -778,7 +778,8 @@ end. **Load Earlier Messages** reads the preceding page
   for the card at the Connected Folder’s top level. Info waits briefly for
   navigation to settle and keeps the answer for that folder path and model
   during the session. Plain requests cover the wait, an unavailable model,
-  and a selection. Choosing a request sends it to the Worker.
+  and a selection. If generation fails, the next visit to Info tries again.
+  Choosing a request sends it to the Worker.
 - **What the Worker changed:** after a Worker reply (an Automation's Chat
   step included), the files it added, moved, or changed carry a small dot in
   the list and icon view. With no selection, the Connected Folder's **History** tab shows a

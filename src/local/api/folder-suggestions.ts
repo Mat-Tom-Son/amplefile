@@ -140,6 +140,9 @@ export async function folderSuggestions(state: LocalApiState, folder: Folder, ra
   try {
     const answer = await active.result;
     active.settled = true;
+    // A failed request can be retried on the next visit. An older request
+    // that was cancelled must leave any newer generation in the cache.
+    if (answer === fallback && cache.get(key) === active) cache.delete(key);
     return answer;
   } finally {
     signal.removeEventListener("abort", leave);

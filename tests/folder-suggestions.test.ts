@@ -93,6 +93,8 @@ test("Info uses the selected model to read one folder and returns only requests 
   assert.deepEqual(await get(), { suggestions: ["Plan the garden"], templateIds: null }, "an aborted visit is retried, and invalid IDs keep the full catalog");
   engine.rpc.stream = () => ({ cancel() {}, done: Promise.reject(new Error("Unavailable")) });
   assert.deepEqual(await get("Notes"), fallback);
+  engine.rpc.stream = () => ({ cancel() {}, done: Promise.resolve({ suggestions: ["Review planting notes"], templateIds: [] }) });
+  assert.deepEqual(await get("Notes"), { suggestions: ["Review planting notes"], templateIds: [] }, "returning to Info retries a failed generation");
   state.engine = settingsEngine(scratch, []);
   assert.deepEqual(await get("Seeds"), fallback, "a saved model that is no longer ready uses the plain requests");
   assert.deepEqual(await snapshot(), before, "even an abandoned Chat and the portable manifest are untouched");
